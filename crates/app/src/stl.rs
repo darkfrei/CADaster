@@ -12,6 +12,9 @@ pub struct Options {
     pub threads: bool,
     /// a printed thread is made thinner (screws) or wider (nuts) by this much, mm
     pub clearance: f64,
+    /// an assembly or the project is turned by this (to the up axis of the file); a part
+    /// alone is written as it was built, lying on its own sketch plane
+    pub turn: crate::project::Turn,
 }
 
 /// points and triangles of one part in its own coordinates
@@ -76,7 +79,8 @@ pub fn write(project: &Project, node: Option<usize>, o: &Options) -> Result<(Vec
         let (t, s) = if alone.is_some() { (crate::project::ID, [0.0; 3]) } else { project.pose_of(i) };
         let put = |q: [f64; 3]| {
             let r = apply(&t, q);
-            [r[0] + s[0], r[1] + s[1], r[2] + s[2]]
+            let r = [r[0] + s[0], r[1] + s[1], r[2] + s[2]];
+            if alone.is_some() { r } else { apply(&o.turn, r) }
         };
         tris.extend(triangles.iter().map(|tr| tr.map(|k| put(points[k as usize]))));
     }

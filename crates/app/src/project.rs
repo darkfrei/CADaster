@@ -15,7 +15,7 @@
 // short, but it changes when rows are deleted, so files and scripts should use names.
 // every other command goes to the part that is being worked on (doc.rs)
 use crate::doc::{Doc, Print};
-use crate::model::{Frame, Part, WORLD};
+use crate::model::{Frame, Part, FLOOR_Y, WORLD};
 
 pub enum Kind {
     Assembly,
@@ -112,6 +112,9 @@ pub struct Project {
     pub detail: crate::doc::Detail,
     /// an empty document that stands in while the project has no part at all
     blank: Box<Doc>,
+    /// which axis of the world points up: 'z' (the floor is the plane XY) or 'y' (the
+    /// floor is the plane XZ)
+    pub up: char,
     /// naming and numbering are kept apart: for the label of a row (what the tree shows and
     /// commands use) its name and its numbers. A label is name.n1.n2...; a row whose label
     /// is not here has a plain name and no numbers.
@@ -132,7 +135,7 @@ impl Project {
     pub fn new() -> Project {
         let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
         let part = Node { name: String::from("Part.1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part.1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
-        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] }
+        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -454,6 +457,24 @@ impl Project {
         word.parse::<usize>().ok().filter(|i| *i < self.nodes.len()).ok_or(format!("there is no row named {word}"))
     }
 
+    /// the floor plane of the world and its name
+    pub fn floor(&self) -> (Frame, &'static str) {
+        match self.up {
+            'y' => (FLOOR_Y, "Plane XZ"),
+            _ => (WORLD, "Plane XY"),
+        }
+    }
+
+    /// the turn that brings the world into a file whose up axis is `to`: nothing when it
+    /// is the up axis of the project, else a quarter turn about X
+    pub fn export_turn(&self, to: char) -> Turn {
+        match (self.up, to) {
+            ('y', 'z') => [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
+            ('z', 'y') => [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
+            _ => ID,
+        }
+    }
+
     fn taken(&self, label: &str) -> bool {
         self.nodes.iter().any(|n| n.name == label)
     }
@@ -586,7 +607,7 @@ impl Project {
         let mut kids: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.nodes[i].parent == parent).collect();
         let key = |i: usize| {
             let class = match &self.nodes[i].kind {
-                Kind::Part(d) if d.part.is_none() && d.only_sketch() => 0,
+                Kind::Part(d) if d.free => 0,
                 Kind::Plane(_) => 1,
                 _ => 2,
             };
@@ -772,8 +793,9 @@ impl Project {
                 };
                 // no plane left: the world plane comes back
                 if !matches!(self.nodes.get(self.plane).map(|n| &n.kind), Some(Kind::Plane(_))) {
-                    let plane = self.fresh("Plane XY");
-                    self.nodes.push(Node { name: plane, parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
+                    let (floor, word) = self.floor();
+                    let plane = self.fresh(word);
+                    self.nodes.push(Node { name: plane, parent: None, kind: Kind::Plane(floor), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
                     self.plane = self.nodes.len() - 1;
                 }
                 let Kind::Plane(frame) = self.nodes[self.plane].kind else { return Err(String::from("the plane is gone")) };
@@ -941,6 +963,29 @@ impl Project {
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
                 self.plane = self.nodes.len() - 1;
                 Ok(format!("new plane {name} {place}; new parts are sketched on it"))
+            }
+            // up y | up z: which axis points up. In a project nothing was done in yet the
+            // floor plane and the first part are put on it; later it only changes what a
+            // new floor plane and the export take as up.
+            Some("up") => {
+                let up = match w.get(1).copied() {
+                    Some("y") => 'y',
+                    Some("z") => 'z',
+                    _ => return Err(String::from("up needs y or z")),
+                };
+                self.up = up;
+                let (floor, word) = self.floor();
+                let fresh = self.nodes.len() == 2 && self.log.is_empty() && matches!(self.nodes[0].kind, Kind::Plane(_)) && matches!(&self.nodes[1].kind, Kind::Part(d) if d.only_sketch() && d.islands().is_empty());
+                if fresh {
+                    self.nodes[0].kind = Kind::Plane(floor);
+                    self.nodes[0].name = word.to_string();
+                    let name = self.nodes[1].name.clone();
+                    let mut doc = Doc::new(&name, floor, word);
+                    (doc.default_height, doc.quality) = (self.height, self.quality);
+                    self.nodes[1].kind = Kind::Part(Box::new(doc));
+                    return Ok(format!("{} points up: the floor is {word}, the first part is sketched on it", up.to_ascii_uppercase()));
+                }
+                Ok(format!("{} points up for new floor planes and for the export; what is drawn stays where it is", up.to_ascii_uppercase()))
             }
             Some("assembly") => {
                 let name = match given {

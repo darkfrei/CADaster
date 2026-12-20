@@ -400,7 +400,11 @@ impl App {
     // a new sketch: a new part on a plane of the world, on the selected face, or through
     // the axis of the selected cylinder
     fn new_sketch(&mut self, where_: &str) {
-        let frames = [("XY", "1 0 0 0 1 0 0 0 1", WORLD), ("XZ", "1 0 0 0 0 1 0 -1 0", Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], n: [0.0, -1.0, 0.0] }), ("YZ", "0 1 0 0 0 1 1 0 0", Frame { o: [0.0; 3], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0], n: [1.0, 0.0, 0.0] })];
+        let frames = [("XY", "1 0 0 0 1 0 0 0 1", WORLD), match self.project.up {
+            // with Y up the plane XZ is the floor seen from above, its normal points up
+            'y' => ("XZ", "1 0 0 0 0 -1 0 1 0", crate::model::FLOOR_Y),
+            _ => ("XZ", "1 0 0 0 0 1 0 -1 0", Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], n: [0.0, -1.0, 0.0] }),
+        }, ("YZ", "0 1 0 0 0 1 1 0 0", Frame { o: [0.0; 3], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0], n: [1.0, 0.0, 0.0] })];
         if let Some((name, numbers, frame)) = frames.iter().find(|f| where_.contains(&format!("plane {}", f.0))) {
             // the plane of the world: the row that has it, or a new one
             let have = self.project.nodes.iter().position(|n| matches!(&n.kind, Kind::Plane(f) if f == frame));
@@ -550,6 +554,13 @@ impl App {
         };
     }
 
+    /// a project nothing was done in yet takes the up axis of the settings
+    pub(crate) fn up_from_settings(&mut self) {
+        if self.set.s("model.up_axis").trim().eq_ignore_ascii_case("y") && self.project.up != 'y' {
+            let _ = self.project.run("up y");
+        }
+    }
+
     fn new_project(&mut self) {
         if let Some(path) = &self.home {
             let _ = std::fs::copy(path, path.with_file_name("project-old.cadaster"));
@@ -557,6 +568,7 @@ impl App {
         let mut fresh = Project::new();
         (fresh.height, fresh.quality, fresh.detail) = (self.project.height, self.project.quality, self.project.detail);
         self.project = fresh;
+        self.up_from_settings();
         self.pull = None;
         self.forget();
         self.mode = Mode::Sketch;
@@ -1662,9 +1674,10 @@ impl App {
         }
         // a sketch nothing was made of yet: a straight pull gives new parts and leaves it;
         // with several sketches selected (Shift) all of them are pulled
-        self.pull_free = how == How::Pull && self.doc().only_sketch();
+        // (a PART that is still empty takes the body itself: it is the active part)
+        self.pull_free = how == How::Pull && self.doc().only_sketch() && self.doc().free;
         self.pull_rows = match self.pull_free {
-            true => self.picks.iter().map(|i| self.project.owner(*i)).filter(|i| matches!(&self.project.nodes[*i].kind, Kind::Part(d) if d.only_sketch())).map(|i| self.project.name_of(i)).collect(),
+            true => self.picks.iter().map(|i| self.project.owner(*i)).filter(|i| matches!(&self.project.nodes[*i].kind, Kind::Part(d) if d.only_sketch() && d.free)).map(|i| self.project.name_of(i)).collect(),
             false => vec![],
         };
         if self.pull_rows.len() < 2 {
@@ -1743,10 +1756,15 @@ impl App {
         if self.pull_free && want.how == How::Pull {
             // direct modeling: the outlines will become parts of their own; the arrow and
             // the number show the height, the parts appear when it is accepted
+            // the body is shown while pulling (as one preview inside the sketch; accepting
+            // takes it away again and makes the parts)
+            let n = self.doc().islands().len();
             self.project.doc_mut().cancel_preview();
+            if want.h != 0.0 {
+                let _ = self.project.doc_mut().preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
+            }
             self.project.settle();
             self.pull = Some(Pull { drag, ..want });
-            let n = self.doc().islands().len();
             self.note = match n {
                 0 => String::from("! the sketch has no closed outline to pull"),
                 _ => format!("{} mm: Enter makes {n} new part{} of the outline{} of this sketch{}; the sketch stays", short(want.h), if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if self.pull_rows.is_empty() { String::new() } else { format!(" and of the other {} selected sketches", self.pull_rows.len() - 1) }),
@@ -1987,7 +2005,26 @@ impl App {
         }
         let Some((base, dir)) = self.pull_arrow() else { return false };
         let tip = self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i] * p.h), self.size.0, self.size.1);
-        if (tip[0] - sx).hypot(tip[1] - sy) <= 14.0 {
+        // the whole arrow can be grabbed, not only its tip; at height 0 both arrows that
+        // point to the two sides of the sketch (drawn at least 46 pixels long)
+        let foot = self.view.at(&base, self.size.0, self.size.1);
+        let mut ends = vec![(foot, tip)];
+        if p.how == How::Pull && p.h == 0.0 {
+            let reach = self.plane_half().max(20.0) * 0.25;
+            for way in [-1.0, 1.0] {
+                let far = self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i] * reach * way), self.size.0, self.size.1);
+                let (dx, dy) = (far[0] - foot[0], far[1] - foot[1]);
+                let l = dx.hypot(dy).max(1e-9);
+                let (ux, uy) = if l > 4.0 { (dx / l, dy / l) } else { (0.0, -way) };
+                ends.push((foot, [foot[0] + ux * l.max(46.0), foot[1] + uy * l.max(46.0), 0.0]));
+            }
+        }
+        let near = |a: [f64; 3], b: [f64; 3]| {
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let t = if dx * dx + dy * dy < 1e-9 { 0.0 } else { (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0) };
+            (a[0] + dx * t - sx).hypot(a[1] + dy * t - sy)
+        };
+        if (tip[0] - sx).hypot(tip[1] - sy) <= 14.0 || ends.iter().any(|(a, b)| near(*a, *b) <= 9.0) {
             if let Some(p) = &mut self.pull {
                 p.drag = true;
             }
@@ -2174,7 +2211,7 @@ impl App {
                     self.click = None;
                     return;
                 }
-                let lone = matches!(&self.project.nodes[node].kind, Kind::Part(d) if d.part.is_none());
+                let lone = matches!(&self.project.nodes[node].kind, Kind::Part(d) if d.free);
                 if lone && sketch.is_none() && sx >= self.tree_w() - 26.0 {
                     // section by this sketch: it becomes the open one
                     let open = node == self.project.part;
@@ -2673,8 +2710,13 @@ impl App {
     // STEP files next to the program: a part as <name>.step with <name>.txt (the commands
     // that made it), an assembly as one file per part in it
     // one STEP file with every part at its place: an assembly row, or the whole project
+    /// how the export turns the world: from the up axis of the project to export.up_axis
+    pub(crate) fn export_turn(&self) -> crate::project::Turn {
+        self.project.export_turn(if self.set.s("export.up_axis").trim().eq_ignore_ascii_case("z") { 'z' } else if self.set.s("export.up_axis").trim().eq_ignore_ascii_case("y") { 'y' } else { self.project.up })
+    }
+
     pub(crate) fn stl_options(&self) -> crate::stl::Options {
-        crate::stl::Options { chord: self.set.n("stl.chord_mm").max(1e-4), threads: self.set.n("stl.fastener_threads") != 0.0, clearance: self.set.n("stl.thread_clearance_mm") }
+        crate::stl::Options { chord: self.set.n("stl.chord_mm").max(1e-4), threads: self.set.n("stl.fastener_threads") != 0.0, clearance: self.set.n("stl.thread_clearance_mm"), turn: self.export_turn() }
     }
 
     /// writes an STL: the row alone, or with None the whole project; next to the program
@@ -2696,7 +2738,7 @@ impl App {
         let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
         let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-        self.note = match crate::stepasm::write(&self.project, node, &name).and_then(|text| std::fs::write(dir.join(format!("{file}.step")), text).map_err(|e| e.to_string())) {
+        self.note = match crate::stepasm::write(&self.project, node, &name, &self.export_turn()).and_then(|text| std::fs::write(dir.join(format!("{file}.step")), text).map_err(|e| e.to_string())) {
             Ok(()) => format!("saved {file}.step in {}: one file, every part at its place", dir.display()),
             Err(e) => format!("! not saved: {e}"),
         };
@@ -2789,8 +2831,10 @@ impl App {
                     px.iter().for_each(|p| out.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
                     std::fs::write(w.get(1).ok_or("shot: which file")?, out).map_err(|e| e.to_string())?;
                 }
+                // set <key> <value>: a setting for this run only (tests)
+                "set" if w.len() == 3 => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
-                    let text = crate::stepasm::write(&self.project, None, "Project")?;
+                    let text = crate::stepasm::write(&self.project, None, "Project", &self.export_turn())?;
                     std::fs::write(w.get(1).ok_or("stepall: which file")?, text).map_err(|e| e.to_string())?;
                 }
                 "stl" | "stlall" => {

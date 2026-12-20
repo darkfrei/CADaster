@@ -44,6 +44,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.line_pixels", "3", "width of sketch lines"),
     ("sketch.thin_line_pixels", "1.5", "width of edges, axes, grid and preview lines"),
     ("model.default_height_mm", "40", ""),
+    ("model.up_axis", "y", "which axis of the world points up in a NEW project: y (the floor is the plane XZ) or z (the floor is the plane XY)"),
+    ("export.up_axis", "same", "STEP and STL of an assembly or the project: same = as in the project; y or z = the file is turned so that this axis points up (slicers want z)"),
     ("model.height_step_mm", "1", "the + and - of the extrude panel change the height by this"),
     ("model.angle_step_deg", "5", "the + and - of the extrude panel change the angle by this"),
     ("model.chamfer_angle_deg", "30", "the angle between cone and face a round chamfer starts with (30 for bolts and nuts)"),
@@ -206,7 +208,7 @@ const LIGHT: &[(&str, &str)] = &[
 ];
 
 const MODELING: &[&str] = &[
-    "model.default_height_mm", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
+    "model.default_height_mm", "model.up_axis", "export.up_axis", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
     "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "standard.size_mm", "standard.bolt_length_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
@@ -368,6 +370,11 @@ impl Settings {
     }
 
     /// sets one setting and writes the files again
+    /// a value for this run only; nothing is written
+    pub fn put_quiet(&mut self, key: &str, value: &str) {
+        self.values.insert(key.to_string(), value.to_string());
+    }
+
     pub fn put(&mut self, dir: &std::path::Path, key: &str, value: &str) {
         self.values.insert(key.to_string(), value.to_string());
         for (i, name) in FILES.iter().enumerate() {

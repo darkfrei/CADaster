@@ -1,7 +1,28 @@
-CADaster 0.0.25   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.26   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.26: Y up, export axis, extrude arrows
+  Up      settings-modeling.lua, model.up_axis = "y": in a NEW project (File >
+          New project) the floor is Plane XZ, its normal is +Y. A sketch on it
+          is seen from above: X to the right, the second number of a point is
+          -Z. "z" gives the old floor Plane XY. A project that has something
+          in it keeps its planes.
+  Export  export.up_axis = "same" | "y" | "z": STEP and STL of an assembly or
+          the project are turned so that this axis points up (slicers want
+          "z"). A single part saved as STL lies on its own sketch plane as
+          before.
+  Extrude The arrows can be grabbed anywhere along their length, also both
+          arrows at height 0 (before: only the small square).
+          An empty PART that is active takes the body itself (Part.1 stays
+          Part.1). Only a SKETCH row [S] makes new parts when pulled; now the
+          body is shown while it is pulled.
+  Sketch  The coordinates of the next point are written beside the mouse, and
+          the distance from the point before.
+  Icons   Sheet and Flat had each other's icons.
+  A sheet lying on XZ: File > New project; Sketch tab > Rectangle, two clicks;
+          Sheet tab > Sheet, choose material and thickness, Enter.
 
 New in 0.0.25: the tree, names and numbers, sketches
   Tree    Sketches stand first, at the root, above everything else; then planes;

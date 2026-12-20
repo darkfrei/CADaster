@@ -19,6 +19,9 @@ pub struct Frame {
 }
 
 pub const WORLD: Frame = Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0], n: [0.0, 0.0, 1.0] };
+/// the floor when Y points up: the plane XZ seen from above (X to the right, Z towards
+/// the person, so the V of a sketch on it is -Z), its normal is +Y
+pub const FLOOR_Y: Frame = Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, -1.0], n: [0.0, 1.0, 0.0] };
 
 impl Frame {
     /// the point of space at x y of the plane, z above it

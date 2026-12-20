@@ -593,7 +593,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                     Some(p) => Ok(p.step().to_string()),
                     None => Err(format!("there is no part with a body named {name}")),
                 },
-                None => crate::stepasm::write(&app.project, None, "Project"),
+                None => crate::stepasm::write(&app.project, None, "Project", &app.export_turn()),
             };
             match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
                 Ok(()) => Reply::ok(format!("written: {path}")),

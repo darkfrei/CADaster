@@ -131,8 +131,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
             ],
             3 => vec![
-                ("Model", "Sheet", "sheet", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
-                ("Sheet", "Flat", "rect", '`', false, "the flat pattern of the selected bent sheet or tray as a new part beside it"),
+                ("Model", "Sheet", "rect", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
+                ("Sheet", "Flat", "sheet", '`', false, "the flat pattern of the selected bent sheet or tray as a new part beside it"),
                 ("Part", "Material", "grid", 'W', false, "the material of the selected parts from the list of library\\materials.lua"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
             ],
@@ -256,6 +256,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let pre = self.col("preview");
         let q = self.px(m);
         c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, pre);
+        // where the next point will lie, in the mm of the sketch, beside the mouse; with a
+        // point set before also how far it is from that one
+        let mut at = format!("{}, {}", short(m[0]), short(m[1]));
+        if let Some(last) = self.pending.last() {
+            at += &format!("   d {}, {}   {} mm", short(m[0] - last[0]), short(m[1] - last[1]), short((m[0] - last[0]).hypot(m[1] - last[1])));
+        }
+        c.text(q[0] as isize + 14, q[1] as isize + 12, &at, pre);
         // a helper line follows the mouse, or waits at its point for the angle
         let degrees = self.typed.parse::<f64>().unwrap_or(0.0);
         if let Some(d) = self.helper_direction(degrees) {
@@ -308,7 +315,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.25 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.26 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -428,7 +435,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     part += 1;
                     let tail = if active { "  active" } else { "" };
                     // a part without a body is a sketch on its own
-                    (format!("{} {name}{numbers}{tail}", if d.part.is_none() { "[S]" } else { "[P]" }), words)
+                    (format!("{} {name}{numbers}{tail}", if d.free { "[S]" } else { "[P]" }), words)
                 }
                 Kind::Instance(s) => {
                     part += 1;
@@ -460,7 +467,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             if seen {
                 self.eye(c, 10.0, y + row_h / 2.0 - 1.0, self.project.visible(i));
             }
-            if seen && matches!(&node.kind, Kind::Part(d) if d.part.is_none()) {
+            if seen && matches!(&node.kind, Kind::Part(d) if d.free) {
                 // a sketch has a section switch at the right edge
                 let lit = active && self.section;
                 c.rect(tree - 24.0, y + 1.0, 18.0, row_h - 4.0, if lit { hi } else { self.col("button") });

@@ -120,11 +120,11 @@ fn placement(out: &mut Out, turn: &Turn, shift: [f64; 3]) -> usize {
 
 // an assembly (None: the whole project) with all that lies in it; gives its product
 // definition and representation, or None when nothing in it has a body
-fn assembly(out: &mut Out, p: &Project, node: Option<usize>, name: &str) -> Result<Option<Made>, String> {
+fn assembly(out: &mut Out, p: &Project, node: Option<usize>, name: &str, world: &Turn) -> Result<Option<Made>, String> {
     let mut uses = vec![];
     for c in (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node) {
         let made = match &p.nodes[c].kind {
-            Kind::Assembly => assembly(out, p, Some(c), &p.nodes[c].name)?,
+            Kind::Assembly => assembly(out, p, Some(c), &p.nodes[c].name, &crate::project::ID)?,
             Kind::Plane(_) => None,
             Kind::Part(_) | Kind::Instance(_) => {
                 let src = p.owner(c);
@@ -162,8 +162,9 @@ fn assembly(out: &mut Out, p: &Project, node: Option<usize>, name: &str) -> Resu
     let places: Vec<usize> = uses
         .iter()
         .map(|(c, _)| {
+            // the outermost assembly turns everything to the up axis of the file
             let (t, s) = pose(p, *c);
-            placement(out, &t, s)
+            placement(out, &crate::project::mul(world, &t), apply(world, s))
         })
         .collect();
     let items: Vec<String> = std::iter::once(home).chain(places.iter().copied()).map(|n| format!("#{n}")).collect();
@@ -182,9 +183,9 @@ fn assembly(out: &mut Out, p: &Project, node: Option<usize>, name: &str) -> Resu
 }
 
 /// the STEP text of an assembly row, or of the whole project (None)
-pub fn write(p: &Project, node: Option<usize>, name: &str) -> Result<String, String> {
+pub fn write(p: &Project, node: Option<usize>, name: &str, world: &Turn) -> Result<String, String> {
     let mut out = Out { lines: vec![], next: 0, ctx: [0; 4], parts: vec![] };
-    assembly(&mut out, p, node, name)?.ok_or("nothing to save: no body here yet (Extrude first)")?;
+    assembly(&mut out, p, node, name, world)?.ok_or("nothing to save: no body here yet (Extrude first)")?;
     let head = format!(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('cadaster assembly'),'2;1');\nFILE_NAME('{}.step','2000-01-01T00:00:00',('cadaster'),(''),'cadaster','cadaster','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n",
         quote(name)

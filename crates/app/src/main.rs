@@ -112,7 +112,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.25").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.26").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -303,7 +303,9 @@ fn main() {
     // program opens as it was closed. With --open nothing is read or kept.
     if a.len() < 2 {
         let home = dir.join("project.cadaster");
+        let mut blank = true;
         if let Ok(text) = std::fs::read_to_string(&home) {
+            blank = !text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
             match app.load(&text) {
                 Ok(n) => app.note = format!("project.cadaster read: {n} commands"),
                 Err(e) => {
@@ -311,6 +313,10 @@ fn main() {
                     app.note = format!("! project.cadaster stopped at {e}; the whole file is kept as project-broken.cadaster");
                 }
             }
+        }
+        // a project nothing was done in yet takes the up axis of the settings
+        if blank {
+            app.up_from_settings();
         }
         app.home = Some(home);
         app.record("project file read");

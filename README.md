@@ -1,4 +1,4 @@
-<p align="center"><img src="art/logo.svg" width="260" alt="CADaster"></p>
+<p align="center"><img src="art/mark.svg" width="260" alt="CADaster"></p>
 
 # CADaster
 

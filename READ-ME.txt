@@ -1,12 +1,25 @@
-CADaster 0.0.11   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.12   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
 
+New in 0.0.12
+  Select several: Shift+click adds a part to the selected ones. Once two or
+          more are selected, a plain click adds too. A click on a selected
+          part takes it out. A click on nothing changes nothing; Esc empties
+          the selection. In the picture and in the tree alike.
+  Turn:   the move tool (W) has three balls on quarter circles beside the
+          arrows: drag a ball and the selected parts turn around that axis
+          through their middle (steps of 5 degrees, exact while Ctrl is
+          held); or click the ball, type the degrees, Enter.
+  One STEP file for an assembly: right click an assembly, "Save STEP", or
+          right click "Project", "Save STEP of the whole project (one
+          file)". Every part is in the file once, every use of it with its
+          place; an instance stays an instance (the same part used twice).
+          "Save STEP" of a single part writes the part alone, as before.
+
 New in 0.0.11: move, copy, instance
-  Select several: click a part, Ctrl+click adds another (or takes it out
-          again); in the picture or in the tree. All selected ones have
-          white edges and a frame in the tree.
+  Select several: see "New in 0.0.12".
   Move (W, ribbon, or "Move" in the right click menu): three arrows X Y Z
           stand in the middle of what is selected. Drag the square at the
           tip of an arrow: everything selected moves along it (rounded to
@@ -20,7 +33,7 @@ New in 0.0.11: move, copy, instance
           instance changes. A click on an instance selects that instance.
           Sketching on a face of an instance edits its part.
   A copy or an instance lies on the first one; the move arrows come up
-  at once. Only moving for now, no turning.
+  at once.
 
 New in 0.0.10
   Project file: project.cadaster next to the program. It is written after

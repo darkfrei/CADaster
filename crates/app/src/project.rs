@@ -3,6 +3,7 @@
 //   part [name] | assembly [name] | pick <row> | pick root
 //   plane ox oy oz ux uy uz vx vy vz nx ny nz [name]   (a new plane; new parts are sketched on it)
 //   place dx dy dz <row> [row ...]   (moves parts, instances or assemblies by a step in mm)
+//   turn x|y|z <degrees> cx cy cz <row> [row ...]   (turns them around an axis through a point)
 //   copy <row> (a part of its own, no tie to the first) | instance <row> (the same part once
 //   more at another place: a change of the part changes all its instances)
 //   delete <row> (with all that lies in it) | undo (takes back the last command of the project)
@@ -27,6 +28,41 @@ pub struct Node {
     pub shown: bool,
     /// where it stands: moved by this from where it was made (an assembly moves all in it)
     pub shift: [f64; 3],
+    /// how it is turned (its three rows are where X, Y, Z of the row point): a point p of
+    /// the row lies at turn * p + shift in the assembly above it
+    pub turn: Turn,
+}
+
+/// a turn as a matrix of three rows
+pub type Turn = [[f64; 3]; 3];
+pub const ID: Turn = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+pub fn mul(a: &Turn, b: &Turn) -> Turn {
+    let mut m = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            m[i][j] = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    m
+}
+
+pub fn apply(a: &Turn, p: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| a[i][0] * p[0] + a[i][1] * p[1] + a[i][2] * p[2])
+}
+
+/// the turn back
+pub fn back(a: &Turn) -> Turn {
+    [0, 1, 2].map(|i| [a[0][i], a[1][i], a[2][i]])
+}
+
+/// a turn by degrees around the axis x (0), y (1) or z (2)
+pub fn around(axis: usize, degrees: f64) -> Turn {
+    let (s, c) = degrees.to_radians().sin_cos();
+    let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut m = ID;
+    (m[a][a], m[a][b], m[b][a], m[b][b]) = (c, -s, s, c);
+    m
 }
 
 pub struct Project {
@@ -49,8 +85,8 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3] };
-        let part = Node { name: String::from("Part 1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part 1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3] };
+        let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID };
+        let part = Node { name: String::from("Part 1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part 1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID };
         Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], log: vec![], placed: vec![None, None] }
     }
 
@@ -60,14 +96,22 @@ impl Project {
         &self.log
     }
 
-    /// how far a row is moved in all: its own step and those of the assemblies above it
-    pub fn shift_of(&self, i: usize) -> [f64; 3] {
-        let mut s = self.nodes[i].shift;
-        if let Some(p) = self.nodes[i].parent {
-            let up = self.shift_of(p);
-            (0..3).for_each(|k| s[k] += up[k]);
+    /// where a row stands in space: a point p of it lies at turn * p + shift (its own
+    /// place and those of the assemblies above it together)
+    pub fn pose_of(&self, i: usize) -> (Turn, [f64; 3]) {
+        let (t, s) = (self.nodes[i].turn, self.nodes[i].shift);
+        match self.nodes[i].parent {
+            Some(p) => {
+                let (pt, ps) = self.pose_of(p);
+                let at = apply(&pt, s);
+                (mul(&pt, &t), [at[0] + ps[0], at[1] + ps[1], at[2] + ps[2]])
+            }
+            None => (t, s),
         }
-        s
+    }
+
+    fn above(&self, i: usize) -> (Turn, [f64; 3]) {
+        self.nodes[i].parent.map_or((ID, [0.0; 3]), |p| self.pose_of(p))
     }
 
     /// the row that holds the sketches: for an instance its part, else the row itself
@@ -85,24 +129,52 @@ impl Project {
             .map(|i| {
                 let Kind::Part(d) = &self.nodes[self.owner(i)].kind else { return None };
                 let mut p = d.part.clone()?;
-                let s = self.shift_of(i);
-                if s != [0.0; 3] {
-                    p.points.iter_mut().for_each(|q| (0..3).for_each(|k| q[k] += s[k]));
-                    (0..3).for_each(|k| p.middle[k] += s[k]);
+                let (t, s) = self.pose_of(i);
+                if s != [0.0; 3] || t != ID {
+                    let put = |q: [f64; 3]| {
+                        let r = apply(&t, q);
+                        [r[0] + s[0], r[1] + s[1], r[2] + s[2]]
+                    };
+                    p.points.iter_mut().for_each(|q| *q = put(*q));
+                    p.middle = put(p.middle);
+                    if t != ID {
+                        for n in p.normals.iter_mut().flatten() {
+                            *n = apply(&t, n.map(f64::from)).map(|v| v as f32);
+                        }
+                    }
                 }
                 Some(p)
             })
             .collect();
     }
 
-    /// moves rows by a step without writing it down (the mouse drags; the command place
-    /// writes the whole way down at the end)
+    /// moves rows by a step in space without writing it down (the mouse drags; the command
+    /// place writes the whole way down at the end)
     pub fn nudge(&mut self, rows: &[usize], d: [f64; 3]) {
         let count = self.nodes.len();
         for &i in rows.iter().filter(|i| **i < count) {
+            // the step as the assembly above the row sees it
+            let own = apply(&back(&self.above(i).0), d);
             for k in 0..3 {
-                self.nodes[i].shift[k] += d[k];
+                self.nodes[i].shift[k] += own[k];
             }
+        }
+        self.settle();
+    }
+
+    /// turns rows around an axis of space through the point c, without writing it down
+    pub fn spin(&mut self, rows: &[usize], axis: usize, degrees: f64, c: [f64; 3]) {
+        let r = around(axis, degrees);
+        let count = self.nodes.len();
+        for &i in rows.iter().filter(|i| **i < count) {
+            let (pt, ps) = self.above(i);
+            let inv = back(&pt);
+            // in space: w' = r (w - c) + c; then back into the assembly above the row
+            let w = apply(&pt, self.nodes[i].shift);
+            let w = [0, 1, 2].map(|k| w[k] + ps[k] - c[k]);
+            let w = apply(&r, w);
+            self.nodes[i].shift = apply(&inv, [0, 1, 2].map(|k| w[k] + c[k] - ps[k]));
+            self.nodes[i].turn = mul(&inv, &mul(&r, &mul(&pt, &self.nodes[i].turn)));
         }
         self.settle();
     }
@@ -254,7 +326,7 @@ impl Project {
                 let on = self.nodes[self.plane].name.clone();
                 let mut doc = Doc::new(&name, frame, &on);
                 (doc.default_height, doc.quality) = (self.height, self.quality);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3] });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID });
                 self.part = self.nodes.len() - 1;
                 Ok(format!("new part {name} {place}, sketched on {on}"))
             }
@@ -265,13 +337,13 @@ impl Project {
                 }
                 let name = w.get(13..).filter(|r| !r.is_empty()).map_or(format!("Plane {}", self.nodes.iter().filter(|n| matches!(n.kind, Kind::Plane(_))).count() + 1), |r| r.join(" "));
                 let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3] });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3], turn: ID });
                 self.plane = self.nodes.len() - 1;
                 Ok(format!("new plane {name} {place}; new parts are sketched on it"))
             }
             Some("assembly") => {
                 let name = given.unwrap_or(format!("Assembly {}", self.count(false) + 1));
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3] });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID });
                 self.home = Some(self.nodes.len() - 1);
                 Ok(format!("new assembly {name} {place}; new parts go into it"))
             }
@@ -327,10 +399,20 @@ impl Project {
                 self.nudge(&rows, [d[0], d[1], d[2]]);
                 Ok(format!("{} moved by {} {} {} mm", if rows.len() == 1 { self.nodes[rows[0]].name.clone() } else { format!("{} things", rows.len()) }, d[0], d[1], d[2]))
             }
+            Some("turn") => {
+                let axis = ["x", "y", "z"].iter().position(|a| w.get(1) == Some(a));
+                let v: Vec<f64> = w.iter().skip(2).take(4).filter_map(|s| s.parse().ok()).collect();
+                let rows: Vec<usize> = w.iter().skip(6).filter_map(|s| s.parse().ok()).filter(|i| *i < self.nodes.len()).collect();
+                let (Some(axis), true) = (axis, v.len() == 4 && !rows.is_empty() && rows.len() == w.len().saturating_sub(6) && v.iter().all(|x| x.is_finite())) else {
+                    return Err(String::from("turn needs x, y or z, the degrees, the point cx cy cz and then the rows"));
+                };
+                self.spin(&rows, axis, v[0], [v[1], v[2], v[3]]);
+                Ok(format!("{} turned by {} degrees around {}", if rows.len() == 1 { self.nodes[rows[0]].name.clone() } else { format!("{} things", rows.len()) }, v[0], ["X", "Y", "Z"][axis]))
+            }
             Some("copy") | Some("instance") => {
                 let i = self.row(&w, 1)?;
                 let src = self.owner(i);
-                let (parent, shift) = (self.nodes[i].parent, self.nodes[i].shift);
+                let (parent, shift, turn) = (self.nodes[i].parent, self.nodes[i].shift, self.nodes[i].turn);
                 let Kind::Part(d) = &self.nodes[src].kind else {
                     return Err(String::from("only a part or an instance can be copied for now (not an assembly or a plane)"));
                 };
@@ -348,7 +430,7 @@ impl Project {
                         (Kind::Part(copy), name)
                     }
                 };
-                self.nodes.push(Node { name: name.clone(), parent, kind, shown: true, shift });
+                self.nodes.push(Node { name: name.clone(), parent, kind, shown: true, shift, turn });
                 Ok(match linked {
                     true => format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"),
                     false => format!("{name} is a part of its own, it lies on {base} until it is moved"),

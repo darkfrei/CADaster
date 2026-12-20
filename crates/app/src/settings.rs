@@ -46,6 +46,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.angle_step_deg", "5", "the + and - of the extrude panel change the angle by this"),
     ("model.chamfer_angle_deg", "30", "the angle between cone and face a round chamfer starts with (30 for bolts and nuts)"),
     ("model.chamfer_circle_part", "0.93", "the circle of a round chamfer made from the face menu: this part of the largest circle that fits the face"),
+    ("model.turn_round_deg", "5", "a turn dragged with a turn ball is rounded to this (not while the no-snap key is held)"),
     ("model.move_arrow_pixels", "90", "the length of the move arrows on the screen"),
     ("model.drag_round_mm", "1", "a height dragged with the arrow is rounded to this (not while the no-snap key is held)"),
     ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),

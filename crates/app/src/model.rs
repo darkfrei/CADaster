@@ -53,6 +53,8 @@ pub struct Part {
     pub middle: [f64; 3],
     pub reach: f64,
     step: String,
+    /// the plane the body was built on: the STEP text is written as seen from this plane
+    pub base: Frame,
 }
 
 fn area(o: &Outline) -> f64 {
@@ -304,6 +306,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2]) -> Result<Part, St
         middle: frame.at(m[0], m[1], m[2]),
         reach,
         step: body.step(name),
+        base: *frame,
     })
 }
 

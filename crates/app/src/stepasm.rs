@@ -1,0 +1,178 @@
+// one STEP file for an assembly: every part once, every use of it with its place.
+// The kernel writes the file of one part; here those files are put together as text:
+// the numbers of each part file are shifted, and the assembly entities of STEP (a product
+// per assembly, NEXT_ASSEMBLY_USAGE_OCCURRENCE per use, a placement per use) are added.
+// An instance is a second use of the same part, so it stays an instance in the file.
+use crate::project::{apply, Kind, Project, Turn};
+
+struct Out {
+    lines: Vec<String>,
+    next: usize,
+    /// shared by all: application context, product context, definition context, units context
+    ctx: [usize; 4],
+    /// for every part row that is in the file: its product definition and its representation
+    parts: Vec<(usize, usize, usize)>,
+}
+
+// where a use of a part stands in its assembly: the place of the row, and for a body
+// also the plane it was built on (the part file is written as seen from that plane)
+fn pose(p: &Project, c: usize) -> (Turn, [f64; 3]) {
+    let (t, s) = (p.nodes[c].turn, p.nodes[c].shift);
+    let Kind::Part(d) = &p.nodes[p.owner(c)].kind else { return (t, s) };
+    let Some(f) = d.part.as_ref().map(|b| b.base) else { return (t, s) };
+    let plane: Turn = [0, 1, 2].map(|i| [f.u[i], f.v[i], f.n[i]]);
+    let o = apply(&t, f.o);
+    (crate::project::mul(&t, &plane), [o[0] + s[0], o[1] + s[1], o[2] + s[2]])
+}
+
+impl Out {
+    fn add(&mut self, text: String) -> usize {
+        self.next += 1;
+        self.lines.push(format!("#{}={text};", self.next));
+        self.next
+    }
+}
+
+// the number of the first line of a part file that starts with this entity name
+fn find(lines: &[(usize, &str)], name: &str) -> Option<usize> {
+    lines.iter().find(|(_, body)| body.trim_start().trim_start_matches('(').trim_start().starts_with(name)).map(|l| l.0)
+}
+
+fn quote(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii() && *c != '\'' && *c != '\\').collect()
+}
+
+// the lines of a part file with all numbers moved up; gives product definition and representation
+fn part(out: &mut Out, text: &str, name: &str) -> Result<(usize, usize), String> {
+    let data = text.split("DATA;").nth(1).and_then(|d| d.split("ENDSEC;").next()).ok_or("a part file has no DATA section")?;
+    let mut lines = vec![];
+    for l in data.lines().map(str::trim).filter(|l| l.starts_with('#')) {
+        let (n, body) = l[1..].split_once('=').ok_or("a line of a part file has no =")?;
+        lines.push((n.trim().parse::<usize>().map_err(|_| "a line of a part file has no number")?, body.trim_end_matches(';')));
+    }
+    let off = out.next;
+    let moved = |body: &str| {
+        let mut s = String::new();
+        let mut chars = body.chars().peekable();
+        let mut quoted = false;
+        while let Some(c) = chars.next() {
+            if c == '\'' {
+                quoted = !quoted;
+            }
+            s.push(c);
+            if c == '#' && !quoted {
+                let mut n = 0usize;
+                while let Some(d) = chars.peek().and_then(|d| d.to_digit(10)) {
+                    n = n * 10 + d as usize;
+                    chars.next();
+                }
+                s.push_str(&(n + off).to_string());
+            }
+        }
+        s
+    };
+    let need = |what: &str| find(&lines, what).ok_or(format!("a part file has no {what}"));
+    let (pd, rep, product) = (need("PRODUCT_DEFINITION(")?, need("ADVANCED_BREP_SHAPE_REPRESENTATION")?, need("PRODUCT(")?);
+    if out.ctx == [0; 4] {
+        out.ctx = [need("APPLICATION_CONTEXT")? + off, need("PRODUCT_CONTEXT")? + off, need("PRODUCT_DEFINITION_CONTEXT")? + off, need("GEOMETRIC_REPRESENTATION_CONTEXT")? + off];
+    }
+    let mut top = off;
+    for (n, body) in &lines {
+        let mut body = moved(body);
+        if *n == product {
+            // the part has the name it has in the tree now
+            let rest = body.splitn(5, '\'').nth(4).unwrap_or("").to_string();
+            body = format!("PRODUCT('{0}','{0}{rest}", quote(name));
+        }
+        out.lines.push(format!("#{}={body};", n + off));
+        top = top.max(n + off);
+    }
+    out.next = top;
+    Ok((pd + off, rep + off))
+}
+
+fn num(v: f64) -> String {
+    let s = format!("{v:?}");
+    if s.contains('.') || s.contains('e') || s.contains('E') { s.replace('e', "E") } else { format!("{s}.") }
+}
+
+fn placement(out: &mut Out, turn: &Turn, shift: [f64; 3]) -> usize {
+    let (x, z) = (apply(turn, [1.0, 0.0, 0.0]), apply(turn, [0.0, 0.0, 1.0]));
+    let o = out.add(format!("CARTESIAN_POINT('',({},{},{}))", num(shift[0]), num(shift[1]), num(shift[2])));
+    let dz = out.add(format!("DIRECTION('',({},{},{}))", num(z[0]), num(z[1]), num(z[2])));
+    let dx = out.add(format!("DIRECTION('',({},{},{}))", num(x[0]), num(x[1]), num(x[2])));
+    out.add(format!("AXIS2_PLACEMENT_3D('',#{o},#{dz},#{dx})"))
+}
+
+// an assembly (None: the whole project) with all that lies in it; gives its product
+// definition and representation, or None when nothing in it has a body
+fn assembly(out: &mut Out, p: &Project, node: Option<usize>, name: &str) -> Result<Option<(usize, usize)>, String> {
+    let mut uses = vec![];
+    for c in (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node) {
+        let made = match &p.nodes[c].kind {
+            Kind::Assembly => assembly(out, p, Some(c), &p.nodes[c].name)?,
+            Kind::Plane(_) => None,
+            Kind::Part(_) | Kind::Instance(_) => {
+                let src = p.owner(c);
+                match out.parts.iter().find(|x| x.0 == src) {
+                    Some(x) => Some((x.1, x.2)),
+                    None => match &p.nodes[src].kind {
+                        Kind::Part(d) => match &d.part {
+                            Some(body) => {
+                                let (pd, rep) = part(out, body.step(), &p.nodes[src].name)?;
+                                out.parts.push((src, pd, rep));
+                                Some((pd, rep))
+                            }
+                            None => None,
+                        },
+                        _ => None,
+                    },
+                }
+            }
+        };
+        if let Some(m) = made {
+            uses.push((c, m));
+        }
+    }
+    if uses.is_empty() {
+        return Ok(None);
+    }
+    let [_, pc, pdc, units] = out.ctx;
+    let name = quote(name);
+    let product = out.add(format!("PRODUCT('{name}','{name}','',(#{pc}))"));
+    out.add(format!("PRODUCT_RELATED_PRODUCT_CATEGORY('part','',(#{product}))"));
+    let formation = out.add(format!("PRODUCT_DEFINITION_FORMATION('','',#{product})"));
+    let pd = out.add(format!("PRODUCT_DEFINITION('design','',#{formation},#{pdc})"));
+    let shape = out.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{pd})"));
+    let home = placement(out, &crate::project::ID, [0.0; 3]);
+    let places: Vec<usize> = uses
+        .iter()
+        .map(|(c, _)| {
+            let (t, s) = pose(p, *c);
+            placement(out, &t, s)
+        })
+        .collect();
+    let items: Vec<String> = std::iter::once(home).chain(places.iter().copied()).map(|n| format!("#{n}")).collect();
+    let rep = out.add(format!("SHAPE_REPRESENTATION('{name}',({}),#{units})", items.join(",")));
+    out.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{shape},#{rep})"));
+    for (n, ((c, (child_pd, child_rep)), place)) in uses.iter().zip(&places).enumerate() {
+        let used = quote(&p.nodes[*c].name);
+        let moved = out.add(format!("ITEM_DEFINED_TRANSFORMATION('','',#{home},#{place})"));
+        let tie = out.add(format!("( REPRESENTATION_RELATIONSHIP('','',#{child_rep},#{rep}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{moved}) SHAPE_REPRESENTATION_RELATIONSHIP() )"));
+        let usage = out.add(format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{}','{used}','',#{pd},#{child_pd},$)", n + 1));
+        let its = out.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{usage})"));
+        out.add(format!("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{tie},#{its})"));
+    }
+    Ok(Some((pd, rep)))
+}
+
+/// the STEP text of an assembly row, or of the whole project (None)
+pub fn write(p: &Project, node: Option<usize>, name: &str) -> Result<String, String> {
+    let mut out = Out { lines: vec![], next: 0, ctx: [0; 4], parts: vec![] };
+    assembly(&mut out, p, node, name)?.ok_or("nothing to save: no body here yet (Extrude first)")?;
+    let head = format!(
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('cadaster assembly'),'2;1');\nFILE_NAME('{}.step','2000-01-01T00:00:00',('cadaster'),(''),'cadaster','cadaster','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n",
+        quote(name)
+    );
+    Ok(format!("{head}{}\nENDSEC;\nEND-ISO-10303-21;\n", out.lines.join("\n")))
+}

@@ -229,7 +229,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.11 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.12 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -419,22 +419,46 @@ impl App {
         let (w, h) = self.size;
         let colors = [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")];
         let a = self.view.at(&mid, w, h);
-        for k in 0..3 {
-            let mut tip = mid;
-            tip[k] += len;
-            let b = self.view.at(&tip, w, h);
-            c.line(a, b, colors[k], None, true);
-            c.line([a[0] + 1.0, a[1] + 1.0, a[2]], [b[0] + 1.0, b[1] + 1.0, b[2]], colors[k], None, true);
+        for k in 0..6 {
+            let b = self.view.at(&App::handle(mid, len, k), w, h);
             let on = self.move_axis == Some(k);
             let r = if on { 8.0 } else { 6.0 };
-            c.rect(b[0] - r, b[1] - r, 2.0 * r, 2.0 * r, colors[k]);
-            let mut label = String::from(["X", "Y", "Z"][k]);
+            let color = colors[k % 3];
+            let mut label = String::from(["X", "Y", "Z", "turn X", "turn Y", "turn Z"][k]);
+            let unit = if k < 3 { "mm" } else { "deg" };
             if on && !self.typed.is_empty() {
-                label = format!("{label} {}_ mm", self.typed);
+                label = format!("{label} {}_ {unit}", self.typed);
             } else if on && self.move_done != 0.0 {
-                label = format!("{label} {} mm", short(self.move_done));
+                label = format!("{label} {} {unit}", short(self.move_done));
             }
-            c.text(b[0] as isize + 12, b[1] as isize - 8, &label, colors[k]);
+            if k < 3 {
+                c.line(a, b, color, None, true);
+                c.line([a[0] + 1.0, a[1] + 1.0, a[2]], [b[0] + 1.0, b[1] + 1.0, b[2]], color, None, true);
+                c.rect(b[0] - r, b[1] - r, 2.0 * r, 2.0 * r, color);
+                c.text(b[0] as isize + 12, b[1] as isize - 8, &label, color);
+            } else {
+                // a quarter circle around the axis from one neighbour axis to the other, and
+                // the ball in its middle
+                let axis = k - 3;
+                let (p, q) = ((axis + 1) % 3, (axis + 2) % 3);
+                let arc: Vec<[f64; 3]> = (0..=12)
+                    .map(|i| {
+                        let t = i as f64 / 12.0 * std::f64::consts::FRAC_PI_2;
+                        let mut at = mid;
+                        at[p] += len * 0.78 * t.cos();
+                        at[q] += len * 0.78 * t.sin();
+                        self.view.at(&at, w, h)
+                    })
+                    .collect();
+                for s in arc.windows(2) {
+                    c.line(s[0], s[1], color, None, true);
+                }
+                c.rect(b[0] - r, b[1] - r, 2.0 * r, 2.0 * r, self.col("panel"));
+                c.rect(b[0] - r + 2.0, b[1] - r + 2.0, 2.0 * r - 4.0, 2.0 * r - 4.0, color);
+                if on {
+                    c.text(b[0] as isize + 12, b[1] as isize - 8, &label, color);
+                }
+            }
         }
     }
 

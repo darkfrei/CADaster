@@ -1,6 +1,6 @@
 # three screw shapes: a twisted hexagon with a hole (the blank of a helical gear),
 # the ridge of an M20 x 2.5 thread, and a spring of square wire
-rename "Part 1" Twisted hexagon
+rename "Part.1" Twisted hexagon
 ngon 0 0 6 30 0
 circle 0 0 5
 extrude 23 twist 35

@@ -197,6 +197,9 @@ pub struct Doc {
     /// made by pulling a free sketch (direct modeling): a plain body, its inner sketch is
     /// not listed in the tree
     pub direct: bool,
+    /// a sketch on its own (direct modeling): it holds only its lines and never becomes a
+    /// body; pulling it makes new parts
+    pub free: bool,
     /// the thread form for printing: the angle between the flanks in degrees (60 metric)
     pub thread_angle: f64,
     /// what the part is for the mesh with the real thread (STL), when it is a fastener
@@ -402,7 +405,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, thread_angle: 60.0, print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, before_preview: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, free: false, thread_angle: 60.0, print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, before_preview: None }
     }
 
     fn step(&self) -> &Step {
@@ -1025,7 +1028,7 @@ impl Doc {
             }
             let first = &self.steps[0];
             let mut fresh = Doc::new(&self.name, first.frame, &first.plane);
-            (fresh.quality, fresh.default_height) = (self.quality, self.default_height);
+            (fresh.quality, fresh.default_height, fresh.free, fresh.direct) = (self.quality, self.default_height, self.free, self.direct);
             *self = fresh;
             for c in h {
                 self.run(&c)?;

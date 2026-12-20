@@ -3,7 +3,7 @@
 clear
 chain 0 0 30 0 30 20 60 20 60 0
 sheet 3 3 0.325 length 40
-rename "Part 1" Hat profile
+rename "Part.1" Hat profile
 flat "Hat profile"
 key h
 key x

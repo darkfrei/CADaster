@@ -6,7 +6,7 @@ clear
 rect 0 0 80 50
 mark 15 25 A
 extrude 8
-rename "Part 1" Lower plate
+rename "Part.1" Lower plate
 part Cover
 rect 0 0 60 50
 mark 45 25 B

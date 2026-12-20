@@ -108,6 +108,8 @@ pub struct App {
     pub(crate) typed: String,
     pub note: String,
     pub(crate) mouse: (f64, f64),
+    /// where the middle button went down, until it is let go
+    middle: Option<(f64, f64)>,
     pub(crate) drag: Drag,
     /// where the left button went down in the drawing area, and has it moved far since
     click: Option<(f64, f64)>,
@@ -215,6 +217,7 @@ impl App {
             grab: None,
             menu: None,
             naming: None,
+            middle: None,
             picked: None,
             section: false,
             hover_sel: Sel::None,
@@ -1249,6 +1252,13 @@ impl App {
 
     /// a button went up (left, middle or right)
     pub fn release(&mut self, button: &str) {
+        if let (Some(m), "middle") = (self.middle.take(), button) {
+            if (m.0 - self.mouse.0).hypot(m.1 - self.mouse.1) < 4.0 {
+                self.drag = Drag::None;
+                self.key('\n');
+                return;
+            }
+        }
         if self.popup.as_ref().is_some_and(|p| p.drag != 0) {
             if let Some(p) = &mut self.popup {
                 p.drag = 0;
@@ -1428,11 +1438,8 @@ impl App {
             out.push((depth, i, None));
             // a part made by pulling a free sketch is a plain body: its inner sketch is
             // not shown (direct modeling); every other part lists its sketches
-            if let Kind::Part(d) = &self.project.nodes[i].kind {
-                if !d.direct {
-                    (0..d.sketches().0.len()).for_each(|k| out.push((depth + 1, i, Some(k))));
-                }
-            }
+            // the tree lists sketches on their own, parts and assemblies; the sketches a
+            // part was made of are kept inside the part and are not rows of the tree
         }
         out
     }
@@ -2067,11 +2074,17 @@ impl App {
     /// a button went down (left, middle or right)
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
         self.mouse = (sx, sy);
-        self.naming = None;
+        // the middle button pressed and let go on one spot confirms what is open (like
+        // Enter); held and moved it turns the view as before
+        self.middle = (button == "middle").then_some((sx, sy));
+        let (naming, asking) = (self.naming.take(), self.asking.take());
+        if button == "middle" && (naming.is_some() || asking.is_some()) {
+            (self.naming, self.asking) = (naming, asking);
+            return;
+        }
         self.click = Some((sx, sy));
         self.far = false;
         let panel = self.in_panel(sx, sy);
-        self.asking = None;
         if let Some(mut p) = self.popup.take() {
             let (row_h, all) = (self.row_h(), p.rows.min(p.items.len()) as f64 * self.row_h());
             // the two corners: the top left one moves the list, the bottom right one sizes it
@@ -2157,6 +2170,20 @@ impl App {
                         None => {
                             self.run(&format!("{} {name}", if self.project.nodes[node].shown { "hide" } else { "show" }));
                         }
+                    }
+                    self.click = None;
+                    return;
+                }
+                let lone = matches!(&self.project.nodes[node].kind, Kind::Part(d) if d.part.is_none());
+                if lone && sketch.is_none() && sx >= self.tree_w() - 26.0 {
+                    // section by this sketch: it becomes the open one
+                    let open = node == self.project.part;
+                    if open && self.section {
+                        self.section = false;
+                        self.note = String::from("section off");
+                    } else if self.run(&format!("pick {name}")) {
+                        self.section = true;
+                        self.note = format!("section by {}: the bodies are shown cut open by its plane (only the picture)", self.doc().name);
                     }
                     self.click = None;
                     return;

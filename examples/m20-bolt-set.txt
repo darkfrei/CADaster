@@ -18,7 +18,7 @@ chamfer 45
 # the thread is a tag on the shank (sketch 2, its circle 0): M20 x 2.5, 46 long
 edit 2
 thread 0 20 2.5 46
-rename "Part 1" Bolt M20x60
+rename "Part.1" Bolt M20x60
 assembly M20 set
 move "Bolt M20x60" "M20 set"
 plane 0 0 12.5 1 0 0 0 1 0 0 0 1 Under head

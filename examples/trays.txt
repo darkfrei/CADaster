@@ -4,7 +4,7 @@
 # Neighbouring walls meet at the corners, also on the rounded bend.
 clear
 tray 200 120 4 10 0.4 90 50
-rename "Part 1" Tray 90
+rename "Part.1" Tray 90
 part Tray 80
 tray 200 120 4 10 0.4 80 50
 place 260 0 0 "Tray 80"

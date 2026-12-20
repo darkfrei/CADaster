@@ -308,7 +308,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.24 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.25 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -412,25 +412,29 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
                 continue;
             }
-            let mut name = node.name.clone();
+            // the name and the numbers of a row are two things: the numbers are drawn dim
+            // after the name, and typing a new name does not touch them
+            let (mut name, nums) = self.project.split(i);
+            let mut numbers: String = nums.iter().map(|n| format!(".{n}")).collect();
             let naming = self.naming.as_ref().filter(|(who, _)| *who == i);
             if let Some((_, typed)) = naming {
                 name = format!("{typed}_");
+                numbers.clear();
             }
             let active = i == self.project.part;
             let (mut text, mut color) = match &node.kind {
-                Kind::Assembly => (format!("[A] {name}{}", if self.project.home == Some(i) { "  <- new" } else { "" }), words),
+                Kind::Assembly => (format!("[A] {name}{numbers}{}", if self.project.home == Some(i) { "  <- new" } else { "" }), words),
                 Kind::Part(d) => {
                     part += 1;
                     let tail = if active { "  active" } else { "" };
                     // a part without a body is a sketch on its own
-                    (format!("{} {name}{tail}", if d.part.is_none() { "[S]" } else { "[P]" }), words)
+                    (format!("{} {name}{numbers}{tail}", if d.part.is_none() { "[S]" } else { "[P]" }), words)
                 }
                 Kind::Instance(s) => {
                     part += 1;
-                    (format!("[I] {name} -> {}", self.project.nodes[*s].name), words)
+                    (format!("[I] {name}{numbers} -> {}", self.project.nodes[*s].name), words)
                 }
-                Kind::Plane(_) => (format!("[=] {name}{}", if self.project.plane == i { "  <- sketch" } else { "" }), self.col("text_dim")),
+                Kind::Plane(_) => (format!("[=] {name}{numbers}{}", if self.project.plane == i { "  <- sketch" } else { "" }), self.col("text_dim")),
             };
             if !self.project.visible(i) {
                 color = self.col("text_hidden");
@@ -456,10 +460,20 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             if seen {
                 self.eye(c, 10.0, y + row_h / 2.0 - 1.0, self.project.visible(i));
             }
+            if seen && matches!(&node.kind, Kind::Part(d) if d.part.is_none()) {
+                // a sketch has a section switch at the right edge
+                let lit = active && self.section;
+                c.rect(tree - 24.0, y + 1.0, 18.0, row_h - 4.0, if lit { hi } else { self.col("button") });
+                icons::draw_small(c, "section", tree - 23.0, y + 1.0, if lit { 0xffffff } else { self.col("icon") });
+            }
             put(c, x, y, &text, if grabbed { self.col("preview") } else { color });
             if active {
                 // the active part is bold
                 put(c, x + 1, y, &text, color);
+            }
+            if !numbers.is_empty() && !grabbed && self.project.visible(i) {
+                let at = x + ((4 + name.chars().count()) * CHAR_W) as isize;
+                put(c, at, y, &numbers, self.col("text_dim"));
             }
         }
         if let Some((node, _, true)) = self.grab {
@@ -537,6 +551,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         };
         let what = match sketch {
             true => format!("sketch on {}, free moves: {}", self.doc().plane(), self.doc().freedom()),
+            false if self.doc().free => format!("sketch on {}", self.doc().plane()),
             false => format!("height {} mm", short(self.doc().height())),
         };
         c.text(left, top, &format!("active: {} ({what})  |  selected: {chosen}", self.doc().name), words);

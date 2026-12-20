@@ -3,7 +3,7 @@
 clear
 rect -40 -25 40 25
 extrude 8
-rename "Part 1" Lower plate
+rename "Part.1" Lower plate
 part Upper plate
 rect -40 -25 40 25
 extrude 6

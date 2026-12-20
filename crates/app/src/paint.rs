@@ -68,6 +68,7 @@ impl App {
                 ("Model", "Chamfer", "chamfer", 'u', false, "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)"),
                 ("Model", "3D mode", "cube", '\t', false, "leave the sketch"),
                 ("View", "Look at", "front", 'f', false, "look straight at the sketch plane"),
+                ("View", "Section", "section", '!', self.section, "show the bodies cut open by the plane of this sketch (only the picture; the bodies stay whole)"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
                 ("Edit", "Clear", "clear", 'n', false, "empty the sketch of the active part"),
             ],
@@ -80,6 +81,7 @@ impl App {
                 ("Model", "Chamfer", "chamfer", 'u', self.pull.is_some_and(|p| p.how == How::Chamfer), "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)"),
                 ("Model", "Move", "move", 'i', t(Tool::Move), "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm"),
                 ("Inspect", "Measure", "measure", 'm', t(Tool::Measure), "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face"),
+                ("Inspect", "Section", "section", '!', self.section, "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
                 ("File", "Save STEP", "save", 's', false, "write the selected part (or the active one) as a STEP file next to the program"),
                 ("File", "New project", "clear", 'k', false, "an empty project; the project is kept in project.cadaster all the time, the old one goes to project-old.cadaster"),
@@ -89,6 +91,7 @@ impl App {
                 ("Look", "At sketch", "front", 'f', false, "look straight at the sketch plane of the active part"),
                 ("Look", "Corner", "cube", 'h', false, "the view from the front, the right and above"),
                 ("Look", "Fit", "rect", 'x', false, "show the whole active part"),
+                ("Look", "Section", "section", '!', self.section, "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)"),
             ],
         };
         list.retain(|r| crate::model::CONES || (r.2 != "revolve" && r.2 != "chamfer"));
@@ -234,7 +237,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.17 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.18 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -648,7 +651,27 @@ impl App {
             let mut marked = vec![];
             marked.extend(self.face.filter(|f| f.0 == i).map(|f| (p.face_of[f.1], self.col("highlight"))));
             marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
-            c.part(p, &self.view, shade(self.set.part_color(n - 1), dark), edge, &marked);
+            match self.section {
+                true => {
+                    // cut open by the plane of the open sketch; the cut is drawn as lines
+                    let (o, towards) = self.section_plane();
+                    let (cut, lines) = p.cut_by(o, towards);
+                    c.part(&cut, &self.view, shade(self.set.part_color(n - 1), dark), edge, &marked);
+                    for l in lines {
+                        c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), true);
+                    }
+                }
+                false => {
+                    c.part(p, &self.view, shade(self.set.part_color(n - 1), dark), edge, &marked);
+                    // in a sketch the outline its plane cuts out of the body is a guide
+                    if sketch {
+                        let f = self.sketch_frame();
+                        for l in p.cut_by(f.o, f.n).1 {
+                            c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), false);
+                        }
+                    }
+                }
+            }
             // thread tags: a thin helix with the pitch of the thread on the cylinder or in the hole
             if let Kind::Part(d) = &self.project.nodes[self.project.owner(i)].kind {
                 let (turn, shift) = self.project.pose_of(i);

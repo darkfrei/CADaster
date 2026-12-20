@@ -540,6 +540,119 @@ impl Part {
         Some(Frame { o: [sum[0] / count, sum[1] / count, sum[2] / count], u, v: cross2(n, u), n })
     }
 
+    /// the picture of the body cut by a plane: the part of the mesh on the side the normal
+    /// does NOT point to, and the lines where the plane cuts the faces. Only the picture:
+    /// the body itself stays whole.
+    pub fn cut_by(&self, o: [f64; 3], n: [f64; 3]) -> (Part, Vec<[[f64; 3]; 2]>) {
+        let far = |p: [f64; 3]| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1] + (p[2] - o[2]) * n[2];
+        let d: Vec<f64> = self.points.iter().map(|p| far(*p)).collect();
+        let mut out = self.clone();
+        (out.triangles, out.normals, out.face_of, out.edges) = (vec![], vec![], vec![], vec![]);
+        let mut lines = vec![];
+        let eps = 1e-9;
+        // a new point where the side a-b goes through the plane
+        let cross = |points: &mut Vec<[f64; 3]>, a: u32, b: u32| -> (u32, f64) {
+            let (da, db) = (d[a as usize], d[b as usize]);
+            let t = da / (da - db);
+            let (p, q) = (self.points[a as usize], self.points[b as usize]);
+            points.push([0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t));
+            (points.len() as u32 - 1, t)
+        };
+        for ((tri, normals), face) in self.triangles.iter().zip(&self.normals).zip(&self.face_of) {
+            let inside = tri.map(|i| d[i as usize] <= eps);
+            match inside.iter().filter(|x| **x).count() {
+                3 => {
+                    out.triangles.push(*tri);
+                    out.normals.push(*normals);
+                    out.face_of.push(*face);
+                }
+                0 => {}
+                _ => {
+                    // the corners of the piece that stays, in order, with their normals
+                    let mut keep: Vec<(u32, [f32; 3])> = vec![];
+                    let mut ends = vec![];
+                    for k in 0..3 {
+                        let (a, b) = (tri[k], tri[(k + 1) % 3]);
+                        if inside[k] {
+                            keep.push((a, normals[k]));
+                        }
+                        if inside[k] != inside[(k + 1) % 3] {
+                            let (i, t) = cross(&mut out.points, a, b);
+                            let (na, nb) = (normals[k], normals[(k + 1) % 3]);
+                            keep.push((i, [0, 1, 2].map(|j| na[j] + (nb[j] - na[j]) * t as f32)));
+                            ends.push(out.points[i as usize]);
+                        }
+                    }
+                    for k in 1..keep.len().saturating_sub(1) {
+                        out.triangles.push([keep[0].0, keep[k].0, keep[k + 1].0]);
+                        out.normals.push([keep[0].1, keep[k].1, keep[k + 1].1]);
+                        out.face_of.push(*face);
+                    }
+                    if let [a, b] = ends[..] {
+                        lines.push([a, b]);
+                    }
+                }
+            }
+        }
+        // the edges: the pieces that stay
+        for e in &self.edges {
+            let mut piece: Vec<u32> = vec![];
+            for s in e.windows(2) {
+                let (a, b) = (s[0], s[1]);
+                let (ia, ib) = (d[a as usize] <= eps, d[b as usize] <= eps);
+                if ia && piece.is_empty() {
+                    piece.push(a);
+                }
+                match (ia, ib) {
+                    (true, true) => piece.push(b),
+                    (true, false) => {
+                        piece.push(cross(&mut out.points, a, b).0);
+                        out.edges.push(std::mem::take(&mut piece));
+                    }
+                    (false, true) => {
+                        piece.push(cross(&mut out.points, a, b).0);
+                        piece.push(b);
+                    }
+                    (false, false) => {}
+                }
+            }
+            if piece.len() > 1 {
+                out.edges.push(piece);
+            }
+        }
+        (out, lines)
+    }
+
+    /// the points where the true edges of the body go through a plane, and the ends of the
+    /// edges that lie in it: what a sketch on that plane can snap to
+    pub fn crossings(&self, o: [f64; 3], n: [f64; 3]) -> Vec<[f64; 3]> {
+        let far = |p: [f64; 3]| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1] + (p[2] - o[2]) * n[2];
+        let mut out: Vec<[f64; 3]> = vec![];
+        let mut add = |p: [f64; 3]| {
+            if !out.iter().any(|q| (0..3).all(|k| (q[k] - p[k]).abs() < 1e-6)) {
+                out.push(p);
+            }
+        };
+        for e in &self.edges {
+            let (Some(first), Some(last)) = (e.first(), e.last()) else { continue };
+            for end in [first, last] {
+                let p = self.points[*end as usize];
+                if far(p).abs() < 1e-7 {
+                    add(p);
+                }
+            }
+            for s in e.windows(2) {
+                let (p, q) = (self.points[s[0] as usize], self.points[s[1] as usize]);
+                let (dp, dq) = (far(p), far(q));
+                if (dp < -1e-7 && dq > 1e-7) || (dp > 1e-7 && dq < -1e-7) {
+                    let t = dp / (dp - dq);
+                    add([0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t));
+                }
+            }
+        }
+        out
+    }
+
     /// the middle of the flat face of this triangle (center of its area) and the radius of
     /// the largest circle around it that stays inside the outer edge of the face
     pub fn face_round(&self, triangle: usize) -> Option<([f64; 3], f64)> {

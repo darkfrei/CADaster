@@ -1,7 +1,25 @@
-CADaster 0.0.17   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.18   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.18: section
+  Section (F3; ribbon: Inspect in 3D, View in the sketch): the bodies are
+          shown cut open by the plane of the open sketch; the half towards
+          you is taken away, the cut is drawn as yellow lines. Only the
+          picture is cut, the bodies stay whole. The cut is open (you look
+          into the body), it is not filled yet.
+  In every sketch the outline that its plane cuts out of the bodies is drawn
+          as thin yellow lines, and the mouse snaps to the points where the
+          edges of the bodies go through the plane.
+  Right click a cylinder or hole: "Section and sketch through the axis":
+          a plane through the axis, turned towards you; the section goes on
+          and a new part is sketched on it. The axis is the vertical line
+          through the origin of that sketch, so Revolve (T) turns the outline
+          you draw around the axis of the cylinder.
+  Not there yet: cutting a revolved outline OUT of an existing body (the
+          chamfer by revolving), and turning the lines of the cut into lines
+          of the sketch.
 
 New in 0.0.17
   Names instead of row numbers. Every row of the tree has a name that is used

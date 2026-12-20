@@ -438,6 +438,12 @@ impl Doc {
         self.round(sketch.checked_sub(1)?, circle).map(|r| (r.3, r.4))
     }
 
+    /// the axis of the cylinder or hole of a circle (sketch from 1): a point of it and its
+    /// direction, in the coordinates of the part
+    pub fn axis_of(&self, sketch: usize, circle: usize) -> Option<([f64; 3], [f64; 3])> {
+        self.round(sketch.checked_sub(1)?, circle).map(|r| (r.0, r.1))
+    }
+
     /// all thread tags of the part
     pub fn threads(&self) -> Vec<ThreadTag> {
         let mut out = vec![];

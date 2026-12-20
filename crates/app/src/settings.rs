@@ -94,6 +94,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.hover_face", "#4f7fb8", "the face and the edge under the mouse"),
     ("colors.hover_edge", "#ffe066", ""),
     ("colors.measure", "#ff66cc", ""),
+    ("colors.section", "#ffd24a", "the lines where the plane of the sketch cuts a body"),
     ("colors.axis_x", "#ff5555", ""),
     ("colors.axis_y", "#55dd55", ""),
     ("colors.axis_z", "#6699ff", ""),
@@ -130,13 +131,14 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.sketch_on_face", "O", "a new part sketched on the selected flat face"),
     ("keys.view_front", "F", "look straight at the sketch plane of the active part"),
     ("keys.view_corner", "H", ""),
+    ("keys.section", "F3", "show the bodies cut open by the plane of the open sketch"),
     ("keys.view_fit", "Home", "show the whole active part"),
 ];
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
     ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("chamfer", 'u'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
-    ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'),
+    ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'), ("section", '!'),
 ];
 
 pub struct Settings {

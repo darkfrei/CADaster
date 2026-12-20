@@ -117,6 +117,8 @@ pub struct App {
     /// the selected node (clicked in the tree or in the picture); not the same as the
     /// active part, which is the one that is being edited
     pub(crate) picked: Option<usize>,
+    /// the bodies are shown cut open by the plane of the open sketch
+    pub(crate) section: bool,
     /// the line or circle of the open sketch under the mouse
     pub(crate) hover_sel: Sel,
     /// all rows that are selected (Ctrl+click adds one); picked is the last of them
@@ -181,6 +183,7 @@ impl App {
             menu: None,
             naming: None,
             picked: None,
+            section: false,
             hover_sel: Sel::None,
             picks: vec![],
             move_axis: None,
@@ -370,6 +373,10 @@ impl App {
         if let Some(p) = self.doc().points().iter().find(|p| near(p)) {
             return Some(*p);
         }
+        // the corners of the bodies where the sketch plane cuts them
+        if let Some(p) = self.body_points().iter().find(|p| near(p)) {
+            return Some(*p);
+        }
         let s = self.step();
         let raw = self.on_sketch(sx, sy)?;
         if let Some(p) = self.on_helpers(raw, reach) {
@@ -553,6 +560,68 @@ impl App {
             let said = self.note.clone();
             self.run(&format!("edit {open}"));
             self.note = said;
+        }
+    }
+
+    /// the plane that cuts the picture when the section is on: the plane of the open sketch,
+    /// with the normal turned to the one who looks (that side is taken away)
+    pub(crate) fn section_plane(&self) -> ([f64; 3], [f64; 3]) {
+        let f = self.sketch_frame();
+        let eye = self.view.turn[2];
+        let side = if f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] < 0.0 { -1.0 } else { 1.0 };
+        (f.o, f.n.map(|x| x * side))
+    }
+
+    /// what a sketch can snap to on the bodies: where their edges go through the plane of
+    /// the open sketch, as points of that sketch
+    pub(crate) fn body_points(&self) -> Vec<[f64; 2]> {
+        let f = self.sketch_frame();
+        let mut out = vec![];
+        for i in 0..self.project.nodes.len() {
+            let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
+            for q in p.crossings(f.o, f.n) {
+                let d = [0, 1, 2].map(|k| q[k] - f.o[k]);
+                out.push([d[0] * f.u[0] + d[1] * f.u[1] + d[2] * f.u[2], d[0] * f.v[0] + d[1] * f.v[1] + d[2] * f.v[2]]);
+            }
+        }
+        out
+    }
+
+    // a plane through the axis of the round face that is selected, turned to the one who
+    // looks; the picture is cut open there and a new part is sketched on it. Its sketch has
+    // the axis as its vertical line through the origin, so Revolve turns around that axis.
+    fn section_on_axis(&mut self) {
+        let Some((node, tri)) = self.face else { return };
+        let axis = self.thread_at(node, tri).and_then(|((sketch, circle), _)| match &self.project.nodes[self.project.owner(node)].kind {
+            Kind::Part(d) => d.axis_of(sketch, circle),
+            _ => None,
+        });
+        let Some((o, a)) = axis else {
+            self.note = String::from("! a plane through the axis needs a cylinder or hole made by a circle of a sketch");
+            return;
+        };
+        // into space, then the normal: towards the eye, square to the axis
+        let (t, s) = self.project.pose_of(node);
+        let (o, a) = (project::apply(&t, o).map(|x| x), project::apply(&t, a));
+        let o = [o[0] + s[0], o[1] + s[1], o[2] + s[2]];
+        let eye = self.view.turn[2];
+        let k = eye[0] * a[0] + eye[1] * a[1] + eye[2] * a[2];
+        let mut n = [0, 1, 2].map(|i| eye[i] - a[i] * k);
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if l < 1e-6 {
+            self.note = String::from("! you look along the axis: turn the view a little first, the plane is turned towards you");
+            return;
+        }
+        n = n.map(|x| x / l);
+        let u = [a[1] * n[2] - a[2] * n[1], a[2] * n[0] - a[0] * n[2], a[0] * n[1] - a[1] * n[0]];
+        let nums: Vec<String> = [o, u, a, n].iter().flatten().map(|v| format!("{v}")).collect();
+        if self.run(&format!("plane {} Axis plane", nums.join(" "))) && self.run("part") {
+            self.forget();
+            self.section = true;
+            self.mode = Mode::Sketch;
+            self.tool(Tool::Line);
+            self.picked = Some(self.project.part);
+            self.note = String::from("section through the axis: the cut bodies show their outline; the mouse snaps to its corners. The axis is the vertical line through the origin: Revolve turns around it");
         }
     }
 
@@ -1035,6 +1104,9 @@ impl App {
                     Some((_, None)) => v.push(String::from("Thread tag (metric, from the library)")),
                     None => {}
                 }
+                if self.thread_at(node, tri).is_some() {
+                    v.push(String::from("Section and sketch through the axis"));
+                }
                 if self.part_of(node).is_some_and(|p| p.flat.is_some()) {
                     v.push(String::from("Flat pattern (a new part beside it)"));
                 }
@@ -1114,6 +1186,7 @@ impl App {
                 }
                 self.key('i');
             }
+            ("Section and sketch through the axis", _) => self.section_on_axis(),
             ("Thread tag (metric, from the library)", _) => self.thread_tag(true),
             ("Remove the thread tag", _) => self.thread_tag(false),
             ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "flat"),
@@ -1821,6 +1894,10 @@ impl App {
             'f' => {
                 let f = self.sketch_frame();
                 self.view.look_at(&f);
+            }
+            '!' => {
+                self.section = !self.section;
+                self.note = String::from(if self.section { "section on: the bodies are shown cut open by the plane of the open sketch (only the picture)" } else { "section off" });
             }
             'h' => self.corner(),
             'x' => self.fit(),

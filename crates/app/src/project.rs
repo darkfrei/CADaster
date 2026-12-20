@@ -9,6 +9,10 @@
 //   flat <row>   (the flat pattern of a bent sheet as a new part beside it)
 //   delete <row> (with all that lies in it) | undo (takes back the last command of the project)
 //   rename <row> <name> | move <row> <assembly row | root> | hide <row> | show <row>
+//   list   (the tree as text: every row with its name, kind, volume and sketches)
+// A row is given by its NAME, in double quotes when it has spaces: pick "Bolt M20x60".
+// Names are unique. A bare number is the number of the row in the tree, counted from 0:
+// short, but it changes when rows are deleted, so files and scripts should use names.
 // every other command goes to the part that is being worked on (doc.rs)
 use crate::doc::Doc;
 use crate::model::{Frame, Part, WORLD};
@@ -207,7 +211,60 @@ impl Project {
         }
     }
 
+    // a row from its name, or from its number in the tree
+    fn find(&self, word: &str) -> Result<usize, String> {
+        if let Some(i) = self.nodes.iter().position(|n| n.name == word) {
+            return Ok(i);
+        }
+        word.parse::<usize>().ok().filter(|i| *i < self.nodes.len()).ok_or(format!("there is no row named {word}"))
+    }
+
+    // a name that no row has yet: the wished one, or with a number after it
+    fn fresh(&self, wish: &str) -> String {
+        let wish: String = wish.chars().filter(|c| *c != '"').collect();
+        let wish = if wish.trim().is_empty() { String::from("Row") } else { wish.trim().to_string() };
+        let taken = |name: &str| self.nodes.iter().any(|n| n.name == name);
+        if !taken(&wish) {
+            return wish;
+        }
+        (2..).map(|k| format!("{wish} {k}")).find(|n| !taken(n)).unwrap_or(wish)
+    }
+
+    /// a row as a command names it: its name in quotes
+    pub fn name_of(&self, i: usize) -> String {
+        format!("\"{}\"", self.nodes[i].name)
+    }
+
+    // the tree as text, a line per row
+    fn list(&self) -> String {
+        let mut out = vec![];
+        for (depth, i) in self.rows() {
+            let n = &self.nodes[i];
+            let what = match &n.kind {
+                Kind::Assembly => String::from("assembly"),
+                Kind::Plane(_) => String::from("plane"),
+                Kind::Instance(s) => format!("instance of \"{}\"", self.nodes[*s].name),
+                Kind::Part(d) => {
+                    let body = d.part.as_ref().map_or(String::from("no body"), |p| format!("{:.3} mm3, {} faces", p.volume, p.faces));
+                    let sketches: Vec<String> = d.sketches().0.iter().enumerate().map(|(k, s)| format!("{} {s}", k + 1)).collect();
+                    format!("part, {body}; sketches: {}", sketches.join(" | "))
+                }
+            };
+            let marks = format!("{}{}", if i == self.part { ", active" } else { "" }, if n.shown { "" } else { ", hidden" });
+            out.push(format!("{}\"{}\": {what}{marks}", "  ".repeat(depth), n.name));
+        }
+        out.join("\n")
+    }
+
     fn row(&self, w: &[&str], at: usize) -> Result<usize, String> {
+        match w.get(at) {
+            Some(word) => self.find(word),
+            None => Err(String::from("the name of a row is missing")),
+        }
+    }
+
+    #[allow(dead_code)]
+    fn row_by_number(&self, w: &[&str], at: usize) -> Result<usize, String> {
         w.get(at).and_then(|s| s.parse::<usize>().ok()).filter(|i| *i < self.nodes.len()).ok_or(String::from("there is no such row"))
     }
 
@@ -314,15 +371,36 @@ impl Project {
     }
 
     fn apply(&mut self, cmd: &str) -> Result<String, String> {
-        let w: Vec<&str> = cmd.split_whitespace().collect();
-        let given = w.get(1..).filter(|r| !r.is_empty()).map(|r| r.join(" "));
+        // words; a text in double quotes is one word (the name of a row)
+        let mut words: Vec<String> = vec![];
+        let (mut word, mut quoted, mut any) = (String::new(), false, false);
+        for c in cmd.chars() {
+            match c {
+                '"' => (quoted, any) = (!quoted, true),
+                c if c.is_whitespace() && !quoted => {
+                    if any {
+                        words.push(std::mem::take(&mut word));
+                    }
+                    any = false;
+                }
+                c => {
+                    word.push(c);
+                    any = true;
+                }
+            }
+        }
+        if any {
+            words.push(word);
+        }
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        let given = w.get(1..).filter(|r| !r.is_empty()).map(|r| self.fresh(&r.join(" ")));
         let place = match self.home {
             Some(h) => format!("in {}", self.nodes[h].name),
             None => String::from("at the root"),
         };
         match w.first().copied() {
             Some("part") => {
-                let name = given.unwrap_or(format!("Part {}", self.count(true) + 1));
+                let name = given.unwrap_or_else(|| self.fresh(&format!("Part {}", self.count(true) + 1)));
                 let Kind::Plane(frame) = self.nodes[self.plane].kind else { return Err(String::from("the plane is gone")) };
                 let on = self.nodes[self.plane].name.clone();
                 let mut doc = Doc::new(&name, frame, &on);
@@ -337,13 +415,14 @@ impl Project {
                     return Err(String::from("plane needs 12 numbers: origin, U, V, N"));
                 }
                 let name = w.get(13..).filter(|r| !r.is_empty()).map_or(format!("Plane {}", self.nodes.iter().filter(|n| matches!(n.kind, Kind::Plane(_))).count() + 1), |r| r.join(" "));
+                let name = self.fresh(&name);
                 let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3], turn: ID });
                 self.plane = self.nodes.len() - 1;
                 Ok(format!("new plane {name} {place}; new parts are sketched on it"))
             }
             Some("assembly") => {
-                let name = given.unwrap_or(format!("Assembly {}", self.count(false) + 1));
+                let name = given.unwrap_or_else(|| self.fresh(&format!("Assembly {}", self.count(false) + 1)));
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID });
                 self.home = Some(self.nodes.len() - 1);
                 Ok(format!("new assembly {name} {place}; new parts go into it"))
@@ -353,7 +432,7 @@ impl Project {
                     self.home = None;
                     return Ok(String::from("new parts go to the root"));
                 }
-                let i = w.get(1).and_then(|s| s.parse::<usize>().ok()).filter(|i| *i < self.nodes.len()).ok_or("pick: there is no such row")?;
+                let i = self.row(&w, 1)?;
                 let name = self.nodes[i].name.clone();
                 match self.nodes[i].kind {
                     Kind::Part(_) => {
@@ -376,7 +455,10 @@ impl Project {
             }
             Some("rename") => {
                 let i = self.row(&w, 1)?;
-                let name = w.get(2..).filter(|r| !r.is_empty()).map(|r| r.join(" ")).ok_or("rename: the new name is missing")?;
+                let name: String = w.get(2..).filter(|r| !r.is_empty()).map(|r| r.join(" ")).ok_or("rename: the new name is missing")?.chars().filter(|c| *c != '"').collect();
+                if self.nodes.iter().enumerate().any(|(k, n)| k != i && n.name == name) {
+                    return Err(format!("there is a row named {name} already: every name is used once"));
+                }
                 if let Kind::Part(d) = &mut self.nodes[i].kind {
                     d.name = name.clone();
                 }
@@ -393,8 +475,8 @@ impl Project {
             }
             Some("place") => {
                 let d: Vec<f64> = w.iter().skip(1).take(3).filter_map(|s| s.parse().ok()).collect();
-                let rows: Vec<usize> = w.iter().skip(4).filter_map(|s| s.parse().ok()).filter(|i| *i < self.nodes.len()).collect();
-                if d.len() != 3 || rows.is_empty() || rows.len() != w.len().saturating_sub(4) || d.iter().any(|v| !v.is_finite()) {
+                let rows: Vec<usize> = w.iter().skip(4).map(|s| self.find(s)).collect::<Result<_, _>>()?;
+                if d.len() != 3 || rows.is_empty() || d.iter().any(|v| !v.is_finite()) {
                     return Err(String::from("place needs dx dy dz and then the rows to move"));
                 }
                 self.nudge(&rows, [d[0], d[1], d[2]]);
@@ -403,8 +485,8 @@ impl Project {
             Some("turn") => {
                 let axis = ["x", "y", "z"].iter().position(|a| w.get(1) == Some(a));
                 let v: Vec<f64> = w.iter().skip(2).take(4).filter_map(|s| s.parse().ok()).collect();
-                let rows: Vec<usize> = w.iter().skip(6).filter_map(|s| s.parse().ok()).filter(|i| *i < self.nodes.len()).collect();
-                let (Some(axis), true) = (axis, v.len() == 4 && !rows.is_empty() && rows.len() == w.len().saturating_sub(6) && v.iter().all(|x| x.is_finite())) else {
+                let rows: Vec<usize> = w.iter().skip(6).map(|s| self.find(s)).collect::<Result<_, _>>()?;
+                let (Some(axis), true) = (axis, v.len() == 4 && !rows.is_empty() && v.iter().all(|x| x.is_finite())) else {
                     return Err(String::from("turn needs x, y or z, the degrees, the point cx cy cz and then the rows"));
                 };
                 self.spin(&rows, axis, v[0], [v[1], v[2], v[3]]);
@@ -422,11 +504,11 @@ impl Project {
                 let (kind, name) = match linked {
                     true => {
                         let n = self.nodes.iter().filter(|n| matches!(n.kind, Kind::Instance(s) if s == src)).count() + 2;
-                        (Kind::Instance(src), format!("{base} ({n})"))
+                        (Kind::Instance(src), self.fresh(&format!("{base} ({n})")))
                     }
                     false => {
                         let mut copy = d.clone();
-                        copy.name = format!("{base} copy");
+                        copy.name = self.fresh(&format!("{base} copy"));
                         let name = copy.name.clone();
                         (Kind::Part(copy), name)
                     }
@@ -437,6 +519,7 @@ impl Project {
                     false => format!("{name} is a part of its own, it lies on {base} until it is moved"),
                 })
             }
+            Some("list") => Ok(self.list()),
             Some("flat") => {
                 let i = self.row(&w, 1)?;
                 let src = self.owner(i);
@@ -447,7 +530,7 @@ impl Project {
                 let Some(f) = flat else {
                     return Err(String::from("only a bent sheet made from an open chain of lines has a flat pattern for now"));
                 };
-                let name = format!("{} flat", self.nodes[src].name);
+                let name = self.fresh(&format!("{} flat", self.nodes[src].name));
                 // a part of its own on the world plane: a rectangle, the developed length by
                 // the pulled length, as thick as the sheet, with a helper line on every bend
                 let mut doc = Doc::new(&name, WORLD, "Plane XY");

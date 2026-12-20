@@ -1,22 +1,26 @@
-# a bolt M20 x 60 with two washers and a nut, with the 30 degree chamfers (no thread yet)
+# a bolt M20 x 60 with two washers and a nut, with the 30 degree chamfers and thread tags
 # sizes: head and nut 30 across flats, head 12.5 high, nut 18 high,
 # washers 37 outside, 21 inside, 3 thick
+# rows are named; sketches on faces say which sketch made the face ("on 1 top")
 clear
 ngon 0 0 6 30 30
 extrude 12.5
-sketch add 0 0 12.5 1 0 0 0 1 0 0 0 1
+sketch add on 1 top
 circle 0 0 10
 extrude 60 add
 # the chamfer of the head (its free face is the bottom one) and of the shank end
-sketch cut 0 0 0 1 0 0 0 -1 0 0 0 -1
+sketch cut on 1 bottom
 circle 0 0 14
 chamfer 30
-sketch cut 0 0 72.5 1 0 0 0 1 0 0 0 1
+sketch cut on 2 top
 circle 0 0 8.5
 chamfer 45
-rename 1 Bolt M20x60
+# the thread is a tag on the shank (sketch 2, its circle 0): M20 x 2.5, 46 long
+edit 2
+thread 0 20 2.5 46
+rename "Part 1" Bolt M20x60
 assembly M20 set
-move 1 2
+move "Bolt M20x60" "M20 set"
 plane 0 0 12.5 1 0 0 0 1 0 0 0 1 Under head
 part Washer 1
 circle 0 0 18.5
@@ -32,12 +36,14 @@ part Nut M20
 ngon 0 0 6 30 30
 circle 0 0 10
 extrude 18
-sketch cut 0 0 36.5 1 0 0 0 1 0 0 0 1
+sketch cut on 1 top
 circle 0 0 14
 chamfer 30
-sketch cut 0 0 18.5 1 0 0 0 -1 0 0 0 -1
+sketch cut on 1 bottom
 circle 0 0 14
 chamfer 30
-hide 0
+edit 1
+thread 0 20 2.5
+hide "Plane XY"
 key h
 key x

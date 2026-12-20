@@ -512,6 +512,50 @@ impl App {
         Frame { o: [o[0] + s[0], o[1] + s[1], o[2] + s[2]], u: project::apply(&t, f.u), v: project::apply(&t, f.v), n: project::apply(&t, f.n) }
     }
 
+    /// a point of the part of this row, given in space, as the part itself sees it
+    fn own_point(&self, node: usize, p: [f64; 3]) -> [f64; 3] {
+        let (t, s) = self.project.pose_of(node);
+        project::apply(&project::back(&t), [0, 1, 2].map(|k| p[k] - s[k]))
+    }
+
+    /// the thread tag on the round face of this triangle, when there is one; and in any
+    /// case the circle that made the face: sketch (from 1), circle
+    pub(crate) fn thread_at(&self, node: usize, tri: usize) -> Option<((usize, usize), Option<crate::doc::ThreadTag>)> {
+        let p = self.part_of(node)?;
+        let c = p.triangles.get(tri)?.map(|i| p.points[i as usize]);
+        let spot = self.own_point(node, [0, 1, 2].map(|k| (c[0][k] + c[1][k] + c[2][k]) / 3.0));
+        let Kind::Part(d) = &self.project.nodes[self.project.owner(node)].kind else { return None };
+        let made = d.round_made_by(spot)?;
+        Some((made, d.threads().into_iter().find(|t| (t.sketch, t.circle) == made)))
+    }
+
+    // puts a metric thread tag on the round face that is selected, or takes it off
+    fn thread_tag(&mut self, on: bool) {
+        let Some((node, tri)) = self.face else { return };
+        let Some(((sketch, circle), _)) = self.thread_at(node, tri) else {
+            self.note = String::from("! a thread tag needs a cylinder or hole made by a circle of a sketch");
+            return;
+        };
+        let owner = self.project.owner(node);
+        let Kind::Part(d) = &self.project.nodes[owner].kind else { return };
+        let (open, radius, inside) = (d.sketches().1 + 1, d.round_of(sketch, circle).map_or(0.0, |r| r.0), d.round_of(sketch, circle).is_some_and(|r| r.1));
+        let what = match (on, self.lib.thread_for(radius * 2.0, inside)) {
+            (false, _) => format!("thread {circle} off"),
+            (true, Some((dia, pitch))) => format!("thread {circle} {dia} {pitch}"),
+            (true, None) => {
+                self.note = format!("! no metric thread of the library fits a diameter of {} mm: add a row to library/thread-metric.lua", short(radius * 2.0));
+                return;
+            }
+        };
+        // the tag belongs to the sketch of the circle: open it, tag, open the one before again
+        let name = self.project.name_of(owner);
+        if self.run(&format!("pick {name}")) && self.run(&format!("edit {sketch}")) && self.run(&what) {
+            let said = self.note.clone();
+            self.run(&format!("edit {open}"));
+            self.note = said;
+        }
+    }
+
     /// the rows that are moved together: the selected ones without those that lie in a
     /// selected assembly (the assembly takes them along)
     pub(crate) fn movers(&self) -> Vec<usize> {
@@ -564,7 +608,7 @@ impl App {
     // moves the selected rows along an axis (0, 1, 2: mm) or turns them around one
     // (3, 4, 5: degrees, around the middle of the selected) and writes it down
     fn place(&mut self, k: usize, by: f64) {
-        let rows: Vec<String> = self.movers().iter().map(|i| i.to_string()).collect();
+        let rows: Vec<String> = self.movers().iter().map(|i| self.project.name_of(*i)).collect();
         let Some((mid, _)) = self.mover().filter(|_| !rows.is_empty() && by != 0.0) else { return };
         if k < 3 {
             let mut d = [0.0; 3];
@@ -594,7 +638,7 @@ impl App {
 
     // a copy or an instance of a row; it is selected and the move arrows come up
     fn duplicate(&mut self, node: usize, word: &str) {
-        if self.run(&format!("{word} {node}")) {
+        if self.run(&format!("{word} {}", self.project.name_of(node))) {
             let new = self.project.nodes.len() - 1;
             self.forget();
             (self.picked, self.picks) = (Some(new), vec![new]);
@@ -767,7 +811,11 @@ impl App {
         self.note = match self.face {
             Some((node, tri)) => {
                 let flat = self.face_frame(node, tri).is_some();
-                format!("selected: a {} face of {}{}", if flat { "flat" } else { "round" }, self.project.nodes[node].name, if flat { " (double click or right click: sketch on it)" } else { "" })
+                let thread = match self.thread_at(node, tri) {
+                    Some((_, Some(t))) => format!(": thread M{} x {}, {}, length {} mm (a tag: the body is smooth)", short(t.diameter), short(t.pitch), if t.inside { "inside" } else { "outside" }, short(t.length)),
+                    _ => String::new(),
+                };
+                format!("selected: a {} face of {}{}{thread}", if flat { "flat" } else { "round" }, self.project.nodes[node].name, if flat { " (double click or right click: sketch on it)" } else { "" })
             }
             None => String::from("nothing selected"),
         };
@@ -809,8 +857,8 @@ impl App {
         if let Some((node, _, dragged)) = grab {
             if dragged {
                 match self.tree_row(self.mouse.1).filter(|_| self.mouse.0 < self.tree_w()) {
-                    Some(None) => self.run(&format!("move {node} root")),
-                    Some(Some(to)) if to != node => self.run(&format!("move {node} {to}")),
+                    Some(None) => self.run(&format!("move {} root", self.project.name_of(node))),
+                    Some(Some(to)) if to != node => self.run(&format!("move {} {}", self.project.name_of(node), self.project.name_of(to))),
                     _ => false,
                 };
             }
@@ -982,6 +1030,11 @@ impl App {
                     v.extend(own(&["Add material here (sketch)", "Cut material here (sketch)", "Round chamfer on this face (cone)", "New part on this face (sketch)", "New plane on this face"]));
                     v.retain(|s| crate::model::CONES || !s.starts_with("Round chamfer"));
                 }
+                match self.thread_at(node, tri) {
+                    Some((_, Some(_))) => v.push(String::from("Remove the thread tag")),
+                    Some((_, None)) => v.push(String::from("Thread tag (metric, from the library)")),
+                    None => {}
+                }
                 if self.part_of(node).is_some_and(|p| p.flat.is_some()) {
                     v.push(String::from("Flat pattern (a new part beside it)"));
                 }
@@ -1013,7 +1066,7 @@ impl App {
             self.pull_end(false);
         }
         let node = self.project.owner(node);
-        if !self.run(&format!("pick {node}")) || number.is_some_and(|n| !self.run(&format!("edit {n}"))) {
+        if !self.run(&format!("pick {}", self.project.name_of(node))) || number.is_some_and(|n| !self.run(&format!("edit {n}"))) {
             return;
         }
         self.forget();
@@ -1029,7 +1082,7 @@ impl App {
             On::Root => None,
             On::Node(n) | On::Face(n, _) => Some(n),
         };
-        let pick = node.map_or(String::from("pick root"), |n| format!("pick {n}"));
+        let pick = node.map_or(String::from("pick root"), |n| format!("pick {}", self.project.name_of(n)));
         self.record(&format!("  menu: {what}"));
         if let (Some(rest), Some(n)) = (what.strip_prefix("Edit sketch "), node) {
             let number = rest.split_whitespace().next().and_then(|s| s.parse().ok());
@@ -1061,15 +1114,17 @@ impl App {
                 }
                 self.key('i');
             }
+            ("Thread tag (metric, from the library)", _) => self.thread_tag(true),
+            ("Remove the thread tag", _) => self.thread_tag(false),
             ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "flat"),
             ("Copy (a part of its own)", Some(n)) => self.duplicate(n, "copy"),
             ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance"),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {
-                self.run(&format!("hide {n}"));
+                self.run(&format!("hide {}", self.project.name_of(n)));
             }
             ("Show", Some(n)) => {
-                self.run(&format!("show {n}"));
+                self.run(&format!("show {}", self.project.name_of(n)));
             }
             ("Save STEP" | "Save STEP of this part", Some(n)) => self.save(n),
             _ => {}
@@ -1089,7 +1144,7 @@ impl App {
         if self.pull.is_some() {
             self.pull_end(false);
         }
-        if self.run(&format!("delete {node}")) {
+        if self.run(&format!("delete {}", self.project.name_of(node))) {
             self.forget();
         }
     }
@@ -1339,11 +1394,14 @@ impl App {
             self.note = String::from("! click a flat face of a body first");
             return;
         };
-        let d = [0, 1, 2].map(|i| mid[i] - f.o[i]);
-        let at = |a: [f64; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
         let dia = ((r * 2.0 * self.set.n("model.chamfer_circle_part") / 0.5).round() * 0.5).max(0.5);
+        let _ = f;
         self.step_on_face(Op::Cut);
-        if self.mode == Mode::Sketch && self.run(&format!("circle {} {} {}", at(f.u), at(f.v), dia / 2.0)) {
+        // the middle of the face in the sketch that was just made on it
+        let g = self.sketch_frame();
+        let d = [0, 1, 2].map(|i| mid[i] - g.o[i]);
+        let at = |a: [f64; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
+        if self.mode == Mode::Sketch && self.run(&format!("circle {} {} {}", at(g.u), at(g.v), dia / 2.0)) {
             self.pull_open(How::Chamfer);
             if self.pull.is_none() {
                 self.note = format!("{}; select the circle and type another diameter, then Extrude, Chamfer", self.note);
@@ -1358,11 +1416,25 @@ impl App {
             return;
         };
         // the plane as the part itself sees it (the part or its instance may be moved and turned)
+        let tri = self.face.map_or(0, |f| f.1);
+        let spot = self.part_of(node).map(|p| {
+            let c = p.triangles[tri].map(|i| p.points[i as usize]);
+            [0, 1, 2].map(|k| (c[0][k] + c[1][k] + c[2][k]) / 3.0)
+        });
         let ((t, s), node) = (self.project.pose_of(node), self.project.owner(node));
         let inv = project::back(&t);
-        let o = project::apply(&inv, [0, 1, 2].map(|k| f.o[k] - s[k]));
-        let n: Vec<String> = [o, project::apply(&inv, f.u), project::apply(&inv, f.v), project::apply(&inv, f.n)].iter().flatten().map(|v| format!("{v}")).collect();
-        if self.run(&format!("pick {node}")) && self.run(&format!("sketch {} {}", op.word(), n.join(" "))) {
+        let own = |p: [f64; 3]| project::apply(&inv, [0, 1, 2].map(|k| p[k] - s[k]));
+        // when the face was made by a sketch of the part, the new sketch is tied to it by
+        // name ("on 2 top") and follows it; else it gets the plane as twelve numbers
+        let made = match (&self.project.nodes[node].kind, spot) {
+            (Kind::Part(d), Some(p)) => d.face_made_by(own(p), project::apply(&inv, f.n)),
+            _ => None,
+        };
+        let place = match made {
+            Some((k, word)) => format!("on {k} {word}"),
+            None => [own(f.o), project::apply(&inv, f.u), project::apply(&inv, f.v), project::apply(&inv, f.n)].iter().flatten().map(|v| format!("{v}")).collect::<Vec<String>>().join(" "),
+        };
+        if self.run(&format!("pick {}", self.project.name_of(node))) && self.run(&format!("sketch {} {place}", op.word())) {
             self.mode = Mode::Sketch;
             self.tool(Tool::Rect);
             self.face = None;
@@ -1591,7 +1663,7 @@ impl App {
         if let Some((node, name)) = self.naming.take() {
             match c {
                 '\n' if !name.trim().is_empty() => {
-                    self.run(&format!("rename {node} {}", name.trim()));
+                    self.run(&format!("rename {} {}", self.project.name_of(node), name.trim()));
                 }
                 '\x08' => self.naming = Some((node, name[..name.len().saturating_sub(1)].to_string())),
                 '\n' | '\x1b' => {}
@@ -1811,7 +1883,8 @@ impl App {
             let n = |i: usize| w.get(i).and_then(|s| s.parse::<f64>().ok()).ok_or(format!("{cmd}: a number is missing"));
             match w[0] {
                 "size" => self.size = (n(1)? as usize, n(2)? as usize),
-                "move" => {
+                // the mouse moves to x y; with names it is the command of the tree
+                "move" if w.len() == 3 && w[1].parse::<f64>().is_ok() && w[2].parse::<f64>().is_ok() => {
                     self.moved(n(1)?, n(2)?);
                 }
                 "click" => {

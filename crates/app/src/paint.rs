@@ -234,7 +234,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.16 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.17 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -649,6 +649,36 @@ impl App {
             marked.extend(self.face.filter(|f| f.0 == i).map(|f| (p.face_of[f.1], self.col("highlight"))));
             marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
             c.part(p, &self.view, shade(self.set.part_color(n - 1), dark), edge, &marked);
+            // thread tags: a thin helix with the pitch of the thread on the cylinder or in the hole
+            if let Kind::Part(d) = &self.project.nodes[self.project.owner(i)].kind {
+                let (turn, shift) = self.project.pose_of(i);
+                let put = |q: [f64; 3]| {
+                    let r = crate::project::apply(&turn, q);
+                    [r[0] + shift[0], r[1] + shift[1], r[2] + shift[2]]
+                };
+                for t in d.threads() {
+                    // two directions square to the axis
+                    let a = t.axis;
+                    let seed = if a[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+                    let k = a[0] * seed[0] + a[1] * seed[1] + a[2] * seed[2];
+                    let mut e1 = [0, 1, 2].map(|j| seed[j] - a[j] * k);
+                    let l = (e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]).sqrt();
+                    e1 = e1.map(|x| x / l);
+                    let e2 = [a[1] * e1[2] - a[2] * e1[1], a[2] * e1[0] - a[0] * e1[2], a[0] * e1[1] - a[1] * e1[0]];
+                    let steps = ((t.length / t.pitch) * 24.0).ceil().clamp(1.0, 6000.0) as usize;
+                    let at = |s: usize| {
+                        let along = t.length * s as f64 / steps as f64;
+                        let (sin, cos) = (along / t.pitch * std::f64::consts::TAU).sin_cos();
+                        self.view.at(&put([0, 1, 2].map(|j| t.start[j] + a[j] * along + (e1[j] * cos + e2[j] * sin) * t.radius)), w, h)
+                    };
+                    let mut before = at(0);
+                    for s in 1..=steps {
+                        let now = at(s);
+                        c.line(before, now, self.col("edge"), Some(self.set.n("model.edge_lift_pixels") * 1.5), false);
+                        before = now;
+                    }
+                }
+            }
         }
         // the planes: the one of the active sketch with its grid, the others as a border
         let active = self.doc().frame();

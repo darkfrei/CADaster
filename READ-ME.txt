@@ -1,7 +1,28 @@
-CADaster 0.0.16   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.17   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.17
+  Names instead of row numbers. Every row of the tree has a name that is used
+          once; commands name rows by it, in quotes when it has spaces:
+            pick "Bolt M20x60"     move "Bolt M20x60" "M20 set"
+          The project file is written with names, so deleting a row does not
+          shift the meaning of later lines. Old files with numbers still read.
+          "list" prints the tree as text (names, kinds, volumes, sketches).
+  Sketches that follow. A sketch made on a face (double click, right click
+          menu) is tied to the sketch that made that face: "on the top of
+          sketch 1". Change the height of sketch 1 and everything sketched on
+          its top moves along. The tree shows the tie after each sketch.
+          Its origin is the origin of the sketch below, so 0 0 stays on axis.
+  Thread tag. Right click a cylinder or hole made by a circle: "Thread tag
+          (metric, from the library)". The size comes from the diameter and
+          library\thread-metric.lua (coarse series; add rows for fine ones).
+          The tag is a note: a thin screw line is drawn, a click on the face
+          says "thread M20 x 2.5, outside, length 46 mm", the body stays a
+          smooth cylinder and so does the STEP file. Command:
+            thread <circle> <diameter> <pitch> [length]
+          Real thread geometry is not there yet (see the answer in the chat).
 
 New in 0.0.15 and 0.0.16
   Extrude (E) is the straight pull only, and it starts at 0: nothing is

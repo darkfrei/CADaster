@@ -16,6 +16,8 @@ pub struct SheetRow {
 pub struct Library {
     pub material: String,
     pub sheet: Vec<SheetRow>,
+    /// metric threads: nominal diameter and pitch of the coarse series
+    pub threads: Vec<(f64, f64)>,
     pub problem: Option<String>,
 }
 
@@ -69,9 +71,67 @@ sheets = {
 }
 ";
 
+pub const THREAD_FILE: &str = "\
+--[[
+  CADaster library: metric threads (ISO coarse series).
+  Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML
+
+  One table per size: the nominal diameter and the pitch, in mm.
+  A thread tag on a cylinder takes the row whose diameter is the diameter of the
+  cylinder; on a hole the row whose core hole (diameter - pitch) is the diameter of the hole.
+  Add fine threads as rows of their own, for example { diameter = 20, pitch = 1.5 }:
+  the first row that fits is taken.
+]]
+
+threads = {
+  { diameter = 1.6, pitch = 0.35 },
+  { diameter = 2,   pitch = 0.4 },
+  { diameter = 2.5, pitch = 0.45 },
+  { diameter = 3,   pitch = 0.5 },
+  { diameter = 4,   pitch = 0.7 },
+  { diameter = 5,   pitch = 0.8 },
+  { diameter = 6,   pitch = 1 },
+  { diameter = 8,   pitch = 1.25 },
+  { diameter = 10,  pitch = 1.5 },
+  { diameter = 12,  pitch = 1.75 },
+  { diameter = 14,  pitch = 2 },
+  { diameter = 16,  pitch = 2 },
+  { diameter = 18,  pitch = 2.5 },
+  { diameter = 20,  pitch = 2.5 },
+  { diameter = 22,  pitch = 2.5 },
+  { diameter = 24,  pitch = 3 },
+  { diameter = 27,  pitch = 3 },
+  { diameter = 30,  pitch = 3.5 },
+  { diameter = 36,  pitch = 4 },
+  { diameter = 42,  pitch = 4.5 },
+  { diameter = 48,  pitch = 5 },
+}
+";
+
+fn read_threads(text: &str) -> Result<Vec<(f64, f64)>, String> {
+    let root = crate::luaml::read(text)?;
+    let rows = root.table("threads").ok_or("the table threads = { ... } is missing")?;
+    let mut out = vec![];
+    for v in &rows.list {
+        if let crate::luaml::Value::Table(row) = v {
+            if let (Some(d), Some(p)) = (row.num("diameter").filter(|d| *d > 0.0), row.num("pitch").filter(|p| *p > 0.0)) {
+                out.push((d, p));
+            }
+        }
+    }
+    Ok(out)
+}
+
 impl Library {
+    /// the metric thread of a cylinder (outside) or a hole (inside) of this diameter:
+    /// nominal diameter and pitch
+    pub fn thread_for(&self, diameter: f64, inside: bool) -> Option<(f64, f64)> {
+        let fits = |x: f64| (x - diameter).abs() <= 0.05 + diameter * 0.01;
+        self.threads.iter().copied().find(|(d, p)| fits(if inside { d - p } else { *d })).or_else(|| self.threads.iter().copied().find(|(d, _)| fits(*d)))
+    }
+
     fn read(text: &str) -> Library {
-        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], problem: None };
+        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], threads: read_threads(THREAD_FILE).unwrap_or_default(), problem: None };
         let root = match crate::luaml::read(text) {
             Ok(root) => root,
             Err(e) => {
@@ -113,6 +173,22 @@ impl Library {
 
     /// reads library/<file> next to the program; writes it when it is not there
     pub fn load(dir: &std::path::Path, file: &str) -> Library {
+        let mut lib = Library::load_sheet(dir, file);
+        let path = dir.join("library").join("thread-metric.lua");
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match read_threads(&text) {
+                Ok(rows) if !rows.is_empty() => lib.threads = rows,
+                Ok(_) => lib.problem = Some(String::from("thread-metric.lua has no rows: the built-in list is used")),
+                Err(e) => lib.problem = Some(format!("thread-metric.lua: {e}")),
+            },
+            Err(_) => {
+                let _ = std::fs::write(&path, THREAD_FILE);
+            }
+        }
+        lib
+    }
+
+    fn load_sheet(dir: &std::path::Path, file: &str) -> Library {
         let folder = dir.join("library");
         let path = folder.join(file);
         match std::fs::read_to_string(&path) {

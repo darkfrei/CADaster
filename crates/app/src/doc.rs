@@ -53,10 +53,57 @@ enum Closed {
     Open(Vec<usize>),
 }
 
+/// which flat face of an earlier sketch a sketch lies on
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Role {
+    /// where the pull of that sketch ends: the top of what it added, the floor of what it
+    /// cut, the far side of the first body
+    End,
+    /// the plane that sketch was drawn on, seen from the other side: the bottom of the
+    /// first body
+    Start,
+}
+
+impl Role {
+    pub fn word(self, op: Op) -> &'static str {
+        match (self, op) {
+            (Role::Start, _) => "bottom",
+            (Role::End, Op::Cut) => "floor",
+            (Role::End, _) => "top",
+        }
+    }
+}
+
+/// a thread tag as the picture and the notes need it, in the coordinates of the part
+#[derive(Clone, Copy, Debug)]
+pub struct ThreadTag {
+    /// the sketch (from 1) and the circle of it that carry the tag
+    pub sketch: usize,
+    pub circle: usize,
+    /// where the thread starts on the axis, and the direction it runs (length 1)
+    pub start: [f64; 3],
+    pub axis: [f64; 3],
+    /// the radius of the cylinder or hole that carries it
+    pub radius: f64,
+    pub diameter: f64,
+    pub pitch: f64,
+    pub length: f64,
+    /// in a hole
+    pub inside: bool,
+}
+
 /// one sketch on its plane and what is made of it
 #[derive(Clone)]
 struct Step {
+    /// the plane of the sketch in the coordinates of the part. For a sketch that lies on a
+    /// face of an earlier sketch (see on) this is only the place it had when it was made.
     frame: Frame,
+    /// the sketch lies on this face of this earlier sketch (number from 0) and follows it
+    /// when that sketch changes
+    on: Option<(usize, Role)>,
+    /// thread tags: circle of this sketch, nominal diameter, pitch, length (None: all of it).
+    /// A tag is a note on the cylinder or hole; the body itself stays smooth.
+    threads: Vec<(usize, f64, f64, Option<f64>)>,
     plane: String,
     op: Op,
     /// None: not pulled yet
@@ -107,7 +154,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -307,12 +354,158 @@ impl Doc {
             (How::Pull, Some(h)) if s.angle == 0.0 => format!("extrude {} {}", short(h), s.op.word()),
             (How::Pull, Some(h)) => format!("extrude {} {} angle {}", short(h), s.op.word(), short(s.angle)),
         };
-        (self.steps.iter().map(line).collect(), self.at)
+        let place = |s: &Step| match s.on {
+            Some((k, role)) => format!(", on the {} of sketch {}", role.word(self.steps[k].op), k + 1),
+            None => String::new(),
+        };
+        (self.steps.iter().map(|s| format!("{}{}", line(s), place(s))).collect(), self.at)
     }
 
     /// the plane of the sketch that is being worked on, and its name
+    // how far the pull of a sketch goes along the normal of its plane (below 0: the other
+    // way); None: not pulled, or turned
+    fn way(&self, k: usize) -> Option<f64> {
+        let s = &self.steps[k];
+        let h = s.height?;
+        match (s.how, s.op) {
+            (How::Pull, Op::Cut) => Some(-h),
+            (How::Pull, _) => Some(h),
+            (How::Sheet, _) => match (s.profile().is_some(), s.sheet) {
+                (true, _) => Some(h),
+                (false, Some(sh)) => Some(if sh.flip { -sh.t } else { sh.t }),
+                (false, None) => None,
+            },
+            (How::Chamfer, _) => Some(0.0),
+            (How::Turn, _) => None,
+        }
+    }
+
+    // the flat face a sketch leaves behind, as a plane: its end or its start (None: this
+    // kind of sketch has no such face)
+    fn face(&self, k: usize, role: Role) -> Option<Frame> {
+        let (s, f) = (&self.steps[k], self.frame_of(k));
+        let way = self.way(k)?;
+        let moved = |by: f64, side: f64| Frame { o: [0, 1, 2].map(|i| f.o[i] + f.n[i] * by), u: f.u, v: f.v.map(|x| x * side), n: f.n.map(|x| x * side) };
+        let side = if way < 0.0 && s.op != Op::Cut { -1.0 } else { 1.0 };
+        match role {
+            Role::End => Some(moved(way, side)),
+            Role::Start if s.op == Op::New => Some(moved(0.0, -side)),
+            Role::Start => None,
+        }
+    }
+
+    // a circle of a sketch as the cylinder or hole it makes: a point of its axis in the
+    // sketch plane, the direction of the pull (length 1), how far it goes, the radius,
+    // and whether it is a hole
+    fn round(&self, k: usize, circle: usize) -> Option<([f64; 3], [f64; 3], f64, f64, bool)> {
+        let s = &self.steps[k];
+        let way = self.way(k).filter(|w| *w != 0.0 && s.how == How::Pull)?;
+        if circle >= s.circles.len() {
+            return None;
+        }
+        let (c, r) = s.circle(circle);
+        let f = self.frame_of(k);
+        // a hole: a cut, or in the first body a circle inside a larger outline
+        let larger = s.outlines().iter().any(|o| match o {
+            Outline::Circle(_, other) => *other > r + 1e-9,
+            Outline::Path(_) => true,
+        });
+        let hole = s.op == Op::Cut || (s.op == Op::New && larger);
+        Some((f.at(c[0], c[1], 0.0), f.n.map(|x| x * way.signum()), way.abs(), r, hole))
+    }
+
+    /// the circle whose cylinder or hole holds this point of the part: sketch (from 1) and circle
+    pub fn round_made_by(&self, point: [f64; 3]) -> Option<(usize, usize)> {
+        let mut found = None;
+        for k in 0..self.steps.len() {
+            for c in 0..self.steps[k].circles.len() {
+                let Some((o, axis, len, r, _)) = self.round(k, c) else { continue };
+                let d = [0, 1, 2].map(|i| point[i] - o[i]);
+                let along = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+                let off = [0, 1, 2].map(|i| d[i] - axis[i] * along);
+                let dist = (off[0] * off[0] + off[1] * off[1] + off[2] * off[2]).sqrt();
+                // the mesh lies a little inside the true circle
+                if (dist - r).abs() <= 0.02 + r * 0.01 && along >= -1e-6 && along <= len + 1e-6 {
+                    found = Some((k + 1, c));
+                }
+            }
+        }
+        found
+    }
+
+    /// the radius of the cylinder or hole of a circle (sketch from 1) and whether it is a hole
+    pub fn round_of(&self, sketch: usize, circle: usize) -> Option<(f64, bool)> {
+        self.round(sketch.checked_sub(1)?, circle).map(|r| (r.3, r.4))
+    }
+
+    /// all thread tags of the part
+    pub fn threads(&self) -> Vec<ThreadTag> {
+        let mut out = vec![];
+        for k in 0..self.steps.len() {
+            for &(circle, diameter, pitch, length) in &self.steps[k].threads {
+                let Some((o, axis, len, radius, inside)) = self.round(k, circle) else { continue };
+                // a bolt is threaded from its free end, a hole from its opening
+                let length = length.unwrap_or(len).min(len);
+                let (start, axis) = match inside && self.steps[k].op == Op::Cut {
+                    true => (o, axis),
+                    false => ([0, 1, 2].map(|i| o[i] + axis[i] * len), axis.map(|x| -x)),
+                };
+                out.push(ThreadTag { sketch: k + 1, circle, start, axis, radius, diameter, pitch, length, inside });
+            }
+        }
+        out
+    }
+
+    // the plane of a sketch: its own, or the face of the earlier sketch it lies on
+    fn frame_of(&self, k: usize) -> Frame {
+        match self.steps[k].on {
+            Some((on, role)) if on < k => self.face(on, role).unwrap_or(self.steps[k].frame),
+            _ => self.steps[k].frame,
+        }
+    }
+
+    /// the face of this part that lies in this plane and holds this point (both in the
+    /// coordinates of the part), as the sketch that made it (number from 1) and the word
+    /// for the face: top, floor or bottom
+    pub fn face_made_by(&self, point: [f64; 3], normal: [f64; 3]) -> Option<(usize, &'static str)> {
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let mut found = None;
+        for k in 0..self.steps.len() {
+            for role in [Role::End, Role::Start] {
+                let Some(g) = self.face(k, role) else { continue };
+                let d = [0, 1, 2].map(|i| point[i] - g.o[i]);
+                if dot(g.n, normal) < 1.0 - 1e-9 || dot(d, g.n).abs() > 1e-6 {
+                    continue;
+                }
+                // the point must lie over an outline of that sketch (a profile has none)
+                let f = self.frame_of(k);
+                let q = [0, 1, 2].map(|i| point[i] - f.o[i]);
+                let (x, y) = (dot(q, f.u), dot(q, f.v));
+                let outlines = self.steps[k].outlines();
+                let inside = outlines.is_empty()
+                    || outlines.iter().any(|o| match o {
+                        Outline::Circle(c, r) => (x - c[0]).hypot(y - c[1]) <= *r + 1e-9,
+                        Outline::Path(p) => {
+                            let mut odd = false;
+                            for i in 0..p.len() {
+                                let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                                if (a[1] > y) != (b[1] > y) && x < a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) {
+                                    odd = !odd;
+                                }
+                            }
+                            odd
+                        }
+                    });
+                if inside {
+                    found = Some((k + 1, role.word(self.steps[k].op)));
+                }
+            }
+        }
+        found
+    }
+
     pub fn frame(&self) -> Frame {
-        self.step().frame
+        self.frame_of(self.at)
     }
 
     pub fn plane(&self) -> &str {
@@ -435,7 +628,7 @@ impl Doc {
 
     // the body from all steps that are pulled
     fn rebuild(&mut self) -> Result<(), String> {
-        let shapes: Vec<Shape> = self.steps.iter().filter_map(|s| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: s.frame, cut: s.op == Op::Cut, how: s.how, angle: s.angle, profile: s.profile(), sheet: s.sheet })).collect();
+        let shapes: Vec<Shape> = self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, profile: s.profile(), sheet: s.sheet })).collect();
         self.part = match shapes.is_empty() {
             true => None,
             false => Some(model::build(&shapes, &self.name, self.quality)?),
@@ -575,6 +768,25 @@ impl Doc {
                     None => self.about(),
                 })
             }
+            "thread" => {
+                // thread <circle> <diameter> <pitch> [length]   or   thread <circle> off
+                let circle = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|c| *c < self.step().circles.len()).ok_or("thread needs the number of a circle of the open sketch")?;
+                if args.get(1) == Some(&"off") {
+                    self.step_mut().threads.retain(|t| t.0 != circle);
+                    return Ok(String::from("thread tag removed"));
+                }
+                let v = nums(&args[1..args.len().min(4)])?;
+                if v.len() < 2 || v.iter().any(|x| *x <= 0.0) {
+                    return Err(String::from("thread needs the circle, the nominal diameter and the pitch (and a length when not all of it is threaded)"));
+                }
+                if self.round(self.at, circle).is_none() {
+                    return Err(String::from("a thread tag needs a circle that was pulled straight to a cylinder or cut as a hole"));
+                }
+                let s = self.step_mut();
+                s.threads.retain(|t| t.0 != circle);
+                s.threads.push((circle, v[0], v[1], v.get(2).copied()));
+                Ok(format!("thread tag M{} x {}: a note on the {}; the body stays smooth", short(v[0]), short(v[1]), if self.round(self.at, circle).is_some_and(|r| r.4) { "hole" } else { "cylinder" }))
+            }
             "revolve" => {
                 if self.at != 0 {
                     return Err(String::from("revolve makes the first body of a part for now"));
@@ -602,22 +814,40 @@ impl Doc {
             "clear" => {
                 let old = self.step().clone();
                 *self.step_mut() = Step::new(old.frame, &old.plane, old.op);
+                self.step_mut().on = old.on;
                 self.rebuild()?;
                 Ok(String::from("empty sketch"))
             }
             "sketch" => {
+                // sketch add|cut on <sketch number> top|floor|bottom   (follows that sketch)
+                // sketch add|cut <12 numbers: origin, U, V, N>          (a fixed plane)
                 let op = args.first().and_then(|s| Op::read(s)).filter(|o| *o != Op::New).ok_or("sketch needs add or cut")?;
-                let v = nums(&args[1..args.len().min(13)])?;
-                if v.len() != 12 {
-                    return Err(String::from("sketch needs 12 numbers: origin, U, V, N"));
-                }
                 if self.part.is_none() {
                     return Err(String::from("the part has no body yet: extrude its first sketch"));
+                }
+                let said = if op == Op::Add { "add" } else { "cut" };
+                if args.get(1) == Some(&"on") {
+                    let k = args.get(2).and_then(|s| s.parse::<usize>().ok()).filter(|k| *k >= 1 && *k <= self.steps.len()).ok_or(format!("sketch on: the number of a sketch, 1 to {}", self.steps.len()))?;
+                    let role = match args.get(3).copied() {
+                        Some("top") | Some("floor") => Role::End,
+                        Some("bottom") => Role::Start,
+                        _ => return Err(String::from("sketch on <number> needs top, floor or bottom")),
+                    };
+                    let frame = self.face(k - 1, role).ok_or(format!("sketch {k} has no such flat face"))?;
+                    let mut step = Step::new(frame, "a face", op);
+                    step.on = Some((k - 1, role));
+                    self.steps.push(step);
+                    self.at = self.steps.len() - 1;
+                    return Ok(format!("new sketch on the {} of sketch {k}: it will {said} material and follows that sketch", role.word(self.steps[k - 1].op)));
+                }
+                let v = nums(&args[1..args.len().min(13)])?;
+                if v.len() != 12 {
+                    return Err(String::from("sketch needs on <number> top|floor|bottom, or 12 numbers: origin, U, V, N"));
                 }
                 let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
                 self.steps.push(Step::new(frame, "a face", op));
                 self.at = self.steps.len() - 1;
-                Ok(format!("new sketch on a face: it will {} material", if op == Op::Add { "add" } else { "cut" }))
+                Ok(format!("new sketch on a face: it will {said} material"))
             }
             _ => {
                 let said = self.step_mut().apply(name, &nums(args)?)?;

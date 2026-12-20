@@ -112,10 +112,14 @@ pub struct App {
     /// the selected node (clicked in the tree or in the picture); not the same as the
     /// active part, which is the one that is being edited
     pub(crate) picked: Option<usize>,
+    /// how far the tree is slid: to the left and up, in pixels
+    pub(crate) tree_scroll: (f64, f64),
     /// a line or circle of the sketch is being dragged: what, and where the drag began
     pub(crate) carry: Option<(Sel, [f64; 2])>,
     /// the file the log goes to; None: no log
     pub log: Option<std::path::PathBuf>,
+    /// the native project file: written after every command, read at the start; None: no file
+    pub home: Option<std::path::PathBuf>,
     started: std::time::Instant,
     /// the selected face: the node of its part and one of its triangles
     pub(crate) face: Option<(usize, usize)>,
@@ -160,8 +164,10 @@ impl App {
             menu: None,
             naming: None,
             picked: None,
+            tree_scroll: (0.0, 0.0),
             carry: None,
             log: None,
+            home: None,
             started: std::time::Instant::now(),
             face: None,
             size: (set.n("window.width") as usize, set.n("window.height") as usize),
@@ -232,7 +238,58 @@ impl App {
     pub fn run(&mut self, cmd: &str) -> bool {
         let ok = self.run_quiet(cmd);
         self.record(&format!("  command: {cmd}"));
+        if ok {
+            self.keep();
+        }
         ok
+    }
+
+    /// the first line of a native project file; the number grows when the commands change
+    /// their meaning. Lines starting with # are notes. Every other line is one command.
+    pub const FILE_HEAD: &'static str = "# CADaster project, format 1";
+
+    // writes the project file: the head and every command that made the project
+    fn keep(&mut self) {
+        let Some(path) = &self.home else { return };
+        let text = format!("{}\n{}\n", Self::FILE_HEAD, self.project.recipe().join("\n"));
+        if let Err(e) = std::fs::write(path, text) {
+            self.note = format!("{}   ! the project file was not written: {e}", self.note);
+        }
+    }
+
+    /// reads a project file into the empty project: its commands are run again. A command
+    /// that fails stops the reading; what was read so far stays.
+    pub fn load(&mut self, text: &str) -> Result<usize, String> {
+        let mut n = 0;
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            if !self.run_quiet(line) {
+                return Err(format!("line \"{line}\": {}", self.note.trim_start_matches("! ")));
+            }
+            n += 1;
+        }
+        if self.doc().part.is_some() {
+            self.mode = Mode::Model;
+            self.tool(Tool::Select);
+        }
+        self.fit();
+        Ok(n)
+    }
+
+    // an empty project; the file of the old one is kept beside it with -old in its name
+    fn new_project(&mut self) {
+        if let Some(path) = &self.home {
+            let _ = std::fs::copy(path, path.with_file_name("project-old.cadaster"));
+        }
+        let mut fresh = Project::new();
+        (fresh.height, fresh.quality) = (self.project.height, self.project.quality);
+        self.project = fresh;
+        self.pull = None;
+        self.forget();
+        self.mode = Mode::Sketch;
+        self.tool(Tool::Rect);
+        self.corner();
+        self.keep();
+        self.note = String::from("new empty project; the one before is kept as project-old.cadaster");
     }
 
     fn run_quiet(&mut self, cmd: &str) -> bool {
@@ -525,6 +582,9 @@ impl App {
     fn select_at(&mut self, sx: f64, sy: f64) {
         self.face = self.pick_body(sx, sy);
         self.picked = self.face.map(|f| f.0);
+        if let Some(n) = self.picked {
+            self.show_in_tree(n);
+        }
         self.note = match self.face {
             Some((node, tri)) => {
                 let flat = self.face_frame(node, tri).is_some();
@@ -653,6 +713,30 @@ impl App {
         Some([0, 1].map(|i| ((to[i] - from[i]) / round).round() * round))
     }
 
+    /// the wheel over the tree slides it: up and down, with Shift left and right
+    fn tree_wheel(&mut self, steps: f64) {
+        let rows = self.rows();
+        let step = self.row_h() * self.set.n("layout.tree_wheel_rows");
+        if self.shift {
+            let longest = rows.iter().map(|r| self.project.nodes[r.1].name.len() + 40 + r.0 * 2).max().unwrap_or(0) as f64 * crate::view::CHAR_W as f64;
+            self.tree_scroll.0 = (self.tree_scroll.0 - steps * step).clamp(0.0, (longest - self.tree_w() / 2.0).max(0.0));
+        } else {
+            let all = (rows.len() + 2) as f64 * self.row_h();
+            self.tree_scroll.1 = (self.tree_scroll.1 - steps * step).clamp(0.0, (all - (self.size.1 as f64 - self.bar_h())).max(0.0));
+        }
+    }
+
+    // slides the tree so that the row of this node is seen
+    fn show_in_tree(&mut self, node: usize) {
+        let Some(n) = self.rows().iter().position(|r| r.1 == node && r.2.is_none()) else { return };
+        let (y, room) = ((n + 1) as f64 * self.row_h(), self.size.1 as f64 - self.bar_h() - 2.0 * self.row_h());
+        if y < self.tree_scroll.1 {
+            self.tree_scroll.1 = y;
+        } else if y > self.tree_scroll.1 + room {
+            self.tree_scroll.1 = y - room;
+        }
+    }
+
     /// the rows of the tree under "Project": (depth, node, None) for a node and
     /// (depth, node, Some(k)) for sketch k of a part, which follow their part
     pub(crate) fn rows(&self) -> Vec<(usize, usize, Option<usize>)> {
@@ -667,7 +751,7 @@ impl App {
     }
 
     fn tree_at(&self, sy: f64) -> Option<(usize, usize, Option<usize>)> {
-        let row = ((sy - self.bar_h() - 8.0) / self.row_h()).floor();
+        let row = ((sy - self.bar_h() - 8.0 + self.tree_scroll.1) / self.row_h()).floor();
         if row < 1.0 {
             return None;
         }
@@ -677,7 +761,7 @@ impl App {
     /// None: not on a row; Some(None): the row "Project"; Some(Some(node)); the row of a
     /// sketch gives its part
     pub(crate) fn tree_row(&self, sy: f64) -> Option<Option<usize>> {
-        let row = ((sy - self.bar_h() - 8.0) / self.row_h()).floor();
+        let row = ((sy - self.bar_h() - 8.0 + self.tree_scroll.1) / self.row_h()).floor();
         if row < 0.0 {
             return None;
         }
@@ -1114,6 +1198,9 @@ impl App {
     }
 
     pub fn wheel(&mut self, notches: f64) {
+        if self.mouse.0 < self.tree_w() && self.mouse.1 >= self.bar_h() {
+            return self.tree_wheel(notches);
+        }
         let panel = self.mouse.1 < self.bar_h() || self.mouse.0 < self.tree_w();
         let cursor = Some(self.mouse).filter(|_| !panel && self.set.n("view.zoom_to_cursor") != 0.0);
         let factor = (1.0 + self.set.n("view.zoom_percent") / 100.0).powf(notches);
@@ -1288,6 +1375,7 @@ impl App {
                 self.run("assembly");
             }
             'o' => self.sketch_on_face(),
+            'k' => self.new_project(),
             'z' => {
                 self.run("undo");
                 self.forget();

@@ -62,6 +62,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("layout.tree_width", "250", ""),
     ("layout.row_height", "20", ""),
     ("layout.tree_indent", "16", ""),
+    ("layout.tree_wheel_rows", "3", "one step of the wheel slides the tree by this many rows (with Shift: sideways)"),
     ("layout.menu_width", "260", ""),
     ("layout.name_max_letters", "40", ""),
     ("colors.background", "#1d2026", ""),
@@ -111,6 +112,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.extrude", "E", ""),
     ("keys.revolve", "T", ""),
     ("keys.sketch_or_3d", "Tab", ""),
+    ("keys.new_project", "F2", "an empty project; the old one is kept as project-old.cadaster"),
     ("keys.undo", "Z", "takes back the last command of the whole project (new part, delete, extrude, a sketch line ...)"),
     ("keys.delete", "Delete", "deletes the selected part, assembly or plane"),
     ("keys.clear_sketch", "N", ""),
@@ -125,7 +127,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("delete", '\x7f'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'),
 ];
 

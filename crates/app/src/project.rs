@@ -44,6 +44,12 @@ impl Project {
         Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], log: vec![] }
     }
 
+    /// every command that made this project, in order: running them again on an empty
+    /// project gives the same project. This list IS the native file (see app.rs, keep).
+    pub fn recipe(&self) -> &[String] {
+        &self.log
+    }
+
     pub fn doc(&self) -> &Doc {
         match &self.nodes[self.part].kind {
             Kind::Part(d) => d,

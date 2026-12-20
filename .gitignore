@@ -4,3 +4,5 @@ __pycache__/
 *.step
 *.ppm
 cadaster-settings.txt
+cadaster-log*.txt
+*.cadaster

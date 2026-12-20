@@ -76,6 +76,7 @@ impl App {
                 ("Inspect", "Measure", "measure", 'm', t(Tool::Measure), "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
                 ("File", "Save STEP", "save", 's', false, "write the selected part (or the active one) as a STEP file next to the program"),
+                ("File", "New project", "clear", 'k', false, "an empty project; the project is kept in project.cadaster all the time, the old one goes to project-old.cadaster"),
             ],
             (1, _) => new.to_vec(),
             _ => vec![
@@ -227,7 +228,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.9 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.10 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -271,8 +272,23 @@ impl App {
         let (words, hi) = (self.col("text"), self.col("highlight"));
         c.rect(0.0, bar, tree, self.size.1 as f64 - bar, self.col("panel"));
         c.rect(tree - 1.0, bar, 1.0, self.size.1 as f64 - bar, self.col("button"));
-        let y_of = |n: usize| bar + 8.0 + n as f64 * row_h;
-        c.letters(10, y_of(0) as isize + 1, if self.project.home.is_none() { "Project  <- new" } else { "Project" }, words);
+        let (slide_x, slide_y) = self.tree_scroll;
+        let y_of = |n: usize| bar + 8.0 + n as f64 * row_h - slide_y;
+        let bottom = self.size.1 as f64;
+        // a row is drawn when it lies under the ribbon; its text is cut at the edges of the tree
+        let put = |c: &mut Canvas, x: isize, y: f64, text: &str, color| {
+            if y < bar || y >= bottom {
+                return;
+            }
+            let x = x - slide_x as isize;
+            let skip = if x < 4 { ((4 - x) as usize).div_ceil(CHAR_W) } else { 0 };
+            let start = x + (skip * CHAR_W) as isize;
+            let room = ((tree as isize - 6 - start).max(0) as usize) / CHAR_W;
+            if skip < text.len() {
+                c.letters(start, y as isize + 1, &text[skip..text.len().min(skip + room)], color);
+            }
+        };
+        put(c, 10, y_of(0), if self.project.home.is_none() { "Project  <- new" } else { "Project" }, words);
         let mut part = 0;
         for (n, (depth, i, sketch)) in self.rows().into_iter().enumerate() {
             let node = &self.project.nodes[i];
@@ -284,9 +300,9 @@ impl App {
                 let text = format!("sketch {}: {}{}", k + 1, list[k], if open { "  <- open" } else { "" });
                 let x = (10.0 + (depth + 1) as f64 * indent) as isize;
                 let color = if !self.project.visible(i) { self.col("text_hidden") } else if open { words } else { self.col("text_dim") };
-                c.letters(x, y as isize + 1, &text, color);
+                put(c, x, y, &text, color);
                 if open {
-                    c.letters(x + 1, y as isize + 1, &text, color);
+                    put(c, x + 1, y, &text, color);
                 }
                 continue;
             }
@@ -309,19 +325,20 @@ impl App {
                 text.push_str(" (hidden)");
                 color = self.col("text_hidden");
             }
-            if self.picked == Some(i) || naming.is_some() {
+            let seen = y >= bar && y < bottom;
+            if seen && (self.picked == Some(i) || naming.is_some()) {
                 c.rect(4.0, y, tree - 9.0, row_h - 2.0, hi);
                 c.rect(5.0, y + 1.0, tree - 11.0, row_h - 4.0, self.col("button"));
             }
-            if active {
+            if active && seen {
                 c.rect(4.0, y, 4.0, row_h - 2.0, self.col("active_mark"));
             }
             let grabbed = self.grab.is_some_and(|g| g.0 == i && g.2);
             let x = (10.0 + (depth + 1) as f64 * indent) as isize;
-            c.letters(x, y as isize + 1, &text, if grabbed { self.col("preview") } else { color });
+            put(c, x, y, &text, if grabbed { self.col("preview") } else { color });
             if active {
                 // the active part is bold
-                c.letters(x + 1, y as isize + 1, &text, color);
+                put(c, x + 1, y, &text, color);
             }
         }
         if let Some((node, _, true)) = self.grab {

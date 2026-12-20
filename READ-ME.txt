@@ -1,7 +1,18 @@
-CADaster 0.0.9   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.10   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.10
+  Project file: project.cadaster next to the program. It is written after
+          every command and read at the start, so the program opens as it was
+          closed. It is plain text: one command per line, the same commands
+          the mouse, a script and later MCP use. "New project" (F2, ribbon,
+          group File) starts empty; the old file goes to project-old.cadaster.
+          open-m20-example.bat does not touch your project file.
+  Tree:   the wheel over the tree slides it up and down, with Shift left and
+          right. A part clicked in the picture is selected in the tree and
+          the tree slides to it.
 
 New in 0.0.9: cones
   Round chamfer (bolt head, nut, shaft end): right click a flat face,

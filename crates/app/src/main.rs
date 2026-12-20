@@ -105,7 +105,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.9").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.10").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -230,6 +230,22 @@ fn main() {
     let _ = std::fs::rename(&log, dir.join("cadaster-log-old.txt"));
     app.log = Some(log);
     app.record(&format!("CADaster {} started, drawn by: {}", env!("CARGO_PKG_VERSION"), app.painter));
+    // the project file next to the program: read now, written after every command, so the
+    // program opens as it was closed. With --open nothing is read or kept.
+    if a.len() < 2 {
+        let home = dir.join("project.cadaster");
+        if let Ok(text) = std::fs::read_to_string(&home) {
+            match app.load(&text) {
+                Ok(n) => app.note = format!("project.cadaster read: {n} commands"),
+                Err(e) => {
+                    let _ = std::fs::copy(&home, dir.join("project-broken.cadaster"));
+                    app.note = format!("! project.cadaster stopped at {e}; the whole file is kept as project-broken.cadaster");
+                }
+            }
+        }
+        app.home = Some(home);
+        app.record("project file read");
+    }
     // --open file: the commands of a text file are run, then the window shows the result
     if a.len() > 2 && a[1] == "--open" {
         match std::fs::read_to_string(&a[2]).or_else(|_| std::fs::read_to_string(dir.join(&a[2]))) {

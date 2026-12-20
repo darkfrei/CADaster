@@ -1,9 +1,9 @@
-CADaster 0.0.15   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.16   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
 
-New in 0.0.15
+New in 0.0.15 and 0.0.16
   Extrude (E) is the straight pull only, and it starts at 0: nothing is
           pulled until you drag the arrow or type a height.
           It goes both ways. The first body of a part grows to either side

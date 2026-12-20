@@ -279,6 +279,27 @@ impl Settings {
                 }
             }
         }
+        // version 0.0.14 wrote the two files as .txt in the old form: their values are taken
+        // over once, written into the .lua files, and the .txt files get -old in their names
+        let mut taken = false;
+        for old in ["settings-interface.txt", "settings-modeling.txt"] {
+            if let Ok(text) = std::fs::read_to_string(dir.join(old)) {
+                let before = s.problem.take();
+                s.take_old(&text, old);
+                s.problem = before;
+                let _ = std::fs::rename(dir.join(old), dir.join(old.replace(".txt", "-old.txt")));
+                taken = true;
+            }
+        }
+        if taken {
+            // the sheet library of 0.0.14 was a .txt in another form; the .lua one is used
+            if s.s("sheet.library_file") == "sheet-steel.txt" {
+                s.values.insert(String::from("sheet.library_file"), String::from("sheet-steel.lua"));
+            }
+            for (i, name) in FILES.iter().enumerate() {
+                let _ = std::fs::write(dir.join(name), text_of(i, &|k| s.s(k).to_string()));
+            }
+        }
         s
     }
 

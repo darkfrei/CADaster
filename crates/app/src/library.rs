@@ -106,11 +106,112 @@ fn read_fasteners(text: &str) -> Result<Vec<Fastener>, String> {
     Ok(out)
 }
 
+/// one material of the library
+#[derive(Clone, Debug)]
+pub struct Material {
+    pub name: String,
+    /// g/cm3
+    pub density: f64,
+    /// MPa
+    pub elasticity: f64,
+    pub color: u32,
+    pub thicknesses: Vec<f64>,
+}
+
+pub const MATERIAL_FILE: &str = "\
+--[[
+  CADaster library: materials.
+  Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML
+
+  One table per material:
+    name          as it is shown in the lists and written into the project
+    density       g/cm3: the mass of a part is its volume times this
+    elasticity    Young's modulus in MPa (N/mm2); stored and shown, not used in
+                  calculations yet. For rubbers it is only a rough number: they are not
+                  linear.
+    color         the standard color of parts of this material, \"#rrggbb\". A part may carry
+                  a color of its own (command: color #rrggbb), which then wins.
+    thicknesses   the sheet thicknesses in mm this material comes in (empty: not a sheet
+                  material). The bend radius and K of a thickness come from
+                  sheet-steel.lua when the material named there is this one; else the
+                  inside radius is the thickness and K follows the rule of DIN 6935.
+  The numbers are typical handbook values entered from memory, NOT checked against data
+  sheets: take them as starting values and enter those of your supplier.
+  Add, remove and reorder rows freely; the lists in the program show them in this order.
+]]
+
+materials = {
+  { name = \"Steel S235\", density = 7.85, elasticity = 210000, color = \"#8f9aa6\", thicknesses = { 0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30 } },
+  { name = \"Steel S355\", density = 7.85, elasticity = 210000, color = \"#87929e\", thicknesses = { 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30 } },
+  { name = \"Steel DC01\", density = 7.85, elasticity = 210000, color = \"#9aa5b0\", thicknesses = { 0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3 } },
+  { name = \"Steel galvanized DX51D\", density = 7.85, elasticity = 210000, color = \"#b4bcc4\", thicknesses = { 0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3 } },
+  { name = \"Spring steel C75S\", density = 7.85, elasticity = 210000, color = \"#70767e\", thicknesses = { 0.2, 0.3, 0.5, 0.8, 1, 1.5, 2 } },
+  { name = \"Tool steel 1.2379\", density = 7.7, elasticity = 210000, color = \"#666c74\", thicknesses = {  } },
+  { name = \"Stainless 1.4301 (304)\", density = 7.9, elasticity = 200000, color = \"#c3c8cd\", thicknesses = { 0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 } },
+  { name = \"Stainless 1.4404 (316L)\", density = 8.0, elasticity = 200000, color = \"#bfc5cb\", thicknesses = { 0.5, 0.8, 1, 1.5, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"Stainless 1.4016 (430)\", density = 7.7, elasticity = 220000, color = \"#c9cdd1\", thicknesses = { 0.5, 0.8, 1, 1.5, 2, 3 } },
+  { name = \"Stainless 1.4571 (316Ti)\", density = 8.0, elasticity = 200000, color = \"#b9bfc5\", thicknesses = { 1, 1.5, 2, 3, 4, 5, 6 } },
+  { name = \"Cast iron EN-GJL-250\", density = 7.2, elasticity = 110000, color = \"#5c6066\", thicknesses = {  } },
+  { name = \"Aluminium EN AW-5754\", density = 2.67, elasticity = 70000, color = \"#d0d4d8\", thicknesses = { 0.5, 0.8, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 } },
+  { name = \"Aluminium EN AW-6082\", density = 2.7, elasticity = 70000, color = \"#cdd1d6\", thicknesses = { 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20 } },
+  { name = \"Aluminium EN AW-6060\", density = 2.7, elasticity = 69500, color = \"#d4d8dc\", thicknesses = {  } },
+  { name = \"Aluminium EN AW-7075\", density = 2.81, elasticity = 72000, color = \"#c4c9ce\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"Aluminium EN AW-1050\", density = 2.71, elasticity = 69000, color = \"#dadde0\", thicknesses = { 0.5, 0.8, 1, 1.5, 2, 3 } },
+  { name = \"Copper Cu-ETP\", density = 8.93, elasticity = 127000, color = \"#c8794a\", thicknesses = { 0.5, 1, 1.5, 2, 3, 4, 5 } },
+  { name = \"Brass CuZn37\", density = 8.44, elasticity = 110000, color = \"#cfae5a\", thicknesses = { 0.5, 1, 1.5, 2, 3, 4, 5 } },
+  { name = \"Bronze CuSn8\", density = 8.8, elasticity = 115000, color = \"#b0803f\", thicknesses = { 0.5, 1, 2, 3 } },
+  { name = \"Titanium Grade 2\", density = 4.51, elasticity = 105000, color = \"#a9aeb4\", thicknesses = { 0.5, 1, 1.5, 2, 3, 4, 5 } },
+  { name = \"Titanium Ti6Al4V\", density = 4.43, elasticity = 114000, color = \"#9da2a8\", thicknesses = { 1, 2, 3, 4, 5 } },
+  { name = \"PLA (printed)\", density = 1.24, elasticity = 3500, color = \"#e8e8e0\", thicknesses = {  } },
+  { name = \"PETG (printed)\", density = 1.27, elasticity = 2100, color = \"#dfe6ec\", thicknesses = {  } },
+  { name = \"ABS\", density = 1.05, elasticity = 2300, color = \"#e2dccb\", thicknesses = {  } },
+  { name = \"ASA\", density = 1.07, elasticity = 2200, color = \"#d8d2c2\", thicknesses = {  } },
+  { name = \"PA6 (nylon)\", density = 1.14, elasticity = 3000, color = \"#e9e4d4\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"PA12\", density = 1.02, elasticity = 1700, color = \"#ebe7da\", thicknesses = {  } },
+  { name = \"POM-C\", density = 1.41, elasticity = 2800, color = \"#f0efe9\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20 } },
+  { name = \"PC (polycarbonate)\", density = 1.2, elasticity = 2350, color = \"#dfe9ee\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"PMMA (acrylic)\", density = 1.19, elasticity = 3200, color = \"#e6f0f2\", thicknesses = { 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"PE-HD\", density = 0.95, elasticity = 1000, color = \"#eef0ee\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20 } },
+  { name = \"PP\", density = 0.91, elasticity = 1400, color = \"#e9ebe6\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"PTFE\", density = 2.16, elasticity = 500, color = \"#f3f3f0\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"PVC-U\", density = 1.4, elasticity = 3000, color = \"#a9adb0\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"TPU 95A (printed)\", density = 1.21, elasticity = 26, color = \"#4a4d52\", thicknesses = {  } },
+  { name = \"Rubber NBR 70\", density = 1.25, elasticity = 7, color = \"#2e3033\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"Rubber EPDM 70\", density = 1.2, elasticity = 6, color = \"#35373a\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"Rubber FKM 75\", density = 1.85, elasticity = 8, color = \"#3b3a36\", thicknesses = { 1, 2, 3, 4, 5 } },
+  { name = \"Rubber NR 45\", density = 1.05, elasticity = 2, color = \"#6a5a48\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"Silicone VMQ 60\", density = 1.15, elasticity = 4, color = \"#b8443c\", thicknesses = { 0.5, 1, 2, 3, 4, 5, 6 } },
+  { name = \"Polyurethane PUR 90\", density = 1.2, elasticity = 40, color = \"#c9a13a\", thicknesses = { 1, 2, 3, 4, 5, 6, 8, 10 } },
+  { name = \"Plywood birch\", density = 0.68, elasticity = 12000, color = \"#d6b98a\", thicknesses = { 3, 4, 6, 9, 12, 15, 18, 21 } },
+  { name = \"MDF\", density = 0.75, elasticity = 3000, color = \"#b99b72\", thicknesses = { 3, 6, 10, 12, 16, 19, 22 } },
+}
+";
+
+fn read_materials(text: &str) -> Result<Vec<Material>, String> {
+    let root = crate::luaml::read(text)?;
+    let rows = root.table("materials").ok_or("the table materials = { ... } is missing")?;
+    let mut out = vec![];
+    for (n, v) in rows.list.iter().enumerate() {
+        let crate::luaml::Value::Table(row) = v else { continue };
+        let name = row.text("name").filter(|s| !s.trim().is_empty()).ok_or(format!("row {}: name is missing", n + 1))?.trim().to_string();
+        let color = row.text("color").and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).unwrap_or(0xa0a8b0);
+        let mut thicknesses: Vec<f64> = row.table("thicknesses").map_or(vec![], |t| t.list.iter().filter_map(|v| match v {
+            crate::luaml::Value::Num(x) if *x > 0.0 => Some(*x),
+            _ => None,
+        }).collect());
+        thicknesses.sort_by(f64::total_cmp);
+        out.push(Material { name, density: row.num("density").filter(|d| *d > 0.0).unwrap_or(1.0), elasticity: row.num("elasticity").filter(|e| *e > 0.0).unwrap_or(0.0), color, thicknesses });
+    }
+    Ok(out)
+}
+
 pub struct Library {
     pub material: String,
     pub sheet: Vec<SheetRow>,
     /// metric threads: nominal diameter and pitch of the coarse series
     pub threads: Vec<(f64, f64)>,
+    /// all materials, in the order of the file
+    pub materials: Vec<Material>,
     /// standard parts by thread size, smallest first
     pub fasteners: Vec<Fastener>,
     pub problem: Option<String>,
@@ -257,7 +358,7 @@ impl Library {
     }
 
     fn read(text: &str) -> Library {
-        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], threads: read_threads(THREAD_FILE).unwrap_or_default(), fasteners: read_fasteners(FASTENER_FILE).unwrap_or_default(), problem: None };
+        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], threads: read_threads(THREAD_FILE).unwrap_or_default(), fasteners: read_fasteners(FASTENER_FILE).unwrap_or_default(), materials: read_materials(MATERIAL_FILE).unwrap_or_default(), problem: None };
         let root = match crate::luaml::read(text) {
             Ok(root) => root,
             Err(e) => {
@@ -311,6 +412,17 @@ impl Library {
                 let _ = std::fs::write(&path, THREAD_FILE);
             }
         }
+        let path = dir.join("library").join("materials.lua");
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match read_materials(&text) {
+                Ok(rows) if !rows.is_empty() => lib.materials = rows,
+                Ok(_) => lib.problem = Some(String::from("materials.lua has no rows: the built-in list is used")),
+                Err(e) => lib.problem = Some(format!("materials.lua: {e}")),
+            },
+            Err(_) => {
+                let _ = std::fs::write(&path, MATERIAL_FILE);
+            }
+        }
         let path = dir.join("library").join("fasteners-metric.lua");
         match std::fs::read_to_string(&path) {
             Ok(text) => match read_fasteners(&text) {
@@ -352,6 +464,26 @@ impl Library {
     /// it: radius = thickness, K from the rule
     pub fn row(&self, t: f64) -> SheetRow {
         self.sheet.iter().copied().find(|r| (r.t - t).abs() < 1e-9).unwrap_or(SheetRow { t, r: t, k: None })
+    }
+
+    pub fn material(&self, name: &str) -> Option<&Material> {
+        self.materials.iter().find(|m| m.name == name)
+    }
+
+    /// the bending numbers of a thickness of a material: the detailed rows of the sheet
+    /// file belong to the material named in it; every other material bends with the
+    /// inside radius of its thickness and the K of the rule
+    pub fn row_of(&self, material: &str, t: f64) -> SheetRow {
+        if material == self.material { self.row(t) } else { SheetRow { t, r: t, k: None } }
+    }
+
+    /// the thicknesses a material comes in
+    pub fn thicknesses(&self, material: &str) -> Vec<f64> {
+        match self.material(material) {
+            Some(m) if !m.thicknesses.is_empty() => m.thicknesses.clone(),
+            _ if material == self.material => self.sheet.iter().map(|r| r.t).collect(),
+            _ => vec![],
+        }
     }
 
     /// the next thickness of the library above (step 1) or below (step -1) this one

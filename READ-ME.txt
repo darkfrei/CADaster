@@ -1,7 +1,67 @@
-CADaster 0.0.23   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.24   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.24: the way of working changed (direct modeling)
+  Where things lie (all beside cadaster.exe):
+          settings-interface.lua, settings-modeling.lua   the settings
+          library\                materials, sheet, threads, fasteners (LuaML)
+          project.cadaster        the working project, written after every step
+          projects\               projects saved under a name (File > Save as)
+          parts\                  single parts and sketches (File > Save part)
+          examples\               example projects (File > Open lists them too)
+          The format of all of them is text: one command per line, the same
+          commands the mouse sends. A part file holds the commands of one part.
+  Tabs: File, Sketch, Model, Sheet, Structure, View. The tab only chooses
+          the tools: sketch and bodies are worked on side by side. With the
+          Select tool a click on a line or circle of a sketch takes that
+          (drag it, type its size), a click on a body takes the body. There is
+          no "edit sketch" and no "leave the sketch" any more.
+  Sketches are things of their own. Sketch > New (a list: plane XY, XZ, YZ,
+          on the selected face, through the axis of a cylinder) makes a
+          sketch row [S] in the tree. Sketches of all parts are drawn among
+          the bodies; a click on one opens it.
+  Extrude of a free sketch (nothing made of it yet) is DIRECT: every separate
+          outline becomes a new part of its own (Part 1, Part 2, ...; holes
+          inside an outline stay holes), the last one is selected, and the
+          sketch stays, free of them: change, move or delete it, the parts do
+          not follow. With several sketches selected (Shift) all are pulled.
+          Command: make 20   or   make 20 "Sketch 1" "Sketch 2"
+          Two arrows show both directions while the height is 0.
+          The older tied way still exists for a part's own sketches on its
+          faces (Add / Cut on a face) and in project files (extrude).
+  The scene may be empty: Part 1 and the plane can be deleted and stay gone;
+          drawing makes a part again.
+  Combine (Model tab; select two parts, the first is changed by the second):
+          Fuse, Cut, Common. As commands: fuse "A" with "B", cut "A" by "B",
+          common "A" with "B", combine "A" off. The second part is hidden and
+          stays: move it and the first follows. ONLY bodies with flat faces
+          for now; with a hole or a round face the program says so. (The
+          kernel block for round faces and for mirroring is being written.)
+  Materials: library\materials.lua, 43 materials (steels, stainless,
+          aluminium, copper alloys, titanium, plastics, rubbers, wood) with
+          density, elasticity, color and sheet thicknesses. The numbers are
+          typical values typed from memory: check them. Model > Material
+          gives the selected parts a material from a list: its color, and
+          its mass in the status line. A color of its own wins over the
+          material: command  color #c04020  /  color off.
+  Lists (materials, thicknesses, files, new sketch): scroll with the wheel;
+          the grip at the top left moves a list, the grip at the bottom right
+          sizes it up to the full height; place and size are remembered
+          (settings: windows.*).
+  Sheet panel: material and thickness are chosen from lists.
+  Tree: an eye at the left of every row shows or hides it with one click
+          (parts, assemblies, planes, sketches); a sketch row has a section
+          switch at its right; a small square shows the color of a part.
+  File tab: New project, Open (projects and examples), Save as, Save part,
+          Insert, Save STEP, Save STL, Theme (light or dark; the light theme
+          replaces every color you have not changed yourself).
+  Context menu: short words; what a row does stands beside it.
+  New settings are now written into existing settings files at the start.
+  Not there yet: a sketch by point and direction or through three points;
+          a preview of the bodies while a free sketch is pulled; one sketch
+          cutting several selected parts; mirror; file dialogs of Windows.
 
 New in 0.0.23
   Tray: a box folded from ONE sheet.

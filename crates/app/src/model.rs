@@ -57,6 +57,8 @@ pub struct Part {
     pub middle: [f64; 3],
     pub reach: f64,
     step: String,
+    /// the body itself, in the coordinates it was built in (see base)
+    pub solid: kernel::Body,
     /// the plane the body was built on: the STEP text is written as seen from this plane
     pub base: Frame,
     /// for a bent sheet made from a profile: its flat pattern
@@ -637,7 +639,11 @@ fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[
 /// the body of a part: the first shape makes it (its largest outline is the outside, the
 /// others are holes), every later shape adds material on a flat face or cuts into one.
 /// quality: the chord error as a part of the body size, and its smallest value in mm
-pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill]) -> Result<Part, String> {
+/// another body that changes this one: c cuts it out, f is fused on, m keeps what both
+/// hold; the body is given in the coordinates this body is built in
+pub type Tool = (char, kernel::Body);
+
+pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool]) -> Result<Part, String> {
     let first = shapes.first().ok_or("nothing to build")?;
     let frame = &base_frame(first);
     let mut body = base_body(first)?;
@@ -673,9 +679,29 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill]) 
             .map_err(why)?;
         }
     }
+    let mut not_cut = None;
+    // the bodies of other parts that are cut out, fused on or crossed with this one
+    for (how, tool) in tools {
+        let op = match how {
+            'c' => kernel::Combine::Cut,
+            'f' => kernel::Combine::Fuse,
+            _ => kernel::Combine::Common,
+        };
+        match kernel::combine(&body, tool, op) {
+            Ok(b) => body = b,
+            Err(e) => {
+                not_cut = Some(String::from(match e {
+                    kernel::Refusal::Unsupported => "the two bodies cannot be combined yet: one of them has round faces (only bodies with flat faces for now)",
+                    kernel::Refusal::Empty => "nothing would be left of the part",
+                    kernel::Refusal::Pieces => "the part would fall into separate pieces",
+                    kernel::Refusal::Touching => "the bodies only touch, or meet too closely to decide: move one a little",
+                    _ => "the kernel refused to combine the bodies",
+                }))
+            }
+        }
+    }
     // the round negative bodies of other parts (bolts): each cuts its hole
     let mut holes = 0;
-    let mut not_cut = None;
     for d in drills {
         let to = |p: [f64; 3]| {
             let q = [p[0] - frame.o[0], p[1] - frame.o[1], p[2] - frame.o[2]];
@@ -714,6 +740,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill]) 
         middle: frame.at(m[0], m[1], m[2]),
         reach,
         step: body.step(name),
+        solid: body,
         base: *frame,
         flat: match (first.how, &first.profile, first.sheet) {
             (How::Sheet, Some(p), Some(sh)) if first.screw[0] == 0.0 => bent_profile(p, sh).ok().map(|(_, width, bends)| Flat { sheet: sh, width, length: first.height, bends }),
@@ -755,6 +782,7 @@ impl Part {
             middle: self.middle,
             reach: self.reach,
             step: String::new(),
+            solid: self.solid.clone(),
             base: self.base,
             flat: None,
         };

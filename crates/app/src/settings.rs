@@ -72,6 +72,12 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("layout.tree_wheel_rows", "3", "one step of the wheel slides the tree by this many rows (with Shift: sideways)"),
     ("layout.menu_width", "260", ""),
     ("layout.name_max_letters", "40", ""),
+    ("windows.material", "", "where the list of materials stood and how large it was: x y width rows (the program writes this)"),
+    ("windows.thickness", "", ""),
+    ("windows.open", "", ""),
+    ("windows.insert", "", ""),
+    ("windows.sketch", "", ""),
+    ("view.theme", "dark", "dark or light: light replaces every color that still has its dark starting value by a light one (File > Theme)"),
     ("colors.background", "#1d2026", ""),
     ("colors.panel", "#15181d", "ribbon and tree"),
     ("colors.tab_strip", "#101216", ""),
@@ -165,6 +171,40 @@ pub struct Settings {
 /// colors, sizes on the screen) is in settings-interface.lua. Both are LuaML (luaml.rs):
 /// one table per group, numbers as numbers, everything else as text in quotes.
 pub const FILES: [&str; 2] = ["settings-interface.lua", "settings-modeling.lua"];
+/// the colors of the light theme
+const LIGHT: &[(&str, &str)] = &[
+    ("colors.background", "#eef1f4"),
+    ("colors.panel", "#f8f9fb"),
+    ("colors.tab_strip", "#dfe3e8"),
+    ("colors.button", "#d3d9e0"),
+    ("colors.highlight", "#8db4e6"),
+    ("colors.active_mark", "#d07a00"),
+    ("colors.text", "#1c2128"),
+    ("colors.text_dim", "#5d6672"),
+    ("colors.text_hidden", "#a4abb5"),
+    ("colors.text_box", "#ffffff"),
+    ("colors.warning", "#c22a1a"),
+    ("colors.icon", "#28588f"),
+    ("colors.sketch", "#c05a00"),
+    ("colors.sketch_selected", "#000000"),
+    ("colors.preview", "#0077bb"),
+    ("colors.helper_line", "#5a72a8"),
+    ("colors.grid", "#d5dae1"),
+    ("colors.plane", "#8794aa"),
+    ("colors.size_set", "#9a5b00"),
+    ("colors.edge", "#20262e"),
+    ("colors.edge_selected", "#000000"),
+    ("colors.hover_face", "#6f9fd8"),
+    ("colors.hover_edge", "#b07a00"),
+    ("colors.measure", "#c0208a"),
+    ("colors.section", "#b06a00"),
+    ("colors.thread", "#5f9a8f"),
+    ("colors.thread_line", "#20302e"),
+    ("colors.axis_x", "#d02020"),
+    ("colors.axis_y", "#1f9a1f"),
+    ("colors.axis_z", "#2a5fd0"),
+];
+
 const MODELING: &[&str] = &[
     "model.default_height_mm", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
     "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
@@ -287,7 +327,14 @@ impl Settings {
         }
         for (i, name) in FILES.iter().enumerate() {
             match std::fs::read_to_string(dir.join(name)) {
-                Ok(text) => s.take(&text, name),
+                Ok(text) => {
+                    s.take(&text, name);
+                    // settings that are new in this version are written into the file
+                    let full = text_of(i, &|k| s.s(k).to_string());
+                    if full != text {
+                        let _ = std::fs::write(dir.join(name), full);
+                    }
+                }
                 Err(_) => {
                     let text = text_of(i, &|k| s.s(k).to_string());
                     if let Err(e) = std::fs::write(dir.join(name), text) {
@@ -320,6 +367,14 @@ impl Settings {
         s
     }
 
+    /// sets one setting and writes the files again
+    pub fn put(&mut self, dir: &std::path::Path, key: &str, value: &str) {
+        self.values.insert(key.to_string(), value.to_string());
+        for (i, name) in FILES.iter().enumerate() {
+            let _ = std::fs::write(dir.join(name), text_of(i, &|k| self.s(k).to_string()));
+        }
+    }
+
     pub fn s(&self, key: &str) -> &str {
         self.values.get(key).map(String::as_str).unwrap_or("")
     }
@@ -337,6 +392,12 @@ impl Settings {
     /// a color #rrggbb
     pub fn color(&self, key: &str) -> u32 {
         let read = |t: &str| u32::from_str_radix(t.trim_start_matches('#'), 16).ok().filter(|_| t.trim_start_matches('#').len() == 6);
+        // the light theme: its own value for every color the person has not changed
+        if self.s("view.theme") == "light" && self.s(key) == Settings::fallback(key) {
+            if let Some((_, light)) = LIGHT.iter().find(|(k, _)| *k == key) {
+                return read(light).unwrap_or(0xff00ff);
+            }
+        }
         read(self.s(key)).or(read(Settings::fallback(key))).unwrap_or(0xff00ff)
     }
 

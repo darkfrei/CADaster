@@ -373,7 +373,7 @@ impl Reply {
 
 pub const TOOLS: &str = r#"[
 {"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part Plate\nrect 0 0 60 40\nextrude 10"}},"required":["commands"]}},
-{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, standard, marks, thread, files): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
+{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, direct, standard, marks, thread, files): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their sketches; which part is active and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm). Without a name: all parts.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part; leave out for all parts"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
@@ -389,7 +389,7 @@ One part is ACTIVE: sketch and body commands go to it. A part is made of sketche
 One sketch of the active part is OPEN: drawing commands go into it. Units: mm, degrees. Sketch coordinates are x y in the plane of the sketch.
 Typical: part Plate / rect 0 0 60 40 / circle 30 20 5 / extrude 10 / sketch cut on 1 top / circle 10 10 3 / extrude 4 cut
 Check with cad_state and cad_measure. A command that fails changes nothing and says why.
-Topics for cad_help: sketch, extrude, tree, place, sheet, standard, marks, thread, files.
+Topics for cad_help: sketch, extrude, tree, place, sheet, direct, standard, marks, thread, files.
 
 # sketch
 rect x1 y1 x2 y2                      a rectangle (closed outline) by two opposite corners
@@ -439,6 +439,14 @@ flat <row>                            the flat pattern of a bent sheet as a new 
 
 tray <width> <depth> <t> <r> <k> <angle> <length> [<angle> <length> ...]   a box folded from one sheet: the floor rectangle, then the same bends on all four sides: up by the angle (90 = upright, less = leaning outward), a straight piece of that length; further pairs bend the rim back outward. The walls meet at the corners. Example: tray 200 120 4 10 0.4 90 50. First body of a part only. flat \"<tray>\" [gap <mm>] makes its flat blank as a new part: gap is the distance between neighbouring walls at the corners when folded
 
+# direct
+newsketch [name]                      a sketch of its own (a row [S]) on the current plane; draw into it with the sketch commands
+make <mm> [angle <deg>] [\"<sketch>\" ...]   DIRECT modeling: every separate outline of the active sketch (or of the sketches named) becomes a new part of its own, pulled to the height (below 0: the other side); holes inside an outline stay holes. The sketch stays and is free of the parts
+cut \"<part>\" by \"<tool>\"          the tool part is cut out of the part where it stands; fuse \"<part>\" with \"<tool>\" joins it on; common \"<part>\" with \"<tool>\" keeps what both hold. The tool is hidden and stays a part: move it and the part follows. combine \"<part>\" off takes all of it back. Bodies with flat faces only for now
+material <name> | material off        the material of the active part (a name of library/materials.lua): color and mass
+color #rrggbb | color off             a color of its own for the active part (wins over the material)
+eye <sketch number> on|off            show or hide a sketch of the active part among the bodies
+
 # standard
 bolt M8 30 [name]                     a hexagon bolt from library/fasteners-metric.lua: thread size and length. Its origin lies under the head, the shank runs along +Z. Place it with: place dx dy dz \"Bolt M8x30\"
 nut M8 [name]                         a hexagon nut; its origin lies in the middle of its lower face
@@ -484,7 +492,7 @@ fn help(topic: &str) -> String {
         }
     }
     if out.is_empty() {
-        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, tree, place, sheet, standard, marks, thread, files");
+        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, tree, place, sheet, direct, standard, marks, thread, files");
     }
     out
 }

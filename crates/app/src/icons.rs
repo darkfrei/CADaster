@@ -96,3 +96,13 @@ pub fn draw(c: &mut Canvas, name: &str, x: f64, y: f64, color: u32) {
         }
     }
 }
+
+/// the same picture at two thirds of its size (16 x 16), for the rows of the tree
+pub fn draw_small(c: &mut Canvas, name: &str, x: f64, y: f64, color: u32) {
+    let k = 2.0 / 3.0;
+    for s in strokes(name) {
+        for w in s.windows(2) {
+            c.line([x + w[0].0 * k, y + w[0].1 * k, 0.0], [x + w[1].0 * k, y + w[1].1 * k, 0.0], color, None, false);
+        }
+    }
+}

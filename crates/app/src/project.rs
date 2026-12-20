@@ -78,6 +78,9 @@ pub fn around(axis: usize, degrees: f64) -> Turn {
     m
 }
 
+/// no row: the project has no part to work on, or no plane
+pub const NONE: usize = usize::MAX;
+
 pub struct Project {
     pub nodes: Vec<Node>,
     /// the part that is being worked on
@@ -91,6 +94,8 @@ pub struct Project {
     pub quality: [f64; 2],
     /// which details of negative bodies are cut into the parts
     pub detail: crate::doc::Detail,
+    /// an empty document that stands in while the project has no part at all
+    blank: Box<Doc>,
     /// what is wrong with rows fixed to marks or joined by them
     tie_trouble: Vec<String>,
     /// every command that worked, in order: undo runs all but the last again
@@ -104,7 +109,7 @@ impl Project {
     pub fn new() -> Project {
         let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
         let part = Node { name: String::from("Part 1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part 1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
-        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], log: vec![], placed: vec![None, None] }
+        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), log: vec![], placed: vec![None, None] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -143,6 +148,9 @@ impl Project {
     /// or a place without going through run
     pub fn settle(&mut self) {
         self.hold_ties();
+        // twice: a part may be changed by a part that is itself changed by a third
+        self.hand_tools();
+        self.hand_tools();
         self.cut_negatives();
         self.placed = (0..self.nodes.len())
             .map(|i| {
@@ -165,6 +173,53 @@ impl Project {
                 Some(p)
             })
             .collect();
+    }
+
+    // every part that is cut by, fused with or crossed with other parts gets their bodies,
+    // moved into the coordinates its own body is built in
+    fn hand_tools(&mut self) {
+        // a point p of a body goes to m * p + t
+        type Move = (Turn, [f64; 3]);
+        let then = |a: &Move, b: &Move| -> Move {
+            let t = apply(&b.0, a.1);
+            (mul(&b.0, &a.0), [t[0] + b.1[0], t[1] + b.1[1], t[2] + b.1[2]])
+        };
+        let inverse = |a: &Move| -> Move {
+            let m = back(&a.0);
+            let t = apply(&m, a.1);
+            (m, [-t[0], -t[1], -t[2]])
+        };
+        let of_frame = |f: &Frame| -> Move { ([[f.u[0], f.v[0], f.n[0]], [f.u[1], f.v[1], f.n[1]], [f.u[2], f.v[2], f.n[2]]], f.o) };
+        for i in 0..self.nodes.len() {
+            let Kind::Part(d) = &self.nodes[i].kind else { continue };
+            if d.combined.is_empty() {
+                if let Kind::Part(d) = &mut self.nodes[i].kind {
+                    d.set_tools(vec![]);
+                }
+                continue;
+            }
+            let Some(mine) = d.base() else { continue };
+            let here = then(&of_frame(&mine), &self.pose_of(i));
+            let mut tools = vec![];
+            for (how, name) in &d.combined {
+                let Some(j) = self.nodes.iter().position(|n| n.name == *name) else {
+                    self.tie_trouble.push(format!("{}: the part {name} it is combined with is gone", self.nodes[i].name));
+                    continue;
+                };
+                let Kind::Part(other) = &self.nodes[self.owner(j)].kind else { continue };
+                let Some(part) = other.part.as_ref() else { continue };
+                // from the coordinates of the other body to those of this one
+                let way = then(&then(&of_frame(&part.base), &self.pose_of(j)), &inverse(&here));
+                let (m, t) = way;
+                match part.solid.placed(t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]) {
+                    Ok(b) => tools.push((*how, b)),
+                    Err(_) => self.tie_trouble.push(format!("{}: the body of {name} cannot be moved into place for combining", self.nodes[i].name)),
+                }
+            }
+            if let Kind::Part(d) = &mut self.nodes[i].kind {
+                d.set_tools(tools);
+            }
+        }
     }
 
     // a mark of a part in space: the point and the normal of its sketch
@@ -330,17 +385,22 @@ impl Project {
     }
 
     pub fn doc(&self) -> &Doc {
-        match &self.nodes[self.part].kind {
-            Kind::Part(d) => d,
-            _ => unreachable!("the active node is always a part"),
+        match self.nodes.get(self.part).map(|n| &n.kind) {
+            Some(Kind::Part(d)) => d,
+            _ => &self.blank,
         }
     }
 
     pub fn doc_mut(&mut self) -> &mut Doc {
-        match &mut self.nodes[self.part].kind {
-            Kind::Part(d) => d,
-            _ => unreachable!("the active node is always a part"),
+        match self.nodes.get_mut(self.part).map(|n| &mut n.kind) {
+            Some(Kind::Part(d)) => d,
+            _ => &mut self.blank,
         }
+    }
+
+    /// false: the project has no part at all
+    pub fn has_part(&self) -> bool {
+        matches!(self.nodes.get(self.part).map(|n| &n.kind), Some(Kind::Part(_)))
     }
 
     /// shown, and so is every assembly above it
@@ -396,6 +456,19 @@ impl Project {
                     }
                     if let Some(e) = &d.drill_problem {
                         body += &format!(", NOT cut: {e}");
+                    }
+                    for (how, tool) in &d.combined {
+                        body += &format!("; {} \"{tool}\"", match how {
+                            'c' => "cut by",
+                            'f' => "fused with",
+                            _ => "common with",
+                        });
+                    }
+                    if let Some(m) = &d.material {
+                        body += &format!("; material: {m}");
+                    }
+                    if let Some(c) = d.color {
+                        body += &format!("; color #{c:06x}");
                     }
                     if let Some(s) = &d.standard {
                         body += &format!("; standard: {s}");
@@ -493,10 +566,6 @@ impl Project {
                 gone[c] |= matches!(self.nodes[c].kind, Kind::Instance(s) if gone[s]);
             }
         }
-        let planes_left = (0..self.nodes.len()).filter(|&c| !gone[c] && matches!(self.nodes[c].kind, Kind::Plane(_))).count();
-        if planes_left == 0 {
-            return Err(String::from("the last plane stays: new parts need a plane to be sketched on"));
-        }
         let name = self.nodes[i].name.clone();
         // the new number of every row that stays
         let mut to = vec![usize::MAX; self.nodes.len()];
@@ -519,19 +588,16 @@ impl Project {
             }
         }
         self.home = self.home.filter(|h| !gone[*h]).map(|h| to[h]);
-        self.plane = match gone[plane] {
+        self.plane = match gone.get(plane).copied().unwrap_or(true) {
             false => to[plane],
-            true => self.nodes.iter().position(|n| matches!(n.kind, Kind::Plane(_))).unwrap_or(0),
+            true => self.nodes.iter().position(|n| matches!(n.kind, Kind::Plane(_))).unwrap_or(NONE),
         };
-        self.part = match gone[part] {
+        self.part = match gone.get(part).copied().unwrap_or(true) {
             false => to[part],
             true => match self.nodes.iter().rposition(|n| matches!(n.kind, Kind::Part(_))) {
                 Some(p) => p,
-                None => {
-                    // a project always has a part to work on
-                    self.apply("part")?;
-                    self.part
-                }
+                // the scene may be empty: the next thing drawn makes a part again
+                None => NONE,
             },
         };
         Ok(format!("{name} deleted"))
@@ -566,8 +632,73 @@ impl Project {
             None => String::from("at the root"),
         };
         match w.first().copied() {
-            Some("part") => {
-                let name = given.unwrap_or_else(|| self.fresh(&format!("Part {}", self.count(true) + 1)));
+            // make <height> [angle <deg>] ["<sketch>" ...]: direct modeling. Every separate
+            // outline of the sketch (the active one, or the rows named) becomes a NEW part
+            // of its own, pulled to the height; the sketch stays as it is and has no tie
+            // to the parts: it can be changed, moved or deleted afterwards.
+            Some("make") => {
+                let h: f64 = w.get(1).and_then(|s| s.replace(',', ".").parse().ok()).filter(|h: &f64| h.is_finite() && *h != 0.0).ok_or("make needs a height in mm (below 0: to the other side): make 20")?;
+                let mut at = 2;
+                let mut angle = 0.0;
+                if w.get(2) == Some(&"angle") {
+                    angle = w.get(3).and_then(|s| s.replace(',', ".").parse().ok()).ok_or("angle needs degrees")?;
+                    at = 4;
+                }
+                let mut rows = vec![];
+                for word in &w[at.min(w.len())..] {
+                    rows.push(self.owner(self.find(word)?));
+                }
+                if rows.is_empty() {
+                    if !self.has_part() {
+                        return Err(String::from("there is no sketch to make parts of"));
+                    }
+                    rows.push(self.part);
+                }
+                let keep = self.part;
+                let mut made = vec![];
+                for row in rows {
+                    let (islands, frame, plane, shift, turn, parent) = match &mut self.nodes[row].kind {
+                        Kind::Part(d) => {
+                            d.cancel_preview();
+                            (d.islands(), d.frame(), d.plane_name(), self.nodes[row].shift, self.nodes[row].turn, self.nodes[row].parent)
+                        }
+                        _ => return Err(format!("{} is not a sketch", self.nodes[row].name)),
+                    };
+                    if islands.is_empty() {
+                        return Err(format!("{} has no closed outline to pull", self.nodes[row].name));
+                    }
+                    for (outer, holes) in islands {
+                        let name = self.fresh(&format!("Part {}", self.nodes.iter().filter(|n| n.name.starts_with("Part ")).count() + 1));
+                        let mut doc = Doc::new(&name, frame, &plane);
+                        (doc.default_height, doc.quality) = (self.height, self.quality);
+                        for o in std::iter::once(&outer).chain(holes.iter()) {
+                            doc.run(&match o {
+                                crate::model::Outline::Circle(c, r) => format!("circle {} {} {}", c[0], c[1], r),
+                                crate::model::Outline::Path(p) => format!("poly {}", p.iter().map(|q| format!("{} {}", q[0], q[1])).collect::<Vec<_>>().join(" ")),
+                            })?;
+                        }
+                        doc.run(&if angle == 0.0 { format!("extrude {h}") } else { format!("extrude {h} angle {angle}") }).map_err(|e| format!("{name}: {e}"))?;
+                        doc.direct = true;
+                        self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![] });
+                        made.push(name);
+                    }
+                }
+                // the sketch stays the one that is drawn in
+                self.part = keep;
+                Ok(format!("{} new part{}: {}; the sketch stays as it is and is free of them", made.len(), if made.len() == 1 { "" } else { "s" }, made.join(", ")))
+            }
+            Some(kind @ ("part" | "newsketch")) => {
+                let word = if kind == "part" { "Part" } else { "Sketch" };
+                let name = given.unwrap_or_else(|| {
+                    let n = self.nodes.iter().filter(|n| n.name.starts_with(word)).count() + 1;
+                    self.fresh(&format!("{word} {n}"))
+                });
+                // no plane left: the world plane comes back
+                if !matches!(self.nodes.get(self.plane).map(|n| &n.kind), Some(Kind::Plane(_))) {
+                    let plane = self.fresh("Plane XY");
+                    self.nodes.push(Node { name: plane, parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
+                    self.plane = self.nodes.len() - 1;
+                }
                 let Kind::Plane(frame) = self.nodes[self.plane].kind else { return Err(String::from("the plane is gone")) };
                 let on = self.nodes[self.plane].name.clone();
                 let mut doc = Doc::new(&name, frame, &on);
@@ -772,6 +903,11 @@ impl Project {
                     for j in n.joined.iter_mut().filter(|j| j.1 == old) {
                         j.1 = name.clone();
                     }
+                    if let Kind::Part(d) = &mut n.kind {
+                        for c in d.combined.iter_mut().filter(|c| c.1 == old) {
+                            c.1 = name.clone();
+                        }
+                    }
                 }
                 if matches!(self.nodes[i].kind, Kind::Plane(_)) {
                     for n in &mut self.nodes {
@@ -891,6 +1027,72 @@ impl Project {
                     if lines.is_empty() { String::from("none") } else { lines.join(", ") }
                 ))
             }
+            // cut "<part>" by "<tool>" | fuse "<part>" with "<tool>" | common "<part>" with "<tool>"
+            // | combine "<part>" off: the body of the part is changed by the body of another
+            // part where that one stands; the other part stays and is hidden
+            Some(kind @ ("cut" | "fuse" | "common")) => {
+                let (i, j) = (self.row(&w, 1)?, self.row(&w, 3)?);
+                let (i, j) = (self.owner(i), self.owner(j));
+                if !matches!(self.nodes[i].kind, Kind::Part(_)) || !matches!(self.nodes[j].kind, Kind::Part(_)) {
+                    return Err(format!("{kind} needs two parts: {kind} \"Part\" {} \"Tool\"", if kind == "cut" { "by" } else { "with" }));
+                }
+                if i == j {
+                    return Err(String::from("a part cannot be combined with itself"));
+                }
+                let (name, tool) = (self.nodes[i].name.clone(), self.nodes[j].name.clone());
+                if let Kind::Part(d) = &self.nodes[j].kind {
+                    if d.combined.iter().any(|c| c.1 == name) {
+                        return Err(format!("{tool} is itself combined with {name}: that would go round in a circle"));
+                    }
+                }
+                let how = match kind {
+                    "cut" => 'c',
+                    "fuse" => 'f',
+                    _ => 'm',
+                };
+                if let Kind::Part(d) = &mut self.nodes[i].kind {
+                    d.combined.push((how, tool.clone()));
+                }
+                self.nodes[j].shown = false;
+                self.settle();
+                let said = match &self.nodes[i].kind {
+                    Kind::Part(d) => match (&d.drill_problem, d.part.as_ref()) {
+                        (Some(e), _) => {
+                            let e = e.clone();
+                            // what cannot be done is taken back
+                            if let Kind::Part(d) = &mut self.nodes[i].kind {
+                                d.combined.pop();
+                            }
+                            self.nodes[j].shown = true;
+                            self.settle();
+                            return Err(e);
+                        }
+                        (None, Some(p)) => format!("{:.3} mm3, {} faces", p.volume, p.faces),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                };
+                Ok(format!("{name} is {} {tool}: {said}; {tool} is hidden and stays a part: move or change it and {name} follows", match kind {
+                    "cut" => "cut by",
+                    "fuse" => "fused with",
+                    _ => "what it has in common with",
+                }))
+            }
+            Some("combine") => {
+                let i = self.row(&w, 1)?;
+                let i = self.owner(i);
+                if w.get(2) != Some(&"off") {
+                    return Err(String::from("combine \"<part>\" off takes back every cut, fuse and common of that part"));
+                }
+                let mut tools = vec![];
+                if let Kind::Part(d) = &mut self.nodes[i].kind {
+                    tools = d.combined.drain(..).map(|c| c.1).collect();
+                }
+                for n in self.nodes.iter_mut().filter(|n| tools.contains(&n.name)) {
+                    n.shown = true;
+                }
+                Ok(format!("{} is itself again; shown again: {}", self.nodes[i].name, if tools.is_empty() { String::from("nothing") } else { tools.join(", ") }))
+            }
             // fix "<row>" on "<part>" <mark> [flip] | fix "<row>" off
             Some("fix") => {
                 let i = self.row(&w, 1)?;
@@ -958,6 +1160,14 @@ impl Project {
                 }
                 self.nodes[i].parent = to;
                 Ok(format!("{} moved to {}", self.nodes[i].name, to.map_or("the project", |t| self.nodes[t].name.as_str())))
+            }
+            Some(word) if !self.has_part() => {
+                // an empty scene: drawing makes a part, anything else needs one
+                if !matches!(word, "rect" | "poly" | "ngon" | "circle" | "chain" | "tray" | "aux" | "mark") {
+                    return Err(format!("there is no part: draw something or make one first (part); {word} needs a part"));
+                }
+                self.apply("part")?;
+                self.doc_mut().run(cmd)
             }
             _ => self.doc_mut().run(cmd),
         }

@@ -6,7 +6,7 @@ use crate::model::{Frame, How};
 use crate::project::Kind;
 use crate::view::{shade, Canvas, Look, CHAR_W};
 
-pub(crate) const TAB_NAMES: [&str; 3] = ["Modeling", "Structure", "View"];
+pub(crate) const TAB_NAMES: [&str; 6] = ["File", "Sketch", "Model", "Sheet", "Structure", "View"];
 
 /// a button of the ribbon: pressing it is pressing its key
 pub(crate) struct Button {
@@ -40,7 +40,42 @@ impl App {
         }
     }
 
-    /// the buttons of the open tab; the Modeling tab depends on what the person is doing
+    /// a row of a context menu: its short label and the sentence that says what it does
+pub(crate) fn menu_words(full: &str) -> (String, String) {
+    if let Some(rest) = full.strip_prefix("Edit sketch ") {
+        let n = rest.split_whitespace().next().unwrap_or("");
+        return (format!("Sketch {n}"), format!("open sketch {rest} to change it; the body follows"));
+    }
+    let (label, about) = match full {
+        "New part" | "New part here" => ("New part", "a new part with an empty sketch"),
+        "New assembly" | "New assembly here" => ("New assembly", "a new assembly; new parts go into it"),
+        "Save STEP of the whole project (one file)" => ("Save STEP", "the whole project as one STEP file, every part at its place"),
+        "Add material here (sketch)" => ("Add", "a sketch on this face that adds material to this part"),
+        "Cut material here (sketch)" => ("Cut", "a sketch on this face that cuts into this part"),
+        "Round chamfer on this face (cone)" => ("Chamfer", "a circle on this face becomes the edge of a cone: all outside it is cut away"),
+        "New part on this face (sketch)" => ("New part", "a new plane on this face and a new part sketched on it"),
+        "New plane on this face" => ("New plane", "a plane on this face for later sketches"),
+        "Remove the thread tag" => ("No thread", "take the thread tag off this cylinder or hole"),
+        "Thread tag (metric, from the library)" => ("Thread", "mark this cylinder or hole as a metric thread (size from the library); the body stays smooth"),
+        "Section and sketch through the axis" => ("Axis section", "a plane through the axis of this cylinder: section on, a new sketch on it"),
+        "Flat pattern (a new part beside it)" => ("Flat", "the flat pattern of this bent sheet as a new part beside it"),
+        "Move" => ("Move", "arrows and balls to move and turn the selected rows; or type the way"),
+        "Copy (a part of its own)" => ("Copy", "a copy that is a part of its own: later changes do not reach it"),
+        "Instance (the same part once more)" => ("Instance", "the same part once more at another place: a change shows in all of them"),
+        "Activate this part" | "Activate (make it the active part)" | "Activate its part" => ("Activate", "sketch and body tools work on this part"),
+        "Hide this part" | "Hide" => ("Hide", "do not draw it (the eye at the left of its row does the same)"),
+        "Show" => ("Show", "draw it again"),
+        "Save STEP of this part" | "Save STEP" => ("Save STEP", "write it as a STEP file next to the program"),
+        "Delete this part" | "Delete" => ("Delete", "remove it (Undo brings it back)"),
+        "Delete (with all in it)" => ("Delete", "remove the assembly with everything in it (Undo brings it back)"),
+        "Rename" => ("Rename", "type a new name and press Enter"),
+        "New part on this plane" => ("New part", "a new part sketched on this plane"),
+        other => (other, other),
+    };
+    (label.to_string(), about.to_string())
+}
+
+/// the buttons of the open tab; the Modeling tab depends on what the person is doing
     pub(crate) fn buttons(&self) -> Vec<Button> {
         let sketch = self.mode == Mode::Sketch;
         let t = |tool: Tool| self.tool == tool;
@@ -51,8 +86,19 @@ impl App {
             ("New", "Assembly", "assembly", 'a', false, "a new assembly; new parts go into it until another place is chosen in the tree"),
             ("New", "Standard", "hex", '<', self.fast.is_some(), "standard parts from the library: bolt, nut, washer by thread size; a bolt cuts its hole into the other parts where it stands"),
         ];
-        let mut list: Vec<Row> = match (self.tab, sketch) {
-            (0, true) => vec![
+        let mut list: Vec<Row> = match self.tab_now() {
+            0 => vec![
+                ("File", "New project", "clear", 'k', false, "an empty project; the project is kept in project.cadaster all the time, the old one goes to project-old.cadaster"),
+                ("Project", "Open", "sketch", '[', false, "open a saved project or an example from a list (folders projects and examples beside the program); it becomes the working project"),
+                ("Project", "Save as", "save", ']', false, "save the project under a name into the folder projects beside the program (the working project is kept in project.cadaster all the time anyway)"),
+                ("Part", "Save part", "save", '{', false, "save the active part alone (its sketches and what is made of them; a sketch without a body too) under a name into the folder parts"),
+                ("Part", "Insert", "cube", '}', false, "insert a saved part or sketch from the folder parts as a new part"),
+                ("File", "Save STEP", "save", 's', false, "write the selected part (or the active one) as a STEP file next to the program"),
+                ("File", "Save STL", "save", '$', false, "write the selected part (or the active one) as an STL file for printing, next to the program; threaded standard parts get their real thread (settings: stl.*)"),
+                ("Look", "Theme", "grid", '~', self.set.s("view.theme") == "light", "light or dark colors"),
+            ],
+            1 => vec![
+                ("Sketch", "New", "sketch", '+', false, "a new sketch: on a plane of the world, on the selected face, through the axis of the selected cylinder"),
                 ("Draw", "Select", "select", 'v', t(Tool::Select), "click a line or a circle, type its size, press Enter"),
                 ("Draw", "Line", "line", 'l', t(Tool::Line), "click points; close on the first point or with Enter; Esc ends the chain open (the profile of a bent sheet)"),
                 ("Draw", "Rectangle", "rect", 'r', t(Tool::Rect), "click two opposite corners"),
@@ -63,32 +109,34 @@ impl App {
                 ("Helper lines", "At angle", "angle", 't', t(Tool::Angle), "click a line, then a point, then type the angle and press Enter"),
                 ("Aids", "Grid", "grid", 'g', self.grid, "show or hide the grid of the sketch plane"),
                 ("Aids", "Snap", "snap", 'b', self.snapping, "the mouse sticks to points, helper lines and the grid; hold Ctrl to switch it off for a moment"),
-                ("Model", "Extrude", "extrude", 'e', false, "straight extrude: drag the arrow or type the height; the first body grows to either side, on a face one way adds and the other cuts; Enter accepts"),
-                ("Model", "Sheet", "sheet", 'j', false, "sheet metal: a closed outline becomes a flat sheet, an open chain of lines (Line, ended with Esc) the profile of a bent sheet"),
-                ("Model", "Revolve", "revolve", 'd', false, "turn the closed outline a full turn around the vertical line through the sketch origin"),
-                ("Model", "Chamfer", "chamfer", 'u', false, "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)"),
-                ("Model", "3D mode", "cube", '\t', false, "leave the sketch"),
+                ("Make", "Extrude", "extrude", 'e', false, "straight extrude: drag an arrow or type the height; Enter accepts"),
+                ("Make", "Revolve", "revolve", 'd', false, "turn the closed outline around the vertical line through the sketch origin"),
                 ("View", "Look at", "front", 'f', false, "look straight at the sketch plane"),
                 ("View", "Section", "section", '!', self.section, "show the bodies cut open by the plane of this sketch (only the picture; the bodies stay whole)"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
-                ("Edit", "Clear", "clear", 'n', false, "empty the sketch of the active part"),
+                ("Edit", "Clear", "clear", 'n', false, "empty the open sketch"),
             ],
-            (0, false) => vec![
-                new[0], new[1], new[2],
-                ("Sketch", "Edit", "sketch", '\t', false, "open the sketch of the active part"),
+            2 => vec![
+                ("Sketch", "New", "sketch", '+', false, "a new sketch: on a plane of the world, on the selected face, through the axis of the selected cylinder"),
                 ("Model", "Extrude", "extrude", 'e', self.pull.is_some_and(|p| p.how == How::Pull), "straight extrude: drag the arrow or type the height; the first body grows to either side, on a face one way adds and the other cuts; Enter accepts"),
-                ("Model", "Sheet", "sheet", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
                 ("Model", "Revolve", "revolve", 'd', self.pull.is_some_and(|p| p.how == How::Turn), "revolve: the closed outline of the first sketch is turned a full turn around the vertical line through the sketch origin"),
                 ("Model", "Chamfer", "chamfer", 'u', self.pull.is_some_and(|p| p.how == How::Chamfer), "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)"),
+                ("Combine", "Fuse", "assembly", 'F', false, "select two parts: the first gets the second fused on (bodies with flat faces for now)"),
+                ("Combine", "Cut", "chamfer", 'C', false, "select two parts: the second is cut out of the first"),
+                ("Combine", "Common", "cube", 'M', false, "select two parts: the first keeps only what both hold"),
+                ("Part", "Material", "grid", 'W', false, "the material of the selected parts from the list of library\\materials.lua: color, density (mass), elasticity"),
                 ("Model", "Move", "move", 'i', t(Tool::Move), "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm"),
                 ("Inspect", "Measure", "measure", 'm', t(Tool::Measure), "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face"),
                 ("Inspect", "Section", "section", '!', self.section, "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
-                ("File", "Save STEP", "save", 's', false, "write the selected part (or the active one) as a STEP file next to the program"),
-                ("File", "Save STL", "save", '$', false, "write the selected part (or the active one) as an STL file for printing, next to the program; threaded standard parts get their real thread (settings: stl.*)"),
-                ("File", "New project", "clear", 'k', false, "an empty project; the project is kept in project.cadaster all the time, the old one goes to project-old.cadaster"),
             ],
-            (1, _) => new.to_vec(),
+            3 => vec![
+                ("Model", "Sheet", "sheet", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
+                ("Sheet", "Flat", "rect", '`', false, "the flat pattern of the selected bent sheet or tray as a new part beside it"),
+                ("Part", "Material", "grid", 'W', false, "the material of the selected parts from the list of library\\materials.lua"),
+                ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
+            ],
+            4 => vec![new[0], new[1], new[2], ("Model", "Move", "move", 'i', t(Tool::Move), "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm"),],
             _ => vec![
                 ("Look", "At sketch", "front", 'f', false, "look straight at the sketch plane of the active part"),
                 ("Look", "Corner", "cube", 'h', false, "the view from the front, the right and above"),
@@ -101,7 +149,7 @@ impl App {
         };
         list.retain(|r| crate::model::CONES || (r.2 != "revolve" && r.2 != "chamfer"));
         // a flat face is selected: a sketch can be put on it
-        if self.tab == 0 && !sketch && self.face.is_some_and(|f| self.face_frame(f.0, f.1).is_some()) {
+        if false && !sketch {
             list.insert(3, ("Sketch", "On face", "sketch", 'o', true, "a new plane on the selected face and a NEW PART sketched on it; to add to or cut the same part: double click or right click the face"));
         }
         let mut x = 8.0;
@@ -254,13 +302,13 @@ impl App {
         c.rect(0.0, tabs, w, bar - tabs, panel);
         for (i, name) in TAB_NAMES.iter().enumerate() {
             let x = 6.0 + i as f64 * tab_w;
-            if i == self.tab {
+            if i == self.tab_now() {
                 c.rect(x, 3.0, tab_w - 4.0, tabs - 3.0, panel);
                 c.rect(x, 3.0, tab_w - 4.0, 2.0, hi);
             }
-            c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
+            c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.23 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.24 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -271,7 +319,7 @@ impl App {
             c.letters((b.x + b.w / 2.0) as isize - (b.label.len() * CHAR_W / 2) as isize, (tabs + 40.0) as isize, b.label, words);
             // the name of a group under its buttons, a thin line after it
             if buttons.get(n + 1).is_none_or(|next| next.group != b.group) {
-                let from = buttons.iter().find(|o| o.group == b.group).map_or(b.x, |o| o.x);
+                let from = buttons[..=n].iter().rev().take_while(|o| o.group == b.group).last().map_or(b.x, |o| o.x);
                 let mid = (from + b.x + b.w) / 2.0;
                 c.letters(mid as isize - (b.group.len() * CHAR_W / 2) as isize, (bar - 20.0) as isize, b.group, dim);
                 c.rect(b.x + b.w + 7.0, tabs + 6.0, 1.0, bar - tabs - 12.0, self.col("button"));
@@ -295,6 +343,25 @@ impl App {
         let x = (b.x as isize).min(self.size.0 as isize - (text.len() * CHAR_W) as isize - 8).max(4);
         c.rect(x as f64 - 5.0, self.bar_h() + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
         c.text(x, self.bar_h() as isize + 6, &text, self.col("text"));
+    }
+
+    // an eye: open (the row is shown) or closed
+    fn eye(&self, c: &mut Canvas, x: f64, y: f64, open: bool) {
+        let color = if open { self.col("icon") } else { self.col("text_hidden") };
+        let p = |dx: f64, dy: f64| [x + dx, y + dy, 0.0];
+        match open {
+            true => {
+                for (a, b) in [((0.0, 0.0), (4.0, -4.0)), ((4.0, -4.0), (10.0, -4.0)), ((10.0, -4.0), (14.0, 0.0)), ((14.0, 0.0), (10.0, 4.0)), ((10.0, 4.0), (4.0, 4.0)), ((4.0, 4.0), (0.0, 0.0))] {
+                    c.line(p(a.0, a.1), p(b.0, b.1), color, None, false);
+                }
+                c.rect(x + 5.0, y - 2.0, 4.0, 4.0, color);
+            }
+            false => {
+                c.line(p(0.0, 0.0), p(4.0, 3.0), color, None, false);
+                c.line(p(4.0, 3.0), p(10.0, 3.0), color, None, false);
+                c.line(p(10.0, 3.0), p(14.0, 0.0), color, None, false);
+            }
+        }
     }
 
     // the active part (the one that is edited) has a mark at the left and "active" after
@@ -330,7 +397,14 @@ impl App {
                 let (list, at) = d.sketches();
                 let open = i == self.project.part && k == at;
                 let text = format!("sketch {}: {}{}", k + 1, list[k], if open { "  <- open" } else { "" });
-                let x = (10.0 + (depth + 1) as f64 * indent) as isize;
+                let x = (28.0 + (depth + 1) as f64 * indent) as isize;
+                if y >= bar && y < bottom {
+                    self.eye(c, 10.0, y + row_h / 2.0 - 1.0, d.sketch_shown(k) && self.project.visible(i));
+                    // the section switch of this sketch at the right edge
+                    let lit = open && self.section;
+                    c.rect(tree - 24.0, y + 1.0, 18.0, row_h - 4.0, if lit { hi } else { self.col("button") });
+                    icons::draw_small(c, "section", tree - 23.0, y + 1.0, if lit { 0xffffff } else { self.col("icon") });
+                }
                 let color = if !self.project.visible(i) { self.col("text_hidden") } else if open { words } else { self.col("text_dim") };
                 put(c, x, y, &text, color);
                 if open {
@@ -348,19 +422,27 @@ impl App {
                 Kind::Assembly => (format!("[A] {name}{}", if self.project.home == Some(i) { "  <- new" } else { "" }), words),
                 Kind::Part(d) => {
                     part += 1;
-                    let tail = if active { "  active" } else if d.part.is_none() { " (sketch)" } else { "" };
-                    (format!("[P] {name}{tail}"), self.set.part_color(part - 1))
+                    let tail = if active { "  active" } else { "" };
+                    // a part without a body is a sketch on its own
+                    (format!("{} {name}{tail}", if d.part.is_none() { "[S]" } else { "[P]" }), words)
                 }
                 Kind::Instance(s) => {
                     part += 1;
-                    (format!("[I] {name} -> {}", self.project.nodes[*s].name), self.set.part_color(part - 1))
+                    (format!("[I] {name} -> {}", self.project.nodes[*s].name), words)
                 }
                 Kind::Plane(_) => (format!("[=] {name}{}", if self.project.plane == i { "  <- sketch" } else { "" }), self.col("text_dim")),
             };
             if !self.project.visible(i) {
-                text.push_str(" (hidden)");
                 color = self.col("text_hidden");
             }
+            // the color of the part as a small square before its name
+            if matches!(node.kind, Kind::Part(_) | Kind::Instance(_)) && y >= bar && y < bottom && self.part_of(i).is_some() {
+                let sx = 28.0 + (depth + 1) as f64 * indent - slide_x - 12.0;
+                if sx > 24.0 {
+                    c.rect(sx, y + 4.0, 8.0, row_h - 10.0, self.color_of(i, part - 1));
+                }
+            }
+            let _ = &mut text;
             let seen = y >= bar && y < bottom;
             if seen && (self.picked == Some(i) || self.picks.contains(&i) || naming.is_some()) {
                 c.rect(4.0, y, tree - 9.0, row_h - 2.0, hi);
@@ -370,7 +452,10 @@ impl App {
                 c.rect(4.0, y, 4.0, row_h - 2.0, self.col("active_mark"));
             }
             let grabbed = self.grab.is_some_and(|g| g.0 == i && g.2);
-            let x = (10.0 + (depth + 1) as f64 * indent) as isize;
+            let x = (28.0 + (depth + 1) as f64 * indent) as isize;
+            if seen {
+                self.eye(c, 10.0, y + row_h / 2.0 - 1.0, self.project.visible(i));
+            }
             put(c, x, y, &text, if grabbed { self.col("preview") } else { color });
             if active {
                 // the active part is bold
@@ -385,17 +470,56 @@ impl App {
 
     fn menu(&self, c: &mut Canvas) {
         let Some((on, x, y)) = self.menu else { return };
-        let (w, row_h) = (self.set.n("layout.menu_width"), self.row_h());
+        let (w, row_h) = (self.set.n("layout.menu_width") * 0.62, self.row_h());
         let items = self.menu_items(on);
         c.rect(x - 1.0, y - 1.0, w + 2.0, items.len() as f64 * row_h + 2.0, self.col("highlight"));
         c.rect(x, y, w, items.len() as f64 * row_h, self.col("panel"));
+        let mut tip = None;
         for (n, text) in items.iter().enumerate() {
             let top = y + n as f64 * row_h;
+            let (label, about) = Self::menu_words(text);
             if self.mouse.0 >= x && self.mouse.0 < x + w && self.mouse.1 >= top && self.mouse.1 < top + row_h {
                 c.rect(x, top, w, row_h, self.col("button"));
+                tip = Some((top, about));
             }
-            c.letters(x as isize + 10, top as isize + 2, text, self.col("text"));
+            c.letters(x as isize + 10, top as isize + 2, &label, self.col("text"));
         }
+        // what the row under the mouse does, beside the menu
+        if let Some((top, about)) = tip {
+            let wide = (about.len() * CHAR_W) as f64 + 12.0;
+            let tx = if x + w + 6.0 + wide < self.size.0 as f64 { x + w + 6.0 } else { (x - wide - 6.0).max(2.0) };
+            c.rect(tx, top, wide, row_h, self.col("highlight"));
+            c.text(tx as isize + 6, top as isize + 2, &about, self.col("text"));
+        }
+    }
+
+    // a list to choose from; a slider at its right when it is longer than it is shown; a
+    // grip at its top left corner moves it, one at its bottom right corner sizes it
+    fn popup(&self, c: &mut Canvas) {
+        let Some(p) = &self.popup else { return };
+        let (w, row_h) = (p.w, self.row_h());
+        let rows = p.items.len().min(p.rows);
+        let all = rows as f64 * row_h;
+        let hi = self.col("highlight");
+        c.rect(p.x - 1.0, p.y - 1.0, w + 2.0, all + 2.0, hi);
+        c.rect(p.x, p.y, w, all, self.col("panel"));
+        for n in 0..rows {
+            let top = p.y + n as f64 * row_h;
+            if p.drag == 0 && self.mouse.0 >= p.x && self.mouse.0 < p.x + w && self.mouse.1 >= top && self.mouse.1 < top + row_h {
+                c.rect(p.x, top, w, row_h, self.col("button"));
+            }
+            let Some(text) = p.items.get(p.top + n) else { continue };
+            let room = ((w - 26.0).max(0.0) as usize) / CHAR_W;
+            c.letters(p.x as isize + 10, top as isize + 2, &text[..text.len().min(room)], self.col("text"));
+        }
+        if p.items.len() > rows {
+            let (len, at) = (all * rows as f64 / p.items.len() as f64, all * p.top as f64 / p.items.len() as f64);
+            c.rect(p.x + w - 7.0, p.y, 6.0, all, self.col("tab_strip"));
+            c.rect(p.x + w - 7.0, p.y + at, 6.0, len.max(12.0), hi);
+        }
+        // the grips
+        c.rect(p.x - 4.0, p.y - 10.0, 16.0, 10.0, hi);
+        c.rect(p.x + w - 12.0, p.y + all, 16.0, 10.0, hi);
     }
 
     fn words(&self, c: &mut Canvas) {
@@ -404,7 +528,11 @@ impl App {
         let (words, dim) = (self.col("text"), self.col("text_dim"));
         let chosen = match (self.picked, self.face) {
             (Some(i), Some(_)) => format!("a face of {}", self.project.nodes[i].name),
-            (Some(i), None) => self.project.nodes[i].name.clone(),
+            (Some(i), None) => match self.mass_of(i) {
+                Some((grams, material)) if grams >= 1000.0 => format!("{} ({material}, {:.3} kg)", self.project.nodes[i].name, grams / 1000.0),
+                Some((grams, material)) => format!("{} ({material}, {:.1} g)", self.project.nodes[i].name, grams),
+                None => self.project.nodes[i].name.clone(),
+            },
             _ => String::from("nothing"),
         };
         let what = match sketch {
@@ -556,6 +684,22 @@ impl App {
                 c.line(b, [b[0] - ux * 14.0 + uy * 7.0 * s, b[1] - uy * 14.0 - ux * 7.0 * s, 0.0], color, None, true);
             }
             c.rect(b[0] - 5.0, b[1] - 5.0, 10.0, 10.0, color);
+            // nothing pulled yet: two arrows show that the sketch can go either way
+            if p.how == How::Pull && p.h == 0.0 {
+                let reach = self.plane_half().max(20.0) * 0.25;
+                for way in [-1.0, 1.0] {
+                    let far = self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i] * reach * way), w, h);
+                    let (dx, dy) = (far[0] - a[0], far[1] - a[1]);
+                    let l = dx.hypot(dy).max(1e-9);
+                    // at least 46 pixels long, also when the view looks along the arrow
+                    let (ux, uy) = if l > 4.0 { (dx / l, dy / l) } else { (0.0, -way) };
+                    let tip = [a[0] + ux * l.max(46.0), a[1] + uy * l.max(46.0), 0.0];
+                    c.line(a, tip, color, None, true);
+                    for s in [-1.0, 1.0] {
+                        c.line(tip, [tip[0] - ux * 14.0 + uy * 7.0 * s, tip[1] - uy * 14.0 - ux * 7.0 * s, 0.0], color, None, true);
+                    }
+                }
+            }
             // on a face the buttons Add and Cut tell the side; the first body shows it as a sign
             let shown = if self.doc().first() || p.how != How::Pull { p.h } else { p.h.abs() };
             c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(shown)), color);
@@ -672,10 +816,10 @@ impl App {
         c.rect(x, y, pw - 2.0, ph - 2.0, self.col("panel"));
         let profile = self.doc().has_profile();
         let Some(s) = p.sheet else { return };
-        c.letters(x as isize + 10, y as isize + 6, &format!("Sheet: {}", self.lib.material), words);
+        c.letters(x as isize + 10, y as isize + 6, "Sheet", words);
         let typed = |mine: bool, v: f64| if mine && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
         c.letters(x as isize + 10, y as isize + 33, "Thick. mm", dim);
-        c.letters(x as isize + 130, y as isize + 33, &typed(!profile, s.t), words);
+
         c.letters(x as isize + 10, y as isize + 61, "Length mm", if profile { dim } else { gone });
         c.letters(x as isize + 130, y as isize + 61, &typed(profile, p.h), if profile { words } else { gone });
         let side = match (profile, s.flip) {
@@ -688,7 +832,11 @@ impl App {
         c.letters(x as isize + 10, y as isize + 114, &format!("bend r {}  K {}", short(s.r), short(s.k)), dim);
         c.letters(x as isize + 10, y as isize + 130, &flat, dim);
         for (bx, by, bw, bh, what) in self.pull_boxes() {
+            let material = format!("{} v", &self.sheet_material[..self.sheet_material.len().min(19)]);
+            let thickness = format!("{} mm v", typed(!profile, s.t));
             let label = match what {
+                "material" => material.as_str(),
+                "thickness" => thickness.as_str(),
                 "tminus" | "minus" => "-",
                 "tplus" | "plus" => "+",
                 "side" => side,
@@ -744,13 +892,13 @@ impl App {
                     // cut open by the plane of the open sketch; the cut is drawn as lines
                     let (o, towards) = self.section_plane();
                     let (cut, lines) = p.cut_by(o, towards);
-                    c.part(&cut, &self.view, shade(self.set.part_color(n - 1), dark), edge, &marked);
+                    c.part(&cut, &self.view, shade(self.color_of(i, n - 1), dark), edge, &marked);
                     for l in lines {
                         c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), true);
                     }
                 }
                 false => {
-                    c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.set.part_color(n - 1), dark), edge, &marked);
+                    c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i, n - 1), dark), edge, &marked);
                     // in a sketch the outline its plane cuts out of the body is a guide
                     if sketch {
                         let f = self.sketch_frame();
@@ -810,6 +958,15 @@ impl App {
                 }
             }
         }
+        // the sketches of all parts lie among the bodies as thin lines (the open one is
+        // drawn thick by itself): a click on one opens it
+        let (w, h) = self.size;
+        let open = (self.project.part, self.doc().sketches().1);
+        for (i, k, a, b) in self.sketch_lines() {
+            if (self.project.owner(i), k) != open {
+                c.line(self.view.at(&a, w, h), self.view.at(&b, w, h), self.col("sketch"), Some(self.set.n("model.edge_lift_pixels") * 2.0), false);
+            }
+        }
         c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);
         self.sketch(&mut c);
         self.pointing(&mut c);
@@ -822,6 +979,7 @@ impl App {
         self.tree(&mut c);
         self.tip(&mut c);
         self.menu(&mut c);
+        self.popup(&mut c);
         c
     }
 }

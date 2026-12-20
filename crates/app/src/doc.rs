@@ -124,6 +124,8 @@ struct Step {
     aux: Vec<([f64; 2], [f64; 2])>,
     /// named points of the sketch: other rows are fixed to them and joined by them
     marks: Vec<(String, [f64; 2])>,
+    /// false: the sketch is not drawn among the bodies (the eye in the tree)
+    shown: bool,
     len_rule: Vec<Option<usize>>,
     dia_rule: Vec<Option<usize>>,
     freedom: usize,
@@ -188,12 +190,23 @@ pub struct Doc {
     /// sketch through its origin: diameter, from, to (mm along the normal). It is cut out
     /// of the other parts of the project
     pub negative: Option<Negative>,
+    /// the material of the part (a name of the library) and a color of its own that wins
+    /// over the color of the material
+    pub material: Option<String>,
+    pub color: Option<u32>,
+    /// made by pulling a free sketch (direct modeling): a plain body, its inner sketch is
+    /// not listed in the tree
+    pub direct: bool,
     /// the thread form for printing: the angle between the flanks in degrees (60 metric)
     pub thread_angle: f64,
     /// what the part is for the mesh with the real thread (STL), when it is a fastener
     pub print: Option<Print>,
     /// the negative bodies of other parts that reach this one, in its own coordinates
     drills: Vec<model::Drill>,
+    /// the parts that change this one: (c cut, f fuse, m common; the name of the part)
+    pub combined: Vec<(char, String)>,
+    /// their bodies, in the coordinates this body is built in
+    tools: Vec<model::Tool>,
     /// why they could not be cut, when they could not
     pub drill_problem: Option<String>,
     /// the height and kind the last step had before a preview changed them
@@ -214,7 +227,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], marks: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], marks: vec![], shown: true, len_rule: vec![], dia_rule: vec![], freedom: 0 }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -389,7 +402,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, thread_angle: 60.0, print: None, drills: vec![], drill_problem: None, before_preview: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, thread_angle: 60.0, print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, before_preview: None }
     }
 
     fn step(&self) -> &Step {
@@ -652,6 +665,65 @@ impl Doc {
         self.step().circle(i)
     }
 
+    /// every sketch of the part for drawing: its plane, whether it is shown, its lines and
+    /// its circles
+    #[allow(clippy::type_complexity)]
+    pub fn all_sketches(&self) -> Vec<(Frame, bool, Vec<([f64; 2], [f64; 2])>, Vec<([f64; 2], f64)>)> {
+        (0..self.steps.len())
+            .map(|k| {
+                let s = &self.steps[k];
+                (self.frame_of(k), s.shown, (0..s.lines.len()).map(|i| s.line(i)).collect(), (0..s.circles.len()).map(|i| s.circle(i)).collect())
+            })
+            .collect()
+    }
+
+    /// the closed outlines of the open sketch as separate pieces: each an outer outline
+    /// with the outlines that lie directly in it (its holes). An outline inside a hole
+    /// is a piece of its own again.
+    pub fn islands(&self) -> Vec<(Outline, Vec<Outline>)> {
+        let all = self.step().outlines();
+        let point = |o: &Outline| match o {
+            Outline::Path(p) => p[0],
+            Outline::Circle(c, r) => [c[0] + r, c[1]],
+        };
+        let holds = |o: &Outline, q: [f64; 2]| match o {
+            Outline::Circle(c, r) => (q[0] - c[0]).hypot(q[1] - c[1]) < *r,
+            Outline::Path(p) => {
+                let mut inside = false;
+                for i in 0..p.len() {
+                    let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                    if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                        inside = !inside;
+                    }
+                }
+                inside
+            }
+        };
+        // how many other outlines an outline lies in
+        let depth: Vec<usize> = (0..all.len()).map(|i| (0..all.len()).filter(|&j| j != i && holds(&all[j], point(&all[i]))).count()).collect();
+        let mut out = vec![];
+        for i in (0..all.len()).filter(|&i| depth[i] % 2 == 0) {
+            let holes = (0..all.len()).filter(|&j| depth[j] == depth[i] + 1 && holds(&all[i], point(&all[j]))).map(|j| all[j].clone()).collect();
+            out.push((all[i].clone(), holes));
+        }
+        out
+    }
+
+    /// true: this part is a sketch on its own (nothing was made of it)
+    pub fn only_sketch(&self) -> bool {
+        self.steps.len() == 1 && self.steps[0].height.is_none()
+    }
+
+    /// the name of the plane the open sketch lies on
+    pub fn plane_name(&self) -> String {
+        self.step().plane.clone()
+    }
+
+    /// is sketch k (from 0) shown among the bodies
+    pub fn sketch_shown(&self, k: usize) -> bool {
+        self.steps.get(k).is_some_and(|s| s.shown)
+    }
+
     /// the named points of the open sketch
     pub fn marks(&self) -> &[(String, [f64; 2])] {
         &self.step().marks
@@ -744,7 +816,7 @@ impl Doc {
         let shapes = self.shapes();
         match shapes.is_empty() {
             true => Ok(None),
-            false => model::build(&shapes, &self.name, [0.0, chord.max(1e-4)], &self.drills).map(Some),
+            false => model::build(&shapes, &self.name, [0.0, chord.max(1e-4)], &self.drills, &self.tools).map(Some),
         }
     }
 
@@ -756,7 +828,7 @@ impl Doc {
                 None
             }
             false => {
-                let p = model::build(&shapes, &self.name, self.quality, &self.drills)?;
+                let p = model::build(&shapes, &self.name, self.quality, &self.drills, &self.tools)?;
                 self.drill_problem = p.not_cut.clone();
                 Some(p)
             }
@@ -881,6 +953,18 @@ impl Doc {
 
     /// the negative bodies of other parts that reach this one; the body is made again
     /// when they changed
+    pub fn set_tools(&mut self, tools: Vec<model::Tool>) {
+        if tools != self.tools {
+            self.tools = tools;
+            let _ = self.rebuild();
+        }
+    }
+
+    /// the plane the body of this part is built on (its first sketch)
+    pub fn base(&self) -> Option<Frame> {
+        self.part.as_ref().map(|p| p.base)
+    }
+
     pub fn set_drills(&mut self, drills: Vec<model::Drill>) {
         if drills != self.drills {
             self.drills = drills;
@@ -1142,6 +1226,24 @@ impl Doc {
                     Sink::Step { dia, depth } => format!(", with a counterbore D{} x {}", short(dia), short(depth)),
                 }))
             }
+            "material" => {
+                // material <name of the library> | material off
+                self.material = (args != ["off"] && !args.is_empty()).then(|| args.join(" "));
+                Ok(match &self.material {
+                    Some(m) => format!("material: {m}"),
+                    None => String::from("no material"),
+                })
+            }
+            "color" => {
+                // color #rrggbb | color off: a color of its own for this part
+                if args == ["off"] {
+                    self.color = None;
+                    return Ok(String::from("the part takes the color of its material again"));
+                }
+                let c = args.first().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().filter(|_| c.trim_start_matches('#').len() == 6)).ok_or("color needs #rrggbb (for example color #c04020) or off")?;
+                self.color = Some(c);
+                Ok(format!("color #{c:06x} (it wins over the color of the material)"))
+            }
             "mark" => {
                 // mark <x> <y> <name> | mark <name> off: a named point of the open sketch
                 if args.len() == 2 && args[1] == "off" {
@@ -1200,6 +1302,17 @@ impl Doc {
                 (s.height, s.op, s.how, s.angle) = (Some(0.0), Op::Cut, How::Chamfer, a);
                 self.rebuild()?;
                 Ok(self.about())
+            }
+            "eye" => {
+                // eye <sketch number> on|off: show or hide a sketch among the bodies
+                let n = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|n| *n >= 1 && *n <= self.steps.len()).ok_or(format!("eye needs the number of a sketch, 1 to {}", self.steps.len()))?;
+                let on = match args.get(1).copied() {
+                    Some("on") => true,
+                    Some("off") => false,
+                    _ => return Err(String::from("eye <sketch number> on|off")),
+                };
+                self.steps[n - 1].shown = on;
+                Ok(format!("sketch {n} is {}", if on { "shown" } else { "hidden" }))
             }
             "edit" => {
                 let n = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|n| *n >= 1 && *n <= self.steps.len()).ok_or(format!("edit needs the number of a sketch, 1 to {}", self.steps.len()))?;

@@ -1,7 +1,14 @@
-CADaster 0.0.12   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.13   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.13
+  cadaster.exe has its icon (the sign is linked into the file).
+  Sketch: the line or circle under the mouse lights up and its length (for a
+          circle its diameter and the way around) is written beside the
+          mouse. Edges of bodies answer in the sketch too.
+  An empty project opens in the sketch, with the rectangle tool.
 
 New in 0.0.12
   Select several: Shift+click adds a part to the selected ones. Once two or

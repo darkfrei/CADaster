@@ -229,7 +229,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.12 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.13 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -464,6 +464,22 @@ impl App {
 
     fn pointing(&self, c: &mut Canvas) {
         let (w, h) = self.size;
+        // a line or circle of the sketch under the mouse: its size beside the mouse
+        let said = match self.hover_sel {
+            Sel::Line(i) if i < self.doc().line_count() => {
+                let (a, b) = self.doc().line(i);
+                c.line(self.px(a), self.px(b), self.col("hover_edge"), None, true);
+                Some(format!("line {} mm", short(dist(a, b))))
+            }
+            Sel::Circle(i) if i < self.doc().circle_count() => {
+                let r = self.doc().circle(i).1;
+                Some(format!("circle D{} mm, around {} mm", short(r * 2.0), short(r * 2.0 * std::f64::consts::PI)))
+            }
+            _ => None,
+        };
+        if let Some(text) = said {
+            c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &text, self.col("hover_edge"));
+        }
         if let Some((node, e)) = self.hover_edge {
             if let Some(p) = self.part_of(node) {
                 for s in p.edges[e].windows(2) {

@@ -114,6 +114,8 @@ pub struct App {
     /// the selected node (clicked in the tree or in the picture); not the same as the
     /// active part, which is the one that is being edited
     pub(crate) picked: Option<usize>,
+    /// the line or circle of the open sketch under the mouse
+    pub(crate) hover_sel: Sel,
     /// all rows that are selected (Ctrl+click adds one); picked is the last of them
     pub(crate) picks: Vec<usize>,
     /// the move arrows: the axis that was grabbed last, whether it is dragged, how far the
@@ -147,8 +149,8 @@ impl App {
         let mut a = App {
             project: Project::new(),
             view: View::front(),
-            mode: Mode::Model,
-            tool: Tool::Select,
+            mode: Mode::Sketch,
+            tool: Tool::Rect,
             pending: vec![],
             sel: Sel::None,
             base: None,
@@ -174,6 +176,7 @@ impl App {
             menu: None,
             naming: None,
             picked: None,
+            hover_sel: Sel::None,
             picks: vec![],
             move_axis: None,
             move_drag: false,
@@ -689,9 +692,16 @@ impl App {
             Drag::None => {
                 // what lies under the mouse: an edge first, else a face
                 let (was, was_edge) = (self.hover, self.hover_edge);
-                let free = self.mode == Mode::Model && !self.in_panel(sx, sy) && self.menu.is_none();
-                self.hover_edge = if free { self.pick_edge(sx, sy) } else { None };
+                let seen = !self.in_panel(sx, sy) && self.menu.is_none();
+                let free = self.mode == Mode::Model && seen;
+                // in a sketch its own lines and circles come first, then the edges of bodies
+                let was_sel = self.hover_sel;
+                self.hover_sel = if seen && self.mode == Mode::Sketch { self.pick_sketch(sx, sy) } else { Sel::None };
+                self.hover_edge = if seen && self.hover_sel == Sel::None { self.pick_edge(sx, sy) } else { None };
                 self.hover = if free { self.pick_body(sx, sy) } else { None };
+                if was_sel != self.hover_sel || self.hover_sel != Sel::None {
+                    return true;
+                }
                 let changed = was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
                 return changed || self.hover_edge.is_some() || self.menu.is_some() || sy < self.bar_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
             }

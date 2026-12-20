@@ -13,20 +13,20 @@ use crate::refusal::Refusal;
 use crate::triangulate::triangulate;
 
 pub(crate) const CLEAR: f64 = 1e-6;
-const SLICE: f64 = 10.0 * std::f64::consts::PI / 180.0;
+pub(crate) const SLICE: f64 = 10.0 * std::f64::consts::PI / 180.0;
 
 pub(crate) struct Convex {
     pts: Vec<V3>,
     normals: Vec<V3>,
     edges: Vec<V3>,
-    lo: V3,
-    hi: V3,
+    pub(crate) lo: V3,
+    pub(crate) hi: V3,
 }
 
 impl Convex {
     /// the prism of a convex polygon `base` (any direction) pushed along `dir`, which must be
     /// square to the plane of the polygon
-    fn prism(base: &[V3], dir: V3) -> Convex {
+    pub(crate) fn prism(base: &[V3], dir: V3) -> Convex {
         let d = unit(dir);
         let mut pts: Vec<V3> = base.to_vec();
         pts.extend(base.iter().map(|&p| add(p, dir)));
@@ -65,7 +65,7 @@ fn span(c: &Convex, ax: V3) -> (f64, f64) {
     (lo, hi)
 }
 
-fn separated(a: &Convex, b: &Convex, eps: f64) -> bool {
+pub(crate) fn separated(a: &Convex, b: &Convex, eps: f64) -> bool {
     for k in 0..3 {
         if a.lo[k] > b.hi[k] + eps || b.lo[k] > a.hi[k] + eps {
             return true;

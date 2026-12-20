@@ -101,3 +101,72 @@ decided with a margin of 1e-6 mm and by convex hulls of the bends (10 degree sli
 sagitta of a slice (about 0.05 mm for r = 14) are only refused if the hull test cannot prove a gap; parts of the real
 cases (0.2 mm apart walls) are fine. The refused kinds above (a flange from the joint side, a reflex side) are limits,
 not errors in the input.
+
+# Block 13: `folded_clashes` (where a folded sheet runs into itself)
+
+New files: src/folded_clash.rs (types, the pair loop, coordinates of the answer), src/folded_clash_cv.rs (convex prisms,
+exact distance), tests/folded_clash.rs, tests/occ_dist.py (the black-box helper of test 3: OpenCascade `BRepExtrema_DistShapeShape`
+and `BRepAlgoAPI_Common` with a half space).
+
+```rust
+pub struct SheetPart { path: Vec<usize>, bend: bool }
+pub struct Clash { first, second: SheetPart, distance: f64, at: [[f64;3];2], on: [[f64;2];2], overlap: bool }
+pub fn folded_clashes(base, thickness, flanges, clearance) -> Result<Vec<Clash>, Refusal>
+```
+
+## What it does
+Input checks: exactly those of `folded` (`Tree::parse`, the same code). Clearance not finite: `NotFinite`; below 0: `NotPositive`
+(the order of the refusals is that of `folded`: a bad number in the sheet that is `NotFinite` wins, then a negative clearance is
+`NotPositive` before any outline or `Unsupported` refusal). The triangulation of a flat piece that does not cover it is `Unsupported`
+as in `folded`. The building step of `folded` is not run, so its safety net (`Unsupported` for a body whose volume check fails) does
+not apply: where `folded` answers `Unsupported` for that reason, `folded_clashes` may answer Ok.
+
+Parts: every flat piece (plate = empty path) and every bend (the path of the piece it leads to, `bend: true`). Order of the pair: the
+lower index in (pieces in tree order, then bends in tree order). Joined parts (a piece and the bends that start or end on it) are not compared.
+A pair is compared only when the boxes of the two parts are nearer than max(clearance, 1e-6) on every axis.
+
+Flat piece: the polygon is triangulated (the same `triangles_of` as `folded`) and every triangle is the prism of a convex polytope
+(`Cv`, 6 vertices, 9 edges, 5 faces). Distance of two such polytopes, exact: separating axes (face normals, edge x edge) with a tolerance of
+1e-9 decide "share volume" (`overlap` true, `distance` 0, `at` the mean of the corners of the common region: the end points of every edge
+of one prism clipped to the other, so it lies in the common region); otherwise the minimum over vertex-face (the foot inside the face) and
+segment-segment pairs, the exact distance of two disjoint convex polytopes (rounding only: the OpenCascade comparison below agrees to 5e-13).
+A piece is the union of its triangle prisms; the answer is the nearest pair.
+
+Bend: slices (`Cv` of the quadrilateral inner chord - tangent polygon of the outer arc, pushed along the bend), each of at most a
+half angle h with `R (1/cos h - 1) <= 0.004` mm, R = radius + thickness (at most 600 slices). Every slice CONTAINS its part of the bend and
+lies within 0.004 mm of it (outside: R (1/cos h - 1), inside: r (1 - cos h), the first is larger), so `distance` is never larger than the truth
+and at most 0.004 mm smaller, for R up to about 1100 mm (600 slices of 180 degrees); the spec asks for 0.01 mm up to R = 100. Measured by hand
+cases in the tests: 1.7e-4 (r = 2), 1.5e-3 (r = 20), 2.4e-3 (r = 100, t = 4) smaller than the exact value. `overlap` is true when two slices
+share volume (more than 1e-9 deep): true for a pair that only touches within 0.004 mm, never false for parts that share volume deeper than 1e-9.
+
+Which pairs are listed: `distance <= clearance`, and also every pair that `folded` itself would refuse (the same coarse 10 degree
+slices and the same separating-axis test with its margin of 1e-6 as `check_clear`, reused through `pub(crate)`), whatever its distance. That is
+what makes the consistency rule hold exactly: `folded` answers `SelfOverlap` => at least one entry at clearance 0; an empty list at
+clearance 1e-6 (or 0) => `folded` does not answer `SelfOverlap`. The price: such an entry can have a `distance` above the clearance (a bend
+that is closer than the coarse hull of 10 degrees but not nearer than the clearance by the exact test). In the 4000 random inputs of the
+tests it never happened (all 4126 entries at clearance 0 have distance 0), but it can.
+`overlap` is false and `distance` 0 for parts that only touch.
+
+`at`: the nearest points in space. `on`: for a piece the (s, w) of its `outline` (plate: x, y), computed from the frame of the piece (the
+points of a flat prism are projected along the normal, so they lie on the outline); for a bend (s, a): s in mm from the first point of the
+side (the same s as `from`, `to`), a the angle turned so far in degrees, 0 at the parent, with the SIGN of the flange angle.
+Entries: one per pair, sorted by distance (stable), at most 200.
+
+## Notes on the cases of the specification
+- Neighbouring full-length walls (plate 100 x 100, 90 degrees, r = t = 2): the only entry is the pair of the two BENDS, distance 0, `at`
+  (100, 0, 2), but `overlap` is FALSE: bend 0 lies in x <= 100 and y <= 0, bend 1 in x >= 100 and y >= 0, so they share only the straight
+  line x = 100, y = 0 (no volume). `folded` refuses because it refuses touching. The walls themselves are 2.83 apart.
+- "0.2 mm short of each other" (trapezoids d = 7.8): the walls are 0.2 apart in x AND 0.2 in y (they stand in perpendicular planes), their
+  nearest corners are 0.2 sqrt 2 = 0.2828 apart, which is the answer. With wall 1 cut to d = 8.0 only the 0.2 in x is left: distance 0.2 to 1e-9.
+
+## Tests (tests/folded_clash.rs, 13)
+The cases of block 12 test 5; hand distances (two walls leaning at 120 degrees, wall to plate, a hem rim to the plate, the bound for bends);
+OpenCascade: 90 random inputs, a pair of flat pieces each, the body of the chain alone, cut with the half space of the joint plane of the
+last bend, kept when the cut volume equals thickness x area of the outline (57 of 90 cases), `BRepExtrema_DistShapeShape` against `distance`:
+worst difference 5e-13; consistency in both directions on the 2000 random inputs of block 12 (22 refused with SelfOverlap) and on 2000 made to
+collide (1297 SelfOverlap, 703 built); bad input and junk (3000 damaged inputs); speed (owner's shape 0.05 ms, 100 pieces 1.2 ms; every pair
+listed 1.7 ms and 0.46 s).
+
+## Changes to existing files
+`src/lib.rs`: `mod folded_clash; mod folded_clash_cv;` and `pub use folded_clash::{folded_clashes, Clash, SheetPart};`.
+`src/folded_clear.rs`: only visibility: `pub(crate)` on `SLICE`, `struct Convex` fields `lo`, `hi`, `Convex::prism` and `separated`.

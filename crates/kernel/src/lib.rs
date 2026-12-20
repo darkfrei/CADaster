@@ -16,6 +16,8 @@ mod fastener;
 mod feature;
 mod folded;
 mod folded_build;
+mod folded_clash;
+mod folded_clash_cv;
 mod folded_clear;
 mod folded_flat;
 mod geom;
@@ -40,6 +42,7 @@ mod validate;
 
 pub use boolean::{combine, Combine};
 pub use folded::{develop, folded, Blank, Flange};
+pub use folded_clash::{folded_clashes, Clash, SheetPart};
 pub use fastener::{screw_mesh, nut_mesh, Head, NutSpec, ScrewSpec, ThreadForm};
 pub use mesh::Mesh;
 pub use model::{Body, Edge, EdgeId, Face, FaceId, Generator, Loop, Surface, Vec3, VertexId};

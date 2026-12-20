@@ -1333,6 +1333,37 @@ impl Doc {
                 let body = self.part.as_ref().map_or(String::new(), |p| format!(": volume {:.3} mm3, {} faces", p.volume, p.faces));
                 Ok(format!("{said}{body}"))
             }
+            // clashes [mm]: the parts of a flanged sheet that are nearer to each other than
+            // the distance (0.5 when none is given), nearest first
+            "clashes" => {
+                let s = &self.steps[0];
+                let (Some(sh), false) = (s.sheet.filter(|_| s.how == How::Sheet), s.flanges.is_empty()) else {
+                    return Err(String::from("clashes looks at a flat sheet with flanges"));
+                };
+                let near = match args.first() {
+                    Some(x) => x.replace(',', ".").parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0).ok_or("clashes: the distance in mm")?,
+                    None => 0.5,
+                };
+                let outlines = s.outlines();
+                let Some(Outline::Path(base)) = outlines.iter().max_by(|a, b| crate::model::area(a).total_cmp(&crate::model::area(b))) else {
+                    return Err(String::from("the plate has no outline of straight lines"));
+                };
+                let flanges = crate::addons::sheet::flange::plan(base, sh.t, sh.r, s.gap, &s.flanges)?;
+                let found = cadaster_kernel::folded_clashes(base, sh.t, &flanges, near).map_err(|e| format!("the kernel refused: {e:?}"))?;
+                let name = |p: &cadaster_kernel::SheetPart| {
+                    let piece = match p.path.len() {
+                        0 => String::from("plate"),
+                        1 => format!("wall of side {}", flanges[p.path[0]].side),
+                        _ => format!("rim of side {}", flanges[p.path[0]].side),
+                    };
+                    if p.bend { format!("bend to the {piece}") } else { piece }
+                };
+                if found.is_empty() {
+                    return Ok(format!("no two parts of the sheet are nearer than {} mm", short(near)));
+                }
+                let lines: Vec<String> = found.iter().map(|c| format!("{} - {}: {}{:.6} mm at {:.2} {:.2} {:.2}", name(&c.first), name(&c.second), if c.overlap { "RUN INTO EACH OTHER, " } else { "" }, c.distance, c.at[0][0], c.at[0][1], c.at[0][2])).collect();
+                return Ok(format!("{} pair(s) nearer than {} mm (points in the coordinates of the plate):\n{}", found.len(), short(near), lines.join("\n")));
+            }
             "mark" => {
                 // mark <x> <y> <name> | mark <name> off: a named point of the open sketch
                 if args.len() == 2 && args[1] == "off" {

@@ -37,7 +37,7 @@ impl Body {
     fn plane_z(&self, f: FaceId) -> f64 {
         match &self.faces[f.0 as usize].surface {
             Surface::Plane { origin, .. } => origin[2],
-            Surface::Cylinder { origin, .. } => origin[2],
+            Surface::Cylinder { origin, .. } | Surface::Cone { origin, .. } => origin[2],
         }
     }
 
@@ -72,7 +72,7 @@ impl Body {
         let mut best = f64::MAX;
         for &(e, _) in l {
             let g = match &self.edges[e.0 as usize] {
-                Edge::Line { from, to } => circle_seg_gap(c, r, self.xy(*from), self.xy(*to)),
+                Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => circle_seg_gap(c, r, self.xy(*from), self.xy(*to)),
                 Edge::Circle { center, radius, .. } => circle_circle_gap(c, r, [center[0], center[1]], *radius),
             };
             best = best.min(g);

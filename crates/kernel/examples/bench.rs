@@ -1,6 +1,6 @@
 // speed targets of block 1; prints `bench <name> <milliseconds>`
 
-use cadaster_kernel::{prism, Body, FaceId, Outline};
+use cadaster_kernel::{prism, revolve, tapered, Body, FaceId, Outline};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -73,6 +73,38 @@ fn pocket_plate() -> Body {
     b
 }
 
+fn hexagon_prism(h: f64) -> Body {
+    let r = 15.0 / (3.0f64.sqrt() / 2.0);
+    let hex: Vec<[f64; 2]> = (0..6).map(|k| [r * (std::f64::consts::PI / 3.0 * k as f64).cos(), r * (std::f64::consts::PI / 3.0 * k as f64).sin()]).collect();
+    prism(&Outline::Path(hex), &[], h).expect("hexagon")
+}
+
+// the STEP files of block 3 for the judge
+fn write_block3() {
+    let _ = std::fs::create_dir_all("/tmp/b3");
+    let mut head = hexagon_prism(12.5);
+    head.round_chamfer(FaceId(0), [0.0, 0.0], 28.0, 30.0).expect("head");
+    let mut nut = {
+        let r = 15.0 / (3.0f64.sqrt() / 2.0);
+        let hex: Vec<[f64; 2]> = (0..6).map(|k| [r * (std::f64::consts::PI / 3.0 * k as f64).cos(), r * (std::f64::consts::PI / 3.0 * k as f64).sin()]).collect();
+        prism(&Outline::Path(hex), &[Outline::Circle { center: [0.0, 0.0], radius: 10.0 }], 18.0).expect("nut")
+    };
+    nut.round_chamfer(FaceId(0), [0.0, 0.0], 28.0, 30.0).expect("nut top");
+    nut.round_chamfer(FaceId(1), [0.0, 0.0], 28.0, 30.0).expect("nut bottom");
+    let mut bolt = head.clone();
+    let cap = bolt.boss(FaceId(1), &Outline::Circle { center: [0.0, 0.0], radius: 10.0 }, 60.0).expect("shank");
+    bolt.round_chamfer(cap, [0.0, 0.0], 17.0, 45.0).expect("shank end");
+    let washer = revolve(&[[10.5, 0.0], [17.5, 0.0], [18.5, 1.0], [18.5, 3.0], [10.5, 3.0]]).expect("washer");
+    let sq = Outline::Path(vec![[0.0, 0.0], [40.0, 0.0], [40.0, 40.0], [0.0, 40.0]]);
+    let tsq = tapered(&sq, 10.0, 15.0).expect("tapered square");
+    for (name, b) in [("head", &head), ("nut", &nut), ("bolt", &bolt), ("washer", &washer), ("tapered_square", &tsq)] {
+        b.check().expect("closed");
+        std::fs::write(format!("/tmp/b3/{}.step", name), b.step(name)).expect("write");
+        eprintln!("volume b3_{} {:?} area {:?}", name, b.volume(), b.area());
+    }
+    eprintln!("bolt head volume {:.12}", head.volume());
+}
+
 fn main() {
     let outer = rect(240.0, 200.0);
     let holes = grid_holes(20, 20);
@@ -100,6 +132,17 @@ fn main() {
 
     report("boss_into_400", time_op(&body, |b| b.boss(FaceId(0), &round(), 10.0)));
     report("pocket_into_400", time_op(&body, |b| b.pocket(FaceId(0), &round(), 3.0)));
+
+    // block 3
+    let hex = hexagon_prism(12.5);
+    report("round_chamfer_hex", time_op(&hex, |b| b.round_chamfer(FaceId(0), [0.0, 0.0], 28.0, 30.0)));
+    let profile: Vec<[f64; 2]> = (0..40).map(|k| {
+        let a = std::f64::consts::TAU * k as f64 / 40.0;
+        [30.0 + 20.0 * a.cos(), 20.0 * a.sin()]
+    }).collect();
+    report("revolve_40", time(2000, || revolve(&profile).unwrap()));
+    report("boss_tapered_into_400", time_op(&body, |b| b.boss_tapered(FaceId(0), &round(), 10.0, 5.0)));
+    write_block3();
 
     std::fs::write("/tmp/kernel_400.step", after.step("plate400")).expect("write 400");
     let l = l_shape();

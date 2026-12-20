@@ -16,23 +16,48 @@ impl Body {
     /// `chord` is the largest distance between a circle and its polygon
     pub fn mesh(&self, chord: f64) -> Mesh {
         let mut m = Mesh { points: self.vertices.clone(), ..Mesh::default() };
-        for e in &self.edges {
-            let poly = self.sample_edge(e, chord, &mut m.points);
+        for (k, e) in self.edges.iter().enumerate() {
+            let poly = self.sample_edge(EdgeId(k as u32), e, chord, &mut m.points);
             m.edges.push(poly);
         }
         for (i, f) in self.faces.iter().enumerate() {
             match &f.surface {
                 Surface::Plane { normal, .. } => self.mesh_plane(f, *normal, &m.edges, &m.points, &mut m.triangles),
                 Surface::Cylinder { axis, .. } => self.mesh_cylinder(f, *axis, &m.edges, &mut m.triangles),
+                Surface::Cone { origin, axis, radius, half_angle } => {
+                    self.mesh_cone(f, (*origin, *axis, *radius, *half_angle), &m.edges, &mut m.points, &mut m.triangles)
+                }
             }
             m.face_of.resize(m.triangles.len(), i as u32);
         }
         m
     }
 
-    fn sample_edge(&self, e: &Edge, chord: f64, points: &mut Vec<[f64; 3]>) -> Vec<u32> {
+    fn sample_edge(&self, id: EdgeId, e: &Edge, chord: f64, points: &mut Vec<[f64; 3]>) -> Vec<u32> {
         match e {
             Edge::Line { from, to } => vec![from.0, to.0],
+            Edge::Hyperbola { from, to, center, axis, refdir, a, b } => {
+                let (t0, t1) = self.hyperbola_params(id);
+                let w = cross3(*axis, *refdir);
+                let at = |t: f64| -> [f64; 3] {
+                    std::array::from_fn(|i| center[i] + a * t.cosh() * refdir[i] + b * t.sinh() * w[i])
+                };
+                // length of the arc (fine polyline) and the smallest radius of curvature b^2/a
+                let len: f64 = (0..64).map(|k| {
+                    let (p, q) = (at(t0 + (t1 - t0) * k as f64 / 64.0), at(t0 + (t1 - t0) * (k + 1) as f64 / 64.0));
+                    dot3(sub3(q, p), sub3(q, p)).sqrt()
+                }).sum();
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let step = 2.0 * (2.0 * (b * b / a) * chord).sqrt();
+                let n = ((len / step).ceil() as usize).clamp(2, 20_000);
+                let mut ids = vec![from.0];
+                for k in 1..n {
+                    ids.push(points.len() as u32);
+                    points.push(at(t0 + (t1 - t0) * k as f64 / n as f64));
+                }
+                ids.push(to.0);
+                ids
+            }
             Edge::Circle { center, axis, radius, vertex } => {
                 let n = circle_segments(*radius, chord);
                 let u = sub3(self.pos(*vertex), *center);
@@ -105,6 +130,127 @@ impl Body {
                 tris.push([b0, t1, b1]);
                 tris.push([b0, t0, t1]);
             }
+        }
+    }
+}
+
+impl Body {
+    // a cone face: a fan to the tip for one bound, a strip between two bounds that wind once
+    // around the axis, else a planar triangulation of the view along the axis
+    fn mesh_cone(
+        &self,
+        f: &Face,
+        cone: (Vec3, Vec3, f64, f64),
+        edges: &[Vec<u32>],
+        points: &mut Vec<[f64; 3]>,
+        tris: &mut Vec<[u32; 3]>,
+    ) {
+        let (origin, axis, radius, half) = cone;
+        let (u, v) = plane_basis(axis);
+        let loops: Vec<Vec<u32>> = std::iter::once(&f.outer).chain(f.inner.iter()).map(|l| self.loop_points(l, edges)).collect();
+        let angle = |points: &[[f64; 3]], id: u32| {
+            let r = sub3(points[id as usize], origin);
+            dot3(r, v).atan2(dot3(r, u))
+        };
+        let mut out: Vec<[u32; 3]> = Vec::new();
+        if loops.len() == 1 {
+            let tip = crate::measure::cone_apex(origin, axis, radius, half);
+            let t = points.len() as u32;
+            points.push(tip);
+            let l = &loops[0];
+            for i in 0..l.len() {
+                out.push([l[i], l[(i + 1) % l.len()], t]);
+            }
+        } else {
+            let mut seqs: Vec<Vec<u32>> = Vec::new();
+            for l in &loops {
+                let th: Vec<f64> = l.iter().map(|&id| angle(points, id)).collect();
+                let wrap = |d: f64| (d + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+                let diffs: Vec<f64> = (0..th.len()).map(|i| wrap(th[(i + 1) % th.len()] - th[i])).collect();
+                if diffs.iter().all(|&d| d > 0.0) {
+                    seqs.push(l.clone());
+                } else if diffs.iter().all(|&d| d < 0.0) {
+                    seqs.push(l.iter().rev().copied().collect());
+                } else {
+                    seqs.clear();
+                    break;
+                }
+            }
+            if seqs.len() == 2 {
+                let ang = |id: u32| angle(points, id);
+                strip(&seqs[0], &seqs[1], &ang, &mut out);
+            } else {
+                // planar fallback: project along the axis, largest loop is the outer one
+                let mut local: Vec<[f64; 2]> = Vec::new();
+                let mut ids: Vec<u32> = Vec::new();
+                let mut starts = Vec::new();
+                let proj = |id: u32| {
+                    let r = sub3(points[id as usize], origin);
+                    [dot3(r, u), dot3(r, v)]
+                };
+                let mut order: Vec<(f64, Vec<u32>)> = loops
+                    .iter()
+                    .map(|l| {
+                        let q: Vec<[f64; 2]> = l.iter().map(|&i| proj(i)).collect();
+                        (crate::geom::signed_area(&q), l.clone())
+                    })
+                    .collect();
+                order.sort_by(|a, b| b.0.abs().partial_cmp(&a.0.abs()).unwrap());
+                for (k, (area, l)) in order.iter().enumerate() {
+                    let mut l = l.clone();
+                    if (*area > 0.0) != (k == 0) {
+                        l.reverse();
+                    }
+                    starts.push(local.len());
+                    for id in l {
+                        local.push(proj(id));
+                        ids.push(id);
+                    }
+                }
+                for t in triangulate(&local, &starts) {
+                    out.push([ids[t[0] as usize], ids[t[1] as usize], ids[t[2] as usize]]);
+                }
+            }
+        }
+        // turn every triangle so that it faces along the cone normal (away from the axis)
+        let (sh, ch) = half.sin_cos();
+        for t in out {
+            let (a, b, c) = (points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]);
+            let nt = cross3(sub3(b, a), sub3(c, a));
+            let g: Vec3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0 - origin[i]);
+            let along = dot3(g, axis);
+            let rad: Vec3 = std::array::from_fn(|i| g[i] - along * axis[i]);
+            let rl = dot3(rad, rad).sqrt().max(1e-300);
+            let nd: Vec3 = std::array::from_fn(|i| ch * rad[i] / rl - sh * axis[i]);
+            let want = if f.outward { dot3(nt, nd) } else { -dot3(nt, nd) };
+            tris.push(if want >= 0.0 { t } else { [t[0], t[2], t[1]] });
+        }
+    }
+}
+
+// merge two closed sequences that both run counter-clockwise about the axis (angles
+// increasing) into a strip of triangles
+fn strip(a: &[u32], b: &[u32], ang: &dyn Fn(u32) -> f64, out: &mut Vec<[u32; 3]>) {
+    let tau = std::f64::consts::TAU;
+    let a0 = ang(a[0]);
+    let ra: Vec<f64> = a.iter().map(|&i| (ang(i) - a0).rem_euclid(tau)).collect();
+    let rb0: Vec<f64> = b.iter().map(|&i| (ang(i) - a0).rem_euclid(tau)).collect();
+    let k0 = (0..b.len()).min_by(|&i, &j| rb0[i].partial_cmp(&rb0[j]).unwrap()).unwrap_or(0);
+    let bs: Vec<u32> = (0..b.len()).map(|k| b[(k0 + k) % b.len()]).collect();
+    let rb: Vec<f64> = (0..b.len()).map(|k| rb0[(k0 + k) % b.len()]).collect();
+    let (n, m) = (a.len(), b.len());
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < m {
+        let next_a = if i + 1 < n { ra[i + 1] } else { tau };
+        let next_b = if j + 1 < m { rb[j + 1] } else { tau + rb[0] };
+        let take_a = j >= m || (i < n && next_a <= next_b);
+        let (ai, bj) = (a[i % n], bs[j % m]);
+        if take_a {
+            out.push([ai, bj, a[(i + 1) % n]]);
+            i += 1;
+        } else {
+            out.push([ai, bj, bs[(j + 1) % m]]);
+            j += 1;
         }
     }
 }

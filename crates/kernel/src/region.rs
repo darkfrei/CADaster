@@ -30,7 +30,7 @@ impl Body {
             for i in 0..n {
                 let (a, b) = (c[i], c[(i + 1) % n]);
                 let g = match &self.edges[e.0 as usize] {
-                    Edge::Line { from, to } => seg_seg_dist(a, b, self.xy(*from), self.xy(*to)),
+                    Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => seg_seg_dist(a, b, self.xy(*from), self.xy(*to)),
                     Edge::Circle { center, radius, .. } => circle_seg_gap([center[0], center[1]], *radius, a, b),
                 };
                 best = best.min(g);

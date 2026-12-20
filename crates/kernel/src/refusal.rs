@@ -18,6 +18,8 @@ pub enum Refusal {
     Unsupported,
     // a pocket whose floor would reach or pass the next face of the body
     TooDeep,
+    // a draft so steep that the smaller end of a tapered body vanishes or folds
+    TooSteep,
     // returned by Body::check when the model is not a closed manifold
     BrokenModel,
 }

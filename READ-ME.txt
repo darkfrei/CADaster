@@ -1,7 +1,26 @@
-CADaster 0.0.8   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.9   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.9: cones
+  Round chamfer (bolt head, nut, shaft end): right click a flat face,
+          "Round chamfer on this face (cone)". A circle is put on the face and
+          everything outside the cone through it is cut away. The panel shows
+          the angle between cone and face (30 for bolts and nuts): type
+          another one or use - and +, Enter accepts. Another diameter: edit
+          the sketch of the chamfer, click the circle, type the diameter.
+          By hand it is the same: sketch on the face, one circle, Extrude,
+          button "Chamfer".
+  Angle in Extrude: row "Angle deg" in the panel: the walls lean inward by
+          this angle (a cone from a circle, a pyramid stump from a path).
+  Revolve (T, in the sketch): the closed outline of lines is turned a full
+          turn around the vertical line through the sketch origin. It makes
+          the first body of a part; outlines with circles are not turned yet.
+  open-m20-example.bat now builds the set with chamfers.
+  Limits: the chamfer circle must lie inside the face; the cone must leave
+          every side wall before the wall ends; revolve and chamfer on
+          faces of other directions are refused with a message.
 
 New in 0.0.8
   The program starts empty (no cube).
@@ -18,7 +37,6 @@ New in 0.0.8
   Log:    cadaster-log.txt next to the program: every click, key, menu line
           and command with the answer of the program. The log of the run
           before is kept as cadaster-log-old.txt.
-  Not in this build yet: cones (angle in extrude, revolve, round chamfer).
 
 Mouse
   left click           select: the part and the face under the mouse

@@ -17,6 +17,11 @@ pub type Vec3 = [f64; 3];
 pub enum Edge {
     Line { from: VertexId, to: VertexId },
     Circle { center: Vec3, axis: Vec3, radius: f64, vertex: VertexId },
+    /// the cut of a cone by a plane parallel to its axis, from `from` to `to`. In the plane
+    /// the point at parameter t is `center + a cosh(t) refdir + b sinh(t) (axis x refdir)`;
+    /// `axis` is the plane normal (unit), `refdir` the real axis (unit, in the plane). The
+    /// parameter runs from the `from` vertex to the `to` vertex with t increasing.
+    Hyperbola { from: VertexId, to: VertexId, center: Vec3, axis: Vec3, refdir: Vec3, a: f64, b: f64 },
 }
 
 /// surfaces. a plane normal points out of the body. a cylinder axis is a unit vector; which
@@ -25,6 +30,11 @@ pub enum Edge {
 pub enum Surface {
     Plane { origin: Vec3, normal: Vec3 },
     Cylinder { origin: Vec3, axis: Vec3, radius: f64 },
+    /// a cone: `origin` is a point on the unit `axis`, `radius` the radius of the circle
+    /// through it, `half_angle` (0 < h < pi/2) the angle between axis and generator. The
+    /// radius grows along +axis. Its normal points away from the axis (and against +axis);
+    /// `Face::outward` tells whether that is the body normal, as for the cylinder.
+    Cone { origin: Vec3, axis: Vec3, radius: f64, half_angle: f64 },
 }
 
 /// a loop is a list of (edge, reversed) in order; the face material is on the left when
@@ -33,6 +43,7 @@ pub type Loop = Vec<(EdgeId, bool)>;
 
 /// `outward`: true when the body outward normal equals the surface normal (planes always;
 /// a cylinder normal is radial out of the axis). false for the wall of a round hole.
+/// a cone face has one bound (a cone tip) or two or more: circles and chains of hyperbolas.
 /// a cylinder face has two bounds: `outer` is the loop of its upper circle, `inner[0]` the lower.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Face {
@@ -76,6 +87,7 @@ impl Body {
         let (a, b) = match &self.edges[e.0 as usize] {
             Edge::Line { from, to } => (*from, *to),
             Edge::Circle { vertex, .. } => (*vertex, *vertex),
+            Edge::Hyperbola { from, to, .. } => (*from, *to),
         };
         if reversed {
             (b, a)
@@ -111,3 +123,32 @@ impl Body {
     }
 }
 
+
+impl Body {
+    /// two circles (z0 below, z1 above) with radii r0 (at z0) and r1 (at z1) joined by one
+    /// cone face (r0 != r1). `hole` tells the wall faces inward. returns (top edge, bottom
+    /// edge, cone face); the loops are as in `add_circle_wall`.
+    pub(crate) fn add_cone_wall(
+        &mut self,
+        c: [f64; 2],
+        r: (f64, f64),
+        z: (f64, f64),
+        hole: bool,
+    ) -> (EdgeId, EdgeId, FaceId) {
+        let axis = [0.0, 0.0, 1.0];
+        let vb = self.push_vertex([c[0] + r.0, c[1], z.0]);
+        let vt = self.push_vertex([c[0] + r.1, c[1], z.1]);
+        let eb = self.push_edge(Edge::Circle { center: [c[0], c[1], z.0], axis, radius: r.0, vertex: vb });
+        let et = self.push_edge(Edge::Circle { center: [c[0], c[1], z.1], axis, radius: r.1, vertex: vt });
+        let (outer, inner) = if hole { (vec![(et, false)], vec![(eb, true)]) } else { (vec![(et, true)], vec![(eb, false)]) };
+        // reference circle: the bigger one; the axis points from the smaller to the bigger
+        let big_is_top = r.1 > r.0;
+        let (rb, zb) = if big_is_top { (r.1, z.1) } else { (r.0, z.0) };
+        let dir = if big_is_top { 1.0 } else { -1.0 };
+        let half_angle = ((r.1 - r.0).abs() / (z.1 - z.0)).atan();
+        let surface = Surface::Cone { origin: [c[0], c[1], zb], axis: [0.0, 0.0, dir], radius: rb, half_angle };
+        let face = Face { surface, outward: !hole, outer, inner: vec![inner] };
+        let f = self.push_face(face);
+        (et, eb, f)
+    }
+}

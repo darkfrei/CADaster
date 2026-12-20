@@ -5,6 +5,12 @@ use crate::model::*;
 use crate::refusal::Refusal;
 use std::f64::consts::PI;
 
+/// the tip of a cone
+pub(crate) fn cone_apex(origin: Vec3, axis: Vec3, radius: f64, half_angle: f64) -> Vec3 {
+    let s = -radius / half_angle.tan();
+    [origin[0] + s * axis[0], origin[1] + s * axis[1], origin[2] + s * axis[2]]
+}
+
 impl Body {
     /// signed volume by the divergence theorem, exact for planes and cylinders
     pub fn volume(&self) -> f64 {
@@ -22,6 +28,13 @@ impl Body {
                 let sign = if f.outward { 1.0 } else { -1.0 };
                 sign * 2.0 / 3.0 * PI * radius * radius * self.cylinder_length(f, *axis)
             }
+            // every generator passes through the apex, so (p - apex) . n = 0 on the cone and
+            // the integral of p . n is apex . (vector area); the vector area of a face
+            // depends only on its boundary
+            Surface::Cone { origin, axis, radius, half_angle } => {
+                let apex = cone_apex(*origin, *axis, *radius, *half_angle);
+                dot3(apex, self.face_vector_area(f)) / 3.0
+            }
         }
     }
 
@@ -29,6 +42,9 @@ impl Body {
         match &f.surface {
             Surface::Plane { normal, .. } => self.plane_area(f, *normal),
             Surface::Cylinder { axis, radius, .. } => 2.0 * PI * radius * self.cylinder_length(f, *axis),
+            // the normal has the constant component -sin(half_angle) along the axis, so the
+            // area is the axis component of the vector area over that
+            Surface::Cone { axis, half_angle, .. } => dot3(self.face_vector_area(f), *axis).abs() / half_angle.sin(),
         }
     }
 
@@ -42,21 +58,59 @@ impl Body {
 
     // area enclosed by a loop, positive when it runs counter-clockwise about n
     fn loop_area(&self, l: &Loop, n: Vec3) -> f64 {
-        if l.len() == 1 {
-            if let Edge::Circle { radius, axis, .. } = &self.edges[l[0].0 .0 as usize] {
-                let sign = if l[0].1 { -1.0 } else { 1.0 };
-                return sign * PI * radius * radius * dot3(*axis, n);
-            }
-        }
-        let Some(&(e0, r0)) = l.first() else { return 0.0 };
+        dot3(self.loop_vector_area(l), n)
+    }
+
+    // vector area 1/2 closed integral of p x dp of a loop; for a planar loop it is n * area,
+    // and it does not depend on the origin
+    pub(crate) fn loop_vector_area(&self, l: &Loop) -> Vec3 {
+        let Some(&(e0, r0)) = l.first() else { return [0.0; 3] };
         let p0 = self.pos(self.edge_ends(e0, r0).0);
         let mut acc = [0.0; 3];
         for &(e, r) in l {
-            let (a, b) = self.edge_ends(e, r);
-            let c = cross3(sub3(self.pos(a), p0), sub3(self.pos(b), p0));
+            let c = self.edge_cross(e, r, p0);
             acc = [acc[0] + c[0], acc[1] + c[1], acc[2] + c[2]];
         }
-        0.5 * dot3(acc, n)
+        [0.5 * acc[0], 0.5 * acc[1], 0.5 * acc[2]]
+    }
+
+    // vector area of a face: all its loops, oriented with the material on the left
+    pub(crate) fn face_vector_area(&self, f: &Face) -> Vec3 {
+        let mut acc = [0.0; 3];
+        for l in std::iter::once(&f.outer).chain(f.inner.iter()) {
+            let v = self.loop_vector_area(l);
+            acc = [acc[0] + v[0], acc[1] + v[1], acc[2] + v[2]];
+        }
+        acc
+    }
+
+    // integral of (p - p0) x dp along an edge walked forward or reversed
+    fn edge_cross(&self, e: EdgeId, rev: bool, p0: Vec3) -> Vec3 {
+        let sign = if rev { -1.0 } else { 1.0 };
+        let v = match &self.edges[e.0 as usize] {
+            Edge::Line { from, to } => cross3(sub3(self.pos(*from), p0), sub3(self.pos(*to), p0)),
+            Edge::Circle { axis, radius, .. } => {
+                let k = 2.0 * PI * radius * radius;
+                [axis[0] * k, axis[1] * k, axis[2] * k]
+            }
+            Edge::Hyperbola { center, axis, refdir, a, b, .. } => {
+                let (t0, t1) = self.hyperbola_params(e);
+                let w = cross3(*axis, *refdir);
+                // p = C + a cosh t U + b sinh t V, p x p' = C x p' + a b (U x V)
+                let dp: Vec3 = std::array::from_fn(|i| a * (t1.cosh() - t0.cosh()) * refdir[i] + b * (t1.sinh() - t0.sinh()) * w[i]);
+                let cx = cross3(sub3(*center, p0), dp);
+                std::array::from_fn(|i| cx[i] + a * b * (t1 - t0) * axis[i])
+            }
+        };
+        [sign * v[0], sign * v[1], sign * v[2]]
+    }
+
+    /// parameters of the two end vertices of a hyperbola edge
+    pub(crate) fn hyperbola_params(&self, e: EdgeId) -> (f64, f64) {
+        let Edge::Hyperbola { from, to, center, axis, refdir, b, .. } = &self.edges[e.0 as usize] else { return (0.0, 0.0) };
+        let v = cross3(*axis, *refdir);
+        let t = |q: VertexId| (dot3(sub3(self.pos(q), *center), v) / b).asinh();
+        (t(*from), t(*to))
     }
 
     // distance between the two circle edges of a cylinder face along its axis

@@ -84,7 +84,8 @@ impl Body {
         w.dir_mz = w.add("DIRECTION('',(0.,0.,-1.))");
         let vpts: Vec<usize> = self.vertices.iter().map(|&p| w.point(p)).collect();
         let verts: Vec<usize> = vpts.iter().map(|&p| w.add(&format!("VERTEX_POINT('',#{})", p))).collect();
-        let curves: Vec<usize> = self.edges.iter().map(|e| self.step_edge(&mut w, e, &vpts, &verts)).collect();
+        let curves: Vec<usize> =
+            self.edges.iter().enumerate().map(|(k, e)| self.step_edge(&mut w, EdgeId(k as u32), e, &vpts, &verts)).collect();
         let faces: Vec<usize> = self.faces.iter().map(|f| self.step_face(&mut w, f, &curves)).collect();
         let list: Vec<String> = faces.iter().map(|f| format!("#{}", f)).collect();
         let shell = w.add(&format!("CLOSED_SHELL('',({}))", list.join(",")));
@@ -96,7 +97,7 @@ impl Body {
         w.text
     }
 
-    fn step_edge(&self, w: &mut Writer, e: &Edge, vpts: &[usize], verts: &[usize]) -> usize {
+    fn step_edge(&self, w: &mut Writer, id: EdgeId, e: &Edge, vpts: &[usize], verts: &[usize]) -> usize {
         match e {
             Edge::Line { from, to } => {
                 let (a, b) = (self.pos(*from), self.pos(*to));
@@ -106,6 +107,14 @@ impl Body {
                 let vec = w.add(&format!("VECTOR('',#{},{})", dir, real(len)));
                 let line = w.add(&format!("LINE('',#{},#{})", vpts[from.0 as usize], vec));
                 w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], line))
+            }
+            Edge::Hyperbola { from, to, center, axis, refdir, a, b } => {
+                let c = w.point(*center);
+                let pl = w.placement(c, *axis, *refdir);
+                let curve = w.add(&format!("HYPERBOLA('',#{},{},{})", pl, real(*a), real(*b)));
+                // the parameter runs from `from` to `to`
+                let _ = id;
+                w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], curve))
             }
             Edge::Circle { center, axis, radius, vertex } => {
                 let c = w.point(*center);
@@ -146,6 +155,11 @@ impl Body {
                 let o = w.point(*origin);
                 let pl = w.placement(o, *axis, perpendicular(*axis));
                 w.add(&format!("CYLINDRICAL_SURFACE('',#{},{})", pl, real(*radius)))
+            }
+            Surface::Cone { origin, axis, radius, half_angle } => {
+                let o = w.point(*origin);
+                let pl = w.placement(o, *axis, perpendicular(*axis));
+                w.add(&format!("CONICAL_SURFACE('',#{},{},{})", pl, real(*radius), real(*half_angle)))
             }
         };
         let list: Vec<String> = bounds.iter().map(|b| format!("#{}", b)).collect();

@@ -1,6 +1,7 @@
 //! cadaster-kernel blocks 1 and 2: prism bodies, through holes, boss and pocket
 #![forbid(unsafe_code)]
 
+mod chamfer;
 mod feature;
 mod geom;
 mod hole;
@@ -12,6 +13,8 @@ mod outline;
 mod prism;
 mod region;
 mod refusal;
+mod revolve;
+mod taper;
 mod step;
 mod triangulate;
 mod validate;
@@ -21,3 +24,5 @@ pub use model::{Body, Edge, EdgeId, Face, FaceId, Loop, Surface, Vec3, VertexId}
 pub use outline::Outline;
 pub use prism::prism;
 pub use refusal::Refusal;
+pub use revolve::revolve;
+pub use taper::tapered;

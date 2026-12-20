@@ -97,6 +97,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.hover_edge", "#ffe066", ""),
     ("colors.measure", "#ff66cc", ""),
     ("colors.section", "#ffd24a", "the lines where the plane of the sketch cuts a body"),
+    ("standard.size_mm", "8", "the thread size the panel of standard parts starts with"),
+    ("standard.bolt_length_mm", "30", "the bolt length it starts with"),
     ("colors.thread", "#5f8f86", "a threaded surface: the tagged length of a cylinder or hole and its lead-in chamfer"),
     ("colors.thread_line", "#12201e", "the thin line that shows the pitch of a thread tag"),
     ("colors.axis_x", "#ff5555", ""),
@@ -160,7 +162,7 @@ pub const FILES: [&str; 2] = ["settings-interface.lua", "settings-modeling.lua"]
 const MODELING: &[&str] = &[
     "model.default_height_mm", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
     "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
-    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm",
+    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "standard.size_mm", "standard.bolt_length_mm",
 ];
 
 fn file_of(key: &str) -> usize {

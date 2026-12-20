@@ -9,7 +9,7 @@ One part is ACTIVE: sketch and body commands go to it. A part is made of sketche
 One sketch of the active part is OPEN: drawing commands go into it. Units: mm, degrees. Sketch coordinates are x y in the plane of the sketch.
 Typical: part Plate / rect 0 0 60 40 / circle 30 20 5 / extrude 10 / sketch cut on 1 top / circle 10 10 3 / extrude 4 cut
 Check with cad_state and cad_measure. A command that fails changes nothing and says why.
-Topics for cad_help: sketch, extrude, tree, place, sheet, thread, files.
+Topics for cad_help: sketch, extrude, tree, place, sheet, standard, thread, files.
 
 # sketch
 rect x1 y1 x2 y2                      a rectangle (closed outline) by two opposite corners
@@ -25,7 +25,7 @@ clear                                 empty the open sketch
 edit <n>                              open sketch n of the active part (from 1): later commands change it, the body follows
 sketch add on <n> top                 a new sketch on the top of what sketch n made; it will add material
 sketch cut on <n> top|floor|bottom    a new sketch that will cut: top (end of an added pull), floor (bottom of a cut), bottom (under the first body)
-A sketch made with \"on\" follows that sketch when its height changes; its origin and axes are those of sketch n.
+A sketch made with "on" follows that sketch when its height changes; its origin and axes are those of sketch n.
 
 # extrude
 extrude <mm>                          pull the open sketch straight; for the first sketch of a part a height below 0 goes to the other side
@@ -56,6 +56,14 @@ A new copy or instance lies exactly on the original until it is placed.
 sheet <thickness> <inside_radius> <k> [length <mm>] [flip]
   first sketch only. A closed outline becomes a flat sheet of the thickness. An open chain becomes the profile of a bent sheet pulled to the length: every corner is a bend with the inside radius; the drawn lines are one surface, the material lies on their left (flip: right). k: where the fibre that keeps its length lies, from the inside, as part of the thickness (0.33 is usual for radius = thickness).
 flat <row>                            the flat pattern of a bent sheet as a new part beside it
+
+# standard
+bolt M8 30 [name]                     a hexagon bolt from library/fasteners-metric.lua: thread size and length. Its origin lies under the head, the shank runs along +Z. Place it with: place dx dy dz "Bolt M8x30"
+nut M8 [name]                         a hexagon nut; its origin lies in the middle of its lower face
+washer M8 [name]                      a plain washer, lying on z = 0
+A bolt carries a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank. Wherever the bolt stands, that hole is cut out of every other part it reaches (not out of standard parts); move the bolt and the hole moves. list shows "cut by negative bodies" or why a hole could not be cut. For now the hole must be square to the first sketch of the part it cuts.
+hole <diameter> <from> <to>           gives the ACTIVE part a negative body of its own: a cylinder around the normal of its first sketch through its origin, from..to mm along it; hole off removes it
+standard <text> | standard off        marks the active part as a standard part (it is then not cut by negative bodies)
 
 # thread
 thread <circle> <diameter> <pitch> [length]   a thread TAG on the cylinder or hole made by a circle of the open sketch (thread 0 20 2.5 is M20). The body stays smooth; the tag is a note that is shown and listed.

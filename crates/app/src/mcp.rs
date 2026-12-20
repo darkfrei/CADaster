@@ -373,7 +373,7 @@ impl Reply {
 
 pub const TOOLS: &str = r#"[
 {"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part Plate\nrect 0 0 60 40\nextrude 10"}},"required":["commands"]}},
-{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, thread, files): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
+{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, standard, thread, files): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their sketches; which part is active and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm). Without a name: all parts.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part; leave out for all parts"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
@@ -388,7 +388,7 @@ One part is ACTIVE: sketch and body commands go to it. A part is made of sketche
 One sketch of the active part is OPEN: drawing commands go into it. Units: mm, degrees. Sketch coordinates are x y in the plane of the sketch.
 Typical: part Plate / rect 0 0 60 40 / circle 30 20 5 / extrude 10 / sketch cut on 1 top / circle 10 10 3 / extrude 4 cut
 Check with cad_state and cad_measure. A command that fails changes nothing and says why.
-Topics for cad_help: sketch, extrude, tree, place, sheet, thread, files.
+Topics for cad_help: sketch, extrude, tree, place, sheet, standard, thread, files.
 
 # sketch
 rect x1 y1 x2 y2                      a rectangle (closed outline) by two opposite corners
@@ -436,6 +436,14 @@ sheet <thickness> <inside_radius> <k> [length <mm>] [flip]
   first sketch only. A closed outline becomes a flat sheet of the thickness. An open chain becomes the profile of a bent sheet pulled to the length: every corner is a bend with the inside radius; the drawn lines are one surface, the material lies on their left (flip: right). k: where the fibre that keeps its length lies, from the inside, as part of the thickness (0.33 is usual for radius = thickness).
 flat <row>                            the flat pattern of a bent sheet as a new part beside it
 
+# standard
+bolt M8 30 [name]                     a hexagon bolt from library/fasteners-metric.lua: thread size and length. Its origin lies under the head, the shank runs along +Z. Place it with: place dx dy dz \"Bolt M8x30\"
+nut M8 [name]                         a hexagon nut; its origin lies in the middle of its lower face
+washer M8 [name]                      a plain washer, lying on z = 0
+A bolt carries a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank. Wherever the bolt stands, that hole is cut out of every other part it reaches (not out of standard parts); move the bolt and the hole moves. list shows \"cut by negative bodies\" or why a hole could not be cut. For now the hole must be square to the first sketch of the part it cuts.
+hole <diameter> <from> <to>           gives the ACTIVE part a negative body of its own: a cylinder around the normal of its first sketch through its origin, from..to mm along it; hole off removes it
+standard <text> | standard off        marks the active part as a standard part (it is then not cut by negative bodies)
+
 # thread
 thread <circle> <diameter> <pitch> [length]   a thread TAG on the cylinder or hole made by a circle of the open sketch (thread 0 20 2.5 is M20). The body stays smooth; the tag is a note that is shown and listed.
 thread <circle> off                   removes the tag
@@ -461,7 +469,7 @@ fn help(topic: &str) -> String {
         }
     }
     if out.is_empty() {
-        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, tree, place, sheet, thread, files");
+        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, tree, place, sheet, standard, thread, files");
     }
     out
 }

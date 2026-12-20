@@ -46,9 +46,10 @@ impl App {
         let t = |tool: Tool| self.tool == tool;
         // group, label, icon, key, lit, what it does
         type Row = (&'static str, &'static str, &'static str, char, bool, &'static str);
-        let new: [Row; 2] = [
+        let new: [Row; 3] = [
             ("New", "Part", "cube", 'p', false, "a new part on the current plane; it becomes the active part and its sketch opens"),
             ("New", "Assembly", "assembly", 'a', false, "a new assembly; new parts go into it until another place is chosen in the tree"),
+            ("New", "Standard", "hex", '<', self.fast.is_some(), "standard parts from the library: bolt, nut, washer by thread size; a bolt cuts its hole into the other parts where it stands"),
         ];
         let mut list: Vec<Row> = match (self.tab, sketch) {
             (0, true) => vec![
@@ -73,7 +74,7 @@ impl App {
                 ("Edit", "Clear", "clear", 'n', false, "empty the sketch of the active part"),
             ],
             (0, false) => vec![
-                new[0], new[1],
+                new[0], new[1], new[2],
                 ("Sketch", "Edit", "sketch", '\t', false, "open the sketch of the active part"),
                 ("Model", "Extrude", "extrude", 'e', self.pull.is_some_and(|p| p.how == How::Pull), "straight extrude: drag the arrow or type the height; the first body grows to either side, on a face one way adds and the other cuts; Enter accepts"),
                 ("Model", "Sheet", "sheet", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
@@ -248,7 +249,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.19 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.20 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -613,6 +614,38 @@ impl App {
         }
     }
 
+    // the panel of standard parts: size, bolt length, what to make
+    fn fast_panel(&self, c: &mut Canvas) {
+        let Some((row, len)) = self.fast else { return };
+        if self.pull.is_some() {
+            return;
+        }
+        let (words, dim, hi, button) = (self.col("text"), self.col("text_dim"), self.col("highlight"), self.col("button"));
+        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (pw, ph) = App::PULL_PANEL;
+        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
+        c.rect(x, y, pw - 2.0, ph - 2.0, self.col("panel"));
+        let f = self.lib.fasteners[row.min(self.lib.fasteners.len() - 1)];
+        c.letters(x as isize + 10, y as isize + 6, "Standard part", words);
+        c.letters(x as isize + 10, y as isize + 33, "Size", dim);
+        c.letters(x as isize + 130, y as isize + 33, &format!("M{}", short(f.d)), words);
+        c.letters(x as isize + 10, y as isize + 61, "Bolt mm", dim);
+        c.letters(x as isize + 130, y as isize + 61, &short(len), words);
+        c.letters(x as isize + 10, y as isize + 124, &format!("hole D{}, hexagon {}", short(f.hole), short(f.across)), dim);
+        for (bx, by, bw, bh, what) in self.fast_boxes() {
+            let label = match what {
+                "sminus" | "lminus" => "-",
+                "splus" | "lplus" => "+",
+                "bolt" => "Bolt",
+                "nut" => "Nut",
+                "washer" => "Washer",
+                _ => "Close",
+            };
+            c.rect(bx, by, bw, bh, button);
+            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, words);
+        }
+    }
+
     // the sheet panel: thickness from the library, length of a profile, side
     fn sheet_panel(&self, c: &mut Canvas, p: crate::app::Pull) {
         let (words, dim, hi, button) = (self.col("text"), self.col("text_dim"), self.col("highlight"), self.col("button"));
@@ -766,6 +799,7 @@ impl App {
         self.pointing(&mut c);
         self.moving(&mut c);
         self.pulling(&mut c);
+        self.fast_panel(&mut c);
         self.preview(&mut c);
         self.words(&mut c);
         self.bar(&mut c);

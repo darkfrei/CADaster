@@ -136,6 +136,8 @@ pub struct App {
     /// the view was fitted to the window once (an empty project is fitted when the window
     /// first gets its size)
     fitted: bool,
+    /// the panel of standard parts is open: the row of the library and the bolt length
+    pub(crate) fast: Option<(usize, f64)>,
     /// a line or circle of the sketch is being dragged: what, and where the drag began
     pub(crate) carry: Option<(Sel, [f64; 2])>,
     /// the file the log goes to; None: no log
@@ -197,6 +199,7 @@ impl App {
             move_raw: 0.0,
             tree_scroll: (0.0, 0.0),
             fitted: false,
+            fast: None,
             carry: None,
             log: None,
             lib: Library::defaults(),
@@ -349,9 +352,22 @@ impl App {
     fn run_quiet(&mut self, cmd: &str) -> bool {
         let had = self.doc().part.is_some();
         let part = self.project.part;
-        match self.project.run(cmd) {
+        // standard parts by size: the sizes of the library are written into the command
+        let full = match self.lib.standard(cmd) {
+            Some(Ok(full)) => full,
+            Some(Err(e)) => {
+                self.note = format!("! {e}");
+                return false;
+            }
+            None => cmd.to_string(),
+        };
+        match self.project.run(&full) {
             Ok(m) => {
                 self.note = m;
+                // a hole of a fastener that could not be cut is said at once
+                if let Some(t) = self.project.trouble().first() {
+                    self.note = format!("{}   ! hole not cut - {t}", self.note);
+                }
                 // the first body of the first part is shown whole; later the view stays
                 let alone = self.project.nodes.iter().filter(|n| matches!(n.kind, Kind::Part(_))).count() == 1;
                 if alone && !had && part == self.project.part && self.doc().part.is_some() {
@@ -1432,6 +1448,73 @@ impl App {
         }
     }
 
+    /// the buttons of the panel of standard parts: x, y, width, height, what it is
+    pub(crate) fn fast_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
+        if self.fast.is_none() {
+            return vec![];
+        }
+        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        vec![
+            (x + 96.0, y + 30.0, 26.0, 22.0, "sminus"),
+            (x + 214.0, y + 30.0, 26.0, 22.0, "splus"),
+            (x + 96.0, y + 58.0, 26.0, 22.0, "lminus"),
+            (x + 214.0, y + 58.0, 26.0, 22.0, "lplus"),
+            (x + 10.0, y + 90.0, 74.0, 24.0, "bolt"),
+            (x + 88.0, y + 90.0, 74.0, 24.0, "nut"),
+            (x + 166.0, y + 90.0, 74.0, 24.0, "washer"),
+            (x + 10.0, y + 150.0, 230.0, 24.0, "close"),
+        ]
+    }
+
+    // opens or closes the panel of standard parts
+    fn fast_toggle(&mut self) {
+        self.fast = match self.fast {
+            Some(_) => None,
+            None if self.lib.fasteners.is_empty() => {
+                self.note = String::from("! library/fasteners-metric.lua has no rows");
+                None
+            }
+            None => {
+                let wish = self.set.n("standard.size_mm");
+                let row = self.lib.fasteners.iter().position(|f| f.d >= wish - 1e-9).unwrap_or(0);
+                self.note = String::from("standard parts: choose the size, then Bolt, Nut or Washer; the new part stands at the origin: place it with Move");
+                Some((row, self.set.n("standard.bolt_length_mm")))
+            }
+        };
+    }
+
+    // a click on the panel of standard parts; true: it was used
+    fn fast_press(&mut self, sx: f64, sy: f64) -> bool {
+        let Some((row, len)) = self.fast else { return false };
+        let Some(b) = self.fast_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) else {
+            let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+            return sx >= x && sx < x + Self::PULL_PANEL.0 && sy >= y && sy < y + Self::PULL_PANEL.1;
+        };
+        let last = self.lib.fasteners.len() - 1;
+        let size = self.lib.fasteners[row].d;
+        match b.4 {
+            "sminus" => self.fast = Some((row.saturating_sub(1), len)),
+            "splus" => self.fast = Some(((row + 1).min(last), len)),
+            "lminus" => self.fast = Some((row, (len - 5.0).max(5.0))),
+            "lplus" => self.fast = Some((row, len + 5.0)),
+            "bolt" => {
+                self.run(&format!("bolt M{size} {len}"));
+            }
+            "nut" => {
+                self.run(&format!("nut M{size}"));
+            }
+            "washer" => {
+                self.run(&format!("washer M{size}"));
+            }
+            _ => self.fast = None,
+        }
+        if matches!(b.4, "bolt" | "nut" | "washer") {
+            self.mode = Mode::Model;
+            self.tool(Tool::Select);
+        }
+        true
+    }
+
     // a click on the open panel or on the tip of its arrow; true: it was used
     fn pull_press(&mut self, sx: f64, sy: f64) -> bool {
         let Some(p) = self.pull else { return false };
@@ -1589,6 +1672,10 @@ impl App {
                     self.menu_do(on, &what);
                 }
             }
+            self.click = None;
+            return;
+        }
+        if button == "left" && self.pull.is_none() && self.fast_press(sx, sy) {
             self.click = None;
             return;
         }
@@ -1938,6 +2025,7 @@ impl App {
             }
             'o' => self.sketch_on_face(),
             'k' => self.new_project(),
+            '<' => self.fast_toggle(),
             'z' => {
                 self.run("undo");
                 self.forget();

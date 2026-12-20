@@ -130,6 +130,7 @@ impl Project {
     /// makes the bodies at their places again; call it after anything that changes a body
     /// or a place without going through run
     pub fn settle(&mut self) {
+        self.cut_negatives();
         self.placed = (0..self.nodes.len())
             .map(|i| {
                 let Kind::Part(d) = &self.nodes[self.owner(i)].kind else { return None };
@@ -151,6 +152,55 @@ impl Project {
                 Some(p)
             })
             .collect();
+    }
+
+    // every negative body (the hole cylinder of a bolt) is cut out of the parts it reaches:
+    // parts that are not standard parts and have no negative body themselves. A part with
+    // instances is cut where the part itself stands.
+    fn cut_negatives(&mut self) {
+        let mut all: Vec<(usize, crate::model::Drill)> = vec![];
+        for i in 0..self.nodes.len() {
+            let Kind::Part(d) = &self.nodes[self.owner(i)].kind else { continue };
+            if !matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_)) {
+                continue;
+            }
+            let Some(n) = d.negative_body() else { continue };
+            let (t, s) = self.pose_of(i);
+            let o = apply(&t, n.o);
+            all.push((i, crate::model::Drill { o: [o[0] + s[0], o[1] + s[1], o[2] + s[2]], dir: apply(&t, n.dir), ..n }));
+        }
+        for i in 0..self.nodes.len() {
+            let Kind::Part(d) = &self.nodes[i].kind else { continue };
+            let free = d.standard.is_none() && d.negative.is_none();
+            let (t, s) = self.pose_of(i);
+            let inv = back(&t);
+            let mut mine = vec![];
+            if let (true, Some(body)) = (free, d.part.as_ref()) {
+                // in the coordinates of the part; only those that come near its body
+                let (mid, reach) = (body.middle, body.reach);
+                for (_, n) in all.iter().filter(|(j, _)| *j != i) {
+                    let o = apply(&inv, [n.o[0] - s[0], n.o[1] - s[1], n.o[2] - s[2]]);
+                    let dir = apply(&inv, n.dir);
+                    let v = [mid[0] - o[0], mid[1] - o[1], mid[2] - o[2]];
+                    let along = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2];
+                    let off = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - along * along).max(0.0).sqrt();
+                    if off < reach + n.r && along > n.from - reach && along < n.to + reach {
+                        mine.push(crate::model::Drill { o, dir, ..*n });
+                    }
+                }
+            }
+            if let Kind::Part(d) = &mut self.nodes[i].kind {
+                d.set_drills(mine);
+            }
+        }
+    }
+
+    /// what stands in the way of the holes of fasteners, one line per part
+    pub fn trouble(&self) -> Vec<String> {
+        self.nodes.iter().filter_map(|n| match &n.kind {
+            Kind::Part(d) => d.drill_problem.as_ref().map(|e| format!("{}: {e}", n.name)),
+            _ => None,
+        }).collect()
     }
 
     /// moves rows by a step in space without writing it down (the mouse drags; the command
@@ -245,7 +295,19 @@ impl Project {
                 Kind::Plane(_) => String::from("plane"),
                 Kind::Instance(s) => format!("instance of \"{}\"", self.nodes[*s].name),
                 Kind::Part(d) => {
-                    let body = d.part.as_ref().map_or(String::from("no body"), |p| format!("{:.3} mm3, {} faces", p.volume, p.faces));
+                    let mut body = d.part.as_ref().map_or(String::from("no body"), |p| format!("{:.3} mm3, {} faces", p.volume, p.faces));
+                    if let Some(p) = d.part.as_ref().filter(|p| p.holes > 0) {
+                        body += &format!(", {} cut by negative bodies", p.holes);
+                    }
+                    if let Some(e) = &d.drill_problem {
+                        body += &format!(", NOT cut: {e}");
+                    }
+                    if let Some(s) = &d.standard {
+                        body += &format!("; standard: {s}");
+                    }
+                    if let Some([dia, a, b]) = d.negative {
+                        body += &format!("; negative body D{dia} from {a} to {b}");
+                    }
                     let sketches: Vec<String> = d.sketches().0.iter().enumerate().map(|(k, s)| format!("{} {s}", k + 1)).collect();
                     format!("part, {body}; sketches: {}", sketches.join(" | "))
                 }
@@ -411,6 +473,77 @@ impl Project {
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID });
                 self.part = self.nodes.len() - 1;
                 Ok(format!("new part {name} {place}, sketched on {on}"))
+            }
+            // standard parts with all their sizes written out (the program fills them in
+            // from the library when you write: bolt M20 60, nut M20, washer M20):
+            //   bolt <d> <pitch> <length> <across flats> <head height> <hole> [name]
+            //   nut <d> <pitch> <across flats> <height> [name]
+            //   washer <inside> <outside> <thickness> [name]
+            Some(kind @ ("bolt" | "nut" | "washer")) => {
+                let count = match kind {
+                    "bolt" => 6,
+                    "nut" => 4,
+                    _ => 3,
+                };
+                let v: Vec<f64> = w.iter().skip(1).take(count).filter_map(|s| s.parse().ok()).filter(|x: &f64| x.is_finite() && *x > 0.0).collect();
+                if v.len() != count {
+                    return Err(match kind {
+                        "bolt" => String::from("bolt needs a size and a length: bolt M20 60 (or all six numbers: diameter, pitch, length, across flats, head height, hole)"),
+                        "nut" => String::from("nut needs a size: nut M20 (or four numbers: diameter, pitch, across flats, height)"),
+                        _ => String::from("washer needs a size: washer M20 (or three numbers: inside, outside, thickness)"),
+                    });
+                }
+                let short = |x: f64| format!("{}", (x * 1000.0).round() / 1000.0);
+                let label = match kind {
+                    "bolt" => format!("Bolt M{}x{}", short(v[0]), short(v[2])),
+                    "nut" => format!("Nut M{}", short(v[0])),
+                    _ => format!("Washer {}x{}x{}", short(v[0]), short(v[1]), short(v[2])),
+                };
+                let name = w.get(1 + count..).filter(|r| !r.is_empty()).map_or_else(|| self.fresh(&label), |r| self.fresh(&r.join(" ")));
+                let mut doc = Doc::new(&name, WORLD, "Plane XY");
+                (doc.default_height, doc.quality) = (self.height, self.quality);
+                let lines: Vec<String> = match kind {
+                    // the origin lies under the head, the shank runs along +Z
+                    "bolt" => vec![
+                        format!("ngon 0 0 6 {} 30", v[3]),
+                        format!("extrude {}", -v[4]),
+                        String::from("sketch add on 1 bottom"),
+                        format!("circle 0 0 {}", v[0] / 2.0),
+                        format!("extrude {} add", v[2]),
+                        String::from("sketch cut on 1 top"),
+                        format!("circle 0 0 {}", v[3] * 0.465),
+                        String::from("chamfer 30"),
+                        String::from("sketch cut on 2 top"),
+                        format!("circle 0 0 {}", v[0] / 2.0 - v[1] * 0.75),
+                        String::from("chamfer 45"),
+                        String::from("edit 2"),
+                        format!("thread 0 {} {}", v[0], v[1]),
+                        format!("hole {} 0 {}", v[5], v[2]),
+                        format!("standard {label}"),
+                    ],
+                    "nut" => vec![
+                        format!("ngon 0 0 6 {} 30", v[2]),
+                        format!("circle 0 0 {}", (v[0] - v[1]) / 2.0),
+                        format!("extrude {}", v[3]),
+                        String::from("sketch cut on 1 top"),
+                        format!("circle 0 0 {}", v[2] * 0.465),
+                        String::from("chamfer 30"),
+                        String::from("sketch cut on 1 bottom"),
+                        format!("circle 0 0 {}", v[2] * 0.465),
+                        String::from("chamfer 30"),
+                        String::from("edit 1"),
+                        format!("thread 0 {} {}", v[0], v[1]),
+                        format!("standard {label}"),
+                    ],
+                    _ => vec![format!("circle 0 0 {}", v[1] / 2.0), format!("circle 0 0 {}", v[0] / 2.0), format!("extrude {}", v[2]), format!("standard {label}")],
+                };
+                for l in &lines {
+                    doc.run(l).map_err(|e| format!("{label}: {l}: {e}"))?;
+                }
+                let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID });
+                self.part = self.nodes.len() - 1;
+                Ok(format!("new standard part {name} {place}: {volume:.3} mm3{}", if kind == "bolt" { "; its origin lies under the head, the shank runs along +Z; it carries a negative body that cuts its hole into other parts" } else { "" }))
             }
             Some("plane") => {
                 let v: Vec<f64> = w.iter().skip(1).take(12).filter_map(|s| s.parse().ok()).collect();

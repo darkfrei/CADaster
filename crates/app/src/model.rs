@@ -49,6 +49,8 @@ pub struct Part {
     pub edges: Vec<Vec<u32>>,
     pub volume: f64,
     pub faces: usize,
+    /// how many walls the negative bodies of other parts were cut through
+    pub holes: usize,
     /// the middle of the body and how far it reaches from there
     pub middle: [f64; 3],
     pub reach: f64,
@@ -462,10 +464,80 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
     kernel::prism(&convert(&outlines[order[0]]), &holes, height).map_err(why)
 }
 
+/// a round negative body: the cylinder of radius r around the line through o along dir
+/// (length 1), from `from` to `to` along it; in the coordinates of the part it cuts
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drill {
+    pub o: [f64; 3],
+    pub dir: [f64; 3],
+    pub r: f64,
+    pub from: f64,
+    pub to: f64,
+}
+
+// cuts one round hole into the body (all in the coordinates of the body); answers how many
+// walls were cut. Along the Z of the body the proven tools do it: a hole through the whole
+// body, or a pocket from the face where the cylinder ends inside. Any other direction is
+// the drill of the kernel.
+fn drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, from: f64, to: f64) -> Result<usize, String> {
+    if dir[2].abs() < 1.0 - 1e-9 {
+        return kernel_drill(body, o, dir, r, from, to);
+    }
+    // where the axis is inside material: its crossings with the skin of the body
+    let mesh = body.mesh(0.05);
+    let mut cuts: Vec<f64> = vec![];
+    for t in &mesh.triangles {
+        let [a, b, c] = t.map(|i| mesh.points[i as usize]);
+        let side = |p: [f64; 3], q: [f64; 3]| (q[0] - p[0]) * (o[1] - p[1]) - (q[1] - p[1]) * (o[0] - p[0]);
+        let (s0, s1, s2) = (side(a, b), side(b, c), side(c, a));
+        let sum = s0 + s1 + s2;
+        if sum.abs() < 1e-12 || !((s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0)) {
+            continue;
+        }
+        let z = (a[2] * s1 + b[2] * s2 + c[2] * s0) / sum;
+        if !cuts.iter().any(|x| (x - z).abs() < 1e-6) {
+            cuts.push(z);
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    if cuts.len() % 2 == 1 {
+        return Err(String::from("a hole of a fastener runs along an edge of this part: not supported"));
+    }
+    // the stretch of the cylinder along the Z of the body
+    let (z0, z1) = if dir[2] > 0.0 { (o[2] + from, o[2] + to) } else { (o[2] - to, o[2] - from) };
+    let walls: Vec<(f64, f64)> = cuts.chunks(2).map(|w| (w[0], w[1])).filter(|w| w.1 > z0 + 1e-6 && w.0 < z1 - 1e-6).collect();
+    let circle = kernel::Outline::Circle { center: [o[0], o[1]], radius: r };
+    let mut done = 0;
+    for (a, b) in walls {
+        let (low, high) = (z0 <= a + 1e-6, z1 >= b - 1e-6);
+        match (low, high) {
+            // through the wall: when it is the only material on the axis, the proven hole
+            (true, true) if cuts.len() == 2 => {
+                body.through_hole([o[0], o[1]], r).map_err(|e| format!("the hole of a fastener: {}", why(e)))?;
+            }
+            (true, true) => return kernel_drill(body, o, dir, r, from, to),
+            // ends inside: a pocket from the face it enters through
+            (false, true) | (true, false) => {
+                let (at, depth) = if high { (b, b - z0) } else { (a, z1 - a) };
+                let face = body.face_at([o[0], o[1], at]).ok_or("the hole of a fastener does not start on a flat face")?;
+                body.pocket(face, &circle, depth).map_err(|e| format!("the hole of a fastener: {}", why(e)))?;
+            }
+            (false, false) => return Err(String::from("the negative body of a fastener lies wholly inside this part: a closed hollow is not cut")),
+        }
+        done += 1;
+    }
+    Ok(done)
+}
+
+// a hole in any direction: the kernel does not have it yet
+fn kernel_drill(_: &mut kernel::Body, _: [f64; 3], _: [f64; 3], _: f64, _: f64, _: f64) -> Result<usize, String> {
+    Err(String::from("the hole of a fastener is not square to the first sketch of this part: holes in other directions are not there yet"))
+}
+
 /// the body of a part: the first shape makes it (its largest outline is the outside, the
 /// others are holes), every later shape adds material on a flat face or cuts into one.
 /// quality: the chord error as a part of the body size, and its smallest value in mm
-pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2]) -> Result<Part, String> {
+pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill]) -> Result<Part, String> {
     let first = shapes.first().ok_or("nothing to build")?;
     let frame = &base_frame(first);
     let mut body = base_body(first)?;
@@ -501,6 +573,16 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2]) -> Result<Part, St
             .map_err(why)?;
         }
     }
+    // the round negative bodies of other parts (bolts): each cuts its hole
+    let mut holes = 0;
+    for d in drills {
+        let to = |p: [f64; 3]| {
+            let q = [p[0] - frame.o[0], p[1] - frame.o[1], p[2] - frame.o[2]];
+            [dot(q, frame.u), dot(q, frame.v), dot(q, frame.n)]
+        };
+        let turned = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
+        holes += drill(&mut body, to(d.o), turned(d.dir), d.r, d.from, d.to)?;
+    }
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
     let rough = body.mesh(1.0);
     for v in &rough.points {
@@ -522,6 +604,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2]) -> Result<Part, St
         edges: mesh.edges,
         volume: body.volume(),
         faces: body.faces.len(),
+        holes,
         middle: frame.at(m[0], m[1], m[2]),
         reach,
         step: body.step(name),
@@ -561,6 +644,7 @@ impl Part {
             edges: self.edges.clone(),
             volume: self.volume,
             faces: self.faces,
+            holes: self.holes,
             middle: self.middle,
             reach: self.reach,
             step: String::new(),

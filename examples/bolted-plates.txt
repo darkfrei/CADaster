@@ -1,0 +1,22 @@
+# two plates held by two M8 bolts; the holes in the plates come from the bolts:
+# move a bolt (Move, or: place 5 0 0 "Left bolt") and its holes move along
+clear
+rect -40 -25 40 25
+extrude 8
+rename "Part 1" Lower plate
+part Upper plate
+rect -40 -25 40 25
+extrude 6
+place 0 0 8 "Upper plate"
+bolt M8 30 Left bolt
+place -25 0 0 "Left bolt"
+washer M8 Left washer
+place -25 0 14 "Left washer"
+nut M8 Left nut
+place -25 0 15.6 "Left nut"
+bolt M8 30 Right bolt
+place 25 0 0 "Right bolt"
+washer M8 Right washer
+place 25 0 14 "Right washer"
+nut M8 Right nut
+place 25 0 15.6 "Right nut"

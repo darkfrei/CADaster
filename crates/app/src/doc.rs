@@ -140,6 +140,17 @@ pub struct Doc {
     /// the sketch that is open: commands change this one
     at: usize,
     history: Vec<String>,
+    /// a part of a standard (a bolt, a nut, a washer): what it is. Such parts are not cut
+    /// by the negative bodies of others
+    pub standard: Option<String>,
+    /// the hidden negative body of the part: a cylinder around the normal of the first
+    /// sketch through its origin: diameter, from, to (mm along the normal). It is cut out
+    /// of the other parts of the project
+    pub negative: Option<[f64; 3]>,
+    /// the negative bodies of other parts that reach this one, in its own coordinates
+    drills: Vec<model::Drill>,
+    /// why they could not be cut, when they could not
+    pub drill_problem: Option<String>,
     /// the height and kind the last step had before a preview changed them
     before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2])>,
 }
@@ -333,7 +344,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], before_preview: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, drills: vec![], drill_problem: None, before_preview: None }
     }
 
     fn step(&self) -> &Step {
@@ -667,9 +678,37 @@ impl Doc {
         let shapes: Vec<Shape> = self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet })).collect();
         self.part = match shapes.is_empty() {
             true => None,
-            false => Some(model::build(&shapes, &self.name, self.quality)?),
+            false => match model::build(&shapes, &self.name, self.quality, &self.drills) {
+                Ok(p) => {
+                    self.drill_problem = None;
+                    Some(p)
+                }
+                // the holes of fasteners must not stand in the way of the part itself
+                Err(e) if !self.drills.is_empty() => {
+                    let plain = model::build(&shapes, &self.name, self.quality, &[])?;
+                    self.drill_problem = Some(e);
+                    Some(plain)
+                }
+                Err(e) => return Err(e),
+            },
         };
         Ok(())
+    }
+
+    /// the negative body of this part as a cylinder in its own coordinates
+    pub fn negative_body(&self) -> Option<model::Drill> {
+        let [dia, from, to] = self.negative?;
+        let f = self.steps.first()?.frame;
+        Some(model::Drill { o: f.o, dir: f.n, r: dia / 2.0, from, to })
+    }
+
+    /// the negative bodies of other parts that reach this one; the body is made again
+    /// when they changed
+    pub fn set_drills(&mut self, drills: Vec<model::Drill>) {
+        if drills != self.drills {
+            self.drills = drills;
+            let _ = self.rebuild();
+        }
     }
 
     fn about(&self) -> String {
@@ -841,6 +880,26 @@ impl Doc {
                 (s.height, s.op, s.how, s.angle, s.screw) = (Some(0.0), Op::New, How::Turn, 0.0, [0.0; 2]);
                 self.rebuild()?;
                 Ok(self.about())
+            }
+            "hole" => {
+                // hole <diameter> <from> <to> | hole off: the negative body of this part
+                if args == ["off"] {
+                    self.negative = None;
+                    return Ok(String::from("no negative body"));
+                }
+                let v = nums(args)?;
+                if v.len() != 3 || v[0] <= 0.0 || v[1] >= v[2] {
+                    return Err(String::from("hole needs a diameter above 0 and from < to (mm along the normal of the first sketch, through its origin); or: hole off"));
+                }
+                self.negative = Some([v[0], v[1], v[2]]);
+                Ok(format!("negative body: a cylinder D{} from {} to {} mm along the normal of the first sketch; it is cut out of the other parts", short(v[0]), short(v[1]), short(v[2])))
+            }
+            "standard" => {
+                self.standard = (args != ["off"] && !args.is_empty()).then(|| args.join(" "));
+                Ok(match &self.standard {
+                    Some(s) => format!("standard part: {s}; negative bodies of other parts do not cut it"),
+                    None => String::from("not a standard part"),
+                })
             }
             "helix" => {
                 // helix <pitch> <turns>: the outline climbs the axis while it goes round it

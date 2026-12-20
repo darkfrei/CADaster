@@ -13,11 +13,84 @@ pub struct SheetRow {
     pub k: Option<f64>,
 }
 
+/// the sizes of the standard parts of one thread size, in mm
+#[derive(Clone, Copy, Debug)]
+pub struct Fastener {
+    /// the nominal diameter of the thread (20 for M20)
+    pub d: f64,
+    /// the hexagon of bolt head and nut, across flats
+    pub across: f64,
+    pub head: f64,
+    pub nut: f64,
+    /// the washer: inside, outside, thickness
+    pub washer: [f64; 3],
+    /// the hole a bolt of this size gets in other parts
+    pub hole: f64,
+}
+
+pub const FASTENER_FILE: &str = "\
+--[[
+  CADaster library: metric hexagon bolts, nuts and washers.
+  Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML
+
+  One table per thread size, numbers in mm:
+    size            the nominal diameter of the thread (20 = M20); the pitch comes from
+                    thread-metric.lua
+    across_flats    the hexagon of the bolt head and of the nut
+    head_height     the bolt head (as ISO 4017 / 4014)
+    nut_height      the nut (as ISO 4032)
+    washer_inside, washer_outside, washer_thickness   the plain washer (as ISO 7089)
+    hole            the hole the bolt gets in other parts (as ISO 273, medium series)
+  The numbers below were entered from memory of those standards and are NOT yet checked
+  against them line by line: compare with your own tables before you order or drill.
+
+  In the program:  bolt M20 60   nut M20   washer M20   (or the panel Standard).
+  A bolt has its origin under the head, the shank runs along +Z. It carries a hidden
+  negative body (a cylinder as wide as `hole`, as long as the shank): where the bolt
+  stands, the hole is cut out of the other parts.
+]]
+
+fasteners = {
+  { size = 3,  across_flats = 5.5, head_height = 2,    nut_height = 2.4,  washer_inside = 3.2,  washer_outside = 7,  washer_thickness = 0.5, hole = 3.4 },
+  { size = 4,  across_flats = 7,   head_height = 2.8,  nut_height = 3.2,  washer_inside = 4.3,  washer_outside = 9,  washer_thickness = 0.8, hole = 4.5 },
+  { size = 5,  across_flats = 8,   head_height = 3.5,  nut_height = 4.7,  washer_inside = 5.3,  washer_outside = 10, washer_thickness = 1,   hole = 5.5 },
+  { size = 6,  across_flats = 10,  head_height = 4,    nut_height = 5.2,  washer_inside = 6.4,  washer_outside = 12, washer_thickness = 1.6, hole = 6.6 },
+  { size = 8,  across_flats = 13,  head_height = 5.3,  nut_height = 6.8,  washer_inside = 8.4,  washer_outside = 16, washer_thickness = 1.6, hole = 9 },
+  { size = 10, across_flats = 16,  head_height = 6.4,  nut_height = 8.4,  washer_inside = 10.5, washer_outside = 20, washer_thickness = 2,   hole = 11 },
+  { size = 12, across_flats = 18,  head_height = 7.5,  nut_height = 10.8, washer_inside = 13,   washer_outside = 24, washer_thickness = 2.5, hole = 13.5 },
+  { size = 16, across_flats = 24,  head_height = 10,   nut_height = 14.8, washer_inside = 17,   washer_outside = 30, washer_thickness = 3,   hole = 17.5 },
+  { size = 20, across_flats = 30,  head_height = 12.5, nut_height = 18,   washer_inside = 21,   washer_outside = 37, washer_thickness = 3,   hole = 22 },
+  { size = 24, across_flats = 36,  head_height = 15,   nut_height = 21.5, washer_inside = 25,   washer_outside = 44, washer_thickness = 4,   hole = 26 },
+}
+";
+
+fn read_fasteners(text: &str) -> Result<Vec<Fastener>, String> {
+    let root = crate::luaml::read(text)?;
+    let rows = root.table("fasteners").ok_or("the table fasteners = { ... } is missing")?;
+    let mut out = vec![];
+    for (n, v) in rows.list.iter().enumerate() {
+        let crate::luaml::Value::Table(row) = v else { continue };
+        let get = |k: &str| row.num(k).filter(|x| x.is_finite() && *x > 0.0).ok_or(format!("row {}: {k} is missing or not above 0", n + 1));
+        out.push(Fastener {
+            d: get("size")?,
+            across: get("across_flats")?,
+            head: get("head_height")?,
+            nut: get("nut_height")?,
+            washer: [get("washer_inside")?, get("washer_outside")?, get("washer_thickness")?],
+            hole: get("hole")?,
+        });
+    }
+    out.sort_by(|a, b| a.d.total_cmp(&b.d));
+    Ok(out)
+}
+
 pub struct Library {
     pub material: String,
     pub sheet: Vec<SheetRow>,
     /// metric threads: nominal diameter and pitch of the coarse series
     pub threads: Vec<(f64, f64)>,
+    /// standard parts by thread size, smallest first
+    pub fasteners: Vec<Fastener>,
     pub problem: Option<String>,
 }
 
@@ -130,8 +203,34 @@ impl Library {
         self.threads.iter().copied().find(|(d, p)| fits(if inside { d - p } else { *d })).or_else(|| self.threads.iter().copied().find(|(d, _)| fits(*d)))
     }
 
+    /// "bolt M20 60", "nut M20", "washer M20" written out with every size from the
+    /// library, as the project keeps it; None: not such a short command
+    pub fn standard(&self, cmd: &str) -> Option<Result<String, String>> {
+        let w: Vec<&str> = cmd.split_whitespace().collect();
+        let kind = *w.first().filter(|k| matches!(**k, "bolt" | "nut" | "washer"))?;
+        let size = w.get(1)?.strip_prefix(['M', 'm'])?;
+        let Some(d) = size.replace(',', ".").parse::<f64>().ok() else { return Some(Err(format!("not a thread size: {}", w[1]))) };
+        let Some(f) = self.fasteners.iter().find(|f| (f.d - d).abs() < 1e-9) else {
+            let have: Vec<String> = self.fasteners.iter().map(|f| format!("M{}", f.d)).collect();
+            return Some(Err(format!("M{d} is not in library/fasteners-metric.lua (it has {})", have.join(", "))));
+        };
+        let Some(pitch) = self.threads.iter().find(|t| (t.0 - d).abs() < 1e-9).map(|t| t.1) else {
+            return Some(Err(format!("M{d} has no row in library/thread-metric.lua")));
+        };
+        // the name: the one given, else the size
+        let rest = |from: usize, name: String| w.get(from..).filter(|r| !r.is_empty()).map_or(format!(" {name}"), |r| format!(" {}", r.join(" ")));
+        Some(match kind {
+            "bolt" => match w.get(2).and_then(|l| l.replace(',', ".").parse::<f64>().ok()).filter(|l| *l > 0.0) {
+                Some(len) => Ok(format!("bolt {d} {pitch} {len} {} {} {}{}", f.across, f.head, f.hole, rest(3, format!("Bolt M{d}x{len}")))),
+                None => Err(String::from("bolt needs a length: bolt M20 60")),
+            },
+            "nut" => Ok(format!("nut {d} {pitch} {} {}{}", f.across, f.nut, rest(2, format!("Nut M{d}")))),
+            _ => Ok(format!("washer {} {} {}{}", f.washer[0], f.washer[1], f.washer[2], rest(2, format!("Washer M{d}")))),
+        })
+    }
+
     fn read(text: &str) -> Library {
-        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], threads: read_threads(THREAD_FILE).unwrap_or_default(), problem: None };
+        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], threads: read_threads(THREAD_FILE).unwrap_or_default(), fasteners: read_fasteners(FASTENER_FILE).unwrap_or_default(), problem: None };
         let root = match crate::luaml::read(text) {
             Ok(root) => root,
             Err(e) => {
@@ -183,6 +282,17 @@ impl Library {
             },
             Err(_) => {
                 let _ = std::fs::write(&path, THREAD_FILE);
+            }
+        }
+        let path = dir.join("library").join("fasteners-metric.lua");
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match read_fasteners(&text) {
+                Ok(rows) if !rows.is_empty() => lib.fasteners = rows,
+                Ok(_) => lib.problem = Some(String::from("fasteners-metric.lua has no rows: the built-in list is used")),
+                Err(e) => lib.problem = Some(format!("fasteners-metric.lua: {e}")),
+            },
+            Err(_) => {
+                let _ = std::fs::write(&path, FASTENER_FILE);
             }
         }
         lib

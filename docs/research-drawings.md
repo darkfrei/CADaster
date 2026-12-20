@@ -82,3 +82,16 @@ In ISO 1101:2017 the modifier is called **combined zone** (older texts and PTC h
 6. Drawing-to-model associativity with repair UI (strong evidence that it breaks without stable IDs [fetched]).
 7. DWG output: prefer exporting DXF and letting workshops convert; `acadrust` (MPL-2.0) is a candidate but unverified; LibreDWG is GPL and write-weak.
 8. PDF/A (which level is requested: not found), STEP AP242 PMI (support inconsistent, evidence medium-weak).
+
+## Supervisor check (2026-12-20)
+
+Re-checked by opening the source again:
+- AFNOR page: ISO 2768:2026, published November 2026, replaces ISO 2768-1:1989, covers linear and angular sizes: as reported. The other replacements (ISO 1302 by ISO 21920-1, ISO 128-24 by ISO 128-2, ISO 2768-2 by ISO 22081) agree with what I knew before.
+
+What matters for CADaster:
+- HIGH. "CZ" = several faces in ONE zone: exactly the project owner's case (flatness 0,5 CZ on a welded assembly after machining). Only secondary sources; the ISO text was not seen.
+- HIGH. Outlines of cylinders and cones can be computed exactly in our own kernel (two straight lines each); with planes, cylinders, cones and their edges an exact hidden-line view is within reach without triangles. The statement in the report is from memory, but it is plain geometry.
+- HIGH, the same finding as in the MCP report. Dimensions survive a change of the model only if faces and edges have lasting names. Two separate reports end at the same missing piece.
+- MEDIUM. DXF first, plain vector PDF; DWG through `acadrust` is a claim of its authors, not tested by anyone we know.
+- MEDIUM. The general tolerance note in the title block must be a text the user can change: the standard behind "ISO 2768-mK" was replaced a month ago.
+- NOT VERIFIED. Contents of ISO 5455, 7573, 13715, 6410; which PDF/A level archives want; hidden-line cost numbers.

@@ -110,3 +110,17 @@ Tags: [fetched] = I opened the page and saw the statement; [snippet] = only a se
 5. Validation properties (volume, area, centroid per part; number of children per assembly) on export; check on import when present. Support: definition [fetched]; actual reader use not found, so treat as cheap optional.
 6. External references (multi-file nested assemblies), relative paths, read-only first. Support: concept [fetched, partial]; encoding not read.
 7. Threads: export as cosmetic data only if the user models them; for printing, export modelled helical geometry. Support: one forum thread [fetched]; no recommended practice found. Low confidence.
+
+## Supervisor check (2026-12-20)
+
+Re-checked by opening the source again:
+- steptools.com on assemblies: confirmed. The first item of an ITEM_DEFINED_TRANSFORMATION lies in the representation of the COMPONENT, the second in that of the assembly. Our assembly writer (crates/app/src/stepasm.rs) had both in the assembly; OpenCascade read it anyway. Fixed the same day, read back with OpenCascade: the same places.
+
+What matters for CADaster:
+- HIGH. One "Pull" with Add / Remove / Automatic, "to face / to part / to plane", keep workplane, keep profile: our extrude panel is the same idea; "to face" and "keep the sketch" are missing.
+- HIGH. Project onto the workplane as real or construction lines; clipping planes on a face or an axis: both asked for by the project owner, both standard in Creo Elements/Direct.
+- DECIDED AGAINST THE SOURCE. Selection: in Creo Elements/Direct a plain click replaces the selection and a click on nothing empties it. The project owner asked for the opposite (a stray click changes nothing); his rule is in the program.
+- MEDIUM. Mouse: Creo Elements/Direct turns with the middle button and moves with the right one; ours is the other way round and lives in the settings. A ready "like Creo Elements/Direct" set of mouse settings is cheap.
+- MEDIUM. Colours in STEP (STYLED_ITEM), names, validation properties (the kernel knows volume and area already).
+- LOW. External references; threads (thin evidence; the ISO 68-1 numbers are partly from memory: check the standard before building a thread tool).
+- OPEN. .pkg / .bdl: nothing is published; waits for sample files from the project owner.

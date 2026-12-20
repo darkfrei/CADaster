@@ -117,3 +117,19 @@ Proposed defaults and confidence:
 - Thickness list: keep the 13 listed plus 0.5, 0.8, 1.2, 1.5, 2.5, 3.5. Rows for s > 12 mm bend only with a warning (no verified data).
 
 Not verified: DIN 6935 original text, min radii for S235/DC01 and thick plates, EN 485 thickness range, SolidWorks column headers, Fusion defaults, measured K per material.
+
+## Supervisor check (2026-12-20)
+
+Re-checked by opening the sources again:
+- FreeCAD `mild_steel.csv`: matches the report line for line (K 0.40 up to 6 mm, 0.35 at 8 and 10, 0.30 at 15).
+- The DIN example: pi/2 * (2 + 0.65) - 8 = -3.837, recomputed, correct.
+- de.wikipedia "Biegeverkuerzung": the two formulas are given by OPENING angle beta (one for 15 to 90 degrees, one for 90 to 165, negligible above 165), and the scales are DIN 0..2 against ANSI 0..1, which confirms K = k/2.
+
+Correction: section 1 labels the two DIN formulas "alpha <= 90" and "alpha > 90". The ranges belong to the opening angle beta; with alpha = 180 - beta the tan term belongs to bend angles BELOW 90 degrees (beta above 90), not above. Both forms agree at 90 degrees. (The formula text itself was not visible on the page; the assignment is from the angle naming there and from my own knowledge of the standard, so: likely, not proven.)
+
+What matters for CADaster:
+- HIGH. K is the ANSI one (neutral fibre at K * s from the inside), K = k/2, k = 0.65 + 0.5 * lg(r/s), 1 above r/s = 5. The library gives K per row; an empty K is computed from this formula.
+- HIGH. CADaster does not need compensation values at all: the flat length is the sum of the straight parts plus alpha * (r + K * s) for every bend, taken from the geometry. The question which angle range uses which DIN formula therefore cannot change our result; v is only a number to show for comparison.
+- HIGH. The row format and the thickness list (the 13 given plus 0.5, 0.8, 1.2, 1.5, 2.5).
+- MEDIUM. V die, smallest flange, relief: columns in the library, used for warnings later.
+- NOT USABLE. "r = 0 for austenitic steel up to 3 mm" (MB 822): suspicious, not used. Values for plate above 12 mm: none found, such rows are marked as not verified.

@@ -100,3 +100,16 @@ Also expose the command reference and project state as MCP resources, and a few 
 - Non-idempotent surprises: repeating a command should either be rejected with a message or be provably the same. (WEAK for evidence; reasonable from the FreeCAD note that after a timeout the code may still have run [fetched].)
 
 **Not found / not verified**: head-to-head comparison of code vs command sequences for general LLMs; Query2CAD; Zoo text-to-CAD results; OpenSCAD and CadQuery MCP servers; MCP sampling/prompts pages; what FreeCAD 1.0 changed about naming; any benchmark of small local models on CAD tool use.
+
+## Supervisor check (2026-12-20)
+
+Re-checked by opening the sources again:
+- Blender MCP README: 13 tools, `look` and `get_scene_info` among them, the warnings about arbitrary code and the open socket: as reported.
+- arXiv 2603.26512 (CADSmith): title, authors and the numbers (95 % to 100 % execution, Chamfer 28.37 to 0.74; the judge gets kernel measurements and three renders): as reported.
+
+What matters for CADaster:
+- HIGH, and a weakness of ours. References by index are the known failure. Our commands name rows by their number (`pick 4`, `delete 2`, `place ... 6 8`) and faces by coordinates (`sketch add` with twelve numbers). That replays exactly, but one inserted row shifts every later number. Before MCP: commands must take names (of parts, sketches, faces made by a sketch), numbers only as a short form for the mouse.
+- HIGH. Few tools: `cad_command`, `cad_help`, `cad_state`, `cad_measure`, `cad_view`. The single text command door exists already; every answer already carries volume and face count.
+- MEDIUM. Screenshots only on request (we have `shot`), kernel numbers always.
+- NO EVIDENCE EITHER WAY. Whether a small local model works better with our commands or with code: nobody has measured it. The "code is best" result is for CadQuery with large models. This needs our own test with a real local model; reading more will not answer it.
+- `drawing_check` has no source at all; it is ours to invent.

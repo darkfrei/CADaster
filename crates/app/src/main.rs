@@ -10,6 +10,7 @@ mod doc;
 mod gpu;
 mod icons;
 mod library;
+mod luaml;
 mod model;
 mod paint;
 mod project;
@@ -107,7 +108,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.14").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.15").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -214,8 +215,34 @@ impl ApplicationHandler for Win {
     }
 }
 
+// a newer program file put beside this one as cadaster-update.exe takes its place: the file
+// that runs is renamed to cadaster-old.exe (Windows lets a running program be renamed, but
+// not overwritten), the update gets its name, and the program starts again from it. So a new
+// version can be delivered while the program is open; it is taken at the next start.
+fn take_update(args: &[String]) -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let Some(dir) = exe.parent() else { return false };
+    let ext = exe.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let (new, old) = (dir.join(format!("cadaster-update{ext}")), dir.join(format!("cadaster-old{ext}")));
+    let _ = std::fs::remove_file(&old);
+    if exe == new || !new.exists() {
+        return false;
+    }
+    if std::fs::rename(&exe, &old).is_err() {
+        return false;
+    }
+    if std::fs::rename(&new, &exe).is_err() {
+        let _ = std::fs::rename(&old, &exe);
+        return false;
+    }
+    std::process::Command::new(&exe).args(&args[1..]).env("CADASTER_UPDATED", "1").spawn().is_ok()
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
+    if !(a.len() > 2 && a[1] == "--run") && take_update(&a) {
+        return;
+    }
     // the settings file lies next to the program
     let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
     let set = if a.len() > 2 && a[1] == "--run" { settings::Settings::defaults() } else { settings::Settings::load(&dir) };
@@ -237,6 +264,9 @@ fn main() {
     let log = dir.join("cadaster-log.txt");
     let _ = std::fs::rename(&log, dir.join("cadaster-log-old.txt"));
     app.log = Some(log);
+    if std::env::var("CADASTER_UPDATED").is_ok() {
+        app.note = format!("updated: this is CADaster {} now (the file before is cadaster-old, it is removed at the next start)", env!("CARGO_PKG_VERSION"));
+    }
     app.record(&format!("CADaster {} started, drawn by: {}", env!("CARGO_PKG_VERSION"), app.painter));
     // the project file next to the program: read now, written after every command, so the
     // program opens as it was closed. With --open nothing is read or kept.

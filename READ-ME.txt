@@ -1,7 +1,29 @@
-CADaster 0.0.14   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.15   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.15
+  Extrude (E) is the straight pull only, and it starts at 0: nothing is
+          pulled until you drag the arrow or type a height.
+          It goes both ways. The first body of a part grows to either side
+          of its sketch (drag through 0, or type a minus). On a face, pulling
+          out of the face adds material and pulling into it cuts; the buttons
+          Add and Cut show which it is and switch it.
+  Revolve (T) and Chamfer (D) are tools of their own now, each with its own
+          small panel; Sheet (Q) as before.
+  Cones are shaded along the cone: they do not look cut like a gem any more.
+  Files are LuaML now (Lua syntax as data, nothing is run,
+          https://github.com/darkfrei/LuaML):
+            settings-interface.lua   window, mouse, keys, colors
+            settings-modeling.lua    sizes, steps, rounding, the sheet library
+            library\sheet-steel.lua  the sheet thicknesses and bending numbers
+          The old cadaster-settings.txt is read once and kept as
+          cadaster-settings-old.txt.
+  New versions while the program is open: a file cadaster-update.exe beside
+          cadaster.exe takes its place at the next start (the old one is kept
+          as cadaster-old.exe until the start after). The name cadaster.exe
+          and a shortcut to it stay as they are.
 
 New in 0.0.14: sheet metal
   Sheet (Q, ribbon, group Model) opens the sheet panel for the first sketch
@@ -27,15 +49,10 @@ New in 0.0.14: sheet metal
   for all bends; no flanges on a finished sheet, no hems; holes made after
   bending are not carried into the flat pattern.
 
-  Library: the folder "library" next to the program, file sheet-steel.txt:
-  one row per thickness with inside radius, K, die width, smallest flange.
-  The rows are starting values from general tables (marked "no" in the last
-  column): put in the numbers of your shop. K "auto" is the rule of DIN 6935.
-
-  Settings are two files now: settings-interface.txt (window, mouse, keys,
-  colors) and settings-modeling.txt (sizes, steps, rounding, the sheet
-  library). The old cadaster-settings.txt is read once and kept as
-  cadaster-settings-old.txt.
+  Library: the folder "library" next to the program, file sheet-steel.lua:
+  one table per thickness with inside radius, K, die width, smallest flange.
+  The rows are starting values from general tables (checked = false): put in
+  the numbers of your shop. K "auto" is the rule of DIN 6935.
 
 New in 0.0.13
   cadaster.exe has its icon (the sign is linked into the file).

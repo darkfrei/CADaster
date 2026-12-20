@@ -1094,42 +1094,41 @@ impl App {
         }
     }
 
-    /// where the pull arrow starts and where it points (in space); only a straight pull
-    /// has an arrow
+    /// where the pull arrow starts and where it points (in space): along the normal of the
+    /// sketch; a height below 0 lies on the other side. Only a straight pull and the length
+    /// of a sheet profile have an arrow.
     pub(crate) fn pull_arrow(&self) -> Option<([f64; 3], [f64; 3])> {
-        let p = self.pull.filter(|p| p.how == How::Pull || (p.how == How::Sheet && self.doc().has_profile()))?;
+        self.pull.filter(|p| p.how == How::Pull || (p.how == How::Sheet && self.doc().has_profile()))?;
         let (f, m) = (self.sketch_frame(), self.doc().sketch_middle());
-        let k = if p.op == Op::Cut { -1.0 } else { 1.0 };
-        Some((f.at(m[0], m[1], 0.0), [f.n[0] * k, f.n[1] * k, f.n[2] * k]))
+        Some((f.at(m[0], m[1], 0.0), f.n))
     }
 
     pub(crate) const PULL_PANEL: (f64, f64) = (252.0, 186.0);
 
-    /// the buttons of the extrude panel: x, y, width, height, what it is
+    /// the buttons of the panel that is open (extrude, revolve, chamfer or sheet): x, y,
+    /// width, height, what it is
     pub(crate) fn pull_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        if self.pull.is_some_and(|p| p.how == How::Sheet) {
-            return vec![
-                (x + 96.0, y + 30.0, 26.0, 22.0, "tminus"), (x + 214.0, y + 30.0, 26.0, 22.0, "tplus"),
-                (x + 96.0, y + 58.0, 26.0, 22.0, "minus"), (x + 214.0, y + 58.0, 26.0, 22.0, "plus"),
-                (x + 10.0, y + 88.0, 230.0, 22.0, "side"),
-                (x + 10.0, y + 150.0, 112.0, 24.0, "ok"), (x + 128.0, y + 150.0, 112.0, 24.0, "cancel"),
-            ];
+        let row = |top: f64, less: &'static str, more: &'static str| [(x + 96.0, y + top, 26.0, 22.0, less), (x + 214.0, y + top, 26.0, 22.0, more)];
+        let mut v = vec![];
+        match self.pull.map(|p| p.how) {
+            Some(How::Sheet) => {
+                v.extend(row(30.0, "tminus", "tplus"));
+                v.extend(row(58.0, "minus", "plus"));
+                v.push((x + 10.0, y + 88.0, 230.0, 22.0, "side"));
+            }
+            Some(How::Turn) => {}
+            Some(How::Chamfer) => v.extend(row(30.0, "aminus", "aplus")),
+            _ => {
+                v.extend(row(30.0, "minus", "plus"));
+                if crate::model::CONES {
+                    v.extend(row(58.0, "aminus", "aplus"));
+                }
+                v.extend([(x + 10.0, y + 88.0, 84.0, 22.0, "new"), (x + 98.0, y + 88.0, 70.0, 22.0, "add"), (x + 172.0, y + 88.0, 68.0, 22.0, "cut")]);
+            }
         }
-        if !crate::model::CONES {
-            return vec![
-                (x + 96.0, y + 30.0, 26.0, 22.0, "minus"), (x + 214.0, y + 30.0, 26.0, 22.0, "plus"),
-                (x + 10.0, y + 88.0, 84.0, 22.0, "new"), (x + 98.0, y + 88.0, 70.0, 22.0, "add"), (x + 172.0, y + 88.0, 68.0, 22.0, "cut"),
-                (x + 10.0, y + 150.0, 112.0, 24.0, "ok"), (x + 128.0, y + 150.0, 112.0, 24.0, "cancel"),
-            ];
-        }
-        vec![
-            (x + 96.0, y + 30.0, 26.0, 22.0, "minus"), (x + 214.0, y + 30.0, 26.0, 22.0, "plus"),
-            (x + 96.0, y + 58.0, 26.0, 22.0, "aminus"), (x + 214.0, y + 58.0, 26.0, 22.0, "aplus"),
-            (x + 10.0, y + 88.0, 84.0, 22.0, "new"), (x + 98.0, y + 88.0, 70.0, 22.0, "add"), (x + 172.0, y + 88.0, 68.0, 22.0, "cut"),
-            (x + 10.0, y + 116.0, 78.0, 22.0, "pull"), (x + 92.0, y + 116.0, 70.0, 22.0, "turn"), (x + 166.0, y + 116.0, 74.0, 22.0, "cone"),
-            (x + 10.0, y + 150.0, 112.0, 24.0, "ok"), (x + 128.0, y + 150.0, 112.0, 24.0, "cancel"),
-        ]
+        v.extend([(x + 10.0, y + 150.0, 112.0, 24.0, "ok"), (x + 128.0, y + 150.0, 112.0, 24.0, "cancel")]);
+        v
     }
 
     // a thickness with the bending numbers the library has for it
@@ -1138,25 +1137,27 @@ impl App {
         Sheet { t: row.t, r: row.r, k: row.k.unwrap_or(library::k_of(row.r, row.t)), flip }
     }
 
-    fn pull_open(&mut self, how: Option<How>) {
+    // opens the panel of one tool: straight extrude, revolve, round chamfer or sheet
+    fn pull_open(&mut self, how: How) {
         let d = self.doc();
-        let how = how.unwrap_or(match (d.how(), d.steps() == 1) {
-            (How::Turn, false) | (How::Chamfer, true) => How::Pull,
-            (h, _) => h,
-        });
+        // the sketch was made by this same tool before: start from what it has
+        let same = d.how() == how && d.made();
         let angle = match how {
-            How::Chamfer if d.how() != How::Chamfer => self.set.n("model.chamfer_angle_deg"),
-            How::Pull if d.how() != How::Pull => 0.0,
-            How::Turn => 0.0,
-            _ => d.angle(),
+            How::Chamfer if !same => self.set.n("model.chamfer_angle_deg"),
+            How::Pull | How::Chamfer if same => d.angle(),
+            _ => 0.0,
         };
         // a sheet starts with what the sketch had, else with the thickness of the settings
-        let sheet = (how == How::Sheet).then(|| {
-            d.sheet().map_or_else(|| self.sheet_of(self.set.n("sheet.default_thickness_mm"), false), |s| s.0)
-        });
+        let sheet = (how == How::Sheet).then(|| d.sheet().map_or_else(|| self.sheet_of(self.set.n("sheet.default_thickness_mm"), false), |s| s.0));
+        // a straight pull starts at 0: nothing is pulled until the arrow is dragged or a
+        // height is typed. A sketch that was pulled before starts where it was (a cut
+        // counts below 0).
         let h = match how {
             How::Sheet => d.sheet().map_or(self.set.n("sheet.default_length_mm"), |s| s.1),
-            _ => d.height(),
+            How::Pull if same && d.op() == Op::Cut => -d.height(),
+            How::Pull if same => d.height(),
+            How::Pull => 0.0,
+            _ => 1.0,
         };
         let want = Pull { h, op: d.op(), how, angle, sheet, drag: false };
         self.pull = Some(want);
@@ -1166,6 +1167,9 @@ impl App {
         }
         self.mode = Mode::Model;
         self.tool(Tool::Select);
+        if how == How::Pull && h == 0.0 {
+            return;
+        }
         self.note = String::from(match how {
             How::Pull => "drag the arrow, type a height, or use the panel; Enter accepts, Esc cancels",
             How::Turn => "the outline is turned around the vertical line through the sketch origin; Enter accepts, Esc cancels",
@@ -1174,20 +1178,38 @@ impl App {
         });
     }
 
-    // tries a way to make the sketch; false: the body cannot be built so (the note says why)
+    // tries a way to make the sketch; false: the body cannot be built so (the note says why).
+    // The height of a straight pull has a side: the first body of a part grows to either
+    // side of its sketch; on a face, above 0 adds material and below 0 cuts into the part.
     fn pull_try(&mut self, mut want: Pull) -> bool {
-        want.h = want.h.max(0.01);
-        if self.doc().steps() == 1 {
-            want.op = Op::New;
+        let first = self.doc().first();
+        match want.how {
+            How::Pull if first => want.op = Op::New,
+            How::Pull if want.h > 0.0 => want.op = Op::Add,
+            How::Pull if want.h < 0.0 => want.op = Op::Cut,
+            How::Pull if want.op == Op::New => want.op = Op::Add,
+            How::Pull => {}
+            How::Chamfer => want.op = Op::Cut,
+            How::Turn => want.op = Op::New,
+            How::Sheet => (want.h, want.op) = (want.h.max(0.01), Op::New),
         }
-        if want.how == How::Chamfer {
-            want.op = Op::Cut;
+        let drag = self.pull.is_some_and(|p| p.drag);
+        if want.how == How::Pull && want.h == 0.0 {
+            // nothing is pulled yet: the sketch alone is shown
+            self.project.doc_mut().cancel_preview();
+            self.project.settle();
+            self.pull = Some(Pull { drag, ..want });
+            self.note = String::from(match first {
+                true => "height 0: drag the arrow to either side of the sketch, or type a height (minus = the other side); Enter accepts",
+                false => "height 0: drag the arrow out of the face to add material, into it to cut; or type a depth; Enter accepts",
+            });
+            return true;
         }
-        let tried = self.project.doc_mut().preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, sheet: want.sheet });
+        let h = if want.how == How::Pull && !first { want.h.abs() } else { want.h };
+        let tried = self.project.doc_mut().preview(Make { h, op: want.op, how: want.how, angle: want.angle, sheet: want.sheet });
         self.project.settle();
         match tried {
             Ok(()) => {
-                let drag = self.pull.is_some_and(|p| p.drag);
                 self.pull = Some(Pull { drag, ..want });
                 self.note = match self.doc().part.as_ref() {
                     Some(p) => match &p.flat {
@@ -1210,13 +1232,25 @@ impl App {
         self.pull_try(Pull { h, op, ..p })
     }
 
+    // +1 or -1: the side the height of the open panel lies on (at 0 a cut counts as below)
+    fn pull_side(p: Pull) -> f64 {
+        if p.h < 0.0 || (p.h == 0.0 && p.op == Op::Cut) { -1.0 } else { 1.0 }
+    }
+
     fn pull_end(&mut self, accept: bool) {
-        let Some(p) = self.pull.take() else { return };
+        let Some(p) = self.pull else { return };
+        if accept && p.how == How::Pull && p.h == 0.0 {
+            self.note = String::from("! the height is 0: drag the arrow or type a height first (Esc closes the panel)");
+            return;
+        }
+        self.pull = None;
         match accept {
             true => {
+                let angle = if p.angle == 0.0 { String::new() } else { format!(" angle {}", p.angle) };
                 self.run(&match p.how {
-                    How::Pull if p.angle == 0.0 => format!("extrude {} {}", p.h, p.op.word()),
-                    How::Pull => format!("extrude {} {} angle {}", p.h, p.op.word(), p.angle),
+                    // the first body keeps the side in its height; on a face the word says it
+                    How::Pull if self.doc().first() => format!("extrude {}{angle}", p.h),
+                    How::Pull => format!("extrude {} {}{angle}", p.h.abs(), p.op.word()),
                     How::Turn => String::from("revolve"),
                     How::Chamfer => format!("chamfer {}", p.angle),
                     How::Sheet => {
@@ -1234,12 +1268,12 @@ impl App {
         }
     }
 
-    // a click on the extrude panel or on the tip of its arrow; true: it was used
+    // a click on the open panel or on the tip of its arrow; true: it was used
     fn pull_press(&mut self, sx: f64, sy: f64) -> bool {
         let Some(p) = self.pull else { return false };
         let (step, turn) = (self.set.n("model.height_step_mm"), self.set.n("model.angle_step_deg"));
         if let Some(b) = self.pull_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) {
-            let cone = self.set.n("model.chamfer_angle_deg");
+            let side = Self::pull_side(p);
             match b.4 {
                 "tminus" | "tplus" | "side" => {
                     let old = p.sheet.unwrap_or(self.sheet_of(self.set.n("sheet.default_thickness_mm"), false));
@@ -1249,16 +1283,14 @@ impl App {
                     };
                     self.pull_try(Pull { sheet: Some(new), ..p })
                 }
-                "minus" => self.pull_set(p.h - step, p.op),
-                "plus" => self.pull_set(p.h + step, p.op),
+                // - goes towards 0, + away from it, on the side the height is on
+                "minus" => self.pull_set(side * (p.h.abs() - step).max(0.0), p.op),
+                "plus" => self.pull_set(side * (p.h.abs() + step), p.op),
                 "aminus" => self.pull_try(Pull { angle: p.angle - turn, ..p }),
                 "aplus" => self.pull_try(Pull { angle: p.angle + turn, ..p }),
-                "new" => self.pull_set(p.h, Op::New),
-                "add" => self.pull_try(Pull { op: Op::Add, how: if p.how == How::Chamfer { How::Pull } else { p.how }, angle: if p.how == How::Chamfer { 0.0 } else { p.angle }, ..p }),
-                "cut" => self.pull_set(p.h, Op::Cut),
-                "pull" => self.pull_try(Pull { how: How::Pull, angle: if p.how == How::Pull { p.angle } else { 0.0 }, ..p }),
-                "turn" => self.pull_try(Pull { how: How::Turn, angle: 0.0, ..p }),
-                "cone" => self.pull_try(Pull { how: How::Chamfer, angle: if p.how == How::Chamfer { p.angle } else { cone }, ..p }),
+                "new" => true,
+                "add" => self.pull_set(p.h.abs(), Op::Add),
+                "cut" => self.pull_set(-p.h.abs(), Op::Cut),
                 what => {
                     self.pull_end(what == "ok");
                     true
@@ -1312,7 +1344,7 @@ impl App {
         let dia = ((r * 2.0 * self.set.n("model.chamfer_circle_part") / 0.5).round() * 0.5).max(0.5);
         self.step_on_face(Op::Cut);
         if self.mode == Mode::Sketch && self.run(&format!("circle {} {} {}", at(f.u), at(f.v), dia / 2.0)) {
-            self.pull_open(Some(How::Chamfer));
+            self.pull_open(How::Chamfer);
             if self.pull.is_none() {
                 self.note = format!("{}; select the circle and type another diameter, then Extrude, Chamfer", self.note);
             }
@@ -1597,12 +1629,17 @@ impl App {
         if let Some(p) = self.pull {
             match c {
                 '0'..='9' | '.' => self.typed.push(c),
+                '-' if self.typed.is_empty() => self.typed.push(c),
                 '\x08' => {
                     self.typed.pop();
                 }
                 '\n' => {
-                    let typed = std::mem::take(&mut self.typed).parse::<f64>().ok();
+                    let text = std::mem::take(&mut self.typed);
+                    let typed = text.parse::<f64>().ok();
+                    // a height typed without a sign stays on the side the pull is on
+                    let side = if text.starts_with('-') { 1.0 } else { Self::pull_side(p) };
                     if typed.is_none_or(|v| match p.how {
+                        How::Pull => self.pull_set(v * side, p.op),
                         How::Chamfer => self.pull_try(Pull { angle: v, ..p }),
                         // a typed number is the length of a profile, else the thickness
                         How::Sheet if !self.doc().has_profile() => self.pull_try(Pull { sheet: Some(self.sheet_of(v, p.sheet.is_some_and(|s| s.flip))), ..p }),
@@ -1676,9 +1713,10 @@ impl App {
                     _ => Tool::Select,
                 });
             }
-            'e' => self.pull_open(None),
-            'd' if crate::model::CONES => self.pull_open(Some(How::Turn)),
-            'j' => self.pull_open(Some(How::Sheet)),
+            'e' => self.pull_open(How::Pull),
+            'd' if crate::model::CONES => self.pull_open(How::Turn),
+            'u' if crate::model::CONES => self.pull_open(How::Chamfer),
+            'j' => self.pull_open(How::Sheet),
             'n' => {
                 self.run("clear");
                 self.mode = Mode::Sketch;

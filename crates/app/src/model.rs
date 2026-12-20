@@ -77,7 +77,7 @@ fn why(r: kernel::Refusal) -> String {
     use kernel::Refusal::*;
     let text = match r {
         NotFinite => "a number is not finite",
-        NotPositive => "the height and every radius must be above 0",
+        NotPositive => "the height and every radius must be above 0 (only the first body of a part can be pulled to the other side: on a face choose Add or Cut)",
         TooFewPoints => "an outline needs at least 3 corners",
         ZeroLengthSide => "two neighbouring corners lie on one spot",
         SelfCrossing => "an outline crosses or touches itself",
@@ -101,20 +101,50 @@ fn cross(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
 }
 
 // the direction at a corner is the sum over the triangles of the same face that meet there
+// the normal at every corner of every triangle, for the shading. A point takes the mean
+// normal of the triangles of the same face that meet in it. Where a round face is cut into
+// long triangles that run together in one point (the tip of a cone, the few points of its
+// small end), that mean is right for the point but shades every triangle towards a different
+// direction than its wide end has, and the cone looks cut like a gem. So in every triangle
+// a corner whose triangles spread much wider than those of the other corners takes the
+// normals of those other corners instead: the shade then runs straight along the cone.
 fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
-    let mut sum: std::collections::HashMap<(u32, u32), [f64; 3]> = std::collections::HashMap::new();
-    for (t, face) in m.triangles.iter().zip(&m.face_of) {
-        let n = cross(m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize]);
+    let flat: Vec<[f64; 3]> = m.triangles.iter().map(|t| cross(m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize])).collect();
+    let unit = |v: [f64; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
+        [v[0] / l, v[1] / l, v[2] / l]
+    };
+    let mut around: std::collections::HashMap<(u32, u32), Vec<usize>> = std::collections::HashMap::new();
+    for (i, (t, face)) in m.triangles.iter().zip(&m.face_of).enumerate() {
         for p in t {
-            let s = sum.entry((*face, *p)).or_insert([0.0; 3]);
-            (0..3).for_each(|i| s[i] += n[i]);
+            around.entry((*face, *p)).or_default().push(i);
         }
     }
-    let unit = |v: &[f64; 3]| {
-        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
-        [(v[0] / l) as f32, (v[1] / l) as f32, (v[2] / l) as f32]
-    };
-    m.triangles.iter().zip(&m.face_of).map(|(t, f)| [unit(&sum[&(*f, t[0])]), unit(&sum[&(*f, t[1])]), unit(&sum[&(*f, t[2])])]).collect()
+    // per point of a face: the mean normal and how far its triangles spread from it (radians)
+    let mut mean: std::collections::HashMap<(u32, u32), ([f64; 3], f64)> = std::collections::HashMap::new();
+    for (key, list) in &around {
+        let mut sum = [0.0; 3];
+        for &j in list {
+            (0..3).for_each(|k| sum[k] += flat[j][k]);
+        }
+        let n = unit(sum);
+        let spread = list.iter().map(|&j| dot(n, unit(flat[j])).clamp(-1.0, 1.0).acos()).fold(0.0, f64::max);
+        mean.insert(*key, (n, spread));
+    }
+    m.triangles
+        .iter()
+        .zip(&m.face_of)
+        .map(|(t, f)| {
+            let c = t.map(|p| mean[&(*f, p)]);
+            let limit = c.iter().map(|x| x.1).fold(f64::MAX, f64::min) * 2.0 + 1.0_f64.to_radians();
+            let mut good = [0.0; 3];
+            for x in c.iter().filter(|x| x.1 <= limit) {
+                (0..3).for_each(|k| good[k] += x.0[k]);
+            }
+            let good = unit(good);
+            c.map(|x| if x.1 <= limit { x.0 } else { good }).map(|n| n.map(|v| v as f32))
+        })
+        .collect()
 }
 
 /// the largest outline is the outside, the others are holes in it
@@ -318,8 +348,8 @@ fn base_frame(s: &Shape) -> Frame {
     let f = s.frame;
     match s.how {
         How::Turn => Frame { o: f.o, u: f.u, v: [-f.n[0], -f.n[1], -f.n[2]], n: f.v },
-        // a flat sheet on the other side of its sketch plane: the body grows along -N
-        How::Sheet if s.profile.is_none() && s.sheet.is_some_and(|x| x.flip) => Frame { o: f.o, u: f.u, v: [-f.v[0], -f.v[1], -f.v[2]], n: [-f.n[0], -f.n[1], -f.n[2]] },
+        // on the other side of its sketch plane the body grows along -N
+        _ if other_side(s) => Frame { o: f.o, u: f.u, v: [-f.v[0], -f.v[1], -f.v[2]], n: [-f.n[0], -f.n[1], -f.n[2]] },
         _ => f,
     }
 }
@@ -348,6 +378,24 @@ fn into_base(o: &Outline, f: &Frame, base: &Frame) -> (kernel::Outline, [f64; 3]
 }
 
 // the first shape as a body on the plane z = 0
+// an outline as it is seen from the other side of its plane
+fn mirrored(o: &Outline) -> Outline {
+    match o {
+        Outline::Path(p) => Outline::Path(p.iter().map(|q| [q[0], -q[1]]).collect()),
+        Outline::Circle(c, r) => Outline::Circle([c[0], -c[1]], *r),
+    }
+}
+
+// the first body is pulled to the other side of its sketch plane (a height below 0, or a
+// flat sheet with the other side chosen): the body is built upside down, see base_frame
+fn other_side(s: &Shape) -> bool {
+    match s.how {
+        How::Pull => s.height < 0.0,
+        How::Sheet => s.profile.is_none() && s.sheet.is_some_and(|x| x.flip),
+        _ => false,
+    }
+}
+
 fn base_body(s: &Shape) -> Result<kernel::Body, String> {
     if s.outlines.is_empty() && !(s.how == How::Sheet && s.profile.is_some()) {
         return Err(String::from(match s.profile {
@@ -355,6 +403,9 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
             None => "nothing to extrude: draw a closed outline first",
         }));
     }
+    // seen from the other side the outlines are mirrored
+    let outlines: Vec<Outline> = if other_side(s) { s.outlines.iter().map(mirrored).collect() } else { s.outlines.clone() };
+    let height = s.height.abs();
     match s.how {
         How::Turn => {
             let [Outline::Path(p)] = &s.outlines[..] else {
@@ -369,10 +420,10 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
         }
         How::Chamfer => return Err(String::from("the round chamfer needs a circle sketched on a flat face of the part")),
         How::Pull if s.angle != 0.0 => {
-            let [one] = &s.outlines[..] else {
+            let [one] = &outlines[..] else {
                 return Err(String::from("a draft angle with inner outlines is not there yet: one outline only"));
             };
-            return cone::tapered(&convert(one), s.height, s.angle).map_err(why);
+            return cone::tapered(&convert(one), height, s.angle).map_err(why);
         }
         How::Sheet => {
             let sh = s.sheet.ok_or("sheet: no thickness given")?;
@@ -380,27 +431,18 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
                 let (outline, _, _) = bent_profile(p, sh)?;
                 return kernel::prism(&outline, &[], s.height).map_err(why);
             }
-            // a closed outline: a flat sheet; on the other side the outline is seen mirrored
-            let turned: Vec<Outline> = s
-                .outlines
-                .iter()
-                .map(|o| match (o, sh.flip) {
-                    (Outline::Path(p), true) => Outline::Path(p.iter().map(|q| [q[0], -q[1]]).collect()),
-                    (Outline::Circle(c, r), true) => Outline::Circle([c[0], -c[1]], *r),
-                    (o, false) => o.clone(),
-                })
-                .collect();
-            let mut order: Vec<usize> = (0..turned.len()).collect();
-            order.sort_by(|a, b| area(&turned[*b]).total_cmp(&area(&turned[*a])));
-            let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&turned[i])).collect();
-            return kernel::prism(&convert(&turned[order[0]]), &holes, sh.t).map_err(why);
+            // a closed outline: a flat sheet
+            let mut order: Vec<usize> = (0..outlines.len()).collect();
+            order.sort_by(|a, b| area(&outlines[*b]).total_cmp(&area(&outlines[*a])));
+            let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&outlines[i])).collect();
+            return kernel::prism(&convert(&outlines[order[0]]), &holes, sh.t).map_err(why);
         }
         How::Pull => {}
     }
-    let mut order: Vec<usize> = (0..s.outlines.len()).collect();
-    order.sort_by(|a, b| area(&s.outlines[*b]).total_cmp(&area(&s.outlines[*a])));
-    let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&s.outlines[i])).collect();
-    kernel::prism(&convert(&s.outlines[order[0]]), &holes, s.height).map_err(why)
+    let mut order: Vec<usize> = (0..outlines.len()).collect();
+    order.sort_by(|a, b| area(&outlines[*b]).total_cmp(&area(&outlines[*a])));
+    let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&outlines[i])).collect();
+    kernel::prism(&convert(&outlines[order[0]]), &holes, height).map_err(why)
 }
 
 /// the body of a part: the first shape makes it (its largest outline is the outside, the

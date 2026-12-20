@@ -8,3 +8,4 @@ cadaster-log*.txt
 *.cadaster
 settings-*.txt
 library/
+settings-*.lua

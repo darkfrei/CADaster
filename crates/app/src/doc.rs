@@ -330,6 +330,16 @@ impl Doc {
         }
     }
 
+    /// the open sketch is the first one of the part: it makes the body
+    pub fn first(&self) -> bool {
+        self.at == 0
+    }
+
+    /// the open sketch was made into material already
+    pub fn made(&self) -> bool {
+        self.step().height.is_some()
+    }
+
     pub fn how(&self) -> How {
         self.step().how
     }
@@ -354,9 +364,6 @@ impl Doc {
         self.step().op
     }
 
-    pub fn steps(&self) -> usize {
-        self.steps.len()
-    }
 
     /// how many ways the sketch can still move
     pub fn freedom(&self) -> usize {

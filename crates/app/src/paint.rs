@@ -62,9 +62,10 @@ impl App {
                 ("Helper lines", "At angle", "angle", 't', t(Tool::Angle), "click a line, then a point, then type the angle and press Enter"),
                 ("Aids", "Grid", "grid", 'g', self.grid, "show or hide the grid of the sketch plane"),
                 ("Aids", "Snap", "snap", 'b', self.snapping, "the mouse sticks to points, helper lines and the grid; hold Ctrl to switch it off for a moment"),
-                ("Model", "Extrude", "extrude", 'e', false, "open the extrude panel: drag the arrow or type the height, choose add or cut, an angle, or the cone chamfer; Enter accepts"),
+                ("Model", "Extrude", "extrude", 'e', false, "straight extrude: drag the arrow or type the height; the first body grows to either side, on a face one way adds and the other cuts; Enter accepts"),
                 ("Model", "Sheet", "sheet", 'j', false, "sheet metal: a closed outline becomes a flat sheet, an open chain of lines (Line, ended with Esc) the profile of a bent sheet"),
                 ("Model", "Revolve", "revolve", 'd', false, "turn the closed outline a full turn around the vertical line through the sketch origin"),
+                ("Model", "Chamfer", "chamfer", 'u', false, "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)"),
                 ("Model", "3D mode", "cube", '\t', false, "leave the sketch"),
                 ("View", "Look at", "front", 'f', false, "look straight at the sketch plane"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
@@ -73,8 +74,10 @@ impl App {
             (0, false) => vec![
                 new[0], new[1],
                 ("Sketch", "Edit", "sketch", '\t', false, "open the sketch of the active part"),
-                ("Model", "Extrude", "extrude", 'e', self.pull.is_some_and(|p| p.how != How::Sheet), "open the extrude panel: drag the arrow or type the height, choose add or cut, Enter accepts"),
+                ("Model", "Extrude", "extrude", 'e', self.pull.is_some_and(|p| p.how == How::Pull), "straight extrude: drag the arrow or type the height; the first body grows to either side, on a face one way adds and the other cuts; Enter accepts"),
                 ("Model", "Sheet", "sheet", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
+                ("Model", "Revolve", "revolve", 'd', self.pull.is_some_and(|p| p.how == How::Turn), "revolve: the closed outline of the first sketch is turned a full turn around the vertical line through the sketch origin"),
+                ("Model", "Chamfer", "chamfer", 'u', self.pull.is_some_and(|p| p.how == How::Chamfer), "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)"),
                 ("Model", "Move", "move", 'i', t(Tool::Move), "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm"),
                 ("Inspect", "Measure", "measure", 'm', t(Tool::Measure), "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
@@ -88,7 +91,7 @@ impl App {
                 ("Look", "Fit", "rect", 'x', false, "show the whole active part"),
             ],
         };
-        list.retain(|r| crate::model::CONES || r.2 != "revolve");
+        list.retain(|r| crate::model::CONES || (r.2 != "revolve" && r.2 != "chamfer"));
         // a flat face is selected: a sketch can be put on it
         if self.tab == 0 && !sketch && self.face.is_some_and(|f| self.face_frame(f.0, f.1).is_some()) {
             list.insert(3, ("Sketch", "On face", "sketch", 'o', true, "a new plane on the selected face and a NEW PART sketched on it; to add to or cut the same part: double click or right click the face"));
@@ -231,7 +234,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.14 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.15 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -527,7 +530,9 @@ impl App {
                 c.line(b, [b[0] - ux * 14.0 + uy * 7.0 * s, b[1] - uy * 14.0 - ux * 7.0 * s, 0.0], color, None, true);
             }
             c.rect(b[0] - 5.0, b[1] - 5.0, 10.0, 10.0, color);
-            c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(p.h)), color);
+            // on a face the buttons Add and Cut tell the side; the first body shows it as a sign
+            let shown = if self.doc().first() || p.how != How::Pull { p.h } else { p.h.abs() };
+            c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(shown)), color);
         }
         let (x, y) = (w as f64 - 262.0, self.bar_h() + 10.0);
         let (pw, ph) = App::PULL_PANEL;
@@ -545,14 +550,29 @@ impl App {
         c.letters(x as isize + 10, y as isize + 6, &format!("{title}: {}", self.doc().name), words);
         // the typed number goes to the height, for the chamfer to its angle
         let typed = |mine: bool, v: f64| if mine && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
-        let gone = self.col("text_hidden");
-        c.letters(x as isize + 10, y as isize + 33, "Height mm", if p.how == How::Pull { dim } else { gone });
-        c.letters(x as isize + 130, y as isize + 33, &typed(p.how != How::Chamfer, p.h), if p.how == How::Pull { words } else { gone });
-        if crate::model::CONES {
-            c.letters(x as isize + 10, y as isize + 61, "Angle deg", if p.how == How::Turn { gone } else { dim });
-            c.letters(x as isize + 130, y as isize + 61, &typed(p.how == How::Chamfer, p.angle), if p.how == How::Turn { gone } else { words });
+        let first = self.doc().first();
+        match p.how {
+            How::Pull => {
+                c.letters(x as isize + 10, y as isize + 33, "Height mm", dim);
+                c.letters(x as isize + 130, y as isize + 33, &typed(true, if first { p.h } else { p.h.abs() }), words);
+                if crate::model::CONES {
+                    c.letters(x as isize + 10, y as isize + 61, "Angle deg", dim);
+                    c.letters(x as isize + 130, y as isize + 61, &short(p.angle), words);
+                }
+            }
+            How::Chamfer => {
+                c.letters(x as isize + 10, y as isize + 33, "Angle deg", dim);
+                c.letters(x as isize + 130, y as isize + 33, &typed(true, p.angle), words);
+                c.letters(x as isize + 10, y as isize + 64, "between the cone and", dim);
+                c.letters(x as isize + 10, y as isize + 82, "the face; all outside", dim);
+                c.letters(x as isize + 10, y as isize + 100, "the cone is cut away", dim);
+            }
+            _ => {
+                c.letters(x as isize + 10, y as isize + 36, "a full turn around the", dim);
+                c.letters(x as isize + 10, y as isize + 54, "vertical line through", dim);
+                c.letters(x as isize + 10, y as isize + 72, "the sketch origin", dim);
+            }
         }
-        let first = self.doc().steps() == 1;
         for (bx, by, bw, bh, what) in self.pull_boxes() {
             let (label, on, off) = match what {
                 "minus" => ("-", false, false),
@@ -562,9 +582,6 @@ impl App {
                 "new" => ("New body", p.op == Op::New, !first),
                 "add" => ("Add", p.op == Op::Add, first),
                 "cut" => ("Cut", p.op == Op::Cut, first),
-                "pull" => ("Straight", p.how == How::Pull, false),
-                "turn" => ("Revolve", p.how == How::Turn, !first),
-                "cone" => ("Chamfer", p.how == How::Chamfer, first),
                 "ok" => ("OK (Enter)", false, false),
                 _ => ("Cancel (Esc)", false, false),
             };

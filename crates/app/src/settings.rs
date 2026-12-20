@@ -1,5 +1,5 @@
 // every number, color and key of the program in one file next to it:
-// settings-interface.txt and settings-modeling.txt. they are written with the values below when they are missing.
+// settings-interface.lua and settings-modeling.lua (LuaML). they are written with the values below when they are missing.
 // sections in [brackets], then name = value; a line that starts with # is a comment
 use std::collections::HashMap;
 
@@ -48,7 +48,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.chamfer_circle_part", "0.93", "the circle of a round chamfer made from the face menu: this part of the largest circle that fits the face"),
     ("model.turn_round_deg", "5", "a turn dragged with a turn ball is rounded to this (not while the no-snap key is held)"),
     ("model.move_arrow_pixels", "90", "the length of the move arrows on the screen"),
-    ("sheet.library_file", "sheet-steel.txt", "the file in the folder library with the sheet thicknesses and their bending numbers"),
+    ("sheet.library_file", "sheet-steel.lua", "the file in the folder library with the sheet thicknesses and their bending numbers"),
     ("sheet.default_thickness_mm", "2", "the thickness the sheet panel starts with"),
     ("sheet.default_length_mm", "100", "the length a sheet profile is pulled to when none was given yet"),
     ("model.drag_round_mm", "1", "a height dragged with the arrow is rounded to this (not while the no-snap key is held)"),
@@ -116,6 +116,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.toggle_snap", "B", ""),
     ("keys.extrude", "E", ""),
     ("keys.revolve", "T", ""),
+    ("keys.chamfer", "D", "round chamfer from a circle sketched on a flat face"),
     ("keys.sheet", "Q", "sheet: a closed outline becomes a flat sheet, an open chain of lines a bent profile"),
     ("keys.move", "W", "move the selected parts along arrows"),
     ("keys.sketch_or_3d", "Tab", ""),
@@ -134,7 +135,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("chamfer", 'u'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'),
 ];
 
@@ -145,9 +146,10 @@ pub struct Settings {
 }
 
 /// the settings that change what is modelled (sizes, steps, rounding, the sheet library) are
-/// in settings-modeling.txt; how the program looks and is handled (window, mouse, keys,
-/// colors, sizes on the screen) is in settings-interface.txt
-pub const FILES: [&str; 2] = ["settings-interface.txt", "settings-modeling.txt"];
+/// in settings-modeling.lua; how the program looks and is handled (window, mouse, keys,
+/// colors, sizes on the screen) is in settings-interface.lua. Both are LuaML (luaml.rs):
+/// one table per group, numbers as numbers, everything else as text in quotes.
+pub const FILES: [&str; 2] = ["settings-interface.lua", "settings-modeling.lua"];
 const MODELING: &[&str] = &[
     "model.default_height_mm", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
     "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
@@ -160,21 +162,34 @@ fn file_of(key: &str) -> usize {
 
 // the text of one of the two files with these values
 fn text_of(file: usize, value: &dyn Fn(&str) -> String) -> String {
-    let mut out = String::from(match file {
-        0 => "# CADaster settings: the interface (window, mouse, keys, colors, sizes on the screen).\n# Delete this file to get the defaults back.\n",
-        _ => "# CADaster settings: modelling (sizes, steps, rounding, the sheet library).\n# Delete this file to get the defaults back.\n",
-    });
+    let what = match file {
+        0 => "the interface (window, mouse, keys, colors, sizes on the screen)",
+        _ => "modelling (sizes, steps, rounding, the sheet library)",
+    };
+    let mut out = format!("--[[\n  CADaster settings: {what}.\n  Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML\n  Delete this file to get the defaults back.\n]]\n");
     let mut section = "";
-    for (key, _, about) in DEFAULTS.iter().filter(|d| file_of(d.0) == file) {
+    for (key, default, about) in DEFAULTS.iter().filter(|d| file_of(d.0) == file) {
         let (s, name) = key.split_once('.').unwrap_or(("", key));
         if s != section {
+            if !section.is_empty() {
+                out.push_str("}\n");
+            }
             section = s;
-            out.push_str(&format!("\n[{s}]\n"));
+            out.push_str(&format!("\n{s} = {{\n"));
         }
         if !about.is_empty() {
-            out.push_str(&format!("# {about}\n"));
+            out.push_str(&format!("  -- {about}\n"));
         }
-        out.push_str(&format!("{name} = {}\n", value(key)));
+        // what is a number by default is written as a number, the rest as text
+        let v = value(key);
+        let number = default.parse::<f64>().is_ok() && v.replace(',', ".").parse::<f64>().is_ok_and(f64::is_finite);
+        out.push_str(&match number {
+            true => format!("  {name} = {},\n", v.replace(',', ".")),
+            false => format!("  {name} = {},\n", crate::luaml::quote(&v)),
+        });
+    }
+    if !section.is_empty() {
+        out.push_str("}\n");
     }
     out
 }
@@ -184,8 +199,8 @@ impl Settings {
         Settings { values: DEFAULTS.iter().map(|(k, v, _)| (k.to_string(), v.to_string())).collect(), problem: None }
     }
 
-    // takes the values of one settings text
-    fn take(&mut self, text: &str, name: &str) {
+    // takes the values of the one settings file of earlier versions ([group] and name = value lines)
+    fn take_old(&mut self, text: &str, name: &str) {
         let mut section = String::new();
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
@@ -206,6 +221,42 @@ impl Settings {
         }
     }
 
+    // takes the values of one settings file: a table per group
+    fn take(&mut self, text: &str, name: &str) {
+        let root = match crate::luaml::read(text) {
+            Ok(root) => root,
+            Err(e) => {
+                self.problem = Some(format!("{name}: {e}"));
+                return;
+            }
+        };
+        for (group, v) in &root.named {
+            let crate::luaml::Value::Table(t) = v else {
+                self.problem = Some(format!("{name}: {group} must be a table {{ ... }}"));
+                continue;
+            };
+            for (key, v) in &t.named {
+                let text = match v {
+                    crate::luaml::Value::Num(n) if n.fract() == 0.0 && n.abs() < 1e15 => format!("{}", *n as i64),
+                    crate::luaml::Value::Num(n) => format!("{n}"),
+                    crate::luaml::Value::Str(s) => s.clone(),
+                    crate::luaml::Value::Bool(b) => String::from(if *b { "1" } else { "0" }),
+                    _ => {
+                        self.problem = Some(format!("{name}: {group}.{key} must be a number or a text"));
+                        continue;
+                    }
+                };
+                let full = format!("{group}.{key}");
+                match self.values.contains_key(&full) {
+                    true => {
+                        self.values.insert(full, text);
+                    }
+                    false => self.problem = Some(format!("{name}: {full} is not a setting of this program")),
+                }
+            }
+        }
+    }
+
     /// reads the two settings files in this folder; a file that is not there is written.
     /// The one file of earlier versions (cadaster-settings.txt) is read once, its values go
     /// into the two new files, and it is renamed to cadaster-settings-old.txt.
@@ -213,7 +264,7 @@ impl Settings {
         let mut s = Settings::defaults();
         let old = dir.join("cadaster-settings.txt");
         if let Ok(text) = std::fs::read_to_string(&old) {
-            s.take(&text, "cadaster-settings.txt");
+            s.take_old(&text, "cadaster-settings.txt");
             s.problem = None;
             let _ = std::fs::rename(&old, dir.join("cadaster-settings-old.txt"));
         }

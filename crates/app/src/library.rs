@@ -1,4 +1,4 @@
-// the libraries of the program: text files in the folder "library" next to the program.
+// the libraries of the program: LuaML files (luaml.rs) in the folder "library" next to the program.
 // For now one: the sheet material, one row per thickness with its bending numbers.
 // A file that is missing is written with the rows below; change it with any editor.
 
@@ -26,70 +26,82 @@ pub fn k_of(r: f64, t: f64) -> f64 {
 }
 
 pub const SHEET_FILE: &str = "\
-# CADaster library: sheet material. One row per thickness, numbers in mm.
-#
-#   thickness  inside_radius  k_factor  v_die  smallest_flange  checked
-#
-# inside_radius    the radius a bend gets on its inside
-# k_factor         where the fibre lies that keeps its length in a bend, counted from the
-#                  inside, as a part of the thickness (0.5 = the middle). This is the K of
-#                  SolidWorks, FreeCAD, Fusion. The k of DIN 6935 is twice this number.
-#                  auto = from the rule of DIN 6935:  K = (0.65 + 0.5 lg(radius/thickness)) / 2
-# v_die            the usual width of the die for air bending (not used yet, for warnings)
-# smallest_flange  the shortest leg that can be bent, about 0.7 x v_die (not used yet)
-# checked          yes = you have entered the numbers of your own shop
-#                  no  = starting values from general tables: the radius is 1 x thickness
-#                        up to 6 mm, and for 8 mm and more 2 x thickness is only a guess
-#                        (no data found). See docs/research-sheet-bending.md.
-#
-# The flat length of a bent part is: all straight parts + for every bend
-#   angle x (inside_radius + k_factor x thickness)
-#
-material = Steel S235
-1     1    auto   8    6   no
-2     2    auto  12    9   no
-3     3    auto  16   12   no
-4     4    auto  24   17   no
-5     5    auto  30   21   no
-6     6    auto  40   28   no
-8    16    auto  60   42   no
-10   20    auto  60   42   no
-12   24    auto  80   56   no
-15   30    auto   -    -   no
-20   40    auto   -    -   no
-25   50    auto   -    -   no
-30   60    auto   -    -   no
-# more rows are fine, for example:
-# 1.5  1.5  auto  12   9   no
-# 2.5  2.5  auto  12   9   no
+--[[
+  CADaster library: sheet material.
+  Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML
+
+  One table per thickness, numbers in mm:
+    thickness
+    inside_radius    the radius a bend gets on its inside
+    k_factor         where the fibre lies that keeps its length in a bend, counted from the
+                     inside, as a part of the thickness (0.5 = the middle). This is the K of
+                     SolidWorks, FreeCAD, Fusion. The k of DIN 6935 is twice this number.
+                     \"auto\" = the rule of DIN 6935:  K = (0.65 + 0.5 lg(radius/thickness)) / 2
+    v_die            the usual width of the die for air bending (not used yet, for warnings)
+    smallest_flange  the shortest leg that can be bent, about 0.7 x v_die (not used yet)
+    checked          true  = you have entered the numbers of your own shop
+                     false = starting values from general tables: the radius is 1 x thickness
+                             up to 6 mm, and for 8 mm and more 2 x thickness is only a guess
+                             (no data found). See docs/research-sheet-bending.md.
+
+  The flat length of a bent part is: all straight parts + for every bend
+    angle x (inside_radius + k_factor x thickness)
+]]
+
+material = \"Steel S235\"
+
+sheets = {
+  { thickness = 1,  inside_radius = 1,  k_factor = \"auto\", v_die = 8,  smallest_flange = 6,  checked = false },
+  { thickness = 2,  inside_radius = 2,  k_factor = \"auto\", v_die = 12, smallest_flange = 9,  checked = false },
+  { thickness = 3,  inside_radius = 3,  k_factor = \"auto\", v_die = 16, smallest_flange = 12, checked = false },
+  { thickness = 4,  inside_radius = 4,  k_factor = \"auto\", v_die = 24, smallest_flange = 17, checked = false },
+  { thickness = 5,  inside_radius = 5,  k_factor = \"auto\", v_die = 30, smallest_flange = 21, checked = false },
+  { thickness = 6,  inside_radius = 6,  k_factor = \"auto\", v_die = 40, smallest_flange = 28, checked = false },
+  { thickness = 8,  inside_radius = 16, k_factor = \"auto\", v_die = 60, smallest_flange = 42, checked = false },
+  { thickness = 10, inside_radius = 20, k_factor = \"auto\", v_die = 60, smallest_flange = 42, checked = false },
+  { thickness = 12, inside_radius = 24, k_factor = \"auto\", v_die = 80, smallest_flange = 56, checked = false },
+  { thickness = 15, inside_radius = 30, k_factor = \"auto\", checked = false },
+  { thickness = 20, inside_radius = 40, k_factor = \"auto\", checked = false },
+  { thickness = 25, inside_radius = 50, k_factor = \"auto\", checked = false },
+  { thickness = 30, inside_radius = 60, k_factor = \"auto\", checked = false },
+  -- more rows are fine, for example:
+  -- { thickness = 1.5, inside_radius = 1.5, k_factor = 0.33, v_die = 12, smallest_flange = 9, checked = true },
+}
 ";
 
 impl Library {
     fn read(text: &str) -> Library {
         let mut lib = Library { material: String::from("Sheet"), sheet: vec![], problem: None };
-        for (n, line) in text.lines().enumerate() {
-            let line = line.split('#').next().unwrap_or("").trim();
-            if line.is_empty() {
+        let root = match crate::luaml::read(text) {
+            Ok(root) => root,
+            Err(e) => {
+                lib.problem = Some(format!("sheet library: {e}"));
+                return lib;
+            }
+        };
+        if let Some(m) = root.text("material") {
+            lib.material = m.to_string();
+        }
+        let Some(sheets) = root.table("sheets") else {
+            lib.problem = Some(String::from("sheet library: the table sheets = { ... } is missing"));
+            return lib;
+        };
+        for (n, v) in sheets.list.iter().enumerate() {
+            let crate::luaml::Value::Table(row) = v else {
+                lib.problem = Some(format!("sheet library: row {} of sheets is not a table {{ ... }}", n + 1));
                 continue;
+            };
+            let Some(t) = row.num("thickness").filter(|t| t.is_finite() && *t > 0.0) else {
+                lib.problem = Some(format!("sheet library: row {} of sheets has no thickness above 0", n + 1));
+                continue;
+            };
+            // without a radius the bend is as tight as the sheet is thick
+            let r = row.num("inside_radius").filter(|r| r.is_finite() && *r > 0.0).unwrap_or(t);
+            let k = row.num("k_factor").filter(|k| *k > 0.0 && *k <= 1.0);
+            if row.get("k_factor").is_some() && k.is_none() && row.text("k_factor") != Some("auto") {
+                lib.problem = Some(format!("sheet library: row {} of sheets: k_factor must be \"auto\" or a number up to 1", n + 1));
             }
-            if let Some((key, value)) = line.split_once('=') {
-                if key.trim() == "material" {
-                    lib.material = value.trim().to_string();
-                    continue;
-                }
-            }
-            let w: Vec<&str> = line.split_whitespace().collect();
-            let num = |i: usize| w.get(i).and_then(|s| s.replace(',', ".").parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0);
-            match (num(0), num(1)) {
-                (Some(t), Some(r)) => {
-                    let k = num(2).filter(|k| *k <= 1.0);
-                    if w.get(2).is_some_and(|s| *s != "auto") && k.is_none() {
-                        lib.problem = Some(format!("sheet library line {}: the k_factor must be auto or a number up to 1", n + 1));
-                    }
-                    lib.sheet.push(SheetRow { t, r, k });
-                }
-                _ => lib.problem = Some(format!("sheet library line {}: not understood: {line}", n + 1)),
-            }
+            lib.sheet.push(SheetRow { t, r, k });
         }
         lib.sheet.sort_by(|a, b| a.t.total_cmp(&b.t));
         lib

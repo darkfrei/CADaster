@@ -46,7 +46,7 @@ fn fixed_key(code: KeyCode) -> Option<char> {
         (Digit0, '0'), (Digit1, '1'), (Digit2, '2'), (Digit3, '3'), (Digit4, '4'), (Digit5, '5'), (Digit6, '6'), (Digit7, '7'),
         (Digit8, '8'), (Digit9, '9'), (Numpad0, '0'), (Numpad1, '1'), (Numpad2, '2'), (Numpad3, '3'), (Numpad4, '4'),
         (Numpad5, '5'), (Numpad6, '6'), (Numpad7, '7'), (Numpad8, '8'), (Numpad9, '9'), (Period, '.'), (Comma, '.'),
-        (NumpadDecimal, '.'), (NumpadComma, '.'), (Enter, '\n'), (NumpadEnter, '\n'), (Backspace, '\x08'), (Escape, '\x1b'),
+        (NumpadDecimal, '.'), (NumpadComma, '.'), (Minus, '-'), (NumpadSubtract, '-'), (Enter, '\n'), (NumpadEnter, '\n'), (Backspace, '\x08'), (Escape, '\x1b'),
     ];
     keys.iter().find(|(k, _)| *k == code).map(|(_, c)| *c)
 }
@@ -105,7 +105,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.10").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.11").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();

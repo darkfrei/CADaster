@@ -73,6 +73,7 @@ impl App {
                 new[0], new[1],
                 ("Sketch", "Edit", "sketch", '\t', false, "open the sketch of the active part"),
                 ("Model", "Extrude", "extrude", 'e', self.pull.is_some(), "open the extrude panel: drag the arrow or type the height, choose add or cut, Enter accepts"),
+                ("Model", "Move", "move", 'i', t(Tool::Move), "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm"),
                 ("Inspect", "Measure", "measure", 'm', t(Tool::Measure), "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
                 ("File", "Save STEP", "save", 's', false, "write the selected part (or the active one) as a STEP file next to the program"),
@@ -228,7 +229,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.10 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.11 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -319,6 +320,10 @@ impl App {
                     let tail = if active { "  active" } else if d.part.is_none() { " (sketch)" } else { "" };
                     (format!("[P] {name}{tail}"), self.set.part_color(part - 1))
                 }
+                Kind::Instance(s) => {
+                    part += 1;
+                    (format!("[I] {name} -> {}", self.project.nodes[*s].name), self.set.part_color(part - 1))
+                }
                 Kind::Plane(_) => (format!("[=] {name}{}", if self.project.plane == i { "  <- sketch" } else { "" }), self.col("text_dim")),
             };
             if !self.project.visible(i) {
@@ -326,7 +331,7 @@ impl App {
                 color = self.col("text_hidden");
             }
             let seen = y >= bar && y < bottom;
-            if seen && (self.picked == Some(i) || naming.is_some()) {
+            if seen && (self.picked == Some(i) || self.picks.contains(&i) || naming.is_some()) {
                 c.rect(4.0, y, tree - 9.0, row_h - 2.0, hi);
                 c.rect(5.0, y + 1.0, tree - 11.0, row_h - 4.0, self.col("button"));
             }
@@ -408,6 +413,31 @@ impl App {
     }
 
     // the edge under the mouse with its length, and the measure
+    // the three move arrows in the middle of what is selected
+    fn moving(&self, c: &mut Canvas) {
+        let Some((mid, len)) = self.mover() else { return };
+        let (w, h) = self.size;
+        let colors = [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")];
+        let a = self.view.at(&mid, w, h);
+        for k in 0..3 {
+            let mut tip = mid;
+            tip[k] += len;
+            let b = self.view.at(&tip, w, h);
+            c.line(a, b, colors[k], None, true);
+            c.line([a[0] + 1.0, a[1] + 1.0, a[2]], [b[0] + 1.0, b[1] + 1.0, b[2]], colors[k], None, true);
+            let on = self.move_axis == Some(k);
+            let r = if on { 8.0 } else { 6.0 };
+            c.rect(b[0] - r, b[1] - r, 2.0 * r, 2.0 * r, colors[k]);
+            let mut label = String::from(["X", "Y", "Z"][k]);
+            if on && !self.typed.is_empty() {
+                label = format!("{label} {}_ mm", self.typed);
+            } else if on && self.move_done != 0.0 {
+                label = format!("{label} {} mm", short(self.move_done));
+            }
+            c.text(b[0] as isize + 12, b[1] as isize - 8, &label, colors[k]);
+        }
+    }
+
     fn pointing(&self, c: &mut Canvas) {
         let (w, h) = self.size;
         if let Some((node, e)) = self.hover_edge {
@@ -501,12 +531,14 @@ impl App {
         // the bodies: the active part in its color, the others darker; all dark under a sketch
         let mut n = 0;
         for (i, node) in self.project.nodes.iter().enumerate() {
-            let Kind::Part(d) = &node.kind else { continue };
+            if !matches!(node.kind, Kind::Part(_) | Kind::Instance(_)) {
+                continue;
+            }
             n += 1;
-            let Some(p) = d.part.as_ref().filter(|_| self.project.visible(i)) else { continue };
+            let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
             let dark = if sketch { self.set.n("view.sketch_body_brightness") } else if i == self.project.part { 1.0 } else { self.set.n("view.other_parts_brightness") };
             let hovered = !sketch && self.hover.is_some_and(|h| h.0 == i);
-            let edge = if self.picked == Some(i) { self.col("edge_selected") } else if hovered { self.col("hover_face") } else { self.col("edge") };
+            let edge = if self.picked == Some(i) || self.picks.contains(&i) { self.col("edge_selected") } else if hovered { self.col("hover_face") } else { self.col("edge") };
             // the selected face, then the face under the mouse
             let mut marked = vec![];
             marked.extend(self.face.filter(|f| f.0 == i).map(|f| (p.face_of[f.1], self.col("highlight"))));
@@ -528,6 +560,7 @@ impl App {
         c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);
         self.sketch(&mut c);
         self.pointing(&mut c);
+        self.moving(&mut c);
         self.pulling(&mut c);
         self.preview(&mut c);
         self.words(&mut c);

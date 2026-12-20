@@ -1,7 +1,26 @@
-CADaster 0.0.10   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.11   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.11: move, copy, instance
+  Select several: click a part, Ctrl+click adds another (or takes it out
+          again); in the picture or in the tree. All selected ones have
+          white edges and a frame in the tree.
+  Move (W, ribbon, or "Move" in the right click menu): three arrows X Y Z
+          stand in the middle of what is selected. Drag the square at the
+          tip of an arrow: everything selected moves along it (rounded to
+          1 mm, exact while Ctrl is held). Or click the tip, type the way
+          in mm (minus goes the other way) and press Enter. Esc ends Move.
+          An assembly that is selected moves all that lies in it.
+  Copy (right click menu): a part of its own with the same sketches; no
+          tie to the first one.
+  Instance (right click menu): the same part once more at another place,
+          "[I] name -> part" in the tree. Change the part and every
+          instance changes. A click on an instance selects that instance.
+          Sketching on a face of an instance edits its part.
+  A copy or an instance lies on the first one; the move arrows come up
+  at once. Only moving for now, no turning.
 
 New in 0.0.10
   Project file: project.cadaster next to the program. It is written after

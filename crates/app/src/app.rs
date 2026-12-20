@@ -24,6 +24,8 @@ pub(crate) enum Tool {
     Hex,
     /// distance from an edge to a face (3d mode)
     Measure,
+    /// moves the selected parts along the arrows (3d mode)
+    Move,
     /// helper lines: parallel to a line, square to it, at an angle to it
     Parallel,
     Square,
@@ -112,6 +114,14 @@ pub struct App {
     /// the selected node (clicked in the tree or in the picture); not the same as the
     /// active part, which is the one that is being edited
     pub(crate) picked: Option<usize>,
+    /// all rows that are selected (Ctrl+click adds one); picked is the last of them
+    pub(crate) picks: Vec<usize>,
+    /// the move arrows: the axis that was grabbed last, whether it is dragged, how far the
+    /// drag has moved the parts and the exact way of the mouse
+    pub(crate) move_axis: Option<usize>,
+    move_drag: bool,
+    pub(crate) move_done: f64,
+    move_raw: f64,
     /// how far the tree is slid: to the left and up, in pixels
     pub(crate) tree_scroll: (f64, f64),
     /// a line or circle of the sketch is being dragged: what, and where the drag began
@@ -164,6 +174,11 @@ impl App {
             menu: None,
             naming: None,
             picked: None,
+            picks: vec![],
+            move_axis: None,
+            move_drag: false,
+            move_done: 0.0,
+            move_raw: 0.0,
             tree_scroll: (0.0, 0.0),
             carry: None,
             log: None,
@@ -213,7 +228,7 @@ impl App {
     fn fit(&mut self) {
         let (middle, reach) = match &self.doc().part {
             Some(p) => (p.middle, p.reach),
-            None => (self.doc().frame().o, self.plane_half()),
+            None => (self.sketch_frame().o, self.plane_half()),
         };
         self.view.fit(middle, reach, self.set.n("view.fit_part_of_window"), self.limits());
     }
@@ -320,11 +335,11 @@ impl App {
 
     /// a point of the active sketch on the screen
     pub(crate) fn px(&self, p: [f64; 2]) -> [f64; 3] {
-        self.view.at(&self.doc().frame().at(p[0], p[1], 0.0), self.size.0, self.size.1)
+        self.view.at(&self.sketch_frame().at(p[0], p[1], 0.0), self.size.0, self.size.1)
     }
 
     fn on_sketch(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
-        let f: Frame = self.doc().frame();
+        let f: Frame = self.sketch_frame();
         self.view.on_plane(sx, sy, self.size.0, self.size.1, &f)
     }
 
@@ -431,8 +446,8 @@ impl App {
         let (w, h) = self.size;
         let mut best: Option<(f64, usize, usize)> = None;
         for (i, node) in self.project.nodes.iter().enumerate() {
-            let Kind::Part(d) = &node.kind else { continue };
-            let Some(p) = d.part.as_ref().filter(|_| self.project.visible(i)) else { continue };
+            let _ = node;
+            let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
             let pts: Vec<[f64; 3]> = p.points.iter().map(|q| self.view.at(q, w, h)).collect();
             for (n, t) in p.triangles.iter().enumerate() {
                 let (a, b, c) = (pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]);
@@ -459,8 +474,8 @@ impl App {
         let (w, h) = self.size;
         let mut best = (self.set.n("mouse.edge_pixels"), None);
         for (i, node) in self.project.nodes.iter().enumerate() {
-            let Kind::Part(d) = &node.kind else { continue };
-            let Some(p) = d.part.as_ref().filter(|_| self.project.visible(i)) else { continue };
+            let _ = node;
+            let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
             for (e, line) in p.edges.iter().enumerate() {
                 for s in line.windows(2) {
                     let (a, b) = (self.view.at(&p.points[s[0] as usize], w, h), self.view.at(&p.points[s[1] as usize], w, h));
@@ -476,10 +491,88 @@ impl App {
         best.1
     }
 
+    /// the body of a row at its place in space
     pub(crate) fn part_of(&self, node: usize) -> Option<&crate::model::Part> {
-        match &self.project.nodes[node].kind {
-            Kind::Part(d) => d.part.as_ref(),
-            _ => None,
+        self.project.placed.get(node)?.as_ref()
+    }
+
+    /// the plane of the open sketch where the active part stands
+    pub(crate) fn sketch_frame(&self) -> Frame {
+        let (mut f, s) = (self.doc().frame(), self.project.shift_of(self.project.part));
+        (0..3).for_each(|k| f.o[k] += s[k]);
+        f
+    }
+
+    /// the rows that are moved together: the selected ones without those that lie in a
+    /// selected assembly (the assembly takes them along)
+    pub(crate) fn movers(&self) -> Vec<usize> {
+        let inside = |mut i: usize| {
+            while let Some(p) = self.project.nodes[i].parent {
+                if self.picks.contains(&p) {
+                    return true;
+                }
+                i = p;
+            }
+            false
+        };
+        self.picks.iter().copied().filter(|i| *i < self.project.nodes.len() && !inside(*i) && !matches!(self.project.nodes[*i].kind, Kind::Plane(_))).collect()
+    }
+
+    /// the middle of what is moved and the length of the move arrows in mm
+    pub(crate) fn mover(&self) -> Option<([f64; 3], f64)> {
+        if self.tool != Tool::Move || self.mode != Mode::Model {
+            return None;
+        }
+        let mut mids = vec![];
+        for i in self.movers() {
+            for p in self.project.parts_in(i).into_iter().chain((0..self.project.nodes.len()).filter(|c| *c == i)) {
+                mids.extend(self.part_of(p).map(|b| b.middle));
+            }
+        }
+        if mids.is_empty() {
+            return None;
+        }
+        let n = mids.len() as f64;
+        let mid = [0, 1, 2].map(|k| mids.iter().map(|m| m[k]).sum::<f64>() / n);
+        Some((mid, self.set.n("model.move_arrow_pixels") / self.view.scale(self.size.0, self.size.1)))
+    }
+
+    // moves the selected rows by a way along one axis and writes it down
+    fn place(&mut self, axis: usize, by: f64) {
+        let rows: Vec<String> = self.movers().iter().map(|i| i.to_string()).collect();
+        if rows.is_empty() || by == 0.0 {
+            return;
+        }
+        let mut d = [0.0; 3];
+        d[axis] = by;
+        self.run(&format!("place {} {} {} {}", d[0], d[1], d[2], rows.join(" ")));
+    }
+
+    // a click chose a row or nothing: alone, or with Ctrl added to (or taken from) the others
+    fn choose(&mut self, node: Option<usize>) {
+        self.picked = node;
+        match (node, self.ctrl && !self.shift) {
+            (Some(n), true) => match self.picks.iter().position(|p| *p == n) {
+                Some(at) => {
+                    self.picks.remove(at);
+                }
+                None => self.picks.push(n),
+            },
+            (None, true) => {}
+            (n, false) => self.picks = n.into_iter().collect(),
+        }
+    }
+
+    // a copy or an instance of a row; it is selected and the move arrows come up
+    fn duplicate(&mut self, node: usize, word: &str) {
+        if self.run(&format!("{word} {node}")) {
+            let new = self.project.nodes.len() - 1;
+            self.forget();
+            (self.picked, self.picks) = (Some(new), vec![new]);
+            self.mode = Mode::Model;
+            self.tool(Tool::Move);
+            self.show_in_tree(new);
+            self.note = format!("{}; drag an arrow, or click one and type the way in mm", self.note);
         }
     }
 
@@ -510,6 +603,28 @@ impl App {
         }
         if self.pull.is_some_and(|p| p.drag) {
             self.pull_drag(dx, dy);
+            return true;
+        }
+        if let (true, Some(k), Some((mid, _))) = (self.move_drag, self.move_axis, self.mover()) {
+            // the way of the mouse along the arrow on the screen, in mm
+            let mut one = mid;
+            one[k] += 1.0;
+            let (a, b) = (self.view.at(&mid, self.size.0, self.size.1), self.view.at(&one, self.size.0, self.size.1));
+            let (ax, ay) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = ax * ax + ay * ay;
+            if len2 > 1e-6 {
+                self.move_raw += (dx * ax + dy * ay) / len2;
+                let round = if self.hold { 0.0 } else { self.set.n("model.drag_round_mm") };
+                let want = if round > 0.0 { (self.move_raw / round).round() * round } else { self.move_raw };
+                if want != self.move_done {
+                    let mut d = [0.0; 3];
+                    d[k] = want - self.move_done;
+                    let rows = self.movers();
+                    self.project.nudge(&rows, d);
+                    self.move_done = want;
+                }
+                self.note = format!("moved by {} mm along {}; release to drop", short(self.move_done), ["X", "Y", "Z"][k]);
+            }
             return true;
         }
         if self.carry.is_some() {
@@ -581,7 +696,7 @@ impl App {
     // a click in the 3d view: selects the body and the face under the mouse
     fn select_at(&mut self, sx: f64, sy: f64) {
         self.face = self.pick_body(sx, sy);
-        self.picked = self.face.map(|f| f.0);
+        self.choose(self.face.map(|f| f.0));
         if let Some(n) = self.picked {
             self.show_in_tree(n);
         }
@@ -634,6 +749,19 @@ impl App {
                     Some(Some(to)) if to != node => self.run(&format!("move {node} {to}")),
                     _ => false,
                 };
+            }
+            return;
+        }
+        if self.move_drag {
+            // the drag moved the parts already: take that back and write the whole way down
+            self.move_drag = false;
+            if let (Some(k), true) = (self.move_axis, self.move_done != 0.0) {
+                let (rows, done) = (self.movers(), self.move_done);
+                let mut d = [0.0; 3];
+                d[k] = -done;
+                self.project.nudge(&rows, d);
+                self.move_done = 0.0;
+                self.place(k, done);
             }
             return;
         }
@@ -786,7 +914,7 @@ impl App {
                     v.extend(own(&["Add material here (sketch)", "Cut material here (sketch)", "Round chamfer on this face (cone)", "New part on this face (sketch)", "New plane on this face"]));
                     v.retain(|s| crate::model::CONES || !s.starts_with("Round chamfer"));
                 }
-                v.extend(own(&["Activate this part", "Hide this part", "Save STEP of this part", "Delete this part"]));
+                v.extend(own(&["Move", "Copy (a part of its own)", "Instance (the same part once more)", "Activate this part", "Hide this part", "Save STEP of this part", "Delete this part"]));
                 return v;
             }
             On::Node(node) => node,
@@ -796,10 +924,11 @@ impl App {
         match n.kind {
             Kind::Part(_) => {
                 let mut v = sketches(node);
-                v.extend(own(&["Activate (make it the active part)", "Rename", eye, "Save STEP", "Delete"]));
+                v.extend(own(&["Activate (make it the active part)", "Move", "Copy (a part of its own)", "Instance (the same part once more)", "Rename", eye, "Save STEP", "Delete"]));
                 v
             }
-            Kind::Assembly => own(&["New part here", "New assembly here", "Rename", eye, "Save STEP", "Delete (with all in it)"]),
+            Kind::Instance(_) => own(&["Activate its part", "Move", "Instance (the same part once more)", "Rename", eye, "Delete"]),
+            Kind::Assembly => own(&["New part here", "New assembly here", "Move", "Rename", eye, "Save STEP", "Delete (with all in it)"]),
             Kind::Plane(_) => own(&["New part on this plane", "Rename", eye, "Delete"]),
         }
     }
@@ -809,6 +938,7 @@ impl App {
         if self.pull.is_some() {
             self.pull_end(false);
         }
+        let node = self.project.owner(node);
         if !self.run(&format!("pick {node}")) || number.is_some_and(|n| !self.run(&format!("edit {n}"))) {
             return;
         }
@@ -833,7 +963,7 @@ impl App {
             return;
         }
         match (what, node) {
-            ("Activate (make it the active part)" | "Activate this part", Some(_)) => {
+            ("Activate (make it the active part)" | "Activate this part" | "Activate its part", Some(_)) => {
                 self.run(&pick);
                 self.sel = Sel::None;
                 self.pending.clear();
@@ -850,6 +980,14 @@ impl App {
                 self.plane_on_face();
             }
             ("Delete" | "Delete (with all in it)" | "Delete this part", Some(n)) => self.delete(n),
+            ("Move", Some(n)) => {
+                if !self.picks.contains(&n) {
+                    self.picks = vec![n];
+                }
+                self.key('i');
+            }
+            ("Copy (a part of its own)", Some(n)) => self.duplicate(n, "copy"),
+            ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance"),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {
                 self.run(&format!("hide {n}"));
@@ -864,6 +1002,8 @@ impl App {
 
     // forgets everything that points at rows of the tree (their numbers have changed)
     fn forget(&mut self) {
+        self.picks.clear();
+        (self.move_axis, self.move_drag) = (None, false);
         (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
         (self.measure_from, self.measured) = (None, None);
         self.pending.clear();
@@ -882,7 +1022,7 @@ impl App {
     /// has an arrow
     pub(crate) fn pull_arrow(&self) -> Option<([f64; 3], [f64; 3])> {
         let p = self.pull.filter(|p| p.how == How::Pull)?;
-        let (f, m) = (self.doc().frame(), self.doc().sketch_middle());
+        let (f, m) = (self.sketch_frame(), self.doc().sketch_middle());
         let k = if p.op == Op::Cut { -1.0 } else { 1.0 };
         Some((f.at(m[0], m[1], 0.0), [f.n[0] * k, f.n[1] * k, f.n[2] * k]))
     }
@@ -944,7 +1084,9 @@ impl App {
         if want.how == How::Chamfer {
             want.op = Op::Cut;
         }
-        match self.project.doc_mut().preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle }) {
+        let tried = self.project.doc_mut().preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle });
+        self.project.settle();
+        match tried {
             Ok(()) => {
                 let drag = self.pull.is_some_and(|p| p.drag);
                 self.pull = Some(Pull { drag, ..want });
@@ -979,6 +1121,7 @@ impl App {
             }
             false => {
                 self.project.doc_mut().cancel_preview();
+                self.project.settle();
                 self.note = String::from("cancelled");
             }
         }
@@ -1067,7 +1210,9 @@ impl App {
             self.note = String::from("! click a flat face of a body first");
             return;
         };
-        let n: Vec<String> = [f.o, f.u, f.v, f.n].iter().flatten().map(|v| format!("{v}")).collect();
+        let (s, node) = (self.project.shift_of(node), self.project.owner(node));
+        let o = [0, 1, 2].map(|k| f.o[k] - s[k]);
+        let n: Vec<String> = [o, f.u, f.v, f.n].iter().flatten().map(|v| format!("{v}")).collect();
         if self.run(&format!("pick {node}")) && self.run(&format!("sketch {} {}", op.word(), n.join(" "))) {
             self.mode = Mode::Sketch;
             self.tool(Tool::Rect);
@@ -1126,13 +1271,28 @@ impl App {
         if sx < self.tree_w() {
             match self.tree_row(sy) {
                 Some(Some(node)) => {
-                    self.picked = Some(node);
+                    self.choose(Some(node));
                     self.face = None;
                     self.grab = Some((node, sy, false));
                 }
                 _ => self.picked = None,
             }
             return;
+        }
+        if let Some((mid, len)) = self.mover() {
+            // a move arrow is grabbed at its tip
+            for k in 0..3 {
+                let mut tip = mid;
+                tip[k] += len;
+                let p = self.view.at(&tip, self.size.0, self.size.1);
+                if (p[0] - sx).hypot(p[1] - sy) <= 14.0 {
+                    (self.move_axis, self.move_drag, self.move_done, self.move_raw) = (Some(k), true, 0.0, 0.0);
+                    self.typed.clear();
+                    self.click = None;
+                    self.note = format!("moving along {}: drag, or type the way in mm and press Enter", ["X", "Y", "Z"][k]);
+                    return;
+                }
+            }
         }
         if self.mode == Mode::Model {
             if self.set.n("mouse.left_rotates_in_3d") != 0.0 {
@@ -1290,6 +1450,32 @@ impl App {
             return;
         }
         self.menu = None;
+        if self.tool == Tool::Move && self.mode == Mode::Model && self.pull.is_none() {
+            match c {
+                '0'..='9' | '.' | '-' => {
+                    self.typed.push(c);
+                    return;
+                }
+                '\x08' => {
+                    self.typed.pop();
+                    return;
+                }
+                '\n' => {
+                    let way = std::mem::take(&mut self.typed).parse::<f64>().ok();
+                    match (self.move_axis, way) {
+                        (Some(k), Some(v)) => self.place(k, v),
+                        _ => self.note = String::from("! click the tip of an arrow first, then type the way in mm"),
+                    }
+                    return;
+                }
+                '\x1b' => {
+                    self.tool(Tool::Select);
+                    self.note = String::from("move ended");
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let Some(p) = self.pull {
             match c {
                 '0'..='9' | '.' => self.typed.push(c),
@@ -1338,6 +1524,12 @@ impl App {
             }
             'g' => self.grid = !self.grid,
             'b' => self.snapping = !self.snapping,
+            'i' => {
+                self.mode = Mode::Model;
+                self.tool(Tool::Move);
+                self.move_axis = None;
+                self.note = String::from(if self.movers().is_empty() { "move: click a part (Ctrl+click adds more), then drag an arrow" } else { "move: drag an arrow, or click its tip and type the way in mm, Enter" });
+            }
             'm' => {
                 self.mode = Mode::Model;
                 self.tool(Tool::Measure);
@@ -1389,7 +1581,7 @@ impl App {
             }
             's' => self.save(self.picked.unwrap_or(self.project.part)),
             'f' => {
-                let f = self.doc().frame();
+                let f = self.sketch_frame();
                 self.view.look_at(&f);
             }
             'h' => self.corner(),

@@ -2,16 +2,21 @@
 // and planes; parts and planes may also lie at the root. commands of its own:
 //   part [name] | assembly [name] | pick <row> | pick root
 //   plane ox oy oz ux uy uz vx vy vz nx ny nz [name]   (a new plane; new parts are sketched on it)
+//   place dx dy dz <row> [row ...]   (moves parts, instances or assemblies by a step in mm)
+//   copy <row> (a part of its own, no tie to the first) | instance <row> (the same part once
+//   more at another place: a change of the part changes all its instances)
 //   delete <row> (with all that lies in it) | undo (takes back the last command of the project)
 //   rename <row> <name> | move <row> <assembly row | root> | hide <row> | show <row>
 // every other command goes to the part that is being worked on (doc.rs)
 use crate::doc::Doc;
-use crate::model::{Frame, WORLD};
+use crate::model::{Frame, Part, WORLD};
 
 pub enum Kind {
     Assembly,
     Part(Box<Doc>),
     Plane(Frame),
+    /// the part of another row once more; it has only a place of its own
+    Instance(usize),
 }
 
 pub struct Node {
@@ -20,6 +25,8 @@ pub struct Node {
     pub kind: Kind,
     /// false: hidden by the person (an assembly hides all that lies in it)
     pub shown: bool,
+    /// where it stands: moved by this from where it was made (an assembly moves all in it)
+    pub shift: [f64; 3],
 }
 
 pub struct Project {
@@ -35,19 +42,69 @@ pub struct Project {
     pub quality: [f64; 2],
     /// every command that worked, in order: undo runs all but the last again
     log: Vec<String>,
+    /// for every row with a body: the body at its place in space (what is drawn and picked);
+    /// made again by settle after every change
+    pub placed: Vec<Option<Part>>,
 }
 
 impl Project {
     pub fn new() -> Project {
-        let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true };
-        let part = Node { name: String::from("Part 1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part 1", WORLD, "Plane XY"))), shown: true };
-        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], log: vec![] }
+        let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3] };
+        let part = Node { name: String::from("Part 1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part 1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3] };
+        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], log: vec![], placed: vec![None, None] }
     }
 
     /// every command that made this project, in order: running them again on an empty
     /// project gives the same project. This list IS the native file (see app.rs, keep).
     pub fn recipe(&self) -> &[String] {
         &self.log
+    }
+
+    /// how far a row is moved in all: its own step and those of the assemblies above it
+    pub fn shift_of(&self, i: usize) -> [f64; 3] {
+        let mut s = self.nodes[i].shift;
+        if let Some(p) = self.nodes[i].parent {
+            let up = self.shift_of(p);
+            (0..3).for_each(|k| s[k] += up[k]);
+        }
+        s
+    }
+
+    /// the row that holds the sketches: for an instance its part, else the row itself
+    pub fn owner(&self, i: usize) -> usize {
+        match self.nodes[i].kind {
+            Kind::Instance(s) => s,
+            _ => i,
+        }
+    }
+
+    /// makes the bodies at their places again; call it after anything that changes a body
+    /// or a place without going through run
+    pub fn settle(&mut self) {
+        self.placed = (0..self.nodes.len())
+            .map(|i| {
+                let Kind::Part(d) = &self.nodes[self.owner(i)].kind else { return None };
+                let mut p = d.part.clone()?;
+                let s = self.shift_of(i);
+                if s != [0.0; 3] {
+                    p.points.iter_mut().for_each(|q| (0..3).for_each(|k| q[k] += s[k]));
+                    (0..3).for_each(|k| p.middle[k] += s[k]);
+                }
+                Some(p)
+            })
+            .collect();
+    }
+
+    /// moves rows by a step without writing it down (the mouse drags; the command place
+    /// writes the whole way down at the end)
+    pub fn nudge(&mut self, rows: &[usize], d: [f64; 3]) {
+        let count = self.nodes.len();
+        for &i in rows.iter().filter(|i| **i < count) {
+            for k in 0..3 {
+                self.nodes[i].shift[k] += d[k];
+            }
+        }
+        self.settle();
     }
 
     pub fn doc(&self) -> &Doc {
@@ -117,10 +174,13 @@ impl Project {
                 fresh.apply(c)?;
             }
             fresh.log = log;
+            fresh.settle();
             *self = fresh;
             return Ok(format!("undone: {}", gone.split_whitespace().next().unwrap_or("")));
         }
-        let said = self.apply(cmd)?;
+        let said = self.apply(cmd);
+        self.settle();
+        let said = said?;
         self.log.push(cmd.trim().to_string());
         Ok(said)
     }
@@ -132,6 +192,8 @@ impl Project {
         for _ in 0..self.nodes.len() {
             for c in 0..self.nodes.len() {
                 gone[c] |= self.nodes[c].parent.is_some_and(|p| gone[p]);
+                // an instance goes with its part
+                gone[c] |= matches!(self.nodes[c].kind, Kind::Instance(s) if gone[s]);
             }
         }
         let planes_left = (0..self.nodes.len()).filter(|&c| !gone[c] && matches!(self.nodes[c].kind, Kind::Plane(_))).count();
@@ -153,6 +215,9 @@ impl Project {
         for (c, mut n) in old.into_iter().enumerate() {
             if !gone[c] {
                 n.parent = n.parent.map(|p| to[p]);
+                if let Kind::Instance(s) = &mut n.kind {
+                    *s = to[*s];
+                }
                 self.nodes.push(n);
             }
         }
@@ -189,7 +254,7 @@ impl Project {
                 let on = self.nodes[self.plane].name.clone();
                 let mut doc = Doc::new(&name, frame, &on);
                 (doc.default_height, doc.quality) = (self.height, self.quality);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3] });
                 self.part = self.nodes.len() - 1;
                 Ok(format!("new part {name} {place}, sketched on {on}"))
             }
@@ -200,13 +265,13 @@ impl Project {
                 }
                 let name = w.get(13..).filter(|r| !r.is_empty()).map_or(format!("Plane {}", self.nodes.iter().filter(|n| matches!(n.kind, Kind::Plane(_))).count() + 1), |r| r.join(" "));
                 let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Plane(frame), shown: true });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3] });
                 self.plane = self.nodes.len() - 1;
                 Ok(format!("new plane {name} {place}; new parts are sketched on it"))
             }
             Some("assembly") => {
                 let name = given.unwrap_or(format!("Assembly {}", self.count(false) + 1));
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3] });
                 self.home = Some(self.nodes.len() - 1);
                 Ok(format!("new assembly {name} {place}; new parts go into it"))
             }
@@ -230,6 +295,10 @@ impl Project {
                         self.plane = i;
                         Ok(format!("new parts are sketched on {name}"))
                     }
+                    Kind::Instance(s) => {
+                        self.part = s;
+                        Ok(format!("working on {}, the part of the instance {name}", self.nodes[s].name))
+                    }
                 }
             }
             Some("rename") => {
@@ -248,6 +317,42 @@ impl Project {
                 }
                 self.nodes[i].name = name.clone();
                 Ok(format!("renamed to {name}"))
+            }
+            Some("place") => {
+                let d: Vec<f64> = w.iter().skip(1).take(3).filter_map(|s| s.parse().ok()).collect();
+                let rows: Vec<usize> = w.iter().skip(4).filter_map(|s| s.parse().ok()).filter(|i| *i < self.nodes.len()).collect();
+                if d.len() != 3 || rows.is_empty() || rows.len() != w.len().saturating_sub(4) || d.iter().any(|v| !v.is_finite()) {
+                    return Err(String::from("place needs dx dy dz and then the rows to move"));
+                }
+                self.nudge(&rows, [d[0], d[1], d[2]]);
+                Ok(format!("{} moved by {} {} {} mm", if rows.len() == 1 { self.nodes[rows[0]].name.clone() } else { format!("{} things", rows.len()) }, d[0], d[1], d[2]))
+            }
+            Some("copy") | Some("instance") => {
+                let i = self.row(&w, 1)?;
+                let src = self.owner(i);
+                let (parent, shift) = (self.nodes[i].parent, self.nodes[i].shift);
+                let Kind::Part(d) = &self.nodes[src].kind else {
+                    return Err(String::from("only a part or an instance can be copied for now (not an assembly or a plane)"));
+                };
+                let linked = w[0] == "instance" || (w[0] == "copy" && src != i);
+                let base = self.nodes[src].name.clone();
+                let (kind, name) = match linked {
+                    true => {
+                        let n = self.nodes.iter().filter(|n| matches!(n.kind, Kind::Instance(s) if s == src)).count() + 2;
+                        (Kind::Instance(src), format!("{base} ({n})"))
+                    }
+                    false => {
+                        let mut copy = d.clone();
+                        copy.name = format!("{base} copy");
+                        let name = copy.name.clone();
+                        (Kind::Part(copy), name)
+                    }
+                };
+                self.nodes.push(Node { name: name.clone(), parent, kind, shown: true, shift });
+                Ok(match linked {
+                    true => format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"),
+                    false => format!("{name} is a part of its own, it lies on {base} until it is moved"),
+                })
             }
             Some("delete") => {
                 let i = self.row(&w, 1)?;

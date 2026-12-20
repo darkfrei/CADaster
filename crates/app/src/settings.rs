@@ -46,6 +46,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.angle_step_deg", "5", "the + and - of the extrude panel change the angle by this"),
     ("model.chamfer_angle_deg", "30", "the angle between cone and face a round chamfer starts with (30 for bolts and nuts)"),
     ("model.chamfer_circle_part", "0.93", "the circle of a round chamfer made from the face menu: this part of the largest circle that fits the face"),
+    ("model.move_arrow_pixels", "90", "the length of the move arrows on the screen"),
     ("model.drag_round_mm", "1", "a height dragged with the arrow is rounded to this (not while the no-snap key is held)"),
     ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),
     ("model.chord_min_mm", "0.005", ""),
@@ -111,6 +112,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.toggle_snap", "B", ""),
     ("keys.extrude", "E", ""),
     ("keys.revolve", "T", ""),
+    ("keys.move", "W", "move the selected parts along arrows"),
     ("keys.sketch_or_3d", "Tab", ""),
     ("keys.new_project", "F2", "an empty project; the old one is kept as project-old.cadaster"),
     ("keys.undo", "Z", "takes back the last command of the whole project (new part, delete, extrude, a sketch line ...)"),
@@ -127,7 +129,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'),
 ];
 

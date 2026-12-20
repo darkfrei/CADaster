@@ -1,0 +1,12 @@
+# a plate 2000 x 400, sheet 4 mm, inside radius 10, lying on the floor XZ (Y up);
+# three sides bent up, each with its own angle; the walls stand 0.2 mm apart at the corners
+# sides of the rectangle: 0 front (+Z), 1 right, 2 back (-Z), 3 left (x = 0)
+up y
+lay xz
+rect 0 -200 2000 200
+sheet 4 10 0.33
+rename "Part.1" Trough
+flange 3 60 height 250 rim 50
+flange 0 70 height 250 rim 50
+flange 2 90 height 250
+flat "Trough"

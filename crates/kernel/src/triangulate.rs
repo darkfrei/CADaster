@@ -13,8 +13,98 @@ fn above(p: &[P], a: usize, b: usize) -> bool {
     p[a][1] > p[b][1] || (p[a][1] == p[b][1] && p[a][0] < p[b][0])
 }
 
-/// `starts` are the first point of each loop, the loops partition `pts` in order
+/// `starts` are the first point of each loop, the loops partition `pts` in order.
+/// A point that lies on the straight line between its two neighbours (block 12: a flat face
+/// whose side is cut into several edges) is left out of the triangulation proper and put back
+/// afterwards by cutting the triangle at the edge it lies on, so no flat triangle is made.
 pub fn triangulate(pts: &[P], starts: &[usize]) -> Vec<[u32; 3]> {
+    let n = pts.len();
+    // loop bounds
+    let bounds: Vec<(usize, usize)> = starts.iter().enumerate().map(|(k, &s)| (s, starts.get(k + 1).copied().unwrap_or(n))).collect();
+    // straight points: orient is (nearly) 0 and the neighbours lie on both sides
+    let mut straight = vec![false; n];
+    let mut any = false;
+    for &(s, e) in &bounds {
+        let m = e - s;
+        if m < 4 {
+            continue;
+        }
+        for i in s..e {
+            let a = pts[if i == s { e - 1 } else { i - 1 }];
+            let (b, c) = (pts[i], pts[if i + 1 == e { s } else { i + 1 }]);
+            let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+            let (lu, lv) = ((u[0] * u[0] + u[1] * u[1]).sqrt(), (v[0] * v[0] + v[1] * v[1]).sqrt());
+            let cr = u[0] * v[1] - u[1] * v[0];
+            if lu > 0.0 && lv > 0.0 && cr.abs() <= 1e-12 * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0 {
+                straight[i] = true;
+                any = true;
+            }
+        }
+    }
+    if !any {
+        return triangulate_core(pts, starts);
+    }
+    // keep a loop of at least three points
+    for &(s, e) in &bounds {
+        let kept = (s..e).filter(|&i| !straight[i]).count();
+        if kept < 3 {
+            for i in s..e {
+                straight[i] = false;
+            }
+        }
+    }
+    let keep: Vec<usize> = (0..n).filter(|&i| !straight[i]).collect();
+    let mut new_index = vec![u32::MAX; n];
+    for (k, &i) in keep.iter().enumerate() {
+        new_index[i] = k as u32;
+    }
+    let reduced: Vec<P> = keep.iter().map(|&i| pts[i]).collect();
+    let mut new_starts = Vec::new();
+    for &(s, e) in &bounds {
+        if let Some(k) = (s..e).find(|&i| !straight[i]) {
+            new_starts.push(new_index[k] as usize);
+        }
+    }
+    let mut tris: Vec<[u32; 3]> = triangulate_core(&reduced, &new_starts).into_iter().map(|t| [keep[t[0] as usize] as u32, keep[t[1] as usize] as u32, keep[t[2] as usize] as u32]).collect();
+    // put the straight points back: a run a, b1 .. bk, c of the loop lies on the edge a -> c
+    for &(s, e) in &bounds {
+        let m = e - s;
+        let mut i = 0;
+        while i < m {
+            let a = s + i;
+            if straight[a] {
+                i += 1;
+                continue;
+            }
+            let mut run = Vec::new();
+            let mut j = i + 1;
+            while j < i + m && straight[s + j % m] {
+                run.push((s + j % m) as u32);
+                j += 1;
+            }
+            let c = (s + j % m) as u32;
+            if !run.is_empty() {
+                let a = a as u32;
+                let hit = tris.iter().position(|t| (0..3).any(|k| t[k] == a && t[(k + 1) % 3] == c));
+                if let Some(h) = hit {
+                    let t = tris.swap_remove(h);
+                    let k = (0..3).find(|&k| t[k] == a && t[(k + 1) % 3] == c).unwrap_or(0);
+                    let x = t[(k + 2) % 3];
+                    let mut chain = vec![a];
+                    chain.extend(run.iter().copied());
+                    chain.push(c);
+                    for w in chain.windows(2) {
+                        tris.push([w[0], w[1], x]);
+                    }
+                }
+            }
+            i = j.max(i + 1);
+        }
+    }
+    tris
+}
+
+fn triangulate_core(pts: &[P], starts: &[usize]) -> Vec<[u32; 3]> {
     let n = pts.len();
     let mut out = Vec::with_capacity(n);
     if n < 3 {

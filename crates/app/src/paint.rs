@@ -99,6 +99,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             ],
             1 => vec![
                 ("Sketch", "New", "sketch", '+', false, "a new sketch: on a plane of the world, on the selected face, through the axis of the selected cylinder"),
+                ("Plane", "To XY", "front", '\u{e001}', false, "put this sketch (or the part made of it) upright onto the plane XY: the side view"),
+                ("Plane", "To YZ", "section", '\u{e002}', false, "turn this sketch by 90 degrees onto the plane YZ: it stands upright, seen from +X"),
+                ("Plane", "To XZ", "grid", '\u{e003}', false, "lay this sketch flat onto the plane XZ, the floor when Y points up"),
                 ("Draw", "Select", "select", 'v', t(Tool::Select), "click a line or a circle, type its size, press Enter"),
                 ("Draw", "Line", "line", 'l', t(Tool::Line), "click points; close on the first point or with Enter; Esc ends the chain open (the profile of a bent sheet)"),
                 ("Draw", "Rectangle", "rect", 'r', t(Tool::Rect), "click two opposite corners"),
@@ -132,6 +135,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             ],
             3 => vec![
                 ("Model", "Sheet", "rect", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
+                ("Sheet", "Flange", "angle", '\u{e004}', false, "bend one side of the flat sheet up: type side angle height [rim], for example 3 60 250 50; every side has its own angle and height, neighbours are cut to stand 0.2 mm apart"),
                 ("Sheet", "Flat", "sheet", '`', false, "the flat pattern of the selected bent sheet or tray as a new part beside it"),
                 ("Part", "Material", "grid", 'W', false, "the material of the selected parts from the list of library\\materials.lua"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
@@ -315,7 +319,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.26 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.27 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {

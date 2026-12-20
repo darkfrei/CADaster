@@ -404,7 +404,10 @@ impl App {
             // with Y up the plane XZ is the floor seen from above, its normal points up
             'y' => ("XZ", "1 0 0 0 0 -1 0 1 0", crate::model::FLOOR_Y),
             _ => ("XZ", "1 0 0 0 0 1 0 -1 0", Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], n: [0.0, -1.0, 0.0] }),
-        }, ("YZ", "0 1 0 0 0 1 1 0 0", Frame { o: [0.0; 3], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0], n: [1.0, 0.0, 0.0] })];
+        }, match self.project.up {
+            'y' => ("YZ", "0 0 -1 0 1 0 1 0 0", crate::model::SIDE_YZ),
+            _ => ("YZ", "0 1 0 0 0 1 1 0 0", Frame { o: [0.0; 3], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0], n: [1.0, 0.0, 0.0] }),
+        }];
         if let Some((name, numbers, frame)) = frames.iter().find(|f| where_.contains(&format!("plane {}", f.0))) {
             // the plane of the world: the row that has it, or a new one
             let have = self.project.nodes.iter().position(|n| matches!(&n.kind, Kind::Plane(f) if f == frame));
@@ -542,6 +545,18 @@ impl App {
     // an empty project; the file of the old one is kept beside it with -old in its name
     // a typed name arrived: save the project, or the active part, under it
     fn asked(&mut self, what: &'static str, name: &str) {
+        if what == "flange" {
+            // "3 60 250 50": side 3, raised by 60 degrees, 250 high, a rim of 50; "3 off"
+            let w: Vec<&str> = name.split_whitespace().collect();
+            let cmd = match w.len() {
+                2 if w[1] == "off" => format!("flange {} off", w[0]),
+                3 => format!("flange {} {} height {}", w[0], w[1], w[2]),
+                4 => format!("flange {} {} height {} rim {}", w[0], w[1], w[2], w[3]),
+                _ => format!("flange {name}"),
+            };
+            self.run(&cmd);
+            return;
+        }
         let (folder, ending, text) = match what {
             "save" => ("projects", ".cadaster", format!("{}\n{}\n", Self::FILE_HEAD, self.project.recipe().join("\n"))),
             _ => ("parts", ".cadaster-part", format!("# CADaster part {}: the commands that make it\n{}\n", self.doc().name, self.doc().history().join("\n"))),
@@ -1399,9 +1414,12 @@ impl App {
     /// letters for a name (ascii only: the built-in font has no other letters yet)
     pub fn text(&mut self, s: &str) {
         let most = self.set.n("layout.name_max_letters") as usize;
-        if let Some((_, typed)) = &mut self.asking {
+        if let Some((what, typed)) = &mut self.asking {
             typed.extend(s.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.')).take(60usize.saturating_sub(typed.len())));
-            self.note = format!("name: {typed}_   (Enter saves, Esc cancels)");
+            self.note = match *what {
+                "flange" => format!("flange: {typed}_   (side angle height mm [rim mm], Enter bends, Esc cancels)"),
+                _ => format!("name: {typed}_   (Enter saves, Esc cancels)"),
+            };
             return;
         }
         if let Some((_, name)) = &mut self.naming {
@@ -2603,6 +2621,10 @@ impl App {
                 items.extend(self.files_in("examples", &[".txt"]).into_iter().map(|e| format!("examples: {e}")));
                 self.popup_open("open", items);
             }
+            '\u{e004}' => {
+                self.asking = Some(("flange", String::new()));
+                self.note = String::from("flange: type side angle height [rim] and press Enter, for example 3 60 250 50 (the sides of the outline count from 0 in the order they were drawn; 3 off takes it away)");
+            }
             ']' | '{' => {
                 self.asking = Some((if c == ']' { "save" } else { "part" }, String::new()));
                 self.note = format!("type a name for the {} and press Enter (it goes into the folder {} beside the program)", if c == ']' { "project" } else { "active part (its sketches and what is made of them)" }, if c == ']' { "projects" } else { "parts" });
@@ -2610,6 +2632,17 @@ impl App {
             '}' => {
                 let items = self.files_in("parts", &[".cadaster-part"]);
                 self.popup_open("insert", items);
+            }
+            c @ ('\u{e001}' | '\u{e002}' | '\u{e003}') => {
+                let word = ["xy", "yz", "xz"][c as usize - 0xe001];
+                if self.run(&format!("lay {word}")) {
+                    // the view follows the sketch while it is drawn in
+                    if self.mode == Mode::Sketch {
+                        let f = self.doc().frame();
+                        self.view.look_at(&f);
+                    }
+                    self.fit();
+                }
             }
             '~' => {
                 let next = if self.set.s("view.theme") == "light" { "dark" } else { "light" };

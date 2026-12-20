@@ -126,6 +126,10 @@ struct Step {
     marks: Vec<(String, [f64; 2])>,
     /// false: the sketch is not drawn among the bodies (the eye in the tree)
     shown: bool,
+    /// a flat sheet: the sides that are bent up (flange.rs), and the distance the ends of
+    /// neighbouring flanges keep
+    flanges: Vec<crate::addons::sheet::flange::Ask>,
+    gap: f64,
     len_rule: Vec<Option<usize>>,
     dia_rule: Vec<Option<usize>>,
     freedom: usize,
@@ -230,7 +234,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], marks: vec![], shown: true, len_rule: vec![], dia_rule: vec![], freedom: 0 }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], marks: vec![], shown: true, flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0 }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -597,6 +601,25 @@ impl Doc {
         &self.step().plane
     }
 
+    /// puts the first sketch (and with it the whole part) onto another plane; the lines of
+    /// the sketch keep their numbers
+    pub fn lay(&mut self, frame: Frame, plane: &str) -> Result<(), String> {
+        self.cancel_preview();
+        let was = (self.steps[0].frame, self.steps[0].plane.clone());
+        (self.steps[0].frame, self.steps[0].plane) = (frame, plane.to_string());
+        if let Err(e) = self.rebuild() {
+            (self.steps[0].frame, self.steps[0].plane) = was;
+            let _ = self.rebuild();
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// a flat sheet with sides bent up
+    pub fn has_flanges(&self) -> bool {
+        !self.steps[0].flanges.is_empty()
+    }
+
     pub fn rename_plane(&mut self, old: &str, new: &str) {
         self.steps.iter_mut().filter(|s| s.plane == old).for_each(|s| s.plane = new.to_string());
     }
@@ -811,7 +834,7 @@ impl Doc {
 
     // the body from all steps that are pulled
     fn shapes(&self) -> Vec<Shape> {
-        self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet })).collect()
+        self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -849,6 +872,23 @@ impl Doc {
     /// each other), less `gap` / 2 at both ends, so neighbouring walls stand `gap` apart.
     pub fn tray_flat(&self, gap: f64) -> Option<Result<(Vec<[f64; 2]>, Vec<([f64; 2], [f64; 2])>, Sheet, [f64; 2]), String>> {
         let s = self.steps.first()?;
+        // a plate with flanges: the kernel lays every wall and rim flat beside the plate
+        if let (Some(sh), false, true) = (s.sheet, s.flanges.is_empty(), s.how == How::Sheet) {
+            let outlines = s.outlines();
+            let Some(Outline::Path(base)) = outlines.iter().max_by(|a, b| crate::model::area(a).total_cmp(&crate::model::area(b))) else {
+                return Some(Err(String::from("the plate has no outline of straight lines")));
+            };
+            let made = crate::addons::sheet::flange::plan(base, sh.t, sh.r, s.gap, &s.flanges).and_then(|f| {
+                cadaster_kernel::develop(base, sh.t, &f, sh.k).map_err(|e| match e {
+                    cadaster_kernel::Refusal::SelfOverlap => String::from("laid flat the flanges would lie on each other: this shape cannot be cut from one sheet"),
+                    e => format!("the kernel refused the flat pattern: {e:?}"),
+                })
+            });
+            return Some(made.map(|b| {
+                let (lo, hi) = b.outline.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q[0]), lo[1].min(q[1])], [hi[0].max(q[0]), hi[1].max(q[1])]));
+                (b.outline.clone(), b.bends.iter().map(|x| (x.0, [x.1[0] - x.0[0], x.1[1] - x.0[1]])).collect(), sh, [hi[0] - lo[0], hi[1] - lo[1]])
+            }));
+        }
         let (sh, chain) = (s.sheet.filter(|_| s.how == How::Sheet && s.screw[0] > 0.0)?, s.profile()?);
         let (w, dp) = (s.screw[0], s.screw[1]);
         let n = chain.len();
@@ -1246,6 +1286,52 @@ impl Doc {
                 let c = args.first().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().filter(|_| c.trim_start_matches('#').len() == 6)).ok_or("color needs #rrggbb (for example color #c04020) or off")?;
                 self.color = Some(c);
                 Ok(format!("color #{c:06x} (it wins over the color of the material)"))
+            }
+            // flange <side> <angle> height <mm> | length <mm> [rim <mm>]   bends one side of
+            // the flat sheet up; flange <side> off; flange gap <mm>
+            "flange" => {
+                let s0 = &self.steps[0];
+                if s0.how != How::Sheet || s0.height.is_none() || s0.profile().is_some() {
+                    return Err(String::from("flange bends a side of a flat sheet: make the sheet from a closed outline first (Sheet)"));
+                }
+                let num = |i: usize| args.get(i - 1).and_then(|x| x.replace(',', ".").parse::<f64>().ok()).filter(|x| x.is_finite());
+                let was = (self.steps[0].flanges.clone(), self.steps[0].gap);
+                let said;
+                if args.get(0) == Some(&"gap") {
+                    let g = num(2).filter(|g| *g >= 0.0).ok_or("flange gap needs the distance in mm")?;
+                    self.steps[0].gap = g;
+                    said = format!("neighbouring flanges keep {} mm", short(g));
+                } else {
+                    let side = args.get(0).and_then(|x| x.parse::<usize>().ok()).ok_or("flange needs the number of the side (the lines of the outline count from 0): flange 0 90 height 50")?;
+                    if args.get(1) == Some(&"off") {
+                        self.steps[0].flanges.retain(|f| f.side != side);
+                        said = format!("side {side} is flat again");
+                    } else {
+                        let angle = num(2).ok_or("flange: the angle in degrees is missing")?;
+                        let by_height = match args.get(2).copied() {
+                            Some("height") => true,
+                            Some("length") => false,
+                            _ => return Err(String::from("flange: after the angle say height <mm> (over the lower face of the plate) or length <mm> (of the flat wall)")),
+                        };
+                        let size = num(4).filter(|x| *x > 0.0).ok_or("flange: the height or length in mm is missing")?;
+                        let rim = match args.get(4).copied() {
+                            Some("rim") => num(6).filter(|x| *x > 0.0).ok_or("flange: rim needs its length in mm")?,
+                            None => 0.0,
+                            Some(other) => return Err(format!("flange: rim <mm> may follow, not {other}")),
+                        };
+                        self.steps[0].flanges.retain(|f| f.side != side);
+                        self.steps[0].flanges.push(crate::addons::sheet::flange::Ask { side, angle, by_height, size, rim });
+                        self.steps[0].flanges.sort_by_key(|f| f.side);
+                        said = format!("side {side} is bent up by {} degrees", short(angle));
+                    }
+                }
+                if let Err(e) = self.rebuild() {
+                    (self.steps[0].flanges, self.steps[0].gap) = was;
+                    let _ = self.rebuild();
+                    return Err(e);
+                }
+                let body = self.part.as_ref().map_or(String::new(), |p| format!(": volume {:.3} mm3, {} faces", p.volume, p.faces));
+                Ok(format!("{said}{body}"))
             }
             "mark" => {
                 // mark <x> <y> <name> | mark <name> off: a named point of the open sketch

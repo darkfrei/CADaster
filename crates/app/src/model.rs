@@ -21,6 +21,8 @@ pub struct Frame {
 pub const WORLD: Frame = Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0], n: [0.0, 0.0, 1.0] };
 /// the floor when Y points up: the plane XZ seen from above (X to the right, Z towards
 /// the person, so the V of a sketch on it is -Z), its normal is +Y
+/// the plane YZ standing upright when Y points up: seen from +X, -Z to the right, Y up
+pub const SIDE_YZ: Frame = Frame { o: [0.0; 3], u: [0.0, 0.0, -1.0], v: [0.0, 1.0, 0.0], n: [1.0, 0.0, 0.0] };
 pub const FLOOR_Y: Frame = Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, -1.0], n: [0.0, 1.0, 0.0] };
 
 impl Frame {
@@ -68,7 +70,7 @@ pub struct Part {
     pub flat: Option<Flat>,
 }
 
-fn area(o: &Outline) -> f64 {
+pub fn area(o: &Outline) -> f64 {
     match o {
         Outline::Circle(_, r) => std::f64::consts::PI * r * r,
         Outline::Path(p) => ((0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>() / 2.0).abs(),
@@ -353,6 +355,10 @@ pub struct Shape {
     /// Sheet: the open chain of lines of the sketch, when there is one
     pub profile: Option<Vec<[f64; 2]>>,
     pub sheet: Option<Sheet>,
+    /// Sheet with a closed outline: the sides that are bent up, and the distance their
+    /// ends keep from each other
+    pub flanges: Vec<crate::addons::sheet::flange::Ask>,
+    pub gap: f64,
 }
 
 // the body of a turned shape has its Z along the axis of the turn (the V of the sketch)
@@ -463,6 +469,20 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
             let mut order: Vec<usize> = (0..outlines.len()).collect();
             order.sort_by(|a, b| area(&outlines[*b]).total_cmp(&area(&outlines[*a])));
             let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&outlines[i])).collect();
+            if !s.flanges.is_empty() {
+                // sides bent up: the plate and every wall and rim as one folded body
+                let Outline::Path(base) = &outlines[order[0]] else {
+                    return Err(String::from("flanges need a plate with straight sides"));
+                };
+                if !holes.is_empty() {
+                    return Err(String::from("a plate with flanges cannot have inner outlines yet: cut holes afterwards"));
+                }
+                let flanges = crate::addons::sheet::flange::plan(base, sh.t, sh.r, s.gap, &s.flanges)?;
+                return kernel::folded(base, sh.t, &flanges).map_err(|e| match e {
+                    kernel::Refusal::SelfOverlap => String::from("refused: the flanges run into each other or into the plate (a larger gap, a smaller height or another angle helps)"),
+                    e => why(e),
+                });
+            }
             return kernel::prism(&convert(&outlines[order[0]]), &holes, sh.t).map_err(why);
         }
         How::Pull if s.screw[0] != 0.0 => {

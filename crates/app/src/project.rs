@@ -15,7 +15,7 @@
 // short, but it changes when rows are deleted, so files and scripts should use names.
 // every other command goes to the part that is being worked on (doc.rs)
 use crate::doc::{Doc, Print};
-use crate::model::{Frame, Part, FLOOR_Y, WORLD};
+use crate::model::{Frame, Part, FLOOR_Y, SIDE_YZ, WORLD};
 
 pub enum Kind {
     Assembly,
@@ -964,6 +964,39 @@ impl Project {
                 self.plane = self.nodes.len() - 1;
                 Ok(format!("new plane {name} {place}; new parts are sketched on it"))
             }
+            // lay xy | xz | yz ["<row>"]: the sketch (or the part with all that was made of
+            // its first sketch) is put onto that plane of the world, as if turned by 90
+            // degrees: its lines keep their numbers
+            Some("lay") => {
+                let (frame, word) = match (w.get(1).copied(), self.up) {
+                    (Some("xy"), _) => (WORLD, "Plane XY"),
+                    (Some("xz"), 'y') => (FLOOR_Y, "Plane XZ"),
+                    (Some("yz"), 'y') => (SIDE_YZ, "Plane YZ"),
+                    (Some("xz"), _) => (Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], n: [0.0, -1.0, 0.0] }, "Plane XZ"),
+                    (Some("yz"), _) => (Frame { o: [0.0; 3], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0], n: [1.0, 0.0, 0.0] }, "Plane YZ"),
+                    _ => return Err(String::from("lay needs xy, xz or yz")),
+                };
+                let row = match w.get(2) {
+                    Some(word) => self.owner(self.find(word)?),
+                    None if self.has_part() => self.part,
+                    None => return Err(String::from("there is no sketch to lay")),
+                };
+                if !matches!(self.nodes[row].kind, Kind::Part(_)) {
+                    return Err(format!("{} is not a sketch or a part", self.nodes[row].name));
+                }
+                // the row of that plane, or a new one
+                let plane = match self.nodes.iter().position(|n| matches!(&n.kind, Kind::Plane(f) if *f == frame)) {
+                    Some(i) => self.nodes[i].name.clone(),
+                    None => {
+                        let name = self.fresh(word);
+                        self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
+                        name
+                    }
+                };
+                let Kind::Part(d) = &mut self.nodes[row].kind else { return Err(String::from("not a part")) };
+                d.lay(frame, &plane)?;
+                Ok(format!("{} lies on {plane} now", self.nodes[row].name))
+            }
             // up y | up z: which axis points up. In a project nothing was done in yet the
             // floor plane and the first part are put on it; later it only changes what a
             // new floor plane and the export take as up.
@@ -974,18 +1007,7 @@ impl Project {
                     _ => return Err(String::from("up needs y or z")),
                 };
                 self.up = up;
-                let (floor, word) = self.floor();
-                let fresh = self.nodes.len() == 2 && self.log.is_empty() && matches!(self.nodes[0].kind, Kind::Plane(_)) && matches!(&self.nodes[1].kind, Kind::Part(d) if d.only_sketch() && d.islands().is_empty());
-                if fresh {
-                    self.nodes[0].kind = Kind::Plane(floor);
-                    self.nodes[0].name = word.to_string();
-                    let name = self.nodes[1].name.clone();
-                    let mut doc = Doc::new(&name, floor, word);
-                    (doc.default_height, doc.quality) = (self.height, self.quality);
-                    self.nodes[1].kind = Kind::Part(Box::new(doc));
-                    return Ok(format!("{} points up: the floor is {word}, the first part is sketched on it", up.to_ascii_uppercase()));
-                }
-                Ok(format!("{} points up for new floor planes and for the export; what is drawn stays where it is", up.to_ascii_uppercase()))
+                Ok(format!("{} points up: for the export and for the planes XZ and YZ of new sketches; what is drawn stays where it is", up.to_ascii_uppercase()))
             }
             Some("assembly") => {
                 let name = match given {
@@ -1144,6 +1166,9 @@ impl Project {
                     let shift = [mid[0] + reach + 10.0 - lo[0], mid[1] - size[1] / 2.0, mid[2]];
                     let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
                     self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![] });
+                    if matches!(&self.nodes[src].kind, Kind::Part(d) if d.has_flanges()) {
+                        return Ok(format!("{name}: the flat blank, {:.3} x {:.3} mm, {} corners in its outline, {} bend lines, {:.3} mm3", size[0], size[1], outline.len(), lines.len(), volume));
+                    }
                     return Ok(format!("{name}: the flat blank of the tray, {:.3} x {:.3} mm, {} corners in its outline, {:.3} mm3; the walls stand {gap} mm apart at the corners when folded; the corner cut-outs are curved where they cross a bend (drawn as short lines); helper lines: the middle of every bend", hi[0] - lo[0], hi[1] - lo[1], outline.len(), volume));
                 }
                 let Some(f) = flat else {

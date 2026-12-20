@@ -58,6 +58,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         "Remove the thread tag" => ("No thread", "take the thread tag off this cylinder or hole"),
         "Thread tag (metric, from the library)" => ("Thread", "mark this cylinder or hole as a metric thread (size from the library); the body stays smooth"),
         "Section and sketch through the axis" => ("Axis section", "a plane through the axis of this cylinder: section on, a new sketch on it"),
+        "Flange on a side" => ("Flange", "point at a side of this flat sheet and bend it up: angle, height and rim in a panel"),
         "Flat pattern (a new part beside it)" => ("Flat", "the flat pattern of this bent sheet as a new part beside it"),
         "Move" => ("Move", "arrows and balls to move and turn the selected rows; or type the way"),
         "Copy (a part of its own)" => ("Copy", "a copy that is a part of its own: later changes do not reach it"),
@@ -96,6 +97,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 ("File", "Save STEP", "save", 's', false, "write the selected part (or the active one) as a STEP file next to the program"),
                 ("File", "Save STL", "save", '$', false, "write the selected part (or the active one) as an STL file for printing, next to the program; threaded standard parts get their real thread (settings: stl.*)"),
                 ("Look", "Theme", "grid", '~', self.set.s("view.theme") == "light", "light or dark colors"),
+                ("Look", "Settings", "hex", '\u{e010}', false, "the settings window: switch materials, thicknesses, threads and fasteners on or off, add rows, change the settings of the program"),
             ],
             1 => vec![
                 ("Sketch", "New", "sketch", '+', false, "a new sketch: on a plane of the world, on the selected face, through the axis of the selected cylinder"),
@@ -135,7 +137,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             ],
             3 => vec![
                 ("Model", "Sheet", "rect", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
-                ("Sheet", "Flange", "angle", '\u{e004}', false, "bend one side of the flat sheet up: type side angle height [rim], for example 3 60 250 50; every side has its own angle and height, neighbours are cut to stand 0.2 mm apart"),
+                ("Sheet", "Flange", "angle", '\u{e004}', self.flange.is_some(), "bend one side of the flat sheet up: click a side of the plate, set angle, height and rim in the panel, Enter accepts; every side has its own angle and height, neighbours are cut to stand 0.2 mm apart"),
                 ("Sheet", "Flat", "sheet", '`', false, "the flat pattern of the selected bent sheet or tray as a new part beside it"),
                 ("Part", "Material", "grid", 'W', false, "the material of the selected parts from the list of library\\materials.lua"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
@@ -319,7 +321,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.27 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.28 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -567,7 +569,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         };
         c.text(left, top, &format!("active: {} ({what})  |  selected: {chosen}", self.doc().name), words);
         // the answer of the program; it ends before a panel that is open at the right
-        let room = self.size.0 as isize - left - if self.pull.is_some() { 270 } else { 8 };
+        let room = self.size.0 as isize - left - if self.pull.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
         let shown: String = self.note.chars().take((room.max(0) as usize) / CHAR_W).collect();
         c.text(left, top + 18, &shown, if self.note.starts_with('!') { self.col("warning") } else { words });
         let hint = match (sketch, self.tool, self.sel) {
@@ -998,6 +1000,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.pointing(&mut c);
         self.moving(&mut c);
         self.pulling(&mut c);
+        self.flange_paint(&mut c);
         self.fast_panel(&mut c);
         self.preview(&mut c);
         self.words(&mut c);
@@ -1006,6 +1009,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.tip(&mut c);
         self.menu(&mut c);
         self.popup(&mut c);
+        crate::settings_window::paint(self, &mut c);
         c
     }
 }

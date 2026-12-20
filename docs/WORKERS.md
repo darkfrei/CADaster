@@ -1,0 +1,45 @@
+# Notes for workers on this code base (read before a task; keep it short and true)
+
+Gathered from what earlier workers said had cost them time (2026-12-21).
+
+## Map
+- crates/kernel   the geometry kernel: clean room, no dependencies. One block = new files +
+                  PASSPORT-*.md + tests/<block>.rs. Specs: docs/spec-kernel-*.md.
+  - folded.rs (checked input `Tree`, frames `Geo`), folded_build.rs (the body),
+    folded_clear.rs (coarse convex pieces, self-contact), folded_flat.rs (blank),
+    folded_clash*.rs (near pairs). Parts are numbered: pieces first, then bends.
+- crates/sketch   the 2D solver.
+- crates/app/src  the window program:
+  - app.rs      input and state (mouse, keys, panels, popups, the script runner at the end)
+  - paint.rs    everything that is drawn (ribbon, tree, panels)
+  - doc.rs      one part: its sketches and the commands that change it
+  - project.rs  the tree of rows, project commands, the log (undo replays it)
+  - model.rs    bodies from shapes; library.rs, settings.rs, luaml.rs: the text files
+  - addons/     everything that is not core, one folder per add-on (sheet/ so far)
+  - settings_window.rs, library_edit.rs: the settings window and editing library files
+
+## Rules
+- Every change of the model is a TEXT COMMAND through `App::run` (logged; undo replays).
+- Previews: `Doc::preview*` + `cancel_preview`; nothing goes to the log before OK.
+- A new key or click hook goes at the top of `key()`, `press()`, `moved()`; a modal window
+  hooks press, release, moved, wheel, text, key, double and `typing_name()`.
+- Panels sit at `size.0 - 262`, `bar_h() + 10`. Buttons without a letter use key chars
+  from '\u{e001}' on. ASCII only (the font has no other letters). No panic on any input.
+- New code into NEW files where possible; `pub(crate)` on what an add-on needs.
+
+## Building and testing (the machine has 2 cores and is shared: everything is slow)
+- A release build takes 1 to 5 minutes: start `cargo build --release` in the background and
+  batch your edits. The full kernel suite takes about 8 minutes: run only your own test file
+  while iterating.
+- Headless: `cadaster --run "cmd; cmd"`. Words besides the model commands: size, move, click,
+  rclick, dclick, drag, mdrag, wheel, type, key (enter tab esc back, a character, or
+  `key u+e004` for a key by its number), shot f.ppm, stepall f.step, stl f, list,
+  `log` (every command of the project so far), `set key value`, `files` (use the settings
+  and library files beside the binary; without it a run uses built-in texts and writes
+  nothing).
+- In unit tests: `App::new(Settings::defaults())` + `script("size 1000 700; ...")`;
+  `project.recipe().len()` counts the log.
+- Judge of a STEP file: `python3 tools/check_step.py f.step | grep -a solids`.
+  Distances between pieces: tools/gaps.py (OpenCascade, module OCP).
+- Hand numbers in a spec can be wrong: check them against the geometry before building on
+  them, and say so in the report.

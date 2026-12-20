@@ -1,7 +1,77 @@
-CADaster 0.0.27   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.28   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.28 (settings window):
+  Settings  File tab > Settings opens a window over the drawing area. At the left the
+          pages, at the right the rows of the page, the wheel scrolls, Esc or Close
+          shuts it. Drag the title to move it, the corner at the bottom right to size it
+          (the place is kept: settings key windows.settings).
+          Pages Materials, Sheet thicknesses, Threads, Fasteners show the rows of the
+          four files in the folder library. The check box switches a row off or on: a
+          row that is off is not offered (the material lists of the Sheet tab and of
+          Part > Material, the sheet thicknesses, the standard parts; "bolt M8 30" says
+          that M8 is switched off in the settings) but stays in the file. A part that
+          already has a material that is off keeps it (color, mass).
+          In the file the row has the field  off = true  as its first field, for
+          example { off = true, name = "ABS", ... }; a row without it is on and
+          "off = false" is never written. So the file stays the one place of truth and a
+          hand edit works too. Only that one line of the file changes; the comment
+          header and the other rows stay as they were (also with Windows line ends).
+          "Add row" opens a form with one line per field (* = required): Tab or a click
+          goes to the next field, Enter adds, Esc cancels. A wrong value is refused with
+          a message and nothing is written; a row that the table has already (same name,
+          thickness, size, diameter and pitch) is refused too. The row is appended to the
+          table in the file, the library is read again and the row is usable at once.
+          A row that was added has a Remove button; the rows of the built-in tables are
+          only switched off.
+          Page Program: the settings of settings-modeling.lua and
+          settings-interface.lua, grouped by the part of the key before the first dot.
+          A click on a value, type, Enter writes it (numbers must be numbers, colors
+          #rrggbb), Esc cancels. window.*, gpu.* and mcp.* are taken at the next start.
+          Every change goes into its file at once. If the file cannot be written, the
+          note line says so ("! ...") and nothing changes in memory.
+  Test run  In a script run (cadaster --run "...") the built-in values are used and no
+          file is read. The new script word  files  makes the run read and write the
+          settings and library files beside the program (copy the program into an empty
+          folder first). Without it the settings window works on the built-in texts in
+          memory and writes nothing.
+  Source  settings_window.rs (the window and its picture), library_edit.rs (changing a
+          library file as text), a few lines in library.rs (the field off) and settings.rs.
+
+New in 0.0.28 (flange panel):
+  Flange panel  Sheet tab > Flange (or right click a flat sheet > Flange on a
+          side) switches on "pick a side". Point at the plate of the active
+          flat sheet: the side under the mouse is drawn thick (its upper and
+          lower edge, and for a side that is bent already its wall) with the
+          words "side N: click to bend it". A click takes the side and opens a
+          panel at the right: Angle deg, the switch Height / Length, the size,
+          Rim mm (0 = no rim), Gap mm, each with - and + and typing (click a
+          row, type digits; Tab goes to the next row), and the buttons
+          OK (Enter), Cancel (Esc) and Remove flange. A side that is bent
+          starts with its own numbers, else the settings
+          sheet.flange_angle_deg (90), sheet.flange_height_mm (50) and
+          sheet.flange_rim_mm (0) are used.
+          While the panel is open the body shows the flange as it will be
+          (a preview: nothing is written down). A refusal of the kernel is
+          said in the note line ("! ...") and the panel stays open with the
+          last body that was good.
+          Enter, or the middle button pressed and let go on one spot, accepts:
+          ONE command is written, for example
+              flange 3 60 height 250 rim 50
+          (with "gap 0.5" at its end when the gap was changed). Remove flange
+          writes "flange N off". After OK the picking stays on: click the next
+          side. Esc closes the panel (nothing is written), Esc once more ends
+          the picking; another tool or command ends it too.
+          The side lines come from the outline of the first sketch, put where
+          the part stands (a plate on any plane, a part moved or turned in an
+          assembly, a copy as instance), not from the triangles of the body.
+          The wall that is drawn is the wall as if it stood alone: the oblique
+          cuts at corners with flanged neighbours are not drawn.
+          The command flange takes "gap <mm>" at its end now (as flange gap).
+          The typed prompt (Flange asks for "side angle height [rim]") is
+          still in the program but the button does not reach it any more.
 
 New in 0.0.27: flanges on single sides of a sheet, sketch planes
   Flange  Sheet tab > Flange, then type: side angle height [rim] and Enter.

@@ -1,0 +1,833 @@
+// the settings window: a window over the drawing area with a list of pages at its left and
+// the rows of the chosen page at its right. The pages: the four library files (materials,
+// sheet thicknesses, threads, fasteners: a check box switches a row on or off, "Add row"
+// opens a form for a new one) and the program settings (a click on a value lets you type a
+// new one). Every change is written to its file at once and takes effect at once.
+// The writing of the library files is in library_edit.rs; the picture is drawn by our own
+// canvas, ascii only, like the popup lists of app.rs.
+use crate::app::App;
+use crate::library::Library;
+use crate::library_edit::{self as edit, Kind};
+use crate::settings::Settings;
+use crate::view::{Canvas, CHAR_W};
+
+/// the pages: the four library files, then the program settings
+const PAGES: usize = 5;
+const PROGRAM: usize = 4;
+
+#[derive(Clone, PartialEq)]
+enum Id {
+    None,
+    /// the number of the row in its table
+    Row(usize),
+    Key(String),
+}
+
+/// one line of the page
+#[derive(Clone)]
+struct Line {
+    text: String,
+    /// a heading of a group
+    head: bool,
+    /// the check box: Some(true) = the row is on
+    check: Option<bool>,
+    id: Id,
+    /// a row the person added: it has a Remove button
+    removable: bool,
+    /// the color of a color setting
+    swatch: Option<u32>,
+}
+
+/// the form for a new row
+struct Form {
+    kind: Kind,
+    values: Vec<String>,
+    focus: usize,
+    top: usize,
+}
+
+#[derive(Default)]
+pub struct SWin {
+    pub open: bool,
+    /// the files beside the program are read and written; without it (a run of the script
+    /// runner) the library texts live in memory and nothing is written
+    pub files: bool,
+    memory: Vec<(String, String)>,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    /// 1: the window is dragged, 2: its size
+    drag: u8,
+    page: usize,
+    top: usize,
+    msg: String,
+    lines: Vec<Line>,
+    /// the setting that is being typed: its key and the text so far
+    edit: Option<(String, String)>,
+    form: Option<Form>,
+}
+
+impl SWin {
+    /// the text goes to the window (and not to a name of the tree)
+    pub fn typing(&self) -> bool {
+        self.open
+    }
+}
+
+struct Geo {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    pane: f64,
+    row: f64,
+    /// the top of the toolbar line, of the rows
+    tool_y: f64,
+    area_y: f64,
+    rows: usize,
+}
+
+const TITLE: f64 = 22.0;
+
+fn geo(app: &App, s: &SWin) -> Geo {
+    let (sw, sh) = (app.size.0 as f64, app.size.1 as f64);
+    let (w, h) = (s.w.clamp(480.0, (sw - 8.0).max(480.0)), s.h.clamp(260.0, (sh - 8.0).max(260.0)));
+    let x = s.x.clamp(0.0, (sw - w).max(0.0));
+    let y = s.y.clamp(app.bar_h().min(sh * 0.5) + 2.0, (sh - h).max(app.bar_h() + 2.0));
+    let row = app.row_h();
+    let tool_y = y + TITLE + 4.0;
+    let area_y = tool_y + row * 2.0 + 6.0;
+    let rows = (((y + h - 22.0 - area_y) / row).floor().max(1.0)) as usize;
+    Geo { x, y, w, h, pane: 170.0, row, tool_y, area_y, rows }
+}
+
+fn page_name(page: usize) -> &'static str {
+    match Kind::ALL.get(page) {
+        Some(k) => k.label(),
+        None => "Program",
+    }
+}
+
+fn dir_of(app: &App) -> std::path::PathBuf {
+    app.folder()
+}
+
+fn sheet_file(app: &App) -> String {
+    app.set.s("sheet.library_file").to_string()
+}
+
+// the text of a library file: from the disk, or from memory in a run without files
+fn read_text(app: &App, kind: Kind) -> Result<String, String> {
+    let name = kind.file(&sheet_file(app));
+    if !app.swin.files {
+        let held = app.swin.memory.iter().find(|m| m.0 == name).map(|m| m.1.clone());
+        return Ok(held.unwrap_or_else(|| kind.builtin().to_string()));
+    }
+    let path = dir_of(app).join("library").join(&name);
+    match std::fs::read_to_string(&path) {
+        Ok(t) => Ok(t),
+        // not written yet: the program writes the built-in text
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(kind.builtin().to_string()),
+        Err(e) => Err(format!("{name} cannot be read: {e}")),
+    }
+}
+
+// writes a library file; when that fails nothing has changed
+fn write_text(app: &mut App, kind: Kind, text: &str) -> Result<(), String> {
+    let name = kind.file(&sheet_file(app));
+    if !app.swin.files {
+        app.swin.memory.retain(|m| m.0 != name);
+        app.swin.memory.push((name, text.to_string()));
+        return Ok(());
+    }
+    let folder = dir_of(app).join("library");
+    std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(folder.join(&name), text)).map_err(|e| format!("library/{name} could not be written: {e}"))
+}
+
+// the program takes the library again, so that a change is usable at once
+fn reload(app: &mut App) {
+    let lib = if app.swin.files {
+        Library::load(&dir_of(app), &sheet_file(app))
+    } else {
+        let t = |k: Kind| read_text(app, k).unwrap_or_else(|_| k.builtin().to_string());
+        Library::from_texts(&t(Kind::Sheet), &t(Kind::Threads), &t(Kind::Materials), &t(Kind::Fasteners))
+    };
+    app.lib = lib;
+    // the panel of standard parts points into the list of fasteners
+    if let Some((row, len)) = app.fast {
+        match app.lib.fasteners.len() {
+            0 => app.fast = None,
+            n => app.fast = Some((row.min(n - 1), len)),
+        }
+    }
+}
+
+fn show(n: f64) -> String {
+    format!("{n}")
+}
+
+fn clip(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+// the lines of the open page
+fn refresh(app: &mut App) {
+    let page = app.swin.page;
+    let lines = match Kind::ALL.get(page) {
+        Some(kind) => library_lines(app, *kind),
+        None => program_lines(app),
+    };
+    let most = lines.len().saturating_sub(1);
+    app.swin.lines = lines;
+    app.swin.top = app.swin.top.min(most);
+}
+
+fn library_lines(app: &App, kind: Kind) -> Vec<Line> {
+    let name = kind.file(&sheet_file(app));
+    let one = |text: String| vec![Line { text, head: false, check: None, id: Id::None, removable: false, swatch: None }];
+    let text = match read_text(app, kind) {
+        Ok(t) => t,
+        Err(e) => return one(format!("! {e}")),
+    };
+    let rows = match edit::rows(kind, &text) {
+        Ok(r) => r,
+        Err(e) => return one(format!("! library/{name}: {e}")),
+    };
+    rows.iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let n = |k: &str| r.row.num(k).map_or(String::from("-"), show);
+            let t = |k: &str| r.row.text(k).unwrap_or("-").to_string();
+            let body = match kind {
+                Kind::Materials => {
+                    let th = r.row.table("thicknesses").map_or(0, |t| t.list.len());
+                    format!("{:<26} {:>6} {:>8} {:<8} {} thicknesses", clip(&t("name"), 26), n("density"), n("elasticity"), t("color"), th)
+                }
+                Kind::Sheet => {
+                    let k = r.row.num("k_factor").map_or(t("k_factor"), show);
+                    format!("t {:>6}  radius {:>6}  K {:<6}  die {:>4}  flange {:>4}", n("thickness"), n("inside_radius"), k, n("v_die"), n("smallest_flange"))
+                }
+                Kind::Threads => format!("M{:<8} pitch {}", n("diameter"), n("pitch")),
+                Kind::Fasteners => format!(
+                    "M{:<5} flats {:>5}  head {:>5}  nut {:>5}  washer {}/{}x{}  hole {}",
+                    n("size"), n("across_flats"), n("head_height"), n("nut_height"), n("washer_inside"), n("washer_outside"), n("washer_thickness"), n("hole")
+                ),
+            };
+            Line { text: body, head: false, check: Some(!r.off), id: Id::Row(i), removable: r.added, swatch: None }
+        })
+        .collect()
+}
+
+fn group_of(key: &str) -> &str {
+    key.split('.').next().unwrap_or(key)
+}
+
+fn program_lines(app: &App) -> Vec<Line> {
+    let mut out = vec![];
+    let mut groups: Vec<&str> = vec![];
+    for (k, _, _) in Settings::all() {
+        // the program writes the places of its windows itself
+        if !k.starts_with("windows.") && !groups.contains(&group_of(k)) {
+            groups.push(group_of(k));
+        }
+    }
+    for g in groups {
+        let file = Settings::all().find(|d| group_of(d.0) == g).map_or(0, |d| crate::settings::file_index(d.0));
+        out.push(Line { text: format!("{g}   ({})", crate::settings::FILES[file]), head: true, check: None, id: Id::None, removable: false, swatch: None });
+        for (k, _, about) in Settings::all().filter(|d| group_of(d.0) == g && !d.0.starts_with("windows.")) {
+            let name = k.split_once('.').map_or(k, |p| p.1);
+            let editing = app.swin.edit.as_ref().filter(|e| e.0 == k);
+            let value = match editing {
+                Some((_, typed)) => format!("{typed}_"),
+                None => app.set.s(k).to_string(),
+            };
+            let swatch = k.starts_with("colors.").then(|| app.set.color(k));
+            out.push(Line { text: format!("{:<30} {:<14} {}", clip(name, 30), clip(&value, 14), about), head: false, check: None, id: Id::Key(k.to_string()), removable: false, swatch });
+        }
+    }
+    out
+}
+
+// what may be typed for a setting; the text that is written, or why not
+fn check_value(key: &str, default: &str, typed: &str) -> Result<String, String> {
+    let v = typed.trim();
+    if default.parse::<f64>().is_ok() {
+        let x = v.replace(',', ".");
+        return match x.parse::<f64>() {
+            Ok(n) if n.is_finite() => Ok(x),
+            _ => Err(format!("{key}: \"{v}\" is not a number")),
+        };
+    }
+    let one_of = |list: &[&str]| match list.contains(&v) {
+        true => Ok(v.to_string()),
+        false => Err(format!("{key}: one of {}", list.join(", "))),
+    };
+    match key {
+        k if k.starts_with("colors.") => {
+            let h = v.trim_start_matches('#');
+            match h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()) {
+                true => Ok(format!("#{}", h.to_ascii_lowercase())),
+                false => Err(format!("{key}: a color looks like #a0b0c0")),
+            }
+        }
+        "view.theme" => one_of(&["dark", "light"]),
+        "model.up_axis" => one_of(&["y", "z"]),
+        "export.up_axis" => one_of(&["same", "y", "z"]),
+        "mouse.rotate" | "mouse.pan" => one_of(&["left", "middle", "right"]),
+        "mouse.no_snap_while_held" => one_of(&["ctrl", "alt", "shift"]),
+        "sheet.library_file" => match !v.is_empty() && v.ends_with(".lua") && !v.contains(['/', '\\', ':']) {
+            true => Ok(v.to_string()),
+            false => Err(format!("{key}: a file name ending in .lua, from the folder library")),
+        },
+        k if k.starts_with("keys.") => match !v.is_empty() && v.len() <= 8 && v.chars().all(|c| c.is_ascii_alphanumeric()) {
+            true => Ok(v.to_string()),
+            false => Err(format!("{key}: a letter or a key name such as F5, Tab, Home")),
+        },
+        _ => match v.is_empty() || !v.chars().all(|c| (' '..='~').contains(&c)) || v.contains('"') {
+            true => Err(format!("{key}: plain ASCII text without quotes")),
+            false => Ok(v.to_string()),
+        },
+    }
+}
+
+pub fn open(app: &mut App) {
+    let size = app.size;
+    let kept: Vec<f64> = app.set.s("windows.settings").split_whitespace().filter_map(|v| v.parse().ok()).collect();
+    let (x, y) = (app.tree_w() + 16.0, app.bar_h() + 44.0);
+    let s = &mut app.swin;
+    (s.x, s.y, s.w, s.h) = match kept[..] {
+        [x, y, w, h] => (x, y, w, h),
+        _ => (x, y, (size.0 as f64 - x - 16.0).min(960.0), size.1 as f64 - y - 16.0),
+    };
+    s.open = true;
+    s.drag = 0;
+    s.top = 0;
+    s.edit = None;
+    s.form = None;
+    s.msg = String::from("a check box switches a row on or off; the change is written to its file at once");
+    refresh(app);
+}
+
+fn close(app: &mut App) {
+    app.swin.open = false;
+    app.swin.edit = None;
+    app.swin.form = None;
+    app.note = String::new();
+}
+
+// the place and size of the window are kept for the next time
+fn keep_place(app: &mut App) {
+    let g = geo(app, &app.swin);
+    let value = format!("{} {} {} {}", g.x.round(), g.y.round(), g.w.round(), g.h.round());
+    let dir = dir_of(app);
+    let res = match app.swin.files {
+        true => app.set.put_checked(&dir, "windows.settings", &value),
+        false => Ok(app.set.put_quiet("windows.settings", &value)),
+    };
+    if let Err(e) = res {
+        say(app, format!("! {e}"));
+    }
+}
+
+fn say(app: &mut App, msg: String) {
+    app.note = msg.clone();
+    app.swin.msg = msg;
+}
+
+fn switch(app: &mut App, kind: Kind, index: usize) {
+    let result = (|| {
+        let text = read_text(app, kind)?;
+        let rows = edit::rows(kind, &text)?;
+        let now_off = rows.get(index).ok_or("no such row")?.off;
+        let new = edit::set_off(kind, &text, index, !now_off)?;
+        write_text(app, kind, &new)?;
+        Ok::<bool, String>(!now_off)
+    })();
+    match result {
+        Ok(off) => {
+            reload(app);
+            refresh(app);
+            let what = if off { "switched off (not offered any more)" } else { "switched on" };
+            let note = match app.lib.problem.clone() {
+                Some(p) => format!("! {p}"),
+                None => format!("{} row {}: {what}; written to library/{}", kind.label(), index + 1, kind.file(&sheet_file(app))),
+            };
+            say(app, note);
+        }
+        Err(e) => say(app, format!("! {e}")),
+    }
+}
+
+fn remove(app: &mut App, kind: Kind, index: usize) {
+    let result = (|| {
+        let text = read_text(app, kind)?;
+        let rows = edit::rows(kind, &text)?;
+        if !rows.get(index).ok_or("no such row")?.added {
+            return Err(String::from("a row of the built-in table is only switched off, not removed"));
+        }
+        let new = edit::remove_row(kind, &text, index)?;
+        write_text(app, kind, &new)
+    })();
+    match result {
+        Ok(()) => {
+            reload(app);
+            refresh(app);
+            say(app, format!("row removed from library/{}", kind.file(&sheet_file(app))));
+        }
+        Err(e) => say(app, format!("! {e}")),
+    }
+}
+
+fn submit_form(app: &mut App) {
+    let Some(form) = app.swin.form.take() else { return };
+    let result = (|| {
+        let text = read_text(app, form.kind)?;
+        let body = edit::build_row(form.kind, &form.values, &text)?;
+        let new = edit::add_row(form.kind, &text, &body)?;
+        edit::check_added(form.kind, &text, &new)?;
+        write_text(app, form.kind, &new)
+    })();
+    match result {
+        Ok(()) => {
+            reload(app);
+            let n = edit::rows(form.kind, &read_text(app, form.kind).unwrap_or_default()).map_or(0, |r| r.len());
+            refresh(app);
+            // the new row is the last one: show it
+            let rows = app.swin.lines.len();
+            app.swin.top = rows.saturating_sub(geo(app, &app.swin).rows);
+            say(app, format!("row added to library/{}: it is row {n}, usable at once", form.kind.file(&sheet_file(app))));
+        }
+        Err(e) => {
+            // a missing required value: the cursor goes there
+            let missing = e.strip_suffix(" is required").and_then(|n| form.kind.fields().iter().position(|f| f.name == n));
+            say(app, format!("! {e}"));
+            app.swin.form = Some(form);
+            if let Some(at) = missing {
+                form_focus(app, at);
+            }
+        }
+    }
+}
+
+fn commit_edit(app: &mut App) {
+    let Some((key, typed)) = app.swin.edit.take() else { return };
+    let default = Settings::all().find(|d| d.0 == key).map_or("", |d| d.1);
+    let value = match check_value(&key, default, &typed) {
+        Ok(v) => v,
+        Err(e) => {
+            // the person may correct it
+            app.swin.edit = Some((key, typed));
+            refresh(app);
+            return say(app, format!("! {e}"));
+        }
+    };
+    let dir = dir_of(app);
+    let res = match app.swin.files {
+        true => app.set.put_checked(&dir, &key, &value),
+        false => Ok(app.set.put_quiet(&key, &value)),
+    };
+    match res {
+        Ok(()) => {
+            // a few values are copied into the project when the program starts
+            if key.starts_with("detail.") {
+                app.project.detail = crate::doc::Detail { holes: app.set.n("detail.holes") != 0.0, sinks: app.set.n("detail.countersinks") != 0.0, chamfer: app.set.n("detail.hole_chamfer_mm").max(0.0) };
+            }
+            if key.starts_with("model.chord") {
+                app.project.quality = [app.set.n("model.chord_part_of_size"), app.set.n("model.chord_min_mm")];
+            }
+            let late = ["window.", "gpu.", "mcp."].iter().any(|p| key.starts_with(p)) || ["model.default_height_mm", "model.up_axis", "sketch.show_grid", "sketch.snap"].contains(&key.as_str());
+            say(app, format!("{key} = {value} written{}", if late { " (taken at the next start)" } else { "; in effect now" }));
+        }
+        Err(e) => say(app, format!("! {e}")),
+    }
+    refresh(app);
+}
+
+fn new_form(app: &mut App, kind: Kind) {
+    app.swin.edit = None;
+    app.swin.form = Some(Form { kind, values: vec![String::new(); kind.fields().len()], focus: 0, top: 0 });
+    say(app, format!("new row of {}: type the values (* = required), Tab goes on, Enter adds, Esc cancels", kind.label()));
+}
+
+// the lines of the form that fit, and the focused field in view
+fn form_rows(app: &App) -> usize {
+    geo(app, &app.swin).rows.saturating_sub(1).max(1)
+}
+
+fn form_focus(app: &mut App, to: usize) {
+    let most = form_rows(app);
+    if let Some(f) = &mut app.swin.form {
+        f.focus = to.min(f.values.len() - 1);
+        if f.focus < f.top {
+            f.top = f.focus;
+        } else if f.focus >= f.top + most {
+            f.top = f.focus + 1 - most;
+        }
+    }
+}
+
+/// a key: Enter '\n', Esc '\x1b', Backspace '\x08', Tab '\t', anything else is a letter
+pub fn key(app: &mut App, c: char) {
+    if let Some((key, mut typed)) = app.swin.edit.clone() {
+        match c {
+            '\n' => commit_edit(app),
+            '\x1b' => {
+                app.swin.edit = None;
+                refresh(app);
+                say(app, String::from("cancelled"));
+            }
+            _ => {
+                match c {
+                    '\x08' => {
+                        typed.pop();
+                    }
+                    c if (' '..='~').contains(&c) && typed.len() < 40 => typed.push(c),
+                    _ => {}
+                }
+                app.swin.edit = Some((key, typed));
+                refresh(app);
+            }
+        }
+        return;
+    }
+    if app.swin.form.is_some() {
+        match c {
+            '\n' => submit_form(app),
+            '\x1b' => {
+                app.swin.form = None;
+                say(app, String::from("cancelled"));
+            }
+            '\t' => {
+                let (f, n) = app.swin.form.as_ref().map_or((0, 1), |f| (f.focus, f.values.len()));
+                form_focus(app, (f + 1) % n);
+            }
+            _ => {
+                if let Some(f) = &mut app.swin.form {
+                    let at = f.focus;
+                    match c {
+                        '\x08' => {
+                            f.values[at].pop();
+                        }
+                        c if (' '..='~').contains(&c) && f.values[at].len() < 60 => f.values[at].push(c),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        return;
+    }
+    if c == '\x1b' {
+        close(app);
+    }
+}
+
+/// typed letters (Tab moves to the next field of a form)
+pub fn text(app: &mut App, s: &str) {
+    for c in s.chars() {
+        match c {
+            '\t' | '\n' | '\x08' | '\x1b' => key(app, c),
+            c if (' '..='~').contains(&c) => key(app, c),
+            _ => {}
+        }
+    }
+}
+
+pub fn wheel(app: &mut App, notches: f64) {
+    let g = geo(app, &app.swin);
+    if let Some(f) = &mut app.swin.form {
+        let most = f.values.len().saturating_sub(g.rows.saturating_sub(1).max(1));
+        f.top = (f.top as f64 - notches * 3.0).clamp(0.0, most as f64) as usize;
+        return;
+    }
+    let most = app.swin.lines.len().saturating_sub(g.rows);
+    app.swin.top = (app.swin.top as f64 - notches * 3.0).clamp(0.0, most as f64) as usize;
+}
+
+pub fn moved(app: &mut App, sx: f64, sy: f64) {
+    let (dx, dy) = (sx - app.mouse.0, sy - app.mouse.1);
+    app.mouse = (sx, sy);
+    let size = app.size;
+    let g = geo(app, &app.swin);
+    match app.swin.drag {
+        1 => {
+            app.swin.x = g.x + dx;
+            app.swin.y = g.y + dy;
+        }
+        2 => {
+            app.swin.w = (sx - g.x).clamp(480.0, size.0 as f64 - g.x);
+            app.swin.h = (sy - g.y).clamp(260.0, size.1 as f64 - g.y);
+        }
+        _ => {}
+    }
+}
+
+pub fn release(app: &mut App, _button: &str) {
+    if app.swin.drag != 0 {
+        // the place that is shown now is kept, not the one before the drag
+        let g = geo(app, &app.swin);
+        (app.swin.x, app.swin.y, app.swin.w, app.swin.h) = (g.x, g.y, g.w, g.h);
+        app.swin.drag = 0;
+        keep_place(app);
+    }
+}
+
+fn inside(x: f64, y: f64, rect: (f64, f64, f64, f64)) -> bool {
+    x >= rect.0 && x < rect.0 + rect.2 && y >= rect.1 && y < rect.1 + rect.3
+}
+
+// where the buttons stand
+fn close_button(g: &Geo) -> (f64, f64, f64, f64) {
+    (g.x + g.w - 74.0, g.y + 2.0, 70.0, TITLE - 4.0)
+}
+
+fn add_button(g: &Geo) -> (f64, f64, f64, f64) {
+    (g.x + g.pane + 8.0, g.tool_y, 88.0, g.row)
+}
+
+fn form_buttons(g: &Geo) -> [(f64, f64, f64, f64); 2] {
+    [(g.x + g.pane + 8.0, g.tool_y, 56.0, g.row), (g.x + g.pane + 72.0, g.tool_y, 80.0, g.row)]
+}
+
+fn remove_button(g: &Geo, y: f64) -> (f64, f64, f64, f64) {
+    (g.x + g.w - 86.0, y, 80.0, g.row)
+}
+
+pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
+    app.mouse = (sx, sy);
+    if button != "left" {
+        return;
+    }
+    let g = geo(app, &app.swin);
+    if !inside(sx, sy, (g.x, g.y, g.w, g.h)) {
+        return;
+    }
+    if inside(sx, sy, (g.x + g.w - 14.0, g.y + g.h - 14.0, 14.0, 14.0)) {
+        app.swin.drag = 2;
+        return;
+    }
+    if inside(sx, sy, close_button(&g)) {
+        return close(app);
+    }
+    if sy < g.y + TITLE {
+        app.swin.drag = 1;
+        return;
+    }
+    // the pages
+    if sx < g.x + g.pane {
+        let n = ((sy - (g.y + TITLE + 8.0)) / (g.row + 6.0)).floor();
+        if n >= 0.0 && (n as usize) < PAGES && n as usize != app.swin.page {
+            app.swin.page = n as usize;
+            app.swin.top = 0;
+            app.swin.edit = None;
+            app.swin.form = None;
+            refresh(app);
+            app.note = String::new();
+            app.swin.msg = String::new();
+        }
+        return;
+    }
+    // the form
+    if let Some(form) = &app.swin.form {
+        let [ok, cancel] = form_buttons(&g);
+        if inside(sx, sy, ok) {
+            return submit_form(app);
+        }
+        if inside(sx, sy, cancel) {
+            app.swin.form = None;
+            return say(app, String::from("cancelled"));
+        }
+        let n = ((sy - g.area_y) / g.row).floor();
+        if n >= 0.0 && (n as usize) < form_rows(app) && form.top + (n as usize) < form.values.len() {
+            let at = form.top + n as usize;
+            form_focus(app, at);
+        }
+        return;
+    }
+    if app.swin.page < PROGRAM && inside(sx, sy, add_button(&g)) {
+        // a file that cannot be read gets no new rows from here
+        if let Some(l) = app.swin.lines.first().filter(|l| l.id == Id::None && l.text.starts_with('!')) {
+            let why = l.text.clone();
+            return say(app, why);
+        }
+        return new_form(app, Kind::ALL[app.swin.page]);
+    }
+    // the rows
+    let n = ((sy - g.area_y) / g.row).floor();
+    if n < 0.0 || n as usize >= g.rows {
+        return;
+    }
+    let Some(line) = app.swin.lines.get(app.swin.top + n as usize).cloned() else { return };
+    let row_y = g.area_y + n * g.row;
+    match (&line.id, app.swin.page) {
+        (Id::Row(i), p) if p < PROGRAM => {
+            if line.removable && inside(sx, sy, remove_button(&g, row_y)) {
+                remove(app, Kind::ALL[p], *i);
+            } else {
+                switch(app, Kind::ALL[p], *i);
+            }
+        }
+        (Id::Key(k), _) => {
+            let value = app.set.s(k).to_string();
+            app.swin.edit = Some((k.clone(), value));
+            refresh(app);
+            say(app, format!("{k}: type the new value, Enter writes it, Esc cancels"));
+        }
+        _ => {}
+    }
+}
+
+/// the window is drawn over everything
+pub fn paint(app: &App, c: &mut Canvas) {
+    let s = &app.swin;
+    if !s.open {
+        return;
+    }
+    let g = geo(app, s);
+    let col = |n: &str| app.set.color(&format!("colors.{n}"));
+    let (text, dim, hidden, panel, strip, button, hi, warn) = (col("text"), col("text_dim"), col("text_hidden"), col("panel"), col("tab_strip"), col("button"), col("highlight"), col("warning"));
+    let room = |w: f64| ((w.max(0.0)) as usize) / CHAR_W;
+    let (mx, my) = app.mouse;
+    // the frame, the title, the pages
+    c.rect(g.x - 1.0, g.y - 1.0, g.w + 2.0, g.h + 2.0, hi);
+    c.rect(g.x, g.y, g.w, g.h, panel);
+    c.rect(g.x, g.y, g.w, TITLE, strip);
+    c.letters(g.x as isize + 10, g.y as isize + 3, "Settings", text);
+    c.letters(g.x as isize + 100, g.y as isize + 3, "(drag the title to move, the corner to size, Esc closes)", dim);
+    let cb = close_button(&g);
+    c.rect(cb.0, cb.1, cb.2, cb.3, if inside(mx, my, cb) { hi } else { button });
+    c.letters(cb.0 as isize + 8, cb.1 as isize + 1, "Close", text);
+    c.rect(g.x, g.y + TITLE, g.pane, g.h - TITLE, strip);
+    for p in 0..PAGES {
+        let y = g.y + TITLE + 8.0 + p as f64 * (g.row + 6.0);
+        if p == s.page {
+            c.rect(g.x + 4.0, y - 2.0, g.pane - 8.0, g.row + 4.0, hi);
+        } else if inside(mx, my, (g.x + 4.0, y - 2.0, g.pane - 8.0, g.row + 4.0)) {
+            c.rect(g.x + 4.0, y - 2.0, g.pane - 8.0, g.row + 4.0, button);
+        }
+        c.letters(g.x as isize + 10, y as isize + 2, &clip(page_name(p), room(g.pane - 16.0)), text);
+    }
+    let rx = g.x + g.pane + 8.0;
+    let width = room(g.x + g.w - rx - 8.0);
+    // the message line
+    if !s.msg.is_empty() {
+        c.letters(rx as isize, (g.y + g.h - 18.0) as isize, &clip(&s.msg, width), if s.msg.starts_with('!') { warn } else { dim });
+    }
+    // the grip
+    c.rect(g.x + g.w - 14.0, g.y + g.h - 14.0, 14.0, 14.0, hi);
+    // the form
+    if let Some(f) = &s.form {
+        let [ok, cancel] = form_buttons(&g);
+        for (r, label) in [(ok, "Add"), (cancel, "Cancel")] {
+            c.rect(r.0, r.1, r.2, r.3, if inside(mx, my, r) { hi } else { button });
+            c.letters(r.0 as isize + 8, r.1 as isize + 2, label, text);
+        }
+        c.letters(rx as isize + 170, g.tool_y as isize + 2, &clip(&format!("new row of {}   (* = required)", f.kind.label()), room(g.x + g.w - rx - 178.0)), text);
+        let box_x = rx + 28.0 * CHAR_W as f64;
+        let box_w = (36 * CHAR_W) as f64;
+        for n in 0..form_rows(app) {
+            let Some(fld) = f.kind.fields().get(f.top + n) else { break };
+            let y = g.area_y + n as f64 * g.row;
+            let at = f.top + n;
+            let label = format!("{}{}", fld.name, if fld.required { " *" } else { "" });
+            c.letters(rx as isize, y as isize + 2, &clip(&label, 27), if fld.required { text } else { dim });
+            c.rect(box_x - 2.0, y, box_w + 4.0, g.row - 2.0, if at == f.focus { hi } else { button });
+            c.rect(box_x, y + 1.0, box_w, g.row - 4.0, app.set.color("colors.text_box"));
+            let shown = if at == f.focus { format!("{}_", f.values[at]) } else { f.values[at].clone() };
+            let tail = shown.len().saturating_sub(box_w as usize / CHAR_W - 1);
+            c.letters(box_x as isize + 2, y as isize + 2, &shown[tail..], text);
+            let hint_x = box_x + box_w + 10.0;
+            c.letters(hint_x as isize, y as isize + 2, &clip(fld.hint, room(g.x + g.w - hint_x - 8.0)), hidden);
+        }
+        if f.values.len() > form_rows(app) {
+            c.letters((g.x + g.w - 160.0) as isize, g.tool_y as isize + 2, &format!("{}-{} of {}", f.top + 1, (f.top + form_rows(app)).min(f.values.len()), f.values.len()), dim);
+        }
+        return;
+    }
+    // the toolbar and the heading of the columns
+    let (head, info) = match Kind::ALL.get(s.page) {
+        Some(k) => {
+            let b = add_button(&g);
+            c.rect(b.0, b.1, b.2, b.3, if inside(mx, my, b) { hi } else { button });
+            c.letters(b.0 as isize + 8, b.1 as isize + 2, "Add row", text);
+            let (on, off) = (s.lines.iter().filter(|l| l.check == Some(true)).count(), s.lines.iter().filter(|l| l.check == Some(false)).count());
+            let head = match k {
+                Kind::Materials => format!("   {:<26} {:>6} {:>8} {:<8} {}", "name", "g/cm3", "MPa", "color", "sheet thicknesses"),
+                Kind::Sheet => String::from("   thickness and bending numbers (mm); K and die in mm too"),
+                Kind::Threads => String::from("   metric thread: nominal diameter and pitch (mm)"),
+                Kind::Fasteners => String::from("   size and the numbers of its parts (mm)"),
+            };
+            (head, format!("{on} on, {off} off   (library/{})", k.file(&sheet_file(app))))
+        }
+        None => (format!("   {:<30} {:<14} {}", "setting", "value", "what it does"), String::from("click a value, type, Enter writes it, Esc cancels")),
+    };
+    let info_x = if s.page < PROGRAM { rx + 112.0 } else { rx };
+    c.letters(info_x as isize, g.tool_y as isize + 2, &clip(&info, room(g.x + g.w - info_x - 8.0)), dim);
+    c.letters(rx as isize, (g.tool_y + g.row + 4.0) as isize, &clip(&head, width), hidden);
+    // the rows
+    for n in 0..g.rows {
+        let Some(l) = s.lines.get(s.top + n) else { break };
+        let y = g.area_y + n as f64 * g.row;
+        if l.head {
+            c.rect(rx - 2.0, y, g.x + g.w - rx - 4.0, g.row - 2.0, strip);
+            c.letters(rx as isize + 2, y as isize + 2, &clip(&l.text, width), col("active_mark"));
+            continue;
+        }
+        if inside(mx, my, (rx, y, g.x + g.w - rx - 8.0, g.row)) && s.drag == 0 && l.id != Id::None {
+            c.rect(rx - 2.0, y, g.x + g.w - rx - 4.0, g.row - 2.0, button);
+        }
+        let editing = matches!((&l.id, &s.edit), (Id::Key(k), Some(e)) if *k == e.0);
+        if editing {
+            c.rect(rx - 2.0, y, g.x + g.w - rx - 4.0, g.row - 2.0, hi);
+        }
+        let mut x = rx;
+        if let Some(on) = l.check {
+            c.rect(x, y + 2.0, 14.0, 14.0, dim);
+            c.rect(x + 1.0, y + 3.0, 12.0, 12.0, app.set.color("colors.text_box"));
+            if on {
+                c.rect(x + 3.0, y + 5.0, 8.0, 8.0, col("active_mark"));
+            }
+            x += 22.0;
+        } else if matches!(l.id, Id::Key(_)) {
+            if let Some(rgb) = l.swatch {
+                c.rect(x, y + 2.0, 14.0, 14.0, dim);
+                c.rect(x + 1.0, y + 3.0, 12.0, 12.0, rgb);
+            }
+            x += 22.0;
+        }
+        let used = if l.removable { 90.0 } else { 0.0 };
+        let color = if l.check == Some(false) { hidden } else { text };
+        c.letters(x as isize, y as isize + 2, &clip(&l.text, room(g.x + g.w - x - 8.0 - used)), color);
+        if l.removable {
+            let b = remove_button(&g, y);
+            c.rect(b.0, b.1 + 1.0, b.2, b.3 - 3.0, if inside(mx, my, b) { warn } else { button });
+            c.letters(b.0 as isize + 8, b.1 as isize + 2, "Remove", text);
+        }
+    }
+    // the slider
+    if s.lines.len() > g.rows {
+        let all = g.rows as f64 * g.row;
+        let (len, at) = (all * g.rows as f64 / s.lines.len() as f64, all * s.top as f64 / s.lines.len() as f64);
+        c.rect(g.x + g.w - 8.0, g.area_y, 6.0, all, strip);
+        c.rect(g.x + g.w - 8.0, g.area_y + at, 6.0, len.max(12.0), hi);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_are_checked() {
+        assert_eq!(check_value("mouse.edge_pixels", "7", "9").unwrap(), "9");
+        assert_eq!(check_value("mouse.edge_pixels", "7", " 8,5 ").unwrap(), "8.5");
+        assert!(check_value("mouse.edge_pixels", "7", "abc").is_err());
+        assert!(check_value("mouse.edge_pixels", "7", "").is_err());
+        assert!(check_value("mouse.edge_pixels", "7", "inf").is_err());
+        assert_eq!(check_value("colors.text", "#d8dde4", "#FFAA00").unwrap(), "#ffaa00");
+        assert!(check_value("colors.text", "#d8dde4", "red").is_err());
+        assert!(check_value("view.theme", "dark", "blue").is_err());
+        assert!(check_value("sheet.library_file", "sheet-steel.lua", "../x.lua").is_err());
+        assert!(check_value("keys.line", "L", "").is_err());
+    }
+}

@@ -55,6 +55,9 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sheet.library_file", "sheet-steel.lua", "the file in the folder library with the sheet thicknesses and their bending numbers"),
     ("sheet.default_thickness_mm", "2", "the thickness the sheet panel starts with"),
     ("sheet.default_length_mm", "100", "the length a sheet profile is pulled to when none was given yet"),
+    ("sheet.flange_angle_deg", "90", "the flange panel starts with this angle for a side that has no flange yet (90: a square wall)"),
+    ("sheet.flange_height_mm", "50", "the flange panel starts with this height over the lower face of the plate"),
+    ("sheet.flange_rim_mm", "0", "the flange panel starts with this rim (the part bent back level on top); 0: no rim"),
     ("model.drag_round_mm", "1", "a height dragged with the arrow is rounded to this (not while the no-snap key is held)"),
     ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),
     ("model.chord_min_mm", "0.005", ""),
@@ -78,6 +81,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("windows.thickness", "", ""),
     ("windows.open", "", ""),
     ("windows.insert", "", ""),
+    ("windows.settings", "", "the settings window: x y width height (the program writes this)"),
     ("windows.sketch", "", ""),
     ("view.theme", "dark", "dark or light: light replaces every color that still has its dark starting value by a light one (File > Theme)"),
     ("colors.background", "#1d2026", ""),
@@ -210,11 +214,16 @@ const LIGHT: &[(&str, &str)] = &[
 const MODELING: &[&str] = &[
     "model.default_height_mm", "model.up_axis", "export.up_axis", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
     "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
-    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "standard.size_mm", "standard.bolt_length_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
+    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "sheet.flange_angle_deg", "sheet.flange_height_mm", "sheet.flange_rim_mm", "standard.size_mm", "standard.bolt_length_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
 
 fn file_of(key: &str) -> usize {
     MODELING.contains(&key) as usize
+}
+
+/// the number of the file (in FILES) that holds this setting
+pub fn file_index(key: &str) -> usize {
+    file_of(key)
 }
 
 // the text of one of the two files with these values
@@ -380,6 +389,25 @@ impl Settings {
         for (i, name) in FILES.iter().enumerate() {
             let _ = std::fs::write(dir.join(name), text_of(i, &|k| self.s(k).to_string()));
         }
+    }
+
+    /// every setting with its starting value and its explanation, in the order of the files
+    /// (the settings window lists them)
+    pub fn all() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+        DEFAULTS.iter().copied()
+    }
+
+    /// sets one setting like `put`, but only the one file that holds it is written, and when
+    /// that cannot be done nothing changes in memory and the reason is returned
+    pub fn put_checked(&mut self, dir: &std::path::Path, key: &str, value: &str) -> Result<(), String> {
+        if !self.values.contains_key(key) {
+            return Err(format!("{key} is not a setting of this program"));
+        }
+        let i = file_of(key);
+        let text = text_of(i, &|k| if k == key { value.to_string() } else { self.s(k).to_string() });
+        std::fs::write(dir.join(FILES[i]), text).map_err(|e| format!("{} could not be written: {e}", FILES[i]))?;
+        self.values.insert(key.to_string(), value.to_string());
+        Ok(())
     }
 
     pub fn s(&self, key: &str) -> &str {

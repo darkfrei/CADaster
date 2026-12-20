@@ -26,6 +26,8 @@ pub struct Fastener {
     pub washer: [f64; 3],
     /// the hole a bolt of this size gets in other parts
     pub hole: f64,
+    /// switched off in the file (off = true)
+    pub off: bool,
     /// every number of the row by its name (the parts a size may lack are read from here)
     pub all: std::collections::HashMap<String, f64>,
 }
@@ -82,7 +84,12 @@ fasteners = {
 }
 ";
 
-fn read_fasteners(text: &str) -> Result<Vec<Fastener>, String> {
+/// a row with off = true is switched off in the settings window (a row without it is on)
+pub(crate) fn is_off(row: &crate::luaml::Table) -> bool {
+    matches!(row.get("off"), Some(crate::luaml::Value::Bool(true)))
+}
+
+pub(crate) fn read_fasteners(text: &str) -> Result<Vec<Fastener>, String> {
     let root = crate::luaml::read(text)?;
     let rows = root.table("fasteners").ok_or("the table fasteners = { ... } is missing")?;
     let mut out = vec![];
@@ -96,6 +103,7 @@ fn read_fasteners(text: &str) -> Result<Vec<Fastener>, String> {
             nut: get("nut_height")?,
             washer: [get("washer_inside")?, get("washer_outside")?, get("washer_thickness")?],
             hole: get("hole")?,
+            off: is_off(row),
             all: row.named.iter().filter_map(|(k, v)| match v {
                 crate::luaml::Value::Num(x) => Some((k.clone(), *x)),
                 _ => None,
@@ -116,6 +124,8 @@ pub struct Material {
     pub elasticity: f64,
     pub color: u32,
     pub thicknesses: Vec<f64>,
+    /// switched off in the file (off = true): not offered in lists, but a part keeps it
+    pub off: bool,
 }
 
 pub const MATERIAL_FILE: &str = "\
@@ -187,7 +197,7 @@ materials = {
 }
 ";
 
-fn read_materials(text: &str) -> Result<Vec<Material>, String> {
+pub(crate) fn read_materials(text: &str) -> Result<Vec<Material>, String> {
     let root = crate::luaml::read(text)?;
     let rows = root.table("materials").ok_or("the table materials = { ... } is missing")?;
     let mut out = vec![];
@@ -200,7 +210,7 @@ fn read_materials(text: &str) -> Result<Vec<Material>, String> {
             _ => None,
         }).collect());
         thicknesses.sort_by(f64::total_cmp);
-        out.push(Material { name, density: row.num("density").filter(|d| *d > 0.0).unwrap_or(1.0), elasticity: row.num("elasticity").filter(|e| *e > 0.0).unwrap_or(0.0), color, thicknesses });
+        out.push(Material { name, density: row.num("density").filter(|d| *d > 0.0).unwrap_or(1.0), elasticity: row.num("elasticity").filter(|e| *e > 0.0).unwrap_or(0.0), color, thicknesses, off: is_off(row) });
     }
     Ok(out)
 }
@@ -214,6 +224,13 @@ pub struct Library {
     pub materials: Vec<Material>,
     /// standard parts by thread size, smallest first
     pub fasteners: Vec<Fastener>,
+    /// the rows that are switched off in the files (off = true). The lists above hold only
+    /// the rows that are on; these are kept so that a part which uses one still finds it
+    pub materials_off: Vec<Material>,
+    pub sheet_off: Vec<SheetRow>,
+    /// switched off: the nominal diameters of threads and of fasteners
+    pub threads_off: Vec<f64>,
+    pub fasteners_off: Vec<f64>,
     pub problem: Option<String>,
 }
 
@@ -304,14 +321,15 @@ threads = {
 }
 ";
 
-fn read_threads(text: &str) -> Result<Vec<(f64, f64)>, String> {
+/// the rows of the thread file: diameter, pitch and whether the row is switched off
+pub(crate) fn read_threads(text: &str) -> Result<Vec<(f64, f64, bool)>, String> {
     let root = crate::luaml::read(text)?;
     let rows = root.table("threads").ok_or("the table threads = { ... } is missing")?;
     let mut out = vec![];
     for v in &rows.list {
         if let crate::luaml::Value::Table(row) = v {
             if let (Some(d), Some(p)) = (row.num("diameter").filter(|d| *d > 0.0), row.num("pitch").filter(|p| *p > 0.0)) {
-                out.push((d, p));
+                out.push((d, p, is_off(row)));
             }
         }
     }
@@ -319,6 +337,48 @@ fn read_threads(text: &str) -> Result<Vec<(f64, f64)>, String> {
 }
 
 impl Library {
+    // the rows that are on go into the lists, the rows that are off are kept apart
+    fn take_threads(&mut self, rows: Vec<(f64, f64, bool)>) {
+        self.threads_off = rows.iter().filter(|r| r.2).map(|r| r.0).collect();
+        self.threads = rows.iter().filter(|r| !r.2).map(|r| (r.0, r.1)).collect();
+    }
+
+    fn take_materials(&mut self, rows: Vec<Material>) {
+        (self.materials_off, self.materials) = rows.into_iter().partition(|m| m.off);
+    }
+
+    fn take_fasteners(&mut self, rows: Vec<Fastener>) {
+        self.fasteners_off = rows.iter().filter(|f| f.off).map(|f| f.d).collect();
+        self.fasteners = rows.into_iter().filter(|f| !f.off).collect();
+    }
+
+    /// the library from the four texts (sheet, threads, materials, fasteners) instead of
+    /// the files: the same readers, the same messages. The settings window uses it in a run
+    /// without files.
+    pub fn from_texts(sheet: &str, threads: &str, materials: &str, fasteners: &str) -> Library {
+        let mut lib = Library::read(sheet);
+        if lib.sheet.is_empty() && lib.sheet_off.is_empty() {
+            lib = Library::defaults();
+            lib.problem = Some(String::from("the sheet list has no rows: the built-in sheet list is used"));
+        }
+        match read_threads(threads) {
+            Ok(rows) if !rows.is_empty() => lib.take_threads(rows),
+            Ok(_) => lib.problem = Some(String::from("thread-metric.lua has no rows: the built-in list is used")),
+            Err(e) => lib.problem = Some(format!("thread-metric.lua: {e}")),
+        }
+        match read_materials(materials) {
+            Ok(rows) if !rows.is_empty() => lib.take_materials(rows),
+            Ok(_) => lib.problem = Some(String::from("materials.lua has no rows: the built-in list is used")),
+            Err(e) => lib.problem = Some(format!("materials.lua: {e}")),
+        }
+        match read_fasteners(fasteners) {
+            Ok(rows) if !rows.is_empty() => lib.take_fasteners(rows),
+            Ok(_) => lib.problem = Some(String::from("fasteners-metric.lua has no rows: the built-in list is used")),
+            Err(e) => lib.problem = Some(format!("fasteners-metric.lua: {e}")),
+        }
+        lib
+    }
+
     /// the metric thread of a cylinder (outside) or a hole (inside) of this diameter:
     /// nominal diameter and pitch
     pub fn thread_for(&self, diameter: f64, inside: bool) -> Option<(f64, f64)> {
@@ -333,10 +393,16 @@ impl Library {
         let kind = *w.first().filter(|k| matches!(**k, "bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud"))?;
         let size = w.get(1)?.strip_prefix(['M', 'm'])?;
         let Some(d) = size.replace(',', ".").parse::<f64>().ok() else { return Some(Err(format!("not a thread size: {}", w[1]))) };
+        if self.fasteners_off.iter().any(|x| (x - d).abs() < 1e-9) {
+            return Some(Err(format!("M{d} is switched off in the settings (Settings window > Fasteners)")));
+        }
         let Some(f) = self.fasteners.iter().find(|f| (f.d - d).abs() < 1e-9) else {
             let have: Vec<String> = self.fasteners.iter().map(|f| format!("M{}", f.d)).collect();
             return Some(Err(format!("M{d} is not in library/fasteners-metric.lua (it has {})", have.join(", "))));
         };
+        if self.threads_off.iter().any(|x| (x - d).abs() < 1e-9) && !self.threads.iter().any(|t| (t.0 - d).abs() < 1e-9) {
+            return Some(Err(format!("the thread M{d} is switched off in the settings (Settings window > Threads)")));
+        }
         let Some(pitch) = self.threads.iter().find(|t| (t.0 - d).abs() < 1e-9).map(|t| t.1) else {
             return Some(Err(format!("M{d} has no row in library/thread-metric.lua")));
         };
@@ -357,8 +423,8 @@ impl Library {
         })
     }
 
-    fn read(text: &str) -> Library {
-        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], threads: read_threads(THREAD_FILE).unwrap_or_default(), fasteners: read_fasteners(FASTENER_FILE).unwrap_or_default(), materials: read_materials(MATERIAL_FILE).unwrap_or_default(), problem: None };
+    pub(crate) fn read(text: &str) -> Library {
+        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], threads: read_threads(THREAD_FILE).unwrap_or_default().into_iter().map(|t| (t.0, t.1)).collect(), fasteners: read_fasteners(FASTENER_FILE).unwrap_or_default(), materials: read_materials(MATERIAL_FILE).unwrap_or_default(), materials_off: vec![], sheet_off: vec![], threads_off: vec![], fasteners_off: vec![], problem: None };
         let root = match crate::luaml::read(text) {
             Ok(root) => root,
             Err(e) => {
@@ -388,9 +454,13 @@ impl Library {
             if row.get("k_factor").is_some() && k.is_none() && row.text("k_factor") != Some("auto") {
                 lib.problem = Some(format!("sheet library: row {} of sheets: k_factor must be \"auto\" or a number up to 1", n + 1));
             }
-            lib.sheet.push(SheetRow { t, r, k });
+            match is_off(row) {
+                true => lib.sheet_off.push(SheetRow { t, r, k }),
+                false => lib.sheet.push(SheetRow { t, r, k }),
+            }
         }
         lib.sheet.sort_by(|a, b| a.t.total_cmp(&b.t));
+        lib.sheet_off.sort_by(|a, b| a.t.total_cmp(&b.t));
         lib
     }
 
@@ -404,7 +474,7 @@ impl Library {
         let path = dir.join("library").join("thread-metric.lua");
         match std::fs::read_to_string(&path) {
             Ok(text) => match read_threads(&text) {
-                Ok(rows) if !rows.is_empty() => lib.threads = rows,
+                Ok(rows) if !rows.is_empty() => lib.take_threads(rows),
                 Ok(_) => lib.problem = Some(String::from("thread-metric.lua has no rows: the built-in list is used")),
                 Err(e) => lib.problem = Some(format!("thread-metric.lua: {e}")),
             },
@@ -415,7 +485,7 @@ impl Library {
         let path = dir.join("library").join("materials.lua");
         match std::fs::read_to_string(&path) {
             Ok(text) => match read_materials(&text) {
-                Ok(rows) if !rows.is_empty() => lib.materials = rows,
+                Ok(rows) if !rows.is_empty() => lib.take_materials(rows),
                 Ok(_) => lib.problem = Some(String::from("materials.lua has no rows: the built-in list is used")),
                 Err(e) => lib.problem = Some(format!("materials.lua: {e}")),
             },
@@ -426,7 +496,7 @@ impl Library {
         let path = dir.join("library").join("fasteners-metric.lua");
         match std::fs::read_to_string(&path) {
             Ok(text) => match read_fasteners(&text) {
-                Ok(rows) if !rows.is_empty() => lib.fasteners = rows,
+                Ok(rows) if !rows.is_empty() => lib.take_fasteners(rows),
                 Ok(_) => lib.problem = Some(String::from("fasteners-metric.lua has no rows: the built-in list is used")),
                 Err(e) => lib.problem = Some(format!("fasteners-metric.lua: {e}")),
             },
@@ -443,7 +513,7 @@ impl Library {
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let lib = Library::read(&text);
-                if lib.sheet.is_empty() {
+                if lib.sheet.is_empty() && lib.sheet_off.is_empty() {
                     let mut d = Library::defaults();
                     d.problem = Some(format!("{} has no rows: the built-in sheet list is used", path.display()));
                     return d;
@@ -463,11 +533,11 @@ impl Library {
     /// the row of a thickness: the one of the library, or for a thickness that is not in
     /// it: radius = thickness, K from the rule
     pub fn row(&self, t: f64) -> SheetRow {
-        self.sheet.iter().copied().find(|r| (r.t - t).abs() < 1e-9).unwrap_or(SheetRow { t, r: t, k: None })
+        self.sheet.iter().chain(self.sheet_off.iter()).copied().find(|r| (r.t - t).abs() < 1e-9).unwrap_or(SheetRow { t, r: t, k: None })
     }
 
     pub fn material(&self, name: &str) -> Option<&Material> {
-        self.materials.iter().find(|m| m.name == name)
+        self.materials.iter().chain(self.materials_off.iter()).find(|m| m.name == name)
     }
 
     /// the bending numbers of a thickness of a material: the detailed rows of the sheet
@@ -480,7 +550,7 @@ impl Library {
     /// the thicknesses a material comes in
     pub fn thicknesses(&self, material: &str) -> Vec<f64> {
         match self.material(material) {
-            Some(m) if !m.thicknesses.is_empty() => m.thicknesses.clone(),
+            Some(m) if !m.thicknesses.is_empty() => m.thicknesses.iter().copied().filter(|t| material != self.material || !self.sheet_off.iter().any(|r| (r.t - t).abs() < 1e-9)).collect(),
             _ if material == self.material => self.sheet.iter().map(|r| r.t).collect(),
             _ => vec![],
         }

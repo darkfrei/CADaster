@@ -164,6 +164,8 @@ pub struct App {
     pub(crate) pull_rows: Vec<String>,
     /// a text is being typed for something (the name of a file): what for, and the text
     pub(crate) asking: Option<(&'static str, String)>,
+    /// the sides of a flat sheet are being picked for flanges (addons/sheet/panel.rs)
+    pub(crate) flange: Option<crate::addons::sheet::panel::Flanging>,
     /// the material the sheet panel works with
     pub(crate) sheet_material: String,
     /// a line or circle of the sketch is being dragged: what, and where the drag began
@@ -180,6 +182,8 @@ pub struct App {
     pub size: (usize, usize),
     /// how the picture is painted, shown in the corner
     pub painter: String,
+    /// the settings window (settings_window.rs)
+    pub(crate) swin: crate::settings_window::SWin,
 }
 
 pub(crate) fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -233,6 +237,7 @@ impl App {
             pull_free: false,
             pull_rows: vec![],
             asking: None,
+            flange: None,
             sheet_material: String::new(),
             carry: None,
             log: None,
@@ -242,6 +247,7 @@ impl App {
             face: None,
             size: (set.n("window.width") as usize, set.n("window.height") as usize),
             painter: String::from("processor"),
+            swin: Default::default(),
             set,
         };
         a.project.height = a.set.n("model.default_height_mm");
@@ -1104,6 +1110,10 @@ impl App {
 
     /// the mouse moved; true: the picture must be drawn again
     pub fn moved(&mut self, sx: f64, sy: f64) -> bool {
+        if self.swin.open {
+            crate::settings_window::moved(self, sx, sy);
+            return true;
+        }
         let (dx, dy) = (sx - self.mouse.0, sy - self.mouse.1);
         self.mouse = (sx, sy);
         if let Some(c) = self.click {
@@ -1186,6 +1196,9 @@ impl App {
             if let Some(d) = self.carried() {
                 self.note = format!("moving by {} {} mm; release to drop", short(d[0]), short(d[1]));
             }
+            return true;
+        }
+        if self.flange.is_some() && self.drag == Drag::None && self.flange_moved(sx, sy) {
             return true;
         }
         match self.drag {
@@ -1279,6 +1292,9 @@ impl App {
 
     /// a button went up (left, middle or right)
     pub fn release(&mut self, button: &str) {
+        if self.swin.open {
+            return crate::settings_window::release(self, button);
+        }
         if let (Some(m), "middle") = (self.middle.take(), button) {
             if (m.0 - self.mouse.0).hypot(m.1 - self.mouse.1) < 4.0 {
                 self.drag = Drag::None;
@@ -1380,6 +1396,9 @@ impl App {
     /// a double click with the left button: on a flat face it starts a sketch there, on a
     /// part in the tree it makes that part the active one
     pub fn double(&mut self, sx: f64, sy: f64) {
+        if self.swin.open {
+            return crate::settings_window::press(self, sx, sy, "left");
+        }
         if sx < self.tree_w() && sy >= self.bar_h() {
             if let Some(Some(node)) = self.tree_row(sy) {
                 // a part: its open sketch is edited; anything else: as its first menu line
@@ -1408,11 +1427,14 @@ impl App {
     }
 
     pub fn typing_name(&self) -> bool {
-        self.naming.is_some()
+        self.naming.is_some() || self.swin.typing()
     }
 
     /// letters for a name (ascii only: the built-in font has no other letters yet)
     pub fn text(&mut self, s: &str) {
+        if self.swin.open {
+            return crate::settings_window::text(self, s);
+        }
         let most = self.set.n("layout.name_max_letters") as usize;
         if let Some((what, typed)) = &mut self.asking {
             typed.extend(s.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.')).take(60usize.saturating_sub(typed.len())));
@@ -1521,6 +1543,9 @@ impl App {
                 if self.part_of(node).is_some_and(|p| p.flat.is_some()) {
                     v.push(String::from("Flat pattern (a new part beside it)"));
                 }
+                if self.flange_able(node) {
+                    v.push(String::from("Flange on a side"));
+                }
                 v.extend(own(&["Move", "Copy (a part of its own)", "Instance (the same part once more)", "Activate this part", "Hide this part", "Save STEP of this part", "Delete this part"]));
                 return v;
             }
@@ -1533,6 +1558,9 @@ impl App {
                 let mut v = sketches(node);
                 if self.part_of(node).is_some_and(|p| p.flat.is_some()) {
                     v.push(String::from("Flat pattern (a new part beside it)"));
+                }
+                if self.flange_able(node) {
+                    v.push(String::from("Flange on a side"));
                 }
                 v.extend(own(&["Activate (make it the active part)", "Move", "Copy (a part of its own)", "Instance (the same part once more)", "Rename", eye, "Save STEP", "Delete"]));
                 v
@@ -1560,7 +1588,7 @@ impl App {
         self.note = format!("sketch {} of {} ({}) is open: click a line or circle and type its size, or draw; Extrude makes the body again", at + 1, self.doc().name, list[at]);
     }
 
-    fn menu_do(&mut self, on: On, what: &str) {
+    pub(crate) fn menu_do(&mut self, on: On, what: &str) {
         let node = match on {
             On::Root => None,
             On::Node(n) | On::Face(n, _) => Some(n),
@@ -1596,6 +1624,11 @@ impl App {
                     self.picks = vec![n];
                 }
                 self.key('i');
+            }
+            ("Flange on a side", Some(_)) => {
+                if self.run(&pick) {
+                    self.flange_start();
+                }
             }
             ("Section and sketch through the axis", _) => self.section_on_axis(),
             ("Thread tag (metric, from the library)", _) => self.thread_tag(true),
@@ -2129,6 +2162,9 @@ impl App {
     /// a button went down (left, middle or right)
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
         self.mouse = (sx, sy);
+        if self.swin.open {
+            return crate::settings_window::press(self, sx, sy, button);
+        }
         // the middle button pressed and let go on one spot confirms what is open (like
         // Enter); held and moved it turns the view as before
         self.middle = (button == "middle").then_some((sx, sy));
@@ -2167,6 +2203,10 @@ impl App {
                     self.menu_do(on, &what);
                 }
             }
+            self.click = None;
+            return;
+        }
+        if button == "left" && self.flange_press(sx, sy) {
             self.click = None;
             return;
         }
@@ -2367,6 +2407,9 @@ impl App {
     }
 
     pub fn wheel(&mut self, notches: f64) {
+        if self.swin.open {
+            return crate::settings_window::wheel(self, notches);
+        }
         if let Some(p) = &mut self.popup {
             let most = p.items.len().saturating_sub(p.rows);
             p.top = (p.top as f64 - notches * 3.0).clamp(0.0, most as f64) as usize;
@@ -2452,6 +2495,9 @@ impl App {
     /// a key: an action letter (settings.rs), a digit, '.', '\n' enter, '\x08' backspace,
     /// '\x1b' escape
     pub fn key(&mut self, c: char) {
+        if self.swin.open {
+            return crate::settings_window::key(self, c);
+        }
         if self.popup.take().is_some() && c == '\x1b' {
             return;
         }
@@ -2477,6 +2523,9 @@ impl App {
                 '\n' | '\x1b' => {}
                 _ => self.naming = Some((node, name)),
             }
+            return;
+        }
+        if self.flange_key(c) {
             return;
         }
         self.menu = None;
@@ -2621,6 +2670,7 @@ impl App {
                 items.extend(self.files_in("examples", &[".txt"]).into_iter().map(|e| format!("examples: {e}")));
                 self.popup_open("open", items);
             }
+            '\u{e010}' => crate::settings_window::open(self),
             '\u{e004}' => {
                 self.asking = Some(("flange", String::new()));
                 self.note = String::from("flange: type side angle height [rim] and press Enter, for example 3 60 250 50 (the sides of the outline count from 0 in the order they were drawn; 3 off takes it away)");
@@ -2844,6 +2894,15 @@ impl App {
                     self.moved(n(3)?, n(4)?);
                     self.release(b);
                 }
+                // files: this run reads and writes the settings and library files of the folder
+                // of the program (without it a run uses the built-in values and no files)
+                "files" => {
+                    let dir = self.folder();
+                    self.set = Settings::load(&dir);
+                    self.lib = Library::load(&dir, self.set.s("sheet.library_file"));
+                    self.swin.files = true;
+                    self.note = self.set.problem.clone().or(self.lib.problem.clone()).map(|p| format!("! {p}")).unwrap_or_default();
+                }
                 "wheel" => self.wheel(n(1)?),
                 "type" => self.text(&w[1..].join(" ")),
                 "key" => {
@@ -2853,8 +2912,14 @@ impl App {
                         "tab" => '\t',
                         "esc" => '\x1b',
                         "back" => '\x08',
+                        // u+e004: a key by its number (the buttons that have no letter)
+                        _ if k.starts_with("u+") => u32::from_str_radix(&k[2..], 16).ok().and_then(char::from_u32).ok_or("key: u+ needs a hex number")?,
                         _ => k.chars().next().unwrap_or(' '),
                     });
+                }
+                // log: every command of the project so far, one per line (tests)
+                "log" => {
+                    self.note = self.project.recipe().join("\n");
                 }
                 "shot" => {
                     let c = self.frame();

@@ -218,6 +218,8 @@ pub struct Doc {
     pub drill_problem: Option<String>,
     /// the height and kind the last step had before a preview changed them
     before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2])>,
+    /// the flanges and their gap the first sketch had before a flange preview changed them
+    before_flanges: Option<(Vec<crate::addons::sheet::flange::Ask>, f64)>,
 }
 
 fn nums(w: &[&str]) -> Result<Vec<f64>, String> {
@@ -409,7 +411,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, free: false, thread_angle: 60.0, print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, before_preview: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, free: false, thread_angle: 60.0, print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, before_preview: None, before_flanges: None }
     }
 
     fn step(&self) -> &Step {
@@ -618,6 +620,45 @@ impl Doc {
     /// a flat sheet with sides bent up
     pub fn has_flanges(&self) -> bool {
         !self.steps[0].flanges.is_empty()
+    }
+
+    /// the plate of a flat sheet as the flange panel needs it (see addons/sheet/panel.rs);
+    /// None: the first step is no flat sheet made of a closed outline of straight lines
+    pub fn flange_plate(&self) -> Option<crate::addons::sheet::panel::Plate> {
+        let s = self.steps.first()?;
+        let sh = s.sheet.filter(|_| s.how == How::Sheet && s.height.is_some() && s.profile().is_none())?;
+        let outlines = s.outlines();
+        let Some(Outline::Path(base)) = outlines.iter().max_by(|a, b| crate::model::area(a).total_cmp(&crate::model::area(b))) else { return None };
+        let f = self.frame_of(0);
+        // a sheet on the other side of its plane is built upside down (model.rs, base_frame)
+        let (frame, base) = match sh.flip {
+            true => (Frame { o: f.o, u: f.u, v: f.v.map(|x| -x), n: f.n.map(|x| -x) }, base.iter().map(|q| [q[0], -q[1]]).collect()),
+            false => (f, base.clone()),
+        };
+        Some(crate::addons::sheet::panel::Plate { frame, base, t: sh.t, r: sh.r, asks: s.flanges.clone(), gap: s.gap })
+    }
+
+    /// shows the plate with this flange (None: the side flat) and this gap, without writing
+    /// anything down; a refusal keeps the body that was shown before. End it with a command
+    /// or with cancel_preview.
+    pub fn preview_flange(&mut self, side: usize, ask: Option<crate::addons::sheet::flange::Ask>, gap: f64) -> Result<(), String> {
+        if self.flange_plate().is_none() {
+            return Err(String::from("flange bends a side of a flat sheet: make the sheet from a closed outline first (Sheet)"));
+        }
+        let good = (self.steps[0].flanges.clone(), self.steps[0].gap);
+        if self.before_flanges.is_none() {
+            self.before_flanges = Some(good.clone());
+        }
+        self.steps[0].flanges.retain(|f| f.side != side);
+        self.steps[0].flanges.extend(ask);
+        self.steps[0].flanges.sort_by_key(|f| f.side);
+        self.steps[0].gap = gap;
+        let made = self.rebuild();
+        if made.is_err() {
+            (self.steps[0].flanges, self.steps[0].gap) = good;
+            let _ = self.rebuild();
+        }
+        made
     }
 
     pub fn rename_plane(&mut self, old: &str, new: &str) {
@@ -1049,6 +1090,10 @@ impl Doc {
     }
 
     pub fn cancel_preview(&mut self) {
+        if let Some((flanges, gap)) = self.before_flanges.take() {
+            (self.steps[0].flanges, self.steps[0].gap) = (flanges, gap);
+            let _ = self.rebuild();
+        }
         if let Some(was) = self.before_preview.take() {
             let s = self.step_mut();
             (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = was;
@@ -1314,11 +1359,17 @@ impl Doc {
                             _ => return Err(String::from("flange: after the angle say height <mm> (over the lower face of the plate) or length <mm> (of the flat wall)")),
                         };
                         let size = num(4).filter(|x| *x > 0.0).ok_or("flange: the height or length in mm is missing")?;
-                        let rim = match args.get(4).copied() {
-                            Some("rim") => num(6).filter(|x| *x > 0.0).ok_or("flange: rim needs its length in mm")?,
-                            None => 0.0,
+                        let (rim, next) = match args.get(4).copied() {
+                            Some("rim") => (num(6).filter(|x| *x > 0.0).ok_or("flange: rim needs its length in mm")?, 6),
+                            None | Some("gap") => (0.0, 4),
                             Some(other) => return Err(format!("flange: rim <mm> may follow, not {other}")),
                         };
+                        // the distance of neighbouring flanges may follow: gap <mm> (as flange gap <mm>)
+                        match args.get(next).copied() {
+                            Some("gap") => self.steps[0].gap = num(next + 2).filter(|g| *g >= 0.0).ok_or("flange: gap needs the distance in mm")?,
+                            Some(other) => return Err(format!("flange: gap <mm> may follow, not {other}")),
+                            None => {}
+                        }
                         self.steps[0].flanges.retain(|f| f.side != side);
                         self.steps[0].flanges.push(crate::addons::sheet::flange::Ask { side, angle, by_height, size, rim });
                         self.steps[0].flanges.sort_by_key(|f| f.side);

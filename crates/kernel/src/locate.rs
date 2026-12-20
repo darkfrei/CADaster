@@ -1,0 +1,44 @@
+// face_at: which flat face (normal +z or -z) holds a point
+
+use crate::geom::*;
+use crate::model::*;
+use crate::region::flat_of;
+
+impl Body {
+    /// the flat face that holds this point: on its plane (1e-7), inside its outer loop and
+    /// outside its inner loops; a point on a loop counts as inside the face. only faces with
+    /// a normal +z or -z are looked at, so a point on a side wall gives None.
+    pub fn face_at(&self, point: [f64; 3]) -> Option<FaceId> {
+        if !point.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let q = [point[0], point[1]];
+        for (i, f) in self.faces.iter().enumerate() {
+            let Some((z, _)) = flat_of(f) else { continue };
+            if (point[2] - z).abs() > TOL || !self.holds(&f.outer, q, true) {
+                continue;
+            }
+            if f.inner.iter().all(|l| self.holds(l, q, false)) {
+                return Some(FaceId(i as u32));
+            }
+        }
+        None
+    }
+
+    // outer loop: on or inside; inner loop: on or outside (`want_inside` false)
+    fn holds(&self, l: &Loop, q: [f64; 2], want_inside: bool) -> bool {
+        self.loop_dist(l, q) <= TOL || self.loop_contains(l, q) == want_inside
+    }
+
+    fn loop_dist(&self, l: &Loop, q: [f64; 2]) -> f64 {
+        let mut best = f64::MAX;
+        for &(e, _) in l {
+            let d = match &self.edges[e.0 as usize] {
+                Edge::Line { from, to } => seg_point_dist(self.xy(*from), self.xy(*to), q),
+                Edge::Circle { center, radius, .. } => (dist([center[0], center[1]], q) - radius).abs(),
+            };
+            best = best.min(d);
+        }
+        best
+    }
+}

@@ -14,6 +14,10 @@ pub enum Refusal {
     NoSuchFace,
     NotInsideFace,
     TooCloseToEdge,
+    // boss or pocket on a face that is not flat with a normal +z or -z
+    Unsupported,
+    // a pocket whose floor would reach or pass the next face of the body
+    TooDeep,
     // returned by Body::check when the model is not a closed manifold
     BrokenModel,
 }

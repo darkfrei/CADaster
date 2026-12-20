@@ -1,6 +1,6 @@
 // the state of app.rs as a picture: the bodies, the planes, the sketch, the ribbon, the tree
 use crate::app::{dist, App, Mode, Sel, Tool};
-use crate::doc::short;
+use crate::doc::{short, Op};
 use crate::icons;
 use crate::model::Frame;
 use crate::project::Kind;
@@ -17,6 +17,8 @@ pub(crate) struct Button {
     group: &'static str,
     pub key: char,
     on: bool,
+    /// what it does, shown under the ribbon while the mouse is on it
+    about: &'static str,
 }
 
 impl App {
@@ -41,38 +43,58 @@ impl App {
     /// the buttons of the open tab; the Modeling tab depends on what the person is doing
     pub(crate) fn buttons(&self) -> Vec<Button> {
         let sketch = self.mode == Mode::Sketch;
-        let t = |tool: Tool| sketch && self.tool == tool;
-        // group, label, icon, key, lit
-        let mut list: Vec<(&'static str, &'static str, &'static str, char, bool)> = match (self.tab, sketch) {
+        let t = |tool: Tool| self.tool == tool;
+        // group, label, icon, key, lit, what it does
+        type Row = (&'static str, &'static str, &'static str, char, bool, &'static str);
+        let new: [Row; 2] = [
+            ("New", "Part", "cube", 'p', false, "a new part on the current plane; it becomes the active part and its sketch opens"),
+            ("New", "Assembly", "assembly", 'a', false, "a new assembly; new parts go into it until another place is chosen in the tree"),
+        ];
+        let mut list: Vec<Row> = match (self.tab, sketch) {
             (0, true) => vec![
-                ("Draw", "Select", "select", 'v', t(Tool::Select)), ("Draw", "Line", "line", 'l', t(Tool::Line)),
-                ("Draw", "Rectangle", "rect", 'r', t(Tool::Rect)), ("Draw", "Circle", "circle", 'c', t(Tool::Circle)),
-                ("Helper lines", "Parallel", "parallel", 'q', t(Tool::Parallel)), ("Helper lines", "Square", "perp", 'w', t(Tool::Square)),
-                ("Helper lines", "At angle", "angle", 't', t(Tool::Angle)),
-                ("Aids", "Grid", "grid", 'g', self.grid), ("Aids", "Snap", "snap", 'b', self.snapping),
-                ("Model", "Extrude", "extrude", 'e', false), ("Model", "3D mode", "cube", '\t', false),
-                ("View", "Look at", "front", 'f', false), ("Edit", "Undo", "undo", 'z', false), ("Edit", "Clear", "clear", 'n', false),
+                ("Draw", "Select", "select", 'v', t(Tool::Select), "click a line or a circle, type its size, press Enter"),
+                ("Draw", "Line", "line", 'l', t(Tool::Line), "click points; close on the first point or with Enter"),
+                ("Draw", "Rectangle", "rect", 'r', t(Tool::Rect), "click two opposite corners"),
+                ("Draw", "Circle", "circle", 'c', t(Tool::Circle), "click the center, then a point of the rim"),
+                ("Draw", "Polygon", "hex", 'y', t(Tool::Hex), "click the center, then a corner; or type the size across the flat sides and press Enter"),
+                ("Helper lines", "Parallel", "parallel", 'q', t(Tool::Parallel), "click a line, then the point a parallel helper line goes through"),
+                ("Helper lines", "Square", "perp", 'w', t(Tool::Square), "click a line, then the point a helper line square to it goes through"),
+                ("Helper lines", "At angle", "angle", 't', t(Tool::Angle), "click a line, then a point, then type the angle and press Enter"),
+                ("Aids", "Grid", "grid", 'g', self.grid, "show or hide the grid of the sketch plane"),
+                ("Aids", "Snap", "snap", 'b', self.snapping, "the mouse sticks to points, helper lines and the grid; hold Ctrl to switch it off for a moment"),
+                ("Model", "Extrude", "extrude", 'e', false, "open the extrude panel: drag the arrow or type the height, choose add or cut, Enter accepts"),
+                ("Model", "3D mode", "cube", '\t', false, "leave the sketch"),
+                ("View", "Look at", "front", 'f', false, "look straight at the sketch plane"),
+                ("Edit", "Undo", "undo", 'z', false, "take back the last step of the active part"),
+                ("Edit", "Clear", "clear", 'n', false, "empty the sketch of the active part"),
             ],
             (0, false) => vec![
-                ("New", "Part", "cube", 'p', false), ("New", "Assembly", "assembly", 'a', false),
-                ("Sketch", "Edit", "sketch", '\t', false), ("Model", "Extrude", "extrude", 'e', false),
-                ("Edit", "Undo", "undo", 'z', false), ("File", "Save STEP", "save", 's', false),
+                new[0], new[1],
+                ("Sketch", "Edit", "sketch", '\t', false, "open the sketch of the active part"),
+                ("Model", "Extrude", "extrude", 'e', self.pull.is_some(), "open the extrude panel: drag the arrow or type the height, choose add or cut, Enter accepts"),
+                ("Inspect", "Measure", "measure", 'm', t(Tool::Measure), "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face"),
+                ("Edit", "Undo", "undo", 'z', false, "take back the last step of the active part"),
+                ("File", "Save STEP", "save", 's', false, "write the selected part (or the active one) as a STEP file next to the program"),
             ],
-            (1, _) => vec![("New", "Part", "cube", 'p', false), ("New", "Assembly", "assembly", 'a', false)],
-            _ => vec![("Look", "At sketch", "front", 'f', false), ("Look", "Corner", "cube", 'h', false), ("Look", "Fit", "rect", 'x', false)],
+            (1, _) => new.to_vec(),
+            _ => vec![
+                ("Look", "At sketch", "front", 'f', false, "look straight at the sketch plane of the active part"),
+                ("Look", "Corner", "cube", 'h', false, "the view from the front, the right and above"),
+                ("Look", "Fit", "rect", 'x', false, "show the whole active part"),
+            ],
         };
         // a flat face is selected: a sketch can be put on it
-        if self.tab == 0 && !sketch && self.face.is_some() {
-            list.insert(3, ("Sketch", "On face", "sketch", 'o', true));
+        if self.tab == 0 && !sketch && self.face.is_some_and(|f| self.face_frame(f.0, f.1).is_some()) {
+            list.insert(3, ("Sketch", "On face", "sketch", 'o', true, "a new plane on the selected face and a NEW PART sketched on it; to add to or cut the same part: double click or right click the face"));
         }
         let mut x = 8.0;
         let mut out: Vec<Button> = vec![];
-        for (group, label, icon, key, on) in list {
+        for (group, label, icon, key, on, about) in list {
             if out.last().is_some_and(|b| b.group != group) {
                 x += 14.0;
             }
             let w = ((label.len() * CHAR_W) as f64 + 14.0).max(self.set.n("layout.button_min_width"));
-            out.push(Button { x, w, label, icon, group, key, on });
+            out.push(Button { x, w, label, icon, group, key, on, about });
             x += w + 2.0;
         }
         out
@@ -172,6 +194,13 @@ impl App {
                 self.chain(c, &[*first, [m[0], first[1]], m, [first[0], m[1]], *first], pre, false);
                 self.label(c, m, &format!("{} x {}", short((m[0] - first[0]).abs()), short((m[1] - first[1]).abs())), pre);
             }
+            Tool::Hex => {
+                let n = self.set.n("sketch.polygon_sides").max(3.0) as usize;
+                let (r, a0) = (dist(*first, m), (m[1] - first[1]).atan2(m[0] - first[0]));
+                let p: Vec<[f64; 2]> = (0..=n).map(|i| a0 + i as f64 / n as f64 * std::f64::consts::TAU).map(|a| [first[0] + r * a.cos(), first[1] + r * a.sin()]).collect();
+                self.chain(c, &p, pre, false);
+                self.label(c, m, &format!("across flats {}", short((2.0 * r * (std::f64::consts::PI / n as f64).cos() * 100.0).round() / 100.0)), pre);
+            }
             Tool::Circle => {
                 let round = self.set.n("sketch.circle_step_mm");
                 let r = (dist(*first, m) / round).round() * round;
@@ -196,7 +225,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.6 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.7 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -214,6 +243,23 @@ impl App {
             }
         }
         c.rect(0.0, bar - 1.0, w, 1.0, self.col("button"));
+    }
+
+    // the button under the mouse says what it does and which key does the same
+    fn tip(&self, c: &mut Canvas) {
+        let (mx, my) = self.mouse;
+        if my < self.set.n("layout.tabs_height") || my >= self.bar_h() {
+            return;
+        }
+        let Some(b) = self.buttons().into_iter().find(|b| mx >= b.x && mx < b.x + b.w) else { return };
+        let key = match b.key {
+            '\t' => self.set.s("keys.sketch_or_3d"),
+            k => self.set.key_of(k),
+        };
+        let text = format!("{} [{}]: {}", b.label, key, b.about);
+        let x = (b.x as isize).min(self.size.0 as isize - (text.len() * CHAR_W) as isize - 8).max(4);
+        c.rect(x as f64 - 5.0, self.bar_h() + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
+        c.text(x, self.bar_h() as isize + 6, &text, self.col("text"));
     }
 
     // the active part (the one that is edited) has a mark at the left and "active" after
@@ -265,9 +311,9 @@ impl App {
     }
 
     fn menu(&self, c: &mut Canvas) {
-        let Some((node, x, y)) = self.menu else { return };
+        let Some((on, x, y)) = self.menu else { return };
         let (w, row_h) = (self.set.n("layout.menu_width"), self.row_h());
-        let items = self.menu_items(node);
+        let items = self.menu_items(on);
         c.rect(x - 1.0, y - 1.0, w + 2.0, items.len() as f64 * row_h + 2.0, self.col("highlight"));
         c.rect(x, y, w, items.len() as f64 * row_h, self.col("panel"));
         for (n, text) in items.iter().enumerate() {
@@ -289,8 +335,8 @@ impl App {
             _ => String::from("nothing"),
         };
         let what = match sketch {
-            true => format!("sketch on {}, free moves: {}", self.doc().plane, self.doc().freedom),
-            false => format!("height {} mm", short(self.doc().height)),
+            true => format!("sketch on {}, free moves: {}", self.doc().plane(), self.doc().freedom()),
+            false => format!("height {} mm", short(self.doc().height())),
         };
         c.text(left, top, &format!("active: {} ({what})  |  selected: {chosen}", self.doc().name), words);
         c.text(left, top + 18, &self.note, if self.note.starts_with('!') { self.col("warning") } else { words });
@@ -301,10 +347,13 @@ impl App {
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) if self.base.is_none() => "click the line the helper line refers to",
             (true, Tool::Angle, _) if !self.pending.is_empty() => "type the angle in degrees (counter-clockwise from the line) and press Enter",
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) => "click the point the helper line goes through; Esc ends",
+            (true, Tool::Hex, _) => "click the center, then a corner; or type the size across the flat sides and press Enter",
+            (false, Tool::Measure, _) => "measure: click an edge, then a flat face; Esc ends",
             (true, Tool::Select, Sel::None) => "click a line or a circle to set its size; or type a height and press Enter to extrude",
             (true, Tool::Select, Sel::Line(_)) => "type the length in mm and press Enter",
             (true, Tool::Select, Sel::Circle(_)) => "type the diameter in mm and press Enter",
-            (false, ..) => "click a body or a face to select it; type a height and press Enter to change the active part",
+            (false, ..) => "click: select   double click a flat face: sketch on it   right click: menu   arrows: turn",
+            _ => "",
         };
         let mouse = format!("{}-drag: turn   {}-drag: move   wheel: zoom", self.set.s("mouse.rotate"), self.set.s("mouse.pan"));
         c.text(left, self.size.1 as isize - 40, hint, dim);
@@ -312,11 +361,82 @@ impl App {
         if !self.typed.is_empty() {
             let what = match self.sel {
                 _ if self.tool == Tool::Angle => String::from("angle in degrees"),
+                _ if self.tool == Tool::Hex => String::from("size across the flat sides"),
                 Sel::Line(i) if sketch => format!("length of line {i}"),
                 Sel::Circle(i) if sketch => format!("diameter of circle {i}"),
                 _ => String::from("height of the body"),
             };
             c.text(left, top + 36, &format!("{what}: {}_", self.typed), self.col("preview"));
+        }
+    }
+
+    // the edge under the mouse with its length, and the measure
+    fn pointing(&self, c: &mut Canvas) {
+        let (w, h) = self.size;
+        if let Some((node, e)) = self.hover_edge {
+            if let Some(p) = self.part_of(node) {
+                for s in p.edges[e].windows(2) {
+                    c.line(self.view.at(&p.points[s[0] as usize], w, h), self.view.at(&p.points[s[1] as usize], w, h), self.col("hover_edge"), None, true);
+                }
+            }
+            if let Some(text) = self.edge_words() {
+                c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &text, self.col("hover_edge"));
+            }
+        }
+        let pink = self.col("measure");
+        if let Some(from) = self.measure_from {
+            let q = self.view.at(&from, w, h);
+            c.rect(q[0] - 4.0, q[1] - 4.0, 8.0, 8.0, pink);
+        }
+        if let Some((from, to, d)) = self.measured {
+            let (a, b) = (self.view.at(&from, w, h), self.view.at(&to, w, h));
+            c.line(a, b, pink, None, true);
+            c.rect(a[0] - 4.0, a[1] - 4.0, 8.0, 8.0, pink);
+            c.rect(b[0] - 4.0, b[1] - 4.0, 8.0, 8.0, pink);
+            c.text(((a[0] + b[0]) / 2.0) as isize + 8, ((a[1] + b[1]) / 2.0) as isize - 8, &format!("{} mm", short((d * 1000.0).round() / 1000.0)), pink);
+        }
+    }
+
+    // the extrude panel and its arrow
+    fn pulling(&self, c: &mut Canvas) {
+        let Some(p) = self.pull else { return };
+        let (w, h) = self.size;
+        let (words, dim, hi, button) = (self.col("text"), self.col("text_dim"), self.col("highlight"), self.col("button"));
+        if let Some((base, dir)) = self.pull_arrow() {
+            let tip3 = [0, 1, 2].map(|i| base[i] + dir[i] * p.h);
+            let (a, b) = (self.view.at(&base, w, h), self.view.at(&tip3, w, h));
+            let color = self.col("measure");
+            c.line(a, b, color, None, true);
+            // the head: two short strokes back from the tip
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l = dx.hypot(dy).max(1e-9);
+            let (ux, uy) = (dx / l, dy / l);
+            for s in [-1.0, 1.0] {
+                c.line(b, [b[0] - ux * 14.0 + uy * 7.0 * s, b[1] - uy * 14.0 - ux * 7.0 * s, 0.0], color, None, true);
+            }
+            c.rect(b[0] - 5.0, b[1] - 5.0, 10.0, 10.0, color);
+            c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(p.h)), color);
+        }
+        let (x, y) = (w as f64 - 262.0, self.bar_h() + 10.0);
+        c.rect(x - 1.0, y - 1.0, 252.0, 128.0, hi);
+        c.rect(x, y, 250.0, 126.0, self.col("panel"));
+        c.letters(x as isize + 10, y as isize + 6, &format!("Extrude: {}", self.doc().name), words);
+        c.letters(x as isize + 10, y as isize + 33, "Height mm", dim);
+        let value = if self.typed.is_empty() { short(p.h) } else { format!("{}_", self.typed) };
+        c.letters(x as isize + 130, y as isize + 33, &value, words);
+        let first = self.doc().steps() == 1;
+        for (bx, by, bw, bh, what) in self.pull_boxes() {
+            let (label, on, off) = match what {
+                "minus" => ("-", false, false),
+                "plus" => ("+", false, false),
+                "new" => ("New body", p.op == Op::New, !first),
+                "add" => ("Add", p.op == Op::Add, first),
+                "cut" => ("Cut", p.op == Op::Cut, first),
+                "ok" => ("OK (Enter)", false, false),
+                _ => ("Cancel (Esc)", false, false),
+            };
+            c.rect(bx, by, bw, bh, if on { hi } else { button });
+            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, if off { self.col("text_hidden") } else { words });
         }
     }
 
@@ -331,12 +451,16 @@ impl App {
             n += 1;
             let Some(p) = d.part.as_ref().filter(|_| self.project.visible(i)) else { continue };
             let dark = if sketch { self.set.n("view.sketch_body_brightness") } else if i == self.project.part { 1.0 } else { self.set.n("view.other_parts_brightness") };
-            let edge = if self.picked == Some(i) { self.col("edge_selected") } else { self.col("edge") };
-            let marked = self.face.filter(|f| f.0 == i).map(|f| (p.face_of[f.1], self.col("highlight")));
-            c.part(p, &self.view, shade(self.set.part_color(n - 1), dark), edge, marked);
+            let hovered = !sketch && self.hover.is_some_and(|h| h.0 == i);
+            let edge = if self.picked == Some(i) { self.col("edge_selected") } else if hovered { self.col("hover_face") } else { self.col("edge") };
+            // the selected face, then the face under the mouse
+            let mut marked = vec![];
+            marked.extend(self.face.filter(|f| f.0 == i).map(|f| (p.face_of[f.1], self.col("highlight"))));
+            marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
+            c.part(p, &self.view, shade(self.set.part_color(n - 1), dark), edge, &marked);
         }
         // the planes: the one of the active sketch with its grid, the others as a border
-        let active = self.doc().frame;
+        let active = self.doc().frame();
         for (i, node) in self.project.nodes.iter().enumerate() {
             let Kind::Plane(f) = &node.kind else { continue };
             if !self.project.visible(i) {
@@ -349,10 +473,13 @@ impl App {
         }
         c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);
         self.sketch(&mut c);
+        self.pointing(&mut c);
+        self.pulling(&mut c);
         self.preview(&mut c);
         self.words(&mut c);
         self.bar(&mut c);
         self.tree(&mut c);
+        self.tip(&mut c);
         self.menu(&mut c);
         c
     }

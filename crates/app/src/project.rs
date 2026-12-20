@@ -48,7 +48,7 @@ impl Project {
         }
     }
 
-    fn doc_mut(&mut self) -> &mut Doc {
+    pub fn doc_mut(&mut self) -> &mut Doc {
         match &mut self.nodes[self.part].kind {
             Kind::Part(d) => d,
             _ => unreachable!("the active node is always a part"),
@@ -103,7 +103,7 @@ impl Project {
                 let Kind::Plane(frame) = self.nodes[self.plane].kind else { return Err(String::from("the plane is gone")) };
                 let on = self.nodes[self.plane].name.clone();
                 let mut doc = Doc::new(&name, frame, &on);
-                (doc.height, doc.quality) = (self.height, self.quality);
+                (doc.default_height, doc.quality) = (self.height, self.quality);
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true });
                 self.part = self.nodes.len() - 1;
                 Ok(format!("new part {name} {place}, sketched on {on}"))
@@ -157,9 +157,7 @@ impl Project {
                 if matches!(self.nodes[i].kind, Kind::Plane(_)) {
                     for n in &mut self.nodes {
                         if let Kind::Part(d) = &mut n.kind {
-                            if d.plane == old {
-                                d.plane = name.clone();
-                            }
+                            d.rename_plane(&old, &name);
                         }
                     }
                 }

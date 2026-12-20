@@ -1,0 +1,82 @@
+// where an outline may stand on a flat face, and how far a pocket may sink
+
+use crate::geom::*;
+use crate::model::*;
+use crate::outline::Outline;
+use crate::refusal::Refusal;
+
+// z and normal sign of a plane face whose normal is +z or -z
+pub(crate) fn flat_of(f: &Face) -> Option<(f64, f64)> {
+    match &f.surface {
+        Surface::Plane { origin, normal }
+            if normal[0].abs() < 1e-12 && normal[1].abs() < 1e-12 && (normal[2].abs() - 1.0).abs() < 1e-12 =>
+        {
+            Some((origin[2], normal[2].signum()))
+        }
+        _ => None,
+    }
+}
+
+impl Body {
+    // smallest distance between an outline and the curve of a loop, 0 when they cross
+    pub(crate) fn outline_loop_gap(&self, l: &Loop, o: &Outline) -> f64 {
+        let c = match o {
+            Outline::Circle { center, radius } => return self.loop_gap(l, *center, *radius),
+            Outline::Path(p) => p,
+        };
+        let n = c.len();
+        let mut best = f64::MAX;
+        for &(e, _) in l {
+            for i in 0..n {
+                let (a, b) = (c[i], c[(i + 1) % n]);
+                let g = match &self.edges[e.0 as usize] {
+                    Edge::Line { from, to } => seg_seg_dist(a, b, self.xy(*from), self.xy(*to)),
+                    Edge::Circle { center, radius, .. } => circle_seg_gap([center[0], center[1]], *radius, a, b),
+                };
+                best = best.min(g);
+                if best <= TOL {
+                    return best;
+                }
+            }
+        }
+        best
+    }
+
+    /// the outline must lie inside the outer loop, outside every inner loop, gap above TOL
+    pub(crate) fn check_outline(&self, face: &Face, o: &Outline) -> Result<(), Refusal> {
+        let rep = o.rep();
+        let mut bad = false;
+        for (k, l) in std::iter::once(&face.outer).chain(face.inner.iter()).enumerate() {
+            if self.outline_loop_gap(l, o) <= TOL {
+                return Err(Refusal::TooCloseToEdge);
+            }
+            let swallowed = self.loop_start(l).map_or(false, |p| o.contains(p));
+            bad |= swallowed || self.loop_contains(l, rep) != (k == 0);
+        }
+        if bad {
+            return Err(Refusal::NotInsideFace);
+        }
+        Ok(())
+    }
+
+    // do the outline and the area enclosed by a loop share any area (over-estimated)
+    fn overlaps_loop(&self, l: &Loop, o: &Outline) -> bool {
+        self.outline_loop_gap(l, o) <= TOL
+            || self.loop_contains(l, o.rep())
+            || self.loop_start(l).map_or(false, |p| o.contains(p))
+    }
+
+    /// distance along `dir` (+1 or -1) from z0 to the nearest flat face whose outer loop
+    /// overlaps the outline; None when there is none. a safe under-estimate of the material.
+    pub(crate) fn room_ahead(&self, z0: f64, dir: f64, o: &Outline) -> Option<f64> {
+        let mut best = f64::INFINITY;
+        for f in &self.faces {
+            let Some((z, _)) = flat_of(f) else { continue };
+            let dz = dir * (z - z0);
+            if dz > TOL && dz < best && self.overlaps_loop(&f.outer, o) {
+                best = dz;
+            }
+        }
+        best.is_finite().then_some(best)
+    }
+}

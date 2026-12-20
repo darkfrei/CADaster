@@ -2,6 +2,7 @@
 // this file is only the window: it hands the mouse and the keys to app.rs and paints the
 // canvas it gets back, with the video card (gpu.rs) or, when there is none, the processor.
 //   cadaster --run "rect 0 0 60 40; circle 30 20 8; extrude 10; step out.step; shot out.ppm"
+//   cadaster --open examples/m20-bolt-set.txt   (runs the commands of the file, then shows the window)
 #![windows_subsystem = "windows"]
 
 mod app;
@@ -29,6 +30,8 @@ type Soft = softbuffer::Surface<Arc<Window>, Arc<Window>>;
 
 struct Win {
     app: App,
+    /// when and where the left button went down last, to tell a double click
+    last_click: Option<(std::time::Instant, f64, f64)>,
     window: Option<Arc<Window>>,
     gpu: Option<gpu::Gpu>,
     soft: Option<Soft>,
@@ -100,7 +103,7 @@ impl ApplicationHandler for Win {
             return;
         }
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
-        let attrs = Window::default_attributes().with_title("CADaster 0.0.6").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_title("CADaster 0.0.7").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -127,13 +130,22 @@ impl ApplicationHandler for Win {
                 let Some(name) = button_name(button) else { return };
                 let (x, y) = self.app.mouse_at();
                 match state {
-                    ElementState::Pressed => self.app.press(x, y, name),
+                    ElementState::Pressed => {
+                        let now = std::time::Instant::now();
+                        let again = name == "left" && self.last_click.is_some_and(|(t, px, py)| now.duration_since(t).as_millis() as f64 <= self.app.set.n("mouse.double_click_ms") && (px - x).hypot(py - y) <= self.app.set.n("mouse.click_pixels"));
+                        self.last_click = if name == "left" && !again { Some((now, x, y)) } else { None };
+                        match again {
+                            true => self.app.double(x, y),
+                            false => self.app.press(x, y, name),
+                        }
+                    }
                     ElementState::Released => self.app.release(name),
                 }
                 self.redraw();
             }
             WindowEvent::ModifiersChanged(m) => {
                 let s = m.state();
+                (self.app.ctrl, self.app.shift) = (s.control_key(), s.shift_key());
                 self.app.hold = match self.app.set.s("mouse.no_snap_while_held") {
                     "alt" => s.alt_key(),
                     "shift" => s.shift_key(),
@@ -168,6 +180,14 @@ impl ApplicationHandler for Win {
                     }
                     self.redraw();
                 } else if let PhysicalKey::Code(code) = event.physical_key {
+                    let step = self.app.set.n("view.arrow_degrees");
+                    match code {
+                        KeyCode::ArrowLeft => self.app.turn(-step, 0.0),
+                        KeyCode::ArrowRight => self.app.turn(step, 0.0),
+                        KeyCode::ArrowUp => self.app.turn(0.0, -step),
+                        KeyCode::ArrowDown => self.app.turn(0.0, step),
+                        _ => {}
+                    }
                     let c = fixed_key(code).or_else(|| self.app.set.action(&key_name(code)));
                     if let Some(c) = c.filter(|c| !event.repeat || *c == '\x08') {
                         self.app.key(c);
@@ -193,7 +213,19 @@ fn main() {
         }
         return;
     }
-    let mut win = Win { app, window: None, gpu: None, soft: None };
+    // --open file: the commands of a text file are run, then the window shows the result
+    if a.len() > 2 && a[1] == "--open" {
+        match std::fs::read_to_string(&a[2]).or_else(|_| std::fs::read_to_string(dir.join(&a[2]))) {
+            Ok(text) => {
+                let lines: Vec<&str> = text.lines().filter(|l| !l.trim_start().starts_with('#')).collect();
+                if let Err(e) = app.script(&lines.join(";")) {
+                    app.note = format!("! {e}");
+                }
+            }
+            Err(e) => app.note = format!("! {}: {e}", a[2]),
+        }
+    }
+    let mut win = Win { app, last_click: None, window: None, gpu: None, soft: None };
     if let Ok(el) = EventLoop::new() {
         let _ = el.run_app(&mut win);
     }

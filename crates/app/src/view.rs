@@ -207,14 +207,14 @@ impl Canvas {
     }
 
     /// a body in one color; every corner is as bright as its face looks at the light.
-    /// marked: a face drawn in another color
-    pub fn part(&mut self, part: &Part, view: &View, color: u32, edge: u32, marked: Option<(u32, u32)>) {
+    /// marked: faces drawn in another color (the first match counts)
+    pub fn part(&mut self, part: &Part, view: &View, color: u32, edge: u32, marked: &[(u32, u32)]) {
         let (w, h) = (self.w, self.h);
         let pts: Vec<[f64; 3]> = part.points.iter().map(|p| view.at(p, w, h)).collect();
         let t = &view.turn;
         let (light, shadow, lit_k) = (self.look.light, self.look.shadow, self.look.lit);
         for ((tri, normals), face) in part.triangles.iter().zip(&part.normals).zip(&part.face_of) {
-            let base = marked.filter(|m| m.0 == *face).map_or(color, |m| m.1);
+            let base = marked.iter().find(|m| m.0 == *face).map_or(color, |m| m.1);
             for (p, n) in tri.iter().zip(normals) {
                 let n = [n[0] as f64, n[1] as f64, n[2] as f64];
                 let lit: f64 = (0..3).map(|r| light[r] * (t[r][0] * n[0] + t[r][1] * n[1] + t[r][2] * n[2])).sum();

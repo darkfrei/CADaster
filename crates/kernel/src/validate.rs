@@ -23,21 +23,21 @@ pub fn validate(outer: &Outline, holes: &[Outline], height: f64) -> Result<(), R
     check_holes_apart(holes)
 }
 
-fn finite(o: &Outline) -> bool {
+pub(crate) fn finite(o: &Outline) -> bool {
     match o {
         Outline::Path(p) => p.iter().all(|q| q[0].is_finite() && q[1].is_finite()),
         Outline::Circle { center, radius } => center[0].is_finite() && center[1].is_finite() && radius.is_finite(),
     }
 }
 
-fn positive(o: &Outline) -> bool {
+pub(crate) fn positive(o: &Outline) -> bool {
     match o {
         Outline::Circle { radius, .. } => *radius > 0.0,
         Outline::Path(_) => true,
     }
 }
 
-fn check_path(o: &Outline) -> Result<(), Refusal> {
+pub(crate) fn check_path(o: &Outline) -> Result<(), Refusal> {
     let p = match o {
         Outline::Path(p) => p,
         Outline::Circle { .. } => return Ok(()),

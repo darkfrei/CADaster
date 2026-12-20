@@ -59,16 +59,16 @@ impl Body {
         Ok(())
     }
 
-    fn xy(&self, v: VertexId) -> [f64; 2] {
+    pub(crate) fn xy(&self, v: VertexId) -> [f64; 2] {
         let p = self.pos(v);
         [p[0], p[1]]
     }
 
-    fn loop_start(&self, l: &Loop) -> Option<[f64; 2]> {
+    pub(crate) fn loop_start(&self, l: &Loop) -> Option<[f64; 2]> {
         l.first().map(|&(e, r)| self.xy(self.edge_ends(e, r).0))
     }
 
-    fn loop_gap(&self, l: &Loop, c: [f64; 2], r: f64) -> f64 {
+    pub(crate) fn loop_gap(&self, l: &Loop, c: [f64; 2], r: f64) -> f64 {
         let mut best = f64::MAX;
         for &(e, _) in l {
             let g = match &self.edges[e.0 as usize] {
@@ -83,7 +83,7 @@ impl Body {
         best
     }
 
-    fn loop_contains(&self, l: &Loop, c: [f64; 2]) -> bool {
+    pub(crate) fn loop_contains(&self, l: &Loop, c: [f64; 2]) -> bool {
         if let [(e, _)] = l.as_slice() {
             if let Edge::Circle { center, radius, .. } = &self.edges[e.0 as usize] {
                 return dist([center[0], center[1]], c) < *radius;

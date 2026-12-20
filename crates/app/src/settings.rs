@@ -14,7 +14,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("mouse.left_rotates_in_3d", "1", "1: outside a sketch the left button turns the view too"),
     ("mouse.no_snap_while_held", "ctrl", "holding this key switches snap off for a moment: ctrl, alt or shift"),
     ("mouse.rotate_degrees_per_pixel", "0.45", ""),
+    ("mouse.double_click_ms", "400", ""),
+    ("mouse.edge_pixels", "7", "how near the mouse must be to an edge of a body to point at it"),
     ("mouse.click_pixels", "5", "a press that moves less than this is a click, more is a drag"),
+    ("view.arrow_degrees", "5", "the arrow keys turn the view by this much"),
     ("view.zoom_percent", "25", "how much one notch of the wheel zooms"),
     ("view.zoom_to_cursor", "1", "1: the point under the mouse stays in place while zooming"),
     ("view.zoom_min", "0.02", "zoom 1 shows view.span_mm on the short side of the drawing area"),
@@ -31,6 +34,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.snap", "1", "1: the mouse snaps to points, helper lines and the grid at the start (keys.toggle_snap)"),
     ("sketch.free_round_mm", "0.01", "without snap a clicked point is rounded to this"),
     ("sketch.grid_min_pixels", "4", "the grid step (1, 5, 10, 50, 100 mm) is the smallest that is this wide"),
+    ("sketch.polygon_sides", "6", "the Polygon tool draws this many sides"),
     ("sketch.circle_step_mm", "0.5", "the radius of a drawn circle is rounded to this"),
     ("sketch.circle_segments", "96", "a circle is drawn with this many straight pieces"),
     ("sketch.plane_margin", "1.2", "the plane is this much larger than the sketch, rounded up to sketch.plane_round_mm"),
@@ -38,6 +42,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.line_pixels", "3", "width of sketch lines"),
     ("sketch.thin_line_pixels", "1.5", "width of edges, axes, grid and preview lines"),
     ("model.default_height_mm", "40", ""),
+    ("model.height_step_mm", "1", "the + and - of the extrude panel change the height by this"),
+    ("model.drag_round_mm", "1", "a height dragged with the arrow is rounded to this (not while the no-snap key is held)"),
     ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),
     ("model.chord_min_mm", "0.005", ""),
     ("model.edge_lift_pixels", "1.5", "edges are drawn this much in front of their faces"),
@@ -53,7 +59,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("layout.tree_width", "250", ""),
     ("layout.row_height", "20", ""),
     ("layout.tree_indent", "16", ""),
-    ("layout.menu_width", "190", ""),
+    ("layout.menu_width", "260", ""),
     ("layout.name_max_letters", "40", ""),
     ("colors.background", "#1d2026", ""),
     ("colors.panel", "#15181d", "ribbon and tree"),
@@ -76,6 +82,9 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.size_set", "#ffd070", "a size the person has set"),
     ("colors.edge", "#10141a", ""),
     ("colors.edge_selected", "#ffffff", ""),
+    ("colors.hover_face", "#4f7fb8", "the face and the edge under the mouse"),
+    ("colors.hover_edge", "#ffe066", ""),
+    ("colors.measure", "#ff66cc", ""),
     ("colors.axis_x", "#ff5555", ""),
     ("colors.axis_y", "#55dd55", ""),
     ("colors.axis_z", "#6699ff", ""),
@@ -89,6 +98,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.line", "L", ""),
     ("keys.rectangle", "R", ""),
     ("keys.circle", "C", ""),
+    ("keys.polygon", "Y", "a regular polygon: center, then a corner, or type the size across its flat sides"),
+    ("keys.measure", "M", "distance from the middle of an edge (or the center of a circle) to a face, square to the face"),
     ("keys.parallel", "K", "a helper line parallel to a clicked line, through a clicked point"),
     ("keys.perpendicular", "J", "the same, square to the clicked line"),
     ("keys.at_angle", "U", "the same, at a typed angle to the clicked line"),
@@ -109,7 +120,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("sketch_or_3d", '\t'), ("undo", 'z'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("sketch_or_3d", '\t'), ("undo", 'z'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'),
 ];
 
@@ -198,5 +209,10 @@ impl Settings {
     /// the action of a key (by its name, as in the file) as the letter app.rs knows
     pub fn action(&self, key: &str) -> Option<char> {
         ACTIONS.iter().find(|(name, _)| self.s(&format!("keys.{name}")).eq_ignore_ascii_case(key)).map(|a| a.1)
+    }
+
+    /// the key of an action, for the hints on the buttons
+    pub fn key_of(&self, action: char) -> &str {
+        ACTIONS.iter().find(|a| a.1 == action).map_or("", |a| self.s(&format!("keys.{}", a.0)))
     }
 }

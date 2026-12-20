@@ -1,0 +1,30 @@
+# a bolt M20 x 60 with two washers and a nut (no thread, no chamfers yet)
+# sizes: head and nut 30 across flats, head 12.5 high, nut 18 high,
+# washers 37 outside, 21 inside, 3 thick
+clear
+ngon 0 0 6 30 30
+extrude 12.5
+sketch add 0 0 12.5 1 0 0 0 1 0 0 0 1
+circle 0 0 10
+extrude 60 add
+rename 1 Bolt M20x60
+assembly M20 set
+move 1 2
+plane 0 0 12.5 1 0 0 0 1 0 0 0 1 Under head
+part Washer 1
+circle 0 0 18.5
+circle 0 0 10.5
+extrude 3
+plane 0 0 15.5 1 0 0 0 1 0 0 0 1 On washer 1
+part Washer 2
+circle 0 0 18.5
+circle 0 0 10.5
+extrude 3
+plane 0 0 18.5 1 0 0 0 1 0 0 0 1 On washer 2
+part Nut M20
+ngon 0 0 6 30 30
+circle 0 0 10
+extrude 18
+hide 0
+key h
+key x

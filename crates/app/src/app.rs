@@ -1,7 +1,7 @@
 // what the person does: the mouse and the keys become text commands for the project
 // (project.rs, doc.rs). paint.rs turns the state into a picture. no window here, so a
 // script can do the same: `click x y`, `key l`, `shot file.ppm`
-use crate::doc::{short, Doc};
+use crate::doc::{short, Doc, Op};
 use crate::model::Frame;
 use crate::project::{Kind, Project};
 use crate::settings::Settings;
@@ -20,6 +20,10 @@ pub(crate) enum Tool {
     Line,
     Rect,
     Circle,
+    /// a regular polygon
+    Hex,
+    /// distance from an edge to a face (3d mode)
+    Measure,
     /// helper lines: parallel to a line, square to it, at an angle to it
     Parallel,
     Square,
@@ -41,8 +45,23 @@ pub(crate) enum Drag {
     Pan,
 }
 
-/// the row "Project" in menus
-pub(crate) const ROOT: usize = usize::MAX;
+/// the open extrude panel: the height and kind that are being tried
+#[derive(Clone, Copy)]
+pub(crate) struct Pull {
+    pub h: f64,
+    pub op: Op,
+    /// the arrow is being dragged
+    pub drag: bool,
+}
+
+/// what a menu belongs to
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum On {
+    Root,
+    Node(usize),
+    /// a face of a body: the node of its part and one of its triangles
+    Face(usize, usize),
+}
 
 pub struct App {
     pub project: Project,
@@ -68,12 +87,24 @@ pub struct App {
     /// where the left button went down in the drawing area, and has it moved far since
     click: Option<(f64, f64)>,
     far: bool,
+    /// ctrl and shift are held
+    pub ctrl: bool,
+    pub shift: bool,
+    /// the face under the mouse (node, triangle) and the edge under it (node, edge)
+    pub(crate) hover: Option<(usize, usize)>,
+    pub(crate) hover_edge: Option<(usize, usize)>,
+    /// measuring: the point taken from an edge, then the finished measure (from, to, mm)
+    pub(crate) measure_from: Option<[f64; 3]>,
+    pub(crate) measured: Option<([f64; 3], [f64; 3], f64)>,
+    pub(crate) pull: Option<Pull>,
+    /// the exact height while the arrow is dragged
+    pull_raw: Option<f64>,
     /// the open tab of the ribbon
     pub(crate) tab: usize,
     /// a row of the tree under the pressed mouse: the node, where it was pressed, is it dragged
     pub(crate) grab: Option<(usize, f64, bool)>,
     /// the open menu of a row: the node and the top left corner
-    pub(crate) menu: Option<(usize, f64, f64)>,
+    pub(crate) menu: Option<(On, f64, f64)>,
     /// the node that is being renamed and the new name so far
     pub(crate) naming: Option<(usize, String)>,
     /// the selected node (clicked in the tree or in the picture); not the same as the
@@ -109,6 +140,14 @@ impl App {
             drag: Drag::None,
             click: None,
             far: false,
+            ctrl: false,
+            shift: false,
+            hover: None,
+            hover_edge: None,
+            measure_from: None,
+            measured: None,
+            pull: None,
+            pull_raw: None,
             tab: 0,
             grab: None,
             menu: None,
@@ -160,7 +199,7 @@ impl App {
     fn fit(&mut self) {
         let (middle, reach) = match &self.doc().part {
             Some(p) => (p.middle, p.reach),
-            None => (self.doc().frame.o, self.plane_half()),
+            None => (self.doc().frame().o, self.plane_half()),
         };
         self.view.fit(middle, reach, self.set.n("view.fit_part_of_window"), self.limits());
     }
@@ -198,11 +237,11 @@ impl App {
 
     /// a point of the active sketch on the screen
     pub(crate) fn px(&self, p: [f64; 2]) -> [f64; 3] {
-        self.view.at(&self.doc().frame.at(p[0], p[1], 0.0), self.size.0, self.size.1)
+        self.view.at(&self.doc().frame().at(p[0], p[1], 0.0), self.size.0, self.size.1)
     }
 
     fn on_sketch(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
-        let f: Frame = self.doc().frame;
+        let f: Frame = self.doc().frame();
         self.view.on_plane(sx, sy, self.size.0, self.size.1, &f)
     }
 
@@ -332,67 +371,212 @@ impl App {
         best.map(|b| (b.1, b.2))
     }
 
+    // the edge of a body near the mouse: the node of its part and the edge
+    fn pick_edge(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
+        let (w, h) = self.size;
+        let mut best = (self.set.n("mouse.edge_pixels"), None);
+        for (i, node) in self.project.nodes.iter().enumerate() {
+            let Kind::Part(d) = &node.kind else { continue };
+            let Some(p) = d.part.as_ref().filter(|_| self.project.visible(i)) else { continue };
+            for (e, line) in p.edges.iter().enumerate() {
+                for s in line.windows(2) {
+                    let (a, b) = (self.view.at(&p.points[s[0] as usize], w, h), self.view.at(&p.points[s[1] as usize], w, h));
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+                    let d = (a[0] + t * dx - sx).hypot(a[1] + t * dy - sy);
+                    if d < best.0 {
+                        best = (d, Some((i, e)));
+                    }
+                }
+            }
+        }
+        best.1
+    }
+
+    pub(crate) fn part_of(&self, node: usize) -> Option<&crate::model::Part> {
+        match &self.project.nodes[node].kind {
+            Kind::Part(d) => d.part.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// what the edge under the mouse is, in words
+    pub(crate) fn edge_words(&self) -> Option<String> {
+        let (node, e) = self.hover_edge?;
+        let (len, _, dia) = self.part_of(node)?.edge_facts(e);
+        Some(match dia {
+            Some(d) => format!("circle D{} mm, around {} mm", short(d), short((len * 100.0).round() / 100.0)),
+            None => format!("edge {} mm", short((len * 1000.0).round() / 1000.0)),
+        })
+    }
+
+    fn in_panel(&self, sx: f64, sy: f64) -> bool {
+        sy < self.bar_h() || sx < self.tree_w()
+    }
+
     /// the mouse moved; true: the picture must be drawn again
     pub fn moved(&mut self, sx: f64, sy: f64) -> bool {
         let (dx, dy) = (sx - self.mouse.0, sy - self.mouse.1);
         self.mouse = (sx, sy);
+        if let Some(c) = self.click {
+            self.far |= (sx - c.0).hypot(sy - c.1) > self.set.n("mouse.click_pixels");
+        }
         if let Some((_, from, dragged)) = &mut self.grab {
             *dragged |= (sy - *from).abs() > self.set.n("mouse.click_pixels");
             return true;
         }
-        if let Some(c) = self.click {
-            self.far |= (sx - c.0).hypot(sy - c.1) > self.set.n("mouse.click_pixels");
+        if self.pull.is_some_and(|p| p.drag) {
+            self.pull_drag(dx, dy);
+            return true;
         }
         match self.drag {
-            Drag::Turn => {
+            Drag::Turn if self.far => {
                 let k = self.set.n("mouse.rotate_degrees_per_pixel").to_radians();
                 self.view.drag(dx * k, dy * k);
             }
             Drag::Pan => self.view.pan(dx, dy, self.size.0, self.size.1),
-            Drag::None => return self.menu.is_some() || (self.mode == Mode::Sketch && self.tool != Tool::Select),
+            Drag::Turn => {}
+            Drag::None => {
+                // what lies under the mouse: an edge first, else a face
+                let (was, was_edge) = (self.hover, self.hover_edge);
+                let free = self.mode == Mode::Model && !self.in_panel(sx, sy) && self.menu.is_none();
+                self.hover_edge = if free { self.pick_edge(sx, sy) } else { None };
+                self.hover = if free { self.pick_body(sx, sy) } else { None };
+                let changed = was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
+                return changed || self.hover_edge.is_some() || self.menu.is_some() || sy < self.bar_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
+            }
         }
         true
+    }
+
+    fn face_id(&self, f: (usize, usize)) -> Option<u32> {
+        self.part_of(f.0).and_then(|p| p.face_of.get(f.1).copied())
     }
 
     pub fn mouse_at(&self) -> (f64, f64) {
         self.mouse
     }
 
-    /// a button went up (left, middle or right)
-    pub fn release(&mut self, button: &str) {
-        self.drag = Drag::None;
-        if button != "left" {
+    /// turns the view by degrees (the arrow keys)
+    pub fn turn(&mut self, right: f64, down: f64) {
+        self.view.drag(right.to_radians(), down.to_radians());
+    }
+
+    // the first click of a measure: the middle of the edge under the mouse
+    fn measure_start(&mut self) -> bool {
+        let Some((node, e)) = self.hover_edge else {
+            self.note = String::from("! point at an edge first: its middle (or the center of a circle) is measured from");
+            return false;
+        };
+        let Some(p) = self.part_of(node) else { return false };
+        self.measure_from = Some(p.edge_facts(e).1);
+        self.measured = None;
+        self.tool = Tool::Measure;
+        self.note = String::from("now click the face to measure to (square to that face)");
+        true
+    }
+
+    fn measure_end(&mut self, sx: f64, sy: f64) {
+        let Some(from) = self.measure_from else { return };
+        let Some(f) = self.pick_body(sx, sy).and_then(|(node, tri)| self.face_frame(node, tri)) else {
+            self.note = String::from("! click a flat face");
             return;
-        }
-        // a click on a body in the 3d view selects it and the face under the mouse
-        if let Some(c) = self.click.take().filter(|_| !self.far) {
-            self.face = self.pick_body(c.0, c.1);
-            self.picked = self.face.map(|f| f.0);
-            self.note = match self.face {
-                Some((node, tri)) => {
-                    let flat = self.face_frame(node, tri).is_some();
-                    format!("selected: a {} face of {}{}", if flat { "flat" } else { "round" }, self.project.nodes[node].name, if flat { " (Sketch on face makes a new part there)" } else { "" })
-                }
-                None => String::from("nothing selected"),
-            };
-        }
-        let Some((node, _, dragged)) = self.grab.take() else { return };
-        if !dragged {
-            self.menu = Some((node, self.mouse.0.min(self.tree_w() - 20.0), self.mouse.1));
-            return;
-        }
-        match self.tree_row(self.mouse.1).filter(|_| self.mouse.0 < self.tree_w()) {
-            Some(None) => self.run(&format!("move {node} root")),
-            Some(Some(to)) if to != node => self.run(&format!("move {node} {to}")),
-            _ => false,
+        };
+        let d: f64 = (0..3).map(|i| (from[i] - f.o[i]) * f.n[i]).sum();
+        let to = [0, 1, 2].map(|i| from[i] - f.n[i] * d);
+        self.measured = Some((from, to, d.abs()));
+        self.measure_from = None;
+        self.note = format!("distance to the face: {} mm", short((d.abs() * 1000.0).round() / 1000.0));
+    }
+
+    // a click in the 3d view: selects the body and the face under the mouse
+    fn select_at(&mut self, sx: f64, sy: f64) {
+        self.face = self.pick_body(sx, sy);
+        self.picked = self.face.map(|f| f.0);
+        self.note = match self.face {
+            Some((node, tri)) => {
+                let flat = self.face_frame(node, tri).is_some();
+                format!("selected: a {} face of {}{}", if flat { "flat" } else { "round" }, self.project.nodes[node].name, if flat { " (double click or right click: sketch on it)" } else { "" })
+            }
+            None => String::from("nothing selected"),
         };
     }
 
-    fn face_frame(&self, node: usize, tri: usize) -> Option<Frame> {
-        match &self.project.nodes[node].kind {
-            Kind::Part(d) => d.part.as_ref().and_then(|p| p.face_plane(tri)),
-            _ => None,
+    /// a button went up (left, middle or right)
+    pub fn release(&mut self, button: &str) {
+        self.drag = Drag::None;
+        if let Some(p) = &mut self.pull {
+            p.drag = false;
         }
+        let click = self.click.take().filter(|_| !self.far);
+        let grab = self.grab.take();
+        if button == "right" {
+            // a right click (not a drag) opens the menu of what is under the mouse
+            let Some((sx, sy)) = click else { return };
+            let at = (sx.min(self.size.0 as f64 - self.set.n("layout.menu_width")), sy);
+            if sx < self.tree_w() && sy >= self.bar_h() {
+                match self.tree_row(sy) {
+                    Some(None) => self.menu = Some((On::Root, at.0, at.1)),
+                    Some(Some(node)) => {
+                        self.picked = Some(node);
+                        self.face = None;
+                        self.menu = Some((On::Node(node), at.0, at.1));
+                    }
+                    None => {}
+                }
+            } else if self.mode == Mode::Model && !self.in_panel(sx, sy) {
+                self.select_at(sx, sy);
+                if let Some((node, tri)) = self.face {
+                    self.menu = Some((On::Face(node, tri), at.0, at.1));
+                }
+            }
+            return;
+        }
+        if button != "left" {
+            return;
+        }
+        if let Some((node, _, dragged)) = grab {
+            if dragged {
+                match self.tree_row(self.mouse.1).filter(|_| self.mouse.0 < self.tree_w()) {
+                    Some(None) => self.run(&format!("move {node} root")),
+                    Some(Some(to)) if to != node => self.run(&format!("move {node} {to}")),
+                    _ => false,
+                };
+            }
+            return;
+        }
+        let Some((sx, sy)) = click.filter(|_| self.mode == Mode::Model) else { return };
+        if self.tool == Tool::Measure || (self.ctrl && self.shift) {
+            match self.measure_from {
+                Some(_) => self.measure_end(sx, sy),
+                None => {
+                    self.measure_start();
+                }
+            }
+            return;
+        }
+        self.select_at(sx, sy);
+    }
+
+    /// a double click with the left button: on a flat face it starts a sketch there, on a
+    /// part in the tree it makes that part the active one
+    pub fn double(&mut self, sx: f64, sy: f64) {
+        if sx < self.tree_w() && sy >= self.bar_h() {
+            if let Some(Some(node)) = self.tree_row(sy) {
+                self.menu_do(On::Node(node), "Activate (edit this)");
+            }
+            return;
+        }
+        if self.mode == Mode::Model && !self.in_panel(sx, sy) {
+            self.face = self.pick_body(sx, sy);
+            if self.face.is_some() {
+                self.step_on_face(Op::Add);
+            }
+        }
+    }
+
+    pub(crate) fn face_frame(&self, node: usize, tri: usize) -> Option<Frame> {
+        self.part_of(node).and_then(|p| p.face_plane(tri))
     }
 
     pub fn typing_name(&self) -> bool {
@@ -419,10 +603,19 @@ impl App {
         self.project.rows().get(row as usize - 1).map(|r| Some(r.1))
     }
 
-    pub(crate) fn menu_items(&self, node: usize) -> Vec<&'static str> {
-        if node == ROOT {
-            return vec!["New part", "New assembly"];
-        }
+    pub(crate) fn menu_items(&self, on: On) -> Vec<&'static str> {
+        let node = match on {
+            On::Root => return vec!["New part", "New assembly"],
+            On::Face(node, tri) => {
+                let mut v = vec![];
+                if self.face_frame(node, tri).is_some() {
+                    v.extend(["Add material here (sketch)", "Cut material here (sketch)", "New part on this face (sketch)", "New plane on this face"]);
+                }
+                v.extend(["Activate this part", "Hide this part", "Save STEP of this part"]);
+                return v;
+            }
+            On::Node(node) => node,
+        };
         let n = &self.project.nodes[node];
         let eye = if n.shown { "Hide" } else { "Show" };
         match n.kind {
@@ -432,26 +625,161 @@ impl App {
         }
     }
 
-    fn menu_do(&mut self, node: usize, what: &str) {
-        match what {
-            "Activate (edit this)" => {
-                self.run(&format!("pick {node}"));
+    fn menu_do(&mut self, on: On, what: &str) {
+        let node = match on {
+            On::Root => None,
+            On::Node(n) | On::Face(n, _) => Some(n),
+        };
+        let pick = node.map_or(String::from("pick root"), |n| format!("pick {n}"));
+        match (what, node) {
+            ("Activate (edit this)" | "Activate this part", Some(_)) => {
+                self.run(&pick);
                 self.sel = Sel::None;
                 self.pending.clear();
             }
-            "New part" | "New assembly" | "New part here" | "New assembly here" | "New part on this plane" => {
-                self.run(&if node == ROOT { String::from("pick root") } else { format!("pick {node}") });
+            ("New part" | "New assembly" | "New part here" | "New assembly here" | "New part on this plane", _) => {
+                self.run(&pick);
                 self.key(if what.contains("assembly") { 'a' } else { 'p' });
             }
-            "Rename" => self.naming = Some((node, String::new())),
-            "Hide" => {
-                self.run(&format!("hide {node}"));
+            ("Add material here (sketch)", _) => self.step_on_face(Op::Add),
+            ("Cut material here (sketch)", _) => self.step_on_face(Op::Cut),
+            ("New part on this face (sketch)", _) => self.sketch_on_face(),
+            ("New plane on this face", _) => {
+                self.plane_on_face();
             }
-            "Show" => {
-                self.run(&format!("show {node}"));
+            ("Rename", Some(n)) => self.naming = Some((n, String::new())),
+            ("Hide" | "Hide this part", Some(n)) => {
+                self.run(&format!("hide {n}"));
             }
-            "Save STEP" => self.save(node),
+            ("Show", Some(n)) => {
+                self.run(&format!("show {n}"));
+            }
+            ("Save STEP" | "Save STEP of this part", Some(n)) => self.save(n),
             _ => {}
+        }
+    }
+
+    /// where the pull arrow starts and where it points (in space)
+    pub(crate) fn pull_arrow(&self) -> Option<([f64; 3], [f64; 3])> {
+        let p = self.pull?;
+        let (f, m) = (self.doc().frame(), self.doc().sketch_middle());
+        let k = if p.op == Op::Cut { -1.0 } else { 1.0 };
+        Some((f.at(m[0], m[1], 0.0), [f.n[0] * k, f.n[1] * k, f.n[2] * k]))
+    }
+
+    /// the buttons of the extrude panel: x, y, width, height, what it is
+    pub(crate) fn pull_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
+        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        vec![
+            (x + 96.0, y + 30.0, 26.0, 22.0, "minus"), (x + 214.0, y + 30.0, 26.0, 22.0, "plus"),
+            (x + 10.0, y + 60.0, 84.0, 22.0, "new"), (x + 98.0, y + 60.0, 70.0, 22.0, "add"), (x + 172.0, y + 60.0, 68.0, 22.0, "cut"),
+            (x + 10.0, y + 92.0, 112.0, 24.0, "ok"), (x + 128.0, y + 92.0, 112.0, 24.0, "cancel"),
+        ]
+    }
+
+    fn pull_open(&mut self) {
+        let (h, op) = (self.doc().height(), self.doc().op());
+        self.pull = Some(Pull { h, op, drag: false });
+        if !self.pull_set(h, op) {
+            self.pull = None;
+            return;
+        }
+        self.mode = Mode::Model;
+        self.tool(Tool::Select);
+        self.note = String::from("drag the arrow, type a height, or use the panel; Enter accepts, Esc cancels");
+    }
+
+    // tries a height and a kind; false: the body cannot be built so (the note says why)
+    fn pull_set(&mut self, h: f64, op: Op) -> bool {
+        let h = h.max(0.01);
+        match self.project.doc_mut().preview(h, op) {
+            Ok(()) => {
+                let op = if self.doc().steps() == 1 { Op::New } else { op };
+                if let Some(p) = &mut self.pull {
+                    (p.h, p.op) = (h, op);
+                }
+                true
+            }
+            Err(e) => {
+                self.note = format!("! {e}");
+                false
+            }
+        }
+    }
+
+    fn pull_end(&mut self, accept: bool) {
+        let Some(p) = self.pull.take() else { return };
+        match accept {
+            true => {
+                self.run(&format!("extrude {} {}", p.h, p.op.word()));
+            }
+            false => {
+                self.project.doc_mut().cancel_preview();
+                self.note = String::from("extrude cancelled");
+            }
+        }
+    }
+
+    // a click on the extrude panel or on the tip of its arrow; true: it was used
+    fn pull_press(&mut self, sx: f64, sy: f64) -> bool {
+        let Some(p) = self.pull else { return false };
+        let step = self.set.n("model.height_step_mm");
+        if let Some(b) = self.pull_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) {
+            match b.4 {
+                "minus" => self.pull_set(p.h - step, p.op),
+                "plus" => self.pull_set(p.h + step, p.op),
+                "new" => self.pull_set(p.h, Op::New),
+                "add" => self.pull_set(p.h, Op::Add),
+                "cut" => self.pull_set(p.h, Op::Cut),
+                what => {
+                    self.pull_end(what == "ok");
+                    true
+                }
+            };
+            return true;
+        }
+        let Some((base, dir)) = self.pull_arrow() else { return false };
+        let tip = self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i] * p.h), self.size.0, self.size.1);
+        if (tip[0] - sx).hypot(tip[1] - sy) <= 14.0 {
+            if let Some(p) = &mut self.pull {
+                p.drag = true;
+            }
+            return true;
+        }
+        false
+    }
+
+    // the mouse drags the arrow: its move along the arrow on the screen changes the height
+    fn pull_drag(&mut self, dx: f64, dy: f64) {
+        let (Some(p), Some((base, dir))) = (self.pull, self.pull_arrow()) else { return };
+        let (w, h) = self.size;
+        let (a, b) = (self.view.at(&base, w, h), self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i]), w, h));
+        let (ax, ay) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = ax * ax + ay * ay;
+        if len2 < 1e-6 {
+            return;
+        }
+        // the height kept exact while dragging, shown rounded
+        let raw = p.h + (dx * ax + dy * ay) / len2;
+        let round = if self.hold { 0.0 } else { self.set.n("model.drag_round_mm") };
+        self.pull_raw = Some(self.pull_raw.unwrap_or(p.h) + (raw - p.h));
+        let want = self.pull_raw.unwrap_or(raw);
+        self.pull_set(if round > 0.0 { (want / round).round() * round } else { want }, p.op);
+    }
+
+    // a sketch on the selected flat face that adds material to its part or cuts into it
+    fn step_on_face(&mut self, op: Op) {
+        let Some((node, f)) = self.face.and_then(|(node, tri)| self.face_frame(node, tri).map(|f| (node, f))) else {
+            self.note = String::from("! click a flat face of a body first");
+            return;
+        };
+        let n: Vec<String> = [f.o, f.u, f.v, f.n].iter().flatten().map(|v| format!("{v}")).collect();
+        if self.run(&format!("pick {node}")) && self.run(&format!("sketch {} {}", op.word(), n.join(" "))) {
+            self.mode = Mode::Sketch;
+            self.tool(Tool::Rect);
+            self.face = None;
+            self.hover = None;
+            self.picked = Some(node);
         }
     }
 
@@ -459,14 +787,22 @@ impl App {
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
         self.mouse = (sx, sy);
         self.naming = None;
-        let panel = sy < self.bar_h() || sx < self.tree_w();
-        if let Some((node, mx, my)) = self.menu.take() {
+        self.click = Some((sx, sy));
+        self.far = false;
+        let panel = self.in_panel(sx, sy);
+        if let Some((on, mx, my)) = self.menu.take() {
             let n = ((sy - my) / self.row_h()).floor();
-            if sx >= mx && sx < mx + self.set.n("layout.menu_width") && n >= 0.0 {
-                if let Some(what) = self.menu_items(node).get(n as usize) {
-                    self.menu_do(node, what);
+            if button == "left" && sx >= mx && sx < mx + self.set.n("layout.menu_width") && n >= 0.0 {
+                if let Some(what) = self.menu_items(on).get(n as usize) {
+                    self.menu_do(on, what);
                 }
             }
+            self.click = None;
+            return;
+        }
+        if button == "left" && self.pull_press(sx, sy) {
+            self.click = None;
+            self.pull_raw = None;
             return;
         }
         if !panel && button == self.set.s("mouse.pan") {
@@ -495,19 +831,16 @@ impl App {
         }
         if sx < self.tree_w() {
             match self.tree_row(sy) {
-                Some(None) => self.menu = Some((ROOT, sx.min(self.tree_w() - 20.0), sy)),
                 Some(Some(node)) => {
                     self.picked = Some(node);
                     self.face = None;
                     self.grab = Some((node, sy, false));
                 }
-                None => {}
+                _ => self.picked = None,
             }
             return;
         }
         if self.mode == Mode::Model {
-            self.click = Some((sx, sy));
-            self.far = false;
             if self.set.n("mouse.left_rotates_in_3d") != 0.0 {
                 self.drag = Drag::Turn;
             }
@@ -547,6 +880,11 @@ impl App {
         let q = &self.pending;
         let round = self.set.n("sketch.circle_step_mm");
         let cmd = match (self.tool, q.len()) {
+            (Tool::Hex, 2) => {
+                let n = self.set.n("sketch.polygon_sides").max(3.0);
+                let flats = 2.0 * dist(q[0], q[1]) * (std::f64::consts::PI / n).cos();
+                format!("ngon {} {} {n} {flats} {}", q[0][0], q[0][1], (q[1][1] - q[0][1]).atan2(q[1][0] - q[0][0]).to_degrees())
+            }
             (Tool::Rect, 2) => format!("rect {} {} {} {}", q[0][0], q[0][1], q[1][0], q[1][1]),
             (Tool::Circle, 2) => format!("circle {} {} {}", q[0][0], q[0][1], (dist(q[0], q[1]) / round).round() * round),
             _ => return,
@@ -576,6 +914,12 @@ impl App {
             return;
         }
         let v = std::mem::take(&mut self.typed);
+        if let (Tool::Hex, Some(p)) = (self.tool, self.pending.first().copied()) {
+            let n = self.set.n("sketch.polygon_sides").max(3.0);
+            self.pending.clear();
+            self.run(&format!("ngon {} {} {n} {v} {}", p[0], p[1], 180.0 / n));
+            return;
+        }
         if let (Tool::Angle, Some(p)) = (self.tool, self.pending.first().copied()) {
             if let Some(d) = v.parse::<f64>().ok().and_then(|a| self.helper_direction(a)) {
                 self.run(&format!("aux {} {} {} {}", p[0], p[1], d[0], d[1]));
@@ -603,22 +947,29 @@ impl App {
     fn tool(&mut self, t: Tool) {
         self.tool = t;
         self.base = None;
+        self.measure_from = None;
         self.pending.clear();
         self.sel = Sel::None;
         self.typed.clear();
     }
 
-    // a new plane on the selected flat face and a new part sketched on it
-    fn sketch_on_face(&mut self) {
+    // a new plane on the selected flat face
+    fn plane_on_face(&mut self) -> bool {
         let Some(f) = self.face.and_then(|(node, tri)| self.face_frame(node, tri)) else {
             self.note = String::from("! click a flat face of a body first");
-            return;
+            return false;
         };
         let n: Vec<String> = [f.o, f.u, f.v, f.n].iter().flatten().map(|v| format!("{v}")).collect();
-        if self.run(&format!("plane {}", n.join(" "))) && self.run("part") {
+        self.run(&format!("plane {}", n.join(" ")))
+    }
+
+    // a new plane on the selected flat face and a new part sketched on it
+    fn sketch_on_face(&mut self) {
+        if self.plane_on_face() && self.run("part") {
             self.mode = Mode::Sketch;
             self.tool(Tool::Rect);
             self.face = None;
+            self.hover = None;
             self.picked = Some(self.project.part);
         }
     }
@@ -638,6 +989,26 @@ impl App {
             return;
         }
         self.menu = None;
+        if let Some(p) = self.pull {
+            match c {
+                '0'..='9' | '.' => self.typed.push(c),
+                '\x08' => {
+                    self.typed.pop();
+                }
+                '\n' => {
+                    let typed = std::mem::take(&mut self.typed).parse::<f64>().ok();
+                    if typed.is_none_or(|h| self.pull_set(h, p.op)) {
+                        self.pull_end(true);
+                    }
+                }
+                '\x1b' => self.pull_end(false),
+                'f' | 'h' | 'x' => {}
+                _ => return,
+            }
+            if !matches!(c, 'f' | 'h' | 'x') {
+                return;
+            }
+        }
         let sketch = self.mode == Mode::Sketch;
         match c {
             '0'..='9' | '.' => self.typed.push(c),
@@ -654,6 +1025,7 @@ impl App {
                     self.sel = Sel::None;
                     self.face = None;
                     self.picked = None;
+                    self.measured = None;
                 }
             }
             '\t' => {
@@ -662,9 +1034,16 @@ impl App {
             }
             'g' => self.grid = !self.grid,
             'b' => self.snapping = !self.snapping,
-            'v' | 'l' | 'r' | 'c' | 'q' | 'w' | 't' => {
+            'm' => {
+                self.mode = Mode::Model;
+                self.tool(Tool::Measure);
+                self.measured = None;
+                self.note = String::from("measure: click an edge (its middle or center is taken), then a face");
+            }
+            'v' | 'l' | 'r' | 'c' | 'y' | 'q' | 'w' | 't' => {
                 self.mode = Mode::Sketch;
                 self.tool(match c {
+                    'y' => Tool::Hex,
                     'q' => Tool::Parallel,
                     'w' => Tool::Square,
                     't' => Tool::Angle,
@@ -674,10 +1053,7 @@ impl App {
                     _ => Tool::Select,
                 });
             }
-            'e' => {
-                let h = short(self.doc().height);
-                self.extrude(&h);
-            }
+            'e' => self.pull_open(),
             'n' => {
                 self.run("clear");
                 self.mode = Mode::Sketch;
@@ -700,7 +1076,7 @@ impl App {
             }
             's' => self.save(self.picked.unwrap_or(self.project.part)),
             'f' => {
-                let f = self.doc().frame;
+                let f = self.doc().frame();
                 self.view.look_at(&f);
             }
             'h' => self.corner(),
@@ -756,6 +1132,15 @@ impl App {
                     self.moved(n(1)?, n(2)?);
                     self.press(n(1)?, n(2)?, "left");
                     self.release("left");
+                }
+                "rclick" => {
+                    self.moved(n(1)?, n(2)?);
+                    self.press(n(1)?, n(2)?, "right");
+                    self.release("right");
+                }
+                "dclick" => {
+                    self.moved(n(1)?, n(2)?);
+                    self.double(n(1)?, n(2)?);
                 }
                 "drag" | "rdrag" | "mdrag" => {
                     let b = ["left", "right", "middle"][["drag", "rdrag", "mdrag"].iter().position(|k| *k == w[0]).unwrap_or(0)];

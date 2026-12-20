@@ -81,3 +81,25 @@ countersunk M6x20 with socket: 16504, 549.53; cylinder head M6x16: 11614, 792.25
   are the margins above. A very coarse chord (larger than the tooth) is not guarded except by the column count.
 - Mesh triangle count grows with length/pitch * n; 6 million estimated triangles is the cap.
 - Negative clearance is accepted (tight fit tests use it).
+
+## Version 2 (structured thread grid, run-out rule) - this section replaces older statements
+- Grid: the profile of a column now has the corners of the tooth AND rows that divide crest flat,
+  both flanks and root flat across the tooth (rows = round(length / step), step = along the helix
+  between two columns), so cells are about square. Strips are merged along s = z - sigma*p*theta/2pi:
+  the same tooth line meets exactly in two columns; the diagonal of a quad is chosen by the side of
+  the crest (mirrored on the other flank, and about the root).
+- Number of columns: chord (circle error <= chord/4) or step <= 2 x the narrowest part of the tooth
+  (crest flat, root flat, flank length), whichever is larger.
+- Run-out: effective threaded = min(threaded, length - pitch - z_head) (z_head = 0, countersunk: the
+  end of the cone); so threaded == length means length - pitch. The first pitch of the thread is a
+  straight ramp (cone) for the root, from the crest radius to the root radius; crest stays. The
+  rows continue through it (on the ramp they lie on the cone). The smooth shank above is pruned to
+  long quads. Tip cone and nut countersink cut the grid at their intersection line; grid vertices
+  inside the cone are dropped.
+- Slivers: vertices of one column closer than min(1.5 chord, tooth/4) in (z, r) to a more important
+  one (ends > grid > crossings) are dropped. Test: min altitude >= chord/2 for four models at chord
+  0.01 and 0.03. Cost: near ends and cone crossings the surface may move by up to that distance.
+- Changed expectations: threaded rod volume now includes the run-out (numeric integral in the test).
+- Sizes at chord 0.01: hex M8x30 52178 triangles, countersunk 42670, cap 29116, nut M8 16762.
+- Doubts: thread triangles touching ends/ramp/tip can still be thin (altitude/longest 0.004-0.1,
+  see report); the aspect of cells on the crest is a little longer than on the root (one step for all).

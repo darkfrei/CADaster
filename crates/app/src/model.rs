@@ -442,6 +442,16 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
             let sh = s.sheet.ok_or("sheet: no thickness given")?;
             if let Some(p) = &s.profile {
                 let (outline, _, _) = bent_profile(p, sh)?;
+                // a tray: the profile is the cross-section of every side of a rectangle
+                // (its x is the way outward from the side, its y is up), the sides are
+                // mitred at the corners and the floor closes the middle
+                if s.screw[0] > 0.0 && s.screw[1] > 0.0 {
+                    return kernel::tray(s.screw[0], s.screw[1], &outline, true).map_err(|e| match e {
+                        kernel::Refusal::Unsupported => String::from("refused: a tray needs a profile that starts inside the rectangle with a line along the floor (from x below 0 to x = 0, at y = 0)"),
+                        kernel::Refusal::SelfOverlap => String::from("refused: the profile reaches the middle of the tray: the rectangle is too small for it"),
+                        e => why(e),
+                    });
+                }
                 return kernel::prism(&outline, &[], s.height).map_err(why);
             }
             // a closed outline: a flat sheet
@@ -491,6 +501,19 @@ fn drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[f64; 2
     if dir[2].abs() < 1.0 - 1e-9 {
         return kernel_drill(body, o, dir, r, from, to);
     }
+    // along the Z of the body the older tools are tried first on a copy; what they refuse
+    // (a tray, a body made by cut and fuse) goes to the drill of the kernel
+    let mut copy = body.clone();
+    match drill_along_z(&mut copy, o, dir, r, from, to) {
+        Ok(n) => {
+            *body = copy;
+            Ok(n)
+        }
+        Err(_) => kernel_drill(body, o, dir, r, from, to),
+    }
+}
+
+fn drill_along_z(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, from: f64, to: f64) -> Result<usize, String> {
     // where the axis is inside material: its crossings with the skin of the body
     let mesh = body.mesh(0.05);
     let mut cuts: Vec<f64> = vec![];
@@ -693,7 +716,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill]) 
         step: body.step(name),
         base: *frame,
         flat: match (first.how, &first.profile, first.sheet) {
-            (How::Sheet, Some(p), Some(sh)) => bent_profile(p, sh).ok().map(|(_, width, bends)| Flat { sheet: sh, width, length: first.height, bends }),
+            (How::Sheet, Some(p), Some(sh)) if first.screw[0] == 0.0 => bent_profile(p, sh).ok().map(|(_, width, bends)| Flat { sheet: sh, width, length: first.height, bends }),
             _ => None,
         },
     })

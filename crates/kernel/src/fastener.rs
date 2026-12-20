@@ -73,7 +73,7 @@ const MARGIN: f64 = 0.05;
 
 // ---------------------------------------------------------------- the thread tooth
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Tooth {
     p: f64,
     cf: f64,
@@ -83,6 +83,9 @@ struct Tooth {
     crest: f64,
     root: f64,
     sigma: f64,
+    // heights (as offsets along s, one pitch) of the lines across the tooth: the corners of the
+    // profile and the rows that divide the flanks and flats
+    us: Vec<f64>,
 }
 
 impl Tooth {
@@ -109,7 +112,7 @@ impl Tooth {
         if !(root > 1e-3) {
             return Err(Refusal::NotPositive);
         }
-        Ok(Tooth { p: t.pitch, cf: t.crest_flat, rf: t.root_flat, w, h, crest, root, sigma: if t.left_hand { -1.0 } else { 1.0 } })
+        Ok(Tooth { p: t.pitch, cf: t.crest_flat, rf: t.root_flat, w, h, crest, root, sigma: if t.left_hand { -1.0 } else { 1.0 }, us: vec![0.0] })
     }
 
     // radius of the thread at height z in the half plane of angle theta
@@ -128,10 +131,11 @@ impl Tooth {
         }
     }
 
-    // heights in [z0, z1] where the profile has a corner
-    fn corners(&self, theta: f64, z0: f64, z1: f64, out: &mut Vec<f64>) {
+    // heights in [z0, z1] of the lines across the tooth in the half plane of angle theta
+    fn grid(&self, theta: f64, z0: f64, z1: f64, out: &mut Vec<f64>) {
         let shift = self.sigma * self.p * theta / TAU;
-        for b in [-self.cf / 2.0, self.cf / 2.0, self.cf / 2.0 + self.w, self.cf / 2.0 + self.w + self.rf] {
+        for &u in &self.us {
+            let b = u - self.cf / 2.0;
             let kmin = ((z0 - b - shift) / self.p).ceil();
             let kmax = ((z1 - b - shift) / self.p).floor();
             let mut k = kmin;
@@ -142,8 +146,41 @@ impl Tooth {
         }
     }
 
-    fn smallest_gap(&self) -> f64 {
-        [self.cf, self.rf, self.w].iter().copied().filter(|&g| g > 1e-9).fold(self.p, f64::min)
+    fn flank_len(&self) -> f64 {
+        self.w.hypot(self.h)
+    }
+
+    // the narrowest part of the tooth profile that gets at least one row
+    fn min_elem(&self) -> f64 {
+        [self.cf, self.rf, self.flank_len()].iter().copied().filter(|&g| g > 1e-9).fold(self.flank_len(), f64::min)
+    }
+
+    fn rmean(&self) -> f64 {
+        (self.crest + self.root) / 2.0
+    }
+
+    // the step along the helix between two columns
+    fn step(&self, n: usize) -> f64 {
+        (TAU * self.rmean() / n as f64).hypot(self.p / n as f64)
+    }
+
+    // rows across the tooth: cells about as long across as along the helix
+    fn set_grid(&mut self, n: usize) {
+        let step = self.step(n);
+        let rows = |len: f64| if len < 1e-9 { 0 } else { ((len / step).round() as usize).max(1) };
+        let (rc, rfl, rr) = (rows(self.cf), rows(self.flank_len()), rows(self.rf));
+        let mut us = Vec::new();
+        let mut start = 0.0;
+        for (len, nr) in [(self.cf, rc), (self.w, rfl), (self.rf, rr), (self.w, rfl)] {
+            for k in 0..nr {
+                us.push(start + len * k as f64 / nr as f64);
+            }
+            start += len;
+        }
+        if us.is_empty() {
+            us.push(0.0);
+        }
+        self.us = us;
     }
 }
 
@@ -157,7 +194,9 @@ struct Prof {
 
 // The profile of F(z) = comb(comps(z)) on [z0, z1]. Every component must be continuous and
 // linear between two kinks; the crossings of two components are found here, so the polyline is
-// exact. Heights closer than TOL_Z are one vertex, collinear vertices of one face are dropped.
+// exact. Vertices closer than `snap` (in z and r) to a more important one are dropped
+// (ends > kinks > crossings), so that no sliver can arise. Collinear vertices are dropped where
+// `prune(z, label)` allows it.
 fn profile(
     z0: f64,
     z1: f64,
@@ -166,12 +205,14 @@ fn profile(
     comps: &dyn Fn(f64, &mut [f64]),
     comb: &dyn Fn(&[f64]) -> f64,
     label: &dyn Fn(&[f64]) -> u8,
+    prune: &dyn Fn(f64, u8) -> bool,
+    snap: f64,
 ) -> Prof {
     let mut ks: Vec<f64> = vec![z0, z1];
     ks.extend(kinks.iter().copied().filter(|&k| k > z0 + 1e-9 && k < z1 - 1e-9));
     ks.sort_by(|a, b| a.total_cmp(b));
     ks.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-    let mut all = ks.clone();
+    let mut cand: Vec<(f64, u8)> = ks.iter().map(|&z| (z, if z == z0 || z == z1 { 3 } else { 2 })).collect();
     let (mut va, mut vb) = (vec![0.0; ncomp], vec![0.0; ncomp]);
     for w in ks.windows(2) {
         comps(w[0], &mut va);
@@ -180,37 +221,53 @@ fn profile(
             for l in k + 1..ncomp {
                 let (da, db) = (va[k] - va[l], vb[k] - vb[l]);
                 if da * db < 0.0 {
-                    all.push(w[0] + (w[1] - w[0]) * da / (da - db));
+                    // only a crossing at which the result really follows the two components
+                    // is a corner of the profile
+                    let zc = w[0] + (w[1] - w[0]) * da / (da - db);
+                    let mut vc = vec![0.0; ncomp];
+                    comps(zc, &mut vc);
+                    if (comb(&vc) - vc[k]).abs() < 1e-9 {
+                        cand.push((zc, 1));
+                    }
                 }
             }
         }
     }
-    all.sort_by(|a, b| a.total_cmp(b));
-    let mut z = vec![z0];
-    for &x in all.iter() {
-        if x < z1 - TOL_Z && x - z[z.len() - 1] > TOL_Z {
-            z.push(x);
+    cand.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut v = vec![0.0; ncomp];
+    let rs: Vec<f64> = cand
+        .iter()
+        .map(|&(z, _)| {
+            comps(z, &mut v);
+            comb(&v)
+        })
+        .collect();
+    let snap = snap.max(TOL_Z);
+    let mut order: Vec<usize> = (0..cand.len()).collect();
+    order.sort_by(|&a, &b| cand[b].1.cmp(&cand[a].1).then(cand[a].0.total_cmp(&cand[b].0)));
+    let mut acc: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    let far = |i: usize, j: usize| (cand[i].0 - cand[j].0).hypot(rs[i] - rs[j]) >= snap;
+    for i in order {
+        let ends = cand[i].1 == 3;
+        let ok = ends
+            || (acc.range(..i).next_back().map_or(true, |&j| far(i, j)) && acc.range(i + 1..).next().map_or(true, |&j| far(i, j)));
+        if ok {
+            acc.insert(i);
         }
     }
-    z.push(z1);
-    let mut v = vec![0.0; ncomp];
-    let mut r = Vec::with_capacity(z.len());
-    for &x in &z {
-        comps(x, &mut v);
-        r.push(comb(&v));
-    }
+    let z: Vec<f64> = acc.iter().map(|&i| cand[i].0).collect();
+    let r: Vec<f64> = acc.iter().map(|&i| rs[i]).collect();
     let mut lab = Vec::with_capacity(z.len() - 1);
     for k in 0..z.len() - 1 {
         comps(0.5 * (z[k] + z[k + 1]), &mut v);
         lab.push(label(&v));
     }
-    // drop collinear interior vertices that lie inside one face
     let (mut oz, mut or_, mut ol) = (vec![z[0]], vec![r[0]], Vec::new());
     let mut cur = lab[0];
     for k in 1..z.len() - 1 {
         let (pz, pr) = (oz[oz.len() - 1], or_[or_.len() - 1]);
         let cross = (r[k] - pr) * (z[k + 1] - z[k]) - (r[k + 1] - r[k]) * (z[k] - pz);
-        if lab[k] == cur && cross.abs() <= 1e-10 * (z[k + 1] - pz) {
+        if lab[k] == cur && prune(z[k], cur) && cross.abs() <= 1e-10 * (z[k + 1] - pz) {
             continue;
         }
         oz.push(z[k]);
@@ -229,6 +286,8 @@ fn profile(
 struct Col {
     idx: Vec<u32>,
     seg: Vec<u8>,
+    // per segment: which diagonal the quads of this row get when the two columns tie
+    pref: Vec<bool>,
 }
 
 struct Builder {
@@ -250,10 +309,20 @@ impl Builder {
         self.m.face_of.push(label as u32);
     }
 
-    fn column(&mut self, theta: f64, p: &Prof) -> Col {
+    // `helix` = (sigma * pitch, pitch) when the column belongs to a thread
+    fn column(&mut self, theta: f64, p: &Prof, helix: Option<(f64, f64)>) -> Col {
         let (s, c) = theta.sin_cos();
         let idx = p.z.iter().zip(&p.r).map(|(&z, &r)| self.point([r * c, r * s, z])).collect();
-        Col { idx, seg: p.lab.clone() }
+        let pref = (0..p.lab.len())
+            .map(|k| match helix {
+                Some((sp, pitch)) => {
+                    let sm = 0.5 * (p.z[k] + p.z[k + 1]) - sp * theta / TAU;
+                    sm.rem_euclid(pitch) + 1e-6 * pitch < pitch / 2.0
+                }
+                None => true,
+            })
+            .collect();
+        Col { idx, seg: p.lab.clone(), pref }
     }
 
     fn z(&self, i: u32) -> f64 {
@@ -262,7 +331,9 @@ impl Builder {
 
     // the triangles between two neighbouring columns (b is the next one counter-clockwise);
     // outward normals unless `flip`
-    fn strip(&mut self, a: &Col, b: &Col, flip: bool) {
+    // `offs` = (shift of a, shift of b) of the helix: the merge then runs along s = z - shift,
+    // so the two corners of one tooth line meet exactly and the diagonals follow `pref`
+    fn strip(&mut self, a: &Col, b: &Col, flip: bool, offs: (f64, f64)) {
         let (na, nb) = (a.idx.len(), b.idx.len());
         let (mut i, mut j) = (0, 0);
         while i + 1 < na || j + 1 < nb {
@@ -271,7 +342,12 @@ impl Builder {
             } else if j + 1 >= nb {
                 true
             } else {
-                self.z(a.idx[i + 1]) <= self.z(b.idx[j + 1])
+                let (ka, kb) = (self.z(a.idx[i + 1]) - offs.0, self.z(b.idx[j + 1]) - offs.1);
+                if (ka - kb).abs() < 1e-9 {
+                    a.pref[i]
+                } else {
+                    ka < kb
+                }
             };
             if take_a {
                 self.tri(a.idx[i], b.idx[j], a.idx[i + 1], a.seg[i], flip);
@@ -316,14 +392,15 @@ fn columns(rmax: f64, chord: f64, tooth: &Tooth, length: f64) -> Result<usize, R
     let ce = chord / 4.0;
     let ratio = (1.0 - ce / rmax).clamp(-1.0, 1.0);
     let by_chord = (PI / ratio.acos()).ceil();
-    let by_tooth = (4.0 * tooth.p / tooth.smallest_gap()).ceil().min(1200.0);
+    // the step along the helix at most twice the narrowest part of the tooth
+    let by_tooth = (TAU * tooth.rmean().hypot(tooth.p / TAU) / (2.0 * tooth.min_elem())).ceil().min(1200.0);
     let n = by_chord.max(by_tooth).max(24.0);
     if !(n.is_finite()) || n > 3000.0 {
         return Err(Refusal::Unsupported);
     }
     let n = ((n / 12.0).ceil() * 12.0) as usize;
     // rough size guard
-    let per_col = 4.0 * (length / tooth.p) + 40.0;
+    let per_col = 16.0 * (length / tooth.p) + 40.0;
     if !(n as f64 * per_col * 2.0 <= 6.0e6) {
         return Err(Refusal::Unsupported);
     }
@@ -399,10 +476,17 @@ enum HeadKind {
 
 /// A screw along Z: shank from z = 0 to z = length (the tip), the head below z = 0
 /// (countersunk: the top face of the head is z = 0 and the cone goes to +z).
+///
+/// Run-out (Gewindeauslauf): the thread never runs into the head. It ends at least one pitch
+/// below the underside of the head (countersunk: below the end of the cone), so the effective
+/// `threaded` is `min(threaded, length - pitch)`; for `threaded == length` that is
+/// `length - pitch`. In the first pitch of the thread the root rises along a straight ramp (a
+/// cone, continuous, no step) up to the crest radius, the crest stays; above it the shank is
+/// smooth. The mesh keeps its lines across and along the tooth through the run-out.
 pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
     check_chord(chord)?;
     finite(&[spec.length, spec.threaded, spec.tip_chamfer, spec.clearance])?;
-    let tooth = Tooth::new(&spec.thread, -spec.clearance)?;
+    let mut tooth = Tooth::new(&spec.thread, -spec.clearance)?;
     let (len, thr) = (spec.length, spec.threaded);
     if !(len > 0.0) || thr < 0.0 || thr > len || spec.tip_chamfer < 0.0 {
         return Err(Refusal::NotPositive);
@@ -484,8 +568,18 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
 
     let rmax = crest.max(head_rmax);
     let n = columns(rmax, chord, &tooth, len)?;
-    let full = thr >= len - 1e-12;
+    tooth.set_grid(n);
+    let snap = (1.5 * chord).min(0.25 * tooth.min_elem());
     let p = tooth.p;
+    // the thread ends at least one pitch below the underside of the head (countersunk: below
+    // the end of the cone); the run-out lies in the first pitch of the thread
+    let z_head = match &kind {
+        HeadKind::Csk { d, t } => (d / 2.0 - crest) / t,
+        _ => 0.0,
+    };
+    let thr = thr.min(len - z_head - p).max(0.0);
+    let z_t = len - thr;
+    let helix = Some((tooth.sigma * p, p));
     let top_cone = |z: f64| -> f64 {
         match &kind {
             HeadKind::Csk { d, t } => d / 2.0 - z * t,
@@ -498,12 +592,12 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
     for i in 0..n {
         let th = TAU * i as f64 / n as f64;
         let mut kinks = Vec::new();
-        tooth.corners(th, 0.0, len, &mut kinks);
-        kinks.push(len - thr);
-        kinks.push(len - thr + p);
+        tooth.grid(th, z_t, len, &mut kinks);
+        kinks.push(z_t);
+        kinks.push(z_t + p);
         let comps = |z: f64, o: &mut [f64]| {
             o[0] = tooth.at(z, th);
-            o[1] = if full { -BIG } else { crest - (crest - root) * ((z - (len - thr)) / p).clamp(0.0, 1.0) };
+            o[1] = crest - (crest - root) * ((z - z_t) / p).clamp(0.0, 1.0);
             o[2] = top_cone(z);
             o[3] = match tip_r {
                 Some(r) => r + (len - z),
@@ -523,12 +617,13 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
                 F_THREAD
             }
         };
-        let pr = profile(0.0, len, &kinks, 4, &comps, &comb, &label);
-        shank.push(b.column(th, &pr));
+        let pr = profile(0.0, len, &kinks, 4, &comps, &comb, &label, &|_, l| l != F_THREAD, snap);
+        shank.push(b.column(th, &pr, helix));
     }
     for i in 0..n {
         let j = (i + 1) % n;
-        b.strip(&shank[i], &shank[j], false);
+        let off = tooth.sigma * p / TAU;
+        b.strip(&shank[i], &shank[j], false, (off * (TAU * i as f64 / n as f64), off * (TAU * (i + 1) as f64 / n as f64)));
     }
     let tip_ring: Vec<u32> = shank.iter().map(|c| c.idx[c.idx.len() - 1]).collect();
     let tip_c = b.point([0.0, 0.0, len]);
@@ -549,11 +644,11 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
                 };
                 let comb = |o: &[f64]| o[0].min(o[1]);
                 let label = |o: &[f64]| if o[1] < o[0] - 1e-12 { F_CHAMFER } else { F_SIDE };
-                let pr = profile(-height, 0.0, &[], 2, &comps, &comb, &label);
-                heads.push(b.column(th, &pr));
+                let pr = profile(-height, 0.0, &[], 2, &comps, &comb, &label, &|_, _| true, snap);
+                heads.push(b.column(th, &pr, None));
             }
             for i in 0..n {
-                b.strip(&heads[i], &heads[(i + 1) % n], false);
+                b.strip(&heads[i], &heads[(i + 1) % n], false, (0.0, 0.0));
             }
             // under the head: a flat ring from the shank out to the head wall
             let inner: Vec<u32> = shank.iter().map(|c| c.idx[0]).collect();
@@ -576,10 +671,10 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
             for i in 0..n {
                 let th = TAU * i as f64 / n as f64;
                 let pr = Prof { z: vec![-height, 0.0], r: vec![d / 2.0, d / 2.0], lab: vec![F_SIDE] };
-                heads.push(b.column(th, &pr));
+                heads.push(b.column(th, &pr, None));
             }
             for i in 0..n {
-                b.strip(&heads[i], &heads[(i + 1) % n], false);
+                b.strip(&heads[i], &heads[(i + 1) % n], false, (0.0, 0.0));
                 inner.push(shank[i].idx[0]);
                 outer.push(heads[i].idx[1]);
                 free.push(heads[i].idx[0]);
@@ -605,13 +700,13 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
                 let th = TAU * i as f64 / n as f64;
                 let r = hex_r(sa, i, n);
                 let pr = Prof { z: vec![free_z, free_z + sd], r: vec![r, r], lab: vec![F_SOCKET] };
-                let c = b.column(th, &pr);
+                let c = b.column(th, &pr, None);
                 top.push(c.idx[0]);
                 bot.push(c.idx[1]);
                 cols.push(c);
             }
             for i in 0..n {
-                b.strip(&cols[i], &cols[(i + 1) % n], true);
+                b.strip(&cols[i], &cols[(i + 1) % n], true, (0.0, 0.0));
             }
             b.annulus(&top, &free_ring, false, F_FLAT);
             let c = b.point([0.0, 0.0, free_z + sd]);
@@ -629,7 +724,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
 pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
     check_chord(chord)?;
     finite(&[spec.across, spec.height, spec.chamfer_deg, spec.clearance])?;
-    let tooth = Tooth::new(&spec.thread, spec.clearance)?;
+    let mut tooth = Tooth::new(&spec.thread, spec.clearance)?;
     let (a, hgt, chd) = (spec.across, spec.height, spec.chamfer_deg);
     if !(a > 0.0 && hgt > 0.0 && (0.0..89.0).contains(&chd)) {
         return Err(Refusal::NotPositive);
@@ -641,6 +736,9 @@ pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
         return Err(Refusal::TooCloseToEdge);
     }
     let n = columns(a / 3f64.sqrt(), chord, &tooth, hgt)?;
+    tooth.set_grid(n);
+    let snap = (1.5 * chord).min(0.25 * tooth.min_elem());
+    let helix = Some((tooth.sigma * tooth.p, tooth.p));
     let k_cs = if chd > 0.0 { 1.0 / chr.tan() } else { 0.0 };
 
     let mut b = Builder::new();
@@ -656,11 +754,11 @@ pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
         };
         let comb = |o: &[f64]| o[0].min(o[1]).min(o[2]);
         let label = |o: &[f64]| if o[1].min(o[2]) < o[0] - 1e-12 { F_CHAMFER } else { F_SIDE };
-        let pr = profile(0.0, hgt, &[], 3, &comps, &comb, &label);
-        outer.push(b.column(th, &pr));
+        let pr = profile(0.0, hgt, &[], 3, &comps, &comb, &label, &|_, _| true, snap);
+        outer.push(b.column(th, &pr, None));
 
         let mut kinks = Vec::new();
-        tooth.corners(th, 0.0, hgt, &mut kinks);
+        tooth.grid(th, 0.0, hgt, &mut kinks);
         let comps = |z: f64, o: &mut [f64]| {
             o[0] = tooth.at(z, th);
             o[1] = if chd > 0.0 { crest - z * k_cs } else { -BIG };
@@ -668,13 +766,14 @@ pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
         };
         let comb = |o: &[f64]| o[0].max(o[1]).max(o[2]);
         let label = |o: &[f64]| if o[1].max(o[2]) > o[0] + 1e-12 { F_CHAMFER } else { F_THREAD };
-        let pr = profile(0.0, hgt, &kinks, 3, &comps, &comb, &label);
-        inner.push(b.column(th, &pr));
+        let pr = profile(0.0, hgt, &kinks, 3, &comps, &comb, &label, &|_, l| l != F_THREAD, snap);
+        inner.push(b.column(th, &pr, helix));
     }
     for i in 0..n {
         let j = (i + 1) % n;
-        b.strip(&outer[i], &outer[j], false);
-        b.strip(&inner[i], &inner[j], true);
+        let off = tooth.sigma * tooth.p / TAU;
+        b.strip(&outer[i], &outer[j], false, (0.0, 0.0));
+        b.strip(&inner[i], &inner[j], true, (off * (TAU * i as f64 / n as f64), off * (TAU * (i + 1) as f64 / n as f64)));
     }
     let first = |cols: &[Col]| -> Vec<u32> { cols.iter().map(|c| c.idx[0]).collect() };
     let last = |cols: &[Col]| -> Vec<u32> { cols.iter().map(|c| c.idx[c.idx.len() - 1]).collect() };

@@ -622,3 +622,23 @@ Confidence: clearance range 0.1 to 0.25 radial is consistent across 3 informal s
 | 2f.3 | strength of 90 degree printed threads | no data found |
 
 Pages that could not be read: schraube-mutter.de Bohrtabelle für Senkschrauben (server error), Hilbig studs catalogue, IteraThor/PrintThreads, fasteners.eu ISO 4762 (blocked for robots), AmesWeb nut and cap screw tables (empty without scripts).
+
+## Supervisor check (2026-12-20)
+
+Re-checked by a search of my own: DIN 7349 for M12 is 13 x 30 x 6 at five suppliers
+(Kramp, Würth, Bossard, Accu, McMaster): as reported. One supplier table (Aspen Fasteners)
+gives M4 thickness 2 (report: 1.6) and M10 hole 11 (report: 10.5): noted in the library file.
+Not re-checked: everything else; the tables rest on the sources named above.
+
+What matters for CADaster:
+- HIGH. The first table (hex bolt, nut, washer, hole), typed from memory, had no error.
+- HIGH. Weld studs M12x30 and M12x40 are drawn-arc studs (type PD). Type PT (tip ignition)
+  ends at M8. The nominal length is the length AFTER welding; the collar (M12: 15.5 x 4.5)
+  forms in welding; a part cannot sit lower than the collar, a nut not lower than y (11.5).
+- HIGH. ISO 10642 heads (socket countersunk) are larger than ISO 2009 / 7046 heads and need
+  the DIN 74 form F countersink, not ISO 15065. The library has ISO 10642 only.
+- MEDIUM. Printed 90 degree threads: the flank overlap falls from 0.541 P to 0.3125 P at
+  the same pitch; they need a coarser pitch for the same strength and fit only each other.
+  No strength data found.
+- MEDIUM. FDM clearance 0.1 to 0.25 mm on the radius (hobby sources); our default is 0.1.
+- OPEN. Values with one source are named in the library file.

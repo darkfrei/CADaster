@@ -58,6 +58,11 @@ impl Body {
                     *center = pt(*center);
                     *axis = dr(*axis);
                 }
+                Edge::EllipseArc { center, major, minor, .. } => {
+                    *center = pt(*center);
+                    *major = dr(*major);
+                    *minor = dr(*minor);
+                }
                 Edge::Ellipse { center, major, minor, .. } => {
                     *center = pt(*center);
                     *major = dr(*major);

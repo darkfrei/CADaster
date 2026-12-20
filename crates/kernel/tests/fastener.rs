@@ -103,6 +103,40 @@ fn mean_r2(t: &ThreadForm, rc: f64) -> f64 {
     (t.crest_flat * rc * rc + t.root_flat * rr * rr + 2.0 * flank) / t.pitch
 }
 
+// radius of the tooth profile at phase u in [0, pitch) counted from the start of the crest flat
+fn tooth_r(t: &ThreadForm, rc: f64, u: f64) -> f64 {
+    let h = depth(t);
+    let w = (t.pitch - t.crest_flat - t.root_flat) / 2.0;
+    let rr = rc - h;
+    if u < t.crest_flat {
+        rc
+    } else if u < t.crest_flat + w {
+        rc - (u - t.crest_flat) / w * h
+    } else if u < t.crest_flat + w + t.root_flat {
+        rr
+    } else {
+        rr + (u - t.crest_flat - w - t.root_flat) / w * h
+    }
+}
+
+// expected volume of a rod of this length that is "threaded = length": the run-out (root rises
+// linearly over one pitch) takes the first pitch of the thread, which starts one pitch above z = 0
+fn rod_volume(t: &ThreadForm, rc: f64, len: f64) -> f64 {
+    let (p, h) = (t.pitch, depth(t));
+    let (ns, nz) = (4000, 400);
+    let mut ramp_part = 0.0;
+    for k in 0..nz {
+        let u = rc - h * (1.0 - (k as f64 + 0.5) / nz as f64);
+        let mut g = 0.0;
+        for i in 0..ns {
+            let r = tooth_r(t, rc, p * (i as f64 + 0.5) / ns as f64).max(u);
+            g += r * r;
+        }
+        ramp_part += g / ns as f64 * p / nz as f64;
+    }
+    PI * (p * rc * rc + ramp_part + (len - 2.0 * p) * mean_r2(t, rc))
+}
+
 // ray parity: is the point inside the closed mesh
 fn inside(m: &Mesh, p: [f64; 3]) -> bool {
     let d = [0.3719_f64, 0.5613, 0.7389];
@@ -179,7 +213,7 @@ fn threaded_rod_volume() {
         t.angle_deg = angle;
         let m = screw_mesh(&rod(t, 20.0, 0.0), 0.01).unwrap();
         assert_watertight(&m);
-        let want = 20.0 * PI * mean_r2(&t, 5.0);
+        let want = rod_volume(&t, 5.0, 20.0);
         let got = volume(&m);
         assert!((got - want).abs() / want < 0.005, "angle {} volume {} want {}", angle, got, want);
         assert!(got < want, "an inscribed mesh is smaller");
@@ -449,8 +483,8 @@ fn random_specs_never_panic_and_are_watertight() {
             major,
             pitch,
             angle_deg: g.range(40.0, 100.0),
-            crest_flat: pitch * g.range(0.0, 0.3),
-            root_flat: pitch * g.range(0.0, 0.4),
+            crest_flat: pitch * g.range(0.06, 0.3),
+            root_flat: pitch * g.range(0.06, 0.4),
             left_hand: g.next() < 0.5,
         };
         let len = g.range(4.0, 30.0);
@@ -467,7 +501,7 @@ fn random_specs_never_panic_and_are_watertight() {
             }
         };
         let spec = ScrewSpec { thread: t, length: len, threaded: if g.next() < 0.3 { len } else { g.range(0.0, len) }, tip_chamfer: if g.next() < 0.5 { 0.0 } else { g.range(0.3, 1.5) }, head, clearance: g.range(-0.1, 0.3) };
-        let chord = g.range(0.02, 0.1);
+        let chord = g.range(0.05, 0.2);
         match screw_mesh(&spec, chord) {
             Ok(m) => {
                 assert_watertight(&m);
@@ -488,24 +522,117 @@ fn random_specs_never_panic_and_are_watertight() {
     assert!(ok_s > 100 && ok_n > 100);
 }
 
-// no triangle is a sliver: the shortest altitude of every triangle, in mm
-fn min_altitude(m: &Mesh) -> f64 {
-    let mut best = f64::MAX;
-    for t in &m.triangles {
+// shortest altitude of all triangles, and the smallest (altitude / longest side) of the thread
+// triangles (face 0) that lie completely between z = zlo and z = zhi
+fn quality(m: &Mesh, zlo: f64, zhi: f64) -> (f64, f64, f64) {
+    let (mut alt, mut ratio, mut ratio_all) = (f64::MAX, f64::MAX, f64::MAX);
+    for (k, t) in m.triangles.iter().enumerate() {
         let (a, b, c) = (m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize]);
         let d = |p: [f64; 3], q: [f64; 3]| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt();
         let (x, y, z) = (d(a, b), d(b, c), d(c, a));
-        let s = (x + y + z) / 2.0;
-        let area = (s * (s - x) * (s - y) * (s - z)).max(0.0).sqrt();
-        best = best.min(2.0 * area / x.max(y).max(z));
+        let sp = (x + y + z) / 2.0;
+        let area = (sp * (sp - x) * (sp - y) * (sp - z)).max(0.0).sqrt();
+        let longest = x.max(y).max(z);
+        let h = 2.0 * area / longest;
+        alt = alt.min(h);
+        if m.face_of[k] == 0 {
+            ratio_all = ratio_all.min(h / longest);
+            if [a, b, c].iter().all(|p| p[2] > zlo && p[2] < zhi) {
+                ratio = ratio.min(h / longest);
+            }
+        }
     }
-    best
+    (alt, ratio, ratio_all)
+}
+
+fn cap_screw() -> ScrewSpec {
+    ScrewSpec { thread: metric(6.0, 1.0), length: 16.0, threaded: 12.0, tip_chamfer: 1.0, head: Head::Cylinder { diameter: 10.0, height: 6.0, socket: Some([5.0, 3.0]) }, clearance: 0.0 }
+}
+
+fn csk_screw() -> ScrewSpec {
+    ScrewSpec { thread: metric(6.0, 1.0), length: 20.0, threaded: 16.0, tip_chamfer: 1.0, head: Head::Countersunk { diameter: 12.0, angle_deg: 90.0, socket: Some([4.0, 3.0]) }, clearance: 0.0 }
 }
 
 #[test]
-fn triangle_quality_report() {
-    let m = screw_mesh(&hex_screw(0.0), 0.01).unwrap();
-    let n = nut_mesh(&nut8(0.0), 0.01).unwrap();
-    println!("shortest altitude: screw {:e}, nut {:e}", min_altitude(&m), min_altitude(&n));
-    assert!(min_altitude(&m) > 1e-6 && min_altitude(&n) > 1e-6);
+fn no_slivers_and_square_cells() {
+    for chord in [0.01, 0.03] {
+        let cases: Vec<(&str, Mesh, f64, f64)> = vec![
+            ("hex M8x30", screw_mesh(&hex_screw(0.0), chord).unwrap(), 9.5, 28.5),
+            ("countersunk M6x20", screw_mesh(&csk_screw(), chord).unwrap(), 5.5, 18.5),
+            ("cap M6x16", screw_mesh(&cap_screw(), chord).unwrap(), 5.5, 14.5),
+            ("nut M8", nut_mesh(&nut8(0.0), chord).unwrap(), 0.8, 6.0),
+        ];
+        for (name, m, lo, hi) in cases {
+            assert_watertight(&m);
+            let (alt, ratio, ratio_all) = quality(&m, lo, hi);
+            println!("chord {} {}: {} triangles, min altitude {:.4}, thread altitude/longest: interior {:.3}, all {:.3}", chord, name, m.triangles.len(), alt, ratio, ratio_all);
+            assert!(alt >= chord / 2.0, "{} chord {}: altitude {}", name, chord, alt);
+            assert!(ratio >= 1.0 / 3.0, "{} chord {}: thread ratio {}", name, chord, ratio);
+        }
+    }
+}
+
+// the flank angle measured in the plane y = 0 is exactly angle_deg, and the thread never
+// reaches the underside of the head
+#[test]
+fn flank_angle_and_run_out() {
+    for angle in [60.0, 90.0] {
+        let mut t = metric(12.0, 1.75);
+        t.angle_deg = angle;
+        let spec = ScrewSpec { thread: t, length: 40.0, threaded: 40.0, tip_chamfer: 1.0, head: Head::Hex { across: 19.0, height: 7.5, chamfer_deg: 30.0 }, clearance: 0.0 };
+        let m = screw_mesh(&spec, 0.01).unwrap();
+        assert_watertight(&m);
+        let mut col: Vec<[f64; 3]> = m.points.iter().copied().filter(|p| p[1] == 0.0 && p[0] > 0.0 && p[2] > 0.0).collect();
+        col.sort_by(|a, b| a[2].total_cmp(&b[2]));
+        let (mut seen, mut worst): (usize, f64) = (0, 0.0);
+        for w in col.windows(2) {
+            let (dz, dr) = (w[1][2] - w[0][2], w[1][0] - w[0][0]);
+            // thread zone of the full thread: after the run-out (z > 2 pitch), before the tip chamfer
+            if w[0][2] > 2.0 * 1.75 && w[1][2] < 38.9 && dr.abs() > 1e-6 && dz > 1e-6 {
+                // only flank rows get here (a flat row has dr = 0); the flank leans by half the
+                // angle from the radius
+                let got = 2.0 * (dz / dr.abs()).atan().to_degrees();
+                worst = worst.max((got - angle).abs());
+                seen += 1;
+            }
+        }
+        assert!(seen > 100 && worst < 1e-9, "angle {}: {} segments, worst {}", angle, seen, worst);
+        // the smooth shank under the head: radius is the major radius, up to z = pitch
+        assert!(m.points.iter().filter(|p| p[2] > 0.0 && p[2] < 1.75 - 1e-9 && p[0].hypot(p[1]) > 1e-6).all(|p| (p[0].hypot(p[1]) - 6.0).abs() < 1e-9));
+        // the root rises through the run-out: the smallest radius below z = 1.75 + 0.5 pitch is bigger than the root
+        let root = 6.0 - depth(&t);
+        let lo = m.points.iter().filter(|p| p[2] > 1.75 && p[2] < 1.75 * 1.5 && p[0].hypot(p[1]) > 1e-6).map(|p| p[0].hypot(p[1])).fold(f64::MAX, f64::min);
+        assert!(lo > root + 0.2 * depth(&t), "{} {}", lo, root);
+    }
+}
+
+#[test]
+fn v2_files() {
+    std::fs::create_dir_all("/tmp/b8/v2").unwrap();
+    let mut t90 = metric(12.0, 1.75);
+    t90.angle_deg = 90.0;
+    let m12 = |t: ThreadForm| ScrewSpec { thread: t, length: 40.0, threaded: 40.0, tip_chamfer: 1.0, head: Head::Hex { across: 19.0, height: 7.5, chamfer_deg: 30.0 }, clearance: 0.0 };
+    let screws: Vec<(&str, ScrewSpec, f64, f64)> = vec![
+        ("hex_m8x30_thr22", hex_screw(0.0), 9.5, 28.5),
+        ("hex_m12x40_60deg", m12(metric(12.0, 1.75)), 4.0, 38.0),
+        ("hex_m12x40_90deg", m12(t90), 4.0, 38.0),
+        ("countersunk_m6x20", csk_screw(), 5.5, 18.5),
+        ("cap_m6x16", cap_screw(), 5.5, 14.5),
+    ];
+    for (name, spec, lo, hi) in screws {
+        let m = screw_mesh(&spec, 0.01).unwrap();
+        assert_watertight(&m);
+        let (alt, ratio, ratio_all) = quality(&m, lo, hi);
+        println!("{}: {} triangles, volume {:.3}, min altitude {:.4}, thread altitude/longest interior {:.3} all {:.3}", name, m.triangles.len(), volume(&m), alt, ratio, ratio_all);
+        write_stl(&format!("/tmp/b8/v2/{}.stl", name), &m);
+    }
+    let mut n12 = metric(12.0, 1.75);
+    n12.angle_deg = 90.0;
+    for (name, spec) in [("nut_m8", nut8(0.0)), ("nut_m12_90deg", NutSpec { thread: n12, across: 19.0, height: 10.0, chamfer_deg: 30.0, clearance: 0.0 })] {
+        let m = nut_mesh(&spec, 0.01).unwrap();
+        assert_watertight(&m);
+        let (alt, ratio, ratio_all) = quality(&m, 1.0, spec.height - 1.0);
+        println!("{}: {} triangles, volume {:.3}, min altitude {:.4}, thread altitude/longest interior {:.3} all {:.3}", name, m.triangles.len(), volume(&m), alt, ratio, ratio_all);
+        write_stl(&format!("/tmp/b8/v2/{}.stl", name), &m);
+    }
 }

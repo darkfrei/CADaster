@@ -1,7 +1,38 @@
-CADaster 0.0.22   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.23   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.23
+  Tray: a box folded from ONE sheet.
+            tray 200 120 4 10 0.4 90 50
+          width and depth of the floor (the sharp corner lines of its lower
+          face), thickness, inside bend radius, k, then for all four sides the
+          same bends: the angle (90 = upright wall, 60 to 80 = leaning
+          outward) and the length of the straight piece. More pairs bend the
+          rim back outward:  tray 200 120 4 10 0.4 80 50 80 20
+          The walls meet at the corners in the diagonal planes, also on the
+          rounded bend (the seam there is an arc of an ellipse, exact in
+          STEP). One solid; holes of bolts can be cut through floor and walls.
+          Example: examples\trays.txt (open-trays.bat).
+          Flat blank:   flat "Tray 90"   or   flat "Tray 90" gap 0.2
+          The sheet is developed along every side by the fibre that keeps its
+          length (a bend counts angle x (r + k t)). At every place the blank
+          is as wide as the NARROWER face of the folded wall there, so the
+          folded walls touch along one edge and never run into each other;
+          "gap" takes half of its value off both ends: neighbouring walls
+          then stand that far apart. Over a bend the corner cut-out is a
+          curve, drawn as lines of 3 degrees (0.005 mm off at radius 14).
+          Checked: the size of the blank against the hand formula
+          (280.442 x 200.442 for the 90 degree tray). NOT checked by folding
+          the blank back, and a real corner still wants a relief hole.
+          Not there yet: corner reliefs, different bends per side, a button
+          (tray and flat are commands: scripts, MCP, project file). The
+          profile of the side is shown as a chain in the sketch.
+  View > Detail: buttons Holes, Sinks, Chamfers (the detail switches).
+  The thread mesh for STL was reworked: a regular grid, run-out, no slivers.
+  Kernel: block 9 (cut, common, fuse of flat bodies; not used by the program
+          yet), block 10 (tray), elliptic arc edges.
 
 New in 0.0.22
   More standard parts (panel New > Standard, or commands):
@@ -37,6 +68,11 @@ New in 0.0.22
             threadform 90         the active standard part is printed with 90
                                   degree flanks instead of 60 (panel: "Print
                                   thread"); such a bolt fits only such a nut
+          The mesh is a regular grid: lines along the turn and lines across
+          the tooth. Every thread ends in a run-out: at least one pitch
+          below the head the root rises to the full diameter over one pitch;
+          the tip has a 45 degree chamfer. Hexagon bolts are threaded up to
+          the head, socket screws over 2 d + 12 mm when they are longer.
           Settings (stl.*): chord 0.01 mm, clearance 0.1 mm (the screw
           thinner, the nut wider), fastener_threads 0 = smooth.
   Marks: bolts that stay where they belong.

@@ -837,8 +837,37 @@ impl Project {
                     Kind::Part(d) => d.part.as_ref().and_then(|p| p.flat.clone()),
                     _ => None,
                 };
+                // a tray: flat "<row>" [gap <mm>]
+                let tray = match &self.nodes[src].kind {
+                    Kind::Part(d) => {
+                        let gap = match w.iter().position(|x| *x == "gap") {
+                            Some(g) => w.get(g + 1).and_then(|s| s.replace(',', ".").parse::<f64>().ok()).filter(|g| (0.0..=50.0).contains(g)).ok_or("gap needs a width in mm, 0 to 50")?,
+                            None => 0.0,
+                        };
+                        d.tray_flat(gap).map(|t| t.map(|t| (t, gap)))
+                    }
+                    _ => None,
+                };
+                if let Some(made) = tray {
+                    let ((outline, lines, sheet, size), gap) = made?;
+                    let name = self.fresh(&format!("{} flat", self.nodes[src].name));
+                    let mut doc = Doc::new(&name, WORLD, "Plane XY");
+                    (doc.default_height, doc.quality) = (self.height, self.quality);
+                    let points: Vec<String> = outline.iter().map(|q| format!("{} {}", q[0], q[1])).collect();
+                    doc.run(&format!("poly {}", points.join(" ")))?;
+                    for (at, dir) in &lines {
+                        doc.run(&format!("aux {} {} {} {}", at[0], at[1], dir[0], dir[1]))?;
+                    }
+                    doc.run(&format!("sheet {} {} {}", sheet.t, sheet.r, sheet.k))?;
+                    let (lo, hi) = outline.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |m, q| ([m.0[0].min(q[0]), m.0[1].min(q[1])], [m.1[0].max(q[0]), m.1[1].max(q[1])]));
+                    let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
+                    let shift = [mid[0] + reach + 10.0 - lo[0], mid[1] - size[1] / 2.0, mid[2]];
+                    let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
+                    self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![] });
+                    return Ok(format!("{name}: the flat blank of the tray, {:.3} x {:.3} mm, {} corners in its outline, {:.3} mm3; the walls stand {gap} mm apart at the corners when folded; the corner cut-outs are curved where they cross a bend (drawn as short lines); helper lines: the middle of every bend", hi[0] - lo[0], hi[1] - lo[1], outline.len(), volume));
+                }
                 let Some(f) = flat else {
-                    return Err(String::from("only a bent sheet made from an open chain of lines has a flat pattern for now"));
+                    return Err(String::from("only a bent sheet made from an open chain of lines, or a tray, has a flat pattern for now"));
                 };
                 let name = self.fresh(&format!("{} flat", self.nodes[src].name));
                 // a part of its own on the world plane: a rectangle, the developed length by

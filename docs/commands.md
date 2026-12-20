@@ -57,6 +57,8 @@ sheet <thickness> <inside_radius> <k> [length <mm>] [flip]
   first sketch only. A closed outline becomes a flat sheet of the thickness. An open chain becomes the profile of a bent sheet pulled to the length: every corner is a bend with the inside radius; the drawn lines are one surface, the material lies on their left (flip: right). k: where the fibre that keeps its length lies, from the inside, as part of the thickness (0.33 is usual for radius = thickness).
 flat <row>                            the flat pattern of a bent sheet as a new part beside it
 
+tray <width> <depth> <t> <r> <k> <angle> <length> [<angle> <length> ...]   a box folded from one sheet: the floor rectangle, then the same bends on all four sides: up by the angle (90 = upright, less = leaning outward), a straight piece of that length; further pairs bend the rim back outward. The walls meet at the corners. Example: tray 200 120 4 10 0.4 90 50. First body of a part only. flat "<tray>" [gap <mm>] makes its flat blank as a new part: gap is the distance between neighbouring walls at the corners when folded
+
 # standard
 bolt M8 30 [name]                     a hexagon bolt from library/fasteners-metric.lua: thread size and length. Its origin lies under the head, the shank runs along +Z. Place it with: place dx dy dz "Bolt M8x30"
 nut M8 [name]                         a hexagon nut; its origin lies in the middle of its lower face

@@ -24,6 +24,11 @@ impl Body {
     fn face_volume(&self, f: &Face) -> f64 {
         match &f.surface {
             Surface::Plane { origin, normal } => dot3(*origin, *normal) * self.plane_area(f, *normal) / 3.0,
+            // a tray cylinder part cut by two mitre planes (block 10)
+            Surface::Cylinder { .. } if self.mitred_part(f).is_some() => {
+                let sign = if f.outward { 1.0 } else { -1.0 };
+                sign * self.mitred_terms(f).map_or(0.0, |t| t.0) / 3.0
+            }
             // a part of a cylinder: p . n = +-(c . u + r) with u the radial direction
             Surface::Cylinder { radius, .. } if self.cylinder_part(f).is_some() => {
                 let (a, len) = self.cylinder_part(f).unwrap_or((crate::arcs::Arc2::full([0.0; 2], 1.0), 0.0));
@@ -60,6 +65,7 @@ impl Body {
     fn face_area(&self, f: &Face) -> f64 {
         match &f.surface {
             Surface::Plane { normal, .. } => self.plane_area(f, *normal),
+            Surface::Cylinder { .. } if self.mitred_part(f).is_some() => self.mitred_terms(f).map_or(0.0, |t| t.1),
             Surface::Cylinder { radius, .. } if self.cylinder_part(f).is_some() => {
                 let (a, len) = self.cylinder_part(f).unwrap_or((crate::arcs::Arc2::full([0.0; 2], 1.0), 0.0));
                 radius * a.dth * len
@@ -132,6 +138,13 @@ impl Body {
             Edge::Ellipse { major, minor, .. } => {
                 let c = cross3(*major, *minor);
                 std::array::from_fn(|i| 2.0 * PI * c[i])
+            }
+            // (C - p0) x (q1 - q0) + (major x minor) sweep, q0 q1 the ends of the arc
+            Edge::EllipseArc { from, to, center, major, minor } => {
+                let sweep = self.ellipse_arc_range(e).map_or(0.0, |r| r.1);
+                let c = cross3(sub3(*center, p0), sub3(self.pos(*to), self.pos(*from)));
+                let mm = cross3(*major, *minor);
+                std::array::from_fn(|i| c[i] + sweep * mm[i])
             }
             Edge::Helix { from, angle, rise, .. } => crate::screw::helix_cross(self.pos(*from), *angle, *rise, p0),
             Edge::Hyperbola { center, axis, refdir, a, b, .. } => {

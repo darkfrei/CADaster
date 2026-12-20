@@ -30,6 +30,8 @@ mod twist;
 mod taper;
 mod step;
 mod triangulate;
+mod tray;
+mod tray_edge;
 mod validate;
 
 pub use boolean::{combine, Combine};
@@ -41,4 +43,5 @@ pub use prism::prism;
 pub use refusal::Refusal;
 pub use revolve::revolve;
 pub use taper::tapered;
+pub use tray::tray;
 pub use twist::{helix, twisted};

@@ -37,6 +37,12 @@ pub enum Edge {
     /// starts and ends at `vertex` = center + major and runs forward with t increasing, that
     /// is counter-clockwise about `major x minor`.
     Ellipse { center: Vec3, major: Vec3, minor: Vec3, vertex: VertexId },
+    /// an arc of an ellipse (block 10: the cut of a cylinder by a mitre plane). `major` and
+    /// `minor` are as for `Ellipse`; the point at parameter t is `center + major cos t +
+    /// minor sin t`. The edge runs from `from` to `to` with t increasing (counter-clockwise
+    /// about `major x minor`); the sweep is the angle from t(from) to t(to) taken in
+    /// (0, 2 pi), so the arc is determined by its two vertices.
+    EllipseArc { from: VertexId, to: VertexId, center: Vec3, major: Vec3, minor: Vec3 },
 }
 
 /// surfaces. a plane normal points out of the body. a cylinder axis is a unit vector; which
@@ -119,7 +125,7 @@ impl Body {
         let (a, b) = match &self.edges[e.0 as usize] {
             Edge::Line { from, to } => (*from, *to),
             Edge::Circle { vertex, .. } | Edge::Ellipse { vertex, .. } => (*vertex, *vertex),
-            Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } | Edge::Helix { from, to, .. } => (*from, *to),
+            Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } | Edge::Helix { from, to, .. } | Edge::EllipseArc { from, to, .. } => (*from, *to),
         };
         if reversed {
             (b, a)
@@ -152,6 +158,9 @@ impl Body {
             Edge::Helix { from, .. } => Prim::Seg(self.xy(*from), self.xy(*from)),
             // faces with an elliptic loop are refused by every caller that looks at the plan
             Edge::Ellipse { vertex, .. } => Prim::Seg(self.xy(*vertex), self.xy(*vertex)),
+            // a tray arc seen from above is (nearly) its chord; callers that look at the plan
+            // of a face with such an edge are refused before or accept this
+            Edge::EllipseArc { from, to, .. } => Prim::Seg(self.xy(*from), self.xy(*to)),
             Edge::Circle { center, radius, .. } => Prim::Arc(Arc2::full([center[0], center[1]], *radius)),
             Edge::Arc { .. } => Prim::Arc(self.arc_of(e).unwrap_or_else(|| Arc2::full([0.0; 2], 1.0))),
         }

@@ -39,6 +39,7 @@ impl Body {
                 Edge::Ellipse { center, major, minor, .. } => crate::drill::plan_ellipse_dist(*center, *major, *minor, q),
                 Edge::Circle { center, radius, .. } => (dist([center[0], center[1]], q) - radius).abs(),
                 Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |a| a.point_dist(q)),
+                Edge::EllipseArc { .. } => self.plan_poly(e).windows(2).map(|w| seg_point_dist(w[0], w[1], q)).fold(f64::MAX, f64::min),
             };
             best = best.min(d);
         }

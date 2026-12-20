@@ -89,6 +89,7 @@ impl Body {
                 Edge::Ellipse { vertex, .. } => dist(c, self.xy(*vertex)),
                 Edge::Circle { center, radius, .. } => circle_circle_gap(c, r, [center[0], center[1]], *radius),
                 Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |a| crate::arcs::arc_arc_gap(&crate::arcs::Arc2::full(c, r), &a)),
+                Edge::EllipseArc { .. } => self.plan_poly(e).windows(2).map(|w| circle_seg_gap(c, r, w[0], w[1])).fold(f64::MAX, f64::min),
             };
             best = best.min(g);
             if best <= TOL {

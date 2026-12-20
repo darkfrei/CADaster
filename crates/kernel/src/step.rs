@@ -201,6 +201,13 @@ impl Body {
                 let v = verts[vertex.0 as usize];
                 w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", v, v, ellipse))
             }
+            Edge::EllipseArc { from, to, center, major, minor } => {
+                // the trimmed ellipse runs with t increasing from the start vertex to the end
+                let c = w.point(*center);
+                let pl = w.placement(c, unit(cross3(*major, *minor)), unit(*major));
+                let ellipse = w.add(&format!("ELLIPSE('',#{},{},{})", pl, real(dot3(*major, *major).sqrt()), real(dot3(*minor, *minor).sqrt())));
+                w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], ellipse))
+            }
             Edge::Circle { center, axis, radius, vertex } => {
                 let c = w.point(*center);
                 let refdir = unit(sub3(self.pos(*vertex), *center));

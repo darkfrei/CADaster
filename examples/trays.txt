@@ -1,0 +1,19 @@
+# boxes folded from ONE sheet of 4 mm with inside bend radius 10: the floor rectangle
+# 200 x 120 (the sharp corner lines of its lower face), the four walls bent up by
+# 90, 80, 70 and 60 degrees, 50 mm long; the last one has its rim bent outward again.
+# Neighbouring walls meet at the corners, also on the rounded bend.
+clear
+tray 200 120 4 10 0.4 90 50
+rename "Part 1" Tray 90
+part Tray 80
+tray 200 120 4 10 0.4 80 50
+place 260 0 0 "Tray 80"
+part Tray 70
+tray 200 120 4 10 0.4 70 50
+place 0 200 0 "Tray 70"
+part Tray 60
+tray 200 120 4 10 0.4 60 50
+place 280 200 0 "Tray 60"
+part Tray 80 with rim
+tray 200 120 4 10 0.4 80 50 80 20
+place 0 420 0 "Tray 80 with rim"

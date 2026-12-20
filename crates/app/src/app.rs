@@ -2078,6 +2078,18 @@ impl App {
             'o' => self.sketch_on_face(),
             'k' => self.new_project(),
             '<' => self.fast_toggle(),
+            '(' => {
+                let on = !self.project.detail.holes;
+                self.run_quiet(&format!("detail holes {}", if on { "on" } else { "off" }));
+            }
+            ')' => {
+                let on = !self.project.detail.sinks;
+                self.run_quiet(&format!("detail sinks {}", if on { "on" } else { "off" }));
+            }
+            '_' => {
+                let wide = if self.project.detail.chamfer > 0.0 { 0.0 } else { Some(self.set.n("detail.hole_chamfer_mm")).filter(|c| *c > 0.0).unwrap_or(0.5) };
+                self.run_quiet(&format!("detail chamfer {wide}"));
+            }
             '$' => {
                 let node = self.picked.unwrap_or(self.project.part);
                 self.save_stl(Some(node), None);

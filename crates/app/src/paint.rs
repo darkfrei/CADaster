@@ -94,6 +94,9 @@ impl App {
                 ("Look", "Corner", "cube", 'h', false, "the view from the front, the right and above"),
                 ("Look", "Fit", "rect", 'x', false, "show the whole active part"),
                 ("Look", "Section", "section", '!', self.section, "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)"),
+                ("Detail", "Holes", "hex", '(', self.project.detail.holes, "the negative bodies of fasteners cut their holes into the other parts (off: the parts stay whole, on the screen and in the files)"),
+                ("Detail", "Sinks", "chamfer", ')', self.project.detail.sinks, "with the countersinks of countersunk screws and the counterbores of cap screws"),
+                ("Detail", "Chamfers", "chamfer", '_', self.project.detail.chamfer > 0.0, "the edges of those holes get a chamfer (its width: detail.hole_chamfer_mm in the settings, 0.5 mm when that is 0)"),
             ],
         };
         list.retain(|r| crate::model::CONES || (r.2 != "revolve" && r.2 != "chamfer"));
@@ -257,7 +260,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.22 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.23 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {

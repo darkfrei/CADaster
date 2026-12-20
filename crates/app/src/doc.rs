@@ -409,6 +409,7 @@ impl Doc {
             (How::Pull, Some(h)) if s.screw[0] != 0.0 => format!("extrude {} twisted by {} deg", short(h), short(s.screw[0])),
             (How::Chamfer, _) => format!("round chamfer {} deg", short(s.angle)),
             (How::Sheet, Some(h)) => match (s.sheet, s.profile().is_some()) {
+                (Some(sh), true) if s.screw[0] > 0.0 => format!("sheet {} mm, tray {} x {}", short(sh.t), short(s.screw[0]), short(s.screw[1])),
                 (Some(sh), true) => format!("sheet {} mm, profile, length {}", short(sh.t), short(h)),
                 (Some(sh), false) => format!("sheet {} mm", short(sh.t)),
                 _ => String::from("sheet"),
@@ -763,6 +764,100 @@ impl Doc {
         Ok(())
     }
 
+    /// the flat blank of a tray: its outline (a closed polygon in mm; curved where a corner
+    /// cut-out runs over a bend), the centre lines of the bends (point and direction),
+    /// the sheet, and the size of the floor. None: this part is not a tray.
+    /// How it is laid out: along every side the sheet is developed by the fibre that
+    /// keeps its length (straight parts as they are, a bend as angle x (r + k t)). At
+    /// every place of that development the blank is as wide as the NARROWER face of the
+    /// folded wall there (the folded walls then touch along one edge and nowhere run into
+    /// each other), less `gap` / 2 at both ends, so neighbouring walls stand `gap` apart.
+    pub fn tray_flat(&self, gap: f64) -> Option<Result<(Vec<[f64; 2]>, Vec<([f64; 2], [f64; 2])>, Sheet, [f64; 2]), String>> {
+        let s = self.steps.first()?;
+        let (sh, chain) = (s.sheet.filter(|_| s.how == How::Sheet && s.screw[0] > 0.0)?, s.profile()?);
+        let (w, dp) = (s.screw[0], s.screw[1]);
+        let n = chain.len();
+        if n < 3 {
+            return Some(Err(String::from("the profile of the tray has no bend")));
+        }
+        // the material lies on the left of the chain (flip: on the right)
+        let side = if sh.flip { -1.0 } else { 1.0 };
+        let heading = |i: usize| (chain[i + 1][1] - chain[i][1]).atan2(chain[i + 1][0] - chain[i][0]);
+        let length = |i: usize| (chain[i + 1][0] - chain[i][0]).hypot(chain[i + 1][1] - chain[i][1]);
+        // at corner i (1..n-1): the turn, the radius of the chain face and of the far face
+        let turn = |i: usize| {
+            let mut a = heading(i) - heading(i - 1);
+            while a > std::f64::consts::PI {
+                a -= std::f64::consts::TAU;
+            }
+            while a < -std::f64::consts::PI {
+                a += std::f64::consts::TAU;
+            }
+            a
+        };
+        let radii = |i: usize| if turn(i) * side > 0.0 { (sh.r + sh.t, sh.r) } else { (sh.r, sh.r + sh.t) };
+        let setback = |i: usize| if i == 0 || i == n - 1 { 0.0 } else { radii(i).0 * (turn(i).abs() / 2.0).tan() };
+        // (developed distance q from the edge line of the floor, the smaller outward
+        // coordinate u of the two faces there); q = u on the floor
+        let mut run: Vec<[f64; 2]> = vec![];
+        let mut bends: Vec<f64> = vec![];
+        let mut q = chain[0][0];
+        for i in 0..n - 1 {
+            let (h, len) = (heading(i), length(i) - setback(i) - setback(i + 1));
+            if len < -1e-9 {
+                return Some(Err(format!("line {} of the profile is too short for its bends", i + 1)));
+            }
+            let (du, nu) = (h.cos(), -h.sin() * side);
+            let from = [chain[i][0] + du * setback(i), chain[i][1] + h.sin() * setback(i)];
+            let far = (sh.t * nu).min(0.0);
+            run.push([q, from[0] + far]);
+            q += len;
+            run.push([q, from[0] + du * len + far]);
+            if i + 1 < n - 1 {
+                // the bend at corner i + 1
+                let (a, (rc, rf)) = (turn(i + 1), radii(i + 1));
+                let to_centre = a.signum();
+                let end = [from[0] + du * len, from[1] + h.sin() * len];
+                let centre = [end[0] - h.sin() * rc * to_centre, end[1] + h.cos() * rc * to_centre];
+                // the fibre that keeps its length: k of the thickness from the inside of the bend
+                let neutral = sh.r + sh.k * sh.t;
+                let pieces = ((a.abs().to_degrees() / 3.0).ceil() as usize).max(8);
+                bends.push(q + a.abs() * neutral / 2.0);
+                for j in 1..=pieces {
+                    let f = a * j as f64 / pieces as f64;
+                    // the direction from the centre to the faces, turned along the bend
+                    let e = [(h + f).sin() * to_centre, -(h + f).cos() * to_centre];
+                    let u = (centre[0] + rc * e[0]).min(centre[0] + rf * e[0]);
+                    run.push([q + a.abs() * neutral * j as f64 / pieces as f64, u]);
+                }
+                q += a.abs() * neutral;
+                run.pop();
+            }
+        }
+        // the part of the floor that belongs to the profile is the floor itself: start
+        // where the first bend starts
+        let start = -setback(1);
+        let run: Vec<[f64; 2]> = run.into_iter().filter(|p| p[0] >= start - 1e-9).collect();
+        let sides = [([0.0, 0.0], [1.0, 0.0], [0.0, -1.0], w), ([w, 0.0], [0.0, 1.0], [1.0, 0.0], dp), ([w, dp], [-1.0, 0.0], [0.0, 1.0], w), ([0.0, dp], [0.0, -1.0], [-1.0, 0.0], dp)];
+        let (mut outline, mut lines): (Vec<[f64; 2]>, Vec<([f64; 2], [f64; 2])>) = (vec![], vec![]);
+        for (o, along, out, len) in sides {
+            let at = |p: &[f64; 2], end: f64| {
+                let half = (len / 2.0 + p[1] - gap / 2.0).max(0.0);
+                let a = len / 2.0 + end * half;
+                [o[0] + along[0] * a + out[0] * p[0], o[1] + along[1] * a + out[1] * p[0]]
+            };
+            outline.extend(run.iter().map(|p| at(p, -1.0)));
+            outline.extend(run.iter().rev().map(|p| at(p, 1.0)));
+            lines.extend(bends.iter().map(|b| ([o[0] + out[0] * b, o[1] + out[1] * b], along)));
+        }
+        // points that fall on one spot are one point
+        outline.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
+        if outline.len() > 1 && (outline[0][0] - outline[outline.len() - 1][0]).hypot(outline[0][1] - outline[outline.len() - 1][1]) < 1e-6 {
+            outline.pop();
+        }
+        Some(Ok((outline, lines, sh, [w, dp])))
+    }
+
     /// the negative body of this part in its own coordinates, with the wished details
     pub fn negative_body(&self, detail: Detail) -> Option<model::Drill> {
         let n = self.negative.filter(|_| detail.holes)?;
@@ -910,15 +1005,25 @@ impl Doc {
                     return Err(format!("the k factor is the place of the fibre that keeps its length, as a part of the thickness: above 0, at most 1 (0.5 = the middle), not {}", v[2]));
                 }
                 let (mut length, mut flip, mut i) = (None, false, 3);
+                let mut tray = [0.0; 2];
                 while i < args.len() {
                     match args[i] {
                         "flip" => i += 1,
+                        "tray" => {
+                            let wd = nums(&args[(i + 1).min(args.len())..(i + 3).min(args.len())])?;
+                            if wd.len() != 2 || wd[0] <= 0.0 || wd[1] <= 0.0 {
+                                return Err(String::from("tray needs the width and the depth of the floor rectangle in mm"));
+                            }
+                            tray = [wd[0], wd[1]];
+                            i += 3;
+                            continue;
+                        }
                         "length" => {
                             length = Some(*nums(&args[(i + 1).min(args.len())..(i + 2).min(args.len())])?.first().ok_or("length needs mm")?);
                             i += 2;
                             continue;
                         }
-                        other => return Err(format!("sheet: length <mm> or flip, not {other}")),
+                        other => return Err(format!("sheet: length <mm>, tray <width> <depth> or flip, not {other}")),
                     }
                     flip = true;
                 }
@@ -930,13 +1035,56 @@ impl Doc {
                 let s = self.step_mut();
                 // a flat sheet is as high as it is thick; a profile is pulled to its length
                 let h = if profile { length.or(s.height.filter(|_| s.how == How::Sheet)).unwrap_or(default) } else { v[0] };
-                s.screw = [0.0; 2];
+                if tray[0] > 0.0 && !profile {
+                    return Err(String::from("a tray needs an open chain of lines: the cross-section of its side, starting on the floor"));
+                }
+                s.screw = tray;
                 (s.height, s.op, s.how, s.angle, s.sheet) = (Some(h), Op::New, How::Sheet, 0.0, Some(Sheet { t: v[0], r: v[1], k: v[2], flip }));
                 self.rebuild()?;
                 Ok(match self.part.as_ref().and_then(|p| p.flat.as_ref()) {
                     Some(f) => format!("{}; flat: {} x {} mm, {} bends", self.about(), short(f.width), short(f.length), f.bends.len()),
                     None => self.about(),
                 })
+            }
+            "tray" => {
+                // tray <width> <depth> <thickness> <inside radius> <k> <angle> <length> [<angle> <length> ...]
+                // a box folded from one sheet: the floor rectangle (the sharp corner lines of
+                // its lower face), then for all four sides the same bends: up by the angle
+                // (90 = upright wall, less = leaning outward), a straight piece of that
+                // length, then maybe a rim bent back outward by the next angle, and so on
+                let v = nums(args)?;
+                if v.len() < 7 || v.len() % 2 == 0 {
+                    return Err(String::from("tray needs: width depth thickness inside_radius k, then angle and length for each bend: tray 200 120 4 10 0.4 90 50   (a rim bent outward: ... 90 50 90 15)"));
+                }
+                if self.at != 0 {
+                    return Err(String::from("a tray is the first body of a part for now"));
+                }
+                let (w, dp, t, r) = (v[0], v[1], v[2], v[3]);
+                let first = v[5];
+                if !(first > 0.0 && first < 180.0) {
+                    return Err(String::from("the first bend angle must lie between 0 and 180 degrees"));
+                }
+                // the floor strip of the section: past the start of the bend, with some room
+                let inward = (r + t) * (first.to_radians() / 2.0).tan() + t.max(2.0);
+                if inward >= w.min(dp) / 2.0 {
+                    return Err(format!("the floor is too small for this bend: it needs more than {} mm in both directions", short(2.0 * inward)));
+                }
+                let mut chain = format!("chain {} 0 0 0", -inward);
+                let (mut at, mut heading) = ([0.0f64, 0.0], 0.0f64);
+                for b in v[5..].chunks(2) {
+                    // the first bend goes up, every later one back outward
+                    heading += if heading == 0.0 { b[0] } else { -b[0] };
+                    at = [at[0] + b[1] * heading.to_radians().cos(), at[1] + b[1] * heading.to_radians().sin()];
+                    chain += &format!(" {} {}", at[0], at[1]);
+                }
+                let old = self.step().clone();
+                *self.step_mut() = Step::new(old.frame, &old.plane, old.op);
+                let made = self.run(&chain).and_then(|_| self.run(&format!("sheet {t} {r} {} tray {w} {dp}", v[4])));
+                if made.is_err() {
+                    *self.step_mut() = old;
+                    let _ = self.rebuild();
+                }
+                made.map(|m| format!("tray {} x {}: {m}", short(w), short(dp)))
             }
             "thread" => {
                 // thread <circle> <diameter> <pitch> [length]   or   thread <circle> off

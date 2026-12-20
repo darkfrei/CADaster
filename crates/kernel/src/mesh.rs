@@ -79,6 +79,7 @@ impl Body {
         for (i, f) in self.faces.iter().enumerate() {
             match &f.surface {
                 Surface::Plane { normal, .. } => self.mesh_plane(f, *normal, &m.edges, &m.points, &mut m.triangles),
+                Surface::Cylinder { .. } if self.mitred_part(f).is_some() => self.mesh_mitred(f, &m.edges, &m.points, &mut m.triangles),
                 Surface::Cylinder { .. } if self.cylinder_part(f).is_some() => self.mesh_cylinder_part(f, &m.edges, &m.points, &mut m.triangles),
                 Surface::Cylinder { origin, axis, .. } if self.drilled_wall(f, *axis) => {
                     self.mesh_wall(f, (*origin, *axis), &m.edges, &m.points, &mut m.triangles)
@@ -168,6 +169,23 @@ impl Body {
                     points.push(std::array::from_fn(|i| center[i] + major[i] * c + minor[i] * s));
                 }
                 ids.push(vertex.0);
+                ids
+            }
+            Edge::EllipseArc { from, to, center, major, minor } => {
+                // an affine image (scale <= 1) of the circle of the major radius: the chord
+                // error of its pieces is not larger than that circle's
+                let (t0, sweep) = self.ellipse_arc_range(id).unwrap_or((0.0, 1.0));
+                let a = dot3(*major, *major).sqrt();
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let step = 2.0 * (1.0 - chord / a).clamp(-1.0, 1.0).acos();
+                let n = ((((sweep / step) - 1e-9).ceil() as usize).max(cuts)).clamp(2, 200_000);
+                let mut ids = vec![from.0];
+                for k in 1..n {
+                    let (s, c) = (t0 + sweep * k as f64 / n as f64).sin_cos();
+                    ids.push(points.len() as u32);
+                    points.push(std::array::from_fn(|i| center[i] + major[i] * c + minor[i] * s));
+                }
+                ids.push(to.0);
                 ids
             }
             Edge::Circle { center, axis, radius, vertex } => {

@@ -28,6 +28,8 @@ pub enum Refusal {
     // a swept outline that would run into itself (a helical sweep whose profile is as high
     // as the pitch)
     SelfOverlap,
+    // a bore profile whose t goes back, or with three points at the same t
+    BadProfile,
     // returned by Body::check when the model is not a closed manifold
     BrokenModel,
 }

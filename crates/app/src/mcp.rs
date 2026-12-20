@@ -373,12 +373,13 @@ impl Reply {
 
 pub const TOOLS: &str = r#"[
 {"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part Plate\nrect 0 0 60 40\nextrude 10"}},"required":["commands"]}},
-{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, standard, thread, files): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
+{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, standard, marks, thread, files): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their sketches; which part is active and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm). Without a name: all parts.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part; leave out for all parts"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
 {"name":"cad_undo","description":"Takes back the last command of the project (any kind: a sketch line, an extrude, a new part, a delete). Can be called several times.","inputSchema":{"type":"object","properties":{"times":{"type":"number"}}}},
-{"name":"cad_save_step","description":"Writes a STEP file. With part: that part alone, in its own coordinates. Without: the whole project as one assembly file with every part at its place.","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .step"},"part":{"type":"string"}},"required":["path"]}}
+{"name":"cad_save_step","description":"Writes a STEP file. With part: that part alone, in its own coordinates. Without: the whole project as one assembly file with every part at its place.","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .step"},"part":{"type":"string"}},"required":["path"]}},
+{"name":"cad_save_stl","description":"Writes a binary STL file for 3D printing. With part: that part alone, in its own coordinates. Without: the whole project, every part at its place. Threaded standard parts (bolt, nut, countersunk, capscrew) are written with their real thread (thread angle per part: command threadform).","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .stl"},"part":{"type":"string"}},"required":["path"]}}
 ]"#;
 
 pub const HELP: &str = "\
@@ -388,7 +389,7 @@ One part is ACTIVE: sketch and body commands go to it. A part is made of sketche
 One sketch of the active part is OPEN: drawing commands go into it. Units: mm, degrees. Sketch coordinates are x y in the plane of the sketch.
 Typical: part Plate / rect 0 0 60 40 / circle 30 20 5 / extrude 10 / sketch cut on 1 top / circle 10 10 3 / extrude 4 cut
 Check with cad_state and cad_measure. A command that fails changes nothing and says why.
-Topics for cad_help: sketch, extrude, tree, place, sheet, standard, thread, files.
+Topics for cad_help: sketch, extrude, tree, place, sheet, standard, marks, thread, files.
 
 # sketch
 rect x1 y1 x2 y2                      a rectangle (closed outline) by two opposite corners
@@ -441,8 +442,20 @@ bolt M8 30 [name]                     a hexagon bolt from library/fasteners-metr
 nut M8 [name]                         a hexagon nut; its origin lies in the middle of its lower face
 washer M8 [name]                      a plain washer, lying on z = 0
 A bolt carries a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank. Wherever the bolt stands, that hole is cut out of every other part it reaches (not out of standard parts); move the bolt and the hole moves. list shows \"cut by negative bodies\" or why a hole could not be cut. The bolt may stand in any direction, but each time its hole goes into or out of the material it must lie inside one flat face, clear of edges, round faces and other holes; a hole that cannot be cut is left out.
-hole <diameter> <from> <to>           gives the ACTIVE part a negative body of its own: a cylinder around the normal of its first sketch through its origin, from..to mm along it; hole off removes it
+countersunk M6 20 [name]              a countersunk screw with a hexagon socket: the top of its head is z = 0; it cuts its hole and its countersink
+capscrew M6 16 [name]                 a socket head cap screw: origin under the head; its negative body has a counterbore, cut where the head is sunk into material
+washer M8 thick                       a thick washer (DIN 7349)
+stud M12 30 [name]                    a weld stud: its weld face is z = 0, it stands along +Z; no hole
+hole <diameter> <from> <to> [cone <diameter> <angle> | step <diameter> <depth>]   gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it, with a countersink or a counterbore at its start; hole off removes it
+threadform <angle>                    the active threaded standard part is printed (STL) with this angle between the flanks: 60 metric, 90 prints without supports
+detail holes on|off, detail sinks on|off, detail chamfer <mm>   switches of the program (not steps of the project): whether negative bodies cut holes, whether with countersinks and counterbores, and a chamfer on the hole edges
 standard <text> | standard off        marks the active part as a standard part (it is then not cut by negative bodies)
+
+# marks
+mark <x> <y> <name>                   a named point in the open sketch (mark <name> off removes it). Marks say where bolts go
+fix \"<row>\" on \"<part>\" <mark> [flip]   the row (a bolt) is put with its origin on the mark and its Z along the normal of that sketch (flip: the other way); it follows the part from then on. fix \"<row>\" off frees it
+join \"<part>\" <mark> to \"<other>\" <mark>   the part is moved (not turned) so that its mark lies on the axis through the mark of the other part, and follows that part; along the axis it keeps its place. A second join of the same part is only checked. join \"<part>\" off
+Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 mm from the right edge in the other, join them, fix the bolt on one mark: move either plate and the bolt and both holes stay right.
 
 # thread
 thread <circle> <diameter> <pitch> [length]   a thread TAG on the cylinder or hole made by a circle of the open sketch (thread 0 20 2.5 is M20). The body stays smooth; the tag is a note that is shown and listed.
@@ -450,7 +463,7 @@ thread <circle> off                   removes the tag
 
 # files
 The project is kept in project.cadaster next to the program after every command (the list of commands that made it).
-cad_save_step writes STEP files. undo takes back the last command.
+cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command.
 ";
 
 fn help(topic: &str) -> String {
@@ -469,7 +482,7 @@ fn help(topic: &str) -> String {
         }
     }
     if out.is_empty() {
-        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, tree, place, sheet, standard, thread, files");
+        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, tree, place, sheet, standard, marks, thread, files");
     }
     out
 }
@@ -574,6 +587,20 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
             match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
                 Ok(()) => Reply::ok(format!("written: {path}")),
                 Err(e) => Reply::no(e),
+            }
+        }
+        "cad_save_stl" => {
+            let Some(path) = args.text("path") else { return Reply::no(String::from("cad_save_stl needs path")) };
+            let node = match args.text("part") {
+                Some(name) => match app.project.nodes.iter().position(|n| n.name == name) {
+                    Some(i) => Some(i),
+                    None => return Reply::no(format!("there is no row named {name}")),
+                },
+                None => None,
+            };
+            match app.save_stl(node, Some(path)) {
+                true => Reply::ok(app.note.clone()),
+                false => Reply::no(app.note.clone()),
             }
         }
         other => Reply::no(format!("there is no tool {other}")),

@@ -97,6 +97,12 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.hover_edge", "#ffe066", ""),
     ("colors.measure", "#ff66cc", ""),
     ("colors.section", "#ffd24a", "the lines where the plane of the sketch cuts a body"),
+    ("detail.holes", "1", "1: the negative bodies of fasteners cut their holes into the other parts (the command: detail holes on|off)"),
+    ("detail.countersinks", "1", "1: with their countersinks and counterbores (detail sinks on|off)"),
+    ("detail.hole_chamfer_mm", "0", "the edges of those holes get a chamfer this wide; 0: none (detail chamfer <mm>)"),
+    ("stl.chord_mm", "0.01", "STL: the largest distance between the triangles and the true surface"),
+    ("stl.fastener_threads", "1", "STL: 1 = threaded standard parts are written with their real thread, 0 = as the smooth bodies on the screen"),
+    ("stl.thread_clearance_mm", "0.1", "STL: a printed screw thread is made this much thinner and a nut thread this much wider"),
     ("standard.size_mm", "8", "the thread size the panel of standard parts starts with"),
     ("standard.bolt_length_mm", "30", "the bolt length it starts with"),
     ("colors.thread", "#5f8f86", "a threaded surface: the tagged length of a cylinder or hole and its lead-in chamfer"),
@@ -162,7 +168,7 @@ pub const FILES: [&str; 2] = ["settings-interface.lua", "settings-modeling.lua"]
 const MODELING: &[&str] = &[
     "model.default_height_mm", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
     "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
-    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "standard.size_mm", "standard.bolt_length_mm",
+    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "standard.size_mm", "standard.bolt_length_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
 
 fn file_of(key: &str) -> usize {

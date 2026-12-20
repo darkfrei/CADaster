@@ -1,7 +1,56 @@
-CADaster 0.0.21   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.22   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.22
+  More standard parts (panel New > Standard, or commands):
+            countersunk M6 20     countersunk screw with hexagon socket, ISO 10642
+            capscrew M8 25        socket head cap screw, ISO 4762
+            washer M12 thick      thick washer, DIN 7349
+            stud M12 30           weld stud for drawn arc welding, ISO 13918 PD,
+                                  as it stands after welding (collar on the sheet)
+            stud M6 20 pt         weld stud with tip ignition, PT (M3 to M8 only;
+                                  there is no PT stud M12)
+          Sizes M3 to M30. The table library\fasteners-metric.lua was checked by
+          a research run against supplier catalogues, most numbers in two
+          sources (docs/research-fasteners.md on GitHub); the first table had
+          no errors. The standards themselves were not read; the file names
+          the few numbers that rest on one source. If you have an older
+          fasteners-metric.lua, delete it: the program writes the new one.
+  Countersinks and counterbores. A countersunk screw cuts its hole and its
+          90 degree countersink (DIN 74 F) into the part it sits in; a cap
+          screw its counterbore (DIN 974-1) as deep as its head is sunk.
+          Any direction through flat faces; a countersink needs a face square
+          to the screw.
+  Detail switches (commands, also for MCP; start values in
+          settings-modeling.lua, group detail):
+            detail holes on|off      negative bodies cut their holes
+            detail sinks on|off      with countersinks and counterbores
+            detail chamfer 0.5       every hole edge on a face gets a chamfer
+          Not there yet: real threads cut into the holes of parts.
+  STL for printing. Ribbon: File > Save STL (the selected or active part),
+          command in scripts: stl file / stlall file, MCP: cad_save_stl.
+          Bolts, nuts, countersunk and cap screws are written with their
+          REAL thread: a watertight mesh, flanks exact. On the screen and in
+          STEP they stay smooth primitives with a thread tag.
+            threadform 90         the active standard part is printed with 90
+                                  degree flanks instead of 60 (panel: "Print
+                                  thread"); such a bolt fits only such a nut
+          Settings (stl.*): chord 0.01 mm, clearance 0.1 mm (the screw
+          thinner, the nut wider), fastener_threads 0 = smooth.
+  Marks: bolts that stay where they belong.
+            mark 15 25 A                    a named point in the open sketch
+            fix "Bolt" on "Plate" A         the bolt sits on the mark, square to
+                                            that sketch, and follows the plate
+            join "Cover" B to "Plate" A     the cover is moved (not turned) so
+                                            that its mark B lies on the axis
+                                            through A, and follows the plate
+          A mark 15 mm from the left edge of one part and one 15 mm from the
+          right edge of the other: move either part, the bolt and both holes
+          stay right. A second pair of marks is checked, not solved: the
+          parts are not turned yet.
+  Kernel: block 7 (hole with a profile), block 8 (fastener meshes).
 
 New in 0.0.20 and 0.0.21: standard parts and negative bodies
   Standard parts. Ribbon: New > Standard opens a panel: thread size (M3 to

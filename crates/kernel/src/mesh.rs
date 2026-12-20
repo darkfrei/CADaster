@@ -19,7 +19,59 @@ impl Body {
         // every helix of the body is cut into the same number of pieces, so that the grids of
         // the screw faces fit together along their shared helices
         let steps = self.helix_steps(chord);
-        let cuts = self.rim_cuts(chord, steps);
+        let mut cuts = self.rim_cuts(chord, steps);
+        // The circles of a round hole that are joined by a cone or a flat ring (the stations of
+        // a bore) get the same number of pieces, from the same start angle: the polygons are
+        // then nested copies of each other, the strips between them stay simple even where
+        // they are narrower than the chord error, and the triangles keep their sense.
+        let mut parent: Vec<usize> = (0..self.edges.len()).collect();
+        fn root(p: &mut Vec<usize>, mut x: usize) -> usize {
+            while p[x] != x {
+                p[x] = p[p[x]];
+                x = p[x];
+            }
+            x
+        }
+        let mut joined = false;
+        for f in &self.faces {
+            if !matches!(f.surface, Surface::Plane { .. } | Surface::Cone { .. } | Surface::Cylinder { .. }) || f.outer.len() != 1 || f.inner.len() != 1 || f.inner[0].len() != 1 {
+                continue;
+            }
+            let (a, b) = (f.outer[0].0 .0 as usize, f.inner[0][0].0 .0 as usize);
+            if let (Edge::Circle { center: c0, axis: x0, .. }, Edge::Circle { center: c1, axis: x1, .. }) = (&self.edges[a], &self.edges[b]) {
+                // a ring has both circles in one plane about one centre; a cone, one axis
+                let same_axis = (0..3).all(|i| (x0[i] - x1[i]).abs() < 1e-12);
+                let on_line = {
+                    let dc = sub3(*c1, *c0);
+                    let al = dot3(dc, *x0);
+                    (0..3).all(|i| (dc[i] - al * x0[i]).abs() < 1e-9)
+                };
+                if same_axis && on_line {
+                    let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
+                    parent[ra] = rb;
+                    joined = true;
+                }
+            }
+        }
+        if joined {
+            let mut best: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+            for (k, e) in self.edges.iter().enumerate() {
+                if let Edge::Circle { radius, .. } = e {
+                    let r = root(&mut parent, k);
+                    let n = circle_segments(*radius, chord);
+                    let slot = best.entry(r).or_insert(0);
+                    *slot = (*slot).max(n);
+                }
+            }
+            for (k, e) in self.edges.iter().enumerate() {
+                if matches!(e, Edge::Circle { .. }) {
+                    let r = root(&mut parent, k);
+                    if parent[k] != k || best.get(&r).is_some() {
+                        cuts[k] = cuts[k].max(best[&r]);
+                    }
+                }
+            }
+        }
         for (k, e) in self.edges.iter().enumerate() {
             let poly = self.sample_edge(EdgeId(k as u32), e, chord, (steps, cuts[k]), &mut m.points);
             m.edges.push(poly);

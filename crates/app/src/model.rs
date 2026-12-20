@@ -466,22 +466,28 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
     kernel::prism(&convert(&outlines[order[0]]), &holes, height).map_err(why)
 }
 
-/// a round negative body: the cylinder of radius r around the line through o along dir
-/// (length 1), from `from` to `to` along it; in the coordinates of the part it cuts
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// a round negative body in the coordinates of the part it cuts: the profile [t, r] (t mm
+/// along dir from o, r the radius there; see the bore of the kernel) turned around the
+/// line through o along dir (length 1). Two points with one radius are a plain hole.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Drill {
     pub o: [f64; 3],
     pub dir: [f64; 3],
-    pub r: f64,
-    pub from: f64,
-    pub to: f64,
+    pub profile: Vec<[f64; 2]>,
+    /// the edges of the hole on the faces it goes through are broken by a chamfer this wide
+    pub chamfer: f64,
 }
 
 // cuts one round hole into the body (all in the coordinates of the body); answers how many
 // walls were cut. Along the Z of the body the proven tools do it: a hole through the whole
 // body, or a pocket from the face where the cylinder ends inside. Any other direction is
 // the drill of the kernel.
-fn drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, from: f64, to: f64) -> Result<usize, String> {
+fn drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[f64; 2]], chamfer: f64) -> Result<usize, String> {
+    let plain = profile.len() == 2 && (profile[0][1] - profile[1][1]).abs() < 1e-12 && chamfer <= 0.0;
+    if !plain {
+        return kernel_bore(body, o, dir, profile, chamfer);
+    }
+    let (r, from, to) = (profile[0][1], profile[0][0], profile[1][0]);
     if dir[2].abs() < 1.0 - 1e-9 {
         return kernel_drill(body, o, dir, r, from, to);
     }
@@ -547,6 +553,64 @@ fn kernel_drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, fro
     })
 }
 
+// a hole with a profile (countersink, counterbore) and, when asked, chamfered edges: the
+// bore of the kernel. With a chamfer every wall is bored by itself: its piece of the
+// profile, with a small cone where the plain hole goes into and out of the wall.
+fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[f64; 2]], chamfer: f64) -> Result<usize, String> {
+    let say = |e: kernel::Refusal| match e {
+        kernel::Refusal::Unsupported => String::from("the hole of a fastener meets a round face, an edge or another hole here, or its countersink goes through a slanted face: not supported yet"),
+        kernel::Refusal::TooCloseToEdge | kernel::Refusal::NotInsideFace => String::from("the hole of a fastener touches an edge of the face it goes through"),
+        e => format!("the hole of a fastener: {}", why(e)),
+    };
+    if chamfer <= 0.0 {
+        return body.bore(o, dir, profile).map_err(say);
+    }
+    let r = profile[profile.len() - 1][1];
+    let (first, last) = (profile[0][0], profile[profile.len() - 1][0]);
+    let walls = body.walls(o, dir, r, first, last).map_err(say)?;
+    // the radius of the profile at t (at a step: the one after it)
+    let radius = |t: f64| {
+        let mut at = profile[0][1];
+        for w in profile.windows(2) {
+            if t >= w[1][0] {
+                at = w[1][1];
+            } else if t > w[0][0] {
+                at = w[0][1] + (w[1][1] - w[0][1]) * (t - w[0][0]) / (w[1][0] - w[0][0]);
+                break;
+            }
+        }
+        at
+    };
+    let mut done = 0;
+    for [a, b] in walls {
+        let mut piece = vec![[a, radius(a)]];
+        piece.extend(profile.iter().filter(|p| p[0] > a + 1e-6 && p[0] < b - 1e-6));
+        piece.push([b, radius(b)]);
+        let room = b - a > 2.0 * chamfer + 1e-3;
+        // the way in: only where the plain hole starts on the face (a countersink is its own chamfer)
+        if room && (piece[0][1] - r).abs() < 1e-9 && (radius(a + chamfer) - r).abs() < 1e-9 {
+            piece[0][1] = r + chamfer;
+            piece.insert(1, [a + chamfer, r]);
+        }
+        // the way out: only when the hole really leaves the wall there
+        let n = piece.len();
+        if room && b < last - 1e-6 && (piece[n - 1][1] - r).abs() < 1e-9 && (radius(b - chamfer) - r).abs() < 1e-9 {
+            piece[n - 1][1] = r + chamfer;
+            piece.insert(n - 1, [b - chamfer, r]);
+        }
+        // a chamfer that cannot be cut (a slanted face) is left out, the hole is still made
+        let mut tried = body.bore(o, dir, &piece);
+        if tried.is_err() {
+            let mut plain = vec![[a, radius(a)]];
+            plain.extend(profile.iter().filter(|p| p[0] > a + 1e-6 && p[0] < b - 1e-6));
+            plain.push([b, radius(b)]);
+            tried = body.bore(o, dir, &plain);
+        }
+        done += tried.map_err(say)?;
+    }
+    Ok(done)
+}
+
 /// the body of a part: the first shape makes it (its largest outline is the outside, the
 /// others are holes), every later shape adds material on a flat face or cuts into one.
 /// quality: the chord error as a part of the body size, and its smallest value in mm
@@ -596,7 +660,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill]) 
         };
         let turned = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
         // one hole that cannot be cut does not stop the others
-        match drill(&mut body, to(d.o), turned(d.dir), d.r, d.from, d.to) {
+        match drill(&mut body, to(d.o), turned(d.dir), &d.profile, d.chamfer) {
             Ok(n) => holes += n,
             Err(e) => not_cut = Some(e),
         }

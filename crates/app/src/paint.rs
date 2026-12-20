@@ -85,6 +85,7 @@ impl App {
                 ("Inspect", "Section", "section", '!', self.section, "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
                 ("File", "Save STEP", "save", 's', false, "write the selected part (or the active one) as a STEP file next to the program"),
+                ("File", "Save STL", "save", '$', false, "write the selected part (or the active one) as an STL file for printing, next to the program; threaded standard parts get their real thread (settings: stl.*)"),
                 ("File", "New project", "clear", 'k', false, "an empty project; the project is kept in project.cadaster all the time, the old one goes to project-old.cadaster"),
             ],
             (1, _) => new.to_vec(),
@@ -169,6 +170,13 @@ impl App {
             let (o, r) = self.doc().circle(i);
             self.chain(c, &self.ring(o, r), color(sketch && self.sel == Sel::Circle(i)), true);
         }
+        // named points: a small cross with the name
+        for (name, p) in self.doc().marks() {
+            let arm = self.plane_half() * 0.012;
+            self.chain(c, &[[p[0] - arm, p[1]], [p[0] + arm, p[1]]], self.col("size_set"), true);
+            self.chain(c, &[[p[0], p[1] - arm], [p[0], p[1] + arm]], self.col("size_set"), true);
+            self.label(c, [p[0] + arm * 2.5, p[1] + arm * 2.5], name, self.col("size_set"));
+        }
         // helper lines run over the whole piece of the plane
         let far = self.plane_half() * 3.0;
         for (p, d) in self.doc().aux() {
@@ -249,7 +257,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.21 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.22 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -622,16 +630,16 @@ impl App {
         }
         let (words, dim, hi, button) = (self.col("text"), self.col("text_dim"), self.col("highlight"), self.col("button"));
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = App::PULL_PANEL;
+        let (pw, ph) = App::FAST_PANEL;
         c.rect(x - 1.0, y - 1.0, pw, ph, hi);
         c.rect(x, y, pw - 2.0, ph - 2.0, self.col("panel"));
-        let f = self.lib.fasteners[row.min(self.lib.fasteners.len() - 1)];
+        let f = &self.lib.fasteners[row.min(self.lib.fasteners.len() - 1)];
         c.letters(x as isize + 10, y as isize + 6, "Standard part", words);
         c.letters(x as isize + 10, y as isize + 33, "Size", dim);
         c.letters(x as isize + 130, y as isize + 33, &format!("M{}", short(f.d)), words);
-        c.letters(x as isize + 10, y as isize + 61, "Bolt mm", dim);
+        c.letters(x as isize + 10, y as isize + 61, "Length mm", dim);
         c.letters(x as isize + 130, y as isize + 61, &short(len), words);
-        c.letters(x as isize + 10, y as isize + 124, &format!("hole D{}, hexagon {}", short(f.hole), short(f.across)), dim);
+        let angle = format!("Print thread {} deg", short(self.doc().thread_angle));
         for (bx, by, bw, bh, what) in self.fast_boxes() {
             let label = match what {
                 "sminus" | "lminus" => "-",
@@ -639,6 +647,11 @@ impl App {
                 "bolt" => "Bolt",
                 "nut" => "Nut",
                 "washer" => "Washer",
+                "countersunk" => "Csk",
+                "capscrew" => "Cap scr.",
+                "thick" => "Thick w.",
+                "stud" => "Stud",
+                "angle" => &angle,
                 _ => "Close",
             };
             c.rect(bx, by, bw, bh, button);

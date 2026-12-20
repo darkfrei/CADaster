@@ -79,7 +79,7 @@ The box B is `prism` of the rectangle (0,0) (60,0) (60,40) (0,40), height 10: 24
    7 faces; equal in volume and area to B with `through_hole([30,20], 5)`.
 2. B, side to side: origin (-5,20,5) dir (1,0,0) r 3 from 0 to 70: Ok(1), 22303.5399671.
 3. B, tilted: origin (30,20,5) dir (1,0,2) r 3 from -20 to 20: Ok(1); the axis runs
-   10 / (2/sqrt 5) = 11.1803399 mm inside: volume 24000 - pi 9 x 11.1803399 = 23683.8841 (the first text said 23683.8832: an arithmetic slip of the supervisor, found by the writer).
+   10 / (2/sqrt 5) = 11.1803399 mm inside: volume 24000 - pi 9 x 11.1803399 = 23683.8833 (the first text said 23683.8832; the writer of block 6 reported 23683.8841, which is the judge's integration, not the formula; the writer of block 7 found that).
 4. B, blind from the top: origin (30,20,10) dir (0,0,-1) r 5 from -1 to 6: Ok(1),
    23528.7611, 8 faces.
 5. B, blind and tilted: origin (30,20,10) dir (1,0,-2) r 3 from -5 to 6: the floor lies

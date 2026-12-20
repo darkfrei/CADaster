@@ -350,3 +350,128 @@ face, is TooCloseToEdge or NotInsideFace depending on the edge; both are accepte
 inside test with no crossing uses a ray count against the chord-approximated mesh (safe because
 the cylinder is clear of every surface by more than the mesh error). Bodies from `helix` were not tried with `drill`
 (twisted ones were: z drill through the flat ends works).
+
+## Block 7: a hole with a profile (`bore`) and the walls of a hole (`walls`)
+
+Public items added: `Body::bore(origin, dir, profile) -> Result<usize, Refusal>`, `Body::walls(origin,
+dir, radius, from, to) -> Result<Vec<[f64; 2]>, Refusal>`, `Refusal::BadProfile`. No new surface or edge
+kind: the faces of a bore are `Surface::Cylinder` (outward false, as before), `Surface::Cone` (outward
+false; the axis points to the larger radius, `origin` is the centre of the larger circle, `half_angle` =
+atan(|dr| / dt)), and `Surface::Plane` rings and discs. `drill` is now a thin wrapper: it checks its
+arguments in the old order and calls `bore(o, d, [[from, r], [to, r]])`, so it is the same body by
+construction (`assert_eq!` on the two bodies in tests). The code is in src/bore.rs; src/drill.rs keeps
+the geometric helpers.
+
+Profile. Checks in this order: NotFinite; NotPositive (dir 0, fewer than 2 points, a radius <= 0);
+BadProfile (t goes back, or three consecutive points with the same t); NotPositive (last t = first t);
+Unsupported (a number beyond 1e9). Then it is tidied (`normalize`): a point with the same t and a radius
+within 1e-9 of the one before is dropped; radii within 1e-9 are made equal; a step at the first or last
+point is dropped (the flat ring there is the same region as a disc of the other radius); three
+points of one radius with rising t become two (a cylinder split in two is one cylinder). A piece with
+0 < dt <= 1e-7 is Unsupported (a step is exactly equal t). So `bore(o,d,[[0,7],[0,4],[10,4]])` equals
+`bore(o,d,[[0,4],[10,4]])`.
+
+Construction. The axis is cut with every flat face as in block 6, with these changes:
+- clear of everything else is measured piece by piece: for every profile piece with length (t0, t1)
+  the capsule of radius max(r0, r1) round the axis from t0 - 1e-7 to t1 + 1e-7 replaces the one
+  capsule of `drill`; the same margins (1e-7 + 4 chords of 0.01 for curved things).
+- a face parallel to the axis: refused (Unsupported) when a piece reaches it (rmax + 1e-7) and the
+  strip of that piece (probe at the end of larger radius, the middle of a cylinder) is inside the face.
+- a face square to the axis (|n x d| < 1e-10): the cut is the circle r(tc) at the crossing tc, any
+  piece of the profile may be there. tc outside [first t - 1e-7, last t + 1e-7]: ignored. A crossing
+  within 1e-7 of the first or last point is kept when the material is on the side of the profile
+  (entry at the first point, exit at the last) and ignored otherwise (the negative body only touches
+  the face; nothing is cut). A crossing within 1e-7 of a STEP: Unsupported (the ring would lie in
+  the face). A crossing within 1e-7 of another profile point snaps: that point makes no station,
+  the circle is at the plane with the radius interpolated from the piece, so no face of zero height.
+- a tilted face: for each piece u(t) = |n_perp| r(t) / |c| - |t - tc| (a length along the axis,
+  concave on a piece; >= 0 where the plane reaches the negative body). Pieces with max u >= -1e-7
+  "touch". None touch: the face is ignored. Else a probe point of the cut on every touching piece is
+  tested against the face (all loops); if none is inside, the face is ignored; if one is inside the
+  profile must have exactly ONE touching piece, a cylinder piece (equal radii), with the whole ellipse
+  [tc - w, tc + w] (w = |n_perp| r / |c|) inside it by more than 1e-7 from both ends; otherwise
+  Unsupported (cone, step, profile end, or another piece in reach). The rim is an `Edge::Ellipse` as in
+  block 6.
+- the crossings sorted along the axis must alternate (else Unsupported) and be more than 1e-7 apart. The
+  stretches inside material are the walls. A wall end inside material (the first or last profile point)
+  is a flat round floor. No crossing: ray test at the middle of the profile (inside: closed cavity,
+  Unsupported; outside: Ok(0)).
+- a stretch is cut into stations: both ends and every profile point strictly between them (more than
+  1e-7 from the ends). A profile point at which the radius jumps is a step: a station with two
+  circles and a flat ring face between them (normal -d when the radius gets smaller along +d, +d when
+  it gets larger; outer loop the big circle). Between stations one face: cylinder (|dr| <= 1e-9) or cone.
+  Each wall face has the upper rim as `outer` (forward) and the lower rim as `inner[0]` (reversed), as
+  in block 6. The cut faces get the loop as in block 6.
+- the result is built on a copy and kept only if `check()` is ok and the volume equals the volume before
+  minus the sum of pi dt (r0^2 + r0 r1 + r1^2) / 3 over the pieces of every wall to 1e-9; else
+  Unsupported (a safety net; not shown to fire in the tests).
+A part of the profile that widens along the axis inside material (undercut) is built in every case
+(also in a blind hole and when it ends in a closed room inside the body, as test t12_cavity): the
+construction does not need the ends to be open. Not refused anywhere because I found no reason to.
+
+`walls` makes the same plan and answers [t_enter, t_leave] of every wall (the end of a blind stretch is
+`from` or `to`), never changes the body, same refusals as `drill`.
+
+Measure, mesh, STEP. Volume and area are exact by formula: the cone volume is apex . vector area / 3
+as before (valid for any axis); frustums between planes square to the axis; a cylinder next to a
+tilted cut as in block 6. Mesh: the circles that are joined by a cone, a flat ring or a cylinder face
+(with one circle on each side, same axis, on one line) are sampled with the SAME number of pieces
+(the largest that any of them needs) from the same seam: their polygons are nested copies, so a ring
+or a cone that is narrower than the chord error stays a simple strip and every triangle keeps its
+sense. Without this the random test at chord 0.05 gave open meshes (a step 0.02 mm wide). This
+changes the number of mesh triangles of older bodies with coaxial circles of different radii (more
+pieces, same shape); no old test depends on it. STEP: nothing new (CONICAL_SURFACE, PLANE, ELLIPSE).
+
+Other functions on a bored body. `drill_walls_in_box` (used by `pocket`, `through_hole`,
+`round_chamfer`) now also looks at (a) cones with outward = false and two circle rims (any axis, also
+vertical) and (b) flat rings whose two circles are both rims of hole walls (cylinders or cones with
+outward = false): both are refused when the box of their rims meets the box of the column cut (the
+z range for (b) is only the plane of the ring). The reason is a room inside the material that is wider
+than its opening (undercut, closed cavity): a pocket or a through hole could cut through it with a
+wrong body. Test t12 has both cases. Old bodies are affected only when they have a stepped pocket (a pocket sunk into the floor of a
+pocket makes such a ring): a later pocket whose column box meets that ring is now refused. All 102
+old tests are unchanged. A vertical hole wall (cylinder with axis +-z) is
+still not looked at by itself (as in block 6): only its rings and cones are.
+
+Tests (cargo test --release): 118 pass, 0 fail (102 old + tests/bore.rs 13: tests 1 to 12 of the spec plus
+the snap test + tests/bore_other.rs 1: bores in a bent sheet, a tapered, two twisted and a revolved body
+(files /tmp/b7/other) + tests/bore_stress.rs 2: 20000-case random profiles with tilted axes on the box
+and the U profile, and 4-bore sequences, checked against a volume formula computed in the test).
+The random test t11 in tests/bore.rs: 300 cases, 67 accepted, 57 misses, 176 refused.
+
+Judge (solids / faces / valid / volume / area), files in /tmp/b7 (written by the tests):
+- t2_countersink:       1 8 True 23229.262602319 6912.727416117 (formula 23229.2626)
+- t3_above_face:        1 8 True 23229.262602319 6912.727416117 (same body)
+- t4_counterbore:       1 9 True 22978.982387583 7045.044226980 (22978.9824)
+- t5_chamfers:          1 9 True 23470.118039095 6923.954190037 (23470.1180)
+- t6_blind_countersunk: 1 9 True 23688.982327295 6910.533061370 (23688.9823)
+- t7_u_counterbore:     1 14 True 13760.707993412 10301.699111843 (14100 - 108 pi = 13760.7080)
+- t7_u_countersink_back:1 12 True 13817.256661177 10242.586169919 (14100 - 63 pi - 27 pi)
+- t8_tilted_with_cone:  1 9 True 23411.270384330 6973.435441783 (kernel and formula 23411.268328271)
+- t12_cavity:           1 11 True 23026.106277387 7403.185789489 (24000 - 310 pi)
+Every file with an ELLIPSE edge (tilted) differs from the exact formula in the judge by 3e-8 to 9e-8
+of the volume: the judge's quadrature on elliptic faces is not exact. This also holds for the plain
+block 6 case: tilted cylinder r 3, kernel and formula 23683.883337, judge 23683.884099 (the block 6
+passport and spec say 23683.8841; the exact value is 24000 - 9 pi 11.18033989 = 23683.88334, so the
+spec number was the judge's, not the formula). Files without an ellipse agree to 1e-12.
+
+Doubts.
+- The judge disagrees with the formula on ellipse files (above). I trust the formula (the area of the
+  box minus ellipses plus the wall is checked in tests; the mesh volume agrees to the chord error).
+- Clearance is conservative: the whole piece is measured with its larger radius, also the part in the
+  air; a countersink in the air above the face is refused when its edge comes near a face edge, even if
+  that part is not in material. A face parallel to the axis within the radius of a piece is refused.
+- A step exactly in a face crossed square to the axis is refused, also a tilted face where the cut
+  would touch a cone, a step or a profile end (spec).
+- Pieces with 0 < dt <= 1e-7 are refused; so are radii steps below 1e-9 (merged instead).
+- A cone with a very small slope (|dr| near 1e-9 over a long piece) has its apex far away: the volume
+  of the cone face then loses digits (cancellation in pi (r1^2 - r0^2) times the apex); the safety net
+  would refuse such a bore (not tried).
+- Vertical hole walls (cylinders with axis +-z) are still invisible to `pocket`/`through_hole`; the
+  new guard is only the cones and the flat rings. A room inside the material that is wider than its
+  opening and has neither a cone nor a ring cannot be made by `bore`.
+- `drill` now accepts a crossing within 1e-7 of `from` or `to` (block 6 refused it with Unsupported).
+- Bodies from `helix` (screw faces) were not tried; twisted bodies were (flat ends).
+- bore on a bored body refuses everything that touches an older hole (Unsupported); no merge of two
+  overlapping holes. Two negative bodies that overlap only in air (the bore starts inside an earlier
+  hole and meets the floor of it) works: the second one is cut from the floor of the first.

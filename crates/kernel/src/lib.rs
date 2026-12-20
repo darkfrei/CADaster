@@ -3,8 +3,10 @@
 
 mod arcs;
 mod bent;
+mod bore;
 mod chamfer;
 mod drill;
+mod fastener;
 mod feature;
 mod geom;
 mod hole;
@@ -24,6 +26,7 @@ mod step;
 mod triangulate;
 mod validate;
 
+pub use fastener::{screw_mesh, nut_mesh, Head, NutSpec, ScrewSpec, ThreadForm};
 pub use mesh::Mesh;
 pub use model::{Body, Edge, EdgeId, Face, FaceId, Generator, Loop, Surface, Vec3, VertexId};
 pub use outline::{Outline, Side};

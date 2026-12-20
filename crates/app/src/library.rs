@@ -14,7 +14,7 @@ pub struct SheetRow {
 }
 
 /// the sizes of the standard parts of one thread size, in mm
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Fastener {
     /// the nominal diameter of the thread (20 for M20)
     pub d: f64,
@@ -26,41 +26,59 @@ pub struct Fastener {
     pub washer: [f64; 3],
     /// the hole a bolt of this size gets in other parts
     pub hole: f64,
+    /// every number of the row by its name (the parts a size may lack are read from here)
+    pub all: std::collections::HashMap<String, f64>,
 }
 
 pub const FASTENER_FILE: &str = "\
 --[[
-  CADaster library: metric hexagon bolts, nuts and washers.
+  CADaster library: metric fasteners.
   Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML
 
-  One table per thread size, numbers in mm:
-    size            the nominal diameter of the thread (20 = M20); the pitch comes from
-                    thread-metric.lua
-    across_flats    the hexagon of the bolt head and of the nut
-    head_height     the bolt head (as ISO 4017 / 4014)
-    nut_height      the nut (as ISO 4032)
-    washer_inside, washer_outside, washer_thickness   the plain washer (as ISO 7089)
-    hole            the hole the bolt gets in other parts (as ISO 273, medium series)
-  The numbers below were entered from memory of those standards and are NOT yet checked
-  against them line by line: compare with your own tables before you order or drill.
+  One table per thread size, numbers in mm; a size that lacks a group of numbers does not
+  have that part. The pitch comes from thread-metric.lua.
+    size                                the nominal thread diameter (20 = M20)
+    across_flats, head_height           hexagon bolt, ISO 4017 / 4014 (DIN 933 has 17, 19,
+                                        22 across flats for M10, M12, M14)
+    nut_height                          hexagon nut, ISO 4032
+    washer_inside, _outside, _thickness plain washer, ISO 7089
+    thick_washer_outside, _thickness    thick washer, DIN 7349 (same hole as the plain one)
+    hole                                the hole a screw gets in other parts, ISO 273 medium
+    countersunk_head, _socket, _socket_depth   countersunk screw with hexagon socket,
+                                        ISO 10642 (the head diameter is the theoretical
+                                        one, the sharp cone of 90 degrees)
+    countersink                         its countersink in the part, DIN 74 form F
+    cap_head, cap_head_height, cap_socket, cap_socket_depth   socket head cap screw, ISO 4762
+    counterbore, counterbore_depth      its counterbore, DIN 974-1 series 1
+    stud_collar, stud_collar_height     weld stud for drawn arc welding, ISO 13918 type PD,
+    stud_thread_from                    as it stands after welding: the weld collar on the
+                                        sheet and the height where the thread begins.
+                                        Stock lengths (M12): 25 30 35 40 45 50 60 70.
+    stud_pt_flange, _height             weld stud with tip ignition, ISO 13918 type PT (M3 to M8)
 
-  In the program:  bolt M20 60   nut M20   washer M20   (or the panel Standard).
-  A bolt has its origin under the head, the shank runs along +Z. It carries a hidden
-  negative body (a cylinder as wide as `hole`, as long as the shank): where the bolt
-  stands, the hole is cut out of the other parts.
+  Where the numbers come from: docs/research-fasteners.md (2026-12-20). Supplier
+  catalogues and standard previews, most values in two sources; the standards themselves
+  were not read. One source only or in doubt: M14 head height 8.8, M3 counterbore 6.5,
+  M14 counterbore, the M20 stud, all PT flanges but M3, the PT flange height (0.7 to 1.4).
+  DIN 7349 M4 and M10: one supplier table gives thickness 2 and hole 11.
+
+  In the program:  bolt M20 60 | nut M20 | washer M20 | washer M20 thick |
+                   countersunk M6 20 | capscrew M6 16 | stud M12 30 | stud M6 20 pt
 ]]
 
 fasteners = {
-  { size = 3,  across_flats = 5.5, head_height = 2,    nut_height = 2.4,  washer_inside = 3.2,  washer_outside = 7,  washer_thickness = 0.5, hole = 3.4 },
-  { size = 4,  across_flats = 7,   head_height = 2.8,  nut_height = 3.2,  washer_inside = 4.3,  washer_outside = 9,  washer_thickness = 0.8, hole = 4.5 },
-  { size = 5,  across_flats = 8,   head_height = 3.5,  nut_height = 4.7,  washer_inside = 5.3,  washer_outside = 10, washer_thickness = 1,   hole = 5.5 },
-  { size = 6,  across_flats = 10,  head_height = 4,    nut_height = 5.2,  washer_inside = 6.4,  washer_outside = 12, washer_thickness = 1.6, hole = 6.6 },
-  { size = 8,  across_flats = 13,  head_height = 5.3,  nut_height = 6.8,  washer_inside = 8.4,  washer_outside = 16, washer_thickness = 1.6, hole = 9 },
-  { size = 10, across_flats = 16,  head_height = 6.4,  nut_height = 8.4,  washer_inside = 10.5, washer_outside = 20, washer_thickness = 2,   hole = 11 },
-  { size = 12, across_flats = 18,  head_height = 7.5,  nut_height = 10.8, washer_inside = 13,   washer_outside = 24, washer_thickness = 2.5, hole = 13.5 },
-  { size = 16, across_flats = 24,  head_height = 10,   nut_height = 14.8, washer_inside = 17,   washer_outside = 30, washer_thickness = 3,   hole = 17.5 },
-  { size = 20, across_flats = 30,  head_height = 12.5, nut_height = 18,   washer_inside = 21,   washer_outside = 37, washer_thickness = 3,   hole = 22 },
-  { size = 24, across_flats = 36,  head_height = 15,   nut_height = 21.5, washer_inside = 25,   washer_outside = 44, washer_thickness = 4,   hole = 26 },
+  { size = 3, across_flats = 5.5, head_height = 2, nut_height = 2.4, washer_inside = 3.2, washer_outside = 7, washer_thickness = 0.5, hole = 3.4, thick_washer_outside = 9, thick_washer_thickness = 1, countersunk_head = 6.72, countersunk_socket = 2, countersunk_socket_depth = 1.1, countersink = 6.9, cap_head = 5.5, cap_head_height = 3, cap_socket = 2.5, cap_socket_depth = 1.3, counterbore = 6.5, counterbore_depth = 3.4, stud_pt_flange = 4.5, stud_pt_flange_height = 1 },
+  { size = 4, across_flats = 7, head_height = 2.8, nut_height = 3.2, washer_inside = 4.3, washer_outside = 9, washer_thickness = 0.8, hole = 4.5, thick_washer_outside = 12, thick_washer_thickness = 1.6, countersunk_head = 8.96, countersunk_socket = 2.5, countersunk_socket_depth = 1.5, countersink = 9.2, cap_head = 7, cap_head_height = 4, cap_socket = 3, cap_socket_depth = 2, counterbore = 8, counterbore_depth = 4.4, stud_pt_flange = 5.5, stud_pt_flange_height = 1 },
+  { size = 5, across_flats = 8, head_height = 3.5, nut_height = 4.7, washer_inside = 5.3, washer_outside = 10, washer_thickness = 1, hole = 5.5, thick_washer_outside = 15, thick_washer_thickness = 2, countersunk_head = 11.2, countersunk_socket = 3, countersunk_socket_depth = 1.9, countersink = 11.5, cap_head = 8.5, cap_head_height = 5, cap_socket = 4, cap_socket_depth = 2.5, counterbore = 10, counterbore_depth = 5.4, stud_pt_flange = 6.5, stud_pt_flange_height = 1 },
+  { size = 6, across_flats = 10, head_height = 4, nut_height = 5.2, washer_inside = 6.4, washer_outside = 12, washer_thickness = 1.6, hole = 6.6, thick_washer_outside = 17, thick_washer_thickness = 3, countersunk_head = 13.44, countersunk_socket = 4, countersunk_socket_depth = 2.2, countersink = 13.7, cap_head = 10, cap_head_height = 6, cap_socket = 5, cap_socket_depth = 3, counterbore = 11, counterbore_depth = 6.4, stud_collar = 8.5, stud_collar_height = 3.5, stud_thread_from = 9, stud_pt_flange = 7.5, stud_pt_flange_height = 1 },
+  { size = 8, across_flats = 13, head_height = 5.3, nut_height = 6.8, washer_inside = 8.4, washer_outside = 16, washer_thickness = 1.6, hole = 9, thick_washer_outside = 21, thick_washer_thickness = 4, countersunk_head = 17.92, countersunk_socket = 5, countersunk_socket_depth = 3, countersink = 18.3, cap_head = 13, cap_head_height = 8, cap_socket = 6, cap_socket_depth = 4, counterbore = 15, counterbore_depth = 8.6, stud_collar = 10, stud_collar_height = 3.5, stud_thread_from = 9, stud_pt_flange = 9.0, stud_pt_flange_height = 1 },
+  { size = 10, across_flats = 16, head_height = 6.4, nut_height = 8.4, washer_inside = 10.5, washer_outside = 20, washer_thickness = 2, hole = 11, thick_washer_outside = 25, thick_washer_thickness = 4, countersunk_head = 22.4, countersunk_socket = 6, countersunk_socket_depth = 3.6, countersink = 22.7, cap_head = 16, cap_head_height = 10, cap_socket = 8, cap_socket_depth = 5, counterbore = 18, counterbore_depth = 10.6, stud_collar = 12.5, stud_collar_height = 4, stud_thread_from = 9.5 },
+  { size = 12, across_flats = 18, head_height = 7.5, nut_height = 10.8, washer_inside = 13, washer_outside = 24, washer_thickness = 2.5, hole = 13.5, thick_washer_outside = 30, thick_washer_thickness = 6, countersunk_head = 26.88, countersunk_socket = 8, countersunk_socket_depth = 4.3, countersink = 27.2, cap_head = 18, cap_head_height = 12, cap_socket = 10, cap_socket_depth = 6, counterbore = 20, counterbore_depth = 12.6, stud_collar = 15.5, stud_collar_height = 4.5, stud_thread_from = 11.5 },
+  { size = 14, across_flats = 21, head_height = 8.8, nut_height = 12.8, washer_inside = 15, washer_outside = 28, washer_thickness = 2.5, hole = 15.5, thick_washer_outside = 36, thick_washer_thickness = 6, cap_head = 21, cap_head_height = 14, cap_socket = 12, cap_socket_depth = 7, counterbore = 24, counterbore_depth = 14.6 },
+  { size = 16, across_flats = 24, head_height = 10, nut_height = 14.8, washer_inside = 17, washer_outside = 30, washer_thickness = 3, hole = 17.5, thick_washer_outside = 40, thick_washer_thickness = 6, countersunk_head = 33.6, countersunk_socket = 10, countersunk_socket_depth = 4.8, countersink = 34.0, cap_head = 24, cap_head_height = 16, cap_socket = 14, cap_socket_depth = 8, counterbore = 26, counterbore_depth = 16.6, stud_collar = 19.5, stud_collar_height = 6, stud_thread_from = 13.5 },
+  { size = 20, across_flats = 30, head_height = 12.5, nut_height = 18, washer_inside = 21, washer_outside = 37, washer_thickness = 3, hole = 22, thick_washer_outside = 44, thick_washer_thickness = 8, countersunk_head = 40.32, countersunk_socket = 12, countersunk_socket_depth = 5.6, countersink = 40.7, cap_head = 30, cap_head_height = 20, cap_socket = 17, cap_socket_depth = 10, counterbore = 33, counterbore_depth = 20.6, stud_collar = 24.5, stud_collar_height = 7, stud_thread_from = 15.5 },
+  { size = 24, across_flats = 36, head_height = 15, nut_height = 21.5, washer_inside = 25, washer_outside = 44, washer_thickness = 4, hole = 26, thick_washer_outside = 50, thick_washer_thickness = 10, cap_head = 36, cap_head_height = 24, cap_socket = 19, cap_socket_depth = 12, counterbore = 40, counterbore_depth = 24.8 },
+  { size = 30, across_flats = 46, head_height = 18.7, nut_height = 25.6, washer_inside = 31, washer_outside = 56, washer_thickness = 4, hole = 33, thick_washer_outside = 68, thick_washer_thickness = 10 },
 }
 ";
 
@@ -78,6 +96,10 @@ fn read_fasteners(text: &str) -> Result<Vec<Fastener>, String> {
             nut: get("nut_height")?,
             washer: [get("washer_inside")?, get("washer_outside")?, get("washer_thickness")?],
             hole: get("hole")?,
+            all: row.named.iter().filter_map(|(k, v)| match v {
+                crate::luaml::Value::Num(x) => Some((k.clone(), *x)),
+                _ => None,
+            }).collect(),
         });
     }
     out.sort_by(|a, b| a.d.total_cmp(&b.d));
@@ -207,7 +229,7 @@ impl Library {
     /// library, as the project keeps it; None: not such a short command
     pub fn standard(&self, cmd: &str) -> Option<Result<String, String>> {
         let w: Vec<&str> = cmd.split_whitespace().collect();
-        let kind = *w.first().filter(|k| matches!(**k, "bolt" | "nut" | "washer"))?;
+        let kind = *w.first().filter(|k| matches!(**k, "bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud"))?;
         let size = w.get(1)?.strip_prefix(['M', 'm'])?;
         let Some(d) = size.replace(',', ".").parse::<f64>().ok() else { return Some(Err(format!("not a thread size: {}", w[1]))) };
         let Some(f) = self.fasteners.iter().find(|f| (f.d - d).abs() < 1e-9) else {
@@ -219,13 +241,18 @@ impl Library {
         };
         // the name: the one given, else the size
         let rest = |from: usize, name: String| w.get(from..).filter(|r| !r.is_empty()).map_or(format!(" {name}"), |r| format!(" {}", r.join(" ")));
+        let len = || w.get(2).and_then(|l| l.replace(',', ".").parse::<f64>().ok()).filter(|l| *l > 0.0).ok_or(format!("{kind} needs a length: {kind} M{d} 30"));
+        // the numbers of a part this size may lack
+        let need = |keys: &[&str], what: &str| -> Result<Vec<f64>, String> { keys.iter().map(|k| f.all.get(*k).copied().filter(|x| *x > 0.0).ok_or(format!("the library has no {what} M{d} ({k} is missing in library/fasteners-metric.lua)"))).collect() };
         Some(match kind {
-            "bolt" => match w.get(2).and_then(|l| l.replace(',', ".").parse::<f64>().ok()).filter(|l| *l > 0.0) {
-                Some(len) => Ok(format!("bolt {d} {pitch} {len} {} {} {}{}", f.across, f.head, f.hole, rest(3, format!("Bolt M{d}x{len}")))),
-                None => Err(String::from("bolt needs a length: bolt M20 60")),
-            },
+            "bolt" => len().map(|len| format!("bolt {d} {pitch} {len} {} {} {}{}", f.across, f.head, f.hole, rest(3, format!("Bolt M{d}x{len}")))),
             "nut" => Ok(format!("nut {d} {pitch} {} {}{}", f.across, f.nut, rest(2, format!("Nut M{d}")))),
-            _ => Ok(format!("washer {} {} {}{}", f.washer[0], f.washer[1], f.washer[2], rest(2, format!("Washer M{d}")))),
+            "washer" if w.get(2) == Some(&"thick") => need(&["thick_washer_outside", "thick_washer_thickness"], "thick washer").map(|v| format!("washer {} {} {}{}", f.washer[0], v[0], v[1], rest(3, format!("Thick washer M{d}")))),
+            "washer" => Ok(format!("washer {} {} {}{}", f.washer[0], f.washer[1], f.washer[2], rest(2, format!("Washer M{d}")))),
+            "countersunk" => len().and_then(|len| need(&["countersunk_head", "countersunk_socket", "countersunk_socket_depth", "countersink"], "countersunk screw").map(|v| format!("countersunk {d} {pitch} {len} {} 90 {} {} {} {}{}", v[0], v[1], v[2], f.hole, v[3], rest(3, format!("Countersunk screw M{d}x{len}"))))),
+            "capscrew" => len().and_then(|len| need(&["cap_head", "cap_head_height", "cap_socket", "cap_socket_depth", "counterbore", "counterbore_depth"], "cap screw").map(|v| format!("capscrew {d} {pitch} {len} {} {} {} {} {} {} {}{}", v[0], v[1], v[2], v[3], f.hole, v[4], v[5], rest(3, format!("Cap screw M{d}x{len}"))))),
+            _ if w.get(3) == Some(&"pt") => len().and_then(|len| need(&["stud_pt_flange", "stud_pt_flange_height"], "weld stud of type PT").map(|v| format!("stud {d} {pitch} {len} {} {} {}{}", v[0], v[1], v[1], rest(4, format!("Weld stud PT M{d}x{len}"))))),
+            _ => len().and_then(|len| need(&["stud_collar", "stud_collar_height", "stud_thread_from"], "weld stud of type PD").map(|v| format!("stud {d} {pitch} {len} {} {} {}{}", v[0], v[1], v[2], rest(3, format!("Weld stud M{d}x{len}"))))),
         })
     }
 

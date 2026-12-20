@@ -122,9 +122,50 @@ struct Step {
     closed: Vec<Closed>,
     /// helper lines: a point and a direction of length 1
     aux: Vec<([f64; 2], [f64; 2])>,
+    /// named points of the sketch: other rows are fixed to them and joined by them
+    marks: Vec<(String, [f64; 2])>,
     len_rule: Vec<Option<usize>>,
     dia_rule: Vec<Option<usize>>,
     freedom: usize,
+}
+
+/// the hidden negative body of a part: a round hole along the axis of the part, with what
+/// its entry looks like
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Negative {
+    pub dia: f64,
+    pub from: f64,
+    pub to: f64,
+    pub sink: Sink,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sink {
+    None,
+    /// a countersink: it starts at `from` with this diameter and narrows to the hole; the
+    /// angle is the whole angle of the cone (90 for metric countersunk screws)
+    Cone { dia: f64, angle: f64 },
+    /// a counterbore: this wide, from `from` - depth to `from`
+    Step { dia: f64, depth: f64 },
+}
+
+/// which details of negative bodies are cut
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Detail {
+    pub holes: bool,
+    pub sinks: bool,
+    /// the edges of holes get a chamfer this wide (0: none)
+    pub chamfer: f64,
+}
+
+/// a fastener as the mesh with the real thread needs it (sizes in mm)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Print {
+    /// head: 0 none, 1 hexagon (a = across flats, b = height), 2 countersunk (a = head
+    /// diameter, b = whole angle), 3 cylinder (a = diameter, b = height); socket: across
+    /// flats and depth, 0 = none
+    Screw { d: f64, pitch: f64, length: f64, head: u8, a: f64, b: f64, socket: [f64; 2] },
+    Nut { d: f64, pitch: f64, across: f64, height: f64 },
 }
 
 #[derive(Clone)]
@@ -146,7 +187,11 @@ pub struct Doc {
     /// the hidden negative body of the part: a cylinder around the normal of the first
     /// sketch through its origin: diameter, from, to (mm along the normal). It is cut out
     /// of the other parts of the project
-    pub negative: Option<[f64; 3]>,
+    pub negative: Option<Negative>,
+    /// the thread form for printing: the angle between the flanks in degrees (60 metric)
+    pub thread_angle: f64,
+    /// what the part is for the mesh with the real thread (STL), when it is a fastener
+    pub print: Option<Print>,
     /// the negative bodies of other parts that reach this one, in its own coordinates
     drills: Vec<model::Drill>,
     /// why they could not be cut, when they could not
@@ -169,7 +214,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], marks: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -344,7 +389,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, drills: vec![], drill_problem: None, before_preview: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, thread_angle: 60.0, print: None, drills: vec![], drill_problem: None, before_preview: None }
     }
 
     fn step(&self) -> &Step {
@@ -606,6 +651,21 @@ impl Doc {
         self.step().circle(i)
     }
 
+    /// the named points of the open sketch
+    pub fn marks(&self) -> &[(String, [f64; 2])] {
+        &self.step().marks
+    }
+
+    /// a named point of any sketch of the part: where it lies and the normal of its sketch
+    /// plane, in the coordinates of the part
+    pub fn mark(&self, name: &str) -> Option<([f64; 3], [f64; 3])> {
+        (0..self.steps.len()).find_map(|k| {
+            let (_, p) = self.steps[k].marks.iter().find(|m| m.0 == name)?;
+            let f = self.frame_of(k);
+            Some((f.at(p[0], p[1], 0.0), f.n))
+        })
+    }
+
     pub fn aux(&self) -> &[([f64; 2], [f64; 2])] {
         &self.step().aux
     }
@@ -674,8 +734,21 @@ impl Doc {
     }
 
     // the body from all steps that are pulled
+    fn shapes(&self) -> Vec<Shape> {
+        self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet })).collect()
+    }
+
+    /// the body once more, its round faces cut this finely (chord in mm): for printing
+    pub fn fine(&self, chord: f64) -> Result<Option<Part>, String> {
+        let shapes = self.shapes();
+        match shapes.is_empty() {
+            true => Ok(None),
+            false => model::build(&shapes, &self.name, [0.0, chord.max(1e-4)], &self.drills).map(Some),
+        }
+    }
+
     fn rebuild(&mut self) -> Result<(), String> {
-        let shapes: Vec<Shape> = self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet })).collect();
+        let shapes = self.shapes();
         self.part = match shapes.is_empty() {
             true => {
                 self.drill_problem = None;
@@ -690,11 +763,25 @@ impl Doc {
         Ok(())
     }
 
-    /// the negative body of this part as a cylinder in its own coordinates
-    pub fn negative_body(&self) -> Option<model::Drill> {
-        let [dia, from, to] = self.negative?;
-        let f = self.steps.first()?.frame;
-        Some(model::Drill { o: f.o, dir: f.n, r: dia / 2.0, from, to })
+    /// the negative body of this part in its own coordinates, with the wished details
+    pub fn negative_body(&self, detail: Detail) -> Option<model::Drill> {
+        let n = self.negative.filter(|_| detail.holes)?;
+        let first = self.steps.first()?;
+        let f = first.frame;
+        // a turned part has its axis along the V of its sketch
+        let dir = if first.how == How::Turn && first.height.is_some() { f.v } else { f.n };
+        let r = n.dia / 2.0;
+        let mut profile = vec![];
+        match n.sink {
+            Sink::Cone { dia, angle } if detail.sinks && dia / 2.0 > r && angle > 0.0 && angle < 180.0 => {
+                let deep = ((dia / 2.0 - r) / (angle.to_radians() / 2.0).tan()).min((n.to - n.from) * 0.999);
+                profile.extend([[n.from, r + deep * (angle.to_radians() / 2.0).tan()], [n.from + deep, r]]);
+            }
+            Sink::Step { dia, depth } if detail.sinks && dia / 2.0 > r && depth > 0.0 => profile.extend([[n.from - depth, dia / 2.0], [n.from, dia / 2.0], [n.from, r]]),
+            _ => profile.push([n.from, r]),
+        }
+        profile.push([n.to, r]);
+        Some(model::Drill { o: f.o, dir, profile, chamfer: detail.chamfer })
     }
 
     /// the negative bodies of other parts that reach this one; the body is made again
@@ -877,17 +964,60 @@ impl Doc {
                 Ok(self.about())
             }
             "hole" => {
-                // hole <diameter> <from> <to> | hole off: the negative body of this part
+                // hole <diameter> <from> <to> [cone <diameter> <angle> | step <diameter> <depth>] | hole off
                 if args == ["off"] {
                     self.negative = None;
                     return Ok(String::from("no negative body"));
                 }
-                let v = nums(args)?;
+                let v = nums(&args[..args.len().min(3)])?;
                 if v.len() != 3 || v[0] <= 0.0 || v[1] >= v[2] {
-                    return Err(String::from("hole needs a diameter above 0 and from < to (mm along the normal of the first sketch, through its origin); or: hole off"));
+                    return Err(String::from("hole needs a diameter above 0 and from < to (mm along the axis of the part, through the origin of its first sketch); then maybe: cone <diameter> <angle> or step <diameter> <depth>; or: hole off"));
                 }
-                self.negative = Some([v[0], v[1], v[2]]);
-                Ok(format!("negative body: a cylinder D{} from {} to {} mm along the normal of the first sketch; it is cut out of the other parts", short(v[0]), short(v[1]), short(v[2])))
+                let sink = match args.get(3).copied() {
+                    None => Sink::None,
+                    Some(kind @ ("cone" | "step")) => {
+                        let w = nums(&args[4..])?;
+                        if w.len() != 2 || w[0] <= v[0] || w[1] <= 0.0 {
+                            return Err(format!("{kind} needs a diameter above that of the hole and {}", if kind == "cone" { "the whole angle of the cone in degrees" } else { "a depth in mm" }));
+                        }
+                        if kind == "cone" { Sink::Cone { dia: w[0], angle: w[1] } } else { Sink::Step { dia: w[0], depth: w[1] } }
+                    }
+                    Some(other) => return Err(format!("hole: cone or step, not {other}")),
+                };
+                self.negative = Some(Negative { dia: v[0], from: v[1], to: v[2], sink });
+                Ok(format!("negative body: a hole D{} from {} to {} mm along the axis of the part{}; it is cut out of the other parts", short(v[0]), short(v[1]), short(v[2]), match sink {
+                    Sink::None => String::new(),
+                    Sink::Cone { dia, angle } => format!(", with a countersink D{} of {} degrees", short(dia), short(angle)),
+                    Sink::Step { dia, depth } => format!(", with a counterbore D{} x {}", short(dia), short(depth)),
+                }))
+            }
+            "mark" => {
+                // mark <x> <y> <name> | mark <name> off: a named point of the open sketch
+                if args.len() == 2 && args[1] == "off" {
+                    let before = self.step().marks.len();
+                    self.step_mut().marks.retain(|m| m.0 != args[0]);
+                    return if self.step().marks.len() < before { Ok(format!("mark {} removed", args[0])) } else { Err(format!("the open sketch has no mark {}", args[0])) };
+                }
+                let v = nums(&args[..args.len().min(2)])?;
+                let name = args.get(2..).map(|r| r.join(" ")).unwrap_or_default();
+                if v.len() != 2 || name.is_empty() {
+                    return Err(String::from("mark needs x, y and a name: mark 15 20 A   (mark A off removes it)"));
+                }
+                if self.mark(&name).is_some() && !self.step().marks.iter().any(|m| m.0 == name) {
+                    return Err(format!("another sketch of this part has a mark {name} already"));
+                }
+                self.step_mut().marks.retain(|m| m.0 != name);
+                self.step_mut().marks.push((name.clone(), [v[0], v[1]]));
+                Ok(format!("mark {name} at {} {}: rows can be fixed to it (fix) and parts joined by it (join)", short(v[0]), short(v[1])))
+            }
+            "threadform" => {
+                // threadform <angle>: the thread of this fastener when it is printed
+                let v = nums(args)?;
+                if v.len() != 1 || !(20.0..=120.0).contains(&v[0]) {
+                    return Err(String::from("threadform needs the angle between the flanks, 20 to 120 degrees (60 is the metric thread, 90 prints without supports)"));
+                }
+                self.thread_angle = v[0];
+                Ok(format!("thread form for printing: flanks at {} degrees{}", short(v[0]), if self.print.is_none() { " (this part is not a threaded standard part: nothing changes)" } else { "" }))
             }
             "standard" => {
                 self.standard = (args != ["off"] && !args.is_empty()).then(|| args.join(" "));

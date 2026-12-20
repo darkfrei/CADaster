@@ -14,7 +14,7 @@
 // Names are unique. A bare number is the number of the row in the tree, counted from 0:
 // short, but it changes when rows are deleted, so files and scripts should use names.
 // every other command goes to the part that is being worked on (doc.rs)
-use crate::doc::Doc;
+use crate::doc::{Doc, Print};
 use crate::model::{Frame, Part, WORLD};
 
 pub enum Kind {
@@ -36,6 +36,14 @@ pub struct Node {
     /// how it is turned (its three rows are where X, Y, Z of the row point): a point p of
     /// the row lies at turn * p + shift in the assembly above it
     pub turn: Turn,
+    /// fixed to a named point of a sketch: the part that has it, the name of the mark, and
+    /// whether the row looks the other way. Its origin lies on the mark, its Z along the
+    /// normal of that sketch (flipped: against it); the row follows the part.
+    pub fixed: Option<(String, String, bool)>,
+    /// joined to other parts: (own mark, the other part, its mark). The row is moved,
+    /// not turned, so that the first pair of marks lies on one spot; further pairs are
+    /// checked.
+    pub joined: Vec<(String, String, String)>,
 }
 
 /// a turn as a matrix of three rows
@@ -81,6 +89,10 @@ pub struct Project {
     /// for new parts: the height and the quality of round faces
     pub height: f64,
     pub quality: [f64; 2],
+    /// which details of negative bodies are cut into the parts
+    pub detail: crate::doc::Detail,
+    /// what is wrong with rows fixed to marks or joined by them
+    tie_trouble: Vec<String>,
     /// every command that worked, in order: undo runs all but the last again
     log: Vec<String>,
     /// for every row with a body: the body at its place in space (what is drawn and picked);
@@ -90,9 +102,9 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID };
-        let part = Node { name: String::from("Part 1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part 1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID };
-        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], log: vec![], placed: vec![None, None] }
+        let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
+        let part = Node { name: String::from("Part 1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part 1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
+        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], log: vec![], placed: vec![None, None] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -130,6 +142,7 @@ impl Project {
     /// makes the bodies at their places again; call it after anything that changes a body
     /// or a place without going through run
     pub fn settle(&mut self) {
+        self.hold_ties();
         self.cut_negatives();
         self.placed = (0..self.nodes.len())
             .map(|i| {
@@ -154,6 +167,84 @@ impl Project {
             .collect();
     }
 
+    // a mark of a part in space: the point and the normal of its sketch
+    fn mark_in_space(&self, part: &str, mark: &str) -> Result<([f64; 3], [f64; 3]), String> {
+        let i = self.nodes.iter().position(|n| n.name == part).ok_or(format!("there is no row named {part}"))?;
+        let Kind::Part(d) = &self.nodes[self.owner(i)].kind else { return Err(format!("{part} is not a part")) };
+        let (p, n) = d.mark(mark).ok_or(format!("{part} has no mark {mark}"))?;
+        let (t, s) = self.pose_of(i);
+        let q = apply(&t, p);
+        Ok(([q[0] + s[0], q[1] + s[1], q[2] + s[2]], apply(&t, n)))
+    }
+
+    // rows that are joined or fixed by marks are put where their marks say; what cannot
+    // be done is kept for trouble()
+    fn hold_ties(&mut self) {
+        self.tie_trouble.clear();
+        // joins first (a few rounds: a part may hang on a part that hangs on a third)
+        for _ in 0..4 {
+            for i in 0..self.nodes.len() {
+                let Some((own, other, theirs)) = self.nodes[i].joined.first().cloned() else { continue };
+                let name = self.nodes[i].name.clone();
+                match (self.mark_in_space(&name, &own), self.mark_in_space(&other, &theirs)) {
+                    (Ok((mine, _)), Ok((goal, n))) => {
+                        // the marks come to lie on one line square to the sketch of the
+                        // other part (the axis of a bolt there); along that line the part
+                        // keeps its place, so plates stay stacked as they were put
+                        let full = [goal[0] - mine[0], goal[1] - mine[1], goal[2] - mine[2]];
+                        let along = full[0] * n[0] + full[1] * n[1] + full[2] * n[2];
+                        let step = [0, 1, 2].map(|k| full[k] - n[k] * along);
+                        if step.iter().any(|x| x.abs() > 1e-9) {
+                            let own_step = apply(&back(&self.above(i).0), step);
+                            for k in 0..3 {
+                                self.nodes[i].shift[k] += own_step[k];
+                            }
+                        }
+                    }
+                    (Err(e), _) | (_, Err(e)) => self.tie_trouble.push(format!("{name}: join: {e}")),
+                }
+            }
+        }
+        for i in 0..self.nodes.len() {
+            let name = self.nodes[i].name.clone();
+            for (own, other, theirs) in self.nodes[i].joined.iter().skip(1) {
+                if let (Ok((a, _)), Ok((b, _))) = (self.mark_in_space(&name, own), self.mark_in_space(other, theirs)) {
+                    let off = ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+                    // only the way across the axis counts
+                    let n = self.mark_in_space(other, theirs).map_or([0.0, 0.0, 1.0], |m| m.1);
+                    let along = (a[0] - b[0]) * n[0] + (a[1] - b[1]) * n[1] + (a[2] - b[2]) * n[2];
+                    let off = (off * off - along * along).max(0.0).sqrt();
+                    if off > 1e-6 {
+                        self.tie_trouble.push(format!("{name}: mark {own} is {off:.3} mm away from mark {theirs} of {other} (the first pair of marks decides the place; the parts are not turned)"));
+                    }
+                }
+            }
+        }
+        // then the rows fixed to a mark: origin on the mark, Z along the normal
+        for i in 0..self.nodes.len() {
+            let Some((part, mark, flip)) = self.nodes[i].fixed.clone() else { continue };
+            match self.mark_in_space(&part, &mark) {
+                Ok((p, n)) => {
+                    let z = if flip { [-n[0], -n[1], -n[2]] } else { n };
+                    let seed = if z[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+                    let k = z[0] * seed[0] + z[1] * seed[1] + z[2] * seed[2];
+                    let mut x = [0, 1, 2].map(|j| seed[j] - z[j] * k);
+                    let l = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
+                    x = x.map(|v| v / l);
+                    let y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+                    // in space the row stands at turn = columns x y z, shift = p; as the
+                    // assembly above it sees it
+                    let world: Turn = [[x[0], y[0], z[0]], [x[1], y[1], z[1]], [x[2], y[2], z[2]]];
+                    let (at, as_) = self.above(i);
+                    let inv = back(&at);
+                    self.nodes[i].turn = mul(&inv, &world);
+                    self.nodes[i].shift = apply(&inv, [p[0] - as_[0], p[1] - as_[1], p[2] - as_[2]]);
+                }
+                Err(e) => self.tie_trouble.push(format!("{}: fix: {e}", self.nodes[i].name)),
+            }
+        }
+    }
+
     // every negative body (the hole cylinder of a bolt) is cut out of the parts it reaches:
     // parts that are not standard parts and have no negative body themselves. A part with
     // instances is cut where the part itself stands.
@@ -164,7 +255,7 @@ impl Project {
             if !matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_)) {
                 continue;
             }
-            let Some(n) = d.negative_body() else { continue };
+            let Some(n) = d.negative_body(self.detail) else { continue };
             let (t, s) = self.pose_of(i);
             let o = apply(&t, n.o);
             all.push((i, crate::model::Drill { o: [o[0] + s[0], o[1] + s[1], o[2] + s[2]], dir: apply(&t, n.dir), ..n }));
@@ -184,8 +275,10 @@ impl Project {
                     let v = [mid[0] - o[0], mid[1] - o[1], mid[2] - o[2]];
                     let along = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2];
                     let off = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - along * along).max(0.0).sqrt();
-                    if off < reach + n.r && along > n.from - reach && along < n.to + reach {
-                        mine.push(crate::model::Drill { o, dir, ..*n });
+                    let wide = n.profile.iter().fold(0.0f64, |m, q| m.max(q[1]));
+                    let (from, to) = (n.profile[0][0], n.profile[n.profile.len() - 1][0]);
+                    if off < reach + wide && along > from - reach && along < to + reach {
+                        mine.push(crate::model::Drill { o, dir, ..n.clone() });
                     }
                 }
             }
@@ -197,10 +290,12 @@ impl Project {
 
     /// what stands in the way of the holes of fasteners, one line per part
     pub fn trouble(&self) -> Vec<String> {
-        self.nodes.iter().filter_map(|n| match &n.kind {
+        let mut all: Vec<String> = self.nodes.iter().filter_map(|n| match &n.kind {
             Kind::Part(d) => d.drill_problem.as_ref().map(|e| format!("{}: {e}", n.name)),
             _ => None,
-        }).collect()
+        }).collect();
+        all.extend(self.tie_trouble.iter().cloned());
+        all
     }
 
     /// moves rows by a step in space without writing it down (the mouse drags; the command
@@ -305,8 +400,15 @@ impl Project {
                     if let Some(s) = &d.standard {
                         body += &format!("; standard: {s}");
                     }
-                    if let Some([dia, a, b]) = d.negative {
-                        body += &format!("; negative body D{dia} from {a} to {b}");
+                    if let Some(n) = d.negative {
+                        body += &format!("; negative body D{} from {} to {}{}", n.dia, n.from, n.to, match n.sink {
+                            crate::doc::Sink::None => String::new(),
+                            crate::doc::Sink::Cone { dia, angle } => format!(", countersink D{dia} {angle} deg"),
+                            crate::doc::Sink::Step { dia, depth } => format!(", counterbore D{dia} x {depth}"),
+                        });
+                    }
+                    if d.print.is_some() && d.thread_angle != 60.0 {
+                        body += &format!("; printed thread at {} deg", d.thread_angle);
                     }
                     let sketches: Vec<String> = d.sketches().0.iter().enumerate().map(|(k, s)| format!("{} {s}", k + 1)).collect();
                     format!("part, {body}; sketches: {}", sketches.join(" | "))
@@ -361,7 +463,7 @@ impl Project {
             }
             let Some(gone) = gone else { return Err(String::from("nothing to undo")) };
             let mut fresh = Project::new();
-            (fresh.height, fresh.quality) = (self.height, self.quality);
+            (fresh.height, fresh.quality, fresh.detail) = (self.height, self.quality, self.detail);
             for c in &log {
                 fresh.apply(c)?;
             }
@@ -470,38 +572,43 @@ impl Project {
                 let on = self.nodes[self.plane].name.clone();
                 let mut doc = Doc::new(&name, frame, &on);
                 (doc.default_height, doc.quality) = (self.height, self.quality);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
                 self.part = self.nodes.len() - 1;
                 Ok(format!("new part {name} {place}, sketched on {on}"))
             }
             // standard parts with all their sizes written out (the program fills them in
-            // from the library when you write: bolt M20 60, nut M20, washer M20):
-            //   bolt <d> <pitch> <length> <across flats> <head height> <hole> [name]
-            //   nut <d> <pitch> <across flats> <height> [name]
-            //   washer <inside> <outside> <thickness> [name]
-            Some(kind @ ("bolt" | "nut" | "washer")) => {
-                let count = match kind {
-                    "bolt" => 6,
-                    "nut" => 4,
-                    _ => 3,
+            // from the library when you write: bolt M20 60, nut M20, countersunk M6 20 ...)
+            Some(kind @ ("bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud")) => {
+                // what the numbers are, in order
+                let sizes: &[&str] = match kind {
+                    "bolt" => &["diameter", "pitch", "length", "across flats", "head height", "hole"],
+                    "nut" => &["diameter", "pitch", "across flats", "height"],
+                    "washer" => &["inside", "outside", "thickness"],
+                    "countersunk" => &["diameter", "pitch", "length", "head diameter", "head angle", "socket across flats", "socket depth", "hole", "countersink diameter"],
+                    "capscrew" => &["diameter", "pitch", "length", "head diameter", "head height", "socket across flats", "socket depth", "hole", "counterbore diameter", "counterbore depth"],
+                    _ => &["diameter", "pitch", "length", "collar diameter", "collar height", "height where the thread begins"],
                 };
+                let count = sizes.len();
                 let v: Vec<f64> = w.iter().skip(1).take(count).filter_map(|s| s.parse().ok()).filter(|x: &f64| x.is_finite() && *x > 0.0).collect();
                 if v.len() != count {
-                    return Err(match kind {
-                        "bolt" => String::from("bolt needs a size and a length: bolt M20 60 (or all six numbers: diameter, pitch, length, across flats, head height, hole)"),
-                        "nut" => String::from("nut needs a size: nut M20 (or four numbers: diameter, pitch, across flats, height)"),
-                        _ => String::from("washer needs a size: washer M20 (or three numbers: inside, outside, thickness)"),
-                    });
+                    return Err(format!("{kind} needs a size from the library ({kind} M8{}) or all its numbers: {}", if matches!(kind, "nut" | "washer") { "" } else { " 30" }, sizes.join(", ")));
                 }
                 let short = |x: f64| format!("{}", (x * 1000.0).round() / 1000.0);
                 let label = match kind {
                     "bolt" => format!("Bolt M{}x{}", short(v[0]), short(v[2])),
                     "nut" => format!("Nut M{}", short(v[0])),
-                    _ => format!("Washer {}x{}x{}", short(v[0]), short(v[1]), short(v[2])),
+                    "washer" => format!("Washer {}x{}x{}", short(v[0]), short(v[1]), short(v[2])),
+                    "countersunk" => format!("Countersunk screw M{}x{}", short(v[0]), short(v[2])),
+                    "capscrew" => format!("Cap screw M{}x{}", short(v[0]), short(v[2])),
+                    _ => format!("Weld stud M{}x{}", short(v[0]), short(v[2])),
                 };
                 let name = w.get(1 + count..).filter(|r| !r.is_empty()).map_or_else(|| self.fresh(&label), |r| self.fresh(&r.join(" ")));
-                let mut doc = Doc::new(&name, WORLD, "Plane XY");
+                // a countersunk screw is a turned body: its sketch stands upright, so that
+                // the axis of the turn is the Z of the part
+                let upright = Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], n: [0.0, -1.0, 0.0] };
+                let mut doc = Doc::new(&name, if kind == "countersunk" { upright } else { WORLD }, "Plane XY");
                 (doc.default_height, doc.quality) = (self.height, self.quality);
+                let tip = |d: f64, pitch: f64| d / 2.0 - pitch * 0.75;
                 let lines: Vec<String> = match kind {
                     // the origin lies under the head, the shank runs along +Z
                     "bolt" => vec![
@@ -514,12 +621,11 @@ impl Project {
                         format!("circle 0 0 {}", v[3] * 0.465),
                         String::from("chamfer 30"),
                         String::from("sketch cut on 2 top"),
-                        format!("circle 0 0 {}", v[0] / 2.0 - v[1] * 0.75),
+                        format!("circle 0 0 {}", tip(v[0], v[1])),
                         String::from("chamfer 45"),
                         String::from("edit 2"),
                         format!("thread 0 {} {}", v[0], v[1]),
                         format!("hole {} 0 {}", v[5], v[2]),
-                        format!("standard {label}"),
                     ],
                     "nut" => vec![
                         format!("ngon 0 0 6 {} 30", v[2]),
@@ -533,17 +639,76 @@ impl Project {
                         String::from("chamfer 30"),
                         String::from("edit 1"),
                         format!("thread 0 {} {}", v[0], v[1]),
-                        format!("standard {label}"),
                     ],
-                    _ => vec![format!("circle 0 0 {}", v[1] / 2.0), format!("circle 0 0 {}", v[0] / 2.0), format!("extrude {}", v[2]), format!("standard {label}")],
+                    "washer" => vec![format!("circle 0 0 {}", v[1] / 2.0), format!("circle 0 0 {}", v[0] / 2.0), format!("extrude {}", v[2])],
+                    // the top of the head is z = 0, the cone and the shank run along +Z
+                    "countersunk" => {
+                        let (r, rk) = (v[0] / 2.0, v[3] / 2.0);
+                        let k = (rk - r) / (v[4].to_radians() / 2.0).tan();
+                        if k <= 0.0 || k >= v[2] || tip(v[0], v[1]) <= 0.0 {
+                            return Err(format!("{label}: the head does not fit this length and diameter"));
+                        }
+                        let t = tip(v[0], v[1]);
+                        vec![
+                            format!("poly 0 0 {rk} 0 {r} {k} {r} {} {t} {} 0 {}", v[2] - (r - t), v[2], v[2]),
+                            String::from("revolve"),
+                            String::from("sketch cut 0 0 0 1 0 0 0 1 0 0 0 1"),
+                            format!("ngon 0 0 6 {} 0", v[5]),
+                            format!("extrude {} cut", v[6]),
+                            format!("hole {} 0 {} cone {} {}", v[7], v[2], v[8], v[4]),
+                        ]
+                    }
+                    // the origin lies under the head
+                    "capscrew" => vec![
+                        format!("circle 0 0 {}", v[3] / 2.0),
+                        format!("extrude {}", -v[4]),
+                        String::from("sketch add on 1 bottom"),
+                        format!("circle 0 0 {}", v[0] / 2.0),
+                        format!("extrude {} add", v[2]),
+                        String::from("sketch cut on 1 top"),
+                        format!("ngon 0 0 6 {} 0", v[5]),
+                        format!("extrude {} cut", v[6]),
+                        String::from("sketch cut on 2 top"),
+                        format!("circle 0 0 {}", tip(v[0], v[1])),
+                        String::from("chamfer 45"),
+                        String::from("edit 2"),
+                        format!("thread 0 {} {}", v[0], v[1]),
+                        format!("hole {} 0 {} step {} {}", v[7], v[2], v[8], v[9]),
+                    ],
+                    // the weld face is z = 0: the stud stands on the sheet it is welded to
+                    _ => vec![
+                        format!("circle 0 0 {}", v[3] / 2.0),
+                        format!("extrude {}", v[4]),
+                        String::from("sketch add on 1 top"),
+                        format!("circle 0 0 {}", v[0] / 2.0),
+                        format!("extrude {} add", v[2] - v[4]),
+                        String::from("sketch cut on 2 top"),
+                        format!("circle 0 0 {}", tip(v[0], v[1])),
+                        String::from("chamfer 45"),
+                        String::from("edit 2"),
+                        format!("thread 0 {} {} {}", v[0], v[1], (v[2] - v[5].max(v[4])).max(v[1])),
+                    ],
                 };
                 for l in &lines {
                     doc.run(l).map_err(|e| format!("{label}: {l}: {e}"))?;
                 }
+                doc.standard = Some(label.clone());
+                doc.print = match kind {
+                    "bolt" => Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 1, a: v[3], b: v[4], socket: [0.0; 2] }),
+                    "nut" => Some(Print::Nut { d: v[0], pitch: v[1], across: v[2], height: v[3] }),
+                    "countersunk" => Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 2, a: v[3], b: v[4], socket: [v[5], v[6]] }),
+                    "capscrew" => Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 3, a: v[3], b: v[4], socket: [v[5], v[6]] }),
+                    _ => None,
+                };
                 let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
                 self.part = self.nodes.len() - 1;
-                Ok(format!("new standard part {name} {place}: {volume:.3} mm3{}", if kind == "bolt" { "; its origin lies under the head, the shank runs along +Z; it carries a negative body that cuts its hole into other parts" } else { "" }))
+                Ok(format!("new standard part {name} {place}: {volume:.3} mm3; {}", match kind {
+                    "bolt" | "capscrew" => "its origin lies under the head, the shank runs along +Z; it carries a negative body that cuts its hole into other parts",
+                    "countersunk" => "the top of its head is z = 0, the shank runs along +Z; it carries a negative body that cuts its hole and countersink into other parts",
+                    "stud" => "its weld face is z = 0, it stands along +Z; it cuts no hole",
+                    _ => "it lies on z = 0",
+                }))
             }
             Some("plane") => {
                 let v: Vec<f64> = w.iter().skip(1).take(12).filter_map(|s| s.parse().ok()).collect();
@@ -553,13 +718,13 @@ impl Project {
                 let name = w.get(13..).filter(|r| !r.is_empty()).map_or(format!("Plane {}", self.nodes.iter().filter(|n| matches!(n.kind, Kind::Plane(_))).count() + 1), |r| r.join(" "));
                 let name = self.fresh(&name);
                 let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3], turn: ID });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
                 self.plane = self.nodes.len() - 1;
                 Ok(format!("new plane {name} {place}; new parts are sketched on it"))
             }
             Some("assembly") => {
                 let name = given.unwrap_or_else(|| self.fresh(&format!("Assembly {}", self.count(false) + 1)));
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
                 self.home = Some(self.nodes.len() - 1);
                 Ok(format!("new assembly {name} {place}; new parts go into it"))
             }
@@ -599,6 +764,15 @@ impl Project {
                     d.name = name.clone();
                 }
                 let old = self.nodes[i].name.clone();
+                // rows tied to this one by marks follow the new name
+                for n in &mut self.nodes {
+                    if let Some(f) = n.fixed.as_mut().filter(|f| f.0 == old) {
+                        f.0 = name.clone();
+                    }
+                    for j in n.joined.iter_mut().filter(|j| j.1 == old) {
+                        j.1 = name.clone();
+                    }
+                }
                 if matches!(self.nodes[i].kind, Kind::Plane(_)) {
                     for n in &mut self.nodes {
                         if let Kind::Part(d) = &mut n.kind {
@@ -649,7 +823,7 @@ impl Project {
                         (Kind::Part(copy), name)
                     }
                 };
-                self.nodes.push(Node { name: name.clone(), parent, kind, shown: true, shift, turn });
+                self.nodes.push(Node { name: name.clone(), parent, kind, shown: true, shift, turn, fixed: None, joined: vec![] });
                 Ok(match linked {
                     true => format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"),
                     false => format!("{name} is a part of its own, it lies on {base} until it is moved"),
@@ -678,7 +852,7 @@ impl Project {
                 doc.run(&format!("sheet {} {} {}", f.sheet.t, f.sheet.r, f.sheet.k))?;
                 let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
                 let shift = [mid[0] + reach + 10.0, mid[1] - f.length / 2.0, mid[2]];
-                self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID });
+                self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![] });
                 let lines: Vec<String> = f.bends.iter().map(|(at, deg)| format!("{:.2} ({:.0} deg)", at, deg)).collect();
                 Ok(format!(
                     "{name}: {:.2} x {:.2} mm, {} thick; bend lines at {}. It is a part of its own: it does not follow later changes of the bent part",
@@ -687,6 +861,46 @@ impl Project {
                     f.sheet.t,
                     if lines.is_empty() { String::from("none") } else { lines.join(", ") }
                 ))
+            }
+            // fix "<row>" on "<part>" <mark> [flip] | fix "<row>" off
+            Some("fix") => {
+                let i = self.row(&w, 1)?;
+                if w.get(2) == Some(&"off") {
+                    self.nodes[i].fixed = None;
+                    return Ok(format!("{} is free again; it stays where it is", self.nodes[i].name));
+                }
+                if w.get(2) != Some(&"on") || w.len() < 5 {
+                    return Err(String::from("fix \"<row>\" on \"<part>\" <mark> [flip]   or   fix \"<row>\" off"));
+                }
+                let flip = w.last() == Some(&"flip") && w.len() > 5;
+                let mark = w[4..w.len() - flip as usize].join(" ");
+                let part = self.nodes[self.find(w[3])?].name.clone();
+                self.mark_in_space(&part, &mark)?;
+                self.nodes[i].fixed = Some((part.clone(), mark.clone(), flip));
+                Ok(format!("{} is fixed to mark {mark} of {part}: its origin lies on the mark, its Z along the normal of that sketch{}; it follows the part", self.nodes[i].name, if flip { " (the other way)" } else { "" }))
+            }
+            // join "<part>" <mark> to "<other part>" <mark> | join "<part>" off
+            Some("join") => {
+                let i = self.row(&w, 1)?;
+                if w.get(2) == Some(&"off") {
+                    self.nodes[i].joined.clear();
+                    return Ok(format!("{} is not joined any more; it stays where it is", self.nodes[i].name));
+                }
+                let to = w.iter().position(|x| *x == "to").filter(|t| *t >= 3 && w.len() >= t + 3).ok_or("join \"<part>\" <mark> to \"<other part>\" <mark>   or   join \"<part>\" off")?;
+                let own = w[2..to].join(" ");
+                let other = self.nodes[self.find(w[to + 1])?].name.clone();
+                let theirs = w[to + 2..].join(" ");
+                let name = self.nodes[i].name.clone();
+                if other == name {
+                    return Err(String::from("a part cannot be joined to itself"));
+                }
+                self.mark_in_space(&name, &own)?;
+                self.mark_in_space(&other, &theirs)?;
+                self.nodes[i].joined.push((own.clone(), other.clone(), theirs.clone()));
+                Ok(match self.nodes[i].joined.len() {
+                    1 => format!("{name} is joined to {other}: it is moved so that its mark {own} lies on the line through mark {theirs} square to that sketch (the axis of a bolt there), and follows {other}; along that line it keeps its place"),
+                    n => format!("{name}: pair {n} of marks is checked against the place the first pair gives (the part is not turned)"),
+                })
             }
             Some("delete") => {
                 let i = self.row(&w, 1)?;

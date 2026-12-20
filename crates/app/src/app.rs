@@ -212,6 +212,7 @@ impl App {
         };
         a.project.height = a.set.n("model.default_height_mm");
         a.project.quality = [a.set.n("model.chord_part_of_size"), a.set.n("model.chord_min_mm")];
+        a.project.detail = crate::doc::Detail { holes: a.set.n("detail.holes") != 0.0, sinks: a.set.n("detail.countersinks") != 0.0, chamfer: a.set.n("detail.hole_chamfer_mm").max(0.0) };
         a.view.span = a.set.n("view.span_mm");
         a.view.shift = [a.tree_w() / 2.0, a.bar_h() / 2.0];
         a.corner();
@@ -338,7 +339,7 @@ impl App {
             let _ = std::fs::copy(path, path.with_file_name("project-old.cadaster"));
         }
         let mut fresh = Project::new();
-        (fresh.height, fresh.quality) = (self.project.height, self.project.quality);
+        (fresh.height, fresh.quality, fresh.detail) = (self.project.height, self.project.quality, self.project.detail);
         self.project = fresh;
         self.pull = None;
         self.forget();
@@ -352,6 +353,39 @@ impl App {
     fn run_quiet(&mut self, cmd: &str) -> bool {
         let had = self.doc().part.is_some();
         let part = self.project.part;
+        // which details of negative bodies are cut: a switch of the program, not a step of
+        // the project (it is not written into the project file)
+        let w: Vec<&str> = cmd.split_whitespace().collect();
+        if w.first() == Some(&"detail") {
+            let on = |s: Option<&&str>| match s.copied() {
+                Some("on") => Ok(true),
+                Some("off") => Ok(false),
+                _ => Err(String::from("on or off")),
+            };
+            let mut d = self.project.detail;
+            let done = match w.get(1).copied() {
+                Some("holes") => on(w.get(2)).map(|v| d.holes = v),
+                Some("sinks") => on(w.get(2)).map(|v| d.sinks = v),
+                Some("chamfer") => w.get(2).and_then(|s| s.replace(',', ".").parse::<f64>().ok()).filter(|c| (0.0..=10.0).contains(c)).map(|c| d.chamfer = c).ok_or(String::from("a width in mm, 0 to 10")),
+                None => Ok(()),
+                Some(other) => Err(format!("holes, sinks or chamfer, not {other}")),
+            };
+            return match done {
+                Ok(()) => {
+                    self.project.detail = d;
+                    self.project.settle();
+                    self.note = format!("detail: holes {}, countersinks and counterbores {}, chamfer on hole edges {} mm", if d.holes { "on" } else { "off" }, if d.sinks { "on" } else { "off" }, d.chamfer);
+                    if let Some(t) = self.project.trouble().first() {
+                        self.note = format!("{}   ! {t}", self.note);
+                    }
+                    true
+                }
+                Err(e) => {
+                    self.note = format!("! detail: {e}");
+                    false
+                }
+            };
+        }
         // standard parts by size: the sizes of the library are written into the command
         let full = match self.lib.standard(cmd) {
             Some(Ok(full)) => full,
@@ -366,7 +400,7 @@ impl App {
                 self.note = m;
                 // a hole of a fastener that could not be cut is said at once
                 if let Some(t) = self.project.trouble().first() {
-                    self.note = format!("{}   ! hole not cut - {t}", self.note);
+                    self.note = format!("{}   ! {t}", self.note);
                 }
                 // the first body of the first part is shown whole; later the view stays
                 let alone = self.project.nodes.iter().filter(|n| matches!(n.kind, Kind::Part(_))).count() == 1;
@@ -1459,12 +1493,19 @@ impl App {
             (x + 214.0, y + 30.0, 26.0, 22.0, "splus"),
             (x + 96.0, y + 58.0, 26.0, 22.0, "lminus"),
             (x + 214.0, y + 58.0, 26.0, 22.0, "lplus"),
-            (x + 10.0, y + 90.0, 74.0, 24.0, "bolt"),
-            (x + 88.0, y + 90.0, 74.0, 24.0, "nut"),
-            (x + 166.0, y + 90.0, 74.0, 24.0, "washer"),
-            (x + 10.0, y + 150.0, 230.0, 24.0, "close"),
+            (x + 10.0, y + 88.0, 74.0, 24.0, "bolt"),
+            (x + 88.0, y + 88.0, 74.0, 24.0, "nut"),
+            (x + 166.0, y + 88.0, 74.0, 24.0, "washer"),
+            (x + 10.0, y + 116.0, 74.0, 24.0, "countersunk"),
+            (x + 88.0, y + 116.0, 74.0, 24.0, "capscrew"),
+            (x + 166.0, y + 116.0, 74.0, 24.0, "thick"),
+            (x + 10.0, y + 144.0, 74.0, 24.0, "stud"),
+            (x + 88.0, y + 144.0, 152.0, 24.0, "angle"),
+            (x + 10.0, y + 178.0, 230.0, 24.0, "close"),
         ]
     }
+
+    pub(crate) const FAST_PANEL: (f64, f64) = (252.0, 212.0);
 
     // opens or closes the panel of standard parts
     fn fast_toggle(&mut self) {
@@ -1488,7 +1529,7 @@ impl App {
         let Some((row, len)) = self.fast else { return false };
         let Some(b) = self.fast_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) else {
             let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-            return sx >= x && sx < x + Self::PULL_PANEL.0 && sy >= y && sy < y + Self::PULL_PANEL.1;
+            return sx >= x && sx < x + Self::FAST_PANEL.0 && sy >= y && sy < y + Self::FAST_PANEL.1;
         };
         let last = self.lib.fasteners.len() - 1;
         let size = self.lib.fasteners[row].d;
@@ -1506,9 +1547,20 @@ impl App {
             "washer" => {
                 self.run(&format!("washer M{size}"));
             }
+            "thick" => {
+                self.run(&format!("washer M{size} thick"));
+            }
+            "countersunk" | "capscrew" | "stud" => {
+                self.run(&format!("{} M{size} {len}", b.4));
+            }
+            // the printed thread of the active standard part: 60 or 90 degrees
+            "angle" => {
+                let next = if self.doc().thread_angle == 60.0 { 90 } else { 60 };
+                self.run(&format!("threadform {next}"));
+            }
             _ => self.fast = None,
         }
-        if matches!(b.4, "bolt" | "nut" | "washer") {
+        if matches!(b.4, "bolt" | "nut" | "washer" | "thick" | "countersunk" | "capscrew" | "stud") && !self.note.starts_with('!') {
             self.mode = Mode::Model;
             self.tool(Tool::Select);
         }
@@ -2026,6 +2078,10 @@ impl App {
             'o' => self.sketch_on_face(),
             'k' => self.new_project(),
             '<' => self.fast_toggle(),
+            '$' => {
+                let node = self.picked.unwrap_or(self.project.part);
+                self.save_stl(Some(node), None);
+            }
             'z' => {
                 self.run("undo");
                 self.forget();
@@ -2055,6 +2111,25 @@ impl App {
     // STEP files next to the program: a part as <name>.step with <name>.txt (the commands
     // that made it), an assembly as one file per part in it
     // one STEP file with every part at its place: an assembly row, or the whole project
+    pub(crate) fn stl_options(&self) -> crate::stl::Options {
+        crate::stl::Options { chord: self.set.n("stl.chord_mm").max(1e-4), threads: self.set.n("stl.fastener_threads") != 0.0, clearance: self.set.n("stl.thread_clearance_mm") }
+    }
+
+    /// writes an STL: the row alone, or with None the whole project; next to the program
+    /// or to the path given
+    pub(crate) fn save_stl(&mut self, node: Option<usize>, path: Option<&str>) -> bool {
+        let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+        let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
+        let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+        let to = path.map_or(dir.join(format!("{file}.stl")), std::path::PathBuf::from);
+        let made = crate::stl::write(&self.project, node, &self.stl_options()).and_then(|(bytes, n, real)| std::fs::write(&to, bytes).map(|_| (n, real)).map_err(|e| e.to_string()));
+        self.note = match &made {
+            Ok((n, real)) => format!("saved {}: {n} triangles{}", to.display(), if *real > 0 { format!(", {real} with a real thread") } else { String::new() }),
+            Err(e) => format!("! not saved: {e}"),
+        };
+        made.is_ok()
+    }
+
     fn save_all(&mut self, node: Option<usize>) {
         let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
@@ -2155,6 +2230,12 @@ impl App {
                 "stepall" => {
                     let text = crate::stepasm::write(&self.project, None, "Project")?;
                     std::fs::write(w.get(1).ok_or("stepall: which file")?, text).map_err(|e| e.to_string())?;
+                }
+                "stl" | "stlall" => {
+                    let node = (w[0] == "stl").then_some(self.project.part);
+                    if !self.save_stl(node, Some(w.get(1).ok_or("stl: which file")?)) {
+                        return Err(self.note.clone());
+                    }
                 }
                 "step" => {
                     let p = self.doc().part.as_ref().ok_or("step: there is no body")?;

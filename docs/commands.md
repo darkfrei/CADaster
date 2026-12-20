@@ -9,7 +9,7 @@ One part is ACTIVE: sketch and body commands go to it. A part is made of sketche
 One sketch of the active part is OPEN: drawing commands go into it. Units: mm, degrees. Sketch coordinates are x y in the plane of the sketch.
 Typical: part Plate / rect 0 0 60 40 / circle 30 20 5 / extrude 10 / sketch cut on 1 top / circle 10 10 3 / extrude 4 cut
 Check with cad_state and cad_measure. A command that fails changes nothing and says why.
-Topics for cad_help: sketch, extrude, tree, place, sheet, standard, thread, files.
+Topics for cad_help: sketch, extrude, tree, place, sheet, standard, marks, thread, files.
 
 # sketch
 rect x1 y1 x2 y2                      a rectangle (closed outline) by two opposite corners
@@ -62,8 +62,20 @@ bolt M8 30 [name]                     a hexagon bolt from library/fasteners-metr
 nut M8 [name]                         a hexagon nut; its origin lies in the middle of its lower face
 washer M8 [name]                      a plain washer, lying on z = 0
 A bolt carries a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank. Wherever the bolt stands, that hole is cut out of every other part it reaches (not out of standard parts); move the bolt and the hole moves. list shows "cut by negative bodies" or why a hole could not be cut. The bolt may stand in any direction, but each time its hole goes into or out of the material it must lie inside one flat face, clear of edges, round faces and other holes; a hole that cannot be cut is left out.
-hole <diameter> <from> <to>           gives the ACTIVE part a negative body of its own: a cylinder around the normal of its first sketch through its origin, from..to mm along it; hole off removes it
+countersunk M6 20 [name]              a countersunk screw with a hexagon socket: the top of its head is z = 0; it cuts its hole and its countersink
+capscrew M6 16 [name]                 a socket head cap screw: origin under the head; its negative body has a counterbore, cut where the head is sunk into material
+washer M8 thick                       a thick washer (DIN 7349)
+stud M12 30 [name]                    a weld stud: its weld face is z = 0, it stands along +Z; no hole
+hole <diameter> <from> <to> [cone <diameter> <angle> | step <diameter> <depth>]   gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it, with a countersink or a counterbore at its start; hole off removes it
+threadform <angle>                    the active threaded standard part is printed (STL) with this angle between the flanks: 60 metric, 90 prints without supports
+detail holes on|off, detail sinks on|off, detail chamfer <mm>   switches of the program (not steps of the project): whether negative bodies cut holes, whether with countersinks and counterbores, and a chamfer on the hole edges
 standard <text> | standard off        marks the active part as a standard part (it is then not cut by negative bodies)
+
+# marks
+mark <x> <y> <name>                   a named point in the open sketch (mark <name> off removes it). Marks say where bolts go
+fix "<row>" on "<part>" <mark> [flip]   the row (a bolt) is put with its origin on the mark and its Z along the normal of that sketch (flip: the other way); it follows the part from then on. fix "<row>" off frees it
+join "<part>" <mark> to "<other>" <mark>   the part is moved (not turned) so that its mark lies on the axis through the mark of the other part, and follows that part; along the axis it keeps its place. A second join of the same part is only checked. join "<part>" off
+Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 mm from the right edge in the other, join them, fix the bolt on one mark: move either plate and the bolt and both holes stay right.
 
 # thread
 thread <circle> <diameter> <pitch> [length]   a thread TAG on the cylinder or hole made by a circle of the open sketch (thread 0 20 2.5 is M20). The body stays smooth; the tag is a note that is shown and listed.
@@ -71,5 +83,5 @@ thread <circle> off                   removes the tag
 
 # files
 The project is kept in project.cadaster next to the program after every command (the list of commands that made it).
-cad_save_step writes STEP files. undo takes back the last command.
+cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command.
 ```

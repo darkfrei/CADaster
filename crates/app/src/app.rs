@@ -20,6 +20,10 @@ pub(crate) enum Tool {
     Line,
     Rect,
     Circle,
+    /// helper lines: parallel to a line, square to it, at an angle to it
+    Parallel,
+    Square,
+    Angle,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -49,6 +53,13 @@ pub struct App {
     /// points of the shape that is being drawn
     pub(crate) pending: Vec<[f64; 2]>,
     pub(crate) sel: Sel,
+    /// the direction of the line a helper line refers to
+    pub(crate) base: Option<[f64; 2]>,
+    /// is the grid shown, does the mouse snap
+    pub(crate) grid: bool,
+    pub(crate) snapping: bool,
+    /// the key that switches snap off for a moment is held
+    pub hold: bool,
     /// the number the person is typing
     pub(crate) typed: String,
     pub note: String,
@@ -88,6 +99,10 @@ impl App {
             tool: Tool::Select,
             pending: vec![],
             sel: Sel::None,
+            base: None,
+            grid: set.n("sketch.show_grid") != 0.0,
+            snapping: set.n("sketch.snap") != 0.0,
+            hold: false,
             typed: String::new(),
             note: String::new(),
             mouse: (0.0, 0.0),
@@ -195,6 +210,10 @@ impl App {
     /// a line is kept level or plumb when it nearly is. None: the plane is seen from its edge
     pub(crate) fn snap(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
         let reach = self.set.n("sketch.snap_pixels");
+        if !self.snapping || self.hold {
+            let r = self.set.n("sketch.free_round_mm").max(1e-6);
+            return self.on_sketch(sx, sy).map(|p| [(p[0] / r).round() * r, (p[1] / r).round() * r]);
+        }
         let near = |p: &[f64; 2]| {
             let q = self.px(*p);
             (q[0] - sx).hypot(q[1] - sy) <= reach
@@ -207,6 +226,9 @@ impl App {
         }
         let s = self.step();
         let raw = self.on_sketch(sx, sy)?;
+        if let Some(p) = self.on_helpers(raw, reach) {
+            return Some(p);
+        }
         let mut p = [(raw[0] / s).round() * s, (raw[1] / s).round() * s];
         if let (Tool::Line, Some(last)) = (self.tool, self.pending.last()) {
             let k = self.view.scale(self.size.0, self.size.1);
@@ -217,6 +239,45 @@ impl App {
             }
         }
         Some(p)
+    }
+
+    // a point near a helper line goes onto it; near two of them, onto their crossing
+    fn on_helpers(&self, raw: [f64; 2], reach: f64) -> Option<[f64; 2]> {
+        let k = self.view.scale(self.size.0, self.size.1);
+        let off = |(p, d): &([f64; 2], [f64; 2])| (raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0];
+        let near: Vec<&([f64; 2], [f64; 2])> = self.doc().aux().iter().filter(|a| off(a).abs() * k <= reach).collect();
+        let (p, d) = *near.first()?;
+        if let Some((q, e)) = near.iter().skip(1).find(|(_, e)| (d[0] * e[1] - d[1] * e[0]).abs() > 1e-6) {
+            let t = ((q[0] - p[0]) * e[1] - (q[1] - p[1]) * e[0]) / (d[0] * e[1] - d[1] * e[0]);
+            return Some([p[0] + d[0] * t, p[1] + d[1] * t]);
+        }
+        let t = (raw[0] - p[0]) * d[0] + (raw[1] - p[1]) * d[1];
+        Some([p[0] + d[0] * t, p[1] + d[1] * t])
+    }
+
+    // the direction of the sketch line or helper line under the mouse
+    fn pick_direction(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
+        if let Sel::Line(i) = self.pick_sketch(sx, sy) {
+            let (a, b) = self.doc().line(i);
+            let l = dist(a, b).max(1e-12);
+            return Some([(b[0] - a[0]) / l, (b[1] - a[1]) / l]);
+        }
+        let raw = self.on_sketch(sx, sy)?;
+        let k = self.view.scale(self.size.0, self.size.1);
+        let reach = self.set.n("sketch.pick_pixels");
+        self.doc().aux().iter().find(|(p, d)| ((raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0]).abs() * k <= reach).map(|a| a.1)
+    }
+
+    /// the direction of the helper line the tool would make now
+    pub(crate) fn helper_direction(&self, degrees: f64) -> Option<[f64; 2]> {
+        let b = self.base?;
+        let a: f64 = match self.tool {
+            Tool::Square => 90.0,
+            Tool::Angle => degrees,
+            _ => 0.0,
+        };
+        let (s, c) = a.to_radians().sin_cos();
+        Some([b[0] * c - b[1] * s, b[0] * s + b[1] * c])
     }
 
     // the line or circle of the sketch under the mouse
@@ -457,10 +518,25 @@ impl App {
             self.typed.clear();
             return;
         }
+        let helper = matches!(self.tool, Tool::Parallel | Tool::Square | Tool::Angle);
+        if helper && self.base.is_none() {
+            self.base = self.pick_direction(sx, sy);
+            self.note = String::from(if self.base.is_some() { "now click the point the helper line goes through" } else { "! click a line of the sketch or a helper line first" });
+            return;
+        }
         let Some(p) = self.snap(sx, sy) else {
             self.note = String::from("! the sketch plane is seen from its edge: turn the view first");
             return;
         };
+        if helper {
+            if self.tool == Tool::Angle {
+                self.pending = vec![p];
+                self.note = String::from("type the angle in degrees and press Enter");
+            } else if let Some(d) = self.helper_direction(0.0) {
+                self.run(&format!("aux {} {} {} {}", p[0], p[1], d[0], d[1]));
+            }
+            return;
+        }
         if self.tool == Tool::Line && self.pending.len() >= 3 && self.pending[0] == p {
             return self.close();
         }
@@ -500,6 +576,13 @@ impl App {
             return;
         }
         let v = std::mem::take(&mut self.typed);
+        if let (Tool::Angle, Some(p)) = (self.tool, self.pending.first().copied()) {
+            if let Some(d) = v.parse::<f64>().ok().and_then(|a| self.helper_direction(a)) {
+                self.run(&format!("aux {} {} {} {}", p[0], p[1], d[0], d[1]));
+            }
+            self.pending.clear();
+            return;
+        }
         match self.sel {
             Sel::Line(i) => self.run(&format!("len {i} {v}")),
             Sel::Circle(i) => self.run(&format!("dia {i} {v}")),
@@ -519,6 +602,7 @@ impl App {
 
     fn tool(&mut self, t: Tool) {
         self.tool = t;
+        self.base = None;
         self.pending.clear();
         self.sel = Sel::None;
         self.typed.clear();
@@ -576,9 +660,14 @@ impl App {
                 self.mode = if sketch { Mode::Model } else { Mode::Sketch };
                 self.tool(Tool::Select);
             }
-            'v' | 'l' | 'r' | 'c' => {
+            'g' => self.grid = !self.grid,
+            'b' => self.snapping = !self.snapping,
+            'v' | 'l' | 'r' | 'c' | 'q' | 'w' | 't' => {
                 self.mode = Mode::Sketch;
                 self.tool(match c {
+                    'q' => Tool::Parallel,
+                    'w' => Tool::Square,
+                    't' => Tool::Angle,
                     'l' => Tool::Line,
                     'r' => Tool::Rect,
                     'c' => Tool::Circle,

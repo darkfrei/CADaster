@@ -12,6 +12,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("mouse.rotate", "right", "the button that turns the view when dragged: left, middle or right"),
     ("mouse.pan", "middle", "the button that moves the view when dragged"),
     ("mouse.left_rotates_in_3d", "1", "1: outside a sketch the left button turns the view too"),
+    ("mouse.no_snap_while_held", "ctrl", "holding this key switches snap off for a moment: ctrl, alt or shift"),
     ("mouse.rotate_degrees_per_pixel", "0.45", ""),
     ("mouse.click_pixels", "5", "a press that moves less than this is a click, more is a drag"),
     ("view.zoom_percent", "25", "how much one notch of the wheel zooms"),
@@ -26,6 +27,9 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.sketch_body_brightness", "0.45", "the bodies while a sketch is edited"),
     ("sketch.snap_pixels", "9", "how near the mouse must be to a point or to level/plumb to snap"),
     ("sketch.pick_pixels", "6", "how near a click must be to a line to select it"),
+    ("sketch.show_grid", "1", "1: the grid of the sketch plane is shown at the start (the key keys.toggle_grid switches it)"),
+    ("sketch.snap", "1", "1: the mouse snaps to points, helper lines and the grid at the start (keys.toggle_snap)"),
+    ("sketch.free_round_mm", "0.01", "without snap a clicked point is rounded to this"),
     ("sketch.grid_min_pixels", "4", "the grid step (1, 5, 10, 50, 100 mm) is the smallest that is this wide"),
     ("sketch.circle_step_mm", "0.5", "the radius of a drawn circle is rounded to this"),
     ("sketch.circle_segments", "96", "a circle is drawn with this many straight pieces"),
@@ -66,6 +70,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.sketch", "#ffb020", ""),
     ("colors.sketch_selected", "#ffffff", ""),
     ("colors.preview", "#66ccff", ""),
+    ("colors.helper_line", "#6f86b3", ""),
     ("colors.grid", "#282d36", ""),
     ("colors.plane", "#56637a", ""),
     ("colors.size_set", "#ffd070", "a size the person has set"),
@@ -84,6 +89,11 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.line", "L", ""),
     ("keys.rectangle", "R", ""),
     ("keys.circle", "C", ""),
+    ("keys.parallel", "K", "a helper line parallel to a clicked line, through a clicked point"),
+    ("keys.perpendicular", "J", "the same, square to the clicked line"),
+    ("keys.at_angle", "U", "the same, at a typed angle to the clicked line"),
+    ("keys.toggle_grid", "G", ""),
+    ("keys.toggle_snap", "B", ""),
     ("keys.extrude", "E", ""),
     ("keys.sketch_or_3d", "Tab", ""),
     ("keys.undo", "Z", ""),
@@ -99,7 +109,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("extrude", 'e'), ("sketch_or_3d", '\t'), ("undo", 'z'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("sketch_or_3d", '\t'), ("undo", 'z'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'),
 ];
 

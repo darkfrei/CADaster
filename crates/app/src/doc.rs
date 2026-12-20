@@ -2,6 +2,7 @@
 // from it. everything changes only through text commands (run), so the mouse, a script and
 // later an AI use one and the same door:
 //   rect x0 y0 x1 y1 | poly x y x y x y ... | circle cx cy r
+//   aux px py dx dy   (a helper line without end through a point; not part of the body)
 //   len <line> <mm> | dia <circle> <mm> | extrude <mm> | clear | undo
 // a command that fails changes nothing
 use crate::model::{self, Frame, Outline, Part};
@@ -20,6 +21,8 @@ pub struct Doc {
     /// center point and radius number
     circles: Vec<(usize, usize)>,
     closed: Vec<Closed>,
+    /// helper lines: a point and a direction of length 1
+    aux: Vec<([f64; 2], [f64; 2])>,
     len_rule: Vec<Option<usize>>,
     dia_rule: Vec<Option<usize>>,
     /// the name of the part, written into the STEP file
@@ -50,7 +53,7 @@ impl Doc {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Doc { name: name.to_string(), frame, plane: plane.to_string(), quality: [0.0004, 0.005], sk, lines: vec![], circles: vec![], closed: vec![], len_rule: vec![], dia_rule: vec![], height: 40.0, part: None, freedom: 0, history: vec![] }
+        Doc { name: name.to_string(), frame, plane: plane.to_string(), quality: [0.0004, 0.005], sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], height: 40.0, part: None, freedom: 0, history: vec![] }
     }
 
     // empty again, on the same plane
@@ -80,6 +83,10 @@ impl Doc {
     }
 
     /// true: the size of this line (circle) was set by the person
+    pub fn aux(&self) -> &[([f64; 2], [f64; 2])] {
+        &self.aux
+    }
+
     pub fn line_sized(&self, i: usize) -> bool {
         self.len_rule[i].is_some()
     }
@@ -184,6 +191,15 @@ impl Doc {
                 self.dia_rule.push(None);
                 self.closed.push(Closed::Circle(self.circles.len() - 1));
                 format!("circle {}", self.circles.len() - 1)
+            }
+            "aux" => {
+                need(4)?;
+                let l = v[2].hypot(v[3]);
+                if l < 1e-9 {
+                    return Err(String::from("the helper line has no direction"));
+                }
+                self.aux.push(([v[0], v[1]], [v[2] / l, v[3] / l]));
+                format!("helper line {}", self.aux.len() - 1)
             }
             "len" | "dia" => {
                 need(2)?;

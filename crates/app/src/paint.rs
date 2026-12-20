@@ -47,6 +47,9 @@ impl App {
             (0, true) => vec![
                 ("Draw", "Select", "select", 'v', t(Tool::Select)), ("Draw", "Line", "line", 'l', t(Tool::Line)),
                 ("Draw", "Rectangle", "rect", 'r', t(Tool::Rect)), ("Draw", "Circle", "circle", 'c', t(Tool::Circle)),
+                ("Helper lines", "Parallel", "parallel", 'q', t(Tool::Parallel)), ("Helper lines", "Square", "perp", 'w', t(Tool::Square)),
+                ("Helper lines", "At angle", "angle", 't', t(Tool::Angle)),
+                ("Aids", "Grid", "grid", 'g', self.grid), ("Aids", "Snap", "snap", 'b', self.snapping),
                 ("Model", "Extrude", "extrude", 'e', false), ("Model", "3D mode", "cube", '\t', false),
                 ("View", "Look at", "front", 'f', false), ("Edit", "Undo", "undo", 'z', false), ("Edit", "Clear", "clear", 'n', false),
             ],
@@ -97,7 +100,7 @@ impl App {
         let (w, h) = self.size;
         let at = |x: f64, y: f64| self.view.at(&f.at(x, y, 0.0), w, h);
         let lift = if self.mode == Mode::Model { Some(0.0) } else { None };
-        let step = if !grid { half * 2.0 } else if self.mode == Mode::Model { 10.0 } else { (self.step() * 10.0).max(10.0) };
+        let step = if !grid || !self.grid { half * 2.0 } else if self.mode == Mode::Model { 10.0 } else { (self.step() * 10.0).max(10.0) };
         let mut x = -half;
         while x <= half + 1e-9 {
             let color = if x.abs() > half - 1e-9 { self.col("plane") } else { self.col("grid") };
@@ -119,6 +122,11 @@ impl App {
         for i in 0..self.doc().circle_count() {
             let (o, r) = self.doc().circle(i);
             self.chain(c, &self.ring(o, r), color(sketch && self.sel == Sel::Circle(i)), true);
+        }
+        // helper lines run over the whole piece of the plane
+        let far = self.plane_half() * 3.0;
+        for (p, d) in self.doc().aux() {
+            self.chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], self.col("helper_line"), false);
         }
         if !sketch {
             return;
@@ -143,6 +151,14 @@ impl App {
         let pre = self.col("preview");
         let q = self.px(m);
         c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, pre);
+        // a helper line follows the mouse, or waits at its point for the angle
+        let degrees = self.typed.parse::<f64>().unwrap_or(0.0);
+        if let Some(d) = self.helper_direction(degrees) {
+            let far = self.plane_half() * 3.0;
+            let p = self.pending.first().copied().unwrap_or(m);
+            self.chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], pre, false);
+            return;
+        }
         let Some(first) = self.pending.first() else { return };
         match self.tool {
             Tool::Line => {
@@ -162,7 +178,7 @@ impl App {
                 self.chain(c, &self.ring(*first, r), pre, false);
                 self.label(c, m, &format!("D{}", short(r * 2.0)), pre);
             }
-            Tool::Select => {}
+            _ => {}
         }
     }
 
@@ -180,7 +196,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.5 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.6 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -282,6 +298,9 @@ impl App {
             (true, Tool::Line, _) => "click points; click the first point or press Enter to close the outline",
             (true, Tool::Rect, _) => "click two opposite corners",
             (true, Tool::Circle, _) => "click the center, then a point of the rim",
+            (true, Tool::Parallel | Tool::Square | Tool::Angle, _) if self.base.is_none() => "click the line the helper line refers to",
+            (true, Tool::Angle, _) if !self.pending.is_empty() => "type the angle in degrees (counter-clockwise from the line) and press Enter",
+            (true, Tool::Parallel | Tool::Square | Tool::Angle, _) => "click the point the helper line goes through; Esc ends",
             (true, Tool::Select, Sel::None) => "click a line or a circle to set its size; or type a height and press Enter to extrude",
             (true, Tool::Select, Sel::Line(_)) => "type the length in mm and press Enter",
             (true, Tool::Select, Sel::Circle(_)) => "type the diameter in mm and press Enter",
@@ -292,11 +311,12 @@ impl App {
         c.text(left, self.size.1 as isize - 22, &mouse, dim);
         if !self.typed.is_empty() {
             let what = match self.sel {
+                _ if self.tool == Tool::Angle => String::from("angle in degrees"),
                 Sel::Line(i) if sketch => format!("length of line {i}"),
                 Sel::Circle(i) if sketch => format!("diameter of circle {i}"),
                 _ => String::from("height of the body"),
             };
-            c.text(left, top + 36, &format!("{what}: {}_ mm", self.typed), self.col("preview"));
+            c.text(left, top + 36, &format!("{what}: {}_", self.typed), self.col("preview"));
         }
     }
 

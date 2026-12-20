@@ -100,7 +100,7 @@ impl ApplicationHandler for Win {
             return;
         }
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
-        let attrs = Window::default_attributes().with_title("CADaster 0.0.5").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_title("CADaster 0.0.6").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -130,6 +130,15 @@ impl ApplicationHandler for Win {
                     ElementState::Pressed => self.app.press(x, y, name),
                     ElementState::Released => self.app.release(name),
                 }
+                self.redraw();
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                let s = m.state();
+                self.app.hold = match self.app.set.s("mouse.no_snap_while_held") {
+                    "alt" => s.alt_key(),
+                    "shift" => s.shift_key(),
+                    _ => s.control_key(),
+                };
                 self.redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {

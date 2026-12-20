@@ -3,11 +3,12 @@
 A light CAD for Windows, early days. One small program, its own geometry kernel, its own
 sketch solver, drawn by the video card. License: MIT or Apache-2.0.
 
-What works now (0.0.5):
+What works now (0.0.6):
 
 - sketches drawn with the mouse on a plane: lines, rectangles, circles, sizes typed in
 - extrude into a body; an outline inside another one becomes a hole
 - a click on a flat face of a body puts a new plane and a new part on that face
+- helper lines in a sketch: parallel, square or at an angle to a line, through a point
 - a tree of assemblies, parts and planes: rename, drag and drop, hide, save
 - STEP export of every part (checked with OpenCascade as an outside judge)
 - one settings file, `cadaster-settings.txt`, with every key, color and number

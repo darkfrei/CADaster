@@ -24,6 +24,14 @@ impl Body {
     fn face_volume(&self, f: &Face) -> f64 {
         match &f.surface {
             Surface::Plane { origin, normal } => dot3(*origin, *normal) * self.plane_area(f, *normal) / 3.0,
+            // a part of a cylinder: p . n = +-(c . u + r) with u the radial direction
+            Surface::Cylinder { radius, .. } if self.cylinder_part(f).is_some() => {
+                let (a, len) = self.cylinder_part(f).unwrap_or((crate::arcs::Arc2::full([0.0; 2], 1.0), 0.0));
+                let t1 = a.th0 + a.dth;
+                let sign = if f.outward { 1.0 } else { -1.0 };
+                let swing = a.c[0] * (t1.sin() - a.th0.sin()) - a.c[1] * (t1.cos() - a.th0.cos());
+                sign * len * radius * (radius * a.dth + swing) / 3.0
+            }
             Surface::Cylinder { axis, radius, .. } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
                 sign * 2.0 / 3.0 * PI * radius * radius * self.cylinder_length(f, *axis)
@@ -41,6 +49,10 @@ impl Body {
     fn face_area(&self, f: &Face) -> f64 {
         match &f.surface {
             Surface::Plane { normal, .. } => self.plane_area(f, *normal),
+            Surface::Cylinder { radius, .. } if self.cylinder_part(f).is_some() => {
+                let (a, len) = self.cylinder_part(f).unwrap_or((crate::arcs::Arc2::full([0.0; 2], 1.0), 0.0));
+                radius * a.dth * len
+            }
             Surface::Cylinder { axis, radius, .. } => 2.0 * PI * radius * self.cylinder_length(f, *axis),
             // the normal has the constant component -sin(half_angle) along the axis, so the
             // area is the axis component of the vector area over that
@@ -93,6 +105,13 @@ impl Body {
                 let k = 2.0 * PI * radius * radius;
                 [axis[0] * k, axis[1] * k, axis[2] * k]
             }
+            // integral of (p - p0) x dp: (C - p0) x (q1 - q0) + r^2 sweep axis, q0 q1 the arc ends
+            Edge::Arc { from, to, center, axis, radius } => {
+                let sweep = self.arc_of(e).map_or(0.0, |a| a.dth);
+                let (q0, q1) = (self.pos(*from), self.pos(*to));
+                let c = cross3(sub3(*center, p0), sub3(q1, q0));
+                std::array::from_fn(|i| c[i] + radius * radius * sweep * axis[i])
+            }
             Edge::Hyperbola { center, axis, refdir, a, b, .. } => {
                 let (t0, t1) = self.hyperbola_params(e);
                 let w = cross3(*axis, *refdir);
@@ -111,6 +130,23 @@ impl Body {
         let v = cross3(*axis, *refdir);
         let t = |q: VertexId| (dot3(sub3(self.pos(q), *center), v) / b).asinh();
         (t(*from), t(*to))
+    }
+
+    /// a cylinder face that is a part of the cylinder (its loop holds two arc edges): the arc
+    /// of one of them and the distance between the two arcs
+    pub(crate) fn cylinder_part(&self, f: &Face) -> Option<(crate::arcs::Arc2, f64)> {
+        let arcs: Vec<(EdgeId, f64)> = f
+            .outer
+            .iter()
+            .filter_map(|&(e, _)| match &self.edges[e.0 as usize] {
+                Edge::Arc { center, .. } => Some((e, center[2])),
+                _ => None,
+            })
+            .collect();
+        if arcs.len() != 2 {
+            return None;
+        }
+        self.arc_of(arcs[0].0).map(|a| (a, (arcs[0].1 - arcs[1].1).abs()))
     }
 
     // distance between the two circle edges of a cylinder face along its axis

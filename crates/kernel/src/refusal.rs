@@ -9,6 +9,11 @@ pub enum Refusal {
     TooFewPoints,
     ZeroLengthSide,
     SelfCrossing,
+    // a Bent outline whose last side does not end in its start
+    NotClosed,
+    // an arc whose ends are not on one circle around its centre, or whose radius is 0, or
+    // whose start equals its end
+    BadArc,
     HoleOutside,
     HolesTouch,
     NoSuchFace,

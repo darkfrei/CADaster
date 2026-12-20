@@ -116,6 +116,14 @@ impl Body {
                 let _ = id;
                 w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], curve))
             }
+            Edge::Arc { from, to, center, axis, radius } => {
+                // the circle runs counter-clockwise about its axis, from the start vertex
+                let c = w.point(*center);
+                let refdir = unit(sub3(self.pos(*from), *center));
+                let pl = w.placement(c, *axis, refdir);
+                let circle = w.add(&format!("CIRCLE('',#{},{})", pl, real(*radius)));
+                w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], circle))
+            }
             Edge::Circle { center, axis, radius, vertex } => {
                 let c = w.point(*center);
                 let refdir = unit(sub3(self.pos(*vertex), *center));

@@ -17,12 +17,51 @@ pub(crate) fn flat_of(f: &Face) -> Option<(f64, f64)> {
     }
 }
 
+// the pieces of a Bent outline with their boxes, made once for many loops
+pub(crate) struct BentPre {
+    prims: Vec<crate::arcs::Prim>,
+    boxes: Vec<[f64; 4]>,
+    all: [f64; 4],
+}
+
+impl BentPre {
+    pub(crate) fn new(o: &Outline) -> BentPre {
+        let prims = o.prims();
+        let boxes: Vec<[f64; 4]> = prims.iter().map(|q| q.bbox()).collect();
+        BentPre { prims, boxes, all: o.bbox() }
+    }
+}
+
 impl Body {
+    // The result is only compared with TOL: pieces whose boxes are further apart than that
+    // are skipped, so a larger answer means "clear", not a distance.
+    pub(crate) fn bent_loop_gap(&self, l: &Loop, pre: &BentPre) -> f64 {
+        let near = |a: &[f64; 4], b: &[f64; 4]| !(a[0] > b[2] + TOL || b[0] > a[2] + TOL || a[1] > b[3] + TOL || b[1] > a[3] + TOL);
+        let mut best = f64::MAX;
+        for &(e, _) in l {
+            let pe = self.edge_prim(e);
+            let eb = pe.bbox();
+            if !near(&eb, &pre.all) {
+                continue;
+            }
+            for (q, qb) in pre.prims.iter().zip(&pre.boxes) {
+                if near(&eb, qb) {
+                    best = best.min(crate::arcs::prim_gap(&pe, q));
+                    if best <= TOL {
+                        return best;
+                    }
+                }
+            }
+        }
+        best
+    }
+
     // smallest distance between an outline and the curve of a loop, 0 when they cross
     pub(crate) fn outline_loop_gap(&self, l: &Loop, o: &Outline) -> f64 {
         let c = match o {
             Outline::Circle { center, radius } => return self.loop_gap(l, *center, *radius),
             Outline::Path(p) => p,
+            Outline::Bent { .. } => return self.bent_loop_gap(l, &BentPre::new(o)),
         };
         let n = c.len();
         let mut best = f64::MAX;
@@ -32,6 +71,7 @@ impl Body {
                 let g = match &self.edges[e.0 as usize] {
                     Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => seg_seg_dist(a, b, self.xy(*from), self.xy(*to)),
                     Edge::Circle { center, radius, .. } => circle_seg_gap([center[0], center[1]], *radius, a, b),
+                    Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |x| crate::arcs::seg_arc_gap(a, b, &x)),
                 };
                 best = best.min(g);
                 if best <= TOL {
@@ -46,8 +86,13 @@ impl Body {
     pub(crate) fn check_outline(&self, face: &Face, o: &Outline) -> Result<(), Refusal> {
         let rep = o.rep();
         let mut bad = false;
+        let pre = matches!(o, Outline::Bent { .. }).then(|| BentPre::new(o));
         for (k, l) in std::iter::once(&face.outer).chain(face.inner.iter()).enumerate() {
-            if self.outline_loop_gap(l, o) <= TOL {
+            let gap = match &pre {
+                Some(p) => self.bent_loop_gap(l, p),
+                None => self.outline_loop_gap(l, o),
+            };
+            if gap <= TOL {
                 return Err(Refusal::TooCloseToEdge);
             }
             let swallowed = self.loop_start(l).map_or(false, |p| o.contains(p));

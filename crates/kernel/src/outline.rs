@@ -1,11 +1,26 @@
 // 2d outlines on the plane z = 0
 
+use crate::arcs::*;
+use crate::bent;
 use crate::geom::*;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outline {
     Path(Vec<[f64; 2]>),
     Circle { center: [f64; 2], radius: f64 },
+    /// a closed outline of lines and arcs: it starts in `start`, every side goes on from the
+    /// end of the one before, the last side must end in `start`
+    Bent { start: [f64; 2], sides: Vec<Side> },
+}
+
+/// one side of a `Bent` outline
+#[derive(Clone, Debug, PartialEq)]
+pub enum Side {
+    /// a straight side to this point
+    Line([f64; 2]),
+    /// an arc of a circle to this point around `center`; `ccw`: it runs counterclockwise
+    /// seen from +Z. The arc is shorter than a full turn.
+    Arc { to: [f64; 2], center: [f64; 2], ccw: bool },
 }
 
 impl Outline {
@@ -15,6 +30,7 @@ impl Outline {
             Outline::Circle { center, radius } => {
                 [center[0] - radius, center[1] - radius, center[0] + radius, center[1] + radius]
             }
+            Outline::Bent { start, sides } => bent::bbox(&bent::segs(*start, sides)),
             Outline::Path(p) => {
                 let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
                 for q in p {
@@ -30,6 +46,7 @@ impl Outline {
         match self {
             Outline::Circle { center, radius } => [center[0] + radius, center[1]],
             Outline::Path(p) => p[0],
+            Outline::Bent { start, .. } => *start,
         }
     }
 
@@ -37,6 +54,7 @@ impl Outline {
         match self {
             Outline::Circle { center, radius } => dist(*center, q) < *radius,
             Outline::Path(p) => point_in_poly(p, q),
+            Outline::Bent { start, sides } => bent::contains(*start, sides, q),
         }
     }
 
@@ -52,6 +70,28 @@ impl Outline {
                 (0..n).map(|i| circle_seg_gap(*center, *radius, p[i], p[(i + 1) % n])).fold(f64::MAX, f64::min)
             }
             (Outline::Path(p), Outline::Path(q)) => path_path_gap(p, q),
+            _ => {
+                let (a, b) = (self.prims(), other.prims());
+                let mut best = f64::MAX;
+                for x in &a {
+                    for y in &b {
+                        best = best.min(prim_gap(x, y));
+                    }
+                }
+                best
+            }
+        }
+    }
+
+    /// the boundary as lines and arcs
+    pub(crate) fn prims(&self) -> Vec<Prim> {
+        match self {
+            Outline::Circle { center, radius } => vec![Prim::Arc(Arc2::full(*center, *radius))],
+            Outline::Path(p) => {
+                let n = p.len();
+                (0..n).map(|i| Prim::Seg(p[i], p[(i + 1) % n])).collect()
+            }
+            Outline::Bent { start, sides } => bent::segs(*start, sides).iter().map(|s| s.prim()).collect(),
         }
     }
 }

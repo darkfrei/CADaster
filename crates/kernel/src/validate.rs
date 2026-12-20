@@ -1,7 +1,8 @@
 // input checks for prism(): every refusal is decided before anything is built
 
 use crate::geom::*;
-use crate::outline::Outline;
+use crate::bent;
+use crate::outline::{Outline, Side};
 use crate::refusal::Refusal;
 
 pub fn validate(outer: &Outline, holes: &[Outline], height: f64) -> Result<(), Refusal> {
@@ -27,13 +28,21 @@ pub(crate) fn finite(o: &Outline) -> bool {
     match o {
         Outline::Path(p) => p.iter().all(|q| q[0].is_finite() && q[1].is_finite()),
         Outline::Circle { center, radius } => center[0].is_finite() && center[1].is_finite() && radius.is_finite(),
+        Outline::Bent { start, sides } => {
+            let ok = |q: &[f64; 2]| q[0].is_finite() && q[1].is_finite();
+            ok(start)
+                && sides.iter().all(|s| match s {
+                    Side::Line(t) => ok(t),
+                    Side::Arc { to, center, .. } => ok(to) && ok(center),
+                })
+        }
     }
 }
 
 pub(crate) fn positive(o: &Outline) -> bool {
     match o {
         Outline::Circle { radius, .. } => *radius > 0.0,
-        Outline::Path(_) => true,
+        Outline::Path(_) | Outline::Bent { .. } => true,
     }
 }
 
@@ -41,6 +50,7 @@ pub(crate) fn check_path(o: &Outline) -> Result<(), Refusal> {
     let p = match o {
         Outline::Path(p) => p,
         Outline::Circle { .. } => return Ok(()),
+        Outline::Bent { start, sides } => return bent::check(*start, sides),
     };
     let n = p.len();
     if n < 3 {

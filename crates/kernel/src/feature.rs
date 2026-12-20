@@ -1,5 +1,6 @@
 // boss and pocket: a vertical extrusion standing on, or sunk into, a flat face
 
+use crate::bent;
 use crate::geom::*;
 use crate::model::*;
 use crate::outline::Outline;
@@ -62,6 +63,7 @@ impl Body {
                 self.build_round(face, *center, (*radius, *r1), (z0, z1), s, add)
             }
             (Outline::Path(p), Outline::Path(q)) => self.build_path(face, p, q, (z0, z1), s, add),
+            (Outline::Bent { start, sides }, Outline::Bent { .. }) => self.build_bent(face, &bent::segs(*start, sides), (z0, z1), s, add),
             _ => return Err(Refusal::Unsupported),
         })
     }
@@ -112,6 +114,16 @@ impl Body {
             q.reverse();
         }
         let (far, base) = leaning_walls(self, &p, &q, z, s, add);
+        self.faces[face.0 as usize].inner.push(base);
+        self.add_end(far, z.1, s)
+    }
+
+    // as build_path for lines and arcs; the walls stand to the right of the travel for a boss
+    // on an upward face (and for a pocket on a downward one)
+    fn build_bent(&mut self, face: FaceId, g: &[bent::Seg], z: (f64, f64), s: f64, add: bool) -> FaceId {
+        let g = if bent::area(g) * s < 0.0 { bent::reverse(g) } else { g.to_vec() };
+        let k = if add { s } else { -s };
+        let (far, base) = bent::add_walls(self, &g, z, k > 0.0);
         self.faces[face.0 as usize].inner.push(base);
         self.add_end(far, z.1, s)
     }

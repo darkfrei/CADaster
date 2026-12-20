@@ -53,7 +53,7 @@ impl App {
         let mut list: Vec<Row> = match (self.tab, sketch) {
             (0, true) => vec![
                 ("Draw", "Select", "select", 'v', t(Tool::Select), "click a line or a circle, type its size, press Enter"),
-                ("Draw", "Line", "line", 'l', t(Tool::Line), "click points; close on the first point or with Enter"),
+                ("Draw", "Line", "line", 'l', t(Tool::Line), "click points; close on the first point or with Enter; Esc ends the chain open (the profile of a bent sheet)"),
                 ("Draw", "Rectangle", "rect", 'r', t(Tool::Rect), "click two opposite corners"),
                 ("Draw", "Circle", "circle", 'c', t(Tool::Circle), "click the center, then a point of the rim"),
                 ("Draw", "Polygon", "hex", 'y', t(Tool::Hex), "click the center, then a corner; or type the size across the flat sides and press Enter"),
@@ -63,6 +63,7 @@ impl App {
                 ("Aids", "Grid", "grid", 'g', self.grid, "show or hide the grid of the sketch plane"),
                 ("Aids", "Snap", "snap", 'b', self.snapping, "the mouse sticks to points, helper lines and the grid; hold Ctrl to switch it off for a moment"),
                 ("Model", "Extrude", "extrude", 'e', false, "open the extrude panel: drag the arrow or type the height, choose add or cut, an angle, or the cone chamfer; Enter accepts"),
+                ("Model", "Sheet", "sheet", 'j', false, "sheet metal: a closed outline becomes a flat sheet, an open chain of lines (Line, ended with Esc) the profile of a bent sheet"),
                 ("Model", "Revolve", "revolve", 'd', false, "turn the closed outline a full turn around the vertical line through the sketch origin"),
                 ("Model", "3D mode", "cube", '\t', false, "leave the sketch"),
                 ("View", "Look at", "front", 'f', false, "look straight at the sketch plane"),
@@ -72,7 +73,8 @@ impl App {
             (0, false) => vec![
                 new[0], new[1],
                 ("Sketch", "Edit", "sketch", '\t', false, "open the sketch of the active part"),
-                ("Model", "Extrude", "extrude", 'e', self.pull.is_some(), "open the extrude panel: drag the arrow or type the height, choose add or cut, Enter accepts"),
+                ("Model", "Extrude", "extrude", 'e', self.pull.is_some_and(|p| p.how != How::Sheet), "open the extrude panel: drag the arrow or type the height, choose add or cut, Enter accepts"),
+                ("Model", "Sheet", "sheet", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
                 ("Model", "Move", "move", 'i', t(Tool::Move), "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm"),
                 ("Inspect", "Measure", "measure", 'm', t(Tool::Measure), "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face"),
                 ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
@@ -229,7 +231,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.13 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.14 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -381,7 +383,10 @@ impl App {
             false => format!("height {} mm", short(self.doc().height())),
         };
         c.text(left, top, &format!("active: {} ({what})  |  selected: {chosen}", self.doc().name), words);
-        c.text(left, top + 18, &self.note, if self.note.starts_with('!') { self.col("warning") } else { words });
+        // the answer of the program; it ends before a panel that is open at the right
+        let room = self.size.0 as isize - left - if self.pull.is_some() { 270 } else { 8 };
+        let shown: String = self.note.chars().take((room.max(0) as usize) / CHAR_W).collect();
+        c.text(left, top + 18, &shown, if self.note.starts_with('!') { self.col("warning") } else { words });
         let hint = match (sketch, self.tool, self.sel) {
             (true, Tool::Line, _) => "click points; click the first point or press Enter to close the outline",
             (true, Tool::Rect, _) => "click two opposite corners",
@@ -528,10 +533,14 @@ impl App {
         let (pw, ph) = App::PULL_PANEL;
         c.rect(x - 1.0, y - 1.0, pw, ph, hi);
         c.rect(x, y, pw - 2.0, ph - 2.0, self.col("panel"));
+        if p.how == How::Sheet {
+            return self.sheet_panel(c, p);
+        }
         let title = match p.how {
             How::Pull => "Extrude",
             How::Turn => "Revolve",
             How::Chamfer => "Round chamfer",
+            How::Sheet => "Sheet",
         };
         c.letters(x as isize + 10, y as isize + 6, &format!("{title}: {}", self.doc().name), words);
         // the typed number goes to the height, for the chamfer to its angle
@@ -561,6 +570,45 @@ impl App {
             };
             c.rect(bx, by, bw, bh, if on { hi } else { button });
             c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, if off { self.col("text_hidden") } else { words });
+        }
+    }
+
+    // the sheet panel: thickness from the library, length of a profile, side
+    fn sheet_panel(&self, c: &mut Canvas, p: crate::app::Pull) {
+        let (words, dim, hi, button) = (self.col("text"), self.col("text_dim"), self.col("highlight"), self.col("button"));
+        let gone = self.col("text_hidden");
+        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (pw, ph) = App::PULL_PANEL;
+        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
+        c.rect(x, y, pw - 2.0, ph - 2.0, self.col("panel"));
+        let profile = self.doc().has_profile();
+        let Some(s) = p.sheet else { return };
+        c.letters(x as isize + 10, y as isize + 6, &format!("Sheet: {}", self.lib.material), words);
+        let typed = |mine: bool, v: f64| if mine && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
+        c.letters(x as isize + 10, y as isize + 33, "Thick. mm", dim);
+        c.letters(x as isize + 130, y as isize + 33, &typed(!profile, s.t), words);
+        c.letters(x as isize + 10, y as isize + 61, "Length mm", if profile { dim } else { gone });
+        c.letters(x as isize + 130, y as isize + 61, &typed(profile, p.h), if profile { words } else { gone });
+        let side = match (profile, s.flip) {
+            (true, false) => "Side: left of the lines",
+            (true, true) => "Side: right of the lines",
+            (false, false) => "Side: above the plane",
+            (false, true) => "Side: below the plane",
+        };
+        let flat = self.doc().part.as_ref().and_then(|b| b.flat.as_ref()).map_or(String::new(), |f| format!("flat {} x {}", short(f.width), short(f.length)));
+        c.letters(x as isize + 10, y as isize + 114, &format!("bend r {}  K {}", short(s.r), short(s.k)), dim);
+        c.letters(x as isize + 10, y as isize + 130, &flat, dim);
+        for (bx, by, bw, bh, what) in self.pull_boxes() {
+            let label = match what {
+                "tminus" | "minus" => "-",
+                "tplus" | "plus" => "+",
+                "side" => side,
+                "ok" => "OK (Enter)",
+                _ => "Cancel (Esc)",
+            };
+            let off = matches!(what, "minus" | "plus") && !profile;
+            c.rect(bx, by, bw, bh, button);
+            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, if off { gone } else { words });
         }
     }
 

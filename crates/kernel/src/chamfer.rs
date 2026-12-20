@@ -241,6 +241,7 @@ impl Body {
             let d = match &self.edges[e.0 as usize] {
                 Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => seg_point_dist(self.xy(*from), self.xy(*to), q),
                 Edge::Circle { center, radius, .. } => (dist([center[0], center[1]], q) - radius).abs(),
+                Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |a| a.point_dist(q)),
             };
             best = best.min(d);
         }

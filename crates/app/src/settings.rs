@@ -1,5 +1,5 @@
 // every number, color and key of the program in one file next to it:
-// cadaster-settings.txt. the file is written with the values below when it is missing.
+// settings-interface.txt and settings-modeling.txt. they are written with the values below when they are missing.
 // sections in [brackets], then name = value; a line that starts with # is a comment
 use std::collections::HashMap;
 
@@ -48,6 +48,9 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.chamfer_circle_part", "0.93", "the circle of a round chamfer made from the face menu: this part of the largest circle that fits the face"),
     ("model.turn_round_deg", "5", "a turn dragged with a turn ball is rounded to this (not while the no-snap key is held)"),
     ("model.move_arrow_pixels", "90", "the length of the move arrows on the screen"),
+    ("sheet.library_file", "sheet-steel.txt", "the file in the folder library with the sheet thicknesses and their bending numbers"),
+    ("sheet.default_thickness_mm", "2", "the thickness the sheet panel starts with"),
+    ("sheet.default_length_mm", "100", "the length a sheet profile is pulled to when none was given yet"),
     ("model.drag_round_mm", "1", "a height dragged with the arrow is rounded to this (not while the no-snap key is held)"),
     ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),
     ("model.chord_min_mm", "0.005", ""),
@@ -113,6 +116,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.toggle_snap", "B", ""),
     ("keys.extrude", "E", ""),
     ("keys.revolve", "T", ""),
+    ("keys.sheet", "Q", "sheet: a closed outline becomes a flat sheet, an open chain of lines a bent profile"),
     ("keys.move", "W", "move the selected parts along arrows"),
     ("keys.sketch_or_3d", "Tab", ""),
     ("keys.new_project", "F2", "an empty project; the old one is kept as project-old.cadaster"),
@@ -130,7 +134,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'),
 ];
 
@@ -140,10 +144,28 @@ pub struct Settings {
     pub problem: Option<String>,
 }
 
-fn default_text() -> String {
-    let mut out = String::from("# CADaster settings. delete this file to get the defaults back.\n");
+/// the settings that change what is modelled (sizes, steps, rounding, the sheet library) are
+/// in settings-modeling.txt; how the program looks and is handled (window, mouse, keys,
+/// colors, sizes on the screen) is in settings-interface.txt
+pub const FILES: [&str; 2] = ["settings-interface.txt", "settings-modeling.txt"];
+const MODELING: &[&str] = &[
+    "model.default_height_mm", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
+    "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
+    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm",
+];
+
+fn file_of(key: &str) -> usize {
+    MODELING.contains(&key) as usize
+}
+
+// the text of one of the two files with these values
+fn text_of(file: usize, value: &dyn Fn(&str) -> String) -> String {
+    let mut out = String::from(match file {
+        0 => "# CADaster settings: the interface (window, mouse, keys, colors, sizes on the screen).\n# Delete this file to get the defaults back.\n",
+        _ => "# CADaster settings: modelling (sizes, steps, rounding, the sheet library).\n# Delete this file to get the defaults back.\n",
+    });
     let mut section = "";
-    for (key, value, about) in DEFAULTS {
+    for (key, _, about) in DEFAULTS.iter().filter(|d| file_of(d.0) == file) {
         let (s, name) = key.split_once('.').unwrap_or(("", key));
         if s != section {
             section = s;
@@ -152,7 +174,7 @@ fn default_text() -> String {
         if !about.is_empty() {
             out.push_str(&format!("# {about}\n"));
         }
-        out.push_str(&format!("{name} = {value}\n"));
+        out.push_str(&format!("{name} = {}\n", value(key)));
     }
     out
 }
@@ -162,15 +184,8 @@ impl Settings {
         Settings { values: DEFAULTS.iter().map(|(k, v, _)| (k.to_string(), v.to_string())).collect(), problem: None }
     }
 
-    /// reads the file; writes it with the defaults when it is not there
-    pub fn load(path: &std::path::Path) -> Settings {
-        let mut s = Settings::defaults();
-        let Ok(text) = std::fs::read_to_string(path) else {
-            if let Err(e) = std::fs::write(path, default_text()) {
-                s.problem = Some(format!("settings not written: {e}"));
-            }
-            return s;
-        };
+    // takes the values of one settings text
+    fn take(&mut self, text: &str, name: &str) {
         let mut section = String::new();
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
@@ -183,10 +198,34 @@ impl Settings {
             }
             let key = line.split_once('=').map(|(k, v)| (format!("{section}.{}", k.trim()), v.trim().to_string()));
             match key {
-                Some((k, v)) if s.values.contains_key(&k) => {
-                    s.values.insert(k, v);
+                Some((k, v)) if self.values.contains_key(&k) => {
+                    self.values.insert(k, v);
                 }
-                _ => s.problem = Some(format!("settings line {}: not understood: {line}", n + 1)),
+                _ => self.problem = Some(format!("{name} line {}: not understood: {line}", n + 1)),
+            }
+        }
+    }
+
+    /// reads the two settings files in this folder; a file that is not there is written.
+    /// The one file of earlier versions (cadaster-settings.txt) is read once, its values go
+    /// into the two new files, and it is renamed to cadaster-settings-old.txt.
+    pub fn load(dir: &std::path::Path) -> Settings {
+        let mut s = Settings::defaults();
+        let old = dir.join("cadaster-settings.txt");
+        if let Ok(text) = std::fs::read_to_string(&old) {
+            s.take(&text, "cadaster-settings.txt");
+            s.problem = None;
+            let _ = std::fs::rename(&old, dir.join("cadaster-settings-old.txt"));
+        }
+        for (i, name) in FILES.iter().enumerate() {
+            match std::fs::read_to_string(dir.join(name)) {
+                Ok(text) => s.take(&text, name),
+                Err(_) => {
+                    let text = text_of(i, &|k| s.s(k).to_string());
+                    if let Err(e) = std::fs::write(dir.join(name), text) {
+                        s.problem = Some(format!("{name} not written: {e}"));
+                    }
+                }
             }
         }
         s

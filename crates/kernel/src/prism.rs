@@ -1,5 +1,6 @@
 // prism: an outline pulled from z = 0 to z = height, with through holes
 
+use crate::bent;
 use crate::geom::signed_area;
 use crate::model::*;
 use crate::outline::Outline;
@@ -41,6 +42,15 @@ fn add_wall(b: &mut Body, o: &Outline, h: f64, hole: bool) -> Rim {
             Rim { top: vec![(et, hole)], bottom: vec![(eb, !hole)] }
         }
         Outline::Path(p) => add_path_wall(b, p, h, hole),
+        Outline::Bent { start, sides } => {
+            let mut g = bent::segs(*start, sides);
+            // outer outlines run counter-clockwise, holes clockwise, as paths do
+            if (bent::area(&g) > 0.0) == hole {
+                g = bent::reverse(&g);
+            }
+            let (top, bottom) = bent::add_walls(b, &g, (0.0, h), true);
+            Rim { top, bottom }
+        }
     }
 }
 

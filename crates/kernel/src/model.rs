@@ -22,6 +22,10 @@ pub enum Edge {
     /// `axis` is the plane normal (unit), `refdir` the real axis (unit, in the plane). The
     /// parameter runs from the `from` vertex to the `to` vertex with t increasing.
     Hyperbola { from: VertexId, to: VertexId, center: Vec3, axis: Vec3, refdir: Vec3, a: f64, b: f64 },
+    /// an arc of a circle from `from` to `to`, shorter than a full turn. It runs
+    /// counter-clockwise about the unit `axis` (outlines use +z or -z, so -z is a clockwise
+    /// arc seen from above); both ends lie on the circle of `center` and `radius`.
+    Arc { from: VertexId, to: VertexId, center: Vec3, axis: Vec3, radius: f64 },
 }
 
 /// surfaces. a plane normal points out of the body. a cylinder axis is a unit vector; which
@@ -87,7 +91,7 @@ impl Body {
         let (a, b) = match &self.edges[e.0 as usize] {
             Edge::Line { from, to } => (*from, *to),
             Edge::Circle { vertex, .. } => (*vertex, *vertex),
-            Edge::Hyperbola { from, to, .. } => (*from, *to),
+            Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } => (*from, *to),
         };
         if reversed {
             (b, a)
@@ -98,6 +102,27 @@ impl Body {
 
     pub(crate) fn pos(&self, v: VertexId) -> Vec3 {
         self.vertices[v.0 as usize]
+    }
+
+    /// an arc edge seen from above, normalised to run counter-clockwise (None for other edges)
+    pub(crate) fn arc_of(&self, e: EdgeId) -> Option<crate::arcs::Arc2> {
+        match &self.edges[e.0 as usize] {
+            Edge::Arc { from, to, center, axis, .. } => {
+                let xy = |v: &VertexId| [self.pos(*v)[0], self.pos(*v)[1]];
+                Some(crate::arcs::Arc2::new(xy(from), xy(to), [center[0], center[1]], axis[2] > 0.0))
+            }
+            _ => None,
+        }
+    }
+
+    /// the piece of the plan view that an edge draws (a hyperbola counts as its chord)
+    pub(crate) fn edge_prim(&self, e: EdgeId) -> crate::arcs::Prim {
+        use crate::arcs::{Arc2, Prim};
+        match &self.edges[e.0 as usize] {
+            Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => Prim::Seg(self.xy(*from), self.xy(*to)),
+            Edge::Circle { center, radius, .. } => Prim::Arc(Arc2::full([center[0], center[1]], *radius)),
+            Edge::Arc { .. } => Prim::Arc(self.arc_of(e).unwrap_or_else(|| Arc2::full([0.0; 2], 1.0))),
+        }
     }
 
     /// two circles (z0 below, z1 above) joined by one cylinder face. `hole` tells the wall

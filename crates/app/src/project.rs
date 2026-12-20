@@ -6,6 +6,7 @@
 //   turn x|y|z <degrees> cx cy cz <row> [row ...]   (turns them around an axis through a point)
 //   copy <row> (a part of its own, no tie to the first) | instance <row> (the same part once
 //   more at another place: a change of the part changes all its instances)
+//   flat <row>   (the flat pattern of a bent sheet as a new part beside it)
 //   delete <row> (with all that lies in it) | undo (takes back the last command of the project)
 //   rename <row> <name> | move <row> <assembly row | root> | hide <row> | show <row>
 // every other command goes to the part that is being worked on (doc.rs)
@@ -435,6 +436,38 @@ impl Project {
                     true => format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"),
                     false => format!("{name} is a part of its own, it lies on {base} until it is moved"),
                 })
+            }
+            Some("flat") => {
+                let i = self.row(&w, 1)?;
+                let src = self.owner(i);
+                let flat = match &self.nodes[src].kind {
+                    Kind::Part(d) => d.part.as_ref().and_then(|p| p.flat.clone()),
+                    _ => None,
+                };
+                let Some(f) = flat else {
+                    return Err(String::from("only a bent sheet made from an open chain of lines has a flat pattern for now"));
+                };
+                let name = format!("{} flat", self.nodes[src].name);
+                // a part of its own on the world plane: a rectangle, the developed length by
+                // the pulled length, as thick as the sheet, with a helper line on every bend
+                let mut doc = Doc::new(&name, WORLD, "Plane XY");
+                (doc.default_height, doc.quality) = (self.height, self.quality);
+                doc.run(&format!("rect 0 0 {} {}", f.width, f.length))?;
+                for (at, _) in &f.bends {
+                    doc.run(&format!("aux {at} 0 0 1"))?;
+                }
+                doc.run(&format!("sheet {} {} {}", f.sheet.t, f.sheet.r, f.sheet.k))?;
+                let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
+                let shift = [mid[0] + reach + 10.0, mid[1] - f.length / 2.0, mid[2]];
+                self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID });
+                let lines: Vec<String> = f.bends.iter().map(|(at, deg)| format!("{:.2} ({:.0} deg)", at, deg)).collect();
+                Ok(format!(
+                    "{name}: {:.2} x {:.2} mm, {} thick; bend lines at {}. It is a part of its own: it does not follow later changes of the bent part",
+                    f.width,
+                    f.length,
+                    f.sheet.t,
+                    if lines.is_empty() { String::from("none") } else { lines.join(", ") }
+                ))
             }
             Some("delete") => {
                 let i = self.row(&w, 1)?;

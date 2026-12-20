@@ -1,7 +1,41 @@
-CADaster 0.0.13   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.14   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.14: sheet metal
+  Sheet (Q, ribbon, group Model) opens the sheet panel for the first sketch
+  of the active part:
+    Thickness  - and + step through the thicknesses of the library
+    Length     for a bent profile: how far it is pulled (also the arrow)
+    Side       on which side of the lines (or of the plane) the material lies
+    below      the bend radius and K of this thickness, and the flat size
+  Two kinds of sketch:
+    a closed outline         a flat sheet of the thickness; inner outlines
+                             are holes
+    an open chain of lines   the profile of a bent sheet, seen from its end.
+                             Draw it with Line and end with Esc (Enter or a
+                             click on the first point closes an outline
+                             instead). Every corner becomes a bend with the
+                             inside radius of the library; the drawn lines
+                             are one surface of the sheet.
+  Flat pattern: right click the bent part, "Flat pattern (a new part beside
+  it)": a flat sheet of the developed size with a helper line on every bend.
+  Flat length = the straight parts + for every bend angle x (radius + K x
+  thickness). It is a part of its own and does not follow later changes.
+  Limits: a sheet is the first body of a part; one thickness and one radius
+  for all bends; no flanges on a finished sheet, no hems; holes made after
+  bending are not carried into the flat pattern.
+
+  Library: the folder "library" next to the program, file sheet-steel.txt:
+  one row per thickness with inside radius, K, die width, smallest flange.
+  The rows are starting values from general tables (marked "no" in the last
+  column): put in the numbers of your shop. K "auto" is the rule of DIN 6935.
+
+  Settings are two files now: settings-interface.txt (window, mouse, keys,
+  colors) and settings-modeling.txt (sizes, steps, rounding, the sheet
+  library). The old cadaster-settings.txt is read once and kept as
+  cadaster-settings-old.txt.
 
 New in 0.0.13
   cadaster.exe has its icon (the sign is linked into the file).

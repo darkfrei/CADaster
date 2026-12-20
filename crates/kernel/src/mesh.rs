@@ -23,6 +23,7 @@ impl Body {
         for (i, f) in self.faces.iter().enumerate() {
             match &f.surface {
                 Surface::Plane { normal, .. } => self.mesh_plane(f, *normal, &m.edges, &m.points, &mut m.triangles),
+                Surface::Cylinder { .. } if self.cylinder_part(f).is_some() => self.mesh_cylinder_part(f, &m.edges, &m.points, &mut m.triangles),
                 Surface::Cylinder { axis, .. } => self.mesh_cylinder(f, *axis, &m.edges, &mut m.triangles),
                 Surface::Cone { origin, axis, radius, half_angle } => {
                     self.mesh_cone(f, (*origin, *axis, *radius, *half_angle), &m.edges, &mut m.points, &mut m.triangles)
@@ -54,6 +55,22 @@ impl Body {
                 for k in 1..n {
                     ids.push(points.len() as u32);
                     points.push(at(t0 + (t1 - t0) * k as f64 / n as f64));
+                }
+                ids.push(to.0);
+                ids
+            }
+            Edge::Arc { from, to, center, axis, radius } => {
+                let sweep = self.arc_of(id).map_or(1.0, |a| a.dth);
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let step = 2.0 * (1.0 - chord / radius).clamp(-1.0, 1.0).acos();
+                let n = ((sweep / step).ceil() as usize).clamp(2, 200_000);
+                let u = sub3(self.pos(*from), *center);
+                let w = cross3(*axis, u);
+                let mut ids = vec![from.0];
+                for k in 1..n {
+                    let (s, c) = (sweep * k as f64 / n as f64).sin_cos();
+                    ids.push(points.len() as u32);
+                    points.push(std::array::from_fn(|i| center[i] + u[i] * c + w[i] * s));
                 }
                 ids.push(to.0);
                 ids
@@ -108,6 +125,38 @@ impl Body {
         }
         for t in triangulate(&local, &starts) {
             tris.push([ids[t[0] as usize], ids[t[1] as usize], ids[t[2] as usize]]);
+        }
+    }
+
+    // a part of a cylinder: a strip between the sampled lower and upper arc; every triangle
+    // is turned to face along the wanted normal
+    fn mesh_cylinder_part(&self, f: &Face, edges: &[Vec<u32>], points: &[[f64; 3]], tris: &mut Vec<[u32; 3]>) {
+        let Some((arc, _)) = self.cylinder_part(f) else { return };
+        let mut arcs: Vec<(f64, EdgeId)> = f
+            .outer
+            .iter()
+            .filter_map(|&(e, _)| match &self.edges[e.0 as usize] {
+                Edge::Arc { center, .. } => Some((center[2], e)),
+                _ => None,
+            })
+            .collect();
+        arcs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let low = &edges[arcs[0].1 .0 as usize];
+        let mut high = edges[arcs[1].1 .0 as usize].clone();
+        // both arcs of a wall run the same way, but do not rely on it
+        let (p, q) = (points[low[0] as usize], points[high[0] as usize]);
+        if (p[0] - q[0]).abs() + (p[1] - q[1]).abs() > 1e-9 {
+            high.reverse();
+        }
+        let n = low.len().min(high.len()) - 1;
+        for i in 0..n {
+            for t in [[low[i], low[i + 1], high[i + 1]], [low[i], high[i + 1], high[i]]] {
+                let (a, b, c) = (points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]);
+                let nt = cross3(sub3(b, a), sub3(c, a));
+                let g = [(a[0] + b[0] + c[0]) / 3.0 - arc.c[0], (a[1] + b[1] + c[1]) / 3.0 - arc.c[1], 0.0];
+                let d = if f.outward { dot3(nt, g) } else { -dot3(nt, g) };
+                tris.push(if d >= 0.0 { t } else { [t[0], t[2], t[1]] });
+            }
         }
     }
 

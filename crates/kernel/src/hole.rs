@@ -74,6 +74,7 @@ impl Body {
             let g = match &self.edges[e.0 as usize] {
                 Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => circle_seg_gap(c, r, self.xy(*from), self.xy(*to)),
                 Edge::Circle { center, radius, .. } => circle_circle_gap(c, r, [center[0], center[1]], *radius),
+                Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |a| crate::arcs::arc_arc_gap(&crate::arcs::Arc2::full(c, r), &a)),
             };
             best = best.min(g);
             if best <= TOL {
@@ -91,6 +92,12 @@ impl Body {
         }
         let mut inside = false;
         for &(e, r) in l {
+            if let Some(arc) = self.arc_of(e) {
+                if arc.crossed_by_ray(c) {
+                    inside = !inside;
+                }
+                continue;
+            }
             let (a, b) = self.edge_ends(e, r);
             if crosses_ray(self.xy(a), self.xy(b), c) {
                 inside = !inside;

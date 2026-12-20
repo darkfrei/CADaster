@@ -9,7 +9,7 @@
 //   extrude <mm> [new|add|cut] | clear | undo
 //   sketch add|cut ox oy oz ux uy uz vx vy vz nx ny nz   (a new sketch on that plane)
 // the sketch commands go to the last step. a command that fails changes nothing
-use crate::model::{self, Frame, How, Outline, Part, Shape};
+use crate::model::{self, Frame, How, Outline, Part, Shape, Sheet};
 use cadaster_sketch::{Rule, Sketch, Status};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -41,12 +41,16 @@ pub struct Make {
     pub how: How,
     /// Pull: draft angle of the walls; Chamfer: angle between the cone and the face
     pub angle: f64,
+    /// Sheet: thickness, bend radius, K and side
+    pub sheet: Option<Sheet>,
 }
 
 #[derive(Clone)]
 enum Closed {
     Path(Vec<usize>),
     Circle(usize),
+    /// a chain of lines that is not closed: the profile of a bent sheet
+    Open(Vec<usize>),
 }
 
 /// one sketch on its plane and what is made of it
@@ -59,6 +63,7 @@ struct Step {
     height: Option<f64>,
     how: How,
     angle: f64,
+    sheet: Option<Sheet>,
     sk: Sketch,
     lines: Vec<[usize; 2]>,
     /// center point and radius number
@@ -85,7 +90,7 @@ pub struct Doc {
     at: usize,
     history: Vec<String>,
     /// the height and kind the last step had before a preview changed them
-    before_preview: Option<(Option<f64>, Op, How, f64)>,
+    before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>)>,
 }
 
 fn nums(w: &[&str]) -> Result<Vec<f64>, String> {
@@ -102,7 +107,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
+        Step { frame, plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -118,20 +123,29 @@ impl Step {
     fn outlines(&self) -> Vec<Outline> {
         self.closed
             .iter()
-            .map(|c| match c {
-                Closed::Path(p) => Outline::Path(p.iter().map(|&i| self.sk.at(i)).map(|q| [q.0, q.1]).collect()),
+            .filter_map(|c| match c {
+                Closed::Path(p) => Some(Outline::Path(p.iter().map(|&i| self.sk.at(i)).map(|q| [q.0, q.1]).collect())),
                 Closed::Circle(i) => {
                     let (c, r) = self.circle(*i);
-                    Outline::Circle(c, r)
+                    Some(Outline::Circle(c, r))
                 }
+                Closed::Open(_) => None,
             })
             .collect()
     }
 
+    // the first open chain of lines: the profile of a bent sheet
+    fn profile(&self) -> Option<Vec<[f64; 2]>> {
+        self.closed.iter().find_map(|c| match c {
+            Closed::Open(p) => Some(p.iter().map(|&i| self.sk.at(i)).map(|q| [q.0, q.1]).collect()),
+            _ => None,
+        })
+    }
+
     // a closed chain of lines; a line along an axis stays along it
-    fn path(&mut self, p: &[[f64; 2]]) -> String {
+    fn path(&mut self, p: &[[f64; 2]], closed: bool) -> String {
         let ids: Vec<usize> = p.iter().map(|q| self.sk.point(q[0], q[1])).collect();
-        for i in 0..ids.len() {
+        for i in 0..ids.len() - (!closed) as usize {
             let j = (i + 1) % ids.len();
             if p[i][1] == p[j][1] {
                 self.sk.rule(Rule::Level(ids[i], ids[j]));
@@ -141,8 +155,12 @@ impl Step {
             self.lines.push([ids[i], ids[j]]);
             self.len_rule.push(None);
         }
-        self.closed.push(Closed::Path(ids));
-        format!("outline with {} lines ({}..{})", p.len(), self.lines.len() - p.len(), self.lines.len() - 1)
+        let count = p.len() - (!closed) as usize;
+        self.closed.push(if closed { Closed::Path(ids) } else { Closed::Open(ids) });
+        match closed {
+            true => format!("outline with {count} lines ({}..{})", self.lines.len() - count, self.lines.len() - 1),
+            false => format!("open chain of {count} lines ({}..{}): Sheet makes a bent sheet of it", self.lines.len() - count, self.lines.len() - 1),
+        }
     }
 
     // a command of the sketch; the answer for the person
@@ -154,14 +172,14 @@ impl Step {
                 if v[0] == v[2] || v[1] == v[3] {
                     return Err(String::from("the rectangle has no size"));
                 }
-                self.path(&[[v[0], v[1]], [v[2], v[1]], [v[2], v[3]], [v[0], v[3]]])
+                self.path(&[[v[0], v[1]], [v[2], v[1]], [v[2], v[3]], [v[0], v[3]]], true)
             }
             "poly" => {
                 if v.len() < 6 || v.len() % 2 == 1 {
                     return Err(String::from("poly needs at least 3 points"));
                 }
                 let p: Vec<[f64; 2]> = v.chunks(2).map(|c| [c[0], c[1]]).collect();
-                self.path(&p)
+                self.path(&p, true)
             }
             "ngon" => {
                 need(5)?;
@@ -171,7 +189,14 @@ impl Step {
                 }
                 let r = v[3] / 2.0 / (std::f64::consts::PI / n as f64).cos();
                 let p: Vec<[f64; 2]> = (0..n).map(|i| v[4].to_radians() + i as f64 / n as f64 * std::f64::consts::TAU).map(|a| [v[0] + r * a.cos(), v[1] + r * a.sin()]).collect();
-                self.path(&p)
+                self.path(&p, true)
+            }
+            "chain" => {
+                if v.len() < 4 || v.len() % 2 == 1 {
+                    return Err(String::from("chain needs at least 2 points"));
+                }
+                let p: Vec<[f64; 2]> = v.chunks(2).map(|c| [c[0], c[1]]).collect();
+                self.path(&p, false)
             }
             "circle" => {
                 need(3)?;
@@ -207,7 +232,7 @@ impl Step {
                     true => {
                         points = self.lines[i].to_vec();
                         for c in &self.closed {
-                            if let Closed::Path(ids) = c {
+                            if let Closed::Path(ids) | Closed::Open(ids) = c {
                                 if ids.contains(&self.lines[i][0]) {
                                     points = ids.clone();
                                 }
@@ -274,6 +299,11 @@ impl Doc {
             (_, None) => String::from("not made into a body yet"),
             (How::Turn, _) => String::from("revolve"),
             (How::Chamfer, _) => format!("round chamfer {} deg", short(s.angle)),
+            (How::Sheet, Some(h)) => match (s.sheet, s.profile().is_some()) {
+                (Some(sh), true) => format!("sheet {} mm, profile, length {}", short(sh.t), short(h)),
+                (Some(sh), false) => format!("sheet {} mm", short(sh.t)),
+                _ => String::from("sheet"),
+            },
             (How::Pull, Some(h)) if s.angle == 0.0 => format!("extrude {} {}", short(h), s.op.word()),
             (How::Pull, Some(h)) => format!("extrude {} {} angle {}", short(h), s.op.word(), short(s.angle)),
         };
@@ -306,6 +336,17 @@ impl Doc {
 
     pub fn angle(&self) -> f64 {
         self.step().angle
+    }
+
+    /// the sheet of the open sketch and how far its profile is pulled, when it is a sheet
+    pub fn sheet(&self) -> Option<(Sheet, f64)> {
+        let s = self.step();
+        s.sheet.filter(|_| s.how == How::Sheet).zip(s.height)
+    }
+
+    /// the open sketch has an open chain of lines
+    pub fn has_profile(&self) -> bool {
+        self.step().profile().is_some()
     }
 
 
@@ -387,7 +428,7 @@ impl Doc {
 
     // the body from all steps that are pulled
     fn rebuild(&mut self) -> Result<(), String> {
-        let shapes: Vec<Shape> = self.steps.iter().filter_map(|s| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: s.frame, cut: s.op == Op::Cut, how: s.how, angle: s.angle })).collect();
+        let shapes: Vec<Shape> = self.steps.iter().filter_map(|s| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: s.frame, cut: s.op == Op::Cut, how: s.how, angle: s.angle, profile: s.profile(), sheet: s.sheet })).collect();
         self.part = match shapes.is_empty() {
             true => None,
             false => Some(model::build(&shapes, &self.name, self.quality)?),
@@ -409,19 +450,20 @@ impl Doc {
         match (m.how, first) {
             (How::Turn, false) => return Err(String::from("revolve makes the first body of a part for now")),
             (How::Chamfer, true) => return Err(String::from("the round chamfer needs a circle sketched on a flat face of the part")),
+            (How::Sheet, false) => return Err(String::from("a sheet is the first body of a part for now")),
             _ => {}
         }
         let s = self.step();
-        let was = (s.height, s.op, s.how, s.angle);
+        let was = (s.height, s.op, s.how, s.angle, s.sheet);
         if self.before_preview.is_none() {
             self.before_preview = Some(was);
         }
         let s = self.step_mut();
-        (s.height, s.op, s.how, s.angle) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle);
+        (s.height, s.op, s.how, s.angle, s.sheet) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle, m.sheet);
         let made = self.rebuild();
         if made.is_err() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet) = was;
             let _ = self.rebuild();
         }
         made
@@ -430,7 +472,7 @@ impl Doc {
     pub fn cancel_preview(&mut self) {
         if let Some(was) = self.before_preview.take() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet) = was;
             let _ = self.rebuild();
         }
     }
@@ -485,12 +527,46 @@ impl Doc {
                 let s = self.step_mut();
                 s.height = Some(*h.first().ok_or("extrude needs a height")?);
                 s.op = if first { Op::New } else { op.unwrap_or(s.op) };
-                (s.how, s.angle) = (How::Pull, angle);
+                (s.how, s.angle, s.sheet) = (How::Pull, angle, None);
                 if first && op.is_some_and(|o| o != Op::New) {
                     return Err(String::from("the first sketch of a part makes its body: add and cut need a sketch on a face of it"));
                 }
                 self.rebuild()?;
                 Ok(self.about())
+            }
+            "sheet" => {
+                // sheet <thickness> <inside radius> <k> [length <mm>] [flip]
+                let v = nums(&args[..args.len().min(3)])?;
+                if v.len() != 3 {
+                    return Err(String::from("sheet needs thickness, inside bend radius and k factor"));
+                }
+                let (mut length, mut flip, mut i) = (None, false, 3);
+                while i < args.len() {
+                    match args[i] {
+                        "flip" => i += 1,
+                        "length" => {
+                            length = Some(*nums(&args[(i + 1).min(args.len())..(i + 2).min(args.len())])?.first().ok_or("length needs mm")?);
+                            i += 2;
+                            continue;
+                        }
+                        other => return Err(format!("sheet: length <mm> or flip, not {other}")),
+                    }
+                    flip = true;
+                }
+                if self.at != 0 {
+                    return Err(String::from("a sheet is the first body of a part for now"));
+                }
+                let profile = self.step().profile().is_some();
+                let default = self.default_height;
+                let s = self.step_mut();
+                // a flat sheet is as high as it is thick; a profile is pulled to its length
+                let h = if profile { length.or(s.height.filter(|_| s.how == How::Sheet)).unwrap_or(default) } else { v[0] };
+                (s.height, s.op, s.how, s.angle, s.sheet) = (Some(h), Op::New, How::Sheet, 0.0, Some(Sheet { t: v[0], r: v[1], k: v[2], flip }));
+                self.rebuild()?;
+                Ok(match self.part.as_ref().and_then(|p| p.flat.as_ref()) {
+                    Some(f) => format!("{}; flat: {} x {} mm, {} bends", self.about(), short(f.width), short(f.length), f.bends.len()),
+                    None => self.about(),
+                })
             }
             "revolve" => {
                 if self.at != 0 {

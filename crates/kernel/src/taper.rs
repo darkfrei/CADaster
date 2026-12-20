@@ -39,6 +39,8 @@ pub(crate) fn far_outline(o: &Outline, delta: f64) -> Result<Outline, Refusal> {
             }
             Ok(Outline::Circle { center: *center, radius: r })
         }
+        // the outline moved sideways would need new arc radii and arcs that can vanish: refuse
+        Outline::Bent { .. } => Err(Refusal::Unsupported),
         Outline::Path(p) => {
             let mut pts = p.clone();
             let flip = signed_area(&pts) < 0.0;

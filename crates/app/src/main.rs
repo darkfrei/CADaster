@@ -9,6 +9,7 @@ mod app;
 mod doc;
 mod gpu;
 mod icons;
+mod library;
 mod model;
 mod paint;
 mod project;
@@ -106,7 +107,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.13").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.14").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -217,8 +218,14 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     // the settings file lies next to the program
     let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
-    let set = if a.len() > 2 && a[1] == "--run" { settings::Settings::defaults() } else { settings::Settings::load(&dir.join("cadaster-settings.txt")) };
+    let set = if a.len() > 2 && a[1] == "--run" { settings::Settings::defaults() } else { settings::Settings::load(&dir) };
     let mut app = App::new(set);
+    if !(a.len() > 2 && a[1] == "--run") {
+        app.lib = library::Library::load(&dir, app.set.s("sheet.library_file"));
+        if let Some(p) = app.lib.problem.clone() {
+            app.note = format!("! {p}");
+        }
+    }
     if a.len() > 2 && a[1] == "--run" {
         if let Err(e) = app.script(&a[2]) {
             eprintln!("{e}");

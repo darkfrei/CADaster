@@ -55,6 +55,8 @@ pub struct Part {
     step: String,
     /// the plane the body was built on: the STEP text is written as seen from this plane
     pub base: Frame,
+    /// for a bent sheet made from a profile: its flat pattern
+    pub flat: Option<Flat>,
 }
 
 fn area(o: &Outline) -> f64 {
@@ -85,6 +87,7 @@ fn why(r: kernel::Refusal) -> String {
         TooCloseToEdge => "the outline touches an edge of the face",
         TooDeep => "the cut is as deep as the material there or deeper",
         Unsupported => "this shape on this face is not supported yet",
+        BadArc | NotClosed => "the outline of the sheet does not fit together (a bend radius too large for its lines?)",
         #[cfg(feature = "cones")]
         TooSteep => "the angle is too large: the small end would vanish",
         _ => "the kernel refused this shape",
@@ -169,6 +172,131 @@ pub enum How {
     Turn,
     /// a circle on a face: everything outside the cone through it is cut away
     Chamfer,
+    /// sheet: a closed outline becomes a flat sheet of the thickness; an open chain of lines
+    /// becomes the profile of a bent sheet, pulled to a length
+    Sheet,
+}
+
+/// the sheet a part is made of
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Sheet {
+    /// thickness
+    pub t: f64,
+    /// the inside radius of every bend
+    pub r: f64,
+    /// where the fibre lies that keeps its length, from the inside, as a part of t
+    pub k: f64,
+    /// false: the material lies on the left of the drawn chain (for a closed outline: above
+    /// the sketch plane); true: on the other side
+    pub flip: bool,
+}
+
+/// the flat pattern of a bent sheet profile
+#[derive(Clone, Debug)]
+pub struct Flat {
+    pub sheet: Sheet,
+    /// the developed length of the profile
+    pub width: f64,
+    /// how far the profile was pulled
+    pub length: f64,
+    /// every bend: where its middle lies along the developed length, and its angle in degrees
+    pub bends: Vec<(f64, f64)>,
+}
+
+// the outline of a bent sheet seen from its end: the drawn chain is one surface, the other
+// lies the thickness away on the material side; every corner becomes a bend with the inside
+// radius on its inner surface. Gives also the developed length and the bends.
+fn bent_profile(p: &[[f64; 2]], sh: Sheet) -> Result<(kernel::Outline, f64, Vec<(f64, f64)>), String> {
+    let n = p.len();
+    if n < 2 {
+        return Err(String::from("a sheet profile needs at least one line"));
+    }
+    if sh.t <= 0.0 || sh.r <= 1e-6 {
+        return Err(String::from("sheet: the thickness and the inside bend radius must be above 0"));
+    }
+    let side = if sh.flip { -1.0 } else { 1.0 };
+    let mut d = vec![];
+    let mut len = vec![];
+    for i in 0..n - 1 {
+        let v = [p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]];
+        let l = v[0].hypot(v[1]);
+        if l < 1e-9 {
+            return Err(String::from("two points of the sheet profile lie on one spot"));
+        }
+        d.push([v[0] / l, v[1] / l]);
+        len.push(l);
+    }
+    let left = |v: [f64; 2]| [-v[1], v[0]];
+    // per corner: start and end of the bend on the drawn chain (a) and on the other surface
+    // (b), the center, the turn (+1 left) and the angle
+    struct Bend {
+        a: [[f64; 2]; 2],
+        b: [[f64; 2]; 2],
+        c: [f64; 2],
+        turn: f64,
+        angle: f64,
+        tangent: f64,
+    }
+    let mut bends = vec![];
+    for i in 1..n - 1 {
+        let (d1, d2) = (d[i - 1], d[i]);
+        let angle = (d1[0] * d2[1] - d1[1] * d2[0]).atan2(d1[0] * d2[0] + d1[1] * d2[1]);
+        if angle.abs() < 1e-7 {
+            return Err(String::from("two lines of the sheet profile lie in one line: draw them as one line"));
+        }
+        if angle.abs() > 179.0_f64.to_radians() {
+            return Err(String::from("a sheet profile cannot fold back onto itself (hems are not there yet)"));
+        }
+        let turn = angle.signum();
+        // the material lies on the inside of this turn: the drawn chain is the outer surface
+        let outer = side * turn > 0.0;
+        let (ra, rb) = if outer { (sh.r + sh.t, sh.r) } else { (sh.r, sh.r + sh.t) };
+        let tangent = ra * (angle.abs() / 2.0).tan();
+        let a0 = [p[i][0] - d1[0] * tangent, p[i][1] - d1[1] * tangent];
+        let a1 = [p[i][0] + d2[0] * tangent, p[i][1] + d2[1] * tangent];
+        let to = left(d1);
+        let c = [a0[0] + to[0] * turn * ra, a0[1] + to[1] * turn * ra];
+        let other = |q: [f64; 2]| [c[0] + (q[0] - c[0]) * rb / ra, c[1] + (q[1] - c[1]) * rb / ra];
+        bends.push(Bend { a: [a0, a1], b: [other(a0), other(a1)], c, turn, angle: angle.abs(), tangent });
+    }
+    // the straight part of every line, between the bends at its ends
+    let mut straight = vec![];
+    for j in 0..n - 1 {
+        let before = if j > 0 { bends[j - 1].tangent } else { 0.0 };
+        let after = if j < n - 2 { bends[j].tangent } else { 0.0 };
+        let s = len[j] - before - after;
+        if s < 1e-6 {
+            return Err(format!("line {} of the sheet profile is too short for the bends at its ends: it needs more than {:.2} mm", j + 1, before + after));
+        }
+        straight.push(s);
+    }
+    let mut sides = vec![];
+    for b in &bends {
+        sides.push(kernel::Side::Line(b.a[0]));
+        sides.push(kernel::Side::Arc { to: b.a[1], center: b.c, ccw: b.turn > 0.0 });
+    }
+    sides.push(kernel::Side::Line(p[n - 1]));
+    let off = |q: [f64; 2], dir: [f64; 2]| [q[0] + left(dir)[0] * side * sh.t, q[1] + left(dir)[1] * side * sh.t];
+    sides.push(kernel::Side::Line(off(p[n - 1], d[n - 2])));
+    for b in bends.iter().rev() {
+        sides.push(kernel::Side::Line(b.b[1]));
+        sides.push(kernel::Side::Arc { to: b.b[0], center: b.c, ccw: b.turn < 0.0 });
+    }
+    sides.push(kernel::Side::Line(off(p[0], d[0])));
+    sides.push(kernel::Side::Line(p[0]));
+    // flat: straight parts, and for every bend its angle times the radius of the fibre
+    // that keeps its length
+    let fibre = sh.r + sh.k * sh.t;
+    let (mut at, mut marks) = (0.0, vec![]);
+    for j in 0..n - 1 {
+        at += straight[j];
+        if j < n - 2 {
+            let arc = bends[j].angle * fibre;
+            marks.push((at + arc / 2.0, bends[j].angle.to_degrees() * bends[j].turn * side));
+            at += arc;
+        }
+    }
+    Ok((kernel::Outline::Bent { start: p[0], sides }, at, marks))
 }
 
 pub struct Shape {
@@ -180,6 +308,9 @@ pub struct Shape {
     pub how: How,
     /// Pull: the draft angle of the walls; Chamfer: the angle between cone and face
     pub angle: f64,
+    /// Sheet: the open chain of lines of the sketch, when there is one
+    pub profile: Option<Vec<[f64; 2]>>,
+    pub sheet: Option<Sheet>,
 }
 
 // the body of a turned shape has its Z along the axis of the turn (the V of the sketch)
@@ -187,6 +318,8 @@ fn base_frame(s: &Shape) -> Frame {
     let f = s.frame;
     match s.how {
         How::Turn => Frame { o: f.o, u: f.u, v: [-f.n[0], -f.n[1], -f.n[2]], n: f.v },
+        // a flat sheet on the other side of its sketch plane: the body grows along -N
+        How::Sheet if s.profile.is_none() && s.sheet.is_some_and(|x| x.flip) => Frame { o: f.o, u: f.u, v: [-f.v[0], -f.v[1], -f.v[2]], n: [-f.n[0], -f.n[1], -f.n[2]] },
         _ => f,
     }
 }
@@ -216,8 +349,11 @@ fn into_base(o: &Outline, f: &Frame, base: &Frame) -> (kernel::Outline, [f64; 3]
 
 // the first shape as a body on the plane z = 0
 fn base_body(s: &Shape) -> Result<kernel::Body, String> {
-    if s.outlines.is_empty() {
-        return Err(String::from("nothing to extrude: draw a closed outline first"));
+    if s.outlines.is_empty() && !(s.how == How::Sheet && s.profile.is_some()) {
+        return Err(String::from(match s.profile {
+            Some(_) => "nothing to extrude: the lines are an open chain. Close them, or make a bent sheet of them (Sheet)",
+            None => "nothing to extrude: draw a closed outline first",
+        }));
     }
     match s.how {
         How::Turn => {
@@ -237,6 +373,27 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
                 return Err(String::from("a draft angle with inner outlines is not there yet: one outline only"));
             };
             return cone::tapered(&convert(one), s.height, s.angle).map_err(why);
+        }
+        How::Sheet => {
+            let sh = s.sheet.ok_or("sheet: no thickness given")?;
+            if let Some(p) = &s.profile {
+                let (outline, _, _) = bent_profile(p, sh)?;
+                return kernel::prism(&outline, &[], s.height).map_err(why);
+            }
+            // a closed outline: a flat sheet; on the other side the outline is seen mirrored
+            let turned: Vec<Outline> = s
+                .outlines
+                .iter()
+                .map(|o| match (o, sh.flip) {
+                    (Outline::Path(p), true) => Outline::Path(p.iter().map(|q| [q[0], -q[1]]).collect()),
+                    (Outline::Circle(c, r), true) => Outline::Circle([c[0], -c[1]], *r),
+                    (o, false) => o.clone(),
+                })
+                .collect();
+            let mut order: Vec<usize> = (0..turned.len()).collect();
+            order.sort_by(|a, b| area(&turned[*b]).total_cmp(&area(&turned[*a])));
+            let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&turned[i])).collect();
+            return kernel::prism(&convert(&turned[order[0]]), &holes, sh.t).map_err(why);
         }
         How::Pull => {}
     }
@@ -265,6 +422,9 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2]) -> Result<Part, St
         }
         if s.how == How::Turn {
             return Err(String::from("revolve makes the first body of a part for now"));
+        }
+        if s.how == How::Sheet {
+            return Err(String::from("a sheet is the first body of a part for now"));
         }
         for o in &s.outlines {
             let (outline, on) = into_base(o, &s.frame, frame);
@@ -307,6 +467,10 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2]) -> Result<Part, St
         reach,
         step: body.step(name),
         base: *frame,
+        flat: match (first.how, &first.profile, first.sheet) {
+            (How::Sheet, Some(p), Some(sh)) => bent_profile(p, sh).ok().map(|(_, width, bends)| Flat { sheet: sh, width, length: first.height, bends }),
+            _ => None,
+        },
     })
 }
 

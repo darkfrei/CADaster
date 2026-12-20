@@ -6,3 +6,5 @@ __pycache__/
 cadaster-settings.txt
 cadaster-log*.txt
 *.cadaster
+settings-*.txt
+library/

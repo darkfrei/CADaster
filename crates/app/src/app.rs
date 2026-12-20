@@ -2,7 +2,8 @@
 // (project.rs, doc.rs). paint.rs turns the state into a picture. no window here, so a
 // script can do the same: `click x y`, `key l`, `shot file.ppm`
 use crate::doc::{short, Doc, Make, Op};
-use crate::model::{Frame, How};
+use crate::library::{self, Library};
+use crate::model::{Frame, How, Sheet};
 use crate::project::{self, Kind, Project};
 use crate::settings::Settings;
 use crate::soft;
@@ -54,6 +55,8 @@ pub(crate) struct Pull {
     pub op: Op,
     pub how: How,
     pub angle: f64,
+    /// the sheet that is being tried (the sheet panel)
+    pub sheet: Option<Sheet>,
     /// the arrow is being dragged
     pub drag: bool,
 }
@@ -130,6 +133,8 @@ pub struct App {
     pub(crate) carry: Option<(Sel, [f64; 2])>,
     /// the file the log goes to; None: no log
     pub log: Option<std::path::PathBuf>,
+    /// the sheet thicknesses and their bending numbers
+    pub lib: Library,
     /// the native project file: written after every command, read at the start; None: no file
     pub home: Option<std::path::PathBuf>,
     started: std::time::Instant,
@@ -185,6 +190,7 @@ impl App {
             tree_scroll: (0.0, 0.0),
             carry: None,
             log: None,
+            lib: Library::defaults(),
             home: None,
             started: std::time::Instant::now(),
             face: None,
@@ -976,6 +982,9 @@ impl App {
                     v.extend(own(&["Add material here (sketch)", "Cut material here (sketch)", "Round chamfer on this face (cone)", "New part on this face (sketch)", "New plane on this face"]));
                     v.retain(|s| crate::model::CONES || !s.starts_with("Round chamfer"));
                 }
+                if self.part_of(node).is_some_and(|p| p.flat.is_some()) {
+                    v.push(String::from("Flat pattern (a new part beside it)"));
+                }
                 v.extend(own(&["Move", "Copy (a part of its own)", "Instance (the same part once more)", "Activate this part", "Hide this part", "Save STEP of this part", "Delete this part"]));
                 return v;
             }
@@ -986,6 +995,9 @@ impl App {
         match n.kind {
             Kind::Part(_) => {
                 let mut v = sketches(node);
+                if self.part_of(node).is_some_and(|p| p.flat.is_some()) {
+                    v.push(String::from("Flat pattern (a new part beside it)"));
+                }
                 v.extend(own(&["Activate (make it the active part)", "Move", "Copy (a part of its own)", "Instance (the same part once more)", "Rename", eye, "Save STEP", "Delete"]));
                 v
             }
@@ -1049,6 +1061,7 @@ impl App {
                 }
                 self.key('i');
             }
+            ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "flat"),
             ("Copy (a part of its own)", Some(n)) => self.duplicate(n, "copy"),
             ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance"),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
@@ -1084,7 +1097,7 @@ impl App {
     /// where the pull arrow starts and where it points (in space); only a straight pull
     /// has an arrow
     pub(crate) fn pull_arrow(&self) -> Option<([f64; 3], [f64; 3])> {
-        let p = self.pull.filter(|p| p.how == How::Pull)?;
+        let p = self.pull.filter(|p| p.how == How::Pull || (p.how == How::Sheet && self.doc().has_profile()))?;
         let (f, m) = (self.sketch_frame(), self.doc().sketch_middle());
         let k = if p.op == Op::Cut { -1.0 } else { 1.0 };
         Some((f.at(m[0], m[1], 0.0), [f.n[0] * k, f.n[1] * k, f.n[2] * k]))
@@ -1095,6 +1108,14 @@ impl App {
     /// the buttons of the extrude panel: x, y, width, height, what it is
     pub(crate) fn pull_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        if self.pull.is_some_and(|p| p.how == How::Sheet) {
+            return vec![
+                (x + 96.0, y + 30.0, 26.0, 22.0, "tminus"), (x + 214.0, y + 30.0, 26.0, 22.0, "tplus"),
+                (x + 96.0, y + 58.0, 26.0, 22.0, "minus"), (x + 214.0, y + 58.0, 26.0, 22.0, "plus"),
+                (x + 10.0, y + 88.0, 230.0, 22.0, "side"),
+                (x + 10.0, y + 150.0, 112.0, 24.0, "ok"), (x + 128.0, y + 150.0, 112.0, 24.0, "cancel"),
+            ];
+        }
         if !crate::model::CONES {
             return vec![
                 (x + 96.0, y + 30.0, 26.0, 22.0, "minus"), (x + 214.0, y + 30.0, 26.0, 22.0, "plus"),
@@ -1111,6 +1132,12 @@ impl App {
         ]
     }
 
+    // a thickness with the bending numbers the library has for it
+    fn sheet_of(&self, t: f64, flip: bool) -> Sheet {
+        let row = self.lib.row(t);
+        Sheet { t: row.t, r: row.r, k: row.k.unwrap_or(library::k_of(row.r, row.t)), flip }
+    }
+
     fn pull_open(&mut self, how: Option<How>) {
         let d = self.doc();
         let how = how.unwrap_or(match (d.how(), d.steps() == 1) {
@@ -1123,7 +1150,15 @@ impl App {
             How::Turn => 0.0,
             _ => d.angle(),
         };
-        let want = Pull { h: d.height(), op: d.op(), how, angle, drag: false };
+        // a sheet starts with what the sketch had, else with the thickness of the settings
+        let sheet = (how == How::Sheet).then(|| {
+            d.sheet().map_or_else(|| self.sheet_of(self.set.n("sheet.default_thickness_mm"), false), |s| s.0)
+        });
+        let h = match how {
+            How::Sheet => d.sheet().map_or(self.set.n("sheet.default_length_mm"), |s| s.1),
+            _ => d.height(),
+        };
+        let want = Pull { h, op: d.op(), how, angle, sheet, drag: false };
         self.pull = Some(want);
         if !self.pull_try(want) {
             self.pull = None;
@@ -1135,6 +1170,7 @@ impl App {
             How::Pull => "drag the arrow, type a height, or use the panel; Enter accepts, Esc cancels",
             How::Turn => "the outline is turned around the vertical line through the sketch origin; Enter accepts, Esc cancels",
             How::Chamfer => "everything outside the cone through the circle is cut away; type the angle; Enter accepts, Esc cancels",
+            How::Sheet => "sheet: thickness, side, length in the panel; Enter accepts, Esc cancels",
         });
     }
 
@@ -1147,14 +1183,17 @@ impl App {
         if want.how == How::Chamfer {
             want.op = Op::Cut;
         }
-        let tried = self.project.doc_mut().preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle });
+        let tried = self.project.doc_mut().preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, sheet: want.sheet });
         self.project.settle();
         match tried {
             Ok(()) => {
                 let drag = self.pull.is_some_and(|p| p.drag);
                 self.pull = Some(Pull { drag, ..want });
                 self.note = match self.doc().part.as_ref() {
-                    Some(p) => format!("body: volume {:.3} mm3, {} faces", p.volume, p.faces),
+                    Some(p) => match &p.flat {
+                        Some(f) => format!("body: volume {:.3} mm3, {} faces; flat {} x {} mm, {} bends", p.volume, p.faces, short(f.width), short(f.length), f.bends.len()),
+                        None => format!("body: volume {:.3} mm3, {} faces", p.volume, p.faces),
+                    },
                     None => String::new(),
                 };
                 true
@@ -1180,6 +1219,11 @@ impl App {
                     How::Pull => format!("extrude {} {} angle {}", p.h, p.op.word(), p.angle),
                     How::Turn => String::from("revolve"),
                     How::Chamfer => format!("chamfer {}", p.angle),
+                    How::Sheet => {
+                        let s = p.sheet.unwrap_or(self.sheet_of(self.set.n("sheet.default_thickness_mm"), false));
+                        let length = if self.doc().has_profile() { format!(" length {}", p.h) } else { String::new() };
+                        format!("sheet {} {} {}{length}{}", s.t, s.r, s.k, if s.flip { " flip" } else { "" })
+                    }
                 });
             }
             false => {
@@ -1197,6 +1241,14 @@ impl App {
         if let Some(b) = self.pull_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) {
             let cone = self.set.n("model.chamfer_angle_deg");
             match b.4 {
+                "tminus" | "tplus" | "side" => {
+                    let old = p.sheet.unwrap_or(self.sheet_of(self.set.n("sheet.default_thickness_mm"), false));
+                    let new = match b.4 {
+                        "side" => Sheet { flip: !old.flip, ..old },
+                        way => self.sheet_of(self.lib.step(old.t, if way == "tplus" { 1 } else { -1 }), old.flip),
+                    };
+                    self.pull_try(Pull { sheet: Some(new), ..p })
+                }
                 "minus" => self.pull_set(p.h - step, p.op),
                 "plus" => self.pull_set(p.h + step, p.op),
                 "aminus" => self.pull_try(Pull { angle: p.angle - turn, ..p }),
@@ -1552,6 +1604,8 @@ impl App {
                     let typed = std::mem::take(&mut self.typed).parse::<f64>().ok();
                     if typed.is_none_or(|v| match p.how {
                         How::Chamfer => self.pull_try(Pull { angle: v, ..p }),
+                        // a typed number is the length of a profile, else the thickness
+                        How::Sheet if !self.doc().has_profile() => self.pull_try(Pull { sheet: Some(self.sheet_of(v, p.sheet.is_some_and(|s| s.flip))), ..p }),
                         _ => self.pull_set(v, p.op),
                     }) {
                         self.pull_end(true);
@@ -1575,6 +1629,11 @@ impl App {
             '\x1b' => {
                 if !self.typed.is_empty() {
                     self.typed.clear();
+                } else if self.tool == Tool::Line && self.pending.len() >= 2 {
+                    // the chain of lines ends here and stays open: the profile of a bent sheet
+                    let cmd = self.pending.iter().fold(String::from("chain"), |s, p| format!("{s} {} {}", p[0], p[1]));
+                    self.pending.clear();
+                    self.run(&cmd);
                 } else if self.tool != Tool::Select {
                     self.tool(Tool::Select);
                 } else {
@@ -1619,6 +1678,7 @@ impl App {
             }
             'e' => self.pull_open(None),
             'd' if crate::model::CONES => self.pull_open(Some(How::Turn)),
+            'j' => self.pull_open(Some(How::Sheet)),
             'n' => {
                 self.run("clear");
                 self.mode = Mode::Sketch;

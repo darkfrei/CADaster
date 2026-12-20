@@ -1,6 +1,6 @@
 // speed targets of block 1; prints `bench <name> <milliseconds>`
 
-use cadaster_kernel::{prism, revolve, tapered, Body, FaceId, Outline};
+use cadaster_kernel::{prism, revolve, tapered, Body, FaceId, Outline, Side};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -143,6 +143,32 @@ fn main() {
     report("revolve_40", time(2000, || revolve(&profile).unwrap()));
     report("boss_tapered_into_400", time_op(&body, |b| b.boss_tapered(FaceId(0), &round(), 10.0, 5.0)));
     write_block3();
+
+    // block 4: the L sheet pulled 50, and a slot pocket into the 400 hole plate
+    let l_sheet = Outline::Bent {
+        start: [0.0, 0.0],
+        sides: vec![
+            Side::Line([16.0, 0.0]),
+            Side::Arc { to: [20.0, 4.0], center: [16.0, 4.0], ccw: true },
+            Side::Line([20.0, 30.0]),
+            Side::Line([18.0, 30.0]),
+            Side::Line([18.0, 4.0]),
+            Side::Arc { to: [16.0, 2.0], center: [16.0, 4.0], ccw: false },
+            Side::Line([0.0, 2.0]),
+            Side::Line([0.0, 0.0]),
+        ],
+    };
+    report("prism_l_sheet", time(2000, || prism(&l_sheet, &[], 50.0).unwrap()));
+    let slot = Outline::Bent {
+        start: [215.0, 105.0],
+        sides: vec![
+            Side::Line([225.0, 105.0]),
+            Side::Arc { to: [225.0, 95.0], center: [225.0, 100.0], ccw: false },
+            Side::Line([215.0, 95.0]),
+            Side::Arc { to: [215.0, 105.0], center: [215.0, 100.0], ccw: false },
+        ],
+    };
+    report("pocket_slot_into_400", time_op(&body, |b| b.pocket(FaceId(0), &slot, 3.0)));
 
     std::fs::write("/tmp/kernel_400.step", after.step("plate400")).expect("write 400");
     let l = l_shape();

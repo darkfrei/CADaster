@@ -25,7 +25,7 @@ Choices (block 2):
   be < distance - 1e-7. Under-estimate: a pocket in a boss cap stops at the plate top.
 - through_hole stays valid: boss/pocket loops make it refuse over them.
 
-Not covered: arcs, other bodies than these (cylinder rings need equal sampling).
+Not covered (until block 4): arcs, other bodies than these (cylinder rings need equal sampling).
 
 ## Block 3: cones (revolve, tapered, round chamfer)
 
@@ -83,3 +83,67 @@ Choices between readings: refusal precedence in round_chamfer is circle checks, 
 structure (Unsupported), then TooDeep, then the zone test; the zone test looks only at
 vertices and circle centres inside the polygon column (over-careful, may refuse bodies that
 would be fine); `face_at` still sees only flat Z faces (cones are never found).
+
+## Block 4: outlines with arcs
+
+Added (API only grows): `Outline::Bent { start, sides }`, `Side::{Line(p), Arc { to, center, ccw }}`
+(`ccw` seen from +z, shorter than a full turn), `Refusal::{NotClosed, BadArc}`,
+`Edge::Arc { from, to, center, axis, radius }` (runs counter-clockwise about the unit `axis`,
++z or -z for outlines, from `from` to `to`). Walls: a plane per line, a part of a cylinder per
+arc (a face with ONE loop of four edges: bottom arc, vertical line, top arc reversed, vertical
+line). `outward` is true for an arc that is convex seen from the body, false for a concave
+one (and reversed for holes). Every joint gets its vertical edge, tangent joints too. STEP:
+`CIRCLE` placed at the centre with the start vertex as reference direction, trimmed by the
+two vertices (`EDGE_CURVE`); partial `CYLINDRICAL_SURFACE` faces. Works in `prism` (outer
+and holes, mixed with Path/Circle), `boss`, `pocket`, `through_hole`, `face_at`, `check`,
+`volume`, `area`, `mesh` (arc edges sampled once, shared by wall and cap, in `Mesh::edges`).
+
+Measure: arc edge integral of (p - p0) x dp = (C - p0) x (q1 - q0) + r^2 sweep axis; a cylinder
+part has volume sign * L r (r sweep + c . int u) / 3 and area r sweep L. Mesh: arc steps
+ceil(sweep / (2 acos(1 - chord/r))), at least 2 pieces; cylinder parts are strips whose
+triangles are turned to face the wanted normal.
+
+Refused: NotFinite; TooFewPoints (under 2 sides, or 2 lines); ZeroLengthSide (line end equals
+its start within 1e-9); BadArc (end distances from centre differ by over 1e-7, radius <= 1e-9,
+start and end within 1e-9; chosen: BadArc wins over ZeroLengthSide for an arc); NotClosed
+(last end not within 1e-9 of `start`; as the task corrected the spec); checks run in side
+order, then NotClosed, then crossings. SelfCrossing: every non-neighbouring pair of sides is
+tested exactly (line/arc/arc distance by endpoints, feet of the centre and the line of
+centres, plus real intersections), gap <= 1e-7 refuses; neighbours are tested for a second
+common point computed directly (line: t = -2 u.(E - c); circles: reflection of E in the line
+of centres), so a tangent joint is no trouble. Also SelfCrossing: a cusp (a side that turns
+straight back, tangents opposite), two arcs of one circle next to each other that go back or
+wrap round (so a disc from two half arcs is refused: use `Outline::Circle`), area <= 1e-14.
+Holes: HoleOutside / HolesTouch via the same exact gap and a ray-crossing containment test
+(arcs cut into pieces monotone in y). `tapered`, `boss_tapered`, `pocket_tapered` with a
+Bent outline and a draft that moves the far end: Unsupported (draft 0 works, it is the plain
+function). `round_chamfer` case 1 on walls with cylinder parts: Unsupported (already so, the
+walls must be vertical planes with 4-edge faces). `revolve` takes points only.
+
+Tests (cargo test --release): 72 pass, 0 fail (58 old + 14 in tests/arcs.rs: slot plate,
+rounded rectangle, L / Z / U sheets, both windings, boss/pocket with slots, through_hole in
+the sheet, refusals, 100 random rounded/slot holes, 200 turned outlines for tangent joints,
+mesh closed and within 1 % at chord 0.05).
+
+Judge (solids / faces / valid / volume / area), files in /tmp/b4:
+- slot_plate:    1 10 True 10948.672587713 5705.132741229 (kernel identical)
+- rounded_rect:  1 10 True 11785.398163397 3671.238898038 (kernel identical)
+- l_sheet:       1 10 True 4671.238898038 5058.088453960 (kernel identical)
+- z_sheet:       1 14 True 10370.575041173 7628.539695762 (kernel identical)
+- u_sheet:       1 14 True 13520.575041173 9854.539695762 (kernel identical)
+(also valid: reversed_l, rounded_plate, slot_boss, l_hole)
+
+Bench (ms): prism_l_sheet 0.0018, pocket_slot_into_400 0.0281 (pocket_into_400 0.0083 in the
+same run; the slot is about 3 times the circle, still local: boxes of loops far from the
+outline are skipped, the outline's pieces are built once).
+
+Choices between readings:
+- The spec says the L sheet is "4 lines + 2 arcs, 8 faces". A sheet with its two end faces is
+  6 lines + 2 arcs = 8 walls + 2 caps = 10 faces (volume and area formulas as specified);
+  that is what the tests and the judge file use. 14 faces for Z and U (10 / 8 lines + 4 arcs).
+- `outline_loop_gap` for a Bent outline returns a true distance only up to 1e-7: pieces whose
+  boxes are further apart are skipped (callers only compare with TOL).
+- Bent holes inside a Path outer and vice versa work through the generic piece-wise gap.
+- Mesh of a cylinder part assumes both arcs of a wall are sampled equally (same radius and
+  sweep, so true unless the ends are off the circle by about 1e-7).
+- `face_at` and loop tests treat a hyperbola as its chord, as before.

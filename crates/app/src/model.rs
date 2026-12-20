@@ -82,10 +82,12 @@ fn why(r: kernel::Refusal) -> String {
         NotInsideFace => "the outline must lie inside the face, away from its holes",
         TooCloseToEdge => "the outline touches an edge of the face",
         TooDeep => "the cut is as deep as the material there or deeper",
-        Unsupported => "this face cannot take material yet",
+        Unsupported => "this shape on this face is not supported yet",
+        #[cfg(feature = "cones")]
+        TooSteep => "the angle is too large: the small end would vanish",
         _ => "the kernel refused this shape",
     };
-    format!("extrude refused: {text}")
+    format!("refused: {text}")
 }
 
 fn cross(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
@@ -112,12 +114,79 @@ fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
 
 /// the largest outline is the outside, the others are holes in it
 /// one sketch pulled along the normal of its plane
+/// true when the program is built with the cone block of the kernel (feature "cones"):
+/// revolve, draft angles, the round chamfer. Without it their buttons are not shown.
+pub const CONES: bool = cfg!(feature = "cones");
+
+#[cfg(feature = "cones")]
+mod cone {
+    use cadaster_kernel::{self as kernel, Body, FaceId, Outline, Refusal};
+    pub fn revolve(p: &[[f64; 2]]) -> Result<Body, Refusal> {
+        kernel::revolve(p)
+    }
+    pub fn tapered(o: &Outline, h: f64, a: f64) -> Result<Body, Refusal> {
+        kernel::tapered(o, h, a)
+    }
+    pub fn boss_tapered(b: &mut Body, f: FaceId, o: &Outline, h: f64, a: f64) -> Result<FaceId, Refusal> {
+        b.boss_tapered(f, o, h, a)
+    }
+    pub fn pocket_tapered(b: &mut Body, f: FaceId, o: &Outline, h: f64, a: f64) -> Result<FaceId, Refusal> {
+        b.pocket_tapered(f, o, h, a)
+    }
+    pub fn round_chamfer(b: &mut Body, f: FaceId, c: [f64; 2], d: f64, a: f64) -> Result<FaceId, Refusal> {
+        b.round_chamfer(f, c, d, a)
+    }
+}
+
+#[cfg(not(feature = "cones"))]
+mod cone {
+    use cadaster_kernel::{Body, FaceId, Outline, Refusal};
+    pub fn revolve(_: &[[f64; 2]]) -> Result<Body, Refusal> {
+        Err(Refusal::Unsupported)
+    }
+    pub fn tapered(_: &Outline, _: f64, _: f64) -> Result<Body, Refusal> {
+        Err(Refusal::Unsupported)
+    }
+    pub fn boss_tapered(_: &mut Body, _: FaceId, _: &Outline, _: f64, _: f64) -> Result<FaceId, Refusal> {
+        Err(Refusal::Unsupported)
+    }
+    pub fn pocket_tapered(_: &mut Body, _: FaceId, _: &Outline, _: f64, _: f64) -> Result<FaceId, Refusal> {
+        Err(Refusal::Unsupported)
+    }
+    pub fn round_chamfer(_: &mut Body, _: FaceId, _: [f64; 2], _: f64, _: f64) -> Result<FaceId, Refusal> {
+        Err(Refusal::Unsupported)
+    }
+}
+
+/// how a sketch becomes material
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum How {
+    /// pulled straight along the normal of the sketch (with a draft angle when asked)
+    Pull,
+    /// turned a full turn around the V axis of the sketch
+    Turn,
+    /// a circle on a face: everything outside the cone through it is cut away
+    Chamfer,
+}
+
 pub struct Shape {
     pub outlines: Vec<Outline>,
     pub height: f64,
     pub frame: Frame,
     /// false: adds material (the first shape makes the body); true: cuts into it
     pub cut: bool,
+    pub how: How,
+    /// Pull: the draft angle of the walls; Chamfer: the angle between cone and face
+    pub angle: f64,
+}
+
+// the body of a turned shape has its Z along the axis of the turn (the V of the sketch)
+fn base_frame(s: &Shape) -> Frame {
+    let f = s.frame;
+    match s.how {
+        How::Turn => Frame { o: f.o, u: f.u, v: [-f.n[0], -f.n[1], -f.n[2]], n: f.v },
+        _ => f,
+    }
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -148,6 +217,27 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
     if s.outlines.is_empty() {
         return Err(String::from("nothing to extrude: draw a closed outline first"));
     }
+    match s.how {
+        How::Turn => {
+            let [Outline::Path(p)] = &s.outlines[..] else {
+                return Err(String::from("revolve needs one closed outline of lines (no circles yet)"));
+            };
+            let (left, right) = (p.iter().any(|q| q[0] < -1e-9), p.iter().any(|q| q[0] > 1e-9));
+            if left && right {
+                return Err(String::from("revolve: the outline must lie on one side of the vertical line through the sketch origin; that line is the axis"));
+            }
+            let profile: Vec<[f64; 2]> = p.iter().map(|q| [q[0].abs(), q[1]]).collect();
+            return cone::revolve(&profile).map_err(why);
+        }
+        How::Chamfer => return Err(String::from("the round chamfer needs a circle sketched on a flat face of the part")),
+        How::Pull if s.angle != 0.0 => {
+            let [one] = &s.outlines[..] else {
+                return Err(String::from("a draft angle with inner outlines is not there yet: one outline only"));
+            };
+            return cone::tapered(&convert(one), s.height, s.angle).map_err(why);
+        }
+        How::Pull => {}
+    }
     let mut order: Vec<usize> = (0..s.outlines.len()).collect();
     order.sort_by(|a, b| area(&s.outlines[*b]).total_cmp(&area(&s.outlines[*a])));
     let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&s.outlines[i])).collect();
@@ -159,21 +249,33 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
 /// quality: the chord error as a part of the body size, and its smallest value in mm
 pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2]) -> Result<Part, String> {
     let first = shapes.first().ok_or("nothing to build")?;
-    let frame = &first.frame;
+    let frame = &base_frame(first);
     let mut body = base_body(first)?;
     for s in &shapes[1..] {
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
         }
         if dot(s.frame.n, frame.n).abs() < 1.0 - 1e-9 {
-            return Err(String::from("for now material can be added or cut only on faces parallel to the first sketch of the part"));
+            return Err(String::from(match first.how {
+                How::Turn => "on a turned part material can be added or cut only on its flat end faces for now",
+                _ => "for now material can be added or cut only on faces parallel to the first sketch of the part",
+            }));
+        }
+        if s.how == How::Turn {
+            return Err(String::from("revolve makes the first body of a part for now"));
         }
         for o in &s.outlines {
             let (outline, on) = into_base(o, &s.frame, frame);
             let face = body.face_at(on).ok_or("the outline does not lie on a flat face of this part")?;
-            match s.cut {
-                true => body.pocket(face, &outline, s.height),
-                false => body.boss(face, &outline, s.height),
+            match (s.how, s.cut) {
+                (How::Chamfer, _) => match &outline {
+                    kernel::Outline::Circle { center, radius } => cone::round_chamfer(&mut body, face, *center, radius * 2.0, s.angle),
+                    _ => return Err(String::from("the round chamfer is made from a circle on the face")),
+                },
+                (_, true) if s.angle == 0.0 => body.pocket(face, &outline, s.height),
+                (_, false) if s.angle == 0.0 => body.boss(face, &outline, s.height),
+                (_, true) => cone::pocket_tapered(&mut body, face, &outline, s.height, s.angle),
+                (_, false) => cone::boss_tapered(&mut body, face, &outline, s.height, s.angle),
             }
             .map_err(why)?;
         }
@@ -227,6 +329,59 @@ impl Part {
         let up = [0.0, 0.0, 1.0];
         let u = if n[2].abs() > 0.9 { unit([1.0 - n[0] * n[0], -n[0] * n[1], -n[0] * n[2]]) } else { unit(cross2(up, n)) };
         Some(Frame { o: [sum[0] / count, sum[1] / count, sum[2] / count], u, v: cross2(n, u), n })
+    }
+
+    /// the middle of the flat face of this triangle (center of its area) and the radius of
+    /// the largest circle around it that stays inside the outer edge of the face
+    pub fn face_round(&self, triangle: usize) -> Option<([f64; 3], f64)> {
+        self.face_plane(triangle)?;
+        let face = self.face_of[triangle];
+        let key = |p: [f64; 3]| [0, 1, 2].map(|i| (p[i] * 1e6).round() as i64);
+        let (mut mid, mut area) = ([0.0; 3], 0.0);
+        let mut sides: std::collections::HashMap<([i64; 3], [i64; 3]), ([f64; 3], [f64; 3], u32)> = Default::default();
+        for (t, _) in self.triangles.iter().zip(&self.face_of).filter(|(_, f)| **f == face) {
+            let p = t.map(|i| self.points[i as usize]);
+            let n = cross(p[0], p[1], p[2]);
+            let a = dot(n, n).sqrt() / 2.0;
+            (0..3).for_each(|i| mid[i] += a * (p[0][i] + p[1][i] + p[2][i]) / 3.0);
+            area += a;
+            for k in 0..3 {
+                let (a, b) = (p[k], p[(k + 1) % 3]);
+                let (ka, kb) = (key(a), key(b));
+                sides.entry(if ka < kb { (ka, kb) } else { (kb, ka) }).or_insert((a, b, 0)).2 += 1;
+            }
+        }
+        if area <= 0.0 {
+            return None;
+        }
+        let mid = mid.map(|v| v / area);
+        // the sides used once are the edge of the face; chains of them are its loops
+        let edge: Vec<([f64; 3], [f64; 3])> = sides.values().filter(|s| s.2 == 1).map(|s| (s.0, s.1)).collect();
+        let far = |p: [f64; 3]| (0..3).map(|i| (p[i] - mid[i]).powi(2)).sum::<f64>().sqrt();
+        let mut group: Vec<usize> = (0..edge.len()).collect();
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for i in 0..edge.len() {
+                for j in 0..i {
+                    let touch = [edge[i].0, edge[i].1].iter().any(|p| key(*p) == key(edge[j].0) || key(*p) == key(edge[j].1));
+                    if touch && group[i] != group[j] {
+                        let (lo, hi) = (group[i].min(group[j]), group[i].max(group[j]));
+                        group.iter_mut().filter(|g| **g == hi).for_each(|g| *g = lo);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        let outer = (0..edge.len()).max_by(|a, b| far(edge[*a].0).total_cmp(&far(edge[*b].0))).map(|i| group[i])?;
+        let reach = |(a, b): ([f64; 3], [f64; 3])| {
+            let d = [0, 1, 2].map(|i| b[i] - a[i]);
+            let m = [0, 1, 2].map(|i| mid[i] - a[i]);
+            let k = (dot(m, d) / dot(d, d).max(1e-30)).clamp(0.0, 1.0);
+            far([0, 1, 2].map(|i| a[i] + d[i] * k))
+        };
+        let r = (0..edge.len()).filter(|i| group[*i] == outer).map(|i| reach(edge[i])).fold(f64::MAX, f64::min);
+        Some((mid, r))
     }
 
     /// an edge as (length, middle point, diameter when it is a full circle); the middle of

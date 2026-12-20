@@ -1,6 +1,6 @@
 [package]
 name = "cadaster"
-version = "0.0.7"
+version = "0.0.8"
 edition = "2021"
 description = "CADaster: a light CAD. step 2: sketches drawn with the mouse, sizes, extrude, STEP"
 license = "MIT OR Apache-2.0"
@@ -19,3 +19,7 @@ strip = true
 lto = true
 codegen-units = 1
 panic = "abort"
+
+[features]
+# revolve, draft angles and the round chamfer: needs block 3 of the kernel
+cones = []

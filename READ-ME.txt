@@ -1,0 +1,75 @@
+CADaster 0.0.8   (source: https://github.com/darkfrei/CADaster)
+
+Start: double click cadaster.exe. No installation.
+open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.8
+  The program starts empty (no cube).
+  Delete: right click a part, assembly or plane, "Delete"; or select it and
+          press the Delete key.
+  Undo (Z) takes back the last command of the whole project: a new part, a
+          delete, an extrude, a line of a sketch.
+  Tree:   under every part its sketches are listed. The active part and the
+          sketch that is open are bold. Double click a sketch row (or the part
+          row) to edit it; the same is the first line of the right click menu:
+          "Edit sketch 1 (extrude 40 new)".
+  Moving: in a sketch, with Select (V), drag a line (its whole outline goes
+          with it) or a circle. With snap on the way is rounded to the grid.
+  Log:    cadaster-log.txt next to the program: every click, key, menu line
+          and command with the answer of the program. The log of the run
+          before is kept as cadaster-log-old.txt.
+  Not in this build yet: cones (angle in extrude, revolve, round chamfer).
+
+Mouse
+  left click           select: the part and the face under the mouse
+  right click          menu of the thing under the mouse (face, tree row)
+  double click a face  new sketch on that face; its extrude adds material
+  right button drag    turn the view      (in 3D the left button drag turns too)
+  middle button drag   move the view
+  wheel                zoom at the mouse
+  arrow keys           turn the view by 5 degrees
+Moving the mouse lights up the part, the face and the edge under it; for an
+edge its length (or the diameter of a circle) is written next to the mouse.
+Holding the mouse on a ribbon button shows what it does and its key.
+
+Active and selected are two things:
+  active    the part that is edited: orange mark in the tree, "active" after
+            its name, full color in the picture (other parts are darker)
+  selected  the last thing clicked: frame in the tree, white edges in the picture
+
+Menu of a flat face (right click):
+  Add material here (sketch)     sketch on the face, extrude joins the part
+  Cut material here (sketch)     sketch on the face, extrude cuts into the part
+  New part on this face (sketch) a part of its own that starts on the face
+  New plane on this face         only the plane, in the tree; new parts use it
+Limits for now: adding and cutting work on faces parallel to the first sketch
+of the part; the new outline must lie inside the face, not touching its edges.
+
+Extrude (E): a panel opens at the top right and an arrow stands on the sketch.
+  drag the arrow       the height follows the mouse (rounded to 0.5 mm)
+  - and +, or typing   exact height
+  New body / Add / Cut what the extrude does
+  Enter accepts, Esc cancels. The body is shown while you pull.
+
+Measure (M, or hold Ctrl+Shift): click an edge (its middle is taken, for a
+circle its center), then a face: the distance square to that face.
+
+Sketch: Rectangle (R) two clicks; Circle (C) center, then rim; Polygon (Y)
+center, then a corner (type the size across flats, Enter); Line (L) click
+points, close on the first point or with Enter. Select (V): click a line or a
+circle, type its size, Enter.
+Helper lines: Parallel (K), Square (J), At angle (U): click a line, then the
+point the helper line goes through. Grid (G), Snap (B), Ctrl holds snap off.
+
+Tree (left): click selects, double click activates, right click opens the
+menu (activate, new part here, rename, hide, save STEP); drag a row onto an
+assembly or onto "Project". Names: latin only.
+
+Command files: cadaster.exe --open file.txt runs the commands of a text file
+(one per line) and then shows the window. See examples\m20-bolt-set.txt.
+
+Settings: cadaster-settings.txt appears next to cadaster.exe at the first
+start. Every key, mouse button, color, size and speed is in it. Change it in
+a text editor and start the program again. Delete it to get the defaults.
+
+Save STEP writes <name>.step and <name>.txt next to cadaster.exe.

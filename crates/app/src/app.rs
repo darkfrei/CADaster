@@ -1,8 +1,8 @@
 // what the person does: the mouse and the keys become text commands for the project
 // (project.rs, doc.rs). paint.rs turns the state into a picture. no window here, so a
 // script can do the same: `click x y`, `key l`, `shot file.ppm`
-use crate::doc::{short, Doc, Op};
-use crate::model::Frame;
+use crate::doc::{short, Doc, Make, Op};
+use crate::model::{Frame, How};
 use crate::project::{Kind, Project};
 use crate::settings::Settings;
 use crate::soft;
@@ -14,7 +14,7 @@ pub enum Mode {
     Model,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Tool {
     Select,
     Line,
@@ -50,6 +50,8 @@ pub(crate) enum Drag {
 pub(crate) struct Pull {
     pub h: f64,
     pub op: Op,
+    pub how: How,
+    pub angle: f64,
     /// the arrow is being dragged
     pub drag: bool,
 }
@@ -110,6 +112,11 @@ pub struct App {
     /// the selected node (clicked in the tree or in the picture); not the same as the
     /// active part, which is the one that is being edited
     pub(crate) picked: Option<usize>,
+    /// a line or circle of the sketch is being dragged: what, and where the drag began
+    pub(crate) carry: Option<(Sel, [f64; 2])>,
+    /// the file the log goes to; None: no log
+    pub log: Option<std::path::PathBuf>,
+    started: std::time::Instant,
     /// the selected face: the node of its part and one of its triangles
     pub(crate) face: Option<(usize, usize)>,
     pub size: (usize, usize),
@@ -153,6 +160,9 @@ impl App {
             menu: None,
             naming: None,
             picked: None,
+            carry: None,
+            log: None,
+            started: std::time::Instant::now(),
             face: None,
             size: (set.n("window.width") as usize, set.n("window.height") as usize),
             painter: String::from("processor"),
@@ -163,8 +173,6 @@ impl App {
         a.view.span = a.set.n("view.span_mm");
         a.view.shift = [a.tree_w() / 2.0, a.bar_h() / 2.0];
         a.corner();
-        a.run("rect -20 -20 20 20");
-        a.run(&format!("extrude {}", short(a.project.height)));
         if let Some(p) = a.set.problem.clone() {
             a.note = format!("! {p}");
         }
@@ -209,7 +217,25 @@ impl App {
     }
 
     /// one command for the project; the answer goes to the note line
+    /// one line into cadaster-log.txt (when the program writes a log): what was done, in
+    /// which mode, and what the program answered
+    pub fn record(&mut self, what: &str) {
+        use std::io::Write;
+        let Some(path) = &self.log else { return };
+        let mode = if self.mode == Mode::Sketch { "sketch" } else { "3d" };
+        let line = format!("{:8.2}s  {what}   [{mode}, {:?}, active: {}]  {}\n", self.started.elapsed().as_secs_f64(), self.tool, self.doc().name, self.note);
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = f.write_all(line.as_bytes());
+        }
+    }
+
     pub fn run(&mut self, cmd: &str) -> bool {
+        let ok = self.run_quiet(cmd);
+        self.record(&format!("  command: {cmd}"));
+        ok
+    }
+
+    fn run_quiet(&mut self, cmd: &str) -> bool {
         let had = self.doc().part.is_some();
         let part = self.project.part;
         match self.project.run(cmd) {
@@ -429,6 +455,12 @@ impl App {
             self.pull_drag(dx, dy);
             return true;
         }
+        if self.carry.is_some() {
+            if let Some(d) = self.carried() {
+                self.note = format!("moving by {} {} mm; release to drop", short(d[0]), short(d[1]));
+            }
+            return true;
+        }
         match self.drag {
             Drag::Turn if self.far => {
                 let k = self.set.n("mouse.rotate_degrees_per_pixel").to_radians();
@@ -545,6 +577,18 @@ impl App {
             }
             return;
         }
+        if let Some((sel, _)) = self.carry {
+            let by = self.carried().filter(|d| self.far && (d[0] != 0.0 || d[1] != 0.0));
+            self.carry = None;
+            if let Some(d) = by {
+                match sel {
+                    Sel::Line(i) => self.run(&format!("moveline {i} {} {}", d[0], d[1])),
+                    Sel::Circle(i) => self.run(&format!("movecircle {i} {} {}", d[0], d[1])),
+                    Sel::None => false,
+                };
+            }
+            return;
+        }
         let Some((sx, sy)) = click.filter(|_| self.mode == Mode::Model) else { return };
         if self.tool == Tool::Measure || (self.ctrl && self.shift) {
             match self.measure_from {
@@ -563,7 +607,16 @@ impl App {
     pub fn double(&mut self, sx: f64, sy: f64) {
         if sx < self.tree_w() && sy >= self.bar_h() {
             if let Some(Some(node)) = self.tree_row(sy) {
-                self.menu_do(On::Node(node), "Activate (edit this)");
+                // a part: its open sketch is edited; anything else: as its first menu line
+                let sketch = self.tree_at(sy).and_then(|r| r.2).map(|k| k + 1);
+                match self.project.nodes[node].kind {
+                    Kind::Part(_) => self.edit_sketch(node, sketch),
+                    _ => {
+                        if let Some(first) = self.menu_items(On::Node(node)).first().cloned() {
+                            self.menu_do(On::Node(node), &first);
+                        }
+                    }
+                }
             }
             return;
         }
@@ -591,7 +644,38 @@ impl App {
         }
     }
 
-    /// None: not on a row; Some(None): the row "Project"; Some(Some(node))
+    /// how far the dragged line or circle has been carried, in mm of the sketch; with snap
+    /// on the way is rounded to the grid step
+    pub(crate) fn carried(&self) -> Option<[f64; 2]> {
+        let (_, from) = self.carry?;
+        let to = self.on_sketch(self.mouse.0, self.mouse.1)?;
+        let round = if !self.snapping || self.hold { self.set.n("sketch.free_round_mm").max(1e-6) } else { self.step() };
+        Some([0, 1].map(|i| ((to[i] - from[i]) / round).round() * round))
+    }
+
+    /// the rows of the tree under "Project": (depth, node, None) for a node and
+    /// (depth, node, Some(k)) for sketch k of a part, which follow their part
+    pub(crate) fn rows(&self) -> Vec<(usize, usize, Option<usize>)> {
+        let mut out = vec![];
+        for (depth, i) in self.project.rows() {
+            out.push((depth, i, None));
+            if let Kind::Part(d) = &self.project.nodes[i].kind {
+                (0..d.sketches().0.len()).for_each(|k| out.push((depth + 1, i, Some(k))));
+            }
+        }
+        out
+    }
+
+    fn tree_at(&self, sy: f64) -> Option<(usize, usize, Option<usize>)> {
+        let row = ((sy - self.bar_h() - 8.0) / self.row_h()).floor();
+        if row < 1.0 {
+            return None;
+        }
+        self.rows().get(row as usize - 1).copied()
+    }
+
+    /// None: not on a row; Some(None): the row "Project"; Some(Some(node)); the row of a
+    /// sketch gives its part
     pub(crate) fn tree_row(&self, sy: f64) -> Option<Option<usize>> {
         let row = ((sy - self.bar_h() - 8.0) / self.row_h()).floor();
         if row < 0.0 {
@@ -600,18 +684,25 @@ impl App {
         if row == 0.0 {
             return Some(None);
         }
-        self.project.rows().get(row as usize - 1).map(|r| Some(r.1))
+        self.tree_at(sy).map(|r| Some(r.1))
     }
 
-    pub(crate) fn menu_items(&self, on: On) -> Vec<&'static str> {
+    pub(crate) fn menu_items(&self, on: On) -> Vec<String> {
+        let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+        // the sketches of a part come first: "Edit sketch 2 (extrude 60 add)"
+        let sketches = |node: usize| match &self.project.nodes[node].kind {
+            Kind::Part(d) => d.sketches().0.iter().enumerate().map(|(i, s)| format!("Edit sketch {} ({s})", i + 1)).collect(),
+            _ => vec![],
+        };
         let node = match on {
-            On::Root => return vec!["New part", "New assembly"],
+            On::Root => return own(&["New part", "New assembly"]),
             On::Face(node, tri) => {
-                let mut v = vec![];
+                let mut v = sketches(node);
                 if self.face_frame(node, tri).is_some() {
-                    v.extend(["Add material here (sketch)", "Cut material here (sketch)", "New part on this face (sketch)", "New plane on this face"]);
+                    v.extend(own(&["Add material here (sketch)", "Cut material here (sketch)", "Round chamfer on this face (cone)", "New part on this face (sketch)", "New plane on this face"]));
+                    v.retain(|s| crate::model::CONES || !s.starts_with("Round chamfer"));
                 }
-                v.extend(["Activate this part", "Hide this part", "Save STEP of this part"]);
+                v.extend(own(&["Activate this part", "Hide this part", "Save STEP of this part", "Delete this part"]));
                 return v;
             }
             On::Node(node) => node,
@@ -619,10 +710,30 @@ impl App {
         let n = &self.project.nodes[node];
         let eye = if n.shown { "Hide" } else { "Show" };
         match n.kind {
-            Kind::Part(_) => vec!["Activate (edit this)", "Rename", eye, "Save STEP"],
-            Kind::Assembly => vec!["New part here", "New assembly here", "Rename", eye, "Save STEP"],
-            Kind::Plane(_) => vec!["New part on this plane", "Rename", eye],
+            Kind::Part(_) => {
+                let mut v = sketches(node);
+                v.extend(own(&["Activate (make it the active part)", "Rename", eye, "Save STEP", "Delete"]));
+                v
+            }
+            Kind::Assembly => own(&["New part here", "New assembly here", "Rename", eye, "Save STEP", "Delete (with all in it)"]),
+            Kind::Plane(_) => own(&["New part on this plane", "Rename", eye, "Delete"]),
         }
+    }
+
+    // opens a sketch of a part for editing (number from 1; None: the one that was open)
+    fn edit_sketch(&mut self, node: usize, number: Option<usize>) {
+        if self.pull.is_some() {
+            self.pull_end(false);
+        }
+        if !self.run(&format!("pick {node}")) || number.is_some_and(|n| !self.run(&format!("edit {n}"))) {
+            return;
+        }
+        self.forget();
+        self.picked = Some(node);
+        self.mode = Mode::Sketch;
+        self.tool(Tool::Select);
+        let (list, at) = self.doc().sketches();
+        self.note = format!("sketch {} of {} ({}) is open: click a line or circle and type its size, or draw; Extrude makes the body again", at + 1, self.doc().name, list[at]);
     }
 
     fn menu_do(&mut self, on: On, what: &str) {
@@ -631,8 +742,14 @@ impl App {
             On::Node(n) | On::Face(n, _) => Some(n),
         };
         let pick = node.map_or(String::from("pick root"), |n| format!("pick {n}"));
+        self.record(&format!("  menu: {what}"));
+        if let (Some(rest), Some(n)) = (what.strip_prefix("Edit sketch "), node) {
+            let number = rest.split_whitespace().next().and_then(|s| s.parse().ok());
+            self.edit_sketch(n, number);
+            return;
+        }
         match (what, node) {
-            ("Activate (edit this)" | "Activate this part", Some(_)) => {
+            ("Activate (make it the active part)" | "Activate this part", Some(_)) => {
                 self.run(&pick);
                 self.sel = Sel::None;
                 self.pending.clear();
@@ -643,10 +760,12 @@ impl App {
             }
             ("Add material here (sketch)", _) => self.step_on_face(Op::Add),
             ("Cut material here (sketch)", _) => self.step_on_face(Op::Cut),
+            ("Round chamfer on this face (cone)", _) => self.chamfer_on_face(),
             ("New part on this face (sketch)", _) => self.sketch_on_face(),
             ("New plane on this face", _) => {
                 self.plane_on_face();
             }
+            ("Delete" | "Delete (with all in it)" | "Delete this part", Some(n)) => self.delete(n),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {
                 self.run(&format!("hide {n}"));
@@ -659,45 +778,96 @@ impl App {
         }
     }
 
-    /// where the pull arrow starts and where it points (in space)
+    // forgets everything that points at rows of the tree (their numbers have changed)
+    fn forget(&mut self) {
+        (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
+        (self.measure_from, self.measured) = (None, None);
+        self.pending.clear();
+    }
+
+    fn delete(&mut self, node: usize) {
+        if self.pull.is_some() {
+            self.pull_end(false);
+        }
+        if self.run(&format!("delete {node}")) {
+            self.forget();
+        }
+    }
+
+    /// where the pull arrow starts and where it points (in space); only a straight pull
+    /// has an arrow
     pub(crate) fn pull_arrow(&self) -> Option<([f64; 3], [f64; 3])> {
-        let p = self.pull?;
+        let p = self.pull.filter(|p| p.how == How::Pull)?;
         let (f, m) = (self.doc().frame(), self.doc().sketch_middle());
         let k = if p.op == Op::Cut { -1.0 } else { 1.0 };
         Some((f.at(m[0], m[1], 0.0), [f.n[0] * k, f.n[1] * k, f.n[2] * k]))
     }
 
+    pub(crate) const PULL_PANEL: (f64, f64) = (252.0, 186.0);
+
     /// the buttons of the extrude panel: x, y, width, height, what it is
     pub(crate) fn pull_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        if !crate::model::CONES {
+            return vec![
+                (x + 96.0, y + 30.0, 26.0, 22.0, "minus"), (x + 214.0, y + 30.0, 26.0, 22.0, "plus"),
+                (x + 10.0, y + 88.0, 84.0, 22.0, "new"), (x + 98.0, y + 88.0, 70.0, 22.0, "add"), (x + 172.0, y + 88.0, 68.0, 22.0, "cut"),
+                (x + 10.0, y + 150.0, 112.0, 24.0, "ok"), (x + 128.0, y + 150.0, 112.0, 24.0, "cancel"),
+            ];
+        }
         vec![
             (x + 96.0, y + 30.0, 26.0, 22.0, "minus"), (x + 214.0, y + 30.0, 26.0, 22.0, "plus"),
-            (x + 10.0, y + 60.0, 84.0, 22.0, "new"), (x + 98.0, y + 60.0, 70.0, 22.0, "add"), (x + 172.0, y + 60.0, 68.0, 22.0, "cut"),
-            (x + 10.0, y + 92.0, 112.0, 24.0, "ok"), (x + 128.0, y + 92.0, 112.0, 24.0, "cancel"),
+            (x + 96.0, y + 58.0, 26.0, 22.0, "aminus"), (x + 214.0, y + 58.0, 26.0, 22.0, "aplus"),
+            (x + 10.0, y + 88.0, 84.0, 22.0, "new"), (x + 98.0, y + 88.0, 70.0, 22.0, "add"), (x + 172.0, y + 88.0, 68.0, 22.0, "cut"),
+            (x + 10.0, y + 116.0, 78.0, 22.0, "pull"), (x + 92.0, y + 116.0, 70.0, 22.0, "turn"), (x + 166.0, y + 116.0, 74.0, 22.0, "cone"),
+            (x + 10.0, y + 150.0, 112.0, 24.0, "ok"), (x + 128.0, y + 150.0, 112.0, 24.0, "cancel"),
         ]
     }
 
-    fn pull_open(&mut self) {
-        let (h, op) = (self.doc().height(), self.doc().op());
-        self.pull = Some(Pull { h, op, drag: false });
-        if !self.pull_set(h, op) {
+    fn pull_open(&mut self, how: Option<How>) {
+        let d = self.doc();
+        let how = how.unwrap_or(match (d.how(), d.steps() == 1) {
+            (How::Turn, false) | (How::Chamfer, true) => How::Pull,
+            (h, _) => h,
+        });
+        let angle = match how {
+            How::Chamfer if d.how() != How::Chamfer => self.set.n("model.chamfer_angle_deg"),
+            How::Pull if d.how() != How::Pull => 0.0,
+            How::Turn => 0.0,
+            _ => d.angle(),
+        };
+        let want = Pull { h: d.height(), op: d.op(), how, angle, drag: false };
+        self.pull = Some(want);
+        if !self.pull_try(want) {
             self.pull = None;
             return;
         }
         self.mode = Mode::Model;
         self.tool(Tool::Select);
-        self.note = String::from("drag the arrow, type a height, or use the panel; Enter accepts, Esc cancels");
+        self.note = String::from(match how {
+            How::Pull => "drag the arrow, type a height, or use the panel; Enter accepts, Esc cancels",
+            How::Turn => "the outline is turned around the vertical line through the sketch origin; Enter accepts, Esc cancels",
+            How::Chamfer => "everything outside the cone through the circle is cut away; type the angle; Enter accepts, Esc cancels",
+        });
     }
 
-    // tries a height and a kind; false: the body cannot be built so (the note says why)
-    fn pull_set(&mut self, h: f64, op: Op) -> bool {
-        let h = h.max(0.01);
-        match self.project.doc_mut().preview(h, op) {
+    // tries a way to make the sketch; false: the body cannot be built so (the note says why)
+    fn pull_try(&mut self, mut want: Pull) -> bool {
+        want.h = want.h.max(0.01);
+        if self.doc().steps() == 1 {
+            want.op = Op::New;
+        }
+        if want.how == How::Chamfer {
+            want.op = Op::Cut;
+        }
+        match self.project.doc_mut().preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle }) {
             Ok(()) => {
-                let op = if self.doc().steps() == 1 { Op::New } else { op };
-                if let Some(p) = &mut self.pull {
-                    (p.h, p.op) = (h, op);
-                }
+                let drag = self.pull.is_some_and(|p| p.drag);
+                self.pull = Some(Pull { drag, ..want });
+                self.note = match self.doc().part.as_ref() {
+                    Some(p) => format!("body: volume {:.3} mm3, {} faces", p.volume, p.faces),
+                    None => String::new(),
+                };
                 true
             }
             Err(e) => {
@@ -707,15 +877,25 @@ impl App {
         }
     }
 
+    fn pull_set(&mut self, h: f64, op: Op) -> bool {
+        let Some(p) = self.pull else { return false };
+        self.pull_try(Pull { h, op, ..p })
+    }
+
     fn pull_end(&mut self, accept: bool) {
         let Some(p) = self.pull.take() else { return };
         match accept {
             true => {
-                self.run(&format!("extrude {} {}", p.h, p.op.word()));
+                self.run(&match p.how {
+                    How::Pull if p.angle == 0.0 => format!("extrude {} {}", p.h, p.op.word()),
+                    How::Pull => format!("extrude {} {} angle {}", p.h, p.op.word(), p.angle),
+                    How::Turn => String::from("revolve"),
+                    How::Chamfer => format!("chamfer {}", p.angle),
+                });
             }
             false => {
                 self.project.doc_mut().cancel_preview();
-                self.note = String::from("extrude cancelled");
+                self.note = String::from("cancelled");
             }
         }
     }
@@ -723,19 +903,29 @@ impl App {
     // a click on the extrude panel or on the tip of its arrow; true: it was used
     fn pull_press(&mut self, sx: f64, sy: f64) -> bool {
         let Some(p) = self.pull else { return false };
-        let step = self.set.n("model.height_step_mm");
+        let (step, turn) = (self.set.n("model.height_step_mm"), self.set.n("model.angle_step_deg"));
         if let Some(b) = self.pull_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) {
+            let cone = self.set.n("model.chamfer_angle_deg");
             match b.4 {
                 "minus" => self.pull_set(p.h - step, p.op),
                 "plus" => self.pull_set(p.h + step, p.op),
+                "aminus" => self.pull_try(Pull { angle: p.angle - turn, ..p }),
+                "aplus" => self.pull_try(Pull { angle: p.angle + turn, ..p }),
                 "new" => self.pull_set(p.h, Op::New),
-                "add" => self.pull_set(p.h, Op::Add),
+                "add" => self.pull_try(Pull { op: Op::Add, how: if p.how == How::Chamfer { How::Pull } else { p.how }, angle: if p.how == How::Chamfer { 0.0 } else { p.angle }, ..p }),
                 "cut" => self.pull_set(p.h, Op::Cut),
+                "pull" => self.pull_try(Pull { how: How::Pull, angle: if p.how == How::Pull { p.angle } else { 0.0 }, ..p }),
+                "turn" => self.pull_try(Pull { how: How::Turn, angle: 0.0, ..p }),
+                "cone" => self.pull_try(Pull { how: How::Chamfer, angle: if p.how == How::Chamfer { p.angle } else { cone }, ..p }),
                 what => {
                     self.pull_end(what == "ok");
                     true
                 }
             };
+            return true;
+        }
+        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        if sx >= x && sx < x + Self::PULL_PANEL.0 && sy >= y && sy < y + Self::PULL_PANEL.1 {
             return true;
         }
         let Some((base, dir)) = self.pull_arrow() else { return false };
@@ -767,6 +957,26 @@ impl App {
         self.pull_set(if round > 0.0 { (want / round).round() * round } else { want }, p.op);
     }
 
+    // the round chamfer of the selected flat face: a cut sketch with a circle around the
+    // middle of the face, then the panel with the cone angle
+    fn chamfer_on_face(&mut self) {
+        let Some((node, tri)) = self.face else { return };
+        let Some((f, (mid, r))) = self.face_frame(node, tri).zip(self.part_of(node).and_then(|p| p.face_round(tri))) else {
+            self.note = String::from("! click a flat face of a body first");
+            return;
+        };
+        let d = [0, 1, 2].map(|i| mid[i] - f.o[i]);
+        let at = |a: [f64; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
+        let dia = ((r * 2.0 * self.set.n("model.chamfer_circle_part") / 0.5).round() * 0.5).max(0.5);
+        self.step_on_face(Op::Cut);
+        if self.mode == Mode::Sketch && self.run(&format!("circle {} {} {}", at(f.u), at(f.v), dia / 2.0)) {
+            self.pull_open(Some(How::Chamfer));
+            if self.pull.is_none() {
+                self.note = format!("{}; select the circle and type another diameter, then Extrude, Chamfer", self.note);
+            }
+        }
+    }
+
     // a sketch on the selected flat face that adds material to its part or cuts into it
     fn step_on_face(&mut self, op: Op) {
         let Some((node, f)) = self.face.and_then(|(node, tri)| self.face_frame(node, tri).map(|f| (node, f))) else {
@@ -793,8 +1003,8 @@ impl App {
         if let Some((on, mx, my)) = self.menu.take() {
             let n = ((sy - my) / self.row_h()).floor();
             if button == "left" && sx >= mx && sx < mx + self.set.n("layout.menu_width") && n >= 0.0 {
-                if let Some(what) = self.menu_items(on).get(n as usize) {
-                    self.menu_do(on, what);
+                if let Some(what) = self.menu_items(on).get(n as usize).cloned() {
+                    self.menu_do(on, &what);
                 }
             }
             self.click = None;
@@ -849,6 +1059,10 @@ impl App {
         if self.tool == Tool::Select {
             self.sel = self.pick_sketch(sx, sy);
             self.typed.clear();
+            self.carry = match (self.sel, self.on_sketch(sx, sy)) {
+                (Sel::None, _) | (_, None) => None,
+                (s, Some(p)) => Some((s, p)),
+            };
             return;
         }
         let helper = matches!(self.tool, Tool::Parallel | Tool::Square | Tool::Angle);
@@ -997,7 +1211,10 @@ impl App {
                 }
                 '\n' => {
                     let typed = std::mem::take(&mut self.typed).parse::<f64>().ok();
-                    if typed.is_none_or(|h| self.pull_set(h, p.op)) {
+                    if typed.is_none_or(|v| match p.how {
+                        How::Chamfer => self.pull_try(Pull { angle: v, ..p }),
+                        _ => self.pull_set(v, p.op),
+                    }) {
                         self.pull_end(true);
                     }
                 }
@@ -1053,7 +1270,8 @@ impl App {
                     _ => Tool::Select,
                 });
             }
-            'e' => self.pull_open(),
+            'e' => self.pull_open(None),
+            'd' if crate::model::CONES => self.pull_open(Some(How::Turn)),
             'n' => {
                 self.run("clear");
                 self.mode = Mode::Sketch;
@@ -1072,7 +1290,14 @@ impl App {
             'o' => self.sketch_on_face(),
             'z' => {
                 self.run("undo");
-                self.sel = Sel::None;
+                self.forget();
+            }
+            '\x7f' => {
+                if let Some(n) = self.picked {
+                    self.delete(n);
+                } else {
+                    self.note = String::from("! click a part, an assembly or a plane first, then Delete");
+                }
             }
             's' => self.save(self.picked.unwrap_or(self.project.part)),
             'f' => {

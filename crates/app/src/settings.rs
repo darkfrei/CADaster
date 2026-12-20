@@ -43,6 +43,9 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.thin_line_pixels", "1.5", "width of edges, axes, grid and preview lines"),
     ("model.default_height_mm", "40", ""),
     ("model.height_step_mm", "1", "the + and - of the extrude panel change the height by this"),
+    ("model.angle_step_deg", "5", "the + and - of the extrude panel change the angle by this"),
+    ("model.chamfer_angle_deg", "30", "the angle between cone and face a round chamfer starts with (30 for bolts and nuts)"),
+    ("model.chamfer_circle_part", "0.93", "the circle of a round chamfer made from the face menu: this part of the largest circle that fits the face"),
     ("model.drag_round_mm", "1", "a height dragged with the arrow is rounded to this (not while the no-snap key is held)"),
     ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),
     ("model.chord_min_mm", "0.005", ""),
@@ -106,8 +109,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.toggle_grid", "G", ""),
     ("keys.toggle_snap", "B", ""),
     ("keys.extrude", "E", ""),
+    ("keys.revolve", "T", ""),
     ("keys.sketch_or_3d", "Tab", ""),
-    ("keys.undo", "Z", ""),
+    ("keys.undo", "Z", "takes back the last command of the whole project (new part, delete, extrude, a sketch line ...)"),
+    ("keys.delete", "Delete", "deletes the selected part, assembly or plane"),
     ("keys.clear_sketch", "N", ""),
     ("keys.save_step", "S", ""),
     ("keys.new_part", "P", ""),
@@ -120,7 +125,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("sketch_or_3d", '\t'), ("undo", 'z'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("delete", '\x7f'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'),
 ];
 

@@ -1,3 +1,5 @@
+<p align="center"><img src="art/logo.svg" width="260" alt="CADaster"></p>
+
 # CADaster
 
 A light CAD for Windows, early days. One small program, its own geometry kernel, its own

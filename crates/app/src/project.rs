@@ -2,6 +2,7 @@
 // and planes; parts and planes may also lie at the root. commands of its own:
 //   part [name] | assembly [name] | pick <row> | pick root
 //   plane ox oy oz ux uy uz vx vy vz nx ny nz [name]   (a new plane; new parts are sketched on it)
+//   delete <row> (with all that lies in it) | undo (takes back the last command of the project)
 //   rename <row> <name> | move <row> <assembly row | root> | hide <row> | show <row>
 // every other command goes to the part that is being worked on (doc.rs)
 use crate::doc::Doc;
@@ -32,13 +33,15 @@ pub struct Project {
     /// for new parts: the height and the quality of round faces
     pub height: f64,
     pub quality: [f64; 2],
+    /// every command that worked, in order: undo runs all but the last again
+    log: Vec<String>,
 }
 
 impl Project {
     pub fn new() -> Project {
         let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true };
         let part = Node { name: String::from("Part 1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part 1", WORLD, "Plane XY"))), shown: true };
-        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005] }
+        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], log: vec![] }
     }
 
     pub fn doc(&self) -> &Doc {
@@ -91,6 +94,82 @@ impl Project {
     }
 
     pub fn run(&mut self, cmd: &str) -> Result<String, String> {
+        if cmd.trim() == "undo" {
+            // choosing a row is not a change: it goes together with the change before it
+            let mut log = std::mem::take(&mut self.log);
+            let mut gone = None;
+            while let Some(c) = log.pop() {
+                if !c.starts_with("pick ") {
+                    gone = Some(c);
+                    break;
+                }
+            }
+            let Some(gone) = gone else { return Err(String::from("nothing to undo")) };
+            let mut fresh = Project::new();
+            (fresh.height, fresh.quality) = (self.height, self.quality);
+            for c in &log {
+                fresh.apply(c)?;
+            }
+            fresh.log = log;
+            *self = fresh;
+            return Ok(format!("undone: {}", gone.split_whitespace().next().unwrap_or("")));
+        }
+        let said = self.apply(cmd)?;
+        self.log.push(cmd.trim().to_string());
+        Ok(said)
+    }
+
+    // takes a node and all that lies in it out of the tree; the numbers of later rows change
+    fn delete(&mut self, i: usize) -> Result<String, String> {
+        let mut gone = vec![false; self.nodes.len()];
+        gone[i] = true;
+        for _ in 0..self.nodes.len() {
+            for c in 0..self.nodes.len() {
+                gone[c] |= self.nodes[c].parent.is_some_and(|p| gone[p]);
+            }
+        }
+        let planes_left = (0..self.nodes.len()).filter(|&c| !gone[c] && matches!(self.nodes[c].kind, Kind::Plane(_))).count();
+        if planes_left == 0 {
+            return Err(String::from("the last plane stays: new parts need a plane to be sketched on"));
+        }
+        let name = self.nodes[i].name.clone();
+        // the new number of every row that stays
+        let mut to = vec![usize::MAX; self.nodes.len()];
+        let mut next = 0;
+        for c in 0..self.nodes.len() {
+            if !gone[c] {
+                to[c] = next;
+                next += 1;
+            }
+        }
+        let old = std::mem::take(&mut self.nodes);
+        let (part, plane) = (self.part, self.plane);
+        for (c, mut n) in old.into_iter().enumerate() {
+            if !gone[c] {
+                n.parent = n.parent.map(|p| to[p]);
+                self.nodes.push(n);
+            }
+        }
+        self.home = self.home.filter(|h| !gone[*h]).map(|h| to[h]);
+        self.plane = match gone[plane] {
+            false => to[plane],
+            true => self.nodes.iter().position(|n| matches!(n.kind, Kind::Plane(_))).unwrap_or(0),
+        };
+        self.part = match gone[part] {
+            false => to[part],
+            true => match self.nodes.iter().rposition(|n| matches!(n.kind, Kind::Part(_))) {
+                Some(p) => p,
+                None => {
+                    // a project always has a part to work on
+                    self.apply("part")?;
+                    self.part
+                }
+            },
+        };
+        Ok(format!("{name} deleted"))
+    }
+
+    fn apply(&mut self, cmd: &str) -> Result<String, String> {
         let w: Vec<&str> = cmd.split_whitespace().collect();
         let given = w.get(1..).filter(|r| !r.is_empty()).map(|r| r.join(" "));
         let place = match self.home {
@@ -163,6 +242,10 @@ impl Project {
                 }
                 self.nodes[i].name = name.clone();
                 Ok(format!("renamed to {name}"))
+            }
+            Some("delete") => {
+                let i = self.row(&w, 1)?;
+                self.delete(i)
             }
             Some("hide") | Some("show") => {
                 let i = self.row(&w, 1)?;

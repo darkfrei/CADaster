@@ -9,7 +9,7 @@
 //   extrude <mm> [new|add|cut] | clear | undo
 //   sketch add|cut ox oy oz ux uy uz vx vy vz nx ny nz   (a new sketch on that plane)
 // the sketch commands go to the last step. a command that fails changes nothing
-use crate::model::{self, Frame, Outline, Part, Shape};
+use crate::model::{self, Frame, How, Outline, Part, Shape};
 use cadaster_sketch::{Rule, Sketch, Status};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -33,6 +33,16 @@ impl Op {
     }
 }
 
+/// what the last sketch is made into
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Make {
+    pub h: f64,
+    pub op: Op,
+    pub how: How,
+    /// Pull: draft angle of the walls; Chamfer: angle between the cone and the face
+    pub angle: f64,
+}
+
 #[derive(Clone)]
 enum Closed {
     Path(Vec<usize>),
@@ -47,6 +57,8 @@ struct Step {
     op: Op,
     /// None: not pulled yet
     height: Option<f64>,
+    how: How,
+    angle: f64,
     sk: Sketch,
     lines: Vec<[usize; 2]>,
     /// center point and radius number
@@ -69,9 +81,11 @@ pub struct Doc {
     pub default_height: f64,
     pub part: Option<Part>,
     steps: Vec<Step>,
+    /// the sketch that is open: commands change this one
+    at: usize,
     history: Vec<String>,
     /// the height and kind the last step had before a preview changed them
-    before_preview: Option<(Option<f64>, Op)>,
+    before_preview: Option<(Option<f64>, Op, How, f64)>,
 }
 
 fn nums(w: &[&str]) -> Result<Vec<f64>, String> {
@@ -88,7 +102,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, plane: plane.to_string(), op, height: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
+        Step { frame, plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -180,6 +194,34 @@ impl Step {
                 self.aux.push(([v[0], v[1]], [v[2] / l, v[3] / l]));
                 format!("helper line {}", self.aux.len() - 1)
             }
+            "moveline" | "movecircle" => {
+                need(3)?;
+                let i = v[0] as usize;
+                let line = name == "moveline";
+                if v[0] < 0.0 || v[0].fract() != 0.0 || i >= if line { self.lines.len() } else { self.circles.len() } {
+                    return Err(format!("there is no such {}", if line { "line" } else { "circle" }));
+                }
+                // a line takes its whole outline with it: the shape stays, the place changes
+                let mut points = vec![];
+                match line {
+                    true => {
+                        points = self.lines[i].to_vec();
+                        for c in &self.closed {
+                            if let Closed::Path(ids) = c {
+                                if ids.contains(&self.lines[i][0]) {
+                                    points = ids.clone();
+                                }
+                            }
+                        }
+                    }
+                    false => points.push(self.circles[i].0),
+                }
+                for p in points {
+                    let (x, y) = self.sk.at(p);
+                    self.sk.move_to(p, x + v[1], y + v[2]);
+                }
+                format!("moved by {} {} mm", short(v[1]), short(v[2]))
+            }
             "len" | "dia" => {
                 need(2)?;
                 let i = v[0] as usize;
@@ -215,16 +257,27 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], history: vec![], before_preview: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], before_preview: None }
     }
 
     fn step(&self) -> &Step {
-        &self.steps[self.steps.len() - 1]
+        &self.steps[self.at]
     }
 
     fn step_mut(&mut self) -> &mut Step {
-        let n = self.steps.len() - 1;
-        &mut self.steps[n]
+        &mut self.steps[self.at]
+    }
+
+    /// the sketches of the part in order, each as a short line; and which one is open
+    pub fn sketches(&self) -> (Vec<String>, usize) {
+        let line = |s: &Step| match (s.how, s.height) {
+            (_, None) => String::from("not made into a body yet"),
+            (How::Turn, _) => String::from("revolve"),
+            (How::Chamfer, _) => format!("round chamfer {} deg", short(s.angle)),
+            (How::Pull, Some(h)) if s.angle == 0.0 => format!("extrude {} {}", short(h), s.op.word()),
+            (How::Pull, Some(h)) => format!("extrude {} {} angle {}", short(h), s.op.word(), short(s.angle)),
+        };
+        (self.steps.iter().map(line).collect(), self.at)
     }
 
     /// the plane of the sketch that is being worked on, and its name
@@ -241,7 +294,18 @@ impl Doc {
     }
 
     pub fn height(&self) -> f64 {
-        self.step().height.unwrap_or(self.default_height)
+        match (self.step().how, self.step().height) {
+            (How::Pull, Some(h)) => h,
+            _ => self.default_height,
+        }
+    }
+
+    pub fn how(&self) -> How {
+        self.step().how
+    }
+
+    pub fn angle(&self) -> f64 {
+        self.step().angle
     }
 
 
@@ -323,7 +387,7 @@ impl Doc {
 
     // the body from all steps that are pulled
     fn rebuild(&mut self) -> Result<(), String> {
-        let shapes: Vec<Shape> = self.steps.iter().filter_map(|s| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: s.frame, cut: s.op == Op::Cut })).collect();
+        let shapes: Vec<Shape> = self.steps.iter().filter_map(|s| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: s.frame, cut: s.op == Op::Cut, how: s.how, angle: s.angle })).collect();
         self.part = match shapes.is_empty() {
             true => None,
             false => Some(model::build(&shapes, &self.name, self.quality)?),
@@ -338,20 +402,26 @@ impl Doc {
         }
     }
 
-    /// shows what the last step would give with this height and kind, without writing it
-    /// down; end it with the command extrude or with cancel_preview
-    pub fn preview(&mut self, height: f64, op: Op) -> Result<(), String> {
-        let was = (self.step().height, self.step().op);
+    /// shows what the last step would give made this way, without writing it down; end it
+    /// with a command (extrude, revolve, chamfer) or with cancel_preview
+    pub fn preview(&mut self, m: Make) -> Result<(), String> {
+        let first = self.at == 0;
+        match (m.how, first) {
+            (How::Turn, false) => return Err(String::from("revolve makes the first body of a part for now")),
+            (How::Chamfer, true) => return Err(String::from("the round chamfer needs a circle sketched on a flat face of the part")),
+            _ => {}
+        }
+        let s = self.step();
+        let was = (s.height, s.op, s.how, s.angle);
         if self.before_preview.is_none() {
             self.before_preview = Some(was);
         }
-        let first = self.steps.len() == 1;
         let s = self.step_mut();
-        (s.height, s.op) = (Some(height), if first { Op::New } else { op });
+        (s.height, s.op, s.how, s.angle) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle);
         let made = self.rebuild();
         if made.is_err() {
             let s = self.step_mut();
-            (s.height, s.op) = was;
+            (s.height, s.op, s.how, s.angle) = was;
             let _ = self.rebuild();
         }
         made
@@ -360,7 +430,7 @@ impl Doc {
     pub fn cancel_preview(&mut self) {
         if let Some(was) = self.before_preview.take() {
             let s = self.step_mut();
-            (s.height, s.op) = was;
+            (s.height, s.op, s.how, s.angle) = was;
             let _ = self.rebuild();
         }
     }
@@ -401,16 +471,50 @@ impl Doc {
         match name {
             "extrude" => {
                 let h = nums(&args[..args.len().min(1)])?;
-                let op = args.get(1).map(|s| Op::read(s).ok_or(format!("extrude: new, add or cut, not {s}"))).transpose()?;
-                let first = self.steps.len() == 1;
+                let (mut op, mut angle, mut i) = (None, 0.0, 1);
+                while i < args.len() {
+                    if args[i] == "angle" {
+                        angle = *nums(&args[(i + 1).min(args.len())..(i + 2).min(args.len())])?.first().ok_or("angle needs degrees")?;
+                        i += 2;
+                    } else {
+                        op = Some(Op::read(args[i]).ok_or(format!("extrude: new, add, cut or angle <degrees>, not {}", args[i]))?);
+                        i += 1;
+                    }
+                }
+                let first = self.at == 0;
                 let s = self.step_mut();
                 s.height = Some(*h.first().ok_or("extrude needs a height")?);
                 s.op = if first { Op::New } else { op.unwrap_or(s.op) };
+                (s.how, s.angle) = (How::Pull, angle);
                 if first && op.is_some_and(|o| o != Op::New) {
                     return Err(String::from("the first sketch of a part makes its body: add and cut need a sketch on a face of it"));
                 }
                 self.rebuild()?;
                 Ok(self.about())
+            }
+            "revolve" => {
+                if self.at != 0 {
+                    return Err(String::from("revolve makes the first body of a part for now"));
+                }
+                let s = self.step_mut();
+                (s.height, s.op, s.how, s.angle) = (Some(0.0), Op::New, How::Turn, 0.0);
+                self.rebuild()?;
+                Ok(self.about())
+            }
+            "chamfer" => {
+                let a = nums(&args[..args.len().min(1)])?.first().copied().unwrap_or(30.0);
+                if self.at == 0 {
+                    return Err(String::from("the round chamfer needs a circle sketched on a flat face of the part"));
+                }
+                let s = self.step_mut();
+                (s.height, s.op, s.how, s.angle) = (Some(0.0), Op::Cut, How::Chamfer, a);
+                self.rebuild()?;
+                Ok(self.about())
+            }
+            "edit" => {
+                let n = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|n| *n >= 1 && *n <= self.steps.len()).ok_or(format!("edit needs the number of a sketch, 1 to {}", self.steps.len()))?;
+                self.at = n - 1;
+                Ok(format!("sketch {n} is open: change it, the body follows"))
             }
             "clear" => {
                 let old = self.step().clone();
@@ -429,6 +533,7 @@ impl Doc {
                 }
                 let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
                 self.steps.push(Step::new(frame, "a face", op));
+                self.at = self.steps.len() - 1;
                 Ok(format!("new sketch on a face: it will {} material", if op == Op::Add { "add" } else { "cut" }))
             }
             _ => {

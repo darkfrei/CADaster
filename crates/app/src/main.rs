@@ -103,7 +103,9 @@ impl ApplicationHandler for Win {
             return;
         }
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
-        let attrs = Window::default_attributes().with_title("CADaster 0.0.7").with_inner_size(LogicalSize::new(w0, h0));
+        // the sign of the program (art/make_logo.py draws it)
+        let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.8").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -135,11 +137,20 @@ impl ApplicationHandler for Win {
                         let again = name == "left" && self.last_click.is_some_and(|(t, px, py)| now.duration_since(t).as_millis() as f64 <= self.app.set.n("mouse.double_click_ms") && (px - x).hypot(py - y) <= self.app.set.n("mouse.click_pixels"));
                         self.last_click = if name == "left" && !again { Some((now, x, y)) } else { None };
                         match again {
-                            true => self.app.double(x, y),
-                            false => self.app.press(x, y, name),
+                            true => {
+                                self.app.double(x, y);
+                                self.app.record(&format!("double click {x:.0} {y:.0}"));
+                            }
+                            false => {
+                                self.app.press(x, y, name);
+                                self.app.record(&format!("press {name} {x:.0} {y:.0}"));
+                            }
                         }
                     }
-                    ElementState::Released => self.app.release(name),
+                    ElementState::Released => {
+                        self.app.release(name);
+                        self.app.record(&format!("release {name}"));
+                    }
                 }
                 self.redraw();
             }
@@ -191,6 +202,7 @@ impl ApplicationHandler for Win {
                     let c = fixed_key(code).or_else(|| self.app.set.action(&key_name(code)));
                     if let Some(c) = c.filter(|c| !event.repeat || *c == '\x08') {
                         self.app.key(c);
+                        self.app.record(&format!("key {}", key_name(code)));
                         self.redraw();
                     }
                 }
@@ -213,6 +225,11 @@ fn main() {
         }
         return;
     }
+    // the log of this run; the one of the run before is kept as cadaster-log-old.txt
+    let log = dir.join("cadaster-log.txt");
+    let _ = std::fs::rename(&log, dir.join("cadaster-log-old.txt"));
+    app.log = Some(log);
+    app.record(&format!("CADaster {} started, drawn by: {}", env!("CARGO_PKG_VERSION"), app.painter));
     // --open file: the commands of a text file are run, then the window shows the result
     if a.len() > 2 && a[1] == "--open" {
         match std::fs::read_to_string(&a[2]).or_else(|_| std::fs::read_to_string(dir.join(&a[2]))) {

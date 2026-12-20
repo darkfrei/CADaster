@@ -37,8 +37,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.polygon_sides", "6", "the Polygon tool draws this many sides"),
     ("sketch.circle_step_mm", "0.5", "the radius of a drawn circle is rounded to this"),
     ("sketch.circle_segments", "96", "a circle is drawn with this many straight pieces"),
-    ("sketch.plane_margin", "1.2", "the plane is this much larger than the sketch, rounded up to sketch.plane_round_mm"),
-    ("sketch.plane_round_mm", "50", ""),
+    ("sketch.plane_below_zero_mm", "10", "an empty sketch plane is shown from this far below 0 ..."),
+    ("sketch.plane_above_zero_mm", "100", "... to this far above 0, along both of its directions"),
+    ("sketch.plane_margin_mm", "10", "with geometry the plane is this much wider than the geometry on every side ..."),
+    ("sketch.plane_margin_part", "0.01", "... but at least this part of the size of the geometry in that direction"),
     ("sketch.line_pixels", "3", "width of sketch lines"),
     ("sketch.thin_line_pixels", "1.5", "width of edges, axes, grid and preview lines"),
     ("model.default_height_mm", "40", ""),
@@ -95,6 +97,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.hover_edge", "#ffe066", ""),
     ("colors.measure", "#ff66cc", ""),
     ("colors.section", "#ffd24a", "the lines where the plane of the sketch cuts a body"),
+    ("colors.thread", "#5f8f86", "a threaded surface: the tagged length of a cylinder or hole and its lead-in chamfer"),
+    ("colors.thread_line", "#12201e", "the thin line that shows the pitch of a thread tag"),
     ("colors.axis_x", "#ff5555", ""),
     ("colors.axis_y", "#55dd55", ""),
     ("colors.axis_z", "#6699ff", ""),
@@ -104,6 +108,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.part_4", "#c8a2dc", ""),
     ("colors.part_5", "#dc9a9a", ""),
     ("colors.part_6", "#98d2d2", ""),
+    ("mcp.port", "47800", "the window listens here (this computer only) for language models that come through cadaster --mcp; 0 = off"),
     ("keys.select", "V", "a key by its place on the keyboard: a letter, F1..F12, Tab, Space, Home, End, Delete, Insert"),
     ("keys.line", "L", ""),
     ("keys.rectangle", "R", ""),
@@ -253,6 +258,8 @@ impl Settings {
                     true => {
                         self.values.insert(full, text);
                     }
+                    // settings of earlier versions that are gone: dropped without a word
+                    false if matches!(full.as_str(), "sketch.plane_margin" | "sketch.plane_round_mm") => {}
                     false => self.problem = Some(format!("{name}: {full} is not a setting of this program")),
                 }
             }

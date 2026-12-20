@@ -236,7 +236,7 @@ impl Project {
     }
 
     // the tree as text, a line per row
-    fn list(&self) -> String {
+    pub fn list(&self) -> String {
         let mut out = vec![];
         for (depth, i) in self.rows() {
             let n = &self.nodes[i];
@@ -311,7 +311,10 @@ impl Project {
         let said = self.apply(cmd);
         self.settle();
         let said = said?;
-        self.log.push(cmd.trim().to_string());
+        // asking for the list changes nothing: it is not written down
+        if cmd.trim() != "list" {
+            self.log.push(cmd.trim().to_string());
+        }
         Ok(said)
     }
 

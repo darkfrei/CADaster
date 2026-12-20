@@ -11,6 +11,7 @@ mod gpu;
 mod icons;
 mod library;
 mod luaml;
+mod mcp;
 mod model;
 mod paint;
 mod project;
@@ -38,6 +39,8 @@ struct Win {
     window: Option<Arc<Window>>,
     gpu: Option<gpu::Gpu>,
     soft: Option<Soft>,
+    /// tool calls of language models that came in over the local port (mcp.rs)
+    asked: Option<std::sync::mpsc::Receiver<mcp::Asked>>,
 }
 
 // a key by its place on the keyboard, so the russian or german layout changes nothing.
@@ -81,7 +84,7 @@ impl Win {
         if size.width == 0 || size.height == 0 {
             return;
         }
-        self.app.size = (size.width as usize, size.height as usize);
+        self.app.sized(size.width as usize, size.height as usize);
         let canvas = self.app.frame();
         if let Some(g) = &mut self.gpu {
             if g.draw(&canvas) {
@@ -108,7 +111,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.18").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.19").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -119,6 +122,21 @@ impl ApplicationHandler for Win {
         }
         self.window = Some(w);
         self.redraw();
+    }
+
+    // woken by the listener of mcp.rs: a language model asks for something
+    fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
+        let Some(asked) = &self.asked else { return };
+        let mut any = false;
+        while let Ok((line, answer)) = asked.try_recv() {
+            let reply = mcp::answer(&mut self.app, &line);
+            self.app.record(&format!("mcp: {}", line.chars().take(160).collect::<String>()));
+            let _ = answer.send(reply);
+            any = true;
+        }
+        if any {
+            self.redraw();
+        }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
@@ -253,6 +271,18 @@ fn main() {
             app.note = format!("! {p}");
         }
     }
+    if a.len() > 1 && a[1] == "--mcp" {
+        // speaks MCP on stdin and stdout; an open window does the work when there is one,
+        // else this process works on project.cadaster itself
+        let home = dir.join("project.cadaster");
+        if let Ok(text) = std::fs::read_to_string(&home) {
+            let _ = app.load(&text);
+        }
+        app.home = Some(home);
+        let port = app.set.n("mcp.port") as u16;
+        mcp::serve(&mut app, port);
+        return;
+    }
     if a.len() > 2 && a[1] == "--run" {
         if let Err(e) = app.script(&a[2]) {
             eprintln!("{e}");
@@ -296,8 +326,20 @@ fn main() {
             Err(e) => app.note = format!("! {}: {e}", a[2]),
         }
     }
-    let mut win = Win { app, last_click: None, window: None, gpu: None, soft: None };
+    let port = app.set.n("mcp.port") as u16;
+    let mut win = Win { app, last_click: None, window: None, gpu: None, soft: None, asked: None };
     if let Ok(el) = EventLoop::new() {
+        // language models reach this window through the local port (see mcp.rs)
+        if port > 0 {
+            let (to_window, asked) = std::sync::mpsc::channel();
+            let proxy = el.create_proxy();
+            match mcp::listen(port, to_window, move || {
+                let _ = proxy.send_event(());
+            }) {
+                Ok(()) => win.asked = Some(asked),
+                Err(e) => win.app.record(&e),
+            }
+        }
         let _ = el.run_app(&mut win);
     }
 }

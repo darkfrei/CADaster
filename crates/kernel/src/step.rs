@@ -2,6 +2,8 @@
 
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
+use crate::screw::{arc_nurbs, chain_knots, helix_ctrl, DEG};
+use std::collections::HashMap;
 use std::fmt::Write;
 
 // shortest text that reads back to the same f64, always with a dot
@@ -26,6 +28,19 @@ struct Writer {
     dir_x: usize,
     dir_z: usize,
     dir_mz: usize,
+    // control points already written, by the bits of their coordinates: curves and surfaces
+    // that share a control point share the entity
+    pts: HashMap<[u64; 3], usize>,
+    // number of polynomial pieces of every helix and screw surface of the body
+    pieces: usize,
+}
+
+fn ints(v: &[usize]) -> String {
+    v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")
+}
+
+fn reals(v: &[f64]) -> String {
+    v.iter().map(|&x| real(x)).collect::<Vec<_>>().join(",")
 }
 
 impl Writer {
@@ -37,6 +52,24 @@ impl Writer {
 
     fn point(&mut self, p: Vec3) -> usize {
         self.add(&format!("CARTESIAN_POINT('',{})", triple(p)))
+    }
+
+    // a control point that may be shared
+    fn cpoint(&mut self, p: Vec3) -> usize {
+        let key = [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()];
+        if let Some(&id) = self.pts.get(&key) {
+            return id;
+        }
+        let id = self.point(p);
+        self.pts.insert(key, id);
+        id
+    }
+
+    // the helix of `p0` as a row of shared control points
+    fn helix_row(&mut self, p0: Vec3, angle: f64, rise: f64) -> String {
+        let n = self.pieces;
+        let ids: Vec<usize> = helix_ctrl(p0, angle, rise, n).iter().map(|&p| self.cpoint(p)).collect();
+        format!("({})", ids.iter().map(|i| format!("#{}", i)).collect::<Vec<_>>().join(","))
     }
 
     fn direction(&mut self, d: Vec3) -> usize {
@@ -76,7 +109,15 @@ fn perpendicular(n: Vec3) -> Vec3 {
 impl Body {
     /// the body as a STEP file text with one solid named `name`
     pub fn step(&self, name: &str) -> String {
-        let mut w = Writer { text: String::with_capacity(64 * 1024), count: 0, dir_x: 0, dir_z: 0, dir_mz: 0 };
+        let mut w = Writer {
+            text: String::with_capacity(64 * 1024),
+            count: 0,
+            dir_x: 0,
+            dir_z: 0,
+            dir_mz: 0,
+            pts: HashMap::new(),
+            pieces: self.spline_pieces(),
+        };
         let name: String = name.replace('\'', "");
         w.text.push_str(&header(&name));
         w.dir_x = w.add("DIRECTION('',(1.,0.,0.))");
@@ -124,6 +165,19 @@ impl Body {
                 let circle = w.add(&format!("CIRCLE('',#{},{})", pl, real(*radius)));
                 w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], circle))
             }
+            Edge::Helix { from, to, angle, rise } => {
+                // the same control points as the columns of the screw surfaces beside it
+                let row = w.helix_row(self.pos(*from), *angle, *rise);
+                let (knots, mult) = chain_knots(w.pieces, DEG);
+                let curve = w.add(&format!(
+                    "B_SPLINE_CURVE_WITH_KNOTS('',{},{},.UNSPECIFIED.,.F.,.F.,({}),({}),.UNSPECIFIED.)",
+                    DEG,
+                    row,
+                    ints(&mult),
+                    reals(&knots)
+                ));
+                w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], curve))
+            }
             Edge::Circle { center, axis, radius, vertex } => {
                 let c = w.point(*center);
                 let refdir = unit(sub3(self.pos(*vertex), *center));
@@ -153,7 +207,13 @@ impl Body {
         for l in &f.inner {
             bounds.push(self.step_loop(w, l, curves, false));
         }
+        let mut screw_sense = None;
         let surf = match &f.surface {
+            Surface::Screw { gen, angle, rise } => {
+                let (s, sense) = self.step_screw(w, f, gen, *angle, *rise);
+                screw_sense = Some(sense);
+                s
+            }
             Surface::Plane { origin, normal } => {
                 let o = w.point(*origin);
                 let pl = w.placement(o, *normal, perpendicular(*normal));
@@ -171,8 +231,64 @@ impl Body {
             }
         };
         let list: Vec<String> = bounds.iter().map(|b| format!("#{}", b)).collect();
-        let sense = if f.outward || matches!(f.surface, Surface::Plane { .. }) { ".T." } else { ".F." };
+        let same = screw_sense.unwrap_or(f.outward || matches!(f.surface, Surface::Plane { .. }));
+        let sense = if same { ".T." } else { ".F." };
         w.add(&format!("ADVANCED_FACE('',({}),#{},{})", list.join(","), surf, sense))
+    }
+}
+
+impl Body {
+    // the surface entity of a screw face and whether the body normal agrees with the
+    // surface normal. Round the axis it is an exact cylinder; else a B-spline surface that
+    // is ruled (a line) or rational quadratic (an arc) along the generator and quintic
+    // pieces along the screw, built from the control points of the helices of its corners.
+    fn step_screw(&self, w: &mut Writer, f: &Face, gen: &Generator, angle: f64, rise: f64) -> (usize, bool) {
+        let cylinder = match gen {
+            Generator::Line { from, to } if (from[0] - to[0]).abs() < 1e-12 && (from[1] - to[1]).abs() < 1e-12 && from[0].hypot(from[1]) > 1e-9 => {
+                Some((from[0].hypot(from[1]), to[2] < from[2]))
+            }
+            Generator::Arc { center, radius, sweep, .. } if center[0].hypot(center[1]) < 1e-12 => Some((*radius, *sweep > 0.0)),
+            _ => None,
+        };
+        if let Some((radius, radial_out)) = cylinder {
+            let o = w.point([0.0, 0.0, 0.0]);
+            let pl = w.placement(o, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+            let s = w.add(&format!("CYLINDRICAL_SURFACE('',#{},{})", pl, real(radius)));
+            return (s, radial_out == f.outward);
+        }
+        let (kv, mv) = chain_knots(w.pieces, DEG);
+        let surface = match gen {
+            Generator::Line { from, to } => {
+                let rows = [w.helix_row(*from, angle, rise), w.helix_row(*to, angle, rise)];
+                format!(
+                    "B_SPLINE_SURFACE_WITH_KNOTS('',1,{},({},{}),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),({}),(0.,1.),({}),.UNSPECIFIED.)",
+                    DEG,
+                    rows[0],
+                    rows[1],
+                    ints(&mv),
+                    reals(&kv)
+                )
+            }
+            Generator::Arc { center, z, radius, start, sweep } => {
+                let (pts, wts, ku, mu) = arc_nurbs(*center, *radius, *start, *sweep);
+                let rows: Vec<String> = pts.iter().map(|p| w.helix_row([p[0], p[1], *z], angle, rise)).collect();
+                let cols = DEG * w.pieces + 1;
+                let weights: Vec<String> = wts.iter().map(|&x| format!("({})", reals(&vec![x; cols]))).collect();
+                format!(
+                    "( BOUNDED_SURFACE() B_SPLINE_SURFACE(2,{},({}),.UNSPECIFIED.,.F.,.F.,.F.) \
+                     B_SPLINE_SURFACE_WITH_KNOTS(({}),({}),({}),({}),.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() \
+                     RATIONAL_B_SPLINE_SURFACE(({})) REPRESENTATION_ITEM('') SURFACE() )",
+                    DEG,
+                    rows.join(","),
+                    ints(&mu),
+                    ints(&mv),
+                    reals(&ku),
+                    reals(&kv),
+                    weights.join(",")
+                )
+            }
+        };
+        (w.add(&surface), f.outward)
     }
 }
 

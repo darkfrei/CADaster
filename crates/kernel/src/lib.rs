@@ -1,4 +1,4 @@
-//! cadaster-kernel blocks 1 and 2: prism bodies, through holes, boss and pocket
+//! cadaster-kernel: prism bodies, through holes, boss and pocket, revolve, taper, screw shapes
 #![forbid(unsafe_code)]
 
 mod arcs;
@@ -16,15 +16,18 @@ mod prism;
 mod region;
 mod refusal;
 mod revolve;
+mod screw;
+mod twist;
 mod taper;
 mod step;
 mod triangulate;
 mod validate;
 
 pub use mesh::Mesh;
-pub use model::{Body, Edge, EdgeId, Face, FaceId, Loop, Surface, Vec3, VertexId};
+pub use model::{Body, Edge, EdgeId, Face, FaceId, Generator, Loop, Surface, Vec3, VertexId};
 pub use outline::{Outline, Side};
 pub use prism::prism;
 pub use refusal::Refusal;
 pub use revolve::revolve;
 pub use taper::tapered;
+pub use twist::{helix, twisted};

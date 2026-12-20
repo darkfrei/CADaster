@@ -33,6 +33,10 @@ impl Body {
     // every refusal is decided before the first push
     fn feature(&mut self, face: FaceId, o: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
         let f = self.faces.get(face.0 as usize).ok_or(Refusal::NoSuchFace)?;
+        // a hole or boss on a screw body would cut the twisting walls somewhere in the middle
+        if self.has_screw() {
+            return Err(Refusal::Unsupported);
+        }
         if !len.is_finite() || !finite(o) || !draft_deg.is_finite() {
             return Err(Refusal::NotFinite);
         }
@@ -83,7 +87,7 @@ impl Body {
         let leaning = self.faces.iter().any(|f| match &f.surface {
             Surface::Plane { normal, .. } => normal[2].abs() > 1e-12 && (normal[2].abs() - 1.0).abs() > 1e-12,
             Surface::Cylinder { .. } => false,
-            Surface::Cone { .. } => true,
+            Surface::Cone { .. } | Surface::Screw { .. } => true,
         });
         if leaning || self.check_outline(face, wide).is_err() {
             return Err(Refusal::Unsupported);

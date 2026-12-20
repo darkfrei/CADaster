@@ -16,8 +16,12 @@ impl Body {
     /// `chord` is the largest distance between a circle and its polygon
     pub fn mesh(&self, chord: f64) -> Mesh {
         let mut m = Mesh { points: self.vertices.clone(), ..Mesh::default() };
+        // every helix of the body is cut into the same number of pieces, so that the grids of
+        // the screw faces fit together along their shared helices
+        let steps = self.helix_steps(chord);
+        let cuts = self.rim_cuts(chord, steps);
         for (k, e) in self.edges.iter().enumerate() {
-            let poly = self.sample_edge(EdgeId(k as u32), e, chord, &mut m.points);
+            let poly = self.sample_edge(EdgeId(k as u32), e, chord, (steps, cuts[k]), &mut m.points);
             m.edges.push(poly);
         }
         for (i, f) in self.faces.iter().enumerate() {
@@ -25,6 +29,7 @@ impl Body {
                 Surface::Plane { normal, .. } => self.mesh_plane(f, *normal, &m.edges, &m.points, &mut m.triangles),
                 Surface::Cylinder { .. } if self.cylinder_part(f).is_some() => self.mesh_cylinder_part(f, &m.edges, &m.points, &mut m.triangles),
                 Surface::Cylinder { axis, .. } => self.mesh_cylinder(f, *axis, &m.edges, &mut m.triangles),
+                Surface::Screw { .. } => self.mesh_screw(f, &m.edges, &mut m.points, &mut m.triangles),
                 Surface::Cone { origin, axis, radius, half_angle } => {
                     self.mesh_cone(f, (*origin, *axis, *radius, *half_angle), &m.edges, &mut m.points, &mut m.triangles)
                 }
@@ -34,9 +39,30 @@ impl Body {
         m
     }
 
-    fn sample_edge(&self, id: EdgeId, e: &Edge, chord: f64, points: &mut Vec<[f64; 3]>) -> Vec<u32> {
+    fn sample_edge(&self, id: EdgeId, e: &Edge, chord: f64, cut: (usize, usize), points: &mut Vec<[f64; 3]>) -> Vec<u32> {
+        let (steps, cuts) = cut;
         match e {
-            Edge::Line { from, to } => vec![from.0, to.0],
+            Edge::Helix { from, to, angle, rise } => {
+                let p0 = self.pos(*from);
+                let mut ids = vec![from.0];
+                for k in 1..steps {
+                    ids.push(points.len() as u32);
+                    points.push(crate::screw::helix_at(p0, *angle, *rise, k as f64 / steps as f64));
+                }
+                ids.push(to.0);
+                ids
+            }
+            Edge::Line { from, to } => {
+                // a rim of a screw face may be cut so that the twisted quads stay thin
+                let (a, b) = (self.pos(*from), self.pos(*to));
+                let mut ids = vec![from.0];
+                for k in 1..cuts {
+                    ids.push(points.len() as u32);
+                    points.push(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k as f64 / cuts as f64));
+                }
+                ids.push(to.0);
+                ids
+            }
             Edge::Hyperbola { from, to, center, axis, refdir, a, b } => {
                 let (t0, t1) = self.hyperbola_params(id);
                 let w = cross3(*axis, *refdir);
@@ -63,7 +89,7 @@ impl Body {
                 let sweep = self.arc_of(id).map_or(1.0, |a| a.dth);
                 let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
                 let step = 2.0 * (1.0 - chord / radius).clamp(-1.0, 1.0).acos();
-                let n = ((sweep / step).ceil() as usize).clamp(2, 200_000);
+                let n = ((((sweep / step) - 1e-9).ceil() as usize).max(cuts)).clamp(2, 200_000);
                 let u = sub3(self.pos(*from), *center);
                 let w = cross3(*axis, u);
                 let mut ids = vec![from.0];
@@ -76,7 +102,7 @@ impl Body {
                 ids
             }
             Edge::Circle { center, axis, radius, vertex } => {
-                let n = circle_segments(*radius, chord);
+                let n = circle_segments(*radius, chord).max(cuts);
                 let u = sub3(self.pos(*vertex), *center);
                 let w = cross3(*axis, u);
                 let mut ids = vec![vertex.0];

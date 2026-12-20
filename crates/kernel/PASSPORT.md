@@ -147,3 +147,105 @@ Choices between readings:
 - Mesh of a cylinder part assumes both arcs of a wall are sampled equally (same radius and
   sweep, so true unless the ends are off the circle by about 1e-7).
 - `face_at` and loop tests treat a hyperbola as its chord, as before.
+
+## Block 5: screw shapes (twisted extrusion, helical sweep)
+
+Public items added: `twisted(outer, holes, height, twist_deg)`, `helix(profile, pitch, turns)`,
+`Refusal::SelfOverlap`, `Edge::Helix { from, to, angle, rise }` (the point of `from` turns by
+`angle` and rises by `rise`, evenly, parameter s in [0, 1]; a start on the axis gives a vertical
+line), `Surface::Screw { gen, angle, rise }` with `Generator::{Line, Arc}` (`S(u, s) =
+rot(angle s) g(u) + (0, 0, rise s)`, normal S_u x S_s, `outward` always true), and
+`Body::spline_error()`. Nothing existing changed meaning (72 old tests unchanged).
+
+Construction. `twisted`: the vertical edges of the prism become helices, every line side a
+`Screw` face with a line generator, every arc side one with an arc generator, an off-axis
+`Circle` one face with a seam helix. A `Circle` centred on the axis stays a plain cylinder wall
+(same as `prism`, twist or not). `Bent` outlines work (lines, arcs, holes). A corner on the axis
+gets a helix of radius 0. `helix`: profile reversed to clockwise in (r, z) so the normals point
+out; one `Screw` face per side (a side of constant r is a cylinder in STEP, constant z a right
+helicoid, else oblique), start cap in the plane y = 0, end cap in the plane through the axis at
+the end angle; the body turns counter-clockwise, `pitch < 0` goes DOWN (rise = pitch turns), so
+the left-hand ridge has its centroid z below zero; handedness is the sign of the pitch.
+
+Measure. Volume by the divergence theorem: for a screw face the flux of p through it is
+`int_0^1 [h (c x d) - dz a |c|^2 + a (gz + h/2) (c . d)] du` (c plan point of the generator, d
+its derivative, a angle, h rise); the planes add the rest. It is integrated with 8-point
+Gauss-Legendre panels (30 degrees each), exact to rounding, and agrees with area x height
+(twisted) and area x 2 pi x centroid r x turns (helix) to 1e-12 in the tests. Area: the area
+element |S_u x S_s| does not depend on s, so area = int_0^1 sqrt((dy h - dz a cx)^2 + (dz a cy +
+dx h)^2 + a^2 (c.d)^2) du, same panels; checked against an independent midpoint rule to 1e-9
+(twisted square, off-axis circle). `check` works on the helix edges as before (euler 2).
+
+Mesh. Every helix of the body gets the same number of samples (set by the largest radius and
+the chord, never coarser than 15 degrees); a screw face is a grid between its four boundary
+polylines with interior points computed on the surface, so faces share their samples (closed
+and consistently oriented in all tests). A quad of a twisted ruled face is cut by a diagonal and
+is off the surface by about d w / 4 (d turn between rows, w width), so the line and arc rims of
+a screw face are cut into pieces of w <= 4 chord / d; those cuts are samples of the rim edges, so
+the flat caps get them too. Mesh volume of the twisted square: 11993.6 at chord 0.02 (0.05 %).
+
+STEP. Helix edges are B_SPLINE_CURVE_WITH_KNOTS of degree 5, a chain of Bezier pieces (knots of
+multiplicity 5, so C0 as a B-spline though the pieces match value, slope and curvature). The
+pieces are the quintic Hermite fit of (cos, sin) of the turning angle; per piece of angle phi
+the error is at most phi^6 / 46080 per unit radius, and the number of pieces is chosen for 1e-8
+at the largest radius of the body (about 35 per turn at r = 22). A screw surface with a line
+generator is B_SPLINE_SURFACE_WITH_KNOTS of degrees (1, 5): its two rows of control points are
+the control points of the helices of its two corners, so the surface is ruled exactly between
+the very curves written for the edges (the control points are shared CARTESIAN_POINTs: edge and
+surface boundary are identical, not just close). An arc generator gives a rational quadratic
+(exact arc, pieces of at most a quarter turn) times the same quintic chain; the bottom and top
+edges stay exact CIRCLE entities, which are exactly the s = 0 and s = 1 boundary curves. A side
+round the axis (arc about the axis, or a vertical line) is written as CYLINDRICAL_SURFACE.
+Error measured two ways: `Body::spline_error()` samples every piece of the rotation polynomial
+(64 places) against cos/sin and multiplies with the largest radius (the surface is linear in the
+rotation, so this bounds curves and surfaces): 8.7e-9 (square), 1.2e-9 (gear), 9.7e-9 (ridge,
+spring 1.0e-8); and independently with OpenCascade's own reading of the written file (evaluate
+the B-spline face at 201 x 201 points and test the exact screw equation): 9.2e-9 for the off-axis
+circle, equal to `spline_error()`. The limit 1e-6 is met with a factor 100.
+
+Refused: NotFinite; NotPositive (height, turns <= 0, pitch = 0, r <= 1e-7 in `helix`,
+|twist| > 3600 degrees); outline refusals as `prism`; `helix`: TooFewPoints, ZeroLengthSide,
+SelfCrossing; SelfOverlap: turns >= 1 and (max z - min z) >= |pitch| (the spec says turns > 1;
+at exactly 1 the end profile lies on the start profile when the profile is that high, so it is
+refused too); Unsupported: turns > 10000, and `boss`, `pocket`, `through_hole`, `round_chamfer`
+(and the tapered variants) on any body with a screw face or helix edge: a hole or boss that is
+inside both flat ends can still cut the twisting wall in the middle, so no correct answer is
+guaranteed. `face_at` works on the flat ends of a twisted body, gives None on a helix body.
+`twisted` never self-overlaps (z -> rotation by twist z / h is a bijection).
+
+Tests (cargo test --release): 87 pass, 0 fail (72 old + 15 in tests/screw.rs: twisted square,
+twist 0 = prism, twisted area, gear blank, circle on and off the axis, Bent outlines with holes
+and a corner on the axis, thread ridge, spring, left hand, other profiles, refusals, features
+refused, 50 random helical sweeps, 30 random twisted polygons).
+
+Judge (solids / faces / valid / volume / area), files in /tmp/b5 (written by the tests):
+- twisted_square:     1 6 True 11999.999993250 3305.543182590 (formula 12000, rel 5.6e-10)
+- gear_blank:         1 27 True 17270.524288904 5229.634060765 (kernel 17270.524289812, rel 5e-11)
+- thread_ridge:       1 6 True 509.391796119 1828.018252563 (formula 509.3918667, rel 1.4e-7)
+- thread_ridge_left:  1 6 True 509.391796119 1828.018252561 (same as right hand)
+- spring:             1 18 True 2856.511450595 3908.024179146 (formula 2856.5114524, rel 6e-10)
+- also valid: triangle_thread, short_arc, tall_part_turn, sector (arcs round the axis, cylinder
+  with helix edges), corner_on_axis, plate_holes, slot_off_axis, circle_off_axis.
+Not accurate in the judge: files with a rational surface (arc generator off the axis):
+circle_off_axis judge volume 3142.211 / area 1996.221 against kernel 3141.593 / 1996.414,
+slot_off_axis 1765.371 against 1765.487, plate_holes 38293.059 against 38293.363. The kernel
+values are the formula (area checked against an independent integral to 1e-9, 1839.334 side
+area); OpenCascade's own surface check shows the face is right to 9.2e-9, so the difference is
+its quadrature on rational faces (it moves with the number of knot spans without converging).
+The file is `valid True`; only the volume the judge computes is off (1e-4 to 2e-4).
+
+Bench (ms): twisted_gear_blank 0.0111, mesh_gear_blank (chord 0.02) 0.124, step_gear_blank
+0.87, helix_ridge_20_turns 0.0010, mesh_ridge_20_turns 0.54, step_ridge_20_turns 21.1 (3300
+control points per row, 4 rows and 4 edges), volume + area of the 20 turn ridge 0.0048.
+
+Choices between readings:
+- Screw faces keep one kind (`Surface::Screw`) also for arcs about the axis and for constant-r
+  bands; the STEP writer turns those into CYLINDRICAL_SURFACE. The spec says "cylinder bands
+  may stay"; `Surface::Cylinder` is not used for them in the model.
+- `pitch < 0` rises by pitch per turn with the counter-clockwise motion (goes down), as the
+  spec's "centroid z has the other sign" requires; not a clockwise motion that climbs.
+- SelfOverlap at turns >= 1 (not > 1), see above.
+- The volume of a helix body is the sum over faces; no stored formula value.
+- An Edge::Helix whose start is on the axis is kept (a straight degree-5 B-spline) instead of a
+  Line, so all vertical edges of a face are sampled alike.
+- `Mesh::edges` of a Line rim of a screw face may hold interior points (the cuts above).

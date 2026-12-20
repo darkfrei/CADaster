@@ -43,6 +43,12 @@ impl Body {
                 let apex = cone_apex(*origin, *axis, *radius, *half_angle);
                 dot3(apex, self.face_vector_area(f)) / 3.0
             }
+            // the flux of the position through the surface (the integral is smooth and
+            // taken with Gauss-Legendre panels, exact to rounding)
+            Surface::Screw { gen, angle, rise } => {
+                let sign = if f.outward { 1.0 } else { -1.0 };
+                sign * crate::screw::screw_flux(gen, *angle, *rise) / 3.0
+            }
         }
     }
 
@@ -57,6 +63,8 @@ impl Body {
             // the normal has the constant component -sin(half_angle) along the axis, so the
             // area is the axis component of the vector area over that
             Surface::Cone { axis, half_angle, .. } => dot3(self.face_vector_area(f), *axis).abs() / half_angle.sin(),
+            // the area element does not depend on the turn: one integral along the generator
+            Surface::Screw { gen, angle, rise } => crate::screw::screw_area(gen, *angle, *rise),
         }
     }
 
@@ -112,6 +120,7 @@ impl Body {
                 let c = cross3(sub3(*center, p0), sub3(q1, q0));
                 std::array::from_fn(|i| c[i] + radius * radius * sweep * axis[i])
             }
+            Edge::Helix { from, angle, rise, .. } => crate::screw::helix_cross(self.pos(*from), *angle, *rise, p0),
             Edge::Hyperbola { center, axis, refdir, a, b, .. } => {
                 let (t0, t1) = self.hyperbola_params(e);
                 let w = cross3(*axis, *refdir);

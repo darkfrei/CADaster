@@ -26,6 +26,11 @@ pub enum Edge {
     /// counter-clockwise about the unit `axis` (outlines use +z or -z, so -z is a clockwise
     /// arc seen from above); both ends lie on the circle of `center` and `radius`.
     Arc { from: VertexId, to: VertexId, center: Vec3, axis: Vec3, radius: f64 },
+    /// a helix around the Z axis from `from` to `to`: the point of `from` turns by `angle`
+    /// radians (positive: counter-clockwise seen from +Z, any size) around the axis while it
+    /// moves `rise` along +Z, evenly. At parameter s in [0, 1] the point is
+    /// `rot(angle s) (x0, y0) , z0 + rise s`. A start on the axis gives a vertical line.
+    Helix { from: VertexId, to: VertexId, angle: f64, rise: f64 },
 }
 
 /// surfaces. a plane normal points out of the body. a cylinder axis is a unit vector; which
@@ -39,6 +44,23 @@ pub enum Surface {
     /// radius grows along +axis. Its normal points away from the axis (and against +axis);
     /// `Face::outward` tells whether that is the body normal, as for the cylinder.
     Cone { origin: Vec3, axis: Vec3, radius: f64, half_angle: f64 },
+    /// the screw surface of a generator curve: at parameter s in [0, 1] the generator is
+    /// turned by `angle` s around the Z axis and moved by `rise` s along it:
+    /// `S(u, s) = rot(angle s) g(u) + (0, 0, rise s)`, u in [0, 1] along the generator. The
+    /// face normal is S_u x S_s; `Face::outward` is true when that is the body normal (the
+    /// kernel always builds them so). A straight generator gives a ruled surface (a helicoid
+    /// when it is horizontal), an arc about the axis or a vertical line a part of a cylinder.
+    Screw { gen: Generator, angle: f64, rise: f64 },
+}
+
+/// the curve that a `Surface::Screw` carries along
+#[derive(Clone, Debug, PartialEq)]
+pub enum Generator {
+    /// the straight piece from `from` (u = 0) to `to` (u = 1)
+    Line { from: Vec3, to: Vec3 },
+    /// an arc in the plane z = `z`: angle `start + sweep u` around `center` (`sweep` is
+    /// signed, |sweep| <= 2 pi; a full circle has |sweep| = 2 pi)
+    Arc { center: [f64; 2], z: f64, radius: f64, start: f64, sweep: f64 },
 }
 
 /// a loop is a list of (edge, reversed) in order; the face material is on the left when
@@ -91,7 +113,7 @@ impl Body {
         let (a, b) = match &self.edges[e.0 as usize] {
             Edge::Line { from, to } => (*from, *to),
             Edge::Circle { vertex, .. } => (*vertex, *vertex),
-            Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } => (*from, *to),
+            Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } | Edge::Helix { from, to, .. } => (*from, *to),
         };
         if reversed {
             (b, a)
@@ -120,9 +142,17 @@ impl Body {
         use crate::arcs::{Arc2, Prim};
         match &self.edges[e.0 as usize] {
             Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => Prim::Seg(self.xy(*from), self.xy(*to)),
+            // seen from above a helix runs round its circle; callers only use this for flat loops
+            Edge::Helix { from, .. } => Prim::Seg(self.xy(*from), self.xy(*from)),
             Edge::Circle { center, radius, .. } => Prim::Arc(Arc2::full([center[0], center[1]], *radius)),
             Edge::Arc { .. } => Prim::Arc(self.arc_of(e).unwrap_or_else(|| Arc2::full([0.0; 2], 1.0))),
         }
+    }
+
+    /// does the body have a screw surface or a helix edge (twisted and helical bodies)
+    pub(crate) fn has_screw(&self) -> bool {
+        self.faces.iter().any(|f| matches!(f.surface, Surface::Screw { .. }))
+            || self.edges.iter().any(|e| matches!(e, Edge::Helix { .. }))
     }
 
     /// two circles (z0 below, z1 above) joined by one cylinder face. `hole` tells the wall

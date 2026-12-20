@@ -18,6 +18,9 @@ impl Body {
     pub fn round_chamfer(&mut self, face: FaceId, center: [f64; 2], diameter: f64, angle_deg: f64) -> Result<FaceId, Refusal> {
         let fi = face.0 as usize;
         let f = self.faces.get(fi).ok_or(Refusal::NoSuchFace)?;
+        if self.has_screw() {
+            return Err(Refusal::Unsupported);
+        }
         if !(center[0].is_finite() && center[1].is_finite() && diameter.is_finite() && angle_deg.is_finite()) {
             return Err(Refusal::NotFinite);
         }
@@ -240,6 +243,7 @@ impl Body {
         for &(e, _) in l {
             let d = match &self.edges[e.0 as usize] {
                 Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => seg_point_dist(self.xy(*from), self.xy(*to), q),
+                Edge::Helix { from, .. } => dist(self.xy(*from), q),
                 Edge::Circle { center, radius, .. } => (dist([center[0], center[1]], q) - radius).abs(),
                 Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |a| a.point_dist(q)),
             };

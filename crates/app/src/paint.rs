@@ -130,20 +130,31 @@ impl App {
 
     // a square piece of a plane: its border and its name; grid: the lines inside too.
     // in the 3d mode the bodies hide what lies behind them
-    fn plane(&self, c: &mut Canvas, f: &Frame, half: f64, name: &str, grid: bool) {
+    // a piece of a plane: its border, the grid when asked, its name in the lower left corner
+    fn plane(&self, c: &mut Canvas, f: &Frame, b: [f64; 4], name: &str, grid: bool) {
         let (w, h) = self.size;
         let at = |x: f64, y: f64| self.view.at(&f.at(x, y, 0.0), w, h);
         let lift = if self.mode == Mode::Model { Some(0.0) } else { None };
-        let step = if !grid || !self.grid { half * 2.0 } else if self.mode == Mode::Model { 10.0 } else { (self.step() * 10.0).max(10.0) };
-        let mut x = -half;
-        while x <= half + 1e-9 {
-            let color = if x.abs() > half - 1e-9 { self.col("plane") } else { self.col("grid") };
-            c.line(at(x, -half), at(x, half), color, lift, false);
-            c.line(at(-half, x), at(half, x), color, lift, false);
-            x += step;
+        if grid && self.grid {
+            let step = if self.mode == Mode::Model { 10.0 } else { (self.step() * 10.0).max(10.0) };
+            // the lines of the grid go through the origin of the sketch
+            for (lo, hi, upright) in [(b[0], b[2], true), (b[1], b[3], false)] {
+                let mut x = (lo / step).ceil() * step;
+                while x <= hi + 1e-9 {
+                    match upright {
+                        true => c.line(at(x, b[1]), at(x, b[3]), self.col("grid"), lift, false),
+                        false => c.line(at(b[0], x), at(b[2], x), self.col("grid"), lift, false),
+                    }
+                    x += step;
+                }
+            }
         }
-        let q = at(-half, half);
-        c.text(q[0] as isize + 4, q[1] as isize - 18, &format!("{name} {0} x {0} mm", short(half * 2.0)), self.col("text_dim"));
+        let corners = [at(b[0], b[1]), at(b[2], b[1]), at(b[2], b[3]), at(b[0], b[3])];
+        for i in 0..4 {
+            c.line(corners[i], corners[(i + 1) % 4], self.col("plane"), lift, false);
+        }
+        let q = corners[0];
+        c.text(q[0] as isize + 4, q[1] as isize - 18, &if grid { format!("{name}  {} x {} mm", short(b[2] - b[0]), short(b[3] - b[1])) } else { name.to_string() }, self.col("text_dim"));
     }
 
     fn sketch(&self, c: &mut Canvas) {
@@ -237,7 +248,7 @@ impl App {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab { words } else { dim });
         }
-        let v = format!("CADaster 0.0.18 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.19 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -562,6 +573,10 @@ impl App {
                     c.letters(x as isize + 10, y as isize + 61, "Angle deg", dim);
                     c.letters(x as isize + 130, y as isize + 61, &short(p.angle), words);
                 }
+                if first {
+                    c.letters(x as isize + 10, y as isize + 121, "Twist deg", dim);
+                    c.letters(x as isize + 130, y as isize + 121, &short(p.screw[0]), words);
+                }
             }
             How::Chamfer => {
                 c.letters(x as isize + 10, y as isize + 33, "Angle deg", dim);
@@ -571,9 +586,13 @@ impl App {
                 c.letters(x as isize + 10, y as isize + 100, "the cone is cut away", dim);
             }
             _ => {
-                c.letters(x as isize + 10, y as isize + 36, "a full turn around the", dim);
-                c.letters(x as isize + 10, y as isize + 54, "vertical line through", dim);
-                c.letters(x as isize + 10, y as isize + 72, "the sketch origin", dim);
+                c.letters(x as isize + 10, y as isize + 33, "Pitch mm", dim);
+                c.letters(x as isize + 130, y as isize + 33, &short(p.screw[0]), words);
+                c.letters(x as isize + 10, y as isize + 61, "Turns", dim);
+                c.letters(x as isize + 130, y as isize + 61, &short(p.screw[1]), words);
+                c.letters(x as isize + 10, y as isize + 90, "around the vertical line", dim);
+                c.letters(x as isize + 10, y as isize + 108, "of the sketch origin;", dim);
+                c.letters(x as isize + 10, y as isize + 126, "turns 0: one full turn", dim);
             }
         }
         for (bx, by, bw, bh, what) in self.pull_boxes() {
@@ -581,7 +600,8 @@ impl App {
                 "minus" => ("-", false, false),
                 "plus" => ("+", false, false),
                 "aminus" => ("-", false, false),
-                "aplus" => ("+", false, false),
+                "aplus" | "wplus" | "pplus" | "nplus" => ("+", false, false),
+                "wminus" | "pminus" | "nminus" => ("-", false, false),
                 "new" => ("New body", p.op == Op::New, !first),
                 "add" => ("Add", p.op == Op::Add, first),
                 "cut" => ("Cut", p.op == Op::Cut, first),
@@ -651,6 +671,25 @@ impl App {
             let mut marked = vec![];
             marked.extend(self.face.filter(|f| f.0 == i).map(|f| (p.face_of[f.1], self.col("highlight"))));
             marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
+            // thread tags: the threaded length of the cylinder or hole and its lead-in chamfer
+            // take the thread color; the rest of the cylinder keeps the color of the part
+            let tags = match &self.project.nodes[self.project.owner(i)].kind {
+                Kind::Part(d) => d.threads(),
+                _ => vec![],
+            };
+            let (turn, shift) = self.project.pose_of(i);
+            let put = |q: [f64; 3]| {
+                let r = crate::project::apply(&turn, q);
+                [r[0] + shift[0], r[1] + shift[1], r[2] + shift[2]]
+            };
+            let threaded = (!tags.is_empty()).then(|| {
+                let zones: Vec<crate::model::Zone> = tags.iter().map(|t| crate::model::Zone { start: put(t.start), axis: crate::project::apply(&turn, t.axis), radius: t.radius, length: t.length, inside: t.inside }).collect();
+                let keep: Vec<u32> = marked.iter().map(|m| m.0).collect();
+                p.threaded(&zones, &keep)
+            });
+            if threaded.is_some() {
+                marked.push((crate::model::THREAD_FACE, shade(self.col("thread"), dark)));
+            }
             match self.section {
                 true => {
                     // cut open by the plane of the open sketch; the cut is drawn as lines
@@ -662,7 +701,7 @@ impl App {
                     }
                 }
                 false => {
-                    c.part(p, &self.view, shade(self.set.part_color(n - 1), dark), edge, &marked);
+                    c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.set.part_color(n - 1), dark), edge, &marked);
                     // in a sketch the outline its plane cuts out of the body is a guide
                     if sketch {
                         let f = self.sketch_frame();
@@ -672,34 +711,33 @@ impl App {
                     }
                 }
             }
-            // thread tags: a thin helix with the pitch of the thread on the cylinder or in the hole
-            if let Kind::Part(d) = &self.project.nodes[self.project.owner(i)].kind {
-                let (turn, shift) = self.project.pose_of(i);
-                let put = |q: [f64; 3]| {
-                    let r = crate::project::apply(&turn, q);
-                    [r[0] + shift[0], r[1] + shift[1], r[2] + shift[2]]
-                };
-                for t in d.threads() {
-                    // two directions square to the axis
-                    let a = t.axis;
-                    let seed = if a[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
-                    let k = a[0] * seed[0] + a[1] * seed[1] + a[2] * seed[2];
-                    let mut e1 = [0, 1, 2].map(|j| seed[j] - a[j] * k);
-                    let l = (e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]).sqrt();
-                    e1 = e1.map(|x| x / l);
-                    let e2 = [a[1] * e1[2] - a[2] * e1[1], a[2] * e1[0] - a[0] * e1[2], a[0] * e1[1] - a[1] * e1[0]];
-                    let steps = ((t.length / t.pitch) * 24.0).ceil().clamp(1.0, 6000.0) as usize;
-                    let at = |s: usize| {
-                        let along = t.length * s as f64 / steps as f64;
-                        let (sin, cos) = (along / t.pitch * std::f64::consts::TAU).sin_cos();
-                        self.view.at(&put([0, 1, 2].map(|j| t.start[j] + a[j] * along + (e1[j] * cos + e2[j] * sin) * t.radius)), w, h)
+            // and a thin line with the pitch of the thread runs round it, over the chamfer too
+            for (ti, t) in tags.iter().enumerate() {
+                // two directions square to the axis
+                let a = t.axis;
+                let seed = if a[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+                let k = a[0] * seed[0] + a[1] * seed[1] + a[2] * seed[2];
+                let mut e1 = [0, 1, 2].map(|j| seed[j] - a[j] * k);
+                let l = (e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]).sqrt();
+                e1 = e1.map(|x| x / l);
+                let e2 = [a[1] * e1[2] - a[2] * e1[1], a[2] * e1[0] - a[0] * e1[2], a[0] * e1[1] - a[1] * e1[0]];
+                let cone = threaded.as_ref().and_then(|x| x.1[ti]);
+                let steps = ((t.length / t.pitch) * 24.0).ceil().clamp(1.0, 6000.0) as usize;
+                let at = |s: usize| {
+                    let along = t.length * s as f64 / steps as f64;
+                    // on the lead-in chamfer the line follows the cone
+                    let radius = match cone {
+                        Some([lo, hi]) if along >= lo[0] && along <= hi[0] && hi[0] > lo[0] => lo[1] + (hi[1] - lo[1]) * (along - lo[0]) / (hi[0] - lo[0]),
+                        _ => t.radius,
                     };
-                    let mut before = at(0);
-                    for s in 1..=steps {
-                        let now = at(s);
-                        c.line(before, now, self.col("edge"), Some(self.set.n("model.edge_lift_pixels") * 1.5), false);
-                        before = now;
-                    }
+                    let (sin, cos) = (along / t.pitch * std::f64::consts::TAU).sin_cos();
+                    self.view.at(&put([0, 1, 2].map(|j| t.start[j] + a[j] * along + (e1[j] * cos + e2[j] * sin) * radius)), w, h)
+                };
+                let mut before = at(0);
+                for s in 1..=steps {
+                    let now = at(s);
+                    c.line(before, now, self.col("thread_line"), Some(self.set.n("model.edge_lift_pixels") * 1.5), false);
+                    before = now;
                 }
             }
         }
@@ -711,8 +749,16 @@ impl App {
                 continue;
             }
             match *f == active {
-                true => self.plane(&mut c, f, self.plane_half(), &node.name, true),
-                false => self.plane(&mut c, f, self.set.n("sketch.plane_round_mm"), &node.name, false),
+                true => {
+                    let [below, above, margin, part] = self.plane_numbers();
+                    let d = self.doc();
+                    let name = format!("{}: sketch {} on {}", d.name, d.sketches().1 + 1, node.name);
+                    self.plane(&mut c, f, d.plane_box(below, above, margin, part), &name, true)
+                }
+                false => {
+                    let [below, above, ..] = self.plane_numbers();
+                    self.plane(&mut c, f, [-below, -below, above, above], &node.name, false)
+                }
             }
         }
         c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);

@@ -55,6 +55,8 @@ pub(crate) struct Pull {
     pub op: Op,
     pub how: How,
     pub angle: f64,
+    /// Pull: [twist in degrees, 0]; Turn: [pitch, turns] of a helix, turns 0: a plain turn
+    pub screw: [f64; 2],
     /// the sheet that is being tried (the sheet panel)
     pub sheet: Option<Sheet>,
     /// the arrow is being dragged
@@ -131,6 +133,9 @@ pub struct App {
     move_raw: f64,
     /// how far the tree is slid: to the left and up, in pixels
     pub(crate) tree_scroll: (f64, f64),
+    /// the view was fitted to the window once (an empty project is fitted when the window
+    /// first gets its size)
+    fitted: bool,
     /// a line or circle of the sketch is being dragged: what, and where the drag began
     pub(crate) carry: Option<(Sel, [f64; 2])>,
     /// the file the log goes to; None: no log
@@ -191,6 +196,7 @@ impl App {
             move_done: 0.0,
             move_raw: 0.0,
             tree_scroll: (0.0, 0.0),
+            fitted: false,
             carry: None,
             log: None,
             lib: Library::defaults(),
@@ -237,16 +243,37 @@ impl App {
         self.view.drag(self.set.n("view.corner_turn_degrees").to_radians(), self.set.n("view.corner_tip_degrees").to_radians());
     }
 
+    /// the window has this size now
+    pub fn sized(&mut self, w: usize, h: usize) {
+        self.size = (w, h);
+        if !self.fitted {
+            self.fit();
+        }
+    }
+
     fn fit(&mut self) {
+        self.fitted = true;
         let (middle, reach) = match &self.doc().part {
             Some(p) => (p.middle, p.reach),
-            None => (self.sketch_frame().o, self.plane_half()),
+            None => {
+                // no body yet: the shown piece of the sketch plane fills the window
+                let [below, above, margin, part] = self.plane_numbers();
+                let b = self.doc().plane_box(below, above, margin, part);
+                let f = self.sketch_frame();
+                (f.at((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, 0.0), (b[2] - b[0]).hypot(b[3] - b[1]) / 2.0)
+            }
         };
         self.view.fit(middle, reach, self.set.n("view.fit_part_of_window"), self.limits());
     }
 
     pub(crate) fn plane_half(&self) -> f64 {
-        self.doc().plane_half(self.set.n("sketch.plane_margin"), self.set.n("sketch.plane_round_mm"))
+        let [b, t, m, p] = self.plane_numbers();
+        self.doc().plane_half(b, t, m, p)
+    }
+
+    // the settings of the shown piece of a plane: below 0, above 0, margin, part of the size
+    pub(crate) fn plane_numbers(&self) -> [f64; 4] {
+        [self.set.n("sketch.plane_below_zero_mm"), self.set.n("sketch.plane_above_zero_mm"), self.set.n("sketch.plane_margin_mm"), self.set.n("sketch.plane_margin_part")]
     }
 
     /// one command for the project; the answer goes to the note line
@@ -1245,7 +1272,10 @@ impl App {
                 v.extend(row(58.0, "minus", "plus"));
                 v.push((x + 10.0, y + 88.0, 230.0, 22.0, "side"));
             }
-            Some(How::Turn) => {}
+            Some(How::Turn) => {
+                v.extend(row(30.0, "pminus", "pplus"));
+                v.extend(row(58.0, "nminus", "nplus"));
+            }
             Some(How::Chamfer) => v.extend(row(30.0, "aminus", "aplus")),
             _ => {
                 v.extend(row(30.0, "minus", "plus"));
@@ -1253,6 +1283,9 @@ impl App {
                     v.extend(row(58.0, "aminus", "aplus"));
                 }
                 v.extend([(x + 10.0, y + 88.0, 84.0, 22.0, "new"), (x + 98.0, y + 88.0, 70.0, 22.0, "add"), (x + 172.0, y + 88.0, 68.0, 22.0, "cut")]);
+                if self.doc().first() {
+                    v.extend(row(118.0, "wminus", "wplus"));
+                }
             }
         }
         v.extend([(x + 10.0, y + 150.0, 112.0, 24.0, "ok"), (x + 128.0, y + 150.0, 112.0, 24.0, "cancel")]);
@@ -1287,7 +1320,8 @@ impl App {
             How::Pull => 0.0,
             _ => 1.0,
         };
-        let want = Pull { h, op: d.op(), how, angle, sheet, drag: false };
+        let screw = if same && matches!(how, How::Pull | How::Turn) { d.screw() } else { [0.0; 2] };
+        let want = Pull { h, op: d.op(), how, angle, screw, sheet, drag: false };
         self.pull = Some(want);
         if !self.pull_try(want) {
             self.pull = None;
@@ -1334,7 +1368,7 @@ impl App {
             return true;
         }
         let h = if want.how == How::Pull && !first { want.h.abs() } else { want.h };
-        let tried = self.project.doc_mut().preview(Make { h, op: want.op, how: want.how, angle: want.angle, sheet: want.sheet });
+        let tried = self.project.doc_mut().preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
         self.project.settle();
         match tried {
             Ok(()) => {
@@ -1377,7 +1411,9 @@ impl App {
                 let angle = if p.angle == 0.0 { String::new() } else { format!(" angle {}", p.angle) };
                 self.run(&match p.how {
                     // the first body keeps the side in its height; on a face the word says it
+                    How::Pull if self.doc().first() && p.screw[0] != 0.0 => format!("extrude {} twist {}", p.h, p.screw[0]),
                     How::Pull if self.doc().first() => format!("extrude {}{angle}", p.h),
+                    How::Turn if p.screw[1] != 0.0 => format!("helix {} {}", p.screw[0], p.screw[1]),
                     How::Pull => format!("extrude {} {}{angle}", p.h.abs(), p.op.word()),
                     How::Turn => String::from("revolve"),
                     How::Chamfer => format!("chamfer {}", p.angle),
@@ -1414,8 +1450,31 @@ impl App {
                 // - goes towards 0, + away from it, on the side the height is on
                 "minus" => self.pull_set(side * (p.h.abs() - step).max(0.0), p.op),
                 "plus" => self.pull_set(side * (p.h.abs() + step), p.op),
-                "aminus" => self.pull_try(Pull { angle: p.angle - turn, ..p }),
-                "aplus" => self.pull_try(Pull { angle: p.angle + turn, ..p }),
+                "aminus" => self.pull_try(Pull { angle: p.angle - turn, screw: [0.0; 2], ..p }),
+                "aplus" => self.pull_try(Pull { angle: p.angle + turn, screw: [0.0; 2], ..p }),
+                // twist of a straight pull; pitch and turns of a helix
+                "wminus" => self.pull_try(Pull { screw: [p.screw[0] - turn, 0.0], angle: 0.0, ..p }),
+                "wplus" => self.pull_try(Pull { screw: [p.screw[0] + turn, 0.0], angle: 0.0, ..p }),
+                "pminus" | "pplus" | "nminus" | "nplus" => {
+                    let [mut pitch, mut turns] = p.screw;
+                    match b.4 {
+                        "pminus" => pitch -= 0.5,
+                        "pplus" => pitch += 0.5,
+                        "nminus" => turns = (turns - 0.25).max(0.0),
+                        _ => turns += 0.25,
+                    }
+                    // a helix needs both: the first press on one sets the other to a start
+                    if turns > 0.0 && pitch == 0.0 {
+                        pitch = 2.0;
+                    }
+                    if pitch != 0.0 && turns == 0.0 && matches!(b.4, "pminus" | "pplus") {
+                        turns = 1.0;
+                    }
+                    if turns == 0.0 {
+                        pitch = 0.0;
+                    }
+                    self.pull_try(Pull { screw: [pitch, turns], ..p })
+                }
                 "new" => true,
                 "add" => self.pull_set(p.h.abs(), Op::Add),
                 "cut" => self.pull_set(-p.h.abs(), Op::Cut),
@@ -1959,7 +2018,7 @@ impl App {
             let w: Vec<&str> = cmd.split_whitespace().collect();
             let n = |i: usize| w.get(i).and_then(|s| s.parse::<f64>().ok()).ok_or(format!("{cmd}: a number is missing"));
             match w[0] {
-                "size" => self.size = (n(1)? as usize, n(2)? as usize),
+                "size" => self.sized(n(1)? as usize, n(2)? as usize),
                 // the mouse moves to x y; with names it is the command of the tree
                 "move" if w.len() == 3 && w[1].parse::<f64>().is_ok() && w[2].parse::<f64>().is_ok() => {
                     self.moved(n(1)?, n(2)?);

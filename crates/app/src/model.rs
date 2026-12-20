@@ -87,6 +87,7 @@ fn why(r: kernel::Refusal) -> String {
         TooCloseToEdge => "the outline touches an edge of the face",
         TooDeep => "the cut is as deep as the material there or deeper",
         Unsupported => "this shape on this face is not supported yet",
+        SelfOverlap => "the screw would run into itself: the outline is as high as the pitch or higher",
         BadArc | NotClosed => "the outline of the sheet does not fit together (a bend radius too large for its lines?)",
         #[cfg(feature = "cones")]
         TooSteep => "the angle is too large: the small end would vanish",
@@ -338,6 +339,8 @@ pub struct Shape {
     pub how: How,
     /// Pull: the draft angle of the walls; Chamfer: the angle between cone and face
     pub angle: f64,
+    /// Pull: [twist in degrees, 0]; Turn: [pitch, turns], turns 0 = a plain full turn
+    pub screw: [f64; 2],
     /// Sheet: the open chain of lines of the sketch, when there is one
     pub profile: Option<Vec<[f64; 2]>>,
     pub sheet: Option<Sheet>,
@@ -415,6 +418,12 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
             if left && right {
                 return Err(String::from("revolve: the outline must lie on one side of the vertical line through the sketch origin; that line is the axis"));
             }
+            if s.screw[1] != 0.0 {
+                if left {
+                    return Err(String::from("helix: draw the outline to the right of the vertical line through the sketch origin; that line is the axis"));
+                }
+                return kernel::helix(p, s.screw[0], s.screw[1]).map_err(why);
+            }
             let profile: Vec<[f64; 2]> = p.iter().map(|q| [q[0].abs(), q[1]]).collect();
             return cone::revolve(&profile).map_err(why);
         }
@@ -436,6 +445,14 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
             order.sort_by(|a, b| area(&outlines[*b]).total_cmp(&area(&outlines[*a])));
             let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&outlines[i])).collect();
             return kernel::prism(&convert(&outlines[order[0]]), &holes, sh.t).map_err(why);
+        }
+        How::Pull if s.screw[0] != 0.0 => {
+            let mut order: Vec<usize> = (0..outlines.len()).collect();
+            order.sort_by(|a, b| area(&outlines[*b]).total_cmp(&area(&outlines[*a])));
+            let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&outlines[i])).collect();
+            // seen from the other side the same turn runs the other way
+            let twist = if other_side(s) { -s.screw[0] } else { s.screw[0] };
+            return kernel::twisted(&convert(&outlines[order[0]]), &holes, height, twist).map_err(why);
         }
         How::Pull => {}
     }
@@ -516,7 +533,136 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2]) -> Result<Part, St
     })
 }
 
+/// a thread zone in the coordinates the part is drawn in
+pub struct Zone {
+    pub start: [f64; 3],
+    pub axis: [f64; 3],
+    pub radius: f64,
+    pub length: f64,
+    pub inside: bool,
+}
+
+/// the face number the triangles of thread zones carry in the drawn copy of a part
+pub const THREAD_FACE: u32 = u32::MAX;
+
 impl Part {
+    /// a copy for drawing in which the threaded surfaces carry the face number THREAD_FACE:
+    /// the cylinder (or hole) of every zone along its threaded length only - a triangle
+    /// that reaches past the end of the thread is cut there - and the lead-in chamfer, the
+    /// cone that meets the cylinder inside the threaded length. `keep`: faces that stay as
+    /// they are (they are lit for another reason). With it, for every zone, the lead-in
+    /// cone as two points (along the axis, radius), for drawing the thread line on it.
+    pub fn threaded(&self, zones: &[Zone], keep: &[u32]) -> (Part, Vec<Option<[[f64; 2]; 2]>>) {
+        let mut out = Part {
+            points: self.points.clone(),
+            triangles: vec![],
+            normals: vec![],
+            face_of: vec![],
+            edges: self.edges.clone(),
+            volume: self.volume,
+            faces: self.faces,
+            middle: self.middle,
+            reach: self.reach,
+            step: String::new(),
+            base: self.base,
+            flat: None,
+        };
+        let tol = 1e-4 * self.reach.max(1.0);
+        // where a point lies for a zone: along the axis and away from it
+        let seen = |z: &Zone, p: [f64; 3]| {
+            let d = [p[0] - z.start[0], p[1] - z.start[1], p[2] - z.start[2]];
+            let s = dot(d, z.axis);
+            let r = [d[0] - z.axis[0] * s, d[1] - z.axis[1] * s, d[2] - z.axis[2] * s];
+            (s, dot(r, r).sqrt())
+        };
+        // the lead-in cones: whole faces
+        let mut cones: Vec<Option<[[f64; 2]; 2]>> = vec![None; zones.len()];
+        let mut cone_faces: Vec<u32> = vec![];
+        let mut by_face: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
+        for (t, f) in self.face_of.iter().enumerate() {
+            by_face.entry(*f).or_default().push(t);
+        }
+        for (zi, z) in zones.iter().enumerate() {
+            for (f, tris) in &by_face {
+                let (mut lo, mut hi) = ([f64::MAX, 0.0], [f64::MIN, 0.0]);
+                let mut fits = !keep.contains(f);
+                for &t in tris {
+                    for (c, &p) in self.triangles[t].iter().enumerate() {
+                        let n = self.normals[t][c];
+                        let along = dot([n[0] as f64, n[1] as f64, n[2] as f64], z.axis).abs();
+                        let (s, d) = seen(z, self.points[p as usize]);
+                        fits &= along > 0.05 && along < 0.998 && s > -tol && s < z.length + tol;
+                        fits &= if z.inside { d > z.radius - tol } else { d < z.radius + tol };
+                        if s < lo[0] {
+                            lo = [s, d];
+                        }
+                        if s > hi[0] {
+                            hi = [s, d];
+                        }
+                    }
+                    if !fits {
+                        break;
+                    }
+                }
+                // it must meet the cylinder, and be a cone around this very axis
+                let meets = (lo[1] - z.radius).abs() < tol || (hi[1] - z.radius).abs() < tol;
+                if fits && meets && (lo[1] - hi[1]).abs() > tol {
+                    cones[zi] = Some([lo, hi]);
+                    cone_faces.push(*f);
+                }
+            }
+        }
+        for t in 0..self.triangles.len() {
+            let (tri, nor, face) = (self.triangles[t], self.normals[t], self.face_of[t]);
+            if keep.contains(&face) {
+                out.push(tri, nor, face);
+                continue;
+            }
+            if cone_faces.contains(&face) {
+                out.push(tri, nor, THREAD_FACE);
+                continue;
+            }
+            let on = zones.iter().find(|z| tri.iter().all(|&p| (seen(z, self.points[p as usize]).1 - z.radius).abs() < tol));
+            let Some(z) = on else {
+                out.push(tri, nor, face);
+                continue;
+            };
+            let s = tri.map(|p| seen(z, self.points[p as usize]).0);
+            if s.iter().all(|&x| x > -tol && x < z.length + tol) {
+                out.push(tri, nor, THREAD_FACE);
+            } else if s.iter().all(|&x| x > z.length - tol) || s.iter().all(|&x| x < tol) {
+                out.push(tri, nor, face);
+            } else {
+                // cut at the end of the thread: the corner alone on its side makes a
+                // triangle, the other two a four-sided piece
+                let cut = z.length;
+                let alone = (0..3).find(|&i| (s[i] > cut) != (s[(i + 1) % 3] > cut) && (s[i] > cut) != (s[(i + 2) % 3] > cut)).unwrap_or(0);
+                let (a, b, c) = (alone, (alone + 1) % 3, (alone + 2) % 3);
+                let mut between = |i: usize, j: usize| {
+                    let k = ((cut - s[i]) / (s[j] - s[i])).clamp(0.0, 1.0);
+                    let (p, q) = (self.points[tri[i] as usize], self.points[tri[j] as usize]);
+                    out.points.push([0, 1, 2].map(|x| p[x] + (q[x] - p[x]) * k));
+                    let n = [0, 1, 2].map(|x| nor[i][x] + (nor[j][x] - nor[i][x]) * k as f32);
+                    (out.points.len() as u32 - 1, n)
+                };
+                let (ab, nab) = between(a, b);
+                let (ac, nac) = between(a, c);
+                let near = |x: f64| x <= cut;
+                let (one, two) = if near(s[a]) { (THREAD_FACE, face) } else { (face, THREAD_FACE) };
+                out.push([tri[a], ab, ac], [nor[a], nab, nac], one);
+                out.push([ab, tri[b], tri[c]], [nab, nor[b], nor[c]], two);
+                out.push([ab, tri[c], ac], [nab, nor[c], nac], two);
+            }
+        }
+        (out, cones)
+    }
+
+    fn push(&mut self, tri: [u32; 3], normals: [[f32; 3]; 3], face: u32) {
+        self.triangles.push(tri);
+        self.normals.push(normals);
+        self.face_of.push(face);
+    }
+
     /// the plane of the face a triangle lies on, its origin in the middle of the face;
     /// None when that face is round
     pub fn face_plane(&self, triangle: usize) -> Option<Frame> {

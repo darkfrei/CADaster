@@ -70,6 +70,7 @@ impl Body {
                 let (a, b) = (c[i], c[(i + 1) % n]);
                 let g = match &self.edges[e.0 as usize] {
                     Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => seg_seg_dist(a, b, self.xy(*from), self.xy(*to)),
+                    Edge::Helix { from, .. } => seg_point_dist(a, b, self.xy(*from)),
                     Edge::Circle { center, radius, .. } => circle_seg_gap([center[0], center[1]], *radius, a, b),
                     Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |x| crate::arcs::seg_arc_gap(a, b, &x)),
                 };

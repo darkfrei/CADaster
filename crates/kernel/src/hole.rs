@@ -13,6 +13,9 @@ impl Body {
         if radius <= 0.0 {
             return Err(Refusal::NotPositive);
         }
+        if self.has_screw() {
+            return Err(Refusal::Unsupported);
+        }
         let mut first_error = Refusal::NoSuchFace;
         for k in 0..self.caps.len() {
             let (top, bottom) = self.caps[k];
@@ -38,6 +41,7 @@ impl Body {
         match &self.faces[f.0 as usize].surface {
             Surface::Plane { origin, .. } => origin[2],
             Surface::Cylinder { origin, .. } | Surface::Cone { origin, .. } => origin[2],
+            Surface::Screw { .. } => 0.0,
         }
     }
 
@@ -73,6 +77,7 @@ impl Body {
         for &(e, _) in l {
             let g = match &self.edges[e.0 as usize] {
                 Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => circle_seg_gap(c, r, self.xy(*from), self.xy(*to)),
+                Edge::Helix { from, .. } => dist(c, self.xy(*from)),
                 Edge::Circle { center, radius, .. } => circle_circle_gap(c, r, [center[0], center[1]], *radius),
                 Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |a| crate::arcs::arc_arc_gap(&crate::arcs::Arc2::full(c, r), &a)),
             };

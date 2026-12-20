@@ -41,6 +41,8 @@ pub struct Make {
     pub how: How,
     /// Pull: draft angle of the walls; Chamfer: angle between the cone and the face
     pub angle: f64,
+    /// Pull: [twist in degrees, 0]; Turn: [pitch, turns]
+    pub screw: [f64; 2],
     /// Sheet: thickness, bend radius, K and side
     pub sheet: Option<Sheet>,
 }
@@ -110,6 +112,8 @@ struct Step {
     height: Option<f64>,
     how: How,
     angle: f64,
+    /// Pull: [twist in degrees over the height, 0]; Turn: [pitch, turns] of a screw sweep
+    screw: [f64; 2],
     sheet: Option<Sheet>,
     sk: Sketch,
     lines: Vec<[usize; 2]>,
@@ -137,7 +141,7 @@ pub struct Doc {
     at: usize,
     history: Vec<String>,
     /// the height and kind the last step had before a preview changed them
-    before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>)>,
+    before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2])>,
 }
 
 fn nums(w: &[&str]) -> Result<Vec<f64>, String> {
@@ -154,7 +158,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], len_rule: vec![], dia_rule: vec![], freedom: 0 }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -344,7 +348,9 @@ impl Doc {
     pub fn sketches(&self) -> (Vec<String>, usize) {
         let line = |s: &Step| match (s.how, s.height) {
             (_, None) => String::from("not made into a body yet"),
+            (How::Turn, _) if s.screw[1] != 0.0 => format!("helix, pitch {} mm, {} turns", short(s.screw[0]), short(s.screw[1])),
             (How::Turn, _) => String::from("revolve"),
+            (How::Pull, Some(h)) if s.screw[0] != 0.0 => format!("extrude {} twisted by {} deg", short(h), short(s.screw[0])),
             (How::Chamfer, _) => format!("round chamfer {} deg", short(s.angle)),
             (How::Sheet, Some(h)) => match (s.sheet, s.profile().is_some()) {
                 (Some(sh), true) => format!("sheet {} mm, profile, length {}", short(sh.t), short(h)),
@@ -543,6 +549,10 @@ impl Doc {
         self.step().how
     }
 
+    pub fn screw(&self) -> [f64; 2] {
+        self.step().screw
+    }
+
     pub fn angle(&self) -> f64 {
         self.step().angle
     }
@@ -615,17 +625,37 @@ impl Doc {
     }
 
     /// half the side of the square piece of the plane that holds the whole sketch
-    pub fn plane_half(&self, margin: f64, round: f64) -> f64 {
-        let mut far = 0.0f64;
+    /// the piece of the sketch plane that is shown: x0, y0, x1, y1 in mm of the sketch.
+    /// An empty sketch: from -`below` to `above` both ways. Else the box of the geometry and
+    /// the origin, on every side wider by `margin` mm or by `part` of the size of the
+    /// geometry in that direction, whichever is more.
+    pub fn plane_box(&self, below: f64, above: f64, margin: f64, part: f64) -> [f64; 4] {
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        let mut take = |p: [f64; 2], r: f64| {
+            for i in 0..2 {
+                lo[i] = lo[i].min(p[i] - r);
+                hi[i] = hi[i].max(p[i] + r);
+            }
+        };
         for i in 0..self.line_count() {
-            let (a, _) = self.line(i);
-            far = far.max(a[0].abs()).max(a[1].abs());
+            let (a, b) = self.line(i);
+            take(a, 0.0);
+            take(b, 0.0);
         }
         for i in 0..self.circle_count() {
             let (c, r) = self.circle(i);
-            far = far.max(c[0].abs() + r).max(c[1].abs() + r);
+            take(c, r);
         }
-        ((far * margin / round).ceil() * round).max(round)
+        if lo[0] > hi[0] {
+            return [-below, -below, above, above];
+        }
+        let grow = [0, 1].map(|i| margin.max((hi[i] - lo[i]) * part));
+        [lo[0].min(0.0) - grow[0], lo[1].min(0.0) - grow[1], hi[0].max(0.0) + grow[0], hi[1].max(0.0) + grow[1]]
+    }
+
+    /// how far that piece reaches from the origin of the sketch
+    pub fn plane_half(&self, below: f64, above: f64, margin: f64, part: f64) -> f64 {
+        self.plane_box(below, above, margin, part).iter().fold(0.0, |m, x| m.max(x.abs()))
     }
 
     pub fn history(&self) -> &[String] {
@@ -634,7 +664,7 @@ impl Doc {
 
     // the body from all steps that are pulled
     fn rebuild(&mut self) -> Result<(), String> {
-        let shapes: Vec<Shape> = self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, profile: s.profile(), sheet: s.sheet })).collect();
+        let shapes: Vec<Shape> = self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet })).collect();
         self.part = match shapes.is_empty() {
             true => None,
             false => Some(model::build(&shapes, &self.name, self.quality)?),
@@ -660,16 +690,16 @@ impl Doc {
             _ => {}
         }
         let s = self.step();
-        let was = (s.height, s.op, s.how, s.angle, s.sheet);
+        let was = (s.height, s.op, s.how, s.angle, s.sheet, s.screw);
         if self.before_preview.is_none() {
             self.before_preview = Some(was);
         }
         let s = self.step_mut();
-        (s.height, s.op, s.how, s.angle, s.sheet) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle, m.sheet);
+        (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle, m.sheet, if first { m.screw } else { [0.0; 2] });
         let made = self.rebuild();
         if made.is_err() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle, s.sheet) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = was;
             let _ = self.rebuild();
         }
         made
@@ -678,7 +708,7 @@ impl Doc {
     pub fn cancel_preview(&mut self) {
         if let Some(was) = self.before_preview.take() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle, s.sheet) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = was;
             let _ = self.rebuild();
         }
     }
@@ -719,21 +749,30 @@ impl Doc {
         match name {
             "extrude" => {
                 let h = nums(&args[..args.len().min(1)])?;
-                let (mut op, mut angle, mut i) = (None, 0.0, 1);
+                let (mut op, mut angle, mut twist, mut i) = (None, 0.0, 0.0, 1);
                 while i < args.len() {
                     if args[i] == "angle" {
                         angle = *nums(&args[(i + 1).min(args.len())..(i + 2).min(args.len())])?.first().ok_or("angle needs degrees")?;
                         i += 2;
+                    } else if args[i] == "twist" {
+                        twist = *nums(&args[(i + 1).min(args.len())..(i + 2).min(args.len())])?.first().ok_or("twist needs degrees")?;
+                        i += 2;
                     } else {
-                        op = Some(Op::read(args[i]).ok_or(format!("extrude: new, add, cut or angle <degrees>, not {}", args[i]))?);
+                        op = Some(Op::read(args[i]).ok_or(format!("extrude: new, add, cut, angle <degrees> or twist <degrees>, not {}", args[i]))?);
                         i += 1;
                     }
                 }
                 let first = self.at == 0;
+                if twist != 0.0 && !first {
+                    return Err(String::from("a twisted extrude makes the first body of a part for now"));
+                }
+                if twist != 0.0 && angle != 0.0 {
+                    return Err(String::from("twist and draft angle together are not there yet: one of them"));
+                }
                 let s = self.step_mut();
                 s.height = Some(*h.first().ok_or("extrude needs a height")?);
                 s.op = if first { Op::New } else { op.unwrap_or(s.op) };
-                (s.how, s.angle, s.sheet) = (How::Pull, angle, None);
+                (s.how, s.angle, s.sheet, s.screw) = (How::Pull, angle, None, [twist, 0.0]);
                 if first && op.is_some_and(|o| o != Op::New) {
                     return Err(String::from("the first sketch of a part makes its body: add and cut need a sketch on a face of it"));
                 }
@@ -767,6 +806,7 @@ impl Doc {
                 let s = self.step_mut();
                 // a flat sheet is as high as it is thick; a profile is pulled to its length
                 let h = if profile { length.or(s.height.filter(|_| s.how == How::Sheet)).unwrap_or(default) } else { v[0] };
+                s.screw = [0.0; 2];
                 (s.height, s.op, s.how, s.angle, s.sheet) = (Some(h), Op::New, How::Sheet, 0.0, Some(Sheet { t: v[0], r: v[1], k: v[2], flip }));
                 self.rebuild()?;
                 Ok(match self.part.as_ref().and_then(|p| p.flat.as_ref()) {
@@ -798,7 +838,21 @@ impl Doc {
                     return Err(String::from("revolve makes the first body of a part for now"));
                 }
                 let s = self.step_mut();
-                (s.height, s.op, s.how, s.angle) = (Some(0.0), Op::New, How::Turn, 0.0);
+                (s.height, s.op, s.how, s.angle, s.screw) = (Some(0.0), Op::New, How::Turn, 0.0, [0.0; 2]);
+                self.rebuild()?;
+                Ok(self.about())
+            }
+            "helix" => {
+                // helix <pitch> <turns>: the outline climbs the axis while it goes round it
+                let v = nums(&args[..args.len().min(2)])?;
+                if v.len() != 2 || args.len() != 2 {
+                    return Err(String::from("helix needs the pitch in mm (below 0: goes down, a left-hand screw) and the number of turns"));
+                }
+                if self.at != 0 {
+                    return Err(String::from("helix makes the first body of a part for now"));
+                }
+                let s = self.step_mut();
+                (s.height, s.op, s.how, s.angle, s.screw) = (Some(0.0), Op::New, How::Turn, 0.0, [v[0], v[1]]);
                 self.rebuild()?;
                 Ok(self.about())
             }

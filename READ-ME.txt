@@ -1,7 +1,39 @@
-CADaster 0.0.18   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.19   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.19
+  MCP: an AI assistant can drive CADaster. In the MCP client (Claude Desktop,
+          LM Studio, any other) register the program as a server:
+            command:  D:\Claude\CADaster\cadaster.exe      argument:  --mcp
+          Tools: cad_help, cad_command (text commands, one per line),
+          cad_state, cad_measure, cad_view (a picture), cad_undo,
+          cad_save_step. When a CADaster window is open in the same folder
+          the assistant works in that window and you see every step; with no
+          window it works on project.cadaster in the folder. The window
+          listens on this computer only (settings: mcp.port, 47800).
+          Checked here with a test client; not yet with a real assistant.
+  Thread color. The threaded length of a tagged cylinder or hole and its
+          lead-in chamfer are drawn in the thread color; the rest of the
+          cylinder keeps the color of the part. The pitch line runs over the
+          chamfer too. Colors: colors.thread, colors.thread_line.
+  Twisted extrude. Extrude panel, row "Twist deg" (first body of a part):
+          the outline turns while it is pulled - the blank of a helical gear.
+          Command: extrude 20 twist 15
+  Helix. Revolve panel, rows "Pitch mm" and "Turns": the outline goes round
+          the vertical line of the sketch origin and climbs - a thread ridge,
+          a spring. Turns 0 is the plain full turn. Command: helix 2.5 7.3
+          Both are bodies of their own for now: nothing can be added to or
+          cut from them yet, and a thread ridge cannot be joined to a bolt
+          (that needs joining and cutting of bodies, the next kernel block).
+          In STEP the screw surfaces are B-splines, within 0.00001 mm.
+  Sketch plane. An empty plane is shown from -10 to 100 mm. With geometry it
+          is 10 mm wider than the geometry on every side (1 % of the size
+          when that is more), and always holds the origin. The name of the
+          sketch stands in its lower left corner. Settings: sketch.plane_*.
+          The grid: key G switches it; sketch.show_grid = 0 in
+          settings-interface.lua starts without it.
 
 New in 0.0.18: section
   Section (F3; ribbon: Inspect in 3D, View in the sketch): the bodies are

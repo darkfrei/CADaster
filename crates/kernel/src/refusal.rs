@@ -25,6 +25,9 @@ pub enum Refusal {
     TooDeep,
     // a draft so steep that the smaller end of a tapered body vanishes or folds
     TooSteep,
+    // a swept outline that would run into itself (a helical sweep whose profile is as high
+    // as the pitch)
+    SelfOverlap,
     // returned by Body::check when the model is not a closed manifold
     BrokenModel,
 }

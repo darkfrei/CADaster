@@ -129,8 +129,24 @@ impl Body {
             self.edges.iter().enumerate().map(|(k, e)| self.step_edge(&mut w, EdgeId(k as u32), e, &vpts, &verts)).collect();
         let faces: Vec<usize> = self.faces.iter().map(|f| self.step_face(&mut w, f, &curves)).collect();
         let list: Vec<String> = faces.iter().map(|f| format!("#{}", f)).collect();
-        let shell = w.add(&format!("CLOSED_SHELL('',({}))", list.join(",")));
-        let brep = w.add(&format!("MANIFOLD_SOLID_BREP('{}',#{})", name, shell));
+        // a body with hollows (more than one shell, all flat): the outer shell and voids
+        let groups = self.shell_groups();
+        let vols: Vec<Option<f64>> = groups.iter().map(|g| self.flat_shell_volume(g)).collect();
+        let brep = if groups.len() > 1 && vols.iter().all(|v| v.is_some()) {
+            let mut order: Vec<usize> = (0..groups.len()).collect();
+            order.sort_by(|&a, &b| vols[b].partial_cmp(&vols[a]).unwrap_or(std::cmp::Ordering::Equal));
+            let mut shells = Vec::new();
+            for &g in &order {
+                let l: Vec<String> = groups[g].iter().map(|&i| format!("#{}", faces[i])).collect();
+                shells.push(w.add(&format!("CLOSED_SHELL('',({}))", l.join(","))));
+            }
+            let voids: Vec<String> =
+                shells[1..].iter().map(|&s| format!("#{}", w.add(&format!("ORIENTED_CLOSED_SHELL('',*,#{},.F.)", s)))).collect();
+            w.add(&format!("BREP_WITH_VOIDS('{}',#{},({}))", name, shells[0], voids.join(",")))
+        } else {
+            let shell = w.add(&format!("CLOSED_SHELL('',({}))", list.join(",")));
+            w.add(&format!("MANIFOLD_SOLID_BREP('{}',#{})", name, shell))
+        };
         let origin = w.point([0.0, 0.0, 0.0]);
         let root = w.placement(origin, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
         w.text.push_str(&product(&mut w.count, &name, root, brep));

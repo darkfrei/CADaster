@@ -1,0 +1,15 @@
+# Nested pair 90 deg held by a bolt M8 through the flat legs
+# the bolt stands along +Y at x 60, z 50, head under the outer sheet; its negative body cuts a D9 hole in both sheets
+# the flat pattern made afterwards has NO hole (see REPORT)
+# expected: each sheet loses pi*4.5^2*4 = 254.469 mm3; sheets: contact flat 20000 - 63.617 = 19936.383, round 2199.11; bolt head on the outer sheet, shank 0.5 mm clear
+part Inner
+chain 0 0 120 0 120 100
+sheet 4 10 0.4 length 100 flip
+part Outer
+chain 0 -4 124 -4 124 100
+sheet 4 14 0.4 length 100 flip
+bolt M8 30
+turn x -90 0 0 0 "Bolt M8x30"
+place 60 -8 50 "Bolt M8x30"
+flat Inner
+place 0 150 0 "Inner flat"

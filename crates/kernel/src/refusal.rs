@@ -28,6 +28,12 @@ pub enum Refusal {
     // a swept outline that would run into itself (a helical sweep whose profile is as high
     // as the pitch)
     SelfOverlap,
+    // block 9: nothing is left (a cut that removes all, a common of bodies that do not meet)
+    Empty,
+    // block 9: the result falls into more than one solid
+    Pieces,
+    // block 9: the bodies meet in a way the flat boolean cannot decide safely
+    Touching,
     // a bore profile whose t goes back, or with three points at the same t
     BadProfile,
     // returned by Body::check when the model is not a closed manifold

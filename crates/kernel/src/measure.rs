@@ -246,7 +246,7 @@ impl Body {
         if uses.iter().any(|u| u[0] != 1 || u[1] != 1) {
             return Err(Refusal::BrokenModel);
         }
-        if self.faces.is_empty() || chi > 2 || chi % 2 != 0 {
+        if self.faces.is_empty() || chi > 2 * self.shell_count() as i64 || chi % 2 != 0 {
             return Err(Refusal::BrokenModel);
         }
         Ok(())

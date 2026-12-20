@@ -1,0 +1,9 @@
+# Two L brackets back to back
+# the second is a copy turned half a turn around the vertical line through the corner; they touch with the flat of the 80 mm leg
+# expected: contact (80 - 14) x 100 = 6600 mm2, common 0; the outside radii R14 leave the plane x = 0
+part L left
+chain 0 80 0 0 60 0
+sheet 4 10 0.4 length 100
+copy "L left"
+rename "L left copy" L right
+turn y 180 0 0 50 "L right"

@@ -3,6 +3,12 @@
 
 mod arcs;
 mod bent;
+mod boolean;
+mod boolean_arr;
+mod boolean_asm;
+mod boolean_clip;
+mod boolean_place;
+mod boolean_pool;
 mod bore;
 mod chamfer;
 mod drill;
@@ -26,6 +32,7 @@ mod step;
 mod triangulate;
 mod validate;
 
+pub use boolean::{combine, Combine};
 pub use fastener::{screw_mesh, nut_mesh, Head, NutSpec, ScrewSpec, ThreadForm};
 pub use mesh::Mesh;
 pub use model::{Body, Edge, EdgeId, Face, FaceId, Generator, Loop, Surface, Vec3, VertexId};

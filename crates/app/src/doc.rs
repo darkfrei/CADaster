@@ -906,6 +906,9 @@ impl Doc {
                 if v.len() != 3 {
                     return Err(String::from("sheet needs thickness, inside bend radius and k factor"));
                 }
+                if !(v[2] > 0.0 && v[2] <= 1.0) {
+                    return Err(format!("the k factor is the place of the fibre that keeps its length, as a part of the thickness: above 0, at most 1 (0.5 = the middle), not {}", v[2]));
+                }
                 let (mut length, mut flip, mut i) = (None, false, 3);
                 while i < args.len() {
                     match args[i] {

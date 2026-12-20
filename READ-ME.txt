@@ -50,7 +50,17 @@ New in 0.0.22
           right edge of the other: move either part, the bolt and both holes
           stay right. A second pair of marks is checked, not solved: the
           parts are not turned yet.
-  Kernel: block 7 (hole with a profile), block 8 (fastener meshes).
+  Kernel: block 7 (hole with a profile), block 8 (fastener meshes), block 9
+          (cut, common and fuse of bodies with flat faces: the method of
+          OpenCascade's General Fuse, written from a description of its
+          public guide, no source read; checked against OpenCascade's own
+          results on 1800 operations). The program does not use block 9 yet.
+  Bent sheet test (docs/test-sheets-4mm-r10.md, examples\sheets): 45
+          examples of 4 mm sheet with inside radius 10: nested sheets
+          (radii 10 / 14 / 18) touch on the flats and on the bend radius with
+          no overlap. Known gaps found there: one radius per sheet, no
+          flanges on several edges, no sketch on a flange, the flat pattern
+          loses bolt holes, flat patterns are put on top of each other.
 
 New in 0.0.20 and 0.0.21: standard parts and negative bodies
   Standard parts. Ribbon: New > Standard opens a panel: thread size (M3 to

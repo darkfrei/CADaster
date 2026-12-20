@@ -1,0 +1,12 @@
+# Nest 90: 3 sheets of 4 mm lying on each other through the bend(s); inside radii [10, 14, 18]
+# one bend of 90 deg
+# expected volumes: 87539.8224, 90053.0965, 92566.3706
+part Nest 90 1
+chain 0 0 120 0 120 100
+sheet 4 10 0.4 length 100 flip
+part Nest 90 2
+chain 0 -4 124 -4 124 100
+sheet 4 14 0.4 length 100 flip
+part Nest 90 3
+chain 0 -8 128 -8 128 100
+sheet 4 18 0.4 length 100 flip

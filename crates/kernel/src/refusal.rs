@@ -1,0 +1,27 @@
+// typed refusals; an operation that refuses leaves the body untouched
+
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    NotFinite,
+    NotPositive,
+    TooFewPoints,
+    ZeroLengthSide,
+    SelfCrossing,
+    HoleOutside,
+    HolesTouch,
+    NoSuchFace,
+    NotInsideFace,
+    TooCloseToEdge,
+    // returned by Body::check when the model is not a closed manifold
+    BrokenModel,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}", self)
+    }
+}
+
+impl std::error::Error for Refusal {}

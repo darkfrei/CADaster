@@ -1,0 +1,113 @@
+// boundary model: flat arrays, ids are indices
+
+
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct VertexId(pub u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EdgeId(pub u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FaceId(pub u32);
+
+pub type Vec3 = [f64; 3];
+
+/// edges. a circle is a full closed circle with one seam vertex; its forward direction is
+/// counter-clockwise about `axis`, starting at the seam. arcs will be added as a new variant.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edge {
+    Line { from: VertexId, to: VertexId },
+    Circle { center: Vec3, axis: Vec3, radius: f64, vertex: VertexId },
+}
+
+/// surfaces. a plane normal points out of the body. a cylinder axis is a unit vector; which
+/// side is outside is told by `Face::outward`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Surface {
+    Plane { origin: Vec3, normal: Vec3 },
+    Cylinder { origin: Vec3, axis: Vec3, radius: f64 },
+}
+
+/// a loop is a list of (edge, reversed) in order; the face material is on the left when
+/// walking the loop seen from outside (outer loops are counter-clockwise, inner clockwise)
+pub type Loop = Vec<(EdgeId, bool)>;
+
+/// `outward`: true when the body outward normal equals the surface normal (planes always;
+/// a cylinder normal is radial out of the axis). false for the wall of a round hole.
+/// a cylinder face has two bounds: `outer` is the loop of its upper circle, `inner[0]` the lower.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Face {
+    pub surface: Surface,
+    pub outward: bool,
+    pub outer: Loop,
+    pub inner: Vec<Loop>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Body {
+    pub vertices: Vec<Vec3>,
+    pub edges: Vec<Edge>,
+    pub faces: Vec<Face>,
+    // (top, bottom) planar face pairs that accept through holes
+    pub(crate) caps: Vec<(FaceId, FaceId)>,
+}
+
+impl Body {
+    pub fn empty() -> Body {
+        Body::default()
+    }
+
+    pub(crate) fn push_vertex(&mut self, p: Vec3) -> VertexId {
+        self.vertices.push(p);
+        VertexId(self.vertices.len() as u32 - 1)
+    }
+
+    pub(crate) fn push_edge(&mut self, e: Edge) -> EdgeId {
+        self.edges.push(e);
+        EdgeId(self.edges.len() as u32 - 1)
+    }
+
+    pub(crate) fn push_face(&mut self, f: Face) -> FaceId {
+        self.faces.push(f);
+        FaceId(self.faces.len() as u32 - 1)
+    }
+
+    /// start and end vertex of an edge walked forward or reversed
+    pub fn edge_ends(&self, e: EdgeId, reversed: bool) -> (VertexId, VertexId) {
+        let (a, b) = match &self.edges[e.0 as usize] {
+            Edge::Line { from, to } => (*from, *to),
+            Edge::Circle { vertex, .. } => (*vertex, *vertex),
+        };
+        if reversed {
+            (b, a)
+        } else {
+            (a, b)
+        }
+    }
+
+    pub(crate) fn pos(&self, v: VertexId) -> Vec3 {
+        self.vertices[v.0 as usize]
+    }
+
+    /// two circles (z0 below, z1 above) joined by one cylinder face. `hole` tells the wall
+    /// faces inward. returns (top edge, bottom edge, cylinder face).
+    pub(crate) fn add_circle_wall(
+        &mut self,
+        c: [f64; 2],
+        r: f64,
+        z0: f64,
+        z1: f64,
+        hole: bool,
+    ) -> (EdgeId, EdgeId, FaceId) {
+        let axis = [0.0, 0.0, 1.0];
+        let vb = self.push_vertex([c[0] + r, c[1], z0]);
+        let vt = self.push_vertex([c[0] + r, c[1], z1]);
+        let eb = self.push_edge(Edge::Circle { center: [c[0], c[1], z0], axis, radius: r, vertex: vb });
+        let et = self.push_edge(Edge::Circle { center: [c[0], c[1], z1], axis, radius: r, vertex: vt });
+        let (outer, inner) = if hole { (vec![(et, false)], vec![(eb, true)]) } else { (vec![(et, true)], vec![(eb, false)]) };
+        let surface = Surface::Cylinder { origin: [c[0], c[1], z0], axis, radius: r };
+        let face = Face { surface, outward: !hole, outer, inner: vec![inner] };
+        let f = self.push_face(face);
+        (et, eb, f)
+    }
+}
+

@@ -1,0 +1,192 @@
+// every number, color and key of the program in one file next to it:
+// cadaster-settings.txt. the file is written with the values below when it is missing.
+// sections in [brackets], then name = value; a line that starts with # is a comment
+use std::collections::HashMap;
+
+/// section.name, value, what it means. the order is the order in the file
+const DEFAULTS: &[(&str, &str, &str)] = &[
+    ("window.width", "1200", "size of the window at the start, in pixels"),
+    ("window.height", "800", ""),
+    ("gpu.wait_for_screen", "0", "1: wait for the screen before every picture (no tearing, but the picture follows the mouse later)"),
+    ("gpu.smooth_edges", "4", "samples per pixel: 1 (off) or 4"),
+    ("mouse.rotate", "right", "the button that turns the view when dragged: left, middle or right"),
+    ("mouse.pan", "middle", "the button that moves the view when dragged"),
+    ("mouse.left_rotates_in_3d", "1", "1: outside a sketch the left button turns the view too"),
+    ("mouse.rotate_degrees_per_pixel", "0.45", ""),
+    ("mouse.click_pixels", "5", "a press that moves less than this is a click, more is a drag"),
+    ("view.zoom_percent", "25", "how much one notch of the wheel zooms"),
+    ("view.zoom_to_cursor", "1", "1: the point under the mouse stays in place while zooming"),
+    ("view.zoom_min", "0.02", "zoom 1 shows view.span_mm on the short side of the drawing area"),
+    ("view.zoom_max", "50", ""),
+    ("view.span_mm", "130", ""),
+    ("view.fit_part_of_window", "0.35", "how much of the window a body fills after Fit, from the middle to its far corner"),
+    ("view.corner_turn_degrees", "-31.5", "the corner view: turned about the upright, then tipped"),
+    ("view.corner_tip_degrees", "23", ""),
+    ("view.other_parts_brightness", "0.55", "parts that are not the active one are drawn this much darker (1 = same)"),
+    ("view.sketch_body_brightness", "0.45", "the bodies while a sketch is edited"),
+    ("sketch.snap_pixels", "9", "how near the mouse must be to a point or to level/plumb to snap"),
+    ("sketch.pick_pixels", "6", "how near a click must be to a line to select it"),
+    ("sketch.grid_min_pixels", "4", "the grid step (1, 5, 10, 50, 100 mm) is the smallest that is this wide"),
+    ("sketch.circle_step_mm", "0.5", "the radius of a drawn circle is rounded to this"),
+    ("sketch.circle_segments", "96", "a circle is drawn with this many straight pieces"),
+    ("sketch.plane_margin", "1.2", "the plane is this much larger than the sketch, rounded up to sketch.plane_round_mm"),
+    ("sketch.plane_round_mm", "50", ""),
+    ("sketch.line_pixels", "3", "width of sketch lines"),
+    ("sketch.thin_line_pixels", "1.5", "width of edges, axes, grid and preview lines"),
+    ("model.default_height_mm", "40", ""),
+    ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),
+    ("model.chord_min_mm", "0.005", ""),
+    ("model.edge_lift_pixels", "1.5", "edges are drawn this much in front of their faces"),
+    ("light.from_left", "0.40", "where the light comes from, seen on the screen"),
+    ("light.from_above", "0.55", ""),
+    ("light.from_viewer", "0.73", ""),
+    ("light.shadow_brightness", "0.30", "brightness of a face the light does not reach"),
+    ("light.lit_brightness", "0.75", "added for a face that looks straight at the light"),
+    ("layout.tabs_height", "24", "pixels"),
+    ("layout.ribbon_height", "104", "tabs and buttons together"),
+    ("layout.tab_width", "96", ""),
+    ("layout.button_min_width", "58", ""),
+    ("layout.tree_width", "250", ""),
+    ("layout.row_height", "20", ""),
+    ("layout.tree_indent", "16", ""),
+    ("layout.menu_width", "190", ""),
+    ("layout.name_max_letters", "40", ""),
+    ("colors.background", "#1d2026", ""),
+    ("colors.panel", "#15181d", "ribbon and tree"),
+    ("colors.tab_strip", "#101216", ""),
+    ("colors.button", "#2b313b", ""),
+    ("colors.highlight", "#3f6fa8", "the lit tool, the frame of the selected row"),
+    ("colors.active_mark", "#ffb020", "the mark of the active part in the tree"),
+    ("colors.text", "#d8dde4", ""),
+    ("colors.text_dim", "#8a93a0", ""),
+    ("colors.text_hidden", "#5a616b", ""),
+    ("colors.text_box", "#12151a", "the box behind text in the drawing area"),
+    ("colors.warning", "#ff7766", ""),
+    ("colors.icon", "#9fc4ee", ""),
+    ("colors.sketch", "#ffb020", ""),
+    ("colors.sketch_selected", "#ffffff", ""),
+    ("colors.preview", "#66ccff", ""),
+    ("colors.grid", "#282d36", ""),
+    ("colors.plane", "#56637a", ""),
+    ("colors.size_set", "#ffd070", "a size the person has set"),
+    ("colors.edge", "#10141a", ""),
+    ("colors.edge_selected", "#ffffff", ""),
+    ("colors.axis_x", "#ff5555", ""),
+    ("colors.axis_y", "#55dd55", ""),
+    ("colors.axis_z", "#6699ff", ""),
+    ("colors.part_1", "#9db8d6", "parts take these colors in turn"),
+    ("colors.part_2", "#e0b080", ""),
+    ("colors.part_3", "#9bd0a8", ""),
+    ("colors.part_4", "#c8a2dc", ""),
+    ("colors.part_5", "#dc9a9a", ""),
+    ("colors.part_6", "#98d2d2", ""),
+    ("keys.select", "V", "a key by its place on the keyboard: a letter, F1..F12, Tab, Space, Home, End, Delete, Insert"),
+    ("keys.line", "L", ""),
+    ("keys.rectangle", "R", ""),
+    ("keys.circle", "C", ""),
+    ("keys.extrude", "E", ""),
+    ("keys.sketch_or_3d", "Tab", ""),
+    ("keys.undo", "Z", ""),
+    ("keys.clear_sketch", "N", ""),
+    ("keys.save_step", "S", ""),
+    ("keys.new_part", "P", ""),
+    ("keys.new_assembly", "A", ""),
+    ("keys.sketch_on_face", "O", "a new part sketched on the selected flat face"),
+    ("keys.view_front", "F", "look straight at the sketch plane of the active part"),
+    ("keys.view_corner", "H", ""),
+    ("keys.view_fit", "Home", "show the whole active part"),
+];
+
+/// the action of keys.<name> as the letter app.rs knows it by
+const ACTIONS: &[(&str, char)] = &[
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("extrude", 'e'), ("sketch_or_3d", '\t'), ("undo", 'z'),
+    ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'),
+];
+
+pub struct Settings {
+    values: HashMap<String, String>,
+    /// what was wrong in the file, for the note line
+    pub problem: Option<String>,
+}
+
+fn default_text() -> String {
+    let mut out = String::from("# CADaster settings. delete this file to get the defaults back.\n");
+    let mut section = "";
+    for (key, value, about) in DEFAULTS {
+        let (s, name) = key.split_once('.').unwrap_or(("", key));
+        if s != section {
+            section = s;
+            out.push_str(&format!("\n[{s}]\n"));
+        }
+        if !about.is_empty() {
+            out.push_str(&format!("# {about}\n"));
+        }
+        out.push_str(&format!("{name} = {value}\n"));
+    }
+    out
+}
+
+impl Settings {
+    pub fn defaults() -> Settings {
+        Settings { values: DEFAULTS.iter().map(|(k, v, _)| (k.to_string(), v.to_string())).collect(), problem: None }
+    }
+
+    /// reads the file; writes it with the defaults when it is not there
+    pub fn load(path: &std::path::Path) -> Settings {
+        let mut s = Settings::defaults();
+        let Ok(text) = std::fs::read_to_string(path) else {
+            if let Err(e) = std::fs::write(path, default_text()) {
+                s.problem = Some(format!("settings not written: {e}"));
+            }
+            return s;
+        };
+        let mut section = String::new();
+        for (n, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                section = name.trim().to_string();
+                continue;
+            }
+            let key = line.split_once('=').map(|(k, v)| (format!("{section}.{}", k.trim()), v.trim().to_string()));
+            match key {
+                Some((k, v)) if s.values.contains_key(&k) => {
+                    s.values.insert(k, v);
+                }
+                _ => s.problem = Some(format!("settings line {}: not understood: {line}", n + 1)),
+            }
+        }
+        s
+    }
+
+    pub fn s(&self, key: &str) -> &str {
+        self.values.get(key).map(String::as_str).unwrap_or("")
+    }
+
+    fn fallback(key: &str) -> &'static str {
+        DEFAULTS.iter().find(|d| d.0 == key).map_or("0", |d| d.1)
+    }
+
+    /// a number; a value that is not a number counts as its default
+    pub fn n(&self, key: &str) -> f64 {
+        let read = |t: &str| t.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite());
+        read(self.s(key)).or(read(Settings::fallback(key))).unwrap_or(0.0)
+    }
+
+    /// a color #rrggbb
+    pub fn color(&self, key: &str) -> u32 {
+        let read = |t: &str| u32::from_str_radix(t.trim_start_matches('#'), 16).ok().filter(|_| t.trim_start_matches('#').len() == 6);
+        read(self.s(key)).or(read(Settings::fallback(key))).unwrap_or(0xff00ff)
+    }
+
+    pub fn part_color(&self, n: usize) -> u32 {
+        self.color(&format!("colors.part_{}", n % 6 + 1))
+    }
+
+    /// the action of a key (by its name, as in the file) as the letter app.rs knows
+    pub fn action(&self, key: &str) -> Option<char> {
+        ACTIONS.iter().find(|(name, _)| self.s(&format!("keys.{name}")).eq_ignore_ascii_case(key)).map(|a| a.1)
+    }
+}

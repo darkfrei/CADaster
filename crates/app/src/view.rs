@@ -1,0 +1,248 @@
+// the picture as a list of colored triangles in window pixels; gpu.rs or soft.rs paints it.
+// front view: X to the right, Y up, Z towards the person
+use crate::model::{Frame, Part};
+
+#[derive(Clone)]
+pub struct View {
+    /// rows of the turn: world to screen (x right, y up, z towards the person)
+    pub turn: [[f64; 3]; 3],
+    pub zoom: f64,
+    /// the point of the world in the middle of the drawing area
+    pub middle: [f64; 3],
+    /// where the middle of the drawing area lies, in pixels from the middle of the window
+    pub shift: [f64; 2],
+    /// at zoom 1 the short side of the window shows this many mm
+    pub span: f64,
+}
+
+static FONT: &[u8] = include_bytes!("font.bin");
+pub const CHAR_W: usize = 8;
+
+fn mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let mut o = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            o[i][j] = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    o
+}
+
+impl View {
+    pub fn front() -> View {
+        View { turn: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], zoom: 1.0, middle: [0.0; 3], shift: [0.0; 2], span: 130.0 }
+    }
+
+    /// straight at a plane: U to the right, V up, N towards the person
+    pub fn look_at(&mut self, f: &Frame) {
+        self.turn = [f.u, f.v, f.n];
+    }
+
+    /// right turns about the screen's upright, down about its level line (radians)
+    pub fn drag(&mut self, right: f64, down: f64) {
+        let (s, c) = right.sin_cos();
+        let about_y = [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]];
+        let (s, c) = down.sin_cos();
+        let about_x = [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]];
+        self.turn = mul(&mul(&about_x, &about_y), &self.turn);
+    }
+
+    // a move on the screen (right, up, in mm) as a move in the world
+    fn world(&self, right: f64, up: f64) -> [f64; 3] {
+        [0, 1, 2].map(|i| self.turn[0][i] * right + self.turn[1][i] * up)
+    }
+
+    /// the world follows the mouse by so many pixels
+    pub fn pan(&mut self, dx: f64, dy: f64, w: usize, h: usize) {
+        let k = self.scale(w, h);
+        let d = self.world(dx / k, -dy / k);
+        (0..3).for_each(|i| self.middle[i] -= d[i]);
+    }
+
+    /// zooms by a factor; with a cursor the point under it stays where it is
+    pub fn zoom_by(&mut self, factor: f64, limits: (f64, f64), cursor: Option<(f64, f64)>, w: usize, h: usize) {
+        let k0 = self.scale(w, h);
+        self.zoom = (self.zoom * factor).clamp(limits.0, limits.1);
+        let k1 = self.scale(w, h);
+        if let Some((sx, sy)) = cursor {
+            let (dx, dy) = (sx - w as f64 / 2.0 - self.shift[0], sy - h as f64 / 2.0 - self.shift[1]);
+            let d = self.world(dx * (1.0 / k0 - 1.0 / k1), -dy * (1.0 / k0 - 1.0 / k1));
+            (0..3).for_each(|i| self.middle[i] += d[i]);
+        }
+    }
+
+    /// shows a ball of this reach around a point; part: how much of the window it fills
+    pub fn fit(&mut self, middle: [f64; 3], reach: f64, part: f64, limits: (f64, f64)) {
+        self.middle = middle;
+        self.zoom = (part * self.span / reach.max(1.0)).clamp(limits.0, limits.1);
+    }
+
+    /// pixels per mm
+    pub fn scale(&self, w: usize, h: usize) -> f64 {
+        self.zoom * (w.min(h) as f64) / self.span
+    }
+
+    pub fn at(&self, p: &[f64; 3], w: usize, h: usize) -> [f64; 3] {
+        let k = self.scale(w, h);
+        let t = &self.turn;
+        let q = [p[0] - self.middle[0], p[1] - self.middle[1], p[2] - self.middle[2]];
+        let f = |r: usize| t[r][0] * q[0] + t[r][1] * q[1] + t[r][2] * q[2];
+        [w as f64 / 2.0 + self.shift[0] + k * f(0), h as f64 / 2.0 + self.shift[1] - k * f(1), k * f(2)]
+    }
+
+    /// the point x y of a plane under a pixel; None when the plane is seen from its edge
+    pub fn on_plane(&self, sx: f64, sy: f64, w: usize, h: usize, f: &Frame) -> Option<[f64; 2]> {
+        let k = self.scale(w, h);
+        let o = self.at(&f.o, w, h);
+        let row = |r: usize, v: &[f64; 3]| self.turn[r][0] * v[0] + self.turn[r][1] * v[1] + self.turn[r][2] * v[2];
+        // the screen moves by (a, c) per mm of U and by (b, d) per mm of V
+        let (a, b, c, d) = (row(0, &f.u), row(0, &f.v), row(1, &f.u), row(1, &f.v));
+        let det = a * d - b * c;
+        if det.abs() < 0.05 {
+            return None;
+        }
+        let (rx, ry) = ((sx - o[0]) / k, (o[1] - sy) / k);
+        Some([(rx * d - b * ry) / det, (a * ry - c * rx) / det])
+    }
+}
+
+/// how things are drawn, from the settings
+#[derive(Clone)]
+pub struct Look {
+    pub back: u32,
+    pub text_box: u32,
+    /// where the light comes from on the screen: from the left, from above, from the person
+    pub light: [f64; 3],
+    pub shadow: f64,
+    pub lit: f64,
+    pub thin: f64,
+    pub thick: f64,
+    pub lift: f64,
+}
+
+/// what a frame shows. six numbers per corner: x y in pixels, depth in pixels (larger is
+/// nearer), red green blue 0..1. solid is drawn with depth, over on top of it in order
+pub struct Canvas {
+    pub solid: Vec<f32>,
+    pub over: Vec<f32>,
+    pub w: usize,
+    pub h: usize,
+    pub look: Look,
+}
+
+pub fn shade(c: u32, k: f64) -> u32 {
+    let f = |s: u32| (((c >> s) & 255) as f64 * k).min(255.0) as u32;
+    f(16) << 16 | f(8) << 8 | f(0)
+}
+
+fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
+    let f = |s: u32| ((color >> s) & 255) as f32 / 255.0;
+    list.extend_from_slice(&[p[0] as f32, p[1] as f32, p[2] as f32, f(16), f(8), f(0)]);
+}
+
+impl Canvas {
+    pub fn new(w: usize, h: usize, look: Look) -> Canvas {
+        Canvas { solid: vec![], over: vec![], w, h, look }
+    }
+
+    /// lift: how far in front of the body the line is drawn; None draws over everything
+    pub fn line(&mut self, a: [f64; 3], b: [f64; 3], color: u32, lift: Option<f64>, thick: bool) {
+        let far = 4.0 * (self.w + self.h) as f64;
+        if [a[0], a[1], b[0], b[1]].iter().any(|v| !v.is_finite() || v.abs() > far) {
+            return;
+        }
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dy).max(1e-9);
+        let half = if thick { self.look.thick } else { self.look.thin } / 2.0;
+        let (nx, ny) = (-dy / l * half, dx / l * half);
+        // half a pixel longer at both ends, so joined lines leave no gap
+        let (ex, ey) = (dx / l * 0.5, dy / l * 0.5);
+        let z = lift.unwrap_or(0.0);
+        let q = [
+            [a[0] - ex + nx, a[1] - ey + ny, a[2] + z],
+            [a[0] - ex - nx, a[1] - ey - ny, a[2] + z],
+            [b[0] + ex - nx, b[1] + ey - ny, b[2] + z],
+            [b[0] + ex + nx, b[1] + ey + ny, b[2] + z],
+        ];
+        let list = if lift.is_some() { &mut self.solid } else { &mut self.over };
+        for i in [0, 1, 2, 0, 2, 3] {
+            corner(list, q[i], color);
+        }
+    }
+
+    pub fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, color: u32) {
+        let q = [[x, y, 0.0], [x, y + h, 0.0], [x + w, y + h, 0.0], [x + w, y, 0.0]];
+        for i in [0, 1, 2, 0, 2, 3] {
+            corner(&mut self.over, q[i], color);
+        }
+    }
+
+    /// ascii text, the top left corner of its first letter at x y, on a dark box
+    pub fn text(&mut self, x: isize, y: isize, text: &str, color: u32) {
+        self.rect(x as f64 - 2.0, y as f64, (text.len() * CHAR_W) as f64 + 4.0, 16.0, self.look.text_box);
+        self.letters(x, y, text, color);
+    }
+
+    /// the same without the box
+    pub fn letters(&mut self, x: isize, y: isize, text: &str, color: u32) {
+        let (x, y) = (x as f64, y as f64);
+        for (n, ch) in text.bytes().enumerate() {
+            let glyph = if (32..127).contains(&ch) { &FONT[(ch as usize - 32) * 16..][..16] } else { &FONT[..16] };
+            for (row, bits) in glyph.iter().enumerate() {
+                // runs of lit pixels in a row become one box
+                let mut col = 0;
+                while col < CHAR_W {
+                    if bits >> (7 - col) & 1 == 0 {
+                        col += 1;
+                        continue;
+                    }
+                    let from = col;
+                    while col < CHAR_W && bits >> (7 - col) & 1 == 1 {
+                        col += 1;
+                    }
+                    self.rect(x + (n * CHAR_W + from) as f64, y + row as f64, (col - from) as f64, 1.0, color);
+                }
+            }
+        }
+    }
+
+    /// a body in one color; every corner is as bright as its face looks at the light.
+    /// marked: a face drawn in another color
+    pub fn part(&mut self, part: &Part, view: &View, color: u32, edge: u32, marked: Option<(u32, u32)>) {
+        let (w, h) = (self.w, self.h);
+        let pts: Vec<[f64; 3]> = part.points.iter().map(|p| view.at(p, w, h)).collect();
+        let t = &view.turn;
+        let (light, shadow, lit_k) = (self.look.light, self.look.shadow, self.look.lit);
+        for ((tri, normals), face) in part.triangles.iter().zip(&part.normals).zip(&part.face_of) {
+            let base = marked.filter(|m| m.0 == *face).map_or(color, |m| m.1);
+            for (p, n) in tri.iter().zip(normals) {
+                let n = [n[0] as f64, n[1] as f64, n[2] as f64];
+                let lit: f64 = (0..3).map(|r| light[r] * (t[r][0] * n[0] + t[r][1] * n[1] + t[r][2] * n[2])).sum();
+                corner(&mut self.solid, pts[*p as usize], shade(base, shadow + lit_k * lit.max(0.0)));
+            }
+        }
+        let lift = Some(self.look.lift);
+        for e in &part.edges {
+            for s in e.windows(2) {
+                self.line(pts[s[0] as usize], pts[s[1] as usize], edge, lift, false);
+            }
+        }
+    }
+
+    /// the axes of the world from its origin
+    pub fn axes(&mut self, view: &View, len: f64, colors: [u32; 3]) {
+        let (w, h) = (self.w, self.h);
+        let o = view.at(&[0.0, 0.0, 0.0], w, h);
+        for (i, name) in ["X", "Y", "Z"].iter().enumerate() {
+            let mut end = [0.0; 3];
+            end[i] = len;
+            let e = view.at(&end, w, h);
+            self.line(o, e, colors[i], None, false);
+            let (dx, dy) = (e[0] - o[0], e[1] - o[1]);
+            let l = dx.hypot(dy);
+            // the letter a little past the end; for an axis that points at the person, beside it
+            let (lx, ly) = if l > 12.0 { (e[0] + dx / l * 12.0 - 4.0, e[1] + dy / l * 12.0 - 8.0) } else { (e[0] + 8.0, e[1] - 20.0) };
+            self.text(lx as isize, ly as isize, name, colors[i]);
+        }
+    }
+}

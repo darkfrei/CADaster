@@ -1,0 +1,21 @@
+[package]
+name = "cadaster"
+version = "0.0.5"
+edition = "2021"
+description = "CADaster: a light CAD. step 2: sketches drawn with the mouse, sizes, extrude, STEP"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+cadaster-kernel = { path = "../kernel" }
+cadaster-sketch = { path = "../sketch" }
+winit = "0.30"
+softbuffer = "0.4"
+wgpu = "31"
+pollster = "0.4"
+bytemuck = "1"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -9,3 +9,5 @@ cadaster-log*.txt
 settings-*.txt
 library/
 settings-*.lua
+target-stub/
+*.stl

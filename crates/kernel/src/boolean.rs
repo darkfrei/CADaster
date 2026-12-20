@@ -182,6 +182,10 @@ fn arrange_side(pool: &Pool, s: &Side) -> Result<Vec<Vec<Piece>>, Refusal> {
 /// a.cut(b): a without b; common: what both hold; fuse: both together. Both bodies are in the
 /// same coordinates. The result is ONE connected solid (it may have hollows).
 pub fn combine(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
+    // block 11: a body with a round face or edge goes through the round pipeline
+    if crate::round::needs_round(a) || crate::round::needs_round(b) {
+        return crate::round::combine_round(a, b, how);
+    }
     let mut pool = Pool::new();
     let fa = load(a, &mut pool)?;
     let fb = load(b, &mut pool)?;

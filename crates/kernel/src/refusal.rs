@@ -47,3 +47,12 @@ impl fmt::Display for Refusal {
 }
 
 impl std::error::Error for Refusal {}
+
+/// debugging aid of block 11: prints where a refusal of the round boolean was made when the
+/// environment variable CADASTER_TRACE is set
+pub(crate) fn trace(r: Refusal, file: &str, line: u32) -> Refusal {
+    if std::env::var_os("CADASTER_TRACE").is_some() {
+        eprintln!("refusal {:?} at {}:{}", r, file, line);
+    }
+    r
+}

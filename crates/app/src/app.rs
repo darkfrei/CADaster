@@ -393,6 +393,17 @@ impl App {
                     }
                 }
             }
+            "mirror" => {
+                // the selected part, else the active one
+                let row = self.picked.filter(|i| matches!(self.project.nodes[*i].kind, Kind::Part(_))).map(|i| format!(" {}", self.project.name_of(i))).unwrap_or_default();
+                let word = match item {
+                    i if i.contains("XY") => "xy",
+                    i if i.contains("XZ") => "xz",
+                    i if i.contains("YZ") => "yz",
+                    _ => "off",
+                };
+                self.run(&format!("mirror {word}{row}"));
+            }
             "thickness" => {
                 if let (Some(p), Ok(t)) = (self.pull, item.trim_end_matches(" mm").parse::<f64>()) {
                     let flip = p.sheet.is_some_and(|s| s.flip);
@@ -2671,6 +2682,10 @@ impl App {
                 self.popup_open("open", items);
             }
             '\u{e010}' => crate::settings_window::open(self),
+            '\u{e005}' => {
+                let items = vec![String::from("In the plane XY (the plane of symmetry)"), String::from("In the plane XZ"), String::from("In the plane YZ"), String::from("Mirror off: as the sketches make it")];
+                self.popup_open("mirror", items);
+            }
             '\u{e004}' => {
                 self.asking = Some(("flange", String::new()));
                 self.note = String::from("flange: type side angle height [rim] and press Enter, for example 3 60 250 50 (the sides of the outline count from 0 in the order they were drawn; 3 off takes it away)");

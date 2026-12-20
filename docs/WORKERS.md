@@ -43,3 +43,14 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   Distances between pieces: tools/gaps.py (OpenCascade, module OCP).
 - Hand numbers in a spec can be wrong: check them against the geometry before building on
   them, and say so in the report.
+
+## Kernel: round faces (block 11) and the two triangulations
+- `combine` sends a pair with round faces to round.rs (`needs_round`); flat pairs stay on
+  the old code. Old measure and mesh code knows only a few special forms of cylinder faces
+  (plain wall, drilled wall, upright cylinder part, mitred part of a tray): a new kind of
+  face needs its own arm, the old arms misread it silently.
+- triangulate.rs has two entries: `triangulate` (takes points that lie in one line out and
+  puts them back: right for FLAT faces) and `triangulate_core` (every point stays a corner:
+  needed for the chart of a ROUND face, where points in one line of the chart lie on a
+  curve in space). Mixing them up gives a closed mesh with a wrong volume.
+- `CADASTER_TRACE=1` prints where a refusal was made.

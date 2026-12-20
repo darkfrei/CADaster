@@ -666,7 +666,7 @@ fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[
 /// hold; the body is given in the coordinates this body is built in
 pub type Tool = (char, kernel::Body);
 
-pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool]) -> Result<Part, String> {
+pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
     let first = shapes.first().ok_or("nothing to build")?;
     let frame = &base_frame(first);
     let mut body = base_body(first)?;
@@ -702,6 +702,13 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
             .map_err(why)?;
         }
     }
+    // the mirror image of the body in a plane given in its own coordinates
+    if let Some((at, normal)) = mirror {
+        body = body.mirrored(at, normal).map_err(|e| match e {
+            kernel::Refusal::Unsupported => String::from("refused: this body cannot be mirrored in that plane yet (a thread or helix mirrors only in planes along or square to its axis)"),
+            e => why(e),
+        })?;
+    }
     let mut not_cut = None;
     // the bodies of other parts that are cut out, fused on or crossed with this one
     for (how, tool) in tools {
@@ -714,7 +721,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
             Ok(b) => body = b,
             Err(e) => {
                 not_cut = Some(String::from(match e {
-                    kernel::Refusal::Unsupported => "the two bodies cannot be combined yet: one of them has round faces (only bodies with flat faces for now)",
+                    kernel::Refusal::Unsupported => "the two bodies cannot be combined in this position yet (two cylinders that cross, a cone cut at a slant, a thread)",
                     kernel::Refusal::Empty => "nothing would be left of the part",
                     kernel::Refusal::Pieces => "the part would fall into separate pieces",
                     kernel::Refusal::Touching => "the bodies only touch, or meet too closely to decide: move one a little",

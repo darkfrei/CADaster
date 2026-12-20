@@ -281,8 +281,9 @@ fn t08_wedges() {
 
 #[test]
 fn t09_not_flat() {
+    // block 11 made a cylinder against a box possible; two cylinders that cross are still refused
     let cyl = prism(&circle(0.0, 0.0, 5.0), &[], 10.0).unwrap();
-    let b = boxb(-2.0, -2.0, 2.0, 2.0, 2.0, 12.0);
+    let b = prism(&circle(0.0, 0.0, 3.0), &[], 30.0).unwrap().placed([-15.0, 0.0, 5.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]).unwrap();
     for how in [Combine::Cut, Combine::Common, Combine::Fuse] {
         assert_eq!(combine(&cyl, &b, how).err(), Some(Refusal::Unsupported));
         assert_eq!(combine(&b, &cyl, how).err(), Some(Refusal::Unsupported));

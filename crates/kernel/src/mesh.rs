@@ -81,8 +81,11 @@ impl Body {
                 Surface::Plane { normal, .. } => self.mesh_plane(f, *normal, &m.edges, &m.points, &mut m.triangles),
                 Surface::Cylinder { .. } if self.mitred_part(f).is_some() => self.mesh_mitred(f, &m.edges, &m.points, &mut m.triangles),
                 Surface::Cylinder { .. } if self.cylinder_part(f).is_some() => self.mesh_cylinder_part(f, &m.edges, &m.points, &mut m.triangles),
-                Surface::Cylinder { origin, axis, .. } if self.drilled_wall(f, *axis) => {
+                Surface::Cylinder { origin, axis, .. } if self.drilled_wall(f, *axis) || (self.plain_cylinder(f) && !self.rims_aligned(f, *origin, *axis)) => {
                     self.mesh_wall(f, (*origin, *axis), &m.edges, &m.points, &mut m.triangles)
+                }
+                Surface::Cylinder { origin, axis, radius } if !self.plain_cylinder(f) => {
+                    self.mesh_cyl_general(f, (*origin, *axis, *radius), &m.edges, &m.points, &mut m.triangles)
                 }
                 Surface::Cylinder { axis, .. } => self.mesh_cylinder(f, *axis, &m.edges, &mut m.triangles),
                 Surface::Screw { .. } => self.mesh_screw(f, &m.edges, &mut m.points, &mut m.triangles),
@@ -142,7 +145,7 @@ impl Body {
                 ids
             }
             Edge::Arc { from, to, center, axis, radius } => {
-                let sweep = self.arc_of(id).map_or(1.0, |a| a.dth);
+                let sweep = self.arc_sweep(id);
                 let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
                 let step = 2.0 * (1.0 - chord / radius).clamp(-1.0, 1.0).acos();
                 let n = ((((sweep / step) - 1e-9).ceil() as usize).max(cuts)).clamp(2, 200_000);
@@ -318,11 +321,13 @@ impl Body {
             _ => 0.0,
         };
         let (low, high) = if height(a.0) < height(b.0) { (ra, rb) } else { (rb, ra) };
+        // block 11: the circles of a mirrored body run clockwise about the cylinder axis
+        let clockwise = matches!(&self.edges[a.0 .0 as usize], Edge::Circle { axis: ca, .. } if dot3(*ca, axis) < 0.0);
         let n = low.len().min(high.len()) - 1;
         for i in 0..n {
             let j = (i + 1) % n;
             let (b0, b1, t0, t1) = (low[i], low[j], high[i], high[j]);
-            if f.outward {
+            if f.outward != clockwise {
                 tris.push([b0, b1, t1]);
                 tris.push([b0, t1, t0]);
             } else {

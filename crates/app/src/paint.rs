@@ -126,9 +126,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 ("Model", "Extrude", "extrude", 'e', self.pull.is_some_and(|p| p.how == How::Pull), "straight extrude: drag the arrow or type the height; the first body grows to either side, on a face one way adds and the other cuts; Enter accepts"),
                 ("Model", "Revolve", "revolve", 'd', self.pull.is_some_and(|p| p.how == How::Turn), "revolve: the closed outline of the first sketch is turned a full turn around the vertical line through the sketch origin"),
                 ("Model", "Chamfer", "chamfer", 'u', self.pull.is_some_and(|p| p.how == How::Chamfer), "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)"),
-                ("Combine", "Fuse", "assembly", 'F', false, "select two parts: the first gets the second fused on (bodies with flat faces for now)"),
+                ("Combine", "Fuse", "assembly", 'F', false, "select two parts: the first gets the second fused on (flat faces, and cylinders and cones in the usual positions)"),
                 ("Combine", "Cut", "chamfer", 'C', false, "select two parts: the second is cut out of the first"),
                 ("Combine", "Common", "cube", 'M', false, "select two parts: the first keeps only what both hold"),
+                ("Combine", "Mirror", "perp", '\u{e005}', false, "the selected part becomes its mirror image in a plane of the world; copy it first (right click > Copy) to get a left and a right part"),
                 ("Part", "Material", "grid", 'W', false, "the material of the selected parts from the list of library\\materials.lua: color, density (mass), elasticity"),
                 ("Model", "Move", "move", 'i', t(Tool::Move), "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm"),
                 ("Inspect", "Measure", "measure", 'm', t(Tool::Measure), "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face"),
@@ -321,7 +322,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.28 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.29 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {

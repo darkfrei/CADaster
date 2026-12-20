@@ -211,6 +211,9 @@ pub struct Doc {
     /// the negative bodies of other parts that reach this one, in its own coordinates
     drills: Vec<model::Drill>,
     /// the parts that change this one: (c cut, f fuse, m common; the name of the part)
+    /// the body is the mirror image of what its sketches make: the plane (a point and its
+    /// normal) in the coordinates the body is built in
+    pub mirror: Option<([f64; 3], [f64; 3])>,
     pub combined: Vec<(char, String)>,
     /// their bodies, in the coordinates this body is built in
     tools: Vec<model::Tool>,
@@ -411,7 +414,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, free: false, thread_angle: 60.0, print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, before_preview: None, before_flanges: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, free: false, mirror: None, thread_angle: 60.0, print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, before_preview: None, before_flanges: None }
     }
 
     fn step(&self) -> &Step {
@@ -611,6 +614,19 @@ impl Doc {
         (self.steps[0].frame, self.steps[0].plane) = (frame, plane.to_string());
         if let Err(e) = self.rebuild() {
             (self.steps[0].frame, self.steps[0].plane) = was;
+            let _ = self.rebuild();
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// mirrors the body in a plane of its own coordinates, or takes the mirror away
+    pub fn set_mirror(&mut self, plane: Option<([f64; 3], [f64; 3])>) -> Result<(), String> {
+        self.cancel_preview();
+        let was = self.mirror;
+        self.mirror = plane;
+        if let Err(e) = self.rebuild() {
+            self.mirror = was;
             let _ = self.rebuild();
             return Err(e);
         }
@@ -883,7 +899,7 @@ impl Doc {
         let shapes = self.shapes();
         match shapes.is_empty() {
             true => Ok(None),
-            false => model::build(&shapes, &self.name, [0.0, chord.max(1e-4)], &self.drills, &self.tools).map(Some),
+            false => model::build(&shapes, &self.name, [0.0, chord.max(1e-4)], &self.drills, &self.tools, self.mirror).map(Some),
         }
     }
 
@@ -895,7 +911,7 @@ impl Doc {
                 None
             }
             false => {
-                let p = model::build(&shapes, &self.name, self.quality, &self.drills, &self.tools)?;
+                let p = model::build(&shapes, &self.name, self.quality, &self.drills, &self.tools, self.mirror)?;
                 self.drill_problem = p.not_cut.clone();
                 Some(p)
             }

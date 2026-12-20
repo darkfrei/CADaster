@@ -1,7 +1,21 @@
-CADaster 0.0.28   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.29   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.29: mirror, cut and fuse with round bodies
+  Mirror  Model tab > Combine > Mirror: the selected part becomes its mirror image
+          in the plane XY, XZ or YZ of the world (command: mirror xy "Part.2";
+          mirror off takes it back). For a left and a right part: copy the part
+          first, then mirror the copy. Flanged sheets mirror too. A thread or
+          helix mirrors only in planes along or square to its axis.
+  Combine Fuse, Cut and Common now also take bodies with cylinders and cones:
+          a round pin through a block, coaxial tubes and shafts, a cylinder cut
+          by a flat body at any angle, cylinders with parallel axes. Still
+          refused with a message: two cylinders that cross, a cone cut at a
+          slant, threads. Bodies that only touch are refused: move one a little.
+  Clashes Command "clashes 0.5" on a flanged sheet lists every pair of walls,
+          rims and bends that is nearer than 0.5 mm, with the place.
 
 New in 0.0.28 (settings window):
   Settings  File tab > Settings opens a window over the drawing area. At the left the

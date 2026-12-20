@@ -67,14 +67,17 @@ impl Body {
             return None;
         }
         let mut arcs = Vec::new();
+        let mut lines = 0;
         for &(e, _) in &f.outer {
             match &self.edges[e.0 as usize] {
                 Edge::EllipseArc { .. } => arcs.push(e),
-                Edge::Line { .. } => {}
+                Edge::Line { .. } => lines += 1,
                 _ => return None,
             }
         }
-        (arcs.len() == 2).then(|| (arcs[0], arcs[1]))
+        // the mitred wall of a tray has its two straight seams; a patch between two arcs only
+        // (a lens of the wall) is not that and goes the general way
+        (arcs.len() == 2 && lines >= 1).then(|| (arcs[0], arcs[1]))
     }
 
     // radial vector (length r, square to the axis d) of the first arc at parameter t

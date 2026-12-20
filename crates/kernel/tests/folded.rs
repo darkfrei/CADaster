@@ -1022,7 +1022,16 @@ fn other_operations() {
     m.check().unwrap();
     judged(&m, "placed", v);
     // combine: flat bodies only; a body with bends is refused as before
-    assert_eq!(cadaster_kernel::combine(&b, &b, cadaster_kernel::Combine::Fuse).unwrap_err(), Refusal::Unsupported);
+    // (since block 11 bodies with cylinders may be combined: a folded body fused with itself
+    // is either refused or is the same body again)
+    match cadaster_kernel::combine(&b, &b, cadaster_kernel::Combine::Fuse) {
+        Ok(same) => {
+            println!("folded fused with itself: Ok, volume {}", same.volume());
+            assert!(rel(same.volume(), v) < 1e-9);
+            same.check().unwrap();
+        }
+        Err(e) => println!("folded fused with itself: refused {e:?}"),
+    }
     // through_hole needs a plate with caps: the folded body has none
     let mut c = b.clone();
     assert!(c.through_hole([50.0, 30.0], 5.0).is_err());

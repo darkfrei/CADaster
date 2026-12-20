@@ -104,7 +104,7 @@ pub fn triangulate(pts: &[P], starts: &[usize]) -> Vec<[u32; 3]> {
     tris
 }
 
-fn triangulate_core(pts: &[P], starts: &[usize]) -> Vec<[u32; 3]> {
+pub(crate) fn triangulate_core(pts: &[P], starts: &[usize]) -> Vec<[u32; 3]> {
     let n = pts.len();
     let mut out = Vec::with_capacity(n);
     if n < 3 {

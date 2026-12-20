@@ -964,6 +964,50 @@ impl Project {
                 self.plane = self.nodes.len() - 1;
                 Ok(format!("new plane {name} {place}; new parts are sketched on it"))
             }
+            // mirror xy | xz | yz | off ["<row>"]: the part becomes its mirror image in that
+            // plane of the world (copy the part first to get a left and a right one)
+            Some("mirror") => {
+                let normal = match w.get(1).copied() {
+                    Some("xy") => Some([0.0, 0.0, 1.0]),
+                    Some("xz") => Some([0.0, 1.0, 0.0]),
+                    Some("yz") => Some([1.0, 0.0, 0.0]),
+                    Some("off") => None,
+                    _ => return Err(String::from("mirror needs xy, xz, yz or off")),
+                };
+                let row = match w.get(2) {
+                    Some(word) => self.find(word)?,
+                    None if self.has_part() => self.part,
+                    None => return Err(String::from("there is no part to mirror")),
+                };
+                let Kind::Part(d) = &self.nodes[row].kind else {
+                    return Err(format!("{} is not a part of its own (mirror the part an instance shows, or copy it first)", self.nodes[row].name));
+                };
+                let name = self.nodes[row].name.clone();
+                let Some(normal) = normal else {
+                    let Kind::Part(d) = &mut self.nodes[row].kind else { return Err(String::from("not a part")) };
+                    d.set_mirror(None)?;
+                    return Ok(format!("{name} is as its sketches make it again"));
+                };
+                if d.mirror.is_some() {
+                    return Err(format!("{name} is a mirror image already: mirror off first"));
+                }
+                let base = d.base().ok_or("mirror needs a body")?;
+                // the plane of the world in the coordinates the body is built in
+                let (t, s) = self.pose_of(row);
+                let inv = back(&t);
+                let local = |q: [f64; 3]| apply(&inv, [q[0] - s[0], q[1] - s[1], q[2] - s[2]]);
+                let in_base = |q: [f64; 3]| {
+                    let r = [q[0] - base.o[0], q[1] - base.o[1], q[2] - base.o[2]];
+                    let dot = |a: [f64; 3]| a[0] * r[0] + a[1] * r[1] + a[2] * r[2];
+                    [dot(base.u), dot(base.v), dot(base.n)]
+                };
+                let at = in_base(local([0.0; 3]));
+                let tip = in_base(local(normal));
+                let n = [tip[0] - at[0], tip[1] - at[1], tip[2] - at[2]];
+                let Kind::Part(d) = &mut self.nodes[row].kind else { return Err(String::from("not a part")) };
+                d.set_mirror(Some((at, n)))?;
+                Ok(format!("{name} is its mirror image in the plane {} of the world now", w[1].to_uppercase()))
+            }
             // lay xy | xz | yz ["<row>"]: the sketch (or the part with all that was made of
             // its first sketch) is put onto that plane of the world, as if turned by 90
             // degrees: its lines keep their numbers

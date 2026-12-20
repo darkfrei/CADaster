@@ -21,7 +21,7 @@ impl Body {
         self.faces.iter().map(|f| self.face_area(f)).sum()
     }
 
-    fn face_volume(&self, f: &Face) -> f64 {
+    pub(crate) fn face_volume(&self, f: &Face) -> f64 {
         match &f.surface {
             Surface::Plane { origin, normal } => dot3(*origin, *normal) * self.plane_area(f, *normal) / 3.0,
             // a tray cylinder part cut by two mitre planes (block 10)
@@ -41,6 +41,10 @@ impl Body {
             Surface::Cylinder { origin, axis, radius } if self.drilled_wall(f, *axis) => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
                 sign * self.wall_terms(f, *origin, *axis, *radius).map_or(0.0, |t| t.0) / 3.0
+            }
+            // block 11: any other cylinder face (a groove, a half tunnel, a band cut by planes)
+            Surface::Cylinder { origin, axis, radius } if !self.plain_cylinder(f) => {
+                self.cyl_general(f, *origin, *axis, *radius).map_or(0.0, |t| t.0)
             }
             Surface::Cylinder { axis, radius, .. } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
@@ -72,6 +76,9 @@ impl Body {
             }
             Surface::Cylinder { origin, axis, radius } if self.drilled_wall(f, *axis) => {
                 self.wall_terms(f, *origin, *axis, *radius).map_or(0.0, |t| t.1)
+            }
+            Surface::Cylinder { origin, axis, radius } if !self.plain_cylinder(f) => {
+                self.cyl_general(f, *origin, *axis, *radius).map_or(0.0, |t| t.1)
             }
             Surface::Cylinder { axis, radius, .. } => 2.0 * PI * radius * self.cylinder_length(f, *axis),
             // the normal has the constant component -sin(half_angle) along the axis, so the
@@ -129,7 +136,7 @@ impl Body {
             }
             // integral of (p - p0) x dp: (C - p0) x (q1 - q0) + r^2 sweep axis, q0 q1 the arc ends
             Edge::Arc { from, to, center, axis, radius } => {
-                let sweep = self.arc_of(e).map_or(0.0, |a| a.dth);
+                let sweep = self.arc_sweep(e);
                 let (q0, q1) = (self.pos(*from), self.pos(*to));
                 let c = cross3(sub3(*center, p0), sub3(q1, q0));
                 std::array::from_fn(|i| c[i] + radius * radius * sweep * axis[i])
@@ -170,6 +177,18 @@ impl Body {
     /// a cylinder face that is a part of the cylinder (its loop holds two arc edges): the arc
     /// of one of them and the distance between the two arcs
     pub(crate) fn cylinder_part(&self, f: &Face) -> Option<(crate::arcs::Arc2, f64)> {
+        // the older formulas read arcs from above: upright cylinder, four edges, horizontal arcs
+        let upright = matches!(&f.surface, Surface::Cylinder { axis, .. } if axis[0] == 0.0 && axis[1] == 0.0)
+            && f.outer.len() == 4
+            && f.inner.is_empty()
+            && f.outer.iter().all(|&(e, _)| match &self.edges[e.0 as usize] {
+                Edge::Arc { axis, .. } => axis[0] == 0.0 && axis[1] == 0.0,
+                Edge::Line { .. } => true,
+                _ => false,
+            });
+        if !upright {
+            return None;
+        }
         let arcs: Vec<(EdgeId, f64)> = f
             .outer
             .iter()

@@ -677,20 +677,15 @@ impl Doc {
     fn rebuild(&mut self) -> Result<(), String> {
         let shapes: Vec<Shape> = self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet })).collect();
         self.part = match shapes.is_empty() {
-            true => None,
-            false => match model::build(&shapes, &self.name, self.quality, &self.drills) {
-                Ok(p) => {
-                    self.drill_problem = None;
-                    Some(p)
-                }
-                // the holes of fasteners must not stand in the way of the part itself
-                Err(e) if !self.drills.is_empty() => {
-                    let plain = model::build(&shapes, &self.name, self.quality, &[])?;
-                    self.drill_problem = Some(e);
-                    Some(plain)
-                }
-                Err(e) => return Err(e),
-            },
+            true => {
+                self.drill_problem = None;
+                None
+            }
+            false => {
+                let p = model::build(&shapes, &self.name, self.quality, &self.drills)?;
+                self.drill_problem = p.not_cut.clone();
+                Some(p)
+            }
         };
         Ok(())
     }

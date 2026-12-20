@@ -28,6 +28,9 @@ impl Body {
             match &f.surface {
                 Surface::Plane { normal, .. } => self.mesh_plane(f, *normal, &m.edges, &m.points, &mut m.triangles),
                 Surface::Cylinder { .. } if self.cylinder_part(f).is_some() => self.mesh_cylinder_part(f, &m.edges, &m.points, &mut m.triangles),
+                Surface::Cylinder { origin, axis, .. } if self.drilled_wall(f, *axis) => {
+                    self.mesh_wall(f, (*origin, *axis), &m.edges, &m.points, &mut m.triangles)
+                }
                 Surface::Cylinder { axis, .. } => self.mesh_cylinder(f, *axis, &m.edges, &mut m.triangles),
                 Surface::Screw { .. } => self.mesh_screw(f, &m.edges, &mut m.points, &mut m.triangles),
                 Surface::Cone { origin, axis, radius, half_angle } => {
@@ -101,6 +104,20 @@ impl Body {
                 ids.push(to.0);
                 ids
             }
+            Edge::Ellipse { center, major, minor, vertex } => {
+                // an affine image (scale <= 1) of the circle of the major radius: its chord
+                // error is not larger than that circle's
+                let a = dot3(*major, *major).sqrt();
+                let n = circle_segments(a, chord).max(cuts);
+                let mut ids = vec![vertex.0];
+                for k in 1..n {
+                    let (s, c) = (std::f64::consts::TAU * k as f64 / n as f64).sin_cos();
+                    ids.push(points.len() as u32);
+                    points.push(std::array::from_fn(|i| center[i] + major[i] * c + minor[i] * s));
+                }
+                ids.push(vertex.0);
+                ids
+            }
             Edge::Circle { center, axis, radius, vertex } => {
                 let n = circle_segments(*radius, chord).max(cuts);
                 let u = sub3(self.pos(*vertex), *center);
@@ -123,7 +140,7 @@ impl Body {
     }
 
     // the points of a loop in walking order, the closing point left out
-    fn loop_points(&self, l: &Loop, edges: &[Vec<u32>]) -> Vec<u32> {
+    pub(crate) fn loop_points(&self, l: &Loop, edges: &[Vec<u32>]) -> Vec<u32> {
         let mut ids = Vec::new();
         for &(e, rev) in l {
             let poly = &edges[e.0 as usize];
@@ -183,6 +200,43 @@ impl Body {
                 let d = if f.outward { dot3(nt, g) } else { -dot3(nt, g) };
                 tris.push(if d >= 0.0 { t } else { [t[0], t[2], t[1]] });
             }
+        }
+    }
+
+    // a drilled wall: a strip between the two sampled rims (each runs once round the axis,
+    // the samples of the two need not match), every triangle turned to face along the normal
+    fn mesh_wall(&self, f: &Face, cyl: (Vec3, Vec3), edges: &[Vec<u32>], points: &[[f64; 3]], tris: &mut Vec<[u32; 3]>) {
+        let (origin, axis) = cyl;
+        let (u, v) = plane_basis(axis);
+        let ang = |id: u32| {
+            let r = sub3(points[id as usize], origin);
+            dot3(r, v).atan2(dot3(r, u))
+        };
+        let tau = std::f64::consts::TAU;
+        let pi = std::f64::consts::PI;
+        let mut seqs: Vec<Vec<u32>> = Vec::new();
+        for l in [Some(&f.outer), f.inner.first()].into_iter().flatten() {
+            let mut ids = self.loop_points(l, edges);
+            let n = ids.len();
+            let turn: f64 = (0..n).map(|i| ((ang(ids[(i + 1) % n]) - ang(ids[i]) + pi).rem_euclid(tau)) - pi).sum();
+            if turn < 0.0 {
+                ids.reverse();
+            }
+            seqs.push(ids);
+        }
+        if seqs.len() != 2 {
+            return;
+        }
+        let mut out = Vec::new();
+        strip(&seqs[0], &seqs[1], &ang, &mut out);
+        for t in out {
+            let (a, b, c) = (points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]);
+            let nt = cross3(sub3(b, a), sub3(c, a));
+            let g: Vec3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0 - origin[i]);
+            let along = dot3(g, axis);
+            let rad: Vec3 = std::array::from_fn(|i| g[i] - along * axis[i]);
+            let want = if f.outward { dot3(nt, rad) } else { -dot3(nt, rad) };
+            tris.push(if want >= 0.0 { t } else { [t[0], t[2], t[1]] });
         }
     }
 
@@ -305,7 +359,7 @@ impl Body {
 
 // merge two closed sequences that both run counter-clockwise about the axis (angles
 // increasing) into a strip of triangles
-fn strip(a: &[u32], b: &[u32], ang: &dyn Fn(u32) -> f64, out: &mut Vec<[u32; 3]>) {
+pub(crate) fn strip(a: &[u32], b: &[u32], ang: &dyn Fn(u32) -> f64, out: &mut Vec<[u32; 3]>) {
     let tau = std::f64::consts::TAU;
     let a0 = ang(a[0]);
     let ra: Vec<f64> = a.iter().map(|&i| (ang(i) - a0).rem_euclid(tau)).collect();
@@ -338,7 +392,7 @@ fn circle_segments(radius: f64, chord: f64) -> usize {
 }
 
 // two unit vectors u, v with u x v = n
-fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
+pub(crate) fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
     let helper = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
     let c = cross3(helper, n);
     let l = dot3(c, c).sqrt();

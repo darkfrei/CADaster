@@ -1,4 +1,4 @@
-# cadaster-kernel passport (blocks 1, 2, 3)
+# cadaster-kernel passport (blocks 1 to 6)
 
 Takes: `prism(outer, holes, height)` from `Outline` (Path or Circle) in mm, z up;
 `through_hole(center, radius)`; `boss(face, outline, h)`, `pocket(face, outline, d)`
@@ -249,3 +249,104 @@ Choices between readings:
 - An Edge::Helix whose start is on the axis is kept (a straight degree-5 B-spline) instead of a
   Line, so all vertical edges of a face are sampled alike.
 - `Mesh::edges` of a Line rim of a screw face may hold interior points (the cuts above).
+
+## Block 6: a round hole in any direction (`drill`)
+
+Public items added: `Body::drill(origin, dir, radius, from, to) -> Result<usize, Refusal>` and the
+edge kind `Edge::Ellipse { center, major, minor, vertex }` (a full closed ellipse; `major`, `minor`
+are the perpendicular semi-axis vectors, |major| >= |minor|; point = center + major cos t + minor
+sin t; the edge starts and ends at `vertex` = center + major and runs counter-clockwise about
+`major x minor`). No new surface kind: the wall of a hole is `Surface::Cylinder` with `outward:
+false`, its axis is the unit drill direction (not +z, so older code that assumed z-axis cylinders
+is not used for it), and a floor is a `Surface::Plane`. Nothing existing changed meaning (87 old
+tests unchanged).
+
+Construction. The axis is cut with every flat face; a wall is a stretch of the axis inside
+material. Each end of a wall is a closed curve: a `Circle` (axis = drill direction, seam vertex
+at centre + r e1) when the face is square to the axis (|n x d| < 1e-10), else an `Ellipse` whose
+major semi-axis is r/|n.d| long. Both ends are edges that run counter-clockwise about +d; the
+cylinder face has the upper end as `outer` (forward) and the lower end as `inner[0]` (reversed),
+as the older hole walls; an entry face (n.d < 0) gets the curve as a new inner loop forward, an
+exit face (n.d > 0) reversed. A blind end is a new flat round floor face (normal +d at the start of
+the stretch, -d at its end). Faces keep their ids, the new ones come at the end (per wall: the
+cylinder, then the floors). The whole result is built on a copy and kept only if `check()` is ok
+and the volume equals the volume before minus pi r^2 times the axial distance of the walls to
+1e-9; otherwise the body is untouched and the answer is Unsupported (a safety net; not shown to fire in the tests).
+
+Tolerance and the "clear of everything else" test. TOL = 1e-7. The body is meshed once at chord
+0.01 and the tests use that mesh: curved things are trusted only to 4 chords (0.04 mm), so the test
+is conservative by up to 0.04 mm beyond 1e-7. In this order:
+1. round, conical and screw faces: the capsule of radius r round the axis from `from` to `to`
+   must be farther than r + 0.04 mm from every triangle of their mesh, else Unsupported.
+2. edges: the part of every edge polyline (lines exact, curves + 0.04 mm) inside the slab must be
+   farther than r + 1e-7 from the axis. Else TooCloseToEdge / NotInsideFace when the offending edge
+   belongs to a flat face that the axis meets (the axis point is inside that face / not), else
+   Unsupported.
+3. flat faces. A plane parallel to the axis (|n.d| < 1e-9) that the cylinder reaches (distance <=
+   r + TOL) with a point of the strip inside the face: Unsupported. Otherwise the cut of the
+   infinite cylinder with the plane is an ellipse whose axial extent is t_c +- r sqrt(1-c^2)/|c|;
+   if it misses the slab the face is ignored; else a probe point of the cut (inside the slab) is
+   tested against the face (outer loop in, inner loops out, loops as sampled polylines). Since
+   after 2. no edge touches the cylinder, the cut is either wholly inside the face or wholly
+   outside. Inside: the ellipse must lie strictly inside the slab (end plane clear of it by 1e-7),
+   else Unsupported; it becomes a crossing (entry if n.d < 0, exit if n.d > 0).
+4. the crossings are sorted along the axis and must alternate entry / exit (else Unsupported). The
+   state at `from` is "inside" when the first crossing is an exit. With no crossing at all, a ray
+   test (3 skew rays against the mesh, majority of the parities) tells inside (closed cavity,
+   Unsupported) or outside (Ok(0), body unchanged).
+
+Measure. Wall volume and area are exact for any two end planes: a wall point is o + t d + r u(phi);
+an end curve in the plane (n, c) is at t = (n.(c - o) - r n.u)/(n.d), so t1 - t0 = da + db.u and the
+flux of p through the wall is r (2 pi r da + pi o_perp.db), the area is exactly 2 pi r da (da =
+axial distance between the points where the axis meets the two planes). The planes use the closed
+loop integral (an `Ellipse` edge contributes 2 pi major x minor), so volume and area of a drilled
+body are exact (no numeric integration): the area of a through hole equals that of `through_hole`
+to rounding, and the volume is the formula. `Body::drilled_wall` selects this code for cylinder
+faces with one closed Circle/Ellipse edge on each side and an axis other than exactly +z; the
+older cylinder code is unchanged.
+
+Mesh. An ellipse is sampled with the circle rule of its major radius (its chord error is not larger,
+it is an affine image); a wall is a strip between the two sampled rims, merged by angle about the
+axis (the samples of the two rims need not match; the same merge as for cones), triangles turned to
+face along the normal; `Mesh::edges` has the ellipses. Watertight in all tests. STEP: `ELLIPSE`
+(placement normal = major x minor, ref direction = major) with the edge curve closed on its
+vertex; the judge accepts it.
+
+Other functions on a drilled body. `face_at` sees the elliptic holes (plan view exact). `boss`,
+`pocket` (and tapered), `through_hole`, `round_chamfer`: Unsupported when the face involved has an
+elliptic loop. New (needed for correctness): a pocket, a through_hole and a round_chamfer are also
+Unsupported when a sideways drilled wall (a cylinder whose axis is not +-z) comes near the column
+they cut (box of its two rims against the box of the outline, and in z against the depth, which is
+over-estimated); a boss is not looked at. A vertical drill (axis +-z) is treated like a
+`through_hole` hole by all of them.
+
+Refused: NotFinite (any NaN or infinity); NotPositive (radius <= 0, dir = 0, from >= to);
+Unsupported for coordinates beyond 1e9, a curved face within r + 0.04 mm, an axis along a face it
+meets, an end plane within 1e-7 of or cutting an ellipse, crossings that do not alternate or lie
+within 1e-7 of each other, a closed cavity (test 9), an edge that is not near a crossed flat face;
+TooCloseToEdge / NotInsideFace as in step 2.
+
+Tests (cargo test --release): 102 pass, 0 fail (87 old + 15 in tests/drill.rs: tests 1 to 13 of the
+spec, one over tapered / twisted / chamfered / boss bodies (files in /tmp/b6/other), one with 3000
+wild numbers; the random test t12 has 300 cases on the box and the U profile, 123 accepted and 170
+refused, checked against an independent volume from slab clipping).
+
+Judge (solids / faces / valid / volume / area), files in /tmp/b6:
+- t1_through:       1 7 True 23214.601836603 6957.079632679 (formula 23214.6018366)
+- t2_side:          1 7 True 22303.539967062 7874.424687528 (22303.5399671)
+- t3_tilted:        1 7 True 23683.884099389 6947.520350765 (24000 - 9 pi 11.18034 = 23683.8841)
+- t4_blind:         1 8 True 23528.761101962 6988.495559215 (23528.7611)
+- t5_blind_tilted:  1 8 True 23830.354457631 6909.759640012 (24000 - 54 pi = 23830.35446)
+- t6_u:             1 12 True 13798.407105255 10213.734517543 (13798.4071)
+- t7_bent_sheet:    1 11 True 4514.159265359 4963.840674352 (4671.238898 - 2 pi 25 = 4514.159265)
+(spec text says 23683.8832 for test 3; the exact formula gives 23683.8841, kernel and judge agree.)
+Other bodies (judge valid, volume within 1e-8 relative of the kernel): tapered_side, tapered_tilted,
+twisted_z, twisted_tilted, chamfered, boss_side, boss_tilted.
+
+Doubts. The mesh-based clearance is conservative by up to 0.04 mm; a hole nearer than that to a
+curved face or a curved edge is refused. A refusal precedence choice: curved faces first, then
+edges, then flat faces. A drill that hits a flat face only partly, with its axis outside the
+face, is TooCloseToEdge or NotInsideFace depending on the edge; both are accepted by the spec. The
+inside test with no crossing uses a ray count against the chord-approximated mesh (safe because
+the cylinder is clear of every surface by more than the mesh error). Bodies from `helix` were not tried with `drill`
+(twisted ones were: z drill through the flat ends works).

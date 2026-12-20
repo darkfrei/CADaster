@@ -37,6 +37,10 @@ impl Body {
         if self.has_screw() {
             return Err(Refusal::Unsupported);
         }
+        // a face with an elliptic hole (cut by a tilted drill): not looked at
+        if self.face_has_ellipse(f) {
+            return Err(Refusal::Unsupported);
+        }
         if !len.is_finite() || !finite(o) || !draft_deg.is_finite() {
             return Err(Refusal::NotFinite);
         }
@@ -54,6 +58,12 @@ impl Body {
             self.check_wide_end(f, &far, z0, s, add)?;
         }
         if !add {
+            // a sideways drilled hole under the face may run through the column that is cut
+            let (b0, b1) = (o.bbox(), far.bbox());
+            let bx = [b0[0].min(b1[0]), b0[1].min(b1[1]), b0[2].max(b1[2]), b0[3].max(b1[3])];
+            if self.drill_walls_in_box(bx, z0, z0 - s * len) {
+                return Err(Refusal::Unsupported);
+            }
             // the wider of the two outlines must have room
             let wide = if delta < 0.0 { &far } else { o };
             match self.room_ahead(z0, -s, wide) {

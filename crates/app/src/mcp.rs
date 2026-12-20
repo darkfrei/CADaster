@@ -440,7 +440,7 @@ flat <row>                            the flat pattern of a bent sheet as a new 
 bolt M8 30 [name]                     a hexagon bolt from library/fasteners-metric.lua: thread size and length. Its origin lies under the head, the shank runs along +Z. Place it with: place dx dy dz \"Bolt M8x30\"
 nut M8 [name]                         a hexagon nut; its origin lies in the middle of its lower face
 washer M8 [name]                      a plain washer, lying on z = 0
-A bolt carries a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank. Wherever the bolt stands, that hole is cut out of every other part it reaches (not out of standard parts); move the bolt and the hole moves. list shows \"cut by negative bodies\" or why a hole could not be cut. For now the hole must be square to the first sketch of the part it cuts.
+A bolt carries a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank. Wherever the bolt stands, that hole is cut out of every other part it reaches (not out of standard parts); move the bolt and the hole moves. list shows \"cut by negative bodies\" or why a hole could not be cut. The bolt may stand in any direction, but each time its hole goes into or out of the material it must lie inside one flat face, clear of edges, round faces and other holes; a hole that cannot be cut is left out.
 hole <diameter> <from> <to>           gives the ACTIVE part a negative body of its own: a cylinder around the normal of its first sketch through its origin, from..to mm along it; hole off removes it
 standard <text> | standard off        marks the active part as a standard part (it is then not cut by negative bodies)
 

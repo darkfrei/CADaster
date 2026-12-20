@@ -31,6 +31,12 @@ pub enum Edge {
     /// moves `rise` along +Z, evenly. At parameter s in [0, 1] the point is
     /// `rot(angle s) (x0, y0) , z0 + rise s`. A start on the axis gives a vertical line.
     Helix { from: VertexId, to: VertexId, angle: f64, rise: f64 },
+    /// a full closed ellipse (the cut of a round hole with a flat face that is not square to
+    /// the hole). `major` and `minor` are the two semi-axis vectors (perpendicular, |major| >=
+    /// |minor|); the point at parameter t is `center + major cos t + minor sin t`. The edge
+    /// starts and ends at `vertex` = center + major and runs forward with t increasing, that
+    /// is counter-clockwise about `major x minor`.
+    Ellipse { center: Vec3, major: Vec3, minor: Vec3, vertex: VertexId },
 }
 
 /// surfaces. a plane normal points out of the body. a cylinder axis is a unit vector; which
@@ -112,7 +118,7 @@ impl Body {
     pub fn edge_ends(&self, e: EdgeId, reversed: bool) -> (VertexId, VertexId) {
         let (a, b) = match &self.edges[e.0 as usize] {
             Edge::Line { from, to } => (*from, *to),
-            Edge::Circle { vertex, .. } => (*vertex, *vertex),
+            Edge::Circle { vertex, .. } | Edge::Ellipse { vertex, .. } => (*vertex, *vertex),
             Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } | Edge::Helix { from, to, .. } => (*from, *to),
         };
         if reversed {
@@ -144,6 +150,8 @@ impl Body {
             Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => Prim::Seg(self.xy(*from), self.xy(*to)),
             // seen from above a helix runs round its circle; callers only use this for flat loops
             Edge::Helix { from, .. } => Prim::Seg(self.xy(*from), self.xy(*from)),
+            // faces with an elliptic loop are refused by every caller that looks at the plan
+            Edge::Ellipse { vertex, .. } => Prim::Seg(self.xy(*vertex), self.xy(*vertex)),
             Edge::Circle { center, radius, .. } => Prim::Arc(Arc2::full([center[0], center[1]], *radius)),
             Edge::Arc { .. } => Prim::Arc(self.arc_of(e).unwrap_or_else(|| Arc2::full([0.0; 2], 1.0))),
         }

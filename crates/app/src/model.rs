@@ -51,6 +51,8 @@ pub struct Part {
     pub faces: usize,
     /// how many walls the negative bodies of other parts were cut through
     pub holes: usize,
+    /// why a negative body could not be cut, when one could not
+    pub not_cut: Option<String>,
     /// the middle of the body and how far it reaches from there
     pub middle: [f64; 3],
     pub reach: f64,
@@ -529,9 +531,20 @@ fn drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, from: f64,
     Ok(done)
 }
 
-// a hole in any direction: the kernel does not have it yet
-fn kernel_drill(_: &mut kernel::Body, _: [f64; 3], _: [f64; 3], _: f64, _: f64, _: f64) -> Result<usize, String> {
-    Err(String::from("the hole of a fastener is not square to the first sketch of this part: holes in other directions are not there yet"))
+// a hole in any direction: the drill of the kernel. It goes through flat faces only, each
+// cut lying inside one face
+fn kernel_drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, from: f64, to: f64) -> Result<usize, String> {
+    // a bolt starts exactly on the face it sits on: a stretch that only touches the part
+    // cuts nothing, and one that goes in starts a hair outside the face
+    let hair = 1e-3;
+    if to - from > 4.0 * hair && body.clone().drill(o, dir, r, from + hair, to - hair) == Ok(0) {
+        return Ok(0);
+    }
+    body.drill(o, dir, r, from - hair, to + hair).map_err(|e| match e {
+        kernel::Refusal::Unsupported => String::from("the hole of a fastener meets a round face, an edge or another hole here, or ends in the middle of a slanted cut: not supported yet"),
+        kernel::Refusal::TooCloseToEdge | kernel::Refusal::NotInsideFace => String::from("the hole of a fastener touches an edge of the face it goes through"),
+        e => format!("the hole of a fastener: {}", why(e)),
+    })
 }
 
 /// the body of a part: the first shape makes it (its largest outline is the outside, the
@@ -575,13 +588,18 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill]) 
     }
     // the round negative bodies of other parts (bolts): each cuts its hole
     let mut holes = 0;
+    let mut not_cut = None;
     for d in drills {
         let to = |p: [f64; 3]| {
             let q = [p[0] - frame.o[0], p[1] - frame.o[1], p[2] - frame.o[2]];
             [dot(q, frame.u), dot(q, frame.v), dot(q, frame.n)]
         };
         let turned = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
-        holes += drill(&mut body, to(d.o), turned(d.dir), d.r, d.from, d.to)?;
+        // one hole that cannot be cut does not stop the others
+        match drill(&mut body, to(d.o), turned(d.dir), d.r, d.from, d.to) {
+            Ok(n) => holes += n,
+            Err(e) => not_cut = Some(e),
+        }
     }
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
     let rough = body.mesh(1.0);
@@ -605,6 +623,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill]) 
         volume: body.volume(),
         faces: body.faces.len(),
         holes,
+        not_cut,
         middle: frame.at(m[0], m[1], m[2]),
         reach,
         step: body.step(name),
@@ -645,6 +664,7 @@ impl Part {
             volume: self.volume,
             faces: self.faces,
             holes: self.holes,
+            not_cut: self.not_cut.clone(),
             middle: self.middle,
             reach: self.reach,
             step: String::new(),

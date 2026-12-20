@@ -16,6 +16,10 @@ impl Body {
         if self.has_screw() {
             return Err(Refusal::Unsupported);
         }
+        // a sideways hole inside the body would cross the new vertical one
+        if self.drill_walls_in_box([center[0] - radius, center[1] - radius, center[0] + radius, center[1] + radius], f64::MIN, f64::MAX) {
+            return Err(Refusal::Unsupported);
+        }
         let mut first_error = Refusal::NoSuchFace;
         for k in 0..self.caps.len() {
             let (top, bottom) = self.caps[k];
@@ -48,6 +52,9 @@ impl Body {
     // the circle must lie strictly inside the material region of one planar face
     fn check_region(&self, face: FaceId, c: [f64; 2], r: f64) -> Result<(), Refusal> {
         let f = &self.faces[face.0 as usize];
+        if self.face_has_ellipse(f) {
+            return Err(Refusal::Unsupported);
+        }
         let mut bad = false;
         for (k, l) in std::iter::once(&f.outer).chain(f.inner.iter()).enumerate() {
             if self.loop_gap(l, c, r) <= TOL {
@@ -78,6 +85,8 @@ impl Body {
             let g = match &self.edges[e.0 as usize] {
                 Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => circle_seg_gap(c, r, self.xy(*from), self.xy(*to)),
                 Edge::Helix { from, .. } => dist(c, self.xy(*from)),
+                // never reached: a face with an elliptic loop is refused before
+                Edge::Ellipse { vertex, .. } => dist(c, self.xy(*vertex)),
                 Edge::Circle { center, radius, .. } => circle_circle_gap(c, r, [center[0], center[1]], *radius),
                 Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |a| crate::arcs::arc_arc_gap(&crate::arcs::Arc2::full(c, r), &a)),
             };
@@ -93,6 +102,9 @@ impl Body {
         if let [(e, _)] = l.as_slice() {
             if let Edge::Circle { center, radius, .. } = &self.edges[e.0 as usize] {
                 return dist([center[0], center[1]], c) < *radius;
+            }
+            if let Edge::Ellipse { center, major, minor, .. } = &self.edges[e.0 as usize] {
+                return crate::drill::plan_ellipse_contains(*center, *major, *minor, c);
             }
         }
         let mut inside = false;

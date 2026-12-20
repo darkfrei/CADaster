@@ -32,6 +32,11 @@ impl Body {
                 let swing = a.c[0] * (t1.sin() - a.th0.sin()) - a.c[1] * (t1.cos() - a.th0.cos());
                 sign * len * radius * (radius * a.dth + swing) / 3.0
             }
+            // a drilled wall: bounded by two closed curves in planes of any direction
+            Surface::Cylinder { origin, axis, radius } if self.drilled_wall(f, *axis) => {
+                let sign = if f.outward { 1.0 } else { -1.0 };
+                sign * self.wall_terms(f, *origin, *axis, *radius).map_or(0.0, |t| t.0) / 3.0
+            }
             Surface::Cylinder { axis, radius, .. } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
                 sign * 2.0 / 3.0 * PI * radius * radius * self.cylinder_length(f, *axis)
@@ -58,6 +63,9 @@ impl Body {
             Surface::Cylinder { radius, .. } if self.cylinder_part(f).is_some() => {
                 let (a, len) = self.cylinder_part(f).unwrap_or((crate::arcs::Arc2::full([0.0; 2], 1.0), 0.0));
                 radius * a.dth * len
+            }
+            Surface::Cylinder { origin, axis, radius } if self.drilled_wall(f, *axis) => {
+                self.wall_terms(f, *origin, *axis, *radius).map_or(0.0, |t| t.1)
             }
             Surface::Cylinder { axis, radius, .. } => 2.0 * PI * radius * self.cylinder_length(f, *axis),
             // the normal has the constant component -sin(half_angle) along the axis, so the
@@ -120,6 +128,11 @@ impl Body {
                 let c = cross3(sub3(*center, p0), sub3(q1, q0));
                 std::array::from_fn(|i| c[i] + radius * radius * sweep * axis[i])
             }
+            // closed: the integral is twice the vector area pi major x minor, whatever p0 is
+            Edge::Ellipse { major, minor, .. } => {
+                let c = cross3(*major, *minor);
+                std::array::from_fn(|i| 2.0 * PI * c[i])
+            }
             Edge::Helix { from, angle, rise, .. } => crate::screw::helix_cross(self.pos(*from), *angle, *rise, p0),
             Edge::Hyperbola { center, axis, refdir, a, b, .. } => {
                 let (t0, t1) = self.hyperbola_params(e);
@@ -156,6 +169,53 @@ impl Body {
             return None;
         }
         self.arc_of(arcs[0].0).map(|a| (a, (arcs[0].1 - arcs[1].1).abs()))
+    }
+
+    // the plane (unit normal, centre) of a closed Circle or Ellipse edge
+    pub(crate) fn rim_plane(&self, e: EdgeId) -> Option<(Vec3, Vec3)> {
+        let unit = |v: Vec3| {
+            let l = dot3(v, v).sqrt();
+            [v[0] / l, v[1] / l, v[2] / l]
+        };
+        match &self.edges[e.0 as usize] {
+            Edge::Circle { center, axis, .. } => Some((unit(*axis), *center)),
+            Edge::Ellipse { center, major, minor, .. } => Some((unit(cross3(*major, *minor)), *center)),
+            _ => None,
+        }
+    }
+
+    // a cylinder face with one closed Circle or Ellipse edge on each side that is not the
+    // plain vertical wall of the older functions
+    pub(crate) fn drilled_wall(&self, f: &Face, axis: Vec3) -> bool {
+        let rim = |l: &Loop| if let [(e, _)] = l.as_slice() { Some(*e) } else { None };
+        let (Some(a), [l]) = (rim(&f.outer), f.inner.as_slice()) else { return false };
+        let Some(b) = rim(l) else { return false };
+        if self.rim_plane(a).is_none() || self.rim_plane(b).is_none() {
+            return false;
+        }
+        let ellipse = |e: EdgeId| matches!(self.edges[e.0 as usize], Edge::Ellipse { .. });
+        ellipse(a) || ellipse(b) || axis != [0.0, 0.0, 1.0]
+    }
+
+    // flux of the position through a drilled wall and its area. A point of the wall is
+    // o + t d + r u(phi); the rim in the plane (n, c) is at t = (n.(c - o) - r n.u) / (n.d), so
+    // between the rims the length t1 - t0 is da + db.u, and the flux of p through the wall is
+    // r int (o.u + r)(da + db.u) dphi = r (2 pi r da + pi o_perp.db); the area is 2 pi r da.
+    pub(crate) fn wall_terms(&self, f: &Face, o: Vec3, d: Vec3, r: f64) -> Option<(f64, f64)> {
+        let ea = f.outer.first()?.0;
+        let eb = f.inner.first()?.first()?.0;
+        let terms = |e: EdgeId| -> Option<(f64, Vec3)> {
+            let (n, c) = self.rim_plane(e)?;
+            let nd = dot3(n, d);
+            let perp: Vec3 = std::array::from_fn(|i| n[i] - nd * d[i]);
+            Some((dot3(n, sub3(c, o)) / nd, std::array::from_fn(|i| -r * perp[i] / nd)))
+        };
+        let ((a1, b1), (a0, b0)) = (terms(ea)?, terms(eb)?);
+        let da = a1 - a0;
+        let db: Vec3 = std::array::from_fn(|i| b1[i] - b0[i]);
+        let od = dot3(o, d);
+        let o_perp: Vec3 = std::array::from_fn(|i| o[i] - od * d[i]);
+        Some((r * (2.0 * PI * r * da + PI * dot3(o_perp, db)), 2.0 * PI * r * da.abs()))
     }
 
     // distance between the two circle edges of a cylinder face along its axis

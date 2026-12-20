@@ -1,9 +1,9 @@
-CADaster 0.0.20   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.21   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
 
-New in 0.0.20: standard parts and negative bodies
+New in 0.0.20 and 0.0.21: standard parts and negative bodies
   Standard parts. Ribbon: New > Standard opens a panel: thread size (M3 to
           M24), bolt length, then Bolt, Nut or Washer. The part appears at the
           origin; put it in place with Move. As commands:
@@ -19,10 +19,12 @@ New in 0.0.20: standard parts and negative bodies
           is in the picture, in the volume and in the STEP file.
           - Through a wall: a through hole. Ending inside: a blind hole.
           - Standard parts are never cut (the washer keeps its own hole).
-          - For now the bolt must stand square to the first sketch of the
-            part it cuts, and its hole must lie inside one flat face, away
-            from the edges. Else the part stays whole and the note line and
-            "list" say why. Holes in other directions: next kernel block.
+          - The bolt may stand in any direction (0.0.21: kernel block 6,
+            "drill"): through the legs of an angle, the flanges of a bent
+            sheet, tilted. Each time it goes into or out of the material it
+            must do so inside ONE flat face, away from the edges; it must not
+            meet round faces or other holes. Else that hole is left out and
+            the note line and "list" say why; the other holes are still cut.
           - Any part can carry such a body:  hole <diameter> <from> <to>
             (a cylinder around the normal of its first sketch), "hole off".
             "standard <text>" marks a part that must not be cut.

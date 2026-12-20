@@ -18,7 +18,7 @@ impl Body {
     pub fn round_chamfer(&mut self, face: FaceId, center: [f64; 2], diameter: f64, angle_deg: f64) -> Result<FaceId, Refusal> {
         let fi = face.0 as usize;
         let f = self.faces.get(fi).ok_or(Refusal::NoSuchFace)?;
-        if self.has_screw() {
+        if self.has_screw() || self.face_has_ellipse(f) {
             return Err(Refusal::Unsupported);
         }
         if !(center[0].is_finite() && center[1].is_finite() && diameter.is_finite() && angle_deg.is_finite()) {
@@ -210,6 +210,38 @@ impl Body {
                 }
             }
         }
+        // the rims of tilted drill holes: depth and distance over-estimated by the major axis
+        for e in &self.edges {
+            if let Edge::Ellipse { center, major, minor, .. } = e {
+                let ext = (dot3_(major) + dot3_(minor)).sqrt();
+                let cc = [center[0], center[1]];
+                let rho = dist(cc, c) + ext;
+                let depth = s * (z0 - center[2]);
+                if inside(cc) && rho > r0 && depth + ext >= -TOL && depth - ext < (rho - r0) * tan_a + TOL {
+                    return Err(Refusal::Unsupported);
+                }
+            }
+        }
+        // a sideways hole may run through the zone: its box against the box of the face
+        let mut lo = [f64::MAX; 2];
+        let mut hi = [f64::MIN; 2];
+        for &(e, rev) in outer {
+            let pts: Vec<[f64; 2]> = match &self.edges[e.0 as usize] {
+                Edge::Circle { center, radius, .. } => vec![[center[0] - radius, center[1] - radius], [center[0] + radius, center[1] + radius]],
+                _ => vec![self.xy(self.edge_ends(e, rev).0), self.xy(self.edge_ends(e, rev).1)],
+            };
+            for p in pts {
+                for i in 0..2 {
+                    lo[i] = lo[i].min(p[i]);
+                    hi[i] = hi[i].max(p[i]);
+                }
+            }
+        }
+        let far = [[lo[0], lo[1]], [lo[0], hi[1]], [hi[0], lo[1]], [hi[0], hi[1]]].iter().map(|p| dist(*p, c)).fold(0.0, f64::max);
+        let deep = (far - r0).max(0.0) * tan_a + TOL;
+        if self.drill_walls_in_box([lo[0], lo[1], hi[0], hi[1]], z0, z0 - s * deep) {
+            return Err(Refusal::Unsupported);
+        }
         let _ = fi;
         Ok(())
     }
@@ -244,6 +276,7 @@ impl Body {
             let d = match &self.edges[e.0 as usize] {
                 Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => seg_point_dist(self.xy(*from), self.xy(*to), q),
                 Edge::Helix { from, .. } => dist(self.xy(*from), q),
+                Edge::Ellipse { center, major, minor, .. } => crate::drill::plan_ellipse_dist(*center, *major, *minor, q),
                 Edge::Circle { center, radius, .. } => (dist([center[0], center[1]], q) - radius).abs(),
                 Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |a| a.point_dist(q)),
             };
@@ -257,4 +290,8 @@ impl Body {
 fn segment_line_dist(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 {
     let d = [b[0] - a[0], b[1] - a[1]];
     ((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0]).abs() / (d[0] * d[0] + d[1] * d[1]).sqrt()
+}
+
+fn dot3_(v: &[f64; 3]) -> f64 {
+    v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
 }

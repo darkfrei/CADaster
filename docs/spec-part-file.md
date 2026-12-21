@@ -37,7 +37,7 @@ the visible body. CADaster reads the rest too.
 | role of a solid | the name field of the solid: `cadaster:<role>:<name>` |
 | changes | one text property of the product, name `cadaster.changes`, one command per line |
 | part meta | properties of the product, names `cadaster.<key>` |
-| face ids | the name field of each face (empty today) |
+| ids of faces, edges, vertices | the name field of each (empty today) |
 | face and edge meta | properties named `cadaster.face.<id>.<key>` |
 
 Open question to test before building (with OpenCascade and FreeCAD as readers): how do
@@ -53,9 +53,15 @@ never used again (the same rule as the numbers in the tree: `name.n1.n2`).
 - A new face gets the next free number of its part: `17`.
 - An operation that cuts a face in two keeps the id and adds a sub-number: `17.1`, `17.2`
   (again never reused). A face that disappears takes its id with it.
-- An edge needs no id of its own while it lies between two faces: it is `17|23`. Where two
-  faces share several edges a sub-number is added: `17|23.2`.
-- The ids are stored in the file (the name field of each face in STEP holds the id), so a
+- An EDGE has its own id, and so has a VERTEX, from the same counter of the part. (Draft 1
+  named an edge by the two faces it lies between. The owner: "sounds dangerous" - and it
+  is: a lemon or an apple torus is ONE face whose seam edge has the same face on both
+  sides; its two tips are vertices with no edge at all between different faces; half of
+  such a body has two separate edges between the same pair of faces; a sphere or a torus
+  has faces with no edge. A pair of faces does not name an edge.)
+- "The edge between face 17 and face 23" stays possible as a QUESTION the person or a script
+  may ask; the answer is a list of edge ids, which may be empty or hold several.
+- The ids are stored in the file (the name fields of each face, edge and vertex in STEP hold the ids), so a
   part read back has the same ids. Nothing has to be re-derived from history, and a face of
   a foreign file simply gets ids on first reading.
 - Ids are also reproducible: the same list of changes run on the same base gives the same
@@ -65,7 +71,7 @@ never used again (the same rule as the numbers in the tree: `name.n1.n2`).
   (`cadaster.face.17.label`), shown to the person and usable in typed commands as a
   convenience; commands in the log always use the id.
 
-With ids a later operation can say "chamfer 2 mm on edge 17|23" and still find its edge
+With ids a later operation can say "chamfer 2 mm on edge 41" and still find its edge
 after the part has changed size. What ids cannot survive is an edit of an EARLIER change in
 the list that makes different faces: then later changes that point at lost ids are marked
 broken and shown to the person, never silently re-pointed.

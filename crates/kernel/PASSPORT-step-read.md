@@ -1,4 +1,4 @@
-# cadaster-kernel passport: reading STEP (stage 1 of 7)
+# cadaster-kernel passport: reading STEP (stages 1 and 2 of 7)
 
 Clean room: written from the Part 21 grammar (ISO 10303-21) and the entity definitions of
 ISO 10303-42/-43 and AP214 (names, attribute order). No code of other readers. No new
@@ -13,13 +13,23 @@ dependencies. OpenCascade (python OCP) is used only to measure (tools/check_corp
 - `StepSolid { body, brep, instance, name, faces, edges, vertices }` (see Ids).
 - `StepRefusal { entity: Option<u64>, kind: String, text: String }`, Display
   `#123 CYLINDRICAL_SURFACE: not supported yet (...)`.
+- Stage 2: `read_step_tree(bytes) -> Result<StepTree, StepRefusal>`: the structure kept.
+  `StepTree { parts, nodes, roots, entities, uncertainty, max_gap, unused }`,
+  `StepPart { body, brep, name, faces, edges, vertices, seams, colour, face_colours, volume,
+  angle_unit }` (each distinct solid ONCE, in the frame of its representation),
+  `StepNode { name, occurrence, origin, x, y, z, parts, children }` (one node per use of a
+  product's shape; a part used twice sits under two nodes and is one `StepPart`).
+  `StepTree::flatten()` gives (part, world placement) per use, `placed_bodies()` the moved
+  bodies; flattened it equals `read_step` (checked on every corpus file).
 - `write_step(&[Body], name, uncertainty) -> String`: several solids in one file (one
   ADVANCED_BREP_SHAPE_REPRESENTATION); a body with several shells is written as
   BREP_WITH_VOIDS, the shell holding face 0 being the outer one. `Body::step` is unchanged.
 
-Files: src/p21.rs (text), src/step_read.rs (topology, geometry, entity lists, stage),
-src/step_place.rs (assemblies, units), src/step_check.rs (geometric check),
-src/step_many.rs (writer for several solids), tests/step_read.rs,
+Files: src/p21.rs (text), src/step_read.rs (entity lists, stage, reachability, the public
+reading), src/step_build.rs (one solid: topology, geometry, seams), src/step_place.rs
+(assemblies), src/step_units.rs (units), src/step_colour.rs (colours), src/step_check.rs
+(geometric check, exact volume), src/step_many.rs (writer for several solids),
+tests/step_read.rs, tests/step_read_round.rs,
 examples/step_roundtrip.rs, tools/check_corpus.py.
 
 ## Part 21 text
@@ -31,7 +41,7 @@ strings with `''`, `\\`, `\X\hh`, `\X2\..\X0\`, `\X4\..\X0\`, `\S\c` (bytes abov
 taken as Latin-1). Several DATA sections. Refused: duplicate `#n`, references to numbers
 not in the file, lists nested deeper than 64, anything not in the grammar. Never panics.
 
-## What is read (stage 1)
+## What is read (stages 1 and 2)
 
 - Solids: MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS (hollows as ORIENTED_CLOSED_SHELL; `.F.`
   turns the shell's faces, `.T.` keeps them: one exporter writes hollows with `.T.` and the
@@ -39,7 +49,7 @@ not in the file, lists nested deeper than 64, anything not in the grammar. Never
 - Topology: CLOSED_SHELL, ADVANCED_FACE (same_sense), FACE_OUTER_BOUND / FACE_BOUND
   (orientation), EDGE_LOOP, ORIENTED_EDGE, EDGE_CURVE, VERTEX_POINT.
 - Geometry: PLANE, LINE (with VECTOR), AXIS2_PLACEMENT_3D, DIRECTION (normalised),
-  CARTESIAN_POINT (3D only).
+  CARTESIAN_POINT (3D only); stage 2: CYLINDRICAL_SURFACE, CIRCLE.
 - Places: SHAPE_REPRESENTATION / ADVANCED_BREP_SHAPE_REPRESENTATION; relationships without a
   transformation join two representations into one frame; REPRESENTATION_RELATIONSHIP_WITH_
   TRANSFORMATION + ITEM_DEFINED_TRANSFORMATION map rep_1 into rep_2 by
@@ -48,9 +58,22 @@ not in the file, lists nested deeper than 64, anything not in the grammar. Never
   parent), else rep_1 is the child; MAPPED_ITEM places its REPRESENTATION_MAP's
   representation by `target o origin^-1`. Every path from a solid's representation up to a
   root gives one placed solid (a part used twice gives two).
-- Units: every shape representation's context must state its length unit as
-  SI_UNIT(.MILLI.,.METRE.); anything else is refused (no conversion yet: chosen, because all
-  corpus files are mm). The angle unit is not looked at yet (needed from stage 3, cones).
+- Units (stage 2): every shape representation's context must state a length unit: SI metre
+  with any prefix, or a CONVERSION_BASED_UNIT built on one (inch, foot: its factor is read
+  from the file). Everything is converted into mm inside the kernel (factor 1 for mm: no
+  change at all), the uncertainty too (in its own unit). Each placement of an assembly is
+  scaled with the unit of the representation it belongs to. Refused: a length unit not
+  understood, a solid held by representations of different length units, an identity
+  relationship joining two representations of different length units. The plane-angle unit
+  is read (radian, or a CONVERSION_BASED_UNIT such as degree) into `StepPart::angle_unit`;
+  one not understood gives None (refused only where an angle is needed, from stage 3).
+- Colours (stage 2): STYLED_ITEM and OVER_RIDING_STYLED_ITEM (file order, a later one wins)
+  through presentation_style_assignment, surface_style_usage, surface_side_style,
+  surface_style_fill_area, fill_area_style, fill_area_style_colour to COLOUR_RGB (or a
+  pre-defined colour by name). On the solid or its outer shell: `StepPart::colour`; on a face:
+  `face_colours`. A chain that is unclear (none, several different colours) gives no colour;
+  colours never refuse. Styles of one use in an assembly
+  (CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM) are not read.
 - Ignored (no effect on the shape): product data, presentation (colours, styles, layers),
   material properties, units other than those above; the list is IGNORED in step_read.rs.
 
@@ -58,24 +81,55 @@ Mapping to the kernel: a plane's normal = placement axis, turned when the face's
 same_sense is .F. (and again when the shell is turned); `Face::outward` = true. Loops are
 turned (order reversed and every edge reversed) when the bound's orientation is .F.
 (and again when the shell is turned), so that they run with the material on the left seen
-from outside, as everywhere in the kernel. The outer loop is the FACE_OUTER_BOUND; if none,
-the loop enclosing the largest area about the normal. A line edge goes from the EDGE_CURVE's
-first vertex to its second.
+from outside, as everywhere in the kernel. The outer loop of a plane face is the
+FACE_OUTER_BOUND; if none, the loop enclosing the largest area about the normal. A line edge
+goes from the EDGE_CURVE's first vertex to its second.
+
+Stage 2: a cylinder face is `Surface::Cylinder { origin, axis, radius }` from its placement;
+`outward` = same_sense (turned again in a turned shell). A CIRCLE edge whose two vertices are
+one is `Edge::Circle`, else `Edge::Arc`; the edge's axis is the circle's axis when the
+EDGE_CURVE follows the curve (same_sense .T.), the turned axis when not, so the kernel edge
+always runs counter-clockwise about its own axis from the first vertex to the second.
+
+Whole-turn faces (decision of stage 2): the kernel's own model holds a whole cylinder wall
+as ONE face bounded by loops that wind around the axis, without a seam edge (model.rs:
+"a cylinder face has two bounds: outer is the loop of its upper circle"). A STEP face that
+uses an edge twice, once each way (its seam), is read into that form: the seam edges are
+dropped, the loop is cut at them, and when every piece closes on itself the pieces become the
+face's loops, the one highest along the axis being the outer loop. Vertices that only the
+seam used go too. The face keeps its one file id (`faces[i]`); the dropped EDGE_CURVEs are
+listed in `StepPart::seams`. If the pieces did not close, the seam would stay (an edge used
+twice by one face is allowed by `Body::check`); no corpus file of classes 1-2 has that
+(counted by the corpus check as `seams_kept`: 0). Why not two half faces: the kernel never
+splits its own walls, splitting would change the neighbouring caps (their circle edges
+would have to be cut too), and the owner's rule is that such a surface is shown and picked as
+one anyway. The kernel's own `Body::volume` gives the right volume for every corpus solid read
+so far (within 4e-8 of OpenCascade, the same as the reader's own measure).
 
 ## Refused
 
-- Any entity whose kind the stage does not hold (CYLINDRICAL_SURFACE, CIRCLE, ...: the list
-  SHAPE in step_read.rs with the stage of each) or that the reader does not know at all,
-  anywhere in the file, even if unused: the whole file is refused naming the FIRST such
-  entity in file order and listing every such kind with its count. Of a complex entity the
-  telling parts are named (`B_SPLINE_CURVE_WITH_KNOTS+RATIONAL_B_SPLINE_CURVE`).
-- A file without solids; a solid in no shape representation; a length unit other than mm;
-  a context without units; assemblies nested deeper than 32 or looping.
+- Any entity REACHABLE from the solids (through references) whose kind the stage does not
+  hold (the list SHAPE in step_read.rs with the stage of each) or that the reader does not
+  know at all: the whole file is refused naming the FIRST such entity in file order and
+  listing every such kind used by the solids with its count. Of a complex entity the telling
+  parts are named (`B_SPLINE_CURVE_WITH_KNOTS+RATIONAL_B_SPLINE_CURVE`). Since stage 2,
+  entities no solid uses are ignored, and their kinds are counted in `StepTree::unused`.
+  Entities of the placement structure (relationships, transformations, mapped items) are read
+  explicitly and refuse when they are of a kind the reader does not know.
+- A file without solids; a solid in no shape representation; units as above; a context
+  without units; assemblies nested deeper than 32 or looping.
 - A solid that fails `Body::check` (an edge not used exactly once each way, an open loop).
 - The geometric check on reading (step_check.rs): a vertex farther from a face's plane or
-  from its edge's line than the length uncertainty the file states; an outer loop not
-  counter-clockwise about the face normal or an inner loop not clockwise; an outer shell
-  with a volume <= 0 or a hollow with a volume >= 0.
+  cylinder, or from its edge's line or circle, than the length uncertainty the file states; a
+  circle edge not lying in its plane; on a cylinder a straight edge not along the axis or a
+  circle edge that is not a cross-section of it (ellipses come in stage 4); a flat face's
+  outer loop not counter-clockwise about its normal or an inner loop not clockwise; a
+  cylinder face whose loops run against its side (its area in (angle, height) by Green's
+  theorem has the wrong sign); an outer shell with a volume <= 0 or a hollow with a volume
+  >= 0. The volume is exact: flux of the position through every face / 3; a plane gives
+  (origin . normal) x area, a cylinder the closed integral of -h r (r + A cos t + B sin t) dt
+  along its loops (A, B the origin's coordinates square to the axis; straight edges along the
+  axis add nothing).
 - A straight edge from a vertex to itself.
 
 ## Ids
@@ -90,7 +144,9 @@ the same file:
 - a vertex: `vertices[i]` = #number of the VERTEX_POINT of `VertexId(i)`.
 Kernel indices follow the file: faces in shell order (outer shell, then hollows, each in
 its CLOSED_SHELL list order), edges and vertices in order of first use while walking the
-faces' bounds. So a full id of a face is (brep, instance, ADVANCED_FACE number).
+faces' bounds (seam edges and vertices only they used are then removed, the rest keep their
+order). So a full id of a face is (brep, instance, ADVANCED_FACE number). In the structured
+reading a face is (brep, ADVANCED_FACE number) in its part, and a use is a path of nodes.
 
 ## Measured (stage 1, 2026-12-21)
 
@@ -100,9 +156,13 @@ only": 5 of 5 pass (read, `check`, written back, OpenCascade: valid, same solids
 within 4e-15 relative, bounding box within 2e-13 mm); 166 later files refused with the
 entity named, none crashed or hung. Details: /home/claude/work/kernel-step/PROGRESS.md.
 
+Stage 2 (2026-12-21): classes 1 and 2, 15 of 15 pass (also the 2 assemblies and the multi-solid
+files); the structured reading, flattened, equals the flat one in every one of them; 156
+later files refused cleanly. Details in PROGRESS.md.
+
 ## Not covered yet
 
-Cylinders and circles (stage 2), cones, VERTEX_LOOP, angle units (3), ellipses (4), spline
-curves, SURFACE_CURVE / PCURVE (5), sphere, torus (6), spline surfaces (7); unit conversion;
-the swapped-relationship and MAPPED_ITEM branches are tested only by hand-made texts (no
-corpus file of stage 1 uses them).
+Cones, VERTEX_LOOP (3), ellipses (4), spline curves, SURFACE_CURVE / PCURVE (5), sphere,
+torus (6), spline surfaces (7). The swapped-relationship and MAPPED_ITEM branches are tested
+only by hand-made texts (no corpus file of classes 1-2 uses them). Colours per use in an
+assembly are not read.

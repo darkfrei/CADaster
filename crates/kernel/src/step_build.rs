@@ -1,0 +1,367 @@
+// STEP reader: one solid (MANIFOLD_SOLID_BREP or BREP_WITH_VOIDS) into a kernel body in the
+// frame and unit (mm) of its representation. Faces on planes and cylinders, edges on lines
+// and circles (stage 2). A whole-turn face with a seam edge is joined into the kernel's own
+// form (the seam dropped, the face bounded by loops that wind around the axis).
+
+use crate::geom::{cross3, dot3, sub3};
+use crate::model::*;
+use crate::p21::Val;
+use crate::step_read::{Rd, StepRefusal};
+use std::collections::{HashMap, HashSet};
+
+/// a solid read from the file, before it is placed
+pub(crate) struct Built {
+    pub body: Body,
+    pub name: String,
+    pub faces: Vec<u64>,
+    pub edges: Vec<u64>,
+    pub vertices: Vec<u64>,
+    /// EDGE_CURVEs that were seams of whole-turn faces and are not in the body
+    pub seams: Vec<u64>,
+    /// largest distance of a vertex from the curve of its edge
+    pub gap: f64,
+}
+
+struct Build<'a, 'b> {
+    rd: &'b Rd<'a>,
+    mm: f64,
+    body: Body,
+    edge_of: HashMap<u64, EdgeId>,
+    vert_of: HashMap<u64, VertexId>,
+    faces: Vec<u64>,
+    edges: Vec<u64>,
+    vertices: Vec<u64>,
+    gap: f64,
+    // kernel edges to drop (seams)
+    drop: HashSet<u32>,
+}
+
+pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64) -> Result<Built, StepRefusal> {
+    let (kind, p) = rd.simple(sid, &["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS"])?;
+    let name = match p.first() {
+        Some(Val::Str(s)) => s.clone(),
+        _ => String::new(),
+    };
+    // (closed shell, flipped)
+    let mut shells = vec![shell_of(rd, rd.ref_at(sid, p, 1)?)?];
+    if kind == "BREP_WITH_VOIDS" {
+        for v in rd.refs_at(sid, p, 2)? {
+            shells.push(shell_of(rd, v)?);
+        }
+    }
+    let mut b = Build {
+        rd,
+        mm,
+        body: Body::empty(),
+        edge_of: HashMap::new(),
+        vert_of: HashMap::new(),
+        faces: vec![],
+        edges: vec![],
+        vertices: vec![],
+        gap: 0.0,
+        drop: HashSet::new(),
+    };
+    for (shell, flip) in shells {
+        let (_, sp) = rd.simple(shell, &["CLOSED_SHELL"])?;
+        for f in rd.refs_at(shell, sp, 1)? {
+            b.face(f, flip)?;
+        }
+    }
+    let seams: Vec<u64> = b.drop.iter().map(|&e| b.edges[e as usize]).collect();
+    let mut seams = seams;
+    seams.sort_unstable();
+    let (body, edges, vertices) = compact(b.body, &b.drop, b.edges, b.vertices);
+    Ok(Built { body, name, faces: b.faces, edges, vertices, seams, gap: b.gap })
+}
+
+// a CLOSED_SHELL, or an ORIENTED_CLOSED_SHELL around one: (closed shell, faces flipped)
+fn shell_of(rd: &Rd, id: u64) -> Result<(u64, bool), StepRefusal> {
+    let (kind, p) = rd.simple(id, &["CLOSED_SHELL", "ORIENTED_CLOSED_SHELL"])?;
+    if kind == "CLOSED_SHELL" {
+        return Ok((id, false));
+    }
+    let inner = rd.ref_at(id, p, 2)?;
+    let orient = rd.bool_at(id, p, 3)?;
+    let (s, f) = shell_of(rd, inner)?;
+    Ok((s, f != !orient))
+}
+
+// the body without the dropped edges and without vertices no edge uses any more
+fn compact(body: Body, drop: &HashSet<u32>, edge_ids: Vec<u64>, vert_ids: Vec<u64>) -> (Body, Vec<u64>, Vec<u64>) {
+    if drop.is_empty() {
+        return (body, edge_ids, vert_ids);
+    }
+    let mut emap = vec![u32::MAX; body.edges.len()];
+    let mut out = Body::empty();
+    let mut vmap = vec![u32::MAX; body.vertices.len()];
+    let mut new_eids = Vec::new();
+    let mut new_vids = Vec::new();
+    let mut vertex = |out: &mut Body, v: VertexId, new_vids: &mut Vec<u64>| -> VertexId {
+        let k = v.0 as usize;
+        if vmap[k] == u32::MAX {
+            vmap[k] = out.vertices.len() as u32;
+            out.vertices.push(body.vertices[k]);
+            new_vids.push(vert_ids[k]);
+        }
+        VertexId(vmap[k])
+    };
+    for (k, e) in body.edges.iter().enumerate() {
+        if drop.contains(&(k as u32)) {
+            continue;
+        }
+        let ne = match e.clone() {
+            Edge::Line { from, to } => Edge::Line { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids) },
+            Edge::Circle { center, axis, radius, vertex: v } => Edge::Circle { center, axis, radius, vertex: vertex(&mut out, v, &mut new_vids) },
+            Edge::Arc { from, to, center, axis, radius } => {
+                Edge::Arc { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids), center, axis, radius }
+            }
+            other => other,
+        };
+        emap[k] = out.edges.len() as u32;
+        out.edges.push(ne);
+        new_eids.push(edge_ids[k]);
+    }
+    for f in &body.faces {
+        let ml = |l: &Loop| -> Loop { l.iter().map(|&(e, r)| (EdgeId(emap[e.0 as usize]), r)).collect() };
+        out.faces.push(Face { surface: f.surface.clone(), outward: f.outward, outer: ml(&f.outer), inner: f.inner.iter().map(ml).collect() });
+    }
+    (out, new_eids, new_vids)
+}
+
+// distance of p from the line through o along the unit d
+fn line_gap(p: Vec3, o: Vec3, d: Vec3) -> f64 {
+    let v = sub3(p, o);
+    let c = cross3(v, d);
+    dot3(c, c).sqrt()
+}
+
+// distance of p from the circle of centre c, unit axis a, radius r
+pub(crate) fn circle_gap(p: Vec3, c: Vec3, a: Vec3, r: f64) -> f64 {
+    let v = sub3(p, c);
+    let h = dot3(v, a);
+    let rho = (dot3(v, v) - h * h).max(0.0).sqrt();
+    (h * h + (rho - r) * (rho - r)).sqrt()
+}
+
+fn scale(p: Vec3, k: f64) -> Vec3 {
+    if k == 1.0 {
+        p
+    } else {
+        [p[0] * k, p[1] * k, p[2] * k]
+    }
+}
+
+impl<'a, 'b> Build<'a, 'b> {
+    fn vertex(&mut self, id: u64) -> Result<VertexId, StepRefusal> {
+        if let Some(&v) = self.vert_of.get(&id) {
+            return Ok(v);
+        }
+        let (_, p) = self.rd.simple(id, &["VERTEX_POINT"])?;
+        let pt = scale(self.rd.point(self.rd.ref_at(id, p, 1)?)?, self.mm);
+        let v = self.body.push_vertex(pt);
+        self.vert_of.insert(id, v);
+        self.vertices.push(id);
+        Ok(v)
+    }
+
+    fn edge(&mut self, id: u64) -> Result<EdgeId, StepRefusal> {
+        if let Some(&e) = self.edge_of.get(&id) {
+            return Ok(e);
+        }
+        let rd = self.rd;
+        let (_, p) = rd.simple(id, &["EDGE_CURVE"])?;
+        let v1 = self.vertex(rd.ref_at(id, p, 1)?)?;
+        let v2 = self.vertex(rd.ref_at(id, p, 2)?)?;
+        let curve = rd.ref_at(id, p, 3)?;
+        let same = rd.bool_at(id, p, 4)?;
+        let (ck, cp) = rd.simple(curve, &["LINE", "CIRCLE"])?;
+        let (a, b) = (self.body.pos(v1), self.body.pos(v2));
+        let edge = if ck == "LINE" {
+            if v1 == v2 {
+                return rd.bad(id, "is a straight edge that starts and ends in one vertex");
+            }
+            let origin = scale(rd.point(rd.ref_at(curve, cp, 1)?)?, self.mm);
+            let vec = rd.ref_at(curve, cp, 2)?;
+            let (_, vp) = rd.simple(vec, &["VECTOR"])?;
+            let dir = rd.direction(rd.ref_at(vec, vp, 1)?)?;
+            self.gap = self.gap.max(line_gap(a, origin, dir)).max(line_gap(b, origin, dir));
+            Edge::Line { from: v1, to: v2 }
+        } else {
+            let fr = rd.frame(rd.ref_at(curve, cp, 1)?)?.scaled(self.mm);
+            let radius = rd.f64_at(curve, cp, 2)? * self.mm;
+            if !(radius > 0.0) {
+                return rd.bad(curve, "is a circle with a radius that is not positive");
+            }
+            self.gap = self.gap.max(circle_gap(a, fr.o, fr.z, radius)).max(circle_gap(b, fr.o, fr.z, radius));
+            // the edge runs from v1 to v2 counter-clockwise about the circle's axis when it
+            // follows the curve, clockwise when not
+            let axis = if same { fr.z } else { [-fr.z[0], -fr.z[1], -fr.z[2]] };
+            if v1 == v2 {
+                Edge::Circle { center: fr.o, axis, radius, vertex: v1 }
+            } else {
+                Edge::Arc { from: v1, to: v2, center: fr.o, axis, radius }
+            }
+        };
+        let e = self.body.push_edge(edge);
+        self.edge_of.insert(id, e);
+        self.edges.push(id);
+        Ok(e)
+    }
+
+    // the loop of a bound, as the kernel walks it (material on the left seen from outside)
+    fn bound(&mut self, id: u64, flip: bool) -> Result<(Loop, bool), StepRefusal> {
+        let rd = self.rd;
+        let (kind, p) = rd.simple(id, &["FACE_BOUND", "FACE_OUTER_BOUND"])?;
+        let lp = rd.ref_at(id, p, 1)?;
+        let orient = rd.bool_at(id, p, 2)?;
+        let (_, lpp) = rd.simple(lp, &["EDGE_LOOP"])?;
+        let mut l: Loop = Vec::new();
+        for oe in rd.refs_at(lp, lpp, 1)? {
+            let (_, op) = rd.simple(oe, &["ORIENTED_EDGE"])?;
+            let ec = rd.ref_at(oe, op, 3)?;
+            let o = rd.bool_at(oe, op, 4)?;
+            let e = self.edge(ec)?;
+            l.push((e, !o));
+        }
+        if l.is_empty() {
+            return rd.bad(lp, "is an empty loop");
+        }
+        if orient == flip {
+            l.reverse();
+            for x in l.iter_mut() {
+                x.1 = !x.1;
+            }
+        }
+        Ok((l, kind == "FACE_OUTER_BOUND"))
+    }
+
+    fn face(&mut self, id: u64, flip: bool) -> Result<(), StepRefusal> {
+        let rd = self.rd;
+        let (_, p) = rd.simple(id, &["ADVANCED_FACE"])?;
+        let bounds = rd.refs_at(id, p, 1)?;
+        let surf = rd.ref_at(id, p, 2)?;
+        let same = rd.bool_at(id, p, 3)?;
+        let (sk, sp) = rd.simple(surf, &["PLANE", "CYLINDRICAL_SURFACE"])?;
+        let fr = rd.frame(rd.ref_at(surf, sp, 1)?)?.scaled(self.mm);
+        let along = same != flip;
+        let (surface, outward) = if sk == "PLANE" {
+            let s = if along { 1.0 } else { -1.0 };
+            (Surface::Plane { origin: fr.o, normal: [s * fr.z[0], s * fr.z[1], s * fr.z[2]] }, true)
+        } else {
+            let radius = rd.f64_at(surf, sp, 2)? * self.mm;
+            if !(radius > 0.0) {
+                return rd.bad(surf, "is a cylinder with a radius that is not positive");
+            }
+            (Surface::Cylinder { origin: fr.o, axis: fr.z, radius }, along)
+        };
+        let mut loops = Vec::new();
+        let mut marked = Vec::new();
+        for b in bounds {
+            let (l, outer) = self.bound(b, flip)?;
+            loops.push(l);
+            marked.push(outer);
+        }
+        if loops.is_empty() {
+            return rd.bad(id, "has no bound");
+        }
+        if marked.iter().filter(|&&m| m).count() > 1 {
+            return rd.bad(id, "has more than one FACE_OUTER_BOUND");
+        }
+        let (outer, inner) = match &surface {
+            Surface::Plane { normal, .. } => {
+                // the outer loop: the one marked FACE_OUTER_BOUND, else the one enclosing the
+                // most area about the normal
+                let k = match marked.iter().position(|&m| m) {
+                    Some(k) => k,
+                    None => {
+                        let mut best = 0;
+                        let mut best_a = f64::NEG_INFINITY;
+                        for (i, l) in loops.iter().enumerate() {
+                            let a = dot3(self.body.loop_vector_area(l), *normal);
+                            if a > best_a {
+                                best_a = a;
+                                best = i;
+                            }
+                        }
+                        best
+                    }
+                };
+                let outer = loops.remove(k);
+                (outer, loops)
+            }
+            _ => self.round_loops(loops, &marked, fr.o, fr.z),
+        };
+        self.body.push_face(Face { surface, outward, outer, inner });
+        self.faces.push(id);
+        Ok(())
+    }
+
+    // the loops of a face on a surface of revolution. Edges used twice by the face (a seam,
+    // once each way) are dropped and the loops re-formed, when every piece left closes on
+    // itself; then the loops wind around the axis and the highest one is the outer loop
+    // (as the kernel builds a cylinder wall). Else the seam stays.
+    fn round_loops(&mut self, loops: Vec<Loop>, marked: &[bool], o: Vec3, z: Vec3) -> (Loop, Vec<Loop>) {
+        // uses of an edge by this face: [forward, reversed]
+        let mut count: HashMap<u32, [u32; 2]> = HashMap::new();
+        for l in &loops {
+            for &(e, r) in l {
+                count.entry(e.0).or_insert([0, 0])[r as usize] += 1;
+            }
+        }
+        let seam: HashSet<u32> = count.iter().filter(|(_, &c)| c == [1, 1]).map(|(&e, _)| e).collect();
+        let pick_marked = |mut loops: Vec<Loop>| -> (Loop, Vec<Loop>) {
+            let k = marked.iter().position(|&m| m).unwrap_or(0).min(loops.len() - 1);
+            let outer = loops.remove(k);
+            (outer, loops)
+        };
+        if seam.is_empty() {
+            return pick_marked(loops);
+        }
+        // pieces between seam uses
+        let mut pieces: Vec<Loop> = Vec::new();
+        let mut plain: Vec<Loop> = Vec::new();
+        for l in &loops {
+            let Some(start) = l.iter().position(|x| seam.contains(&x.0 .0)) else {
+                plain.push(l.clone());
+                continue;
+            };
+            let n = l.len();
+            let mut cur: Loop = Vec::new();
+            for k in 1..=n {
+                let x = l[(start + k) % n];
+                if seam.contains(&x.0 .0) {
+                    if !cur.is_empty() {
+                        pieces.push(std::mem::take(&mut cur));
+                    }
+                } else {
+                    cur.push(x);
+                }
+            }
+        }
+        let closed = |l: &Loop| -> bool {
+            let s = self.body.edge_ends(l[0].0, l[0].1).0;
+            let e = self.body.edge_ends(l[l.len() - 1].0, l[l.len() - 1].1).1;
+            s == e
+        };
+        if pieces.is_empty() || !pieces.iter().all(|l| closed(l)) {
+            return pick_marked(loops);
+        }
+        for &e in &seam {
+            self.drop.insert(e);
+        }
+        // the outer loop: the winding piece highest along the axis
+        let height = |l: &Loop| -> f64 {
+            let s: f64 = l.iter().map(|&(e, r)| dot3(sub3(self.body.pos(self.body.edge_ends(e, r).0), o), z)).sum();
+            s / l.len() as f64
+        };
+        let mut k = 0;
+        for i in 1..pieces.len() {
+            if height(&pieces[i]) > height(&pieces[k]) {
+                k = i;
+            }
+        }
+        let outer = pieces.remove(k);
+        pieces.extend(plain);
+        (outer, pieces)
+    }
+}

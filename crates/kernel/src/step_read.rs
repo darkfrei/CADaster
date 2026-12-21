@@ -3,15 +3,17 @@
 // attribute order), no code of other readers. Anything the kernel cannot hold exactly is
 // refused as a whole, naming the entity kind and its #number.
 
-use crate::geom::{cross3, dot3, sub3};
+use crate::geom::{cross3, dot3};
 use crate::model::*;
 use crate::p21::{self, Ent, Val, P21};
-use crate::step_place::{placements, Xf};
-use std::collections::HashMap;
+use std::collections::HashSet;
+use crate::step_build::build_solid;
+use crate::step_place::{Graph, Xf};
 use std::fmt;
 
-/// how far the reader goes (see PASSPORT-step-read.md): 1 planes and lines.
-pub(crate) const READ_STAGE: u32 = 1;
+/// how far the reader goes (see PASSPORT-step-read.md): 1 planes and lines, 2 cylinders
+/// and circles.
+pub(crate) const READ_STAGE: u32 = 2;
 
 /// why a STEP file was refused. `entity` is the #number of the entity that caused it (if one
 /// did), `kind` its entity name (or a word for a problem of the whole file), `text` a
@@ -215,48 +217,80 @@ fn stage_words(s: u32) -> &'static str {
     }
 }
 
-// the first entity of the file (in file order) that the reader cannot take, with a count
-// of every kind it cannot take
-fn first_unsupported(p: &P21) -> Result<(), StepRefusal> {
-    let mut first: Option<(u64, String, Option<u32>)> = None;
-    let mut counts: Vec<(String, usize)> = Vec::new();
-    for &id in &p.order {
-        let e = &p.ents[&id];
-        // the parts the reader cannot take; of a complex entity the telling ones (a rational
-        // spline is named by its rational and knot parts, not by BOUNDED_CURVE)
-        let mut bad: Vec<(&str, Option<u32>)> = Vec::new();
-        for (name, _) in &e.parts {
-            if IGNORED.contains(&name.as_str()) {
-                continue;
-            }
-            let st = shape_stage(name);
-            if matches!(st, Some(s) if s <= READ_STAGE) {
-                continue;
-            }
-            bad.push((name.as_str(), st));
-        }
-        if bad.is_empty() {
-            continue;
-        }
-        const SUPERTYPES: &[&str] = &["BOUNDED_CURVE", "BOUNDED_SURFACE", "B_SPLINE_CURVE", "B_SPLINE_SURFACE"];
-        if bad.iter().any(|b| !SUPERTYPES.contains(&b.0)) {
-            bad.retain(|b| !SUPERTYPES.contains(&b.0));
-        }
-        let name = bad.iter().map(|b| b.0).collect::<Vec<_>>().join("+");
-        let st = if bad.iter().any(|b| b.1.is_none()) { None } else { bad.iter().filter_map(|b| b.1).max() };
-        if first.is_none() {
-            first = Some((id, name.clone(), st));
-        }
-        match counts.iter_mut().find(|c| c.0 == name) {
-            Some(c) => c.1 += 1,
-            None => counts.push((name, 1)),
+// every entity reachable from `roots` through references
+pub(crate) fn reachable(p: &P21, roots: &[u64]) -> HashSet<u64> {
+    fn push_refs(v: &Val, stack: &mut Vec<u64>) {
+        match v {
+            Val::Ref(r) => stack.push(*r),
+            Val::List(l) => l.iter().for_each(|x| push_refs(x, stack)),
+            Val::Typed(_, b) => push_refs(b, stack),
+            _ => {}
         }
     }
-    let Some((id, name, st)) = first else { return Ok(()) };
+    let mut seen: HashSet<u64> = HashSet::new();
+    let mut stack: Vec<u64> = roots.to_vec();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        if let Some(e) = p.ents.get(&id) {
+            for (_, params) in &e.parts {
+                params.iter().for_each(|v| push_refs(v, &mut stack));
+            }
+        }
+    }
+    seen
+}
+
+// what of an entity the reader cannot take: the telling part names joined by '+' and the
+// stage they come in (None: unknown); None when the reader takes all of it
+fn unsupported_kind(e: &Ent) -> Option<(String, Option<u32>)> {
+    let mut bad: Vec<(&str, Option<u32>)> = Vec::new();
+    for (name, _) in &e.parts {
+        if IGNORED.contains(&name.as_str()) {
+            continue;
+        }
+        let st = shape_stage(name);
+        if matches!(st, Some(s) if s <= READ_STAGE) {
+            continue;
+        }
+        bad.push((name.as_str(), st));
+    }
+    if bad.is_empty() {
+        return None;
+    }
+    const SUPERTYPES: &[&str] = &["BOUNDED_CURVE", "BOUNDED_SURFACE", "B_SPLINE_CURVE", "B_SPLINE_SURFACE"];
+    if bad.iter().any(|b| !SUPERTYPES.contains(&b.0)) {
+        bad.retain(|b| !SUPERTYPES.contains(&b.0));
+    }
+    let name = bad.iter().map(|b| b.0).collect::<Vec<_>>().join("+");
+    let st = if bad.iter().any(|b| b.1.is_none()) { None } else { bad.iter().filter_map(|b| b.1).max() };
+    Some((name, st))
+}
+
+// the first entity reachable from the solids (in file order) that the reader cannot take,
+// with a count of every kind it cannot take there; the kinds it cannot take that nothing
+// read uses are returned as (kind, count)
+pub(crate) fn first_unsupported(p: &P21, used: &HashSet<u64>) -> Result<Vec<(String, usize)>, StepRefusal> {
+    let mut first: Option<(u64, String, Option<u32>)> = None;
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    let mut unused: Vec<(String, usize)> = Vec::new();
+    for &id in &p.order {
+        let Some((name, st)) = unsupported_kind(&p.ents[&id]) else { continue };
+        let list = if used.contains(&id) { &mut counts } else { &mut unused };
+        match list.iter_mut().find(|c| c.0 == name) {
+            Some(c) => c.1 += 1,
+            None => list.push((name.clone(), 1)),
+        }
+        if first.is_none() && used.contains(&id) {
+            first = Some((id, name, st));
+        }
+    }
+    let Some((id, name, st)) = first else { return Ok(unused) };
     let all: Vec<String> = counts.iter().map(|(n, c)| format!("{} x{}", n, c)).collect();
     let why = match st {
-        Some(s) => format!("not supported yet ({}); unsupported in this file: {}", stage_words(s), all.join(", ")),
-        None => format!("unknown to the reader; unsupported in this file: {}", all.join(", ")),
+        Some(s) => format!("not supported yet ({}); unsupported in the solids: {}", stage_words(s), all.join(", ")),
+        None => format!("unknown to the reader; unsupported in the solids: {}", all.join(", ")),
     };
     refuse(Some(id), &name, why)
 }
@@ -437,228 +471,255 @@ impl<'a> Rd<'a> {
 
 // --- the solids ------------------------------------------------------------------------
 
-/// read a STEP file (bytes of the Part 21 text) into kernel bodies. Refused as a whole when
-/// anything in it cannot be held exactly; the refusal names the entity.
-pub fn read_step(bytes: &[u8]) -> Result<StepModel, StepRefusal> {
-    let p = parse_text(bytes)?;
-    first_unsupported(&p)?;
-    let rd = Rd { p: &p };
+/// one distinct solid of the file (a part's body), in the frame of its own representation,
+/// in mm. Ids as for `StepSolid`. `seams`: EDGE_CURVEs of the file that were seams of
+/// whole-turn faces and were joined away (the face keeps its id). `colour` is the colour
+/// styled on the solid (or its shell), `face_colours` those styled on single faces (kernel
+/// face index, colour), rgb in [0, 1]. `volume` is the reader's own exact volume (mm^3).
+/// `angle_unit`: radians per plane-angle unit of its representation (None: not stated or
+/// not understood).
+#[derive(Clone, Debug)]
+pub struct StepPart {
+    pub body: Body,
+    pub brep: u64,
+    pub name: String,
+    pub faces: Vec<u64>,
+    pub edges: Vec<u64>,
+    pub vertices: Vec<u64>,
+    pub seams: Vec<u64>,
+    pub colour: Option<[f64; 3]>,
+    pub face_colours: Vec<(FaceId, [f64; 3])>,
+    pub volume: f64,
+    pub angle_unit: Option<f64>,
+}
+
+/// one node of the placement tree: a use of a product's shape. `name` is the product's name,
+/// `occurrence` the name of the use (NEXT_ASSEMBLY_USAGE_OCCURRENCE or MAPPED_ITEM; empty
+/// for a root). The placement maps the node's frame into its parent's (a root: into the
+/// world): p -> origin + p.x x + p.y y + p.z z. `parts` are indices into `StepTree::parts`
+/// held directly by this node, `children` indices into `StepTree::nodes`.
+#[derive(Clone, Debug)]
+pub struct StepNode {
+    pub name: String,
+    pub occurrence: String,
+    pub origin: Vec3,
+    pub x: Vec3,
+    pub y: Vec3,
+    pub z: Vec3,
+    pub parts: Vec<usize>,
+    pub children: Vec<usize>,
+}
+
+/// the structured reading: every distinct solid once, and the tree of its uses. A part used
+/// twice is one `StepPart` under two nodes. `unused`: kinds the reader cannot take that occur
+/// only in entities no solid uses (ignored), with their counts.
+#[derive(Clone, Debug)]
+pub struct StepTree {
+    pub parts: Vec<StepPart>,
+    pub nodes: Vec<StepNode>,
+    pub roots: Vec<usize>,
+    pub entities: usize,
+    pub uncertainty: f64,
+    pub max_gap: f64,
+    pub unused: Vec<(String, usize)>,
+}
+
+impl StepTree {
+    /// every use of every part in world coordinates: (part index, origin, x, y, z), walking
+    /// the tree depth first from the roots
+    pub fn flatten(&self) -> Vec<(usize, [Vec3; 4])> {
+        let mut out = Vec::new();
+        for &r in &self.roots {
+            self.walk(r, Xf::identity(), 0, &mut out);
+        }
+        out
+    }
+
+    fn walk(&self, n: usize, acc: Xf, depth: usize, out: &mut Vec<(usize, [Vec3; 4])>) {
+        if depth > 64 {
+            return;
+        }
+        let node = &self.nodes[n];
+        let here = acc.then(&Xf { o: node.origin, x: node.x, y: node.y, z: node.z });
+        for &p in &node.parts {
+            out.push((p, [here.o, here.x, here.y, here.z]));
+        }
+        for &c in &node.children {
+            self.walk(c, here, depth + 1, out);
+        }
+    }
+
+    /// the bodies of `flatten`, moved to their places
+    pub fn placed_bodies(&self) -> Vec<Body> {
+        self.flatten()
+            .iter()
+            .filter_map(|(p, f)| {
+                let xf = Xf { o: f[0], x: f[1], y: f[2], z: f[3] };
+                let b = &self.parts[*p].body;
+                if xf.is_identity() {
+                    Some(b.clone())
+                } else {
+                    b.placed(xf.o, xf.x, xf.y, xf.z).ok()
+                }
+            })
+            .collect()
+    }
+}
+
+struct Loaded {
+    parts: Vec<StepPart>,
+    // the frames (groups) holding each part, file order
+    groups: Vec<Vec<u64>>,
+    graph: Graph,
+    unused: Vec<(String, usize)>,
+    entities: usize,
+    uncertainty: f64,
+    max_gap: f64,
+}
+
+fn load(p: &P21) -> Result<Loaded, StepRefusal> {
+    let rd = Rd { p };
     let solid_ids: Vec<u64> =
         p.order.iter().copied().filter(|id| matches!(p.ents[id].name(), "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS") && !p.ents[id].is_complex()).collect();
     if solid_ids.is_empty() {
         return refuse(None, "file", "holds no solid (MANIFOLD_SOLID_BREP or BREP_WITH_VOIDS)");
     }
-    let places = placements(&rd, &solid_ids)?;
-    let mut solids = Vec::new();
+    let graph = Graph::new(&rd)?;
+    let mut groups = Vec::new();
+    for &s in &solid_ids {
+        let gs = graph.groups_holding(s);
+        if gs.is_empty() {
+            return rd.bad(s, "is in no shape representation, so its units and place are unknown");
+        }
+        let mm = graph.units[&gs[0]].mm;
+        if gs.iter().any(|g| graph.units[g].mm != mm) {
+            return rd.bad(s, "is held by representations with different length units");
+        }
+        groups.push(gs);
+    }
+    let used = reachable(p, &solid_ids);
+    let unused = first_unsupported(p, &used)?;
+    let colours = crate::step_colour::colours(&rd);
+    let mut parts = Vec::new();
     let mut max_gap: f64 = 0.0;
     let mut uncertainty = f64::INFINITY;
-    for &sid in &solid_ids {
-        let Some(pl) = places.get(&sid) else { continue };
-        uncertainty = uncertainty.min(pl.uncertainty);
-        let (body, ids, name, edge_gap) = build_solid(&rd, sid)?;
-        if edge_gap > pl.uncertainty {
-            return rd.bad(sid, &format!("has a vertex {:.3e} mm away from the curve of its edge (the file allows {:.1e})", edge_gap, pl.uncertainty));
+    for (k, &sid) in solid_ids.iter().enumerate() {
+        let gs = &groups[k];
+        let u = &graph.units[&gs[0]];
+        let unc = gs.iter().map(|g| graph.units[g].uncertainty).fold(f64::INFINITY, f64::min);
+        let unc = if unc.is_finite() { unc } else { 1e-7 };
+        uncertainty = uncertainty.min(unc);
+        let built = build_solid(&rd, sid, u.mm)?;
+        if built.gap > unc {
+            return rd.bad(sid, &format!("has a vertex {:.3e} mm away from the curve of its edge (the file allows {:.1e})", built.gap, unc));
         }
-        if body.check().is_err() {
+        if built.body.check().is_err() {
             return rd.bad(sid, "is not a closed solid: an edge is not used exactly once each way, or a loop is open");
         }
-        let gap = crate::step_check::check_read(&body, pl.uncertainty).map_err(|t| StepRefusal { entity: Some(sid), kind: p.ents[&sid].name().to_string(), text: t })?;
-        max_gap = max_gap.max(gap).max(edge_gap);
-        for (k, xf) in pl.world.iter().enumerate() {
-            let placed = if xf.is_identity() {
-                body.clone()
-            } else {
-                match body.placed(xf.o, xf.x, xf.y, xf.z) {
-                    Ok(b) => b,
-                    Err(_) => return rd.bad(sid, "cannot be moved to its place in the assembly"),
-                }
-            };
-            solids.push(StepSolid {
-                body: placed,
-                brep: sid,
-                instance: k as u32,
-                name: name.clone(),
-                faces: ids.0.clone(),
-                edges: ids.1.clone(),
-                vertices: ids.2.clone(),
-            });
-        }
-    }
-    if solids.is_empty() {
-        return refuse(None, "file", "no solid is placed in any shape representation");
+        let (gap, volume) = crate::step_check::check_read(&built.body, unc).map_err(|t| StepRefusal { entity: Some(sid), kind: p.ents[&sid].name().to_string(), text: t })?;
+        max_gap = max_gap.max(gap).max(built.gap);
+        // the colour of the solid, else of its outer shell
+        let shell = p.ents[&sid].parts[0].1.get(1).and_then(as_ref);
+        let colour = colours.get(&sid).or_else(|| shell.and_then(|s| colours.get(&s))).copied();
+        let face_colours: Vec<(FaceId, [f64; 3])> =
+            built.faces.iter().enumerate().filter_map(|(i, f)| colours.get(f).map(|c| (FaceId(i as u32), *c))).collect();
+        parts.push(StepPart {
+            body: built.body,
+            brep: sid,
+            name: built.name,
+            faces: built.faces,
+            edges: built.edges,
+            vertices: built.vertices,
+            seams: built.seams,
+            colour,
+            face_colours,
+            volume,
+            angle_unit: u.rad,
+        });
     }
     if !uncertainty.is_finite() {
         uncertainty = 1e-7;
     }
-    Ok(StepModel { solids, entities: p.order.len(), uncertainty, max_gap })
+    Ok(Loaded { parts, groups, graph, unused, entities: p.order.len(), uncertainty, max_gap })
 }
 
-type Ids = (Vec<u64>, Vec<u64>, Vec<u64>);
-
-struct Build<'a, 'b> {
-    rd: &'b Rd<'a>,
-    body: Body,
-    edge_of: HashMap<u64, EdgeId>,
-    vert_of: HashMap<u64, VertexId>,
-    ids: Ids,
-    // largest distance of a vertex from the curve of its edge
-    gap: f64,
-}
-
-fn build_solid(rd: &Rd, sid: u64) -> Result<(Body, Ids, String, f64), StepRefusal> {
-    let (kind, p) = rd.simple(sid, &["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS"])?;
-    let name = match p.first() {
-        Some(Val::Str(s)) => s.clone(),
-        _ => String::new(),
-    };
-    // (closed shell, flipped)
-    let mut shells = vec![shell_of(rd, rd.ref_at(sid, p, 1)?)?];
-    if kind == "BREP_WITH_VOIDS" {
-        for v in rd.refs_at(sid, p, 2)? {
-            shells.push(shell_of(rd, v)?);
-        }
-    }
-    let mut b = Build { rd, body: Body::empty(), edge_of: HashMap::new(), vert_of: HashMap::new(), ids: (vec![], vec![], vec![]), gap: 0.0 };
-    for (shell, flip) in shells {
-        let (_, sp) = rd.simple(shell, &["CLOSED_SHELL"])?;
-        for f in rd.refs_at(shell, sp, 1)? {
-            b.face(f, flip)?;
-        }
-    }
-    Ok((b.body, b.ids, name, b.gap))
-}
-
-// a CLOSED_SHELL, or an ORIENTED_CLOSED_SHELL around one: (closed shell, faces flipped)
-fn shell_of(rd: &Rd, id: u64) -> Result<(u64, bool), StepRefusal> {
-    let (kind, p) = rd.simple(id, &["CLOSED_SHELL", "ORIENTED_CLOSED_SHELL"])?;
-    if kind == "CLOSED_SHELL" {
-        return Ok((id, false));
-    }
-    let inner = rd.ref_at(id, p, 2)?;
-    let orient = rd.bool_at(id, p, 3)?;
-    let (s, f) = shell_of(rd, inner)?;
-    Ok((s, f != !orient))
-}
-
-impl<'a, 'b> Build<'a, 'b> {
-    fn vertex(&mut self, id: u64) -> Result<VertexId, StepRefusal> {
-        if let Some(&v) = self.vert_of.get(&id) {
-            return Ok(v);
-        }
-        let (_, p) = self.rd.simple(id, &["VERTEX_POINT"])?;
-        let pt = self.rd.point(self.rd.ref_at(id, p, 1)?)?;
-        let v = self.body.push_vertex(pt);
-        self.vert_of.insert(id, v);
-        self.ids.2.push(id);
-        Ok(v)
-    }
-
-    fn edge(&mut self, id: u64) -> Result<EdgeId, StepRefusal> {
-        if let Some(&e) = self.edge_of.get(&id) {
-            return Ok(e);
-        }
-        let rd = self.rd;
-        let (_, p) = rd.simple(id, &["EDGE_CURVE"])?;
-        let v1 = self.vertex(rd.ref_at(id, p, 1)?)?;
-        let v2 = self.vertex(rd.ref_at(id, p, 2)?)?;
-        let curve = rd.ref_at(id, p, 3)?;
-        let _same_sense = rd.bool_at(id, p, 4)?;
-        let (ck, cp) = rd.simple(curve, &["LINE"])?;
-        let (a, b) = (self.body.pos(v1), self.body.pos(v2));
-        let edge = match ck {
-            _ => {
-                if v1 == v2 {
-                    return rd.bad(id, "is a straight edge that starts and ends in one vertex");
-                }
-                let origin = rd.point(rd.ref_at(curve, cp, 1)?)?;
-                let vec = rd.ref_at(curve, cp, 2)?;
-                let (_, vp) = rd.simple(vec, &["VECTOR"])?;
-                let dir = rd.direction(rd.ref_at(vec, vp, 1)?)?;
-                self.gap = self.gap.max(line_gap(a, origin, dir)).max(line_gap(b, origin, dir));
-                Edge::Line { from: v1, to: v2 }
-            }
-        };
-        let e = self.body.push_edge(edge);
-        self.edge_of.insert(id, e);
-        self.ids.1.push(id);
-        Ok(e)
-    }
-
-    // the loop of a bound, as the kernel walks it (material on the left seen from outside)
-    fn bound(&mut self, id: u64, flip: bool) -> Result<(Loop, bool), StepRefusal> {
-        let rd = self.rd;
-        let (kind, p) = rd.simple(id, &["FACE_BOUND", "FACE_OUTER_BOUND"])?;
-        let lp = rd.ref_at(id, p, 1)?;
-        let orient = rd.bool_at(id, p, 2)?;
-        let (_, lpp) = rd.simple(lp, &["EDGE_LOOP"])?;
-        let mut l: Loop = Vec::new();
-        for oe in rd.refs_at(lp, lpp, 1)? {
-            let (_, op) = rd.simple(oe, &["ORIENTED_EDGE"])?;
-            let ec = rd.ref_at(oe, op, 3)?;
-            let o = rd.bool_at(oe, op, 4)?;
-            let e = self.edge(ec)?;
-            l.push((e, !o));
-        }
-        if l.is_empty() {
-            return rd.bad(lp, "is an empty loop");
-        }
-        if orient == flip {
-            l.reverse();
-            for x in l.iter_mut() {
-                x.1 = !x.1;
-            }
-        }
-        Ok((l, kind == "FACE_OUTER_BOUND"))
-    }
-
-    fn face(&mut self, id: u64, flip: bool) -> Result<(), StepRefusal> {
-        let rd = self.rd;
-        let (_, p) = rd.simple(id, &["ADVANCED_FACE"])?;
-        let bounds = rd.refs_at(id, p, 1)?;
-        let surf = rd.ref_at(id, p, 2)?;
-        let same = rd.bool_at(id, p, 3)?;
-        let (_, sp) = rd.simple(surf, &["PLANE"])?;
-        let fr = rd.frame(rd.ref_at(surf, sp, 1)?)?;
-        let s = if same != flip { 1.0 } else { -1.0 };
-        let normal = [s * fr.z[0], s * fr.z[1], s * fr.z[2]];
-        let surface = Surface::Plane { origin: fr.o, normal };
-        let mut loops = Vec::new();
-        let mut marked = Vec::new();
-        for b in bounds {
-            let (l, outer) = self.bound(b, flip)?;
-            loops.push(l);
-            marked.push(outer);
-        }
-        if loops.is_empty() {
-            return rd.bad(id, "has no bound");
-        }
-        // the outer loop: the one marked FACE_OUTER_BOUND, else the one enclosing the most area
-        let k = match marked.iter().filter(|&&m| m).count() {
-            1 => marked.iter().position(|&m| m).unwrap_or(0),
-            0 => {
-                let mut best = 0;
-                let mut best_a = f64::NEG_INFINITY;
-                for (i, l) in loops.iter().enumerate() {
-                    let a = dot3(self.body.loop_vector_area(l), normal);
-                    if a > best_a {
-                        best_a = a;
-                        best = i;
+/// read a STEP file (bytes of the Part 21 text) into kernel bodies, one per solid and
+/// placement, in world coordinates. Refused as a whole when anything the solids use cannot
+/// be held exactly; the refusal names the entity.
+pub fn read_step(bytes: &[u8]) -> Result<StepModel, StepRefusal> {
+    let p = parse_text(bytes)?;
+    let rd = Rd { p: &p };
+    let l = load(&p)?;
+    let mut solids = Vec::new();
+    for (k, part) in l.parts.iter().enumerate() {
+        let mut instance = 0u32;
+        for &g in &l.groups[k] {
+            for xf in l.graph.world(&rd, part.brep, g)? {
+                let placed = if xf.is_identity() {
+                    part.body.clone()
+                } else {
+                    match part.body.placed(xf.o, xf.x, xf.y, xf.z) {
+                        Ok(b) => b,
+                        Err(_) => return rd.bad(part.brep, "cannot be moved to its place in the assembly"),
                     }
-                }
-                best
+                };
+                solids.push(StepSolid {
+                    body: placed,
+                    brep: part.brep,
+                    instance,
+                    name: part.name.clone(),
+                    faces: part.faces.clone(),
+                    edges: part.edges.clone(),
+                    vertices: part.vertices.clone(),
+                });
+                instance += 1;
             }
-            _ => return rd.bad(id, "has more than one FACE_OUTER_BOUND"),
-        };
-        let outer = loops.remove(k);
-        self.body.push_face(Face { surface, outward: true, outer, inner: loops });
-        self.ids.0.push(id);
-        Ok(())
+        }
     }
+    Ok(StepModel { solids, entities: l.entities, uncertainty: l.uncertainty, max_gap: l.max_gap })
 }
 
-// distance of p from the line through o along the unit d
-fn line_gap(p: Vec3, o: Vec3, d: Vec3) -> f64 {
-    let v = sub3(p, o);
-    let c = cross3(v, d);
-    dot3(c, c).sqrt()
+/// read a STEP file keeping its structure: each distinct solid once (`parts`) and the tree
+/// of placements (`nodes`, `roots`). Refused exactly when `read_step` refuses.
+pub fn read_step_tree(bytes: &[u8]) -> Result<StepTree, StepRefusal> {
+    let p = parse_text(bytes)?;
+    let rd = Rd { p: &p };
+    let l = load(&p)?;
+    let g = &l.graph;
+    let mut nodes: Vec<StepNode> = Vec::new();
+    let mut roots = Vec::new();
+    let mut seen_roots: Vec<u64> = Vec::new();
+    for &r in &g.reps {
+        let grp = g.group_of[&r];
+        if g.up.contains_key(&grp) || seen_roots.contains(&grp) {
+            continue;
+        }
+        seen_roots.push(grp);
+        if let Some(n) = tree_node(&rd, &l, grp, Xf::identity(), String::new(), 0, &mut nodes)? {
+            roots.push(n);
+        }
+    }
+    Ok(StepTree { parts: l.parts, nodes, roots, entities: l.entities, uncertainty: l.uncertainty, max_gap: l.max_gap, unused: l.unused })
+}
+
+// the node of a use of frame `grp`; None when no part lies in or below it
+fn tree_node(rd: &Rd, l: &Loaded, grp: u64, xf: Xf, occurrence: String, depth: usize, nodes: &mut Vec<StepNode>) -> Result<Option<usize>, StepRefusal> {
+    if depth > 32 || nodes.len() > 100_000 {
+        return rd.bad(grp, "is in an assembly that is nested too deep or loops");
+    }
+    let parts: Vec<usize> = (0..l.parts.len()).filter(|&k| l.groups[k].contains(&grp)).collect();
+    let mut children = Vec::new();
+    if let Some(ds) = l.graph.down.get(&grp) {
+        for d in ds {
+            if let Some(c) = tree_node(rd, l, d.other, d.xf, d.name.clone(), depth + 1, nodes)? {
+                children.push(c);
+            }
+        }
+    }
+    if parts.is_empty() && children.is_empty() {
+        return Ok(None);
+    }
+    let name = l.graph.product.get(&grp).cloned().unwrap_or_default();
+    nodes.push(StepNode { name, occurrence, origin: xf.o, x: xf.x, y: xf.y, z: xf.z, parts, children });
+    Ok(Some(nodes.len() - 1))
 }

@@ -396,33 +396,107 @@ fn round_trip_through_the_writer() {
 
 // --- refusals ---------------------------------------------------------------------------
 
-#[test]
-fn a_cylinder_is_refused_naming_the_entity() {
-    let text = one_cube([0.0; 3], 1.0, Opt::default());
-    // add an unused cylinder surface at the end of the data section
-    let text = text.replace("ENDSEC;\nEND-ISO", "#99990=CYLINDRICAL_SURFACE('',#10,2.);\nENDSEC;\nEND-ISO");
-    let r = read_step(text.as_bytes()).unwrap_err();
-    assert_eq!(r.entity, Some(99990));
-    assert_eq!(r.kind, "CYLINDRICAL_SURFACE");
-    assert!(r.to_string().starts_with("#99990 CYLINDRICAL_SURFACE"));
+// replace the first entity `kind(...)` of the text by `new(args)`, keeping its number, so
+// that the solid uses it; returns the text and the number
+fn swap_first(text: &str, kind: &str, new: impl Fn(&str) -> String) -> (String, u64) {
+    let key = format!("={}(", kind);
+    let at = text.find(&key).unwrap();
+    let start = text[..at].rfind('#').unwrap();
+    let id: u64 = text[start + 1..at].parse().unwrap();
+    let end = at + text[at..].find(";\n").unwrap();
+    let args = &text[at + key.len()..end - 1];
+    (format!("{}={}{}", &text[..at], new(args), &text[end..]), id)
 }
 
 #[test]
-fn an_unknown_entity_is_refused() {
-    let text = one_cube([0.0; 3], 1.0, Opt::default()).replace("ENDSEC;\nEND-ISO", "#99990=SOMETHING_ELSE('',1.);\nENDSEC;\nEND-ISO");
+fn a_cone_used_by_a_face_is_refused_naming_the_entity() {
+    let text = one_cube([0.0; 3], 1.0, Opt::default());
+    let (text, id) = swap_first(&text, "PLANE", |a| format!("CONICAL_SURFACE({},1.,0.5)", a));
     let r = read_step(text.as_bytes()).unwrap_err();
-    assert_eq!((r.entity, r.kind.as_str()), (Some(99990), "SOMETHING_ELSE"));
+    assert_eq!(r.entity, Some(id));
+    assert_eq!(r.kind, "CONICAL_SURFACE");
+    assert!(r.to_string().starts_with(&format!("#{} CONICAL_SURFACE", id)));
+}
+
+#[test]
+fn an_unknown_entity_used_by_a_face_is_refused() {
+    let text = one_cube([0.0; 3], 1.0, Opt::default());
+    let (text, id) = swap_first(&text, "PLANE", |a| format!("SOMETHING_ELSE({})", a));
+    let r = read_step(text.as_bytes()).unwrap_err();
+    assert_eq!((r.entity, r.kind.as_str()), (Some(id), "SOMETHING_ELSE"));
     assert!(r.text.contains("unknown"));
 }
 
 #[test]
-fn other_length_units_are_refused() {
+fn entities_no_solid_uses_are_ignored_and_counted() {
+    let text = one_cube([0.0; 3], 1.0, Opt::default()).replace(
+        "ENDSEC;\nEND-ISO",
+        "#99990=CONICAL_SURFACE('',#10,2.,0.5);\n#99991=SOMETHING_ELSE('',1.);\n#99992=SOMETHING_ELSE('',2.);\nENDSEC;\nEND-ISO",
+    );
+    let m = read_step(text.as_bytes()).unwrap();
+    assert!(near(m.solids[0].body.volume(), 1.0));
+    let t = cadaster_kernel::read_step_tree(text.as_bytes()).unwrap();
+    assert_eq!(t.unused, vec![("CONICAL_SURFACE".to_string(), 1), ("SOMETHING_ELSE".to_string(), 2)]);
+}
+
+#[test]
+fn metres_are_converted_to_millimetres() {
+    let text = part_file(
+        |t| {
+            let sh = cube(t, [0.001; 3], 0.01, Opt::default());
+            vec![t.add(&format!("MANIFOLD_SOLID_BREP('',#{})", sh))]
+        },
+        "$,.METRE.",
+    );
+    let m = read_step(text.as_bytes()).unwrap();
+    let b = &m.solids[0].body;
+    assert!(near(b.volume(), 1000.0), "{}", b.volume());
+    let bb = bbox(b);
+    assert!(near(bb[0], 1.0) && near(bb[3], 11.0));
+    // the uncertainty 1e-6 m is 1e-3 mm
+    assert!(near(m.uncertainty, 1e-3));
+}
+
+#[test]
+fn inches_and_degrees_written_as_conversion_based_units() {
+    let mut t = T::new();
+    let sh = cube(&mut t, [0.0; 3], 2.0, Opt::default());
+    let solid = t.add(&format!("MANIFOLD_SOLID_BREP('',#{})", sh));
+    let mm = t.add("( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )");
+    let dims = t.add("DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)");
+    let f = t.add(&format!("LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#{})", mm));
+    let inch = t.add(&format!("( CONVERSION_BASED_UNIT('INCH',#{}) LENGTH_UNIT() NAMED_UNIT(#{}) )", f, dims));
+    let rad = t.add("( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) )");
+    let adims = t.add("DIMENSIONAL_EXPONENTS(0.,0.,0.,0.,0.,0.,0.)");
+    let af = t.add(&format!("( MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(0.0174532925199433),#{}) PLANE_ANGLE_MEASURE_WITH_UNIT() )", rad));
+    let deg = t.add(&format!("( CONVERSION_BASED_UNIT('DEGREE',#{}) NAMED_UNIT(#{}) PLANE_ANGLE_UNIT() )", af, adims));
+    let un = t.add(&format!("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.001),#{},'distance_accuracy_value','')", inch));
+    let ctx = t.add(&format!(
+        "( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{})) GLOBAL_UNIT_ASSIGNED_CONTEXT((#{},#{})) REPRESENTATION_CONTEXT('',''))",
+        un, inch, deg
+    ));
+    let (_, ps) = product(&mut t, "inch part");
+    let r = t.add(&format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{}),#{})", solid, ctx));
+    t.add(&format!("SHAPE_DEFINITION_REPRESENTATION(#{},#{})", ps, r));
+    let text = file(&t);
+    let m = read_step(text.as_bytes()).unwrap();
+    let side = 2.0 * 25.4;
+    assert!(near(m.solids[0].body.volume(), side * side * side));
+    assert!(near(m.uncertainty, 0.0254));
+    let tr = cadaster_kernel::read_step_tree(text.as_bytes()).unwrap();
+    let a = tr.parts[0].angle_unit.unwrap();
+    assert!((a - std::f64::consts::PI / 180.0).abs() < 1e-15);
+    assert_eq!(tr.nodes[tr.roots[0]].name, "inch part");
+}
+
+#[test]
+fn a_unit_that_is_not_a_length_is_refused() {
     let text = part_file(
         |t| {
             let sh = cube(t, [0.0; 3], 1.0, Opt::default());
             vec![t.add(&format!("MANIFOLD_SOLID_BREP('',#{})", sh))]
         },
-        "$,.METRE.",
+        ".KILO.,.GRAM.",
     );
     let r = read_step(text.as_bytes()).unwrap_err();
     assert_eq!(r.kind, "LENGTH_UNIT");
@@ -517,8 +591,67 @@ fn parse_counts_entities() {
 
 #[test]
 fn a_rational_spline_is_named_by_its_telling_parts() {
-    let spline = "#99990=( BOUNDED_CURVE() B_SPLINE_CURVE(1,(#10,#10),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS((2,2),(0.,1.),.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE((1.,1.)) REPRESENTATION_ITEM('') );\n";
-    let text = one_cube([0.0; 3], 1.0, Opt::default()).replace("ENDSEC;\nEND-ISO", &format!("{}ENDSEC;\nEND-ISO", spline));
+    let text = one_cube([0.0; 3], 1.0, Opt::default());
+    let (text, id) = swap_first(&text, "LINE", |_| {
+        "( BOUNDED_CURVE() B_SPLINE_CURVE(1,(#10,#10),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS((2,2),(0.,1.),.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE((1.,1.)) REPRESENTATION_ITEM('') )".to_string()
+    });
     let r = read_step(text.as_bytes()).unwrap_err();
-    assert_eq!((r.entity, r.kind.as_str()), (Some(99990), "B_SPLINE_CURVE_WITH_KNOTS+RATIONAL_B_SPLINE_CURVE"));
+    assert_eq!((r.entity, r.kind.as_str()), (Some(id), "B_SPLINE_CURVE_WITH_KNOTS+RATIONAL_B_SPLINE_CURVE"));
+}
+
+#[test]
+fn the_structured_reading_shares_one_part_between_its_uses() {
+    for swap in [false, true] {
+        let text = assembly(swap);
+        let t = cadaster_kernel::read_step_tree(text.as_bytes()).unwrap();
+        assert_eq!(t.parts.len(), 1);
+        assert_eq!(t.roots.len(), 1);
+        let root = &t.nodes[t.roots[0]];
+        assert_eq!(root.name, "asm");
+        assert!(root.parts.is_empty());
+        assert_eq!(root.children.len(), 2);
+        for (k, &c) in root.children.iter().enumerate() {
+            let n = &t.nodes[c];
+            assert_eq!((n.name.as_str(), n.occurrence.as_str()), ("cube", ["0", "1"][k]));
+            assert_eq!(n.parts, vec![0]);
+        }
+        // flattened it gives what the flat reading gives
+        let flat = read_step(text.as_bytes()).unwrap();
+        let placed = t.placed_bodies();
+        assert_eq!(placed.len(), 2);
+        for (b, s) in placed.iter().zip(flat.solids.iter()) {
+            let (x, y) = (bbox(b), bbox(&s.body));
+            assert!(x.iter().zip(y.iter()).all(|(p, q)| (p - q).abs() < 1e-12));
+        }
+    }
+}
+
+#[test]
+fn colours_of_a_solid_and_of_a_face() {
+    let mut text = one_cube([0.0; 3], 1.0, Opt::default());
+    let solid = {
+        let at = text.find("=MANIFOLD_SOLID_BREP").unwrap();
+        let s = text[..at].rfind('#').unwrap();
+        text[s + 1..at].parse::<u64>().unwrap()
+    };
+    let face = {
+        let at = text.find("=ADVANCED_FACE").unwrap();
+        let s = text[..at].rfind('#').unwrap();
+        text[s + 1..at].parse::<u64>().unwrap()
+    };
+    let style = |n: u64, item: u64, rgb: &str, over: bool| -> String {
+        let kind = if over { "OVER_RIDING_STYLED_ITEM" } else { "STYLED_ITEM" };
+        let tail = if over { format!(",#{}", n + 7) } else { String::new() };
+        format!(
+            "#{a}=COLOUR_RGB('',{rgb});\n#{b}=FILL_AREA_STYLE_COLOUR('',#{a});\n#{c}=FILL_AREA_STYLE('',(#{b}));\n#{d}=SURFACE_STYLE_FILL_AREA(#{c});\n#{e}=SURFACE_SIDE_STYLE('',(#{d}));\n#{f}=SURFACE_STYLE_USAGE(.BOTH.,#{e});\n#{g}=PRESENTATION_STYLE_ASSIGNMENT((#{f}));\n#{h}={kind}('',(#{g}),#{item}{tail});\n",
+            a = n, b = n + 1, c = n + 2, d = n + 3, e = n + 4, f = n + 5, g = n + 6, h = n + 7, rgb = rgb, kind = kind, item = item, tail = tail
+        )
+    };
+    let extra = format!("{}{}{}", style(90000, solid, "0.,0.5,1.", false), style(90100, face, "1.,0.,0.", false), style(90200, solid, "0.25,0.25,0.25", true).replace(",#90207)", ",#90007)"));
+    text = text.replace("ENDSEC;\nEND-ISO", &format!("{}ENDSEC;\nEND-ISO", extra));
+    let t = cadaster_kernel::read_step_tree(text.as_bytes()).unwrap();
+    let p = &t.parts[0];
+    // the over-riding style comes later in the file and wins
+    assert_eq!(p.colour, Some([0.25, 0.25, 0.25]));
+    assert_eq!(p.face_colours, vec![(cadaster_kernel::FaceId(0), [1.0, 0.0, 0.0])]);
 }

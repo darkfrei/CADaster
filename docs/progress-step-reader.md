@@ -49,3 +49,50 @@ src/step_many.rs, tests/step_read.rs, examples/step_roundtrip.rs, tools/check_co
 PASSPORT-step-read.md. Public: `parse_step`, `read_step`, `write_step`, `StepModel`,
 `StepSolid`, `StepRefusal`. step.rs: `Writer`, its fields and `add/point/placement`,
 `Body::step_edge/step_face`, `header` made pub(crate) (no change of behaviour).
+
+## Stage 2: + cylinder, edges lines and circles (done 2026-12-21)
+
+Also in this stage (coordinator's answers after stage 1): the structured reading
+(`read_step_tree`: parts once + tree of placements), unit conversion (SI prefixes, inch and
+other conversion-based lengths, plane-angle unit read), refusal only by what the solids reach
+(unused entities counted), colours of solids and faces.
+
+- Part 21 text: 171 of 171 (unchanged).
+- Classes 1 and 2: 15 of 15 pass (read, `Body::check` and the geometric check, structured
+  reading flattened = flat reading, written back, OpenCascade: valid, same solids, volume and
+  bounding box):
+  | file | solids | parts | nodes | rel. volume diff | bbox diff mm | seams joined | reader's own volume vs OCC |
+  |---|---|---|---|---|---|---|---|
+  | blackpill.step | 1 | 1 | 1 | 0 | 1.0e-7 | 40 | 1.4e-15 |
+  | charger.step | 1 | 1 | 1 | -6.3e-13 | 1.0e-7 | 6 | -7.1e-13 |
+  | dislay-TFT-2-inch.step (assembly) | 14 | 3 | 15 | -3.0e-15 | 1.0e-7 | 18 | -2.5e-16 |
+  | jacob-ladder.step | 26 | 26 | 1 | -1.7e-16 | 1.3e-15 | 108 | -1.7e-15 |
+  | measurer v1.step | 2 | 2 | 1 | 3.3e-15 | 5.7e-14 | 0 | 4.6e-15 |
+  | mosfet.step | 1 | 1 | 1 | 0 | 1.0e-7 | 8 | -4.0e-16 |
+  | q-pyramide-4.stp (assembly) | 2 | 2 | 3 | 6.6e-16 | 1.1e-13 | 0 | 3.9e-16 |
+  | radiusmeter-40.step | 1 | 1 | 1 | 4.2e-16 | 2.5e-14 | 0 | 4.2e-16 |
+  | radiusmeter-50.step | 1 | 1 | 1 | 3.7e-16 | 1.4e-14 | 0 | 5.5e-16 |
+  | ribophone.step | 1 | 1 | 1 | 7.9e-16 | 5.0e-14 | 0 | 6.3e-16 |
+  | rinne-20 v3.step | 1 | 1 | 1 | 5.2e-10 | 7.5e-8 | 0 | -2.0e-9 |
+  | rinne-20 v5.step | 1 | 1 | 1 | -3.4e-8 | 0 | 0 | -3.7e-8 |
+  | rinne-20 v6.step | 4 | 4 | 1 | -7.1e-13 | 2.3e-14 | 0 | 2.2e-12 |
+  | scheibe-40.step | 1 | 1 | 1 | 0 | 1.0e-7 | 1 | -1.4e-16 |
+  | step-up.step | 1 | 1 | 1 | 0 | 1.0e-7 | 5 | 0 |
+  Notes: the bounding boxes of files with joined seams differ by 1.0e-7 mm (inside the
+  1e-6 limit; OpenCascade's box of a seamless round face). rinne-20 v5: OpenCascade's volume
+  of the ORIGINAL differs by 3.4e-8 from its volume of our file; the reader's exact volume
+  and the kernel's `Body::volume` agree with our file (OpenCascade integrates numerically).
+  Seams kept (pieces that did not close): 0 faces. Colours: every part has one; dislay-TFT 5
+  face colours, q-pyramide 220. Unused unsupported entities: none in these files.
+- Later classes: 156 of 156 refused cleanly, naming CONICAL_SURFACE 55, ELLIPSE 26,
+  TOROIDAL_SURFACE 24, B_SPLINE_SURFACE_WITH_KNOTS 15 (+12 rational),
+  B_SPLINE_CURVE_WITH_KNOTS 11 (+9 rational), SPHERICAL_SURFACE 4. No crash, no time-out.
+- The hand-written cylinder texts of tests/step_read_round.rs were also measured by
+  OpenCascade (CADASTER_STEP_DUMP=<folder> writes them): valid, volumes pi r^2 h exact.
+- Kernel tests: tests/step_read.rs 25, tests/step_read_round.rs 7. Full suite
+  (`cargo test --release --no-fail-fast`): 254 passed, 0 failed.
+
+Added in stage 2: src/step_build.rs, src/step_units.rs, src/step_colour.rs (new);
+step_read.rs, step_place.rs, step_check.rs rewritten in parts; public `read_step_tree`,
+`StepTree`, `StepPart`, `StepNode`. Behaviour change asked for: an unsupported entity no
+solid uses no longer refuses (stage-1 tests changed to make the entity used).

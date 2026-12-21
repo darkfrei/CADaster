@@ -89,6 +89,8 @@ def main():
                 why = 'kernel: ' + r.get('why', '?')
             elif not r.get('check'):
                 why = 'kernel check failed'
+            elif not r.get('tree_ok'):
+                why = 'the structured reading, flattened, differs from the flat one'
             else:
                 a, b = occ(src), occ(out)
                 rec['occ_src'], rec['occ_out'] = a, b
@@ -105,6 +107,9 @@ def main():
                     rec['bbox_diff'] = d
                     if d > 1e-6:
                         why = 'bounding box differs by %.3g mm' % d
+                    # the reader's own exact volume, for information
+                    if 'own_volume' in r:
+                        rec['own_vol_rel'] = (r['own_volume'] - a['vol']) / a['vol']
             rec['why'] = why
             if why is None:
                 summary['pass'] += 1

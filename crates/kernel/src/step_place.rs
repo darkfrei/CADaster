@@ -6,7 +6,8 @@
 use crate::geom::dot3;
 use crate::model::Vec3;
 use crate::p21::Val;
-use crate::step_read::{as_list, as_ref, Rd, StepRefusal};
+use crate::step_read::{as_ref, Rd, StepRefusal};
+use crate::step_units::{context_units, Units};
 use std::collections::HashMap;
 
 /// a rigid placement: a point p goes to o + p0 x + p1 y + p2 z (x, y, z unit, square,
@@ -44,6 +45,9 @@ impl Xf {
         Xf { o: self.pt(b.o), x: self.dir(b.x), y: self.dir(b.y), z: self.dir(b.z) }
     }
     pub fn inverse(&self) -> Xf {
+        if self.is_identity() {
+            return *self;
+        }
         // the rows of the rotation are the new axes
         let x = [self.x[0], self.y[0], self.z[0]];
         let y = [self.x[1], self.y[1], self.z[1]];
@@ -51,12 +55,40 @@ impl Xf {
         let o = [-dot3(self.o, self.x), -dot3(self.o, self.y), -dot3(self.o, self.z)];
         Xf { o, x, y, z }
     }
+    /// the origin scaled by k (a placement read in a unit of k mm)
+    pub fn scaled(mut self, k: f64) -> Xf {
+        if k != 1.0 {
+            self.o = [self.o[0] * k, self.o[1] * k, self.o[2] * k];
+        }
+        self
+    }
 }
 
-/// every place of one solid (world placements) and the length uncertainty of its context
-pub(crate) struct Placed {
-    pub world: Vec<Xf>,
-    pub uncertainty: f64,
+/// one use of a frame inside another: the other frame, the map from the child's frame into
+/// the parent's frame, and the name of the use
+#[derive(Clone, Debug)]
+pub(crate) struct Link {
+    pub other: u64,
+    pub xf: Xf,
+    pub name: String,
+}
+
+/// the representations that hold shapes, joined into frames (groups), and the uses of one
+/// frame in another
+pub(crate) struct Graph {
+    /// shape representations in file order
+    pub reps: Vec<u64>,
+    pub items_of: HashMap<u64, Vec<u64>>,
+    /// representation -> its group (the representation that stands for the frame)
+    pub group_of: HashMap<u64, u64>,
+    /// group -> units of its context(s)
+    pub units: HashMap<u64, Units>,
+    /// child group -> its uses in parents
+    pub up: HashMap<u64, Vec<Link>>,
+    /// parent group -> the uses of children in it (file order)
+    pub down: HashMap<u64, Vec<Link>>,
+    /// group -> the name of the product it is the shape of
+    pub product: HashMap<u64, String>,
 }
 
 const SHAPE_REPS: &[&str] = &["SHAPE_REPRESENTATION", "ADVANCED_BREP_SHAPE_REPRESENTATION"];
@@ -73,248 +105,255 @@ fn find(parent: &mut HashMap<u64, u64>, x: u64) -> u64 {
     r
 }
 
-/// the places of the given solids. A solid in no shape representation is refused.
-pub(crate) fn placements(rd: &Rd, solids: &[u64]) -> Result<HashMap<u64, Placed>, StepRefusal> {
-    let p = rd.p;
-    // shape representations: their items and their context
-    let mut reps: Vec<u64> = Vec::new();
-    for &id in &p.order {
-        let e = &p.ents[&id];
-        if !e.is_complex() && SHAPE_REPS.contains(&e.name()) {
-            reps.push(id);
-        }
+fn text(v: Option<&Val>) -> String {
+    match v {
+        Some(Val::Str(s)) => s.clone(),
+        _ => String::new(),
     }
-    let mut ctx_unc: HashMap<u64, f64> = HashMap::new();
-    let mut items_of: HashMap<u64, Vec<u64>> = HashMap::new();
-    for &r in &reps {
-        let (_, rp) = rd.simple(r, SHAPE_REPS)?;
-        items_of.insert(r, rd.refs_at(r, rp, 1)?);
-        let c = rd.ref_at(r, rp, 2)?;
-        if !ctx_unc.contains_key(&c) {
-            let u = context(rd, c)?;
-            ctx_unc.insert(c, u);
-        }
-    }
-    let rep_unc = |r: u64| -> f64 {
-        p.ents[&r].parts[0].1.get(2).and_then(as_ref).and_then(|c| ctx_unc.get(&c).copied()).unwrap_or(f64::INFINITY)
-    };
+}
 
-    // identity links join representations into one frame
-    let mut parent: HashMap<u64, u64> = HashMap::new();
-    // links with a transformation: (relationship, rep_1, rep_2, map from rep_1 to rep_2)
-    let mut moved: Vec<(u64, u64, u64, Xf)> = Vec::new();
-    for &id in &p.order {
-        let e = &p.ents[&id];
-        let Some(rr) = e.part("REPRESENTATION_RELATIONSHIP").or_else(|| e.part("SHAPE_REPRESENTATION_RELATIONSHIP")) else { continue };
-        let r1 = rd.ref_at(id, rr, 2)?;
-        let r2 = rd.ref_at(id, rr, 3)?;
-        if !reps.contains(&r1) || !reps.contains(&r2) {
-            continue;
+impl Graph {
+    pub fn new(rd: &Rd) -> Result<Graph, StepRefusal> {
+        let p = rd.p;
+        let mut reps: Vec<u64> = Vec::new();
+        for &id in &p.order {
+            let e = &p.ents[&id];
+            if !e.is_complex() && SHAPE_REPS.contains(&e.name()) {
+                reps.push(id);
+            }
         }
-        match e.part("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
-            None => {
-                let (a, b) = (find(&mut parent, r1), find(&mut parent, r2));
-                if a != b {
-                    parent.insert(a, b);
+        let mut ctx_units: HashMap<u64, Units> = HashMap::new();
+        let mut rep_units: HashMap<u64, Units> = HashMap::new();
+        let mut items_of: HashMap<u64, Vec<u64>> = HashMap::new();
+        for &r in &reps {
+            let (_, rp) = rd.simple(r, SHAPE_REPS)?;
+            items_of.insert(r, rd.refs_at(r, rp, 1)?);
+            let c = rd.ref_at(r, rp, 2)?;
+            let u = match ctx_units.get(&c) {
+                Some(u) => *u,
+                None => {
+                    let u = context_units(rd, c)?;
+                    ctx_units.insert(c, u);
+                    u
                 }
-            }
-            Some(t) => {
-                let tid = rd.ref_at(id, t, 0)?;
-                let (_, tp) = rd.simple(tid, &["ITEM_DEFINED_TRANSFORMATION"])?;
-                let f1 = rd.frame(rd.ref_at(tid, tp, 2)?)?;
-                let f2 = rd.frame(rd.ref_at(tid, tp, 3)?)?;
-                moved.push((id, r1, r2, f2.then(&f1.inverse())));
-            }
+            };
+            rep_units.insert(r, u);
         }
-    }
-    let mut group = |r: u64| find(&mut parent, r);
+        let is_rep = |r: u64| rep_units.contains_key(&r);
 
-    // which representation belongs to which product definition, and which relationship is
-    // which assembly use (parent, child)
-    let mut rep_of_pd: HashMap<u64, Vec<u64>> = HashMap::new();
-    let mut pds_def: HashMap<u64, u64> = HashMap::new();
-    for &id in &p.order {
-        let e = &p.ents[&id];
-        if e.is_complex() {
-            continue;
-        }
-        let ps = &e.parts[0].1;
-        match e.name() {
-            "PRODUCT_DEFINITION_SHAPE" => {
-                if let Some(d) = ps.get(2).and_then(as_ref) {
-                    pds_def.insert(id, d);
+        // identity links join representations into one frame
+        let mut parent: HashMap<u64, u64> = HashMap::new();
+        // links with a transformation: (relationship, rep_1, rep_2, item_1, item_2)
+        let mut moved: Vec<(u64, u64, u64, u64, u64)> = Vec::new();
+        for &id in &p.order {
+            let e = &p.ents[&id];
+            let Some(rr) = e.part("REPRESENTATION_RELATIONSHIP").or_else(|| e.part("SHAPE_REPRESENTATION_RELATIONSHIP")) else { continue };
+            let r1 = rd.ref_at(id, rr, 2)?;
+            let r2 = rd.ref_at(id, rr, 3)?;
+            if !is_rep(r1) || !is_rep(r2) {
+                continue;
+            }
+            match e.part("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
+                None => {
+                    if rep_units[&r1].mm != rep_units[&r2].mm {
+                        return rd.bad(id, "joins two representations with different length units without a transformation");
+                    }
+                    let (a, b) = (find(&mut parent, r1), find(&mut parent, r2));
+                    if a != b {
+                        parent.insert(a, b);
+                    }
+                }
+                Some(t) => {
+                    let tid = rd.ref_at(id, t, 0)?;
+                    let (_, tp) = rd.simple(tid, &["ITEM_DEFINED_TRANSFORMATION"])?;
+                    moved.push((id, r1, r2, rd.ref_at(tid, tp, 2)?, rd.ref_at(tid, tp, 3)?));
                 }
             }
-            "SHAPE_DEFINITION_REPRESENTATION" => {
-                if let (Some(d), Some(r)) = (ps.first().and_then(as_ref), ps.get(1).and_then(as_ref)) {
-                    rep_of_pd.entry(d).or_default().push(r);
+        }
+        let mut group_of: HashMap<u64, u64> = HashMap::new();
+        let mut units: HashMap<u64, Units> = HashMap::new();
+        for &r in &reps {
+            let g = find(&mut parent, r);
+            group_of.insert(r, g);
+            let u = rep_units[&r];
+            match units.get_mut(&g) {
+                None => {
+                    units.insert(g, u);
                 }
-            }
-            _ => {}
-        }
-    }
-    let mut use_of: HashMap<u64, (u64, u64)> = HashMap::new();
-    for &id in &p.order {
-        let e = &p.ents[&id];
-        if e.is_complex() || e.name() != "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION" {
-            continue;
-        }
-        let ps = &e.parts[0].1;
-        let (Some(rel), Some(pds)) = (ps.first().and_then(as_ref), ps.get(1).and_then(as_ref)) else { continue };
-        let Some(&nauo) = pds_def.get(&pds) else { continue };
-        let ne = &p.ents[&nauo];
-        if ne.is_complex() || ne.name() != "NEXT_ASSEMBLY_USAGE_OCCURRENCE" {
-            continue;
-        }
-        let np = &ne.parts[0].1;
-        let (Some(pa), Some(ch)) = (np.get(3).and_then(as_ref), np.get(4).and_then(as_ref)) else { continue };
-        use_of.insert(rel, (pa, ch));
-    }
-    let rep_groups_of_pd = |pd: u64, group: &mut dyn FnMut(u64) -> u64| -> Vec<u64> {
-        let mut out = Vec::new();
-        for &pds in pds_def.iter().filter(|(_, &d)| d == pd).map(|(k, _)| k) {
-            if let Some(rs) = rep_of_pd.get(&pds) {
-                for &r in rs {
-                    if reps.contains(&r) {
-                        out.push(group(r));
+                Some(gu) => {
+                    gu.uncertainty = gu.uncertainty.min(u.uncertainty);
+                    if gu.rad.is_none() {
+                        gu.rad = u.rad;
                     }
                 }
             }
         }
-        out
-    };
 
-    // child group -> (parent group, map from child to parent)
-    let mut up: HashMap<u64, Vec<(u64, Xf)>> = HashMap::new();
-    for &(rel, r1, r2, m) in &moved {
-        let (g1, g2) = (group(r1), group(r2));
-        let mut child_is_1 = true;
-        if let Some(&(pa, ch)) = use_of.get(&rel) {
-            let pg = rep_groups_of_pd(pa, &mut group);
-            let cg = rep_groups_of_pd(ch, &mut group);
-            if pg.contains(&g1) && cg.contains(&g2) && !cg.contains(&g1) {
-                child_is_1 = false;
-            }
-        }
-        if child_is_1 {
-            up.entry(g1).or_default().push((g2, m));
-        } else {
-            up.entry(g2).or_default().push((g1, m.inverse()));
-        }
-    }
-    // mapped items: the mapped representation placed into the one that holds the item
-    for &r in &reps {
-        for &it in &items_of[&r] {
-            let e = rd.ent(it)?;
-            if e.is_complex() || e.name() != "MAPPED_ITEM" {
+        // representation <-> product definition, and which relationship is which assembly use
+        let mut pds_def: HashMap<u64, u64> = HashMap::new();
+        let mut pd_of_rep: HashMap<u64, u64> = HashMap::new();
+        for &id in &p.order {
+            let e = &p.ents[&id];
+            if e.is_complex() || e.name() != "PRODUCT_DEFINITION_SHAPE" {
                 continue;
             }
-            let ip = &e.parts[0].1;
-            let map = rd.ref_at(it, ip, 1)?;
-            let target = rd.ref_at(it, ip, 2)?;
-            let (_, mp) = rd.simple(map, &["REPRESENTATION_MAP"])?;
-            let origin = rd.frame(rd.ref_at(map, mp, 0)?)?;
-            let mapped = rd.ref_at(map, mp, 1)?;
-            if !reps.contains(&mapped) {
-                return rd.bad(map, "maps something that is not a shape representation");
+            if let Some(d) = e.parts[0].1.get(2).and_then(as_ref) {
+                pds_def.insert(id, d);
             }
-            let tf = rd.frame(target)?;
-            let (gc, gp) = (group(mapped), group(r));
-            up.entry(gc).or_default().push((gp, tf.then(&origin.inverse())));
         }
+        for &id in &p.order {
+            let e = &p.ents[&id];
+            if e.is_complex() || e.name() != "SHAPE_DEFINITION_REPRESENTATION" {
+                continue;
+            }
+            let ps = &e.parts[0].1;
+            if let (Some(d), Some(r)) = (ps.first().and_then(as_ref), ps.get(1).and_then(as_ref)) {
+                if let Some(&pd) = pds_def.get(&d) {
+                    pd_of_rep.entry(r).or_insert(pd);
+                }
+            }
+        }
+        let mut group_of_pd: HashMap<u64, Vec<u64>> = HashMap::new();
+        for (&r, &pd) in &pd_of_rep {
+            if let Some(&g) = group_of.get(&r) {
+                group_of_pd.entry(pd).or_default().push(g);
+            }
+        }
+        // product names of groups
+        let mut product: HashMap<u64, String> = HashMap::new();
+        for &r in &reps {
+            let Some(&pd) = pd_of_rep.get(&r) else { continue };
+            let g = group_of[&r];
+            if product.contains_key(&g) {
+                continue;
+            }
+            product.insert(g, product_name(rd, pd));
+        }
+        let mut use_of: HashMap<u64, (u64, u64, String)> = HashMap::new();
+        for &id in &p.order {
+            let e = &p.ents[&id];
+            if e.is_complex() || e.name() != "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION" {
+                continue;
+            }
+            let ps = &e.parts[0].1;
+            let (Some(rel), Some(pds)) = (ps.first().and_then(as_ref), ps.get(1).and_then(as_ref)) else { continue };
+            let Some(&nauo) = pds_def.get(&pds) else { continue };
+            let ne = &p.ents[&nauo];
+            if ne.is_complex() || ne.name() != "NEXT_ASSEMBLY_USAGE_OCCURRENCE" {
+                continue;
+            }
+            let np = &ne.parts[0].1;
+            let (Some(pa), Some(ch)) = (np.get(3).and_then(as_ref), np.get(4).and_then(as_ref)) else { continue };
+            let mut name = text(np.get(1));
+            if name.is_empty() {
+                name = text(np.first());
+            }
+            use_of.insert(rel, (pa, ch, name));
+        }
+
+        let mut up: HashMap<u64, Vec<Link>> = HashMap::new();
+        let mut down: HashMap<u64, Vec<Link>> = HashMap::new();
+        let mut add = |child: u64, par: u64, xf: Xf, name: String| {
+            up.entry(child).or_default().push(Link { other: par, xf, name: name.clone() });
+            down.entry(par).or_default().push(Link { other: child, xf, name });
+        };
+        for &(rel, r1, r2, i1, i2) in &moved {
+            let (g1, g2) = (group_of[&r1], group_of[&r2]);
+            // item_1 is a placement in rep_1, item_2 in rep_2, each in its own unit
+            let f1 = rd.frame(i1)?.scaled(units[&g1].mm);
+            let f2 = rd.frame(i2)?.scaled(units[&g2].mm);
+            let m = f2.then(&f1.inverse());
+            let mut child_is_1 = true;
+            let mut name = String::new();
+            if let Some((pa, ch, n)) = use_of.get(&rel) {
+                name = n.clone();
+                let pg = group_of_pd.get(pa).cloned().unwrap_or_default();
+                let cg = group_of_pd.get(ch).cloned().unwrap_or_default();
+                if pg.contains(&g1) && cg.contains(&g2) && !cg.contains(&g1) {
+                    child_is_1 = false;
+                }
+            }
+            if child_is_1 {
+                add(g1, g2, m, name);
+            } else {
+                add(g2, g1, m.inverse(), name);
+            }
+        }
+        // mapped items: the mapped representation placed into the one that holds the item
+        for &r in &reps {
+            for &it in &items_of[&r] {
+                let e = rd.ent(it)?;
+                if e.is_complex() || e.name() != "MAPPED_ITEM" {
+                    continue;
+                }
+                let ip = &e.parts[0].1;
+                let map = rd.ref_at(it, ip, 1)?;
+                let target = rd.ref_at(it, ip, 2)?;
+                let (_, mp) = rd.simple(map, &["REPRESENTATION_MAP"])?;
+                let mapped = rd.ref_at(map, mp, 1)?;
+                if !is_rep(mapped) {
+                    return rd.bad(map, "maps something that is not a shape representation");
+                }
+                let (gc, gp) = (group_of[&mapped], group_of[&r]);
+                let origin = rd.frame(rd.ref_at(map, mp, 0)?)?.scaled(units[&gc].mm);
+                let tf = rd.frame(target)?.scaled(units[&gp].mm);
+                add(gc, gp, tf.then(&origin.inverse()), text(ip.first()));
+            }
+        }
+        Ok(Graph { reps, items_of, group_of, units, up, down, product })
     }
 
-    let mut out = HashMap::new();
-    for &s in solids {
-        let mut gs: Vec<u64> = Vec::new();
-        let mut unc = f64::INFINITY;
-        for &r in &reps {
-            if items_of[&r].contains(&s) {
-                unc = unc.min(rep_unc(r));
-                let g = group(r);
+    /// the groups whose representations hold the item `s`, in file order
+    pub fn groups_holding(&self, s: u64) -> Vec<u64> {
+        let mut gs = Vec::new();
+        for &r in &self.reps {
+            if self.items_of[&r].contains(&s) {
+                let g = self.group_of[&r];
                 if !gs.contains(&g) {
                     gs.push(g);
                 }
             }
         }
-        if gs.is_empty() {
-            return rd.bad(s, "is in no shape representation, so its units and place are unknown");
-        }
-        let mut world = Vec::new();
-        for g in gs {
-            walk_up(rd, s, g, Xf::identity(), &up, 0, &mut world)?;
-        }
-        let unc = if unc.is_finite() { unc } else { 1e-7 };
-        out.insert(s, Placed { world, uncertainty: unc });
+        gs
     }
-    Ok(out)
-}
 
-fn walk_up(rd: &Rd, s: u64, g: u64, acc: Xf, up: &HashMap<u64, Vec<(u64, Xf)>>, depth: usize, out: &mut Vec<Xf>) -> Result<(), StepRefusal> {
-    if depth > 32 || out.len() > 100_000 {
-        return rd.bad(s, "sits in an assembly that is nested too deep or loops");
+    /// every world placement of a frame: one per path up to a root
+    pub fn world(&self, rd: &Rd, s: u64, g: u64) -> Result<Vec<Xf>, StepRefusal> {
+        let mut out = Vec::new();
+        self.walk_up(rd, s, g, Xf::identity(), 0, &mut out)?;
+        Ok(out)
     }
-    match up.get(&g) {
-        None => {
-            out.push(acc);
-            Ok(())
+
+    fn walk_up(&self, rd: &Rd, s: u64, g: u64, acc: Xf, depth: usize, out: &mut Vec<Xf>) -> Result<(), StepRefusal> {
+        if depth > 32 || out.len() > 100_000 {
+            return rd.bad(s, "sits in an assembly that is nested too deep or loops");
         }
-        Some(ps) => {
-            for &(pg, m) in ps {
-                walk_up(rd, s, pg, m.then(&acc), up, depth + 1, out)?;
+        match self.up.get(&g) {
+            None => {
+                out.push(acc);
+                Ok(())
             }
-            Ok(())
-        }
-    }
-}
-
-// the units of a representation context: length must be mm (conversion is not done yet);
-// returns the length uncertainty it states (infinite if none)
-fn context(rd: &Rd, c: u64) -> Result<f64, StepRefusal> {
-    let e = rd.ent(c)?;
-    let Some(units) = e.part("GLOBAL_UNIT_ASSIGNED_CONTEXT") else {
-        return rd.bad(c, "states no units (GLOBAL_UNIT_ASSIGNED_CONTEXT)");
-    };
-    let Some(list) = units.first().and_then(as_list) else { return rd.bad(c, "units are not a list") };
-    let mut length_ok = false;
-    for u in list {
-        let Some(uid) = as_ref(u) else { continue };
-        let ue = rd.ent(uid)?;
-        if !ue.has("LENGTH_UNIT") {
-            continue;
-        }
-        let si = ue.part("SI_UNIT");
-        let mm = matches!(si.map(|v| v.as_slice()), Some([Val::Enum(pre), Val::Enum(n)]) if pre == "MILLI" && n == "METRE");
-        if !mm {
-            return refuse_unit(uid);
-        }
-        length_ok = true;
-    }
-    if !length_ok {
-        return rd.bad(c, "states no length unit");
-    }
-    let mut unc = f64::INFINITY;
-    if let Some(u) = e.part("GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT") {
-        if let Some(list) = u.first().and_then(as_list) {
-            for v in list {
-                let Some(uid) = as_ref(v) else { continue };
-                let (_, up) = rd.simple(uid, &["UNCERTAINTY_MEASURE_WITH_UNIT"])?;
-                let x = rd.f64_at(uid, up, 0)?;
-                let is_length = matches!(up.first(), Some(Val::Typed(n, _)) if n == "LENGTH_MEASURE");
-                if is_length && x > 0.0 {
-                    unc = unc.min(x);
+            Some(ps) => {
+                for l in ps {
+                    self.walk_up(rd, s, l.other, l.xf.then(&acc), depth + 1, out)?;
                 }
+                Ok(())
             }
         }
     }
-    Ok(unc)
 }
 
-fn refuse_unit(uid: u64) -> Result<f64, StepRefusal> {
-    Err(StepRefusal {
-        entity: Some(uid),
-        kind: "LENGTH_UNIT".to_string(),
-        text: "the length unit is not millimetre; other units are refused for now (no conversion)".to_string(),
-    })
+// the name of the product of a product definition (its PRODUCT name, else its id)
+fn product_name(rd: &Rd, pd: u64) -> String {
+    let get = |id: u64, k: usize| -> Option<u64> { rd.p.ents.get(&id).and_then(|e| e.parts[0].1.get(k)).and_then(as_ref) };
+    let Some(pdf) = get(pd, 2) else { return String::new() };
+    let Some(prod) = get(pdf, 2) else { return String::new() };
+    let Some(e) = rd.p.ents.get(&prod) else { return String::new() };
+    let ps = &e.parts[0].1;
+    let n = text(ps.get(1));
+    if n.is_empty() {
+        text(ps.first())
+    } else {
+        n
+    }
 }
-

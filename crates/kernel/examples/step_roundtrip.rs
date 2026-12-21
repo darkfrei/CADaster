@@ -51,16 +51,85 @@ fn main() {
                 let mut f = std::fs::File::create(&a[3]).expect("cannot write the output file");
                 f.write_all(text.as_bytes()).expect("cannot write the output file");
             }
+            // the structured reading, flattened, must give the same solids at the same places
+            let (tree_ok, extra) = match cadaster_kernel::read_step_tree(&bytes) {
+                Err(r) => (false, format!(",\"tree_error\":\"{}\"", esc(&r.to_string()))),
+                Ok(t) => {
+                    let boxes = |list: Vec<(u64, &cadaster_kernel::Body)>| -> Vec<(u64, [f64; 6])> {
+                        let mut v: Vec<(u64, [f64; 6])> = list.iter().map(|(b, body)| (*b, bbox(body))).collect();
+                        v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                        v
+                    };
+                    let placed = t.placed_bodies();
+                    let flat_t: Vec<(u64, &cadaster_kernel::Body)> = t.flatten().iter().zip(placed.iter()).map(|((p, _), b)| (t.parts[*p].brep, b)).collect();
+                    let flat_m: Vec<(u64, &cadaster_kernel::Body)> = m.solids.iter().map(|s| (s.brep, &s.body)).collect();
+                    let (a, b) = (boxes(flat_t), boxes(flat_m));
+                    let same = a.len() == b.len()
+                        && a.iter().zip(b.iter()).all(|(x, y)| x.0 == y.0 && x.1.iter().zip(y.1.iter()).all(|(p, q)| (p - q).abs() <= 1e-9 * (1.0 + q.abs())));
+                    let vol: f64 = t.flatten().iter().map(|(p, _)| t.parts[*p].volume).sum();
+                    let colours = t.parts.iter().filter(|p| p.colour.is_some()).count();
+                    let face_colours: usize = t.parts.iter().map(|p| p.face_colours.len()).sum();
+                    let seams: usize = t.parts.iter().map(|p| p.seams.len()).sum();
+                    // faces that still use an edge twice (a seam the reader kept)
+                    let kept: usize = t
+                        .parts
+                        .iter()
+                        .map(|p| {
+                            p.body
+                                .faces
+                                .iter()
+                                .filter(|f| {
+                                    let mut es: Vec<u32> = std::iter::once(&f.outer).chain(f.inner.iter()).flatten().map(|x| x.0 .0).collect();
+                                    let n = es.len();
+                                    es.sort_unstable();
+                                    es.dedup();
+                                    es.len() != n
+                                })
+                                .count()
+                        })
+                        .sum();
+                    let kernel_volume: f64 = m.solids.iter().map(|s| s.body.volume()).sum();
+                    let unused: Vec<String> = t.unused.iter().map(|(k, n)| format!("{} x{}", k, n)).collect();
+                    (
+                        same,
+                        format!(
+                            ",\"parts\":{},\"nodes\":{},\"own_volume\":{:e},\"part_colours\":{},\"face_colours\":{},\"seams_joined\":{},\"seams_kept\":{},\"kernel_volume\":{:e},\"unused\":\"{}\"",
+                            t.parts.len(),
+                            t.nodes.len(),
+                            vol,
+                            colours,
+                            face_colours,
+                            seams,
+                            kept,
+                            kernel_volume,
+                            esc(&unused.join(", "))
+                        ),
+                    )
+                }
+            };
             println!(
-                "{{\"ok\":true,\"entities\":{},\"solids\":{},\"faces\":{},\"check\":{},\"uncertainty\":{:e},\"max_gap\":{:e},\"sec\":{:.3}}}",
+                "{{\"ok\":true,\"entities\":{},\"solids\":{},\"faces\":{},\"check\":{},\"tree_ok\":{},\"uncertainty\":{:e},\"max_gap\":{:e},\"sec\":{:.3}{}}}",
                 m.entities,
                 m.solids.len(),
                 faces,
                 checks,
+                tree_ok,
                 m.uncertainty,
                 m.max_gap,
-                t0.elapsed().as_secs_f64()
+                t0.elapsed().as_secs_f64(),
+                extra
             );
         }
     }
+}
+
+fn bbox(b: &cadaster_kernel::Body) -> [f64; 6] {
+    let mut r = [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN];
+    for p in &b.vertices {
+        for i in 0..3 {
+            r[i] = r[i].min(p[i]);
+            r[i + 3] = r[i + 3].max(p[i]);
+        }
+    }
+    r
 }

@@ -12,8 +12,8 @@ use crate::step_place::{Graph, Xf};
 use std::fmt;
 
 /// how far the reader goes (see PASSPORT-step-read.md): 1 planes and lines, 2 cylinders
-/// and circles.
-pub(crate) const READ_STAGE: u32 = 2;
+/// and circles, 3 cones (and cone tips as vertex loops).
+pub(crate) const READ_STAGE: u32 = 3;
 
 /// why a STEP file was refused. `entity` is the #number of the entity that caused it (if one
 /// did), `kind` its entity name (or a word for a problem of the whole file), `text` a
@@ -609,7 +609,7 @@ fn load(p: &P21) -> Result<Loaded, StepRefusal> {
         let unc = gs.iter().map(|g| graph.units[g].uncertainty).fold(f64::INFINITY, f64::min);
         let unc = if unc.is_finite() { unc } else { 1e-7 };
         uncertainty = uncertainty.min(unc);
-        let built = build_solid(&rd, sid, u.mm)?;
+        let built = build_solid(&rd, sid, u.mm, u.rad)?;
         if built.gap > unc {
             return rd.bad(sid, &format!("has a vertex {:.3e} mm away from the curve of its edge (the file allows {:.1e})", built.gap, unc));
         }

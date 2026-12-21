@@ -96,3 +96,52 @@ Added in stage 2: src/step_build.rs, src/step_units.rs, src/step_colour.rs (new)
 step_read.rs, step_place.rs, step_check.rs rewritten in parts; public `read_step_tree`,
 `StepTree`, `StepPart`, `StepNode`. Behaviour change asked for: an unsupported entity no
 solid uses no longer refuses (stage-1 tests changed to make the entity used).
+
+## Stage 3: + cone (done 2026-12-21)
+
+Model: no change. The kernel already holds cones (`Surface::Cone`, block 3: tapers,
+countersinks, chamfers) and cone tips (a cone face closed by one circle loop, no tip vertex);
+STEP's CONICAL_SURFACE maps onto it one to one (same direction of growth, same normal).
+
+- Part 21 text: 171 of 171 (unchanged).
+- Classes 1 to 3: 34 of 35 pass (all 15 of classes 1-2 again, 19 of 20 of class 3).
+  Failing: crane.step, refused naming `#13 B_SPLINE_CURVE_WITH_KNOTS+RATIONAL_B_SPLINE_CURVE`:
+  14 of its edges are rational quadratic splines with a middle weight 1.083, i.e. HYPERBOLA
+  arcs (a plane parallel to a cone axis) that Fusion writes as splines. Not a stage-3 entity.
+  | file (class 3) | solids | parts | nodes | rel. volume diff | bbox diff mm | seams joined | reader vs OCC original |
+  |---|---|---|---|---|---|---|---|
+  | BG-dislay-TFT-2-inch-v10a | 1 | 1 | 1 | 5.9e-13 | 1.0e-7 | 15 | 1.1e-12 |
+  | BG-dislay-TFT-2-inch-v7 | 1 | 1 | 1 | -4.2e-15 | 1.0e-7 | 15 | -5.7e-13 |
+  | BG-dislay-TFT-2-inch-v8a | 1 | 1 | 1 | -4.9e-15 | 1.0e-7 | 8 | -4.8e-16 |
+  | BG-dislay-TFT-2-inch | 1 | 1 | 1 | 5.9e-13 | 1.0e-7 | 15 | 1.1e-12 |
+  | Namen | 9 | 9 | 1 | 5.0e-7 | 1.8e-13 | 0 | 5.2e-7 |
+  | Scheibe-D120 | 1 | 1 | 1 | 0 | 1.0e-7 | 42 | 1.8e-16 |
+  | encoder-display | 1 | 1 | 1 | 0 | 1.0e-7 | 16 | 2.2e-16 |
+  | haken-34 | 1 | 1 | 1 | 1.5e-16 | 1.0e-7 | 28 | 9.4e-15 |
+  | holder-11-17 | 1 | 1 | 1 | 4.0e-16 | 1.0e-7 | 6 | 4.0e-16 |
+  | hwd-0 v2 | 2 | 2 | 1 | 8.9e-14 | 3.6e-14 | 0 | 6.1e-14 |
+  | liftarm-thick v1 | 1 | 1 | 1 | 3.2e-16 | 1.0e-7 | 15 | 7.9e-16 |
+  | pencil-holder (a cone tip) | 1 | 1 | 1 | -3.8e-16 | 1.0e-7 | 5 | 0 |
+  | screen-deck v1 | 2 | 2 | 1 | 2.5e-14 | 1.0e-7 | 8 | -1.6e-13 |
+  | screen-deck v1a | 1 | 1 | 1 | 4.2e-14 | 1.0e-7 | 7 | -2.3e-13 |
+  | sil-g-container v8 | 1 | 1 | 1 | 0 | 1.0e-7 | 7 | 2.3e-14 |
+  | skadis-1-test | 1 | 1 | 1 | 6.2e-14 | 1.2e-14 | 0 | -3.9e-16 |
+  | skadis-1-test26 | 1 | 1 | 1 | 8.3e-14 | 4.9e-15 | 0 | -1.2e-15 |
+  | skadis-200x200x5 | 1 | 1 | 1 | 1.1e-15 | 6.2e-15 | 0 | 5.5e-15 |
+  | wall-hook v4 | 1 | 1 | 1 | 1.1e-13 | 1.0e-7 | 8 | 1.7e-13 |
+- Volumes that differ by more than 1e-9 (the check now prints which agree):
+  Namen: reader = kernel 616656.203595; OpenCascade original 616655.881736, written
+  616656.190463 (all three apart). rinne-20 v3 and v5: reader = kernel; OpenCascade original
+  and written apart (v3: original = written). OpenCascade with an adaptive error of 1e-10
+  gives the same numbers, so it is not its integration step: these files have vertices off
+  their surfaces (Namen 2.3e-3 mm, rinne v5 5.6e-7 mm, v3 2.1e-7 mm; within the files'
+  stated 0.01 mm), so the solid itself is only defined to that size and each program closes
+  the gaps its own way. Files with gaps below 1e-9 mm agree to 1e-12 or better.
+- Later classes: 136 of 136 refused cleanly (TOROIDAL_SURFACE 40, ELLIPSE 29,
+  B_SPLINE_CURVE_WITH_KNOTS 22 (+9 rational), B_SPLINE_SURFACE_WITH_KNOTS 16 (+16 rational),
+  SPHERICAL_SURFACE 4); plus crane.step above.
+- Hand-written cone texts (frustum in radians and degrees, tip as seam end, tip as
+  VERTEX_LOOP, block with a countersunk hole) measured by OpenCascade: valid, exact volumes.
+- Kernel tests: tests/step_read.rs 25, tests/step_read_round.rs 12, unit test
+  step_build::tests (a seam whose pieces do not close stays). Full suite
+  (`cargo test --release --no-fail-fast`): 260 passed, 0 failed.

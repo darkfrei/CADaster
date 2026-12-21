@@ -123,6 +123,63 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                 }
                 flux[i] = sum;
             }
+            Surface::Cone { origin, axis, radius, half_angle } => {
+                let apex = crate::measure::cone_apex(*origin, *axis, *radius, *half_angle);
+                let (tn, cs) = (half_angle.tan(), half_angle.cos());
+                // distance of a point from the cone (its own nappe, the side the radius grows)
+                let off = |p: Vec3| -> f64 {
+                    let v = sub3(p, *origin);
+                    let h = dot3(v, *axis);
+                    let rho = (dot3(v, v) - h * h).max(0.0).sqrt();
+                    let want = radius + h * tn;
+                    if want < -tol {
+                        f64::INFINITY
+                    } else {
+                        ((rho - want) * cs).abs()
+                    }
+                };
+                for l in &loops {
+                    for &(e, r) in l.iter() {
+                        let (s, t) = b.edge_ends(e, r);
+                        let (ps, pt) = (b.pos(s), b.pos(t));
+                        let d = off(ps);
+                        gap = gap.max(d);
+                        if d > tol {
+                            return bad(format!("a vertex is {:.3e} mm off its cone, the file allows {:.1e}", d, tol));
+                        }
+                        match &b.edges[e.0 as usize] {
+                            Edge::Line { .. } => {
+                                // a straight edge on a cone runs through its tip
+                                let u = sub3(pt, ps);
+                                let w = sub3(apex, ps);
+                                let miss = len(cross3(u, w)) / len(u);
+                                if miss > tol {
+                                    return bad(format!("a straight edge on a cone misses its tip by {:.3e} mm", miss));
+                                }
+                            }
+                            Edge::Circle { center, axis: ea, radius: er, .. } | Edge::Arc { center, axis: ea, radius: er, .. } => {
+                                let c = sub3(*center, *origin);
+                                let h = dot3(c, *axis);
+                                let off_axis = len(sub3(c, [h * axis[0], h * axis[1], h * axis[2]]));
+                                let miss = off_axis + (er - (radius + h * tn)).abs() + len(cross3(*ea, *axis)) * er;
+                                if miss > tol {
+                                    return bad(format!("a circle edge is not a section of the cone (off by {:.3e} mm)", miss));
+                                }
+                            }
+                            _ => return bad("an edge kind the check does not know on a cone".to_string()),
+                        }
+                    }
+                }
+                // the loops run the way the side says: the body normal of a cone face points
+                // against the axis when it is the surface normal (outward)
+                let va = b.face_vector_area(f);
+                let ax = dot3(va, *axis);
+                if ax == 0.0 || (ax < 0.0) != f.outward {
+                    return bad("its loops do not run the way its side (same_sense) says".to_string());
+                }
+                // p . n is apex . n on a cone: the flux is apex . (vector area)
+                flux[i] = dot3(apex, va);
+            }
             _ => return bad("a surface kind the check does not know".to_string()),
         }
     }

@@ -14,6 +14,16 @@ enum Curve {
 enum Surf {
     Plane([f64; 3], [f64; 3]),
     Cyl([f64; 3], [f64; 3], f64),
+    // origin, axis, radius at the origin, half angle in radians
+    Cone([f64; 3], [f64; 3], f64, f64),
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Angle {
+    #[default]
+    Radian,
+    Degree,
+    None,
 }
 
 #[derive(Default)]
@@ -23,6 +33,9 @@ struct Spec {
     edges: Vec<(usize, usize, Curve, bool)>,
     // surface, same_sense, loops of (edge, orientation)
     faces: Vec<(Surf, bool, Vec<Vec<(usize, bool)>>)>,
+    // (face, vertex): a VERTEX_LOOP bound added to a face
+    vloops: Vec<(usize, usize)>,
+    angle: Angle,
 }
 
 impl Spec {
@@ -88,15 +101,21 @@ fn text(s: &Spec) -> String {
         edges.push(add(format!("EDGE_CURVE('',#{},#{},#{},{})", verts[*a], verts[*b], curve, if *same { ".T." } else { ".F." }), &mut out));
     }
     let mut faces = Vec::new();
-    for (surf, same, loops) in &s.faces {
+    for (fi, (surf, same, loops)) in s.faces.iter().enumerate() {
         let mut bounds = Vec::new();
+        for &(f, v) in &s.vloops {
+            if f == fi {
+                let vl = add(format!("VERTEX_LOOP('',#{})", verts[v]), &mut out);
+                bounds.push(format!("#{}", add(format!("FACE_BOUND('',#{},.T.)", vl), &mut out)));
+            }
+        }
         for (k, l) in loops.iter().enumerate() {
             let oes: Vec<String> = l
                 .iter()
                 .map(|&(e, o)| format!("#{}", add(format!("ORIENTED_EDGE('',*,*,#{},{})", edges[e], if o { ".T." } else { ".F." }), &mut out)))
                 .collect();
             let lp = add(format!("EDGE_LOOP('',({}))", oes.join(",")), &mut out);
-            let kind = if k == 0 { "FACE_OUTER_BOUND" } else { "FACE_BOUND" };
+            let kind = if k == 0 && bounds.is_empty() { "FACE_OUTER_BOUND" } else { "FACE_BOUND" };
             bounds.push(format!("#{}", add(format!("{}('',#{},.T.)", kind, lp), &mut out)));
         }
         let sf = match surf {
@@ -108,6 +127,11 @@ fn text(s: &Spec) -> String {
                 let f = frame(*o, *z, &mut out, &mut add);
                 add(format!("CYLINDRICAL_SURFACE('',#{},{:?})", f, r), &mut out)
             }
+            Surf::Cone(o, z, r, a) => {
+                let f = frame(*o, *z, &mut out, &mut add);
+                let a = if s.angle == Angle::Degree { a.to_degrees() } else { *a };
+                add(format!("CONICAL_SURFACE('',#{},{:?},{:?})", f, r, a), &mut out)
+            }
         };
         faces.push(format!("#{}", add(format!("ADVANCED_FACE('',({}),#{},{})", bounds.join(","), sf, if *same { ".T." } else { ".F." }), &mut out)));
     }
@@ -115,8 +139,20 @@ fn text(s: &Spec) -> String {
     let solid = add(format!("MANIFOLD_SOLID_BREP('',#{})", sh), &mut out);
     let lu = add("( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )".into(), &mut out);
     let un = add(format!("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),#{},'distance_accuracy_value','')", lu), &mut out);
+    let mut units = format!("#{}", lu);
+    if s.angle != Angle::None {
+        let rad = add("( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) )".into(), &mut out);
+        let au = if s.angle == Angle::Degree {
+            let m = add(format!("PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE({:?}),#{})", PI / 180.0, rad), &mut out);
+            let d = add("DIMENSIONAL_EXPONENTS(0.,0.,0.,0.,0.,0.,0.)".into(), &mut out);
+            add(format!("( CONVERSION_BASED_UNIT('DEGREE',#{}) NAMED_UNIT(#{}) PLANE_ANGLE_UNIT() )", m, d), &mut out)
+        } else {
+            rad
+        };
+        units.push_str(&format!(",#{}", au));
+    }
     let ctx = add(
-        format!("( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{})) GLOBAL_UNIT_ASSIGNED_CONTEXT((#{})) REPRESENTATION_CONTEXT('',''))", un, lu),
+        format!("( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{})) GLOBAL_UNIT_ASSIGNED_CONTEXT(({})) REPRESENTATION_CONTEXT('',''))", un, units),
         &mut out,
     );
     let rep = add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{}),#{})", solid, ctx), &mut out);
@@ -217,6 +253,11 @@ fn a_bar_in_two_halves() {
 // a block 10 x 10 x h with a round hole of radius r through it at (5, 5); the hole's wall
 // one face with a seam, its surface turned (same_sense .F.)
 fn block_with_hole(r: f64, h: f64) -> Spec {
+    block_with_round_hole(r, r, h)
+}
+
+// the same with a hole of radius r0 at the bottom and r1 at the top (a cone when they differ)
+fn block_with_round_hole(r: f64, r1: f64, h: f64) -> Spec {
     let mut s = Spec::default();
     let c = |k: usize| [10.0 * (k & 1) as f64, 10.0 * ((k >> 1) & 1) as f64, h * ((k >> 2) & 1) as f64];
     let v: Vec<usize> = (0..8).map(|k| s.v(c(k))).collect();
@@ -241,9 +282,9 @@ fn block_with_hole(r: f64, h: f64) -> Spec {
         loops.push(l);
     }
     let vb = s.v([5.0 + r, 5.0, 0.0]);
-    let vt = s.v([5.0 + r, 5.0, h]);
+    let vt = s.v([5.0 + r1, 5.0, h]);
     let bot = s.e(vb, vb, Curve::Circle([5.0, 5.0, 0.0], Z, r), true);
-    let top = s.e(vt, vt, Curve::Circle([5.0, 5.0, h], Z, r), true);
+    let top = s.e(vt, vt, Curve::Circle([5.0, 5.0, h], Z, r1), true);
     let seam = s.e(vb, vt, Curve::Line, true);
     for (k, (ring, n)) in faces.iter().enumerate() {
         let mut ls = vec![loops[k].clone()];
@@ -255,7 +296,8 @@ fn block_with_hole(r: f64, h: f64) -> Spec {
         }
         s.faces.push((Surf::Plane(c(ring[0]), *n), true, ls));
     }
-    s.faces.push((Surf::Cyl([5.0, 5.0, 0.0], Z, r), false, vec![vec![(seam, true), (top, true), (seam, false), (bot, false)]]));
+    let wall = if r1 == r { Surf::Cyl([5.0, 5.0, 0.0], Z, r) } else { Surf::Cone([5.0, 5.0, 0.0], Z, r, ((r1 - r) / h).atan()) };
+    s.faces.push((wall, false, vec![vec![(seam, true), (top, true), (seam, false), (bot, false)]]));
     s
 }
 
@@ -323,7 +365,120 @@ fn a_seam_split_by_a_vertex_goes_as_a_whole() {
 fn dump_the_texts_for_a_judge() {
     let Some(dir) = std::env::var_os("CADASTER_STEP_DUMP") else { return };
     let dir = std::path::PathBuf::from(dir);
-    for (name, s) in [("bar_with_seam", bar_with_seam(3.0, 7.0)), ("bar_in_halves", bar_in_halves(2.0, 5.0)), ("block_with_hole", block_with_hole(2.5, 4.0))] {
+    for (name, s) in [
+        ("bar_with_seam", bar_with_seam(3.0, 7.0)),
+        ("bar_in_halves", bar_in_halves(2.0, 5.0)),
+        ("block_with_hole", block_with_hole(2.5, 4.0)),
+        ("frustum", frustum(3.0, 1.0, 4.0, Angle::Degree)),
+        ("cone_seam_tip", cone_with_tip(2.0, 3.0, false)),
+        ("cone_vertex_loop_tip", cone_with_tip(2.0, 3.0, true)),
+        ("block_with_countersink", block_with_round_hole(1.5, 3.0, 2.0)),
+    ] {
         std::fs::write(dir.join(format!("{}.step", name)), text(&s)).unwrap();
     }
+}
+
+// a cone frustum on the z axis: radius r0 at z = 0, r1 < r0 at z = h; the cone's axis points
+// down (its radius grows along its axis), the wall one face with a seam
+fn frustum(r0: f64, r1: f64, h: f64, angle: Angle) -> Spec {
+    let mut s = Spec { angle, ..Default::default() };
+    let vb = s.v([r0, 0.0, 0.0]);
+    let vt = s.v([r1, 0.0, h]);
+    let bot = s.e(vb, vb, Curve::Circle([0.0; 3], Z, r0), true);
+    let top = s.e(vt, vt, Curve::Circle([0.0, 0.0, h], Z, r1), true);
+    let seam = s.e(vb, vt, Curve::Line, true);
+    s.faces.push((Surf::Plane([0.0; 3], Z), false, vec![vec![(bot, false)]]));
+    s.faces.push((Surf::Plane([0.0, 0.0, h], Z), true, vec![vec![(top, true)]]));
+    s.faces.push((Surf::Cone([0.0; 3], MZ, r0, ((r0 - r1) / h).atan()), true, vec![vec![(bot, true), (seam, true), (top, false), (seam, false)]]));
+    s
+}
+
+// a cone with its tip at (0, 0, h) over a disc of radius r; the tip either as the end of a
+// seam or as a VERTEX_LOOP
+fn cone_with_tip(r: f64, h: f64, vertex_loop: bool) -> Spec {
+    let mut s = Spec::default();
+    let vb = s.v([r, 0.0, 0.0]);
+    let apex = s.v([0.0, 0.0, h]);
+    let bot = s.e(vb, vb, Curve::Circle([0.0; 3], Z, r), true);
+    s.faces.push((Surf::Plane([0.0; 3], Z), false, vec![vec![(bot, false)]]));
+    let cone = Surf::Cone([0.0; 3], MZ, r, (r / h).atan());
+    if vertex_loop {
+        s.faces.push((cone, true, vec![vec![(bot, true)]]));
+        s.vloops.push((1, apex));
+    } else {
+        let seam = s.e(vb, apex, Curve::Line, true);
+        s.faces.push((cone, true, vec![vec![(bot, true), (seam, true), (seam, false)]]));
+    }
+    s
+}
+
+fn frustum_volume(r0: f64, r1: f64, h: f64) -> f64 {
+    PI * h / 3.0 * (r0 * r0 + r0 * r1 + r1 * r1)
+}
+
+#[test]
+fn a_cone_frustum_in_radians_and_in_degrees() {
+    for angle in [Angle::Radian, Angle::Degree] {
+        let t = read_step_tree(text(&frustum(3.0, 1.0, 4.0, angle)).as_bytes()).unwrap();
+        let p = &t.parts[0];
+        assert!(p.body.check().is_ok());
+        assert_eq!((p.body.vertices.len(), p.body.edges.len(), p.body.faces.len()), (2, 2, 3));
+        let want = frustum_volume(3.0, 1.0, 4.0);
+        assert!(near(p.volume, want), "{} {}", p.volume, want);
+        assert!(near(p.body.volume(), want), "{} {}", p.body.volume(), want);
+        let Surface::Cone { half_angle, .. } = p.body.faces[2].surface else { panic!() };
+        assert!((half_angle - 0.5f64.atan()).abs() < 1e-12);
+        let again = read_step_tree(write_step(&[p.body.clone()], "frustum", 1e-6).as_bytes()).unwrap();
+        assert!(near(again.parts[0].volume, want));
+    }
+}
+
+#[test]
+fn a_cone_without_an_angle_unit_is_refused() {
+    let r = read_step(text(&frustum(3.0, 1.0, 4.0, Angle::None)).as_bytes()).unwrap_err();
+    assert_eq!(r.kind, "CONICAL_SURFACE");
+    assert!(r.text.contains("angle unit"), "{}", r);
+}
+
+#[test]
+fn a_cone_tip_as_a_seam_end_or_as_a_vertex_loop() {
+    for vertex_loop in [false, true] {
+        let t = read_step_tree(text(&cone_with_tip(2.0, 3.0, vertex_loop)).as_bytes()).unwrap();
+        let p = &t.parts[0];
+        assert!(p.body.check().is_ok(), "vertex loop {}", vertex_loop);
+        // the kernel's cone tip: one circle bounds the cone face, no vertex at the tip
+        assert_eq!((p.body.vertices.len(), p.body.edges.len(), p.body.faces.len()), (1, 1, 2));
+        assert!(p.body.faces[1].inner.is_empty());
+        assert_eq!(p.seams.len(), if vertex_loop { 0 } else { 1 });
+        let want = PI * 4.0 * 3.0 / 3.0;
+        assert!(near(p.volume, want), "{} {}", p.volume, want);
+        assert!(near(p.body.volume(), want));
+    }
+}
+
+#[test]
+fn a_block_with_a_countersunk_hole() {
+    let (r0, r1, h) = (1.5, 3.0, 2.0);
+    let t = read_step_tree(text(&block_with_round_hole(r0, r1, h)).as_bytes()).unwrap();
+    let p = &t.parts[0];
+    assert!(p.body.check().is_ok());
+    let want = 100.0 * h - frustum_volume(r0, r1, h);
+    assert!(near(p.volume, want), "{} {}", p.volume, want);
+    let wall = p.body.faces.iter().find(|f| matches!(f.surface, Surface::Cone { .. })).unwrap();
+    assert!(!wall.outward);
+}
+
+#[test]
+fn a_cone_turned_the_wrong_way_or_with_a_bad_tip_is_refused() {
+    let mut s = frustum(3.0, 1.0, 4.0, Angle::Radian);
+    s.faces[2].1 = false;
+    assert!(read_step(text(&s).as_bytes()).is_err());
+    // the vertex loop is not at the tip
+    let mut s = cone_with_tip(2.0, 3.0, true);
+    s.verts[1] = [0.0, 0.0, 3.5];
+    assert!(read_step(text(&s).as_bytes()).is_err());
+    // a half angle of 90 degrees
+    let mut s = frustum(3.0, 1.0, 4.0, Angle::Radian);
+    s.faces[2].0 = Surf::Cone([0.0; 3], MZ, 3.0, PI / 2.0);
+    assert!(read_step(text(&s).as_bytes()).is_err());
 }

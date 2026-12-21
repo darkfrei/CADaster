@@ -1,4 +1,4 @@
-# cadaster-kernel passport: reading STEP (stages 1 and 2 of 7)
+# cadaster-kernel passport: reading STEP (stages 1 to 3 of 7)
 
 Clean room: written from the Part 21 grammar (ISO 10303-21) and the entity definitions of
 ISO 10303-42/-43 and AP214 (names, attribute order). No code of other readers. No new
@@ -41,7 +41,7 @@ strings with `''`, `\\`, `\X\hh`, `\X2\..\X0\`, `\X4\..\X0\`, `\S\c` (bytes abov
 taken as Latin-1). Several DATA sections. Refused: duplicate `#n`, references to numbers
 not in the file, lists nested deeper than 64, anything not in the grammar. Never panics.
 
-## What is read (stages 1 and 2)
+## What is read (stages 1 to 3)
 
 - Solids: MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS (hollows as ORIENTED_CLOSED_SHELL; `.F.`
   turns the shell's faces, `.T.` keeps them: one exporter writes hollows with `.T.` and the
@@ -49,7 +49,8 @@ not in the file, lists nested deeper than 64, anything not in the grammar. Never
 - Topology: CLOSED_SHELL, ADVANCED_FACE (same_sense), FACE_OUTER_BOUND / FACE_BOUND
   (orientation), EDGE_LOOP, ORIENTED_EDGE, EDGE_CURVE, VERTEX_POINT.
 - Geometry: PLANE, LINE (with VECTOR), AXIS2_PLACEMENT_3D, DIRECTION (normalised),
-  CARTESIAN_POINT (3D only); stage 2: CYLINDRICAL_SURFACE, CIRCLE.
+  CARTESIAN_POINT (3D only); stage 2: CYLINDRICAL_SURFACE, CIRCLE; stage 3:
+  CONICAL_SURFACE, VERTEX_LOOP (only as the tip of a cone).
 - Places: SHAPE_REPRESENTATION / ADVANCED_BREP_SHAPE_REPRESENTATION; relationships without a
   transformation join two representations into one frame; REPRESENTATION_RELATIONSHIP_WITH_
   TRANSFORMATION + ITEM_DEFINED_TRANSFORMATION map rep_1 into rep_2 by
@@ -91,6 +92,18 @@ one is `Edge::Circle`, else `Edge::Arc`; the edge's axis is the circle's axis wh
 EDGE_CURVE follows the curve (same_sense .T.), the turned axis when not, so the kernel edge
 always runs counter-clockwise about its own axis from the first vertex to the second.
 
+Stage 3: a cone face is the kernel's existing `Surface::Cone { origin, axis, radius,
+half_angle }` (block 3; the model did not have to grow): origin and axis from the
+placement, radius at the origin (>= 0), half angle = semi_angle x the angle unit, refused
+unless 0 < half angle < 90 degrees; the radius grows along +axis in STEP and in the kernel,
+and both normals point away from the axis, so `outward` = same_sense as for the cylinder. A
+cone without a stated plane-angle unit the reader understands is refused. The tip: the
+kernel holds a cone face that ends in its tip by the circle loop alone, without a vertex at
+the tip (block 3). Both ways files write a tip end there: a seam from the base circle to a
+tip vertex is joined away like any seam (the tip vertex goes with it), and a VERTEX_LOOP
+bound is dropped after checking that its vertex lies at the tip within the uncertainty (a
+vertex loop anywhere else is refused).
+
 Whole-turn faces (decision of stage 2): the kernel's own model holds a whole cylinder wall
 as ONE face bounded by loops that wind around the axis, without a seam edge (model.rs:
 "a cylinder face has two bounds: outer is the loop of its upper circle"). A STEP face that
@@ -122,14 +135,18 @@ so far (within 4e-8 of OpenCascade, the same as the reader's own measure).
 - The geometric check on reading (step_check.rs): a vertex farther from a face's plane or
   cylinder, or from its edge's line or circle, than the length uncertainty the file states; a
   circle edge not lying in its plane; on a cylinder a straight edge not along the axis or a
-  circle edge that is not a cross-section of it (ellipses come in stage 4); a flat face's
+  circle edge that is not a cross-section of it (ellipses come in stage 4); on a cone a
+  straight edge that misses the tip or a circle edge that is not a cross-section, or a
+  vertex on the other nappe; a cone face whose vector area points the wrong way along the
+  axis for its side (outward: against the axis); a flat face's
   outer loop not counter-clockwise about its normal or an inner loop not clockwise; a
   cylinder face whose loops run against its side (its area in (angle, height) by Green's
   theorem has the wrong sign); an outer shell with a volume <= 0 or a hollow with a volume
   >= 0. The volume is exact: flux of the position through every face / 3; a plane gives
   (origin . normal) x area, a cylinder the closed integral of -h r (r + A cos t + B sin t) dt
   along its loops (A, B the origin's coordinates square to the axis; straight edges along the
-  axis add nothing).
+  axis add nothing), a cone apex . (vector area), the vector area being half the closed
+  integral of p x dp along its loops.
 - A straight edge from a vertex to itself.
 
 ## Ids
@@ -160,9 +177,13 @@ Stage 2 (2026-12-21): classes 1 and 2, 15 of 15 pass (also the 2 assemblies and 
 files); the structured reading, flattened, equals the flat one in every one of them; 156
 later files refused cleanly. Details in PROGRESS.md.
 
+Stage 3 (2026-12-21): classes 1 to 3, 34 of 35 pass; crane.step is refused: its edges
+include 14 rational quadratic B-splines (hyperbola arcs, weight 1.083: a plane parallel to
+a cone's axis), which Fusion writes as splines; they come with the spline / conic stage.
+
 ## Not covered yet
 
-Cones, VERTEX_LOOP (3), ellipses (4), spline curves, SURFACE_CURVE / PCURVE (5), sphere,
+Hyperbola arcs written as rational B-splines (see crane.step), ellipses (4), spline curves, SURFACE_CURVE / PCURVE (5), sphere,
 torus (6), spline surfaces (7). The swapped-relationship and MAPPED_ITEM branches are tested
 only by hand-made texts (no corpus file of classes 1-2 uses them). Colours per use in an
 assembly are not read.

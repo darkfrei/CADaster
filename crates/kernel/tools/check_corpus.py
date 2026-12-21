@@ -59,12 +59,27 @@ def run(args, t=TIME):
 def occ(path):
     return run([sys.executable, '-I', '-c', OCC, path])
 
+# which of the volumes agree (within 1e-9 relative): groups of names
+def agreement(vols):
+    names = list(vols)
+    groups = []
+    for n in names:
+        for g in groups:
+            m = g[0]
+            if abs(vols[n] - vols[m]) <= 1e-9 * abs(vols[m]):
+                g.append(n)
+                break
+        else:
+            groups.append([n])
+    return groups
+
 def main():
     stage = int(sys.argv[1]); corpus, clsf, outd = sys.argv[2], sys.argv[3], sys.argv[4]
     only = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else None
     cls = json.load(open(clsf))
     os.makedirs(outd, exist_ok=True)
     res = open(os.path.join(outd, 'results.jsonl'), 'w')
+    volume_notes = []
     summary = {'parse_ok': 0, 'files': 0, 'pass': 0, 'due': 0, 'refused_later': 0, 'later': 0}
     fails = []
     for f in sorted(os.listdir(corpus)):
@@ -110,6 +125,11 @@ def main():
                     # the reader's own exact volume, for information
                     if 'own_volume' in r:
                         rec['own_vol_rel'] = (r['own_volume'] - a['vol']) / a['vol']
+                        vols = {'reader': r['own_volume'], 'kernel': r.get('kernel_volume', r['own_volume']),
+                                'occ_original': a['vol'], 'occ_written': b['vol']}
+                        g = agreement(vols)
+                        if len(g) > 1:
+                            volume_notes.append((f, vols, g))
             rec['why'] = why
             if why is None:
                 summary['pass'] += 1
@@ -125,6 +145,9 @@ def main():
     print(json.dumps(summary))
     for f, w in fails:
         print('FAIL', f, '|', w)
+    for f, vols, g in volume_notes:
+        print('VOLUMES', f, '|', ', '.join('%s %.12g' % kv for kv in vols.items()), '| agree:',
+              ' / '.join('='.join(x) for x in g))
 
 if __name__ == '__main__':
     main()

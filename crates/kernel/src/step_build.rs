@@ -25,6 +25,10 @@ pub(crate) struct Built {
 struct Build<'a, 'b> {
     rd: &'b Rd<'a>,
     mm: f64,
+    // radians per angle unit of the file (None: not stated or not understood)
+    rad: Option<f64>,
+    // largest distance of a cone's vertex loop from the cone's tip
+    tip_gap: f64,
     body: Body,
     edge_of: HashMap<u64, EdgeId>,
     vert_of: HashMap<u64, VertexId>,
@@ -36,7 +40,7 @@ struct Build<'a, 'b> {
     drop: HashSet<u32>,
 }
 
-pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64) -> Result<Built, StepRefusal> {
+pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64, rad: Option<f64>) -> Result<Built, StepRefusal> {
     let (kind, p) = rd.simple(sid, &["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS"])?;
     let name = match p.first() {
         Some(Val::Str(s)) => s.clone(),
@@ -52,6 +56,8 @@ pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64) -> Result<Built, StepRefus
     let mut b = Build {
         rd,
         mm,
+        rad,
+        tip_gap: 0.0,
         body: Body::empty(),
         edge_of: HashMap::new(),
         vert_of: HashMap::new(),
@@ -71,7 +77,7 @@ pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64) -> Result<Built, StepRefus
     let mut seams = seams;
     seams.sort_unstable();
     let (body, edges, vertices) = compact(b.body, &b.drop, b.edges, b.vertices);
-    Ok(Built { body, name, faces: b.faces, edges, vertices, seams, gap: b.gap })
+    Ok(Built { body, name, faces: b.faces, edges, vertices, seams, gap: b.gap.max(b.tip_gap) })
 }
 
 // a CLOSED_SHELL, or an ORIENTED_CLOSED_SHELL around one: (closed shell, faces flipped)
@@ -208,13 +214,20 @@ impl<'a, 'b> Build<'a, 'b> {
         Ok(e)
     }
 
-    // the loop of a bound, as the kernel walks it (material on the left seen from outside)
-    fn bound(&mut self, id: u64, flip: bool) -> Result<(Loop, bool), StepRefusal> {
+    // the loop of a bound, as the kernel walks it (material on the left seen from outside);
+    // a VERTEX_LOOP gives an empty loop and the point of its vertex
+    fn bound(&mut self, id: u64, flip: bool) -> Result<(Loop, bool, Option<Vec3>), StepRefusal> {
         let rd = self.rd;
         let (kind, p) = rd.simple(id, &["FACE_BOUND", "FACE_OUTER_BOUND"])?;
         let lp = rd.ref_at(id, p, 1)?;
         let orient = rd.bool_at(id, p, 2)?;
-        let (_, lpp) = rd.simple(lp, &["EDGE_LOOP"])?;
+        let (lk, lpp) = rd.simple(lp, &["EDGE_LOOP", "VERTEX_LOOP"])?;
+        if lk == "VERTEX_LOOP" {
+            let v = rd.ref_at(lp, lpp, 1)?;
+            let (_, vp) = rd.simple(v, &["VERTEX_POINT"])?;
+            let pt = scale(rd.point(rd.ref_at(v, vp, 1)?)?, self.mm);
+            return Ok((Vec::new(), kind == "FACE_OUTER_BOUND", Some(pt)));
+        }
         let mut l: Loop = Vec::new();
         for oe in rd.refs_at(lp, lpp, 1)? {
             let (_, op) = rd.simple(oe, &["ORIENTED_EDGE"])?;
@@ -232,7 +245,7 @@ impl<'a, 'b> Build<'a, 'b> {
                 x.1 = !x.1;
             }
         }
-        Ok((l, kind == "FACE_OUTER_BOUND"))
+        Ok((l, kind == "FACE_OUTER_BOUND", None))
     }
 
     fn face(&mut self, id: u64, flip: bool) -> Result<(), StepRefusal> {
@@ -241,23 +254,48 @@ impl<'a, 'b> Build<'a, 'b> {
         let bounds = rd.refs_at(id, p, 1)?;
         let surf = rd.ref_at(id, p, 2)?;
         let same = rd.bool_at(id, p, 3)?;
-        let (sk, sp) = rd.simple(surf, &["PLANE", "CYLINDRICAL_SURFACE"])?;
+        let (sk, sp) = rd.simple(surf, &["PLANE", "CYLINDRICAL_SURFACE", "CONICAL_SURFACE"])?;
         let fr = rd.frame(rd.ref_at(surf, sp, 1)?)?.scaled(self.mm);
         let along = same != flip;
-        let (surface, outward) = if sk == "PLANE" {
-            let s = if along { 1.0 } else { -1.0 };
-            (Surface::Plane { origin: fr.o, normal: [s * fr.z[0], s * fr.z[1], s * fr.z[2]] }, true)
-        } else {
-            let radius = rd.f64_at(surf, sp, 2)? * self.mm;
-            if !(radius > 0.0) {
-                return rd.bad(surf, "is a cylinder with a radius that is not positive");
+        let (surface, outward) = match sk {
+            "PLANE" => {
+                let s = if along { 1.0 } else { -1.0 };
+                (Surface::Plane { origin: fr.o, normal: [s * fr.z[0], s * fr.z[1], s * fr.z[2]] }, true)
             }
-            (Surface::Cylinder { origin: fr.o, axis: fr.z, radius }, along)
+            "CYLINDRICAL_SURFACE" => {
+                let radius = rd.f64_at(surf, sp, 2)? * self.mm;
+                if !(radius > 0.0) {
+                    return rd.bad(surf, "is a cylinder with a radius that is not positive");
+                }
+                (Surface::Cylinder { origin: fr.o, axis: fr.z, radius }, along)
+            }
+            _ => {
+                let radius = rd.f64_at(surf, sp, 2)? * self.mm;
+                let Some(rad) = self.rad else {
+                    return rd.bad(surf, "needs an angle, but the file states no plane-angle unit the reader understands");
+                };
+                let half_angle = rd.f64_at(surf, sp, 3)? * rad;
+                if !(radius >= 0.0) || !(half_angle > 0.0 && half_angle < std::f64::consts::FRAC_PI_2) {
+                    return rd.bad(surf, "is a cone with a negative radius or a half angle outside (0, 90) degrees");
+                }
+                (Surface::Cone { origin: fr.o, axis: fr.z, radius, half_angle }, along)
+            }
         };
         let mut loops = Vec::new();
         let mut marked = Vec::new();
         for b in bounds {
-            let (l, outer) = self.bound(b, flip)?;
+            let (l, outer, tip) = self.bound(b, flip)?;
+            if let Some(pt) = tip {
+                // a vertex loop is only met at the tip of a cone, which the kernel holds
+                // without a vertex (the face is closed there)
+                let Surface::Cone { origin, axis, radius, half_angle } = &surface else {
+                    return rd.bad(b, "is a vertex loop on a surface that has no tip");
+                };
+                let apex = crate::measure::cone_apex(*origin, *axis, *radius, *half_angle);
+                let d = sub3(pt, apex);
+                self.tip_gap = self.tip_gap.max(dot3(d, d).sqrt());
+                continue;
+            }
             loops.push(l);
             marked.push(outer);
         }
@@ -296,60 +334,19 @@ impl<'a, 'b> Build<'a, 'b> {
         Ok(())
     }
 
-    // the loops of a face on a surface of revolution. Edges used twice by the face (a seam,
-    // once each way) are dropped and the loops re-formed, when every piece left closes on
-    // itself; then the loops wind around the axis and the highest one is the outer loop
-    // (as the kernel builds a cylinder wall). Else the seam stays.
+    // the loops of a face on a surface of revolution: seams joined away (see `join_seams`),
+    // then the loops wind around the axis and the highest one is the outer loop (as the
+    // kernel builds a cylinder wall). Else the seam stays and the marked bound is outer.
     fn round_loops(&mut self, loops: Vec<Loop>, marked: &[bool], o: Vec3, z: Vec3) -> (Loop, Vec<Loop>) {
-        // uses of an edge by this face: [forward, reversed]
-        let mut count: HashMap<u32, [u32; 2]> = HashMap::new();
-        for l in &loops {
-            for &(e, r) in l {
-                count.entry(e.0).or_insert([0, 0])[r as usize] += 1;
-            }
-        }
-        let seam: HashSet<u32> = count.iter().filter(|(_, &c)| c == [1, 1]).map(|(&e, _)| e).collect();
         let pick_marked = |mut loops: Vec<Loop>| -> (Loop, Vec<Loop>) {
             let k = marked.iter().position(|&m| m).unwrap_or(0).min(loops.len() - 1);
             let outer = loops.remove(k);
             (outer, loops)
         };
-        if seam.is_empty() {
-            return pick_marked(loops);
-        }
-        // pieces between seam uses
-        let mut pieces: Vec<Loop> = Vec::new();
-        let mut plain: Vec<Loop> = Vec::new();
-        for l in &loops {
-            let Some(start) = l.iter().position(|x| seam.contains(&x.0 .0)) else {
-                plain.push(l.clone());
-                continue;
-            };
-            let n = l.len();
-            let mut cur: Loop = Vec::new();
-            for k in 1..=n {
-                let x = l[(start + k) % n];
-                if seam.contains(&x.0 .0) {
-                    if !cur.is_empty() {
-                        pieces.push(std::mem::take(&mut cur));
-                    }
-                } else {
-                    cur.push(x);
-                }
-            }
-        }
-        let closed = |l: &Loop| -> bool {
-            let s = self.body.edge_ends(l[0].0, l[0].1).0;
-            let e = self.body.edge_ends(l[l.len() - 1].0, l[l.len() - 1].1).1;
-            s == e
-        };
-        if pieces.is_empty() || !pieces.iter().all(|l| closed(l)) {
-            return pick_marked(loops);
-        }
-        for &e in &seam {
+        let Some((mut pieces, seam)) = join_seams(&self.body, &loops) else { return pick_marked(loops) };
+        for e in seam {
             self.drop.insert(e);
         }
-        // the outer loop: the winding piece highest along the axis
         let height = |l: &Loop| -> f64 {
             let s: f64 = l.iter().map(|&(e, r)| dot3(sub3(self.body.pos(self.body.edge_ends(e, r).0), o), z)).sum();
             s / l.len() as f64
@@ -361,7 +358,80 @@ impl<'a, 'b> Build<'a, 'b> {
             }
         }
         let outer = pieces.remove(k);
-        pieces.extend(plain);
         (outer, pieces)
+    }
+}
+
+/// a face's loops without its seams: edges the face uses twice, once each way, are taken
+/// out and every loop is cut at them. Returns the new loops and the seam edges, or None when
+/// the face has no seam or a piece does not close on itself (then the seam must stay).
+pub(crate) fn join_seams(body: &Body, loops: &[Loop]) -> Option<(Vec<Loop>, Vec<u32>)> {
+    // uses of an edge by this face: [forward, reversed]
+    let mut count: HashMap<u32, [u32; 2]> = HashMap::new();
+    for l in loops {
+        for &(e, r) in l {
+            count.entry(e.0).or_insert([0, 0])[r as usize] += 1;
+        }
+    }
+    let mut seam: Vec<u32> = count.iter().filter(|(_, &c)| c == [1, 1]).map(|(&e, _)| e).collect();
+    if seam.is_empty() {
+        return None;
+    }
+    seam.sort_unstable();
+    let is_seam = |e: u32| seam.binary_search(&e).is_ok();
+    let mut pieces: Vec<Loop> = Vec::new();
+    for l in loops {
+        let Some(start) = l.iter().position(|x| is_seam(x.0 .0)) else {
+            pieces.push(l.clone());
+            continue;
+        };
+        let n = l.len();
+        let mut cur: Loop = Vec::new();
+        for k in 1..=n {
+            let x = l[(start + k) % n];
+            if is_seam(x.0 .0) {
+                if !cur.is_empty() {
+                    pieces.push(std::mem::take(&mut cur));
+                }
+            } else {
+                cur.push(x);
+            }
+        }
+    }
+    let closed = |l: &Loop| -> bool {
+        let s = body.edge_ends(l[0].0, l[0].1).0;
+        let e = body.edge_ends(l[l.len() - 1].0, l[l.len() - 1].1).1;
+        s == e
+    };
+    if pieces.is_empty() || !pieces.iter().all(|l| closed(l)) {
+        return None;
+    }
+    Some((pieces, seam))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // a seam whose pieces do not close: the loop enters the seam line at one vertex and
+    // leaves it at another, so cutting there would leave open chains: the seam stays
+    #[test]
+    fn a_seam_whose_pieces_do_not_close_stays() {
+        let mut b = Body::empty();
+        let (p0, p1, p2) = (b.push_vertex([1.0, 0.0, 0.0]), b.push_vertex([1.0, 0.0, 1.0]), b.push_vertex([1.0, 0.0, 2.0]));
+        let s = b.push_edge(Edge::Line { from: p0, to: p1 });
+        let a = b.push_edge(Edge::Line { from: p1, to: p2 });
+        let c = b.push_edge(Edge::Line { from: p2, to: p0 });
+        // s, a, s reversed, c reversed: the pieces are [a] (p1 -> p2) and [c reversed]
+        // (p0 -> p2), neither closes
+        let odd: Loop = vec![(s, false), (a, false), (s, true), (c, true)];
+        assert!(join_seams(&b, &[odd]).is_none());
+        // the plain case: [s, x(p1 -> p1), s reversed, y(p0 -> p0)] joins
+        let x = b.push_edge(Edge::Circle { center: [0.0, 0.0, 1.0], axis: [0.0, 0.0, 1.0], radius: 1.0, vertex: p1 });
+        let y = b.push_edge(Edge::Circle { center: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0], radius: 1.0, vertex: p0 });
+        let good: Loop = vec![(y, false), (s, false), (x, true), (s, true)];
+        let (pieces, seam) = join_seams(&b, &[good]).unwrap();
+        assert_eq!(seam, vec![s.0]);
+        assert_eq!(pieces.len(), 2);
     }
 }

@@ -852,4 +852,32 @@ mod tests {
         assert!(check_value("sheet.library_file", "sheet-steel.lua", "../x.lua").is_err());
         assert!(check_value("keys.line", "L", "").is_err());
     }
+
+    #[test]
+    fn a_row_added_in_the_settings_window_is_in_the_table_lists_without_a_restart() {
+        let mut a = App::new(Settings::defaults());
+        a.script("size 1000 700; rect from 0 0 to 200 100").unwrap();
+        a.key('\t');
+        a.key('j');
+        assert!(a.sheet_table().rows.iter().all(|r| r[0] != "7.5"));
+        // a new material with its own thicknesses: its table has them at once (a thickness added to
+        // the sheet file shows for a material when the thickness list of that material has it)
+        new_form(&mut a, Kind::Materials);
+        let form = a.swin.form.as_mut().unwrap();
+        (form.values[0], form.values[1], form.values[4]) = (String::from("Test alloy"), String::from("3.5"), String::from("1 2 7.5"));
+        submit_form(&mut a);
+        assert!(a.swin.form.is_none(), "{}", a.note);
+        a.sheet_material = String::from("Test alloy");
+        let t = a.sheet_table();
+        assert_eq!(t.rows.iter().map(|r| r[0].clone()).collect::<Vec<_>>(), vec!["1", "2", "7.5"]);
+        // and a row of the sheet file: its radius and K are in the table row of that thickness
+        new_form(&mut a, Kind::Sheet);
+        let form = a.swin.form.as_mut().unwrap();
+        (form.values[0], form.values[1], form.values[2]) = (String::from("7.5"), String::from("12"), String::from("0.4"));
+        submit_form(&mut a);
+        assert!(a.swin.form.is_none(), "{}", a.note);
+        a.sheet_material = a.lib.material.clone();
+        let row = a.lib.row(7.5);
+        assert_eq!((row.r, row.k), (12.0, Some(0.4)));
+    }
 }

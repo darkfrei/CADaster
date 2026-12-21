@@ -1,6 +1,8 @@
 // named presets of the flange panel: a row has a name and the values of some rows of the
-// panel. Choosing it puts each value into its own row. They live in the text file
-// settings\flange-presets.lua (LuaML rows, edited by hand without rebuilding):
+// panel. Choosing it puts each value it has into its own row (an empty cell of the table leaves
+// the row as it is). The list of the panel is a TABLE with two tabs: "Standard" (the built-in
+// rows, read-only, defaults() below) and "Mine" (the person's own, the text file
+// addons\sheet\flange-presets.lua that "Save as preset" writes; LuaML rows, edited by hand):
 //   return {
 //     { name = "Z 60/250/50", mode = "Z", angle = 60, height = 250, rim = 50 },
 //   }
@@ -8,6 +10,7 @@
 // rim_right, slit, gap. Reading the file never panics: a bad file gives the built-in rows
 // and a note.
 use crate::doc::short;
+use crate::dropdown::Table;
 use crate::luaml::{self, Value};
 use std::path::Path;
 
@@ -29,11 +32,47 @@ impl Preset {
         Preset { name: name.to_string(), z, by_height: true, vals: vals.to_vec() }
     }
 
-    /// the text of the row of the list: the name first, then the values
-    pub fn item(&self) -> String {
-        let v: Vec<String> = self.vals.iter().map(|(_, v)| short(*v)).collect();
-        format!("{}  {}", self.name, v.join(" "))
+    /// the preset a row of the table stands for (the whole row as the list gives it: column
+    /// name and cell); an empty cell sets nothing
+    pub fn from_row(row: &[(String, String)]) -> Option<Preset> {
+        let cell = |c: &str| row.iter().find(|r| r.0 == c).map(|r| r.1.trim()).filter(|v| !v.is_empty());
+        let num = |c: &str| cell(c).and_then(|v| v.parse::<f64>().ok());
+        let mut p = Preset { name: cell("name")?.to_string(), z: cell("mode").is_some_and(|m| m.eq_ignore_ascii_case("z")), by_height: num("length").is_none(), vals: vec![] };
+        for (row_no, col) in COLUMNS.iter().enumerate() {
+            let col = if row_no == 1 && !p.by_height { "length" } else { col };
+            if let Some(v) = num(col) {
+                p.vals.push((row_no, v));
+            }
+        }
+        Some(p)
     }
+}
+
+/// the columns of the table of presets, in the order of the rows of the panel (the second
+/// one is height; a preset with a length has its number in the column "length" instead)
+const COLUMNS: [&str; 9] = ["angle", "height", "wall l", "wall r", "rim", "rim l", "rim r", "slit", "gap"];
+
+/// the table of a list of presets: name, mode, the rows of the panel; a cell is empty where
+/// the preset does not set that row
+pub fn table(list: &[Preset]) -> Table {
+    let columns: Vec<String> = ["name", "mode", "angle", "height", "length", "wall l", "wall r", "rim", "rim l", "rim r", "slit", "gap"].iter().map(|c| c.to_string()).collect();
+    let rows = list
+        .iter()
+        .map(|p| {
+            let mut r = vec![p.name.clone(), String::from(if p.z { "Z" } else { "L" })];
+            for row_no in 0..COLUMNS.len() {
+                let v = p.vals.iter().find(|v| v.0 == row_no).map(|v| short(v.1)).unwrap_or_default();
+                if row_no == 1 {
+                    r.push(if p.by_height { v.clone() } else { String::new() });
+                    r.push(if p.by_height { String::new() } else { v });
+                } else {
+                    r.push(v);
+                }
+            }
+            r
+        })
+        .collect();
+    Table { columns, rows }
 }
 
 pub fn defaults() -> Vec<Preset> {
@@ -79,7 +118,7 @@ pub fn read(text: &str) -> Result<(Vec<Preset>, Vec<String>), String> {
 }
 
 pub fn text_of(list: &[Preset]) -> String {
-    let mut s = String::from("-- presets of the flange panel: a name and the values it puts into the rows (mode L or Z).\n-- Edit freely; the program reads this file each time the panel opens.\nreturn {\n");
+    let mut s = String::from("-- your presets of the flange panel (tab Mine): a name and the values it puts into the rows (mode L or Z).\n-- Edit freely; the program reads this file each time the panel opens. The built-in ones are in tab Standard.\nreturn {\n");
     for p in list {
         let mut row = format!("  {{ name = {}, mode = \"{}\"", luaml::quote(&p.name), if p.z { "Z" } else { "L" });
         for (r, v) in &p.vals {
@@ -93,22 +132,29 @@ pub fn text_of(list: &[Preset]) -> String {
     s
 }
 
-/// the presets of the folder of the program; no file: the built-in ones, and the file is
-/// written so that the person can edit it. The note is empty when all is well.
+/// the person's own presets ("Mine") of the folder of the program. No file: an empty one is
+/// written so that the person can edit it. A file of an older version holds the five built-in
+/// rows too: those that are still as built in move to the "Standard" tab (the file is written
+/// again without them), a changed one stays in Mine. The note is empty when all is well.
 pub fn load(base: &Path) -> (Vec<Preset>, String) {
     let path = crate::places::flange_presets_file(base);
     match std::fs::read_to_string(&path) {
         Ok(text) => match read(&text) {
-            Ok((list, skipped)) if !list.is_empty() => (list, skipped.first().map(|s| format!("! flange-presets.lua: {s}")).unwrap_or_default()),
-            Ok((_, skipped)) => (defaults(), format!("! flange-presets.lua has no usable row{}; the built-in presets are used", skipped.first().map(|s| format!(" ({s})")).unwrap_or_default())),
-            Err(e) => (defaults(), format!("! flange-presets.lua: {e}; the built-in presets are used")),
+            Ok((list, skipped)) => {
+                let std = defaults();
+                let mine: Vec<Preset> = list.iter().filter(|p| !std.contains(p)).cloned().collect();
+                if mine.len() != list.len() {
+                    let _ = save(base, &mine);
+                }
+                (mine, skipped.first().map(|s| format!("! flange-presets.lua: {s}")).unwrap_or_default())
+            }
+            Err(e) => (vec![], format!("! flange-presets.lua: {e}; its rows are not used")),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let list = defaults();
-            let _ = save(base, &list);
-            (list, String::new())
+            let _ = save(base, &[]);
+            (vec![], String::new())
         }
-        Err(e) => (defaults(), format!("! flange-presets.lua cannot be read: {e}")),
+        Err(e) => (vec![], format!("! flange-presets.lua cannot be read: {e}")),
     }
 }
 
@@ -138,20 +184,50 @@ mod tests {
     }
 
     #[test]
-    fn load_writes_the_defaults_once_and_reads_an_edited_file() {
+    fn load_writes_an_empty_mine_file_once_and_reads_an_edited_one() {
         let dir = std::env::temp_dir().join(format!("cadaster-presets-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (list, note) = load(&dir);
-        assert_eq!((list, note.as_str()), (defaults(), ""));
+        assert_eq!((list.len(), note.as_str()), (0, ""));
         assert!(crate::places::flange_presets_file(&dir).exists());
-        let mut more = defaults();
-        more.push(Preset::new("Mine", true, &[(0, 30.0), (1, 40.0), (4, 10.0)]));
+        let more = vec![Preset::new("Mine", true, &[(0, 30.0), (1, 40.0), (4, 10.0)])];
         save(&dir, &more).unwrap();
         assert_eq!(load(&dir).0, more);
         std::fs::write(crate::places::flange_presets_file(&dir), "return { nonsense").unwrap();
         let (list, note) = load(&dir);
-        assert_eq!(list, defaults());
-        assert!(note.starts_with('!'));
+        assert!(list.is_empty() && note.starts_with("! flange-presets.lua"), "{note}");
+    }
+
+    #[test]
+    fn a_file_of_the_old_version_gives_the_built_in_rows_to_standard_and_keeps_the_others() {
+        let dir = std::env::temp_dir().join(format!("cadaster-presets-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        let mut old = defaults();
+        old.push(Preset::new("Corner 45", false, &[(0, 45.0), (1, 70.0)]));
+        // a built-in name with other numbers is the person's own row
+        old[0] = Preset::new("L 90/50", false, &[(0, 90.0), (1, 55.0)]);
+        save(&dir, &old).unwrap();
+        let (mine, note) = load(&dir);
+        assert_eq!(note, "");
+        let names: Vec<&str> = mine.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["L 90/50", "Corner 45"]);
+        // the file was written again without the four rows that are as built in, and a second load changes nothing
+        let (back, _) = read(&std::fs::read_to_string(crate::places::flange_presets_file(&dir)).unwrap()).unwrap();
+        assert_eq!(back, mine);
+        assert_eq!(load(&dir).0, mine);
+    }
+
+    #[test]
+    fn the_table_has_empty_cells_and_a_row_gives_the_preset_back() {
+        let t = table(&defaults());
+        assert_eq!(t.columns[..5], ["name", "mode", "angle", "height", "length"]);
+        let z = t.rows.iter().find(|r| r[0] == "Z 60/250/50").unwrap();
+        assert_eq!(z[1..], ["Z", "60", "250", "", "", "", "50", "", "", "", ""]);
+        let row: Vec<(String, String)> = t.columns.iter().cloned().zip(z.iter().cloned()).collect();
+        assert_eq!(Preset::from_row(&row).unwrap(), defaults().into_iter().find(|p| p.name == "Z 60/250/50").unwrap());
+        let own = Preset { name: "Len".into(), z: false, by_height: false, vals: vec![(0, 30.0), (1, 70.0)] };
+        let t = table(&[own.clone()]);
+        let row: Vec<(String, String)> = t.columns.iter().cloned().zip(t.rows[0].iter().cloned()).collect();
+        assert_eq!(Preset::from_row(&row).unwrap(), own);
     }
 }

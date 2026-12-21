@@ -3,13 +3,13 @@
 # the flat pattern made afterwards has NO hole (see REPORT)
 # expected: each sheet loses pi*4.5^2*4 = 254.469 mm3; sheets: contact flat 20000 - 63.617 = 19936.383, round 2199.11; bolt head on the outer sheet, shank 0.5 mm clear
 part Inner
-chain 0 0 120 0 120 100
-sheet 4 10 0.4 length 100 flip
+chain points 0 0 120 0 120 100
+sheet.profile thickness 4 radius 10 k 0.4 length 100 flip
 part Outer
-chain 0 -4 124 -4 124 100
-sheet 4 14 0.4 length 100 flip
-bolt M8 30
-turn x -90 0 0 0 "Bolt M8x30"
-place 60 -8 50 "Bolt M8x30"
-flat Inner
-place 0 150 0 "Inner flat"
+chain points 0 -4 124 -4 124 100
+sheet.profile thickness 4 radius 14 k 0.4 length 100 flip
+bolt size M8 length 30
+turn row "Bolt M8x30" axis x angle -90 center 0 0 0
+place dx 60 dy -8 dz 50 row "Bolt M8x30"
+sheet.flat row Inner
+place dx 0 dy 150 dz 0 row "Inner flat"

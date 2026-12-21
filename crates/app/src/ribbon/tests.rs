@@ -48,8 +48,8 @@ fn every_row_of_the_default_file_spells_out_label_icon_tip_and_run() {
     }
     let mirror_copy = text.lines().find(|l| l.contains("Mirror copy")).unwrap();
     assert!(mirror_copy.contains("run = \"macro mirror-copy\""));
-    let e = Entry { off: true, ..row("Model", "Mine", "M8x30", "bolt M8 30") };
-    assert_eq!(row_text(&e), "{ tab = \"Model\", group = \"Mine\", label = \"M8x30\", icon = \"hex\", tip = \"tip\", run = \"bolt M8 30\", off = true },");
+    let e = Entry { off: true, ..row("Model", "Mine", "M8x30", "bolt size M8 length 30") };
+    assert_eq!(row_text(&e), "{ tab = \"Model\", group = \"Mine\", label = \"M8x30\", icon = \"hex\", tip = \"tip\", run = \"bolt size M8 length 30\", off = true },");
 }
 
 #[test]
@@ -100,15 +100,15 @@ fn bad_rows_are_skipped_and_the_note_says_which() {
         { tab = \"A\", group = \"G\", label = \"X\", icon = \"nope\", run = \"ui file.open\" },\n\
         { group = \"G\", label = \"X\", run = \"ui file.save_as\" },\n\
         { tab = \"A\", label = \"X\", run = \"ui file.save_step\" },\n\
-        { tab = \"A\", group = \"G\", run = \"bolt M8 30\" },\n\
+        { tab = \"A\", group = \"G\", run = \"bolt size M8 length 30\" },\n\
         { tab = \"A\", group = \"G\", label = \"X\" },\n\
         { tab = \"A\", group = \"G\", label = \"X\", action = \"file.new\" },\n\
         42,\n\
-        { tab = \"A\", group = \"G\", label = \"M8\", run = \"bolt M8 30\" },\n\
+        { tab = \"A\", group = \"G\", label = \"M8\", run = \"bolt size M8 length 30\" },\n\
     }\n";
     let r = read(text, registry());
     let ok: Vec<String> = r.entries.iter().filter(|e| e.tab == "A").map(|e| e.run.clone()).collect();
-    assert_eq!(ok, ["ui file.new", "bolt M8 30"]);
+    assert_eq!(ok, ["ui file.new", "bolt size M8 length 30"]);
     let note = r.note();
     assert!(note.starts_with("! ribbon.lua: skipped row 2 (unknown ui action \"no.such\"), row 3 (unknown icon \"nope\"), row 4 (no tab), row 5 (no group), row 6 (no label), row 7 (no run) and 2 more;"), "{note}");
     assert_eq!(note.lines().count(), 1);
@@ -249,7 +249,7 @@ fn a_row_with_a_command_line_runs_it_and_commands_may_be_mixed() {
     let mut a = app();
     let mut rows = defaults();
     let at = rows.iter().rposition(|e| e.tab == "Model").unwrap() + 1;
-    rows.insert(at, row("Model", "Mine", "M8x30", "bolt M8 30; ui sketch.rect; nut M8"));
+    rows.insert(at, row("Model", "Mine", "M8x30", "bolt size M8 length 30; ui sketch.rect; nut size M8"));
     a.ribbon.set(rows);
     a.tab = 2;
     let shown = a.ribbon.shown(&a, 2);
@@ -293,7 +293,7 @@ fn every_action_id_is_a_ui_command() {
 #[test]
 fn a_macro_runs_its_commands_and_is_not_logged_itself() {
     let mut a = app();
-    a.script("part A; rect 0 0 30 20; extrude 10").unwrap();
+    a.script("part A; rect from 0 0 to 30 20; extrude height 10").unwrap();
     let before = a.project.recipe().len();
     assert!(a.run("macro mirror-copy"), "{}", a.note);
     let log = a.project.recipe();

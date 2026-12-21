@@ -17,7 +17,7 @@
 // cut of flange.rs keeps the second bend and the rim `gap` from a neighbouring wall).
 //
 // Command (project.rs hands it here):
-//   box "<part>" base <face> [open <face> ...] [sheet <t> <r> <k>] [lid <face>|split|none]
+//   sheet.box part "<part>" base <face> [open <face> ...] [thickness <t> radius <r> k <k>] [lid <face>|split|none]
 //       [gap <mm>] [?|propose]
 // a face is +x -x +y -y +z -z in world axes.
 
@@ -248,9 +248,9 @@ impl Proposal {
     /// first sketch lies on `frame` (numbers written in full, so the size is exact)
     pub fn commands(&self, inp: &Input) -> Vec<String> {
         let [x0, y0, x1, y1] = self.rect;
-        let mut out = vec![format!("rect {x0} {y0} {x1} {y1}"), format!("sheet {} {} {}", inp.t, inp.r, inp.k), format!("flange gap {}", inp.gap)];
+        let mut out = vec![format!("rect from {x0} {y0} to {x1} {y1}"), format!("sheet.plate thickness {} radius {} k {}", inp.t, inp.r, inp.k), format!("sheet.flange gap {}", inp.gap)];
         for w in &self.walls {
-            let mut c = format!("flange {} 90 height {}", w.side, w.height);
+            let mut c = format!("sheet.flange side {} angle 90 height {}", w.side, w.height);
             if w.rim > 0.0 {
                 c += &format!(" rim {} in", w.rim);
             }
@@ -339,7 +339,7 @@ pub fn read(w: &[&str]) -> Result<Words, String> {
             }
             "sheet" => {
                 let v = [num(w.get(i + 1)), num(w.get(i + 2)), num(w.get(i + 3))];
-                let [Some(t), Some(r), Some(k)] = v else { return Err(String::from("box: sheet needs thickness, inside radius and k factor: sheet 4 10 0.33")) };
+                let [Some(t), Some(r), Some(k)] = v else { return Err(String::from("box: sheet needs thickness, inside radius and k factor: sheet.plate thickness 4 radius 10 k 0.33")) };
                 out.sheet = Some([t, r, k]);
                 i += 4;
             }
@@ -367,13 +367,6 @@ pub fn read(w: &[&str]) -> Result<Words, String> {
         return Err(format!("box needs the base face: {HOW}"));
     }
     Ok(out)
-}
-
-/// the command typed without `sheet`: the same with the sheet the Sheet button would take
-/// (the window writes it in, so that the project file has the numbers); None: nothing to add
-pub fn with_sheet(cmd: &str, t: f64, r: f64, k: f64) -> Option<String> {
-    let w: Vec<&str> = cmd.split_whitespace().collect();
-    (w.first() == Some(&"box") && !w.contains(&"sheet")).then(|| format!("{} sheet {t} {r} {k}", cmd.trim()))
 }
 
 /// the block of a row: lowest and highest corner in world coordinates, when its body is a
@@ -554,8 +547,6 @@ mod tests {
         assert!(read(&["Part.1", "base", "up"]).is_err());
         assert!(read(&["Part.1", "base", "-z", "lid", "x"]).is_err());
         assert!(read(&[]).is_err());
-        assert_eq!(with_sheet("box A base -z", 4.0, 10.0, 0.33).unwrap(), "box A base -z sheet 4 10 0.33");
-        assert!(with_sheet("box A base -z sheet 1 1 0.5", 4.0, 10.0, 0.33).is_none());
     }
 
     // the whole way through the project: the folded body has the outer size of the block
@@ -583,10 +574,10 @@ mod tests {
     #[test]
     fn boxwrap_project_sizes() {
         let cases: &[(&[&str], &str, [f64; 3], [f64; 3])] = &[
-            (&["rect 0 0 2000 400", "extrude 250"], "box Part.1 base -z open +z sheet 4 10 0.33", [0.0; 3], [2000.0, 400.0, 250.0]),
-            (&["rect 0 0 2000 400", "extrude 250"], "box Part.1 base -z sheet 4 10 0.33", [0.0; 3], [2000.0, 400.0, 250.0]),
-            (&["rect 0 0 2000 400", "extrude 250"], "box Part.1 base -z lid split sheet 4 10 0.33", [0.0; 3], [2000.0, 400.0, 250.0]),
-            (&["rect 0 0 2000 400", "extrude 250"], "box Part.1 base +x open +z -z sheet 4 10 0.33", [0.0; 3], [2000.0, 400.0, 250.0]),
+            (&["rect from 0 0 to 2000 400", "extrude height 250"], "sheet.box part Part.1 base -z open +z thickness 4 radius 10 k 0.33", [0.0; 3], [2000.0, 400.0, 250.0]),
+            (&["rect from 0 0 to 2000 400", "extrude height 250"], "sheet.box part Part.1 base -z thickness 4 radius 10 k 0.33", [0.0; 3], [2000.0, 400.0, 250.0]),
+            (&["rect from 0 0 to 2000 400", "extrude height 250"], "sheet.box part Part.1 base -z lid split thickness 4 radius 10 k 0.33", [0.0; 3], [2000.0, 400.0, 250.0]),
+            (&["rect from 0 0 to 2000 400", "extrude height 250"], "sheet.box part Part.1 base +x open +z -z thickness 4 radius 10 k 0.33", [0.0; 3], [2000.0, 400.0, 250.0]),
         ];
         for (script, cmd, lo, hi) in cases {
             let (p, said) = built(script, cmd);
@@ -597,13 +588,13 @@ mod tests {
             }
         }
         let mut p = Project::new();
-        p.run("rect 0 0 2000 400").unwrap();
-        p.run("extrude 250").unwrap();
+        p.run("rect from 0 0 to 2000 400").unwrap();
+        p.run("extrude height 250").unwrap();
         let rows = p.nodes.len();
-        assert!(p.run("box Part.1 base -z ? sheet 4 10 0.33").unwrap().contains("nothing changed"));
+        assert!(p.run("sheet.box part Part.1 base -z propose thickness 4 radius 10 k 0.33").unwrap().contains("nothing changed"));
         assert_eq!(p.nodes.len(), rows);
-        assert!(p.run("box Part.1 base -z open -z sheet 4 10 0.33").is_err());
-        assert!(p.run("box Part.1 base -z").is_err());
-        assert!(p.run("box Nothing base -z sheet 4 10 0.33").is_err());
+        assert!(p.run("sheet.box part Part.1 base -z open -z thickness 4 radius 10 k 0.33").is_err());
+        assert!(p.run("sheet.box part Part.1 base -z").is_err());
+        assert!(p.run("sheet.box part Nothing base -z thickness 4 radius 10 k 0.33").is_err());
     }
 }

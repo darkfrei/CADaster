@@ -252,7 +252,8 @@ pub(crate) fn unknown_ui(run: &str, reg: &Registry) -> Option<String> {
 fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
     let tab = field(row, "tab", MAX_TAB)?.ok_or("no tab")?;
     let group = field(row, "group", MAX_GROUP)?.ok_or("no group")?;
-    let run = field(row, "run", MAX_RUN)?.ok_or("no run")?;
+    // a row written for an older version says its commands in the old form
+    let run = crate::pairs::migrate_run(&field(row, "run", MAX_RUN)?.ok_or("no run")?);
     let label = field(row, "label", MAX_LABEL)?.ok_or("no label")?;
     let icon = field(row, "icon", 20)?;
     let tip = field(row, "tip", MAX_TIP)?;

@@ -65,7 +65,7 @@ impl App {
     pub(crate) fn box_command(&self) -> Option<String> {
         let b = self.boxing.as_ref()?;
         let (node, base) = (b.node?, b.base?);
-        let mut cmd = format!("box {} base {}", self.project.name_of(node), FACES[base]);
+        let mut cmd = format!("sheet.box part {} base {}", self.project.name_of(node), FACES[base]);
         let open: Vec<&str> = (0..6).filter(|&f| b.open[f]).map(|f| FACES[f]).collect();
         if !open.is_empty() {
             cmd += &format!(" open {}", open.join(" "));
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn boxwrap_window_flow_gives_one_command() {
         let mut a = App::new(Settings::defaults());
-        a.script("size 1000 700; rect 0 0 2000 400; extrude 250").unwrap();
+        a.script("size 1000 700; rect from 0 0 to 2000 400; extrude height 250").unwrap();
         let rows = a.project.recipe().len();
         // the button of the ribbon starts the flow; a click on the block takes its base face
         a.key('\u{e011}');
@@ -381,11 +381,11 @@ mod tests {
             b.open[4] = true;
         }
         let _ = a.frame();
-        assert_eq!(a.box_command().unwrap(), "box \"Part.1\" base -z open +z");
+        assert_eq!(a.box_command().unwrap(), "sheet.box part \"Part.1\" base -z open +z");
         a.key('\n');
         assert!(a.boxing.is_none(), "{}", a.note);
         assert_eq!(a.project.recipe().len(), rows + 1);
-        assert!(a.project.recipe().last().unwrap().starts_with("box \"Part.1\" base -z open +z sheet "));
+        assert!(a.project.recipe().last().unwrap().starts_with("sheet.box part \"Part.1\" base -z open +z thickness "));
         // Esc leaves the log alone
         a.box_start();
         a.key('\x1b');

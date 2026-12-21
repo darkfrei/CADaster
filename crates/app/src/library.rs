@@ -389,8 +389,16 @@ impl Library {
     /// "bolt M20 60", "nut M20", "washer M20" written out with every size from the
     /// library, as the project keeps it; None: not such a short command
     pub fn standard(&self, cmd: &str) -> Option<Result<String, String>> {
-        let w: Vec<&str> = cmd.split_whitespace().collect();
-        let kind = *w.first().filter(|k| matches!(**k, "bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud"))?;
+        // the pair form `bolt size M8 length 30` is read as `bolt M8 30` first
+        let first = cmd.split_whitespace().next().filter(|k| crate::pairs::is_standard(k))?;
+        let ctx = crate::pairs::Ctx { height: 40.0, part: None };
+        let read = match crate::pairs::normalize(cmd, &ctx) {
+            Ok(Some(n)) => n.pos,
+            Ok(None) => cmd.to_string(),
+            Err(e) => return Some(Err(e)),
+        };
+        let w: Vec<&str> = read.split_whitespace().collect();
+        let kind = *w.first().filter(|k| **k == first)?;
         let size = w.get(1)?.strip_prefix(['M', 'm'])?;
         let Some(d) = size.replace(',', ".").parse::<f64>().ok() else { return Some(Err(format!("not a thread size: {}", w[1]))) };
         if self.fasteners_off.iter().any(|x| (x - d).abs() < 1e-9) {
@@ -411,7 +419,7 @@ impl Library {
         let len = || w.get(2).and_then(|l| l.replace(',', ".").parse::<f64>().ok()).filter(|l| *l > 0.0).ok_or(format!("{kind} needs a length: {kind} M{d} 30"));
         // the numbers of a part this size may lack
         let need = |keys: &[&str], what: &str| -> Result<Vec<f64>, String> { keys.iter().map(|k| f.all.get(*k).copied().filter(|x| *x > 0.0).ok_or(format!("the library has no {what} M{d} ({k} is missing in library/fasteners-metric.lua)"))).collect() };
-        Some(match kind {
+        let made: Result<String, String> = match kind {
             "bolt" => len().map(|len| format!("bolt {d} {pitch} {len} {} {} {}{}", f.across, f.head, f.hole, rest(3, format!("Bolt M{d}x{len}")))),
             "nut" => Ok(format!("nut {d} {pitch} {} {}{}", f.across, f.nut, rest(2, format!("Nut M{d}")))),
             "washer" if w.get(2) == Some(&"thick") => need(&["thick_washer_outside", "thick_washer_thickness"], "thick washer").map(|v| format!("washer {} {} {}{}", f.washer[0], v[0], v[1], rest(3, format!("Thick washer M{d}")))),
@@ -420,7 +428,9 @@ impl Library {
             "capscrew" => len().and_then(|len| need(&["cap_head", "cap_head_height", "cap_socket", "cap_socket_depth", "counterbore", "counterbore_depth"], "cap screw").map(|v| format!("capscrew {d} {pitch} {len} {} {} {} {} {} {} {}{}", v[0], v[1], v[2], v[3], f.hole, v[4], v[5], rest(3, format!("Cap screw M{d}x{len}"))))),
             _ if w.get(3) == Some(&"pt") => len().and_then(|len| need(&["stud_pt_flange", "stud_pt_flange_height"], "weld stud of type PT").map(|v| format!("stud {d} {pitch} {len} {} {} {}{}", v[0], v[1], v[1], rest(4, format!("Weld stud PT M{d}x{len}"))))),
             _ => len().and_then(|len| need(&["stud_collar", "stud_collar_height", "stud_thread_from"], "weld stud of type PD").map(|v| format!("stud {d} {pitch} {len} {} {} {}{}", v[0], v[1], v[2], rest(3, format!("Weld stud M{d}x{len}"))))),
-        })
+        };
+        // the project keeps the command in the pair form, every number written out
+        Some(made.map(|full| crate::pairs::spell_standard(&full)))
     }
 
     pub(crate) fn read(text: &str) -> Library {

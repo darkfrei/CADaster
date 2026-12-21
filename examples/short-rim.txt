@@ -4,8 +4,8 @@
 # its side: 100 mm from the left corner, 200 mm from the right one.
 up y
 lay xz
-rect 0 -200 800 200
-sheet 4 10 0.33
-flange 0 90 height 250 rim 50 inset 50 100
-flange 2 90 height 150 ends 100 200 rim 30
-flange 3 60 height 250 rim 50
+rect from 0 -200 to 800 200
+sheet.plate thickness 4 radius 10 k 0.33
+sheet.flange side 0 angle 90 height 250 rim 50 inset 50 100
+sheet.flange side 2 angle 90 height 150 ends 100 200 rim 30
+sheet.flange side 3 angle 60 height 250 rim 50

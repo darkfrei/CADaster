@@ -1,7 +1,7 @@
 // CADaster, step 2: a sketch on the XY plane drawn with the mouse, sizes, extrude, STEP.
 // this file is only the window: it hands the mouse and the keys to app.rs and paints the
 // canvas it gets back, with the video card (gpu.rs) or, when there is none, the processor.
-//   cadaster --run "rect 0 0 60 40; circle 30 20 8; extrude 10; step out.step; shot out.ppm"
+//   cadaster --run "rect from 0 0 to 60 40; circle at 30 20 radius 8; extrude height 10; step out.step; shot out.ppm"
 //   cadaster --open examples/m20-bolt-set.txt   (runs the commands of the file, then shows the window)
 #![windows_subsystem = "windows"]
 
@@ -18,6 +18,7 @@ mod luaml;
 mod mcp;
 mod model;
 mod paint;
+mod pairs;
 mod places;
 mod project;
 mod ribbon;
@@ -120,7 +121,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.34").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.35").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();

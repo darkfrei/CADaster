@@ -239,7 +239,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.34 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.35 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -704,8 +704,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         c.letters(x as isize + 10, y as isize + 61, "Length mm", dim);
         c.letters(x as isize + 130, y as isize + 61, &short(len), words);
         let angle = format!("Print thread {} deg", short(self.doc().thread_angle));
+        let size = format!("M{} v", short(f.d));
         for (bx, by, bw, bh, what) in self.fast_boxes() {
             let label = match what {
+                "size" => &size,
                 "sminus" | "lminus" => "-",
                 "splus" | "lplus" => "+",
                 "bolt" => "Bolt",

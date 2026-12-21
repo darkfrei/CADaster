@@ -291,6 +291,20 @@ impl App {
         out
     }
 
+    /// a row of a table list was chosen: the WHOLE row, every column with its name; the list
+    /// decides which field takes which column
+    pub(crate) fn popup_row(&mut self, kind: &'static str, page: &str, row: Vec<(String, String)>) {
+        let said: Vec<String> = row.iter().filter(|r| !r.1.is_empty()).map(|r| format!("{}={}", r.0.replace(' ', "_"), r.1)).collect();
+        self.record(&format!("  list {kind} ({page}): {}", said.join(" ")));
+        match kind {
+            "flange_preset" => self.flange_pick_preset(&row),
+            "thickness" => self.sheet_pick_row(&row),
+            "fastener" => self.fast_pick_row(&row),
+            // a list nobody listens to: the row is only said
+            _ => self.note = format!("{kind}: {}", said.join(" ")),
+        }
+    }
+
     // what was chosen from a list
     pub(crate) fn popup_do(&mut self, kind: &'static str, item: &str) {
         self.record(&format!("  list {kind}: {item}"));
@@ -388,7 +402,7 @@ impl App {
             let have = self.project.nodes.iter().position(|n| matches!(&n.kind, Kind::Plane(f) if f == frame));
             let ok = match have {
                 Some(i) => self.run(&format!("pick {}", self.project.name_of(i))),
-                None => self.run("pick root") && self.run(&format!("plane 0 0 0 {numbers} Plane {name}")),
+                None => self.run("pick root") && self.run(&format!("plane origin 0 0 0 x_axis {} y_axis {} normal {} name Plane {name}", numbers.split(' ').take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(3).take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(6).take(3).collect::<Vec<_>>().join(" "))),
             };
             if ok && self.run("newsketch") {
                 self.forget();
@@ -532,10 +546,10 @@ impl App {
             // "3 60 250 50": side 3, raised by 60 degrees, 250 high, a rim of 50; "3 off"
             let w: Vec<&str> = name.split_whitespace().collect();
             let cmd = match w.len() {
-                2 if w[1] == "off" => format!("flange {} off", w[0]),
-                3 => format!("flange {} {} height {}", w[0], w[1], w[2]),
-                4 => format!("flange {} {} height {} rim {}", w[0], w[1], w[2], w[3]),
-                _ => format!("flange {name}"),
+                2 if w[1] == "off" => format!("sheet.flange sides {} off", w[0]),
+                3 => format!("sheet.flange sides {} angle {} height {}", w[0], w[1], w[2]),
+                4 => format!("sheet.flange sides {} angle {} height {} rim {}", w[0], w[1], w[2], w[3]),
+                _ => format!("sheet.flange {name}"),
             };
             self.run(&cmd);
             return;
@@ -582,6 +596,12 @@ impl App {
         // which details of negative bodies are cut: a switch of the program, not a step of
         // the project (it is not written into the project file)
         let w: Vec<&str> = cmd.split_whitespace().collect();
+        if matches!(w.first(), Some(&"flange" | &"sheet.flange")) {
+            // a side without a flange starts with what the L tab last accepted, else the settings
+            let pick = |last: &str, plain: &str| self.set.s(last).trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0).unwrap_or_else(|| self.set.n(plain));
+            let d = [pick("sheet.flange_l_angle", "sheet.flange_angle_deg"), pick("sheet.flange_l_size", "sheet.flange_height_mm")];
+            self.project.doc_mut().flange_default = d;
+        }
         if w.first() == Some(&"detail") {
             let on = |s: Option<&&str>| match s.copied() {
                 Some("on") => Ok(true),
@@ -612,6 +632,10 @@ impl App {
                 }
             };
         }
+        // values only the window knows are written into the command: the size and the length of
+        // a standard part (settings), thickness, radius and k of a sheet (settings and sheet table)
+        let (cmd_filled, window_defaults) = self.window_defaults(cmd);
+        let cmd = cmd_filled.as_str();
         // standard parts by size: the sizes of the library are written into the command
         let full = match self.lib.standard(cmd) {
             Some(Ok(full)) => full,
@@ -621,12 +645,12 @@ impl App {
             }
             None => cmd.to_string(),
         };
-        // box without sheet: the sheet of the Sheet button is written into the command
-        let s = self.sheet_of(self.set.n("sheet.default_thickness_mm"), false);
-        let full = crate::addons::sheet::boxwrap::with_sheet(&full, s.t, s.r, s.k).unwrap_or(full);
         match self.project.run(&full) {
             Ok(m) => {
-                self.note = m;
+                self.note = match window_defaults.is_empty() {
+                    true => m,
+                    false => format!("{m} (by default: {})", window_defaults.join(", ")),
+                };
                 // a hole of a fastener that could not be cut is said at once
                 if let Some(t) = self.project.trouble().first() {
                     self.note = format!("{}   ! {t}", self.note);
@@ -643,6 +667,38 @@ impl App {
                 false
             }
         }
+    }
+
+    /// the command with the values the window knows written in where the command lacks them
+    pub(crate) fn window_defaults(&self, cmd: &str) -> (String, Vec<String>) {
+        use crate::pairs::{has_word, tokens, with_defaults};
+        let t = tokens(cmd);
+        let word = t.first().map(String::as_str).unwrap_or("");
+        let given = |n: &str| crate::pairs::word_value(cmd, n);
+        if crate::pairs::is_standard(word) && !has_word(cmd, "diameter") && !has_word(cmd, "inside") {
+            let mut extra = vec![];
+            if !has_word(cmd, "size") {
+                extra.push(("size", format!("M{}", self.set.s("standard.size_mm").trim())));
+            }
+            if matches!(word, "bolt" | "countersunk" | "capscrew" | "stud") && !has_word(cmd, "length") {
+                extra.push(("length", self.set.s("standard.bolt_length_mm").trim().to_string()));
+            }
+            return with_defaults(cmd, &extra);
+        }
+        if matches!(word, "sheet.plate" | "sheet.profile" | "sheet.tray" | "sheet.box") {
+            let all = ["thickness", "radius", "k"].iter().all(|n| has_word(cmd, n));
+            if !all {
+                let t = given("thickness").and_then(|v| v.replace(',', ".").parse::<f64>().ok()).unwrap_or(self.set.n("sheet.default_thickness_mm"));
+                let s = self.sheet_of(t, false);
+                let r = given("radius").and_then(|v| v.replace(',', ".").parse::<f64>().ok());
+                let k = match r {
+                    Some(r) if !has_word(cmd, "k") => library::k_of(r, t),
+                    _ => s.k,
+                };
+                return with_defaults(cmd, &[("thickness", format!("{t}")), ("radius", format!("{}", s.r)), ("k", format!("{k}"))]);
+            }
+        }
+        (cmd.to_string(), vec![])
     }
 
     /// the grid step in mm that is wide enough on the screen
@@ -907,8 +963,8 @@ impl App {
         let Kind::Part(d) = &self.project.nodes[owner].kind else { return };
         let (open, radius, inside) = (d.sketches().1 + 1, d.round_of(sketch, circle).map_or(0.0, |r| r.0), d.round_of(sketch, circle).is_some_and(|r| r.1));
         let what = match (on, self.lib.thread_for(radius * 2.0, inside)) {
-            (false, _) => format!("thread {circle} off"),
-            (true, Some((dia, pitch))) => format!("thread {circle} {dia} {pitch}"),
+            (false, _) => format!("thread circle {circle} off"),
+            (true, Some((dia, pitch))) => format!("thread circle {circle} diameter {dia} pitch {pitch}"),
             (true, None) => {
                 self.note = format!("! no metric thread of the library fits a diameter of {} mm: add a row to library/thread-metric.lua", short(radius * 2.0));
                 return;
@@ -975,7 +1031,7 @@ impl App {
         n = n.map(|x| x / l);
         let u = [a[1] * n[2] - a[2] * n[1], a[2] * n[0] - a[0] * n[2], a[0] * n[1] - a[1] * n[0]];
         let nums: Vec<String> = [o, u, a, n].iter().flatten().map(|v| format!("{v}")).collect();
-        if self.run(&format!("plane {} Axis plane", nums.join(" "))) && self.run("part") {
+        if self.run(&format!("plane {} name Axis plane", crate::pairs::frame_text(&nums))) && self.run("part") {
             self.forget();
             self.section = true;
             self.mode = Mode::Sketch;
@@ -1042,9 +1098,9 @@ impl App {
         if k < 3 {
             let mut d = [0.0; 3];
             d[k] = by;
-            self.run(&format!("place {} {} {} {}", d[0], d[1], d[2], rows.join(" ")));
+            self.run(&format!("place dx {} dy {} dz {} row {}", d[0], d[1], d[2], rows.join(" ")));
         } else {
-            self.run(&format!("turn {} {by} {} {} {} {}", ["x", "y", "z"][k - 3], mid[0], mid[1], mid[2], rows.join(" ")));
+            self.run(&format!("turn row {} axis {} angle {by} center {} {} {}", rows.join(" "), ["x", "y", "z"][k - 3], mid[0], mid[1], mid[2]));
         }
     }
 
@@ -1339,8 +1395,8 @@ impl App {
             self.carry = None;
             if let Some(d) = by {
                 match sel {
-                    Sel::Line(i) => self.run(&format!("moveline {i} {} {}", d[0], d[1])),
-                    Sel::Circle(i) => self.run(&format!("movecircle {i} {} {}", d[0], d[1])),
+                    Sel::Line(i) => self.run(&format!("moveline line {i} by {} {}", d[0], d[1])),
+                    Sel::Circle(i) => self.run(&format!("movecircle circle {i} by {} {}", d[0], d[1])),
                     Sel::None => false,
                 };
             }
@@ -1838,18 +1894,18 @@ impl App {
                 let angle = if p.angle == 0.0 { String::new() } else { format!(" angle {}", p.angle) };
                 self.run(&match p.how {
                     // the first body keeps the side in its height; on a face the word says it
-                    How::Pull if self.doc().first() && p.screw[0] != 0.0 => format!("extrude {} twist {}", p.h, p.screw[0]),
+                    How::Pull if self.doc().first() && p.screw[0] != 0.0 => format!("extrude height {} twist {}", p.h, p.screw[0]),
                     // direct modeling: a sketch on its own gives new parts and stays
-                    How::Pull if self.pull_free => format!("make {}{angle}{}", p.h, self.pull_rows.iter().map(|n| format!(" {n}")).collect::<String>()),
-                    How::Pull if self.doc().first() => format!("extrude {}{angle}", p.h),
-                    How::Turn if p.screw[1] != 0.0 => format!("helix {} {}", p.screw[0], p.screw[1]),
-                    How::Pull => format!("extrude {} {}{angle}", p.h.abs(), p.op.word()),
+                    How::Pull if self.pull_free => format!("make height {}{angle}{}", p.h, if self.pull_rows.is_empty() { String::new() } else { format!(" sketches{}", self.pull_rows.iter().map(|n| format!(" {n}")).collect::<String>()) }),
+                    How::Pull if self.doc().first() => format!("extrude height {}{angle}", p.h),
+                    How::Turn if p.screw[1] != 0.0 => format!("helix pitch {} turns {}", p.screw[0], p.screw[1]),
+                    How::Pull => format!("extrude height {} {}{angle}", p.h.abs(), p.op.word()),
                     How::Turn => String::from("revolve"),
-                    How::Chamfer => format!("chamfer {}", p.angle),
+                    How::Chamfer => format!("chamfer angle {}", p.angle),
                     How::Sheet => {
                         let s = p.sheet.unwrap_or(self.sheet_of(self.set.n("sheet.default_thickness_mm"), false));
                         let length = if self.doc().has_profile() { format!(" length {}", p.h) } else { String::new() };
-                        format!("sheet {} {} {}{length}{}", s.t, s.r, s.k, if s.flip { " flip" } else { "" })
+                        format!("{} thickness {} radius {} k {}{length}{}", if self.doc().has_profile() { "sheet.profile" } else { "sheet.plate" }, s.t, s.r, s.k, if s.flip { " flip" } else { "" })
                     }
                 });
                 // the parts that were made are selected, the last of them is the chosen one
@@ -1873,6 +1929,37 @@ impl App {
         }
     }
 
+    /// a row of the table of sizes was chosen: the panel takes that size (the size buttons do the same)
+    pub(crate) fn fast_pick_row(&mut self, row: &[(String, String)]) {
+        let Some(d) = row.iter().find(|r| r.0 == "size").and_then(|r| r.1.trim_start_matches('M').parse::<f64>().ok()) else { return };
+        if let (Some((_, len)), Some(i)) = (self.fast, self.lib.fasteners.iter().position(|f| (f.d - d).abs() < 1e-9)) {
+            self.fast = Some((i, len));
+        }
+    }
+
+    /// a row of the table of thicknesses was chosen: ONE row gives the whole set of the sheet
+    /// (thickness, inside radius, K), as the lists of the library had them
+    pub(crate) fn sheet_pick_row(&mut self, row: &[(String, String)]) {
+        let num = |c: &str| row.iter().find(|r| r.0 == c).and_then(|r| r.1.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+        let (Some(p), Some(t), Some(r), Some(k)) = (self.pull, num("t"), num("r"), num("K")) else { return };
+        let flip = p.sheet.is_some_and(|s| s.flip);
+        self.pull_try(Pull { sheet: Some(Sheet { t, r, k, flip }), ..p });
+    }
+
+    /// the table of the thicknesses of the material of the sheet panel: t, r, K of every row
+    pub(crate) fn sheet_table(&self) -> crate::dropdown::Table {
+        let rows = self
+            .lib
+            .thicknesses(&self.sheet_material)
+            .into_iter()
+            .map(|t| {
+                let s = self.sheet_of(t, false);
+                vec![short(s.t), short(s.r), short((s.k * 10000.0).round() / 10000.0)]
+            })
+            .collect();
+        crate::dropdown::Table { columns: ["t", "r", "K"].iter().map(|c| c.to_string()).collect(), rows }
+    }
+
     /// the buttons of the panel of standard parts: x, y, width, height, what it is
     pub(crate) fn fast_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         if self.fast.is_none() {
@@ -1881,6 +1968,7 @@ impl App {
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
         vec![
             (x + 96.0, y + 30.0, 26.0, 22.0, "sminus"),
+            (x + 124.0, y + 30.0, 88.0, 22.0, "size"),
             (x + 214.0, y + 30.0, 26.0, 22.0, "splus"),
             (x + 96.0, y + 58.0, 26.0, 22.0, "lminus"),
             (x + 214.0, y + 58.0, 26.0, 22.0, "lplus"),
@@ -1925,24 +2013,38 @@ impl App {
         let last = self.lib.fasteners.len() - 1;
         let size = self.lib.fasteners[row].d;
         match b.4 {
+            "size" => {
+                // the sizes as a table: size, pitch, hole, across flats ...
+                let rows: Vec<Vec<String>> = self
+                    .lib
+                    .fasteners
+                    .iter()
+                    .map(|f| {
+                        let pitch = self.lib.threads.iter().find(|t| (t.0 - f.d).abs() < 1e-9).map(|t| short(t.1)).unwrap_or_default();
+                        vec![format!("M{}", short(f.d)), pitch, short(f.hole), short(f.across), short(f.head), short(f.nut)]
+                    })
+                    .collect();
+                let columns = ["size", "pitch", "hole", "across", "head", "nut"].iter().map(|c| c.to_string()).collect();
+                self.popup_open_tables("fastener", vec![(String::from("Metric"), crate::dropdown::Table { columns, rows })], 0);
+            }
             "sminus" => self.fast = Some((row.saturating_sub(1), len)),
             "splus" => self.fast = Some(((row + 1).min(last), len)),
             "lminus" => self.fast = Some((row, (len - 5.0).max(5.0))),
             "lplus" => self.fast = Some((row, len + 5.0)),
             "bolt" => {
-                self.run(&format!("bolt M{size} {len}"));
+                self.run(&format!("bolt size M{size} length {len}"));
             }
             "nut" => {
-                self.run(&format!("nut M{size}"));
+                self.run(&format!("nut size M{size}"));
             }
             "washer" => {
-                self.run(&format!("washer M{size}"));
+                self.run(&format!("washer size M{size}"));
             }
             "thick" => {
-                self.run(&format!("washer M{size} thick"));
+                self.run(&format!("washer size M{size} thick"));
             }
             "countersunk" | "capscrew" | "stud" => {
-                self.run(&format!("{} M{size} {len}", b.4));
+                self.run(&format!("{} size M{size} length {len}", b.4));
             }
             // the printed thread of the active standard part: 60 or 90 degrees
             "angle" => {
@@ -1971,8 +2073,8 @@ impl App {
                     true
                 }
                 "thickness" => {
-                    let items: Vec<String> = self.lib.thicknesses(&self.sheet_material).iter().map(|t| format!("{} mm", short(*t))).collect();
-                    self.popup_open("thickness", items);
+                    let table = self.sheet_table();
+                    self.popup_open_tables("thickness", vec![(String::from("Sheet"), table)], 0);
                     true
                 }
                 "tminus" | "tplus" | "side" => {
@@ -2088,7 +2190,7 @@ impl App {
         let g = self.sketch_frame();
         let d = [0, 1, 2].map(|i| mid[i] - g.o[i]);
         let at = |a: [f64; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
-        if self.mode == Mode::Sketch && self.run(&format!("circle {} {} {}", at(g.u), at(g.v), dia / 2.0)) {
+        if self.mode == Mode::Sketch && self.run(&format!("circle at {} {} radius {}", at(g.u), at(g.v), dia / 2.0)) {
             self.pull_open(How::Chamfer);
             if self.pull.is_none() {
                 self.note = format!("{}; select the circle and type another diameter, then Extrude, Chamfer", self.note);
@@ -2118,8 +2220,8 @@ impl App {
             _ => None,
         };
         let place = match made {
-            Some((k, word)) => format!("on {k} {word}"),
-            None => [own(f.o), project::apply(&inv, f.u), project::apply(&inv, f.v), project::apply(&inv, f.n)].iter().flatten().map(|v| format!("{v}")).collect::<Vec<String>>().join(" "),
+            Some((k, word)) => format!("on {k} face {word}"),
+            None => crate::pairs::frame_text(&[own(f.o), project::apply(&inv, f.u), project::apply(&inv, f.v), project::apply(&inv, f.n)].iter().flatten().map(|v| format!("{v}")).collect::<Vec<String>>()),
         };
         if self.run(&format!("pick {}", self.project.name_of(node))) && self.run(&format!("sketch {} {place}", op.word())) {
             self.mode = Mode::Sketch;
@@ -2331,7 +2433,7 @@ impl App {
                 self.pending = vec![p];
                 self.note = String::from("type the angle in degrees and press Enter");
             } else if let Some(d) = self.helper_direction(0.0) {
-                self.run(&format!("aux {} {} {} {}", p[0], p[1], d[0], d[1]));
+                self.run(&format!("aux at {} {} dir {} {}", p[0], p[1], d[0], d[1]));
             }
             return;
         }
@@ -2348,10 +2450,10 @@ impl App {
             (Tool::Hex, 2) => {
                 let n = self.set.n("sketch.polygon_sides").max(3.0);
                 let flats = 2.0 * dist(q[0], q[1]) * (std::f64::consts::PI / n).cos();
-                format!("ngon {} {} {n} {flats} {}", q[0][0], q[0][1], (q[1][1] - q[0][1]).atan2(q[1][0] - q[0][0]).to_degrees())
+                format!("ngon at {} {} sides {n} across {flats} turn {}", q[0][0], q[0][1], (q[1][1] - q[0][1]).atan2(q[1][0] - q[0][0]).to_degrees())
             }
-            (Tool::Rect, 2) => format!("rect {} {} {} {}", q[0][0], q[0][1], q[1][0], q[1][1]),
-            (Tool::Circle, 2) => format!("circle {} {} {}", q[0][0], q[0][1], (dist(q[0], q[1]) / round).round() * round),
+            (Tool::Rect, 2) => format!("rect from {} {} to {} {}", q[0][0], q[0][1], q[1][0], q[1][1]),
+            (Tool::Circle, 2) => format!("circle at {} {} radius {}", q[0][0], q[0][1], (dist(q[0], q[1]) / round).round() * round),
             _ => return,
         };
         self.pending.clear();
@@ -2394,25 +2496,25 @@ impl App {
         if let (Tool::Hex, Some(p)) = (self.tool, self.pending.first().copied()) {
             let n = self.set.n("sketch.polygon_sides").max(3.0);
             self.pending.clear();
-            self.run(&format!("ngon {} {} {n} {v} {}", p[0], p[1], 180.0 / n));
+            self.run(&format!("ngon at {} {} sides {n} across {v} turn {}", p[0], p[1], 180.0 / n));
             return;
         }
         if let (Tool::Angle, Some(p)) = (self.tool, self.pending.first().copied()) {
             if let Some(d) = v.parse::<f64>().ok().and_then(|a| self.helper_direction(a)) {
-                self.run(&format!("aux {} {} {} {}", p[0], p[1], d[0], d[1]));
+                self.run(&format!("aux at {} {} dir {} {}", p[0], p[1], d[0], d[1]));
             }
             self.pending.clear();
             return;
         }
         match self.sel {
-            Sel::Line(i) => self.run(&format!("len {i} {v}")),
-            Sel::Circle(i) => self.run(&format!("dia {i} {v}")),
+            Sel::Line(i) => self.run(&format!("len line {i} length {v}")),
+            Sel::Circle(i) => self.run(&format!("dia circle {i} diameter {v}")),
             Sel::None => self.extrude(&v),
         };
     }
 
     fn extrude(&mut self, height: &str) -> bool {
-        let ok = self.run(&format!("extrude {height}"));
+        let ok = self.run(&format!("extrude height {height}"));
         if ok {
             self.mode = Mode::Model;
             self.tool = Tool::Select;
@@ -2437,7 +2539,7 @@ impl App {
             return false;
         };
         let n: Vec<String> = [f.o, f.u, f.v, f.n].iter().flatten().map(|v| format!("{v}")).collect();
-        self.run(&format!("plane {}", n.join(" ")))
+        self.run(&format!("plane {}", crate::pairs::frame_text(&n)))
     }
 
     // a new plane on the selected flat face and a new part sketched on it
@@ -2706,7 +2808,7 @@ impl App {
             '`' => {
                 match self.picked.or(Some(self.project.part)).filter(|n| *n < self.project.nodes.len()) {
                     Some(n) => {
-                        self.run(&format!("flat {}", self.project.name_of(n)));
+                        self.run(&format!("sheet.flat row {}", self.project.name_of(n)));
                     }
                     None => self.note = String::from("! select a bent sheet or a tray first"),
                 }

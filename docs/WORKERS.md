@@ -108,3 +108,10 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   app tests 3-10 min, kernel suite 8-15 min.
 - NEVER stop processes by pattern (pkill -f cargo ...): other workers run cargo too. Stop
   only what you started, by its process id.
+
+## Commands as name value pairs (0.0.34)
+- pairs.rs reads a command: the first word is the operation, the rest are `name value` / `name=value`, every name optional (defaults), the old bare-number form is refused with its new form. It returns `canon` (what the log keeps, every value written), `pos` (the positional text the arms of doc.rs / project.rs still read) and `defaults`. A new command = one `Form` and one function in pairs.rs, plus its arm.
+- A word with a dot goes to the add-on: addons/mod.rs `normalize` -> addons/<name>/ops.rs (sheet.plate, sheet.profile, sheet.tray, sheet.box, sheet.flat, sheet.clashes; `sheet.flange` hands its words unchanged to the `flange` arm: `pos = "flange <words>"`).
+- Values only the window knows (sheet table, size of a bolt) are written in by `App::window_defaults` before the command reaches the project.
+- Internal callers (bolt bodies, flat blanks) use the same pair text through `Doc::run`.
+- Not converted yet: pick, rename, delete, hide, show, move, copy, instance, cut, fuse, common, combine, mirror, lay, up, fix, join, material, color, standard, threadform, edit, eye, clear, detail, step, stl, flange.

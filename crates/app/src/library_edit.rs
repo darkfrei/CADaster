@@ -563,8 +563,8 @@ mod tests {
         let i = rows(Kind::Fasteners, &builtin(Kind::Fasteners)).unwrap().iter().position(|r| r.row.num("size") == Some(8.0)).unwrap();
         let f = set_off(Kind::Fasteners, &builtin(Kind::Fasteners), i, true).unwrap();
         let lib = crate::library::Library::from_texts(&builtin(Kind::Sheet), &builtin(Kind::Threads), &builtin(Kind::Materials), &f);
-        let answer = lib.standard("bolt M8 30").unwrap();
+        let answer = lib.standard("bolt size M8 length 30").unwrap();
         assert!(answer.unwrap_err().contains("switched off"));
-        assert!(lib.standard("bolt M10 30").unwrap().is_ok());
+        assert!(lib.standard("bolt size M10 length 30").unwrap().is_ok());
     }
 }

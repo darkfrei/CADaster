@@ -35,14 +35,14 @@ Save these lines as `first.txt` beside the program and start `cadaster.exe --ope
 
 ```
 part Plate
-rect 0 0 60 40
-extrude 10
-sketch cut on 1 top
-circle 10 10 3
-extrude 4 cut
+rect from 0 0 to 60 40
+extrude height 10
+sketch cut on 1 face top
+circle at 10 10 radius 3
+extrude height 4 cut
 material "Steel S235"
-bolt M8 30
-place 30 20 -20 "Bolt M8x30.1"
+bolt size M8 length 30
+place dx 30 dy 20 dz -20 row "Bolt M8x30.1"
 ```
 
 This makes a plate 60 x 40 x 10 mm, a blind hole of 6 mm diameter and 4 mm depth on its top, and an M8 bolt standing through the middle of the plate. The bolt cuts its own through hole into the plate. Move the bolt and the hole moves with it. Then choose File > Save STEP, or run `stepall first.step`.
@@ -52,7 +52,7 @@ The same by mouse: Sketch tab > Rectangle, two clicks; Extrude (E), drag the arr
 To check what a command answers without a window:
 
 ```
-cadaster.exe --run "part A; rect 0 0 10 10; extrude 5; list"
+cadaster.exe --run "part A; rect from 0 0 to 10 10; extrude height 5; list"
 ```
 
 ## Repository
@@ -96,7 +96,7 @@ What is not there yet (taken from the notes in `READ-ME.txt`):
 - Booleans refuse: two cylinders that cross, a cone cut at a slant, threads, bodies that only touch.
 - Sheet metal: one inside radius for all bends of a sheet; flanges only on straight sides of a flat plate, no holes in the plate before bending; the rim always comes back level with the plate; no corner reliefs in trays; different bends per side of a tray; the flat pattern of a bent profile loses bolt holes; no sketch on a flange.
 - Threads are a tag on a smooth cylinder in the model and in STEP; real threads are only in the STL of standard parts. No real threads cut into holes.
-- A cut right through the material by `extrude ... cut` is refused for now.
+- A cut right through the material by `extrude height ... cut` is refused for now.
 - A sketch by point and direction or through three points; one sketch cutting several selected parts; file dialogs of Windows.
 - The numbers in the material, sheet and thread tables are typical values typed in by hand: check them before you rely on them. The fastener table was compared with supplier catalogues, not with the standards themselves.
 - The MCP server was tested with a test client, not yet with a real assistant.

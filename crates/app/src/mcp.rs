@@ -372,7 +372,7 @@ impl Reply {
 }
 
 pub const TOOLS: &str = r#"[
-{"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part Plate\nrect 0 0 60 40\nextrude 10"}},"required":["commands"]}},
+{"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part Plate\nrect from 0 0 to 60 40\nextrude height 10"}},"required":["commands"]}},
 {"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, direct, standard, marks, thread, files): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their sketches; which part is active and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm). Without a name: all parts.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part; leave out for all parts"}}}},
@@ -387,39 +387,39 @@ pub const HELP: &str = "\
 A project is a tree of rows: assemblies, parts, planes. Every row has a NAME that is used once; in commands a name with spaces goes in double quotes.
 One part is ACTIVE: sketch and body commands go to it. A part is made of sketches in order: the first makes the body, later ones lie on a flat face and add to or cut from it.
 One sketch of the active part is OPEN: drawing commands go into it. Units: mm, degrees. Sketch coordinates are x y in the plane of the sketch.
-Typical: part Plate / rect 0 0 60 40 / circle 30 20 5 / extrude 10 / sketch cut on 1 top / circle 10 10 3 / extrude 4 cut
-Check with cad_state and cad_measure. A command that fails changes nothing and says why.
+Typical: part Plate / rect from 0 0 to 60 40 / circle at 30 20 radius 5 / extrude height 10 / sketch cut on 1 face top / circle at 10 10 radius 3 / extrude height 4 cut
+HOW A COMMAND IS WRITTEN: the first word is the operation, everything after it is NAME VALUE pairs in any order (name=value also works): extrude height 250 angle 5 is extrude angle 5 height 250. EVERY name is optional: what is left out takes the standard value for that case, and the answer says which (by default: ...). Only the points of a drawing have no default. Bare numbers (rect 0 0 10 10) are refused and the refusal shows the new form. Commands of an add-on carry its name: sheet.plate, sheet.box; a bare sheet lists them. Check with cad_state and cad_measure. A command that fails changes nothing and says why.
 Topics for cad_help: sketch, extrude, tree, place, sheet, direct, standard, marks, thread, files.
 
 # sketch
-rect x1 y1 x2 y2                      a rectangle (closed outline) by two opposite corners
-poly x1 y1 x2 y2 x3 y3 ...            a closed outline through these points
-ngon cx cy sides across_flats turn    a regular polygon: ngon 0 0 6 30 30 is a hexagon 30 across flats
-circle cx cy radius                   a circle (radius, not diameter)
-chain x1 y1 x2 y2 ...                 an OPEN chain of lines: the profile of a bent sheet
+rect from <x> <y> to <x> <y>           a rectangle (closed outline) by two opposite corners; or rect x <x> y <y> width <w> height <h>
+poly points <x> <y> <x> <y> ...        a closed outline through these points
+ngon [at <x> <y>] [sides <n>] across <mm> [turn <deg>]   a regular polygon: ngon at 0 0 sides 6 across 30 turn 30 is a hexagon 30 across flats (at 0 0, sides 6, turn 0 when left out)
+circle [at <x> <y>] radius <mm>      a circle (diameter <mm> instead of radius also works; at 0 0 when left out)
+chain points <x> <y> <x> <y> ...      an OPEN chain of lines: the profile of a bent sheet
 An outline inside a larger one becomes a hole when extruded.
-len <line> <mm>   dia <circle> <mm>   set the length of a line or the diameter of a circle (numbers from 0, in drawing order)
-moveline <line> dx dy   movecircle <circle> dx dy   move an outline or a circle
-aux x y dx dy                         a helper line through a point in a direction (not part of the body)
+len line <n> length <mm>   dia circle <n> diameter <mm>   set the length of a line or the diameter of a circle (numbers from 0, in drawing order)
+moveline line <n> by <dx> <dy>   movecircle circle <n> by <dx> <dy>   move an outline or a circle (dx <mm> and dy <mm> also work)
+aux at <x> <y> dir <dx> <dy>          a helper line through a point in a direction (not part of the body)
 clear                                 empty the open sketch
 edit <n>                              open sketch n of the active part (from 1): later commands change it, the body follows
-sketch add on <n> top                 a new sketch on the top of what sketch n made; it will add material
-sketch cut on <n> top|floor|bottom    a new sketch that will cut: top (end of an added pull), floor (bottom of a cut), bottom (under the first body)
+sketch [add] on <n> [face top]         a new sketch on the top of what sketch n made; it will add material
+sketch cut on <n> [face top|floor|bottom]   a new sketch that will cut: top (end of an added pull), floor (bottom of a cut), bottom (under the first body)
 A sketch made with \"on\" follows that sketch when its height changes; its origin and axes are those of sketch n.
 
 # extrude
-extrude <mm>                          pull the open sketch straight; for the first sketch of a part a height below 0 goes to the other side
-extrude <mm> add|cut                  for a sketch on a face: add material or cut that deep
-extrude <mm> [add|cut] angle <deg>    with a draft angle: the walls lean inward
-extrude <mm> twist <deg>              first sketch only: the outline turns evenly by that angle while it is pulled (a helical gear); below 0 turns the other way
-helix <pitch mm> <turns>              first sketch only: the closed outline of lines, to the right of the vertical line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch
+extrude [height <mm>] [add|cut] [angle <deg>] [twist <deg>]   pull the open sketch straight (the default height of the settings when left out); for the first sketch of a part a height below 0 goes to the other side; add|cut for a sketch on a face; angle: a draft, the walls lean inward; twist: first sketch only, the outline turns evenly while it is pulled (a helical gear), not together with angle
+
+
+
+helix pitch <mm> turns <n>           first sketch only: the closed outline of lines, to the right of the vertical line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch
 revolve                               first sketch only: the closed outline of lines is turned a full turn around the vertical line x = 0 of the sketch
-chamfer <deg>                         sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 for bolt heads and nuts)
+chamfer [angle <deg>]                 sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts)
 
 # tree
 part [name]                           a new part (it becomes active, its first sketch is open) on the current plane
 assembly [name]                       a new assembly; new parts go into it
-plane ox oy oz ux uy uz vx vy vz nx ny nz [name]   a new plane: origin, x axis, y axis, normal; new parts are sketched on it
+plane [name <text>] [origin <x> <y> <z>] [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>]   a new plane (origin 0 0 0 and the axes of the world XY when left out); new parts are sketched on it
 pick <row>                            make a part active, or choose the assembly or plane for new parts; pick root: new parts go to the top level
 rename <row> <new name>               delete <row>      hide <row>      show <row>
 move <row> <assembly>|root            put a row into an assembly or to the top level
@@ -428,55 +428,51 @@ instance <row>                        the same part once more (it follows every 
 list                                  the tree as text
 
 # place
-place dx dy dz <row> [row ...]        move rows by a step in space
-turn x|y|z <deg> cx cy cz <row> [row ...]   turn rows around an axis of space through the point cx cy cz
+place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]   move rows by a step in space (the active part when row is left out; at least one of dx, dy, dz)
+turn [row <row> ...] [axis x|y|z] angle <deg> [center <x> <y> <z>]   turn rows around an axis of space through the center (axis z, center 0 0 0, the active part when left out)
 A new copy or instance lies exactly on the original until it is placed.
 
 # sheet
-sheet <thickness> <inside_radius> <k> [length <mm>] [flip]
-  first sketch only. A closed outline becomes a flat sheet of the thickness. An open chain becomes the profile of a bent sheet pulled to the length: every corner is a bend with the inside radius; the drawn lines are one surface, the material lies on their left (flip: right). k: where the fibre that keeps its length lies, from the inside, as part of the thickness (0.33 is usual for radius = thickness).
-flat <row>                            the flat pattern of a bent sheet as a new part beside it
-
-tray <width> <depth> <t> <r> <k> <angle> <length> [<angle> <length> ...]   a box folded from one sheet: the floor rectangle, then the same bends on all four sides: up by the angle (90 = upright, less = leaning outward), a straight piece of that length; further pairs bend the rim back outward. The walls meet at the corners. Example: tray 200 120 4 10 0.4 90 50. First body of a part only. flat \"<tray>\" [gap <mm>] makes its flat blank as a new part: gap is the distance between neighbouring walls at the corners when folded
+sheet.plate [thickness <mm>] [radius <mm>] [k <0..1>] [flip]   first sketch only: a CLOSED outline becomes a flat sheet. Thickness, radius and k are those of the Sheet button when left out; with only thickness the radius and k of the sheet table for that thickness. k: where the fibre that keeps its length lies, from the inside, as part of the thickness (0.33 is usual for radius = thickness)\nsheet.profile [thickness <mm>] [radius <mm>] [k <0..1>] [length <mm>] [flip]   first sketch only: an OPEN chain of lines becomes the profile of a bent sheet pulled to the length: every corner is a bend with the inside radius; the drawn lines are one surface, the material lies on their left (flip: right)\nA bare sheet does nothing: it lists the operations of the sheet add-on.
+sheet.box [part <block>] base <face> [open <face> ...] [thickness <mm> radius <mm> k <k>] [lid <face>|split|none] [gap <mm>] [propose]   a sheet-metal box of the outer size of a block (a rectangular body parallel to the axes; the block is hidden): the base face becomes the plate, closed faces next to it walls bent up 90 degrees, a closed face opposite the base a lid (a rim bent inward on the longest wall). A face is +x -x +y -y +z -z. The answer lists walls, lid, bends, seams. propose: only the proposal in words, nothing changes\nsheet.clashes [distance <mm>]   on a flat sheet with flanges: every pair of plates, walls, rims and bends nearer than the distance (0.5 when left out), nearest first\nsheet.flat [row <row>] [gap <mm>]       the flat pattern of a bent sheet, a tray or a flanged plate as a new part beside it
+sheet.tray width <mm> depth <mm> [thickness <mm> radius <mm> k <k>] [bend <angle> <length> ...]   a box folded from one sheet: the floor rectangle, then the same bends on all four sides: up by the angle (90 = upright, less = leaning outward), a straight piece of that length; every further bend pair bends the rim back outward (bend 90 50 when left out). The walls meet at the corners. Example: sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 90 50. First body of a part only. sheet.flat row \"<tray>\" gap <mm> makes its flat blank as a new part: gap is the distance between neighbouring walls at the corners when folded
 
 # direct
 Rows are named name.n1.n2: the name and the numbers are kept apart, the program gives the numbers (Part.1, Part.2; a copy of Part.2 is Part.2.1); use the label in quotes: \"Part.2\". Sketches stand first in the tree; a sketch never becomes a body: extrude, revolve, sheet on it make new parts.
 newsketch [name]                      a sketch of its own (a row [S]) on the current plane; draw into it with the sketch commands
-make <mm> [angle <deg>] [\"<sketch>\" ...]   DIRECT modeling: every separate outline of the active sketch (or of the sketches named) becomes a new part of its own, pulled to the height (below 0: the other side); holes inside an outline stay holes. The sketch stays and is free of the parts
+make [height <mm>] [angle <deg>] [sketches \"<sketch>\" ...]   DIRECT modeling: every separate outline of the active sketch (or of the sketches named) becomes a new part of its own, pulled to the height (default height of the settings; below 0: the other side); holes inside an outline stay holes. The sketch stays and is free of the parts
 cut \"<part>\" by \"<tool>\"          the tool part is cut out of the part where it stands; fuse \"<part>\" with \"<tool>\" joins it on; common \"<part>\" with \"<tool>\" keeps what both hold. The tool is hidden and stays a part: move it and the part follows. combine \"<part>\" off takes all of it back. Bodies with flat faces only for now
 material <name> | material off        the material of the active part (a name of library/materials.lua): color and mass
 color #rrggbb | color off             a color of its own for the active part (wins over the material)
 eye <sketch number> on|off            show or hide a sketch of the active part among the bodies
 
 # standard
-bolt M8 30 [name]                     a hexagon bolt from library/fasteners-metric.lua: thread size and length. Its origin lies under the head, the shank runs along +Z. Place it with: place dx dy dz \"Bolt M8x30\"
-nut M8 [name]                         a hexagon nut; its origin lies in the middle of its lower face
-washer M8 [name]                      a plain washer, lying on z = 0
+bolt [size M8] [length 30] [name <text>]   a hexagon bolt from library/fasteners-metric.lua (size and length of the settings when left out). Its origin lies under the head, the shank runs along +Z. Place it with: place row \"Bolt M8x30.1\" dz 5
+nut [size M8] [name <text>]            a hexagon nut; its origin lies in the middle of its lower face
+washer [size M8] [thick] [name <text>]   a plain washer, lying on z = 0; thick: a thick washer (DIN 7349)
 A bolt carries a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank. Wherever the bolt stands, that hole is cut out of every other part it reaches (not out of standard parts); move the bolt and the hole moves. list shows \"cut by negative bodies\" or why a hole could not be cut. The bolt may stand in any direction, but each time its hole goes into or out of the material it must lie inside one flat face, clear of edges, round faces and other holes; a hole that cannot be cut is left out.
-countersunk M6 20 [name]              a countersunk screw with a hexagon socket: the top of its head is z = 0; it cuts its hole and its countersink
-capscrew M6 16 [name]                 a socket head cap screw: origin under the head; its negative body has a counterbore, cut where the head is sunk into material
-washer M8 thick                       a thick washer (DIN 7349)
-stud M12 30 [name]                    a weld stud: its weld face is z = 0, it stands along +Z; no hole
-hole <diameter> <from> <to> [cone <diameter> <angle> | step <diameter> <depth>]   gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it, with a countersink or a counterbore at its start; hole off removes it
+countersunk [size M6] [length 20] [name <text>]   a countersunk screw with a hexagon socket: the top of its head is z = 0; it cuts its hole and its countersink
+capscrew [size M6] [length 16] [name <text>]   a socket head cap screw: origin under the head; its negative body has a counterbore, cut where the head is sunk into material
+stud [size M12] [length 30] [pt] [name <text>]   a weld stud: its weld face is z = 0, it stands along +Z; no hole; pt: the tip ignition type (M3 to M8)
+hole diameter <mm> [from <mm>] to <mm> [countersink_diameter <mm> countersink_angle <deg> | counterbore_diameter <mm> counterbore_depth <mm>]   gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it (from 0 when left out), with a countersink or a counterbore at its start; hole off removes it
 threadform <angle>                    the active threaded standard part is printed (STL) with this angle between the flanks: 60 metric, 90 prints without supports
 detail holes on|off, detail sinks on|off, detail chamfer <mm>   switches of the program (not steps of the project): whether negative bodies cut holes, whether with countersinks and counterbores, and a chamfer on the hole edges
 standard <text> | standard off        marks the active part as a standard part (it is then not cut by negative bodies)
 
 # marks
-mark <x> <y> <name>                   a named point in the open sketch (mark <name> off removes it). Marks say where bolts go
+mark name <name> at <x> <y>          a named point in the open sketch (mark name <name> off removes it). Marks say where bolts go
 fix \"<row>\" on \"<part>\" <mark> [flip]   the row (a bolt) is put with its origin on the mark and its Z along the normal of that sketch (flip: the other way); it follows the part from then on. fix \"<row>\" off frees it
 join \"<part>\" <mark> to \"<other>\" <mark>   the part is moved (not turned) so that its mark lies on the axis through the mark of the other part, and follows that part; along the axis it keeps its place. A second join of the same part is only checked. join \"<part>\" off
 Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 mm from the right edge in the other, join them, fix the bolt on one mark: move either plate and the bolt and both holes stay right.
 
 # thread
-thread <circle> <diameter> <pitch> [length]   a thread TAG on the cylinder or hole made by a circle of the open sketch (thread 0 20 2.5 is M20). The body stays smooth; the tag is a note that is shown and listed.
-thread <circle> off                   removes the tag
+thread [circle <n>] diameter <mm> pitch <mm> [length <mm>]   a thread TAG on the cylinder or hole made by a circle of the open sketch (circle 0 when left out; thread diameter 20 pitch 2.5 is M20). The body stays smooth; the tag is a note that is shown and listed.
+thread [circle <n>] off             removes the tag
 
 # files
 The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
 cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command.
 ";
-
 fn help(topic: &str) -> String {
     let topic = topic.trim().to_lowercase();
     let wanted = if topic.is_empty() { String::from("basics") } else { topic };
@@ -497,13 +493,11 @@ fn help(topic: &str) -> String {
     }
     out
 }
-
 fn state(app: &App) -> String {
     let d = app.doc();
     let (sketches, open) = d.sketches();
     format!("{}\nactive part: \"{}\"; open sketch: {} of {} ({})", app.project.list(), d.name, open + 1, sketches.len(), sketches[open])
 }
-
 fn measure(app: &App, only: Option<&str>) -> Reply {
     let mut out = vec![];
     for (i, n) in app.project.nodes.iter().enumerate() {
@@ -529,7 +523,6 @@ fn measure(app: &App, only: Option<&str>) -> Reply {
         _ => Reply::ok(out.join("\n")),
     }
 }
-
 /// runs one tool on the program
 pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
     match name {
@@ -617,12 +610,9 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
         other => Reply::no(format!("there is no tool {other}")),
     }
 }
-
 // ---- the window listens, the --mcp process speaks MCP ----
-
 /// a tool call that came in from an --mcp process, and where its answer goes
 pub type Asked = (String, std::sync::mpsc::Sender<String>);
-
 /// the window side: takes tool calls on 127.0.0.1:port, one JSON line each, and hands them
 /// to the window (wake tells it to look)
 pub fn listen(port: u16, to_window: std::sync::mpsc::Sender<Asked>, wake: impl Fn() + Send + 'static) -> Result<(), String> {
@@ -650,7 +640,6 @@ pub fn listen(port: u16, to_window: std::sync::mpsc::Sender<Asked>, wake: impl F
     });
     Ok(())
 }
-
 /// the window answers one tool call line
 pub fn answer(app: &mut App, line: &str) -> String {
     match parse(line) {
@@ -658,7 +647,6 @@ pub fn answer(app: &mut App, line: &str) -> String {
         Err(e) => Reply::no(e).line(),
     }
 }
-
 // asks an open window; None: there is none
 fn ask_window(port: u16, name: &str, args: &J) -> Option<Reply> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
@@ -669,7 +657,6 @@ fn ask_window(port: u16, name: &str, args: &J) -> Option<Reply> {
     reader.read_line(&mut text).ok()?;
     Reply::from_line(&text)
 }
-
 /// speaks MCP on stdin and stdout until stdin ends
 pub fn serve(app: &mut App, port: u16) {
     let stdin = std::io::stdin();

@@ -6,6 +6,12 @@
 // A list may have several named PAGES (tabs): a bar of tabs stands at its top, a click on a
 // tab shows that page, and the page that was open last is kept in windows.<name>_page. A list
 // with one page shows no tab bar.
+// A page may be a TABLE (struct Table): a header line with the column names (it stays when the
+// rows scroll), the rows with their cells under the columns (numbers right-aligned), the first
+// column is the key name of the row. A click on a row gives the WHOLE row (every column with
+// its name) to App::popup_row; a click on a column name sorts by it (a second one turns it
+// round; the order is not kept). A column that does not fit is cut at the right edge of the
+// list (there is no sideways scrolling).
 // Used by the material and thickness lists, the file lists and the lists of the flange panel.
 use crate::app::App;
 use crate::view::{Canvas, CHAR_W};
@@ -27,6 +33,119 @@ pub(crate) struct Popup {
     /// the named pages (tabs) of the list; `items` is the one that is shown. Empty: one page
     pub pages: Vec<(String, Vec<String>)>,
     pub page: usize,
+    /// a list of tables: one per page (the page is a table); empty for a list of lines
+    pub tables: Vec<Table>,
+    /// the order the rows of the shown table are in (indexes into its rows) and the sort:
+    /// column and descending
+    pub order: Vec<usize>,
+    pub sort: Option<(usize, bool)>,
+}
+
+/// a table to choose a row from: columns with names, rows of cells (text; an empty cell
+/// means "not set"). The first column is the key name of the row.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Table {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+}
+
+impl Table {
+    /// a column is numeric when every cell that is not empty is a number
+    pub fn numeric(&self, col: usize) -> bool {
+        self.rows.iter().all(|r| r.get(col).is_none_or(|c| c.is_empty() || c.trim().parse::<f64>().is_ok())) && self.rows.iter().any(|r| r.get(col).is_some_and(|c| !c.is_empty()))
+    }
+
+    /// the order of the rows when sorted by a column (none: as they stand); empty cells last
+    pub fn order(&self, sort: Option<(usize, bool)>) -> Vec<usize> {
+        let mut o: Vec<usize> = (0..self.rows.len()).collect();
+        let Some((col, down)) = sort.filter(|s| s.0 < self.columns.len()) else { return o };
+        let numeric = self.numeric(col);
+        let cell = |i: usize| self.rows[i].get(col).cloned().unwrap_or_default();
+        o.sort_by(|&a, &b| {
+            let (x, y) = (cell(a), cell(b));
+            match (x.is_empty(), y.is_empty()) {
+                (true, true) => return std::cmp::Ordering::Equal,
+                (true, false) => return std::cmp::Ordering::Greater,
+                (false, true) => return std::cmp::Ordering::Less,
+                _ => {}
+            }
+            let ord = if numeric { x.trim().parse::<f64>().unwrap_or(0.0).total_cmp(&y.trim().parse::<f64>().unwrap_or(0.0)) } else { x.to_lowercase().cmp(&y.to_lowercase()) };
+            if down { ord.reverse() } else { ord }
+        });
+        o
+    }
+
+    /// the width of every column in characters (name, cells, and a place for the sort mark),
+    /// with a gap of one character after it
+    pub fn widths(&self) -> Vec<usize> {
+        (0..self.columns.len()).map(|c| self.rows.iter().filter_map(|r| r.get(c)).map(String::len).chain(Some(self.columns[c].len())).max().unwrap_or(0) + 3).collect()
+    }
+
+    /// the whole row as (column name, cell) pairs
+    pub fn row_of(&self, i: usize) -> Vec<(String, String)> {
+        self.columns.iter().enumerate().map(|(c, n)| (n.clone(), self.rows[i].get(c).cloned().unwrap_or_default())).collect()
+    }
+
+    /// the table of a file of rows: LuaML `return { columns = { "name", "angle" }, { name = "a",
+    /// angle = 5 }, ... }`. Every row is a table of named values; the columns are the names
+    /// in the order of their first appearance, or the list `columns` when the file has one
+    /// (then only those are shown). Numbers are written as short as possible.
+    #[allow(dead_code)] // the reader of a table file: no list is fed from a file of its own yet
+    pub fn read(text: &str) -> Result<Table, String> {
+        use crate::luaml::Value;
+        let t = crate::luaml::read(text)?;
+        let rows: Vec<&crate::luaml::Table> = t.list.iter().filter_map(|v| if let Value::Table(r) = v { Some(r) } else { None }).collect();
+        let mut columns: Vec<String> = match t.table("columns") {
+            Some(c) => c.list.iter().filter_map(|v| if let Value::Str(s) = v { Some(s.clone()) } else { None }).collect(),
+            None => vec![],
+        };
+        if columns.is_empty() {
+            for r in &rows {
+                for (k, _) in &r.named {
+                    if !columns.contains(k) {
+                        columns.push(k.clone());
+                    }
+                }
+            }
+        }
+        let cell = |v: Option<&Value>| match v {
+            Some(Value::Num(n)) => crate::doc::short(*n),
+            Some(Value::Str(s)) => s.clone(),
+            Some(Value::Bool(b)) => b.to_string(),
+            _ => String::new(),
+        };
+        Ok(Table { rows: rows.iter().map(|r| columns.iter().map(|c| cell(r.get(c))).collect()).collect(), columns })
+    }
+}
+
+impl Popup {
+    // the rows that are shown (an empty table still shows one line for its note)
+    fn shown(&self) -> usize {
+        self.items.len().min(self.rows).max(usize::from(!self.tables.is_empty()))
+    }
+
+    // the height of the tab bar and of the header of a table
+    fn bars(&self, row_h: f64) -> (f64, f64) {
+        (if self.pages.len() > 1 { row_h } else { 0.0 }, if self.tables.is_empty() { 0.0 } else { row_h })
+    }
+
+    // shows page k: its rows in the order of the sort (a new page starts unsorted)
+    fn show(&mut self, k: usize) {
+        self.page = k;
+        self.sort = None;
+        self.top = 0;
+        self.fill();
+    }
+
+    fn fill(&mut self) {
+        match self.tables.get(self.page) {
+            Some(t) => {
+                self.order = t.order(self.sort);
+                self.items = self.order.iter().map(|&i| t.rows[i].first().cloned().unwrap_or_default()).collect();
+            }
+            None => self.items = self.pages.get(self.page).map(|g| g.1.clone()).unwrap_or_default(),
+        }
+    }
 }
 
 impl App {
@@ -46,6 +165,22 @@ impl App {
         let page = kept.unwrap_or(first).min(pages.len().saturating_sub(1));
         let items = pages.get(page).map(|p| p.1.clone()).unwrap_or_default();
         self.popup_open_core(kind, items, width, pages, page);
+    }
+
+    /// a list of tables: every page is a table (tabs when there are several); `first` is the
+    /// page shown when none was kept yet. The width is the one of the table when none was kept.
+    pub(crate) fn popup_open_tables(&mut self, kind: &'static str, tables: Vec<(String, Table)>, first: usize) {
+        let kept = self.set.s(&format!("windows.{kind}_page")).trim().parse::<usize>().ok();
+        let page = kept.unwrap_or(first).min(tables.len().saturating_sub(1));
+        let width = tables.iter().map(|t| t.1.widths().iter().sum::<usize>() * CHAR_W + 30).max().map(|w| w as f64);
+        let pages: Vec<(String, Vec<String>)> = tables.iter().map(|t| (t.0.clone(), vec![])).collect();
+        let keys: Vec<String> = tables.get(page).map(|t| t.1.rows.iter().map(|r| r.first().cloned().unwrap_or_default()).collect()).unwrap_or_default();
+        // an empty table still opens (it shows its header)
+        self.popup_open_core(kind, if keys.is_empty() { vec![String::new()] } else { keys }, width, pages, page);
+        if let Some(p) = &mut self.popup {
+            p.tables = tables.into_iter().map(|t| t.1).collect();
+            p.show(page);
+        }
     }
 
     fn popup_open_core(&mut self, kind: &'static str, items: Vec<String>, width: Option<f64>, pages: Vec<(String, Vec<String>)>, page: usize) {
@@ -69,7 +204,7 @@ impl App {
         let w = w.max(pages.iter().map(|g| (g.0.len() * CHAR_W) as f64 + 16.0).sum::<f64>() + 4.0);
         let x = x.min(self.size.0 as f64 - w - 4.0).max(4.0);
         let y = y.min(self.size.1 as f64 - rows as f64 * self.row_h() - 14.0).max(self.bar_h() + 2.0);
-        self.popup = Some(Popup { kind, items, x, y, w, rows, top: 0, drag: 0, pages, page });
+        self.popup = Some(Popup { kind, items, x, y, w, rows, top: 0, drag: 0, pages, page, tables: vec![], order: vec![], sort: None });
     }
 
     // the place and size of the open list are kept for the next time
@@ -109,7 +244,8 @@ impl App {
                 _ => {
                     p.w = (sx - p.x).clamp(120.0, size.0 as f64 - p.x - 4.0);
                     let most = (((size.1 as f64 - p.y - 14.0) / row_h) as usize).max(3);
-                    p.rows = ((((sy - p.y - if p.pages.len() > 1 { row_h } else { 0.0 }) / row_h).round()) as usize).clamp(3, most).min(p.items.len().max(3));
+                    let (b1, b2) = p.bars(row_h);
+                    p.rows = ((((sy - p.y - b1 - b2) / row_h).round()) as usize).clamp(3, most).min(p.items.len().max(3));
                     p.top = p.top.min(p.items.len().saturating_sub(p.rows));
                 }
             }
@@ -134,8 +270,9 @@ impl App {
     pub(crate) fn popup_press(&mut self, sx: f64, sy: f64, button: &str) -> bool {
         if let Some(mut p) = self.popup.take() {
             let row_h = self.row_h();
-            let head = if p.pages.len() > 1 { row_h } else { 0.0 };
-            let all = head + p.rows.min(p.items.len()) as f64 * row_h;
+            let (tabs, hdr) = p.bars(row_h);
+            let head = tabs + hdr;
+            let all = head + p.shown() as f64 * row_h;
             // the two corners: the top left one moves the list, the bottom right one sizes it
             if button == "left" && sx >= p.x - 4.0 && sx < p.x + 12.0 && sy >= p.y - 10.0 && sy < p.y + 2.0 {
                 p.drag = 1;
@@ -143,12 +280,29 @@ impl App {
             } else if button == "left" && sx >= p.x + p.w - 12.0 && sx < p.x + p.w + 4.0 && sy >= p.y + all && sy < p.y + all + 12.0 {
                 p.drag = 2;
                 self.popup = Some(p);
-            } else if button == "left" && head > 0.0 && sx >= p.x && sx < p.x + p.w && sy >= p.y && sy < p.y + head {
+            } else if button == "left" && hdr > 0.0 && sx >= p.x && sx < p.x + p.w && sy >= p.y + tabs && sy < p.y + head {
+                // the header of a table: a click on a column name sorts by it, a second one turns it round
+                let at = ((sx - p.x - 10.0) / CHAR_W as f64).floor();
+                let col = p.tables.get(p.page).and_then(|t| {
+                    let mut from = 0usize;
+                    t.widths().iter().position(|w| {
+                        from += w;
+                        at < from as f64
+                    })
+                });
+                if let Some(c) = col.filter(|_| at >= 0.0) {
+                    p.sort = Some(match p.sort {
+                        Some((o, down)) if o == c => (c, !down),
+                        _ => (c, false),
+                    });
+                    p.top = 0;
+                    p.fill();
+                }
+                self.popup = Some(p);
+            } else if button == "left" && tabs > 0.0 && sx >= p.x && sx < p.x + p.w && sy >= p.y && sy < p.y + tabs {
                 // the tabs: a click shows that page
                 if let Some(k) = Self::popup_tab_at(&p, sx) {
-                    p.page = k;
-                    p.items = p.pages[k].1.clone();
-                    p.top = 0;
+                    p.show(k);
                     let (key, value) = (format!("windows.{}_page", p.kind), k.to_string());
                     self.popup = Some(p);
                     self.popup_store(&key, &value);
@@ -173,7 +327,11 @@ impl App {
                 let n = ((sy - p.y - head) / row_h).floor();
                 if button == "left" && sx >= p.x && sx < p.x + p.w && n >= 0.0 && (n as usize) < p.rows {
                     if let Some(item) = p.items.get(p.top + n as usize).cloned() {
-                        self.popup_do(p.kind, &item);
+                        // a table gives the whole row, a list of lines its text
+                        match p.tables.get(p.page).zip(p.order.get(p.top + n as usize)) {
+                            Some((t, &i)) => self.popup_row(p.kind, &p.pages[p.page].0, t.row_of(i)),
+                            None => self.popup_do(p.kind, &item),
+                        }
                     }
                 }
             }
@@ -190,6 +348,7 @@ impl App {
             p.items = pages.get(p.page).map(|g| g.1.clone()).unwrap_or_default();
             p.top = p.top.min(p.items.len().saturating_sub(p.rows));
             p.pages = pages;
+            p.tables.clear();
         }
     }
 
@@ -221,20 +380,42 @@ impl App {
     pub(crate) fn popup_paint(&self, c: &mut Canvas) {
         let Some(p) = &self.popup else { return };
         let (w, row_h) = (p.w, self.row_h());
-        let rows = p.items.len().min(p.rows);
-        let head = if p.pages.len() > 1 { row_h } else { 0.0 };
+        let rows = p.shown();
+        let (tabs, hdr) = p.bars(row_h);
+        let head = tabs + hdr;
         let all = head + rows as f64 * row_h;
         let hi = self.col("highlight");
         c.rect(p.x - 1.0, p.y - 1.0, w + 2.0, all + 2.0, hi);
         c.rect(p.x, p.y, w, all, self.col("panel"));
         // the bar of the tabs
         let mut tx = p.x;
-        for (k, (name, _)) in p.pages.iter().enumerate().filter(|_| head > 0.0) {
+        for (k, (name, _)) in p.pages.iter().enumerate().filter(|_| tabs > 0.0) {
             let tw = (name.len() * CHAR_W) as f64 + 16.0;
             c.rect(tx, p.y, tw, head, if k == p.page { hi } else { self.col("tab_strip") });
             c.rect(tx + 1.0, p.y + 1.0, tw - 2.0, head - 1.0, if k == p.page { self.col("panel") } else { self.col("button") });
             c.letters(tx as isize + 8, p.y as isize + 2, name, if k == p.page { self.col("text") } else { self.col("text_dim") });
             tx += tw;
+        }
+        let room = ((w - 26.0).max(0.0) as usize) / CHAR_W;
+        let table = p.tables.get(p.page);
+        if let Some(t) = table {
+            // the header: names (numbers' names right-aligned), the sort mark in the last place of the column
+            let mut from = 0usize;
+            for (ci, wd) in t.widths().into_iter().enumerate() {
+                let name = &t.columns[ci];
+                let at = if t.numeric(ci) { from + wd - 1 - name.len() } else { from };
+                let mark = match p.sort {
+                    Some((o, down)) if o == ci => Some(if down { "v" } else { "^" }),
+                    _ => None,
+                };
+                if at < room {
+                    c.letters(p.x as isize + 10 + (at * CHAR_W) as isize, p.y as isize + tabs as isize + 2, &name[..name.len().min(room - at)], self.col("text_dim"));
+                }
+                if let Some(m) = mark.filter(|_| from + wd - 1 < room) {
+                    c.letters(p.x as isize + 10 + ((from + wd - 1) * CHAR_W) as isize, p.y as isize + tabs as isize + 2, m, self.col("text"));
+                }
+                from += wd;
+            }
         }
         for n in 0..rows {
             let top = p.y + head + n as f64 * row_h;
@@ -242,8 +423,24 @@ impl App {
                 c.rect(p.x, top, w, row_h, self.col("button"));
             }
             let Some(text) = p.items.get(p.top + n) else { continue };
-            let room = ((w - 26.0).max(0.0) as usize) / CHAR_W;
-            c.letters(p.x as isize + 10, top as isize + 2, &text[..text.len().min(room)], self.col("text"));
+            match table.zip(p.order.get(p.top + n)) {
+                Some((t, &i)) => {
+                    let mut from = 0usize;
+                    for (col, wd) in t.widths().into_iter().enumerate() {
+                        let cell = t.rows[i].get(col).map(String::as_str).unwrap_or("");
+                        let at = if t.numeric(col) { from + wd - 1 - cell.len().min(wd - 1) } else { from };
+                        // a cell that does not fit is cut at the right edge of the list
+                        if at < room {
+                            c.letters(p.x as isize + 10 + (at * CHAR_W) as isize, top as isize + 2, &cell[..cell.len().min(room - at)], self.col("text"));
+                        }
+                        from += wd;
+                    }
+                }
+                None => c.letters(p.x as isize + 10, top as isize + 2, &text[..text.len().min(room)], self.col("text")),
+            }
+        }
+        if table.is_some() && p.items.is_empty() {
+            c.letters(p.x as isize + 10, p.y as isize + head as isize + 2, "(no rows yet)", self.col("text_dim"));
         }
         if p.items.len() > rows {
             let (len, at) = ((all - head) * rows as f64 / p.items.len() as f64, (all - head) * p.top as f64 / p.items.len() as f64);
@@ -259,7 +456,9 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::Table;
     use crate::app::App;
+    use crate::doc::short;
     use crate::settings::Settings;
 
     fn app() -> App {
@@ -326,5 +525,149 @@ mod tests {
         a.script(&format!("drag {gx} {gy} {nx} {ny}")).unwrap();
         let kept = a.set.s("windows.probe").to_string();
         assert_eq!(kept, "40 150 248 9", "{kept}");
+    }
+
+    fn two_tables() -> Vec<(String, Table)> {
+        let t = |rows: &[[&str; 3]]| Table { columns: vec![String::from("name"), String::from("size"), String::from("note")], rows: rows.iter().map(|r| r.iter().map(|c| c.to_string()).collect()).collect() };
+        vec![(String::from("Mine"), t(&[["beta", "30", "x"], ["alpha", "100", ""], ["gamma", "5", "z"]])), (String::from("Standard"), t(&[["std", "7", "s"]]))]
+    }
+
+    #[test]
+    fn a_click_on_a_table_row_gives_the_whole_row_and_a_click_on_a_column_name_sorts() {
+        let mut a = app();
+        a.popup_open_tables("probe_t", two_tables(), 0);
+        let (x0, y0, row_h) = (a.popup.as_ref().unwrap().x, a.popup.as_ref().unwrap().y, a.row_h());
+        let cw = crate::view::CHAR_W as f64;
+        assert_eq!(a.popup.as_ref().unwrap().items, vec!["beta", "alpha", "gamma"]);
+        // the header is the second line (the tab bar is the first); the column "size" starts after "alpha" + 2
+        let widths = a.popup.as_ref().unwrap().tables[0].widths();
+        let size_x = x0 + 10.0 + widths[0] as f64 * cw + 6.0;
+        let head_y = y0 + row_h + row_h / 2.0;
+        a.script(&format!("click {size_x} {head_y}")).unwrap();
+        assert_eq!(a.popup.as_ref().unwrap().items, vec!["gamma", "beta", "alpha"], "numbers sort as numbers, smallest first");
+        a.script(&format!("click {size_x} {head_y}")).unwrap();
+        assert_eq!(a.popup.as_ref().unwrap().items, vec!["alpha", "beta", "gamma"], "a second click turns it round");
+        // a click on the first row gives the whole row of the sorted order, every column by its name
+        let row_y = y0 + 2.0 * row_h + row_h / 2.0;
+        a.script(&format!("click {} {row_y}", x0 + 20.0)).unwrap();
+        assert_eq!(a.note, "probe_t: name=alpha size=100", "an empty cell is not in the row");
+        assert!(a.popup.is_none());
+        // the sort is not kept
+        a.popup_open_tables("probe_t", two_tables(), 0);
+        assert_eq!(a.popup.as_ref().unwrap().items, vec!["beta", "alpha", "gamma"]);
+        // a text column sorts by the text
+        let (x1, y1) = (a.popup.as_ref().unwrap().x, a.popup.as_ref().unwrap().y);
+        let note_x = x1 + 10.0 + (widths[0] + widths[1]) as f64 * cw + 6.0;
+        a.script(&format!("click {} {}", note_x, y1 + row_h + row_h / 2.0)).unwrap();
+        assert_eq!(a.popup.as_ref().unwrap().items, vec!["beta", "gamma", "alpha"], "x, z and the empty cell last");
+        let _ = a.frame();
+    }
+
+    #[test]
+    fn one_list_holds_two_tables_as_tabs_each_with_its_own_rows_and_the_header_stays() {
+        let mut a = app();
+        a.popup_open_tables("probe_t2", two_tables(), 0);
+        let p = a.popup.as_ref().unwrap();
+        assert_eq!(p.pages.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), vec!["Mine", "Standard"]);
+        // the second tab
+        let (x, y) = (p.x + 8.0 + 4.0 * crate::view::CHAR_W as f64 + 16.0 + 10.0, p.y + 4.0);
+        a.script(&format!("click {x} {y}")).unwrap();
+        assert_eq!(a.popup.as_ref().unwrap().items, vec!["std"]);
+        let _ = a.frame();
+        // a long table scrolls its rows; the header does not scroll
+        a.key('\x1b');
+        let long = Table { columns: vec![String::from("n"), String::from("v")], rows: (0..60).map(|i| vec![format!("r{i}"), format!("{i}")]).collect() };
+        a.popup_open_tables("probe_t3", vec![(String::from("Only"), long)], 0);
+        let p = a.popup.as_ref().unwrap();
+        assert!(p.pages.len() <= 1 && p.items.len() > p.rows);
+        let (px, py, row_h) = (p.x, p.y, a.row_h());
+        a.wheel(-2.0);
+        assert_eq!(a.popup.as_ref().unwrap().top, 6);
+        // one page: no tab bar, so the header is the first line and the first visible row is r6
+        a.script(&format!("click {} {}", px + 20.0, py + row_h + row_h / 2.0)).unwrap();
+        assert_eq!(a.note, "probe_t3: n=r6 v=6");
+        // the file format: columns by first appearance, or a list `columns`
+        let t = Table::read("return { { name = \"a\", angle = 5 }, { name = \"b\", rim = 2.5 } }").unwrap();
+        assert_eq!((t.columns.clone(), t.rows[1].clone()), (vec![String::from("name"), String::from("angle"), String::from("rim")], vec![String::from("b"), String::new(), String::from("2.5")]));
+        let t = Table::read("return { columns = { \"rim\", \"name\" }, { name = \"a\", angle = 5 }, { name = \"b\", rim = 2.5 } }").unwrap();
+        assert_eq!((t.columns, t.rows[1].clone()), (vec![String::from("rim"), String::from("name")], vec![String::from("2.5"), String::from("b")]));
+    }
+
+    // the panel of the Sheet button with its list of thicknesses open
+    fn sheet_panel_app() -> App {
+        let mut a = app();
+        a.script("rect from 0 0 to 200 100").unwrap();
+        a.key('\t');
+        a.key('j');
+        assert!(a.pull.is_some(), "{}", a.note);
+        a
+    }
+
+    fn click_box(a: &mut App, what: &str) {
+        let b = a.pull_boxes().into_iter().find(|b| b.4 == what).unwrap();
+        a.script(&format!("click {} {}", b.0 + b.2 / 2.0, b.1 + b.3 / 2.0)).unwrap();
+    }
+
+    #[test]
+    fn the_sheet_thicknesses_are_a_table_and_one_row_sets_t_r_and_k_together() {
+        let mut a = sheet_panel_app();
+        click_box(&mut a, "thickness");
+        let p = a.popup.as_ref().expect("the list of thicknesses");
+        assert_eq!(p.kind, "thickness");
+        assert!(p.pages.len() <= 1, "one table, no tab bar");
+        let t = &p.tables[0];
+        assert_eq!(t.columns, vec!["t", "r", "K"]);
+        assert!(t.rows.len() > 3 && t.numeric(0) && t.numeric(1) && t.numeric(2));
+        let want = t.rows.iter().find(|r| r[0] == "4").expect("4 mm is in the library").clone();
+        // the row of 4 mm: click it (the header is the first line)
+        let at = p.items.iter().position(|i| i == "4").unwrap();
+        let (x, y) = (p.x + 20.0, p.y + a.row_h() + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
+        a.script(&format!("click {x} {y}")).unwrap();
+        let s = a.pull.unwrap().sheet.unwrap();
+        assert_eq!((short(s.t), short(s.r), short((s.k * 10000.0).round() / 10000.0)), (want[0].clone(), want[1].clone(), want[2].clone()));
+        a.key('\n');
+        let line = a.project.recipe().iter().find(|l| l.starts_with("sheet.plate ")).cloned().expect("the sheet command is logged");
+        // the same sheet as the old list of "4 mm" lines gave
+        let mut old = sheet_panel_app();
+        old.popup_do("thickness", "4 mm");
+        old.key('\n');
+        assert_eq!(Some(&line), old.project.recipe().iter().find(|l| l.starts_with("sheet.plate ")), "{line}");
+    }
+
+    #[test]
+    fn the_sizes_of_the_standard_parts_are_a_table_and_a_row_sets_the_size() {
+        let mut a = app();
+        a.key('<');
+        assert!(a.fast.is_some(), "{}", a.note);
+        let b = a.fast_boxes().into_iter().find(|b| b.4 == "size").unwrap();
+        a.script(&format!("click {} {}", b.0 + b.2 / 2.0, b.1 + b.3 / 2.0)).unwrap();
+        let p = a.popup.as_ref().expect("the list of sizes");
+        assert_eq!(p.kind, "fastener");
+        assert_eq!(p.tables[0].columns, vec!["size", "pitch", "hole", "across", "head", "nut"]);
+        let m12 = p.tables[0].rows.iter().find(|r| r[0] == "M12").expect("M12").clone();
+        assert!(!m12[1].is_empty() && !m12[2].is_empty() && !m12[3].is_empty(), "{m12:?}");
+        let at = p.items.iter().position(|i| i == "M12").unwrap();
+        let (x, y) = (p.x + 20.0, p.y + a.row_h() + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
+        a.script(&format!("click {x} {y}")).unwrap();
+        let (row, _) = a.fast.unwrap();
+        assert_eq!(a.lib.fasteners[row].d, 12.0);
+        // the buttons still do what they did: a bolt of the chosen size
+        assert!(a.run("bolt size M12 length 40"), "{}", a.note);
+    }
+
+    #[test]
+    #[ignore]
+    fn pictures_of_the_sheet_and_size_tables() {
+        let out = std::env::var("PICS").unwrap_or_else(|_| String::from("/tmp"));
+        let mut a = sheet_panel_app();
+        click_box(&mut a, "thickness");
+        a.script(&format!("shot {out}/sheet-table.ppm")).unwrap();
+        a.key('\x1b');
+        a.key('\x1b');
+        let mut b = app();
+        b.key('<');
+        let bx = b.fast_boxes().into_iter().find(|x| x.4 == "size").unwrap();
+        b.script(&format!("click {} {}", bx.0 + bx.2 / 2.0, bx.1 + bx.3 / 2.0)).unwrap();
+        b.script(&format!("shot {out}/size-table.ppm")).unwrap();
     }
 }

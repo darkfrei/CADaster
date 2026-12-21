@@ -1,6 +1,6 @@
 # CADaster commands
 
-Version 0.0.29. Every action of the mouse is a text command. The same commands are written to `project.cadaster`, can be run with `cadaster --run "cmd; cmd"` (from a script, from a file with `--open file.txt`) and are the tools of the MCP server (`cad_command`, `cad_help`).
+Version 0.0.29 (command forms: name value pairs, see "How a command is written"). Every action of the mouse is a text command. The same commands are written to `project.cadaster`, can be run with `cadaster --run "cmd; cmd"` (from a script, from a file with `--open file.txt`) and are the tools of the MCP server (`cad_command`, `cad_help`).
 
 Every example below was run with the release binary (`cadaster --run "..."` in an empty folder) and answered without `!`. A command that fails changes nothing and says why (the answer starts with `!`).
 
@@ -10,10 +10,22 @@ Every example below was run with the release binary (`cadaster --run "..."` in a
 - One part is ACTIVE: sketch and body commands go to it. A part is made of sketches in order: the first makes the body, later ones lie on a flat face and add to or cut from it.
 - One sketch of the active part is OPEN: drawing commands go into it. Units: mm and degrees. Sketch coordinates are `x y` in the plane of the sketch.
 - A new project holds an empty `Part.1`. It stays in the tree until you delete it. Drawing into a project with no part makes a sketch row.
-- The name and the number of a row are two things. `Part.3` is the name `Part` and the number 3; a copy of it is `Part.3.1`. Rename changes only the name. A standard part gets a number at once: `bolt M8 30` makes `Bolt M8x30.1`. Use `list` to see the exact names.
-- A typical start (run): `part Plate; rect 0 0 60 40; circle 30 20 5; extrude 10; sketch cut on 1 top; circle 10 10 3; extrude 4 cut`
+- The name and the number of a row are two things. `Part.3` is the name `Part` and the number 3; a copy of it is `Part.3.1`. Rename changes only the name. A standard part gets a number at once: `bolt size M8 length 30` makes `Bolt M8x30.1`. Use `list` to see the exact names.
+- A typical start (run): `part Plate; rect from 0 0 to 60 40; circle at 30 20 radius 5; extrude height 10; sketch cut on 1 face top; circle at 10 10 radius 3; extrude height 4 cut`
 
-Commands are grouped below. In a form, `<x>` is a value you give, `[x]` is optional, `a|b` is one of the words.
+## How a command is written
+
+The FIRST word is the operation; everything after it is NAME VALUE pairs in any order: `extrude height 250 angle 5` is the same as `extrude angle 5 height 250`; `name=value` (no space) is also accepted: `extrude height=250`. Points are written as a name and two values: `rect from 0 -200 to 2000 200`. A few names are flags without a value (`cut`, `add`, `flip`, `thick`, `pt`, `off`, `propose`).
+
+EVERY name is optional: what is not given takes the standard value for that case, taking the given names into account (`extrude` alone pulls the default height of the settings; `sheet.plate thickness 4` takes the radius and k of the sheet table for 4 mm). The answer of the command says which values it filled in: `(by default: height 40)`. The project log keeps the command with every value written out, so a replay does not depend on settings. Only where no sensible value can exist (the points of a rectangle) the command is refused and names what is missing. A name given twice, a name the command does not know, or a missing value is refused in plain words with the list of the names of that command and an example.
+
+The old form with bare numbers (`rect 0 0 10 10`, `extrude 250`) is NOT accepted any more; the refusal shows the new form of the same line (`It is: rect from 0 0 to 10 10`).
+
+Commands of an add-on carry its name: `sheet.plate`, `sheet.box`. A bare `sheet`, or an unknown `sheet.xyz`, does nothing and lists the operations of the add-on. Core commands (`rect`, `extrude`, `bolt`, ...) have no prefix.
+
+Commands not listed with names below (`pick`, `rename`, `delete`, `hide`, `show`, `move`, `copy`, `instance`, `cut`, `fuse`, `common`, `combine`, `mirror`, `lay`, `up`, `fix`, `join`, `material`, `color`, `standard`, `threadform`, `edit`, `eye`, `clear`, `detail`, `step`, `stl`, `flange`) are not converted to name value pairs yet and keep their form.
+
+In a form, `<x>` is a value you give, `[x]` is optional, `a|b` is one of the words.
 
 ## Project and files
 
@@ -27,7 +39,7 @@ The project is written to `project.cadaster` next to the program after every com
 | `detail sinks on\|off` | the same for countersinks and counterbores |
 | `detail chamfer <mm>` | a chamfer of this width on every hole edge, 0 to 10 |
 
-Example (run): `part A; rect 0 0 10 10; extrude 5; list; detail holes off; detail sinks off; detail chamfer 0.5; undo`
+Example (run): `part A; rect from 0 0 to 10 10; extrude height 5; list; detail holes off; detail sinks off; detail chamfer 0.5; undo`
 
 ## Tree and rows
 
@@ -35,7 +47,7 @@ Example (run): `part A; rect 0 0 10 10; extrude 5; list; detail holes off; detai
 |---|---|
 | `part [name]` | a new part (it becomes active, its first sketch is open) on the current plane |
 | `assembly [name]` | a new assembly; new parts go into it |
-| `plane <ox oy oz> <ux uy uz> <vx vy vz> <nx ny nz> [name]` | a new plane: origin, x axis, y axis, normal; new parts are sketched on it |
+| `plane [name <text>] [origin <x> <y> <z>] [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>]` | a new plane; new parts are sketched on it. Left out: origin 0 0 0 and the axes of the world XY |
 | `pick <row>` | makes a part active, or chooses the assembly or plane for new parts |
 | `pick root` | new parts go to the top level |
 | `rename <row> <new name>` | changes the name (a number is added only when another row has that name) |
@@ -44,79 +56,77 @@ Example (run): `part A; rect 0 0 10 10; extrude 5; list; detail holes off; detai
 | `move <row> <assembly>` / `move <row> root` | puts a row into an assembly or to the top level |
 | `copy <row>` | a part of its own with the same sketches; no tie to the first |
 | `instance <row>` | the same part once more; it follows every change of the part |
-| `place <dx> <dy> <dz> <row> [row ...]` | moves rows by a step in space |
-| `turn x\|y\|z <deg> <cx> <cy> <cz> <row> [row ...]` | turns rows around an axis of space through the point `cx cy cz` |
+| `place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]` | moves rows by a step in space (at least one of dx, dy, dz; 0 for those left out; the active part when `row` is left out) |
+| `turn [row <row> ...] [axis x\|y\|z] angle <deg> [center <x> <y> <z>]` | turns rows around an axis of space through the center (axis z, center 0 0 0 and the active part when left out) |
 
 A new copy or instance lies exactly on the original until it is placed.
 
-Example (run): `assembly Frame; part Leg; rect 0 0 10 10; extrude 50; copy Leg; instance Leg; place 20 0 0 Leg.1; turn z 90 0 0 0 Leg.1; hide Leg; show Leg; move Leg root; move Leg Frame; pick root; pick Leg; rename Leg Post; delete Post; list`
+Example (run): `assembly Frame; part Leg; rect from 0 0 to 10 10; extrude height 50; copy Leg; instance Leg; place dx 20 dy 0 dz 0 row Leg.1; turn row Leg.1 axis z angle 90 center 0 0 0; hide Leg; show Leg; move Leg root; move Leg Frame; pick root; pick Leg; rename Leg Post; delete Post; list`
 
-Example (run) of `plane`: `plane 0 0 10 1 0 0 0 1 0 0 0 1 Top; part Lid; rect 0 0 20 20; extrude 3`
+Example (run) of `plane`: `plane origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name Top; part Lid; rect from 0 0 to 20 20; extrude height 3`
 
 ## Sketch
 
 | Form | What it does |
 |---|---|
-| `rect <x1> <y1> <x2> <y2>` | a rectangle (closed outline) by two opposite corners |
-| `poly <x1> <y1> <x2> <y2> <x3> <y3> ...` | a closed outline through these points |
-| `ngon <cx> <cy> <sides> <across_flats> <turn>` | a regular polygon; `ngon 0 0 6 30 30` is a hexagon 30 across flats |
-| `circle <cx> <cy> <radius>` | a circle (radius, not diameter) |
-| `chain <x1> <y1> <x2> <y2> ...` | an OPEN chain of lines: the profile of a bent sheet |
-| `aux <x> <y> <dx> <dy>` | a helper line through a point in a direction (not part of the body) |
-| `len <line> <mm>` | sets the length of a line (lines count from 0 in drawing order) |
-| `dia <circle> <mm>` | sets the diameter of a circle (circles count from 0) |
-| `moveline <line> <dx> <dy>` | moves a line with its whole outline |
-| `movecircle <circle> <dx> <dy>` | moves a circle |
+| `rect from <x> <y> to <x> <y>` | a rectangle (closed outline) by two opposite corners |
+| `rect x <x> y <y> width <w> height <h>` | the same by the corner and the size (width and height may be negative) |
+| `poly points <x> <y> <x> <y> ...` | a closed outline through these points (also `point <x> <y>` once per point) |
+| `ngon [at <x> <y>] [sides <n>] across <mm> [turn <deg>]` | a regular polygon; `ngon at 0 0 sides 6 across 30 turn 30` is a hexagon 30 across flats. Left out: at 0 0, sides 6, turn 0 |
+| `circle [at <x> <y>] radius <mm>` | a circle; `diameter <mm>` instead of `radius` also works; at 0 0 when left out |
+| `chain points <x> <y> <x> <y> ...` | an OPEN chain of lines: the profile of a bent sheet |
+| `aux at <x> <y> dir <dx> <dy>` | a helper line through a point in a direction (not part of the body) |
+| `len line <n> length <mm>` | sets the length of a line (lines count from 0 in drawing order) |
+| `dia circle <n> diameter <mm>` | sets the diameter of a circle (circles count from 0) |
+| `moveline line <n> by <dx> <dy>` | moves a line with its whole outline (`dx <mm>` and `dy <mm>` also work) |
+| `movecircle circle <n> by <dx> <dy>` | moves a circle (`dx`, `dy` also work) |
 | `clear` | empties the open sketch |
 | `edit <n>` | opens sketch n of the active part (from 1): later commands change it, the body follows |
 | `eye <n> on\|off` | shows or hides sketch n of the active part among the bodies |
-| `sketch add on <n> top` | a new sketch on the top of what sketch n made; it will add material |
-| `sketch cut on <n> top\|floor\|bottom` | a new sketch that will cut: `top` (end of an added pull), `floor` (bottom of a cut), `bottom` (under the first body) |
-| `sketch add\|cut <ox oy oz> <ux uy uz> <vx vy vz> <nx ny nz>` | a new sketch on a fixed plane given by 12 numbers |
-| `mark <x> <y> <name>` | a named point in the open sketch; `mark <name> off` removes it (see "Marks, fix, join") |
+| `sketch [add] on <n> [face top]` | a new sketch on the top of what sketch n made; it will add material (add and top when left out) |
+| `sketch cut on <n> [face top\|floor\|bottom]` | a new sketch that will cut: `top` (end of an added pull), `floor` (bottom of a cut), `bottom` (under the first body) |
+| `sketch add\|cut origin <x> <y> <z> [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>]` | a new sketch on a fixed plane (axes of the world XY when left out) |
+| `mark name <name> at <x> <y>` | a named point in the open sketch; `mark name <name> off` removes it (see "Marks, fix, join") |
 
-An outline inside a larger one becomes a hole when extruded. A sketch made with `on` follows that sketch when its height changes; its origin and axes are those of sketch n. On the `bottom` of a body the second sketch number runs the other way: a hole 10 mm from the near edge is `circle 10 -10 3`.
+An outline inside a larger one becomes a hole when extruded. A sketch made with `on` follows that sketch when its height changes; its origin and axes are those of sketch n. On the `bottom` of a body the second sketch number runs the other way: a hole 10 mm from the near edge is `circle at 10 -10 radius 3`.
 
-Example (run): `part A; rect 0 0 50 30; len 0 60; moveline 0 5 5; aux 0 0 1 1; circle 10 10 2; dia 0 6; movecircle 0 1 1; poly 5 5 8 5 8 8; ngon 40 15 6 8 0; chain 0 0 0 20 30 20; clear; edit 1`
+Example (run): `part A; rect from 0 0 to 50 30; len line 0 length 60; moveline line 0 by 5 5; aux at 0 0 dir 1 1; circle at 10 10 radius 2; dia circle 0 diameter 6; movecircle circle 0 by 1 1; poly points 5 5 8 5 8 8; ngon at 40 15 sides 6 across 8 turn 0; chain points 0 0 0 20 30 20; clear; edit 1`
 
-Example (run) of `sketch`, `eye`: `part A; rect 0 0 40 40; extrude 10; sketch add on 1 top; rect 5 5 15 15; extrude 5 add; sketch cut on 1 floor; circle 30 20 4; extrude 3 cut; eye 1 off; eye 1 on; sketch cut on 1 bottom; circle 10 -10 3; extrude 5 cut`
+Example (run) of `sketch`, `eye`: `part A; rect from 0 0 to 40 40; extrude height 10; sketch add on 1 face top; rect from 5 5 to 15 15; extrude height 5 add; sketch cut on 1 face floor; circle at 30 20 radius 4; extrude height 3 cut; eye 1 off; eye 1 on; sketch cut on 1 face bottom; circle at 10 -10 radius 3; extrude height 5 cut`
 
 ## Extrude, revolve, helix
 
 | Form | What it does |
 |---|---|
-| `extrude <mm>` | pulls the open sketch straight; for the first sketch of a part a height below 0 goes to the other side |
-| `extrude <mm> add\|cut` | for a sketch on a face: add material or cut that deep |
-| `extrude <mm> [add\|cut] angle <deg>` | with a draft angle: the walls lean inward |
-| `extrude <mm> twist <deg>` | first sketch only: the outline turns evenly by that angle while it is pulled (a helical gear); below 0 turns the other way. Not together with `angle` |
+| `extrude [height <mm>] [add\|cut] [angle <deg>] [twist <deg>]` | pulls the open sketch straight (the default height of the settings when left out); for the first sketch of a part a height below 0 goes to the other side. `add` or `cut` for a sketch on a face: add material or cut that deep. `angle`: a draft angle, the walls lean inward. `twist`: first sketch only, the outline turns evenly by that angle while it is pulled (a helical gear); not together with `angle` |
 | `revolve` | first sketch only: the closed outline of lines is turned a full turn around the vertical line x = 0 of the sketch |
-| `helix <pitch mm> <turns>` | first sketch only: the closed outline, to the right of the line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch |
-| `chamfer <deg>` | sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 for bolt heads and nuts) |
+| `helix pitch <mm> turns <n>` | first sketch only: the closed outline, to the right of the line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch |
+| `chamfer [angle <deg>]` | sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts) |
 
 A cut that is as deep as the material (a cut right through) is refused in this version (`! refused: the cut is as deep as the material there or deeper`); a through hole comes from a bolt or from `hole`.
 
 A free sketch (a row made by `newsketch`) makes NEW parts when extruded; see "Direct modeling".
 
-Example (run) of `extrude`: `part A; rect 0 0 20 20; extrude 10 angle 5`
+Example (run) of `extrude`: `part A; rect from 0 0 to 20 20; extrude height 10 angle 5`
 
-Example (run) of `extrude` with `twist`: `part A; rect -10 -10 10 10; extrude 20 twist 30`
+Example (run) of `extrude` with `twist`: `part A; rect from -10 -10 to 10 10; extrude height 20 twist 30`
 
-Example (run) of a negative height: `part A; rect 0 0 20 20; extrude -10`
+Example (run) of a negative height: `part A; rect from 0 0 to 20 20; extrude height -10`
 
-Example (run) of `revolve`: `part A; poly 5 0 8 0 8 3 5 3; revolve`
+Example (run) of `revolve`: `part A; poly points 5 0 8 0 8 3 5 3; revolve`
 
-Example (run) of `helix`: `part A; poly 5 0 6 0 6 1 5 1; helix 3 4`
+Example (run) of `helix`: `part A; poly points 5 0 6 0 6 1 5 1; helix pitch 3 turns 4`
 
-Example (run) of `chamfer`: `part A; rect 0 0 40 40; extrude 10; sketch cut on 1 top; circle 20 20 18; chamfer 30`
+Example (run) of `chamfer`: `part A; rect from 0 0 to 40 40; extrude height 10; sketch cut on 1 face top; circle at 20 20 radius 18; chamfer angle 30`
 
 ## Direct modeling (newsketch, make)
 
 | Form | What it does |
 |---|---|
 | `newsketch [name]` | a sketch of its own (a row `[S]`) on the current plane; draw into it with the sketch commands |
-| `make <mm> [angle <deg>] ["<sketch>" ...]` | every separate outline of the active sketch (or of the sketches named) becomes a new part of its own, pulled to the height (below 0: the other side); holes inside an outline stay holes (with `angle` only outlines without holes are accepted). The sketch stays and is free of the parts |
+| `make [height <mm>] [angle <deg>] [sketches "<sketch>" ...]` | every separate outline of the active sketch (or of the sketches named) becomes a new part of its own, pulled to the height (default height of the settings; below 0: the other side); holes inside an outline stay holes (with `angle` only outlines without holes are accepted). The sketch stays and is free of the parts |
 
-Example (run): `newsketch Base; rect 0 0 30 20; circle 15 10 4; make 12; newsketch S2; circle 50 10 5; make 8 angle 5; list`
+Example (run): `newsketch Base; rect from 0 0 to 30 20; circle at 15 10 radius 4; make height 12; newsketch S2; circle at 50 10 radius 5; make height 8 angle 5; list`
 
 ## Planes (lay, up)
 
@@ -127,47 +137,49 @@ Example (run): `newsketch Base; rect 0 0 30 20; circle 15 10 4; make 12; newsket
 
 A new project starts on Plane XY. See also `plane` in "Tree and rows".
 
-Example (run): `up z; part A; rect 0 0 30 20; extrude 10; lay xz A; lay yz A; lay xy A`
+Example (run): `up z; part A; rect from 0 0 to 30 20; extrude height 10; lay xz A; lay yz A; lay xy A`
 
-## Sheet metal (sheet, tray, flange, flat, clashes)
+## Sheet metal (the add-on `sheet`: sheet.plate, sheet.profile, sheet.tray, sheet.box, sheet.flat, sheet.clashes, sheet.flange)
 
 | Form | What it does |
 |---|---|
-| `sheet <thickness> <inside_radius> <k> [length <mm>] [flip]` | first sketch only. A closed outline becomes a flat sheet of the thickness. An open chain becomes the profile of a bent sheet pulled to the length: every corner is a bend with the inside radius; the drawn lines are one surface, the material lies on their left (`flip`: right). `k`: where the fibre that keeps its length lies, from the inside, as part of the thickness (0.33 is usual for radius = thickness) |
-| `tray <width> <depth> <t> <r> <k> <angle> <length> [<angle> <length> ...]` | a box folded from one sheet: the floor rectangle, then the same bends on all four sides: up by the angle (90 = upright, less = leaning outward), a straight piece of that length; further pairs bend the rim back outward. First body of a part only |
-| `flange <side> <angle> height <mm> [rim <mm>] [gap <mm>]` | bends one side of a flat sheet up by the angle; `height` is measured over the lower face of the plate |
-| `flange <side> <angle> length <mm> [rim <mm>] [gap <mm>]` | the same, but `length` is the length of the flat wall |
-| `flange … ends <left> <right>` | the wall is shorter than its side: it starts `left` mm from the left corner and stops `right` mm before the right one (seen from outside, looking at the wall); the ends are cut square |
-| `flange … rim <mm> inset <left> <right>` | the rim is shorter than the top of its wall by these lengths at its left and right end; wall 800, `inset 50 100`: rim 650 |
-| `flange … inset <left> <right> slit <mm>` | beside a short rim the wall goes on straight up to the height of the rim (a tab); a slit of this width parts it from the bend. Without `slit`: as wide as the sheet is thick; `slit 0`: no tab |
-| `flange <side>,<side>,... <words>` | the word form: several sides (comma, no spaces) or one side, changed together by ONLY the words that are given, in any order: `angle <deg>`, `height <mm>` or `length <mm>`, `ends <l> <r>`, `rim <mm> [in]` (`rim 0` takes the rim away), `inset <l> <r>`, `slit <mm>`, `gap <mm>`, `level`. A listed side that has no flange yet needs `angle` and `height` or `length`. A side that has one keeps every number that is not named (so a wall of 70 and one of 90 can get `rim 50` and stay at their angles). `level`: the sides get ONE common height: the one after `height`, else the largest height the listed sides have; with equal heights their rims are mitred and stand `gap` apart (one common flange around the corner). It is the form the flange panel writes when several sides are selected (Shift+click adds a side); the old form `flange <side> <angle> height\|length <mm> ...` works as before. Example: `flange 3,0 rim 50 height 250 level` |
-| `flange <side>,<side>,... off` | makes all these sides flat again |
-| `flange <side> off` | makes the side flat again |
-| `flange gap <mm>` | the distance of neighbouring flanges at the corners (default 0.2) |
-| `flat <row>` | the flat pattern as a new part beside it: of a bent sheet (open chain), of a tray, or of a flat sheet with flanges |
-| `flat "<tray>" gap <mm>` | the blank of a tray; gap is the distance between neighbouring walls at the corners when folded |
-| `box "<part>" base <face> [open <face> ...] [sheet <t> <r> <k>] [lid <face>\|split\|none] [gap <mm>]` | a NEW part `<part> sheet`: a flat sheet with flanges whose folded body has the outer size of the block `<part>` (a rectangular body parallel to the axes); the block is hidden. A face is `+x -x +y -y +z -z` (world axes). The base becomes the plate, every closed face next to it a wall bent up 90 degrees, a closed face opposite the base a lid: a rim bent INWARD on the longest wall (`lid <face>`: on that wall, `lid split`: half on each long wall, `lid none`: left open). All other edges are seams that butt with the gap (default 0.2). Without `sheet` the window takes the sheet of the Sheet button. The answer lists walls, lid, bends, seams and the size reached. Afterwards `flange`, `flat`, `clashes` work on the new part as on any flanged sheet |
-| `box "<part>" base <face> ... ?` | (or `propose`) only the proposal in words; nothing changes |
-| `flange … rim <mm> in` | the rim is bent on INWARD over the plate (a C shape, a lid) instead of back level outward; `height` is then the highest point of the outside of that bend |
-| `clashes [mm]` | on a flat sheet with flanges: lists every pair of plates, walls, rims and bends that is nearer than the distance (0.5 by default), nearest first, with the place |
+| `sheet.plate [thickness <mm>] [radius <mm>] [k <k>] [flip]` | first sketch only: a CLOSED outline becomes a flat sheet of the thickness. Thickness, radius and k are those of the Sheet button when left out; with `thickness` alone the radius and k of the sheet table for that thickness and the material. `k`: where the fibre that keeps its length lies, from the inside, as part of the thickness (0.33 is usual for radius = thickness) |
+| `sheet.profile [thickness <mm>] [radius <mm>] [k <k>] [length <mm>] [flip]` | first sketch only: an OPEN chain of lines becomes the profile of a bent sheet pulled to the length: every corner is a bend with the inside radius; the drawn lines are one surface, the material lies on their left (`flip`: right) |
+| `sheet.tray width <mm> depth <mm> [thickness <mm>] [radius <mm>] [k <k>] [bend <angle> <length>] ...` | a box folded from one sheet: the floor rectangle, then the same bends on all four sides: up by the angle (90 = upright, less = leaning outward), a straight piece of that length; each further `bend` bends the rim back outward (`bend 90 50` when left out). First body of a part only |
+| `sheet` | does nothing: there are many ways to make a sheet, each has its own operation. Typed alone (or `sheet.xyz`) it lists the operations of the add-on and changes nothing |
+| `sheet.flange sides <list> [angle <deg>] [height <mm> \| length <mm>] [ends <l> <r>] [rim <mm> [in]] [inset <l> <r>] [slit <mm>] [gap <mm>] [level [shortest\|longest]]` | the command of the flange of the sheet-metal add-on. The first word is the operation (it carries the add-on's name); everything after it is name-value pairs in any order, every one optional; `name=value` is the same as `name value` (`angle=60 height=250`). `side 3` and `sides 0,3` (comma, no spaces) name the sides (they count from 0 along the outline): they are the only thing without a standard, `sheet.flange` without them is refused. A side with no flange yet takes what is not said from the standard (angle and height of the settings, `sheet.flange_angle_deg` / `sheet.flange_height_mm`, or what the L tab of the panel last accepted) and the answer names the values it filled in; a side that has a flange keeps every number that is not named, so a wall of 70 and one of 90 can get `rim 50` and stay at their angles |
+| `sheet.flange … angle <deg>` / `height <mm>` / `length <mm>` | the angle of the wall; `height` is measured over the lower face of the plate, `length` is the length of the flat wall |
+| `sheet.flange … ends <left> <right>` | the wall is shorter than its side: it starts `left` mm from the left corner and stops `right` mm before the right one (seen from outside, looking at the wall); the ends are cut square |
+| `sheet.flange … rim <mm> inset <left> <right>` | the rim is shorter than the top of its wall by these lengths at its left and right end; wall 800, `inset 50 100`: rim 650. `rim 0` takes the rim away |
+| `sheet.flange … inset <left> <right> slit <mm>` | beside a short rim the wall goes on straight up to the height of the rim (a tab); a slit of this width parts it from the bend. Without `slit`: as wide as the sheet is thick; `slit 0`: no tab |
+| `sheet.flange … level [shortest\|longest]` | the listed sides get ONE common height: the one after `height`, else the LONGEST height the listed sides have (`level` alone = `level longest`) or, with `level shortest`, the shortest; an explicit `height` wins; with equal heights their rims are mitred and stand `gap` apart (one common flange around the corner). It is what the flange panel writes when several sides are selected (Shift+click adds a side). Example: `sheet.flange sides 3,0 rim 50 height 250 level` |
+| `sheet.flange sides <list> off` | `off` is a flag: the sides are flat again (it stands alone) |
+| `sheet.flange gap <mm>` | the distance of neighbouring flanges at the corners (default 0.2); the only form that needs no sides |
+| the old lines | the plain word `flange` and the positional form (`flange 3 60 height 250`) are removed, not kept: such a line is refused with `this line is in the old form: sheet.flange sides 3 angle 60 height 250` (the new line) |
+| `sheet.flange … rim <mm> in` | the rim is bent on INWARD over the plate (a C shape, a lid) instead of back level outward; `height` is then the highest point of the outside of that bend |
+| `sheet.flat [row <row>] [gap <mm>]` | the flat pattern as a new part beside it: of a bent sheet (open chain), of a tray, or of a flat sheet with flanges (the active part when `row` is left out). `gap`: for a tray, the distance between neighbouring walls at the corners when folded |
+| `sheet.box [part "<part>"] base <face> [open <face> ...] [thickness <t> radius <r> k <k>] [lid <face>\|split\|none] [gap <mm>] [propose]` | a NEW part `<part> sheet`: a flat sheet with flanges whose folded body has the outer size of the block `<part>` (a rectangular body parallel to the axes; the active part when `part` is left out); the block is hidden. A face is `+x -x +y -y +z -z` (world axes). The base becomes the plate, every closed face next to it a wall bent up 90 degrees, a closed face opposite the base a lid: a rim bent INWARD on the longest wall (`lid <face>`: on that wall, `lid split`: half on each long wall, `lid none`: left open). All other edges are seams that butt with the gap (default 0.2). Without `thickness radius k` the sheet of the Sheet button is taken. The answer lists walls, lid, bends, seams and the size reached. `propose` only gives the proposal in words; nothing changes. Afterwards `flange`, `sheet.flat`, `sheet.clashes` work on the new part as on any flanged sheet |
+| `sheet.clashes [distance <mm>]` | on a flat sheet with flanges: lists every pair of plates, walls, rims and bends that is nearer than the distance (0.5 by default), nearest first, with the place |
 
-The sides of a plate count from 0 in the order the lines were drawn (a rectangle from corner to corner: 0 is the side at the lower Y, then around). The wall goes up (angle 0 to 180); the rim, if any, comes back level with the plate. In the answer of `clashes` the words `RUN INTO EACH OTHER` mark a pair that overlaps.
+The old words `tray`, `box`, `flat`, `clashes`, `sheet` (bare) and `flange` are refused with their new names `sheet.tray`, `sheet.box`, `sheet.flat`, `sheet.clashes` and `sheet.flange` (a bare `sheet` lists the operations).
 
-Example (run) of `sheet`, `flat`: `part A; chain 0 0 0 30 40 30 40 0; sheet 2 2 0.33 length 50; flat A`
+The sides of a plate count from 0 in the order the lines were drawn (a rectangle from corner to corner: 0 is the side at the lower Y, then around). The wall goes up (angle 0 to 180); the rim, if any, comes back level with the plate. In the answer of `sheet.clashes` the words `RUN INTO EACH OTHER` mark a pair that overlaps.
 
-Example (run) of `sheet` with `flip`: `part A; chain 0 0 0 30 40 30 40 0; sheet 2 2 0.33 length 50 flip`
+Example (run) of `sheet`, `flat`: `part A; chain points 0 0 0 30 40 30 40 0; sheet.profile thickness 2 radius 2 k 0.33 length 50; sheet.flat row A`
 
-Example (run) of a flat sheet: `part A; rect 0 0 100 60; sheet 2 2 0.33`
+Example (run) of `sheet` with `flip`: `part A; chain points 0 0 0 30 40 30 40 0; sheet.profile thickness 2 radius 2 k 0.33 length 50 flip`
 
-Example (run) of `tray` and its blank: `tray 200 120 4 10 0.4 90 50; flat Part.1 gap 0.2`
+Example (run) of a flat sheet: `part A; rect from 0 0 to 100 60; sheet.plate thickness 2 radius 2 k 0.33`
 
-Example (run) of a tray with a rim: `tray 200 120 4 10 0.4 80 50 80 20`
+Example (run) of `tray` and its blank: `sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 90 50; sheet.flat row Part.1 gap 0.2`
 
-Example (run) of `flange`: `part Plate; rect 0 0 100 60; sheet 2 2 0.33; flange 0 90 height 30; flange 1 90 length 20 rim 10 gap 0.5; flange gap 0.3; flange 0 off; flat Plate`
+Example (run) of a tray with a rim: `sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 80 50 bend 80 20`
 
-Example (run) of `box` (a block made into a sheet-metal box, top open; then the closed one with the lid on the long wall +y): `rect 0 0 2000 400; extrude 250; box "Part.1" base -z open +z sheet 4 10 0.33; clashes 0.5; box "Part.1" base -z sheet 4 10 0.33 ?`
+Example (run) of `sheet.flange`: `part Plate; rect from 0 0 to 100 60; sheet.plate thickness 2 radius 2 k 0.33; sheet.flange side 0 angle 90 height 30; sheet.flange side 1 angle 90 length 20 rim 10 gap 0.5; sheet.flange gap 0.3; sheet.flange side 0 off; sheet.flat row Plate`
 
-Example (run) of `clashes`: `part Plate; rect 0 0 100 60; sheet 2 2 0.33; flange 0 90 height 30; flange 1 90 height 30; clashes 0.5` (answers two pairs: the two walls 0.2 mm apart, the two bends 0.2828 mm apart)
+Example (run) of `box` (a block made into a sheet-metal box, top open; then the closed one with the lid on the long wall +y): `rect from 0 0 to 2000 400; extrude height 250; sheet.box part "Part.1" base -z open +z thickness 4 radius 10 k 0.33; sheet.clashes distance 0.5; sheet.box part "Part.1" base -z thickness 4 radius 10 k 0.33 propose`
+
+Example (run) of `sheet.clashes`: `part Plate; rect from 0 0 to 100 60; sheet.plate thickness 2 radius 2 k 0.33; sheet.flange side 0 angle 90 height 30; sheet.flange side 1 angle 90 height 30; sheet.clashes distance 0.5` (answers two pairs: the two walls 0.2 mm apart, the two bends 0.2828 mm apart)
 
 ## Standard parts
 
@@ -175,25 +187,24 @@ The sizes come from `library/fasteners-metric.lua` (M3, M4, M5, M6, M8, M10, M12
 
 | Form | What it does |
 |---|---|
-| `bolt M8 30 [name]` | a hexagon bolt: thread size and length. Its origin lies under the head, the shank runs along +Z |
-| `nut M8 [name]` | a hexagon nut; its origin lies in the middle of its lower face |
-| `washer M8 [name]` | a plain washer, lying on z = 0 |
-| `washer M8 thick` | a thick washer (DIN 7349) |
-| `countersunk M6 20 [name]` | a countersunk screw with a hexagon socket: the top of its head is z = 0 |
-| `capscrew M6 16 [name]` | a socket head cap screw: origin under the head |
-| `stud M12 30 [name]` | a weld stud: its weld face is z = 0, it stands along +Z; no hole. `stud M6 20 pt` is the tip ignition type (M3 to M8) |
-| `hole <diameter> <from> <to> [cone <diameter> <angle> \| step <diameter> <depth>]` | gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it, with a countersink or a counterbore at its start; `hole off` removes it |
+| `bolt [size M8] [length 30] [name <text>]` | a hexagon bolt: thread size and length (the size and length of the settings when left out). Its origin lies under the head, the shank runs along +Z. Instead of `size` all the numbers can be given by name: `diameter pitch length across_flats head_height hole` |
+| `nut [size M8] [name <text>]` | a hexagon nut; its origin lies in the middle of its lower face |
+| `washer [size M8] [thick] [name <text>]` | a plain washer, lying on z = 0; `thick`: a thick washer (DIN 7349) |
+| `countersunk [size M6] [length 20] [name <text>]` | a countersunk screw with a hexagon socket: the top of its head is z = 0 |
+| `capscrew [size M6] [length 16] [name <text>]` | a socket head cap screw: origin under the head |
+| `stud [size M12] [length 30] [pt] [name <text>]` | a weld stud: its weld face is z = 0, it stands along +Z; no hole. `pt` is the tip ignition type (M3 to M8) |
+| `hole diameter <mm> [from <mm>] to <mm> [countersink_diameter <mm> countersink_angle <deg> \| counterbore_diameter <mm> counterbore_depth <mm>]` | gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it (`from` 0 when left out), with a countersink or a counterbore at its start; `hole off` removes it |
 | `threadform <angle>` | the active threaded standard part is printed (STL) with this angle between the flanks, 20 to 120: 60 is metric, 90 prints without supports |
 | `standard <text>` | marks the active part as a standard part (it is then not cut by negative bodies); `standard off` |
-| `thread <circle> <diameter> <pitch> [length]` | a thread TAG on the cylinder or hole made by a circle of the open sketch; the body stays smooth. `thread <circle> off` removes it |
+| `thread [circle <n>] diameter <mm> pitch <mm> [length <mm>]` | a thread TAG on the cylinder or hole made by a circle of the open sketch (circle 0 when left out); the body stays smooth. `thread [circle <n>] off` removes it |
 
 A bolt, a countersunk screw and a cap screw carry a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank (with a countersink or a counterbore for the last two). Wherever the part stands, that hole is cut out of every other part it reaches (not out of standard parts); move the screw and the hole moves. `list` shows "cut by negative bodies" or why a hole could not be cut (for example: the hole touches an edge of the face). Each time the hole goes into or out of the material it must lie inside one flat face, clear of edges, round faces and other holes. All the numbers can also be given instead of a size, for example `bolt 8 1.25 30 13 5.3 9` (diameter, pitch, length, across flats, head height, hole).
 
-Example (run) of the whole group: `part Plate; rect 0 0 60 40; extrude 10; bolt M8 30; place 30 20 -20 "Bolt M8x30.1"; nut M8; washer M8; washer M8 thick; countersunk M6 20; capscrew M6 16; stud M12 30; stud M6 20 pt; bolt M8 30 Mybolt; threadform 90; list`
+Example (run) of the whole group: `part Plate; rect from 0 0 to 60 40; extrude height 10; bolt size M8 length 30; place dx 30 dy 20 dz -20 row "Bolt M8x30.1"; nut size M8; washer size M8; washer size M8 thick; countersunk size M6 length 20; capscrew size M6 length 16; stud size M12 length 30; stud size M6 length 20 pt; bolt size M8 length 30 name Mybolt; threadform 90; list`
 
-Example (run) of `hole`, `standard`: `part A; circle 0 0 10; extrude 20; hole 6 0 20 cone 10 90; hole off; hole 6 0 20 step 10 4; standard Washer; standard off`
+Example (run) of `hole`, `standard`: `part A; circle at 0 0 radius 10; extrude height 20; hole diameter 6 from 0 to 20 countersink_diameter 10 countersink_angle 90; hole off; hole diameter 6 from 0 to 20 counterbore_diameter 10 counterbore_depth 4; standard Washer; standard off`
 
-Example (run) of `thread`: `part A; circle 0 0 10; extrude 20; thread 0 20 2.5; thread 0 off; thread 0 20 2.5 15`
+Example (run) of `thread`: `part A; circle at 0 0 radius 10; extrude height 20; thread circle 0 diameter 20 pitch 2.5; thread circle 0 off; thread circle 0 diameter 20 pitch 2.5 length 15`
 
 ## Combine (cut, fuse, common, mirror)
 
@@ -207,11 +218,11 @@ Example (run) of `thread`: `part A; circle 0 0 10; extrude 20; thread 0 20 2.5; 
 
 The tool is hidden and stays a part: move it and the part follows. Flat bodies, and bodies with cylinders and cones (a pin through a block, coaxial tubes and shafts, a cylinder cut by a flat body at any angle, cylinders with parallel axes) are accepted. Refused with a message: two cylinders that cross, a cone cut at a slant, threads, bodies that only touch (move one a little: `fuse` says "the part would fall into separate pieces"). For a left and a right part: `copy` the part first, then mirror the copy. A thread or helix mirrors only in planes along or square to its axis.
 
-Example (run): `part Plate; rect 0 0 60 40; extrude 10; part Tool; rect 10 10 20 20; extrude 20; cut Plate by Tool; combine Plate off; fuse Plate with Tool; combine Plate off; common Plate with Tool`
+Example (run): `part Plate; rect from 0 0 to 60 40; extrude height 10; part Tool; rect from 10 10 to 20 20; extrude height 20; cut Plate by Tool; combine Plate off; fuse Plate with Tool; combine Plate off; common Plate with Tool`
 
-Example (run) with a round tool: `part Pin; circle 20 20 5; extrude 30; part Block; rect 0 0 40 40; extrude 10; cut Block by Pin`
+Example (run) with a round tool: `part Pin; circle at 20 20 radius 5; extrude height 30; part Block; rect from 0 0 to 40 40; extrude height 10; cut Block by Pin`
 
-Example (run) of `mirror`: `part A; rect 0 0 30 20; extrude 10; copy A; mirror xy A.1; mirror off A.1`
+Example (run) of `mirror`: `part A; rect from 0 0 to 30 20; extrude height 10; copy A; mirror xy A.1; mirror off A.1`
 
 ## Materials and colour
 
@@ -220,19 +231,18 @@ Example (run) of `mirror`: `part A; rect 0 0 30 20; extrude 10; copy A; mirror x
 | `material <name>` | the material of the active part from `library/materials.lua` (colour and mass); `material off` |
 | `color #rrggbb` | a colour of its own for the active part (wins over the material); `color off` |
 
-Example (run): `part A; rect 0 0 10 10; extrude 5; material "Steel S235"; color #c04020; color off; material off`
+Example (run): `part A; rect from 0 0 to 10 10; extrude height 5; material "Steel S235"; color #c04020; color off; material off`
 
 ## Marks, fix, join
 
 | Form | What it does |
 |---|---|
-| `mark <x> <y> <name>` | a named point in the open sketch; `mark <name> off` removes it. Marks say where bolts go |
 | `fix "<row>" on "<part>" <mark> [flip]` | the row (a bolt) is put with its origin on the mark and its Z along the normal of that sketch (`flip`: the other way); it follows the part from then on. `fix "<row>" off` frees it |
 | `join "<part>" <mark> to "<other>" <mark>` | the part is moved (not turned) so that its mark lies on the axis through the mark of the other part, and follows that part; along the axis it keeps its place. A second join of the same part is only checked. `join "<part>" off` |
 
 Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 mm from the right edge in the other, join them, fix the bolt on one mark: move either plate and the bolt and both holes stay right.
 
-Example (run): `part Plate; rect 0 0 60 40; mark 15 20 A; extrude 10; part Cover; rect 0 0 60 40; mark 45 20 B; extrude 5; bolt M8 30; fix "Bolt M8x30.1" on Plate A; join Cover B to Plate A; fix "Bolt M8x30.1" off; join Cover off`
+Example (run): `part Plate; rect from 0 0 to 60 40; mark name A at 15 20; extrude height 10; part Cover; rect from 0 0 to 60 40; mark name B at 45 20; extrude height 5; bolt size M8 length 30; fix "Bolt M8x30.1" on Plate A; join Cover B to Plate A; fix "Bolt M8x30.1" off; join Cover off`
 
 ## Export
 
@@ -247,7 +257,7 @@ STEP and STL are written by the ribbon (File > Save STEP, Save STL) and by the M
 
 Setting `export.up_axis` = "same" \| "y" \| "z" turns the export so that this axis points up (slicers want "z").
 
-Example (run): `part A; rect 0 0 20 20; extrude 5; step a.step; stepall all.step; stl a.stl; stlall all.stl`
+Example (run): `part A; rect from 0 0 to 20 20; extrude height 5; step a.step; stepall all.step; stl a.stl; stlall all.stl`
 
 ## Script words (for tests, `--run` only)
 
@@ -268,7 +278,7 @@ These words drive the window without a screen and are not part of a project (the
 | `files` | the run reads and writes the settings and library files beside the program (copy the program to an empty folder first); without it a run uses built-in texts and writes nothing |
 | `list` | see "Project and files" |
 
-Example (run): `size 1000 700; part A; rect 0 0 20 20; extrude 5; move 500 300; click 500 300; key esc; drag 400 300 450 320; wheel 1; shot a.ppm; set sketch.show_grid 0; files; log`
+Example (run): `size 1000 700; part A; rect from 0 0 to 20 20; extrude height 5; move 500 300; click 500 300; key esc; drag 400 300 450 320; wheel 1; shot a.ppm; set sketch.show_grid 0; files; log`
 
 ## Differences from the older version of this file
 

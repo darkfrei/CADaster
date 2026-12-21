@@ -1,7 +1,53 @@
-CADaster 0.0.34   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.35   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+Table lists (next version):
+  A page of a list can be a TABLE: a header line with the column names (it stays when the
+  wheel scrolls the rows), the rows under it, numbers right-aligned, the first column is the
+  name of the row. A click on a row gives the whole row to the tool, which decides which
+  field takes which column; a click on a column name sorts by it (a second click turns it
+  round; the order is not kept). A column that does not fit is cut at the right edge of the
+  list (there is no sideways scrolling). One list may hold several tables as tabs.
+  Used by: the preset list of the flange panel (tabs Mine = addons\sheet\flange-presets.lua,
+  which "Save as preset" writes, and Standard = the five built-in rows; an empty cell leaves
+  its field as it is), the thickness list of the Sheet panel (t, r, K: one row sets all
+  three) and the size list of the standard parts panel (size, pitch, hole, across, head, nut;
+  the button between - and + on the Size line). Rows added in the settings window are in
+  these lists at once. File format of a table (LuaML rows, one file = one table):
+    return { columns = { "name", "angle" }, { name = "a", angle = 5 }, { name = "b" } }
+  "columns" is optional (else the names in the order of their first appearance); a cell that
+  a row does not have is empty. Several tables in one list are several files or built-in rows.
+  The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
+  as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.35 (commands as name-value pairs, add-on names, tables in the lists):
+  Commands   The first word is the operation, everything after it is NAME VALUE pairs in
+             any order (name=value works too). What you leave out takes the standard value
+             for the case, and the answer says what was filled in:
+               rect from 0 -200 to 2000 200
+               extrude height 250
+               bolt size M8 length 30
+             The old forms with bare numbers are GONE: the program answers such a line
+             with its new form. A project saved by an older version may not open.
+  Add-on     Commands of the sheet add-on carry its name:
+             sheet.plate (flat sheet from a closed outline), sheet.profile (bent sheet from
+             an open chain), sheet.tray, sheet.box (from a block), sheet.flange, sheet.flat,
+             sheet.clashes. "sheet" alone does nothing and lists these operations.
+               sheet.plate thickness 4 radius 10 k 0.33
+               sheet.flange sides 0,3 angle 70 height 250 rim 50 level shortest
+               sheet.box base -z open +z
+  Level      The common rim asks: longest, shortest or off (click the Level row).
+  Tables     A list may be a table: column names on top, a click on a row puts all its
+             values into their fields, a click on a column name sorts. Used for the flange
+             presets (tabs Mine and Standard), the sheet thickness (thickness, radius, K in
+             one row) and the bolt size (new button "Mx v" in the Standard-part panel).
+  Not yet    These commands still have their old form: pick, rename, delete, hide, show,
+             move, copy, instance, cut, fuse, common, combine, mirror, lay, up, fix, join,
+             material, color, standard, threadform, edit, eye, clear, detail, step, stepall,
+             stl, stlall. The sections below describe older versions and still show some
+             commands in old words: the valid list is docs\commands.md on GitHub.
 
 New in 0.0.34 (several sides at once, tabs, the add-on's own folder):
   Several    In the flange panel Shift+click adds a side to the selection (Shift+click
@@ -11,7 +57,7 @@ New in 0.0.34 (several sides at once, tabs, the add-on's own folder):
   Level      Tick box (on with several sides): the selected sides get one common height,
              so their rims lie level and join into one flange around the corner. A wall
              of 70 degrees and its neighbour of 90 degrees keep their angles.
-               flange 0,3 height 250 rim 50 level
+               sheet.flange sides 0,3 height 250 rim 50 level
              New form of the command: after the sides only the words you want to change
              (angle, height | length, ends, rim, inset, slit, gap, level).
   L | Z      Tabs at the top of the flange panel; each remembers its own last values.
@@ -49,7 +95,7 @@ New in 0.0.32 (box from a block, Flange L and Flange Z, lists of values):
                box "Part.1" base -z lid split        (closed, the lid in two halves)
                box "Part.1" base -z ?                (only says what it would do)
              Faces are named +x -x +y -y +z -z. A closed face opposite the base becomes a
-             rim bent INWARD on the longest wall (new word: flange ... rim 380 in).
+             rim bent INWARD on the longest wall (new word: sheet.flange ... rim 380 in).
              Rough still: while choosing, only the edges of the block are coloured (bend,
              seam, free edge) and the text of the panel is cut off when it is long; walls
              are 90 degrees; the gap is 0.2 in the window (the command takes gap <mm>).
@@ -63,7 +109,7 @@ New in 0.0.32 (box from a block, Flange L and Flange Z, lists of values):
 New in 0.0.31 (slit beside a short rim):
   Slit       Beside a short rim the wall now goes on straight up, as high as the rim lies
              (a tab), and a slit parts it from the bend:
-               flange 0 90 height 250 rim 50 inset 50 100
+               sheet.flange side 0 angle 90 height 250 rim 50 inset 50 100
              makes a slit as wide as the sheet is thick; `... inset 50 100 slit 2` sets the
              width, `slit 0` gives the old form (the wall ends where the bend starts).
              At 90 degrees the tab is r + t higher than the start of the bend; at other
@@ -72,11 +118,11 @@ New in 0.0.31 (slit beside a short rim):
 
 New in 0.0.30 (ribbon file, folders, macros, short rims):
   Short rim  A rim may be shorter than its wall, and a wall shorter than its side:
-               flange 0 90 height 250 rim 50 inset 50 100
+               sheet.flange side 0 angle 90 height 250 rim 50 inset 50 100
              the rim stops 50 mm from the left and 100 mm from the right end of the wall
              (left and right as seen from outside, looking at the wall); on a wall of 800
              the rim is 650 long.
-               flange 2 90 height 150 ends 100 200 rim 30
+               sheet.flange side 2 angle 90 height 150 ends 100 200 rim 30
              the wall itself starts 100 mm from the left and ends 200 mm before the right
              corner of its side. Ends that are set back are cut square. The flange panel
              keeps these numbers of a side but has no rows for them yet: type the command.
@@ -138,7 +184,7 @@ New in 0.0.28 (settings window):
           Pages Materials, Sheet thicknesses, Threads, Fasteners show the rows of the
           four files in the folder library. The check box switches a row off or on: a
           row that is off is not offered (the material lists of the Sheet tab and of
-          Part > Material, the sheet thicknesses, the standard parts; "bolt M8 30" says
+          Part > Material, the sheet thicknesses, the standard parts; "bolt size M8 length 30" says
           that M8 is switched off in the settings) but stays in the file. A part that
           already has a material that is off keeps it (color, mass).
           In the file the row has the field  off = true  as its first field, for
@@ -186,9 +232,9 @@ New in 0.0.28 (flange panel):
           last body that was good.
           Enter, or the middle button pressed and let go on one spot, accepts:
           ONE command is written, for example
-              flange 3 60 height 250 rim 50
+              sheet.flange side 3 angle 60 height 250 rim 50
           (with "gap 0.5" at its end when the gap was changed). Remove flange
-          writes "flange N off". After OK the picking stays on: click the next
+          writes "sheet.flange sides N off". After OK the picking stays on: click the next
           side. Esc closes the panel (nothing is written), Esc once more ends
           the picking; another tool or command ends it too.
           The side lines come from the outline of the first sketch, put where
@@ -196,7 +242,7 @@ New in 0.0.28 (flange panel):
           assembly, a copy as instance), not from the triangles of the body.
           The wall that is drawn is the wall as if it stood alone: the oblique
           cuts at corners with flanged neighbours are not drawn.
-          The command flange takes "gap <mm>" at its end now (as flange gap).
+          The command flange takes "gap <mm>" at its end now (as sheet.flange gap).
           The typed prompt (Flange asks for "side angle height [rim]") is
           still in the program but the button does not reach it any more.
 
@@ -209,7 +255,7 @@ New in 0.0.27: flanges on single sides of a sheet, sketch planes
           from corner to corner: 0 the side at the lower Y of the sketch, then
           around). Every side has its own angle and height. Where two flanged
           sides meet, the ends of the walls and rims are cut obliquely so that
-          they stand 0.2 mm apart (command: flange gap 0.5). The sheet is cut
+          they stand 0.2 mm apart (command: sheet.flange gap 0.5). The sheet is cut
           square to its surface, so 0.2 is the smallest distance in the joint;
           from there it opens like a wedge.
           Flat (Sheet tab) makes the flat blank with its bend lines.

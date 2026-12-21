@@ -77,6 +77,8 @@ pub struct Flanging {
     pub touched: [bool; 9],
     /// the selected sides get ONE common height (several sides only)
     pub level: bool,
+    /// level takes the SHORTEST of the sides (else the longest): Level: longest / shortest / off
+    pub shortest: bool,
     /// the side under the mouse: the row that shows it (a copy of the part may stand
     /// elsewhere) and the number of the side
     pub hover: Option<(usize, usize)>,
@@ -128,7 +130,25 @@ impl Flanging {
 
     /// the row shows "mixed": the sides differ in it and it was not set
     fn is_mixed(&self, row: usize) -> bool {
-        self.diff[row] && !self.touched[row] && !(row == 1 && self.levelled())
+        self.diff[row] && !self.touched[row] && !((row == 1 || row == 4) && self.levelled())
+    }
+
+    /// the common height (row 1) and rim (row 4) of the levelled sides: the longest or the
+    /// shortest the sides have; only rows the person has not set
+    fn relevel(&mut self) {
+        if !self.levelled() {
+            return;
+        }
+        let pick = |v: Vec<f64>, short: bool| if short { v.into_iter().fold(f64::INFINITY, f64::min) } else { v.into_iter().fold(0.0, f64::max) };
+        let hs: Vec<f64> = self.own.iter().filter(|o| o.had && o.ask.by_height).map(|o| o.ask.size).collect();
+        if !hs.is_empty() && !self.touched[1] {
+            self.size = pick(hs, self.shortest);
+            self.by_height = true;
+        }
+        let rs: Vec<f64> = self.own.iter().filter(|o| o.had).map(|o| o.ask.rim).collect();
+        if self.z && self.diff[4] && !rs.is_empty() && !self.touched[4] {
+            self.rim = pick(rs, self.shortest);
+        }
     }
 
     // sets a row (never below 0); the slit gets the thickness when an inset becomes
@@ -355,8 +375,8 @@ impl App {
         self.mode = Mode::Model;
         self.tool = Tool::Select;
         self.typed.clear();
-        self.flange = Some(Flanging { part: self.project.part, side: None, had: false, sides: vec![], own: vec![], diff: [false; 9], touched: [false; 9], level: false, hover: None, angle: 90.0, by_height: true, size: 50.0, rim: 0.0, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0, rim_in: false, gap: 0.2, z, presets: vec![], row: 0, typed: String::new(), good: None });
-        let (presets, said) = if self.swin.files { presets::load(&self.folder()) } else { (presets::defaults(), String::new()) };
+        self.flange = Some(Flanging { part: self.project.part, side: None, had: false, sides: vec![], own: vec![], diff: [false; 9], touched: [false; 9], level: false, shortest: false, hover: None, angle: 90.0, by_height: true, size: 50.0, rim: 0.0, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0, rim_in: false, gap: 0.2, z, presets: vec![], row: 0, typed: String::new(), good: None });
+        let (presets, said) = if self.swin.files { presets::load(&self.folder()) } else { (vec![], String::new()) };
         if let Some(f) = &mut self.flange {
             f.presets = presets;
         }
@@ -449,6 +469,7 @@ impl App {
             (f.side, f.had, f.angle, f.by_height, f.size, f.rim, f.gap, f.row, f.typed, f.good) = (Some(sides[0]), any_had, first.angle, first.by_height, first.size, first.rim, gap, 0, String::new(), None);
             (f.ends, f.inset, f.slit, f.rim_in) = (first.ends, first.inset, first.slit, first.rim_in);
             (f.sides, f.own, f.diff, f.touched, f.level) = (sides, own, diff, [false; 9], many);
+            f.shortest = false;
             if many && highest > 0.0 {
                 f.size = highest;
                 f.by_height = true;
@@ -456,6 +477,7 @@ impl App {
             if many {
                 f.by_height = true;
             }
+            f.relevel();
         }
         self.flange_try();
         if switched {
@@ -609,38 +631,24 @@ impl App {
         self.flange_try();
     }
 
-    /// the ONE command of the panel. One side: `flange <side> <angle> height|length <mm> ...`
-    /// as always. Several: `flange <side>,<side> <words>` with only the words that change
-    /// something (angle, height|length, ends, rim, inset, slit, level, gap); a "mixed" row
-    /// gives no word, so the sides keep their own values there.
+    /// the ONE command of the panel, always the word form: `flange <side>[,<side>...] <words>`
+    /// (angle, height|length, ends, rim, inset, slit, level, gap). One side says its angle and
+    /// height or length every time; several sides only the words that change something; a
+    /// "mixed" row gives no word, so the sides keep their own values there.
     fn flange_command(f: &Flanging, plate_gap: f64) -> String {
-        if !f.many() {
-            let side = f.sides.first().copied().or(f.side).unwrap_or(0);
-            let mut cmd = format!("flange {side} {} {} {}", short(f.angle), if f.by_height { "height" } else { "length" }, short(f.size));
-            if f.ends != [0.0; 2] {
-                cmd += &format!(" ends {} {}", short(f.ends[0]), short(f.ends[1]));
-            }
-            if f.z && f.rim > 0.0 {
-                cmd += &format!(" rim {}{}", short(f.rim), if f.rim_in { " in" } else { "" });
-                if f.inset != [0.0; 2] {
-                    cmd += &format!(" inset {} {} slit {}", short(f.inset[0]), short(f.inset[1]), short(f.slit));
-                }
-            }
-            if (f.gap - plate_gap).abs() > 1e-9 {
-                cmd += &format!(" gap {}", short(f.gap));
-            }
-            return cmd;
-        }
         // what each side has now; a side without a flange has nothing (every number differs)
         let was: Vec<Ask> = f.own.iter().map(|o| if o.had { o.ask } else { Ask { side: o.side, angle: -1.0, by_height: !f.by_height, size: -1.0, rim: 0.0, rim_in: false, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0 } }).collect();
         let now = Self::flange_asks(f);
         let any = |g: &dyn Fn(&Ask, &Ask) -> bool| was.iter().zip(&now).any(|(w, n)| g(w, n));
-        let mut cmd = format!("flange {}", f.sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(","));
-        if any(&|w, n| w.angle != n.angle) {
+        let mut cmd = format!("sheet.flange {} {}", if f.many() { "sides" } else { "side" }, f.sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(","));
+        // one side always says its angle and height or length
+        if !f.many() || any(&|w, n| w.angle != n.angle) {
             cmd += &format!(" angle {}", short(f.angle));
         }
-        if f.levelled() {
-            cmd += &format!(" height {} level", short(f.size));
+        if !f.many() && !f.is_mixed(1) {
+            cmd += &format!(" {} {}", if f.by_height { "height" } else { "length" }, short(f.size));
+        } else if f.levelled() {
+            cmd += &format!(" height {} level{}", short(f.size), if f.shortest { " shortest" } else { "" });
         } else if !f.is_mixed(1) && any(&|w, n| w.size != n.size || w.by_height != n.by_height) {
             cmd += &format!(" {} {}", if f.by_height { "height" } else { "length" }, short(f.size));
         }
@@ -649,6 +657,9 @@ impl App {
         }
         if !f.is_mixed(4) && f.z && any(&|w, n| w.rim != n.rim || w.rim_in != n.rim_in) {
             cmd += &format!(" rim {}{}", short(f.rim), if f.rim_in && f.rim > 0.0 { " in" } else { "" });
+        } else if !f.z && f.own.iter().any(|o| o.had && o.ask.rim > 0.0) {
+            // L on a side that has a rim: the rim goes
+            cmd += " rim 0";
         }
         if !f.is_mixed(5) && f.z && f.rim > 0.0 && any(&|w, n| w.inset != n.inset || (n.inset != [0.0; 2] && w.slit != n.slit)) {
             if f.inset != [0.0; 2] {
@@ -825,27 +836,29 @@ impl App {
         self.popup_open_pages(LISTS[row], pages, Some(130.0), 1);
     }
 
-    /// an entry of one of the lists was chosen (App::popup_do): a value of a row, or a preset
+    /// a row of the table of presets was chosen (App::popup_row): every value the row has goes
+    /// into its row of the panel, an empty cell leaves its row as it is
+    pub(crate) fn flange_pick_preset(&mut self, row: &[(String, String)]) {
+        let start = self.flange_slit_start();
+        let Some(p) = Preset::from_row(row) else { return };
+        if let Some(f) = &mut self.flange {
+            f.typed.clear();
+            f.z = p.z;
+            f.by_height = p.by_height;
+            if !p.z {
+                (f.rim, f.inset, f.slit, f.rim_in) = (0.0, [0.0; 2], 0.0, false);
+            }
+            for (row, v) in &p.vals {
+                f.set(*row, *v, start);
+            }
+            f.row = 0;
+        }
+        self.flange_try();
+    }
+
+    /// an entry of one of the lists was chosen (App::popup_do): a value of a row
     pub(crate) fn flange_pick(&mut self, kind: &str, item: &str) {
         let start = self.flange_slit_start();
-        if kind == "flange_preset" {
-            let name = item.split("  ").next().unwrap_or(item).to_string();
-            let Some(p) = self.flange.as_ref().and_then(|f| f.presets.iter().find(|p| p.name == name).cloned()) else { return };
-            if let Some(f) = &mut self.flange {
-                f.typed.clear();
-                f.z = p.z;
-                f.by_height = p.by_height;
-                if !p.z {
-                    (f.rim, f.inset, f.slit, f.rim_in) = (0.0, [0.0; 2], 0.0, false);
-                }
-                for (row, v) in &p.vals {
-                    f.set(*row, *v, start);
-                }
-                f.row = 0;
-            }
-            self.flange_try();
-            return;
-        }
         let Some(k) = LISTS.iter().position(|l| *l == kind) else { return };
         if item.starts_with("+ add ") {
             let now = self.flange.as_ref().map_or(0.0, |f| f.get(k));
@@ -915,7 +928,7 @@ impl App {
         }
         self.flange_unshow();
         let list: Vec<String> = f.sides.iter().map(|s| s.to_string()).collect();
-        if self.run(&format!("flange {} off", list.join(","))) {
+        if self.run(&format!("sheet.flange sides {} off", list.join(","))) {
             self.flange_drop();
             let said = self.note.clone();
             self.note = format!("{said}; point at the next side, Esc ends");
@@ -968,8 +981,10 @@ impl App {
                     }
                     "preset" => {
                         self.flange_commit();
-                        let items: Vec<String> = self.flange.as_ref().map(|f| f.presets.iter().map(Preset::item).collect()).unwrap_or_default();
-                        self.popup_open_w("flange_preset", items, Some(230.0));
+                        // two tables as tabs: the person's own rows and the built-in ones
+                        let mine = self.flange.as_ref().map(|f| f.presets.clone()).unwrap_or_default();
+                        let first = usize::from(mine.is_empty());
+                        self.popup_open_tables("flange_preset", vec![(String::from("Mine"), presets::table(&mine)), (String::from("Standard"), presets::table(&presets::defaults()))], first);
                     }
                     "save" => {
                         self.flange_commit();
@@ -994,16 +1009,18 @@ impl App {
                         }
                     }
                     "level" => {
+                        // a click cycles: longest -> shortest -> off -> longest
                         self.flange_commit();
-                        let (hi, free): (f64, bool) = self.flange.as_ref().map_or((0.0, false), |f| (f.own.iter().filter(|o| o.had && o.ask.by_height).map(|o| o.ask.size).fold(0.0, f64::max), !f.touched[1]));
                         if let Some(f) = &mut self.flange {
-                            f.level = !f.level;
+                            (f.level, f.shortest) = match (f.level, f.shortest) {
+                                (true, false) => (true, true),
+                                (true, true) => (false, false),
+                                _ => (true, false),
+                            };
                             if f.level {
                                 f.by_height = true;
-                                if free && hi > 0.0 {
-                                    f.size = hi;
-                                }
                             }
+                            f.relevel();
                         }
                         self.flange_try();
                     }
@@ -1270,7 +1287,7 @@ impl App {
                 "save" => "Save as preset",
                 "level" => {
                     c.rect(bx, by, bw, bh, button);
-                    c.letters(bx as isize + 6, by as isize + 3, &format!("[{}] Level: one common height", if f.level { "x" } else { " " }), words);
+                    c.letters(bx as isize + 6, by as isize + 3, &format!("Level: {} (click)", if !f.level { "off" } else if f.shortest { "shortest" } else { "longest" }), words);
                     continue;
                 }
                 "tabl" | "tabz" => continue,
@@ -1300,8 +1317,8 @@ mod tests {
     use crate::settings::Settings;
 
     // the plate of examples/flanged-plate.txt without its flanges
-    const PLATE_XZ: &str = "up y; lay xz; rect 0 -200 2000 200; sheet 4 10 0.33; rename \"Part.1\" Trough";
-    const PLATE_XY: &str = "rect 0 0 2000 400; sheet 4 10 0.33; rename \"Part.1\" Trough";
+    const PLATE_XZ: &str = "up y; lay xz; rect from 0 -200 to 2000 200; sheet.plate thickness 4 radius 10 k 0.33; rename \"Part.1\" Trough";
+    const PLATE_XY: &str = "rect from 0 0 to 2000 400; sheet.plate thickness 4 radius 10 k 0.33; rename \"Part.1\" Trough";
 
     fn app(plate: &str) -> App {
         let mut a = App::new(Settings::defaults());
@@ -1343,7 +1360,7 @@ mod tests {
     #[test]
     fn panel_gives_one_command_like_the_typed_one() {
         let mut typed = app(PLATE_XZ);
-        assert!(typed.run("flange 3 60 height 250 rim 50"));
+        assert!(typed.run("sheet.flange side 3 angle 60 height 250 rim 50"));
         let want = volume(&typed);
         let mut a = app(PLATE_XZ);
         let before = a.project.recipe().len();
@@ -1358,7 +1375,7 @@ mod tests {
         a.script("key 6; key 0; key tab; key 2; key 5; key 0; key tab; key tab; key tab; key 5; key 0").unwrap();
         a.key('\n');
         assert_eq!(a.project.recipe().len(), before + 1, "{}", a.note);
-        assert_eq!(a.project.recipe().last().unwrap(), "flange 3 60 height 250 rim 50");
+        assert_eq!(a.project.recipe().last().unwrap(), "sheet.flange side 3 angle 60 height 250 rim 50");
         assert!((volume(&a) - want).abs() < 1e-6, "{} {}", volume(&a), want);
         // the picking stays on, the panel is closed
         assert!(a.flange.as_ref().is_some_and(|f| f.side.is_none()));
@@ -1367,7 +1384,7 @@ mod tests {
     #[test]
     fn panel_rows_for_short_wall_and_short_rim_give_the_typed_command() {
         let mut typed = app(PLATE_XZ);
-        assert!(typed.run("flange 0 90 height 250 ends 20 30 rim 50 inset 50 100 slit 4"));
+        assert!(typed.run("sheet.flange side 0 angle 90 height 250 ends 20 30 rim 50 inset 50 100 slit 4"));
         let want = volume(&typed);
         let mut a = app(PLATE_XZ);
         let before = a.project.recipe().len();
@@ -1402,7 +1419,7 @@ mod tests {
         f.slit = 3.0;
         f.rim = 50.0;
         a.key('\n');
-        assert_eq!(a.project.recipe().last().unwrap(), "flange 0 90 height 50 rim 50");
+        assert_eq!(a.project.recipe().last().unwrap(), "sheet.flange side 0 angle 90 height 50 rim 50");
     }
 
     // the box of a named part of the panel, its middle on the screen
@@ -1414,7 +1431,7 @@ mod tests {
     #[test]
     fn flange_l_has_no_rim_rows_and_gives_the_typed_command() {
         let mut typed = app(PLATE_XZ);
-        assert!(typed.run("flange 0 90 height 250 ends 20 30"));
+        assert!(typed.run("sheet.flange side 0 angle 90 height 250 ends 20 30"));
         let want = volume(&typed);
         let mut a = app(PLATE_XZ);
         a.flange_start_mode(false);
@@ -1427,7 +1444,7 @@ mod tests {
         a.script("key tab; key 2; key 5; key 0; key tab; key 2; key 0; key tab; key 3; key 0; key tab").unwrap();
         assert_eq!(a.flange.as_ref().unwrap().row, 8);
         a.key('\n');
-        assert_eq!(a.project.recipe().last().unwrap(), "flange 0 90 height 250 ends 20 30");
+        assert_eq!(a.project.recipe().last().unwrap(), "sheet.flange side 0 angle 90 height 250 ends 20 30");
         assert!((volume(&a) - want).abs() < 1e-6);
     }
 
@@ -1436,7 +1453,7 @@ mod tests {
         let p = a.popup.as_ref().expect("a list is open");
         let at = p.items.iter().position(|i| i.starts_with(text)).unwrap_or_else(|| panic!("{text} is not in {:?}", p.items));
         assert!(at >= p.top && at < p.top + p.rows, "{text} is not on view");
-        let head = if p.pages.len() > 1 { a.row_h() } else { 0.0 };
+        let head = if p.pages.len() > 1 { a.row_h() } else { 0.0 } + if p.tables.is_empty() { 0.0 } else { a.row_h() };
         let (x, y) = (p.x + 20.0, p.y + head + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
         a.script(&format!("click {} {}", x.round(), y.round())).unwrap();
     }
@@ -1449,7 +1466,7 @@ mod tests {
         a.script(&format!("click {x} {y}")).unwrap();
         a.script("key 7; key 5; key tab").unwrap();
         a.key('\n');
-        assert_eq!(a.project.recipe().last().unwrap(), "flange 0 75 height 50");
+        assert_eq!(a.project.recipe().last().unwrap(), "sheet.flange side 0 angle 75 height 50");
         // next side: the list of the angle has 75 first among the last values
         let (x, y) = spot(&a, 3, 0.4);
         a.script(&format!("click {x} {y}")).unwrap();
@@ -1466,9 +1483,9 @@ mod tests {
         assert!(a.popup.is_none());
         assert!(a.flange.as_ref().is_some_and(|f| f.angle == 45.0));
         a.key('\n');
-        assert_eq!(a.project.recipe().last().unwrap(), "flange 3 45 height 50");
+        assert_eq!(a.project.recipe().last().unwrap(), "sheet.flange side 3 angle 45 height 50");
         let mut typed = app(PLATE_XZ);
-        assert!(typed.run("flange 0 75 height 50") && typed.run("flange 3 45 height 50"));
+        assert!(typed.run("sheet.flange side 0 angle 75 height 50") && typed.run("sheet.flange side 3 angle 45 height 50"));
         assert!((volume(&a) - volume(&typed)).abs() < 1e-6);
         assert_eq!(a.set.s("sheet.flange_l_last_angle"), "45 75");
         // Esc closes a list and keeps the panel
@@ -1485,7 +1502,7 @@ mod tests {
     #[test]
     fn a_preset_gives_the_same_command_as_its_values_typed() {
         let mut typed = app(PLATE_XZ);
-        assert!(typed.run("flange 3 60 height 250 rim 50"));
+        assert!(typed.run("sheet.flange side 3 angle 60 height 250 rim 50"));
         let want = volume(&typed);
         let mut a = app(PLATE_XZ);
         a.flange_start_mode(false);
@@ -1494,12 +1511,16 @@ mod tests {
         let (px, py) = middle(&a, "preset");
         a.script(&format!("click {px} {py}")).unwrap();
         assert_eq!(a.popup.as_ref().unwrap().kind, "flange_preset");
-        assert!(a.popup.as_ref().unwrap().items.iter().any(|i| i == "Z 60/250/50  60 250 50"));
+        // two tables as tabs: Mine (empty here) and Standard (the built-in rows); the list opens on Standard
+        let p = a.popup.as_ref().unwrap();
+        assert_eq!(p.pages.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), vec!["Mine", "Standard"]);
+        assert_eq!(p.page, 1);
+        assert!(p.items.iter().any(|i| i == "Z 60/250/50"));
         pick(&mut a, "Z 60/250/50");
         // a Z preset switches the panel to Z mode
         assert!(a.flange.as_ref().is_some_and(|f| f.z && f.rim == 50.0 && f.angle == 60.0 && f.size == 250.0));
         a.key('\n');
-        assert_eq!(a.project.recipe().last().unwrap(), "flange 3 60 height 250 rim 50");
+        assert_eq!(a.project.recipe().last().unwrap(), "sheet.flange side 3 angle 60 height 250 rim 50");
         assert!((volume(&a) - want).abs() < 1e-6);
     }
 
@@ -1518,7 +1539,7 @@ mod tests {
         assert!(a.note.contains("Corner 45"), "{}", a.note);
         let f = a.flange.as_ref().unwrap();
         let mine = f.presets.iter().find(|p| p.name == "Corner 45").expect("in the list");
-        assert_eq!(mine.item(), "Corner 45  45 80 20 30 50");
+        assert_eq!(mine.vals, vec![(0, 45.0), (1, 80.0), (2, 20.0), (3, 30.0), (4, 50.0)]);
         // the file text reads back to the same rows
         let (back, skipped) = presets::read(&presets::text_of(&f.presets)).unwrap();
         assert!(skipped.is_empty());
@@ -1526,7 +1547,12 @@ mod tests {
         // and the preset list shows it
         let (px, py) = middle(&a, "preset");
         a.script(&format!("click {px} {py}")).unwrap();
-        assert!(a.popup.as_ref().unwrap().items.iter().any(|i| i == "Corner 45  45 80 20 30 50"));
+        // Mine has the row, with empty cells where it sets nothing; the tab last open is kept
+        let p = a.popup.as_ref().unwrap();
+        assert_eq!(p.pages[0].0, "Mine");
+        let t = &p.tables[0];
+        let row = t.rows.iter().find(|r| r[0] == "Corner 45").expect("in Mine");
+        assert_eq!(&row[1..5], ["Z", "45", "80", ""]);
         a.key('\x1b');
     }
 
@@ -1548,7 +1574,7 @@ mod tests {
         }
     }
 
-    const PLATE_800: &str = "up y; lay xz; rect 0 -200 800 200; sheet 4 10 0.33";
+    const PLATE_800: &str = "up y; lay xz; rect from 0 -200 to 800 200; sheet.plate thickness 4 radius 10 k 0.33";
 
     fn heights(a: &App) -> Vec<(usize, f64, f64)> {
         a.flange_plate().unwrap().asks.iter().map(|k| (k.side, k.angle, k.size)).collect()
@@ -1568,11 +1594,11 @@ mod tests {
     #[test]
     fn two_sides_get_one_rim_with_one_command_and_one_undo() {
         let mut typed = app(PLATE_800);
-        assert!(typed.run("flange 3 70 height 250 rim 50") && typed.run("flange 0 90 height 250 rim 50"));
+        assert!(typed.run("sheet.flange side 3 angle 70 height 250 rim 50") && typed.run("sheet.flange side 0 angle 90 height 250 rim 50"));
         let want = volume(&typed);
         assert!((want - 2886940.634).abs() < 1e-3, "{want}");
         let mut a = app(PLATE_800);
-        assert!(a.run("flange 3 70 height 250") && a.run("flange 0 90 height 250"));
+        assert!(a.run("sheet.flange side 3 angle 70 height 250") && a.run("sheet.flange side 0 angle 90 height 250"));
         let before = a.project.recipe().len();
         select_two(&mut a);
         let f = a.flange.as_ref().unwrap();
@@ -1587,13 +1613,13 @@ mod tests {
         a.key('\n');
         assert_eq!(a.project.recipe().len(), before + 1, "{}", a.note);
         let line = a.project.recipe().last().unwrap().clone();
-        assert!(line.starts_with("flange 3,0 ") && line.contains("rim 50") && !line.contains("angle"), "{line}");
+        assert!(line.starts_with("sheet.flange sides 3,0 ") && line.contains("rim 50") && !line.contains("angle"), "{line}");
         assert!((volume(&a) - want).abs() < 1e-3);
         // the angles stayed as they were
         assert_eq!(heights(&a), vec![(0, 90.0, 250.0), (3, 70.0, 250.0)]);
         // the typed word form gives the same
         let mut again = app(PLATE_800);
-        assert!(again.run("flange 3 70 height 250") && again.run("flange 0 90 height 250"));
+        assert!(again.run("sheet.flange side 3 angle 70 height 250") && again.run("sheet.flange side 0 angle 90 height 250"));
         assert!(again.run(&line), "{}", again.note);
         assert!((volume(&again) - want).abs() < 1e-3);
         // one undo takes both rims away
@@ -1605,12 +1631,15 @@ mod tests {
     #[test]
     fn level_makes_one_height_and_off_keeps_each_its_own() {
         let mut a = app(PLATE_800);
-        assert!(a.run("flange 3 70 height 250") && a.run("flange 0 90 height 200"));
+        assert!(a.run("sheet.flange side 3 angle 70 height 250") && a.run("sheet.flange side 0 angle 90 height 200"));
         select_two(&mut a);
         // level is on: the largest present height is the common one
         let f = a.flange.as_ref().unwrap();
         assert!(f.level && f.size == 250.0);
         let (lx, ly) = middle(&a, "level");
+        a.script(&format!("click {lx} {ly}")).unwrap();
+        let f = a.flange.as_ref().unwrap();
+        assert!(f.level && f.shortest && f.size == 200.0, "second state: shortest");
         a.script(&format!("click {lx} {ly}")).unwrap();
         let f = a.flange.as_ref().unwrap();
         assert!(!f.level && f.is_mixed(1), "heights differ and are mixed when level is off");
@@ -1622,9 +1651,32 @@ mod tests {
         assert_eq!(heights(&a), vec![(0, 90.0, 200.0), (3, 70.0, 250.0)]);
         // level on gives both 250
         let mut b = app(PLATE_800);
-        assert!(b.run("flange 3 70 height 250") && b.run("flange 0 90 height 200"));
-        assert!(b.run("flange 3,0 rim 50 level"), "{}", b.note);
+        assert!(b.run("sheet.flange side 3 angle 70 height 250") && b.run("sheet.flange side 0 angle 90 height 200"));
+        assert!(b.run("sheet.flange sides 3,0 rim 50 level"), "{}", b.note);
         assert_eq!(heights(&b), vec![(0, 90.0, 250.0), (3, 70.0, 250.0)]);
+        // level longest is the same, level shortest takes the 200
+        let mut c = app(PLATE_800);
+        assert!(c.run("sheet.flange side 3 angle 70 height 250") && c.run("sheet.flange side 0 angle 90 height 200"));
+        assert!(c.run("sheet.flange sides 3,0 rim 50 level longest"), "{}", c.note);
+        assert_eq!(heights(&c), vec![(0, 90.0, 250.0), (3, 70.0, 250.0)]);
+        let mut d = app(PLATE_800);
+        assert!(d.run("sheet.flange side 3 angle 70 height 250") && d.run("sheet.flange side 0 angle 90 height 200"));
+        assert!(d.run("sheet.flange sides 0,3 rim 50 level shortest"), "{}", d.note);
+        assert_eq!(heights(&d), vec![(0, 90.0, 200.0), (3, 70.0, 200.0)]);
+        // an explicit height wins
+        assert!(d.run("sheet.flange sides 0,3 height 120 level shortest"), "{}", d.note);
+        assert_eq!(heights(&d), vec![(0, 90.0, 120.0), (3, 70.0, 120.0)]);
+        // the panel: shortest writes the word, and mixed rims 30 / 50 become 30 on both
+        let mut e = app(PLATE_800);
+        assert!(e.run("sheet.flange side 3 angle 70 height 250 rim 30") && e.run("sheet.flange side 0 angle 90 height 200 rim 50"));
+        select_two(&mut e);
+        let (lx, ly) = middle(&e, "level");
+        e.script(&format!("click {lx} {ly}")).unwrap();
+        e.key('\n');
+        let line = e.project.recipe().last().unwrap().clone();
+        assert!(line.contains("level shortest") && line.contains("rim 30") && line.contains("height 200"), "{line}");
+        let rims: Vec<f64> = e.flange_plate().unwrap().asks.iter().map(|k| k.rim).collect();
+        assert_eq!(rims, vec![30.0, 30.0]);
         // a plain click selects only that side again, Shift+click on a selected one removes it
         select_two(&mut a);
         let (x, y) = spot(&a, 0, 0.4);
@@ -1638,18 +1690,33 @@ mod tests {
     }
 
     #[test]
-    fn the_word_form_keeps_the_old_one_working() {
-        let mut old = app(PLATE_800);
-        assert!(old.run("flange 3 70 height 250 rim 50 inset 50 100 slit 4"));
-        let mut new = app(PLATE_800);
-        assert!(new.run("flange 3 angle 70 height 250 rim 50 inset 50 100 slit 4"), "{}", new.note);
-        assert!((volume(&old) - volume(&new)).abs() < 1e-6);
-        // a side without a flange needs angle and height
-        assert!(!new.run("flange 0,1 rim 20"));
-        assert!(new.note.contains("no flange yet"), "{}", new.note);
-        // off for several sides, one command
-        assert!(new.run("flange 0,3 off"));
-        assert!(new.flange_plate().unwrap().asks.is_empty());
+    fn the_command_is_name_value_pairs_with_standards_and_the_old_forms_are_refused() {
+        let mut a = app(PLATE_800);
+        assert!(a.run("sheet.flange side 3 angle 70 height 250 rim 50 inset 50 100 slit 4"), "{}", a.note);
+        let v = volume(&a);
+        // name=value is the same, and the order does not matter
+        let mut b = app(PLATE_800);
+        assert!(b.run("sheet.flange inset=50 100 slit=4 rim=50 height=250 angle=70 side=3"), "{}", b.note);
+        assert!((volume(&b) - v).abs() < 1e-6);
+        // a side without a flange takes the standard (angle 90, height 50) for what is not said; the answer names it
+        let mut c = app(PLATE_800);
+        assert!(c.run("sheet.flange sides 0,1 rim 20"), "{}", c.note);
+        assert!(c.note.contains("standard filled in: angle 90, height 50"), "{}", c.note);
+        assert!(c.flange_plate().unwrap().asks.iter().all(|k| k.angle == 90.0 && k.size == 50.0 && k.rim == 20.0));
+        // the sides are the one thing that has no standard
+        assert!(!c.run("sheet.flange angle 60"));
+        assert!(c.note.contains("say which sides"), "{}", c.note);
+        // the plain word and the positional form are gone; the refusal gives the new line
+        assert!(!c.run("flange 3 60 height 250 rim 50"));
+        assert!(c.note.contains("this line is in the old form: sheet.flange sides 3 angle 60 height 250 rim 50"), "{}", c.note);
+        assert!(!c.run("sheet.flange 3 off"));
+        assert!(c.note.contains("old form: sheet.flange sides 3 off"), "{}", c.note);
+        assert!(!c.run("flange gap 1"));
+        assert!(c.note.contains("old form: sheet.flange gap 1"), "{}", c.note);
+        // gap alone, off for several sides
+        assert!(c.run("sheet.flange gap 1"), "{}", c.note);
+        assert!(c.run("sheet.flange sides 0,1 off"));
+        assert!(c.flange_plate().unwrap().asks.is_empty());
     }
 
     #[test]
@@ -1748,12 +1815,12 @@ mod tests {
         let (x, y) = spot(&a, 0, 0.4);
         a.script(&format!("click {x} {y}; key 4; key 5; key tab; key 3; key 0")).unwrap();
         a.key('\n');
-        assert_eq!(a.project.recipe().last().unwrap(), "flange 0 45 height 30");
+        assert_eq!(a.project.recipe().last().unwrap(), "sheet.flange side 0 angle 45 height 30");
         a.flange_start_mode(true);
         let (x, y) = spot(&a, 1, 0.4);
         a.script(&format!("click {x} {y}; key 6; key 0; key tab; key 2; key 5; key 0; key tab; key tab; key tab; key 5; key 0")).unwrap();
         a.key('\n');
-        assert_eq!(a.project.recipe().last().unwrap(), "flange 1 60 height 250 rim 50");
+        assert_eq!(a.project.recipe().last().unwrap(), "sheet.flange side 1 angle 60 height 250 rim 50");
         // fresh sides: each tab starts with its own numbers
         a.flange_start_mode(false);
         let (x, y) = spot(&a, 2, 0.4);
@@ -1772,13 +1839,13 @@ mod tests {
         assert_eq!((f.z, f.angle, f.size), (false, 45.0, 30.0));
         assert!(a.flange_boxes().iter().all(|b| b.4 != "r4"));
         a.key('\n');
-        assert_eq!(a.project.recipe().last().unwrap(), "flange 2 45 height 30");
+        assert_eq!(a.project.recipe().last().unwrap(), "sheet.flange side 2 angle 45 height 30");
     }
 
     #[test]
     fn on_a_side_with_a_flange_l_hides_the_rim_and_z_brings_it_back() {
         let mut a = app(PLATE_XZ);
-        assert!(a.run("flange 0 90 height 80 rim 20"));
+        assert!(a.run("sheet.flange side 0 angle 90 height 80 rim 20"));
         a.flange_start_mode(true);
         let (x, y) = spot(&a, 0, 0.4);
         a.script(&format!("click {x} {y}")).unwrap();
@@ -1861,7 +1928,7 @@ mod tests {
 
     #[test]
     fn a_refused_flange_keeps_the_panel_and_the_last_good_body() {
-        let mut a = app("rect 0 0 100 100; sheet 2 3 0.33; flange 0 150 height 300 rim 20");
+        let mut a = app("rect from 0 0 to 100 100; sheet.plate thickness 2 radius 3 k 0.33; sheet.flange side 0 angle 150 height 300 rim 20");
         let (log, vol) = (a.project.recipe().len(), volume(&a));
         a.flange_start();
         for side in 0..4 {
@@ -1893,7 +1960,7 @@ mod tests {
     // on the other side of its plane, and for a part that was moved and turned
     #[test]
     fn side_lines_lie_on_the_body() {
-        for plate in [PLATE_XZ, PLATE_XY, "rect 0 0 300 200; sheet 4 10 0.33 flip", "up y; lay xz; rect 0 0 300 200; sheet 4 10 0.33 flip; lay yz", "rect 0 0 300 200; sheet 4 10 0.33; turn z 30 0 0 0 Part.1; turn x 20 0 0 0 Part.1; place 100 50 20 Part.1"] {
+        for plate in [PLATE_XZ, PLATE_XY, "rect from 0 0 to 300 200; sheet.plate thickness 4 radius 10 k 0.33 flip", "up y; lay xz; rect from 0 0 to 300 200; sheet.plate thickness 4 radius 10 k 0.33 flip; lay yz", "rect from 0 0 to 300 200; sheet.plate thickness 4 radius 10 k 0.33; turn row Part.1 axis z angle 30 center 0 0 0; turn row Part.1 axis x angle 20 center 0 0 0; place dx 100 dy 50 dz 20 row Part.1"] {
             let a = app(plate);
             let body = a.project.placed[a.project.part].as_ref().unwrap();
             for s in a.flange_sides() {
@@ -1917,7 +1984,7 @@ mod tests {
         assert!(a.flange.is_none());
         // a part that is no flat sheet has no such line
         let mut b = App::new(Settings::defaults());
-        b.script("size 1000 700; rect 0 0 100 100; extrude 10").unwrap();
+        b.script("size 1000 700; rect from 0 0 to 100 100; extrude height 10").unwrap();
         assert!(!b.menu_items(crate::app::On::Node(b.project.part)).iter().any(|m| m == "Flange on a side"));
     }
 
@@ -1925,7 +1992,7 @@ mod tests {
     // neighbours, with and without a rim, by height and by length)
     #[test]
     fn wall_corners_lie_on_the_body() {
-        for flange in ["flange 3 60 height 250 rim 50", "flange 3 90 height 80", "flange 3 120 length 70", "flange 3 45 length 70 rim 20"] {
+        for flange in ["sheet.flange side 3 angle 60 height 250 rim 50", "sheet.flange side 3 angle 90 height 80", "sheet.flange side 3 angle 120 length 70", "sheet.flange side 3 angle 45 length 70 rim 20"] {
             let a = app(&format!("{PLATE_XZ}; {flange}"));
             let body = a.project.placed[a.project.part].as_ref().unwrap();
             let s = a.flange_sides().into_iter().find(|s| s.side == 3).unwrap();
@@ -1934,6 +2001,25 @@ mod tests {
                 let d = body.points.iter().map(|b| (0..3).map(|i| (b[i] - e[i]).powi(2)).sum::<f64>().sqrt()).fold(f64::MAX, f64::min);
                 assert!(d < 1e-6, "{flange}: wall corner {e:?} is {d} from the body");
             }
+        }
+    }
+
+    // the pictures of the table lists (cargo test pictures_of_the_tables -- --ignored)
+    #[test]
+    #[ignore]
+    fn pictures_of_the_tables() {
+        let out = std::env::var("PICS").unwrap_or_else(|_| String::from("/tmp"));
+        let mut a = app(PLATE_XZ);
+        a.flange_start_mode(true);
+        let (x, y) = spot(&a, 3, 0.4);
+        a.script(&format!("click {x} {y}")).unwrap();
+        a.flange.as_mut().unwrap().presets = vec![Preset { name: "Corner 45".into(), z: true, by_height: true, vals: vec![(0, 45.0), (1, 80.0), (2, 20.0), (3, 30.0), (4, 50.0)] }, Preset { name: "Len 70".into(), z: false, by_height: false, vals: vec![(0, 70.0), (1, 40.0)] }];
+        for (page, name) in [("0", "preset-mine"), ("1", "preset-standard")] {
+            a.set.put_quiet("windows.flange_preset_page", page);
+            let (px, py) = middle(&a, "preset");
+            a.script(&format!("click {px} {py}")).unwrap();
+            a.script(&format!("shot {out}/{name}.ppm")).unwrap();
+            a.key('\x1b');
         }
     }
 }

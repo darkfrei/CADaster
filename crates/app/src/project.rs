@@ -643,14 +643,23 @@ impl Project {
             *self = fresh;
             return Ok(format!("undone: {}", gone.split_whitespace().next().unwrap_or("")));
         }
-        let said = self.apply(cmd);
+        // the pair form with every value written out is what the log keeps
+        let ctx = self.pair_ctx();
+        let (canon, defaults) = match crate::pairs::normalize(cmd, &ctx)? {
+            Some(n) => (n.canon, n.defaults),
+            None => (cmd.trim().to_string(), vec![]),
+        };
+        let said = self.apply(&canon);
         self.settle();
         let said = said?;
         // asking for the list changes nothing: it is not written down
         if cmd.trim() != "list" {
-            self.log.push(cmd.trim().to_string());
+            self.log.push(canon);
         }
-        Ok(said)
+        Ok(match defaults.is_empty() {
+            true => said,
+            false => format!("{said} (by default: {})", defaults.join(", ")),
+        })
     }
 
     // takes a node and all that lies in it out of the tree; the numbers of later rows change
@@ -701,7 +710,17 @@ impl Project {
         Ok(format!("{name} deleted"))
     }
 
+    /// what the pair form needs to know of the project: the default height, the active part
+    pub(crate) fn pair_ctx(&self) -> crate::pairs::Ctx {
+        crate::pairs::Ctx { height: self.height, part: self.has_part().then(|| format!("\"{}\"", self.nodes[self.part].name)) }
+    }
+
     fn apply(&mut self, cmd: &str) -> Result<String, String> {
+        // the pair form is read as the text the arms below read
+        let ctx = self.pair_ctx();
+        let pos = crate::pairs::normalize(cmd, &ctx)?.map(|n| n.pos);
+        let cmd_given = cmd;
+        let cmd = pos.as_deref().unwrap_or(cmd);
         // words; a text in double quotes is one word (the name of a row)
         let mut words: Vec<String> = vec![];
         let (mut word, mut quoted, mut any) = (String::new(), false, false);
@@ -771,11 +790,11 @@ impl Project {
                         (doc.default_height, doc.quality) = (self.height, self.quality);
                         for o in std::iter::once(&outer).chain(holes.iter()) {
                             doc.run(&match o {
-                                crate::model::Outline::Circle(c, r) => format!("circle {} {} {}", c[0], c[1], r),
-                                crate::model::Outline::Path(p) => format!("poly {}", p.iter().map(|q| format!("{} {}", q[0], q[1])).collect::<Vec<_>>().join(" ")),
+                                crate::model::Outline::Circle(c, r) => format!("circle at {} {} radius {}", c[0], c[1], r),
+                                crate::model::Outline::Path(p) => format!("poly points {}", p.iter().map(|q| format!("{} {}", q[0], q[1])).collect::<Vec<_>>().join(" ")),
                             })?;
                         }
-                        doc.run(&if angle == 0.0 { format!("extrude {h}") } else { format!("extrude {h} angle {angle}") }).map_err(|e| format!("{name}: {e}"))?;
+                        doc.run(&if angle == 0.0 { format!("extrude height {h}") } else { format!("extrude height {h} angle {angle}") }).map_err(|e| format!("{name}: {e}"))?;
                         doc.direct = true;
                         self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![] });
                         made.push(name);
@@ -852,35 +871,35 @@ impl Project {
                 let lines: Vec<String> = match kind {
                     // the origin lies under the head, the shank runs along +Z
                     "bolt" => vec![
-                        format!("ngon 0 0 6 {} 30", v[3]),
-                        format!("extrude {}", -v[4]),
-                        String::from("sketch add on 1 bottom"),
-                        format!("circle 0 0 {}", v[0] / 2.0),
-                        format!("extrude {} add", v[2]),
-                        String::from("sketch cut on 1 top"),
-                        format!("circle 0 0 {}", v[3] * 0.465),
-                        String::from("chamfer 30"),
-                        String::from("sketch cut on 2 top"),
-                        format!("circle 0 0 {}", tip(v[0], v[1])),
-                        String::from("chamfer 45"),
+                        format!("ngon at 0 0 sides 6 across {} turn 30", v[3]),
+                        format!("extrude height {}", -v[4]),
+                        String::from("sketch add on 1 face bottom"),
+                        format!("circle at 0 0 radius {}", v[0] / 2.0),
+                        format!("extrude height {} add", v[2]),
+                        String::from("sketch cut on 1 face top"),
+                        format!("circle at 0 0 radius {}", v[3] * 0.465),
+                        String::from("chamfer angle 30"),
+                        String::from("sketch cut on 2 face top"),
+                        format!("circle at 0 0 radius {}", tip(v[0], v[1])),
+                        String::from("chamfer angle 45"),
                         String::from("edit 2"),
-                        format!("thread 0 {} {}", v[0], v[1]),
-                        format!("hole {} 0 {}", v[5], v[2]),
+                        format!("thread circle 0 diameter {} pitch {}", v[0], v[1]),
+                        format!("hole diameter {} from 0 to {}", v[5], v[2]),
                     ],
                     "nut" => vec![
-                        format!("ngon 0 0 6 {} 30", v[2]),
-                        format!("circle 0 0 {}", (v[0] - v[1]) / 2.0),
-                        format!("extrude {}", v[3]),
-                        String::from("sketch cut on 1 top"),
-                        format!("circle 0 0 {}", v[2] * 0.465),
-                        String::from("chamfer 30"),
-                        String::from("sketch cut on 1 bottom"),
-                        format!("circle 0 0 {}", v[2] * 0.465),
-                        String::from("chamfer 30"),
+                        format!("ngon at 0 0 sides 6 across {} turn 30", v[2]),
+                        format!("circle at 0 0 radius {}", (v[0] - v[1]) / 2.0),
+                        format!("extrude height {}", v[3]),
+                        String::from("sketch cut on 1 face top"),
+                        format!("circle at 0 0 radius {}", v[2] * 0.465),
+                        String::from("chamfer angle 30"),
+                        String::from("sketch cut on 1 face bottom"),
+                        format!("circle at 0 0 radius {}", v[2] * 0.465),
+                        String::from("chamfer angle 30"),
                         String::from("edit 1"),
-                        format!("thread 0 {} {}", v[0], v[1]),
+                        format!("thread circle 0 diameter {} pitch {}", v[0], v[1]),
                     ],
-                    "washer" => vec![format!("circle 0 0 {}", v[1] / 2.0), format!("circle 0 0 {}", v[0] / 2.0), format!("extrude {}", v[2])],
+                    "washer" => vec![format!("circle at 0 0 radius {}", v[1] / 2.0), format!("circle at 0 0 radius {}", v[0] / 2.0), format!("extrude height {}", v[2])],
                     // the top of the head is z = 0, the cone and the shank run along +Z
                     "countersunk" => {
                         let (r, rk) = (v[0] / 2.0, v[3] / 2.0);
@@ -890,43 +909,43 @@ impl Project {
                         }
                         let t = tip(v[0], v[1]);
                         vec![
-                            format!("poly 0 0 {rk} 0 {r} {k} {r} {} {t} {} 0 {}", v[2] - (r - t), v[2], v[2]),
+                            format!("poly points 0 0 {rk} 0 {r} {k} {r} {} {t} {} 0 {}", v[2] - (r - t), v[2], v[2]),
                             String::from("revolve"),
-                            String::from("sketch cut 0 0 0 1 0 0 0 1 0 0 0 1"),
-                            format!("ngon 0 0 6 {} 0", v[5]),
-                            format!("extrude {} cut", v[6]),
-                            format!("hole {} 0 {} cone {} {}", v[7], v[2], v[8], v[4]),
+                            String::from("sketch cut origin 0 0 0 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1"),
+                            format!("ngon at 0 0 sides 6 across {} turn 0", v[5]),
+                            format!("extrude height {} cut", v[6]),
+                            format!("hole diameter {} from 0 to {} countersink_diameter {} countersink_angle {}", v[7], v[2], v[8], v[4]),
                         ]
                     }
                     // the origin lies under the head
                     "capscrew" => vec![
-                        format!("circle 0 0 {}", v[3] / 2.0),
-                        format!("extrude {}", -v[4]),
-                        String::from("sketch add on 1 bottom"),
-                        format!("circle 0 0 {}", v[0] / 2.0),
-                        format!("extrude {} add", v[2]),
-                        String::from("sketch cut on 1 top"),
-                        format!("ngon 0 0 6 {} 0", v[5]),
-                        format!("extrude {} cut", v[6]),
-                        String::from("sketch cut on 2 top"),
-                        format!("circle 0 0 {}", tip(v[0], v[1])),
-                        String::from("chamfer 45"),
+                        format!("circle at 0 0 radius {}", v[3] / 2.0),
+                        format!("extrude height {}", -v[4]),
+                        String::from("sketch add on 1 face bottom"),
+                        format!("circle at 0 0 radius {}", v[0] / 2.0),
+                        format!("extrude height {} add", v[2]),
+                        String::from("sketch cut on 1 face top"),
+                        format!("ngon at 0 0 sides 6 across {} turn 0", v[5]),
+                        format!("extrude height {} cut", v[6]),
+                        String::from("sketch cut on 2 face top"),
+                        format!("circle at 0 0 radius {}", tip(v[0], v[1])),
+                        String::from("chamfer angle 45"),
                         String::from("edit 2"),
-                        format!("thread 0 {} {}", v[0], v[1]),
-                        format!("hole {} 0 {} step {} {}", v[7], v[2], v[8], v[9]),
+                        format!("thread circle 0 diameter {} pitch {}", v[0], v[1]),
+                        format!("hole diameter {} from 0 to {} counterbore_diameter {} counterbore_depth {}", v[7], v[2], v[8], v[9]),
                     ],
                     // the weld face is z = 0: the stud stands on the sheet it is welded to
                     _ => vec![
-                        format!("circle 0 0 {}", v[3] / 2.0),
-                        format!("extrude {}", v[4]),
-                        String::from("sketch add on 1 top"),
-                        format!("circle 0 0 {}", v[0] / 2.0),
-                        format!("extrude {} add", v[2] - v[4]),
-                        String::from("sketch cut on 2 top"),
-                        format!("circle 0 0 {}", tip(v[0], v[1])),
-                        String::from("chamfer 45"),
+                        format!("circle at 0 0 radius {}", v[3] / 2.0),
+                        format!("extrude height {}", v[4]),
+                        String::from("sketch add on 1 face top"),
+                        format!("circle at 0 0 radius {}", v[0] / 2.0),
+                        format!("extrude height {} add", v[2] - v[4]),
+                        String::from("sketch cut on 2 face top"),
+                        format!("circle at 0 0 radius {}", tip(v[0], v[1])),
+                        String::from("chamfer angle 45"),
                         String::from("edit 2"),
-                        format!("thread 0 {} {} {}", v[0], v[1], (v[2] - v[5].max(v[4])).max(v[1])),
+                        format!("thread circle 0 diameter {} pitch {} length {}", v[0], v[1], (v[2] - v[5].max(v[4])).max(v[1])),
                     ],
                 };
                 for l in &lines {
@@ -1200,11 +1219,11 @@ impl Project {
                     let mut doc = Doc::new(&name, WORLD, "Plane XY");
                     (doc.default_height, doc.quality) = (self.height, self.quality);
                     let points: Vec<String> = outline.iter().map(|q| format!("{} {}", q[0], q[1])).collect();
-                    doc.run(&format!("poly {}", points.join(" ")))?;
+                    doc.run(&format!("poly points {}", points.join(" ")))?;
                     for (at, dir) in &lines {
-                        doc.run(&format!("aux {} {} {} {}", at[0], at[1], dir[0], dir[1]))?;
+                        doc.run(&format!("aux at {} {} dir {} {}", at[0], at[1], dir[0], dir[1]))?;
                     }
-                    doc.run(&format!("sheet {} {} {}", sheet.t, sheet.r, sheet.k))?;
+                    doc.run(&format!("sheet.plate thickness {} radius {} k {}", sheet.t, sheet.r, sheet.k))?;
                     let (lo, hi) = outline.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |m, q| ([m.0[0].min(q[0]), m.0[1].min(q[1])], [m.1[0].max(q[0]), m.1[1].max(q[1])]));
                     let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
                     let shift = [mid[0] + reach + 10.0 - lo[0], mid[1] - size[1] / 2.0, mid[2]];
@@ -1226,11 +1245,11 @@ impl Project {
                 // the pulled length, as thick as the sheet, with a helper line on every bend
                 let mut doc = Doc::new(&name, WORLD, "Plane XY");
                 (doc.default_height, doc.quality) = (self.height, self.quality);
-                doc.run(&format!("rect 0 0 {} {}", f.width, f.length))?;
+                doc.run(&format!("rect from 0 0 to {} {}", f.width, f.length))?;
                 for (at, _) in &f.bends {
-                    doc.run(&format!("aux {at} 0 0 1"))?;
+                    doc.run(&format!("aux at {at} 0 dir 0 1"))?;
                 }
-                doc.run(&format!("sheet {} {} {}", f.sheet.t, f.sheet.r, f.sheet.k))?;
+                doc.run(&format!("sheet.plate thickness {} radius {} k {}", f.sheet.t, f.sheet.r, f.sheet.k))?;
                 let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
                 let shift = [mid[0] + reach + 10.0, mid[1] - f.length / 2.0, mid[2]];
                 self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![] });
@@ -1385,20 +1404,20 @@ impl Project {
                     return Err(format!("there is no part: draw something or make one first (part); {word} needs a part"));
                 }
                 self.apply(if word == "tray" { "part" } else { "newsketch" })?;
-                self.doc_mut().run(cmd)
+                self.doc_mut().run(cmd_given)
             }
             // a sketch on its own knows nothing of heights or thickness: what would make a
             // body of it makes a NEW part instead, and the sketch stays as it was
             Some(word @ ("extrude" | "revolve" | "helix" | "sheet" | "chamfer")) if self.doc().free && self.doc().only_sketch() => {
                 let plain = word == "extrude" && (w.len() == 2 || (w.len() == 4 && w[2] == "angle")) && w[1].replace(',', ".").parse::<f64>().is_ok();
                 if plain {
-                    return self.apply(&format!("make {}", w[1..].join(" ")));
+                    return self.apply(&format!("make height {}", if w.len() == 4 { format!("{} angle {}", w[1], w[3]) } else { w[1].to_string() }));
                 }
                 let (shift, turn, keep) = (self.nodes[self.part].shift, self.nodes[self.part].turn, self.part);
                 let mut doc = Box::new(self.doc().clone());
                 doc.cancel_preview();
                 doc.free = false;
-                let said = doc.run(cmd)?;
+                let said = doc.run(cmd_given)?;
                 let name = self.numbered("Part", &[]);
                 doc.name = name.clone();
                 doc.direct = true;
@@ -1406,7 +1425,7 @@ impl Project {
                 self.part = keep;
                 Ok(format!("new part {name}: {said}; the sketch stays as it is and is free of it"))
             }
-            _ => self.doc_mut().run(cmd),
+            _ => self.doc_mut().run(cmd_given),
         }
     }
 }

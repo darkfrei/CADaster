@@ -3,47 +3,47 @@
 # washers 37 outside, 21 inside, 3 thick
 # rows are named; sketches on faces say which sketch made the face ("on 1 top")
 clear
-ngon 0 0 6 30 30
-extrude 12.5
-sketch add on 1 top
-circle 0 0 10
-extrude 60 add
+ngon at 0 0 sides 6 across 30 turn 30
+extrude height 12.5
+sketch add on 1 face top
+circle at 0 0 radius 10
+extrude height 60 add
 # the chamfer of the head (its free face is the bottom one) and of the shank end
-sketch cut on 1 bottom
-circle 0 0 14
-chamfer 30
-sketch cut on 2 top
-circle 0 0 8.5
-chamfer 45
+sketch cut on 1 face bottom
+circle at 0 0 radius 14
+chamfer angle 30
+sketch cut on 2 face top
+circle at 0 0 radius 8.5
+chamfer angle 45
 # the thread is a tag on the shank (sketch 2, its circle 0): M20 x 2.5, 46 long
 edit 2
-thread 0 20 2.5 46
+thread circle 0 diameter 20 pitch 2.5 length 46
 rename "Part.1" Bolt M20x60
 assembly M20 set
 move "Bolt M20x60" "M20 set"
-plane 0 0 12.5 1 0 0 0 1 0 0 0 1 Under head
+plane origin 0 0 12.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name Under head
 part Washer 1
-circle 0 0 18.5
-circle 0 0 10.5
-extrude 3
-plane 0 0 15.5 1 0 0 0 1 0 0 0 1 On washer 1
+circle at 0 0 radius 18.5
+circle at 0 0 radius 10.5
+extrude height 3
+plane origin 0 0 15.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name On washer 1
 part Washer 2
-circle 0 0 18.5
-circle 0 0 10.5
-extrude 3
-plane 0 0 18.5 1 0 0 0 1 0 0 0 1 On washer 2
+circle at 0 0 radius 18.5
+circle at 0 0 radius 10.5
+extrude height 3
+plane origin 0 0 18.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name On washer 2
 part Nut M20
-ngon 0 0 6 30 30
-circle 0 0 10
-extrude 18
-sketch cut on 1 top
-circle 0 0 14
-chamfer 30
-sketch cut on 1 bottom
-circle 0 0 14
-chamfer 30
+ngon at 0 0 sides 6 across 30 turn 30
+circle at 0 0 radius 10
+extrude height 18
+sketch cut on 1 face top
+circle at 0 0 radius 14
+chamfer angle 30
+sketch cut on 1 face bottom
+circle at 0 0 radius 14
+chamfer angle 30
 edit 1
-thread 0 20 2.5
+thread circle 0 diameter 20 pitch 2.5
 hide "Plane XY"
 key h
 key x

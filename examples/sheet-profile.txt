@@ -1,9 +1,9 @@
 # a bent sheet from an open chain of lines, and its flat pattern
 # sheet <thickness> <inside bend radius> <k factor> length <mm> [flip]
 clear
-chain 0 0 30 0 30 20 60 20 60 0
-sheet 3 3 0.325 length 40
+chain points 0 0 30 0 30 20 60 20 60 0
+sheet.profile thickness 3 radius 3 k 0.325 length 40
 rename "Part.1" Hat profile
-flat "Hat profile"
+sheet.flat row "Hat profile"
 key h
 key x

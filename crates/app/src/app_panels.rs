@@ -1,0 +1,380 @@
+// the extrude panel (extrude, revolve, round chamfer) and the sheet panel, and the panel of
+// standard parts: their buttons, their fields and how they are drawn, with the shared header
+// and the shared mark of the field that takes typed numbers (panel_head.rs).
+//
+// Fields that make no sense in the present state stand dimmed in a block "not used now" under
+// the live ones: in the extrude panel Add / Cut for the first body of a part, New body and
+// Twist on a face; in the sheet panel the Length of a flat sheet.
+use super::{App, Pull};
+use crate::doc::{short, Op};
+use crate::model::How;
+use crate::view::{Canvas, CHAR_W};
+
+type Box5 = (f64, f64, f64, f64, &'static str);
+
+impl App {
+    /// the fields of the open panel that take typed numbers, top to bottom: name and top
+    pub(crate) fn pull_fields(&self) -> Vec<(&'static str, f64)> {
+        let Some(p) = self.pull else { return vec![] };
+        let first = self.doc().first();
+        match p.how {
+            How::Pull => {
+                let mut v = vec![("height", 30.0)];
+                if crate::model::CONES {
+                    v.push(("angle", 58.0));
+                }
+                if first {
+                    v.push(("twist", 30.0 + 28.0 * v.len() as f64));
+                }
+                v
+            }
+            How::Chamfer => vec![("angle", 30.0)],
+            How::Turn => vec![("turn", 30.0)],
+            How::Sheet if self.doc().has_profile() => vec![("thickness", 58.0), ("length", 86.0)],
+            How::Sheet => vec![("thickness", 58.0)],
+        }
+    }
+
+    /// the field that takes typed numbers now: the one chosen with Tab, else the first one of
+    /// the tool (the length of a profile, else the first field)
+    pub(crate) fn pull_field_now(&self) -> usize {
+        let fields = self.pull_fields();
+        let first = fields.iter().position(|f| f.0 == "length").unwrap_or(0);
+        self.pui.pull_field.unwrap_or(first).min(fields.len().saturating_sub(1))
+    }
+
+    // the typed number goes into a field; false: the body cannot be built so
+    fn pull_put(&mut self, field: &str, text: &str, v: f64) -> bool {
+        let Some(p) = self.pull else { return false };
+        match field {
+            "height" => {
+                // a height typed without a sign stays on the side the pull is on
+                let side = if text.starts_with('-') { 1.0 } else { Self::pull_side(p) };
+                self.pull_set(v * side, p.op)
+            }
+            "angle" if p.how == How::Pull => self.pull_try(Pull { angle: v, screw: [0.0; 2], ..p }),
+            "angle" => self.pull_try(Pull { angle: v, ..p }),
+            "twist" => self.pull_try(Pull { screw: [v, 0.0], angle: 0.0, ..p }),
+            "thickness" => self.pull_try(Pull { sheet: Some(self.sheet_of(v, p.sheet.is_some_and(|s| s.flip))), ..p }),
+            _ => self.pull_set(v, p.op),
+        }
+    }
+
+    /// Enter in the panel: the typed number goes into its field, then the panel is accepted
+    pub(crate) fn pull_enter(&mut self) {
+        let text = std::mem::take(&mut self.typed);
+        let fields = self.pull_fields();
+        let field = fields.get(self.pull_field_now()).map_or("height", |f| f.0);
+        if text.parse::<f64>().ok().is_none_or(|v| self.pull_put(field, &text, v)) {
+            self.pull_end(true);
+        }
+    }
+
+    /// Tab / Shift+Tab: the typed number goes into its field and the next (previous) field
+    /// takes the typing
+    pub(crate) fn pull_tab(&mut self, back: bool) {
+        let fields = self.pull_fields();
+        if fields.is_empty() {
+            return;
+        }
+        let now = self.pull_field_now();
+        let text = std::mem::take(&mut self.typed);
+        if let Ok(v) = text.parse::<f64>() {
+            if !self.pull_put(fields[now].0, &text, v) {
+                return;
+            }
+        }
+        let n = fields.len();
+        self.pui.pull_field = Some(if back { (now + n - 1) % n } else { (now + 1) % n });
+    }
+
+    /// the buttons of the open panel: x, y, width, height, what. The header holds OK, Cancel
+    /// and Help; the dimmed ones stand in the block under the live ones
+    pub(crate) fn pull_boxes_now(&self) -> Vec<Box5> {
+        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let row = |top: f64, less: &'static str, more: &'static str| [(x + 96.0, y + top, 26.0, 22.0, less), (x + 214.0, y + top, 26.0, 22.0, more)];
+        let mut v = Self::head_boxes(x, y, Self::PULL_PANEL.0 - 2.0);
+        let Some(p) = self.pull else { return v };
+        let first = self.doc().first();
+        match p.how {
+            How::Sheet => {
+                let profile = self.doc().has_profile();
+                // material and thickness are chosen from lists
+                v.push((x + 10.0, y + 30.0, 230.0, 22.0, "material"));
+                v.push((x + 96.0, y + 58.0, 144.0, 22.0, "thickness"));
+                if profile {
+                    v.extend(row(86.0, "minus", "plus"));
+                }
+                v.push((x + 10.0, y + if profile { 114.0 } else { 86.0 }, 230.0, 22.0, "side"));
+            }
+            How::Turn => {
+                v.extend(row(30.0, "pminus", "pplus"));
+                v.extend(row(58.0, "nminus", "nplus"));
+            }
+            How::Chamfer => v.extend(row(30.0, "aminus", "aplus")),
+            How::Pull => {
+                let fields = self.pull_fields();
+                for (name, top) in &fields {
+                    let (less, more) = match *name {
+                        "height" => ("minus", "plus"),
+                        "angle" => ("aminus", "aplus"),
+                        _ => ("wminus", "wplus"),
+                    };
+                    v.extend(row(*top, less, more));
+                }
+                let ops = 30.0 + 28.0 * fields.len() as f64;
+                // the live way of the body, then (dimmed, under "not used now") the others
+                let dead = ops + 30.0 + 18.0 + if first { 0.0 } else { 22.0 };
+                let (live, gone): (&[Box5], &[Box5]) = if first {
+                    (&[(x + 10.0, y + ops, 230.0, 22.0, "new")], &[(x + 10.0, y + dead, 112.0, 22.0, "add"), (x + 128.0, y + dead, 112.0, 22.0, "cut")])
+                } else {
+                    (&[(x + 10.0, y + ops, 112.0, 22.0, "add"), (x + 128.0, y + ops, 112.0, 22.0, "cut")], &[(x + 10.0, y + dead, 230.0, 22.0, "new")])
+                };
+                v.extend_from_slice(live);
+                v.extend_from_slice(gone);
+            }
+        }
+        v
+    }
+
+    /// the panel of the open pull (extrude, revolve, round chamfer) or sheet
+    pub(crate) fn pull_panel_paint(&self, c: &mut Canvas, p: Pull) {
+        let col = |n: &str| self.set.color(&format!("colors.{n}"));
+        let (words, dim, gone, button, hi) = (col("text"), col("text_dim"), col("text_hidden"), col("button"), col("highlight"));
+        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (pw, ph) = Self::PULL_PANEL;
+        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
+        c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
+        let fields = self.pull_fields();
+        let now = fields.get(self.pull_field_now()).map(|f| f.0);
+        // the value of a field: what is typed into it, else its number
+        let value = |name: &str, v: f64| if now == Some(name) && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
+        let first = self.doc().first();
+        if p.how == How::Sheet {
+            return self.sheet_panel_paint(c, p, &value);
+        }
+        let title = match p.how {
+            How::Pull => "Extrude",
+            How::Turn => "Revolve",
+            How::Chamfer => "Round chamfer",
+            How::Sheet => "Sheet",
+        };
+        self.head_paint(c, x, y, pw - 2.0, &format!("{title}: {}", self.doc().name));
+        // a number field: the label, the mark when it takes the typing, the value
+        let field = |c: &mut Canvas, name: &str, label: &str, top: f64, v: f64| {
+            if now == Some(name) {
+                self.field_mark(c, x + 123.0, y + top, 90.0, 22.0);
+            }
+            c.letters(x as isize + 10, (y + top) as isize + 3, label, dim);
+            c.letters(x as isize + 130, (y + top) as isize + 3, &value(name, v), words);
+        };
+        match p.how {
+            How::Pull => {
+                for (name, top) in &fields {
+                    match *name {
+                        "height" => field(c, "height", "Height mm", *top, if first { p.h } else { p.h.abs() }),
+                        "angle" => field(c, "angle", "Angle deg", *top, p.angle),
+                        _ => field(c, "twist", "Twist deg", *top, p.screw[0]),
+                    }
+                }
+                // the block of what is not used now
+                let ops = 30.0 + 28.0 * fields.len() as f64;
+                c.rect(x + 10.0, y + ops + 27.0, 230.0, 1.0, col("tab_strip"));
+                c.letters(x as isize + 10, (y + ops + 30.0) as isize, "not used now:", gone);
+                if !first {
+                    c.letters(x as isize + 10, (y + ops + 50.0) as isize, "Twist deg (first body only)", gone);
+                }
+            }
+            How::Chamfer => {
+                field(c, "angle", "Angle deg", 30.0, p.angle);
+                c.letters(x as isize + 10, y as isize + 64, "between the cone and", dim);
+                c.letters(x as isize + 10, y as isize + 82, "the face; all outside", dim);
+                c.letters(x as isize + 10, y as isize + 100, "the cone is cut away", dim);
+            }
+            _ => {
+                c.letters(x as isize + 10, y as isize + 33, "Pitch mm", dim);
+                c.letters(x as isize + 130, y as isize + 33, &short(p.screw[0]), words);
+                c.letters(x as isize + 10, y as isize + 61, "Turns", dim);
+                c.letters(x as isize + 130, y as isize + 61, &short(p.screw[1]), words);
+                c.letters(x as isize + 10, y as isize + 90, "around the vertical line", dim);
+                c.letters(x as isize + 10, y as isize + 108, "of the sketch origin;", dim);
+                c.letters(x as isize + 10, y as isize + 126, "turns 0: one full turn", dim);
+            }
+        }
+        for (bx, by, bw, bh, what) in self.pull_boxes_now() {
+            let (label, on, off) = match what {
+                "minus" | "aminus" | "wminus" | "pminus" | "nminus" => ("-", false, false),
+                "plus" | "aplus" | "wplus" | "pplus" | "nplus" => ("+", false, false),
+                "new" => ("New body", p.op == Op::New, !first),
+                "add" => ("Add", p.op == Op::Add, first),
+                "cut" => ("Cut", p.op == Op::Cut, first),
+                _ => continue,
+            };
+            c.rect(bx, by, bw, bh, if on { hi } else { button });
+            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, if off { gone } else { words });
+        }
+    }
+
+    // the sheet panel: material and thickness from the library, length of a profile, side
+    fn sheet_panel_paint(&self, c: &mut Canvas, p: Pull, value: &dyn Fn(&str, f64) -> String) {
+        let col = |n: &str| self.set.color(&format!("colors.{n}"));
+        let (words, dim, gone, button) = (col("text"), col("text_dim"), col("text_hidden"), col("button"));
+        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let profile = self.doc().has_profile();
+        let Some(s) = p.sheet else { return };
+        self.head_paint(c, x, y, Self::PULL_PANEL.0 - 2.0, "Sheet");
+        let now = self.pull_fields().get(self.pull_field_now()).map(|f| f.0);
+        c.letters(x as isize + 10, y as isize + 61, "Thick. mm", dim);
+        let side = match (profile, s.flip) {
+            (true, false) => "Side: left of the lines",
+            (true, true) => "Side: right of the lines",
+            (false, false) => "Side: above the plane",
+            (false, true) => "Side: below the plane",
+        };
+        let flat = self.doc().part.as_ref().and_then(|b| b.flat.as_ref()).map_or(String::new(), |f| format!("flat {} x {}", short(f.width), short(f.length)));
+        let below = if profile { 142.0 } else { 114.0 };
+        c.letters(x as isize + 10, (y + below) as isize, &format!("bend r {}  K {}", short(s.r), short(s.k)), dim);
+        c.letters(x as isize + 10, (y + below + 16.0) as isize, &flat, dim);
+        if profile {
+            if now == Some("length") {
+                self.field_mark(c, x + 123.0, y + 86.0, 90.0, 22.0);
+            }
+            c.letters(x as isize + 10, y as isize + 89, "Length mm", dim);
+            c.letters(x as isize + 130, y as isize + 89, &value("length", p.h), words);
+        } else {
+            // the length of a flat sheet makes no sense: dimmed under the live rows
+            c.rect(x + 10.0, y + 149.0, 230.0, 1.0, col("tab_strip"));
+            c.letters(x as isize + 10, y as isize + 152, "not used now:", gone);
+            c.letters(x as isize + 10, y as isize + 168, "Length mm (profiles only)", gone);
+        }
+        let material = format!("{} v", &self.sheet_material[..self.sheet_material.len().min(26)]);
+        let thickness = format!("{} mm v", value("thickness", s.t));
+        for (bx, by, bw, bh, what) in self.pull_boxes_now() {
+            let label = match what {
+                "material" => material.as_str(),
+                "thickness" => thickness.as_str(),
+                "minus" => "-",
+                "plus" => "+",
+                "side" => side,
+                _ => continue,
+            };
+            if what == "thickness" && now == Some("thickness") {
+                self.field_mark(c, bx, by, bw, bh);
+            } else {
+                c.rect(bx, by, bw, bh, button);
+            }
+            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, words);
+        }
+    }
+
+    /// the panel of standard parts: size, bolt length, what to make
+    pub(crate) fn fast_panel_paint(&self, c: &mut Canvas) {
+        let Some((row, len)) = self.fast else { return };
+        if self.pull.is_some() || self.lib.fasteners.is_empty() {
+            return;
+        }
+        let col = |n: &str| self.set.color(&format!("colors.{n}"));
+        let (words, dim, hi, button) = (col("text"), col("text_dim"), col("highlight"), col("button"));
+        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (pw, ph) = Self::FAST_PANEL;
+        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
+        c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
+        let f = &self.lib.fasteners[row.min(self.lib.fasteners.len() - 1)];
+        self.head_paint(c, x, y, pw - 2.0, "Standard part");
+        c.letters(x as isize + 10, y as isize + 33, "Size", dim);
+        c.letters(x as isize + 10, y as isize + 61, "Length mm", dim);
+        c.letters(x as isize + 130, y as isize + 61, &short(len), words);
+        let angle = format!("Print thread {} deg", short(self.doc().thread_angle));
+        let size = format!("M{} v", short(f.d));
+        for (bx, by, bw, bh, what) in self.fast_boxes() {
+            let label = match what {
+                "size" => &size,
+                "sminus" | "lminus" => "-",
+                "splus" | "lplus" => "+",
+                "bolt" => "Bolt",
+                "nut" => "Nut",
+                "washer" => "Washer",
+                "countersunk" => "Csk",
+                "capscrew" => "Cap scr.",
+                "thick" => "Thick w.",
+                "stud" => "Stud",
+                "angle" => &angle,
+                _ => continue,
+            };
+            c.rect(bx, by, bw, bh, button);
+            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, words);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::App;
+    use crate::settings::Settings;
+
+    fn app() -> App {
+        let mut a = App::new(Settings::defaults());
+        a.script("size 1600 900").unwrap();
+        a
+    }
+
+    fn middle(a: &App, what: &str) -> (f64, f64) {
+        let b = a.pull_boxes().into_iter().find(|b| b.4 == what).expect("the box");
+        (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0)
+    }
+
+    #[test]
+    fn the_header_buttons_do_what_enter_esc_and_f1_do() {
+        let mut a = app();
+        a.script("rect from 0 0 to 40 20; key e").unwrap();
+        // typed digits go into the height (the highlighted field); OK of the header accepts
+        a.script("key 1; key 2").unwrap();
+        let (x, y) = middle(&a, "ok");
+        a.script(&format!("click {x} {y}")).unwrap();
+        assert!(a.pull.is_none(), "{}", a.note);
+        // Help: the box with the forms of extrude; F1 closes it again
+        a.script("sketch add on 1; rect from 5 5 to 10 10; key e").unwrap();
+        assert!(a.pull.is_some(), "{}", a.note);
+        let (x, y) = middle(&a, "help");
+        a.script(&format!("click {x} {y}")).unwrap();
+        assert!(a.pui.help.as_ref().is_some_and(|h| h.lines.iter().any(|l| l.contains("Names of extrude"))));
+        a.script("key f1").unwrap();
+        assert!(a.pui.help.is_none());
+        a.script("key f1").unwrap();
+        assert!(a.pui.help.is_some());
+        // Esc closes the help first, then the panel
+        a.script("key esc").unwrap();
+        assert!(a.pui.help.is_none() && a.pull.is_some());
+        let (x, y) = middle(&a, "cancel");
+        a.script(&format!("click {x} {y}")).unwrap();
+        assert!(a.pull.is_none());
+    }
+
+    #[test]
+    fn tab_moves_the_typing_between_height_and_twist_and_dead_ways_are_dimmed_below() {
+        let mut a = app();
+        a.script("rect from 0 0 to 40 20; key e").unwrap();
+        let names: Vec<&str> = a.pull_fields().iter().map(|f| f.0).collect();
+        assert_eq!(names.last(), Some(&"twist"));
+        a.script("key 3; key 0; key tab").unwrap();
+        assert_eq!(a.pull.unwrap().h, 30.0, "Tab takes the typed height");
+        while a.pull_fields()[a.pull_field_now()].0 != "twist" {
+            a.script("key tab").unwrap();
+        }
+        assert_eq!(a.pull_fields()[a.pull_field_now()].0, "twist");
+        a.script("key 4; key 5; key enter").unwrap();
+        assert!(a.pull.is_none());
+        assert_eq!(a.project.recipe().last().unwrap(), "extrude height 30 twist 45");
+        // the first body: Add and Cut stand under New body (dimmed block)
+        a.script("sketch add on 1; rect from 5 5 to 10 10; key e").unwrap();
+        let new = a.pull_boxes().into_iter().find(|b| b.4 == "new").unwrap();
+        let add = a.pull_boxes().into_iter().find(|b| b.4 == "add").unwrap();
+        assert!(new.1 > add.1, "on a face New body is the dimmed one, under Add");
+        // Shift+Tab goes back round: from the first field to the last
+        a.shift = true;
+        a.script("key tab").unwrap();
+        a.shift = false;
+        assert_eq!(a.pull_field_now(), a.pull_fields().len() - 1);
+        let _ = a.frame();
+    }
+}

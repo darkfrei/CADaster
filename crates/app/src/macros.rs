@@ -25,6 +25,8 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         "macro" => Some(run_macro(app, rest.trim(), 0)),
         "ribbon" => Some(crate::ribbon_sets::command(app, rest.trim())),
         "view" => Some(app.view_command(rest.trim())),
+        // table <name> ...: the tables of the lists (tables.rs)
+        "table" => Some(crate::tables::command(app, rest.trim())),
         // set addons.<name> on|off: an add-on is switched (interface, not logged)
         "set" if rest.trim_start().starts_with("addons.") => {
             let w: Vec<&str> = rest.split_whitespace().collect();

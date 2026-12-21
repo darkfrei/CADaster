@@ -140,7 +140,7 @@ impl Popup {
         self.fill();
     }
 
-    fn fill(&mut self) {
+    pub(crate) fn fill(&mut self) {
         match self.tables.get(self.page) {
             Some(t) => {
                 self.order = t.order(self.sort);
@@ -264,6 +264,8 @@ impl App {
     /// a corner of the open list is dragged: it moves or changes its size. true: used
     pub(crate) fn popup_moved(&mut self, sx: f64, sy: f64, dx: f64, dy: f64) -> bool {
         let (row_h, bar, size) = (self.row_h(), self.bar_h(), self.size);
+        // the bars of a table list (table_list.rs) take room too
+        let (xt, xb) = self.popup.as_ref().map_or((0.0, 0.0), |p| self.list_extra(p.kind));
         if let Some(p) = self.popup.as_mut().filter(|p| p.drag != 0) {
             match p.drag {
                 1 => {
@@ -274,7 +276,7 @@ impl App {
                     p.w = (sx - p.x).clamp(120.0, size.0 as f64 - p.x - 4.0);
                     let most = (((size.1 as f64 - p.y - 14.0) / row_h) as usize).max(3);
                     let (b1, b2) = p.bars(row_h);
-                    p.rows = ((((sy - p.y - b1 - b2) / row_h).round()) as usize).clamp(3, most).min(p.items.len().max(3));
+                    p.rows = ((((sy - p.y - b1 - b2 - xt - xb) / row_h).round()) as usize).clamp(3, most).min(p.items.len().max(3));
                     p.top = p.top.min(p.items.len().saturating_sub(p.rows));
                 }
             }
@@ -297,20 +299,26 @@ impl App {
 
     /// a click while a list is open: a corner, a row, or elsewhere (closes it). true: used
     pub(crate) fn popup_press(&mut self, sx: f64, sy: f64, button: &str) -> bool {
+        // the bars of a table list: switch, Edit, Insert, Delete, Apply, Close, Help, pin
+        if self.list_tools_press(sx, sy, button) {
+            self.click = None;
+            return true;
+        }
         if let Some(mut p) = self.popup.take() {
             let row_h = self.row_h();
             let (tabs, hdr) = p.bars(row_h);
-            let head = tabs + hdr;
+            let (xt, xb) = self.list_extra(p.kind);
+            let head = tabs + xt + hdr;
             let all = head + p.shown() as f64 * row_h;
             // the two corners: the top left one moves the list, the bottom right one sizes it
             let grips = p.kind != "ribbon_menu";
             if grips && button == "left" && sx >= p.x - 4.0 && sx < p.x + 12.0 && sy >= p.y - 10.0 && sy < p.y + 2.0 {
                 p.drag = 1;
                 self.popup = Some(p);
-            } else if grips && button == "left" && sx >= p.x + p.w - 12.0 && sx < p.x + p.w + 4.0 && sy >= p.y + all && sy < p.y + all + 12.0 {
+            } else if grips && button == "left" && sx >= p.x + p.w - 12.0 && sx < p.x + p.w + 4.0 && sy >= p.y + all + xb && sy < p.y + all + xb + 12.0 {
                 p.drag = 2;
                 self.popup = Some(p);
-            } else if button == "left" && hdr > 0.0 && sx >= p.x && sx < p.x + p.w && sy >= p.y + tabs && sy < p.y + head {
+            } else if button == "left" && hdr > 0.0 && sx >= p.x && sx < p.x + p.w && sy >= p.y + tabs + xt && sy < p.y + head {
                 // the header of a table: a click on a column name sorts by it, a second one turns it round
                 let at = ((sx - p.x - 10.0) / CHAR_W as f64).floor();
                 let col = p.tables.get(p.page).and_then(|t| {
@@ -347,6 +355,8 @@ impl App {
                 let item = p.items.get(p.top + n).cloned();
                 self.popup = Some(p);
                 let kept = match item {
+                    // a table list: a right click selects the row without taking it
+                    Some(item) if xt > 0.0 => self.list_chosen(kind, &item, true),
                     Some(item) if kind.starts_with("flange_") => self.flange_alt(kind, &item, &page),
                     _ => false,
                 };
@@ -359,7 +369,15 @@ impl App {
                     if let Some(item) = p.items.get(p.top + n as usize).cloned() {
                         // a table gives the whole row, a list of lines its text
                         match p.tables.get(p.page).zip(p.order.get(p.top + n as usize)) {
-                            Some((t, &i)) => self.popup_row(p.kind, &p.pages[p.page].0, t.row_of(i)),
+                            Some((t, &i)) => {
+                                let (row, page) = (t.row_of(i), p.pages[p.page].0.clone());
+                                // a pinned table list stays open after the choice
+                                let keep = self.list_chosen(p.kind, &item, false);
+                                self.popup_row(p.kind, &page, row);
+                                if keep && self.popup.is_none() {
+                                    self.popup = Some(p);
+                                }
+                            }
                             None => self.popup_do(p.kind, &item),
                         }
                     }
@@ -412,17 +430,20 @@ impl App {
         let (w, row_h) = (p.w, self.row_h());
         let rows = p.shown();
         let (tabs, hdr) = p.bars(row_h);
-        let head = tabs + hdr;
+        // a table list has a bar above its rows and one under them (table_list.rs)
+        let (xt, xb) = self.list_extra(p.kind);
+        let selected = self.list_selected(p.kind);
+        let head = tabs + xt + hdr;
         let all = head + rows as f64 * row_h;
         let hi = self.col("highlight");
-        c.rect(p.x - 1.0, p.y - 1.0, w + 2.0, all + 2.0, hi);
-        c.rect(p.x, p.y, w, all, self.col("panel"));
+        c.rect(p.x - 1.0, p.y - 1.0, w + 2.0, all + xb + 2.0, hi);
+        c.rect(p.x, p.y, w, all + xb, self.col("panel"));
         // the bar of the tabs
         let mut tx = p.x;
         for (k, (name, _)) in p.pages.iter().enumerate().filter(|_| tabs > 0.0) {
             let tw = (name.len() * CHAR_W) as f64 + 16.0;
-            c.rect(tx, p.y, tw, head, if k == p.page { hi } else { self.col("tab_strip") });
-            c.rect(tx + 1.0, p.y + 1.0, tw - 2.0, head - 1.0, if k == p.page { self.col("panel") } else { self.col("button") });
+            c.rect(tx, p.y, tw, head - xt, if k == p.page { hi } else { self.col("tab_strip") });
+            c.rect(tx + 1.0, p.y + 1.0, tw - 2.0, head - xt - 1.0, if k == p.page { self.col("panel") } else { self.col("button") });
             c.letters(tx as isize + 8, p.y as isize + 2, name, if k == p.page { self.col("text") } else { self.col("text_dim") });
             tx += tw;
         }
@@ -433,16 +454,16 @@ impl App {
             let mut from = 0usize;
             for (ci, wd) in t.widths().into_iter().enumerate() {
                 let name = &t.columns[ci];
-                let at = if t.numeric(ci) { from + wd - 1 - name.len() } else { from };
+                let at = if t.numeric(ci) { from + wd - 2 - name.len() } else { from };
                 let mark = match p.sort {
                     Some((o, down)) if o == ci => Some(if down { "v" } else { "^" }),
                     _ => None,
                 };
                 if at < room {
-                    c.letters(p.x as isize + 10 + (at * CHAR_W) as isize, p.y as isize + tabs as isize + 2, &name[..name.len().min(room - at)], self.col("text_dim"));
+                    c.letters(p.x as isize + 10 + (at * CHAR_W) as isize, (p.y + tabs + xt) as isize + 2, &name[..name.len().min(room - at)], self.col("text_dim"));
                 }
                 if let Some(m) = mark.filter(|_| from + wd - 1 < room) {
-                    c.letters(p.x as isize + 10 + ((from + wd - 1) * CHAR_W) as isize, p.y as isize + tabs as isize + 2, m, self.col("text"));
+                    c.letters(p.x as isize + 10 + ((from + wd - 1) * CHAR_W) as isize, (p.y + tabs + xt) as isize + 2, m, self.col("text"));
                 }
                 from += wd;
             }
@@ -453,12 +474,16 @@ impl App {
                 c.rect(p.x, top, w, row_h, self.col("button"));
             }
             let Some(text) = p.items.get(p.top + n) else { continue };
+            // the selected row of a table list
+            if selected.as_deref().is_some_and(|s| crate::tables::same_key(s, text)) {
+                c.rect(p.x, top, w, row_h, hi);
+            }
             match table.zip(p.order.get(p.top + n)) {
                 Some((t, &i)) => {
                     let mut from = 0usize;
                     for (col, wd) in t.widths().into_iter().enumerate() {
                         let cell = t.rows[i].get(col).map(String::as_str).unwrap_or("");
-                        let at = if t.numeric(col) { from + wd - 1 - cell.len().min(wd - 1) } else { from };
+                        let at = if t.numeric(col) { from + wd - 2 - cell.len().min(wd - 2) } else { from };
                         // a cell that does not fit is cut at the right edge of the list
                         if at < room {
                             c.letters(p.x as isize + 10 + (at * CHAR_W) as isize, top as isize + 2, &cell[..cell.len().min(room - at)], self.col("text"));
@@ -489,10 +514,11 @@ impl App {
             c.rect(p.x + w - 7.0, p.y + head, 6.0, all - head, self.col("tab_strip"));
             c.rect(p.x + w - 7.0, p.y + head + at, 6.0, len.max(12.0), hi);
         }
+        self.list_tools_paint(c, p, p.y + tabs, p.y + all);
         // the grips (a corner menu of the ribbon belongs to its button: no grips)
         if p.kind != "ribbon_menu" {
             c.rect(p.x - 4.0, p.y - 10.0, 16.0, 10.0, hi);
-            c.rect(p.x + w - 12.0, p.y + all, 16.0, 10.0, hi);
+            c.rect(p.x + w - 12.0, p.y + all + xb, 16.0, 10.0, hi);
         }
     }
 
@@ -660,12 +686,12 @@ mod tests {
         assert_eq!(p.kind, "thickness");
         assert!(p.pages.len() <= 1, "one table, no tab bar");
         let t = &p.tables[0];
-        assert_eq!(t.columns, vec!["t", "r", "K"]);
+        assert_eq!(t.columns, vec!["t", "r", "K", "preferred", "used"]);
         assert!(t.rows.len() > 3 && t.numeric(0) && t.numeric(1) && t.numeric(2));
         let want = t.rows.iter().find(|r| r[0] == "4").expect("4 mm is in the library").clone();
         // the row of 4 mm: click it (the header is the first line)
         let at = p.items.iter().position(|i| i == "4").unwrap();
-        let (x, y) = (p.x + 20.0, p.y + a.row_h() + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
+        let (x, y) = (p.x + 20.0, p.y + a.list_extra(p.kind).0 + a.row_h() + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
         a.script(&format!("click {x} {y}")).unwrap();
         let s = a.pull.unwrap().sheet.unwrap();
         assert_eq!((short(s.t), short(s.r), short((s.k * 10000.0).round() / 10000.0)), (want[0].clone(), want[1].clone(), want[2].clone()));
@@ -687,11 +713,11 @@ mod tests {
         a.script(&format!("click {} {}", b.0 + b.2 / 2.0, b.1 + b.3 / 2.0)).unwrap();
         let p = a.popup.as_ref().expect("the list of sizes");
         assert_eq!(p.kind, "fastener");
-        assert_eq!(p.tables[0].columns, vec!["size", "pitch", "hole", "across", "head", "nut"]);
+        assert_eq!(p.tables[0].columns, vec!["size", "pitch", "hole", "across", "head", "nut", "preferred", "used"]);
         let m12 = p.tables[0].rows.iter().find(|r| r[0] == "M12").expect("M12").clone();
         assert!(!m12[1].is_empty() && !m12[2].is_empty() && !m12[3].is_empty(), "{m12:?}");
         let at = p.items.iter().position(|i| i == "M12").unwrap();
-        let (x, y) = (p.x + 20.0, p.y + a.row_h() + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
+        let (x, y) = (p.x + 20.0, p.y + a.list_extra(p.kind).0 + a.row_h() + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
         a.script(&format!("click {x} {y}")).unwrap();
         let (row, _) = a.fast.unwrap();
         assert_eq!(a.lib.fasteners[row].d, 12.0);

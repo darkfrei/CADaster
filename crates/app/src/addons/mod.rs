@@ -33,6 +33,28 @@ pub(crate) fn on_in(set: &crate::settings::Settings, name: &str) -> bool {
     set.s(&key_of(name)).trim() != "off"
 }
 
+/// the tables of an add-on (tables.rs): their list windows, `table <name> ...` and the
+/// preferred / used columns. A table of an add-on that is off is not offered.
+pub(crate) fn tables(name: &str) -> &'static [&'static dyn crate::tables::TableImpl] {
+    match name {
+        "sheet" => sheet::tables::TABLES,
+        _ => &[],
+    }
+}
+
+/// the lines of help an add-on has for its commands (the help box of a tool panel)
+pub(crate) fn help(name: &str) -> &'static str {
+    match name {
+        "sheet" => sheet::ops::OPERATIONS,
+        _ => "",
+    }
+}
+
+/// the words of an add-on's command whose form pairs.rs does not know
+pub(crate) fn help_words(cmd: &str) -> Option<&'static str> {
+    (cmd == "sheet.flange").then_some(sheet::ops::FLANGE_WORDS)
+}
+
 /// what the settings window and the notes call an add-on
 pub(crate) fn title(name: &str) -> &'static str {
     match name {

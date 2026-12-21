@@ -226,3 +226,19 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - Tests: src/ribbon/direct_tests.rs (corners, More, usable, 16 tabs, Less, fold, view
   commands, icon fallback, every tab of both sets at 1600 and 1000 with the add-on on and off).
 - REFERENCES ARE NEVER PUBLISHED (owner's rule, 2026-12-21): screenshots, manuals or files of other programs that the owner gives as a model stay in /home/claude/work/refs/ and never enter the repository, the delivery folder or any document: not as files, not embedded, not linked. A document may describe what a reference shows in our own words.
+
+## Tool panels and table lists (after 0.0.44)
+- Header of a tool panel: put `App::head_boxes(x, y, w)` into the panel's box list (names ok, cancel, help),
+  draw it with `head_paint`, handle "help" with `help_toggle()`. Field that takes typing: `field_mark`.
+  A new panel also needs an arm in `App::panel_now` (panel_head.rs): name and command for the help.
+- The help box has no text of its own: lines of mcp.rs HELP and of `addons::help`, plus the refusal text of
+  pairs.rs (it runs the command's parser with a word that does not exist).
+- A new table = one `impl TableImpl` (tables.rs) in CORE or in the add-on's TABLES (addons::tables). The columns
+  preferred and used, the filter, the editor, Delete, the pin and the command `table` come with it.
+- `uses(doc)` reads a part as it is NOW, not the log: a deleted part or a changed thickness must not count. The
+  history of a standard part is NOT its `bolt ...` line (it holds the sketch commands inside); read
+  `Doc::standard`. While a panel previews, read `Doc::sheet_kept` / `flanges_kept`.
+- dropdown.rs asks table_list.rs for the height of the two bars (`list_extra`); a test that clicks a row must add it.
+- The panels of extrude, sheet and standard parts are drawn in app_panels.rs (a child module of app.rs).
+- The app is built with the feature `cones` by default: Extrude has an Angle row.
+- Keys order in `App::key`: settings window, overlays (row editor, delete question, help), ribbon keys, list, panels.

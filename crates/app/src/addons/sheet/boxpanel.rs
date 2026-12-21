@@ -122,6 +122,7 @@ impl App {
             match what {
                 "ok" => self.box_ok(),
                 "lid" => self.box_next_lid(),
+                "help" => self.help_toggle(),
                 _ => {
                     self.boxing = None;
                     self.note = String::from("from block: cancelled");
@@ -240,11 +241,12 @@ impl App {
     /// and the top of the legend (the buttons stand 24 pixels under the legend).
     fn box_geom(&self) -> (f64, usize, f64) {
         let n = self.box_tail().len();
-        // 114: the head and the Lid button; 62: the legend; 40: the buttons and a margin
+        // 114: the head and the Lid button; 62: the legend; 10: a margin (OK, Cancel and Help
+        // are in the header)
         let most = (self.size.1 as f64 - self.bar_h() - 10.0 - 50.0).max(260.0);
-        let want = 114.0 + 20.0 * n as f64 + 8.0 + 62.0 + 40.0;
+        let want = 114.0 + 20.0 * n as f64 + 8.0 + 62.0 + 10.0;
         let h = want.min(most);
-        let vis = (((h - 114.0 - 8.0 - 62.0 - 40.0) / 20.0).floor().max(1.0) as usize).min(n.max(1));
+        let vis = (((h - 114.0 - 8.0 - 62.0 - 10.0) / 20.0).floor().max(1.0) as usize).min(n.max(1));
         (h, vis, 114.0 + 20.0 * vis as f64 + 8.0)
     }
 
@@ -275,8 +277,9 @@ impl App {
             return vec![];
         }
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let by = y + self.box_geom().2 + 62.0 - 8.0;
-        vec![(x + 10.0, y + 86.0, 230.0, 22.0, "lid"), (x + 10.0, by, 112.0, 24.0, "ok"), (x + 128.0, by, 112.0, 24.0, "cancel")]
+        let mut v = vec![(x + 10.0, y + 86.0, 230.0, 22.0, "lid")];
+        v.extend(Self::head_boxes(x, y, 250.0));
+        v
     }
 
     /// the edges of the block in the colour of what they become, and the panel
@@ -312,7 +315,9 @@ impl App {
         let open: Vec<String> = b.open.iter().map(|f| f.word()).collect();
         lines.push((format!("open: {}", if open.is_empty() { String::from("none") } else { open.join(", ") }), words));
         let tail = self.box_tail();
-        for (i, (l, color)) in lines.iter().enumerate() {
+        // the first line is the header (with OK, Cancel, Help)
+        self.head_paint(c, x, y, pw - 2.0, &lines[0].0);
+        for (i, (l, color)) in lines.iter().enumerate().skip(1) {
             c.letters(x as isize + 10, y as isize + 6 + 20 * i as isize, l, *color);
         }
         let from = b.scroll.min(tail.len().saturating_sub(vis));
@@ -339,8 +344,7 @@ impl App {
                     Lid::Split => String::from("Lid: split (L)"),
                     Lid::None => String::from("Lid: none (L)"),
                 },
-                "ok" => String::from("OK (Enter)"),
-                _ => String::from("Cancel (Esc)"),
+                _ => continue,
             };
             c.rect(bx, by, bw, bh, col("button"));
             c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, &label, words);

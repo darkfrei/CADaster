@@ -1,4 +1,4 @@
-CADaster 0.0.45   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.46   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,39 @@ Table lists:
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.46: one header for every tool panel, table lists with preferred and used
+  Header     Every tool panel (Extrude, Revolve, Round chamfer, Sheet, Standard part,
+             Flange, From block) has its name and three round buttons at the top: OK,
+             Cancel, Help. The keys Enter, Esc and F1 do the same. The old OK and Cancel
+             buttons at the bottom are gone. In Standard part, OK and Cancel both close.
+  Help       F1 opens a box with the command of the tool, its words and an example. F1, Esc
+             or a click on the box closes it.
+  Field      The field that takes the next typed number has an orange frame (not yet in Revolve / Helix,
+             which have one field).
+             Tab goes to the next field, Shift+Tab to the one before; the typed number is
+             taken on the way. In Extrude: height, angle, twist. In Sheet: thickness, length.
+  Dimmed     What makes no sense now stands dimmed at the bottom under "not used now": the
+             rim rows of a Flange L, Add and Cut for the first body, Twist and New body on a
+             face, the length of a flat sheet.
+  Lists      The lists of sheet thicknesses, fastener sizes and flange presets open beside
+             the panel and have two more columns. PREFERRED is your mark: yes or no. USED
+             says how often the open project uses the row now. A click on a column name
+             sorts, as before.
+             Tick "only preferred" to hide the other rows; a line under the rows says what
+             the filter hides. Standard rows come with the program, Mine or Custom rows are
+             yours; preferred is a mark that any of them can have.
+  Choosing   A click on a row takes it and closes the list. With "pin" pressed the list
+             stays open. A RIGHT click only selects a row. Apply takes the selected row.
+  Rows       Edit, Insert and Delete change the table's own file at once. Edit and Insert
+             open a small form: type, Tab, Enter saves. The mark preferred is a field there.
+             Delete asks once. A row that the project uses cannot be deleted; the answer
+             names the parts. The built-in flange presets cannot be edited or deleted, but
+             they can be marked as not preferred.
+  Files      The mark is stored as  preferred = false  in the row: addons\sheet\sheet-steel.lua,
+             library\fasteners-metric.lua, addons\sheet\flange-presets.lua (there the list
+             standard_not_preferred holds the names of the built-in rows).
+  Command    table  does all of this as text:  table thickness prefer row 4 off
 
 New in 0.0.45: the ribbon set direct as in the reference pictures, group corners, More, Less, fold
   Tabs       The set direct (ribbon set direct) has the tabs Modeling, Structure and View laid

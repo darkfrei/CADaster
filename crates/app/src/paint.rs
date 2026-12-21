@@ -1,6 +1,6 @@
 // the state of app.rs as a picture: the bodies, the planes, the sketch, the ribbon, the tree
 use crate::app::{dist, App, Mode, Sel, Tool};
-use crate::doc::{short, Op};
+use crate::doc::short;
 use crate::icons;
 use crate::model::{Frame, How};
 use crate::project::Kind;
@@ -814,7 +814,6 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     fn pulling(&self, c: &mut Canvas) {
         let Some(p) = self.pull else { return };
         let (w, h) = self.size;
-        let (words, dim, hi, button) = (self.col("text"), self.col("text_dim"), self.col("highlight"), self.col("button"));
         if let Some((base, dir)) = self.pull_arrow() {
             let tip3 = [0, 1, 2].map(|i| base[i] + dir[i] * p.h);
             let (a, b) = (self.view.at(&base, w, h), self.view.at(&tip3, w, h));
@@ -848,151 +847,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let shown = if self.doc().first() || p.how != How::Pull { p.h } else { p.h.abs() };
             c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(shown)), color);
         }
-        let (x, y) = (w as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = App::PULL_PANEL;
-        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
-        c.rect(x, y, pw - 2.0, ph - 2.0, self.col("panel"));
-        if p.how == How::Sheet {
-            return self.sheet_panel(c, p);
-        }
-        let title = match p.how {
-            How::Pull => "Extrude",
-            How::Turn => "Revolve",
-            How::Chamfer => "Round chamfer",
-            How::Sheet => "Sheet",
-        };
-        c.letters(x as isize + 10, y as isize + 6, &format!("{title}: {}", self.doc().name), words);
-        // the typed number goes to the height, for the chamfer to its angle
-        let typed = |mine: bool, v: f64| if mine && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
-        let first = self.doc().first();
-        match p.how {
-            How::Pull => {
-                c.letters(x as isize + 10, y as isize + 33, "Height mm", dim);
-                c.letters(x as isize + 130, y as isize + 33, &typed(true, if first { p.h } else { p.h.abs() }), words);
-                if crate::model::CONES {
-                    c.letters(x as isize + 10, y as isize + 61, "Angle deg", dim);
-                    c.letters(x as isize + 130, y as isize + 61, &short(p.angle), words);
-                }
-                if first {
-                    c.letters(x as isize + 10, y as isize + 121, "Twist deg", dim);
-                    c.letters(x as isize + 130, y as isize + 121, &short(p.screw[0]), words);
-                }
-            }
-            How::Chamfer => {
-                c.letters(x as isize + 10, y as isize + 33, "Angle deg", dim);
-                c.letters(x as isize + 130, y as isize + 33, &typed(true, p.angle), words);
-                c.letters(x as isize + 10, y as isize + 64, "between the cone and", dim);
-                c.letters(x as isize + 10, y as isize + 82, "the face; all outside", dim);
-                c.letters(x as isize + 10, y as isize + 100, "the cone is cut away", dim);
-            }
-            _ => {
-                c.letters(x as isize + 10, y as isize + 33, "Pitch mm", dim);
-                c.letters(x as isize + 130, y as isize + 33, &short(p.screw[0]), words);
-                c.letters(x as isize + 10, y as isize + 61, "Turns", dim);
-                c.letters(x as isize + 130, y as isize + 61, &short(p.screw[1]), words);
-                c.letters(x as isize + 10, y as isize + 90, "around the vertical line", dim);
-                c.letters(x as isize + 10, y as isize + 108, "of the sketch origin;", dim);
-                c.letters(x as isize + 10, y as isize + 126, "turns 0: one full turn", dim);
-            }
-        }
-        for (bx, by, bw, bh, what) in self.pull_boxes() {
-            let (label, on, off) = match what {
-                "minus" => ("-", false, false),
-                "plus" => ("+", false, false),
-                "aminus" => ("-", false, false),
-                "aplus" | "wplus" | "pplus" | "nplus" => ("+", false, false),
-                "wminus" | "pminus" | "nminus" => ("-", false, false),
-                "new" => ("New body", p.op == Op::New, !first),
-                "add" => ("Add", p.op == Op::Add, first),
-                "cut" => ("Cut", p.op == Op::Cut, first),
-                "ok" => ("OK (Enter)", false, false),
-                _ => ("Cancel (Esc)", false, false),
-            };
-            c.rect(bx, by, bw, bh, if on { hi } else { button });
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, if off { self.col("text_hidden") } else { words });
-        }
-    }
-
-    // the panel of standard parts: size, bolt length, what to make
-    fn fast_panel(&self, c: &mut Canvas) {
-        let Some((row, len)) = self.fast else { return };
-        if self.pull.is_some() {
-            return;
-        }
-        let (words, dim, hi, button) = (self.col("text"), self.col("text_dim"), self.col("highlight"), self.col("button"));
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = App::FAST_PANEL;
-        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
-        c.rect(x, y, pw - 2.0, ph - 2.0, self.col("panel"));
-        let f = &self.lib.fasteners[row.min(self.lib.fasteners.len() - 1)];
-        c.letters(x as isize + 10, y as isize + 6, "Standard part", words);
-        c.letters(x as isize + 10, y as isize + 33, "Size", dim);
-        c.letters(x as isize + 130, y as isize + 33, &format!("M{}", short(f.d)), words);
-        c.letters(x as isize + 10, y as isize + 61, "Length mm", dim);
-        c.letters(x as isize + 130, y as isize + 61, &short(len), words);
-        let angle = format!("Print thread {} deg", short(self.doc().thread_angle));
-        let size = format!("M{} v", short(f.d));
-        for (bx, by, bw, bh, what) in self.fast_boxes() {
-            let label = match what {
-                "size" => &size,
-                "sminus" | "lminus" => "-",
-                "splus" | "lplus" => "+",
-                "bolt" => "Bolt",
-                "nut" => "Nut",
-                "washer" => "Washer",
-                "countersunk" => "Csk",
-                "capscrew" => "Cap scr.",
-                "thick" => "Thick w.",
-                "stud" => "Stud",
-                "angle" => &angle,
-                _ => "Close",
-            };
-            c.rect(bx, by, bw, bh, button);
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, words);
-        }
-    }
-
-    // the sheet panel: thickness from the library, length of a profile, side
-    fn sheet_panel(&self, c: &mut Canvas, p: crate::app::Pull) {
-        let (words, dim, hi, button) = (self.col("text"), self.col("text_dim"), self.col("highlight"), self.col("button"));
-        let gone = self.col("text_hidden");
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = App::PULL_PANEL;
-        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
-        c.rect(x, y, pw - 2.0, ph - 2.0, self.col("panel"));
-        let profile = self.doc().has_profile();
-        let Some(s) = p.sheet else { return };
-        c.letters(x as isize + 10, y as isize + 6, "Sheet", words);
-        let typed = |mine: bool, v: f64| if mine && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
-        c.letters(x as isize + 10, y as isize + 33, "Thick. mm", dim);
-
-        c.letters(x as isize + 10, y as isize + 61, "Length mm", if profile { dim } else { gone });
-        c.letters(x as isize + 130, y as isize + 61, &typed(profile, p.h), if profile { words } else { gone });
-        let side = match (profile, s.flip) {
-            (true, false) => "Side: left of the lines",
-            (true, true) => "Side: right of the lines",
-            (false, false) => "Side: above the plane",
-            (false, true) => "Side: below the plane",
-        };
-        let flat = self.doc().part.as_ref().and_then(|b| b.flat.as_ref()).map_or(String::new(), |f| format!("flat {} x {}", short(f.width), short(f.length)));
-        c.letters(x as isize + 10, y as isize + 114, &format!("bend r {}  K {}", short(s.r), short(s.k)), dim);
-        c.letters(x as isize + 10, y as isize + 130, &flat, dim);
-        for (bx, by, bw, bh, what) in self.pull_boxes() {
-            let material = format!("{} v", &self.sheet_material[..self.sheet_material.len().min(19)]);
-            let thickness = format!("{} mm v", typed(!profile, s.t));
-            let label = match what {
-                "material" => material.as_str(),
-                "thickness" => thickness.as_str(),
-                "tminus" | "minus" => "-",
-                "tplus" | "plus" => "+",
-                "side" => side,
-                "ok" => "OK (Enter)",
-                _ => "Cancel (Esc)",
-            };
-            let off = matches!(what, "minus" | "plus") && !profile;
-            c.rect(bx, by, bw, bh, button);
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, if off { gone } else { words });
-        }
+        // the panel (app_panels.rs)
+        self.pull_panel_paint(c, p);
     }
 
     pub fn frame(&self) -> Canvas {
@@ -1121,7 +977,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.pulling(&mut c);
         self.flange_paint(&mut c);
         self.box_paint(&mut c);
-        self.fast_panel(&mut c);
+        self.fast_panel_paint(&mut c);
         self.preview(&mut c);
         self.words(&mut c);
         self.bar(&mut c);
@@ -1137,6 +993,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         crate::settings_window::paint(self, &mut c);
         // a list that was opened from the settings window lies on top of it
         self.popup_paint(&mut c);
+        // the help box, the row editor and the question of a table list (panel_head.rs)
+        self.overlay_paint(&mut c);
         c
     }
 }

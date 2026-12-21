@@ -158,6 +158,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("windows.look_accent", "", ""),
     ("windows.look_accent_page", "", ""),
     ("windows.flange_preset", "", ""),
+    ("windows.only_preferred", "", "the table lists that show only preferred rows: their table names with spaces (thickness fasteners flange_presets; the program writes this)"),
+    ("windows.pinned", "", "the table lists that stay open after a choice: their table names with spaces (the program writes this)"),
     ("windows.flange_angle", "", ""),
     ("windows.flange_angle_page", "", ""),
     ("windows.flange_height", "", ""),

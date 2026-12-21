@@ -852,7 +852,7 @@ impl Doc {
                             _ => {}
                         }
                     }
-                    other => return Err(format!("flange: side, sides, angle, height, length, ends, rim, inset, slit, gap, level [shortest|longest] or off may follow flange, not {other}")),
+                    other => return Err(format!("flange: {} may follow flange, not {other}", crate::addons::sheet::ops::FLANGE_WORDS)),
                 }
             }
             // the common height of `level`: the one given, else the largest the sides have
@@ -1021,6 +1021,25 @@ impl Doc {
     pub fn sheet(&self) -> Option<(Sheet, f64)> {
         let s = self.step();
         s.sheet.filter(|_| s.how == How::Sheet).zip(s.height)
+    }
+
+    /// the thickness of the sheet the part is made of, without what an open panel only shows
+    pub(crate) fn sheet_kept(&self) -> Option<f64> {
+        let s = self.steps.first()?;
+        let (how, sheet) = match &self.before_preview {
+            Some(b) if self.at == 0 => (b.2, b.4),
+            _ => (s.how, s.sheet),
+        };
+        sheet.filter(|_| how == How::Sheet).map(|s| s.t)
+    }
+
+    /// the flanges of the plate and their gap, without what an open panel only shows
+    pub(crate) fn flanges_kept(&self) -> (&[crate::addons::sheet::flange::Ask], f64) {
+        match (&self.before_flanges, self.steps.first()) {
+            (Some(b), _) => (&b.0, b.1),
+            (None, Some(s)) => (&s.flanges, s.gap),
+            _ => (&[], 0.0),
+        }
     }
 
     /// the first step of the part is a sheet (flat plate or bent profile): a sheet-metal part

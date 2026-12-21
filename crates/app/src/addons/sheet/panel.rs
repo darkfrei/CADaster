@@ -210,8 +210,31 @@ impl Flanging {
         }
     }
 
+    // the rows that make no sense now (no rim: its rows; Flange L: the rim rows): dimmed in a
+    // block under the live ones
+    fn dead(&self) -> Vec<usize> {
+        (0..9).filter(|r| !self.shown(*r)).collect()
+    }
+
+    // the top of the block of the dimmed rows and its height
+    fn dead_y(&self) -> f64 {
+        self.hint_y() + 22.0
+    }
+
+    fn dead_h(&self) -> f64 {
+        match self.dead().len() {
+            0 => 0.0,
+            n => 20.0 + 20.0 * n as f64,
+        }
+    }
+
+    // the buttons Remove flange and Save as preset (OK, Cancel and Help are in the header)
+    fn buttons_y(&self) -> f64 {
+        self.dead_y() + self.dead_h() + 6.0
+    }
+
     fn height(&self) -> f64 {
-        self.hint_y() + 118.0
+        self.buttons_y() + 62.0
     }
 }
 
@@ -376,7 +399,7 @@ impl App {
         self.tool = Tool::Select;
         self.typed.clear();
         self.flange = Some(Flanging { part: self.project.part, side: None, had: false, sides: vec![], own: vec![], diff: [false; 9], touched: [false; 9], level: false, shortest: false, hover: None, angle: 90.0, by_height: true, size: 50.0, rim: 0.0, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0, rim_in: false, gap: 0.2, z, presets: vec![], row: 0, typed: String::new(), good: None });
-        let (presets, said) = if self.swin.files { presets::load(&self.folder()) } else { (vec![], String::new()) };
+        let (presets, said) = if self.swin.files { presets::load(&self.folder()) } else { (crate::addons::sheet::tables::mine(self), String::new()) };
         if let Some(f) = &mut self.flange {
             f.presets = presets;
         }
@@ -913,6 +936,7 @@ impl App {
                 Err(e) => format!("! {e}"),
             }
         } else {
+            crate::addons::sheet::tables::keep_in_memory(self, &list);
             format!("preset \"{name}\" kept for this run (no files are written)")
         };
     }
@@ -981,11 +1005,11 @@ impl App {
                     }
                     "preset" => {
                         self.flange_commit();
-                        // two tables as tabs: the person's own rows and the built-in ones
-                        let mine = self.flange.as_ref().map(|f| f.presets.clone()).unwrap_or_default();
-                        let first = usize::from(mine.is_empty());
-                        self.popup_open_tables("flange_preset", vec![(String::from("Mine"), presets::table(&mine)), (String::from("Standard"), presets::table(&presets::defaults()))], first);
+                        // two tables as tabs: the person's own rows and the built-in ones, with
+                        // the columns preferred and used (tables.rs, table_list.rs)
+                        self.open_table_list("flange_presets");
                     }
+                    "help" => self.help_toggle(),
                     "save" => {
                         self.flange_commit();
                         self.asking = Some(("flange_preset", String::new()));
@@ -1105,7 +1129,7 @@ impl App {
         }
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
         let mut v = vec![];
-        let oy = self.flange.as_ref().map_or(334.0, |f| f.hint_y() + 24.0);
+        let oy = self.flange.as_ref().map_or(334.0, |f| f.buttons_y());
         // a row: the label and the value are one box to click, then - and +
         for k in 0..9 {
             if !self.flange.as_ref().is_some_and(|f| f.shown(k)) {
@@ -1126,7 +1150,8 @@ impl App {
         if self.flange.as_ref().is_some_and(|f| f.many()) {
             v.push((x + 10.0, y + 114.0 + TABS_H, 230.0, 22.0, "level"));
         }
-        v.extend([(x + 10.0, y + oy, 112.0, 24.0, "ok"), (x + 128.0, y + oy, 112.0, 24.0, "cancel"), (x + 10.0, y + oy + 30.0, 230.0, 24.0, "remove"), (x + 10.0, y + oy + 60.0, 230.0, 24.0, "save")]);
+        v.extend([(x + 10.0, y + oy, 230.0, 24.0, "remove"), (x + 10.0, y + oy + 30.0, 230.0, 24.0, "save")]);
+        v.extend(Self::head_boxes(x, y, PANEL_W - 2.0));
         v
     }
 
@@ -1171,10 +1196,12 @@ impl App {
                 }
                 true
             }
+            // Tab / Shift+Tab: the next / previous live row takes the typing
             '\t' if open => {
                 self.flange_commit();
+                let back = self.shift;
                 if let Some(f) = &mut self.flange {
-                    f.row = (1..=9).map(|k| (f.row + k) % 9).find(|r| f.shown(*r)).unwrap_or(f.row);
+                    f.row = (1..=9).map(|k| if back { (f.row + 9 * k - k) % 9 } else { (f.row + k) % 9 }).find(|r| f.shown(*r)).unwrap_or(f.row);
                 }
                 true
             }
@@ -1246,7 +1273,10 @@ impl App {
             c.letters(x as isize + bx as isize + 24, y as isize + 31, name, if on { words } else { dim });
         }
         let names_of = f.sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
-        c.letters(x as isize + 10, y as isize + 6, &format!("Flange: {} {names_of}{}", if f.many() { "sides" } else { "side" }, if f.had { " (bent)" } else { "" }), words);
+        let title = format!("Flange: {} {names_of}{}", if f.many() { "sides" } else { "side" }, if f.had { " (bent)" } else { "" });
+        // a long list of sides does not fit beside the buttons: their number then
+        let title = if title.len() > 19 { format!("Flange: {} sides", f.sides.len()) } else { title };
+        self.head_paint(c, x, y, pw - 2.0, &title);
         let shown = |me: usize, v: f64| if f.row == me && !f.typed.is_empty() { format!("{}_", f.typed) } else { short(v) };
         let size_name = if f.by_height { "Height mm" } else { "Length mm" };
         let names = ["Angle deg", size_name, "Wall left", "Wall right", "Rim mm", "Rim left", "Rim right", "Slit mm", "Gap mm"];
@@ -1256,12 +1286,11 @@ impl App {
             if !f.shown(me) {
                 continue;
             }
-            // the row that takes typing has a frame
+            // the row that takes typing: the mark of the field that takes the next input
             if f.row == me {
-                c.rect(x + 6.0, y + top - 2.0, 238.0, 26.0, hi);
-                c.rect(x + 7.0, y + top - 1.0, 236.0, 24.0, self.col_of("panel"));
+                self.field_mark(c, x + 123.0, y + top, 70.0, 22.0);
             }
-            c.letters(x as isize + 10, y as isize + top as isize + 3, names[me], dim);
+            c.letters(x as isize + 10, y as isize + top as isize + 3, names[me], if f.row == me { words } else { dim });
             c.letters(x as isize + 130, y as isize + top as isize + 3, &if f.is_mixed(me) { String::from("mixed") } else { shown(me, f.get(me)) }, words);
             // the button of the list (Last, Standard, Most used)
             for (bx, mark) in [(195.0, "v")] {
@@ -1270,6 +1299,18 @@ impl App {
             }
         }
         c.letters(x as isize + 10, y as isize + f.hint_y() as isize, if !f.z { "L: a plain wall, no rim" } else if f.rim > 0.0 && f.rim_in { "rim bent inward (a lid)" } else if f.rim > 0.0 { "rim bent back level on top" } else { "rim 0: no rim" }, dim);
+        // the rows that make no sense now, dimmed under the live ones
+        let dead = f.dead();
+        if !dead.is_empty() {
+            let gone = self.col_of("text_hidden");
+            let top = y + f.dead_y();
+            c.rect(x + 10.0, top - 3.0, 230.0, 1.0, self.col_of("tab_strip"));
+            c.letters(x as isize + 10, top as isize, if f.z { "not used now (rim 0):" } else { "not used now (Flange L):" }, gone);
+            for (i, me) in dead.into_iter().enumerate() {
+                c.letters(x as isize + 18, (top + 20.0 + 20.0 * i as f64) as isize, names[me], gone);
+                c.letters(x as isize + 130, (top + 20.0 + 20.0 * i as f64) as isize, &short(f.get(me)), gone);
+            }
+        }
         for (bx, by, bw, bh, what) in self.flange_boxes() {
             let label = match what {
                 w if MINUS.contains(&w) => "-",
@@ -1281,8 +1322,6 @@ impl App {
                         "Size: length of the wall"
                     }
                 }
-                "ok" => "OK (Enter)",
-                "cancel" => "Cancel (Esc)",
                 "remove" => "Remove flange",
                 "save" => "Save as preset",
                 "level" => {
@@ -1453,7 +1492,7 @@ mod tests {
         let p = a.popup.as_ref().expect("a list is open");
         let at = p.items.iter().position(|i| i.starts_with(text)).unwrap_or_else(|| panic!("{text} is not in {:?}", p.items));
         assert!(at >= p.top && at < p.top + p.rows, "{text} is not on view");
-        let head = if p.pages.len() > 1 { a.row_h() } else { 0.0 } + if p.tables.is_empty() { 0.0 } else { a.row_h() };
+        let head = if p.pages.len() > 1 { a.row_h() } else { 0.0 } + if p.tables.is_empty() { 0.0 } else { a.row_h() } + a.list_extra(p.kind).0;
         let (x, y) = (p.x + 20.0, p.y + head + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
         a.script(&format!("click {} {}", x.round(), y.round())).unwrap();
     }

@@ -23,6 +23,9 @@ sheet.clashes   pairs of parts that are nearer than a distance:  sheet.clashes d
 sheet.flange    bend sides of a plate up:  sheet.flange side 0 angle 90 height 30
 Every name is optional: thickness, radius and k are those of the Sheet button when left out.";
 
+/// the words of sheet.flange (its refusal text and the help box name them from here)
+pub(crate) const FLANGE_WORDS: &str = "side, sides, angle, height, length, ends, rim, inset, slit, gap, level [shortest|longest] or off";
+
 /// an old word of the core that is an operation of this add-on now
 pub(crate) fn moved(word: &str) -> Option<&'static str> {
     match word {

@@ -2,6 +2,23 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.46 - 2026-12-21
+
+### Added
+- Every tool panel has the same header: its name and three round buttons OK, Cancel, Help (keys Enter, Esc, F1). Help shows the command of the tool, its words and an example.
+- The field that takes the next typed number is framed (not yet in Revolve / Helix, which have one field); Tab and Shift+Tab move the frame. In Extrude you can now type the angle and the twist too, in Sheet the thickness of a profile.
+- The lists of sheet thicknesses, fastener sizes and flange presets show the columns "preferred" (your mark) and "used" (how often the open project uses the row), a switch "only preferred" and a line saying what the filter hides.
+- Edit, Insert and Delete for the rows of these tables right in the list. A row that the project uses cannot be deleted.
+- A pin keeps a table list open after a choice; Apply takes the selected row; a right click selects a row without taking it.
+- Command `table`: `table <name> list | fields | prefer | add | edit | remove | filter | pin | open | apply` for the tables `thickness`, `fasteners`, `flange_presets`. It is not written to the project log.
+- Settings `windows.only_preferred` and `windows.pinned` (written by the program).
+
+### Changed
+- The buttons OK and Cancel moved from the bottom of the panels to the header; the button Close of the panel Standard part is gone.
+- Fields that make no sense at the moment are shown dimmed under the live ones instead of being hidden (rim rows of a Flange L) or standing between them (Add, Cut, New body, length of a flat sheet).
+- Table lists open beside the tool panel, not under the mouse, until you move them.
+- With an open Extrude or Sheet panel, Tab moves to the next field.
+
 ## 0.0.45 - 2026-12-21
 
 ### Added

@@ -117,16 +117,46 @@ pub fn read(text: &str) -> Result<(Vec<Preset>, Vec<String>), String> {
     Ok((out, skipped))
 }
 
+#[allow(dead_code)] // the file text without marks (the tests read it back)
 pub fn text_of(list: &[Preset]) -> String {
-    let mut s = String::from("-- your presets of the flange panel (tab Mine): a name and the values it puts into the rows (mode L or Z).\n-- Edit freely; the program reads this file each time the panel opens. The built-in ones are in tab Standard.\nreturn {\n");
+    text_with(list, &Marks::default())
+}
+
+/// the rows that are NOT preferred (the mark of the table lists, tables.rs): rows of Mine carry
+/// `preferred = false` in their own line; the built-in rows of Standard are not in the file, so
+/// their names stand in the list `standard_not_preferred = { ... }` of the file. Every other
+/// row is preferred.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Marks {
+    pub mine_off: Vec<String>,
+    pub standard_off: Vec<String>,
+}
+
+/// the marks of a file text (a file that cannot be read has none)
+pub fn marks(text: &str) -> Marks {
+    let Ok(t) = luaml::read(text) else { return Marks::default() };
+    let mine_off = t.list.iter().filter_map(|v| if let Value::Table(r) = v { Some(r) } else { None }).filter(|r| matches!(r.get("preferred"), Some(Value::Bool(false)))).filter_map(|r| r.text("name").map(|n| n.trim().to_string())).collect();
+    let standard_off = t.table("standard_not_preferred").map(|l| l.list.iter().filter_map(|v| if let Value::Str(s) = v { Some(s.clone()) } else { None }).collect()).unwrap_or_default();
+    Marks { mine_off, standard_off }
+}
+
+/// the file text of the rows of Mine with the marks
+pub fn text_with(list: &[Preset], m: &Marks) -> String {
+    let mut s = String::from("-- your presets of the flange panel (tab Mine): a name and the values it puts into the rows (mode L or Z).\n-- Edit freely; the program reads this file each time the panel opens. The built-in ones are in tab Standard.\n-- preferred = false: the row is hidden while a list shows only preferred rows.\nreturn {\n");
     for p in list {
         let mut row = format!("  {{ name = {}, mode = \"{}\"", luaml::quote(&p.name), if p.z { "Z" } else { "L" });
         for (r, v) in &p.vals {
             let key = if *r == 1 && !p.by_height { "length" } else { KEYS[*r] };
             row += &format!(", {key} = {}", short(*v));
         }
+        if m.mine_off.contains(&p.name) {
+            row += ", preferred = false";
+        }
         s += &row;
         s += " },\n";
+    }
+    if !m.standard_off.is_empty() {
+        s += &format!("  standard_not_preferred = {{ {} }},\n", m.standard_off.iter().map(|n| luaml::quote(n)).collect::<Vec<_>>().join(", "));
     }
     s += "}\n";
     s
@@ -158,12 +188,21 @@ pub fn load(base: &Path) -> (Vec<Preset>, String) {
     }
 }
 
+/// writes the rows of Mine; the marks "not preferred" that the file has are kept (those of
+/// rows that are gone are dropped)
 pub fn save(base: &Path, list: &[Preset]) -> Result<(), String> {
+    let path = crate::places::flange_presets_file(base);
+    let mut m = std::fs::read_to_string(&path).map(|t| marks(&t)).unwrap_or_default();
+    m.mine_off.retain(|n| list.iter().any(|p| &p.name == n));
+    save_with(base, list, &m)
+}
+
+pub fn save_with(base: &Path, list: &[Preset], m: &Marks) -> Result<(), String> {
     let path = crate::places::flange_presets_file(base);
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, text_of(list)).map_err(|e| format!("flange-presets.lua not written: {e}"))
+    std::fs::write(&path, text_with(list, m)).map_err(|e| format!("flange-presets.lua not written: {e}"))
 }
 
 #[cfg(test)]
@@ -215,6 +254,25 @@ mod tests {
         let (back, _) = read(&std::fs::read_to_string(crate::places::flange_presets_file(&dir)).unwrap()).unwrap();
         assert_eq!(back, mine);
         assert_eq!(load(&dir).0, mine);
+    }
+
+    #[test]
+    fn marks_not_preferred_are_written_read_and_kept_by_save() {
+        let list = vec![Preset::new("Mine A", true, &[(0, 30.0), (1, 40.0), (4, 10.0)]), Preset::new("Mine B", false, &[(0, 45.0), (1, 70.0)])];
+        let m = Marks { mine_off: vec![String::from("Mine B")], standard_off: vec![String::from("L 45/30")] };
+        let text = text_with(&list, &m);
+        assert!(text.contains("preferred = false") && text.contains("standard_not_preferred = { \"L 45/30\" }"), "{text}");
+        // the rows read back the same, the marks too
+        assert_eq!(read(&text).unwrap().0, list);
+        assert_eq!(marks(&text), m);
+        // save keeps the marks of rows that stay, and drops those of rows that are gone
+        let dir = std::env::temp_dir().join(format!("cadaster-presets-marks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        save_with(&dir, &list, &m).unwrap();
+        save(&dir, &list[..1]).unwrap();
+        let back = marks(&std::fs::read_to_string(crate::places::flange_presets_file(&dir)).unwrap());
+        assert_eq!(back, Marks { mine_off: vec![], standard_off: vec![String::from("L 45/30")] });
+        assert_eq!(load(&dir).0, list[..1].to_vec());
     }
 
     #[test]

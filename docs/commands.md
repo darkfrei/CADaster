@@ -351,6 +351,17 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `view corner`, `view fit`, `view flip`, `view last` | the view from the corner; everything into the window; from behind (turned half round the upright of the screen); back to the view before the last view command or key | `view flip` |
 | `view tree on\|off\|switch` | hides or shows the tree at the left (setting `view.tree_hidden`) | `view tree off` |
 | `view full on\|off\|switch` | full screen: the ribbon folded and the tree hidden, or both back | `view full on` |
+| `table` | the tables of the lists; a table of an add-on that is off is marked and refused | `table` |
+| `table <name> [list]` | the rows with preferred and used (names: `thickness`, `fasteners`, `flange_presets`); the filter of the list applies | `table thickness list` |
+| `table <name> fields` | the fields of a row, for `add` and `edit` | `table fasteners fields` |
+| `table <name> prefer row <key> on\|off` | the mark preferred | `table fasteners prefer row M3 off` |
+| `table <name> add <field> <value> ...` | a new row in the table's file | `table thickness add thickness 7 inside_radius 9 k_factor auto` |
+| `table <name> edit row <key> <field> <value> ...` | changes fields of a row | `table thickness edit row 7 inside_radius 10` |
+| `table <name> remove row <key>` | deletes a row; refused while the project uses it, with the names of the parts | `table thickness remove row 7` |
+| `table <name> filter preferred on\|off` | the switch "only preferred" of the list | `table thickness filter preferred on` |
+| `table <name> pin on\|off` | the list stays open after a choice | `table fasteners pin on` |
+| `table <name> open` | opens the list window | `table thickness open` |
+| `table <name> apply row <key>` | gives the row to the open panel, as a click does | `table thickness apply row 3` |
 | `set addons.<name> on\|off` | switches an add-on (since 0.0.44; today one: `sheet`). Off: no tab, button or corner-menu line of it in any set; its commands typed or clicked (`sheet.plate`, `ui sheet.flat`, the old words `tray`, `box`, `flat`, `clashes`, `flange`) are refused with `! the add-on sheet (sheet metal) is off; switch it on with: set addons.sheet on ...`. Reading a project file is not refused: a project with sheet commands still opens. A `--run` script types its commands, so its `sheet.*` lines are refused while the add-on is off | `set addons.sheet off` |
 
 The ribbon is a SET file settings\ribbons\<name>.lua (since 0.0.43; before it was

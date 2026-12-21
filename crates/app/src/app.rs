@@ -3,6 +3,8 @@
 // script can do the same: `click x y`, `key l`, `shot file.ppm`
 #[path = "app_regions.rs"]
 mod app_regions;
+#[path = "app_panels.rs"]
+mod app_panels;
 use crate::doc::{short, Doc, Make, Op};
 pub(crate) use crate::dropdown::Popup;
 use crate::library::{self, Library};
@@ -188,6 +190,8 @@ pub struct App {
     pub(crate) swin: crate::settings_window::SWin,
     /// the ribbon: its rows (a set file of settings/ribbons) and the buttons built from them (ribbon.rs)
     pub(crate) ribbon: crate::ribbon::State,
+    /// what the tool panels share: header, help, field, table lists (panel_head.rs)
+    pub(crate) pui: crate::panel_head::PanelUi,
 }
 
 pub(crate) fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -249,6 +253,7 @@ impl App {
             asking: None,
             flange: None,
             boxing: None,
+            pui: Default::default(),
             sheet_material: String::new(),
             carry: None,
             log: None,
@@ -1572,11 +1577,14 @@ impl App {
     }
 
     pub fn typing_name(&self) -> bool {
-        self.naming.is_some() || self.swin.typing()
+        self.naming.is_some() || self.swin.typing() || self.pui.editor.is_some()
     }
 
     /// letters for a name (ascii only: the built-in font has no other letters yet)
     pub fn text(&mut self, s: &str) {
+        if self.editor_text(s) {
+            return;
+        }
         if self.swin.open {
             return crate::settings_window::text(self, s);
         }
@@ -1820,40 +1828,12 @@ impl App {
         Some((f.at(m[0], m[1], 0.0), f.n))
     }
 
-    pub(crate) const PULL_PANEL: (f64, f64) = (252.0, 186.0);
+    pub(crate) const PULL_PANEL: (f64, f64) = (252.0, 194.0);
 
     /// the buttons of the panel that is open (extrude, revolve, chamfer or sheet): x, y,
     /// width, height, what it is
     pub(crate) fn pull_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let row = |top: f64, less: &'static str, more: &'static str| [(x + 96.0, y + top, 26.0, 22.0, less), (x + 214.0, y + top, 26.0, 22.0, more)];
-        let mut v = vec![];
-        match self.pull.map(|p| p.how) {
-            Some(How::Sheet) => {
-                // material and thickness are chosen from lists
-                v.push((x + 66.0, y + 3.0, 176.0, 22.0, "material"));
-                v.push((x + 96.0, y + 30.0, 144.0, 22.0, "thickness"));
-                v.extend(row(58.0, "minus", "plus"));
-                v.push((x + 10.0, y + 88.0, 230.0, 22.0, "side"));
-            }
-            Some(How::Turn) => {
-                v.extend(row(30.0, "pminus", "pplus"));
-                v.extend(row(58.0, "nminus", "nplus"));
-            }
-            Some(How::Chamfer) => v.extend(row(30.0, "aminus", "aplus")),
-            _ => {
-                v.extend(row(30.0, "minus", "plus"));
-                if crate::model::CONES {
-                    v.extend(row(58.0, "aminus", "aplus"));
-                }
-                v.extend([(x + 10.0, y + 88.0, 84.0, 22.0, "new"), (x + 98.0, y + 88.0, 70.0, 22.0, "add"), (x + 172.0, y + 88.0, 68.0, 22.0, "cut")]);
-                if self.doc().first() {
-                    v.extend(row(118.0, "wminus", "wplus"));
-                }
-            }
-        }
-        v.extend([(x + 10.0, y + 150.0, 112.0, 24.0, "ok"), (x + 128.0, y + 150.0, 112.0, 24.0, "cancel")]);
-        v
+        self.pull_boxes_now()
     }
 
     // a thickness with the bending numbers the library has for it
@@ -1911,6 +1891,7 @@ impl App {
         let screw = if same && matches!(how, How::Pull | How::Turn) { d.screw() } else { [0.0; 2] };
         let want = Pull { h, op: d.op(), how, angle, screw, sheet, drag: false };
         self.pull = Some(want);
+        self.pui.pull_field = None;
         if !self.pull_try(want) {
             self.pull = None;
             return;
@@ -2074,20 +2055,6 @@ impl App {
         self.pull_try(Pull { sheet: Some(Sheet { t, r, k, flip }), ..p });
     }
 
-    /// the table of the thicknesses of the material of the sheet panel: t, r, K of every row
-    pub(crate) fn sheet_table(&self) -> crate::dropdown::Table {
-        let rows = self
-            .lib
-            .thicknesses(&self.sheet_material)
-            .into_iter()
-            .map(|t| {
-                let s = self.sheet_of(t, false);
-                vec![short(s.t), short(s.r), short((s.k * 10000.0).round() / 10000.0)]
-            })
-            .collect();
-        crate::dropdown::Table { columns: ["t", "r", "K"].iter().map(|c| c.to_string()).collect(), rows }
-    }
-
     /// the buttons of the panel of standard parts: x, y, width, height, what it is
     pub(crate) fn fast_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         if self.fast.is_none() {
@@ -2108,11 +2075,14 @@ impl App {
             (x + 166.0, y + 116.0, 74.0, 24.0, "thick"),
             (x + 10.0, y + 144.0, 74.0, 24.0, "stud"),
             (x + 88.0, y + 144.0, 152.0, 24.0, "angle"),
-            (x + 10.0, y + 178.0, 230.0, 24.0, "close"),
         ]
+        .into_iter()
+        // the header: OK and Cancel close the panel (it has nothing pending), Help
+        .chain(Self::head_boxes(x, y, Self::FAST_PANEL.0 - 2.0))
+        .collect()
     }
 
-    pub(crate) const FAST_PANEL: (f64, f64) = (252.0, 212.0);
+    pub(crate) const FAST_PANEL: (f64, f64) = (252.0, 180.0);
 
     // opens or closes the panel of standard parts
     fn fast_toggle(&mut self) {
@@ -2141,20 +2111,9 @@ impl App {
         let last = self.lib.fasteners.len() - 1;
         let size = self.lib.fasteners[row].d;
         match b.4 {
-            "size" => {
-                // the sizes as a table: size, pitch, hole, across flats ...
-                let rows: Vec<Vec<String>> = self
-                    .lib
-                    .fasteners
-                    .iter()
-                    .map(|f| {
-                        let pitch = self.lib.threads.iter().find(|t| (t.0 - f.d).abs() < 1e-9).map(|t| short(t.1)).unwrap_or_default();
-                        vec![format!("M{}", short(f.d)), pitch, short(f.hole), short(f.across), short(f.head), short(f.nut)]
-                    })
-                    .collect();
-                let columns = ["size", "pitch", "hole", "across", "head", "nut"].iter().map(|c| c.to_string()).collect();
-                self.popup_open_tables("fastener", vec![(String::from("Metric"), crate::dropdown::Table { columns, rows })], 0);
-            }
+            // the sizes as a table list: size, pitch, hole, across flats ... (tables.rs)
+            "size" => self.open_table_list("fasteners"),
+            "help" => self.help_toggle(),
             "sminus" => self.fast = Some((row.saturating_sub(1), len)),
             "splus" => self.fast = Some(((row + 1).min(last), len)),
             "lminus" => self.fast = Some((row, (len - 5.0).max(5.0))),
@@ -2201,8 +2160,7 @@ impl App {
                     true
                 }
                 "thickness" => {
-                    let table = self.sheet_table();
-                    self.popup_open_tables("thickness", vec![(String::from("Sheet"), table)], 0);
+                    self.open_table_list("thickness");
                     true
                 }
                 "tminus" | "tplus" | "side" => {
@@ -2244,8 +2202,17 @@ impl App {
                 "new" => true,
                 "add" => self.pull_set(p.h.abs(), Op::Add),
                 "cut" => self.pull_set(-p.h.abs(), Op::Cut),
-                what => {
-                    self.pull_end(what == "ok");
+                "help" => {
+                    self.help_toggle();
+                    true
+                }
+                "ok" => {
+                    self.pull_enter();
+                    true
+                }
+                _ => {
+                    self.typed.clear();
+                    self.pull_end(false);
                     true
                 }
             };
@@ -2368,6 +2335,10 @@ impl App {
                 return;
             }
             return crate::settings_window::press(self, sx, sy, button);
+        }
+        // the row editor and the question of a table list, the help box
+        if self.overlay_press(sx, sy, button) {
+            return;
         }
         // the middle button pressed and let go on one spot confirms what is open (like
         // Enter); held and moved it turns the view as before
@@ -2752,6 +2723,10 @@ impl App {
             }
             return crate::settings_window::key(self, c);
         }
+        // the row editor and the question of a table list, F1 and the help box
+        if self.overlay_key(c) {
+            return;
+        }
         // Esc hides the buttons of a folded ribbon that were shown over the view
         if c == '\x1b' && self.ribbon_pop {
             self.ribbon_pop = false;
@@ -2826,28 +2801,16 @@ impl App {
                 _ => {}
             }
         }
-        if let Some(p) = self.pull {
+        if self.pull.is_some() {
             match c {
                 '0'..='9' | '.' => self.typed.push(c),
                 '-' if self.typed.is_empty() => self.typed.push(c),
                 '\x08' => {
                     self.typed.pop();
                 }
-                '\n' => {
-                    let text = std::mem::take(&mut self.typed);
-                    let typed = text.parse::<f64>().ok();
-                    // a height typed without a sign stays on the side the pull is on
-                    let side = if text.starts_with('-') { 1.0 } else { Self::pull_side(p) };
-                    if typed.is_none_or(|v| match p.how {
-                        How::Pull => self.pull_set(v * side, p.op),
-                        How::Chamfer => self.pull_try(Pull { angle: v, ..p }),
-                        // a typed number is the length of a profile, else the thickness
-                        How::Sheet if !self.doc().has_profile() => self.pull_try(Pull { sheet: Some(self.sheet_of(v, p.sheet.is_some_and(|s| s.flip))), ..p }),
-                        _ => self.pull_set(v, p.op),
-                    }) {
-                        self.pull_end(true);
-                    }
-                }
+                // the typed number goes into the field that takes it (app_panels.rs)
+                '\n' => self.pull_enter(),
+                '\t' => self.pull_tab(self.shift),
                 '\x1b' => self.pull_end(false),
                 'f' | 'h' | 'x' => {}
                 _ => return,
@@ -3237,6 +3200,7 @@ impl App {
                         "tab" => '\t',
                         "esc" => '\x1b',
                         "back" => '\x08',
+                        "f1" => crate::panel_head::HELP_KEY,
                         // u+e004: a key by its number (the buttons that have no letter)
                         _ if k.starts_with("u+") => u32::from_str_radix(&k[2..], 16).ok().and_then(char::from_u32).ok_or("key: u+ needs a hex number")?,
                         _ => k.chars().next().unwrap_or(' '),

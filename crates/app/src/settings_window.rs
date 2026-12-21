@@ -122,16 +122,16 @@ fn page_name(page: usize) -> &'static str {
     }
 }
 
-fn dir_of(app: &App) -> std::path::PathBuf {
+pub(crate) fn dir_of(app: &App) -> std::path::PathBuf {
     app.folder()
 }
 
-fn sheet_file(app: &App) -> String {
+pub(crate) fn sheet_file(app: &App) -> String {
     app.set.s("sheet.library_file").to_string()
 }
 
 // the text of a library file: from the disk, or from memory in a run without files
-fn read_text(app: &App, kind: Kind) -> Result<String, String> {
+pub(crate) fn read_text(app: &App, kind: Kind) -> Result<String, String> {
     let name = kind.file(&sheet_file(app));
     if !app.swin.files {
         let held = app.swin.memory.iter().find(|m| m.0 == name).map(|m| m.1.clone());
@@ -147,7 +147,7 @@ fn read_text(app: &App, kind: Kind) -> Result<String, String> {
 }
 
 // writes a library file; when that fails nothing has changed
-fn write_text(app: &mut App, kind: Kind, text: &str) -> Result<(), String> {
+pub(crate) fn write_text(app: &mut App, kind: Kind, text: &str) -> Result<(), String> {
     let name = kind.file(&sheet_file(app));
     if !app.swin.files {
         app.swin.memory.retain(|m| m.0 != name);
@@ -160,7 +160,7 @@ fn write_text(app: &mut App, kind: Kind, text: &str) -> Result<(), String> {
 }
 
 // the program takes the library again, so that a change is usable at once
-fn reload(app: &mut App) {
+pub(crate) fn reload(app: &mut App) {
     let lib = if app.swin.files {
         Library::load(&dir_of(app), &sheet_file(app))
     } else {
@@ -186,7 +186,7 @@ fn clip(s: &str, n: usize) -> String {
 }
 
 // the lines of the open page
-fn refresh(app: &mut App) {
+pub(crate) fn refresh(app: &mut App) {
     let page = app.swin.page;
     let lines = match Kind::ALL.get(page) {
         Some(kind) => library_lines(app, *kind),
@@ -887,7 +887,9 @@ mod tests {
         a.script("size 1000 700; rect from 0 0 to 200 100").unwrap();
         a.key('\t');
         a.key('j');
-        assert!(a.sheet_table().rows.iter().all(|r| r[0] != "7.5"));
+        // the rows of the thickness list (tables.rs)
+        let thick = |a: &App| crate::tables::find("thickness").unwrap().0.rows(a).unwrap().rows.into_iter().map(|r| r.cells).collect::<Vec<_>>();
+        assert!(thick(&a).iter().all(|r| r[0] != "7.5"));
         // a new material with its own thicknesses: its table has them at once (a thickness added to
         // the sheet file shows for a material when the thickness list of that material has it)
         new_form(&mut a, Kind::Materials);
@@ -896,8 +898,8 @@ mod tests {
         submit_form(&mut a);
         assert!(a.swin.form.is_none(), "{}", a.note);
         a.sheet_material = String::from("Test alloy");
-        let t = a.sheet_table();
-        assert_eq!(t.rows.iter().map(|r| r[0].clone()).collect::<Vec<_>>(), vec!["1", "2", "7.5"]);
+        let t = thick(&a);
+        assert_eq!(t.iter().map(|r| r[0].clone()).collect::<Vec<_>>(), vec!["1", "2", "7.5"]);
         // and a row of the sheet file: its radius and K are in the table row of that thickness
         new_form(&mut a, Kind::Sheet);
         let form = a.swin.form.as_mut().unwrap();

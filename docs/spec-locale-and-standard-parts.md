@@ -30,3 +30,16 @@ add-on beside sheet metal: own folder, own ribbon tab, own settings, own locale,
 any add-on, commands with the add-on's name in front (as `sheet.*`). Every combination of
 add-ons on/off is tested (rule of the same day): with two add-ons that is four.
 Open: the name of the add-on (it becomes the first word of its commands).
+
+## Decided by the owner (2026-12-21, later the same day)
+- The manual READ-ME.txt is renamed GUIDE.txt (and GUIDE.ru.txt) with 0.0.44.
+- Command words and the project log are NOT locale: they stay as they are in every language.
+  A locale holds the translation or adaptation of what is shown.
+- Standard parts are not ONE add-on but MANY libraries, each an add-on of its own that can be
+  off ("many people do not need bearings, pneumatic cylinders and the rest"). The first one is
+  the fasteners library (bolts, nuts, washers, threads) taken out of the core; others follow
+  the same shape: own folder, tables, commands with the library's name in front, ribbon rows,
+  locale, on/off.
+- Testing every on/off combination doubles with each add-on (5 add-ons = 32, 10 = 1024). All
+  combinations are tested while that stays quick; when it does not, the owner decides the rule
+  (proposal: all on, all off, each one alone off, each one alone on, plus every pair).

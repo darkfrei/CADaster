@@ -44,7 +44,10 @@ fn triangle(px: &mut [u32], depth: Option<&mut [f32]>, w: usize, h: usize, v: &[
 
 /// px holds 0x00rrggbb, row by row
 pub fn paint(c: &Canvas, px: &mut [u32]) {
-    px.fill(c.look.back);
+    match &c.look.gradient {
+        Some(g) => g.fill(c.w, c.h, px),
+        None => px.fill(c.look.back),
+    }
     let mut depth = vec![f32::NEG_INFINITY; c.w * c.h];
     for v in c.solid.chunks_exact(18) {
         triangle(px, Some(&mut depth), c.w, c.h, v);

@@ -237,7 +237,7 @@ pub(crate) fn given_or(p: &Pairs, o: &mut Out, name: &'static str, d: &str) -> S
 
 // ---------------------------------------------------------------- sketch
 
-const RECT: Form = Form { cmd: "rect", example: "rect from 0 -200 to 2000 200   or   rect x 0 y -200 width 2000 height 400", names: &[("from", 2), ("to", 2), ("x", 1), ("y", 1), ("width", 1), ("height", 1)], repeat: NO, text: NO };
+const RECT: Form = Form { cmd: "rect", example: "rect from 0 -200 to 2000 200   or   rect x 0 y -200 width 2000 height 400", names: &[("from", 2), ("to", 2), ("x", 1), ("y", 1), ("width", 1), ("height", 1), ("aux", 0), ("centre", 0)], repeat: NO, text: NO };
 
 fn rect(args: &[String]) -> Result<Norm, String> {
     let f = &RECT;
@@ -259,12 +259,44 @@ fn rect(args: &[String]) -> Result<Norm, String> {
     let mut o = Out::new();
     o.put("from", a.to_vec());
     o.put("to", b.to_vec());
-    let pos = format!("rect {} {} {} {}", a[0], a[1], b[0], b[1]);
+    let pos = format!("rect {} {} {} {}{}", a[0], a[1], b[0], b[1], aux_flag(&p, &mut o)?);
     Ok(o.finish("rect", pos))
 }
 
-const POLY: Form = Form { cmd: "poly", example: "poly points 0 0 10 0 10 5   or   poly point 0 0 point 10 0 point 10 5", names: &[("points", REST), ("point", 2)], repeat: &["point", "points"], text: NO };
-const CHAIN: Form = Form { cmd: "chain", example: "chain points 0 0 0 20 30 20   or   chain point 0 0 point 0 20 point 30 20", names: &[("points", REST), ("point", 2)], repeat: &["point", "points"], text: NO };
+const POLY: Form = Form { cmd: "poly", example: "poly points 0 0 10 0 10 5   or   poly point 0 0 point 10 0 point 10 5", names: &[("points", REST), ("point", 2), ("aux", 0), ("centre", 0)], repeat: &["point", "points"], text: NO };
+const CHAIN: Form = Form { cmd: "chain", example: "chain points 0 0 0 20 30 20   or   chain point 0 0 point 0 20 point 30 20", names: &[("points", REST), ("point", 2), ("aux", 0), ("centre", 0)], repeat: &["point", "points"], text: NO };
+
+/// `aux` after a drawing command: the thing it draws is auxiliary. Written into the canonical
+/// line; the text that goes to the sketch gets the same word at its end
+fn aux_flag(p: &Pairs, o: &mut Out) -> Result<&'static str, String> {
+    if p.has("aux") && p.has("centre") {
+        return Err(String::from("aux and centre together: give one of them"));
+    }
+    if p.has("aux") {
+        o.put("aux", vec![]);
+        Ok(" aux")
+    } else if p.has("centre") {
+        o.put("centre", vec![]);
+        Ok(" centre")
+    } else {
+        Ok("")
+    }
+}
+
+const LINE: Form = Form { cmd: "line", example: "line from 0 0 to 10 0   or   line from 0 0 to 10 0 aux", names: &[("from", 2), ("to", 2), ("aux", 0), ("centre", 0)], repeat: NO, text: NO };
+
+/// one straight line (a chain of two points); `aux`: an auxiliary line
+fn line(args: &[String]) -> Result<Norm, String> {
+    let f = &LINE;
+    let p = parse(f, args)?;
+    let a = p.get("from").ok_or_else(|| refuse(f, "from <x> <y> is missing"))?;
+    let b = p.get("to").ok_or_else(|| refuse(f, "to <x> <y> is missing"))?;
+    let mut o = Out::new();
+    o.put("from", a.clone());
+    o.put("to", b.clone());
+    let pos = format!("chain {} {} {} {}{}", a[0], a[1], b[0], b[1], aux_flag(&p, &mut o)?);
+    Ok(o.finish("line", pos))
+}
 
 fn points(cmd: &'static str, args: &[String]) -> Result<Norm, String> {
     let f = if cmd == "poly" { &POLY } else { &CHAIN };
@@ -275,10 +307,11 @@ fn points(cmd: &'static str, args: &[String]) -> Result<Norm, String> {
     }
     let mut o = Out::new();
     o.put("points", all.clone());
-    Ok(o.finish(cmd, format!("{cmd} {}", all.join(" "))))
+    let pos = format!("{cmd} {}{}", all.join(" "), aux_flag(&p, &mut o)?);
+    Ok(o.finish(cmd, pos))
 }
 
-const NGON: Form = Form { cmd: "ngon", example: "ngon at 0 0 sides 6 across 30 turn 30   (at 0 0, sides 6 and turn 0 when left out)", names: &[("at", 2), ("sides", 1), ("across", 1), ("turn", 1)], repeat: NO, text: NO };
+const NGON: Form = Form { cmd: "ngon", example: "ngon at 0 0 sides 6 across 30 turn 30   (at 0 0, sides 6 and turn 0 when left out)", names: &[("at", 2), ("sides", 1), ("across", 1), ("turn", 1), ("aux", 0), ("centre", 0)], repeat: NO, text: NO };
 
 fn ngon(args: &[String]) -> Result<Norm, String> {
     let f = &NGON;
@@ -291,11 +324,11 @@ fn ngon(args: &[String]) -> Result<Norm, String> {
     given_or(&p, &mut o, "sides", "6");
     need(f, &p, "across", &mut o)?;
     given_or(&p, &mut o, "turn", "0");
-    let pos = format!("ngon {} {} {} {} {}", o.get("at")[0], o.get("at")[1], o.get("sides")[0], o.get("across")[0], o.get("turn")[0]);
+    let pos = format!("ngon {} {} {} {} {}{}", o.get("at")[0], o.get("at")[1], o.get("sides")[0], o.get("across")[0], o.get("turn")[0], aux_flag(&p, &mut o)?);
     Ok(o.finish("ngon", pos))
 }
 
-const CIRCLE: Form = Form { cmd: "circle", example: "circle at 30 20 radius 5   or   circle diameter 10   (at is 0 0 when left out)", names: &[("at", 2), ("radius", 1), ("diameter", 1)], repeat: NO, text: NO };
+const CIRCLE: Form = Form { cmd: "circle", example: "circle at 30 20 radius 5   or   circle diameter 10   (at is 0 0 when left out)", names: &[("at", 2), ("radius", 1), ("diameter", 1), ("aux", 0), ("centre", 0)], repeat: NO, text: NO };
 
 fn circle(args: &[String]) -> Result<Norm, String> {
     let f = &CIRCLE;
@@ -312,21 +345,62 @@ fn circle(args: &[String]) -> Result<Norm, String> {
         _ => return Err(refuse(f, "radius or diameter is missing")),
     };
     o.put("radius", vec![r.clone()]);
-    let pos = format!("circle {} {} {}", o.get("at")[0], o.get("at")[1], r);
+    let pos = format!("circle {} {} {}{}", o.get("at")[0], o.get("at")[1], r, aux_flag(&p, &mut o)?);
     Ok(o.finish("circle", pos))
 }
 
-const AUX: Form = Form { cmd: "aux", example: "aux at 0 0 dir 1 1", names: &[("at", 2), ("dir", 2)], repeat: NO, text: NO };
+const AUX: Form = Form {
+    cmd: "aux",
+    example: "aux at 0 0 dir 1 1   |   aux line 3 [off|centre]   |   aux lines 1,2,5 [off]   |   aux circle 0 [off]   |   aux helper 2 off",
+    names: &[("at", 2), ("dir", 2), ("line", 1), ("lines", REST), ("circle", 1), ("circles", REST), ("helper", 1), ("mode", 1), ("on", 0), ("off", 0), ("centre", 0)],
+    repeat: NO,
+    text: &["line", "lines", "circle", "circles", "helper", "mode"],
+};
 
+/// `aux at X Y dir DX DY`: an endless helper line. `aux line 3 [off]`, `aux lines 1,2,5 [off]`,
+/// `aux circle 0 [off]`: the auxiliary flag of drawn things. `aux helper 2 off`: takes a helper
+/// line away. (`aux mode on|off` is read by the window before it gets here.)
 fn aux(args: &[String]) -> Result<Norm, String> {
     let f = &AUX;
     let p = parse(f, args)?;
-    let at = p.get("at").ok_or_else(|| refuse(f, "at (a point of the line) is missing"))?;
-    let dir = p.get("dir").ok_or_else(|| refuse(f, "dir (the direction) is missing"))?;
+    if p.has("mode") {
+        return Err(refuse(f, "mode is a switch of the window (what the next drawn things are), not a step of the model: it is never logged; give it through the window, `run` of the program or a script"));
+    }
+    only_one(f, &p, "on", "off")?;
+    only_one(f, &p, "on", "centre")?;
+    only_one(f, &p, "off", "centre")?;
+    let kinds = ["line", "lines", "circle", "circles", "helper"].iter().filter(|k| p.has(k)).count();
     let mut o = Out::new();
-    o.put("at", at.clone());
-    o.put("dir", dir.clone());
-    Ok(o.finish("aux", format!("aux {} {} {} {}", at[0], at[1], dir[0], dir[1])))
+    if p.has("at") || p.has("dir") {
+        if kinds > 0 || p.has("on") || p.has("off") || p.has("centre") {
+            return Err(refuse(f, "at and dir make a helper line; they do not go with line, circle, helper, on or off"));
+        }
+        let at = p.get("at").ok_or_else(|| refuse(f, "at (a point of the line) is missing"))?;
+        let dir = p.get("dir").ok_or_else(|| refuse(f, "dir (the direction) is missing"))?;
+        o.put("at", at.clone());
+        o.put("dir", dir.clone());
+        return Ok(o.finish("aux", format!("aux {} {} {} {}", at[0], at[1], dir[0], dir[1])));
+    }
+    if kinds != 1 {
+        return Err(refuse(f, "say what: at/dir (a new helper line), line, lines, circle, circles, or helper"));
+    }
+    if let Some(h) = p.one("helper") {
+        if !p.has("off") {
+            return Err(refuse(f, "a helper line can only be taken away: aux helper <n> off"));
+        }
+        o.put("helper", vec![h.to_string()]);
+        o.put("off", vec![]);
+        return Ok(o.finish("aux", format!("auxhelper {h}")));
+    }
+    let (name, what) = ["line", "lines", "circle", "circles"].iter().find(|k| p.has(k)).map(|k| (*k, if k.starts_with("line") { "line" } else { "circle" })).unwrap_or(("line", "line"));
+    let list = p.get(name).map(|v| v.join(",")).unwrap_or_default();
+    if list.is_empty() {
+        return Err(refuse(f, &format!("{name} needs the numbers")));
+    }
+    let word = if p.has("off") { "off" } else if p.has("centre") { "centre" } else { "on" };
+    o.put(name, vec![list.clone()]);
+    o.put(word, vec![]);
+    Ok(o.finish("aux", format!("aux{what} {list} {word}")))
 }
 
 const LEN: Form = Form { cmd: "len", example: "len line 0 length 60", names: &[("line", 1), ("length", 1)], repeat: NO, text: NO };
@@ -1255,7 +1329,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         }
         return two(name, args, c).map(Some);
     }
-    let known = matches!(name.as_str(), "rect" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "plane" | "extrude" | "helix" | "chamfer" | "make" | "thread" | "hole" | "place" | "turn" | "bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud");
+    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "plane" | "extrude" | "helix" | "chamfer" | "make" | "thread" | "hole" | "place" | "turn" | "bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud");
     if !known {
         return Ok(None);
     }
@@ -1265,6 +1339,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     }
     let done = match name.as_str() {
         "rect" => rect(args),
+        "line" => line(args),
         "poly" => points("poly", args),
         "chain" => points("chain", args),
         "ngon" => ngon(args),

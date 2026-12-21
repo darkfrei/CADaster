@@ -400,7 +400,7 @@ chain points <x> <y> <x> <y> ...      an OPEN chain of lines: the profile of a b
 An outline inside a larger one becomes a hole when extruded.
 len line <n> length <mm>   dia circle <n> diameter <mm>   set the length of a line or the diameter of a circle (numbers from 0, in drawing order)
 moveline line <n> by <dx> <dy>   movecircle circle <n> by <dx> <dy>   move an outline or a circle (dx <mm> and dy <mm> also work)
-aux at <x> <y> dir <dx> <dy>          a helper line through a point in a direction (not part of the body)
+aux at <x> <y> dir <dx> <dy>          a helper line through a point in a direction (endless, not part of the body)\naux helper <n> off                   takes helper line n away\nline from <x> <y> to <x> <y>         one straight line; rect, line, poly, ngon, circle, chain take the word aux at the end: the thing is AUXILIARY (short dashes, never part of an outline: no body, no hole)\naux line <n> [off] | aux lines <n>,<n>-<n> [off] | aux circle <n> [off] | aux circles ..   turns lines or circles auxiliary (off: real again); numbers never shift\naux mode on|off                     the next drawn things are auxiliary (not logged)
 clear                                 empty the open sketch
 edit sketch <n>                       open sketch n of the active part (from 1): later commands change it, the body follows
 sketch [add] on <n> [face top]         a new sketch on the top of what sketch n made; it will add material

@@ -85,7 +85,12 @@ Example (run) of `plane`: `plane origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 
 | `circle [at <x> <y>] radius <mm>` | a circle; at 0 0 when left out |
 | `circle [at <x> <y>] diameter <mm>` | the same by the diameter |
 | `chain points <x> <y> <x> <y> ...` | an OPEN chain of lines: the profile of a bent sheet |
-| `aux at <x> <y> dir <dx> <dy>` | a helper line through a point in a direction (not part of the body) |
+| `line from <x> <y> to <x> <y>` | one straight line (an open chain of two points) |
+| `aux at <x> <y> dir <dx> <dy>` | a helper line through a point in a direction: endless, not part of the body, drawn dash-dot. Helper lines are numbered from 0 in the order they were made (`list` shows them) |
+| `aux helper <n> off` | takes helper line n away; the later ones are numbered one lower |
+| `aux line <n> [off]`, `aux lines <n>,<n>-<n> [off]` | makes drawn lines AUXILIARY (`off`: real again); see "Auxiliary things" |
+| `aux circle <n> [off\|centre]`, `aux circles <n>,<n> [off\|centre]` | the same for circles; `aux line <n> centre` makes a centre line |
+| `aux mode on\|off` | the DRAWING MODE: what the next drawn things are. A switch of the program like `select`: not logged, not undone. In the mode `rect`, `line`, `poly`, `ngon`, `circle`, `chain` get the flag `aux` (the log keeps it) |
 | `len line <n> length <mm>` | sets the length of a line (lines count from 0 in drawing order) |
 | `dia circle <n> diameter <mm>` | sets the diameter of a circle (circles count from 0) |
 | `moveline line <n> by <dx> <dy>` | moves a line with its whole outline |
@@ -100,7 +105,13 @@ Example (run) of `plane`: `plane origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 
 | `sketch add\|cut origin <x> <y> <z> [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>]` | a new sketch on a fixed plane (axes of the world XY when left out) |
 | `mark name <name> at <x> <y>` | a named point in the open sketch; `mark name <name> off` removes it (see "Marks, fix, join") |
 
+**Auxiliary things.** `rect`, `line`, `poly`, `ngon`, `circle`, `chain` take the flag word `aux` at the end (`line from 0 0 to 10 0 aux`): everything they draw is auxiliary. The flag belongs to the line or circle (kept with it, replayed from the log, so undo keeps it). An auxiliary thing is drawn with SHORT DASHES (setting `sketch.aux_pattern`, default `6 4`, in screen pixels, the same at every zoom; colour `helper_line`, thin; the endless helper lines too). ISO 128 has no line type for construction geometry; its dash-dot line is the centre line, so a second state exists: `aux line 3 centre`, the word `centre` after a drawing command (`line from 20 -5 to 20 25 centre`), drawn dash-dot (`sketch.centre_pattern`, default `12 3 2 3`). A centre line is like an auxiliary line never part of an outline; `aux line 3 on` turns it auxiliary, `aux line 3 off` real. `revolve` still turns around the fixed line x = 0 (the axis from a centre line is NOT built yet) and can be snapped to, dimensioned (`len`, `dia`) and moved like a real one, but it is NEVER part of an outline: no body, no hole, no sheet side, no revolve or helix profile. A closed chain with one auxiliary line is no outline any more (the extrude is refused: `line 2 is auxiliary`); an auxiliary circle makes no hole; an auxiliary diagonal inside a rectangle changes nothing; of an open chain (sheet.profile) the first run of real lines is taken. Numbers never shift: lines and circles are numbered from 0 in the order they were drawn, auxiliary ones included, and turning the flag on or off changes no number (`len line 3`, `moveline line 3`, the sides of `sheet.flange side N`, which count the sides of the outline). Turning a side of the outline of an existing body auxiliary is refused with the reason, and nothing changes. `list` names the auxiliary lines and circles and the helper lines of the open sketch.
+
+In the window: the Auxiliary button of the Sketch tab (key `keys.auxiliary`, X): with lines or circles selected (click; Shift+click adds or takes out) it makes them auxiliary, or real again when all of them are already auxiliary; with nothing selected it switches the drawing mode (the button is lit while the mode is on).
+
 An outline inside a larger one becomes a hole when extruded. A sketch made with `on` follows that sketch when its height changes; its origin and axes are those of sketch n. On the `bottom` of a body the second sketch number runs the other way: a hole 10 mm from the near edge is `circle at 10 -10 radius 3`.
+
+Example (run) of `aux`: `part name A; rect from 0 0 to 40 20; line from 0 0 to 40 20 aux; circle at 20 10 radius 4 aux; aux line 2; aux line 2 off; aux at 0 0 dir 1 1; aux helper 0 off; extrude height 10; list`
 
 Example (run): `part name A; rect from 0 0 to 50 30; len line 0 length 60; moveline line 0 by 5 5; aux at 0 0 dir 1 1; circle at 10 10 radius 2; dia circle 0 diameter 6; movecircle circle 0 by 1 1; poly points 5 5 8 5 8 8; ngon at 40 15 sides 6 across 8 turn 0; chain points 0 0 0 20 30 20; clear; edit sketch 1`
 
@@ -285,7 +296,7 @@ These words drive the window without a screen and are not part of a project (the
 | `key <k>` | one key: `enter`, `tab`, `esc`, `back`, a character, or `u+e004` for a key by its number (the buttons without a letter) |
 | `log` | prints every command of the project so far, one per line |
 | `shot <file.ppm>` | a picture of the window |
-| `set <key> <value>` | a setting for this run only |
+| `set <key> <value>` | a setting for this run only (written to its file with `files`). The keys of the look are checked: `view.theme dark\|light`, `view.tint_hue 0..360`, `view.tint_strength 0..100`, `view.accent #rrggbb`, `view.background theme \| #c1 \| #c1 #c2 \| #c1 #c2 #c3`, `view.background_middle 0..100`, `view.background_angle 0..360`; a wrong text is refused and the old value stays |
 | `files` | the run reads and writes the settings and library files beside the program (copy the program to an empty folder first); without it a run uses built-in texts and writes nothing |
 | `list` | see "Project and files" |
 

@@ -122,3 +122,13 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   finished thing, not the tools (the owner's rule). `hide row ...` what you do not want in
   the file or in a measurement; a single part named by `step file .. row X` is written even
   when hidden.
+
+## The look: tint, accent, background (tint.rs, backdrop.rs, look.rs, settings_window/look_page.rs)
+- `Settings::color` derives the colors of tint.rs (hue, strength, accent, view.lines) from the theme table; the
+  starting tint returns the table untouched (pixel-identical: compare `shot` before and after). Hand-set colors win.
+  The derived set is cached in `Settings.derived` and cleared in `forget()`: a new place that writes `values` must call it.
+- The background is `Backdrop` (backdrop.rs): `fill` makes the dithered picture for soft.rs AND for gpu.rs (texture), so both agree.
+  There is no video card in the cloud: gpu.rs is only compile- and naga-checked (`the_shaders_are_valid_wgsl`), never run here.
+- The keys of the look are checked in ONE place, `look::check` (used by `set` and the settings window). A new key of the
+  look = a row in DEFAULTS, an arm there, and (if a preset should set it) a column in `look::KEYS`.
+- Lists opened from the settings window (popups) are drawn after it and get mouse and keys first (app.rs hooks).

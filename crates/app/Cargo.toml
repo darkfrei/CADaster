@@ -1,6 +1,6 @@
 [package]
 name = "cadaster"
-version = "0.0.40"
+version = "0.0.41"
 edition = "2021"
 description = "CADaster: a light CAD. step 2: sketches drawn with the mouse, sizes, extrude, STEP"
 license = "MIT OR Apache-2.0"
@@ -24,3 +24,7 @@ panic = "abort"
 # revolve, draft angles and the round chamfer: needs block 3 of the kernel
 cones = []
 default = ["cones"]
+
+[dev-dependencies]
+# only to check the text of the shaders without a video card (gpu.rs)
+naga = { version = "31", default-features = false, features = ["wgsl-in"] }

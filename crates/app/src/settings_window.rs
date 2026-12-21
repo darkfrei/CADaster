@@ -11,13 +11,16 @@ use crate::library_edit::{self as edit, Kind};
 use crate::settings::Settings;
 use crate::view::{Canvas, CHAR_W};
 
+mod look_page;
 mod ribbon_page;
 
 /// the pages: the four library files, then the program settings
-const PAGES: usize = 6;
+const PAGES: usize = 7;
 const PROGRAM: usize = 4;
 /// the page of the ribbon (ribbon_page.rs)
 const RIBBON: usize = 5;
+/// the page of the tint and the background (look_page.rs)
+const LOOK: usize = 6;
 
 #[derive(Clone, PartialEq)]
 enum Id {
@@ -71,6 +74,9 @@ pub struct SWin {
     edit: Option<(String, String)>,
     form: Option<Form>,
     ribbon: ribbon_page::Page,
+    look: look_page::Page,
+    /// the person's own presets of the look in a run without files
+    look_mine: Vec<crate::look::Preset>,
 }
 
 impl SWin {
@@ -111,6 +117,7 @@ fn page_name(page: usize) -> &'static str {
     match Kind::ALL.get(page) {
         Some(k) => k.label(),
         None if page == RIBBON => "Ribbon",
+        None if page == LOOK => "Look",
         None => "Program",
     }
 }
@@ -183,7 +190,7 @@ fn refresh(app: &mut App) {
     let page = app.swin.page;
     let lines = match Kind::ALL.get(page) {
         Some(kind) => library_lines(app, *kind),
-        None if page == RIBBON => vec![],
+        None if page == RIBBON || page == LOOK => vec![],
         None => program_lines(app),
     };
     let most = lines.len().saturating_sub(1);
@@ -260,6 +267,9 @@ fn program_lines(app: &App) -> Vec<Line> {
 // what may be typed for a setting; the text that is written, or why not
 fn check_value(key: &str, default: &str, typed: &str) -> Result<String, String> {
     let v = typed.trim();
+    if let Some(r) = crate::look::check(key, typed) {
+        return r;
+    }
     if default.parse::<f64>().is_ok() {
         let x = v.replace(',', ".");
         return match x.parse::<f64>() {
@@ -314,6 +324,7 @@ pub fn open(app: &mut App) {
     s.edit = None;
     s.form = None;
     s.ribbon = Default::default();
+    s.look = Default::default();
     s.msg = String::from("a check box switches a row on or off; the change is written to its file at once");
     refresh(app);
 }
@@ -481,6 +492,9 @@ pub fn key(app: &mut App, c: char) {
     if app.swin.page == RIBBON && ribbon_page::key(app, c) {
         return;
     }
+    if app.swin.page == LOOK && look_page::key(app, c) {
+        return;
+    }
     if let Some((key, mut typed)) = app.swin.edit.clone() {
         match c {
             '\n' => commit_edit(app),
@@ -548,6 +562,9 @@ pub fn text(app: &mut App, s: &str) {
 pub fn wheel(app: &mut App, notches: f64) {
     if app.swin.page == RIBBON {
         return ribbon_page::wheel(app, notches);
+    }
+    if app.swin.page == LOOK {
+        return;
     }
     let g = geo(app, &app.swin);
     if let Some(f) = &mut app.swin.form {
@@ -637,6 +654,7 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
             app.swin.edit = None;
             app.swin.form = None;
             app.swin.ribbon = Default::default();
+            app.swin.look = Default::default();
             refresh(app);
             app.note = String::new();
             app.swin.msg = String::new();
@@ -645,6 +663,9 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
     }
     if app.swin.page == RIBBON {
         return ribbon_page::press(app, sx, sy);
+    }
+    if app.swin.page == LOOK {
+        return look_page::press(app, sx, sy);
     }
     // the form
     if let Some(form) = &app.swin.form {
@@ -736,6 +757,9 @@ pub fn paint(app: &App, c: &mut Canvas) {
     c.rect(g.x + g.w - 14.0, g.y + g.h - 14.0, 14.0, 14.0, hi);
     if s.page == RIBBON {
         return ribbon_page::paint(app, c, &g);
+    }
+    if s.page == LOOK {
+        return look_page::paint(app, c, &g);
     }
     // the form
     if let Some(f) = &s.form {

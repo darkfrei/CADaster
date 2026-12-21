@@ -6,7 +6,7 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-const SHADER: &str = "
+pub(crate) const SHADER: &str = "
 struct V { @builtin(position) pos: vec4<f32>, @location(0) color: vec3<f32> };
 @vertex fn vs(@location(0) p: vec3<f32>, @location(1) c: vec3<f32>) -> V {
     var v: V;
@@ -15,6 +15,23 @@ struct V { @builtin(position) pos: vec4<f32>, @location(0) color: vec3<f32> };
     return v;
 }
 @fragment fn fs(v: V) -> @location(0) vec4<f32> { return vec4<f32>(v.color, 1.0); }
+";
+// the gradient of the background: the picture of backdrop.rs (dithered, mixed in linear light) is a
+// texture the size of the window; one triangle that covers the window shows it, no depth. The
+// processor painter (soft.rs) fills the same picture, so both show the same pixels.
+pub(crate) const BACK: &str = "
+@group(0) @binding(0) var tex: texture_2d<f32>;
+struct B { @builtin(position) pos: vec4<f32> };
+@vertex fn vs_back(@builtin(vertex_index) i: u32) -> B {
+    var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+    var o: B;
+    o.pos = vec4<f32>(p[i], 0.5, 1.0);
+    return o;
+}
+@fragment fn fs_back(b: B) -> @location(0) vec4<f32> {
+    let c = textureLoad(tex, vec2<i32>(b.pos.xy), 0);
+    return vec4<f32>(c.rgb, 1.0);
+}
 ";
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 // depth in pixels that fits between the near and the far end
@@ -28,6 +45,9 @@ pub struct Gpu {
     config: wgpu::SurfaceConfiguration,
     solid: wgpu::RenderPipeline,
     over: wgpu::RenderPipeline,
+    back: wgpu::RenderPipeline,
+    /// the texture of the gradient as a bind group, and what it was made for
+    gradient: Option<(u64, wgpu::BindGroup)>,
     targets: Option<(wgpu::TextureView, wgpu::TextureView)>,
     /// samples per pixel: 1 or 4
     samples: u32,
@@ -55,6 +75,27 @@ fn pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::Te
             format: DEPTH,
             depth_write_enabled: Some(depth),
             depth_compare: Some(if depth { wgpu::CompareFunction::Less } else { wgpu::CompareFunction::Always }),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: samples, mask: !0, alpha_to_coverage_enabled: false },
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn back_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, samples: u32) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(BACK.into()) });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: None,
+        layout: None,
+        vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_back"), compilation_options: Default::default(), buffers: &[] },
+        fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_back"), compilation_options: Default::default(), targets: &[Some(format.into())] }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
             stencil: Default::default(),
             bias: Default::default(),
         }),
@@ -104,8 +145,9 @@ impl Gpu {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
         let solid = pipeline(&device, &shader, format, true, samples);
         let over = pipeline(&device, &shader, format, false, samples);
+        let back = back_pipeline(&device, format, samples);
         let name = format!("{} ({:?})", info.name, info.backend);
-        Some(Gpu { name, surface, device, queue, config, solid, over, targets: None, samples })
+        Some(Gpu { name, surface, device, queue, config, solid, over, back, gradient: None, targets: None, samples })
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -133,6 +175,45 @@ impl Gpu {
         t.create_view(&Default::default())
     }
 
+    // the texture of the gradient for this window (made again only when it or the size changed)
+    fn gradient_for(&mut self, g: &crate::backdrop::Backdrop, w: usize, h: usize) {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!("{g:?} {w}x{h}").hash(&mut hasher);
+        let key = hasher.finish();
+        if self.gradient.as_ref().is_some_and(|k| k.0 == key) {
+            return;
+        }
+        let mut px = vec![0u32; w * h];
+        g.fill(w, h, &mut px);
+        let bytes: Vec<u8> = px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, 255]).collect();
+        let size = wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &bytes,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w as u32), rows_per_image: Some(h as u32) },
+            size,
+        );
+        let view = texture.create_view(&Default::default());
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.back.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }],
+        });
+        self.gradient = Some((key, group));
+    }
+
     /// false: nothing was shown (the caller may try again on the next frame)
     pub fn draw(&mut self, c: &Canvas) -> bool {
         if c.w as u32 != self.config.width || c.h as u32 != self.config.height {
@@ -147,6 +228,10 @@ impl Gpu {
         };
         if self.targets.is_none() {
             self.targets = Some((self.texture(self.config.format), self.texture(DEPTH)));
+        }
+        match &c.look.gradient {
+            Some(g) => self.gradient_for(g, c.w, c.h),
+            None => self.gradient = None,
         }
         let Some((color, depth)) = &self.targets else { return false };
         let view = frame.texture.create_view(&Default::default());
@@ -178,6 +263,12 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            // the gradient first, then the bodies over it
+            if let Some((_, group)) = &self.gradient {
+                pass.set_pipeline(&self.back);
+                pass.set_bind_group(0, group, &[]);
+                pass.draw(0..3, 0..1);
+            }
             for (i, p) in [&self.solid, &self.over].into_iter().enumerate() {
                 let n = (lists[i].len() / 6) as u32;
                 if n > 0 {
@@ -190,5 +281,21 @@ impl Gpu {
         self.queue.submit([enc.finish()]);
         self.queue.present(frame);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// there is no video card in the tests: the text of both shaders is parsed and validated
+    /// (types, entry points, the bindings) by the compiler of the shaders the card library uses
+    #[test]
+    fn the_shaders_are_valid_wgsl() {
+        for (name, text, entries) in [("bodies", super::SHADER, vec!["vs", "fs"]), ("background", super::BACK, vec!["vs_back", "fs_back"])] {
+            let module = naga::front::wgsl::parse_str(text).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(text)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            for e in entries {
+                assert!(module.entry_points.iter().any(|p| p.name == e), "{name}: no entry point {e}");
+            }
+        }
     }
 }

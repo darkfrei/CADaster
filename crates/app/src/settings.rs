@@ -43,6 +43,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.plane_margin_part", "0.01", "... but at least this part of the size of the geometry in that direction"),
     ("sketch.line_pixels", "3", "width of sketch lines"),
     ("sketch.thin_line_pixels", "1.5", "width of edges, axes, grid and preview lines"),
+    ("sketch.aux_pattern", "6 4", "auxiliary (construction) lines, circles and the endless helper lines: dash, gap, dash, gap ... in screen pixels (an even count of numbers). Short dashes; the same at every zoom and on a black-and-white print"),
+    ("sketch.centre_pattern", "12 3 2 3", "centre lines (aux line N centre): long dash, gap, dot, gap in screen pixels (ISO 128 line type 04.1)"),
     ("model.default_height_mm", "40", ""),
     ("model.up_axis", "y", "which axis of the world points up in a NEW project: y (the floor is the plane XZ) or z (the floor is the plane XY)"),
     ("export.up_axis", "same", "STEP and STL of an assembly or the project: same = as in the project; y or z = the file is turned so that this axis points up (slicers want z)"),
@@ -151,6 +153,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("windows.insert", "", ""),
     ("windows.settings", "", "the settings window: x y width height (the program writes this)"),
     ("windows.sketch", "", ""),
+    ("windows.look_preset", "", ""),
+    ("windows.look_preset_page", "", ""),
+    ("windows.look_accent", "", ""),
+    ("windows.look_accent_page", "", ""),
     ("windows.flange_preset", "", ""),
     ("windows.flange_angle", "", ""),
     ("windows.flange_angle_page", "", ""),
@@ -171,6 +177,14 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("windows.flange_gap", "", ""),
     ("windows.flange_gap_page", "", ""),
     ("view.theme", "dark", "dark or light: light replaces every color that still has its dark starting value by a light one (File > Theme)"),
+    ("view.tint_hue", "218", "the hue of the tint of the interface, 0..360 degrees (218 = the blue-grey it starts with); panels, ribbon, tree, lists, buttons, frames and text take it, each keeping its lightness"),
+    ("view.tint_strength", "50", "how strong the tint is, 0..100 (0 = a neutral grey interface, 50 = the starting look, 100 = strongly colored)"),
+    ("view.accent", "#ffb020", "the highlight color: the mark of the active part, the selected rows, the lit tool and the face under the mouse follow it (the starting orange changes nothing)"),
+    ("view.lines", "theme", "theme (every line keeps its own color) or one color #000000 for the edges and the sketch lines (the Print preset)"),
+    ("view.accent_custom", "", "your own accent colors for the Custom tab of the list in the Look page (#rrggbb with a space between; the program writes this)"),
+    ("view.background", "theme", "the background of the 3D view: theme (the color of the theme), one color #1c2028, two colors #101418 #2a3340 (top to bottom) or three (top, middle, bottom)"),
+    ("view.background_middle", "50", "percent from the top where the middle color of three sits"),
+    ("view.background_angle", "0", "direction of the gradient in degrees: 0 top to bottom, 90 left to right"),
     ("colors.background", "#1d2026", ""),
     ("colors.panel", "#15181d", "ribbon and tree"),
     ("colors.tab_strip", "#101216", ""),
@@ -225,6 +239,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.parallel", "K", "a helper line parallel to a clicked line, through a clicked point"),
     ("keys.perpendicular", "J", "the same, square to the clicked line"),
     ("keys.at_angle", "U", "the same, at a typed angle to the clicked line"),
+    ("keys.auxiliary", "X", "auxiliary: with sketch lines or circles selected it makes them auxiliary (or real again); with nothing selected it switches the drawing mode, so that the next lines, rectangles and circles are auxiliary (aux mode on|off)"),
     ("keys.toggle_grid", "G", ""),
     ("keys.toggle_snap", "B", ""),
     ("keys.extrude", "E", ""),
@@ -249,12 +264,14 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("chamfer", 'u'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("auxiliary", '\u{e020}'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("chamfer", 'u'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'), ("section", '!'),
 ];
 
 pub struct Settings {
     values: HashMap<String, String>,
+    /// the colors the tint derives (tint.rs), worked out once after every change of a value
+    derived: std::sync::Mutex<Option<Vec<(&'static str, u32)>>>,
     /// what was wrong in the file, for the note line
     pub problem: Option<String>,
 }
@@ -355,7 +372,7 @@ fn text_of(file: usize, value: &dyn Fn(&str) -> String) -> String {
 
 impl Settings {
     pub fn defaults() -> Settings {
-        Settings { values: DEFAULTS.iter().map(|(k, v, _)| (k.to_string(), v.to_string())).collect(), problem: None }
+        Settings { values: DEFAULTS.iter().map(|(k, v, _)| (k.to_string(), v.to_string())).collect(), derived: Default::default(), problem: None }
     }
 
     // takes the values of the one settings file of earlier versions ([group] and name = value lines)
@@ -374,6 +391,7 @@ impl Settings {
             match key {
                 Some((k, v)) if self.values.contains_key(&k) => {
                     self.values.insert(k, v);
+                    self.forget();
                 }
                 _ => self.problem = Some(format!("{name} line {}: not understood: {line}", n + 1)),
             }
@@ -409,6 +427,7 @@ impl Settings {
                 match self.values.contains_key(&full) {
                     true => {
                         self.values.insert(full, text);
+                        self.forget();
                     }
                     // settings of earlier versions that are gone: dropped without a word
                     false if matches!(full.as_str(), "sketch.plane_margin" | "sketch.plane_round_mm") => {}
@@ -420,6 +439,7 @@ impl Settings {
                             let new = format!("sheet.flange_{m}_{w}_{row}");
                             if self.values.get(&new).is_some_and(|v| v.is_empty()) {
                                 self.values.insert(new, text.clone());
+                                self.forget();
                             }
                         }
                     }
@@ -475,6 +495,7 @@ impl Settings {
             // the sheet library of 0.0.14 was a .txt in another form; the .lua one is used
             if s.s("sheet.library_file") == "sheet-steel.txt" {
                 s.values.insert(String::from("sheet.library_file"), String::from("sheet-steel.lua"));
+                s.forget();
             }
             for (i, name) in FILES.iter().enumerate() {
                 let _ = Self::write_file(dir, name, text_of(i, &|k| s.s(k).to_string()));
@@ -496,10 +517,12 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
     /// a value for this run only; nothing is written
     pub fn put_quiet(&mut self, key: &str, value: &str) {
         self.values.insert(key.to_string(), value.to_string());
+        self.forget();
     }
 
     pub fn put(&mut self, dir: &std::path::Path, key: &str, value: &str) {
         self.values.insert(key.to_string(), value.to_string());
+        self.forget();
         for (i, name) in FILES.iter().enumerate() {
             let _ = Self::write_file(dir, name, text_of(i, &|k| self.s(k).to_string()));
         }
@@ -521,6 +544,7 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
         let text = text_of(i, &|k| if k == key { value.to_string() } else { self.s(k).to_string() });
         Self::write_file(dir, FILES[i], text).map_err(|e| format!("{} could not be written: {e}", FILES[i]))?;
         self.values.insert(key.to_string(), value.to_string());
+        self.forget();
         Ok(())
     }
 
@@ -540,6 +564,23 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
 
     /// a color #rrggbb
     pub fn color(&self, key: &str) -> u32 {
+        // one color for all the lines (not for a line the person colored by hand)
+        if crate::tint::LINES.contains(&key) && self.s(key) == Settings::fallback(key) {
+            if let Some(c) = crate::tint::parse_hex(self.s("view.lines")) {
+                return c;
+            }
+        }
+        // the tint (tint.rs) derives some colors of the interface from the theme table
+        if crate::tint::is_derived(key) {
+            if let Some(c) = self.derived(key) {
+                return c;
+            }
+        }
+        self.table_color(key)
+    }
+
+    // the color of the theme table (or the one set by hand), without the tint
+    fn table_color(&self, key: &str) -> u32 {
         let read = |t: &str| u32::from_str_radix(t.trim_start_matches('#'), 16).ok().filter(|_| t.trim_start_matches('#').len() == 6);
         // the light theme: its own value for every color the person has not changed
         if self.s("view.theme") == "light" && self.s(key) == Settings::fallback(key) {
@@ -548,6 +589,56 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
             }
         }
         read(self.s(key)).or(read(Settings::fallback(key))).unwrap_or(0xff00ff)
+    }
+
+    // the color of the theme table: the dark one, or the light one when the theme is light
+    fn theme_color(&self, key: &str) -> u32 {
+        let read = |t: &str| u32::from_str_radix(t.trim_start_matches('#'), 16).ok().filter(|_| t.trim_start_matches('#').len() == 6);
+        let light = self.s("view.theme") == "light";
+        let text = LIGHT.iter().find(|(k, _)| light && *k == key).map_or_else(|| Settings::fallback(key), |l| l.1);
+        read(text).unwrap_or(0xff00ff)
+    }
+
+    fn forget(&self) {
+        if let Ok(mut d) = self.derived.lock() {
+            *d = None;
+        }
+    }
+
+    /// the tint as set (hue and strength in range, a wrong accent counts as the starting one)
+    pub fn tint(&self) -> crate::tint::Tint {
+        crate::tint::Tint {
+            light: self.s("view.theme") == "light",
+            hue: self.n("view.tint_hue").rem_euclid(360.0),
+            strength: self.n("view.tint_strength").clamp(0.0, 100.0),
+            accent: crate::tint::parse_hex(self.s("view.accent")).unwrap_or(crate::tint::ACCENT0),
+        }
+    }
+
+    // a derived color under the present tint; None: the tint is the starting one
+    fn derived(&self, key: &str) -> Option<u32> {
+        let t = self.tint();
+        if t.is_default() {
+            return None;
+        }
+        let mut cache = self.derived.lock().ok()?;
+        if cache.is_none() {
+            let hand = |k: &str| {
+                let v = self.s(k);
+                (v != Settings::fallback(k)).then(|| crate::tint::parse_hex(v)).flatten()
+            };
+            *cache = Some(crate::tint::derive(&t, &|k| self.theme_color(k), &hand));
+        }
+        cache.as_ref()?.iter().find(|d| d.0 == key).map(|d| d.1)
+    }
+
+    /// the background of the 3D view: the setting, or the color of the theme
+    pub fn backdrop(&self) -> crate::backdrop::Backdrop {
+        let colors = match crate::backdrop::parse(self.s("view.background")) {
+            Ok(Some(c)) => c,
+            _ => vec![self.color("colors.background")],
+        };
+        crate::backdrop::Backdrop { colors, middle: self.n("view.background_middle").clamp(0.0, 100.0) / 100.0, angle: self.n("view.background_angle").rem_euclid(360.0) }
     }
 
     pub fn part_color(&self, n: usize) -> u32 {

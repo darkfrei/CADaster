@@ -122,6 +122,13 @@ struct Step {
     closed: Vec<Closed>,
     /// helper lines: a point and a direction of length 1
     aux: Vec<([f64; 2], [f64; 2])>,
+    /// one state per line (same numbers as `lines`) and per circle: 0 real, 1 auxiliary (short
+    /// dashes), 2 centre line (dash-dot). Both others are never part of an outline. The flag
+    /// never changes a number: lines and circles keep their place in drawing order.
+    aux_lines: Vec<u8>,
+    aux_circles: Vec<u8>,
+    /// set for the one command that is being applied: the thing it draws is auxiliary
+    next_aux: u8,
     /// named points of the sketch: other rows are fixed to them and joined by them
     marks: Vec<(String, [f64; 2])>,
     /// false: the sketch is not drawn among the bodies (the eye in the tree)
@@ -242,7 +249,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], marks: vec![], shown: true, flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0 }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], shown: true, flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0 }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -255,11 +262,21 @@ impl Step {
         ([c.0, c.1], self.sk.radius(self.circles[i].1))
     }
 
+    /// the numbers of the lines that belong to a chain of points (they were drawn together:
+    /// a line belongs to the chain that holds its first point)
+    fn lines_of(&self, ids: &[usize]) -> Vec<usize> {
+        (0..self.lines.len()).filter(|&l| ids.contains(&self.lines[l][0])).collect()
+    }
+
+    /// auxiliary things are never part of an outline: a closed chain with one auxiliary line
+    /// is no outline (no body, no hole, no sheet side), an auxiliary circle makes none
     fn outlines(&self) -> Vec<Outline> {
         self.closed
             .iter()
             .filter_map(|c| match c {
+                Closed::Path(p) if self.lines_of(p).iter().any(|&l| self.aux_lines[l] != 0) => None,
                 Closed::Path(p) => Some(Outline::Path(p.iter().map(|&i| self.sk.at(i)).map(|q| [q.0, q.1]).collect())),
+                Closed::Circle(i) if self.aux_circles[*i] != 0 => None,
                 Closed::Circle(i) => {
                     let (c, r) = self.circle(*i);
                     Some(Outline::Circle(c, r))
@@ -269,12 +286,65 @@ impl Step {
             .collect()
     }
 
-    // the first open chain of lines: the profile of a bent sheet
-    fn profile(&self) -> Option<Vec<[f64; 2]>> {
+    /// why a sketch that has things but no outline has none: the first auxiliary line (or
+    /// circle) that stops a chain from being an outline
+    fn aux_reason(&self) -> Option<String> {
         self.closed.iter().find_map(|c| match c {
-            Closed::Open(p) => Some(p.iter().map(|&i| self.sk.at(i)).map(|q| [q.0, q.1]).collect()),
+            Closed::Path(p) => self.lines_of(p).into_iter().find(|&l| self.aux_lines[l] != 0).map(|l| format!("line {l} is {}", self.word_of(self.aux_lines[l]))),
+            Closed::Circle(i) if self.aux_circles[*i] != 0 => Some(format!("circle {i} is {}", self.word_of(self.aux_circles[*i]))),
             _ => None,
         })
+    }
+
+    // the first open chain of lines: the profile of a bent sheet. Auxiliary lines are not
+    // part of it: the first run of real lines is taken
+    fn profile(&self) -> Option<Vec<[f64; 2]>> {
+        self.closed.iter().find_map(|c| match c {
+            Closed::Open(p) => {
+                let flags: Vec<bool> = self.lines_of(p).iter().map(|&l| self.aux_lines[l] != 0).collect();
+                let from = flags.iter().position(|a| !a)?;
+                let to = flags[from..].iter().position(|a| *a).map_or(flags.len(), |n| from + n);
+                Some(p[from..=to.min(p.len() - 1)].iter().map(|&i| self.sk.at(i)).map(|q| [q.0, q.1]).collect())
+            }
+            _ => None,
+        })
+    }
+
+    /// sets or clears the auxiliary flag of lines or circles (what: "line" or "circle");
+    /// the numbers are those of the drawing order
+    fn word_of(&self, state: u8) -> &'static str {
+        if state == 2 { "a centre line" } else { "auxiliary" }
+    }
+
+    fn set_aux(&mut self, what: &str, spec: &str, state: u8) -> Result<String, String> {
+        let line = what == "line";
+        let count = if line { self.lines.len() } else { self.circles.len() };
+        let mut list: Vec<usize> = vec![];
+        for t in spec.split(|c: char| c == ',' || c.is_whitespace()).filter(|t| !t.is_empty()) {
+            let (a, b) = match t.split_once('-') {
+                Some((a, b)) => (a.parse::<usize>(), b.parse::<usize>()),
+                None => (t.parse::<usize>(), t.parse::<usize>()),
+            };
+            let (Ok(a), Ok(b)) = (a, b) else { return Err(format!("aux: {t} is not a number of a {what}")) };
+            if a > b || b >= count {
+                return Err(match count {
+                    0 => format!("there is no {what} in this sketch"),
+                    n => format!("there is no {what} {t}: the {what}s are 0 to {}", n - 1),
+                });
+            }
+            list.extend(a..=b);
+        }
+        if list.is_empty() {
+            return Err(format!("aux {what} needs the numbers of the {what}s"));
+        }
+        for &i in &list {
+            match line {
+                true => self.aux_lines[i] = state,
+                false => self.aux_circles[i] = state,
+            }
+        }
+        let names: Vec<String> = list.iter().map(|i| i.to_string()).collect();
+        Ok(format!("{what}{} {} {} {}", if list.len() > 1 { "s" } else { "" }, names.join(", "), if list.len() > 1 { "are" } else { "is" }, match state { 0 => "real again", 1 => "auxiliary now: drawn with short dashes, never part of an outline", _ => "a centre line now: drawn dash-dot, never part of an outline" }))
     }
 
     // a closed chain of lines; a line along an axis stays along it
@@ -288,13 +358,18 @@ impl Step {
                 self.sk.rule(Rule::Plumb(ids[i], ids[j]));
             }
             self.lines.push([ids[i], ids[j]]);
+            self.aux_lines.push(self.next_aux);
             self.len_rule.push(None);
         }
         let count = p.len() - (!closed) as usize;
         self.closed.push(if closed { Closed::Path(ids) } else { Closed::Open(ids) });
-        match closed {
-            true => format!("outline with {count} lines ({}..{})", self.lines.len() - count, self.lines.len() - 1),
-            false => format!("open chain of {count} lines ({}..{}): Sheet makes a bent sheet of it", self.lines.len() - count, self.lines.len() - 1),
+        let first = self.lines.len() - count;
+        let kind = if self.next_aux == 2 { "centre" } else { "auxiliary" };
+        match (self.next_aux != 0, closed) {
+            (true, _) if count == 1 => format!("{kind} line {first}"),
+            (true, _) => format!("{kind} lines {first}..{}", self.lines.len() - 1),
+            (false, true) => format!("outline with {count} lines ({first}..{})", self.lines.len() - 1),
+            (false, false) => format!("open chain of {count} lines ({first}..{}): Sheet makes a bent sheet of it", self.lines.len() - 1),
         }
     }
 
@@ -341,9 +416,10 @@ impl Step {
                 let c = self.sk.point(v[0], v[1]);
                 let r = self.sk.circle(v[2]);
                 self.circles.push((c, r));
+                self.aux_circles.push(self.next_aux);
                 self.dia_rule.push(None);
                 self.closed.push(Closed::Circle(self.circles.len() - 1));
-                format!("circle {}", self.circles.len() - 1)
+                format!("{}circle {}", match self.next_aux { 0 => "", 1 => "auxiliary ", _ => "centre " }, self.circles.len() - 1)
             }
             "aux" => {
                 need(4)?;
@@ -450,6 +526,12 @@ impl Doc {
             None => String::new(),
         };
         (self.steps.iter().map(|s| format!("{}{}", line(s), place(s))).collect(), self.at)
+    }
+
+    /// a sketch that was made into a body but has no outline only because of auxiliary things:
+    /// the words that say which
+    pub fn aux_problem(&self) -> Option<String> {
+        self.steps.iter().filter(|s| s.height.is_some() && s.outlines().is_empty() && s.profile().is_none()).find_map(|s| s.aux_reason()).map(|why| format!("nothing to extrude: {why} and an auxiliary thing makes no outline (aux line N off makes it real again)"))
     }
 
     /// the plane of the sketch that is being worked on, and its name
@@ -1055,6 +1137,45 @@ impl Doc {
         &self.step().aux
     }
 
+    /// true: line (circle) i of the open sketch is auxiliary
+    /// (a centre line is one too: both are left out of outlines)
+    pub fn line_aux(&self, i: usize) -> bool {
+        self.line_state(i) != 0
+    }
+
+    pub fn circle_aux(&self, i: usize) -> bool {
+        self.circle_state(i) != 0
+    }
+
+    /// 0 real, 1 auxiliary, 2 centre line
+    pub fn line_state(&self, i: usize) -> u8 {
+        self.step().aux_lines.get(i).copied().unwrap_or(0)
+    }
+
+    pub fn circle_state(&self, i: usize) -> u8 {
+        self.step().aux_circles.get(i).copied().unwrap_or(0)
+    }
+
+    /// the auxiliary things of the open sketch for `list`: lines, circles, helper lines
+    pub fn aux_summary(&self) -> String {
+        let s = self.step();
+        let nums = |v: &[u8], k: u8| v.iter().enumerate().filter(|(_, a)| **a == k).map(|(i, _)| i.to_string()).collect::<Vec<_>>().join(",");
+        let mut parts = vec![];
+        for (k, kind) in [(1u8, "auxiliary"), (2, "centre")] {
+            if s.aux_lines.contains(&k) {
+                parts.push(format!("{kind} lines {}", nums(&s.aux_lines, k)));
+            }
+            if s.aux_circles.contains(&k) {
+                parts.push(format!("{kind} circles {}", nums(&s.aux_circles, k)));
+            }
+        }
+        if !s.aux.is_empty() {
+            let h: Vec<String> = s.aux.iter().enumerate().map(|(i, (p, d))| format!("{i}: through {} {} dir {} {}", short(p[0]), short(p[1]), short(d[0]), short(d[1]))).collect();
+            parts.push(format!("helper lines {}", h.join("; ")));
+        }
+        parts.join("; ")
+    }
+
     /// true: the size of this line (circle) was set by the person
     pub fn line_sized(&self, i: usize) -> bool {
         self.step().len_rule[i].is_some()
@@ -1133,6 +1254,9 @@ impl Doc {
     }
 
     fn rebuild(&mut self) -> Result<(), String> {
+        if let Some(why) = self.aux_problem() {
+            return Err(why);
+        }
         let shapes = self.shapes();
         self.part = match shapes.is_empty() {
             true => {
@@ -1776,8 +1900,45 @@ impl Doc {
                 self.at = self.steps.len() - 1;
                 Ok(format!("new sketch on a face: it will {said} material"))
             }
+            // auxline|auxcircle <numbers, "1,2,5" or "1-3"> on|off: the flag of lines and circles
+            "auxline" | "auxcircle" => {
+                let state = match args.last().copied() {
+                    Some("on") => 1,
+                    Some("off") => 0,
+                    Some("centre") => 2,
+                    _ => return Err(format!("{name}: the numbers, then on, off or centre")),
+                };
+                let said = self.step_mut().set_aux(&name[3..], &args[..args.len() - 1].join(" "), state)?;
+                if self.steps.iter().any(|s| s.height.is_some()) {
+                    self.rebuild()?;
+                    return Ok(format!("{said}; {}", self.about()));
+                }
+                Ok(said)
+            }
+            // auxhelper <n>: takes helper line n away (the later ones move up by one)
+            "auxhelper" => {
+                let n = args.first().and_then(|s| s.parse::<usize>().ok()).ok_or("aux helper needs the number of a helper line")?;
+                let count = self.step().aux.len();
+                if n >= count {
+                    return Err(match count {
+                        0 => String::from("this sketch has no helper lines"),
+                        c => format!("there is no helper line {n}: they are 0 to {}", c - 1),
+                    });
+                }
+                self.step_mut().aux.remove(n);
+                Ok(format!("helper line {n} is gone; the later ones are numbered one lower"))
+            }
             _ => {
-                let said = self.step_mut().apply(name, &nums(args)?)?;
+                // a trailing `aux` makes the drawn thing auxiliary
+                let (args, flag) = match args.split_last() {
+                    Some((&"aux", rest)) if name != "aux" => (rest, 1u8),
+                    Some((&"centre", rest)) => (rest, 2u8),
+                    _ => (args, 0u8),
+                };
+                self.step_mut().next_aux = flag;
+                let said = self.step_mut().apply(name, &nums(args)?);
+                self.step_mut().next_aux = 0;
+                let said = said?;
                 if self.steps.iter().any(|s| s.height.is_some()) {
                     self.rebuild()?;
                     return Ok(format!("{said}; {}", self.about()));

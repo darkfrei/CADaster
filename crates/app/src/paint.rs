@@ -53,8 +53,10 @@ impl App {
 
     fn look(&self) -> Look {
         let n = |k: &str| self.set.n(k);
+        let back = self.set.backdrop();
         Look {
-            back: self.col("background"),
+            back: back.first(),
+            gradient: (back.single().is_none()).then_some(back),
             text_box: self.col("text_box"),
             light: [-n("light.from_left"), n("light.from_above"), n("light.from_viewer")],
             shadow: n("light.shadow_brightness"),
@@ -122,6 +124,46 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
     }
 
+    /// a polyline drawn dash-dot, thin (pattern: crate::dash, setting sketch.aux_pattern). The
+    /// lengths are in SCREEN pixels, so the rhythm stays the same at every zoom; the pattern
+    /// runs on over the corners (a circle is one rhythm)
+    fn dash_chain(&self, c: &mut Canvas, pts: &[[f64; 2]], color: u32, centre: bool) {
+        let pat = match centre {
+            true => crate::dash::pattern(self.set.s("sketch.centre_pattern"), &[12.0, 3.0, 2.0, 3.0]),
+            false => crate::dash::pattern(self.set.s("sketch.aux_pattern"), &[6.0, 4.0]),
+        };
+        let period: f64 = pat.iter().sum();
+        let (w, h) = (self.size.0 as f64, self.size.1 as f64);
+        let mut t = 0.0; // how far into the pattern the start of this piece lies
+        for s in pts.windows(2) {
+            let (a, b) = (self.px(s[0]), self.px(s[1]));
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len = dx.hypot(dy);
+            if !len.is_finite() || len < 1e-9 {
+                continue;
+            }
+            // only the part on the screen (and a margin) is dashed: a helper line is very long
+            let (mut lo, mut hi) = (0.0f64, 1.0f64);
+            for (p, d, max) in [(a[0], dx, w), (a[1], dy, h)] {
+                let (m0, m1) = (-20.0, max + 20.0);
+                if d.abs() < 1e-12 {
+                    if p < m0 || p > m1 {
+                        hi = -1.0;
+                    }
+                } else {
+                    let (u, v) = ((m0 - p) / d, (m1 - p) / d);
+                    lo = lo.max(u.min(v));
+                    hi = hi.min(u.max(v));
+                }
+            }
+            for (from, to) in crate::dash::spans(&pat, t, lo * len, hi * len) {
+                let f = |x: f64| [a[0] + dx * x / len, a[1] + dy * x / len, a[2] + (b[2] - a[2]) * x / len];
+                c.line(f(from), f(to), color, None, false);
+            }
+            t = (t + len) % period;
+        }
+    }
+
     fn ring(&self, c: [f64; 2], r: f64) -> Vec<[f64; 2]> {
         let n = self.set.n("sketch.circle_segments").max(8.0) as usize;
         (0..=n).map(|i| i as f64 / n as f64 * std::f64::consts::TAU).map(|a| [c[0] + r * a.cos(), c[1] + r * a.sin()]).collect()
@@ -164,13 +206,20 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     fn sketch(&self, c: &mut Canvas) {
         let sketch = self.mode == Mode::Sketch;
         let color = |picked: bool| if picked { self.col("sketch_selected") } else { self.col("sketch") };
+        // an auxiliary thing is dash-dot in the colour of the helper lines (thin); a real one is solid
         for i in 0..self.doc().line_count() {
             let (a, b) = self.doc().line(i);
-            self.chain(c, &[a, b], color(sketch && self.sel == Sel::Line(i)), true);
+            match self.doc().line_aux(i) {
+                true => self.dash_chain(c, &[a, b], if sketch && self.is_selected(Sel::Line(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.doc().line_state(i) == 2),
+                false => self.chain(c, &[a, b], color(sketch && self.is_selected(Sel::Line(i))), true),
+            }
         }
         for i in 0..self.doc().circle_count() {
             let (o, r) = self.doc().circle(i);
-            self.chain(c, &self.ring(o, r), color(sketch && self.sel == Sel::Circle(i)), true);
+            match self.doc().circle_aux(i) {
+                true => self.dash_chain(c, &self.ring(o, r), if sketch && self.is_selected(Sel::Circle(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.doc().circle_state(i) == 2),
+                false => self.chain(c, &self.ring(o, r), color(sketch && self.is_selected(Sel::Circle(i))), true),
+            }
         }
         // named points: a small cross with the name
         for (name, p) in self.doc().marks() {
@@ -182,7 +231,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // helper lines run over the whole piece of the plane
         let far = self.plane_half() * 3.0;
         for (p, d) in self.doc().aux() {
-            self.chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], self.col("helper_line"), false);
+            self.dash_chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], self.col("helper_line"), false);
         }
         if !sketch {
             return;
@@ -266,7 +315,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.40 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.41 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -935,8 +984,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.tree(&mut c);
         self.tip(&mut c);
         self.menu(&mut c);
-        self.popup_paint(&mut c);
         crate::settings_window::paint(self, &mut c);
+        // a list that was opened from the settings window lies on top of it
+        self.popup_paint(&mut c);
         c
     }
 }

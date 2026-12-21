@@ -60,6 +60,10 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("helper.angle", "At angle", "helper.angle", 't',
         "click a line, then a point, then type the angle and press Enter")
         .lit(|a: &App| a.tool == Tool::Angle));
+    // the icon is a stand-in (the icon worker draws "aux"): "parallel" for now
+    r.add(Action::new("sketch.auxiliary", "Auxiliary", "sketch.aux", '\u{e020}',
+        "auxiliary: with lines or circles selected (click, Shift+click adds) it makes them auxiliary, short dashes and never part of an outline, or real again; with nothing selected it switches the drawing mode: the next lines, rectangles and circles are auxiliary (aux mode on|off)")
+        .lit(|a: &App| a.aux_mode));
     r.add(Action::new("aids.grid", "Grid", "aids.grid", 'g',
         "show or hide the grid of the sketch plane")
         .lit(|a: &App| a.grid));
@@ -157,6 +161,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("Sketch", "Helper lines", "helper.parallel");
     r.place("Sketch", "Helper lines", "helper.square");
     r.place("Sketch", "Helper lines", "helper.angle");
+    r.place("Sketch", "Helper lines", "sketch.auxiliary");
     r.place("Sketch", "Aids", "aids.grid");
     r.place("Sketch", "Aids", "aids.snap");
     r.place("Sketch", "Make", "sketch.extrude");

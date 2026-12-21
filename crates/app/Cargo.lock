@@ -178,11 +178,12 @@ dependencies = [
 
 [[package]]
 name = "cadaster"
-version = "0.0.40"
+version = "0.0.41"
 dependencies = [
  "bytemuck",
  "cadaster-kernel",
  "cadaster-sketch",
+ "naga",
  "pollster",
  "softbuffer",
  "wgpu",

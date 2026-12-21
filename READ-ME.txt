@@ -1,4 +1,4 @@
-CADaster 0.0.40   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.41   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,44 @@ Table lists (next version):
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.41: the LOOK of the program (File > Settings > Look)
+  Tint     view.tint_hue (0..360 degrees, starts at 218 = the blue-grey it has always had) and
+           view.tint_strength (0..100, 0 = a neutral grey interface, 50 = the old look, 100 =
+           strongly colored) change the colors of the panels, ribbon, tree, lists, buttons,
+           frames and text of BOTH themes. Every such color keeps its lightness and its role; hue
+           and saturation come from the tint. A color you set by hand in the settings file still
+           wins. Derived: colors.background (the start of the 3D background), panel, tab_strip,
+           button, text, text_dim, text_hidden, text_box, icon, grid. Left alone: warning, the
+           sketch colors (sketch, sketch_selected, preview, helper_line, plane, size_set, section),
+           the model colors (part_1..6, edge, edge_selected, hover_edge, measure, thread,
+           thread_line) and the axes (X red, Y green, Z blue). Text stays readable: when a tint
+           would bring text under a contrast ratio of 4.5 against its background, its lightness is
+           moved until it has it (4.5 for text and icons, 3 for the mark of the active part, 2 for
+           the text of hidden rows). The starting tint changes nothing: the pictures are the same as before.
+  Accent   view.accent (#rrggbb, starts at #ffb020) is the highlight color: the mark of the active
+           part (colors.active_mark), the lit tool and selected row (colors.highlight) and the face
+           under the mouse (colors.hover_face) follow it. In the window: type it, or choose from 12
+           standard colors and your own (tabs Standard and Custom of the list).
+  Background of the 3D view, one setting view.background with three forms:
+             #1c2028                      one color
+             #101418 #2a3340              two colors, top to bottom
+             #101418 #2a3340 #0c0e12      three colors: top, middle, bottom
+           and theme (the starting value): the color of the theme, so the light and the dark theme
+           have their own. view.background_middle: percent from the top where the middle color
+           sits (50); view.background_angle: degrees, 0 = top to bottom, 90 = left to right. The
+           colors are mixed in linear light and dithered (an 8x8 ordered pattern), so a slow
+           gradient shows no bands on a large window; the video card and the processor painter show
+           the same picture. Sketch mode and the section view draw on top of it as before.
+  Presets  The Look page has a list of named looks (name, theme, hue, strength, accent, background,
+           middle, angle): Standard (Dark (start), Light (start), Graphite, Blue steel, Warm paper,
+           Forest, Dusk, High contrast, Print (white)) and Mine = settings\look-presets.lua (LuaML
+           rows, read each time the list opens; "Save as preset" asks for a name and writes the
+           present look there). "Print (white)": light theme, no tint, a plain white background,
+           for a black-and-white printer.
+  Commands: `set view.tint_hue 30`, `set view.background #101418 #2a3340` ... a wrong text is
+           refused in plain words and the old value stays. Written to the file only with `files`
+           (or in the real program).
 
 New in 0.0.40 (icons):
   Tree       The rows of the tree show a small picture instead of [A] [P] [S] [=]:
@@ -815,6 +853,13 @@ points, close on the first point or with Enter. Select (V): click a line or a
 circle, type its size, Enter.
 Helper lines: Parallel (K), Square (J), At angle (U): click a line, then the
 point the helper line goes through. Grid (G), Snap (B), Ctrl holds snap off.
+Auxiliary (X): a drawn line or circle can be auxiliary: short dashes (tell-apart on a black
+and white print; the second state, a centre line, is dash-dot: aux line 3 centre), snapped to and dimensioned like a real one, but never part of an
+outline (no body, no hole). Select lines (click, Shift adds) and press X or the
+button to switch them; with nothing selected X switches the drawing mode, so the
+next lines, rectangles and circles are auxiliary. Text: aux line 3 [off], aux lines
+1,2,5, aux circle 0, aux mode on|off, aux helper 2 off; or the word aux after a
+drawing command. The pattern: sketch.aux_pattern in the settings.
 
 Tree (left): click selects, double click activates, right click opens the
 menu (activate, new part here, rename, hide, save STEP); drag a row onto an

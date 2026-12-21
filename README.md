@@ -16,7 +16,7 @@ Source: https://github.com/darkfrei/CADaster
 Double click `cadaster.exe`. There is no installation. Everything the program needs or writes lies beside it:
 
 - `project.cadaster` - the working project, written after every command
-- `settings-interface.lua`, `settings-modeling.lua` - the settings
+- `settings-interface.lua`, `settings-modeling.lua` - the settings (the look: `view.theme`, `view.tint_hue`, `view.tint_strength`, `view.accent`, `view.background`, `view.background_middle`, `view.background_angle`; your own looks in `settings\look-presets.lua`; File > Settings > Look)
 - `library\` - materials, threads, fasteners (tables you can edit or switch off in File > Settings)
 - `addons\sheet\` - the sheet-metal add-on: `settings-sheet.lua` (every `sheet.*` setting), `sheet-steel.lua` (sheet thicknesses), `flange-presets.lua` (presets of the flange panel); files of 0.0.33 are moved here at the first start
 - `projects\`, `parts\`, `examples\` - saved projects, single parts, example projects

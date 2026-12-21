@@ -109,7 +109,10 @@ impl View {
 /// how things are drawn, from the settings
 #[derive(Clone)]
 pub struct Look {
+    /// the color the window is cleared with (the first color of the background)
     pub back: u32,
+    /// the background when it is a gradient of two or three colors (backdrop.rs)
+    pub gradient: Option<crate::backdrop::Backdrop>,
     pub text_box: u32,
     /// where the light comes from on the screen: from the left, from above, from the person
     pub light: [f64; 3],

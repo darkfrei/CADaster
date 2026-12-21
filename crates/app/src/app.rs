@@ -82,6 +82,11 @@ pub struct App {
     /// points of the shape that is being drawn
     pub(crate) pending: Vec<[f64; 2]>,
     pub(crate) sel: Sel,
+    /// lines and circles added to the selection with Shift (the selection is `sel` and these)
+    pub(crate) sel_more: Vec<Sel>,
+    /// drawing mode: what the next drawn lines, rectangles, circles ... are auxiliary
+    /// (`aux mode on|off`; a switch of the program, not a step of the model: never logged)
+    pub(crate) aux_mode: bool,
     /// the direction of the line a helper line refers to
     pub(crate) base: Option<[f64; 2]>,
     /// is the grid shown, does the mouse snap
@@ -188,6 +193,8 @@ impl App {
             tool: Tool::Rect,
             pending: vec![],
             sel: Sel::None,
+            sel_more: vec![],
+            aux_mode: false,
             base: None,
             grid: set.n("sketch.show_grid") != 0.0,
             snapping: set.n("sketch.snap") != 0.0,
@@ -300,6 +307,7 @@ impl App {
             "flange_preset" => self.flange_pick_preset(&row),
             "thickness" => self.sheet_pick_row(&row),
             "fastener" => self.fast_pick_row(&row),
+            "look_preset" | "look_accent" => self.look_pick(kind, &row),
             // a list nobody listens to: the row is only said
             _ => self.note = format!("{kind}: {}", said.join(" ")),
         }
@@ -617,6 +625,20 @@ impl App {
                 }
             };
         }
+        // `aux mode on|off`: what the next drawn things are; like `select` not a step of the model
+        if cmd.split_whitespace().take(2).collect::<Vec<_>>() == ["aux", "mode"] {
+            return match cmd.split_whitespace().nth(2) {
+                Some(v @ ("on" | "off")) => {
+                    self.aux_mode = v == "on";
+                    self.note = String::from(if self.aux_mode { "auxiliary mode is on: the next lines, rectangles, polygons and circles are auxiliary (short dashes, never part of an outline)" } else { "auxiliary mode is off: drawn things are real again" });
+                    true
+                }
+                _ => {
+                    self.note = format!("! aux mode needs on or off (it is {} now)", if self.aux_mode { "on" } else { "off" });
+                    false
+                }
+            };
+        }
         self.project.selection = self.selected_labels();
         let had = self.doc().part.is_some();
         let part = self.project.part;
@@ -654,7 +676,12 @@ impl App {
         }
         // values only the window knows are written into the command: the size and the length of
         // a standard part (settings), thickness, radius and k of a sheet (settings and sheet table)
-        let (cmd_filled, window_defaults) = self.window_defaults(cmd);
+        let (mut cmd_filled, window_defaults) = self.window_defaults(cmd);
+        // in the auxiliary mode a drawn thing gets the word aux (the log keeps it, so a replay
+        // does not depend on the mode)
+        if self.aux_mode && matches!(w.first(), Some(&"rect" | &"line" | &"poly" | &"ngon" | &"circle" | &"chain")) && !w.contains(&"aux") {
+            cmd_filled += " aux";
+        }
         let cmd = cmd_filled.as_str();
         // standard parts by size: the sizes of the library are written into the command
         let full = match self.lib.standard(cmd) {
@@ -1171,6 +1198,13 @@ impl App {
     /// the mouse moved; true: the picture must be drawn again
     pub fn moved(&mut self, sx: f64, sy: f64) -> bool {
         if self.swin.open {
+            // a list opened from the settings window is on top of it
+            if self.popup.as_ref().is_some_and(|p| p.drag != 0) {
+                let (dx, dy) = (sx - self.mouse.0, sy - self.mouse.1);
+                self.mouse = (sx, sy);
+                self.popup_moved(sx, sy, dx, dy);
+                return true;
+            }
             crate::settings_window::moved(self, sx, sy);
             return true;
         }
@@ -1339,6 +1373,9 @@ impl App {
     /// a button went up (left, middle or right)
     pub fn release(&mut self, button: &str) {
         if self.swin.open {
+            if self.popup_release() {
+                return;
+            }
             return crate::settings_window::release(self, button);
         }
         if let (Some(m), "middle") = (self.middle.take(), button) {
@@ -1439,6 +1476,9 @@ impl App {
     /// part in the tree it makes that part the active one
     pub fn double(&mut self, sx: f64, sy: f64) {
         if self.swin.open {
+            if self.popup.is_some() && self.popup_press(sx, sy, "left") {
+                return;
+            }
             return crate::settings_window::press(self, sx, sy, "left");
         }
         if sx < self.tree_w() && sy >= self.bar_h() {
@@ -2256,6 +2296,9 @@ impl App {
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
         self.mouse = (sx, sy);
         if self.swin.open {
+            if self.popup.is_some() && self.popup_press(sx, sy, button) {
+                return;
+            }
             return crate::settings_window::press(self, sx, sy, button);
         }
         // the middle button pressed and let go on one spot confirms what is open (like
@@ -2430,9 +2473,23 @@ impl App {
             return;
         }
         if self.tool == Tool::Select {
-            self.sel = self.pick_sketch(sx, sy);
+            let hit = self.pick_sketch(sx, sy);
+            if self.shift && hit != Sel::None && self.sel != Sel::None {
+                // Shift adds to the selection, or takes the thing out when it is in already
+                match self.selected_things().contains(&hit) {
+                    true => {
+                        let mut all = self.selected_things();
+                        all.retain(|t| *t != hit);
+                        (self.sel, self.sel_more) = (all[0], all[1..].to_vec());
+                    }
+                    false => self.sel_more.push(hit),
+                }
+            } else {
+                self.sel = hit;
+                self.sel_more.clear();
+            }
             self.typed.clear();
-            self.carry = match (self.sel, self.on_sketch(sx, sy)) {
+            self.carry = match (if self.sel_more.is_empty() { self.sel } else { Sel::None }, self.on_sketch(sx, sy)) {
                 (Sel::None, _) | (_, None) => None,
                 (s, Some(p)) => Some((s, p)),
             };
@@ -2488,6 +2545,9 @@ impl App {
 
     pub fn wheel(&mut self, notches: f64) {
         if self.swin.open {
+            if self.popup_wheel(notches) {
+                return;
+            }
             return crate::settings_window::wheel(self, notches);
         }
         if self.popup_wheel(notches) {
@@ -2543,12 +2603,53 @@ impl App {
         ok
     }
 
+    /// the lines and circles that are selected (the one clicked and those added with Shift)
+    pub(crate) fn selected_things(&self) -> Vec<Sel> {
+        match self.sel {
+            Sel::None => vec![],
+            first => std::iter::once(first).chain(self.sel_more.iter().copied()).collect(),
+        }
+    }
+
+    pub(crate) fn is_selected(&self, t: Sel) -> bool {
+        self.sel != Sel::None && (self.sel == t || self.sel_more.contains(&t))
+    }
+
+    /// the key and the button Auxiliary: selected lines and circles become auxiliary (all of
+    /// them real again when every one of them is auxiliary already); with nothing selected the
+    /// drawing mode is switched
+    pub(crate) fn aux_toggle(&mut self) {
+        let things = self.selected_things();
+        if self.mode == Mode::Sketch && !things.is_empty() {
+            let (mut lines, mut circles) = (vec![], vec![]);
+            for t in &things {
+                match t {
+                    Sel::Line(i) if *i < self.doc().line_count() => lines.push(*i),
+                    Sel::Circle(i) if *i < self.doc().circle_count() => circles.push(*i),
+                    _ => {}
+                }
+            }
+            let all_aux = lines.iter().all(|i| self.doc().line_aux(*i)) && circles.iter().all(|i| self.doc().circle_aux(*i));
+            let word = if all_aux { "off" } else { "on" };
+            let join = |v: &[usize]| v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+            if !lines.is_empty() {
+                self.run(&format!("aux lines {} {word}", join(&lines)));
+            }
+            if !circles.is_empty() {
+                self.run(&format!("aux circles {} {word}", join(&circles)));
+            }
+            return;
+        }
+        self.run(&format!("aux mode {}", if self.aux_mode { "off" } else { "on" }));
+    }
+
     fn tool(&mut self, t: Tool) {
         self.tool = t;
         self.base = None;
         self.measure_from = None;
         self.pending.clear();
         self.sel = Sel::None;
+        self.sel_more.clear();
         self.typed.clear();
     }
 
@@ -2577,6 +2678,13 @@ impl App {
     /// '\x1b' escape
     pub fn key(&mut self, c: char) {
         if self.swin.open {
+            // Esc closes a list that was opened from the settings window first
+            if self.popup.is_some() {
+                if c == '\x1b' {
+                    self.popup = None;
+                }
+                return;
+            }
             return crate::settings_window::key(self, c);
         }
         // a button of the ribbon file with a command of its own
@@ -2703,6 +2811,7 @@ impl App {
                 self.mode = if sketch { Mode::Model } else { Mode::Sketch };
                 self.tool(Tool::Select);
             }
+            '\u{e020}' => self.aux_toggle(),
             'g' => self.grid = !self.grid,
             'b' => self.snapping = !self.snapping,
             'i' => {
@@ -3046,6 +3155,11 @@ impl App {
                     std::fs::write(w.get(1).ok_or("shot: which file")?, out).map_err(|e| e.to_string())?;
                 }
                 // set <key> <value>: a setting for this run only (tests)
+                "set" if w.len() >= 3 && crate::look::check(w[1], "").is_some() => {
+                    // the keys of the look are checked: a wrong text is refused and the old value stays
+                    let value = crate::look::check(w[1], &w[2..].join(" ")).ok_or("set: not a key")??;
+                    self.store_setting(w[1], &value)?;
+                }
                 "set" if w.len() == 3 => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
                     let file = crate::pairs::file_of(cmd)?;

@@ -573,9 +573,11 @@ impl Project {
                         body += &format!("; printed thread at {} deg", d.thread_angle);
                     }
                     let sketches: Vec<String> = d.sketches().0.iter().enumerate().map(|(k, s)| format!("{} {s}", k + 1)).collect();
+                    let aux = d.aux_summary();
+                    let aux = if aux.is_empty() { aux } else { format!("; open sketch: {aux}") };
                     match d.free {
-                        true => format!("sketch on {}, {} closed outline(s)", d.plane_name(), d.islands().len()),
-                        false => format!("part, {body}; sketches: {}", sketches.join(" | ")),
+                        true => format!("sketch on {}, {} closed outline(s){aux}", d.plane_name(), d.islands().len()),
+                        false => format!("part, {body}; sketches: {}{aux}", sketches.join(" | ")),
                     }
                 }
             };
@@ -1430,7 +1432,7 @@ impl Project {
             }
             Some(word) if !self.has_part() => {
                 // an empty scene: drawing makes a part, anything else needs one
-                if !matches!(word, "rect" | "poly" | "ngon" | "circle" | "chain" | "tray" | "aux" | "mark") {
+                if !matches!(word, "rect" | "line" | "poly" | "ngon" | "circle" | "chain" | "tray" | "aux" | "mark") {
                     return Err(format!("there is no part: draw something or make one first (part); {word} needs a part"));
                 }
                 self.apply(if word == "tray" { "part" } else { "newsketch" })?;

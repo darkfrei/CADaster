@@ -15,10 +15,14 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   - doc.rs      one part: its sketches and the commands that change it
   - project.rs  the tree of rows, project commands, the log (undo replays it)
   - model.rs    bodies from shapes; library.rs, settings.rs, luaml.rs: the text files
+  - mcp.rs      the MCP server (also the text of cad_help); stl.rs, stepasm.rs: export;
+                view.rs, gpu.rs, soft.rs, icons.rs: camera, drawing, icons
   - addons/     everything that is not core, one folder per add-on (sheet/ so far)
   - settings_window.rs, library_edit.rs: the settings window and editing library files
 
 ## Rules
+- The list of text commands is docs/commands.md (version 0.0.29). Names of new standard
+  parts carry a number: `Bolt M8x30.1`; use `list` to see the exact names.
 - Every change of the model is a TEXT COMMAND through `App::run` (logged; undo replays).
 - Previews: `Doc::preview*` + `cancel_preview`; nothing goes to the log before OK.
 - A new key or click hook goes at the top of `key()`, `press()`, `moved()`; a modal window
@@ -31,7 +35,7 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - A release build takes 1 to 5 minutes: start `cargo build --release` in the background and
   batch your edits. The full kernel suite takes about 8 minutes: run only your own test file
   while iterating.
-- Headless: `cadaster --run "cmd; cmd"`. Words besides the model commands: size, move, click,
+- Headless: `cadaster --run "cmd; cmd"` (each command prints `cmd -> answer`; `!` starts a refusal). Words besides the model commands: size, move, click,
   rclick, dclick, drag, mdrag, wheel, type, key (enter tab esc back, a character, or
   `key u+e004` for a key by its number), shot f.ppm, stepall f.step, stl f, list,
   `log` (every command of the project so far), `set key value`, `files` (use the settings

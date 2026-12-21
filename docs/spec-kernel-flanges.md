@@ -169,3 +169,7 @@ dropped. The area of the blank = area of base + outlines + strips, test it.
 ## Report
 What you built, the test count, the full list of changes to existing files, every case
 you refuse and why, what you could not do. Honest numbers only: if a test fails, say so.
+
+## Corrections found while building
+
+- The builder refuses an outline that is wider than the bend at w = 0 (every point but the joint side must have w > 0), although the introduction says it may be wider.

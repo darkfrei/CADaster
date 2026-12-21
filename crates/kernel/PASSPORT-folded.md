@@ -81,8 +81,9 @@ given, with its sign. `develop` does not build or test the folded state; `folded
 ## Other operations on the result
 `check`, `volume` and `area` exact (planes by the loop integral, cylinders by the mitred-part formula; the arcs are exact
 `EllipseArc`); `mesh` watertight (edges sampled once, arcs of one cylinder get equal counts); `step` valid, one solid
-(`ELLIPSE` with two equal semi axes for the circles; judged); `placed` works; `combine` refuses with `Unsupported`
-(the bodies have cylinder faces, as before); `through_hole` refuses (`Unsupported`, no `caps`); `face_at` finds the faces
+(`ELLIPSE` with two equal semi axes for the circles; judged); `placed` works; `combine` of a folded body with
+itself answers `Touching` (since block 11; before: `Unsupported`, the bodies have cylinder faces); `through_hole` refuses (no `caps`:
+`NoSuchFace`, or `Unsupported` when a sideways cylinder wall is near the hole); `face_at` finds the faces
 with normal +z / -z (plate top and bottom, the rim of a Z flange); a wall is not seen (as for every side face);
 `drill` and `bore` work through a flat piece away from its edges and bends, also tilted (a hole square to a leaning wall is
 a circle, volumes by formula, judged); near an edge or a bend they refuse as before (`TooCloseToEdge`, `Unsupported`).
@@ -92,7 +93,13 @@ a circle, volumes by formula, judged); near an edge or a bend they refuse as bef
 triangulates the rest with the old code (`triangulate_core`, unchanged, and used alone when there is no such point) and puts
 the points back by cutting the triangle at the edge. Reason: the old code made flat triangles of such points whose sense was
 decided by rounding, so the mesh of a face with a cut side (the plate with a bend shorter than its side) had a directed
-edge twice. With no such point the result is as before (all 155 old tests unchanged).
+edge twice. With no such point the result is as before (all 155 old tests unchanged; current total of the whole kernel suite: 210 tests, 155 of blocks 1 to 10, 20 of block 11, 22 of block 12, 13 of block 13).
+
+## Note on the two triangulations
+`src/triangulate.rs` has `triangulate` (takes points that lie in one line out and puts them back: right for FLAT faces, added with this
+block 12) and `triangulate_core` (every point stays a corner: used for the chart of a ROUND face in `round_measure.rs`, because points
+in one line of the chart lie on a curve in space). Using the first for a round chart gave a closed mesh with a wrong volume when blocks 11
+and 12 were merged. Also: since block 11 `combine` of a folded body with itself answers `Touching` (before: `Unsupported`).
 
 ## Not done / limits
 Flat faces with straight points keep those vertices (only faces are merged, not collinear edges). A bend longer than a
@@ -159,7 +166,7 @@ Entries: one per pair, sorted by distance (stable), at most 200.
 - "0.2 mm short of each other" (trapezoids d = 7.8): the walls are 0.2 apart in x AND 0.2 in y (they stand in perpendicular planes), their
   nearest corners are 0.2 sqrt 2 = 0.2828 apart, which is the answer. With wall 1 cut to d = 8.0 only the 0.2 in x is left: distance 0.2 to 1e-9.
 
-## Tests (tests/folded_clash.rs, 13)
+## Tests (tests/folded_clash.rs, 13; whole kernel suite now 210 tests)
 The cases of block 12 test 5; hand distances (two walls leaning at 120 degrees, wall to plate, a hem rim to the plate, the bound for bends);
 OpenCascade: 90 random inputs, a pair of flat pieces each, the body of the chain alone, cut with the half space of the joint plane of the
 last bend, kept when the cut volume equals thickness x area of the outline (57 of 90 cases), `BRepExtrema_DistShapeShape` against `distance`:

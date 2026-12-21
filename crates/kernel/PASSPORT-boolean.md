@@ -5,7 +5,9 @@ whose faces are all planes with straight (Line) edges; `Body::placed(origin, x, 
 Gives: one ordinary `Body` (planes, Line edges, `caps` empty). It may have hollows (more than
 one shell). Refuses (typed, nothing is built): `Empty`, `Pieces`, `Touching` (new), `Unsupported`
 (any face that is not a plane, any edge that is not a Line, an operand with two vertices closer
-than the band, a face that is not flat to 2e-7 or whose loops run the wrong way), `NotFinite`,
+than the band, a face that is not flat to 2e-7 or whose loops run the wrong way; since block 11 an
+operand with a round face or a curved edge goes to the round pipeline instead, see the block 11
+section, and only the positions listed there stay `Unsupported`), `NotFinite`,
 `BrokenModel` (an operand fails `check`). Clean room: written from the task text and
 research-boolean-occ.md; no kernel or mesh-boolean source was opened.
 
@@ -14,7 +16,8 @@ research-boolean-occ.md; no kernel or mesh-boolean source was opened.
 record, point-in-face), `boolean_clip.rs` (contact of two faces: section line, coplanar edges),
 `boolean_arr.rs` (crossing points, splitting, loop tracing per face), `boolean_asm.rs`
 (pairing test, merging of coplanar neighbours, straight-through vertices, shells, Body),
-`boolean_place.rs` (`placed`). Tests: `tests/boolean.rs` (16 tests).
+`boolean_place.rs` (`placed`). Tests: `tests/boolean.rs` (16 tests). Current total of the whole kernel suite: 210 tests (155 of blocks 1 to 10,
+20 of block 11, 22 of block 12, 13 of block 13).
 
 ## The snap rule
 One pool of points for both bodies. SNAP = 1e-7: two points nearer than that are one vertex
@@ -195,6 +198,13 @@ the same clip. In or out of the same-surface pair: same normal direction `OnSame
   upright part is stricter (axis exactly through x = y = 0), and a `mitred_part` needs a seam
   line (a patch between two ellipse arcs only is a lens, not a tray wall).
 
+## Note on the two triangulations
+`src/triangulate.rs` has two functions. `triangulate` takes the points that lie in one line between their neighbours out, triangulates
+the rest and puts the points back: right for FLAT faces (added with block 12). `triangulate_core` keeps every point as a corner: it is
+the one used for the chart of a ROUND face in `round_measure.rs` (`robust_triangulate`), because points that lie in one line of the
+chart lie on a curve in space. Using the first for a round chart gave a closed mesh with a wrong volume when blocks 11 and 12 were
+merged. Also: since block 11 `combine` of a folded body (block 12) with itself answers `Touching` (before: `Unsupported`).
+
 ## Changes to existing files
 - `src/lib.rs`: `mod round; mod round_arr; mod round_geo; mod round_measure; mod round_pair;`.
 - `src/boolean.rs`: first line of `combine`: round operands go to `round::combine_round`.
@@ -228,7 +238,7 @@ t2_groove 8 / 44607.079934123; t2_groove_common 4 / 3392.920065877 (half cylinde
 the ellipse faces numerically). The STEP of a body with a closed cavity (t10) is written as
 before (`BREP_WITH_VOIDS`); the judge accepts it.
 
-## Tests (tests/boolean_round.rs, 13 tests; tests/mirror.rs, 7 tests)
+## Tests (tests/boolean_round.rs, 13 tests; tests/mirror.rs, 7 tests: 20 of block 11)
 - t1..t7 as in the task, t4 in two tests, t10 (cavity, `face_at` on a round result).
 - t8: 300 pairs (half on a grid of 2, half at random places) of boxes, upright cylinders,
   cylinders lying along x or y, coaxial pairs, three operations each (900). 496 results Ok (128

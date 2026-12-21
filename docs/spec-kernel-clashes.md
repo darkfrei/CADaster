@@ -101,3 +101,8 @@ answer. `clearance` not finite: NotFinite; below 0: NotPositive.
 ## Report
 What you built, the test counts (full suite and your file), every change to existing
 files, the exactness you reach for bends, what you could not do. Honest numbers only.
+
+## Corrections found while building
+
+- Two full-length neighbouring walls only touch along a line at the corner, so `overlap` is false there, not true.
+- Walls that are 0.2 mm short of each other in both directions are 0.2 * sqrt(2) = 0.2828 mm apart, not 0.2.

@@ -109,3 +109,7 @@ All in /home/claude/work/kernel-b6: sources, tests, PASSPORT.md extended (what w
 how tolerance and the "clear of everything else" test work, how area is computed, what is
 refused, anything you doubt). Write the STEP files of tests 1 to 7 to /tmp/b6/*.step and
 report the judge line of each. Report honestly what does not work.
+
+## Corrections found while building
+
+- The volume 23683.8841 is not the result of the formula: the formula gives 23683.8833. The other number was the judge's numeric value.

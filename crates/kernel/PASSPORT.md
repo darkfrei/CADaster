@@ -1,4 +1,4 @@
-# cadaster-kernel passport (blocks 1 to 6)
+# cadaster-kernel passport (blocks 1 to 7)
 
 Takes: `prism(outer, holes, height)` from `Outline` (Path or Circle) in mm, z up;
 `through_hole(center, radius)`; `boss(face, outline, h)`, `pocket(face, outline, d)`
@@ -438,6 +438,7 @@ the snap test + tests/bore_other.rs 1: bores in a bent sheet, a tapered, two twi
 (files /tmp/b7/other) + tests/bore_stress.rs 2: 20000-case random profiles with tilted axes on the box
 and the U profile, and 4-bore sequences, checked against a volume formula computed in the test).
 The random test t11 in tests/bore.rs: 300 cases, 67 accepted, 57 misses, 176 refused.
+Current total of the whole kernel suite: 210 tests (155 of blocks 1 to 10, 20 of block 11, 22 of block 12, 13 of block 13).
 
 Judge (solids / faces / valid / volume / area), files in /tmp/b7 (written by the tests):
 - t2_countersink:       1 8 True 23229.262602319 6912.727416117 (formula 23229.2626)

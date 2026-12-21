@@ -1,5 +1,6 @@
-// the ribbon (the tabs and buttons at the top of the window) comes from a file, ribbon.lua,
-// in the folder settings beside the program. This file holds:
+// the ribbon (the tabs and buttons at the top of the window) comes from a SET file: one of
+// settings/ribbons/<name>.lua (the setting view.ribbon names the one shown; ribbon_sets.rs
+// lists, switches and writes the sets). This file holds:
 //   - the ACTIONS: everything a button can do, with a stable text id ("combine.mirror"),
 //     its default label, icon and tip, the key char it sends (so key() stays the one place
 //     where things happen) and a way to know whether it is lit now. The core registers its
@@ -17,7 +18,7 @@ use crate::app::App;
 use crate::luaml::{self, Table, Value};
 use std::sync::OnceLock;
 
-/// the name of the file (in the folder settings)
+/// the name of the file of the old layout (settings/ribbon.lua, now settings/ribbons/default.lua)
 pub(crate) const FILE: &str = "ribbon.lua";
 
 /// the first key char of the buttons that run a command line of their own (a private range)
@@ -136,7 +137,7 @@ impl Registry {
             (None, Some(a)) => (a.label, a.icon, a.tip, p.run.map_or(format!("ui {}", a.id), |r| r.to_string())),
             _ => return None,
         };
-        Some(Entry { tab: p.tab.to_string(), group: p.group.to_string(), label: label.to_string(), icon: icon.to_string(), tip: tip.to_string(), run, off: false })
+        Some(Entry { tab: p.tab.to_string(), group: p.group.to_string(), label: label.to_string(), icon: icon.to_string(), tip: tip.to_string(), run, off: false, size: Size::Large, soon: false })
     }
 
     /// the default ribbon as rows
@@ -173,7 +174,7 @@ pub(crate) fn registry() -> &'static Registry {
 
 // ---------------------------------------------------------------- rows of the file
 
-/// one row of ribbon.lua: a button and the command line it runs
+/// one row of a set file: a button and the command line it runs
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Entry {
     pub tab: String,
@@ -184,7 +185,74 @@ pub(crate) struct Entry {
     /// text commands separated by ';': model commands, `ui <id>`, `macro <name>`
     pub run: String,
     pub off: bool,
+    /// how large the button is drawn
+    pub size: Size,
+    /// a button of a function that is not built yet: drawn dimmed, a click only says so
+    pub soon: bool,
 }
+
+/// the size of a button
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub(crate) enum Size {
+    /// a big icon with the label under it, the full height of the ribbon (the buttons of before)
+    #[default]
+    Large,
+    /// a small icon with the label beside it; three stand in one column
+    Row,
+    /// a small icon alone; three stand in one column
+    Icon,
+}
+
+impl Size {
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Size::Large => "large",
+            Size::Row => "row",
+            Size::Icon => "icon",
+        }
+    }
+
+    pub(crate) fn of(word: &str) -> Option<Size> {
+        [Size::Large, Size::Row, Size::Icon].into_iter().find(|s| s.word() == word)
+    }
+}
+
+/// how the names of the groups are written
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub(crate) enum Captions {
+    /// under the buttons, on the ribbon itself (as before)
+    #[default]
+    Plain,
+    /// in a strip of their own under the buttons, the groups parted by lines
+    Strip,
+    /// not at all
+    None,
+}
+
+impl Captions {
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Captions::Plain => "plain",
+            Captions::Strip => "strip",
+            Captions::None => "none",
+        }
+    }
+
+    fn of(word: &str) -> Option<Captions> {
+        [Captions::Plain, Captions::Strip, Captions::None].into_iter().find(|s| s.word() == word)
+    }
+}
+
+/// what a set file says beside its rows
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub(crate) struct SetLook {
+    pub captions: Captions,
+    /// the height of the ribbon (tabs and buttons) in pixels; None: the setting layout.ribbon_height
+    pub height: Option<f64>,
+}
+
+/// the smallest and the largest height a set may ask for
+pub(crate) const HEIGHTS: (f64, f64) = (60.0, 240.0);
 
 /// the action when the command line is exactly one `ui <id>`
 pub(crate) fn single_ui(run: &str) -> Option<&'static Action> {
@@ -252,8 +320,19 @@ pub(crate) fn unknown_ui(run: &str, reg: &Registry) -> Option<String> {
 fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
     let tab = field(row, "tab", MAX_TAB)?.ok_or("no tab")?;
     let group = field(row, "group", MAX_GROUP)?.ok_or("no group")?;
-    // a row written for an older version says its commands in the old form
-    let (run, notes) = crate::pairs::migrate_run_noted(&field(row, "run", MAX_RUN)?.ok_or("no run")?);
+    let soon = matches!(row.get("soon"), Some(Value::Bool(true)));
+    let size = match field(row, "size", 10)? {
+        None => Size::Large,
+        Some(w) => Size::of(&w).ok_or("size must be large, row or icon")?,
+    };
+    // a row written for an older version says its commands in the old form; a button that is
+    // not built yet needs no command line
+    let run = match (field(row, "run", MAX_RUN)?, soon) {
+        (Some(r), _) => r,
+        (None, true) => String::new(),
+        (None, false) => return Err(String::from("no run")),
+    };
+    let (run, notes) = crate::pairs::migrate_run_noted(&run);
     let label = field(row, "label", MAX_LABEL)?.ok_or("no label")?;
     let icon = field(row, "icon", 20)?;
     let tip = field(row, "tip", MAX_TIP)?;
@@ -267,26 +346,30 @@ fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
     }
     let action = single_ui(&run);
     let icon = icon.unwrap_or_else(|| action.map_or(RUN_ICON, |a| a.icon).to_string());
-    let mut tip = tip.unwrap_or_else(|| action.map_or_else(|| format!("runs: {run}"), |a| a.tip.to_string()));
+    let mut tip = tip.unwrap_or_else(|| match soon {
+        true => String::from("not built yet"),
+        false => action.map_or_else(|| format!("runs: {run}"), |a| a.tip.to_string()),
+    });
     if !notes.is_empty() {
         // what the move to the new form could not carry over stays with the button
         tip = format!("{tip}   (moved to the new form: {})", notes.join("; "));
     }
     let off = matches!(row.get("off"), Some(Value::Bool(true)));
-    Ok(Entry { tab, group, label, icon, tip, run, off })
+    Ok(Entry { tab, group, label, icon, tip, run, off, size, soon })
 }
 
 /// the text of one row, one line
 pub(crate) fn row_text(e: &Entry) -> String {
-    let mut s = format!(
-        "{{ tab = {}, group = {}, label = {}, icon = {}, tip = {}, run = {}",
-        luaml::quote(&e.tab),
-        luaml::quote(&e.group),
-        luaml::quote(&e.label),
-        luaml::quote(&e.icon),
-        luaml::quote(&e.tip),
-        luaml::quote(&e.run)
-    );
+    let mut s = format!("{{ tab = {}, group = {}, label = {}, icon = {}, tip = {}", luaml::quote(&e.tab), luaml::quote(&e.group), luaml::quote(&e.label), luaml::quote(&e.icon), luaml::quote(&e.tip));
+    if !(e.soon && e.run.is_empty()) {
+        s.push_str(&format!(", run = {}", luaml::quote(&e.run)));
+    }
+    if e.size != Size::Large {
+        s.push_str(&format!(", size = {}", luaml::quote(e.size.word())));
+    }
+    if e.soon {
+        s.push_str(", soon = true");
+    }
     if e.off {
         s.push_str(", off = true");
     }
@@ -300,8 +383,12 @@ fn header() -> String {
     let mut s = String::from(
         "\
 --[[
-  CADaster ribbon: the tabs and the buttons at the top of the window.
+  CADaster ribbon set: the tabs and the buttons at the top of the window.
   Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML
+
+  Every file *.lua in the folder settings/ribbons is a set; the setting view.ribbon names the
+  one that is shown (the list at the right end of the tabs, the command ribbon set <name>).
+  Copy a file under a new name to make a set of your own.
 
   One row per line, in the order of the ribbon. The tabs stand in the order of their first
   row, the buttons of a tab in the order of its rows, and a button group ends where the name
@@ -333,12 +420,24 @@ fn header() -> String {
             A button whose run is exactly one \"ui <id>\" is lit when that function is
             lit (the active tool, a switch that is on).
     off     off = true hides the button. A visible button has no off field at all.
+    size    \"large\" (a big icon, the label under it, the full height: the default),
+            \"row\" (a small icon and the label beside it) or \"icon\" (a small icon alone).
+            In a group the rows stand in their order: a large button takes a column of its
+            own, rows that follow each other stand three in a column, icons the same.
+    soon    soon = true: a function that is not built yet. The button is drawn dimmed and a
+            click only says so; it needs no run.
+
+  Beside the table ribbon a set may say (left out: as written here)
+    captions = \"plain\"   the names of the groups under the buttons; \"strip\": in a strip of
+                         their own with lines between the groups; \"none\": no names
+    height = 104         the height of the ribbon, tabs included, in pixels (60 to 240);
+                         left out: the setting layout.ribbon_height
 
   A row that cannot be used (an unknown ui id, an unknown icon, no tab, group, label or run,
   a line that cannot be read) is skipped and the program says so once at the start. If
-  nothing usable is left, the built-in ribbon is used. A built-in function that no row of
-  this file calls (a new one that an update brings) is added at the end of its tab and group,
-  and written here, so that an update never loses a button.
+  nothing usable is left, the built-in rows of the set are used. In the set default only: a
+  built-in function that no row of this file calls (a new one that an update brings) is added
+  at the end of its tab and group, and written here, so that an update never loses a button.
 
   The built-in functions (id: label, default tab and group):
 ",
@@ -347,13 +446,25 @@ fn header() -> String {
         let at = reg.first_place(a.id).map_or(String::new(), |p| format!("  ({} / {})", p.tab, p.group));
         s.push_str(&format!("    {:<18} {}{}\n", a.id, a.label, at));
     }
-    s.push_str("]]\n\nribbon = {\n");
+    s.push_str("]]\n\n");
     s
 }
 
-/// the whole file for these rows
+/// the whole file for these rows (with the look of the default set)
 pub(crate) fn text_of(entries: &[Entry]) -> String {
+    text_with(entries, SetLook::default())
+}
+
+/// the whole file for these rows and this look
+pub(crate) fn text_with(entries: &[Entry], look: SetLook) -> String {
     let mut s = header();
+    if look.captions != Captions::Plain {
+        s.push_str(&format!("captions = {}\n", luaml::quote(look.captions.word())));
+    }
+    if let Some(h) = look.height {
+        s.push_str(&format!("height = {}\n", h.round()));
+    }
+    s.push_str("ribbon = {\n");
     let mut last: Option<&str> = None;
     for e in entries {
         if last.is_some_and(|t| t != e.tab) {
@@ -381,6 +492,10 @@ pub(crate) struct Read {
     pub fallback: Option<String>,
     /// the file should be written again (new actions were added to a good file)
     pub rewrite: bool,
+    /// captions and height of the set
+    pub look: SetLook,
+    /// the name of the file in the note
+    pub file: String,
 }
 
 impl Read {
@@ -402,8 +517,8 @@ impl Read {
         }
         match (parts.is_empty(), bad) {
             (true, _) => String::new(),
-            (false, true) => format!("! {FILE}: {}", parts.join("; ")),
-            (false, false) => format!("{FILE}: {}", parts.join("; ")),
+            (false, true) => format!("! {}: {}", self.file, parts.join("; ")),
+            (false, false) => format!("{}: {}", self.file, parts.join("; ")),
         }
     }
 }
@@ -440,12 +555,37 @@ fn rows_by_line(text: &str) -> Rows {
     out
 }
 
+/// reads the text of the set default (the file of before)
 pub(crate) fn read(text: &str, reg: &Registry) -> Read {
-    let mut r = Read { entries: vec![], skipped: vec![], added: vec![], fallback: None, rewrite: false };
+    read_with(text, reg, &reg.default_entries(), SetLook::default(), true, FILE)
+}
+
+/// the look a file asks for; what cannot be used is said in `skipped`
+fn look_of(root: &luaml::Table, skipped: &mut Vec<String>) -> SetLook {
+    let mut look = SetLook::default();
+    match root.get("captions") {
+        None | Some(Value::Nil) => {}
+        Some(Value::Str(w)) if Captions::of(w.trim()).is_some() => look.captions = Captions::of(w.trim()).unwrap_or_default(),
+        Some(_) => skipped.push(String::from("captions (must be \"plain\", \"strip\" or \"none\")")),
+    }
+    match root.get("height") {
+        None | Some(Value::Nil) => {}
+        Some(Value::Num(h)) if h.is_finite() && (HEIGHTS.0..=HEIGHTS.1).contains(h) => look.height = Some(h.round()),
+        Some(_) => skipped.push(format!("height (must be a number from {} to {})", HEIGHTS.0, HEIGHTS.1)),
+    }
+    look
+}
+
+/// reads the text of a set file. `builtin`/`builtin_look`: what is used when nothing usable is
+/// left; `append`: a built-in function that no row calls is added (the set default only)
+pub(crate) fn read_with(text: &str, reg: &Registry, builtin: &[Entry], builtin_look: SetLook, append: bool, file: &str) -> Read {
+    let mut r = Read { entries: vec![], skipped: vec![], added: vec![], fallback: None, rewrite: false, look: SetLook::default(), file: file.to_string() };
     let mut whole = true;
     let rows: Rows = match luaml::read(text) {
         Ok(root) => match root.table("ribbon") {
-            Some(t) => t
+            Some(t) => {
+                r.look = look_of(&root, &mut r.skipped);
+                t
                 .list
                 .iter()
                 .enumerate()
@@ -453,10 +593,12 @@ pub(crate) fn read(text: &str, reg: &Registry) -> Read {
                     Value::Table(row) => (format!("row {}", n + 1), Ok(row.clone())),
                     _ => (format!("row {}", n + 1), Err(String::from("not a table"))),
                 })
-                .collect(),
+                .collect()
+            }
             None => {
                 r.fallback = Some(String::from("the table ribbon = { ... } is missing, the built-in ribbon is used"));
-                r.entries = reg.default_entries();
+                r.entries = builtin.to_vec();
+                r.look = builtin_look;
                 return r;
             }
         },
@@ -490,12 +632,14 @@ pub(crate) fn read(text: &str, reg: &Registry) -> Read {
             Some(w) => format!("{w}; no usable row is left, the built-in ribbon is used"),
             None => String::from("no usable row is left, the built-in ribbon is used"),
         });
-        r.entries = reg.default_entries();
+        r.entries = builtin.to_vec();
+        r.look = builtin_look;
         return r;
     }
     r.entries = normalize(std::mem::take(&mut r.entries));
-    // a function that no row calls comes back at the end of its default tab and group
-    for a in &reg.actions {
+    // a function that no row calls comes back at the end of its default tab and group (only in
+    // the set default: in a set of another layout it would spoil the layout)
+    for a in reg.actions.iter().filter(|_| append) {
         if reg.calls(a.id).iter().any(|c| lines.contains(c)) {
             continue;
         }
@@ -525,6 +669,8 @@ pub(crate) struct Shown {
     pub key: char,
     pub on: bool,
     pub tip: String,
+    pub size: Size,
+    pub soon: bool,
 }
 
 struct Row {
@@ -538,6 +684,9 @@ struct Row {
     action: Option<&'static Action>,
     /// the command line, for a row that is not a single `ui` (it runs when its private key comes)
     run: Option<String>,
+    size: Size,
+    /// not built yet: a click only says so
+    soon: bool,
 }
 
 /// the tabs and the buttons that are shown (rows that are off are not here)
@@ -552,7 +701,8 @@ impl Layout {
         let mut rows: Vec<Row> = vec![];
         let mut runs = 0usize;
         for e in entries {
-            let action = single_ui(&e.run);
+            // a button that is not built yet does nothing of its own: it gets a private key
+            let action = if e.soon { None } else { single_ui(&e.run) };
             // every row with a command line of its own gets a key char, also when it is off, so
             // that the chars stay the same when a row is switched
             let key = match action {
@@ -581,6 +731,8 @@ impl Layout {
                 key,
                 action,
                 run: action.is_none().then(|| e.run.clone()),
+                size: e.size,
+                soon: e.soon,
             });
         }
         if rows.is_empty() {
@@ -593,14 +745,22 @@ impl Layout {
     pub(crate) fn command_of(&self, c: char) -> Option<&str> {
         self.rows.iter().find(|r| r.run.is_some() && r.key == c).and_then(|r| r.run.as_deref())
     }
+
+    /// the label of a button that is not built yet, by its key char
+    pub(crate) fn soon_of(&self, c: char) -> Option<&str> {
+        self.rows.iter().find(|r| r.soon && r.key == c).map(|r| r.label.as_str())
+    }
 }
 
 /// the picture of a button that names no icon and runs no single action
 pub(crate) const RUN_ICON: &str = "cube";
 
-/// the ribbon of the program: the rows of the file and what is built from them
+/// the ribbon of the program: the rows of the set file and what is built from them
 pub(crate) struct State {
+    /// the name of the set that is shown
+    pub name: String,
     pub entries: Vec<Entry>,
+    pub look: SetLook,
     pub layout: Layout,
     /// tabs the person added in the settings window that have no button yet (not kept in the file)
     pub extra_tabs: Vec<String>,
@@ -608,13 +768,21 @@ pub(crate) struct State {
 
 impl Default for State {
     fn default() -> State {
-        let mut s = State { entries: vec![], layout: Layout { tabs: vec![], rows: vec![] }, extra_tabs: vec![] };
+        let mut s = State { name: String::from(crate::ribbon_sets::DEFAULT), entries: vec![], look: SetLook::default(), layout: Layout { tabs: vec![], rows: vec![] }, extra_tabs: vec![] };
         s.set(registry().default_entries());
         s
     }
 }
 
 impl State {
+    /// another set: its name, rows and look
+    pub(crate) fn show(&mut self, name: &str, entries: Vec<Entry>, look: SetLook) {
+        self.name = name.to_string();
+        self.look = look;
+        self.extra_tabs.clear();
+        self.set(entries);
+    }
+
     pub(crate) fn set(&mut self, entries: Vec<Entry>) {
         self.entries = normalize(entries);
         self.layout = Layout::build(&self.entries, registry());
@@ -630,7 +798,7 @@ impl State {
                 }
             }
             let on = r.action.and_then(|a| a.lit).is_some_and(|f| f(app));
-            out.push(Shown { group: r.group.clone(), label: r.label.clone(), icon: r.icon.clone(), key: r.key, on, tip: r.tip.clone() });
+            out.push(Shown { group: r.group.clone(), label: r.label.clone(), icon: r.icon.clone(), key: r.key, on, tip: r.tip.clone(), size: r.size, soon: r.soon });
         }
         out
     }
@@ -638,54 +806,24 @@ impl State {
 
 // ---------------------------------------------------------------- files, keys
 
-fn path_of(app: &App) -> std::path::PathBuf {
-    crate::places::ribbon_file(&app.folder())
-}
-
-fn add_note(app: &mut App, note: String) {
+pub(crate) fn add_note(app: &mut App, note: String) {
     if note.is_empty() {
         return;
     }
     app.note = if app.note.is_empty() { note } else { format!("{} | {note}", app.note) };
 }
 
-/// reads settings/ribbon.lua (writes it with the default rows when it is not there) and takes
-/// the ribbon from it; writes the default macros that the macros folder lacks. Called at the
-/// start of the window and by the script word files.
+/// writes the default macros that the macros folder lacks and the files of the built-in sets
+/// that are missing, then shows the set the setting view.ribbon names. Called at the start of
+/// the window and by the script word files.
 pub(crate) fn load_files(app: &mut App) {
-    let path = path_of(app);
-    let reg = registry();
     crate::macros::write_defaults(&app.folder());
-    match std::fs::read_to_string(&path) {
-        Ok(text) => {
-            let r = read(&text, reg);
-            if r.rewrite {
-                if let Err(e) = std::fs::write(&path, text_of(&r.entries)) {
-                    let note = format!("! {FILE} not written: {e}");
-                    add_note(app, note);
-                }
-            }
-            let note = r.note();
-            app.ribbon.set(r.entries);
-            add_note(app, note);
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            app.ribbon.set(reg.default_entries());
-            if let Err(e) = std::fs::write(&path, text_of(&app.ribbon.entries)) {
-                let note = format!("! {FILE} not written: {e}");
-                add_note(app, note);
-            }
-        }
-        Err(e) => {
-            app.ribbon.set(reg.default_entries());
-            add_note(app, format!("! {FILE} cannot be read: {e}; the built-in ribbon is used"));
-        }
-    }
+    crate::ribbon_sets::load_files(app);
     keep_tab(app, None);
 }
 
 /// the open tab stays the same one by its name when the tabs change; None: only keep it in range
-fn keep_tab(app: &mut App, name: Option<String>) {
+pub(crate) fn keep_tab(app: &mut App, name: Option<String>) {
     let tabs = &app.ribbon.layout.tabs;
     app.tab = match name.and_then(|n| tabs.iter().position(|t| *t == n)) {
         Some(p) => p,
@@ -701,7 +839,8 @@ pub(crate) fn change(app: &mut App, entries: Vec<Entry>) -> Result<(), String> {
         return Err(String::from("the ribbon cannot be empty"));
     }
     if app.swin.files {
-        std::fs::write(path_of(app), text_of(&entries)).map_err(|e| format!("{FILE} could not be written: {e}"))?;
+        let path = crate::places::ribbon_set_file(&app.folder(), &app.ribbon.name);
+        std::fs::write(&path, text_with(&entries, app.ribbon.look)).map_err(|e| format!("{} could not be written: {e}", crate::ribbon_sets::file_name(&app.ribbon.name)))?;
     }
     let name = app.ribbon.layout.tabs.get(app.tab).cloned();
     app.ribbon.set(entries);
@@ -711,6 +850,10 @@ pub(crate) fn change(app: &mut App, entries: Vec<Entry>) -> Result<(), String> {
 
 /// a button with a command line of its own was pressed: runs its commands. False: not such a key.
 pub(crate) fn run_key(app: &mut App, c: char) -> bool {
+    if let Some(label) = app.ribbon.layout.soon_of(c).map(str::to_string) {
+        app.note = format!("{label}: not built yet");
+        return true;
+    }
     let Some(cmd) = app.ribbon.layout.command_of(c).map(str::to_string) else { return false };
     for part in cmd.split(';').map(str::trim).filter(|p| !p.is_empty()) {
         if !app.run(part) {
@@ -722,3 +865,5 @@ pub(crate) fn run_key(app: &mut App, c: char) -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod sets_tests;

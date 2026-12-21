@@ -10,9 +10,13 @@ use crate::view::{shade, Canvas, Look, CHAR_W};
 pub(crate) struct Button {
     pub x: f64,
     pub w: f64,
-    label: String,
+    pub y: f64,
+    pub h: f64,
+    pub size: crate::ribbon::Size,
+    /// not built yet: drawn dimmed
+    pub soon: bool,
+    pub label: String,
     icon: String,
-    group: String,
     pub key: char,
     on: bool,
     /// what it does, shown under the ribbon while the mouse is on it
@@ -103,19 +107,64 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     (label.to_string(), about.to_string())
 }
 
-/// the buttons of the open tab: they come from the ribbon file (ribbon.rs)
+/// the measures of the ribbon of the shown set
+    pub(crate) fn ribbon_geo(&self) -> crate::ribbon_layout::Geo {
+        crate::ribbon_layout::Geo { tabs: self.set.n("layout.tabs_height"), bar: self.bar_h(), captions: self.ribbon.look.captions, min_w: self.set.n("layout.button_min_width") }
+    }
+
+    /// the buttons of the open tab and its groups: they come from the ribbon set (ribbon.rs),
+    /// their places from ribbon_layout.rs
+    pub(crate) fn ribbon_now(&self) -> (Vec<Button>, Vec<crate::ribbon_layout::Span>) {
+        let shown = self.ribbon.shown(self, self.tab_now());
+        let items: Vec<crate::ribbon_layout::Item> = shown.iter().map(|r| crate::ribbon_layout::Item { group: &r.group, label: &r.label, size: r.size }).collect();
+        let (spots, spans) = crate::ribbon_layout::place(&items, &self.ribbon_geo());
+        let out = shown
+            .into_iter()
+            .zip(spots)
+            .map(|(r, p)| Button { x: p.x, w: p.w, y: p.y, h: p.h, size: r.size, soon: r.soon, label: r.label, icon: r.icon, key: r.key, on: r.on, about: r.tip })
+            .collect();
+        (out, spans)
+    }
+
     pub(crate) fn buttons(&self) -> Vec<Button> {
-        let mut x = 8.0;
-        let mut out: Vec<Button> = vec![];
-        for r in self.ribbon.shown(self, self.tab_now()) {
-            if out.last().is_some_and(|b| b.group != r.group) {
-                x += 14.0;
-            }
-            let w = ((r.label.len() * CHAR_W) as f64 + 14.0).max(self.set.n("layout.button_min_width"));
-            out.push(Button { x, w, label: r.label, icon: r.icon, group: r.group, key: r.key, on: r.on, about: r.tip });
-            x += w + 2.0;
+        self.ribbon_now().0
+    }
+
+    /// the button under a point of the window
+    pub(crate) fn button_at(&self, sx: f64, sy: f64) -> Option<Button> {
+        let g = self.ribbon_geo();
+        self.buttons().into_iter().find(|b| crate::ribbon_layout::hit(&crate::ribbon_layout::Spot { x: b.x, y: b.y, w: b.w, h: b.h }, b.size, &g, sx, sy))
+    }
+
+    /// the tabs: left edge and width of each (a long name makes its tab wider)
+    pub(crate) fn tab_spans(&self) -> Vec<(f64, f64)> {
+        let tab_w = self.set.n("layout.tab_width");
+        let mut x = 6.0;
+        let mut out = vec![];
+        for name in &self.ribbon.layout.tabs {
+            let w = tab_w.max((name.len() * CHAR_W) as f64 + 16.0);
+            out.push((x, w));
+            x += w;
         }
         out
+    }
+
+    fn version_text(&self) -> String {
+        format!("CADaster 0.0.43 | drawn by: {}", self.painter)
+    }
+
+    /// the list of the ribbon sets at the right end of the tab strip: its box, and where the
+    /// version text stands (None: there is no room for it)
+    pub(crate) fn set_box(&self) -> ((f64, f64, f64, f64), Option<f64>) {
+        let (w, tabs) = (self.size.0 as f64, self.set.n("layout.tabs_height"));
+        let bw = ((self.ribbon.name.len() + 1) * CHAR_W) as f64 + 18.0;
+        let end = self.tab_spans().last().map_or(6.0, |t| t.0 + t.1);
+        let vx = w - (self.version_text().len() * CHAR_W) as f64 - 8.0;
+        let bx = vx - 12.0 - bw;
+        match bx >= end + 8.0 {
+            true => ((bx, 3.0, bw, tabs - 5.0), Some(vx)),
+            false => (((w - 8.0 - bw).max(end + 4.0), 3.0, bw, tabs - 5.0), None),
+        }
     }
 
     fn chain(&self, c: &mut Canvas, pts: &[[f64; 2]], color: u32, thick: bool) {
@@ -302,34 +351,86 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     }
 
     fn bar(&self, c: &mut Canvas) {
+        use crate::ribbon::{Captions, Size};
         let w = self.size.0 as f64;
-        let (tabs, bar, tab_w) = (self.set.n("layout.tabs_height"), self.bar_h(), self.set.n("layout.tab_width"));
+        let (tabs, bar) = (self.set.n("layout.tabs_height"), self.bar_h());
         let (panel, words, dim, hi) = (self.col("panel"), self.col("text"), self.col("text_dim"), self.col("highlight"));
+        let captions = self.ribbon.look.captions;
         c.rect(0.0, 0.0, w, tabs, self.col("tab_strip"));
         c.rect(0.0, tabs, w, bar - tabs, panel);
-        for (i, name) in self.ribbon.layout.tabs.iter().enumerate() {
-            let x = 6.0 + i as f64 * tab_w;
-            if i == self.tab_now() {
-                c.rect(x, 3.0, tab_w - 4.0, tabs - 3.0, panel);
-                c.rect(x, 3.0, tab_w - 4.0, 2.0, hi);
-            }
-            c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
+        let cap_h = crate::ribbon_layout::CAPTION_H;
+        if captions == Captions::Strip {
+            c.rect(0.0, bar - cap_h, w, cap_h, self.col("tab_strip"));
+            c.rect(0.0, bar - cap_h, w, 1.0, self.col("button"));
         }
-        let v = format!("CADaster 0.0.42 | drawn by: {}", self.painter);
-        c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
-        let buttons = self.buttons();
-        for (n, b) in buttons.iter().enumerate() {
-            if b.on {
-                c.rect(b.x, tabs + 4.0, b.w, 56.0, hi);
+        for (i, (name, (x, tw))) in self.ribbon.layout.tabs.iter().zip(self.tab_spans()).enumerate() {
+            if i == self.tab_now() {
+                c.rect(x, 3.0, tw - 4.0, tabs - 3.0, panel);
+                c.rect(x, 3.0, tw - 4.0, 2.0, hi);
             }
-            icons::draw(c, &b.icon, b.x + b.w / 2.0 - 12.0, tabs + 8.0, if b.on { 0xffffff } else { self.col("icon") });
-            c.letters((b.x + b.w / 2.0) as isize - (b.label.len() * CHAR_W / 2) as isize, (tabs + 40.0) as isize, &b.label, words);
-            // the name of a group under its buttons, a thin line after it
-            if buttons.get(n + 1).is_none_or(|next| next.group != b.group) {
-                let from = buttons[..=n].iter().rev().take_while(|o| o.group == b.group).last().map_or(b.x, |o| o.x);
-                let mid = (from + b.x + b.w) / 2.0;
-                c.letters(mid as isize - (b.group.len() * CHAR_W / 2) as isize, (bar - 20.0) as isize, &b.group, dim);
-                c.rect(b.x + b.w + 7.0, tabs + 6.0, 1.0, bar - tabs - 12.0, self.col("button"));
+            c.letters((x + tw / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
+        }
+        // the list of the ribbon sets, then the version
+        let ((bx, by, bw, bh), vx) = self.set_box();
+        let (mx, my) = self.mouse;
+        let over = mx >= bx && mx < bx + bw && my >= by && my < by + bh;
+        c.rect(bx, by, bw, bh, if over { hi } else { self.col("button") });
+        c.letters(bx as isize + 6, 5, &self.ribbon.name, words);
+        let ax = bx + bw - 14.0;
+        for k in 0..4 {
+            c.rect(ax + k as f64, by + bh / 2.0 - 2.0 + k as f64, 7.0 - 2.0 * k as f64, 1.0, dim);
+        }
+        if let Some(vx) = vx {
+            c.letters(vx as isize, 5, &self.version_text(), dim);
+        }
+        let (buttons, spans) = self.ribbon_now();
+        let rh = self.ribbon_geo().row_h();
+        for b in &buttons {
+            let (icon, text) = match b.soon {
+                true => (self.col("text_hidden"), self.col("text_hidden")),
+                false => (if b.on { 0xffffff } else { self.col("icon") }, words),
+            };
+            match b.size {
+                Size::Large => {
+                    if b.on {
+                        c.rect(b.x, b.y, b.w, b.h, hi);
+                    }
+                    let off = ((b.h - 56.0) / 2.0).max(0.0).floor();
+                    icons::draw(c, &b.icon, b.x + b.w / 2.0 - 12.0, b.y + 4.0 + off, icon);
+                    c.letters((b.x + b.w / 2.0) as isize - (b.label.len() * CHAR_W / 2) as isize, (b.y + 36.0 + off) as isize, &b.label, text);
+                }
+                Size::Row => {
+                    if b.on {
+                        c.rect(b.x, b.y, b.w, b.h - 1.0, hi);
+                    }
+                    let y = b.y + ((rh - 16.0) / 2.0).max(0.0).floor();
+                    icons::draw_small(c, &b.icon, b.x + 3.0, y, icon);
+                    c.letters(b.x as isize + 22, y as isize, &b.label, text);
+                }
+                Size::Icon => {
+                    if b.on {
+                        c.rect(b.x, b.y, b.w, b.h - 1.0, hi);
+                    }
+                    let y = b.y + ((rh - 16.0) / 2.0).max(0.0).floor();
+                    icons::draw_small(c, &b.icon, b.x + ((b.w - 16.0) / 2.0).floor(), y, icon);
+                }
+            }
+        }
+        // the names of the groups under their buttons, a thin line after each group
+        for s in &spans {
+            let mid = (s.from + s.to) / 2.0;
+            match captions {
+                Captions::Plain => c.letters(mid as isize - (s.name.len() * CHAR_W / 2) as isize, (bar - 20.0) as isize, &s.name, dim),
+                Captions::Strip => {
+                    let room = ((s.to - s.from) as usize / CHAR_W).max(1);
+                    let name: String = s.name.chars().take(room).collect();
+                    c.letters(mid as isize - (name.len() * CHAR_W / 2) as isize, (bar - cap_h + 2.0) as isize, &name, dim);
+                }
+                Captions::None => {}
+            }
+            match captions {
+                Captions::Strip => c.rect(s.to + 7.0, tabs + 3.0, 1.0, bar - tabs - 4.0, self.col("button")),
+                _ => c.rect(s.to + 7.0, tabs + 6.0, 1.0, bar - tabs - 12.0, self.col("button")),
             }
         }
         c.rect(0.0, bar - 1.0, w, 1.0, self.col("button"));
@@ -341,12 +442,15 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if my < self.set.n("layout.tabs_height") || my >= self.bar_h() {
             return;
         }
-        let Some(b) = self.buttons().into_iter().find(|b| mx >= b.x && mx < b.x + b.w) else { return };
+        let Some(b) = self.button_at(mx, my) else { return };
         let key = match b.key {
             '\t' => self.set.s("keys.sketch_or_3d"),
             k => self.set.key_of(k),
         };
-        let text = format!("{} [{}]: {}", b.label, key, b.about);
+        let text = match b.soon {
+            true => format!("{}: {}", b.label, b.about),
+            false => format!("{} [{}]: {}", b.label, key, b.about),
+        };
         let x = (b.x as isize).min(self.size.0 as isize - (text.len() * CHAR_W) as isize - 8).max(4);
         c.rect(x as f64 - 5.0, self.bar_h() + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
         c.text(x, self.bar_h() as isize + 6, &text, self.col("text"));

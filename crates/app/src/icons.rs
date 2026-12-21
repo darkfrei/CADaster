@@ -263,8 +263,8 @@ pub(crate) fn default_file_text() -> String {
 
   A name that is built in (the first 24 like select, line, cube, and the sets like tree.part,
   tree.part.a, sketch.arc ...) is REPLACED by the row here. A new name is a new picture that a
-  row of settings\ribbon.lua may use (icon = \"my.picture\"). Every thing has its variants
-  <id>, <id>.a, <id>.b ...: to use another one on a button, change the word icon = in ribbon.lua.
+  row of a ribbon set (settings\\ribbons\\*.lua) may use (icon = \"my.picture\"). Every thing has its variants
+  <id>, <id>.a, <id>.b ...: to use another one on a button, change the word icon = in the set file.
   The script word  icons dump f.lua  writes ALL built-in pictures in this format into f.lua
   (copy the rows you want to change into this file).
 

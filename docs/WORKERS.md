@@ -132,3 +132,25 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - The keys of the look are checked in ONE place, `look::check` (used by `set` and the settings window). A new key of the
   look = a row in DEFAULTS, an arm there, and (if a preset should set it) a column in `look::KEYS`.
 - Lists opened from the settings window (popups) are drawn after it and get mouse and keys first (app.rs hooks).
+
+## Ribbon sets (0.0.43)
+- The ribbon is a SET: settings/ribbons/<name>.lua (places::ribbon_set_file). ribbon_sets.rs lists
+  (built-ins + every *.lua), switches (`ribbon`, `ribbon set <name>`, `ribbon next`: interface words in
+  macros::interface_command, never logged) and writes missing built-in files. The setting view.ribbon
+  keeps the name. settings/ribbon.lua (and the older ribbon.lua beside the program) move to
+  ribbons/default.lua once (places::moves).
+- Built-in sets: `default` = Registry::default_entries (ribbon_core.rs + add-ons), `direct` =
+  ribbon_direct.rs (an add-on adds its rows there itself: addons/sheet/ribbon.rs `direct`).
+  A new built-in set = an arm in ribbon_sets::builtin and a name in BUILT_IN.
+- Only the set default gets "a ui action no row calls is appended" (read_with(.., append)).
+- Entry has `size` (Large = the buttons of before, Row, Icon) and `soon` (dimmed, private key, a
+  click writes "<label>: not built yet"). A set may carry `captions` (plain/strip/none) and `height`
+  (State.look). App::bar_h() follows the set: never read layout.ribbon_height directly.
+- Places of buttons: ribbon_layout.rs (pure; `place`, `hit`). paint.rs `ribbon_now`, `button_at`,
+  `tab_spans` (a long tab name widens its tab), `set_box` (the list of sets at the right of the tabs;
+  the version text is dropped when there is no room).
+- Pixel check of the default set: shots of 0.0.42 and 0.0.43 differ only in the tab strip (the set
+  list and the version number); compare with a copy of the old binary.
+- Examples loop (every examples/*.txt must run without a refusal):
+  `for f in examples/*.txt; do cmds=$(grep -v '^\s*#' "$f" | grep -v '^\s*$' | paste -sd';'); \
+   crates/app/target/release/cadaster --run "$cmds" | grep -c -- "-> !"; done` (all 0).

@@ -2,7 +2,10 @@
 // chosen tab at the right (a check box switches a row on or off, a click selects it), buttons
 // to move the selected row, to change its label, group or tab, to add a button with a command
 // of the person's own, to add a tab, to remove such a button and to reset all.
-// Every change is written to ribbon.lua at once and the ribbon changes at once (ribbon::change).
+// The page shows and edits the ribbon SET that is shown (settings/ribbons/<name>.lua); the button
+// Other set opens the list of the sets (the same list as the one at the right end of the tabs).
+// Every change is written to the file of the set at once and the ribbon changes at once
+// (ribbon::change).
 // The page is a child of settings_window.rs: it uses its geometry and its message line.
 use super::{inside, say, Geo};
 use crate::app::App;
@@ -39,6 +42,8 @@ enum Btn {
     AddCommand,
     AddTab,
     Reset,
+    Set,
+    Size,
 }
 
 impl Btn {
@@ -57,6 +62,8 @@ impl Btn {
             Btn::AddTab => "Add tab",
             Btn::Reset if confirm => "Really reset?",
             Btn::Reset => "Reset",
+            Btn::Set => "Other set",
+            Btn::Size => "Size",
         }
     }
 }
@@ -119,8 +126,29 @@ fn label_of(e: &Entry) -> String {
     e.label.clone()
 }
 
+/// the command line, after the size when it is not the large one and a mark when not built yet
 fn what_of(e: &Entry) -> String {
-    e.run.clone()
+    let mut out = String::new();
+    if e.size != ribbon::Size::Large {
+        out.push_str(&format!("[{}] ", e.size.word()));
+    }
+    if e.soon {
+        out.push_str("[not built yet] ");
+    }
+    out + &e.run
+}
+
+/// the next size of the selected row: large, row, icon, large ...
+fn next_size(app: &mut App) {
+    let Some(i) = selected(app) else { return say(app, String::from("! select a row first (click it)")) };
+    let mut v = app.ribbon.entries.clone();
+    v[i].size = match v[i].size {
+        ribbon::Size::Large => ribbon::Size::Row,
+        ribbon::Size::Row => ribbon::Size::Icon,
+        ribbon::Size::Icon => ribbon::Size::Large,
+    };
+    let msg = format!("{} is a {} button now", v[i].label, v[i].size.word());
+    apply(app, v, msg);
 }
 
 /// the list of the page: the rows of the tab, then (when there are macros) a heading and the macros
@@ -149,8 +177,8 @@ fn buttons(g: &Geo, confirm: bool) -> Vec<(Btn, (f64, f64, f64, f64))> {
     let x0 = g.x + g.pane + 8.0;
     let mut out = vec![];
     for (line, set) in [
-        (0.0, vec![Btn::Up, Btn::Down, Btn::Label, Btn::Icon, Btn::Tip, Btn::Command]),
-        (g.row + 4.0, vec![Btn::Group, Btn::ToTab, Btn::Remove, Btn::AddCommand, Btn::AddTab, Btn::Reset]),
+        (0.0, vec![Btn::Up, Btn::Down, Btn::Label, Btn::Icon, Btn::Tip, Btn::Command, Btn::Size]),
+        (g.row + 4.0, vec![Btn::Group, Btn::ToTab, Btn::Remove, Btn::AddCommand, Btn::AddTab, Btn::Reset, Btn::Set]),
     ] {
         let mut x = x0;
         for b in set {
@@ -188,7 +216,7 @@ fn icon_cell(g: &Geo, k: usize) -> (f64, f64, f64, f64) {
 fn apply(app: &mut App, entries: Vec<Entry>, done: String) -> bool {
     match ribbon::change(app, entries) {
         Ok(()) => {
-            let at = if app.swin.files { format!("; written to {}", ribbon::FILE) } else { String::new() };
+            let at = if app.swin.files { format!("; written to {}", crate::ribbon_sets::file_name(&app.ribbon.name)) } else { String::new() };
             say(app, format!("{done}{at}"));
             true
         }
@@ -347,7 +375,7 @@ fn commit(app: &mut App, what: Typing, text: String) {
 
 fn remove(app: &mut App) {
     let Some(i) = selected(app) else { return say(app, String::from("! select a row first (click it)")) };
-    if ribbon::single_ui(&app.ribbon.entries[i].run).is_some() {
+    if app.ribbon.name == crate::ribbon_sets::DEFAULT && ribbon::single_ui(&app.ribbon.entries[i].run).is_some() {
         return say(app, String::from("! a button of a built-in function is only switched off (the check box): an update would add it again"));
     }
     let mut v = app.ribbon.entries.clone();
@@ -363,10 +391,16 @@ fn remove(app: &mut App) {
 fn reset(app: &mut App) {
     if !app.swin.ribbon.confirm {
         app.swin.ribbon.confirm = true;
-        return say(app, String::from("click Reset once more to go back to the built-in ribbon (Esc cancels)"));
+        return say(app, String::from("click Reset once more to go back to the built-in rows of this set (Esc cancels)"));
     }
     app.swin.ribbon.confirm = false;
-    if apply(app, ribbon::registry().default_entries(), String::from("the built-in ribbon is back")) {
+    // a set of the person's own goes back to the rows of the set default
+    let (rows, look) = crate::ribbon_sets::builtin(&app.ribbon.name).or_else(|| crate::ribbon_sets::builtin(crate::ribbon_sets::DEFAULT)).unwrap_or_default();
+    let was = app.ribbon.look;
+    app.ribbon.look = look;
+    if !apply(app, rows, String::from("the built-in rows are back")) {
+        app.ribbon.look = was;
+    } else {
         app.ribbon.extra_tabs.clear();
         app.swin.ribbon.sel = None;
         app.swin.ribbon.tab = String::new();
@@ -405,6 +439,8 @@ fn submit_form(app: &mut App) {
         tip: format!("runs: {run}"),
         run,
         off: false,
+        size: ribbon::Size::Large,
+        soon: false,
     };
     let mut v = app.ribbon.entries.clone();
     let at = v
@@ -536,6 +572,11 @@ pub(super) fn press(app: &mut App, sx: f64, sy: f64) {
                 app.swin.ribbon.confirm = was_confirm;
                 reset(app)
             }
+            Btn::Size => next_size(app),
+            Btn::Set => {
+                let names = crate::ribbon_sets::names(app);
+                app.popup_open_w("ribbon", names, Some(200.0));
+            }
         };
     }
     let n = ((sy - g.area_y) / g.row).floor();
@@ -617,10 +658,17 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
         let tail = shown.len().saturating_sub(box_w() as usize / CHAR_W - 1);
         c.letters(bx as isize + 2, g.tool_y as isize + 2, &shown[tail..], text);
     } else {
-        for (b, r) in buttons(g, p.confirm) {
-            let ask = b == Btn::Reset && p.confirm;
-            c.rect(r.0, r.1, r.2, r.3, if ask { warn } else if inside(mx, my, r) { hi } else { button });
+        let all = buttons(g, p.confirm);
+        for (b, r) in &all {
+            let ask = *b == Btn::Reset && p.confirm;
+            c.rect(r.0, r.1, r.2, r.3, if ask { warn } else if inside(mx, my, *r) { hi } else { button });
             c.letters(r.0 as isize + 8, r.1 as isize + 2, b.name(p.confirm), text);
+        }
+        // the set this page edits
+        if let Some((_, r)) = all.iter().find(|b| b.0 == Btn::Size) {
+            let x = r.0 + r.2 + 10.0;
+            let words = format!("set: {} ({})", app.ribbon.name, crate::ribbon_sets::file_name(&app.ribbon.name));
+            c.letters(x as isize, r.1 as isize + 2, &clip(&words, side(x)), dim);
         }
     }
     // the tabs

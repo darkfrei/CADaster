@@ -2,7 +2,8 @@
 // (the "base"); every other file has its place in a sub-folder. No other file of the program
 // builds a path: it asks one of the functions here.
 //
-//   settings\   settings-interface.lua, settings-modeling.lua, ribbon.lua, icons.lua
+//   settings\   settings-interface.lua, settings-modeling.lua, icons.lua
+//   settings\ribbons\  one file per ribbon set: default.lua, direct.lua, and the person's own
 //   library\    the library tables (materials, threads, fasteners)
 //   addons\<name>\  the files of one add-on: for the sheet-metal add-on (addons\sheet\)
 //               settings-sheet.lua (every sheet.* setting), sheet-steel.lua (the sheet
@@ -79,8 +80,14 @@ pub fn icons_file(base: &Path) -> PathBuf {
     settings(base).join("icons.lua")
 }
 
-pub fn ribbon_file(base: &Path) -> PathBuf {
-    settings(base).join("ribbon.lua")
+/// the folder of the ribbon sets
+pub fn ribbons(base: &Path) -> PathBuf {
+    settings(base).join("ribbons")
+}
+
+/// the file of one ribbon set
+pub fn ribbon_set_file(base: &Path, name: &str) -> PathBuf {
+    ribbons(base).join(format!("{name}.lua"))
 }
 
 /// the presets of the flange panel (rows of LuaML the person can edit)
@@ -138,7 +145,9 @@ fn moves(base: &Path) -> Vec<(String, PathBuf)> {
     let mut v: Vec<(String, PathBuf)> = [
         ("settings-interface.lua", settings_file(base, "settings-interface.lua")),
         ("settings-modeling.lua", settings_file(base, "settings-modeling.lua")),
-        ("ribbon.lua", ribbon_file(base)),
+        // up to 0.0.42 the ribbon was ONE file; it is the set default now
+        ("ribbon.lua", ribbon_set_file(base, "default")),
+        ("settings/ribbon.lua", ribbon_set_file(base, "default")),
         ("project.cadaster", project_file(base)),
         ("project-old.cadaster", work(base).join("project-old.cadaster")),
         ("project-broken.cadaster", project_broken(base)),
@@ -163,7 +172,7 @@ fn moves(base: &Path) -> Vec<(String, PathBuf)> {
 /// place when that place is empty (renamed; when that fails it is copied and the old one
 /// stays). Nothing is overwritten. Returns the names that were moved.
 pub fn start(base: &Path) -> Vec<String> {
-    for d in [settings(base), library(base), macros(base), work(base), projects(base), parts(base), logs(base), addon_dir(base, "sheet")] {
+    for d in [settings(base), ribbons(base), library(base), macros(base), work(base), projects(base), parts(base), logs(base), addon_dir(base, "sheet")] {
         let _ = std::fs::create_dir_all(d);
     }
     let mut done = vec![];

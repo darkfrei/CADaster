@@ -1,4 +1,4 @@
-CADaster 0.0.42   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.43   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,39 @@ Table lists (next version):
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.43: ribbon sets - several ribbons for one person
+  Sets       The ribbon comes from one of several SET files: settings\ribbons\<name>.lua.
+             Every *.lua in that folder is a set: copy one under a new name (letters,
+             digits, - and _) and change it to make a set of your own. Two sets are built
+             in: "default" (the ribbon of before) and "direct" (laid out like a
+             direct-modeling CAD: File, Modeling, Structure, Feature, 3D Geometry,
+             Analysis, View, Applications; the sheet-metal add-on is OFF in this set,
+             none of its buttons stands there). A missing file of a built-in set is written
+             again; a file that is there is never overwritten.
+  Moved once settings\ribbon.lua becomes settings\ribbons\default.lua at the first start,
+             with all your changes. Nothing else happens to it.
+  Switch     The list at the right end of the tabs shows the set that is shown; a click
+             opens the list of the sets. Or the commands (not in the project log):
+               ribbon              the sets, the shown one marked
+               ribbon set direct   show the set direct
+               ribbon next         the next set of the list
+             The setting view.ribbon keeps the name (settings-interface.lua).
+  Settings   File > Settings > Ribbon edits the set that is shown (its file); "Other set"
+             switches, "Size" changes the size of the selected button, "Reset" brings
+             back the built-in rows of the set (a set of your own: those of default).
+  Sizes      A row of a set file may say size = "large" (big icon, the label under it:
+             the buttons of before, the default), "row" (small icon and label, three in
+             a column) or "icon" (small icon alone, three in a column).
+  Captions   A set file may say captions = "strip" (the names of the groups in a strip of
+             their own under the buttons) or "none", and height = 116 (the ribbon, tabs
+             included, in pixels). The 3D view, the panels and the mouse follow the height.
+  Not yet    A button with soon = true stands for a function that is not built yet
+             (Blend, Taper, Trim, Imprint ... in the set direct): it is dimmed and a click
+             only says "<label>: not built yet".
+  Default    In the set default only, a built-in button that no row calls (a new one an
+             update brings) is added at the end of its group; other sets are left as
+             they are.
 
 New in 0.0.42: regions - choose what a tool takes
   Regions    The lines and circles of a sketch cut the plane into REGIONS: a line through

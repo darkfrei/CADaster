@@ -178,7 +178,7 @@ pub struct App {
     pub painter: String,
     /// the settings window (settings_window.rs)
     pub(crate) swin: crate::settings_window::SWin,
-    /// the ribbon: its rows (file ribbon.lua) and the buttons built from them (ribbon.rs)
+    /// the ribbon: its rows (a set file of settings/ribbons) and the buttons built from them (ribbon.rs)
     pub(crate) ribbon: crate::ribbon::State,
 }
 
@@ -391,6 +391,9 @@ impl App {
                 }
             }
             k if k.starts_with("flange_") => self.flange_pick(k, item),
+            "ribbon" => {
+                self.run(&format!("ribbon set {item}"));
+            }
             _ => {}
         }
     }
@@ -433,8 +436,9 @@ impl App {
         }
     }
 
+    /// the height of the ribbon: the shown set may ask for its own
     pub(crate) fn bar_h(&self) -> f64 {
-        self.set.n("layout.ribbon_height")
+        self.ribbon.look.height.unwrap_or_else(|| self.set.n("layout.ribbon_height"))
     }
 
     pub(crate) fn tree_w(&self) -> f64 {
@@ -2369,15 +2373,20 @@ impl App {
             return;
         }
         if sy < self.set.n("layout.tabs_height") {
-            let i = ((sx - 6.0) / self.set.n("layout.tab_width")).floor();
-            if i >= 0.0 && (i as usize) < self.ribbon.layout.tabs.len() {
-                self.tab = i as usize;
-
+            // the list of the ribbon sets at the right end
+            let ((bx, by, bw, bh), _) = self.set_box();
+            if sx >= bx && sx < bx + bw && sy >= by && sy < by + bh {
+                let names = crate::ribbon_sets::names(self);
+                self.popup_open_w("ribbon", names, Some(bw.max(160.0)));
+                return;
+            }
+            if let Some(i) = self.tab_spans().iter().position(|(x, w)| sx >= *x && sx < x + w) {
+                self.tab = i;
             }
             return;
         }
         if sy < self.bar_h() {
-            if let Some(k) = self.buttons().iter().find(|b| sx >= b.x && sx < b.x + b.w).map(|b| b.key) {
+            if let Some(k) = self.button_at(sx, sy).map(|b| b.key) {
                 self.key(k);
             }
             return;

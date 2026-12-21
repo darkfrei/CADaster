@@ -339,8 +339,15 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `ui <id>` | does what the button of that action does | `ui model.extrude` |
 | `macro` | lists the macros in the folder macros | `macro` |
 | `macro <name>` | runs macros\<name>.txt: one command per line, `#` starts a comment; stops at the first refusal and names the line; `{selected}` and `{last}` stand for the selected row and the newest row | `macro mirror-copy` |
+| `ribbon` | lists the ribbon sets (every file of settings\ribbons) and marks the one shown (since 0.0.43) | `ribbon` |
+| `ribbon set <name>` | shows that set and keeps its name in the setting `view.ribbon`; an unknown name is refused with the list of the names | `ribbon set direct` |
+| `ribbon next` | shows the next set of the list (round) | `ribbon next` |
 
-The ribbon is the file settings\ribbon.lua: one row per button, with tab, group, label, icon,
-tip and `run` (a command line; several commands separated by `;`). File > Settings > Ribbon
-edits it. Files no longer lie beside the program: settings\, library\, macros\, work\ (the
+The ribbon is a SET file settings\ribbons\<name>.lua (since 0.0.43; before it was
+settings\ribbon.lua, which is moved to ribbons\default.lua once): one row per button, with tab,
+group, label, icon, tip and `run` (a command line; several commands separated by `;`), and
+optionally `size = "large"|"row"|"icon"` and `soon = true` (not built yet: dimmed, a click only
+says so, no `run` needed). Beside the rows a set may say `captions = "plain"|"strip"|"none"` and
+`height = <pixels>`. Built-in sets: `default`, `direct`. File > Settings > Ribbon edits the set
+that is shown. Files no longer lie beside the program: settings\, library\, macros\, work\ (the
 working project), projects\, parts\, logs\, exports\.

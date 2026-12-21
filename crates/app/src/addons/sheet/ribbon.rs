@@ -46,3 +46,4 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("Sheet", "Part", "sheet.material");
     r.place("Sheet", "Edit", "edit.undo");
 }
+

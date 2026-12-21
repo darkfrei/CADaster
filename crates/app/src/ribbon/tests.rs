@@ -14,7 +14,7 @@ fn app() -> App {
 }
 
 fn row(tab: &str, group: &str, label: &str, run: &str) -> Entry {
-    Entry { tab: tab.into(), group: group.into(), label: label.into(), icon: "hex".into(), tip: "tip".into(), run: run.into(), off: false }
+    Entry { tab: tab.into(), group: group.into(), label: label.into(), icon: "hex".into(), tip: "tip".into(), run: run.into(), off: false, size: Size::Large, soon: false }
 }
 
 /// the default rows without the one that calls an action, as the text of a file

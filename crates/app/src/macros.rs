@@ -1,5 +1,6 @@
 // the text commands of the interface: `ui <id>` does what a ribbon button does (it sends the key
-// of the action), `macro <name>` runs the commands of the file macros/<name>.txt. Both are
+// of the action), `macro <name>` runs the commands of the file macros/<name>.txt, `ribbon ...`
+// lists and switches the ribbon sets (ribbon_sets.rs). All are
 // interface, not model: they are not written to the project log and undo does not replay them
 // (the model commands INSIDE a macro are logged one by one, as if they were typed).
 //
@@ -22,6 +23,7 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
     match word {
         "ui" => Some(ui(app, rest.trim())),
         "macro" => Some(run_macro(app, rest.trim(), 0)),
+        "ribbon" => Some(crate::ribbon_sets::command(app, rest.trim())),
         _ => None,
     }
 }

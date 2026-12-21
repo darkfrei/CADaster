@@ -98,7 +98,7 @@ impl Body {
         m
     }
 
-    fn sample_edge(&self, id: EdgeId, e: &Edge, chord: f64, cut: (usize, usize), points: &mut Vec<[f64; 3]>) -> Vec<u32> {
+    pub(crate) fn sample_edge(&self, id: EdgeId, e: &Edge, chord: f64, cut: (usize, usize), points: &mut Vec<[f64; 3]>) -> Vec<u32> {
         let (steps, cuts) = cut;
         match e {
             Edge::Helix { from, to, angle, rise } => {

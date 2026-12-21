@@ -822,3 +822,94 @@ fn a_conic_that_is_not_the_cut_of_its_faces_is_refused() {
     }
     assert!(read_step(text(&s).as_bytes()).is_err());
 }
+
+// --- stage 4b: the general mesher and the checked measures ------------------------------
+
+// (closed with every edge used once each way, signed volume)
+fn mesh_facts(m: &cadaster_kernel::Mesh) -> (bool, f64) {
+    let mut und: std::collections::HashMap<(u32, u32), (i32, i32)> = std::collections::HashMap::new();
+    let mut vol = 0.0;
+    for t in &m.triangles {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let e = und.entry((a.min(b), a.max(b))).or_insert((0, 0));
+            if a < b {
+                e.0 += 1;
+            } else {
+                e.1 += 1;
+            }
+        }
+        let (a, b, c) = (m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize]);
+        vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0;
+    }
+    (!m.triangles.is_empty() && und.values().all(|&(f, r)| f == 1 && r == 1), vol)
+}
+
+fn all_specs() -> Vec<(&'static str, Spec)> {
+    vec![
+        ("bar_with_seam", bar_with_seam(3.0, 7.0)),
+        ("bar_in_halves", bar_in_halves(2.0, 5.0)),
+        ("block_with_hole", block_with_hole(2.5, 4.0)),
+        ("frustum", frustum(3.0, 1.0, 4.0, Angle::Degree)),
+        ("cone_seam_tip", cone_with_tip(2.0, 3.0, false)),
+        ("cone_vertex_loop_tip", cone_with_tip(2.0, 3.0, true)),
+        ("block_with_countersink", block_with_round_hole(1.5, 3.0, 2.0)),
+        ("slanted_bar", slanted_bar(2.0, 5.0, 0.4, false)),
+        ("slanted_bar_halves", slanted_bar(2.0, 5.0, 0.4, true)),
+        ("hyperbola_cut", frustum_cut_hyperbola(false)),
+        ("parabola_cut", frustum_cut_parabola(0)),
+    ]
+}
+
+#[test]
+fn the_general_mesher_closes_every_hand_made_body_and_converges() {
+    for (name, s) in all_specs() {
+        let t = read_step_tree(text(&s).as_bytes()).unwrap();
+        let b = &t.parts[0].body;
+        let exact = b.volume_checked().unwrap();
+        assert!((exact - t.parts[0].volume).abs() <= 1e-9 * exact, "{}", name);
+        let mut errs = Vec::new();
+        for chord in [0.01, 0.001, 0.0001] {
+            let m = b.mesh_checked(chord).unwrap_or_else(|e| panic!("{}: {:?}", name, e));
+            let (closed, vol) = mesh_facts(&m);
+            assert!(closed, "{}: open mesh at chord {}", name, chord);
+            assert_eq!(m.face_of.len(), m.triangles.len());
+            errs.push(((vol - exact) / exact).abs());
+        }
+        // every point of the mesh lies within the chord c of the surface: the volume of a round
+        // part of radius r is then off by less than about 2 c / r (here r >= 1.5, c = 0.01)
+        assert!(errs[0] < 1.4e-2, "{}: {:?}", name, errs);
+        // the error falls with the chord (or is nothing at all: flat faces)
+        assert!(errs[2] <= errs[1] + 1e-12 && errs[1] <= errs[0] + 1e-12, "{}: {:?}", name, errs);
+    }
+}
+
+#[test]
+fn the_general_mesher_on_the_kernels_own_bodies() {
+    use cadaster_kernel::{prism, Outline};
+    let mut b = prism(&Outline::Path(vec![[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]]), &[], 5.0).unwrap();
+    b.through_hole([6.0, 5.0], 2.0).unwrap();
+    let exact = b.volume();
+    assert!((b.volume_checked().unwrap() - exact).abs() <= 1e-12 * exact);
+    assert!((b.area_checked().unwrap() - b.area()).abs() <= 1e-12 * b.area());
+    let (closed, vol) = mesh_facts(&b.mesh_checked(0.001).unwrap());
+    assert!(closed);
+    assert!(((vol - exact) / exact).abs() < 1e-4);
+}
+
+#[test]
+fn a_face_the_measure_does_not_know_never_gives_a_number() {
+    // the parabola cut with its cone made a cylinder: a parabola cannot lie on a cylinder
+    let t = read_step_tree(text(&frustum_cut_parabola(0)).as_bytes()).unwrap();
+    let mut b = t.parts[0].body.clone();
+    for f in b.faces.iter_mut() {
+        if matches!(f.surface, Surface::Cone { .. }) {
+            f.surface = Surface::Cylinder { origin: [0.0; 3], axis: [0.0, 0.0, 1.0], radius: 3.0 };
+        }
+    }
+    assert!(b.volume_checked().is_err());
+    assert!(b.area_checked().is_err());
+    // the old measure says NaN, not 0 (every guard comparing volumes then refuses)
+    assert!(b.volume().is_nan());
+    assert!(b.area().is_nan());
+}

@@ -210,3 +210,33 @@ What the kernel cannot yet do with what it reads (measured):
   Full suite (`cargo test --release --no-fail-fast`): 265 passed, 0 failed.
 - New tool examples/step_mesh_volume.rs: mesh volume of every part at a chord beside the
   exact one, and with a third word `faces` the faces where `Body::volume` and the mesh differ.
+
+## Stage 4b: checked measures, the general mesher, booleans tried (done 2026-12-21)
+
+Added: src/measure_checked.rs (`volume_checked`, `area_checked`, `face_terms_checked`,
+`cyl_turn_integral`), src/mesh_any.rs (`mesh_checked`), src/chart.rs, src/cdt.rs (with
+unit tests; `CDT_REPLAY=<file>` replays a face dumped with `CADASTER_DUMP_FACE=<file>` when
+`CADASTER_TRACE` is set), examples/step_mesh_check.rs, examples/step_boolean_try.rs.
+Changed: measure.rs (no `map_or(0.0)` for faces: checked measure, else NaN), mesh.rs
+(`sample_edge` pub(crate)). tools/check_corpus.py also checks the general mesh from stage 4 on.
+
+- Corpus (47 stage-4 files): every file still passes the reading check; the general mesh is
+  closed for all 47 (0 refused); within 0.2 % of the exact volume at the app's default chord
+  for 45 (hwd-0 v2 0.30 %, jacob-ladder 0.46 %: large chord against small round features; the
+  old mesher 0.68 % and 0.63 % there); converges ten-fold per ten-fold smaller chord for all;
+  209 086 triangles; slowest 114 ms; shape: 99th percentile median 79, worst 377 (single worst
+  triangles up to 1.1e6 in flat faces that are that thin themselves). The three files the seam
+  joining had hurt mesh closed with seams joined. The old mesher: 24 of 47 closed and within
+  0.2 %. `check_corpus.py 4`: 45 of 47 "pass" (the two above fail only the 0.2 % rule).
+- `Body::volume` on wedge-5-6mm: now 12897.8406162 (was 10316.79, -20 %).
+- Booleans (a box cut out of a corner): planes only (radiusmeter-40) and whole cylinders
+  (scheibe-40) work and equal OpenCascade's cut; blackpill and hwd-0 v2 (read cylinder walls)
+  and holder-11-17, liftarm-thick v1 (cones) are refused cleanly (Unsupported). No wrong
+  result seen. Not fixed.
+- Fallback values searched in the whole kernel: list in PASSPORT-step-read.md (fixed: 4 in
+  measure.rs; not fixed: the old mesher's dispatch and one arc range in mesh.rs; harmless: 7;
+  to look at with booleans: 2).
+- Tests: tests/step_read_round.rs +3 (every hand-made body meshed closed and converging, the
+  kernel's own prism with a hole, a face the measure does not know gives Err / NaN), cdt unit
+  tests 2 (+1 replay test that runs only with CDT_REPLAY). Full suite
+  (`cargo test --release --no-fail-fast`): 271 passed, 0 failed.

@@ -15,6 +15,7 @@ import json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, '..', 'target', 'release', 'examples', 'step_roundtrip')
+MESH = os.path.join(HERE, '..', 'target', 'release', 'examples', 'step_mesh_check')
 TIME = 300
 
 OCC = r'''
@@ -138,6 +139,16 @@ def main():
                         g = agreement(vols)
                         if len(g) > 1:
                             volume_notes.append((f, vols, g))
+            # the general mesher (stage 4b): closed, within 0.2 % at the default chord, converging
+            if why is None and stage >= 4 and os.path.exists(MESH):
+                mc = run([MESH, src])
+                rec['mesh'] = mc
+                if not mc.get('new_closed'):
+                    why = 'general mesh not closed or refused: %s' % json.dumps(mc)[:200]
+                elif abs(mc['new_rel'][0]) > 2e-3:
+                    why = 'general mesh volume off by %.3g at the default chord' % mc['new_rel'][0]
+                elif not (abs(mc['new_rel'][2]) <= abs(mc['new_rel'][1]) <= abs(mc['new_rel'][0]) or abs(mc['new_rel'][0]) < 1e-9):
+                    why = 'general mesh volume does not converge: %s' % mc['new_rel']
             rec['why'] = why
             if why is None:
                 summary['pass'] += 1

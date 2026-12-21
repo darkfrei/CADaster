@@ -476,3 +476,12 @@ Doubts.
 - bore on a bored body refuses everything that touches an older hole (Unsupported); no merge of two
   overlapping holes. Two negative bodies that overlap only in air (the bore starts inside an earlier
   hole and meets the floor of it) works: the second one is cut from the floor of the first.
+
+## STEP reading, checked measures, general mesher (2026-12-21)
+
+Reading STEP files: PASSPORT-step-read.md. Added there for every body, not only read ones:
+`Body::volume_checked()` / `Body::area_checked()` (exact or `Unsupported`, never a wrong
+number), `Body::mesh_checked(chord)` (closed mesh of any plane, cylinder and cone faces, or
+`Unsupported`), `Edge::Parabola`. `Body::volume` / `Body::area` now give NaN instead of 0 for
+a face their arms do not know. `Body::mesh` is unchanged and still meshes the kernel's own
+bodies; for bodies read from files the app must use `mesh_checked`.

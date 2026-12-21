@@ -1,0 +1,526 @@
+// the general mesher (stage 4b of the STEP reader): plane, cylinder and cone faces with any
+// loops. Every edge is sampled once, so the faces that share it share its points; every
+// face is cut open in its flat chart (chart.rs), triangulated there with its loops as
+// constraints (cdt.rs), refined until every triangle is within the chord of the surface,
+// and the new points are put back on the surface.
+
+use crate::cdt::{Cdt, P2};
+use crate::chart::Chart;
+use crate::geom::{cross3, dot3, sub3};
+use crate::mesh::Mesh;
+use crate::model::*;
+use crate::refusal::Refusal;
+use std::collections::HashMap;
+use std::f64::consts::{PI, TAU};
+
+fn wrap(a: f64) -> f64 {
+    let mut x = a % TAU;
+    if x > PI {
+        x -= TAU;
+    } else if x <= -PI {
+        x += TAU;
+    }
+    x
+}
+
+fn dist(a: Vec3, b: Vec3) -> f64 {
+    let d = sub3(a, b);
+    dot3(d, d).sqrt()
+}
+
+// one corner of a cut-open face: parameters (angle unwrapped), mesh point, and whether its
+// angle means nothing (the tip of a cone)
+#[derive(Clone, Copy)]
+struct Corner {
+    prm: [f64; 2],
+    id: u32,
+}
+
+// proper crossing of two segments in the parameter plane
+fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let (d1, d2, d3, d4) = (o(a, b, c), o(a, b, d), o(c, d, a), o(c, d, b));
+    ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0)) && d1 != 0.0 && d2 != 0.0 && d3 != 0.0 && d4 != 0.0
+}
+
+fn inside(poly: &[Corner], q: [f64; 2]) -> bool {
+    let mut c = false;
+    let n = poly.len();
+    for i in 0..n {
+        let (a, b) = (poly[i].prm, poly[(i + 1) % n].prm);
+        if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) {
+            c = !c;
+        }
+    }
+    c
+}
+
+fn area(poly: &[Corner]) -> f64 {
+    let n = poly.len();
+    (0..n).map(|i| poly[i].prm[0] * poly[(i + 1) % n].prm[1] - poly[(i + 1) % n].prm[0] * poly[i].prm[1]).sum::<f64>() / 2.0
+}
+
+fn shifted(l: &[Corner], k: i64) -> Vec<Corner> {
+    l.iter().map(|c| Corner { prm: [c.prm[0] + k as f64 * TAU, c.prm[1]], id: c.id }).collect()
+}
+
+impl Body {
+    /// a closed triangle mesh of the body with any faces on planes, cylinders and cones (the
+    /// faces read from STEP files too); `chord` is the largest distance between the mesh and
+    /// the surface. Refused (Unsupported) for a face it cannot lay flat (a screw face, a cone
+    /// face whose seam runs to the tip, loops it cannot cut open); the body is untouched.
+    pub fn mesh_checked(&self, chord: f64) -> Result<Mesh, Refusal> {
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let mut m = Mesh { points: self.vertices.clone(), ..Mesh::default() };
+        for (k, e) in self.edges.iter().enumerate() {
+            let ids = self.sample_edge(EdgeId(k as u32), e, chord, (1, 1), &mut m.points);
+            m.edges.push(ids);
+        }
+        for (fi, f) in self.faces.iter().enumerate() {
+            let before = m.triangles.len();
+            self.mesh_face_any(f, chord, &m.edges.clone(), &mut m.points, &mut m.triangles)?;
+            m.face_of.extend(std::iter::repeat(fi as u32).take(m.triangles.len() - before));
+        }
+        Ok(m)
+    }
+
+    fn mesh_face_any(&self, f: &Face, chord: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+        macro_rules! bad {
+            () => {
+                Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()))
+            };
+        }
+        let Some(mut chart) = Chart::of(&f.surface) else { return bad!() };
+        let periodic = chart.periodic();
+        let scale = self.vertices.iter().fold(0.0f64, |m, p| m.max(p[0].abs()).max(p[1].abs()).max(p[2].abs())).max(1.0);
+        // the loops as corners with unwrapped angles, and their turns round the axis
+        let mut loops: Vec<(Vec<Corner>, i64)> = Vec::new();
+        let mut tip_id: Option<u32> = None;
+        for l in std::iter::once(&f.outer).chain(f.inner.iter()) {
+            let ids = self.loop_points(l, edges);
+            if ids.len() < 2 {
+                return bad!();
+            }
+            let mut cs: Vec<Corner> = Vec::with_capacity(ids.len());
+            let mut has_tip = false;
+            for &id in &ids {
+                let mut prm = chart.param(points[id as usize]);
+                if periodic {
+                    if chart.at_tip(prm, scale) {
+                        has_tip = true;
+                        tip_id = Some(id);
+                        prm[0] = cs.last().map_or(0.0, |c| c.prm[0]);
+                    } else if let Some(c) = cs.last() {
+                        prm[0] = c.prm[0] + wrap(prm[0] - c.prm[0]);
+                    }
+                }
+                cs.push(Corner { prm, id });
+            }
+            let mut turns = 0;
+            if periodic {
+                let first = cs[0].prm[0];
+                let last = cs[cs.len() - 1].prm[0];
+                let total = last + wrap(chart.param(points[ids[0] as usize])[0] - last) - first;
+                turns = (total / TAU).round() as i64;
+                if has_tip && turns != 0 {
+                    return bad!();
+                }
+            }
+            loops.push((cs, turns));
+        }
+        let winding: Vec<usize> = (0..loops.len()).filter(|&k| loops[k].1 != 0).collect();
+        // the cut-open outline (one polygon) and the holes in it, in parameters, plus the
+        // points of the cuts (new points of this face)
+        let mut polys: Vec<Vec<Corner>> = Vec::new();
+        let mut new_points: Vec<(u32, [f64; 2])> = Vec::new();
+        // spacing of the boundary samples (3D), for the points along a cut
+        let spacing = {
+            let mut d: Vec<f64> = Vec::new();
+            for (cs, _) in &loops {
+                for i in 0..cs.len() {
+                    let l = dist(points[cs[i].id as usize], points[cs[(i + 1) % cs.len()].id as usize]);
+                    if l > 0.0 {
+                        d.push(l);
+                    }
+                }
+            }
+            d.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            d.get(d.len() / 2).copied().unwrap_or(1.0)
+        };
+        // a cut from parameters a to b (both ends excluded): new points shared by both sides
+        let cut = |a: [f64; 2], b: [f64; 2], a3: Vec3, b3: Vec3, points: &mut Vec<Vec3>, new_points: &mut Vec<(u32, [f64; 2])>| -> Vec<(u32, [f64; 2])> {
+            let n = ((dist(a3, b3) / spacing).ceil() as usize).max(1);
+            let mut out = Vec::new();
+            for k in 1..n {
+                let t = k as f64 / n as f64;
+                let prm = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                points.push([0.0; 3]);
+                let id = points.len() as u32 - 1;
+                new_points.push((id, prm));
+                out.push((id, prm));
+            }
+            out
+        };
+        match winding.len() {
+            0 => {
+                // the outline: the loop enclosing the most; the others moved by whole turns to
+                // lie in it
+                let k = (0..loops.len()).max_by(|&a, &b| area(&loops[a].0).abs().partial_cmp(&area(&loops[b].0).abs()).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0);
+                let outer = loops[k].0.clone();
+                for (i, (cs, _)) in loops.iter().enumerate() {
+                    if i == k {
+                        continue;
+                    }
+                    let mut placed = None;
+                    for s in [0i64, -1, 1, -2, 2] {
+                        let c = if periodic { shifted(cs, s) } else { cs.clone() };
+                        if inside(&outer, c[0].prm) || !periodic {
+                            placed = Some(c);
+                            break;
+                        }
+                    }
+                    match placed {
+                        Some(c) => polys.push(c),
+                        None => return bad!(),
+                    }
+                }
+                polys.insert(0, outer);
+            }
+            2 => {
+                // a band: cut it open along a straight cut between its two winding loops
+                let (ia, ib) = (winding[0], winding[1]);
+                let (wa, ta) = (&loops[ia].0, loops[ia].1);
+                let (wb, tb) = (&loops[ib].0, loops[ib].1);
+                if ta + tb != 0 || ta.abs() != 1 {
+                    return bad!();
+                }
+                let others: Vec<&Vec<Corner>> = (0..loops.len()).filter(|k| *k != ia && *k != ib).map(|k| &loops[k].0).collect();
+                // candidate pairs, nearest first
+                // for points spread along loop A (at most 256) the nearest point of loop B
+                let mut cand: Vec<(f64, usize, usize)> = Vec::new();
+                let stride = (wa.len() / 256).max(1);
+                for i in (0..wa.len()).step_by(stride) {
+                    let a = points[wa[i].id as usize];
+                    let mut best = (f64::MAX, 0usize);
+                    for (j, b) in wb.iter().enumerate() {
+                        let d = dist(a, points[b.id as usize]);
+                        if d < best.0 {
+                            best = (d, j);
+                        }
+                    }
+                    cand.push((best.0, i, best.1));
+                }
+                cand.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+                let mut chosen = None;
+                'pairs: for &(_, i, j) in cand.iter() {
+                    let pa = wa[i].prm;
+                    let mut pb = wb[j].prm;
+                    pb[0] += TAU * ((pa[0] - pb[0]) / TAU).round();
+                    for s in -1i64..=1 {
+                        for l in std::iter::once(wa).chain(std::iter::once(wb)).chain(others.iter().copied()) {
+                            let l = shifted(l, s);
+                            for k in 0..l.len() {
+                                let (c, d) = (l[k], l[(k + 1) % l.len()]);
+                                if [c.id, d.id].contains(&wa[i].id) || [c.id, d.id].contains(&wb[j].id) {
+                                    continue;
+                                }
+                                if crosses(pa, pb, c.prm, d.prm) {
+                                    continue 'pairs;
+                                }
+                            }
+                        }
+                    }
+                    chosen = Some((i, j, pb));
+                    break;
+                }
+                let Some((i, j, pb)) = chosen else { return bad!() };
+                let pa = wa[i].prm;
+                let (a3, b3) = (points[wa[i].id as usize], points[wb[j].id as usize]);
+                let seam = cut(pa, pb, a3, b3, points, &mut new_points);
+                let turn = ta as f64 * TAU;
+                let mut poly: Vec<Corner> = Vec::new();
+                // loop A from pa round to pa + one turn
+                let na = wa.len();
+                let base_a = wa[i].prm[0];
+                let mut prev = base_a;
+                for k in 0..na {
+                    let c = wa[(i + k) % na];
+                    let mut prm = c.prm;
+                    prm[0] = prev + wrap(prm[0] - prev);
+                    if k == 0 {
+                        prm[0] = base_a;
+                    }
+                    prev = prm[0];
+                    poly.push(Corner { prm, id: c.id });
+                }
+                poly.push(Corner { prm: [pa[0] + turn, pa[1]], id: wa[i].id });
+                // the cut, one turn on
+                for &(id, prm) in &seam {
+                    poly.push(Corner { prm: [prm[0] + turn, prm[1]], id });
+                }
+                // loop B from pb + one turn round back to pb
+                let nb = wb.len();
+                let mut prev = pb[0] + turn;
+                for k in 0..nb {
+                    let c = wb[(j + k) % nb];
+                    let mut prm = c.prm;
+                    prm[0] = prev + wrap(prm[0] - prev);
+                    if k == 0 {
+                        prm[0] = pb[0] + turn;
+                    }
+                    prev = prm[0];
+                    poly.push(Corner { prm, id: c.id });
+                }
+                poly.push(Corner { prm: pb, id: wb[j].id });
+                // the cut back
+                for &(id, prm) in seam.iter().rev() {
+                    poly.push(Corner { prm, id });
+                }
+                // the closing corner of B and the cut back must have come round exactly
+                if (prev + wrap(wb[j].prm[0] - prev) - pb[0]).abs() > 1e-6 {
+                    return bad!();
+                }
+                for (k, (cs, _)) in loops.iter().enumerate() {
+                    if k == ia || k == ib {
+                        continue;
+                    }
+                    let mut placed = None;
+                    for s in [0i64, -1, 1, -2, 2] {
+                        let c = shifted(cs, s);
+                        if inside(&poly, c[0].prm) {
+                            placed = Some(c);
+                            break;
+                        }
+                    }
+                    match placed {
+                        Some(c) => polys.push(c),
+                        None => return bad!(),
+                    }
+                }
+                polys.insert(0, poly);
+            }
+            1 if matches!(chart, Chart::Cone { .. }) => {
+                // a cone face that ends in its tip: cut from a point of the loop to the tip
+                let ia = winding[0];
+                let (wa, ta) = (&loops[ia].0, loops[ia].1);
+                // the loop point nearest to the tip
+                let i = (0..wa.len()).min_by(|&a, &b| wa[a].prm[1].partial_cmp(&wa[b].prm[1]).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0);
+                let pa = wa[i].prm;
+                let tip = [pa[0], 0.0];
+                let apex = chart.point([0.0, 0.0]);
+                points.push(apex);
+                let tip_point = points.len() as u32 - 1;
+                let seam = cut(pa, tip, points[wa[i].id as usize], apex, points, &mut new_points);
+                let turn = ta as f64 * TAU;
+                let mut poly: Vec<Corner> = Vec::new();
+                let na = wa.len();
+                let mut prev = pa[0];
+                for k in 0..na {
+                    let c = wa[(i + k) % na];
+                    let mut prm = c.prm;
+                    prm[0] = if k == 0 { pa[0] } else { prev + wrap(prm[0] - prev) };
+                    prev = prm[0];
+                    poly.push(Corner { prm, id: c.id });
+                }
+                poly.push(Corner { prm: [pa[0] + turn, pa[1]], id: wa[i].id });
+                for &(id, prm) in &seam {
+                    poly.push(Corner { prm: [prm[0] + turn, prm[1]], id });
+                }
+                poly.push(Corner { prm: [pa[0] + turn, 0.0], id: tip_point });
+                for &(id, prm) in seam.iter().rev() {
+                    poly.push(Corner { prm, id });
+                }
+                for (k, (cs, _)) in loops.iter().enumerate() {
+                    if k == ia {
+                        continue;
+                    }
+                    let mut placed = None;
+                    for s in [0i64, -1, 1, -2, 2] {
+                        let c = shifted(cs, s);
+                        if inside(&poly, c[0].prm) {
+                            placed = Some(c);
+                            break;
+                        }
+                    }
+                    match placed {
+                        Some(c) => polys.push(c),
+                        None => return bad!(),
+                    }
+                }
+                polys.insert(0, poly);
+            }
+            _ => return bad!(),
+        }
+        let _ = tip_id;
+        // lay flat: a cone's chart is turned so that the face lies round angle 0
+        if periodic {
+            let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+            for c in polys.iter().flatten() {
+                lo = lo.min(c.prm[0]);
+                hi = hi.max(c.prm[0]);
+            }
+            chart.center_on((lo + hi) / 2.0);
+        }
+        for &(id, prm) in &new_points {
+            points[id as usize] = chart.point(chart.flat(prm));
+        }
+        // the triangulation
+        let flat: Vec<Vec<P2>> = polys.iter().map(|p| p.iter().map(|c| chart.flat(c.prm)).collect()).collect();
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for q in flat.iter().flatten() {
+            lo = [lo[0].min(q[0]), lo[1].min(q[1])];
+            hi = [hi[0].max(q[0]), hi[1].max(q[1])];
+        }
+        let mut cdt = Cdt::new(lo, hi);
+        let mut id_of: Vec<u32> = vec![u32::MAX; 3];
+        let mut at: HashMap<[u64; 2], usize> = HashMap::new();
+        let mut index: Vec<Vec<usize>> = Vec::new();
+        for (p, fl) in polys.iter().zip(flat.iter()) {
+            let mut ix = Vec::with_capacity(p.len());
+            for (c, q) in p.iter().zip(fl.iter()) {
+                let key = [(q[0] + 0.0).to_bits(), (q[1] + 0.0).to_bits()];
+                let k = match at.get(&key) {
+                    Some(&k) => {
+                        if id_of[k] != c.id {
+                            return bad!();
+                        }
+                        k
+                    }
+                    None => {
+                        let Some(k) = cdt.insert(*q) else {
+                            if std::env::var_os("CADASTER_TRACE").is_some() {
+                                let same: Vec<(usize, [f64; 2])> = cdt.pts.iter().enumerate().filter(|(_, p)| (p[0] - q[0]).abs() < 1e-9 && (p[1] - q[1]).abs() < 1e-9).map(|(i, p)| (i, *p)).collect();
+                                if let Some(path) = std::env::var_os("CADASTER_DUMP_FACE") {
+                                    let text: Vec<String> = flat.iter().map(|l| format!("[{}]", l.iter().map(|q| format!("[{:?},{:?}]", q[0], q[1])).collect::<Vec<_>>().join(","))).collect();
+                                    let _ = std::fs::write(path, format!("[{}]", text.join(",")));
+                                }
+                                eprintln!("insert failed at {:?} (id {}), close points {:?}, ids {:?}", q, c.id, same, same.iter().map(|x| id_of.get(x.0)).collect::<Vec<_>>());
+                            }
+                            return bad!();
+                        };
+                        at.insert(key, k);
+                        if id_of.len() <= k {
+                            id_of.resize(k + 1, u32::MAX);
+                        }
+                        id_of[k] = c.id;
+                        k
+                    }
+                };
+                ix.push(k);
+            }
+            index.push(ix);
+        }
+        for ix in &index {
+            for k in 0..ix.len() {
+                let (a, b) = (ix[k], ix[(k + 1) % ix.len()]);
+                if a != b && !cdt.constrain(a, b) {
+                    if std::env::var_os("CADASTER_TRACE").is_some() {
+                        let (pa, pb) = (cdt.pts[a], cdt.pts[b]);
+                        let near: Vec<(usize, f64)> = (3..cdt.pts.len())
+                            .filter(|&k| k != a && k != b)
+                            .map(|k| {
+                                let q = cdt.pts[k];
+                                let d = [pb[0] - pa[0], pb[1] - pa[1]];
+                                let ll = d[0] * d[0] + d[1] * d[1];
+                                let t = (((q[0] - pa[0]) * d[0] + (q[1] - pa[1]) * d[1]) / ll).clamp(0.0, 1.0);
+                                (k, ((q[0] - pa[0] - t * d[0]).powi(2) + (q[1] - pa[1] - t * d[1]).powi(2)).sqrt())
+                            })
+                            .filter(|x| x.1 < 1e-6 * ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt().max(1e-12))
+                            .collect();
+                        if let Some(path) = std::env::var_os("CADASTER_DUMP_FACE") {
+                            let text: Vec<String> = flat.iter().map(|l| format!("[{}]", l.iter().map(|q| format!("[{:?},{:?}]", q[0], q[1])).collect::<Vec<_>>().join(","))).collect();
+                            let _ = std::fs::write(path, format!("[{}]", text.join(",")));
+                        }
+                        eprintln!("constrain failed: {:?} {:?} -> {:?} {:?}, len {:e}, points on it: {:?}, surface {:?}", a, b, pa, pb, ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt(), near, f.surface);
+                    }
+                    return bad!();
+                }
+            }
+        }
+        cdt.classify();
+        // refine: a triangle farther than the chord from the surface gets a point at its
+        // centroid, put on the surface
+        let pos = |cdt: &Cdt, id_of: &[u32], points: &[Vec3], k: usize| -> Vec3 {
+            match id_of.get(k) {
+                Some(&id) if id != u32::MAX => points[id as usize],
+                _ => chart.point(cdt.pts[k]),
+            }
+        };
+        if !matches!(chart, Chart::Plane { .. }) {
+            let mut added = 0usize;
+            loop {
+                let mut changed = false;
+                let n = cdt.tri.len();
+                for t in 0..n {
+                    if !cdt.inside[t] {
+                        continue;
+                    }
+                    let v = cdt.tri[t];
+                    let p3 = [pos(&cdt, &id_of, points, v[0]), pos(&cdt, &id_of, points, v[1]), pos(&cdt, &id_of, points, v[2])];
+                    let q = [cdt.pts[v[0]], cdt.pts[v[1]], cdt.pts[v[2]]];
+                    let mut err: f64 = 0.0;
+                    for (a, b) in [(0usize, 1usize), (1, 2), (2, 0)] {
+                        let mid = chart.point([(q[a][0] + q[b][0]) / 2.0, (q[a][1] + q[b][1]) / 2.0]);
+                        let lin: Vec3 = std::array::from_fn(|i| (p3[a][i] + p3[b][i]) / 2.0);
+                        err = err.max(dist(mid, lin));
+                    }
+                    let cen = chart.point([(q[0][0] + q[1][0] + q[2][0]) / 3.0, (q[0][1] + q[1][1] + q[2][1]) / 3.0]);
+                    let lin: Vec3 = std::array::from_fn(|i| (p3[0][i] + p3[1][i] + p3[2][i]) / 3.0);
+                    err = err.max(dist(cen, lin));
+                    if err > chord && cdt.area2(t) > 1e-18 * scale * scale {
+                        if let Some(k) = cdt.insert_centroid(t) {
+                            let p = chart.point(cdt.pts[k]);
+                            points.push(p);
+                            if id_of.len() <= k {
+                                id_of.resize(k + 1, u32::MAX);
+                            }
+                            id_of[k] = points.len() as u32 - 1;
+                            added += 1;
+                            changed = true;
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+                if added > 2_000_000 {
+                    return bad!();
+                }
+            }
+        }
+        // the triangles, turned so that they face out of the body
+        let side = if f.outward { 1.0 } else { -1.0 };
+        let mut out: Vec<[u32; 3]> = Vec::new();
+        let mut agree = 0.0;
+        for t in 0..cdt.tri.len() {
+            if !cdt.inside[t] {
+                continue;
+            }
+            let v = cdt.tri[t];
+            let ids = [id_of[v[0]], id_of[v[1]], id_of[v[2]]];
+            if ids.contains(&u32::MAX) {
+                return bad!();
+            }
+            if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
+                // a triangle that folds onto itself (both sides of a cut meet): none in a
+                // proper cut, refused rather than kept
+                return bad!();
+            }
+            let (a, b, c) = (points[ids[0] as usize], points[ids[1] as usize], points[ids[2] as usize]);
+            let n = cross3(sub3(b, a), sub3(c, a));
+            let g: Vec3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0);
+            agree += side * dot3(n, chart.normal(g));
+            out.push(ids);
+        }
+        if out.is_empty() {
+            return bad!();
+        }
+        if agree < 0.0 {
+            for t in out.iter_mut() {
+                t.swap(1, 2);
+            }
+        }
+        tris.extend(out);
+        Ok(())
+    }
+}

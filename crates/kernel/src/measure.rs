@@ -27,7 +27,7 @@ impl Body {
             // a tray cylinder part cut by two mitre planes (block 10)
             Surface::Cylinder { .. } if self.mitred_part(f).is_some() => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
-                sign * self.mitred_terms(f).map_or(0.0, |t| t.0) / 3.0
+                sign * self.mitred_terms(f).map_or(f64::NAN, |t| t.0) / 3.0
             }
             // a part of a cylinder: p . n = +-(c . u + r) with u the radial direction
             Surface::Cylinder { radius, .. } if self.cylinder_part(f).is_some() => {
@@ -40,11 +40,15 @@ impl Body {
             // a drilled wall: bounded by two closed curves in planes of any direction
             Surface::Cylinder { origin, axis, radius } if self.drilled_wall(f, *axis) => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
-                sign * self.wall_terms(f, *origin, *axis, *radius).map_or(0.0, |t| t.0) / 3.0
+                sign * self.wall_terms(f, *origin, *axis, *radius).map_or(f64::NAN, |t| t.0) / 3.0
             }
             // block 11: any other cylinder face (a groove, a half tunnel, a band cut by planes)
             Surface::Cylinder { origin, axis, radius } if !self.plain_cylinder(f) => {
-                self.cyl_general(f, *origin, *axis, *radius).map_or(0.0, |t| t.0)
+                // a face the older arms do not know: the checked measure, else NaN (never 0)
+                match self.cyl_general(f, *origin, *axis, *radius) {
+                    Some(t) => t.0,
+                    None => self.face_terms_checked(f).map_or(f64::NAN, |t| t.0 / 3.0),
+                }
             }
             Surface::Cylinder { axis, radius, .. } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
@@ -69,16 +73,19 @@ impl Body {
     fn face_area(&self, f: &Face) -> f64 {
         match &f.surface {
             Surface::Plane { normal, .. } => self.plane_area(f, *normal),
-            Surface::Cylinder { .. } if self.mitred_part(f).is_some() => self.mitred_terms(f).map_or(0.0, |t| t.1),
+            Surface::Cylinder { .. } if self.mitred_part(f).is_some() => self.mitred_terms(f).map_or(f64::NAN, |t| t.1),
             Surface::Cylinder { radius, .. } if self.cylinder_part(f).is_some() => {
                 let (a, len) = self.cylinder_part(f).unwrap_or((crate::arcs::Arc2::full([0.0; 2], 1.0), 0.0));
                 radius * a.dth * len
             }
             Surface::Cylinder { origin, axis, radius } if self.drilled_wall(f, *axis) => {
-                self.wall_terms(f, *origin, *axis, *radius).map_or(0.0, |t| t.1)
+                self.wall_terms(f, *origin, *axis, *radius).map_or(f64::NAN, |t| t.1)
             }
             Surface::Cylinder { origin, axis, radius } if !self.plain_cylinder(f) => {
-                self.cyl_general(f, *origin, *axis, *radius).map_or(0.0, |t| t.1)
+                match self.cyl_general(f, *origin, *axis, *radius) {
+                    Some(t) => t.1,
+                    None => self.face_terms_checked(f).map_or(f64::NAN, |t| t.1),
+                }
             }
             Surface::Cylinder { axis, radius, .. } => 2.0 * PI * radius * self.cylinder_length(f, *axis),
             // the normal has the constant component -sin(half_angle) along the axis, so the
@@ -148,7 +155,7 @@ impl Body {
             }
             // (C - p0) x (q1 - q0) + (major x minor) sweep, q0 q1 the ends of the arc
             Edge::EllipseArc { from, to, center, major, minor } => {
-                let sweep = self.ellipse_arc_range(e).map_or(0.0, |r| r.1);
+                let sweep = self.ellipse_arc_range(e).map_or(f64::NAN, |r| r.1);
                 let c = cross3(sub3(*center, p0), sub3(self.pos(*to), self.pos(*from)));
                 let mm = cross3(*major, *minor);
                 std::array::from_fn(|i| c[i] + sweep * mm[i])

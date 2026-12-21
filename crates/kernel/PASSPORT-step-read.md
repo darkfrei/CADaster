@@ -1,4 +1,4 @@
-# cadaster-kernel passport: reading STEP (stages 1 to 4 of 7)
+# cadaster-kernel passport: reading STEP (stages 1 to 4 and 4b of 7)
 
 Clean room: written from the Part 21 grammar (ISO 10303-21) and the entity definitions of
 ISO 10303-42/-43 and AP214 (names, attribute order). No code of other readers. No new
@@ -21,6 +21,8 @@ dependencies. OpenCascade (python OCP) is used only to measure (tools/check_corp
   product's shape; a part used twice sits under two nodes and is one `StepPart`).
   `StepTree::flatten()` gives (part, world placement) per use, `placed_bodies()` the moved
   bodies; flattened it equals `read_step` (checked on every corpus file).
+- Stage 4: `Edge::Parabola { from, to, apex, axis, refdir, focal }`; `StepPart::spline_conics`.
+- Stage 4b: `Body::volume_checked()`, `Body::area_checked()`, `Body::mesh_checked(chord)`.
 - `write_step(&[Body], name, uncertainty) -> String`: several solids in one file (one
   ADVANCED_BREP_SHAPE_REPRESENTATION); a body with several shells is written as
   BREP_WITH_VOIDS, the shell holding face 0 being the outer one. `Body::step` is unchanged.
@@ -217,23 +219,100 @@ a cone's axis), which Fusion writes as splines; they come with the spline / coni
 
 Stage 4 (2026-12-21): classes 1-3 and 4 (ELLIPSE), with crane.step: 47 of 47 pass.
 
-## What the rest of the kernel does with bodies read from files (measured in stage 4)
+## Stage 4b: measures that do not hide, and the general mesher
 
-- STEP writer: every edge kind read is written as itself (ELLIPSE, HYPERBOLA, new: PARABOLA).
-- `Body::check`, `placed`, `mirrored`: know every kind (Parabola added to them).
-- `Body::volume` (measure.rs): right for 46 of the 47 corpus files; WRONG for wedge-5-6mm
-  (-20 %): four cylinder faces bounded by an elliptic arc, an arc and two lines get 0
-  (`cyl_general` gives None for them, most likely its 1e-7 relative test that the ellipse's
-  projection is the cylinder's circle; not looked into further), and `map_or(0.0)` hides it.
-  A silent misreading. The reader's own volume (`StepPart::volume`) is right there.
-- `Body::mesh`: for 24 of the 47 files the mesh is open or its volume is off by more than
-  0.2 % (chord 0.01): mesh.rs knows only the special cylinder and cone forms the kernel builds
-  itself. 5 of them are class 2 (only planes and cylinders). Joining seams (stage 2) made 3 of
-  them worse (blackpill, step-up, dislay-TFT-2-inch mesh closed with the seam kept), the others
-  fail either way. Parabola edges are sampled, but the faces they bound do not mesh.
-- Booleans (`combine`): not tried on read bodies. round.rs refuses hyperbola and parabola
-  edges (Unsupported); for the other kinds the positions it knows are listed in
-  PASSPORT-boolean.md; a read body is not one of the forms it was built for.
+What the app must call from now on for parts read from files (and may call for any body):
+- `Body::volume_checked() -> Result<f64, Refusal>` and `Body::area_checked() -> Result<f64,
+  Refusal>`: exact, or `Refusal::Unsupported` when one face is of a form the measure does not
+  know (no number at all then). They know planes, cylinders and cones bounded by any lines,
+  circles, ellipses, hyperbolas and parabolas that lie on them, and screw faces.
+- `Body::mesh_checked(chord) -> Result<Mesh, Refusal>`: the general mesher, closed by
+  construction, or `Unsupported` (screw faces; a cone face whose seam runs to its tip; loops
+  it cannot cut open). The same `Mesh` struct as `Body::mesh`.
+- The old `Body::volume` / `Body::area` stay; where they used to give 0 for a face they did not
+  know they now try the checked measure and else give NaN (never a silent wrong number);
+  every guard in the kernel that compares volumes already treats NaN as a failure. The old
+  `Body::mesh` stays as it is for the kernel's own bodies (it was NOT switched: the new mesher
+  refuses screw faces and makes other triangles than the old one; it is not proven equal or
+  better on every body the kernel builds, so the app keeps its picture).
+
+The measure (src/measure_checked.rs): a plane face (origin . normal) x area; a cylinder face
+origin . (vector area) + r^2 S with S the closed integral of -h dt along its loops (every edge
+in a plane: h is linear in cos t, sin t there; straight edges along the axis add nothing); a
+cone face apex . (vector area), area |vector area . axis| / sin(half angle); the side
+(`outward`) must agree with the sign of S or of the axial vector area, else no number.
+
+The mesher (src/mesh_any.rs, src/chart.rs, src/cdt.rs):
+- Every edge is sampled once (the old sampler, chord rule unchanged); a face uses its edges'
+  points, so neighbours share them: watertight by construction.
+- Every face is laid flat in its chart: a plane by two axes in it, a cylinder unrolled (r t,
+  h), a cone unrolled about its tip (polar s, t sin(half angle)): lengths are kept.
+  Angles are unwrapped along each loop; a loop that goes once round the axis is a "winding"
+  loop. No winding loop: the loops as they are (holes moved by whole turns to lie inside).
+  Two winding loops (a band): cut open along a straight cut between the nearest pair of their
+  points that crosses no loop; the cut's points are new points shared by both sides. One
+  winding loop on a cone: cut from the loop to the tip; the tip is a new mesh point (the
+  kernel holds no vertex there). A seam the reader kept needs no cut.
+- Constrained Delaunay triangulation in the flat chart (incremental insertion with Lawson
+  flips; a constraint is put in by taking out the triangles it crosses and triangulating the
+  two sides of the cavity; inside by the parity of constraints crossed), then refinement: a
+  triangle whose edge midpoints or centroid, put on the surface, lie farther than the chord
+  from it gets a new point at its centroid, put on the surface; until none.
+- The orientation predicate is evaluated in a fixed order of the three points, so the same
+  three points always give the same sign (a point on an edge is on it for both triangles).
+- Triangles are turned to face out of the body by the surface normal and `outward`.
+- For sphere, torus and spline faces later: a new arm of `Chart` (parameters, point, flat
+  position, which parameters are periodic); the refinement already measures the true distance
+  to the surface through the chart, so a chart that stretches still meets the chord; a torus is
+  periodic both ways (the band cut is then needed in both directions); a sphere's poles are
+  tips as for the cone.
+
+Measured over the 47 stage-4 corpus files (default chord = the app's: 0.0004 of the part's
+size, at least 0.005 mm; then a tenth and a hundredth of it):
+- every mesh closed (each edge of the mesh used by exactly two triangles, once each way); 0
+  refused;
+- volume within 0.2 % of the exact one at the default chord for 45 files; hwd-0 v2 (0.30 %)
+  and jacob-ladder (0.46 %) are off more because the default chord is large against their
+  small round features (the old mesher: 0.68 % and 0.63 %); every file converges ten-fold per
+  ten-fold smaller chord (jacob-ladder 4.6e-3, 5.7e-4, 6.0e-5);
+- 209 086 triangles in all at the default chord; slowest file 114 ms (Namen, 2256 faces);
+- shape (longest side^2 / (2 area); 1.15 for an equilateral triangle): 99th percentile median
+  79 over the files, at most 377; the worst single triangles (up to 1.1e6) lie in flat faces
+  that are themselves that thin (rinne-20-spring-2: a flat face 0.01 mm wide and 12 mm long
+  between two of its loops); the mesher adds no points to flat faces;
+- the three files whose mesh the stage-2 seam joining had broken in the old mesher
+  (blackpill, step-up, dislay-TFT-2-inch) mesh closed with the seams joined, volumes 5.7e-4,
+  1.9e-4, 9.7e-4 off at the default chord;
+- the old mesher on the same files: closed and within 0.2 % for 24 of 47.
+
+Booleans on read bodies (cut a box over one corner, `combine(.., Cut)`; judged by
+OpenCascade cutting the same box from the same part):
+- radiusmeter-40 (planes only): works; volume equals OpenCascade's within 6e-10.
+- scheibe-40 (planes and whole cylinders): works; equal to OpenCascade's.
+- blackpill, hwd-0 v2 (cylinder walls read with joined seams and partial walls): refused
+  cleanly (Unsupported, round.rs:665).
+- holder-11-17, liftarm-thick v1 (with cones): refused cleanly (Unsupported,
+  round_pair.rs:117).
+- No wrong result was seen. Not fixed (as asked).
+
+Fallback values that could hide "I do not know this face" (searched in the whole kernel):
+- measure.rs face_volume / face_area: `mitred_terms(..).map_or(0.0)`, `wall_terms(..)
+  .map_or(0.0)`, `cyl_general(..).map_or(0.0)` (the wedge-5-6mm case): FIXED (checked measure,
+  else NaN).
+- measure.rs edge_cross: `ellipse_arc_range(..).map_or(0.0)` (a degenerate elliptic arc gave a
+  wrong vector area): FIXED (NaN).
+- mesh.rs: the dispatch of `Body::mesh` meshes faces of unknown form with arms built for other
+  forms (open or wrong meshes, the 23 files above): NOT fixed in the old mesher; the new
+  `mesh_checked` refuses instead. mesh.rs `ellipse_arc_range(..).unwrap_or((0.0, 1.0))`
+  (samples a wrong arc for a degenerate elliptic arc): not fixed (old mesher).
+- harmless (no number about a face comes out of them): measure.rs `cylinder_part(..)
+  .unwrap_or(..)` and `cylinder_length` `_ => 0.0` (only reached after the form was
+  recognised); mesh.rs mesh_cylinder `_ => 0.0` (plain walls only); model.rs `arc_of`
+  fallback (never for an arc); round.rs `rim_plane` `None => 0.0` and round_measure.rs
+  `rims_aligned` `_ => 0.0` (only choose an order or an arm); round_arr.rs / round_geo.rs
+  `period.unwrap_or(0.0)` (no period means no shift).
+- to look at with the boolean work: round_geo.rs `unit3(..).unwrap_or([0, 0, 1])` (the normal
+  of a degenerate conic) and hole.rs `plane_z` `Surface::Screw => 0.0`.
 
 ## Not covered yet
 

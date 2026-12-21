@@ -654,11 +654,13 @@ impl Project {
             Some(n) => (n.canon, n.defaults),
             None => (cmd.trim().to_string(), vec![]),
         };
+        // regions named by ids are logged as points inside them (doc_regions.rs)
+        let canon = self.regions_at_form(&canon)?;
         let said = self.apply(&canon);
         self.settle();
         let said = said?;
         // asking for the list changes nothing: it is not written down
-        if cmd.trim() != "list" {
+        if !matches!(cmd.trim(), "list" | "regions") {
             self.log.push(canon);
         }
         Ok(match defaults.is_empty() {
@@ -713,6 +715,22 @@ impl Project {
             },
         };
         Ok(format!("{name} deleted"))
+    }
+
+    /// `regions <ids>` in a command as `regions at x y ...`: the sketch is the active one, or
+    /// for make the sketch named after `sketches`
+    fn regions_at_form(&self, canon: &str) -> Result<String, String> {
+        if !matches!(canon.split(' ').next(), Some("extrude" | "make" | "revolve" | "sheet.plate")) || !canon.split(' ').any(|w| w == "regions") {
+            return Ok(canon.to_string());
+        }
+        let row = match canon.split_once(" sketches ") {
+            Some((_, rest)) => self.find(crate::pairs::tokens(rest).first().map(|t| t.trim_matches('"')).unwrap_or(""))?,
+            None => self.part,
+        };
+        match self.nodes.get(row).map(|n| &n.kind) {
+            Some(Kind::Part(d)) => d.regions_at_form(canon),
+            _ => Ok(canon.to_string()),
+        }
     }
 
     /// what the pair form needs to know of the project: the default height, the active part
@@ -782,9 +800,19 @@ impl Project {
                     angle = w.get(3).and_then(|s| s.replace(',', ".").parse().ok()).ok_or("angle needs degrees")?;
                     at = 4;
                 }
+                // regions <ids>: only these regions of the sketch (one sketch only)
+                let mut take = None;
+                if w.get(at) == Some(&"regions") {
+                    let (t, n) = crate::doc::read_region_take(&w[at + 1..])?;
+                    take = Some(t);
+                    at += 1 + n;
+                }
                 let mut rows = vec![];
                 for word in &w[at.min(w.len())..] {
                     rows.push(self.owner(self.find(word)?));
+                }
+                if take.is_some() && rows.len() > 1 {
+                    return Err(String::from("make: regions are numbered in each sketch of their own: name one sketch with regions, not several"));
                 }
                 if rows.is_empty() {
                     if !self.has_part() {
@@ -798,7 +826,11 @@ impl Project {
                     let (islands, frame, plane, shift, turn, parent) = match &mut self.nodes[row].kind {
                         Kind::Part(d) => {
                             d.cancel_preview();
-                            (d.islands(), d.frame(), d.plane_name(), self.nodes[row].shift, self.nodes[row].turn, self.home)
+                            let islands = match &take {
+                                Some(t) => d.region_pieces(t)?,
+                                None => d.islands(),
+                            };
+                            (islands, d.frame(), d.plane_name(), self.nodes[row].shift, self.nodes[row].turn, self.home)
                         }
                         _ => return Err(format!("{} is not a sketch", self.nodes[row].name)),
                     };
@@ -809,13 +841,17 @@ impl Project {
                         let name = self.numbered("Part", &[]);
                         let mut doc = Doc::new(&name, frame, &plane);
                         (doc.default_height, doc.quality) = (self.height, self.quality);
-                        for o in std::iter::once(&outer).chain(holes.iter()) {
-                            doc.run(&match o {
-                                crate::model::Outline::Circle(c, r) => format!("circle at {} {} radius {}", c[0], c[1], r),
-                                crate::model::Outline::Path(p) => format!("poly points {}", p.iter().map(|q| format!("{} {}", q[0], q[1])).collect::<Vec<_>>().join(" ")),
-                            })?;
+                        // lines and arcs: the new sketch gets the lines and the whole circles, and
+                        // its extrude takes the regions that lie in the piece
+                        let (cmds, choose) = crate::doc::region_sketch(&outer, &holes);
+                        for c in &cmds {
+                            doc.run(c)?;
                         }
-                        doc.run(&if angle == 0.0 { format!("extrude height {h}") } else { format!("extrude height {h} angle {angle}") }).map_err(|e| format!("{name}: {e}"))?;
+                        let regions = match choose {
+                            true => format!(" regions {}", doc.regions_at_inside(&outer, &holes)),
+                            false => String::new(),
+                        };
+                        doc.run(&if angle == 0.0 { format!("extrude height {h}{regions}") } else { format!("extrude height {h} angle {angle}{regions}") }).map_err(|e| format!("{name}: {e}"))?;
                         doc.direct = true;
                         self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![] });
                         made.push(name);
@@ -1224,6 +1260,11 @@ impl Project {
                 }
             }
             Some("list") => Ok(self.list()),
+            // the regions of the open sketch of the active part: a question, nothing changes
+            Some("regions") => match &self.nodes.get(self.part).map(|n| &n.kind) {
+                Some(Kind::Part(d)) => Ok(d.regions_list()),
+                _ => Err(String::from("regions: there is no sketch (draw one first)")),
+            },
             Some("flat") => {
                 let i = self.row(&w, 1)?;
                 let src = self.owner(i);

@@ -1,0 +1,323 @@
+// tests of regions.rs: areas by formula, degenerate input, ids, random arrangements
+use super::regions::*;
+use std::f64::consts::PI;
+
+type L = (usize, [f64; 2], [f64; 2]);
+type C = (usize, [f64; 2], f64);
+
+fn rect(first: usize, a: [f64; 2], b: [f64; 2]) -> Vec<L> {
+    let p = [a, [b[0], a[1]], b, [a[0], b[1]]];
+    (0..4).map(|i| (first + i, p[i], p[(i + 1) % 4])).collect()
+}
+
+fn areas(a: &Arrangement) -> Vec<f64> {
+    let mut v: Vec<f64> = a.regions.iter().map(|r| r.area).collect();
+    v.sort_by(f64::total_cmp);
+    v
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-6 * (1.0 + b.abs())
+}
+
+fn same(got: Vec<f64>, mut want: Vec<f64>) {
+    want.sort_by(f64::total_cmp);
+    assert_eq!(got.len(), want.len(), "{got:?} vs {want:?}");
+    for (g, w) in got.iter().zip(&want) {
+        assert!(near(*g, *w), "{got:?} vs {want:?}");
+    }
+}
+
+#[test]
+fn rect_with_circle() {
+    let a = arrange(&rect(0, [0.0, 0.0], [100.0, 60.0]), &[(0, [50.0, 30.0], 10.0)]);
+    same(areas(&a), vec![6000.0 - 100.0 * PI, 100.0 * PI]);
+    // the big one has the circle as its hole
+    let big = (0..2).find(|&i| a.regions[i].area > 1000.0).unwrap();
+    let (_, holes) = a.region_walks(big);
+    assert_eq!(holes.len(), 1);
+    assert!(a.unused.is_empty() && a.zero.is_empty());
+}
+
+#[test]
+fn plus_sign() {
+    let mut l = rect(0, [-50.0, -10.0], [50.0, 10.0]);
+    l.extend(rect(4, [-10.0, -50.0], [10.0, 50.0]));
+    let a = arrange(&l, &[]);
+    same(areas(&a), vec![400.0, 800.0, 800.0, 800.0, 800.0]);
+    // all five together: the plus, 100 x 20 + 20 x 100 - 20 x 20
+    let all: Vec<usize> = (0..5).collect();
+    let u = a.union(&all);
+    assert_eq!(u.len(), 1);
+    assert!(near(walk_area(&u[0].0), 3600.0));
+    assert!(u[0].1.is_empty());
+    assert_eq!(u[0].0.len(), 12, "the plus has 12 corners after simplify");
+    // the four arms without the middle: a hole that touches the outside at its corners
+    let mid = (0..5).find(|&i| near(a.regions[i].area, 400.0)).unwrap();
+    let arms: Vec<usize> = (0..5).filter(|&i| i != mid).collect();
+    let u = a.union(&arms);
+    let total: f64 = u.iter().map(|(o, h)| walk_area(o) + h.iter().map(|x| walk_area(x)).sum::<f64>()).sum();
+    assert!(near(total, 3200.0), "{total}");
+}
+
+#[test]
+fn two_circles_crossing() {
+    let (r, d) = (10.0f64, 10.0f64);
+    let a = arrange(&[], &[(0, [0.0, 0.0], r), (1, [d, 0.0], r)]);
+    let lens = 2.0 * r * r * (d / (2.0 * r)).acos() - d / 2.0 * (4.0 * r * r - d * d).sqrt();
+    same(areas(&a), vec![lens, PI * r * r - lens, PI * r * r - lens]);
+    // the lens is bounded by both circles
+    let li = (0..3).find(|&i| near(a.regions[i].area, lens)).unwrap();
+    assert_eq!(a.regions[li].key, vec![Src::Circle(0), Src::Circle(1)]);
+}
+
+#[test]
+fn line_through_rect() {
+    let mut l = rect(0, [0.0, 0.0], [100.0, 60.0]);
+    l.push((4, [30.0, -20.0], [30.0, 80.0]));
+    let a = arrange(&l, &[]);
+    same(areas(&a), vec![1800.0, 4200.0]);
+    // the line sticks out at both ends: the ends bound nothing but the line is used
+    assert!(a.unused.is_empty());
+    // a line beside it bounds nothing at all
+    l.push((5, [200.0, 0.0], [300.0, 0.0]));
+    let a = arrange(&l, &[]);
+    assert_eq!(a.unused, vec![Src::Line(5)]);
+}
+
+#[test]
+fn degenerate_input() {
+    // a zero line, the same line twice, a dangling line into the middle
+    let mut l = rect(0, [0.0, 0.0], [10.0, 10.0]);
+    l.push((4, [5.0, 5.0], [5.0, 5.0]));
+    l.push((5, [0.0, 0.0], [10.0, 0.0]));
+    l.push((6, [10.0, 5.0], [5.0, 5.0]));
+    let a = arrange(&l, &[]);
+    assert_eq!(a.zero, vec![Src::Line(4)]);
+    same(areas(&a), vec![100.0]);
+    assert!(a.regions[0].key.contains(&Src::Line(5)) && !a.regions[0].key.contains(&Src::Line(6)));
+    // outside tangent circles: two discs; inside tangent: disc and crescent
+    let a = arrange(&[], &[(0, [0.0, 0.0], 5.0), (1, [10.0, 0.0], 5.0)]);
+    same(areas(&a), vec![25.0 * PI, 25.0 * PI]);
+    let a = arrange(&[], &[(0, [0.0, 0.0], 10.0), (1, [5.0, 0.0], 5.0)]);
+    same(areas(&a), vec![25.0 * PI, 75.0 * PI]);
+    // a line tangent to a circle
+    let mut l = rect(0, [-10.0, -10.0], [10.0, 10.0]);
+    l.push((4, [-20.0, 10.0], [20.0, 10.0]));
+    let a = arrange(&l, &[(0, [0.0, 0.0], 10.0)]);
+    // the circle touches all four sides: the disc and four corners
+    let corner = (400.0 - 100.0 * PI) / 4.0;
+    same(areas(&a), vec![100.0 * PI, corner, corner, corner, corner]);
+    // the same circle twice, nothing at all, a line alone
+    let a = arrange(&[], &[(0, [1.0, 1.0], 3.0), (1, [1.0, 1.0], 3.0)]);
+    same(areas(&a), vec![9.0 * PI]);
+    assert_eq!(a.regions[0].key, vec![Src::Circle(0), Src::Circle(1)]);
+    assert!(arrange(&[], &[]).regions.is_empty());
+    let a = arrange(&[(0, [0.0, 0.0], [1.0, 1.0])], &[]);
+    assert!(a.regions.is_empty() && a.unused == vec![Src::Line(0)]);
+    // a triangle of three long lines
+    let a = arrange(&[(0, [-10.0, 0.0], [20.0, 0.0]), (1, [-5.0, -10.0], [10.0, 20.0]), (2, [15.0, -10.0], [0.0, 20.0])], &[]);
+    // corners (0,0) (10,0) (5,10): area 50
+    same(areas(&a), vec![50.0]);
+    // NaN does not panic
+    let a = arrange(&[(0, [f64::NAN, 0.0], [1.0, 1.0])], &[(0, [0.0, 0.0], f64::INFINITY)]);
+    assert!(a.regions.is_empty());
+}
+
+#[test]
+fn circle_in_lens_and_nested() {
+    // a disc inside the disc inside a square: three regions, each with one hole at most
+    let a = arrange(&rect(0, [-20.0, -20.0], [20.0, 20.0]), &[(0, [0.0, 0.0], 10.0), (1, [0.0, 0.0], 5.0)]);
+    same(areas(&a), vec![1600.0 - 100.0 * PI, 75.0 * PI, 25.0 * PI]);
+    // the ring and the small disc melt into the big disc
+    let ring = (0..3).find(|&i| near(a.regions[i].area, 75.0 * PI)).unwrap();
+    let small = (0..3).find(|&i| near(a.regions[i].area, 25.0 * PI)).unwrap();
+    let u = a.union(&[ring, small]);
+    assert_eq!(u.len(), 1);
+    assert!(u[0].1.is_empty());
+    assert!(matches!(u[0].0[..], [Piece::Arc { sweep, .. }] if near(sweep, 2.0 * PI)));
+    assert!(near(walk_area(&u[0].0), 100.0 * PI));
+}
+
+#[test]
+fn arcs_in_boundary() {
+    // a slot: a rectangle with a circle over each short side
+    let mut l = vec![];
+    l.push((0, [0.0, -5.0], [20.0, -5.0]));
+    l.push((1, [0.0, 5.0], [20.0, 5.0]));
+    l.push((2, [0.0, -5.0], [0.0, 5.0]));
+    l.push((3, [20.0, -5.0], [20.0, 5.0]));
+    let a = arrange(&l, &[(0, [0.0, 0.0], 5.0), (1, [20.0, 0.0], 5.0)]);
+    // 4 half discs and the middle (the rectangle less the two inner half discs)
+    same(areas(&a), vec![12.5 * PI, 12.5 * PI, 12.5 * PI, 12.5 * PI, 200.0 - 25.0 * PI]);
+    let all: Vec<usize> = (0..5).collect();
+    let u = a.union(&all);
+    assert_eq!(u.len(), 1);
+    assert!(near(walk_area(&u[0].0), 200.0 + 25.0 * PI));
+    assert_eq!(u[0].0.len(), 4, "the slot: two lines and two arcs: {:?}", u[0].0);
+    // the middle alone: two lines and two arcs bent inward
+    let mid = (0..5).find(|&i| near(a.regions[i].area, 200.0 - 25.0 * PI)).unwrap();
+    let u = a.union(&[mid]);
+    assert_eq!(u[0].0.len(), 4, "{:?}", u[0].0);
+    assert!(near(walk_area(&u[0].0), 200.0 - 25.0 * PI));
+}
+
+// ---------------------------------------------------------------- ids
+
+fn ids_of(lines: &[L], circles: &[C], t: &mut Ids) -> Vec<(String, f64)> {
+    t.update(arrange(lines, circles));
+    let mut v: Vec<(String, f64)> = t.ids.iter().cloned().zip(t.arr.regions.iter().map(|r| r.area)).collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v
+}
+
+fn id_of_area(v: &[(String, f64)], area: f64) -> String {
+    v.iter().find(|x| near(x.1, area)).map(|x| x.0.clone()).unwrap_or_else(|| panic!("no region of area {area} in {v:?}"))
+}
+
+#[test]
+fn ids_stay_when_moved_or_added() {
+    let mut t = Ids::default();
+    let mut l = rect(0, [0.0, 0.0], [100.0, 60.0]);
+    let c = vec![(0, [50.0, 30.0], 10.0)];
+    let v = ids_of(&l, &c, &mut t);
+    let (big, disc) = (id_of_area(&v, 6000.0 - 100.0 * PI), id_of_area(&v, 100.0 * PI));
+    assert_eq!((big.as_str(), disc.as_str()), ("1", "2"));
+    // the circle moves a little: the same ids
+    let v = ids_of(&l, &[(0, [52.0, 31.0], 10.0)], &mut t);
+    assert_eq!(id_of_area(&v, 100.0 * PI), disc);
+    assert_eq!(id_of_area(&v, 6000.0 - 100.0 * PI), big);
+    // a rectangle elsewhere: a new number, the others stay
+    l.extend(rect(4, [200.0, 0.0], [220.0, 10.0]));
+    let v = ids_of(&l, &c, &mut t);
+    assert_eq!(id_of_area(&v, 100.0 * PI), disc);
+    assert_eq!(id_of_area(&v, 6000.0 - 100.0 * PI), big);
+    assert_eq!(id_of_area(&v, 200.0), "3");
+    // a line of the big rectangle moves (it gets wider): still the same ids
+    l[1] = (1, [110.0, 0.0], [110.0, 60.0]);
+    l[0] = (0, [0.0, 0.0], [110.0, 0.0]);
+    l[2] = (2, [110.0, 60.0], [0.0, 60.0]);
+    let v = ids_of(&l, &c, &mut t);
+    assert_eq!(id_of_area(&v, 6600.0 - 100.0 * PI), big);
+    assert_eq!(id_of_area(&v, 100.0 * PI), disc);
+    // a line cuts the big one (not the circle): 1.1 left, 1.2 right
+    l.push((8, [80.0, -10.0], [80.0, 70.0]));
+    let v = ids_of(&l, &c, &mut t);
+    assert_eq!(id_of_area(&v, 4800.0 - 100.0 * PI), "1.1");
+    assert_eq!(id_of_area(&v, 1800.0), "1.2");
+    assert_eq!(id_of_area(&v, 100.0 * PI), disc);
+    assert_eq!(id_of_area(&v, 200.0), "3");
+    assert_eq!(t.find("1").len(), 2);
+    // the cut line moves a little: the pieces keep their sub-numbers
+    l[8] = (8, [85.0, -10.0], [85.0, 70.0]);
+    let v = ids_of(&l, &c, &mut t);
+    assert_eq!(id_of_area(&v, 5100.0 - 100.0 * PI), "1.1");
+    assert_eq!(id_of_area(&v, 1500.0), "1.2");
+    // a new circle: number 4, never one that was given before
+    let v = ids_of(&l, &[c[0], (1, [210.0, 40.0], 3.0)], &mut t);
+    assert_eq!(id_of_area(&v, 9.0 * PI), "4");
+}
+
+#[test]
+fn ids_of_halves_with_one_key() {
+    // a line through a circle: both halves are bounded by the line and the circle
+    let mut t = Ids::default();
+    let c = vec![(0, [0.0, 0.0], 10.0)];
+    let v = ids_of(&[], &c, &mut t);
+    assert_eq!(v[0].0, "1");
+    let v = ids_of(&[(0, [-20.0, 2.0], [20.0, 2.0])], &c, &mut t);
+    assert_eq!(v.len(), 2);
+    assert_eq!((v[0].0.as_str(), v[1].0.as_str()), ("1.1", "1.2"));
+    let upper = t.ids[(0..2).find(|&i| t.arr.regions[i].inside[1] > 2.0).unwrap()].clone();
+    // the line moves: the same key for both, the old inner points tell them apart
+    let _ = ids_of(&[(0, [-20.0, 3.0], [20.0, 3.0])], &c, &mut t);
+    let upper2 = t.ids[(0..2).find(|&i| t.arr.regions[i].inside[1] > 3.0).unwrap()].clone();
+    assert_eq!(upper, upper2);
+}
+
+// ---------------------------------------------------------------- random
+
+struct Rng(u64);
+impl Rng {
+    fn f(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+#[test]
+fn random_arrangements() {
+    let mut rng = Rng(0x9e3779b97f4a7c15);
+    let mut checked = 0;
+    for round in 0..300 {
+        // closed shapes: rectangles and circles; and free lines that cut them
+        let mut lines: Vec<L> = vec![];
+        let mut circles: Vec<C> = vec![];
+        let mut rects: Vec<[f64; 4]> = vec![];
+        let n_rect = (rng.f() * 4.0) as usize;
+        let n_circ = (rng.f() * 4.0) as usize;
+        let n_line = (rng.f() * 3.0) as usize;
+        // a coarse grid now and then: shared ends and lines on one another
+        let snap = |v: f64, round: usize| if round % 3 == 0 { (v / 10.0).round() * 10.0 } else { v };
+        for _ in 0..n_rect {
+            let (x0, y0) = (snap(rng.f() * 80.0, round), snap(rng.f() * 80.0, round));
+            let (x1, y1) = (x0 + snap(5.0 + rng.f() * 40.0, round).max(5.0), y0 + snap(5.0 + rng.f() * 40.0, round).max(5.0));
+            let k = lines.len();
+            lines.extend(rect(k, [x0, y0], [x1, y1]));
+            rects.push([x0, y0, x1, y1]);
+        }
+        for i in 0..n_circ {
+            circles.push((i, [snap(rng.f() * 100.0, round), snap(rng.f() * 100.0, round)], snap(3.0 + rng.f() * 25.0, round).max(3.0)));
+        }
+        for _ in 0..n_line {
+            let k = lines.len();
+            lines.push((k, [rng.f() * 120.0 - 10.0, rng.f() * 120.0 - 10.0], [rng.f() * 120.0 - 10.0, rng.f() * 120.0 - 10.0]));
+        }
+        let a = arrange(&lines, &circles);
+        // every region has a positive area and its inner point inside it
+        for (i, r) in a.regions.iter().enumerate() {
+            assert!(r.area > 0.0, "round {round}");
+            assert!(a.contains(i, r.inside), "round {round}: region {i} does not hold its inner point");
+        }
+        // sampled: a point in a shape lies in exactly one region; a point outside all regions
+        // is in no shape; the regions in the shapes add up to the area of the union
+        let in_shape = |q: [f64; 2]| rects.iter().any(|r| q[0] > r[0] && q[0] < r[2] && q[1] > r[1] && q[1] < r[3]) || circles.iter().any(|c| (q[0] - c.1[0]).hypot(q[1] - c.1[1]) < c.2);
+        let n = 200;
+        let (lo, hi) = (-30.0, 150.0);
+        let cell = (hi - lo) / n as f64;
+        let mut union = 0.0;
+        for ix in 0..n {
+            for iy in 0..n {
+                let q = [lo + (ix as f64 + 0.5) * cell + 1e-7, lo + (iy as f64 + 0.5) * cell + 3e-7];
+                let s = in_shape(q);
+                if s {
+                    union += cell * cell;
+                }
+                let holders = (0..a.regions.len()).filter(|&i| a.contains(i, q)).count();
+                assert!(holders <= 1, "round {round}: a point in {holders} regions");
+                if s {
+                    assert_eq!(holders, 1, "round {round}: {q:?} is in a shape but in no region");
+                }
+            }
+        }
+        let regions_in: f64 = a.regions.iter().filter(|r| in_shape(r.inside)).map(|r| r.area).sum();
+        // the grid misses up to about half a cell along every boundary
+        let border: f64 = rects.iter().map(|r| 2.0 * (r[2] - r[0] + r[3] - r[1])).sum::<f64>() + circles.iter().map(|c| 2.0 * PI * c.2).sum::<f64>();
+        assert!((regions_in - union).abs() <= 0.5 * cell * border + 1e-6, "round {round}: regions {regions_in} union {union}");
+        // the union of all regions is as large as all regions together
+        let all: Vec<usize> = (0..a.regions.len()).collect();
+        let total: f64 = a.union(&all).iter().map(|(o, h)| walk_area(o) + h.iter().map(|x| walk_area(x)).sum::<f64>()).sum();
+        let sum: f64 = a.regions.iter().map(|r| r.area).sum();
+        assert!((total - sum).abs() <= 1e-6 * (1.0 + sum), "round {round}: union {total} sum {sum}");
+        // ids: an update with the same sketch changes nothing
+        let mut t = Ids::default();
+        t.update(a.clone());
+        let before = t.ids.clone();
+        t.update(arrange(&lines, &circles));
+        assert_eq!(before, t.ids, "round {round}");
+        checked += 1;
+    }
+    assert_eq!(checked, 300);
+}

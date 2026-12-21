@@ -1,4 +1,4 @@
-CADaster 0.0.41   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.42   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,28 @@ Table lists (next version):
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.42: regions - choose what a tool takes
+  Regions    The lines and circles of a sketch cut the plane into REGIONS: a line through
+             a rectangle gives two, two crossing circles give a lens and two crescents, a
+             circle in a rectangle gives the disc and the rectangle with a hole. Loose ends
+             and lines that bound nothing are left out.
+  Choose     While Extrude, Sheet (a plate) or a pull of a free sketch (make) is open, the
+             region under the mouse lights up and a click takes it or drops it (no Shift).
+             Taken regions are hatched and the preview body follows. Before the first click
+             the regions the old rule takes are shown (inside an odd number of closed
+             outlines). Regions that share a line melt into one piece.
+  Commands   regions  lists the regions of the open sketch: id, a point inside, area, the
+             lines and circles around it. extrude height 10 regions 1,3 takes only these.
+             The project file keeps a POINT inside every region (regions at 12.5 30), not
+             the number: on replay the region under the point is taken, or the command is
+             refused. Without the word everything is as before.
+  Ids        A region keeps its id when the sketch changes elsewhere or a line moves a
+             little; a region that is cut in two becomes 3.1 and 3.2; numbers are never
+             given twice. A change that takes away a region a body is made of is refused.
+  Arcs       Regions bounded by pieces of circles are pulled exactly (lens, crescent, slot).
+             Not yet: a draft angle on such a region, revolve of a region with arcs, a
+             region with a hole on a face (add/cut), flanges on a plate with arcs.
 
 New in 0.0.41: the LOOK of the program (File > Settings > Look)
   Tint     view.tint_hue (0..360 degrees, starts at 218 = the blue-grey it has always had) and

@@ -34,7 +34,7 @@ pub(crate) fn moved(word: &str) -> Option<&'static str> {
     }
 }
 
-const PLATE: Form = Form { cmd: "sheet.plate", example: "sheet.plate thickness 4 radius 10 k 0.33   (thickness, radius and k of the Sheet button when left out; radius and k of the sheet table for the thickness given)", names: &[("thickness", 1), ("radius", 1), ("k", 1), ("flip", 0)], repeat: NO, text: NO };
+const PLATE: Form = Form { cmd: "sheet.plate", example: "sheet.plate thickness 4 radius 10 k 0.33   (thickness, radius and k of the Sheet button when left out; radius and k of the sheet table for the thickness given)", names: &[("thickness", 1), ("radius", 1), ("k", 1), ("flip", 0), ("regions", crate::pairs::REST), ("region", crate::pairs::REST)], repeat: NO, text: &["regions", "region"] };
 const PROFILE: Form = Form { cmd: "sheet.profile", example: "sheet.profile thickness 4 radius 10 k 0.33 length 50 flip   (the material lies on the left of the drawn lines, flip: right)", names: &[("thickness", 1), ("radius", 1), ("k", 1), ("length", 1), ("flip", 0), ("tray", 2)], repeat: NO, text: NO };
 const TRAY: Form = Form { cmd: "sheet.tray", example: "sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 90 50   (a rim: bend 90 50 bend 90 15; bend 90 50 when left out)", names: &[("width", 1), ("depth", 1), ("thickness", 1), ("radius", 1), ("k", 1), ("bend", 2)], repeat: &["bend"], text: NO };
 const FLAT: Form = Form { cmd: "sheet.flat", example: "sheet.flat row \"Part.1\" gap 0.2   (the selected row when row is left out; gap only for a tray)", names: &[("row", 1), ("gap", 1)], repeat: NO, text: &["row"] };
@@ -91,6 +91,7 @@ fn plate_or_profile(op: &str, args: &[String]) -> Result<Norm, String> {
             o.put("flip", vec![]);
             pos += " flip";
         }
+        crate::pairs::regions_word(f, &p, &mut o, &mut pos)?;
         pos += " plate";
     }
     Ok(o.finish(op, pos))

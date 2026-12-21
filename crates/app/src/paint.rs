@@ -315,7 +315,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.41 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.42 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -972,6 +972,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);
         self.sketch(&mut c);
+        self.regions_paint(&mut c);
         self.pointing(&mut c);
         self.moving(&mut c);
         self.pulling(&mut c);

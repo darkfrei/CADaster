@@ -11,6 +11,9 @@
 // the sketch commands go to the last step. a command that fails changes nothing
 use crate::model::{self, Frame, How, Outline, Part, Shape, Sheet};
 use cadaster_sketch::{Rule, Sketch, Status};
+#[path = "doc_regions.rs"]
+mod doc_regions;
+pub(crate) use doc_regions::{read_take as read_region_take, sketch_commands as region_sketch};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Op {
@@ -140,6 +143,8 @@ struct Step {
     len_rule: Vec<Option<usize>>,
     dia_rule: Vec<Option<usize>>,
     freedom: usize,
+    /// the regions of the sketch, their ids and the ones it is made of (doc_regions.rs)
+    regions: doc_regions::SketchRegions,
 }
 
 /// the hidden negative body of a part: a round hole along the axis of the part, with what
@@ -249,7 +254,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], shown: true, flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0 }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], shown: true, flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default() }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -270,7 +275,7 @@ impl Step {
 
     /// auxiliary things are never part of an outline: a closed chain with one auxiliary line
     /// is no outline (no body, no hole, no sheet side), an auxiliary circle makes none
-    fn outlines(&self) -> Vec<Outline> {
+    fn plain_outlines(&self) -> Vec<Outline> {
         self.closed
             .iter()
             .filter_map(|c| match c {
@@ -343,6 +348,8 @@ impl Step {
                 false => self.aux_circles[i] = state,
             }
         }
+        // the regions are bounded by real things only: they change with the state
+        self.refresh_regions()?;
         let names: Vec<String> = list.iter().map(|i| i.to_string()).collect();
         Ok(format!("{what}{} {} {} {}", if list.len() > 1 { "s" } else { "" }, names.join(", "), if list.len() > 1 { "are" } else { "is" }, match state { 0 => "real again", 1 => "auxiliary now: drawn with short dashes, never part of an outline", _ => "a centre line now: drawn dash-dot, never part of an outline" }))
     }
@@ -487,6 +494,7 @@ impl Step {
             Status::Lost => return Err(String::from("refused: no shape fits these sizes")),
         }
         self.freedom = r.freedom;
+        self.refresh_regions()?;
         Ok(said)
     }
 }
@@ -581,7 +589,7 @@ impl Doc {
         // a hole: a cut, or in the first body a circle inside a larger outline
         let larger = s.outlines().iter().any(|o| match o {
             Outline::Circle(_, other) => *other > r + 1e-9,
-            Outline::Path(_) => true,
+            Outline::Path(_) | Outline::Bent(_) => true,
         });
         let hole = s.op == Op::Cut || (s.op == Op::New && larger);
         Some((f.at(c[0], c[1], 0.0), f.n.map(|x| x * way.signum()), way.abs(), r, hole))
@@ -664,6 +672,7 @@ impl Doc {
                 let inside = outlines.is_empty()
                     || outlines.iter().any(|o| match o {
                         Outline::Circle(c, r) => (x - c[0]).hypot(y - c[1]) <= *r + 1e-9,
+                        Outline::Bent(w) => crate::regions::winding(w, [x, y]) != 0 || w.iter().any(|p| p.dist([x, y]) <= 1e-9),
                         Outline::Path(p) => {
                             let mut odd = false;
                             for i in 0..p.len() {
@@ -1071,9 +1080,11 @@ impl Doc {
         let point = |o: &Outline| match o {
             Outline::Path(p) => p[0],
             Outline::Circle(c, r) => [c[0] + r, c[1]],
+            Outline::Bent(w) => w[0].start(),
         };
         let holds = |o: &Outline, q: [f64; 2]| match o {
             Outline::Circle(c, r) => (q[0] - c[0]).hypot(q[1] - c[1]) < *r,
+            Outline::Bent(w) => crate::regions::winding(w, q) != 0,
             Outline::Path(p) => {
                 let mut inside = false;
                 for i in 0..p.len() {
@@ -1442,6 +1453,7 @@ impl Doc {
             (How::Sheet, false) => return Err(String::from("a sheet is the first body of a part for now")),
             _ => {}
         }
+        self.apply_chosen_regions();
         let s = self.step();
         let was = (s.height, s.op, s.how, s.angle, s.sheet, s.screw);
         if self.before_preview.is_none() {
@@ -1463,6 +1475,7 @@ impl Doc {
             (self.steps[0].flanges, self.steps[0].gap) = (flanges, gap);
             let _ = self.rebuild();
         }
+        self.restore_regions();
         if let Some(was) = self.before_preview.take() {
             let s = self.step_mut();
             (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = was;
@@ -1498,6 +1511,8 @@ impl Doc {
             return Ok(String::from("undone"));
         }
         let before = self.clone();
+        // regions named by ids are kept as points inside them (doc_regions.rs)
+        let canon = self.regions_at_form(&canon)?;
         match self.apply(name, &w[1..]) {
             Ok(m) => {
                 self.history.push(canon);
@@ -1518,6 +1533,7 @@ impl Doc {
             "extrude" => {
                 let h = nums(&args[..args.len().min(1)])?;
                 let (mut op, mut angle, mut twist, mut i) = (None, 0.0, 0.0, 1);
+                let mut take = None;
                 while i < args.len() {
                     if args[i] == "angle" {
                         angle = *nums(&args[(i + 1).min(args.len())..(i + 2).min(args.len())])?.first().ok_or("angle needs degrees")?;
@@ -1525,6 +1541,10 @@ impl Doc {
                     } else if args[i] == "twist" {
                         twist = *nums(&args[(i + 1).min(args.len())..(i + 2).min(args.len())])?.first().ok_or("twist needs degrees")?;
                         i += 2;
+                    } else if args[i] == "regions" {
+                        let (t, n) = doc_regions::read_take(&args[i + 1..])?;
+                        take = Some(t);
+                        i += 1 + n;
                     } else {
                         op = Some(Op::read(args[i]).ok_or(format!("extrude: new, add, cut, angle <degrees> or twist <degrees>, not {}", args[i]))?);
                         i += 1;
@@ -1544,6 +1564,7 @@ impl Doc {
                 if first && op.is_some_and(|o| o != Op::New) {
                     return Err(String::from("the first sketch of a part makes its body: add and cut need a sketch on a face of it"));
                 }
+                self.take_regions(take, "extrude")?;
                 self.rebuild()?;
                 Ok(self.about())
             }
@@ -1557,12 +1578,19 @@ impl Doc {
                     return Err(format!("the k factor is the place of the fibre that keeps its length, as a part of the thickness: above 0, at most 1 (0.5 = the middle), not {}", v[2]));
                 }
                 let (mut length, mut flip, mut i) = (None, false, 3);
+                let mut sheet_take = None;
                 let mut tray = [0.0; 2];
                 // plate / profile: what the operation (sheet.plate, sheet.profile) expects
                 let mut expect = "";
                 while i < args.len() {
                     match args[i] {
                         "flip" => i += 1,
+                        "regions" => {
+                            let (t, n) = doc_regions::read_take(&args[i + 1..])?;
+                            sheet_take = Some(t);
+                            i += 1 + n;
+                            continue;
+                        }
                         "plate" | "profile" => {
                             expect = args[i];
                             i += 1;
@@ -1605,6 +1633,10 @@ impl Doc {
                 }
                 s.screw = tray;
                 (s.height, s.op, s.how, s.angle, s.sheet) = (Some(h), Op::New, How::Sheet, 0.0, Some(Sheet { t: v[0], r: v[1], k: v[2], flip }));
+                if sheet_take.is_some() && profile {
+                    return Err(String::from("regions: a bent sheet is made of an open chain of lines, which bounds no region; regions are for sheet.plate"));
+                }
+                self.take_regions(sheet_take, "sheet.plate")?;
                 self.rebuild()?;
                 Ok(match self.part.as_ref().and_then(|p| p.flat.as_ref()) {
                     Some(f) => format!("{}; flat: {} x {} mm, {} bends", self.about(), short(f.width), short(f.length), f.bends.len()),
@@ -1674,8 +1706,17 @@ impl Doc {
                 if self.at != 0 {
                     return Err(String::from("revolve makes the first body of a part for now"));
                 }
+                let take = match args {
+                    [] => None,
+                    ["regions", rest @ ..] => match doc_regions::read_take(rest)? {
+                        (t, n) if n == rest.len() => Some(t),
+                        _ => return Err(String::from("revolve: nothing, or regions <ids> / regions at <x> <y> (revolve regions 2)")),
+                    },
+                    _ => return Err(String::from("revolve: nothing, or regions <ids> / regions at <x> <y> (revolve regions 2)")),
+                };
                 let s = self.step_mut();
                 (s.height, s.op, s.how, s.angle, s.screw) = (Some(0.0), Op::New, How::Turn, 0.0, [0.0; 2]);
+                self.take_regions(take, "revolve")?;
                 self.rebuild()?;
                 Ok(self.about())
             }
@@ -1866,6 +1907,8 @@ impl Doc {
                 let old = self.step().clone();
                 *self.step_mut() = Step::new(old.frame, &old.plane, old.op);
                 self.step_mut().on = old.on;
+                // the counters of the ids go on: a number is never given twice
+                self.step_mut().regions = old.regions.cleared();
                 self.rebuild()?;
                 Ok(String::from("empty sketch"))
             }

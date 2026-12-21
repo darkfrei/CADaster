@@ -7,6 +7,9 @@ pub enum Outline {
     /// corners in order, closed by itself
     Path(Vec<[f64; 2]>),
     Circle([f64; 2], f64),
+    /// a closed walk of lines and arcs (a region of the sketch, regions.rs); the kernel gets
+    /// it as `Outline::Bent`
+    Bent(Vec<crate::regions::Piece>),
 }
 
 /// a plane in space with a place for a sketch: the origin, U and V in the plane, N out of it
@@ -74,6 +77,7 @@ pub fn area(o: &Outline) -> f64 {
     match o {
         Outline::Circle(_, r) => std::f64::consts::PI * r * r,
         Outline::Path(p) => ((0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>() / 2.0).abs(),
+        Outline::Bent(w) => crate::regions::walk_area(w).abs(),
     }
 }
 
@@ -81,6 +85,33 @@ fn convert(o: &Outline) -> kernel::Outline {
     match o {
         Outline::Path(p) => kernel::Outline::Path(p.clone()),
         Outline::Circle(c, r) => kernel::Outline::Circle { center: *c, radius: *r },
+        Outline::Bent(w) => bent(w),
+    }
+}
+
+// a walk of lines and arcs as the kernel takes it; a walk that is one whole circle is a circle
+fn bent(w: &[crate::regions::Piece]) -> kernel::Outline {
+    use crate::regions::Piece;
+    if let [Piece::Arc { c, r, sweep, .. }] = w {
+        if *sweep >= std::f64::consts::TAU - 1e-9 {
+            return kernel::Outline::Circle { center: *c, radius: *r };
+        }
+    }
+    let sides = w
+        .iter()
+        .map(|p| match *p {
+            Piece::Seg(_, b) => kernel::Side::Line(b),
+            Piece::Arc { to, c, ccw, .. } => kernel::Side::Arc { to, center: c, ccw },
+        })
+        .collect();
+    kernel::Outline::Bent { start: w.first().map_or([0.0; 2], |p| p.start()), sides }
+}
+
+// a draft angle on an outline with arcs: the kernel has no tapered arc walls yet
+fn arc_draft(o: &Outline, e: kernel::Refusal) -> String {
+    match (o, e) {
+        (Outline::Bent(_), kernel::Refusal::Unsupported) => String::from("refused: a draft angle on an outline with arcs is not in the kernel yet (only lines and whole circles lean); extrude it without an angle"),
+        (_, e) => why(e),
     }
 }
 
@@ -392,6 +423,24 @@ fn into_base(o: &Outline, f: &Frame, base: &Frame) -> (kernel::Outline, [f64; 3]
             let m = local(*c);
             (kernel::Outline::Circle { center: [m[0], m[1]], radius: *r }, local([c[0] + r, c[1]]))
         }
+        Outline::Bent(w) => {
+            use crate::regions::Piece;
+            // seen from the base the turning sense stays or flips with the normals
+            let (o, x, y) = (local([0.0, 0.0]), local([1.0, 0.0]), local([0.0, 1.0]));
+            let keep = (x[0] - o[0]) * (y[1] - o[1]) - (x[1] - o[1]) * (y[0] - o[0]) > 0.0;
+            let flat = |p: [f64; 2]| {
+                let q = local(p);
+                [q[0], q[1]]
+            };
+            let moved: Vec<Piece> = w
+                .iter()
+                .map(|p| match *p {
+                    Piece::Seg(a, b) => Piece::Seg(flat(a), flat(b)),
+                    Piece::Arc { from, to, c, r, ccw, sweep } => Piece::Arc { from: flat(from), to: flat(to), c: flat(c), r, ccw: ccw == keep, sweep },
+                })
+                .collect();
+            (bent(&moved), local(w.first().map_or([0.0; 2], |p| p.start())))
+        }
     }
 }
 
@@ -401,6 +450,14 @@ fn mirrored(o: &Outline) -> Outline {
     match o {
         Outline::Path(p) => Outline::Path(p.iter().map(|q| [q[0], -q[1]]).collect()),
         Outline::Circle(c, r) => Outline::Circle([c[0], -c[1]], *r),
+        Outline::Bent(w) => {
+            use crate::regions::Piece;
+            let m = |p: [f64; 2]| [p[0], -p[1]];
+            Outline::Bent(w.iter().map(|p| match *p {
+                Piece::Seg(a, b) => Piece::Seg(m(a), m(b)),
+                Piece::Arc { from, to, c, r, ccw, sweep } => Piece::Arc { from: m(from), to: m(to), c: m(c), r, ccw: !ccw, sweep },
+            }).collect())
+        }
     }
 }
 
@@ -447,7 +504,7 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
             let [one] = &outlines[..] else {
                 return Err(String::from("a draft angle with inner outlines is not there yet: one outline only"));
             };
-            return cone::tapered(&convert(one), height, s.angle).map_err(why);
+            return cone::tapered(&convert(one), height, s.angle).map_err(|e| arc_draft(one, e));
         }
         How::Sheet => {
             let sh = s.sheet.ok_or("sheet: no thickness given")?;
@@ -699,7 +756,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
                 (_, true) => cone::pocket_tapered(&mut body, face, &outline, s.height, s.angle),
                 (_, false) => cone::boss_tapered(&mut body, face, &outline, s.height, s.angle),
             }
-            .map_err(why)?;
+            .map_err(|e| if s.angle != 0.0 { arc_draft(o, e) } else { why(e) })?;
         }
     }
     // the mirror image of the body in a plane given in its own coordinates

@@ -1,6 +1,8 @@
 // what the person does: the mouse and the keys become text commands for the project
 // (project.rs, doc.rs). paint.rs turns the state into a picture. no window here, so a
 // script can do the same: `click x y`, `key l`, `shot file.ppm`
+#[path = "app_regions.rs"]
+mod app_regions;
 use crate::doc::{short, Doc, Make, Op};
 pub(crate) use crate::dropdown::Popup;
 use crate::library::{self, Library};
@@ -1289,6 +1291,10 @@ impl App {
             Drag::Pan => self.view.pan(dx, dy, self.size.0, self.size.1),
             Drag::Turn => {}
             Drag::None => {
+                // a tool that takes regions: the region under the mouse
+                if self.region_moved(sx, sy) {
+                    return true;
+                }
                 // what lies under the mouse: an edge first, else a face
                 let (was, was_edge) = (self.hover, self.hover_edge);
                 let seen = !self.in_panel(sx, sy) && self.menu.is_none();
@@ -1821,6 +1827,7 @@ impl App {
         if self.pull_rows.len() < 2 {
             self.pull_rows.clear();
         }
+        self.project.doc_mut().end_region_choice();
         if how == How::Sheet && self.sheet_material.is_empty() {
             self.sheet_material = self.doc().material.clone().unwrap_or(self.lib.material.clone());
         }
@@ -1947,25 +1954,28 @@ impl App {
             self.note = String::from("! the height is 0: drag the arrow or type a height first (Esc closes the panel)");
             return;
         }
+        // the regions chosen with the mouse, when they differ from the old rule
+        let rg = if self.region_tool() { self.doc().region_words() } else { String::new() };
         self.pull = None;
         let before = self.project.nodes.len();
         match accept {
             true => {
                 let angle = if p.angle == 0.0 { String::new() } else { format!(" angle {}", p.angle) };
+                self.project.doc_mut().end_region_choice();
                 self.run(&match p.how {
                     // the first body keeps the side in its height; on a face the word says it
-                    How::Pull if self.doc().first() && p.screw[0] != 0.0 => format!("extrude height {} twist {}", p.h, p.screw[0]),
+                    How::Pull if self.doc().first() && p.screw[0] != 0.0 => format!("extrude height {} twist {}{rg}", p.h, p.screw[0]),
                     // direct modeling: a sketch on its own gives new parts and stays
-                    How::Pull if self.pull_free => format!("make height {}{angle}{}", p.h, if self.pull_rows.is_empty() { String::new() } else { format!(" sketches{}", self.pull_rows.iter().map(|n| format!(" {n}")).collect::<String>()) }),
-                    How::Pull if self.doc().first() => format!("extrude height {}{angle}", p.h),
+                    How::Pull if self.pull_free => format!("make height {}{angle}{rg}{}", p.h, if self.pull_rows.is_empty() { String::new() } else { format!(" sketches{}", self.pull_rows.iter().map(|n| format!(" {n}")).collect::<String>()) }),
+                    How::Pull if self.doc().first() => format!("extrude height {}{angle}{rg}", p.h),
                     How::Turn if p.screw[1] != 0.0 => format!("helix pitch {} turns {}", p.screw[0], p.screw[1]),
-                    How::Pull => format!("extrude height {} {}{angle}", p.h.abs(), p.op.word()),
+                    How::Pull => format!("extrude height {} {}{angle}{rg}", p.h.abs(), p.op.word()),
                     How::Turn => String::from("revolve"),
                     How::Chamfer => format!("chamfer angle {}", p.angle),
                     How::Sheet => {
                         let s = p.sheet.unwrap_or(self.sheet_of(self.set.n("sheet.default_thickness_mm"), false));
                         let length = if self.doc().has_profile() { format!(" length {}", p.h) } else { String::new() };
-                        format!("{} thickness {} radius {} k {}{length}{}", if self.doc().has_profile() { "sheet.profile" } else { "sheet.plate" }, s.t, s.r, s.k, if s.flip { " flip" } else { "" })
+                        format!("{} thickness {} radius {} k {}{length}{}{rg}", if self.doc().has_profile() { "sheet.profile" } else { "sheet.plate" }, s.t, s.r, s.k, if s.flip { " flip" } else { "" })
                     }
                 });
                 // the parts that were made are selected, the last of them is the chosen one
@@ -1983,6 +1993,7 @@ impl App {
             }
             false => {
                 self.project.doc_mut().cancel_preview();
+                self.project.doc_mut().end_region_choice();
                 self.project.settle();
                 self.note = String::from("cancelled");
             }
@@ -2340,6 +2351,10 @@ impl App {
         if button == "left" && self.pull_press(sx, sy) {
             self.click = None;
             self.pull_raw = None;
+            return;
+        }
+        if button == "left" && self.region_press(sx, sy) {
+            self.click = None;
             return;
         }
         if !panel && button == self.set.s("mouse.pan") {

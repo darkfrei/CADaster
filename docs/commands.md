@@ -142,6 +142,29 @@ Example (run) of `helix`: `part name A; poly points 5 0 6 0 6 1 5 1; helix pitch
 
 Example (run) of `chamfer`: `part name A; rect from 0 0 to 40 40; extrude height 10; sketch cut on 1 face top; circle at 20 20 radius 18; chamfer angle 30`
 
+## Regions (what a tool takes)
+
+The real lines and circles of the open sketch cut the plane into REGIONS (the faces of their arrangement): each region is a closed area with its outer boundary and its holes; the boundaries are lines and pieces of circles. Lines that cross are cut there; ends nearer than 1e-6 mm (more for sketches over 1 m) are one point; a tangent is a touch, not a crossing; a line of no length and a line given twice count once; loose ends and lines that bound nothing are left out (the listing names them). Helper lines (`aux`) never bound a region.
+
+| Form | What it does |
+|---|---|
+| `regions` | lists the regions of the open sketch: id, a point inside it, area, the lines and circles of its outer boundary, holes, whether it has arcs, which ones the old rule takes. A question: not a step of the log |
+| `extrude ... regions <ids>` / `region <id>` | pulls only these regions, each as it is (its holes stay holes); regions that share a line melt into one piece. `regions 1,3` |
+| `extrude ... regions at <x> <y> [at <x> <y> ...]` | the same, each region named by a point inside it. THIS is what the log keeps: a command with ids is written with the inner points of those regions. On replay the region under the point is taken; a point in no region is refused (`no closed region at 500 500 (any more)`) |
+| `make ... regions <ids>` | a new part of every separate piece of these regions (one sketch only) |
+| `sheet.plate ... regions <ids>` | a flat sheet of these regions (one piece) |
+| `revolve regions <ids>` | turns this region (lines only) |
+
+Without the word every tool works as before: every closed outline, an outline inside another is a hole. The window writes `regions ...` only when the choice made with the mouse differs from that.
+
+Region ids (only for reading and typing; the log keeps points): a region keeps the id of the region before a change that had the same lines and circles around its outside (when several had, the one whose old inner point lies in it); a region without such a match that lies over one old region that lost its match takes that id, several such regions (it was cut) take its id with sub-numbers from left to right: `3.1`, `3.2`; any other region gets the next new number. Numbers are never given twice. An id of a region that was cut names all its pieces (`regions 3` = `3.1` and `3.2`). A body made of regions follows them through later changes of the sketch by these ids; a change that takes such a region away is refused.
+
+What works with arcs in the boundary (lens, crescent, slot, a rectangle with a bite): `extrude` (also `twist`, also add and cut on a face), `make`, `sheet.plate` without flanges. Refused in words: a draft `angle` on a region with arcs (the kernel has no leaning arc walls), `revolve` of a region with arcs (the kernel turns lines only), a region with a hole on a face (add/cut), flanges on a plate with arcs. The first body of a part is one piece: regions that do not touch along a line are refused there (use `make`).
+
+Example (run): `rect from 0 0 to 100 60; circle at 50 30 radius 10; regions; extrude height 10 regions 2` (the disc only; the log keeps `extrude height 10 regions at 50 30.0025`)
+
+Example (run): `circle at 0 0 radius 10; circle at 10 0 radius 10; regions; extrude height 5 regions 1.2` (the lens)
+
 ## Direct modeling (newsketch, make)
 
 | Form | What it does |

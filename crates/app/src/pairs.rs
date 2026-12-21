@@ -531,7 +531,26 @@ fn plane(args: &[String]) -> Result<Norm, String> {
 
 // ---------------------------------------------------------------- bodies
 
-const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   (the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0)], repeat: NO, text: NO };
+const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   (the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("regions", REST), ("region", REST)], repeat: NO, text: &["regions", "region"] };
+
+/// `regions 1,3` or `region 2`: the regions of the sketch a tool takes (doc_regions.rs);
+/// written as `regions <ids>` in the log and in the positional text
+pub(crate) fn regions_word(f: &Form, p: &Pairs, o: &mut Out, pos: &mut String) -> Result<(), String> {
+    let v = match (p.get("regions"), p.get("region")) {
+        (Some(_), Some(_)) => return Err(refuse(f, "regions and region together: give one of them")),
+        (Some(v), None) | (None, Some(v)) => v.clone(),
+        (None, None) => return Ok(()),
+    };
+    let w: Vec<&str> = v.iter().map(String::as_str).collect();
+    match crate::doc::read_region_take(&w) {
+        Ok((_, n)) if n == w.len() => {}
+        Ok(_) => return Err(refuse(f, "regions takes ids joined by commas (regions 1,3) or a point in each region (regions at 12.5 30 at 60 30)")),
+        Err(e) => return Err(refuse(f, &e)),
+    }
+    o.put("regions", v.clone());
+    *pos += &format!(" regions {}", v.join(" "));
+    Ok(())
+}
 
 fn extrude(args: &[String], c: &Ctx) -> Result<Norm, String> {
     let f = &EXTRUDE;
@@ -553,6 +572,7 @@ fn extrude(args: &[String], c: &Ctx) -> Result<Norm, String> {
             pos += &format!(" {n} {v}");
         }
     }
+    regions_word(f, &p, &mut o, &mut pos)?;
     Ok(o.finish("extrude", pos))
 }
 
@@ -575,7 +595,7 @@ fn chamfer(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("chamfer", format!("chamfer {a}")))
 }
 
-const MAKE: Form = Form { cmd: "make", example: "make height 12 angle 5 sketches \"S1\" \"S2\"   (the default height of the settings and the active sketch when left out)", names: &[("height", 1), ("angle", 1), ("sketches", REST)], repeat: NO, text: &["sketches"] };
+const MAKE: Form = Form { cmd: "make", example: "make height 12 angle 5 sketches \"S1\" \"S2\"   (the default height of the settings and the active sketch when left out)", names: &[("height", 1), ("angle", 1), ("regions", REST), ("region", REST), ("sketches", REST)], repeat: NO, text: &["sketches", "regions", "region"] };
 
 fn make(args: &[String], c: &Ctx) -> Result<Norm, String> {
     let f = &MAKE;
@@ -587,6 +607,7 @@ fn make(args: &[String], c: &Ctx) -> Result<Norm, String> {
         o.put("angle", vec![a.to_string()]);
         pos += &format!(" angle {a}");
     }
+    regions_word(f, &p, &mut o, &mut pos)?;
     if let Some(s) = p.get("sketches") {
         o.put("sketches", s.clone());
         pos += &format!(" {}", s.join(" "));

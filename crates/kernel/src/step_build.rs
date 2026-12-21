@@ -20,6 +20,8 @@ pub(crate) struct Built {
     pub seams: Vec<u64>,
     /// largest distance of a vertex from the curve of its edge
     pub gap: f64,
+    /// EDGE_CURVEs whose quadratic spline was read as a conic, with the conic's kind
+    pub spline_conics: Vec<(u64, &'static str)>,
 }
 
 struct Build<'a, 'b> {
@@ -27,6 +29,10 @@ struct Build<'a, 'b> {
     mm: f64,
     // radians per angle unit of the file (None: not stated or not understood)
     rad: Option<f64>,
+    // the length uncertainty (mm)
+    tol: f64,
+    // EDGE_CURVEs whose quadratic spline was read as a conic, with the conic's kind
+    spline_conics: Vec<(u64, &'static str)>,
     // largest distance of a cone's vertex loop from the cone's tip
     tip_gap: f64,
     body: Body,
@@ -40,7 +46,7 @@ struct Build<'a, 'b> {
     drop: HashSet<u32>,
 }
 
-pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64, rad: Option<f64>) -> Result<Built, StepRefusal> {
+pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64, rad: Option<f64>, tol: f64) -> Result<Built, StepRefusal> {
     let (kind, p) = rd.simple(sid, &["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS"])?;
     let name = match p.first() {
         Some(Val::Str(s)) => s.clone(),
@@ -57,6 +63,8 @@ pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64, rad: Option<f64>) -> Resul
         rd,
         mm,
         rad,
+        tol,
+        spline_conics: Vec::new(),
         tip_gap: 0.0,
         body: Body::empty(),
         edge_of: HashMap::new(),
@@ -77,7 +85,7 @@ pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64, rad: Option<f64>) -> Resul
     let mut seams = seams;
     seams.sort_unstable();
     let (body, edges, vertices) = compact(b.body, &b.drop, b.edges, b.vertices);
-    Ok(Built { body, name, faces: b.faces, edges, vertices, seams, gap: b.gap.max(b.tip_gap) })
+    Ok(Built { body, name, faces: b.faces, edges, vertices, seams, gap: b.gap.max(b.tip_gap), spline_conics: b.spline_conics })
 }
 
 // a CLOSED_SHELL, or an ORIENTED_CLOSED_SHELL around one: (closed shell, faces flipped)
@@ -121,7 +129,17 @@ fn compact(body: Body, drop: &HashSet<u32>, edge_ids: Vec<u64>, vert_ids: Vec<u6
             Edge::Arc { from, to, center, axis, radius } => {
                 Edge::Arc { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids), center, axis, radius }
             }
-            other => other,
+            Edge::Ellipse { center, major, minor, vertex: v } => Edge::Ellipse { center, major, minor, vertex: vertex(&mut out, v, &mut new_vids) },
+            Edge::EllipseArc { from, to, center, major, minor } => {
+                Edge::EllipseArc { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids), center, major, minor }
+            }
+            Edge::Hyperbola { from, to, center, axis, refdir, a, b } => {
+                Edge::Hyperbola { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids), center, axis, refdir, a, b }
+            }
+            Edge::Parabola { from, to, apex, axis, refdir, focal } => {
+                Edge::Parabola { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids), apex, axis, refdir, focal }
+            }
+            Edge::Helix { from, to, angle, rise } => Edge::Helix { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids), angle, rise },
         };
         emap[k] = out.edges.len() as u32;
         out.edges.push(ne);
@@ -180,8 +198,34 @@ impl<'a, 'b> Build<'a, 'b> {
         let v2 = self.vertex(rd.ref_at(id, p, 2)?)?;
         let curve = rd.ref_at(id, p, 3)?;
         let same = rd.bool_at(id, p, 4)?;
-        let (ck, cp) = rd.simple(curve, &["LINE", "CIRCLE"])?;
         let (a, b) = (self.body.pos(v1), self.body.pos(v2));
+        let ce = rd.ent(curve)?;
+        // a B-spline curve of whole quadratic Bezier pieces: the conic it is, if proved
+        if crate::step_conic::conic_shaped(ce) {
+            let kind = if ce.is_complex() { "B_SPLINE_CURVE_WITH_KNOTS+RATIONAL_B_SPLINE_CURVE" } else { "B_SPLINE_CURVE_WITH_KNOTS" };
+            let not = || {
+                Err(StepRefusal {
+                    entity: Some(curve),
+                    kind: kind.to_string(),
+                    text: "is a quadratic spline that is not one conic within the file's uncertainty; spline edges come in stage 5".to_string(),
+                })
+            };
+            let Some(mut conic) = crate::step_conic::spline_conic(rd, curve, self.mm, self.tol)? else { return not() };
+            if !same {
+                conic = conic.reversed();
+            }
+            let g = conic.gap(a).max(conic.gap(b));
+            if g > self.tol {
+                return rd.bad(id, &format!("has a vertex {:.3e} mm away from its curve (the file allows {:.1e})", g, self.tol));
+            }
+            let Some(edge) = conic.edge(v1, v2) else { return not() };
+            self.spline_conics.push((id, conic.kind()));
+            let e = self.body.push_edge(edge);
+            self.edge_of.insert(id, e);
+            self.edges.push(id);
+            return Ok(e);
+        }
+        let (ck, cp) = rd.simple(curve, &["LINE", "CIRCLE", "ELLIPSE", "HYPERBOLA", "PARABOLA"])?;
         let edge = if ck == "LINE" {
             if v1 == v2 {
                 return rd.bad(id, "is a straight edge that starts and ends in one vertex");
@@ -192,7 +236,7 @@ impl<'a, 'b> Build<'a, 'b> {
             let dir = rd.direction(rd.ref_at(vec, vp, 1)?)?;
             self.gap = self.gap.max(line_gap(a, origin, dir)).max(line_gap(b, origin, dir));
             Edge::Line { from: v1, to: v2 }
-        } else {
+        } else if ck == "CIRCLE" {
             let fr = rd.frame(rd.ref_at(curve, cp, 1)?)?.scaled(self.mm);
             let radius = rd.f64_at(curve, cp, 2)? * self.mm;
             if !(radius > 0.0) {
@@ -206,6 +250,40 @@ impl<'a, 'b> Build<'a, 'b> {
                 Edge::Circle { center: fr.o, axis, radius, vertex: v1 }
             } else {
                 Edge::Arc { from: v1, to: v2, center: fr.o, axis, radius }
+            }
+        } else {
+            use crate::step_conic::{principal_ellipse, Conic};
+            let fr = rd.frame(rd.ref_at(curve, cp, 1)?)?.scaled(self.mm);
+            let k1 = rd.f64_at(curve, cp, 2)? * self.mm;
+            let mut conic = match ck {
+                "ELLIPSE" => {
+                    let k2 = rd.f64_at(curve, cp, 3)? * self.mm;
+                    if !(k1 > 0.0 && k2 > 0.0) {
+                        return rd.bad(curve, "is an ellipse with a semi-axis that is not positive");
+                    }
+                    principal_ellipse(fr.o, [fr.x[0] * k1, fr.x[1] * k1, fr.x[2] * k1], [fr.y[0] * k2, fr.y[1] * k2, fr.y[2] * k2])
+                }
+                "HYPERBOLA" => {
+                    let k2 = rd.f64_at(curve, cp, 3)? * self.mm;
+                    if !(k1 > 0.0 && k2 > 0.0) {
+                        return rd.bad(curve, "is a hyperbola with a semi-axis that is not positive");
+                    }
+                    Conic::Hyperbola { center: fr.o, axis: fr.z, refdir: fr.x, a: k1, b: k2 }
+                }
+                _ => {
+                    if !(k1 > 0.0) {
+                        return rd.bad(curve, "is a parabola with a focal distance that is not positive");
+                    }
+                    Conic::Parabola { apex: fr.o, axis: fr.z, refdir: fr.x, focal: k1 }
+                }
+            };
+            if !same {
+                conic = conic.reversed();
+            }
+            self.gap = self.gap.max(conic.gap(a)).max(conic.gap(b));
+            match conic.edge(v1, v2) {
+                Some(e) => e,
+                None => return rd.bad(id, "is a closed edge on an open curve"),
             }
         };
         let e = self.body.push_edge(edge);

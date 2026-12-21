@@ -35,7 +35,8 @@ pub enum Edge {
     /// the hole). `major` and `minor` are the two semi-axis vectors (perpendicular, |major| >=
     /// |minor|); the point at parameter t is `center + major cos t + minor sin t`. The edge
     /// starts and ends at `vertex` = center + major and runs forward with t increasing, that
-    /// is counter-clockwise about `major x minor`.
+    /// is counter-clockwise about `major x minor`. (An ellipse read from a STEP file may have
+    /// its vertex anywhere on it; the mesh starts there.)
     Ellipse { center: Vec3, major: Vec3, minor: Vec3, vertex: VertexId },
     /// an arc of an ellipse (block 10: the cut of a cylinder by a mitre plane). `major` and
     /// `minor` are as for `Ellipse`; the point at parameter t is `center + major cos t +
@@ -43,6 +44,12 @@ pub enum Edge {
     /// about `major x minor`); the sweep is the angle from t(from) to t(to) taken in
     /// (0, 2 pi), so the arc is determined by its two vertices.
     EllipseArc { from: VertexId, to: VertexId, center: Vec3, major: Vec3, minor: Vec3 },
+    /// an arc of a parabola (STEP reading, stage 4: a plane parallel to a generator of a
+    /// cone). In its plane the point at parameter t is `apex + focal t^2 refdir + 2 focal t
+    /// (axis x refdir)`: `apex` the parabola's vertex point, `refdir` (unit) its axis of
+    /// symmetry pointing into the curve, `axis` (unit) the plane normal, `focal` > 0 the
+    /// distance from apex to focus. The edge runs from `from` to `to` with t increasing.
+    Parabola { from: VertexId, to: VertexId, apex: Vec3, axis: Vec3, refdir: Vec3, focal: f64 },
 }
 
 /// surfaces. a plane normal points out of the body. a cylinder axis is a unit vector; which
@@ -125,7 +132,7 @@ impl Body {
         let (a, b) = match &self.edges[e.0 as usize] {
             Edge::Line { from, to } => (*from, *to),
             Edge::Circle { vertex, .. } | Edge::Ellipse { vertex, .. } => (*vertex, *vertex),
-            Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } | Edge::Helix { from, to, .. } | Edge::EllipseArc { from, to, .. } => (*from, *to),
+            Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } | Edge::Helix { from, to, .. } | Edge::EllipseArc { from, to, .. } | Edge::Parabola { from, to, .. } => (*from, *to),
         };
         if reversed {
             (b, a)
@@ -153,7 +160,7 @@ impl Body {
     pub(crate) fn edge_prim(&self, e: EdgeId) -> crate::arcs::Prim {
         use crate::arcs::{Arc2, Prim};
         match &self.edges[e.0 as usize] {
-            Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => Prim::Seg(self.xy(*from), self.xy(*to)),
+            Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } => Prim::Seg(self.xy(*from), self.xy(*to)),
             // seen from above a helix runs round its circle; callers only use this for flat loops
             Edge::Helix { from, .. } => Prim::Seg(self.xy(*from), self.xy(*from)),
             // faces with an elliptic loop are refused by every caller that looks at the plan

@@ -39,6 +39,7 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                                     return bad(format!("a circle edge leaves its plane by up to {:.3e} mm", off));
                                 }
                             }
+                            Edge::Ellipse { .. } | Edge::EllipseArc { .. } | Edge::Hyperbola { .. } | Edge::Parabola { .. } => {}
                             _ => return bad("an edge kind the check does not know on a plane".to_string()),
                         }
                     }
@@ -59,14 +60,13 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
             }
             Surface::Cylinder { origin, axis, radius } => {
                 let (x, y) = frame(*axis);
-                let (ca, cb) = (dot3(*origin, x), dot3(*origin, y));
                 let theta = |p: Vec3| -> f64 {
                     let v = sub3(p, *origin);
                     dot3(v, y).atan2(dot3(v, x))
                 };
-                let mut sum = 0.0;
-                // the face's area in (angle, height): positive when its loops run with the
-                // material on the left seen from radially outside
+                // the closed integral of -h dt (h height along the axis, t the angle about it)
+                // along the loops: the face's area in (angle, height) over the radius, positive
+                // when the loops run with the material on the left seen from radially outside
                 let mut param_area = 0.0;
                 for l in &loops {
                     for &(e, r) in l.iter() {
@@ -82,13 +82,15 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                                 return bad(format!("a vertex is {:.3e} mm off its cylinder, the file allows {:.1e}", d, tol));
                             }
                         }
-                        match &b.edges[e.0 as usize] {
+                        // the edge's plane (normal, point) and its signed turn about the axis
+                        let (n, c, dt) = match &b.edges[e.0 as usize] {
                             Edge::Line { .. } => {
                                 // a straight edge on a cylinder is a ruling: along the axis
                                 let off = len(cross3(sub3(pt, ps), *axis));
                                 if off > tol {
                                     return bad(format!("a straight edge is not along the cylinder axis (off by {:.3e} mm)", off));
                                 }
+                                continue;
                             }
                             Edge::Circle { center, axis: ea, radius: er, .. } | Edge::Arc { center, axis: ea, radius: er, .. } => {
                                 let c = sub3(*center, *origin);
@@ -98,30 +100,44 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                                 if off > tol {
                                     return bad(format!("a circle edge is not a section of the cylinder (off by {:.3e} mm)", off));
                                 }
-                                // its turn about the cylinder axis, signed, walked as the loop does
                                 let sweep = match &b.edges[e.0 as usize] {
                                     Edge::Circle { .. } => TAU,
                                     _ => b.arc_sweep(e),
                                 };
-                                let mut d = if dot3(*ea, *axis) > 0.0 { sweep } else { -sweep };
-                                if r {
-                                    d = -d;
-                                }
-                                let t0 = theta(ps);
-                                let t1 = t0 + d;
-                                // flux of p through the wall: the closed integral of
-                                // -h r (r + A cos t + B sin t) dt along the boundary
-                                sum += -h * radius * (radius * d + ca * (t1.sin() - t0.sin()) - cb * (t1.cos() - t0.cos()));
-                                param_area += -h * d;
+                                let d = if dot3(*ea, *axis) > 0.0 { sweep } else { -sweep };
+                                (*ea, *center, d)
                             }
-                            _ => return bad("an edge kind the check does not know on a cylinder".to_string()),
+                            Edge::Ellipse { center, major, minor, .. } | Edge::EllipseArc { center, major, minor, .. } => {
+                                let n = cross3(*major, *minor);
+                                let sgn = if dot3(n, *axis) > 0.0 { 1.0 } else { -1.0 };
+                                let d = match &b.edges[e.0 as usize] {
+                                    Edge::Ellipse { .. } => sgn * TAU,
+                                    _ => {
+                                        let (from, to) = b.edge_ends(e, false);
+                                        sgn * (sgn * (theta(b.pos(to)) - theta(b.pos(from)))).rem_euclid(TAU)
+                                    }
+                                };
+                                (n, *center, d)
+                            }
+                            _ => return bad("an edge kind that cannot lie on a cylinder".to_string()),
+                        };
+                        let dt = if r { -dt } else { dt };
+                        let nz = dot3(n, *axis);
+                        if nz.abs() < 1e-12 * len(n) {
+                            return bad("a curved edge in a plane along the cylinder axis".to_string());
                         }
+                        let (t0, t1) = (theta(ps), theta(ps) + dt);
+                        // on the plane n.(p - c) = 0: h(t) = -(n.(o - c) + r (n.x cos t + n.y sin t)) / n.z
+                        param_area += (dot3(n, sub3(*origin, c)) * dt
+                            + radius * (dot3(n, x) * (t1.sin() - t0.sin()) - dot3(n, y) * (t1.cos() - t0.cos())))
+                            / nz;
                     }
                 }
                 if param_area == 0.0 || (param_area > 0.0) != f.outward {
                     return bad("its loops do not run the way its side (same_sense) says".to_string());
                 }
-                flux[i] = sum;
+                // p . n = o . u + r on the wall: flux = o . (vector area) + r * area
+                flux[i] = dot3(*origin, b.face_vector_area(f)) + radius * radius * param_area;
             }
             Surface::Cone { origin, axis, radius, half_angle } => {
                 let apex = crate::measure::cone_apex(*origin, *axis, *radius, *half_angle);
@@ -166,6 +182,7 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                                     return bad(format!("a circle edge is not a section of the cone (off by {:.3e} mm)", miss));
                                 }
                             }
+                            Edge::Ellipse { .. } | Edge::EllipseArc { .. } | Edge::Hyperbola { .. } | Edge::Parabola { .. } => {}
                             _ => return bad("an edge kind the check does not know on a cone".to_string()),
                         }
                     }
@@ -181,6 +198,19 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                 flux[i] = dot3(apex, va);
             }
             _ => return bad("a surface kind the check does not know".to_string()),
+        }
+        // conic edges: points along them on the face's surface (a conic and a section of
+        // a plane, cylinder or cone that share five points are one curve)
+        for l in &loops {
+            for &(e, _) in l.iter() {
+                for p in conic_samples(b, e) {
+                    let d = surface_gap(&f.surface, p);
+                    gap = gap.max(d);
+                    if d > tol {
+                        return bad(format!("a conic edge leaves the face's surface by {:.3e} mm (the file allows {:.1e})", d, tol));
+                    }
+                }
+            }
         }
     }
     // the shell of face 0 is the outer one, every other shell a hollow
@@ -206,4 +236,65 @@ fn frame(z: Vec3) -> (Vec3, Vec3) {
     let l = len(x);
     let x = [x[0] / l, x[1] / l, x[2] / l];
     (x, cross3(z, x))
+}
+
+// points along a conic edge (none for other kinds)
+pub(crate) fn conic_samples(b: &Body, e: EdgeId) -> Vec<Vec3> {
+    const N: usize = 12;
+    let at = |c: Vec3, u: Vec3, v: Vec3, cu: f64, sv: f64| -> Vec3 { std::array::from_fn(|i| c[i] + u[i] * cu + v[i] * sv) };
+    match &b.edges[e.0 as usize] {
+        Edge::Ellipse { center, major, minor, .. } => (0..N).map(|k| {
+            let t = TAU * k as f64 / N as f64;
+            at(*center, *major, *minor, t.cos(), t.sin())
+        }).collect(),
+        Edge::EllipseArc { center, major, minor, .. } => {
+            let Some((t0, sw)) = b.ellipse_arc_range(e) else { return Vec::new() };
+            (0..=N).map(|k| {
+                let t = t0 + sw * k as f64 / N as f64;
+                at(*center, *major, *minor, t.cos(), t.sin())
+            }).collect()
+        }
+        Edge::Hyperbola { center, axis, refdir, a, b: bb, .. } => {
+            let (t0, t1) = b.hyperbola_params(e);
+            let w = cross3(*axis, *refdir);
+            (0..=N).map(|k| {
+                let t = t0 + (t1 - t0) * k as f64 / N as f64;
+                at(*center, *refdir, w, a * t.cosh(), bb * t.sinh())
+            }).collect()
+        }
+        Edge::Parabola { apex, axis, refdir, focal, .. } => {
+            let (t0, t1) = b.parabola_params(e);
+            let w = cross3(*axis, *refdir);
+            (0..=N).map(|k| {
+                let t = t0 + (t1 - t0) * k as f64 / N as f64;
+                at(*apex, *refdir, w, focal * t * t, 2.0 * focal * t)
+            }).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+// distance of a point from a surface (plane, cylinder, cone: the cone's own nappe)
+pub(crate) fn surface_gap(s: &Surface, p: Vec3) -> f64 {
+    match s {
+        Surface::Plane { origin, normal } => dot3(sub3(p, *origin), *normal).abs(),
+        Surface::Cylinder { origin, axis, radius } => {
+            let v = sub3(p, *origin);
+            let h = dot3(v, *axis);
+            ((dot3(v, v) - h * h).max(0.0).sqrt() - radius).abs()
+        }
+        Surface::Cone { origin, axis, radius, half_angle } => {
+            let v = sub3(p, *origin);
+            let h = dot3(v, *axis);
+            let rho = (dot3(v, v) - h * h).max(0.0).sqrt();
+            let want = radius + h * half_angle.tan();
+            if want < 0.0 {
+                // the other nappe: the distance to the tip at least
+                len(v).max(-want)
+            } else {
+                ((rho - want) * half_angle.cos()).abs()
+            }
+        }
+        Surface::Screw { .. } => f64::INFINITY,
+    }
 }

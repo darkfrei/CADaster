@@ -83,7 +83,7 @@ impl Body {
         let mut best = f64::MAX;
         for &(e, _) in l {
             let g = match &self.edges[e.0 as usize] {
-                Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => circle_seg_gap(c, r, self.xy(*from), self.xy(*to)),
+                Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } => circle_seg_gap(c, r, self.xy(*from), self.xy(*to)),
                 Edge::Helix { from, .. } => dist(c, self.xy(*from)),
                 // never reached: a face with an elliptic loop is refused before
                 Edge::Ellipse { vertex, .. } => dist(c, self.xy(*vertex)),

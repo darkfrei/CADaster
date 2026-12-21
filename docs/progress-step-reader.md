@@ -145,3 +145,68 @@ STEP's CONICAL_SURFACE maps onto it one to one (same direction of growth, same n
 - Kernel tests: tests/step_read.rs 25, tests/step_read_round.rs 12, unit test
   step_build::tests (a seam whose pieces do not close stays). Full suite
   (`cargo test --release --no-fail-fast`): 260 passed, 0 failed.
+
+## Stage 4: + ellipse edges, and conics written as splines (done 2026-12-21)
+
+Model: `Edge::Ellipse`, `Edge::EllipseArc`, `Edge::Hyperbola` existed. ADDED (append-only)
+`Edge::Parabola { from, to, apex, axis, refdir, focal }`, with arms in every match of the
+kernel: edge_ends, plan views (as its chord, like the hyperbola), placed, mirrored, exact
+vector area (measure.rs), mesh sampling, STEP writer (PARABOLA), round.rs / round_measure.rs
+(refused / not measured there, like the hyperbola). mesh.rs: a closed ellipse is sampled from
+its vertex's parameter (0 for the kernel's own ellipses: unchanged for them).
+New file src/step_conic.rs (conics from ELLIPSE / HYPERBOLA / PARABOLA and from quadratic
+splines); step_build.rs, step_check.rs extended; READ_STAGE = 4.
+
+- Part 21 text: 171 of 171 (unchanged).
+- Classes 1-3 and class 4 (ELLIPSE), with crane.step: 47 of 47 pass (measured as before).
+  | file | solids | ellipse edges | rel. volume diff | bbox diff mm | seams joined | conics from splines | kernel mesh ok | vertex gap mm |
+  |---|---|---|---|---|---|---|---|---|
+  | Imbus-12-v1.stp | 1 | 6 | -1.4e-15 | 1.6e-14 | 0 | | NO | 5.8e-14 |
+  | SH1106-1_3-r1.step | 1 | 26 | 1.2e-15 | 3.6e-14 | 0 | | NO | 5.8e-08 |
+  | Screen-1-3 v1.step | 1 | 48 | 9.6e-15 | 1.4e-14 | 0 | | NO | 1.1e-13 |
+  | blackpill-r1 v1.step | 1 | 28 | 2.5e-15 | 1.9e-14 | 0 | | yes | 7.6e-14 |
+  | blackpill-r1 v2.step | 1 | 26 | 2.7e-15 | 5.0e-14 | 0 | | NO | 5.8e-08 |
+  | blackpill-r1 v5.step | 1 | 26 | 2.9e-15 | 5.0e-14 | 0 | | NO | 5.8e-08 |
+  | crane.step | 2 | 0 | -8.6e-10 | 1.0e-07 | 10 | hyperbola 14 | NO | 2.9e-14 |
+  | holder-20-35.step | 1 | 24 | 1.0e-15 | 3.6e-14 | 0 | | NO | 5.8e-08 |
+  | rinne-20-spring-2.step | 1 | 32 | -4.1e-10 | 2.1e-14 | 0 | | yes | 2.3e-08 |
+  | rinne-20-spring-3.step | 4 | 32 | -4.1e-10 | 1.4e-14 | 0 | | NO | 2.3e-08 |
+  | rinne-20-spring.step | 1 | 16 | -4.1e-10 | 2.1e-14 | 0 | | yes | 2.3e-08 |
+  | sink-stopper-d36.step | 1 | 13 | -2.6e-16 | 1.0e-07 | 1 | | yes | 2.0e-13 |
+  | wedge-5-6mm.step | 1 | 4 | -5.7e-10 | 0 | 0 | | yes | 9.2e-08 |
+- Volumes apart by more than 1e-9 (VOLUMES lines): Namen, rinne-20 v3/v5 as in stage 3;
+  sink-stopper-d36: reader = kernel 3503.61423349, OpenCascade original = written 3503.61123247
+  (8.6e-7 apart, vertex gaps 2e-13). Third opinion, the kernel's mesh at chords 0.01 / 0.001 /
+  0.0001: 3502.4307 / 3503.4962 / 3503.6031, errors falling ten-fold with the chord towards
+  3503.6142 = the reader's value; so OpenCascade is the one that is off here.
+  wedge-5-6mm: reader = OpenCascade (both files), the KERNEL's `Body::volume` is 20 % low
+  (see below).
+- Conics from splines recognised in these files: 14 hyperbola arcs (crane.step), no ellipse,
+  no parabola. Census of ALL 171 files by the weights of their one-piece quadratic splines
+  (whether they are cuts of their faces is only checked when a file is read): 391 parabola arcs
+  (311 plain quadratic splines in 6 files, 80 rational with middle weight 1 in 6 files), 290
+  hyperbola arcs (18 files), 3 ellipse arcs (3 files); no quadratic spline of several pieces.
+- Later classes: 124 of 124 refused cleanly (TOROIDAL_SURFACE 41, B_SPLINE_CURVE_WITH_KNOTS 28
+  (+1 rational), B_SPLINE_SURFACE_WITH_KNOTS 24 (+22 rational), SPHERICAL_SURFACE 8).
+- Hand-written texts (tests/step_read_round.rs): bar with a slanted top (closed ELLIPSE with
+  its vertex off the major axis; and two half walls with rational spline arcs of two pieces
+  each), frustum cut along its axis (HYPERBOLA, and as a one-piece rational spline), frustum
+  cut along a generator (two PARABOLA arcs; as plain and as rational splines), two refusals.
+  Expected volumes from pi r^2 h and from Gauss-Legendre integration of the cut discs, equal
+  to 1e-9 or better. OpenCascade on them: valid; on the spline originals its volumes are off
+  (slanted bar with spline arcs: 62.8628 instead of 62.8319, 5e-4) because it makes its own
+  approximate curves on the faces; on the files we write back (ELLIPSE etc.) it gives
+  62.83185307179587 = 20 pi.
+
+What the kernel cannot yet do with what it reads (measured):
+- `Body::volume`: wrong for wedge-5-6mm (-20 %, four cylinder faces with an elliptic arc get
+  0, silently). Right for the other 46.
+- `Body::mesh`: open or wrong (more than 0.2 % in volume at chord 0.01) for 24 of the 47
+  files, 5 of them class 2. With the seam kept 3 of those mesh well (blackpill, step-up,
+  dislay-TFT-2-inch), the others fail either way. A general mesher for plane, cylinder and cone
+  faces with any loops is needed before the app can SHOW read parts.
+- Booleans on read bodies: not tried; round.rs refuses hyperbola and parabola edges.
+- Kernel tests: tests/step_read.rs 25, tests/step_read_round.rs 17, unit test in step_build.
+  Full suite (`cargo test --release --no-fail-fast`): 265 passed, 0 failed.
+- New tool examples/step_mesh_volume.rs: mesh volume of every part at a chord beside the
+  exact one, and with a third word `faces` the faces where `Body::volume` and the mesh differ.

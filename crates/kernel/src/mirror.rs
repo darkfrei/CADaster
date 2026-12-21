@@ -77,6 +77,14 @@ impl Body {
                     a: *a,
                     b: *bb,
                 },
+                Edge::Parabola { from, to, apex, axis, refdir, focal } => Edge::Parabola {
+                    from: *from,
+                    to: *to,
+                    apex: m.point(*apex),
+                    axis: neg(m.dir(*axis)),
+                    refdir: m.dir(*refdir),
+                    focal: *focal,
+                },
                 Edge::Ellipse { center, major, minor, vertex } => {
                     Edge::Ellipse { center: m.point(*center), major: m.dir(*major), minor: m.dir(*minor), vertex: *vertex }
                 }

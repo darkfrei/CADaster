@@ -144,6 +144,28 @@ impl Body {
                 ids.push(to.0);
                 ids
             }
+            Edge::Parabola { from, to, apex, axis, refdir, focal } => {
+                let (t0, t1) = self.parabola_params(id);
+                let w = cross3(*axis, *refdir);
+                let at = |t: f64| -> [f64; 3] { std::array::from_fn(|i| apex[i] + focal * t * t * refdir[i] + 2.0 * focal * t * w[i]) };
+                // the smallest radius of curvature is 2 focal, at the apex
+                let len: f64 = (0..64)
+                    .map(|k| {
+                        let (p, q) = (at(t0 + (t1 - t0) * k as f64 / 64.0), at(t0 + (t1 - t0) * (k + 1) as f64 / 64.0));
+                        dot3(sub3(q, p), sub3(q, p)).sqrt()
+                    })
+                    .sum();
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let step = 2.0 * (2.0 * (2.0 * focal) * chord).sqrt();
+                let n = ((len / step).ceil() as usize).max(cuts).clamp(2, 20_000);
+                let mut ids = vec![from.0];
+                for k in 1..n {
+                    ids.push(points.len() as u32);
+                    points.push(at(t0 + (t1 - t0) * k as f64 / n as f64));
+                }
+                ids.push(to.0);
+                ids
+            }
             Edge::Arc { from, to, center, axis, radius } => {
                 let sweep = self.arc_sweep(id);
                 let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
@@ -165,9 +187,14 @@ impl Body {
                 // error is not larger than that circle's
                 let a = dot3(*major, *major).sqrt();
                 let n = circle_segments(a, chord).max(cuts);
+                // the parameter of the vertex: 0 for the ellipses the kernel builds, anywhere
+                // for one read from a file
+                let d = sub3(self.pos(*vertex), *center);
+                let tv = (dot3(d, *minor) / dot3(*minor, *minor)).atan2(dot3(d, *major) / dot3(*major, *major));
+                let tv = if tv.abs() < 1e-9 { 0.0 } else { tv };
                 let mut ids = vec![vertex.0];
                 for k in 1..n {
-                    let (s, c) = (std::f64::consts::TAU * k as f64 / n as f64).sin_cos();
+                    let (s, c) = (tv + std::f64::consts::TAU * k as f64 / n as f64).sin_cos();
                     ids.push(points.len() as u32);
                     points.push(std::array::from_fn(|i| center[i] + major[i] * c + minor[i] * s));
                 }

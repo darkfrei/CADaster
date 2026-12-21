@@ -1,4 +1,4 @@
-# cadaster-kernel passport: reading STEP (stages 1 to 3 of 7)
+# cadaster-kernel passport: reading STEP (stages 1 to 4 of 7)
 
 Clean room: written from the Part 21 grammar (ISO 10303-21) and the entity definitions of
 ISO 10303-42/-43 and AP214 (names, attribute order). No code of other readers. No new
@@ -41,7 +41,7 @@ strings with `''`, `\\`, `\X\hh`, `\X2\..\X0\`, `\X4\..\X0\`, `\S\c` (bytes abov
 taken as Latin-1). Several DATA sections. Refused: duplicate `#n`, references to numbers
 not in the file, lists nested deeper than 64, anything not in the grammar. Never panics.
 
-## What is read (stages 1 to 3)
+## What is read (stages 1 to 4)
 
 - Solids: MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS (hollows as ORIENTED_CLOSED_SHELL; `.F.`
   turns the shell's faces, `.T.` keeps them: one exporter writes hollows with `.T.` and the
@@ -50,7 +50,9 @@ not in the file, lists nested deeper than 64, anything not in the grammar. Never
   (orientation), EDGE_LOOP, ORIENTED_EDGE, EDGE_CURVE, VERTEX_POINT.
 - Geometry: PLANE, LINE (with VECTOR), AXIS2_PLACEMENT_3D, DIRECTION (normalised),
   CARTESIAN_POINT (3D only); stage 2: CYLINDRICAL_SURFACE, CIRCLE; stage 3:
-  CONICAL_SURFACE, VERTEX_LOOP (only as the tip of a cone).
+  CONICAL_SURFACE, VERTEX_LOOP (only as the tip of a cone); stage 4: ELLIPSE, HYPERBOLA,
+  PARABOLA, and B_SPLINE_CURVE_WITH_KNOTS (plain or rational) of degree 2 made of whole
+  Bezier pieces when they are proved to be one of these conics (below).
 - Places: SHAPE_REPRESENTATION / ADVANCED_BREP_SHAPE_REPRESENTATION; relationships without a
   transformation join two representations into one frame; REPRESENTATION_RELATIONSHIP_WITH_
   TRANSFORMATION + ITEM_DEFINED_TRANSFORMATION map rep_1 into rep_2 by
@@ -104,6 +106,31 @@ tip vertex is joined away like any seam (the tip vertex goes with it), and a VER
 bound is dropped after checking that its vertex lies at the tip within the uncertainty (a
 vertex loop anywhere else is refused).
 
+Stage 4, conic edges. Kernel edge kinds: `Edge::Ellipse` (closed) and `Edge::EllipseArc`
+existed (blocks 8, 10); `Edge::Hyperbola` existed (block 3); `Edge::Parabola { from, to, apex,
+axis, refdir, focal }` was ADDED (append-only; point at t: apex + focal t^2 refdir + 2 focal t
+(axis x refdir), t growing from `from` to `to`). An ELLIPSE (semi-axes along its x and y,
+either may be the larger) becomes the principal form the kernel wants (|major| >= |minor|,
+square, same direction of travel); a closed ellipse keeps the file's vertex wherever it is on
+the ellipse (the kernel's own ellipses have it at the end of the major axis; the mesh now
+starts at the vertex's parameter, which is 0 for those, so they mesh as before). Direction:
+the conic's parameter is turned (minor or the plane normal negated) when the EDGE_CURVE does
+not follow its curve.
+
+Conics written as splines (coordinator's decision (a)): a rational quadratic Bezier piece
+(P0, 1), (P1, w), (P2, 1) is always an arc of one conic: ellipse for w < 1, parabola for
+w = 1 (taken when |w - 1| <= 1e-12), hyperbola for w > 1. With M the middle of P0 P2, the
+piece's point at t = 1/2 is S = (M + w P1)/(1 + w), the centre C = M + (M - P1) w^2/(1 - w^2);
+S - C and (P2 - P0)/2 (divided by the sine or sinh of the half sweep) are conjugate
+semi-diameters, turned into principal axes; a parabola follows from B(t) = P0 + 2t(P1 - P0) +
+t^2 (P0 - 2P1 + P2) by completing the square. End weights are normalised (w = w1 /
+sqrt(w0 w2)). A spline of several pieces (inner knots of multiplicity 2) must be ONE conic:
+17 points of every piece lie on the first piece's conic within the uncertainty, every piece
+the same kind, its parameter running on. The proof that the conic is the cut of its faces is
+the same check every conic edge gets (below). A quadratic spline that is not one conic is
+refused naming it ("spline edges come in stage 5"); a spline of any other shape is a stage-5
+entity as before.
+
 Whole-turn faces (decision of stage 2): the kernel's own model holds a whole cylinder wall
 as ONE face bounded by loops that wind around the axis, without a seam edge (model.rs:
 "a cylinder face has two bounds: outer is the loop of its upper circle"). A STEP face that
@@ -142,11 +169,18 @@ so far (within 4e-8 of OpenCascade, the same as the reader's own measure).
   outer loop not counter-clockwise about its normal or an inner loop not clockwise; a
   cylinder face whose loops run against its side (its area in (angle, height) by Green's
   theorem has the wrong sign); an outer shell with a volume <= 0 or a hollow with a volume
-  >= 0. The volume is exact: flux of the position through every face / 3; a plane gives
+  >= 0. Stage 4: every conic edge (ellipse, hyperbola, parabola) is sampled at 12 or 13
+  points along it and each must lie on the surface of every face it bounds within the
+  uncertainty (a conic and a plane section of a plane, cylinder or cone that share five points
+  are one curve); hyperbolas and parabolas cannot lie on a cylinder and are refused there.
+  The volume is exact: flux of the position through every face / 3; a plane gives
   (origin . normal) x area, a cylinder the closed integral of -h r (r + A cos t + B sin t) dt
   along its loops (A, B the origin's coordinates square to the axis; straight edges along the
   axis add nothing), a cone apex . (vector area), the vector area being half the closed
-  integral of p x dp along its loops.
+  integral of p x dp along its loops. Stage 4 rewrote the cylinder term for edges that are
+  not square to the axis: flux = origin . (vector area) + r^2 * (closed integral of -h dt),
+  where on an edge lying in a plane n.(p - c) = 0 the height is h(t) = -(n.(o - c) + r (n.x
+  cos t + n.y sin t)) / n.z, integrated in closed form (circles are the case n = axis).
 - A straight edge from a vertex to itself.
 
 ## Ids
@@ -181,9 +215,29 @@ Stage 3 (2026-12-21): classes 1 to 3, 34 of 35 pass; crane.step is refused: its 
 include 14 rational quadratic B-splines (hyperbola arcs, weight 1.083: a plane parallel to
 a cone's axis), which Fusion writes as splines; they come with the spline / conic stage.
 
+Stage 4 (2026-12-21): classes 1-3 and 4 (ELLIPSE), with crane.step: 47 of 47 pass.
+
+## What the rest of the kernel does with bodies read from files (measured in stage 4)
+
+- STEP writer: every edge kind read is written as itself (ELLIPSE, HYPERBOLA, new: PARABOLA).
+- `Body::check`, `placed`, `mirrored`: know every kind (Parabola added to them).
+- `Body::volume` (measure.rs): right for 46 of the 47 corpus files; WRONG for wedge-5-6mm
+  (-20 %): four cylinder faces bounded by an elliptic arc, an arc and two lines get 0
+  (`cyl_general` gives None for them, most likely its 1e-7 relative test that the ellipse's
+  projection is the cylinder's circle; not looked into further), and `map_or(0.0)` hides it.
+  A silent misreading. The reader's own volume (`StepPart::volume`) is right there.
+- `Body::mesh`: for 24 of the 47 files the mesh is open or its volume is off by more than
+  0.2 % (chord 0.01): mesh.rs knows only the special cylinder and cone forms the kernel builds
+  itself. 5 of them are class 2 (only planes and cylinders). Joining seams (stage 2) made 3 of
+  them worse (blackpill, step-up, dislay-TFT-2-inch mesh closed with the seam kept), the others
+  fail either way. Parabola edges are sampled, but the faces they bound do not mesh.
+- Booleans (`combine`): not tried on read bodies. round.rs refuses hyperbola and parabola
+  edges (Unsupported); for the other kinds the positions it knows are listed in
+  PASSPORT-boolean.md; a read body is not one of the forms it was built for.
+
 ## Not covered yet
 
-Hyperbola arcs written as rational B-splines (see crane.step), ellipses (4), spline curves, SURFACE_CURVE / PCURVE (5), sphere,
+Spline curves, SURFACE_CURVE / PCURVE (5), sphere,
 torus (6), spline surfaces (7). The swapped-relationship and MAPPED_ITEM branches are tested
 only by hand-made texts (no corpus file of classes 1-2 uses them). Colours per use in an
 assembly are not read.

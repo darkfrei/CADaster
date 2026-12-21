@@ -89,11 +89,36 @@ fn main() {
                         })
                         .sum();
                     let kernel_volume: f64 = m.solids.iter().map(|s| s.body.volume()).sum();
+                    // the kernel's mesh of every part: closed? its volume against the exact one
+                    let mut mesh_closed = true;
+                    let mut mesh_worst: f64 = 0.0;
+                    for p in &t.parts {
+                        let mesh = p.body.mesh(0.01);
+                        let mut und: std::collections::HashMap<(u32, u32), i32> = std::collections::HashMap::new();
+                        let mut vol = 0.0;
+                        for tri in &mesh.triangles {
+                            for k in 0..3 {
+                                let (a, b) = (tri[k], tri[(k + 1) % 3]);
+                                *und.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+                            }
+                            let (a, b, c) = (mesh.points[tri[0] as usize], mesh.points[tri[1] as usize], mesh.points[tri[2] as usize]);
+                            vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0;
+                        }
+                        if mesh.triangles.is_empty() || und.values().any(|&v| v != 0) {
+                            mesh_closed = false;
+                        }
+                        mesh_worst = mesh_worst.max(((vol - p.volume) / p.volume).abs());
+                    }
+                    let conics: Vec<String> = ["ellipse", "hyperbola", "parabola"]
+                        .iter()
+                        .map(|k| format!("{}:{}", k, t.parts.iter().map(|p| p.spline_conics.iter().filter(|c| c.1 == *k).count()).sum::<usize>()))
+                        .collect();
+                    let ellipse_edges: usize = t.parts.iter().map(|p| p.body.edges.iter().filter(|e| matches!(e, cadaster_kernel::Edge::Ellipse { .. } | cadaster_kernel::Edge::EllipseArc { .. })).count()).sum();
                     let unused: Vec<String> = t.unused.iter().map(|(k, n)| format!("{} x{}", k, n)).collect();
                     (
                         same,
                         format!(
-                            ",\"parts\":{},\"nodes\":{},\"own_volume\":{:e},\"part_colours\":{},\"face_colours\":{},\"seams_joined\":{},\"seams_kept\":{},\"kernel_volume\":{:e},\"unused\":\"{}\"",
+                            ",\"parts\":{},\"nodes\":{},\"own_volume\":{:e},\"part_colours\":{},\"face_colours\":{},\"seams_joined\":{},\"seams_kept\":{},\"kernel_volume\":{:e},\"mesh_closed\":{},\"mesh_vol_rel\":{:e},\"spline_conics\":\"{}\",\"ellipse_edges\":{},\"unused\":\"{}\"",
                             t.parts.len(),
                             t.nodes.len(),
                             vol,
@@ -102,6 +127,10 @@ fn main() {
                             seams,
                             kept,
                             kernel_volume,
+                            mesh_closed,
+                            mesh_worst,
+                            conics.join(" "),
+                            ellipse_edges,
                             esc(&unused.join(", "))
                         ),
                     )

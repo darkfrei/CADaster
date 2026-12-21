@@ -34,7 +34,7 @@ impl Body {
         let mut best = f64::MAX;
         for &(e, _) in l {
             let d = match &self.edges[e.0 as usize] {
-                Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => seg_point_dist(self.xy(*from), self.xy(*to), q),
+                Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } => seg_point_dist(self.xy(*from), self.xy(*to), q),
                 Edge::Helix { from, .. } => dist(self.xy(*from), q),
                 Edge::Ellipse { center, major, minor, .. } => crate::drill::plan_ellipse_dist(*center, *major, *minor, q),
                 Edge::Circle { center, radius, .. } => (dist([center[0], center[1]], q) - radius).abs(),

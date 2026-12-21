@@ -173,6 +173,12 @@ impl Body {
                 let _ = id;
                 w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], curve))
             }
+            Edge::Parabola { from, to, apex, axis, refdir, focal } => {
+                let c = w.point(*apex);
+                let pl = w.placement(c, *axis, *refdir);
+                let curve = w.add(&format!("PARABOLA('',#{},{})", pl, real(*focal)));
+                w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], curve))
+            }
             Edge::Arc { from, to, center, axis, radius } => {
                 // the circle runs counter-clockwise about its axis, from the start vertex
                 let c = w.point(*center);

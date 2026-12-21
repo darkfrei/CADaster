@@ -45,6 +45,7 @@ mod step;
 mod step_build;
 mod step_check;
 mod step_colour;
+mod step_conic;
 mod step_many;
 mod step_place;
 mod step_read;

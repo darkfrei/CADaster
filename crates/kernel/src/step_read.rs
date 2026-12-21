@@ -12,8 +12,9 @@ use crate::step_place::{Graph, Xf};
 use std::fmt;
 
 /// how far the reader goes (see PASSPORT-step-read.md): 1 planes and lines, 2 cylinders
-/// and circles, 3 cones (and cone tips as vertex loops).
-pub(crate) const READ_STAGE: u32 = 3;
+/// and circles, 3 cones (and cone tips as vertex loops), 4 ellipses, hyperbolas, parabolas
+/// (also quadratic B-splines that are proved to be one of them).
+pub(crate) const READ_STAGE: u32 = 4;
 
 /// why a STEP file was refused. `entity` is the #number of the entity that caused it (if one
 /// did), `kind` its entity name (or a word for a problem of the whole file), `text` a
@@ -185,6 +186,8 @@ const SHAPE: &[(&str, u32)] = &[
     ("CONICAL_SURFACE", 3),
     ("VERTEX_LOOP", 3),
     ("ELLIPSE", 4),
+    ("HYPERBOLA", 4),
+    ("PARABOLA", 4),
     ("B_SPLINE_CURVE_WITH_KNOTS", 5),
     ("B_SPLINE_CURVE", 5),
     ("RATIONAL_B_SPLINE_CURVE", 5),
@@ -245,6 +248,11 @@ pub(crate) fn reachable(p: &P21, roots: &[u64]) -> HashSet<u64> {
 // what of an entity the reader cannot take: the telling part names joined by '+' and the
 // stage they come in (None: unknown); None when the reader takes all of it
 fn unsupported_kind(e: &Ent) -> Option<(String, Option<u32>)> {
+    // from stage 4 a spline of whole quadratic Bezier pieces may be a conic: it is read (and
+    // refused there if it is not one)
+    if READ_STAGE >= 4 && crate::step_conic::conic_shaped(e) {
+        return None;
+    }
     let mut bad: Vec<(&str, Option<u32>)> = Vec::new();
     for (name, _) in &e.parts {
         if IGNORED.contains(&name.as_str()) {
@@ -491,6 +499,9 @@ pub struct StepPart {
     pub face_colours: Vec<(FaceId, [f64; 3])>,
     pub volume: f64,
     pub angle_unit: Option<f64>,
+    /// EDGE_CURVEs whose curve is a quadratic B-spline that was read as the conic it is, with
+    /// the conic's kind ("ellipse", "hyperbola", "parabola")
+    pub spline_conics: Vec<(u64, String)>,
 }
 
 /// one node of the placement tree: a use of a product's shape. `name` is the product's name,
@@ -609,7 +620,7 @@ fn load(p: &P21) -> Result<Loaded, StepRefusal> {
         let unc = gs.iter().map(|g| graph.units[g].uncertainty).fold(f64::INFINITY, f64::min);
         let unc = if unc.is_finite() { unc } else { 1e-7 };
         uncertainty = uncertainty.min(unc);
-        let built = build_solid(&rd, sid, u.mm, u.rad)?;
+        let built = build_solid(&rd, sid, u.mm, u.rad, unc)?;
         if built.gap > unc {
             return rd.bad(sid, &format!("has a vertex {:.3e} mm away from the curve of its edge (the file allows {:.1e})", built.gap, unc));
         }
@@ -635,6 +646,7 @@ fn load(p: &P21) -> Result<Loaded, StepRefusal> {
             face_colours,
             volume,
             angle_unit: u.rad,
+            spline_conics: built.spline_conics.iter().map(|(e, k)| (*e, k.to_string())).collect(),
         });
     }
     if !uncertainty.is_finite() {

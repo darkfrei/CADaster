@@ -87,7 +87,7 @@ impl Body {
                 let (ch, aa, bb) = (h_of(*center), dot3(*major, a), dot3(*minor, a));
                 Some(s * (ch * (t1 - t0) + aa * (t1.sin() - t0.sin()) - bb * (t1.cos() - t0.cos())))
             }
-            Edge::Hyperbola { .. } | Edge::Helix { .. } => None,
+            Edge::Hyperbola { .. } | Edge::Parabola { .. } | Edge::Helix { .. } => None,
         }
     }
 

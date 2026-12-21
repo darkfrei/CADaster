@@ -197,3 +197,4 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   tab gives those rows to the add-on file once (`migrate`).
 - CHANGELOG.md and CHANGELOG.ru.md (repository root): every new version gets a section at the top of BOTH files (same bullets; groups Added / Changed / Fixed / Removed / Docs; a change that breaks old commands, macros or projects is marked **BREAKING:**). Write what the user gets, with the exact command or setting name.
 - The manual is GUIDE.txt (it was named READ-ME up to 0.0.43); GUIDE.ru.txt is its Russian copy (stale).
+- REFERENCES ARE NEVER PUBLISHED (owner's rule, 2026-12-21): screenshots, manuals or files of other programs that the owner gives as a model stay in /home/claude/work/refs/ and never enter the repository, the delivery folder or any document: not as files, not embedded, not linked. A document may describe what a reference shows in our own words.

@@ -69,7 +69,7 @@ impl Body {
             for i in 0..n {
                 let (a, b) = (c[i], c[(i + 1) % n]);
                 let g = match &self.edges[e.0 as usize] {
-                    Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } => seg_seg_dist(a, b, self.xy(*from), self.xy(*to)),
+                    Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } => seg_seg_dist(a, b, self.xy(*from), self.xy(*to)),
                     Edge::Helix { from, .. } => seg_point_dist(a, b, self.xy(*from)),
                     // never reached: faces with an elliptic loop are refused before
                     Edge::Ellipse { vertex, .. } => seg_point_dist(a, b, self.xy(*vertex)),

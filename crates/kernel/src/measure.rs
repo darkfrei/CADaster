@@ -154,6 +154,16 @@ impl Body {
                 std::array::from_fn(|i| c[i] + sweep * mm[i])
             }
             Edge::Helix { from, angle, rise, .. } => crate::screw::helix_cross(self.pos(*from), *angle, *rise, p0),
+            // p = A + f t^2 X + 2 f t Y: (p - p0) x dp = (A - p0) x dp - 2 f^2 t^2 (X x Y) dt
+            Edge::Parabola { apex, axis, refdir, focal, .. } => {
+                let (t0, t1) = self.parabola_params(e);
+                let w = cross3(*axis, *refdir);
+                let f = *focal;
+                let dp: Vec3 = std::array::from_fn(|i| f * (t1 * t1 - t0 * t0) * refdir[i] + 2.0 * f * (t1 - t0) * w[i]);
+                let cx = cross3(sub3(*apex, p0), dp);
+                let k = -2.0 * f * f * (t1 * t1 * t1 - t0 * t0 * t0) / 3.0;
+                std::array::from_fn(|i| cx[i] + k * axis[i])
+            }
             Edge::Hyperbola { center, axis, refdir, a, b, .. } => {
                 let (t0, t1) = self.hyperbola_params(e);
                 let w = cross3(*axis, *refdir);
@@ -164,6 +174,14 @@ impl Body {
             }
         };
         [sign * v[0], sign * v[1], sign * v[2]]
+    }
+
+    /// parameters of the two end vertices of a parabola edge
+    pub(crate) fn parabola_params(&self, e: EdgeId) -> (f64, f64) {
+        let Edge::Parabola { from, to, apex, axis, refdir, focal } = &self.edges[e.0 as usize] else { return (0.0, 0.0) };
+        let w = cross3(*axis, *refdir);
+        let t = |q: VertexId| dot3(sub3(self.pos(q), *apex), w) / (2.0 * focal);
+        (t(*from), t(*to))
     }
 
     /// parameters of the two end vertices of a hyperbola edge

@@ -8,6 +8,13 @@ enum Curve {
     Line,
     // centre, axis, radius (the edge follows the circle when `same` is true)
     Circle([f64; 3], [f64; 3], f64),
+    // centre, axis (plane normal), x direction (unit, square to the axis), semi-axes
+    Ellipse([f64; 3], [f64; 3], [f64; 3], f64, f64),
+    Hyperbola([f64; 3], [f64; 3], [f64; 3], f64, f64),
+    // apex, axis, x direction, focal distance
+    Parabola([f64; 3], [f64; 3], [f64; 3], f64),
+    // a B-spline of degree 2: control points, weights (None: not rational), multiplicities
+    Spline(Vec<[f64; 3]>, Option<Vec<f64>>, Vec<usize>),
 }
 
 #[derive(Clone)]
@@ -66,6 +73,12 @@ fn text(s: &Spec) -> String {
         out.push_str(&format!("#{}={};\n", n, e));
         n
     };
+    let frame_x = |o: [f64; 3], z: [f64; 3], x: [f64; 3], out: &mut String, add: &mut dyn FnMut(String, &mut String) -> u64| -> u64 {
+        let a = add(format!("CARTESIAN_POINT('',({:?},{:?},{:?}))", o[0], o[1], o[2]), out);
+        let b = add(format!("DIRECTION('',({:?},{:?},{:?}))", z[0], z[1], z[2]), out);
+        let c = add(format!("DIRECTION('',({:?},{:?},{:?}))", x[0], x[1], x[2]), out);
+        add(format!("AXIS2_PLACEMENT_3D('',#{},#{},#{})", a, b, c), out)
+    };
     let frame = |o: [f64; 3], z: [f64; 3], out: &mut String, add: &mut dyn FnMut(String, &mut String) -> u64| -> u64 {
         let x = ref_dir(z);
         let a = add(format!("CARTESIAN_POINT('',({:?},{:?},{:?}))", o[0], o[1], o[2]), out);
@@ -96,6 +109,42 @@ fn text(s: &Spec) -> String {
             Curve::Circle(c, z, r) => {
                 let f = frame(*c, *z, &mut out, &mut add);
                 add(format!("CIRCLE('',#{},{:?})", f, r), &mut out)
+            }
+            Curve::Ellipse(c, z, x, a, b) => {
+                let f = frame_x(*c, *z, *x, &mut out, &mut add);
+                add(format!("ELLIPSE('',#{},{:?},{:?})", f, a, b), &mut out)
+            }
+            Curve::Hyperbola(c, z, x, a, b) => {
+                let f = frame_x(*c, *z, *x, &mut out, &mut add);
+                add(format!("HYPERBOLA('',#{},{:?},{:?})", f, a, b), &mut out)
+            }
+            Curve::Parabola(c, z, x, fd) => {
+                let f = frame_x(*c, *z, *x, &mut out, &mut add);
+                add(format!("PARABOLA('',#{},{:?})", f, fd), &mut out)
+            }
+            Curve::Spline(pts, w, mult) => {
+                let ids: Vec<String> = pts.iter().map(|p| format!("#{}", add(format!("CARTESIAN_POINT('',({:?},{:?},{:?}))", p[0], p[1], p[2]), &mut out))).collect();
+                let ms: Vec<String> = mult.iter().map(|m| m.to_string()).collect();
+                let ks: Vec<String> = (0..mult.len()).map(|k| format!("{:?}", k as f64)).collect();
+                match w {
+                    None => add(
+                        format!("B_SPLINE_CURVE_WITH_KNOTS('',2,({}),.UNSPECIFIED.,.F.,.F.,({}),({}),.UNSPECIFIED.)", ids.join(","), ms.join(","), ks.join(",")),
+                        &mut out,
+                    ),
+                    Some(w) => {
+                        let ws: Vec<String> = w.iter().map(|x| format!("{:?}", x)).collect();
+                        add(
+                            format!(
+                                "( BOUNDED_CURVE() B_SPLINE_CURVE(2,({}),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS(({}),({}),.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(({})) REPRESENTATION_ITEM('') )",
+                                ids.join(","),
+                                ms.join(","),
+                                ks.join(","),
+                                ws.join(",")
+                            ),
+                            &mut out,
+                        )
+                    }
+                }
             }
         };
         edges.push(add(format!("EDGE_CURVE('',#{},#{},#{},{})", verts[*a], verts[*b], curve, if *same { ".T." } else { ".F." }), &mut out));
@@ -373,6 +422,13 @@ fn dump_the_texts_for_a_judge() {
         ("cone_seam_tip", cone_with_tip(2.0, 3.0, false)),
         ("cone_vertex_loop_tip", cone_with_tip(2.0, 3.0, true)),
         ("block_with_countersink", block_with_round_hole(1.5, 3.0, 2.0)),
+        ("slanted_bar", slanted_bar(2.0, 5.0, 0.4, false)),
+        ("slanted_bar_spline_halves", slanted_bar(2.0, 5.0, 0.4, true)),
+        ("frustum_cut_hyperbola", frustum_cut_hyperbola(false)),
+        ("frustum_cut_hyperbola_spline", frustum_cut_hyperbola(true)),
+        ("frustum_cut_parabola", frustum_cut_parabola(0)),
+        ("frustum_cut_parabola_spline", frustum_cut_parabola(1)),
+        ("frustum_cut_parabola_rational", frustum_cut_parabola(2)),
     ] {
         std::fs::write(dir.join(format!("{}.step", name)), text(&s)).unwrap();
     }
@@ -480,5 +536,289 @@ fn a_cone_turned_the_wrong_way_or_with_a_bad_tip_is_refused() {
     // a half angle of 90 degrees
     let mut s = frustum(3.0, 1.0, 4.0, Angle::Radian);
     s.faces[2].0 = Surf::Cone([0.0; 3], MZ, 3.0, PI / 2.0);
+    assert!(read_step(text(&s).as_bytes()).is_err());
+}
+
+// --- stage 4: conic edges --------------------------------------------------------------
+
+fn v3(a: [f64; 3], b: [f64; 3], k: f64) -> [f64; 3] {
+    [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]]
+}
+fn unit3(a: [f64; 3]) -> [f64; 3] {
+    let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+    [a[0] / l, a[1] / l, a[2] / l]
+}
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+// the rational quadratic pieces of an arc of an ellipse C + u cos t + v sin t (u, v square,
+// any lengths) from t0 over `sweep`, cut into `n` pieces: control points, weights, knots
+fn ellipse_spline(c: [f64; 3], u: [f64; 3], v: [f64; 3], t0: f64, sweep: f64, n: usize) -> Curve {
+    let at = |t: f64| v3(v3(c, u, t.cos()), v, t.sin());
+    let d = sweep / n as f64;
+    let mut pts = vec![at(t0)];
+    let mut w = vec![1.0];
+    for k in 0..n {
+        let tm = t0 + d * (k as f64 + 0.5);
+        let k1 = 1.0 / (d / 2.0).cos();
+        pts.push(v3(v3(c, u, tm.cos() * k1), v, tm.sin() * k1));
+        w.push((d / 2.0).cos());
+        pts.push(at(t0 + d * (k + 1) as f64));
+        w.push(1.0);
+    }
+    let mut mult = vec![3];
+    mult.extend(std::iter::repeat(2).take(n - 1));
+    mult.push(3);
+    Curve::Spline(pts, Some(w), mult)
+}
+
+// a round bar of radius r on the z axis from z = 0 to a top plane through (0, 0, h) tilted by
+// beta about y; the top edge an ellipse. `halves`: the wall in two halves (vertices at y = +-r),
+// the two top arcs written as rational splines of two pieces each; else one wall with a seam at
+// y = r and the top a closed ELLIPSE whose vertex is not at the end of its major axis
+fn slanted_bar(r: f64, h: f64, beta: f64, halves: bool) -> Spec {
+    let tb = beta.tan();
+    let n = unit3([-tb, 0.0, 1.0]);
+    let c = [0.0, 0.0, h];
+    let major = [r, 0.0, r * tb];
+    let minor = [0.0, r, 0.0];
+    let mut s = Spec::default();
+    if !halves {
+        let vb = s.v([0.0, r, 0.0]);
+        let vt = s.v([0.0, r, h]);
+        let bot = s.e(vb, vb, Curve::Circle([0.0; 3], Z, r), true);
+        let top = s.e(vt, vt, Curve::Ellipse(c, n, unit3(major), r / beta.cos(), r), true);
+        let seam = s.e(vb, vt, Curve::Line, true);
+        s.faces.push((Surf::Plane([0.0; 3], Z), false, vec![vec![(bot, false)]]));
+        s.faces.push((Surf::Plane(c, n), true, vec![vec![(top, true)]]));
+        s.faces.push((Surf::Cyl([0.0; 3], Z, r), true, vec![vec![(bot, true), (seam, true), (top, false), (seam, false)]]));
+    } else {
+        let b0 = s.v([0.0, r, 0.0]);
+        let b1 = s.v([0.0, -r, 0.0]);
+        let t0 = s.v([0.0, r, h]);
+        let t1 = s.v([0.0, -r, h]);
+        let cb = Curve::Circle([0.0; 3], Z, r);
+        let a1 = s.e(b0, b1, cb.clone(), true);
+        let a2 = s.e(b1, b0, cb, true);
+        // top arcs: t = pi/2 .. 3 pi/2 (y from r to -r through x < 0) and back
+        let e1 = s.e(t0, t1, ellipse_spline(c, major, minor, std::f64::consts::FRAC_PI_2, PI, 2), true);
+        let e2 = s.e(t1, t0, ellipse_spline(c, major, minor, 1.5 * PI, PI, 2), true);
+        let l0 = s.e(b0, t0, Curve::Line, true);
+        let l1 = s.e(b1, t1, Curve::Line, true);
+        s.faces.push((Surf::Plane([0.0; 3], MZ), true, vec![vec![(a2, false), (a1, false)]]));
+        s.faces.push((Surf::Plane(c, n), true, vec![vec![(e1, true), (e2, true)]]));
+        s.faces.push((Surf::Cyl([0.0; 3], Z, r), true, vec![vec![(a1, true), (l1, true), (e1, false), (l0, false)]]));
+        s.faces.push((Surf::Cyl([0.0; 3], Z, r), true, vec![vec![(a2, true), (l0, true), (e2, false), (l1, false)]]));
+    }
+    s
+}
+
+#[test]
+fn a_bar_with_a_slanted_top_reads_its_ellipse() {
+    for halves in [false, true] {
+        let (r, h) = (2.0, 5.0);
+        let t = read_step_tree(text(&slanted_bar(r, h, 0.4, halves)).as_bytes()).unwrap();
+        let p = &t.parts[0];
+        assert!(p.body.check().is_ok());
+        let want = PI * r * r * h;
+        assert!(near(p.volume, want), "halves {}: {} {}", halves, p.volume, want);
+        assert!(near(p.body.volume(), want), "halves {}: kernel {}", halves, p.body.volume());
+        let ellipses = p.body.edges.iter().filter(|e| matches!(e, Edge::Ellipse { .. } | Edge::EllipseArc { .. })).count();
+        assert_eq!(ellipses, if halves { 2 } else { 1 });
+        assert_eq!(p.spline_conics.len(), if halves { 2 } else { 0 });
+        assert!(p.spline_conics.iter().all(|c| c.1 == "ellipse"));
+        // the kernel's mesh of the closed ellipse starts at its vertex (not at the major end)
+        if !halves {
+            let m = p.body.mesh(0.001);
+            let mut vol = 0.0;
+            for tri in &m.triangles {
+                let (a, b, c) = (m.points[tri[0] as usize], m.points[tri[1] as usize], m.points[tri[2] as usize]);
+                vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0;
+            }
+            assert!((vol - want).abs() < 1e-3 * want, "mesh {} {}", vol, want);
+        }
+        let again = read_step_tree(write_step(&[p.body.clone()], "bar", 1e-6).as_bytes()).unwrap();
+        assert!(near(again.parts[0].volume, want));
+    }
+}
+
+// the volume of a frustum (radius r0 at z = 0, slope k: radius r0 - k z, height h) cut by the
+// plane x = d0 - e z (keeping x below it), by Gauss-Legendre quadrature of the cut discs
+fn cut_frustum_volume(r0: f64, k: f64, h: f64, d0: f64, e: f64) -> f64 {
+    let area = |z: f64| -> f64 {
+        let rho = r0 - k * z;
+        let d = d0 - e * z;
+        let disc = PI * rho * rho;
+        if d >= rho {
+            disc
+        } else if d <= -rho {
+            0.0
+        } else {
+            disc - (rho * rho * (d / rho).acos() - d * (rho * rho - d * d).sqrt())
+        }
+    };
+    // composite 5-point Gauss-Legendre on 400 panels
+    let (x, w) = ([0.0, 0.5384693101056831, -0.5384693101056831, 0.906179845938664, -0.906179845938664], [0.5688888888888889, 0.47862867049936647, 0.47862867049936647, 0.23692688505618908, 0.23692688505618908]);
+    let n = 400;
+    let mut s = 0.0;
+    for i in 0..n {
+        let (a, b) = (h * i as f64 / n as f64, h * (i + 1) as f64 / n as f64);
+        for j in 0..5 {
+            s += w[j] * (b - a) / 2.0 * area((a + b) / 2.0 + (b - a) / 2.0 * x[j]);
+        }
+    }
+    s
+}
+
+const R0: f64 = 3.0;
+const TN: f64 = 0.5;
+const HH: f64 = 2.0;
+
+// the frustum (radius 3 at z = 0, 2 at z = 2) cut by the plane x = 2.5 (parallel to the axis):
+// the cut face is bounded by the bottom chord and one HYPERBOLA arc (as an entity, or as a
+// rational quadratic spline of one piece, as one exporter of the owner writes them)
+fn frustum_cut_hyperbola(spline: bool) -> Spec {
+    let d = 2.5;
+    let y0 = (R0 * R0 - d * d).sqrt();
+    let za = R0 / TN;
+    let (a, b) = (d / TN, d);
+    let mut s = Spec::default();
+    let va = s.v([d, -y0, 0.0]);
+    let vb = s.v([d, y0, 0.0]);
+    let vt = s.v([R0 - TN * HH, 0.0, HH]);
+    let chord = s.e(va, vb, Curve::Line, true);
+    let arc = s.e(vb, va, Curve::Circle([0.0; 3], Z, R0), true);
+    let top = s.e(vt, vt, Curve::Circle([0.0, 0.0, HH], Z, R0 - TN * HH), true);
+    let hc = [d, 0.0, za];
+    let curve = if spline {
+        // the hyperbola point at t: (d, b sinh t, za - a cosh t); one rational piece from -T to T
+        let tt = (y0 / b).asinh();
+        let p0 = [d, -y0, 0.0];
+        let p2 = [d, y0, 0.0];
+        // the tangents at the ends meet on the axis of symmetry at z = za - a / cosh T
+        let p1 = [d, 0.0, za - a / tt.cosh()];
+        Curve::Spline(vec![p0, p1, p2], Some(vec![1.0, tt.cosh(), 1.0]), vec![3, 3])
+    } else {
+        Curve::Hyperbola(hc, [1.0, 0.0, 0.0], MZ, a, b)
+    };
+    let hyp = s.e(va, vb, curve, true);
+    s.faces.push((Surf::Plane([0.0; 3], MZ), true, vec![vec![(chord, false), (arc, false)]]));
+    s.faces.push((Surf::Plane([d, 0.0, 0.0], [1.0, 0.0, 0.0]), true, vec![vec![(chord, true), (hyp, false)]]));
+    s.faces.push((Surf::Plane([0.0, 0.0, HH], Z), true, vec![vec![(top, true)]]));
+    s.faces.push((Surf::Cone([0.0; 3], MZ, R0, TN.atan()), true, vec![vec![(arc, true), (hyp, true)], vec![(top, false)]]));
+    s
+}
+
+#[test]
+fn a_frustum_cut_along_its_axis_has_a_hyperbola_edge() {
+    let want = cut_frustum_volume(R0, TN, HH, 2.5, 0.0);
+    for spline in [false, true] {
+        let t = read_step_tree(text(&frustum_cut_hyperbola(spline)).as_bytes()).unwrap();
+        let p = &t.parts[0];
+        assert!(p.body.check().is_ok());
+        assert!((p.volume - want).abs() < 1e-9 * want, "spline {}: {} {}", spline, p.volume, want);
+        assert!(p.body.edges.iter().any(|e| matches!(e, Edge::Hyperbola { .. })));
+        assert_eq!(p.spline_conics, if spline { vec![(p.edges[p.body.edges.iter().position(|e| matches!(e, Edge::Hyperbola { .. })).unwrap()], "hyperbola".to_string())] } else { vec![] });
+        let again = read_step_tree(write_step(&[p.body.clone()], "cut", 1e-6).as_bytes()).unwrap();
+        assert!((again.parts[0].volume - want).abs() < 1e-9 * want);
+    }
+}
+
+// the frustum cut by the plane x + z/2 = 2 (parallel to a generator): the cut face is bounded
+// by the bottom chord, two PARABOLA arcs and the top chord. `how`: 0 PARABOLA entities, 1
+// polynomial quadratic splines, 2 rational ones with all weights 2 (the same curve)
+fn frustum_cut_parabola(how: u32) -> Spec {
+    let c = 2.0;
+    let rt = R0 - TN * HH;
+    let xt = c - TN * HH;
+    let (yb, yt) = ((R0 * R0 - c * c).sqrt(), (rt * rt - xt * xt).sqrt());
+    let n = unit3([1.0, 0.0, TN]);
+    let e2 = unit3([-TN, 0.0, 1.0]);
+    let q = (1.0f64 + TN * TN).sqrt();
+    // in the plane: y^2 = (R0 - c)^2 + 2 (R0 - c) x, apex at y = 0, x = -(R0 - c) / 2
+    let s0 = (c + (R0 - c) / 2.0) * q / TN;
+    let apex = v3([c, 0.0, 0.0], e2, s0);
+    let refdir = [-e2[0], -e2[1], -e2[2]];
+    let focal = TN / (2.0 * q) * (R0 - c);
+    let mut s = Spec::default();
+    let a = s.v([c, -yb, 0.0]);
+    let b = s.v([c, yb, 0.0]);
+    let at = s.v([xt, -yt, HH]);
+    let bt = s.v([xt, yt, HH]);
+    let chord_b = s.e(a, b, Curve::Line, true);
+    let arc_b = s.e(b, a, Curve::Circle([0.0; 3], Z, R0), true);
+    let chord_t = s.e(at, bt, Curve::Line, true);
+    let arc_t = s.e(bt, at, Curve::Circle([0.0, 0.0, HH], Z, rt), true);
+    // the parabola's point at parameter u: apex + f u^2 refdir + 2 f u (axis x refdir), y = 2 f u
+    let point = |y: f64| -> [f64; 3] {
+        let u = y / (2.0 * focal);
+        v3(v3(apex, refdir, focal * u * u), [0.0, 1.0, 0.0], y)
+    };
+    // a quadratic Bezier piece of the parabola between y0 and y1: the middle control point is
+    // where the end tangents meet
+    let piece = |y0: f64, y1: f64| -> Vec<[f64; 3]> {
+        let (p0, p2) = (point(y0), point(y1));
+        let ym = (y0 + y1) / 2.0;
+        // a parabola's tangents at y0, y1 meet above the middle y: the point at ym moved by
+        // f (u1 - u0)^2 / 4 back along refdir
+        let du = (y1 - y0) / (2.0 * focal);
+        let p1 = v3(point(ym), refdir, -focal * du * du / 4.0);
+        vec![p0, p1, p2]
+    };
+    let curve = |y0: f64, y1: f64| -> Curve {
+        match how {
+            0 => Curve::Parabola(apex, n, refdir, focal),
+            1 => Curve::Spline(piece(y0, y1), None, vec![3, 3]),
+            _ => Curve::Spline(piece(y0, y1), Some(vec![2.0, 2.0, 2.0]), vec![3, 3]),
+        }
+    };
+    // par- from a up to at (y grows), par+ from b up to bt (y falls: against the parabola)
+    let par_m = s.e(a, at, curve(-yb, -yt), true);
+    let par_p = if how == 0 { s.e(b, bt, curve(yb, yt), false) } else { s.e(b, bt, curve(yb, yt), true) };
+    s.faces.push((Surf::Plane([0.0; 3], MZ), true, vec![vec![(chord_b, false), (arc_b, false)]]));
+    s.faces.push((Surf::Plane([0.0, 0.0, HH], Z), true, vec![vec![(arc_t, true), (chord_t, true)]]));
+    s.faces.push((Surf::Plane([c, 0.0, 0.0], n), true, vec![vec![(chord_b, true), (par_p, true), (chord_t, false), (par_m, false)]]));
+    s.faces.push((Surf::Cone([0.0; 3], MZ, R0, TN.atan()), true, vec![vec![(arc_b, true), (par_m, true), (arc_t, false), (par_p, false)]]));
+    s
+}
+
+#[test]
+fn a_frustum_cut_along_a_generator_has_parabola_edges() {
+    let want = cut_frustum_volume(R0, TN, HH, 2.0, TN);
+    for how in [0, 1, 2] {
+        let t = read_step_tree(text(&frustum_cut_parabola(how)).as_bytes()).unwrap();
+        let p = &t.parts[0];
+        assert!(p.body.check().is_ok());
+        assert!((p.volume - want).abs() < 1e-9 * want, "how {}: {} {}", how, p.volume, want);
+        assert!((p.body.volume() - want).abs() < 1e-9 * want, "how {}: kernel {} {}", how, p.body.volume(), want);
+        assert_eq!(p.body.edges.iter().filter(|e| matches!(e, Edge::Parabola { .. })).count(), 2);
+        assert_eq!(p.spline_conics.len(), if how == 0 { 0 } else { 2 });
+        let again = read_step_tree(write_step(&[p.body.clone()], "cut", 1e-6).as_bytes()).unwrap();
+        assert!((again.parts[0].volume - want).abs() < 1e-9 * want);
+    }
+}
+
+#[test]
+fn a_spline_of_two_different_conics_waits_for_stage_5() {
+    // the slanted bar's first top arc: its second piece taken from another ellipse
+    let mut s = slanted_bar(2.0, 5.0, 0.4, true);
+    if let (_, _, Curve::Spline(pts, _, _), _) = &mut s.edges[2] {
+        pts[3][2] += 0.3;
+    } else {
+        panic!("not the spline");
+    }
+    let r = read_step(text(&s).as_bytes()).unwrap_err();
+    assert!(r.kind.contains("B_SPLINE_CURVE_WITH_KNOTS"), "{}", r);
+    assert!(r.text.contains("stage 5"), "{}", r);
+}
+
+#[test]
+fn a_conic_that_is_not_the_cut_of_its_faces_is_refused() {
+    // the hyperbola one millimetre off the cone
+    let mut s = frustum_cut_hyperbola(false);
+    if let (_, _, Curve::Hyperbola(c, ..), _) = &mut s.edges[3] {
+        c[2] += 1e-3;
+    }
     assert!(read_step(text(&s).as_bytes()).is_err());
 }

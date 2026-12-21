@@ -54,6 +54,11 @@ impl Body {
                     *axis = dr(*axis);
                     *refdir = dr(*refdir);
                 }
+                Edge::Parabola { apex, axis, refdir, .. } => {
+                    *apex = pt(*apex);
+                    *axis = dr(*axis);
+                    *refdir = dr(*refdir);
+                }
                 Edge::Arc { center, axis, .. } => {
                     *center = pt(*center);
                     *axis = dr(*axis);

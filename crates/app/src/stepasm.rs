@@ -122,7 +122,9 @@ fn placement(out: &mut Out, turn: &Turn, shift: [f64; 3]) -> usize {
 // definition and representation, or None when nothing in it has a body
 fn assembly(out: &mut Out, p: &Project, node: Option<usize>, name: &str, world: &Turn) -> Result<Option<Made>, String> {
     let mut uses = vec![];
-    for c in (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node) {
+    // only what is shown goes into the file: the finished thing, not the tools it was made
+    // with (a hidden block, a hidden blank)
+    for c in (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node && p.nodes[*c].shown) {
         let made = match &p.nodes[c].kind {
             Kind::Assembly => assembly(out, p, Some(c), &p.nodes[c].name, &crate::project::ID)?,
             Kind::Plane(_) => None,

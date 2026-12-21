@@ -1,4 +1,4 @@
-CADaster 0.0.38   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.39   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,11 @@ Table lists (next version):
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.39:
+  Export     Saving the project or an assembly as STEP or STL writes only what is SHOWN:
+             the finished thing, not the tools it was made with (a hidden block, a hidden
+             part). Hide what must not be in the file.
 
 New in 0.0.38 (commands act on the SELECTED rows, not on the active part):
   Selected is not active. The ACTIVE part is where new geometry goes; the SELECTED rows are

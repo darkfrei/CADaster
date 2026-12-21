@@ -66,7 +66,7 @@ pub fn write(project: &Project, node: Option<usize>, o: &Options) -> Result<(Vec
     let alone = node.filter(|n| matches!(project.nodes[*n].kind, Kind::Part(_) | Kind::Instance(_)));
     let rows: Vec<usize> = match (alone, node) {
         (Some(n), _) => vec![n],
-        (None, Some(n)) => project.parts_in(n),
+        (None, Some(n)) => project.parts_in(n).into_iter().filter(|i| project.visible(*i)).collect(),
         (None, None) => (0..project.nodes.len()).filter(|i| matches!(project.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_)) && project.visible(*i)).collect(),
     };
     for i in rows {

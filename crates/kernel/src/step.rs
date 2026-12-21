@@ -22,17 +22,17 @@ fn triple(v: Vec3) -> String {
     format!("({},{},{})", real(v[0]), real(v[1]), real(v[2]))
 }
 
-struct Writer {
-    text: String,
-    count: usize,
-    dir_x: usize,
-    dir_z: usize,
-    dir_mz: usize,
+pub(crate) struct Writer {
+    pub(crate) text: String,
+    pub(crate) count: usize,
+    pub(crate) dir_x: usize,
+    pub(crate) dir_z: usize,
+    pub(crate) dir_mz: usize,
     // control points already written, by the bits of their coordinates: curves and surfaces
     // that share a control point share the entity
-    pts: HashMap<[u64; 3], usize>,
+    pub(crate) pts: HashMap<[u64; 3], usize>,
     // number of polynomial pieces of every helix and screw surface of the body
-    pieces: usize,
+    pub(crate) pieces: usize,
 }
 
 fn ints(v: &[usize]) -> String {
@@ -44,13 +44,13 @@ fn reals(v: &[f64]) -> String {
 }
 
 impl Writer {
-    fn add(&mut self, body: &str) -> usize {
+    pub(crate) fn add(&mut self, body: &str) -> usize {
         self.count += 1;
         let _ = writeln!(self.text, "#{}={};", self.count, body);
         self.count
     }
 
-    fn point(&mut self, p: Vec3) -> usize {
+    pub(crate) fn point(&mut self, p: Vec3) -> usize {
         self.add(&format!("CARTESIAN_POINT('',{})", triple(p)))
     }
 
@@ -85,7 +85,7 @@ impl Writer {
         self.add(&format!("DIRECTION('',{})", triple(d)))
     }
 
-    fn placement(&mut self, origin: usize, axis: Vec3, refdir: Vec3) -> usize {
+    pub(crate) fn placement(&mut self, origin: usize, axis: Vec3, refdir: Vec3) -> usize {
         let (a, r) = (self.direction(axis), self.direction(refdir));
         self.add(&format!("AXIS2_PLACEMENT_3D('',#{},#{},#{})", origin, a, r))
     }
@@ -154,7 +154,7 @@ impl Body {
         w.text
     }
 
-    fn step_edge(&self, w: &mut Writer, id: EdgeId, e: &Edge, vpts: &[usize], verts: &[usize]) -> usize {
+    pub(crate) fn step_edge(&self, w: &mut Writer, id: EdgeId, e: &Edge, vpts: &[usize], verts: &[usize]) -> usize {
         match e {
             Edge::Line { from, to } => {
                 let (a, b) = (self.pos(*from), self.pos(*to));
@@ -232,7 +232,7 @@ impl Body {
         w.add(&format!("{}('',#{},.T.)", kind, lp))
     }
 
-    fn step_face(&self, w: &mut Writer, f: &Face, curves: &[usize]) -> usize {
+    pub(crate) fn step_face(&self, w: &mut Writer, f: &Face, curves: &[usize]) -> usize {
         let mut bounds = vec![self.step_loop(w, &f.outer, curves, true)];
         for l in &f.inner {
             bounds.push(self.step_loop(w, l, curves, false));
@@ -322,7 +322,7 @@ impl Body {
     }
 }
 
-fn header(name: &str) -> String {
+pub(crate) fn header(name: &str) -> String {
     format!(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('cadaster kernel'),'2;1');\n\
          FILE_NAME('{}.step','2000-01-01T00:00:00',('cadaster'),(''),'cadaster-kernel','cadaster-kernel','');\n\

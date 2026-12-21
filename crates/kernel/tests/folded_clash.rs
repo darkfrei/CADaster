@@ -411,7 +411,7 @@ fn against_opencascade() {
     }
     json.push(']');
     std::fs::write("/tmp/b13/occ_cases.json", &json).unwrap();
-    let out = std::process::Command::new("python3").args(["/home/claude/work/kernel-b13/tests/occ_dist.py", "/tmp/b13/occ_cases.json"]).output().expect("python3");
+    let out = std::process::Command::new("python3").args([concat!(env!("CARGO_MANIFEST_DIR"), "/tests/occ_dist.py"), "/tmp/b13/occ_cases.json"]).output().expect("python3");
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(out.status.success(), "python: {}", String::from_utf8_lossy(&out.stderr));
     let (mut used, mut worst) = (0, 0.0f64);

@@ -20,7 +20,7 @@ pub(crate) struct Button {
 }
 
 impl App {
-    fn col(&self, name: &str) -> u32 {
+    pub(crate) fn col(&self, name: &str) -> u32 {
         self.set.color(&format!("colors.{name}"))
     }
 
@@ -239,7 +239,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.32 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.33 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -436,35 +436,6 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             c.rect(tx, top, wide, row_h, self.col("highlight"));
             c.text(tx as isize + 6, top as isize + 2, &about, self.col("text"));
         }
-    }
-
-    // a list to choose from; a slider at its right when it is longer than it is shown; a
-    // grip at its top left corner moves it, one at its bottom right corner sizes it
-    fn popup(&self, c: &mut Canvas) {
-        let Some(p) = &self.popup else { return };
-        let (w, row_h) = (p.w, self.row_h());
-        let rows = p.items.len().min(p.rows);
-        let all = rows as f64 * row_h;
-        let hi = self.col("highlight");
-        c.rect(p.x - 1.0, p.y - 1.0, w + 2.0, all + 2.0, hi);
-        c.rect(p.x, p.y, w, all, self.col("panel"));
-        for n in 0..rows {
-            let top = p.y + n as f64 * row_h;
-            if p.drag == 0 && self.mouse.0 >= p.x && self.mouse.0 < p.x + w && self.mouse.1 >= top && self.mouse.1 < top + row_h {
-                c.rect(p.x, top, w, row_h, self.col("button"));
-            }
-            let Some(text) = p.items.get(p.top + n) else { continue };
-            let room = ((w - 26.0).max(0.0) as usize) / CHAR_W;
-            c.letters(p.x as isize + 10, top as isize + 2, &text[..text.len().min(room)], self.col("text"));
-        }
-        if p.items.len() > rows {
-            let (len, at) = (all * rows as f64 / p.items.len() as f64, all * p.top as f64 / p.items.len() as f64);
-            c.rect(p.x + w - 7.0, p.y, 6.0, all, self.col("tab_strip"));
-            c.rect(p.x + w - 7.0, p.y + at, 6.0, len.max(12.0), hi);
-        }
-        // the grips
-        c.rect(p.x - 4.0, p.y - 10.0, 16.0, 10.0, hi);
-        c.rect(p.x + w - 12.0, p.y + all, 16.0, 10.0, hi);
     }
 
     fn words(&self, c: &mut Canvas) {
@@ -927,7 +898,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.tree(&mut c);
         self.tip(&mut c);
         self.menu(&mut c);
-        self.popup(&mut c);
+        self.popup_paint(&mut c);
         crate::settings_window::paint(self, &mut c);
         c
     }

@@ -67,6 +67,11 @@ pub fn ribbon_file(base: &Path) -> PathBuf {
     settings(base).join("ribbon.lua")
 }
 
+/// the presets of the flange panel (rows of LuaML the person can edit)
+pub fn flange_presets_file(base: &Path) -> PathBuf {
+    settings(base).join("flange-presets.lua")
+}
+
 pub fn library_file(base: &Path, name: &str) -> PathBuf {
     library(base).join(name)
 }

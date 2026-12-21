@@ -16,6 +16,8 @@ pub struct Boxing {
     pub base: Option<usize>,
     pub open: [bool; 6],
     pub lid: Lid,
+    /// the first line of the text of the proposal that is shown (the wheel scrolls it)
+    pub scroll: usize,
 }
 
 impl App {
@@ -44,7 +46,7 @@ impl App {
         }
         self.mode = Mode::Model;
         self.tool = Tool::Select;
-        self.boxing = Some(Boxing { node: None, base: None, open: [false; 6], lid: Lid::Auto });
+        self.boxing = Some(Boxing { node: None, base: None, open: [false; 6], lid: Lid::Auto, scroll: 0 });
         self.note = String::from("from block: click the base face of a block (the plate of the sheet); Esc ends");
     }
 
@@ -132,7 +134,7 @@ impl App {
                 self.note = format!("! {e}");
                 return true;
             }
-            *b = Boxing { node: Some(node), base: Some(face), open: [false; 6], lid: Lid::Auto };
+            *b = Boxing { node: Some(node), base: Some(face), open: [false; 6], lid: Lid::Auto, scroll: 0 };
         } else if b.base == Some(face) {
             self.note = String::from("that is the base; click the faces that stay open, Enter makes the box");
             return true;
@@ -187,14 +189,69 @@ impl App {
         }
     }
 
-    pub(crate) const BOX_PANEL: (f64, f64) = (252.0, 330.0);
+    /// the text of the proposal as lines that fit the panel (the same for the size and the paint)
+    fn box_tail(&self) -> Vec<String> {
+        let mut tail = vec![];
+        match self.box_proposal() {
+            Some(Ok((inp, p))) => {
+                let text = p.words(&inp);
+                for l in text.lines().skip(2) {
+                    // long lines are cut into pieces that fit the panel
+                    let mut rest = l.to_string();
+                    while rest.len() > 29 {
+                        let cut = rest[..29].rfind(' ').unwrap_or(29).max(1);
+                        tail.push(rest[..cut].to_string());
+                        rest = rest[cut..].trim_start().to_string();
+                    }
+                    tail.push(rest);
+                }
+            }
+            Some(Err(e)) => {
+                let mut rest: String = e.trim_start_matches("box: ").to_string();
+                while rest.len() > 29 {
+                    let cut = rest[..29].rfind(' ').unwrap_or(29).max(1);
+                    tail.push(rest[..cut].to_string());
+                    rest = rest[cut..].trim_start().to_string();
+                }
+                tail.push(rest);
+            }
+            None => {}
+        }
+        tail
+    }
+
+    /// the size of the panel: as tall as its text needs, up to the height of the window
+    /// (then the text scrolls). Returns the height, the number of text lines that are shown
+    /// and the top of the legend (the buttons stand 24 pixels under the legend).
+    fn box_geom(&self) -> (f64, usize, f64) {
+        let n = self.box_tail().len();
+        // 114: the head and the Lid button; 62: the legend; 40: the buttons and a margin
+        let most = (self.size.1 as f64 - self.bar_h() - 10.0 - 50.0).max(260.0);
+        let want = 114.0 + 20.0 * n as f64 + 8.0 + 62.0 + 40.0;
+        let h = want.min(most);
+        let vis = (((h - 114.0 - 8.0 - 62.0 - 40.0) / 20.0).floor().max(1.0) as usize).min(n.max(1));
+        (h, vis, 114.0 + 20.0 * vis as f64 + 8.0)
+    }
+
+    /// the wheel over the panel scrolls the text of the proposal. true: used
+    pub(crate) fn box_wheel(&mut self, notches: f64) -> bool {
+        if !self.box_in_panel(self.mouse.0, self.mouse.1) {
+            return false;
+        }
+        let (_, vis, _) = self.box_geom();
+        let most = self.box_tail().len().saturating_sub(vis);
+        if let Some(b) = &mut self.boxing {
+            b.scroll = (b.scroll as f64 - notches * 2.0).clamp(0.0, most as f64) as usize;
+        }
+        true
+    }
 
     fn box_in_panel(&self, sx: f64, sy: f64) -> bool {
         if self.boxing.as_ref().is_none_or(|b| b.base.is_none()) {
             return false;
         }
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        sx >= x && sx < x + Self::BOX_PANEL.0 && sy >= y && sy < y + Self::BOX_PANEL.1
+        sx >= x && sx < x + 252.0 && sy >= y && sy < y + self.box_geom().0
     }
 
     /// the buttons of the panel: x, y, width, height, what
@@ -203,7 +260,8 @@ impl App {
             return vec![];
         }
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        vec![(x + 10.0, y + 86.0, 230.0, 22.0, "lid"), (x + 10.0, y + 296.0, 112.0, 24.0, "ok"), (x + 128.0, y + 296.0, 112.0, 24.0, "cancel")]
+        let by = y + self.box_geom().2 + 62.0 - 8.0;
+        vec![(x + 10.0, y + 86.0, 230.0, 22.0, "lid"), (x + 10.0, by, 112.0, 24.0, "ok"), (x + 128.0, by, 112.0, 24.0, "cancel")]
     }
 
     /// the edges of the block in the colour of what they become, and the panel
@@ -242,36 +300,33 @@ impl App {
         }
         let (words, dim, hil) = (col("text"), col("text_dim"), col("highlight"));
         let (x, y) = (w as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = Self::BOX_PANEL;
+        let (ph, vis, legend_y) = self.box_geom();
+        let pw = 252.0;
         c.rect(x - 1.0, y - 1.0, pw, ph, hil);
         c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
         let name = b.node.and_then(|n| self.project.nodes.get(n)).map_or(String::new(), |n| n.name.clone());
         let mut lines = vec![(format!("From block: {name}"), words), (format!("base {}", b.base.map_or("?", |f| FACES[f])), words)];
         let open: Vec<&str> = (0..6).filter(|&f| b.open[f]).map(|f| FACES[f]).collect();
         lines.push((format!("open: {}", if open.is_empty() { String::from("none") } else { open.join(" ") }), words));
-        let mut tail = vec![];
-        match &prop {
-            Some(Ok((inp, p))) => {
-                let text = p.words(inp);
-                for l in text.lines().skip(2) {
-                    // long lines are cut into pieces that fit the panel
-                    let mut rest = l.to_string();
-                    while rest.len() > 29 {
-                        let cut = rest[..29].rfind(' ').unwrap_or(29).max(1);
-                        tail.push(rest[..cut].to_string());
-                        rest = rest[cut..].trim_start().to_string();
-                    }
-                    tail.push(rest);
-                }
-            }
-            Some(Err(e)) => tail.push(e.trim_start_matches("box: ").chars().take(29 * 6).collect()),
-            None => {}
-        }
+        let tail = self.box_tail();
         for (i, (l, color)) in lines.iter().enumerate() {
             c.letters(x as isize + 10, y as isize + 6 + 20 * i as isize, l, *color);
         }
-        for (i, l) in tail.iter().take(9).enumerate() {
+        let from = b.scroll.min(tail.len().saturating_sub(vis));
+        for (i, l) in tail.iter().skip(from).take(vis).enumerate() {
             c.letters(x as isize + 10, y as isize + 114 + 20 * i as isize, l, dim);
+        }
+        if tail.len() > vis {
+            // the position of the shown part among all the lines
+            let (top, len) = (y + 114.0, 20.0 * vis as f64);
+            c.rect(x + pw - 10.0, top, 5.0, len, col("tab_strip"));
+            c.rect(x + pw - 10.0, top + len * from as f64 / tail.len() as f64, 5.0, (len * vis as f64 / tail.len() as f64).max(8.0), hil);
+        }
+        // the legend of the colours of the edges
+        for (i, (what, color)) in [("bend", col("measure")), ("seam", col("hover_edge")), ("free edge", col("text_hidden"))].into_iter().enumerate() {
+            let ly = y + legend_y + 18.0 * i as f64;
+            c.rect(x + 10.0, ly + 7.0, 28.0, 3.0, color);
+            c.letters(x as isize + 46, ly as isize, what, dim);
         }
         for (bx, by, bw, bh, what) in self.box_boxes() {
             let label = match what {

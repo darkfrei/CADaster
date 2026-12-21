@@ -3,6 +3,7 @@ pub mod boxpanel;
 pub mod boxwrap;
 pub mod flange;
 pub mod panel;
+pub mod presets;
 pub mod trim;
 mod trim_check;
 pub mod ribbon;

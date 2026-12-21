@@ -3,6 +3,22 @@ CADaster 0.0.30   (source: https://github.com/darkfrei/CADaster)
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
 
+New in 0.0.33 (one list for everything, presets, slit setting):
+  Lists      The lists of the flange rows are now the same list as the material chooser:
+             the wheel scrolls it, the grip at the upper left moves it, the grip at the
+             lower right changes its size; place and size are remembered per list.
+  Presets    Row "Preset v" at the top of the flange panel: a named row puts several
+             values into their fields at once ("Z 60/250/50": angle 60, height 250,
+             rim 50). "Save as preset" asks for a name and keeps the values of the panel.
+             The rows live in settings\flange-presets.lua (read each time the panel
+             opens; edit it freely):
+               { name = "Z 60/250/50", mode = "Z", angle = 60, height = 250, rim = 50 },
+  Slit       Setting sheet.slit: t (as thick as the sheet, the start value), 0.5t, 2t or
+             a number in mm. The list of the Slit row offers the three for the sheet at
+             hand. There is no table of slit widths in the standards I could reach; shops
+             use rules of thumb (at least the thickness, some: half of it, at least 1 mm).
+  From block The panel is as tall as its text, with a legend of the edge colours.
+
 New in 0.0.32 (box from a block, Flange L and Flange Z, lists of values):
   From block A block becomes a sheet-metal box with the same outer size. Sheet tab, button
              "From block": click the base face of the block, click the faces that stay open

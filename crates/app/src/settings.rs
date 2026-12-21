@@ -57,6 +57,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sheet.default_length_mm", "100", "the length a sheet profile is pulled to when none was given yet"),
     ("sheet.flange_angle_deg", "90", "the flange panel starts with this angle for a side that has no flange yet (90: a square wall)"),
     ("sheet.flange_height_mm", "50", "the flange panel starts with this height over the lower face of the plate"),
+    ("sheet.slit", "t", "the slit beside a short rim (flange panel, Slit row): 0.5t, t or 2t (times the thickness of the plate) or a number in mm; used when an inset first becomes non-zero"),
     ("sheet.flange_rim_mm", "0", "the flange panel starts with this rim (the part bent back level on top); 0: no rim"),
     ("sheet.flange_often_angle", "30 45 60 90 120 135", "the often used angles in the list of the flange panel (numbers with a space between)"),
     ("sheet.flange_often_height", "20 30 50 100 150 250", "the often used heights and lengths in the list of the flange panel"),
@@ -101,6 +102,16 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sheet.flange_last_gap", "", "the last gaps accepted in the flange panel (the program writes this)"),
     ("windows.settings", "", "the settings window: x y width height (the program writes this)"),
     ("windows.sketch", "", ""),
+    ("windows.flange_preset", "", ""),
+    ("windows.flange_angle", "", ""),
+    ("windows.flange_height", "", ""),
+    ("windows.flange_wall_left", "", ""),
+    ("windows.flange_wall_right", "", ""),
+    ("windows.flange_rim", "", ""),
+    ("windows.flange_rim_left", "", ""),
+    ("windows.flange_rim_right", "", ""),
+    ("windows.flange_slit", "", ""),
+    ("windows.flange_gap", "", ""),
     ("view.theme", "dark", "dark or light: light replaces every color that still has its dark starting value by a light one (File > Theme)"),
     ("colors.background", "#1d2026", ""),
     ("colors.panel", "#15181d", "ribbon and tree"),
@@ -232,7 +243,7 @@ const LIGHT: &[(&str, &str)] = &[
 const MODELING: &[&str] = &[
     "model.default_height_mm", "model.up_axis", "export.up_axis", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
     "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
-    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "sheet.flange_angle_deg", "sheet.flange_height_mm", "sheet.flange_rim_mm", "sheet.flange_often_angle", "sheet.flange_often_height", "sheet.flange_often_wall_left", "sheet.flange_often_wall_right", "sheet.flange_often_rim", "sheet.flange_often_rim_left", "sheet.flange_often_rim_right", "sheet.flange_often_slit", "sheet.flange_often_gap", "standard.size_mm", "standard.bolt_length_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
+    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "sheet.flange_angle_deg", "sheet.flange_height_mm", "sheet.flange_rim_mm", "sheet.slit", "sheet.flange_often_angle", "sheet.flange_often_height", "sheet.flange_often_wall_left", "sheet.flange_often_wall_right", "sheet.flange_often_rim", "sheet.flange_often_rim_left", "sheet.flange_often_rim_right", "sheet.flange_often_slit", "sheet.flange_often_gap", "standard.size_mm", "standard.bolt_length_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
 
 fn file_of(key: &str) -> usize {

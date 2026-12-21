@@ -2,6 +2,7 @@
 // (project.rs, doc.rs). paint.rs turns the state into a picture. no window here, so a
 // script can do the same: `click x y`, `key l`, `shot file.ppm`
 use crate::doc::{short, Doc, Make, Op};
+pub(crate) use crate::dropdown::Popup;
 use crate::library::{self, Library};
 use crate::model::{Frame, How, Sheet, WORLD};
 use crate::project::{self, Kind, Project};
@@ -63,22 +64,6 @@ pub(crate) struct Pull {
     pub drag: bool,
 }
 
-/// a list to choose from, with a slider when it is long
-pub(crate) struct Popup {
-    pub kind: &'static str,
-    pub items: Vec<String>,
-    pub x: f64,
-    pub y: f64,
-    /// width in pixels and the number of rows shown
-    pub w: f64,
-    pub rows: usize,
-    /// the first row that is shown
-    pub top: usize,
-    /// a corner is being dragged: 1 the top left one (moves the window), 2 the bottom
-    /// right one (changes its size)
-    pub drag: u8,
-}
-
 /// what a menu belongs to
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum On {
@@ -112,7 +97,7 @@ pub struct App {
     middle: Option<(f64, f64)>,
     pub(crate) drag: Drag,
     /// where the left button went down in the drawing area, and has it moved far since
-    click: Option<(f64, f64)>,
+    pub(crate) click: Option<(f64, f64)>,
     far: bool,
     /// ctrl and shift are held
     pub ctrl: bool,
@@ -299,40 +284,6 @@ impl App {
         Some((d.part.as_ref()?.volume / 1000.0 * m.density, m.name.clone()))
     }
 
-    // opens a list to choose from, under the mouse (under the ribbon when the mouse is on it)
-    fn popup_open(&mut self, kind: &'static str, items: Vec<String>) {
-        if items.is_empty() {
-            self.note = String::from("! there is nothing to choose from");
-            return;
-        }
-        // every list remembers where it stood and how large it was (settings: windows.*)
-        let kept: Vec<f64> = self.set.s(&format!("windows.{kind}")).split_whitespace().filter_map(|v| v.parse().ok()).collect();
-        let (w, rows) = match kept[..] {
-            [_, _, w, rows] => (w.clamp(120.0, self.size.0 as f64 - 8.0), rows as usize),
-            _ => (self.set.n("layout.menu_width") + 60.0, Self::POPUP_ROWS),
-        };
-        let most = (((self.size.1 as f64 - self.bar_h() - 16.0) / self.row_h()) as usize).max(3);
-        let rows = rows.clamp(3, most).min(items.len().max(3));
-        let (x, y) = match kept[..] {
-            [x, y, ..] => (x, y),
-            _ => (self.mouse.0, if self.mouse.1 < self.bar_h() { self.bar_h() + 2.0 } else { self.mouse.1 }),
-        };
-        let x = x.min(self.size.0 as f64 - w - 4.0).max(4.0);
-        let y = y.min(self.size.1 as f64 - rows as f64 * self.row_h() - 14.0).max(self.bar_h() + 2.0);
-        self.popup = Some(Popup { kind, items, x, y, w, rows, top: 0, drag: 0 });
-    }
-
-    // the place and size of the open list are kept for the next time
-    fn popup_keep(&mut self) {
-        if let Some(p) = &self.popup {
-            let (key, value) = (format!("windows.{}", p.kind), format!("{} {} {} {}", p.x.round(), p.y.round(), p.w.round(), p.rows));
-            let dir = self.folder();
-            self.set.put(&dir, &key, &value);
-        }
-    }
-
-    pub(crate) const POPUP_ROWS: usize = 24;
-
     // the files of a folder beside the program with one of these endings, by name
     fn files_in(&self, folder: &str, endings: &[&str]) -> Vec<String> {
         let mut out: Vec<String> = std::fs::read_dir(crate::places::named(&self.folder(), folder)).map_or(vec![], |d| d.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| endings.iter().any(|e| n.ends_with(e))).collect());
@@ -341,7 +292,7 @@ impl App {
     }
 
     // what was chosen from a list
-    fn popup_do(&mut self, kind: &'static str, item: &str) {
+    pub(crate) fn popup_do(&mut self, kind: &'static str, item: &str) {
         self.record(&format!("  list {kind}: {item}"));
         match kind {
             "open" => {
@@ -416,6 +367,7 @@ impl App {
                     self.pull_try(Pull { sheet: Some(self.sheet_of(t, flip)), ..p });
                 }
             }
+            k if k.starts_with("flange_") => self.flange_pick(k, item),
             _ => {}
         }
     }
@@ -572,6 +524,10 @@ impl App {
     // an empty project; the file of the old one is kept beside it with -old in its name
     // a typed name arrived: save the project, or the active part, under it
     fn asked(&mut self, what: &'static str, name: &str) {
+        if what == "flange_preset" {
+            self.flange_save_preset(name);
+            return;
+        }
         if what == "flange" {
             // "3 60 250 50": side 3, raised by 60 degrees, 250 high, a rim of 50; "3 off"
             let w: Vec<&str> = name.split_whitespace().collect();
@@ -1147,21 +1103,7 @@ impl App {
         if let Some(c) = self.click {
             self.far |= (sx - c.0).hypot(sy - c.1) > self.set.n("mouse.click_pixels");
         }
-        // a corner of a list is dragged: it moves or changes its size
-        let (row_h, bar, size) = (self.row_h(), self.bar_h(), self.size);
-        if let Some(p) = self.popup.as_mut().filter(|p| p.drag != 0) {
-            match p.drag {
-                1 => {
-                    p.x = (p.x + dx).clamp(0.0, size.0 as f64 - 40.0);
-                    p.y = (p.y + dy).clamp(bar + 10.0, size.1 as f64 - 40.0);
-                }
-                _ => {
-                    p.w = (sx - p.x).clamp(120.0, size.0 as f64 - p.x - 4.0);
-                    let most = (((size.1 as f64 - p.y - 14.0) / row_h) as usize).max(3);
-                    p.rows = ((((sy - p.y) / row_h).round()) as usize).clamp(3, most).min(p.items.len().max(3));
-                    p.top = p.top.min(p.items.len().saturating_sub(p.rows));
-                }
-            }
+        if self.popup_moved(sx, sy, dx, dy) {
             return true;
         }
         if let Some((_, from, dragged)) = &mut self.grab {
@@ -1330,11 +1272,7 @@ impl App {
                 return;
             }
         }
-        if self.popup.as_ref().is_some_and(|p| p.drag != 0) {
-            if let Some(p) = &mut self.popup {
-                p.drag = 0;
-            }
-            self.popup_keep();
+        if self.popup_release() {
             return;
         }
         self.drag = Drag::None;
@@ -2209,24 +2147,7 @@ impl App {
         self.click = Some((sx, sy));
         self.far = false;
         let panel = self.in_panel(sx, sy);
-        if let Some(mut p) = self.popup.take() {
-            let (row_h, all) = (self.row_h(), p.rows.min(p.items.len()) as f64 * self.row_h());
-            // the two corners: the top left one moves the list, the bottom right one sizes it
-            if button == "left" && sx >= p.x - 4.0 && sx < p.x + 12.0 && sy >= p.y - 10.0 && sy < p.y + 2.0 {
-                p.drag = 1;
-                self.popup = Some(p);
-            } else if button == "left" && sx >= p.x + p.w - 12.0 && sx < p.x + p.w + 4.0 && sy >= p.y + all && sy < p.y + all + 12.0 {
-                p.drag = 2;
-                self.popup = Some(p);
-            } else {
-                let n = ((sy - p.y) / row_h).floor();
-                if button == "left" && sx >= p.x && sx < p.x + p.w && n >= 0.0 && (n as usize) < p.rows {
-                    if let Some(item) = p.items.get(p.top + n as usize).cloned() {
-                        self.popup_do(p.kind, &item);
-                    }
-                }
-            }
-            self.click = None;
+        if self.popup_press(sx, sy, button) {
             return;
         }
         if let Some((on, mx, my)) = self.menu.take() {
@@ -2447,9 +2368,10 @@ impl App {
         if self.swin.open {
             return crate::settings_window::wheel(self, notches);
         }
-        if let Some(p) = &mut self.popup {
-            let most = p.items.len().saturating_sub(p.rows);
-            p.top = (p.top as f64 - notches * 3.0).clamp(0.0, most as f64) as usize;
+        if self.popup_wheel(notches) {
+            return;
+        }
+        if self.box_wheel(notches) {
             return;
         }
         if self.mouse.0 < self.tree_w() && self.mouse.1 >= self.bar_h() {

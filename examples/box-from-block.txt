@@ -6,5 +6,5 @@ rect from 0 0 to 2000 400
 extrude height 250
 sheet.box part "Part.1" base -z open +z thickness 4 radius 10 k 0.33
 # the same block closed: the lid is a rim bent inward on the long wall +y
-show "Part.1"
+show row "Part.1"
 sheet.box part "Part.1" base -z thickness 4 radius 10 k 0.33

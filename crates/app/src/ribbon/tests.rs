@@ -293,12 +293,12 @@ fn every_action_id_is_a_ui_command() {
 #[test]
 fn a_macro_runs_its_commands_and_is_not_logged_itself() {
     let mut a = app();
-    a.script("part A; rect from 0 0 to 30 20; extrude height 10").unwrap();
+    a.script("part name A; rect from 0 0 to 30 20; extrude height 10").unwrap();
     let before = a.project.recipe().len();
     assert!(a.run("macro mirror-copy"), "{}", a.note);
     let log = a.project.recipe();
     assert_eq!(log.len(), before + 2);
-    assert!(log[before].starts_with("copy \"A\"") && log[before + 1].starts_with("mirror xy \"A.1\""), "{log:?}");
+    assert!(log[before].starts_with("copy row \"A\"") && log[before + 1].starts_with("mirror plane xy row \"A.1\""), "{log:?}");
     assert!(log.iter().all(|l| !l.contains("macro") && !l.starts_with("ui")));
     // one undo takes back the last model command of the macro, as if it was typed
     assert!(a.run("undo"));
@@ -309,12 +309,12 @@ fn a_macro_runs_its_commands_and_is_not_logged_itself() {
 fn a_macro_stops_at_the_first_refusal_and_says_which_line() {
     let mut a = app();
     // no body yet: the copy is made, the mirror is refused (line 3 of the text, the second command)
-    a.script("part A").unwrap();
+    a.script("part name A").unwrap();
     let before = a.project.recipe().len();
     let ok = a.run("macro mirror-copy");
     let log = a.project.recipe();
     assert!(!ok);
-    assert!(a.note.starts_with("! macro mirror-copy: line 4 (mirror xy \"A.1\") refused"), "{}", a.note);
+    assert!(a.note.starts_with("! macro mirror-copy: line 4 (mirror plane xy row \"A.1\") refused"), "{}", a.note);
     assert_eq!(log.len(), before + 1, "{log:?}");
 }
 
@@ -341,7 +341,7 @@ fn old_files_are_moved_once_and_never_overwritten() {
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("settings-interface.lua"), "old interface").unwrap();
-    std::fs::write(base.join("project.cadaster"), "# project\npart A\n").unwrap();
+    std::fs::write(base.join("project.cadaster"), "# project\npart name A\n").unwrap();
     std::fs::write(base.join("cadaster-log.txt"), "log").unwrap();
     // a file that already has its new place is left alone
     std::fs::create_dir_all(base.join("work")).unwrap();
@@ -350,7 +350,7 @@ fn old_files_are_moved_once_and_never_overwritten() {
     let moved = crate::places::start(&base);
     assert_eq!(moved, ["settings-interface.lua", "project.cadaster", "cadaster-log.txt"]);
     assert_eq!(std::fs::read_to_string(crate::places::settings_file(&base, "settings-interface.lua")).unwrap(), "old interface");
-    assert_eq!(std::fs::read_to_string(crate::places::project_file(&base)).unwrap(), "# project\npart A\n");
+    assert_eq!(std::fs::read_to_string(crate::places::project_file(&base)).unwrap(), "# project\npart name A\n");
     assert_eq!(std::fs::read_to_string(base.join("work").join("project-old.cadaster")).unwrap(), "new place");
     assert!(base.join("project-old.cadaster").exists());
     assert!(crate::places::start(&base).is_empty());
@@ -373,12 +373,12 @@ fn changing_a_macro_file_changes_the_next_click_without_a_restart() {
         let key = shown.iter().find(|s| s.label == "T").unwrap().key;
         a.key(key);
     };
-    std::fs::write(&path, "# first\npart One\n").unwrap();
+    std::fs::write(&path, "# first\npart name One\n").unwrap();
     click(&mut a);
-    std::fs::write(&path, "# second\npart Two\n").unwrap();
+    std::fs::write(&path, "# second\npart name Two\n").unwrap();
     click(&mut a);
     let _ = std::fs::remove_file(&path);
     let log = a.project.recipe().join("\n");
-    assert!(log.contains("part \"One\"") || log.contains("part One"), "{log}");
+    assert!(log.contains("part name One"), "{log}");
     assert!(log.contains("Two"), "{log}");
 }

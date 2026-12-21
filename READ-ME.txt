@@ -1,4 +1,4 @@
-CADaster 0.0.35   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.36   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -22,6 +22,16 @@ Table lists (next version):
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
 
+New in 0.0.36 (every command in name-value pairs):
+  Commands   The rest of the commands follow the rule "operation, then name value pairs":
+               hide row "Part.1"            rename row "Part.1" to Base
+               cut row Block by Pin         mirror plane xy row "Part.1"
+               material name S235           step file part.step
+             A row that is not named is the active part (the answer says so). An older
+             settings\ribbon.lua is rewritten into the new words when it is read; your own
+             macro files in macros\ are NOT rewritten: an old line there stops with the
+             new form shown. The full list: docs\commands.md (Russian: commands.ru.md).
+
 New in 0.0.35 (commands as name-value pairs, add-on names, tables in the lists):
   Commands   The first word is the operation, everything after it is NAME VALUE pairs in
              any order (name=value works too). What you leave out takes the standard value
@@ -29,8 +39,14 @@ New in 0.0.35 (commands as name-value pairs, add-on names, tables in the lists):
                rect from 0 -200 to 2000 200
                extrude height 250
                bolt size M8 length 30
-             The old forms with bare numbers are GONE: the program answers such a line
-             with its new form. A project saved by an older version may not open.
+             Rows are named by `row`: hide row "Part.1", rename row "Part.1" to "Base",
+             cut row Block by Pin, mirror plane xy row "Part.1", material name S235;
+             left out, the row is the active part. Files: step file a.step, stepall
+             file all.step. Every command has this one form: the old forms with bare
+             numbers or bare names are GONE, the program answers such a line with its
+             new form (It is: ...). A project saved by an older version may not open;
+             macros and ribbon rows of an older version are rewritten (the ribbon) or
+             refused with the new line (a macro file).
   Add-on     Commands of the sheet add-on carry its name:
              sheet.plate (flat sheet from a closed outline), sheet.profile (bent sheet from
              an open chain), sheet.tray, sheet.box (from a block), sheet.flange, sheet.flat,
@@ -43,11 +59,6 @@ New in 0.0.35 (commands as name-value pairs, add-on names, tables in the lists):
              values into their fields, a click on a column name sorts. Used for the flange
              presets (tabs Mine and Standard), the sheet thickness (thickness, radius, K in
              one row) and the bolt size (new button "Mx v" in the Standard-part panel).
-  Not yet    These commands still have their old form: pick, rename, delete, hide, show,
-             move, copy, instance, cut, fuse, common, combine, mirror, lay, up, fix, join,
-             material, color, standard, threadform, edit, eye, clear, detail, step, stepall,
-             stl, stlall. The sections below describe older versions and still show some
-             commands in old words: the valid list is docs\commands.md on GitHub.
 
 New in 0.0.34 (several sides at once, tabs, the add-on's own folder):
   Several    In the flange panel Shift+click adds a side to the selection (Shift+click
@@ -91,9 +102,9 @@ New in 0.0.32 (box from a block, Flange L and Flange Z, lists of values):
              (a second click closes one again), L changes who carries the lid, Enter makes
              the box. The block is hidden, the new part "<name> sheet" is an ordinary sheet
              with flanges: Flange L / Flange Z, Flat and clashes work on it. As a command:
-               box "Part.1" base -z open +z sheet 4 10 0.33
-               box "Part.1" base -z lid split        (closed, the lid in two halves)
-               box "Part.1" base -z ?                (only says what it would do)
+               sheet.box part "Part.1" base -z open +z thickness 4 radius 10 k 0.33
+               sheet.box part "Part.1" base -z lid split     (closed, the lid in two halves)
+               sheet.box part "Part.1" base -z propose       (only says what it would do)
              Faces are named +x -x +y -y +z -z. A closed face opposite the base becomes a
              rim bent INWARD on the longest wall (new word: sheet.flange ... rim 380 in).
              Rough still: while choosing, only the edges of the block are coloured (bend,
@@ -164,8 +175,8 @@ New in 0.0.30 (ribbon file, folders, macros, short rims):
 
 New in 0.0.29: mirror, cut and fuse with round bodies
   Mirror  Model tab > Combine > Mirror: the selected part becomes its mirror image
-          in the plane XY, XZ or YZ of the world (command: mirror xy "Part.2";
-          mirror off takes it back). For a left and a right part: copy the part
+          in the plane XY, XZ or YZ of the world (command: mirror plane xy row "Part.2";
+          mirror off row "Part.2" takes it back). For a left and a right part: copy the part
           first, then mirror the copy. Flanged sheets mirror too. A thread or
           helix mirrors only in planes along or square to its axis.
   Combine Fuse, Cut and Common now also take bodies with cylinders and cones:
@@ -173,7 +184,7 @@ New in 0.0.29: mirror, cut and fuse with round bodies
           by a flat body at any angle, cylinders with parallel axes. Still
           refused with a message: two cylinders that cross, a cone cut at a
           slant, threads. Bodies that only touch are refused: move one a little.
-  Clashes Command "clashes 0.5" on a flanged sheet lists every pair of walls,
+  Clashes Command "sheet.clashes distance 0.5" on a flanged sheet lists every pair of walls,
           rims and bends that is nearer than 0.5 mm, with the place.
 
 New in 0.0.28 (settings window):
@@ -242,7 +253,7 @@ New in 0.0.28 (flange panel):
           assembly, a copy as instance), not from the triangles of the body.
           The wall that is drawn is the wall as if it stood alone: the oblique
           cuts at corners with flanged neighbours are not drawn.
-          The command flange takes "gap <mm>" at its end now (as sheet.flange gap).
+          The command sheet.flange takes "gap <mm>" at its end now (as sheet.flange gap).
           The typed prompt (Flange asks for "side angle height [rim]") is
           still in the program but the button does not reach it any more.
 
@@ -343,15 +354,15 @@ New in 0.0.24: the way of working changed (direct modeling)
           inside an outline stay holes), the last one is selected, and the
           sketch stays, free of them: change, move or delete it, the parts do
           not follow. With several sketches selected (Shift) all are pulled.
-          Command: make 20   or   make 20 "Sketch 1" "Sketch 2"
+          Command: make height 20   or   make height 20 sketches "Sketch 1" "Sketch 2"
           Two arrows show both directions while the height is 0.
           The older tied way still exists for a part's own sketches on its
           faces (Add / Cut on a face) and in project files (extrude).
   The scene may be empty: Part 1 and the plane can be deleted and stay gone;
           drawing makes a part again.
   Combine (Model tab; select two parts, the first is changed by the second):
-          Fuse, Cut, Common. As commands: fuse "A" with "B", cut "A" by "B",
-          common "A" with "B", combine "A" off. The second part is hidden and
+          Fuse, Cut, Common. As commands: fuse row "A" with "B", cut row "A" by "B",
+          common row "A" with "B", combine row "A". The second part is hidden and
           stays: move it and the first follows. ONLY bodies with flat faces
           for now; with a hole or a round face the program says so. (The
           kernel block for round faces and for mirroring is being written.)
@@ -361,7 +372,7 @@ New in 0.0.24: the way of working changed (direct modeling)
           typical values typed from memory: check them. Model > Material
           gives the selected parts a material from a list: its color, and
           its mass in the status line. A color of its own wins over the
-          material: command  color #c04020  /  color off.
+          material: command  color hex #c04020  /  color off.
   Lists (materials, thicknesses, files, new sketch): scroll with the wheel;
           the grip at the top left moves a list, the grip at the bottom right
           sizes it up to the full height; place and size are remembered
@@ -381,17 +392,18 @@ New in 0.0.24: the way of working changed (direct modeling)
 
 New in 0.0.23
   Tray: a box folded from ONE sheet.
-            tray 200 120 4 10 0.4 90 50
+            sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 90 50
           width and depth of the floor (the sharp corner lines of its lower
           face), thickness, inside bend radius, k, then for all four sides the
           same bends: the angle (90 = upright wall, 60 to 80 = leaning
           outward) and the length of the straight piece. More pairs bend the
-          rim back outward:  tray 200 120 4 10 0.4 80 50 80 20
+          rim back outward:
+            sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 80 50 bend 80 20
           The walls meet at the corners in the diagonal planes, also on the
           rounded bend (the seam there is an arc of an ellipse, exact in
           STEP). One solid; holes of bolts can be cut through floor and walls.
           Example: examples\trays.txt (open-trays.bat).
-          Flat blank:   flat "Tray 90"   or   flat "Tray 90" gap 0.2
+          Flat blank:   sheet.flat row "Tray 90"   or   sheet.flat row "Tray 90" gap 0.2
           The sheet is developed along every side by the fibre that keeps its
           length (a bend counts angle x (r + k t)). At every place the blank
           is as wide as the NARROWER face of the folded wall there, so the
@@ -403,7 +415,7 @@ New in 0.0.23
           (280.442 x 200.442 for the 90 degree tray). NOT checked by folding
           the blank back, and a real corner still wants a relief hole.
           Not there yet: corner reliefs, different bends per side, a button
-          (tray and flat are commands: scripts, MCP, project file). The
+          (sheet.tray and sheet.flat are commands: scripts, MCP, project file). The
           profile of the side is shown as a chain in the sketch.
   View > Detail: buttons Holes, Sinks, Chamfers (the detail switches).
   The thread mesh for STL was reworked: a regular grid, run-out, no slivers.
@@ -412,13 +424,13 @@ New in 0.0.23
 
 New in 0.0.22
   More standard parts (panel New > Standard, or commands):
-            countersunk M6 20     countersunk screw with hexagon socket, ISO 10642
-            capscrew M8 25        socket head cap screw, ISO 4762
-            washer M12 thick      thick washer, DIN 7349
-            stud M12 30           weld stud for drawn arc welding, ISO 13918 PD,
-                                  as it stands after welding (collar on the sheet)
-            stud M6 20 pt         weld stud with tip ignition, PT (M3 to M8 only;
-                                  there is no PT stud M12)
+            countersunk size M6 length 20   countersunk screw with hexagon socket, ISO 10642
+            capscrew size M8 length 25      socket head cap screw, ISO 4762
+            washer size M12 thick           thick washer, DIN 7349
+            stud size M12 length 30         weld stud for drawn arc welding, ISO 13918 PD,
+                                            as it stands after welding (collar on the sheet)
+            stud size M6 length 20 pt       weld stud with tip ignition, PT (M3 to M8 only;
+                                            there is no PT stud M12)
           Sizes M3 to M30. The table library\fasteners-metric.lua was checked by
           a research run against supplier catalogues, most numbers in two
           sources (docs/research-fasteners.md on GitHub); the first table had
@@ -437,11 +449,11 @@ New in 0.0.22
             detail chamfer 0.5       every hole edge on a face gets a chamfer
           Not there yet: real threads cut into the holes of parts.
   STL for printing. Ribbon: File > Save STL (the selected or active part),
-          command in scripts: stl file / stlall file, MCP: cad_save_stl.
+          command in scripts: stl file <path> / stlall file <path>, MCP: cad_save_stl.
           Bolts, nuts, countersunk and cap screws are written with their
           REAL thread: a watertight mesh, flanks exact. On the screen and in
           STEP they stay smooth primitives with a thread tag.
-            threadform 90         the active standard part is printed with 90
+            threadform angle 90   the active standard part is printed with 90
                                   degree flanks instead of 60 (panel: "Print
                                   thread"); such a bolt fits only such a nut
           The mesh is a regular grid: lines along the turn and lines across
@@ -452,10 +464,11 @@ New in 0.0.22
           Settings (stl.*): chord 0.01 mm, clearance 0.1 mm (the screw
           thinner, the nut wider), fastener_threads 0 = smooth.
   Marks: bolts that stay where they belong.
-            mark 15 25 A                    a named point in the open sketch
-            fix "Bolt" on "Plate" A         the bolt sits on the mark, square to
+            mark name A at 15 25            a named point in the open sketch
+            fix row "Bolt" on Plate mark A  the bolt sits on the mark, square to
                                             that sketch, and follows the plate
-            join "Cover" B to "Plate" A     the cover is moved (not turned) so
+            join row Cover mark B to Plate to_mark A
+                                            the cover is moved (not turned) so
                                             that its mark B lies on the axis
                                             through A, and follows the plate
           A mark 15 mm from the left edge of one part and one 15 mm from the
@@ -478,7 +491,7 @@ New in 0.0.20 and 0.0.21: standard parts and negative bodies
   Standard parts. Ribbon: New > Standard opens a panel: thread size (M3 to
           M24), bolt length, then Bolt, Nut or Washer. The part appears at the
           origin; put it in place with Move. As commands:
-            bolt M8 30      nut M8      washer M8     (a name may follow)
+            bolt size M8 length 30      nut size M8      washer size M8     (name <text> may follow)
           The sizes come from library\fasteners-metric.lua (LuaML). They were
           entered from memory of ISO 4017, 4032, 7089 and 273 and are NOT yet
           compared with the standards line by line - check before you rely
@@ -496,9 +509,9 @@ New in 0.0.20 and 0.0.21: standard parts and negative bodies
             must do so inside ONE flat face, away from the edges; it must not
             meet round faces or other holes. Else that hole is left out and
             the note line and "list" say why; the other holes are still cut.
-          - Any part can carry such a body:  hole <diameter> <from> <to>
+          - Any part can carry such a body:  hole diameter <mm> from <mm> to <mm>
             (a cylinder around the normal of its first sketch), "hole off".
-            "standard <text>" marks a part that must not be cut.
+            "standard name <text>" marks a part that must not be cut.
           Example: examples\bolted-plates.txt (open-bolted-plates.bat).
 
 New in 0.0.19
@@ -518,10 +531,10 @@ New in 0.0.19
           chamfer too. Colors: colors.thread, colors.thread_line.
   Twisted extrude. Extrude panel, row "Twist deg" (first body of a part):
           the outline turns while it is pulled - the blank of a helical gear.
-          Command: extrude 20 twist 15
+          Command: extrude height 20 twist 15
   Helix. Revolve panel, rows "Pitch mm" and "Turns": the outline goes round
           the vertical line of the sketch origin and climbs - a thread ridge,
-          a spring. Turns 0 is the plain full turn. Command: helix 2.5 7.3
+          a spring. Turns 0 is the plain full turn. Command: helix pitch 2.5 turns 7.3
           Both are bodies of their own for now: nothing can be added to or
           cut from them yet, and a thread ridge cannot be joined to a bolt
           (that needs joining and cutting of bodies, the next kernel block).
@@ -554,7 +567,7 @@ New in 0.0.18: section
 New in 0.0.17
   Names instead of row numbers. Every row of the tree has a name that is used
           once; commands name rows by it, in quotes when it has spaces:
-            pick "Bolt M20x60"     move "Bolt M20x60" "M20 set"
+            pick row "Bolt M20x60"     move row "Bolt M20x60" to "M20 set"
           The project file is written with names, so deleting a row does not
           shift the meaning of later lines. Old files with numbers still read.
           "list" prints the tree as text (names, kinds, volumes, sketches).
@@ -569,7 +582,7 @@ New in 0.0.17
           The tag is a note: a thin screw line is drawn, a click on the face
           says "thread M20 x 2.5, outside, length 46 mm", the body stays a
           smooth cylinder and so does the STEP file. Command:
-            thread <circle> <diameter> <pitch> [length]
+            thread circle <n> diameter <mm> pitch <mm> [length <mm>]
           Real thread geometry is not there yet (see the answer in the chat).
 
 New in 0.0.15 and 0.0.16

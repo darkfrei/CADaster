@@ -202,5 +202,5 @@ pub(crate) fn register(r: &mut Registry) {
     // macros when it lacks a file of the name)
     r.macro_file("new-assembly", "# a new assembly; new parts go into it until another place is chosen in the tree\nassembly\n");
     r.macro_file("clear-sketch", "# empty the open sketch, then the sketch tools (the rectangle) are on again\nclear\nui sketch.rect\n");
-    r.macro_file("mirror-copy", "# a copy of the selected part (else of the active part), mirrored in the plane XY of the world\n# {selected} and {last} are filled in: the selected row, and the newest row (the copy)\ncopy {selected}\nmirror xy {last}\n");
+    r.macro_file("mirror-copy", "# a copy of the selected part (else of the active part), mirrored in the plane XY of the world\n# {selected} and {last} are filled in: the selected row, and the newest row (the copy)\ncopy row {selected}\nmirror plane xy row {last}\n");
 }

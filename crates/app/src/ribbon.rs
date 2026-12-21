@@ -320,7 +320,7 @@ fn header() -> String {
         "\
     tip     the sentence that is shown under the ribbon while the mouse is on the button.
     run     the command line of the button. Required. Text commands separated by \";\":
-              model commands, for example \"bolt M8 30\" or \"copy Part.1; mirror xy Part.1.1\"
+              model commands, for example \"bolt size M8 length 30\" or \"copy row Part.1; mirror plane xy row Part.1.1\"
               ui <id>        a built-in function of the interface, for example
                              \"ui combine.mirror\" (the list is below; the command ui alone
                              lists them in the program)

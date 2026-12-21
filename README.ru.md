@@ -38,25 +38,25 @@ cadaster.exe --mcp               MCP server for an AI assistant
 Сохраните эти строки как `first.txt` рядом с программой и запустите `cadaster.exe --open first.txt`:
 
 ```
-part Plate
+part name Plate
 rect from 0 0 to 60 40
 extrude height 10
 sketch cut on 1 face top
 circle at 10 10 radius 3
 extrude height 4 cut
-material "Steel S235"
+material name "Steel S235"
 bolt size M8 length 30
 place dx 30 dy 20 dz -20 row "Bolt M8x30.1"
 ```
 
-Получится пластина 60 x 40 x 10 мм, глухое отверстие диаметром 6 мм и глубиной 4 мм на её верхней грани и болт M8, стоящий сквозь середину пластины. Болт сам вырезает в пластине своё сквозное отверстие. Сдвиньте болт — отверстие сдвинется вместе с ним. Затем выберите File > Save STEP или выполните `stepall first.step`.
+Получится пластина 60 x 40 x 10 мм, глухое отверстие диаметром 6 мм и глубиной 4 мм на её верхней грани и болт M8, стоящий сквозь середину пластины. Болт сам вырезает в пластине своё сквозное отверстие. Сдвиньте болт — отверстие сдвинется вместе с ним. Затем выберите File > Save STEP или выполните `stepall file first.step`.
 
 То же мышью: вкладка Sketch > Rectangle, два щелчка; Extrude (E), потяните стрелку или введите 10, Enter. Дважды щёлкните верхнюю грань, чтобы начать на ней новый эскиз. Команды перечислены в `docs/commands.md`.
 
 Чтобы посмотреть, что отвечает команда, без окна:
 
 ```
-cadaster.exe --run "part A; rect from 0 0 to 10 10; extrude height 5; list"
+cadaster.exe --run "part name A; rect from 0 0 to 10 10; extrude height 5; list"
 ```
 
 ## Репозиторий

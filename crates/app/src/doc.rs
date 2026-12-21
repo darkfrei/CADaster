@@ -1584,7 +1584,7 @@ impl Doc {
                     self.color = None;
                     return Ok(String::from("the part takes the color of its material again"));
                 }
-                let c = args.first().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().filter(|_| c.trim_start_matches('#').len() == 6)).ok_or("color needs #rrggbb (for example color #c04020) or off")?;
+                let c = args.first().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().filter(|_| c.trim_start_matches('#').len() == 6)).ok_or("color needs #rrggbb (for example color hex #c04020) or off")?;
                 self.color = Some(c);
                 Ok(format!("color #{c:06x} (it wins over the color of the material)"))
             }
@@ -1715,7 +1715,7 @@ impl Doc {
                 let on = match args.get(1).copied() {
                     Some("on") => true,
                     Some("off") => false,
-                    _ => return Err(String::from("eye <sketch number> on|off")),
+                    _ => return Err(String::from("eye sketch <number> on|off")),
                 };
                 self.steps[n - 1].shown = on;
                 Ok(format!("sketch {n} is {}", if on { "shown" } else { "hidden" }))

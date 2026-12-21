@@ -727,6 +727,418 @@ pub(crate) fn spell_standard(full: &str) -> String {
     out.join(" ")
 }
 
+// ---------------------------------------------------------------- rows, parts, files (round two)
+
+/// a row name from its words: quotes taken off, joined, and put in quotes again
+fn quote(v: &[String]) -> String {
+    format!("\"{}\"", v.iter().map(|w| w.trim_matches('"')).collect::<Vec<_>>().join(" "))
+}
+
+/// a text as the log writes it: quotes only when it has a space
+fn nice(v: &[String]) -> String {
+    let t = plain(v);
+    if t.contains(' ') {
+        format!("\"{t}\"")
+    } else {
+        t
+    }
+}
+
+/// the text of a name that takes words (quotes off)
+fn plain(v: &[String]) -> String {
+    v.iter().map(|w| w.trim_matches('"')).collect::<Vec<_>>().join(" ")
+}
+
+/// the row of a command: the one named, else the active part (filled in); None: no part
+fn row_of(p: &Pairs, c: &Ctx, o: &mut Out) -> Option<String> {
+    if let Some(v) = p.get("row") {
+        let q = quote(v);
+        o.put("row", vec![q.clone()]);
+        return Some(q);
+    }
+    c.part.as_ref().map(|n| {
+        o.fill("row", vec![n.clone()]);
+        n.clone()
+    })
+}
+
+fn row_needed(f: &Form, p: &Pairs, c: &Ctx, o: &mut Out) -> Result<String, String> {
+    row_of(p, c, o).ok_or_else(|| refuse(f, "there is no part: give row <name>"))
+}
+
+/// a word of this command that needs its value (any words)
+fn text_need(f: &Form, p: &Pairs, name: &'static str, what: &str, o: &mut Out) -> Result<String, String> {
+    let v = p.get(name).filter(|v| !v.is_empty()).ok_or_else(|| refuse(f, &format!("{name} is missing ({what})")))?;
+    let t = plain(v);
+    o.put(name, vec![nice(v)]);
+    Ok(t)
+}
+
+const ROW: &[(&str, usize)] = &[("row", REST)];
+const TEXT_ROW: &[&str] = &["row", "axis", "to", "by", "with", "on", "mark", "to_mark", "name", "plane", "file", "holes", "sinks", "hex"];
+
+const FORM_PICK: Form = Form { cmd: "pick", example: "pick row \"Part.1\"   or   pick root", names: &[("row", REST), ("root", 0)], repeat: NO, text: TEXT_ROW };
+const FORM_RENAME: Form = Form { cmd: "rename", example: "rename row \"Part.1\" to \"Base\"   (the active part when row is left out)", names: &[("row", REST), ("to", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_DELETE: Form = Form { cmd: "delete", example: "delete row \"Part.1\"   (the row must be named)", names: ROW, repeat: NO, text: TEXT_ROW };
+const FORM_HIDE: Form = Form { cmd: "hide", example: "hide row \"Part.1\"   (the active part when row is left out)", names: ROW, repeat: NO, text: TEXT_ROW };
+const FORM_SHOW: Form = Form { cmd: "show", example: "show row \"Part.1\"   (the active part when row is left out)", names: ROW, repeat: NO, text: TEXT_ROW };
+const FORM_MOVE: Form = Form { cmd: "move", example: "move row \"Leg\" to \"Frame\"   or   move row \"Leg\" to root   (the active part when row is left out)", names: &[("row", REST), ("to", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_COPY: Form = Form { cmd: "copy", example: "copy row \"Part.1\"   (the active part when row is left out)", names: ROW, repeat: NO, text: TEXT_ROW };
+const FORM_INSTANCE: Form = Form { cmd: "instance", example: "instance row \"Part.1\"   (the active part when row is left out)", names: ROW, repeat: NO, text: TEXT_ROW };
+const FORM_CUT: Form = Form { cmd: "cut", example: "cut row Block by Pin   (the part cut is the active part when row is left out)", names: &[("row", REST), ("by", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_FUSE: Form = Form { cmd: "fuse", example: "fuse row Plate with Tool   (the active part when row is left out)", names: &[("row", REST), ("with", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_COMMON: Form = Form { cmd: "common", example: "common row Plate with Tool   (the active part when row is left out)", names: &[("row", REST), ("with", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_COMBINE: Form = Form { cmd: "combine", example: "combine row Plate   (takes back every cut, fuse and common of the part; the active part when row is left out)", names: ROW, repeat: NO, text: TEXT_ROW };
+const FORM_MIRROR: Form = Form { cmd: "mirror", example: "mirror plane xy row \"Part.1\"   or   mirror off row \"Part.1\"   (the active part when row is left out)", names: &[("plane", 1), ("off", 0), ("row", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_LAY: Form = Form { cmd: "lay", example: "lay plane xz row \"Part.1\"   (the active part when row is left out)", names: &[("plane", 1), ("row", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_UP: Form = Form { cmd: "up", example: "up axis z   (y or z)", names: &[("axis", 1)], repeat: NO, text: TEXT_ROW };
+const FORM_FIX: Form = Form { cmd: "fix", example: "fix row \"Bolt M8x30.1\" on Plate mark A flip   or   fix row \"Bolt M8x30.1\" off   (the active part when row is left out)", names: &[("row", REST), ("on", REST), ("mark", REST), ("flip", 0), ("off", 0)], repeat: NO, text: TEXT_ROW };
+const FORM_JOIN: Form = Form { cmd: "join", example: "join row Cover mark B to Plate to_mark A   or   join row Cover off   (the active part when row is left out)", names: &[("row", REST), ("mark", REST), ("to", REST), ("to_mark", REST), ("off", 0)], repeat: NO, text: TEXT_ROW };
+const FORM_MATERIAL: Form = Form { cmd: "material", example: "material name \"Steel S235\" row \"Part.1\"   or   material off   (the active part when row is left out)", names: &[("name", REST), ("off", 0), ("row", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_COLOR: Form = Form { cmd: "color", example: "color hex #c04020 row \"Part.1\"   or   color off   (the active part when row is left out)", names: &[("hex", 1), ("off", 0), ("row", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_STANDARD: Form = Form { cmd: "standard", example: "standard name Washer row \"Part.1\"   or   standard off   (the active part when row is left out)", names: &[("name", REST), ("off", 0), ("row", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_THREADFORM: Form = Form { cmd: "threadform", example: "threadform angle 90 row \"Bolt M8x30.1\"   (60 and the active part when left out)", names: &[("angle", 1), ("row", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_EDIT: Form = Form { cmd: "edit", example: "edit sketch 2   (the number of a sketch of the active part, from 1)", names: &[("sketch", 1)], repeat: NO, text: TEXT_ROW };
+const FORM_EYE: Form = Form { cmd: "eye", example: "eye sketch 1 off   or   eye sketch 1 on", names: &[("sketch", 1), ("on", 0), ("off", 0)], repeat: NO, text: TEXT_ROW };
+const FORM_CLEAR: Form = Form { cmd: "clear", example: "clear   (it has no names: it empties the open sketch)", names: &[], repeat: NO, text: NO };
+const FORM_PART: Form = Form { cmd: "part", example: "part name Plate   (Part.<n> when left out)", names: &[("name", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_ASSEMBLY: Form = Form { cmd: "assembly", example: "assembly name Frame   (Assembly.<n> when left out)", names: &[("name", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_NEWSKETCH: Form = Form { cmd: "newsketch", example: "newsketch name Base   (Sketch.<n> when left out)", names: &[("name", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_DETAIL: Form = Form { cmd: "detail", example: "detail holes off sinks off chamfer 0.5   (any of the three, in any order; none: only says the state)", names: &[("holes", 1), ("sinks", 1), ("chamfer", 1)], repeat: NO, text: TEXT_ROW };
+const FORM_STEP: Form = Form { cmd: "step", example: "step file a.step   (the active part)", names: &[("file", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_STEPALL: Form = Form { cmd: "stepall", example: "stepall file all.step   (the whole project)", names: &[("file", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_STL: Form = Form { cmd: "stl", example: "stl file a.stl   (the active part)", names: &[("file", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_STLALL: Form = Form { cmd: "stlall", example: "stlall file all.stl   (the whole project)", names: &[("file", REST)], repeat: NO, text: TEXT_ROW };
+
+/// the words of round two
+const ROUND_TWO: &[&str] = &["pick", "rename", "delete", "hide", "show", "move", "copy", "instance", "cut", "fuse", "common", "combine", "mirror", "lay", "up", "fix", "join", "material", "color", "standard", "threadform", "edit", "eye", "clear", "part", "assembly", "newsketch"];
+
+fn form_two(cmd: &str) -> Option<&'static Form> {
+    Some(match cmd {
+        "pick" => &FORM_PICK,
+        "rename" => &FORM_RENAME,
+        "delete" => &FORM_DELETE,
+        "hide" => &FORM_HIDE,
+        "show" => &FORM_SHOW,
+        "move" => &FORM_MOVE,
+        "copy" => &FORM_COPY,
+        "instance" => &FORM_INSTANCE,
+        "cut" => &FORM_CUT,
+        "fuse" => &FORM_FUSE,
+        "common" => &FORM_COMMON,
+        "combine" => &FORM_COMBINE,
+        "mirror" => &FORM_MIRROR,
+        "lay" => &FORM_LAY,
+        "up" => &FORM_UP,
+        "fix" => &FORM_FIX,
+        "join" => &FORM_JOIN,
+        "material" => &FORM_MATERIAL,
+        "color" => &FORM_COLOR,
+        "standard" => &FORM_STANDARD,
+        "threadform" => &FORM_THREADFORM,
+        "edit" => &FORM_EDIT,
+        "eye" => &FORM_EYE,
+        "clear" => &FORM_CLEAR,
+        "part" => &FORM_PART,
+        "assembly" => &FORM_ASSEMBLY,
+        "newsketch" => &FORM_NEWSKETCH,
+        _ => return None,
+    })
+}
+
+fn is_name_of(f: &Form, t: &str) -> bool {
+    f.names.iter().any(|n| n.0 == t) || t.split_once('=').is_some_and(|(a, _)| f.names.iter().any(|n| n.0 == a))
+}
+
+/// the new form of a line of round two written the old way; None: cannot say
+fn old_hint_two(cmd: &str, a: &[String]) -> Option<String> {
+    let j = |s: &[String]| s.join(" ");
+    let first = a.first()?;
+    Some(match cmd {
+        "pick" | "delete" | "hide" | "show" | "copy" | "instance" => format!("{cmd} row {}", j(a)),
+        "combine" => format!("combine row {}", j(&a[..a.len() - usize::from(a.len() > 1 && a.last().is_some_and(|l| l == "off"))])),
+        "rename" if a.len() >= 2 => format!("rename row {first} to {}", j(&a[1..])),
+        "move" if a.len() >= 2 => format!("move row {first} to {}", j(&a[1..])),
+        "cut" if a.len() >= 3 && a[1] == "by" => format!("cut row {first} by {}", j(&a[2..])),
+        "fuse" | "common" if a.len() >= 3 && a[1] == "with" => format!("{cmd} row {first} with {}", j(&a[2..])),
+        "mirror" | "lay" if matches!(first.as_str(), "xy" | "xz" | "yz" | "off") => {
+            let row = if a.len() > 1 { format!(" row {}", j(&a[1..])) } else { String::new() };
+            match first.as_str() {
+                "off" => format!("mirror off{row}"),
+                p => format!("{cmd} plane {p}{row}"),
+            }
+        }
+        "up" => format!("up axis {first}"),
+        "fix" if a.len() == 2 && a[1] == "off" => format!("fix row {first} off"),
+        "fix" if a.len() >= 4 && a[1] == "on" => {
+            let flip = a.last().is_some_and(|l| l == "flip") && a.len() > 4;
+            format!("fix row {first} on {} mark {}{}", a[2], j(&a[3..a.len() - usize::from(flip)]), if flip { " flip" } else { "" })
+        }
+        "join" if a.len() == 2 && a[1] == "off" => format!("join row {first} off"),
+        "join" => {
+            let to = a.iter().position(|x| x == "to").filter(|t| *t >= 2 && a.len() >= t + 3)?;
+            format!("join row {first} mark {} to {} to_mark {}", j(&a[1..to]), a[to + 1], j(&a[to + 2..]))
+        }
+        "material" | "standard" => format!("{cmd} name {}", j(a)),
+        "color" => format!("color hex {first}"),
+        "threadform" => format!("threadform angle {first}"),
+        "edit" => format!("edit sketch {first}"),
+        "eye" if a.len() >= 2 => format!("eye sketch {first} {}", a[1]),
+        "part" | "assembly" | "newsketch" => format!("{cmd} name {}", j(a)),
+        _ => return None,
+    })
+}
+
+/// the text of `old form` refusal
+fn old_form_error(cmd: &str, a: &[String]) -> String {
+    let new = old_hint_two(cmd, a).map(|h| format!(" It is: {h}")).unwrap_or_default();
+    format!("{cmd}: this line is in the old form (bare values). Write name value pairs.{new}")
+}
+
+/// a line of round two written the old way: its first word is not a name of the command
+/// (`hide "Part.1"`; `mirror off Part.1`) and the new form can be said
+fn is_old_two(cmd: &str, args: &[String]) -> bool {
+    let Some(f) = form_two(cmd) else { return false };
+    let old = args.first().is_some_and(|a| !is_name_of(f, a)) && cmd != "clear" || (cmd == "mirror" && args.len() == 2 && args[0] == "off" && !is_name_of(f, &args[1]));
+    old && old_hint_two(cmd, args).is_some()
+}
+
+fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
+    let f = form_two(cmd).ok_or("not a command of round two")?;
+    // an old line: its first word is not a name of the command (`hide "Part.1"`); `mirror off Part.1`
+    if is_old_two(cmd, args) {
+        return Err(old_form_error(cmd, args));
+    }
+    let p = parse(f, args)?;
+    let mut o = Out::new();
+    match cmd {
+        "pick" => {
+            only_one(f, &p, "row", "root")?;
+            if p.has("root") {
+                o.put("root", vec![]);
+                return Ok(o.finish(cmd, String::from("pick root")));
+            }
+            let r = p.get("row").map(|v| quote(v)).ok_or_else(|| refuse(f, "row is missing: give row <name>, or root"))?;
+            o.put("row", vec![r.clone()]);
+            Ok(o.finish(cmd, format!("pick {r}")))
+        }
+        "delete" => {
+            let r = p.get("row").map(|v| quote(v)).ok_or_else(|| refuse(f, "row is missing: name the row to delete"))?;
+            o.put("row", vec![r.clone()]);
+            Ok(o.finish(cmd, format!("delete {r}")))
+        }
+        "hide" | "show" | "copy" | "instance" | "combine" => {
+            let r = row_needed(f, &p, c, &mut o)?;
+            Ok(o.finish(cmd, if cmd == "combine" { format!("combine {r} off") } else { format!("{cmd} {r}") }))
+        }
+        "rename" => {
+            let r = row_needed(f, &p, c, &mut o)?;
+            let to = text_need(f, &p, "to", "the new name", &mut o)?;
+            Ok(o.finish(cmd, format!("rename {r} {to}")))
+        }
+        "move" => {
+            let r = row_needed(f, &p, c, &mut o)?;
+            let to = text_need(f, &p, "to", "an assembly, or root", &mut o)?;
+            let word = if to == "root" { String::from("root") } else { format!("\"{to}\"") };
+            Ok(o.finish(cmd, format!("move {r} {word}")))
+        }
+        "cut" | "fuse" | "common" => {
+            let (key, join) = if cmd == "cut" { ("by", "by") } else { ("with", "with") };
+            let r = row_needed(f, &p, c, &mut o)?;
+            let tool = text_need(f, &p, key, "the tool part", &mut o)?;
+            Ok(o.finish(cmd, format!("{cmd} {r} {join} \"{tool}\"")))
+        }
+        "mirror" | "lay" => {
+            let plane = p.one("plane").map(str::to_string);
+            if cmd == "mirror" {
+                only_one(f, &p, "plane", "off")?;
+            }
+            let word = match (&plane, p.has("off")) {
+                (Some(pl), _) => {
+                    if !matches!(pl.as_str(), "xy" | "xz" | "yz") {
+                        return Err(refuse(f, &format!("plane is xy, xz or yz, not {pl}")));
+                    }
+                    o.put("plane", vec![pl.clone()]);
+                    pl.clone()
+                }
+                (None, true) => {
+                    o.put("off", vec![]);
+                    String::from("off")
+                }
+                _ => return Err(refuse(f, if cmd == "mirror" { "plane is missing: xy, xz or yz (or off)" } else { "plane is missing: xy, xz or yz" })),
+            };
+            let r = row_needed(f, &p, c, &mut o)?;
+            Ok(o.finish(cmd, format!("{cmd} {word} {r}")))
+        }
+        "up" => {
+            let a = need(f, &p, "axis", &mut o)?;
+            if !matches!(a.as_str(), "y" | "z") {
+                return Err(refuse(f, &format!("axis is y or z, not {a}")));
+            }
+            Ok(o.finish(cmd, format!("up {a}")))
+        }
+        "fix" => {
+            only_one(f, &p, "off", "on")?;
+            let r = row_needed(f, &p, c, &mut o)?;
+            if p.has("off") {
+                o.put("off", vec![]);
+                return Ok(o.finish(cmd, format!("fix {r} off")));
+            }
+            let part = text_need(f, &p, "on", "the part that carries the mark", &mut o)?;
+            let mark = text_need(f, &p, "mark", "the name of the mark", &mut o)?;
+            let mut pos = format!("fix {r} on \"{part}\" {mark}");
+            if p.has("flip") {
+                o.put("flip", vec![]);
+                pos += " flip";
+            }
+            Ok(o.finish(cmd, pos))
+        }
+        "join" => {
+            let r = row_needed(f, &p, c, &mut o)?;
+            if p.has("off") {
+                only_one(f, &p, "off", "to")?;
+                o.put("off", vec![]);
+                return Ok(o.finish(cmd, format!("join {r} off")));
+            }
+            let own = text_need(f, &p, "mark", "the mark of this part", &mut o)?;
+            let other = text_need(f, &p, "to", "the other part", &mut o)?;
+            let theirs = text_need(f, &p, "to_mark", "the mark of the other part", &mut o)?;
+            Ok(o.finish(cmd, format!("join {r} {own} to \"{other}\" {theirs}")))
+        }
+        "material" | "standard" => {
+            only_one(f, &p, "name", "off")?;
+            let word = if p.has("off") {
+                o.put("off", vec![]);
+                String::from("off")
+            } else {
+                text_need(f, &p, "name", if cmd == "material" { "a material of the library" } else { "the name of the standard" }, &mut o).map_err(|e| format!("{e}; or off"))?
+            };
+            row_of(&p, c, &mut o);
+            Ok(o.finish(cmd, format!("{cmd} {word}")))
+        }
+        "color" => {
+            only_one(f, &p, "hex", "off")?;
+            let word = if p.has("off") {
+                o.put("off", vec![]);
+                String::from("off")
+            } else {
+                need(f, &p, "hex", &mut o).map_err(|e| format!("{e}; or off"))?
+            };
+            row_of(&p, c, &mut o);
+            Ok(o.finish(cmd, format!("color {word}")))
+        }
+        "threadform" => {
+            let a = given_or(&p, &mut o, "angle", "60");
+            row_of(&p, c, &mut o);
+            Ok(o.finish(cmd, format!("threadform {a}")))
+        }
+        "edit" => {
+            let n = need(f, &p, "sketch", &mut o)?;
+            Ok(o.finish(cmd, format!("edit {n}")))
+        }
+        "eye" => {
+            only_one(f, &p, "on", "off")?;
+            let n = need(f, &p, "sketch", &mut o)?;
+            let state = match (p.has("on"), p.has("off")) {
+                (true, _) => "on",
+                (_, true) => "off",
+                _ => return Err(refuse(f, "on or off is missing")),
+            };
+            o.put(state_name(state), vec![]);
+            Ok(o.finish(cmd, format!("eye {n} {state}")))
+        }
+        "clear" => Ok(o.finish(cmd, String::from("clear"))),
+        _ => {
+            // part, assembly, newsketch
+            let pos = match p.get("name") {
+                Some(v) => {
+                    let n = plain(v);
+                    o.put("name", vec![nice(v)]);
+                    format!("{cmd} {n}")
+                }
+                None => cmd.to_string(),
+            };
+            Ok(o.finish(cmd, pos))
+        }
+    }
+}
+
+fn state_name(s: &str) -> &'static str {
+    if s == "on" {
+        "on"
+    } else {
+        "off"
+    }
+}
+
+/// `detail holes off sinks on chamfer 0.5`: what is asked, as (holes, sinks, chamfer)
+pub(crate) fn detail_pairs(cmd: &str) -> Result<(Option<bool>, Option<bool>, Option<f64>), String> {
+    let t = tokens(cmd);
+    let args = &t[1.min(t.len())..];
+    let f = &FORM_DETAIL;
+    if args.first().is_some_and(|a| !is_name_of(f, a)) {
+        let hint = match args.len() {
+            2 => format!(" It is: detail {} {}", args[0], args[1]),
+            _ => String::new(),
+        };
+        return Err(format!("detail: this line is in the old form.{hint} Example: {}", f.example));
+    }
+    let p = parse(f, args)?;
+    let onoff = |name: &str| -> Result<Option<bool>, String> {
+        match p.one(name) {
+            None => Ok(None),
+            Some("on") => Ok(Some(true)),
+            Some("off") => Ok(Some(false)),
+            Some(other) => Err(refuse(f, &format!("{name} is on or off, not {other}"))),
+        }
+    };
+    let chamfer = match p.one("chamfer") {
+        None => None,
+        Some(v) => Some(Some(value(v)).filter(|c| (0.0..=10.0).contains(c)).ok_or_else(|| refuse(f, "chamfer is a width in mm, 0 to 10"))?),
+    };
+    Ok((onoff("holes")?, onoff("sinks")?, chamfer))
+}
+
+/// the file of `step`, `stepall`, `stl`, `stlall`
+pub(crate) fn file_of(cmd: &str) -> Result<String, String> {
+    let t = tokens(cmd);
+    let word = t.first().map(String::as_str).unwrap_or("");
+    let f = match word {
+        "step" => &FORM_STEP,
+        "stepall" => &FORM_STEPALL,
+        "stl" => &FORM_STL,
+        _ => &FORM_STLALL,
+    };
+    let args = &t[1.min(t.len())..];
+    if args.first().is_some_and(|a| !is_name_of(f, a)) {
+        return Err(format!("{word}: this line is in the old form (a bare file name). Write name value pairs. It is: {word} file {}", args.join(" ")));
+    }
+    let p = parse(f, args)?;
+    let file = p.get("file").map(|v| plain(v)).filter(|s| !s.is_empty()).ok_or_else(|| refuse(f, "file is missing: where to write"))?;
+    Ok(file)
+}
+
+/// the command without its `row <name>` pair (for the part that is worked on already)
+pub(crate) fn without_row(cmd: &str) -> String {
+    let t = tokens(cmd);
+    let Some(f) = t.first().and_then(|w| form_two(w)) else { return cmd.to_string() };
+    let mut out = vec![];
+    let mut skipping = false;
+    for (i, w) in t.iter().enumerate() {
+        if i > 0 && (w == "row" || w.starts_with("row=")) {
+            skipping = true;
+            continue;
+        }
+        if skipping && is_name_of(f, w) {
+            skipping = false;
+        }
+        if !skipping {
+            out.push(w.clone());
+        }
+    }
+    out.join(" ")
+}
+
 // ---------------------------------------------------------------- the old form
 
 /// the new form of a line written with bare numbers; None: no cheap way to say it
@@ -821,6 +1233,13 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if name.contains('.') || crate::addons::is_addon(name) || crate::addons::moved(name).is_some() {
         return crate::addons::normalize(name, args, c).map(Some);
     }
+    if ROUND_TWO.contains(&name.as_str()) {
+        // `move <x> <y>` with two bare numbers is the mouse of the script, never a command here
+        if name == "move" && args.len() == 2 && args.iter().all(|a| is_number(a)) {
+            return Ok(None);
+        }
+        return two(name, args, c).map(Some);
+    }
     let known = matches!(name.as_str(), "rect" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "plane" | "extrude" | "helix" | "chamfer" | "make" | "thread" | "hole" | "place" | "turn" | "bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud");
     if !known {
         return Ok(None);
@@ -891,6 +1310,7 @@ pub(crate) fn migrate_run(run: &str) -> String {
                     }
                     Some(out)
                 }
+                n if is_old_two(n, args) => old_hint_two(n, args),
                 n if is_old(n, args) => old_hint(n, args),
                 _ => None,
             };
@@ -967,7 +1387,7 @@ mod tests {
 
     #[test]
     fn commands_without_pair_form_pass_through() {
-        for c in ["undo", "hide \"x\"", "pick root", "flange 0,3 angle 70", "revolve", "list"] {
+        for c in ["undo", "flange 0,3 angle 70", "revolve", "list", "move 10 20", "size 1000 700"] {
             assert!(normalize(c, &ctx()).unwrap().is_none(), "{c}");
         }
     }
@@ -1080,6 +1500,143 @@ mod tests {
         assert!(err("hole to 20").contains("diameter is missing"));
     }
 
+
+    #[test]
+    fn round_two_reads_names_and_values() {
+        assert_eq!(pos("pick row \"Part.1\""), "pick \"Part.1\"");
+        assert_eq!(pos("pick root"), "pick root");
+        assert_eq!(pos("pick row=Leg.1"), "pick \"Leg.1\"");
+        assert_eq!(pos("rename row \"Part.1\" to \"Base\""), "rename \"Part.1\" Base");
+        assert_eq!(pos("rename to New Name"), "rename \"Part.1\" New Name");
+        assert_eq!(dflt("rename to X"), "row \"Part.1\"");
+        assert_eq!(pos("delete row Leg.1"), "delete \"Leg.1\"");
+        assert_eq!(pos("hide"), "hide \"Part.1\"");
+        assert_eq!(dflt("hide"), "row \"Part.1\"");
+        assert_eq!(pos("hide row Leg.1"), "hide \"Leg.1\"");
+        assert_eq!(pos("show row=\"Plane XY\""), "show \"Plane XY\"");
+        assert_eq!(pos("show row Plane XY"), "show \"Plane XY\"");
+        assert_eq!(pos("move to root row Leg"), "move \"Leg\" root");
+        assert_eq!(pos("move row Leg to Frame"), "move \"Leg\" \"Frame\"");
+        assert_eq!(pos("copy"), "copy \"Part.1\"");
+        assert_eq!(pos("instance row Leg"), "instance \"Leg\"");
+        assert_eq!(pos("cut by Pin row Block"), "cut \"Block\" by \"Pin\"");
+        assert_eq!(pos("fuse with Tool"), "fuse \"Part.1\" with \"Tool\"");
+        assert_eq!(pos("common row A with B"), "common \"A\" with \"B\"");
+        assert_eq!(pos("combine row A"), "combine \"A\" off");
+        assert_eq!(pos("mirror plane xy row A"), "mirror xy \"A\"");
+        assert_eq!(pos("mirror off"), "mirror off \"Part.1\"");
+        assert_eq!(pos("lay plane xz"), "lay xz \"Part.1\"");
+        assert_eq!(pos("up axis y"), "up y");
+        assert_eq!(pos("fix row B on Plate mark A flip"), "fix \"B\" on \"Plate\" A flip");
+        assert_eq!(pos("fix flip mark A on Plate row B"), "fix \"B\" on \"Plate\" A flip");
+        assert_eq!(pos("fix row B off"), "fix \"B\" off");
+        assert_eq!(pos("join row Cover mark B to Plate to_mark A"), "join \"Cover\" B to \"Plate\" A");
+        assert_eq!(pos("join to_mark A to Plate mark B"), "join \"Part.1\" B to \"Plate\" A");
+        assert_eq!(pos("join off"), "join \"Part.1\" off");
+        assert_eq!(pos("material name \"Steel S235\" row A"), "material Steel S235");
+        assert_eq!(pos("material off"), "material off");
+        assert_eq!(pos("color hex #c04020"), "color #c04020");
+        assert_eq!(pos("color off row A"), "color off");
+        assert_eq!(pos("standard name Washer"), "standard Washer");
+        assert_eq!(pos("threadform angle 90"), "threadform 90");
+        assert_eq!(pos("threadform"), "threadform 60");
+        assert_eq!(dflt("threadform"), "angle 60, row \"Part.1\"");
+        assert_eq!(pos("edit sketch 2"), "edit 2");
+        assert_eq!(pos("eye sketch 1 off"), "eye 1 off");
+        assert_eq!(pos("clear"), "clear");
+        assert_eq!(pos("part"), "part");
+        assert_eq!(pos("part name Lower plate"), "part Lower plate");
+        assert_eq!(pos("assembly name=Frame"), "assembly Frame");
+        assert_eq!(pos("newsketch name Base"), "newsketch Base");
+        assert_eq!(canon("hide"), "hide row \"Part.1\"");
+        assert_eq!(canon("material name Steel"), "material name Steel row \"Part.1\"");
+        assert_eq!(super::without_row("material name \"Steel S235\" row \"Part.1\""), "material name \"Steel S235\"");
+        assert_eq!(super::without_row("material row \"A B\" name S235"), "material name S235");
+        assert_eq!(super::without_row("color off row \"A\""), "color off");
+    }
+
+    #[test]
+    fn round_two_asks_for_what_has_no_default() {
+        assert!(err("pick").contains("row is missing"));
+        assert!(err("delete").contains("name the row to delete"));
+        assert!(err("rename").contains("to is missing"));
+        assert!(err("move row A").contains("to is missing"));
+        assert!(err("cut row A").contains("by is missing"));
+        assert!(err("fuse row A").contains("with is missing"));
+        assert!(err("mirror row A").contains("plane is missing"));
+        assert!(err("lay").contains("plane is missing"));
+        assert!(err("up").contains("axis is missing"));
+        assert!(err("fix row B").contains("on is missing"));
+        assert!(err("join row B").contains("mark is missing"));
+        assert!(err("material").contains("name is missing"));
+        assert!(err("color").contains("hex is missing"));
+        assert!(err("edit").contains("sketch is missing"));
+        assert!(err("eye sketch 1").contains("on or off is missing"));
+        assert!(err("hide row A row B").contains("given twice"));
+        assert!(err("hide colour A").contains("is not a name this command knows") || err("hide colour A").contains("old form"));
+        assert!(err("clear now").contains("clear"));
+    }
+
+    #[test]
+    fn round_two_old_forms_say_the_new_line() {
+        let it = |old: &str, new: &str| {
+            let m = err(old);
+            assert!(m.contains("old form") && m.ends_with(&format!("It is: {new}")), "{old}: {m}");
+        };
+        it("hide \"Part.1\"", "hide row \"Part.1\"");
+        it("show Leg", "show row Leg");
+        it("pick Leg", "pick row Leg");
+        it("delete Leg", "delete row Leg");
+        it("copy Leg", "copy row Leg");
+        it("instance Leg", "instance row Leg");
+        it("rename \"Part.1\" Base", "rename row \"Part.1\" to Base");
+        it("move Leg Frame", "move row Leg to Frame");
+        it("cut Block by Pin", "cut row Block by Pin");
+        it("fuse Plate with Tool", "fuse row Plate with Tool");
+        it("common Plate with Tool", "common row Plate with Tool");
+        it("combine Plate off", "combine row Plate");
+        it("mirror xy A.1", "mirror plane xy row A.1");
+        it("mirror off A.1", "mirror off row A.1");
+        it("lay xz A", "lay plane xz row A");
+        it("up y", "up axis y");
+        it("fix Bolt on Plate A flip", "fix row Bolt on Plate mark A flip");
+        it("fix Bolt off", "fix row Bolt off");
+        it("join Cover B to Plate A", "join row Cover mark B to Plate to_mark A");
+        it("join Cover off", "join row Cover off");
+        it("material S235", "material name S235");
+        it("color #c04020", "color hex #c04020");
+        it("standard Washer", "standard name Washer");
+        it("threadform 90", "threadform angle 90");
+        it("edit 2", "edit sketch 2");
+        it("eye 1 off", "eye sketch 1 off");
+        it("part Plate", "part name Plate");
+        it("assembly Frame", "assembly name Frame");
+        it("newsketch Base", "newsketch name Base");
+    }
+
+    #[test]
+    fn the_ribbon_migration_reads_round_two_too() {
+        assert_eq!(migrate_run("bolt M8 30; macro mirror-copy"), "bolt size M8 length 30; macro mirror-copy");
+        assert_eq!(migrate_run("hide \"Part.1\""), "hide row \"Part.1\"");
+        assert_eq!(migrate_run("copy Part.1; mirror xy Part.1.1"), "copy row Part.1; mirror plane xy row Part.1.1");
+        assert_eq!(migrate_run("rename A B; up y"), "rename row A to B; up axis y");
+        assert_eq!(migrate_run("hide row A; part"), "hide row A; part");
+    }
+
+    #[test]
+    fn detail_and_files_read_pairs() {
+        assert_eq!(detail_pairs("detail holes off").unwrap(), (Some(false), None, None));
+        assert_eq!(detail_pairs("detail sinks=on holes off chamfer 0.5").unwrap(), (Some(false), Some(true), Some(0.5)));
+        assert_eq!(detail_pairs("detail").unwrap(), (None, None, None));
+        assert!(detail_pairs("detail holes maybe").is_err());
+        assert!(detail_pairs("detail chamfer 20").is_err());
+        assert!(detail_pairs("detail 0.5").unwrap_err().contains("old form"));
+        assert_eq!(file_of("step file a.step").unwrap(), "a.step");
+        assert_eq!(file_of("stepall file=C:\\x\\all.step").unwrap(), "C:\\x\\all.step");
+        assert!(file_of("stepall a.step").unwrap_err().ends_with("It is: stepall file a.step"));
+        assert!(file_of("stl").unwrap_err().contains("file is missing"));
+    }
+
     #[test]
     fn the_old_form_is_refused_with_the_new_form() {
         assert_eq!(err("rect 0 0 10 10"), "rect: this line is in the old form (bare numbers). Write name value pairs. It is: rect from 0 0 to 10 10");
@@ -1173,6 +1730,66 @@ mod through_the_program {
         b.script("size 1000 700; rect from 0 0 to 10 10; extrude height 5; place row \"Part.1\" dx 5 dy 0 dz 0; turn row \"Part.1\" axis z angle 90 center 0 0 0").unwrap();
         assert_eq!(a.project.recipe(), b.project.recipe());
         assert!(a.run("rect 0 0 10 10") == false && a.note.contains("It is: rect from 0 0 to 10 10"), "{}", a.note);
+    }
+
+
+    #[test]
+    fn rows_parts_and_files_through_the_program() {
+        let mut a = App::new(Settings::defaults());
+        a.script("size 1000 700; assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; copy; instance; hide; show row Leg; move row Leg to root; move row Leg to Frame; pick root; pick row Leg; rename to Post; rename row Leg.1 to Pin; hide row Pin; show row Pin; delete row Pin").unwrap();
+        let log = a.project.recipe();
+        assert!(log.contains(&String::from("copy row \"Leg\"")) && log.contains(&String::from("hide row \"Leg\"")), "{log:?}");
+        assert!(log.contains(&String::from("rename row \"Leg\" to Post")), "{log:?}");
+        assert!(a.note.is_empty() || !a.note.starts_with('!'), "{}", a.note);
+        // by default: the active part, said in the answer
+        assert!(a.run("hide") && a.note.contains("(by default: row"), "{}", a.note);
+        // the old forms are refused with the new line
+        assert!(!a.run("hide \"Post\"") && a.note.contains("It is: hide row \"Post\""), "{}", a.note);
+        assert!(!a.run("rename Post Pillar") && a.note.contains("It is: rename row Post to Pillar"), "{}", a.note);
+        assert!(!a.run("part Plate") && a.note.contains("It is: part name Plate"), "{}", a.note);
+        assert!(!a.run("pick") && a.note.contains("row is missing"), "{}", a.note);
+    }
+
+    #[test]
+    fn combine_mirror_lay_material_and_marks_through_the_program() {
+        let mut a = App::new(Settings::defaults());
+        a.script("size 1000 700; part name Plate; rect from 0 0 to 60 40; mark name A at 15 20; extrude height 10; part name Tool; rect from 10 10 to 20 20; extrude height 20").unwrap();
+        // marks, fix and join
+        a.script("bolt size M8 length 30; fix row \"Bolt M8x30.1\" on Plate mark A; fix row \"Bolt M8x30.1\" off; delete row \"Bolt M8x30.1\"; part name Cover; rect from 0 0 to 60 40; mark name B at 45 20; extrude height 5; join row Cover mark B to Plate to_mark A; join row Cover off").unwrap();
+        a.script("cut row Plate by Tool; combine row Plate; fuse row Plate with Tool; combine row Plate; common row Plate with Tool; combine row Plate").unwrap();
+        a.script("copy row Plate; mirror plane xy row Plate.1; mirror off row Plate.1; lay plane xz row Plate; lay plane xy row Plate; up axis z").unwrap();
+        a.script("material name \"Steel S235\" row Plate; color hex #c04020 row Plate; color off row Plate; material off row Plate; standard name Washer row Plate; standard off row Plate").unwrap();
+        assert!(a.run("material name \"Steel S235\" row Plate"), "{}", a.note);
+        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate" && d.material.as_deref() == Some("Steel S235"))));
+        // a property of another row than the active part
+        assert!(a.run("pick row Tool") && a.run("color hex #112233 row Plate"), "{}", a.note);
+        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate" && d.color == Some(0x112233))));
+        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Tool" && d.color.is_none())));
+        // sketches
+        a.script("pick row Plate; edit sketch 1; eye sketch 1 off; eye sketch 1 on; threadform angle 90").unwrap();
+        let (log, said) = (a.project.recipe(), a.note.clone());
+        assert!(log.iter().any(|l| l == "join row \"Cover\" mark B to Plate to_mark A"), "{log:?}");
+        assert!(log.iter().any(|l| l.starts_with("material name \"Steel S235\" row")), "{log:?}");
+        assert!(said.contains("thread form"), "{said}");
+        // the log replays: undo rebuilds the project from it
+        assert!(a.run("undo"), "{}", a.note);
+    }
+
+    #[test]
+    fn detail_and_the_script_files() {
+        let mut a = App::new(Settings::defaults());
+        a.script("size 1000 700; part name A; rect from 0 0 to 20 20; extrude height 5; detail holes off sinks off chamfer 0.5").unwrap();
+        assert!(a.note.contains("holes off") && a.note.contains("countersinks and counterbores off") && a.note.contains("0.5 mm"), "{}", a.note);
+        assert!(!a.run("detail holes") && a.note.contains("holes needs 1 value"), "{}", a.note);
+        assert!(!a.run("detail off") && a.note.contains("old form"), "{}", a.note);
+        let dir = std::env::temp_dir().join(format!("cadaster-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (one, all, stl) = (dir.join("a.step"), dir.join("all.step"), dir.join("a.stl"));
+        a.script(&format!("step file {}; stepall file {}; stl file {}; stlall file {}", one.display(), all.display(), stl.display(), dir.join("all.stl").display())).unwrap();
+        assert!(one.exists() && all.exists() && stl.exists() && dir.join("all.stl").exists());
+        assert!(a.script(&format!("stepall {}", all.display())).unwrap_err().contains("It is: stepall file"));
+        assert!(a.script("step").unwrap_err().contains("file is missing"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

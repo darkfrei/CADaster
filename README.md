@@ -34,25 +34,25 @@ cadaster.exe --mcp               MCP server for an AI assistant
 Save these lines as `first.txt` beside the program and start `cadaster.exe --open first.txt`:
 
 ```
-part Plate
+part name Plate
 rect from 0 0 to 60 40
 extrude height 10
 sketch cut on 1 face top
 circle at 10 10 radius 3
 extrude height 4 cut
-material "Steel S235"
+material name "Steel S235"
 bolt size M8 length 30
 place dx 30 dy 20 dz -20 row "Bolt M8x30.1"
 ```
 
-This makes a plate 60 x 40 x 10 mm, a blind hole of 6 mm diameter and 4 mm depth on its top, and an M8 bolt standing through the middle of the plate. The bolt cuts its own through hole into the plate. Move the bolt and the hole moves with it. Then choose File > Save STEP, or run `stepall first.step`.
+This makes a plate 60 x 40 x 10 mm, a blind hole of 6 mm diameter and 4 mm depth on its top, and an M8 bolt standing through the middle of the plate. The bolt cuts its own through hole into the plate. Move the bolt and the hole moves with it. Then choose File > Save STEP, or run `stepall file first.step`.
 
 The same by mouse: Sketch tab > Rectangle, two clicks; Extrude (E), drag the arrow or type 10, Enter. Double click the top face to start a new sketch on it. The commands are listed in `docs/commands.md`.
 
 To check what a command answers without a window:
 
 ```
-cadaster.exe --run "part A; rect from 0 0 to 10 10; extrude height 5; list"
+cadaster.exe --run "part name A; rect from 0 0 to 10 10; extrude height 5; list"
 ```
 
 ## Repository

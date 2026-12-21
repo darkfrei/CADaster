@@ -1317,8 +1317,8 @@ mod tests {
     use crate::settings::Settings;
 
     // the plate of examples/flanged-plate.txt without its flanges
-    const PLATE_XZ: &str = "up y; lay xz; rect from 0 -200 to 2000 200; sheet.plate thickness 4 radius 10 k 0.33; rename \"Part.1\" Trough";
-    const PLATE_XY: &str = "rect from 0 0 to 2000 400; sheet.plate thickness 4 radius 10 k 0.33; rename \"Part.1\" Trough";
+    const PLATE_XZ: &str = "up axis y; lay plane xz; rect from 0 -200 to 2000 200; sheet.plate thickness 4 radius 10 k 0.33; rename row \"Part.1\" to Trough";
+    const PLATE_XY: &str = "rect from 0 0 to 2000 400; sheet.plate thickness 4 radius 10 k 0.33; rename row \"Part.1\" to Trough";
 
     fn app(plate: &str) -> App {
         let mut a = App::new(Settings::defaults());
@@ -1574,7 +1574,7 @@ mod tests {
         }
     }
 
-    const PLATE_800: &str = "up y; lay xz; rect from 0 -200 to 800 200; sheet.plate thickness 4 radius 10 k 0.33";
+    const PLATE_800: &str = "up axis y; lay plane xz; rect from 0 -200 to 800 200; sheet.plate thickness 4 radius 10 k 0.33";
 
     fn heights(a: &App) -> Vec<(usize, f64, f64)> {
         a.flange_plate().unwrap().asks.iter().map(|k| (k.side, k.angle, k.size)).collect()
@@ -1960,7 +1960,7 @@ mod tests {
     // on the other side of its plane, and for a part that was moved and turned
     #[test]
     fn side_lines_lie_on_the_body() {
-        for plate in [PLATE_XZ, PLATE_XY, "rect from 0 0 to 300 200; sheet.plate thickness 4 radius 10 k 0.33 flip", "up y; lay xz; rect from 0 0 to 300 200; sheet.plate thickness 4 radius 10 k 0.33 flip; lay yz", "rect from 0 0 to 300 200; sheet.plate thickness 4 radius 10 k 0.33; turn row Part.1 axis z angle 30 center 0 0 0; turn row Part.1 axis x angle 20 center 0 0 0; place dx 100 dy 50 dz 20 row Part.1"] {
+        for plate in [PLATE_XZ, PLATE_XY, "rect from 0 0 to 300 200; sheet.plate thickness 4 radius 10 k 0.33 flip", "up axis y; lay plane xz; rect from 0 0 to 300 200; sheet.plate thickness 4 radius 10 k 0.33 flip; lay plane yz", "rect from 0 0 to 300 200; sheet.plate thickness 4 radius 10 k 0.33; turn row Part.1 axis z angle 30 center 0 0 0; turn row Part.1 axis x angle 20 center 0 0 0; place dx 100 dy 50 dz 20 row Part.1"] {
             let a = app(plate);
             let body = a.project.placed[a.project.part].as_ref().unwrap();
             for s in a.flange_sides() {

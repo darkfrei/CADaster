@@ -21,7 +21,7 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   - settings_window.rs, library_edit.rs: the settings window and editing library files
 
 ## Rules
-- The list of text commands is docs/commands.md (version 0.0.29). Names of new standard
+- The list of text commands is docs/commands.md (version 0.0.35). Names of new standard
   parts carry a number: `Bolt M8x30.1`; use `list` to see the exact names.
 - Every change of the model is a TEXT COMMAND through `App::run` (logged; undo replays).
 - Previews: `Doc::preview*` + `cancel_preview`; nothing goes to the log before OK.
@@ -37,7 +37,7 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   while iterating.
 - Headless: `cadaster --run "cmd; cmd"` (each command prints `cmd -> answer`; `!` starts a refusal). Words besides the model commands: size, move, click,
   rclick, dclick, drag, mdrag, wheel, type, key (enter tab esc back, a character, or
-  `key u+e004` for a key by its number), shot f.ppm, stepall f.step, stl f, list,
+  `key u+e004` for a key by its number), shot f.ppm, stepall file f.step, stl file f, list,
   `log` (every command of the project so far), `set key value`, `files` (use the settings
   and library files beside the binary; without it a run uses built-in texts and writes
   nothing).
@@ -114,4 +114,4 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - A word with a dot goes to the add-on: addons/mod.rs `normalize` -> addons/<name>/ops.rs (sheet.plate, sheet.profile, sheet.tray, sheet.box, sheet.flat, sheet.clashes; `sheet.flange` hands its words unchanged to the `flange` arm: `pos = "flange <words>"`).
 - Values only the window knows (sheet table, size of a bolt) are written in by `App::window_defaults` before the command reaches the project.
 - Internal callers (bolt bodies, flat blanks) use the same pair text through `Doc::run`.
-- Not converted yet: pick, rename, delete, hide, show, move, copy, instance, cut, fuse, common, combine, mirror, lay, up, fix, join, material, color, standard, threadform, edit, eye, clear, detail, step, stl, flange.
+- Round two (0.0.35): every command is in pair form now. Row commands (`hide`, `rename`, `copy`, `mirror`, `lay`, `cut`, `fix`, `join`, `material`, `color`, `standard`, `threadform`) take `row <name>` (default: the active part, filled in and said in the answer); `pick`/`delete` must name it. In pairs.rs the new words are `FORM_*` + `two()` (table `ROUND_TWO`); `old_hint_two` writes the refusal line and `migrate_run` uses it for old ribbon rows. `material`/`color`/`standard`/`threadform` are applied to the row by project.rs (`without_row` hands the part its own line, so the history of a part never holds a row name). `detail` and `step/stepall/stl/stlall` are script-level words read by `pairs::detail_pairs` / `file_of` in app.rs. The tree command `move row A to B` and the mouse word `move 10 20` are told apart by the two bare numbers.

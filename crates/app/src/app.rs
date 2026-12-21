@@ -327,7 +327,7 @@ impl App {
             "insert" => match std::fs::read_to_string(crate::places::parts(&self.folder()).join(item)) {
                 Ok(text) => {
                     let name = item.trim_end_matches(".cadaster-part");
-                    if self.run(&format!("part {name}")) {
+                    if self.run(&format!("part name {name}")) {
                         let lines: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect();
                         let bad = lines.iter().find(|l| !self.run(l)).cloned();
                         self.mode = Mode::Model;
@@ -358,22 +358,21 @@ impl App {
                     let count = self.project.nodes.len();
                     for i in rows.into_iter().filter(|i| *i < count) {
                         let i = self.project.owner(i);
-                        if self.run(&format!("pick {}", self.project.name_of(i))) {
-                            self.run(&format!("material {word}"));
-                        }
+                        let row = self.project.name_of(i);
+                        self.run(&if word == "off" { format!("material off row {row}") } else { format!("material name {word} row {row}") });
                     }
                 }
             }
             "mirror" => {
                 // the selected part, else the active one
-                let row = self.picked.filter(|i| matches!(self.project.nodes[*i].kind, Kind::Part(_))).map(|i| format!(" {}", self.project.name_of(i))).unwrap_or_default();
+                let row = self.picked.filter(|i| matches!(self.project.nodes[*i].kind, Kind::Part(_))).map(|i| format!(" row {}", self.project.name_of(i))).unwrap_or_default();
                 let word = match item {
                     i if i.contains("XY") => "xy",
                     i if i.contains("XZ") => "xz",
                     i if i.contains("YZ") => "yz",
                     _ => "off",
                 };
-                self.run(&format!("mirror {word}{row}"));
+                self.run(&if word == "off" { format!("mirror off{row}") } else { format!("mirror plane {word}{row}") });
             }
             "thickness" => {
                 if let (Some(p), Ok(t)) = (self.pull, item.trim_end_matches(" mm").parse::<f64>()) {
@@ -401,7 +400,7 @@ impl App {
             // the plane of the world: the row that has it, or a new one
             let have = self.project.nodes.iter().position(|n| matches!(&n.kind, Kind::Plane(f) if f == frame));
             let ok = match have {
-                Some(i) => self.run(&format!("pick {}", self.project.name_of(i))),
+                Some(i) => self.run(&format!("pick row {}", self.project.name_of(i))),
                 None => self.run("pick root") && self.run(&format!("plane origin 0 0 0 x_axis {} y_axis {} normal {} name Plane {name}", numbers.split(' ').take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(3).take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(6).take(3).collect::<Vec<_>>().join(" "))),
             };
             if ok && self.run("newsketch") {
@@ -569,7 +568,7 @@ impl App {
     /// a project nothing was done in yet takes the up axis of the settings
     pub(crate) fn up_from_settings(&mut self) {
         if self.set.s("model.up_axis").trim().eq_ignore_ascii_case("y") && self.project.up != 'y' {
-            let _ = self.project.run("up y");
+            let _ = self.project.run("up axis y");
         }
     }
 
@@ -603,19 +602,12 @@ impl App {
             self.project.doc_mut().flange_default = d;
         }
         if w.first() == Some(&"detail") {
-            let on = |s: Option<&&str>| match s.copied() {
-                Some("on") => Ok(true),
-                Some("off") => Ok(false),
-                _ => Err(String::from("on or off")),
-            };
             let mut d = self.project.detail;
-            let done = match w.get(1).copied() {
-                Some("holes") => on(w.get(2)).map(|v| d.holes = v),
-                Some("sinks") => on(w.get(2)).map(|v| d.sinks = v),
-                Some("chamfer") => w.get(2).and_then(|s| s.replace(',', ".").parse::<f64>().ok()).filter(|c| (0.0..=10.0).contains(c)).map(|c| d.chamfer = c).ok_or(String::from("a width in mm, 0 to 10")),
-                None => Ok(()),
-                Some(other) => Err(format!("holes, sinks or chamfer, not {other}")),
-            };
+            let done = crate::pairs::detail_pairs(cmd).map(|(h, s, c)| {
+                d.holes = h.unwrap_or(d.holes);
+                d.sinks = s.unwrap_or(d.sinks);
+                d.chamfer = c.unwrap_or(d.chamfer);
+            });
             return match done {
                 Ok(()) => {
                     self.project.detail = d;
@@ -627,7 +619,7 @@ impl App {
                     true
                 }
                 Err(e) => {
-                    self.note = format!("! detail: {e}");
+                    self.note = format!("! {e}");
                     false
                 }
             };
@@ -972,9 +964,9 @@ impl App {
         };
         // the tag belongs to the sketch of the circle: open it, tag, open the one before again
         let name = self.project.name_of(owner);
-        if self.run(&format!("pick {name}")) && self.run(&format!("edit {sketch}")) && self.run(&what) {
+        if self.run(&format!("pick row {name}")) && self.run(&format!("edit sketch {sketch}")) && self.run(&what) {
             let said = self.note.clone();
-            self.run(&format!("edit {open}"));
+            self.run(&format!("edit sketch {open}"));
             self.note = said;
         }
     }
@@ -1123,7 +1115,7 @@ impl App {
 
     // a copy or an instance of a row; it is selected and the move arrows come up
     fn duplicate(&mut self, node: usize, word: &str) {
-        if self.run(&format!("{word} {}", self.project.name_of(node))) {
+        if self.run(&format!("{word} row {}", self.project.name_of(node))) {
             let new = self.project.nodes.len() - 1;
             self.forget();
             (self.picked, self.picks) = (Some(new), vec![new]);
@@ -1366,8 +1358,8 @@ impl App {
         if let Some((node, _, dragged)) = grab {
             if dragged {
                 match self.tree_row(self.mouse.1).filter(|_| self.mouse.0 < self.tree_w()) {
-                    Some(None) => self.run(&format!("move {} root", self.project.name_of(node))),
-                    Some(Some(to)) if to != node => self.run(&format!("move {} {}", self.project.name_of(node), self.project.name_of(to))),
+                    Some(None) => self.run(&format!("move row {} to root", self.project.name_of(node))),
+                    Some(Some(to)) if to != node => self.run(&format!("move row {} to {}", self.project.name_of(node), self.project.name_of(to))),
                     _ => false,
                 };
             }
@@ -1599,7 +1591,7 @@ impl App {
             self.pull_end(false);
         }
         let node = self.project.owner(node);
-        if !self.run(&format!("pick {}", self.project.name_of(node))) || number.is_some_and(|n| !self.run(&format!("edit {n}"))) {
+        if !self.run(&format!("pick row {}", self.project.name_of(node))) || number.is_some_and(|n| !self.run(&format!("edit sketch {n}"))) {
             return;
         }
         self.forget();
@@ -1615,7 +1607,7 @@ impl App {
             On::Root => None,
             On::Node(n) | On::Face(n, _) => Some(n),
         };
-        let pick = node.map_or(String::from("pick root"), |n| format!("pick {}", self.project.name_of(n)));
+        let pick = node.map_or(String::from("pick root"), |n| format!("pick row {}", self.project.name_of(n)));
         self.record(&format!("  menu: {what}"));
         if let (Some(rest), Some(n)) = (what.strip_prefix("Edit sketch "), node) {
             let number = rest.split_whitespace().next().and_then(|s| s.parse().ok());
@@ -1655,15 +1647,15 @@ impl App {
             ("Section and sketch through the axis", _) => self.section_on_axis(),
             ("Thread tag (metric, from the library)", _) => self.thread_tag(true),
             ("Remove the thread tag", _) => self.thread_tag(false),
-            ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "flat"),
+            ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "sheet.flat"),
             ("Copy (a part of its own)", Some(n)) => self.duplicate(n, "copy"),
             ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance"),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {
-                self.run(&format!("hide {}", self.project.name_of(n)));
+                self.run(&format!("hide row {}", self.project.name_of(n)));
             }
             ("Show", Some(n)) => {
-                self.run(&format!("show {}", self.project.name_of(n)));
+                self.run(&format!("show row {}", self.project.name_of(n)));
             }
             ("Save STEP" | "Save STEP of this part", Some(n)) => self.save(n),
             _ => {}
@@ -1683,7 +1675,7 @@ impl App {
         if self.pull.is_some() {
             self.pull_end(false);
         }
-        if self.run(&format!("delete {}", self.project.name_of(node))) {
+        if self.run(&format!("delete row {}", self.project.name_of(node))) {
             self.forget();
         }
     }
@@ -1917,7 +1909,7 @@ impl App {
                 // a sheet is of the material that was chosen in its panel
                 if p.how == How::Sheet && !self.note.starts_with('!') && self.lib.material(&self.sheet_material).is_some() && self.doc().material.as_deref() != Some(self.sheet_material.as_str()) {
                     let said = self.note.clone();
-                    self.run(&format!("material {}", self.sheet_material));
+                    self.run(&format!("material name {}", self.sheet_material));
                     self.note = format!("{said}; {}", self.sheet_material);
                 }
             }
@@ -2049,7 +2041,7 @@ impl App {
             // the printed thread of the active standard part: 60 or 90 degrees
             "angle" => {
                 let next = if self.doc().thread_angle == 60.0 { 90 } else { 60 };
-                self.run(&format!("threadform {next}"));
+                self.run(&format!("threadform angle {next}"));
             }
             _ => self.fast = None,
         }
@@ -2223,7 +2215,7 @@ impl App {
             Some((k, word)) => format!("on {k} face {word}"),
             None => crate::pairs::frame_text(&[own(f.o), project::apply(&inv, f.u), project::apply(&inv, f.v), project::apply(&inv, f.n)].iter().flatten().map(|v| format!("{v}")).collect::<Vec<String>>()),
         };
-        if self.run(&format!("pick {}", self.project.name_of(node))) && self.run(&format!("sketch {} {place}", op.word())) {
+        if self.run(&format!("pick row {}", self.project.name_of(node))) && self.run(&format!("sketch {} {place}", op.word())) {
             self.mode = Mode::Sketch;
             self.tool(Tool::Rect);
             self.face = None;
@@ -2314,16 +2306,16 @@ impl App {
                         Some(k) => {
                             let on = matches!(&self.project.nodes[node].kind, Kind::Part(d) if d.sketch_shown(k));
                             let was = self.project.part;
-                            if self.run(&format!("pick {name}")) {
-                                self.run(&format!("eye {} {}", k + 1, if on { "off" } else { "on" }));
+                            if self.run(&format!("pick row {name}")) {
+                                self.run(&format!("eye sketch {} {}", k + 1, if on { "off" } else { "on" }));
                             }
                             if was < self.project.nodes.len() && was != self.project.part {
                                 let back = self.project.name_of(was);
-                                self.run(&format!("pick {back}"));
+                                self.run(&format!("pick row {back}"));
                             }
                         }
                         None => {
-                            self.run(&format!("{} {name}", if self.project.nodes[node].shown { "hide" } else { "show" }));
+                            self.run(&format!("{} row {name}", if self.project.nodes[node].shown { "hide" } else { "show" }));
                         }
                     }
                     self.click = None;
@@ -2336,7 +2328,7 @@ impl App {
                     if open && self.section {
                         self.section = false;
                         self.note = String::from("section off");
-                    } else if self.run(&format!("pick {name}")) {
+                    } else if self.run(&format!("pick row {name}")) {
                         self.section = true;
                         self.note = format!("section by {}: the bodies are shown cut open by its plane (only the picture)", self.doc().name);
                     }
@@ -2349,7 +2341,7 @@ impl App {
                     if open && self.section {
                         self.section = false;
                         self.note = String::from("section off");
-                    } else if self.run(&format!("pick {name}")) && self.run(&format!("edit {}", k + 1)) {
+                    } else if self.run(&format!("pick row {name}")) && self.run(&format!("edit sketch {}", k + 1)) {
                         self.section = true;
                         self.note = format!("section by sketch {} of {}: the bodies are shown cut open by its plane (only the picture)", k + 1, self.doc().name);
                     }
@@ -2390,7 +2382,7 @@ impl App {
             // a line of another sketch: that sketch becomes the open one
             if let Some((node, k)) = self.sketch_under(sx, sy) {
                 let name = self.project.name_of(node);
-                if self.run(&format!("pick {name}")) && self.run(&format!("edit {}", k + 1)) {
+                if self.run(&format!("pick row {name}")) && self.run(&format!("edit sketch {}", k + 1)) {
                     self.picked = Some(node);
                     self.note = format!("sketch {} of {} is open: click its lines to change them, draw with the tools of the Sketch tab; the body follows", k + 1, self.doc().name);
                 }
@@ -2582,7 +2574,7 @@ impl App {
         if let Some((node, name)) = self.naming.take() {
             match c {
                 '\n' if !name.trim().is_empty() => {
-                    self.run(&format!("rename {} {}", self.project.name_of(node), name.trim()));
+                    self.run(&format!("rename row {} to {}", self.project.name_of(node), name.trim()));
                 }
                 '\x08' => self.naming = Some((node, name[..name.len().saturating_sub(1)].to_string())),
                 '\n' | '\x1b' => {}
@@ -2757,7 +2749,7 @@ impl App {
             }
             c @ ('\u{e001}' | '\u{e002}' | '\u{e003}') => {
                 let word = ["xy", "yz", "xz"][c as usize - 0xe001];
-                if self.run(&format!("lay {word}")) {
+                if self.run(&format!("lay plane {word}")) {
                     // the view follows the sketch while it is drawn in
                     if self.mode == Mode::Sketch {
                         let f = self.doc().frame();
@@ -2794,9 +2786,9 @@ impl App {
                     (Some(a), Some(b)) if a != b && rows.len() == 2 => {
                         let (a, b) = (self.project.name_of(*a), self.project.name_of(*b));
                         let ok = self.run(&match c {
-                            'C' => format!("cut {a} by {b}"),
-                            'F' => format!("fuse {a} with {b}"),
-                            _ => format!("common {a} with {b}"),
+                            'C' => format!("cut row {a} by {b}"),
+                            'F' => format!("fuse row {a} with {b}"),
+                            _ => format!("common row {a} with {b}"),
                         });
                         if ok {
                             self.forget();
@@ -3017,18 +3009,21 @@ impl App {
                 // set <key> <value>: a setting for this run only (tests)
                 "set" if w.len() == 3 => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
+                    let file = crate::pairs::file_of(cmd)?;
                     let text = crate::stepasm::write(&self.project, None, "Project", &self.export_turn())?;
-                    std::fs::write(w.get(1).ok_or("stepall: which file")?, text).map_err(|e| e.to_string())?;
+                    std::fs::write(file, text).map_err(|e| e.to_string())?;
                 }
                 "stl" | "stlall" => {
+                    let file = crate::pairs::file_of(cmd)?;
                     let node = (w[0] == "stl").then_some(self.project.part).filter(|n| *n < self.project.nodes.len());
-                    if !self.save_stl(node, Some(w.get(1).ok_or("stl: which file")?)) {
+                    if !self.save_stl(node, Some(&file)) {
                         return Err(self.note.clone());
                     }
                 }
                 "step" => {
+                    let file = crate::pairs::file_of(cmd)?;
                     let p = self.doc().part.as_ref().ok_or("step: there is no body")?;
-                    std::fs::write(w.get(1).ok_or("step: which file")?, p.step()).map_err(|e| e.to_string())?;
+                    std::fs::write(file, p.step()).map_err(|e| e.to_string())?;
                 }
                 _ => {
                     self.run(cmd);

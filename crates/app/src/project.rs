@@ -718,7 +718,9 @@ impl Project {
     fn apply(&mut self, cmd: &str) -> Result<String, String> {
         // the pair form is read as the text the arms below read
         let ctx = self.pair_ctx();
-        let pos = crate::pairs::normalize(cmd, &ctx)?.map(|n| n.pos);
+        let norm = crate::pairs::normalize(cmd, &ctx)?;
+        let pos = norm.as_ref().map(|n| n.pos.clone());
+        let canon_given = norm.map(|n| n.canon).unwrap_or_else(|| cmd.to_string());
         let cmd_given = cmd;
         let cmd = pos.as_deref().unwrap_or(cmd);
         // words; a text in double quotes is one word (the name of a row)
@@ -882,7 +884,7 @@ impl Project {
                         String::from("sketch cut on 2 face top"),
                         format!("circle at 0 0 radius {}", tip(v[0], v[1])),
                         String::from("chamfer angle 45"),
-                        String::from("edit 2"),
+                        String::from("edit sketch 2"),
                         format!("thread circle 0 diameter {} pitch {}", v[0], v[1]),
                         format!("hole diameter {} from 0 to {}", v[5], v[2]),
                     ],
@@ -896,7 +898,7 @@ impl Project {
                         String::from("sketch cut on 1 face bottom"),
                         format!("circle at 0 0 radius {}", v[2] * 0.465),
                         String::from("chamfer angle 30"),
-                        String::from("edit 1"),
+                        String::from("edit sketch 1"),
                         format!("thread circle 0 diameter {} pitch {}", v[0], v[1]),
                     ],
                     "washer" => vec![format!("circle at 0 0 radius {}", v[1] / 2.0), format!("circle at 0 0 radius {}", v[0] / 2.0), format!("extrude height {}", v[2])],
@@ -930,7 +932,7 @@ impl Project {
                         String::from("sketch cut on 2 face top"),
                         format!("circle at 0 0 radius {}", tip(v[0], v[1])),
                         String::from("chamfer angle 45"),
-                        String::from("edit 2"),
+                        String::from("edit sketch 2"),
                         format!("thread circle 0 diameter {} pitch {}", v[0], v[1]),
                         format!("hole diameter {} from 0 to {} counterbore_diameter {} counterbore_depth {}", v[7], v[2], v[8], v[9]),
                     ],
@@ -944,7 +946,7 @@ impl Project {
                         String::from("sketch cut on 2 face top"),
                         format!("circle at 0 0 radius {}", tip(v[0], v[1])),
                         String::from("chamfer angle 45"),
-                        String::from("edit 2"),
+                        String::from("edit sketch 2"),
                         format!("thread circle 0 diameter {} pitch {} length {}", v[0], v[1], (v[2] - v[5].max(v[4])).max(v[1])),
                     ],
                 };
@@ -1191,6 +1193,17 @@ impl Project {
                     false => format!("{name} is a part of its own, it lies on {base} until it is moved"),
                 })
             }
+            Some(kind @ ("material" | "color" | "standard" | "threadform")) => {
+                // a property of a part: the row named (the active part by default); the part
+                // itself reads the command without its row
+                let row = crate::pairs::word_value(&canon_given, "row").ok_or("there is no part: make one first (part)")?;
+                let i = self.owner(self.find(row.trim_matches('"'))?);
+                let line = crate::pairs::without_row(&canon_given);
+                match &mut self.nodes[i].kind {
+                    Kind::Part(d) => d.run(&line),
+                    _ => Err(format!("{kind}: {} is not a part", self.nodes[i].name)),
+                }
+            }
             Some("list") => Ok(self.list()),
             Some("flat") => {
                 let i = self.row(&w, 1)?;
@@ -1269,7 +1282,7 @@ impl Project {
                 let (i, j) = (self.row(&w, 1)?, self.row(&w, 3)?);
                 let (i, j) = (self.owner(i), self.owner(j));
                 if !matches!(self.nodes[i].kind, Kind::Part(_)) || !matches!(self.nodes[j].kind, Kind::Part(_)) {
-                    return Err(format!("{kind} needs two parts: {kind} \"Part\" {} \"Tool\"", if kind == "cut" { "by" } else { "with" }));
+                    return Err(format!("{kind} needs two parts: {kind} row \"Part\" {} \"Tool\"", if kind == "cut" { "by" } else { "with" }));
                 }
                 if i == j {
                     return Err(String::from("a part cannot be combined with itself"));
@@ -1317,7 +1330,7 @@ impl Project {
                 let i = self.row(&w, 1)?;
                 let i = self.owner(i);
                 if w.get(2) != Some(&"off") {
-                    return Err(String::from("combine \"<part>\" off takes back every cut, fuse and common of that part"));
+                    return Err(String::from("combine row \"<part>\" takes back every cut, fuse and common of that part"));
                 }
                 let mut tools = vec![];
                 if let Kind::Part(d) = &mut self.nodes[i].kind {
@@ -1336,7 +1349,7 @@ impl Project {
                     return Ok(format!("{} is free again; it stays where it is", self.nodes[i].name));
                 }
                 if w.get(2) != Some(&"on") || w.len() < 5 {
-                    return Err(String::from("fix \"<row>\" on \"<part>\" <mark> [flip]   or   fix \"<row>\" off"));
+                    return Err(String::from("fix row \"<row>\" on \"<part>\" mark <mark> [flip]   or   fix row \"<row>\" off"));
                 }
                 let flip = w.last() == Some(&"flip") && w.len() > 5;
                 let mark = w[4..w.len() - flip as usize].join(" ");
@@ -1352,7 +1365,7 @@ impl Project {
                     self.nodes[i].joined.clear();
                     return Ok(format!("{} is not joined any more; it stays where it is", self.nodes[i].name));
                 }
-                let to = w.iter().position(|x| *x == "to").filter(|t| *t >= 3 && w.len() >= t + 3).ok_or("join \"<part>\" <mark> to \"<other part>\" <mark>   or   join \"<part>\" off")?;
+                let to = w.iter().position(|x| *x == "to").filter(|t| *t >= 3 && w.len() >= t + 3).ok_or("join row \"<part>\" mark <mark> to \"<other part>\" to_mark <mark>   or   join row \"<part>\" off")?;
                 let own = w[2..to].join(" ");
                 let other = self.nodes[self.find(w[to + 1])?].name.clone();
                 let theirs = w[to + 2..].join(" ");

@@ -402,7 +402,7 @@ len line <n> length <mm>   dia circle <n> diameter <mm>   set the length of a li
 moveline line <n> by <dx> <dy>   movecircle circle <n> by <dx> <dy>   move an outline or a circle (dx <mm> and dy <mm> also work)
 aux at <x> <y> dir <dx> <dy>          a helper line through a point in a direction (not part of the body)
 clear                                 empty the open sketch
-edit <n>                              open sketch n of the active part (from 1): later commands change it, the body follows
+edit sketch <n>                       open sketch n of the active part (from 1): later commands change it, the body follows
 sketch [add] on <n> [face top]         a new sketch on the top of what sketch n made; it will add material
 sketch cut on <n> [face top|floor|bottom]   a new sketch that will cut: top (end of an added pull), floor (bottom of a cut), bottom (under the first body)
 A sketch made with \"on\" follows that sketch when its height changes; its origin and axes are those of sketch n.
@@ -417,14 +417,16 @@ revolve                               first sketch only: the closed outline of l
 chamfer [angle <deg>]                 sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts)
 
 # tree
-part [name]                           a new part (it becomes active, its first sketch is open) on the current plane
-assembly [name]                       a new assembly; new parts go into it
+part [name <text>]                    a new part (it becomes active, its first sketch is open) on the current plane
+assembly [name <text>]                a new assembly; new parts go into it
 plane [name <text>] [origin <x> <y> <z>] [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>]   a new plane (origin 0 0 0 and the axes of the world XY when left out); new parts are sketched on it
-pick <row>                            make a part active, or choose the assembly or plane for new parts; pick root: new parts go to the top level
-rename <row> <new name>               delete <row>      hide <row>      show <row>
-move <row> <assembly>|root            put a row into an assembly or to the top level
-copy <row>                            a part of its own with the same sketches
-instance <row>                        the same part once more (it follows every change of the part)
+pick row <row>                        make a part active, or choose the assembly or plane for new parts; pick root: new parts go to the top level
+rename [row <row>] to <new name>      delete row <row>      hide [row <row>]      show [row <row>]   (row left out: the active part; delete needs its row)
+move [row <row>] to <assembly>|root   put a row into an assembly or to the top level
+copy [row <row>]                      a part of its own with the same sketches
+instance [row <row>]                  the same part once more (it follows every change of the part)
+mirror plane xy|xz|yz [row <row>]     the part becomes its mirror image in that plane of the world; mirror off [row <row>] takes it back
+lay plane xy|xz|yz [row <row>]        puts the sketch (or the part) onto that plane of the world      up axis y|z   which axis points up
 list                                  the tree as text
 
 # place
@@ -439,12 +441,12 @@ sheet.tray width <mm> depth <mm> [thickness <mm> radius <mm> k <k>] [bend <angle
 
 # direct
 Rows are named name.n1.n2: the name and the numbers are kept apart, the program gives the numbers (Part.1, Part.2; a copy of Part.2 is Part.2.1); use the label in quotes: \"Part.2\". Sketches stand first in the tree; a sketch never becomes a body: extrude, revolve, sheet on it make new parts.
-newsketch [name]                      a sketch of its own (a row [S]) on the current plane; draw into it with the sketch commands
+newsketch [name <text>]               a sketch of its own (a row [S]) on the current plane; draw into it with the sketch commands
 make [height <mm>] [angle <deg>] [sketches \"<sketch>\" ...]   DIRECT modeling: every separate outline of the active sketch (or of the sketches named) becomes a new part of its own, pulled to the height (default height of the settings; below 0: the other side); holes inside an outline stay holes. The sketch stays and is free of the parts
-cut \"<part>\" by \"<tool>\"          the tool part is cut out of the part where it stands; fuse \"<part>\" with \"<tool>\" joins it on; common \"<part>\" with \"<tool>\" keeps what both hold. The tool is hidden and stays a part: move it and the part follows. combine \"<part>\" off takes all of it back. Bodies with flat faces only for now
-material <name> | material off        the material of the active part (a name of library/materials.lua): color and mass
-color #rrggbb | color off             a color of its own for the active part (wins over the material)
-eye <sketch number> on|off            show or hide a sketch of the active part among the bodies
+cut [row <part>] by <tool>           the tool part is cut out of the part where it stands; fuse [row <part>] with <tool> joins it on; common [row <part>] with <tool> keeps what both hold. The tool is hidden and stays a part: move it and the part follows. combine [row <part>] takes all of it back. Bodies with flat faces only for now
+material name <name> [row <row>] | material off   the material of the part (the active one when row is left out; a name of library/materials.lua): color and mass
+color hex #rrggbb [row <row>] | color off   a color of its own for the part (wins over the material)
+eye sketch <n> on|off                 show or hide a sketch of the active part among the bodies
 
 # standard
 bolt [size M8] [length 30] [name <text>]   a hexagon bolt from library/fasteners-metric.lua (size and length of the settings when left out). Its origin lies under the head, the shank runs along +Z. Place it with: place row \"Bolt M8x30.1\" dz 5
@@ -455,14 +457,14 @@ countersunk [size M6] [length 20] [name <text>]   a countersunk screw with a hex
 capscrew [size M6] [length 16] [name <text>]   a socket head cap screw: origin under the head; its negative body has a counterbore, cut where the head is sunk into material
 stud [size M12] [length 30] [pt] [name <text>]   a weld stud: its weld face is z = 0, it stands along +Z; no hole; pt: the tip ignition type (M3 to M8)
 hole diameter <mm> [from <mm>] to <mm> [countersink_diameter <mm> countersink_angle <deg> | counterbore_diameter <mm> counterbore_depth <mm>]   gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it (from 0 when left out), with a countersink or a counterbore at its start; hole off removes it
-threadform <angle>                    the active threaded standard part is printed (STL) with this angle between the flanks: 60 metric, 90 prints without supports
-detail holes on|off, detail sinks on|off, detail chamfer <mm>   switches of the program (not steps of the project): whether negative bodies cut holes, whether with countersinks and counterbores, and a chamfer on the hole edges
-standard <text> | standard off        marks the active part as a standard part (it is then not cut by negative bodies)
+threadform [angle <deg>] [row <row>]   the threaded standard part is printed (STL) with this angle between the flanks: 60 metric (the default), 90 prints without supports
+detail [holes on|off] [sinks on|off] [chamfer <mm>]   switches of the program (not steps of the project): whether negative bodies cut holes, whether with countersinks and counterbores, and a chamfer on the hole edges
+standard name <text> [row <row>] | standard off   marks the part (the active one when row is left out) as a standard part (it is then not cut by negative bodies)
 
 # marks
 mark name <name> at <x> <y>          a named point in the open sketch (mark name <name> off removes it). Marks say where bolts go
-fix \"<row>\" on \"<part>\" <mark> [flip]   the row (a bolt) is put with its origin on the mark and its Z along the normal of that sketch (flip: the other way); it follows the part from then on. fix \"<row>\" off frees it
-join \"<part>\" <mark> to \"<other>\" <mark>   the part is moved (not turned) so that its mark lies on the axis through the mark of the other part, and follows that part; along the axis it keeps its place. A second join of the same part is only checked. join \"<part>\" off
+fix [row <row>] on <part> mark <mark> [flip]   the row (a bolt) is put with its origin on the mark and its Z along the normal of that sketch (flip: the other way); it follows the part from then on. fix [row <row>] off frees it
+join [row <part>] mark <mark> to <other> to_mark <mark>   the part is moved (not turned) so that its mark lies on the axis through the mark of the other part, and follows that part; along the axis it keeps its place. A second join of the same part is only checked. join [row <part>] off
 Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 mm from the right edge in the other, join them, fix the bolt on one mark: move either plate and the bolt and both holes stay right.
 
 # thread
@@ -471,6 +473,7 @@ thread [circle <n>] off             removes the tag
 
 # files
 The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
+In a script (cadaster --run) the files are written by step file <f>, stepall file <f>, stl file <f>, stlall file <f>.
 cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command.
 ";
 fn help(topic: &str) -> String {

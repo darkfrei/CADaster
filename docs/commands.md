@@ -137,6 +137,8 @@ Example (run): `up z; part A; rect 0 0 30 20; extrude 10; lay xz A; lay yz A; la
 | `tray <width> <depth> <t> <r> <k> <angle> <length> [<angle> <length> ...]` | a box folded from one sheet: the floor rectangle, then the same bends on all four sides: up by the angle (90 = upright, less = leaning outward), a straight piece of that length; further pairs bend the rim back outward. First body of a part only |
 | `flange <side> <angle> height <mm> [rim <mm>] [gap <mm>]` | bends one side of a flat sheet up by the angle; `height` is measured over the lower face of the plate |
 | `flange <side> <angle> length <mm> [rim <mm>] [gap <mm>]` | the same, but `length` is the length of the flat wall |
+| `flange … ends <left> <right>` | the wall is shorter than its side: it starts `left` mm from the left corner and stops `right` mm before the right one (seen from outside, looking at the wall); the ends are cut square |
+| `flange … rim <mm> inset <left> <right>` | the rim is shorter than the top of its wall by these lengths at its left and right end; wall 800, `inset 50 100`: rim 650 |
 | `flange <side> off` | makes the side flat again |
 | `flange gap <mm>` | the distance of neighbouring flanges at the corners (default 0.2) |
 | `flat <row>` | the flat pattern as a new part beside it: of a bent sheet (open chain), of a tray, or of a flat sheet with flanges |
@@ -265,3 +267,17 @@ Example (run): `size 1000 700; part A; rect 0 0 20 20; extrude 5; move 500 300; 
 - The standard part names carry a number: `"Bolt M8x30.1"`, not `"Bolt M8x30"`.
 - `cut`, `fuse` and `common` are no longer limited to flat bodies (0.0.29).
 - On the `bottom` of a body the second number of a sketch point runs the other way (see "Sketch").
+
+## Interface commands and macros (since 0.0.30; not written to the project log)
+
+| Command | What it does | Example |
+|---|---|---|
+| `ui` | lists every action of the interface with its id | `ui` |
+| `ui <id>` | does what the button of that action does | `ui model.extrude` |
+| `macro` | lists the macros in the folder macros | `macro` |
+| `macro <name>` | runs macros\<name>.txt: one command per line, `#` starts a comment; stops at the first refusal and names the line; `{selected}` and `{last}` stand for the selected row and the newest row | `macro mirror-copy` |
+
+The ribbon is the file settings\ribbon.lua: one row per button, with tab, group, label, icon,
+tip and `run` (a command line; several commands separated by `;`). File > Settings > Ribbon
+edits it. Files no longer lie beside the program: settings\, library\, macros\, work\ (the
+working project), projects\, parts\, logs\, exports\.

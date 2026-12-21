@@ -73,3 +73,14 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   pierce each other (window). A hem piece sits r1 + L + r2 above the plate.
 - Independent checks: `kernel::folded_clashes` (the kernel's own list of near pairs) and
   OpenCascade (tools/gaps.py, or one piece alone = plate + its chain, cut by its outline prism).
+
+## Ribbon, folders, macros (0.0.30)
+- ribbon.rs: registry of actions (id, label, icon, key char, tip, lit); ribbon_core.rs: the
+  core's actions; addons/<name>/ribbon.rs: an add-on's actions and its tab. paint.rs only
+  draws the layout. A new button = one action in a registry (and it appears in
+  settings/ribbon.lua by itself) or simply a row with `run = "..."` in that file.
+- places.rs is the ONE module that builds paths: nothing lies beside the binary.
+- macros.rs: `ui <id>` and `macro <name>`; they are interface, never in the project log.
+- `copy` needs a row name and does not make the copy active (macros use {selected}, {last}).
+- The script word `files` rewrites settings numbers in a normal form (0.40 -> 0.4).
+- The real window can be started headless: `timeout 8 xvfb-run -a ./cadaster` in a folder.

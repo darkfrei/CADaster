@@ -330,25 +330,26 @@ impl Settings {
     /// into the two new files, and it is renamed to cadaster-settings-old.txt.
     pub fn load(dir: &std::path::Path) -> Settings {
         let mut s = Settings::defaults();
-        let old = dir.join("cadaster-settings.txt");
+        let _ = std::fs::create_dir_all(crate::places::settings(dir));
+        let old = crate::places::beside(dir, "cadaster-settings.txt");
         if let Ok(text) = std::fs::read_to_string(&old) {
             s.take_old(&text, "cadaster-settings.txt");
             s.problem = None;
-            let _ = std::fs::rename(&old, dir.join("cadaster-settings-old.txt"));
+            let _ = std::fs::rename(&old, crate::places::settings_file(dir, "cadaster-settings-old.txt"));
         }
         for (i, name) in FILES.iter().enumerate() {
-            match std::fs::read_to_string(dir.join(name)) {
+            match std::fs::read_to_string(crate::places::settings_file(dir, name)) {
                 Ok(text) => {
                     s.take(&text, name);
                     // settings that are new in this version are written into the file
                     let full = text_of(i, &|k| s.s(k).to_string());
                     if full != text {
-                        let _ = std::fs::write(dir.join(name), full);
+                        let _ = std::fs::write(crate::places::settings_file(dir, name), full);
                     }
                 }
                 Err(_) => {
                     let text = text_of(i, &|k| s.s(k).to_string());
-                    if let Err(e) = std::fs::write(dir.join(name), text) {
+                    if let Err(e) = std::fs::write(crate::places::settings_file(dir, name), text) {
                         s.problem = Some(format!("{name} not written: {e}"));
                     }
                 }
@@ -358,11 +359,11 @@ impl Settings {
         // over once, written into the .lua files, and the .txt files get -old in their names
         let mut taken = false;
         for old in ["settings-interface.txt", "settings-modeling.txt"] {
-            if let Ok(text) = std::fs::read_to_string(dir.join(old)) {
+            if let Ok(text) = std::fs::read_to_string(crate::places::beside(dir, old)) {
                 let before = s.problem.take();
                 s.take_old(&text, old);
                 s.problem = before;
-                let _ = std::fs::rename(dir.join(old), dir.join(old.replace(".txt", "-old.txt")));
+                let _ = std::fs::rename(crate::places::beside(dir, old), crate::places::settings_file(dir, &old.replace(".txt", "-old.txt")));
                 taken = true;
             }
         }
@@ -372,7 +373,7 @@ impl Settings {
                 s.values.insert(String::from("sheet.library_file"), String::from("sheet-steel.lua"));
             }
             for (i, name) in FILES.iter().enumerate() {
-                let _ = std::fs::write(dir.join(name), text_of(i, &|k| s.s(k).to_string()));
+                let _ = std::fs::write(crate::places::settings_file(dir, name), text_of(i, &|k| s.s(k).to_string()));
             }
         }
         s
@@ -387,7 +388,7 @@ impl Settings {
     pub fn put(&mut self, dir: &std::path::Path, key: &str, value: &str) {
         self.values.insert(key.to_string(), value.to_string());
         for (i, name) in FILES.iter().enumerate() {
-            let _ = std::fs::write(dir.join(name), text_of(i, &|k| self.s(k).to_string()));
+            let _ = std::fs::write(crate::places::settings_file(dir, name), text_of(i, &|k| self.s(k).to_string()));
         }
     }
 
@@ -405,7 +406,7 @@ impl Settings {
         }
         let i = file_of(key);
         let text = text_of(i, &|k| if k == key { value.to_string() } else { self.s(k).to_string() });
-        std::fs::write(dir.join(FILES[i]), text).map_err(|e| format!("{} could not be written: {e}", FILES[i]))?;
+        std::fs::write(crate::places::settings_file(dir, FILES[i]), text).map_err(|e| format!("{} could not be written: {e}", FILES[i]))?;
         self.values.insert(key.to_string(), value.to_string());
         Ok(())
     }

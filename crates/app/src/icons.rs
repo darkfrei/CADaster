@@ -106,3 +106,13 @@ pub fn draw_small(c: &mut Canvas, name: &str, x: f64, y: f64, color: u32) {
         }
     }
 }
+
+/// the names of all pictures (the ribbon file and the settings window use them)
+pub const NAMES: [&str; 24] = [
+    "select", "line", "rect", "circle", "parallel", "perp", "angle", "grid", "snap", "hex", "measure", "move", "section", "chamfer", "sheet", "revolve", "extrude", "sketch", "cube", "assembly", "front", "undo", "clear", "save",
+];
+
+/// is there a picture of this name
+pub fn known(name: &str) -> bool {
+    NAMES.contains(&name)
+}

@@ -25,6 +25,12 @@ pub struct Ask {
     pub size: f64,
     /// the flat length of the upper rim, bent back level with the plate; 0: no rim
     pub rim: f64,
+    /// the wall is shorter than its side by these lengths at its left and right end (seen
+    /// from outside, looking at the wall); 0: as long as the neighbours allow. An end that
+    /// is set back is cut square.
+    pub ends: [f64; 2],
+    /// the rim is shorter than the top of the wall by these lengths at its left and right end
+    pub inset: [f64; 2],
 }
 
 fn add(a: V3, b: V3) -> V3 {
@@ -128,7 +134,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         if !(a.angle > 0.0 && a.angle < 180.0) {
             return Err(String::from("the angle of a flange lies between 0 and 180 degrees (90: a square wall)"));
         }
-        if a.rim < 0.0 || !a.rim.is_finite() || !a.size.is_finite() {
+        if a.rim < 0.0 || !a.rim.is_finite() || !a.size.is_finite() || a.ends.iter().chain(&a.inset).any(|x| !x.is_finite() || *x < 0.0) {
             return Err(String::from("the sizes of a flange must be numbers above 0"));
         }
         let (p, q) = (base[a.side], base[(a.side + 1) % n]);
@@ -289,6 +295,10 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
     let mut out = vec![];
     for w in &walls {
         // the bend stays `gap` away from a corner that has a neighbour, and inside the cuts
+        // left and right are seen from outside: on a plate drawn counter-clockwise the side
+        // runs from left to right, on a clockwise one from right to left
+        let (e_lo, e_hi) = if ccw { (w.ask.ends[0], w.ask.ends[1]) } else { (w.ask.ends[1], w.ask.ends[0]) };
+        let (i_lo, i_hi) = if ccw { (w.ask.inset[0], w.ask.inset[1]) } else { (w.ask.inset[1], w.ask.inset[0]) };
         let (mut from, mut to) = (w.from, w.to);
         if let Some((s, _)) = w.low {
             from = from.max(gap).max(s);
@@ -296,6 +306,10 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         if let Some((s, _)) = w.high {
             to = to.min(w.len - gap).min(s);
         }
+        // an end that is set back is cut square there, away from the neighbour
+        let (low_cut, high_cut) = (w.low.filter(|_| e_lo <= 0.0), w.high.filter(|_| e_hi <= 0.0));
+        from = from.max(e_lo);
+        to = to.min(w.len - e_hi);
         if to - from < 1e-3 {
             return Err(format!("side {}: nothing is left of the flange between its neighbours", w.ask.side));
         }
@@ -312,8 +326,8 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
             pts.push([s + k * far, far]);
             pts
         };
-        let hi = end(to, w.high, w.clear[1], w.w1, true);
-        let lo = end(from, w.low, w.clear[0], w.w1, false);
+        let hi = end(to, high_cut, w.clear[1], w.w1, true);
+        let lo = end(from, low_cut, w.clear[0], w.w1, false);
         let mut outline = vec![[from, 0.0], [to, 0.0]];
         outline.extend(hi.iter().copied());
         outline.extend(lo.iter().rev().copied());
@@ -333,11 +347,15 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
             if let Some((s, _)) = w.rim_low {
                 r_lo = r_lo.max(s);
             }
+            // a rim shorter than the top of the wall: set back from its ends, cut square there
+            let (rim_low, rim_high) = (w.rim_low.filter(|_| i_lo <= 0.0), w.rim_high.filter(|_| i_hi <= 0.0));
+            r_lo = r_lo.max(top_lo + i_lo);
+            r_hi = r_hi.min(top_hi - i_hi);
             if r_hi - r_lo < 1e-3 {
-                return Err(format!("side {}: nothing is left of the rim between its neighbours", w.ask.side));
+                return Err(format!("side {}: nothing is left of the rim between its ends", w.ask.side));
             }
-            let e_hi = end(r_hi, w.rim_high, 0.0, w.ask.rim, true);
-            let e_lo = end(r_lo, w.rim_low, 0.0, w.ask.rim, false);
+            let e_hi = end(r_hi, rim_high, 0.0, w.ask.rim, true);
+            let e_lo = end(r_lo, rim_low, 0.0, w.ask.rim, false);
             let mut rim = vec![[r_hi, 0.0], [r_lo, 0.0]];
             rim.extend(e_lo.iter().copied());
             rim.extend(e_hi.iter().rev().copied());

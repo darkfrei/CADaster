@@ -1,0 +1,677 @@
+// the page "Ribbon" of the settings window: the tabs of the ribbon at the left, the rows of the
+// chosen tab at the right (a check box switches a row on or off, a click selects it), buttons
+// to move the selected row, to change its label, group or tab, to add a button with a command
+// of the person's own, to add a tab, to remove such a button and to reset all.
+// Every change is written to ribbon.lua at once and the ribbon changes at once (ribbon::change).
+// The page is a child of settings_window.rs: it uses its geometry and its message line.
+use super::{inside, say, Geo};
+use crate::app::App;
+use crate::ribbon::{self, Entry};
+use crate::view::{Canvas, CHAR_W};
+
+/// the width of the list of tabs
+const TABS_W: f64 = 112.0;
+const FORM_FIELDS: [&str; 4] = ["tab *", "group *", "label *", "command *"];
+const PER_ROW: usize = 12;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Typing {
+    Label,
+    Group,
+    Icon,
+    Tip,
+    Command,
+    ToTab,
+    NewTab,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Btn {
+    Up,
+    Down,
+    Label,
+    Icon,
+    Tip,
+    Command,
+    Group,
+    ToTab,
+    Remove,
+    AddCommand,
+    AddTab,
+    Reset,
+}
+
+impl Btn {
+    fn name(self, confirm: bool) -> &'static str {
+        match self {
+            Btn::Up => "Up",
+            Btn::Down => "Down",
+            Btn::Label => "Label",
+            Btn::Icon => "Icon",
+            Btn::Tip => "Tip",
+            Btn::Command => "Command",
+            Btn::Group => "Group",
+            Btn::ToTab => "To tab",
+            Btn::Remove => "Remove",
+            Btn::AddCommand => "Add button",
+            Btn::AddTab => "Add tab",
+            Btn::Reset if confirm => "Really reset?",
+            Btn::Reset => "Reset",
+        }
+    }
+}
+
+/// the form of a new button with a command
+struct Form {
+    /// tab, group, label, command
+    values: [String; 4],
+    icon: usize,
+    focus: usize,
+}
+
+#[derive(Default)]
+pub struct Page {
+    /// the chosen tab (by name; a name that is gone means the first tab)
+    tab: String,
+    /// the selected row: its place in app.ribbon.entries
+    sel: Option<usize>,
+    top: usize,
+    typing: Option<(Typing, String)>,
+    form: Option<Form>,
+    /// Reset was clicked once
+    confirm: bool,
+}
+
+// ---------------------------------------------------------------- what the page shows
+
+/// the tabs: those of the rows in order, then the empty ones the person added
+fn tabs(app: &App) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for e in &app.ribbon.entries {
+        if !out.contains(&e.tab) {
+            out.push(e.tab.clone());
+        }
+    }
+    for t in &app.ribbon.extra_tabs {
+        if !out.contains(t) {
+            out.push(t.clone());
+        }
+    }
+    out
+}
+
+/// the chosen tab: its name is kept when it still exists
+fn tab_name(app: &App) -> String {
+    let all = tabs(app);
+    match all.contains(&app.swin.ribbon.tab) {
+        true => app.swin.ribbon.tab.clone(),
+        false => all.first().cloned().unwrap_or_default(),
+    }
+}
+
+/// the places of the rows of the chosen tab in app.ribbon.entries
+fn rows(app: &App) -> Vec<usize> {
+    let t = tab_name(app);
+    app.ribbon.entries.iter().enumerate().filter(|(_, e)| e.tab == t).map(|(i, _)| i).collect()
+}
+
+fn label_of(e: &Entry) -> String {
+    e.label.clone()
+}
+
+fn what_of(e: &Entry) -> String {
+    e.run.clone()
+}
+
+/// the list of the page: the rows of the tab, then (when there are macros) a heading and the macros
+fn macro_lines(app: &App) -> Vec<String> {
+    let all = crate::macros::list(app);
+    if all.is_empty() {
+        return vec![];
+    }
+    let mut out = vec![String::from("macros (text files in the folder macros; a row runs one with: macro <name>)")];
+    out.extend(all.into_iter().map(|(n, c)| format!("{n:<18} {c}")));
+    out
+}
+
+fn shown_rows(_app: &App, g: &Geo) -> usize {
+    ((g.y + g.h - 22.0 - g.area_y) / g.row).floor().max(1.0) as usize
+}
+
+// ---------------------------------------------------------------- where things stand
+
+fn list_x(g: &Geo) -> f64 {
+    g.x + g.pane + 8.0 + TABS_W + 8.0
+}
+
+/// the buttons: two lines under the title; the first line has the ones for the selected row
+fn buttons(g: &Geo, confirm: bool) -> Vec<(Btn, (f64, f64, f64, f64))> {
+    let x0 = g.x + g.pane + 8.0;
+    let mut out = vec![];
+    for (line, set) in [
+        (0.0, vec![Btn::Up, Btn::Down, Btn::Label, Btn::Icon, Btn::Tip, Btn::Command]),
+        (g.row + 4.0, vec![Btn::Group, Btn::ToTab, Btn::Remove, Btn::AddCommand, Btn::AddTab, Btn::Reset]),
+    ] {
+        let mut x = x0;
+        for b in set {
+            let w = (b.name(confirm).len() * CHAR_W) as f64 + 16.0;
+            out.push((b, (x, g.tool_y + line, w, g.row)));
+            x += w + 6.0;
+        }
+    }
+    out
+}
+
+fn form_buttons(g: &Geo) -> [(f64, f64, f64, f64); 2] {
+    super::form_buttons(g)
+}
+
+fn box_x(g: &Geo) -> f64 {
+    g.x + g.pane + 8.0 + 11.0 * CHAR_W as f64
+}
+
+fn box_w() -> f64 {
+    (40 * CHAR_W) as f64
+}
+
+fn grid_y(g: &Geo) -> f64 {
+    g.area_y + FORM_FIELDS.len() as f64 * g.row + 22.0
+}
+
+fn icon_cell(g: &Geo, k: usize) -> (f64, f64, f64, f64) {
+    (g.x + g.pane + 8.0 + (k % PER_ROW) as f64 * 30.0, grid_y(g) + (k / PER_ROW) as f64 * 30.0, 28.0, 28.0)
+}
+
+// ---------------------------------------------------------------- changes
+
+/// takes new rows: written and shown at once; the message says what happened
+fn apply(app: &mut App, entries: Vec<Entry>, done: String) -> bool {
+    match ribbon::change(app, entries) {
+        Ok(()) => {
+            let at = if app.swin.files { format!("; written to {}", ribbon::FILE) } else { String::new() };
+            say(app, format!("{done}{at}"));
+            true
+        }
+        Err(e) => {
+            say(app, format!("! {e}"));
+            false
+        }
+    }
+}
+
+fn selected(app: &App) -> Option<usize> {
+    app.swin.ribbon.sel.filter(|i| *i < app.ribbon.entries.len())
+}
+
+/// the effective name of a tab or a group for the message line
+fn switch_off(app: &mut App, i: usize) {
+    let mut v = app.ribbon.entries.clone();
+    let Some(e) = v.get_mut(i) else { return };
+    e.off = !e.off;
+    let word = if e.off { "switched off (hidden)" } else { "switched on" };
+    let msg = format!("{} {word}", label_of(e));
+    if e.off && v.iter().all(|e| e.off) {
+        return say(app, String::from("! at least one button must stay on (else the built-in ribbon is shown)"));
+    }
+    apply(app, v, msg);
+}
+
+fn move_row(app: &mut App, up: bool) {
+    let Some(i) = selected(app) else { return say(app, String::from("! select a row first (click it)")) };
+    let mut v = app.ribbon.entries.clone();
+    let tab = v[i].tab.clone();
+    let j = match up {
+        true if i > 0 && v[i - 1].tab == tab => i - 1,
+        false if i + 1 < v.len() && v[i + 1].tab == tab => i + 1,
+        _ => return say(app, format!("the row is already the {} of its tab", if up { "first" } else { "last" })),
+    };
+    let msg;
+    if v[j].group == v[i].group {
+        v.swap(i, j);
+        app.swin.ribbon.sel = Some(j);
+        msg = format!("row moved {}", if up { "up" } else { "down" });
+    } else {
+        // over the border of a group: the row joins the group of its neighbour
+        v[i].group = v[j].group.clone();
+        msg = format!("row moved over the border into the group {}", v[j].group);
+    }
+    apply(app, v, msg);
+}
+
+fn begin(app: &mut App, what: Typing) {
+    let start = match (what, selected(app)) {
+        (Typing::Label, Some(i)) => label_of(&app.ribbon.entries[i]),
+        (Typing::Group, Some(i)) => app.ribbon.entries[i].group.clone(),
+        (Typing::Icon, Some(i)) => app.ribbon.entries[i].icon.clone(),
+        (Typing::Tip, Some(i)) => app.ribbon.entries[i].tip.clone(),
+        (Typing::Command, Some(i)) => app.ribbon.entries[i].run.clone(),
+        (Typing::ToTab | Typing::NewTab, _) => String::new(),
+        (_, None) => return say(app, String::from("! select a row first (click it)")),
+    };
+    let prompt = match what {
+        Typing::Label => "label (the words on the button)",
+        Typing::Group => "group",
+        Typing::Icon => "picture (one of the names in the Add button form)",
+        Typing::Tip => "tip (the sentence under the ribbon)",
+        Typing::Command => "command line (commands separated by ;, ui <id>, macro <name>)",
+        Typing::ToTab => "move the row to the tab (a new name makes a new tab)",
+        Typing::NewTab => "name of the new tab",
+    };
+    app.swin.ribbon.typing = Some((what, start));
+    say(app, format!("{prompt}: type, Enter accepts, Esc cancels"));
+}
+
+fn commit(app: &mut App, what: Typing, text: String) {
+    match what {
+        Typing::NewTab => {
+            let name = ribbon::clean(&text, ribbon::MAX_TAB);
+            if name.is_empty() || tabs(app).contains(&name) {
+                return say(app, String::from("! a new tab needs a name that is not used yet"));
+            }
+            app.ribbon.extra_tabs.push(name.clone());
+            app.swin.ribbon.tab = name.clone();
+            app.swin.ribbon.sel = None;
+            say(app, format!("tab {name} added: it is kept when it gets a button (Add button, or To tab on a row)"));
+        }
+        Typing::Label | Typing::Group | Typing::Icon | Typing::Tip | Typing::Command => {
+            let Some(i) = selected(app) else { return };
+            let mut v = app.ribbon.entries.clone();
+            let msg;
+            match what {
+                Typing::Group => {
+                    let t = ribbon::clean(&text, ribbon::MAX_GROUP);
+                    if t.is_empty() {
+                        return say(app, String::from("! the group needs a name"));
+                    }
+                    msg = format!("group is {t} now");
+                    v[i].group = t;
+                }
+                Typing::Label => {
+                    let t = ribbon::clean(&text, ribbon::MAX_LABEL);
+                    if t.is_empty() {
+                        return say(app, String::from("! a button needs a label"));
+                    }
+                    msg = format!("label is {t} now");
+                    v[i].label = t;
+                }
+                Typing::Icon => {
+                    let t = text.trim().to_string();
+                    if !crate::icons::known(&t) {
+                        return say(app, format!("! no picture {t}: {}", crate::icons::NAMES.join(" ")));
+                    }
+                    msg = format!("picture is {t} now");
+                    v[i].icon = t;
+                }
+                Typing::Tip => {
+                    let t = ribbon::clean(&text, ribbon::MAX_TIP);
+                    v[i].tip = if t.is_empty() { format!("runs: {}", v[i].run) } else { t };
+                    msg = String::from("tip changed");
+                }
+                _ => {
+                    let t = ribbon::clean(&text, ribbon::MAX_RUN);
+                    if t.is_empty() {
+                        return say(app, String::from("! a button needs a command line"));
+                    }
+                    if let Some(id) = ribbon::unknown_ui(&t, ribbon::registry()) {
+                        return say(app, format!("! there is no ui function {id} (the command ui alone lists them)"));
+                    }
+                    msg = String::from("command line changed");
+                    v[i].run = t;
+                }
+            }
+            apply(app, v, msg);
+        }
+        Typing::ToTab => {
+            let name = ribbon::clean(&text, 20);
+            let Some(i) = selected(app) else { return };
+            if name.is_empty() {
+                return say(app, String::from("! the tab needs a name"));
+            }
+            let mut v = app.ribbon.entries.clone();
+            let e = v.remove(i);
+            if v.is_empty() {
+                return say(app, String::from("! the last row cannot leave"));
+            }
+            let at = v.iter().rposition(|o| o.tab == name).map_or(v.len(), |p| p + 1);
+            let mut e = e;
+            e.tab = name.clone();
+            v.insert(at, e);
+            if apply(app, v, format!("row moved to the tab {name}")) {
+                app.ribbon.extra_tabs.retain(|t| *t != name);
+                app.swin.ribbon.tab = name;
+                app.swin.ribbon.sel = Some(at);
+            }
+        }
+    }
+}
+
+fn remove(app: &mut App) {
+    let Some(i) = selected(app) else { return say(app, String::from("! select a row first (click it)")) };
+    if ribbon::single_ui(&app.ribbon.entries[i].run).is_some() {
+        return say(app, String::from("! a button of a built-in function is only switched off (the check box): an update would add it again"));
+    }
+    let mut v = app.ribbon.entries.clone();
+    v.remove(i);
+    if v.is_empty() {
+        return say(app, String::from("! the last row cannot be removed"));
+    }
+    if apply(app, v, String::from("button removed")) {
+        app.swin.ribbon.sel = None;
+    }
+}
+
+fn reset(app: &mut App) {
+    if !app.swin.ribbon.confirm {
+        app.swin.ribbon.confirm = true;
+        return say(app, String::from("click Reset once more to go back to the built-in ribbon (Esc cancels)"));
+    }
+    app.swin.ribbon.confirm = false;
+    if apply(app, ribbon::registry().default_entries(), String::from("the built-in ribbon is back")) {
+        app.ribbon.extra_tabs.clear();
+        app.swin.ribbon.sel = None;
+        app.swin.ribbon.tab = String::new();
+        app.swin.ribbon.top = 0;
+    }
+}
+
+fn open_form(app: &mut App) {
+    let tab = tab_name(app);
+    let group = selected(app).map_or(String::from("Mine"), |i| app.ribbon.entries[i].group.clone());
+    let icon = crate::icons::NAMES.iter().position(|n| *n == ribbon::RUN_ICON).unwrap_or(0);
+    app.swin.ribbon.form = Some(Form { values: [tab, group, String::new(), String::new()], icon, focus: 2 });
+    say(app, String::from("new button with a command: type the values (* = required), pick a picture, Tab goes on, Enter adds, Esc cancels"));
+}
+
+fn submit_form(app: &mut App) {
+    let Some(f) = app.swin.ribbon.form.take() else { return };
+    let [tab, group, label, cmd] = &f.values;
+    let missing = FORM_FIELDS.iter().zip(f.values.iter()).position(|(_, v)| ribbon::clean(v, 300).is_empty());
+    if let Some(at) = missing {
+        say(app, format!("! {} is required", FORM_FIELDS[at].trim_end_matches(" *")));
+        app.swin.ribbon.form = Some(Form { focus: at, ..f });
+        return;
+    }
+    let run = ribbon::clean(cmd, ribbon::MAX_RUN);
+    if let Some(id) = ribbon::unknown_ui(&run, ribbon::registry()) {
+        say(app, format!("! there is no ui function {id} (the command ui alone lists them)"));
+        app.swin.ribbon.form = Some(Form { focus: 3, ..f });
+        return;
+    }
+    let e = Entry {
+        tab: ribbon::clean(tab, ribbon::MAX_TAB),
+        group: ribbon::clean(group, ribbon::MAX_GROUP),
+        label: ribbon::clean(label, ribbon::MAX_LABEL),
+        icon: crate::icons::NAMES[f.icon.min(crate::icons::NAMES.len() - 1)].to_string(),
+        tip: format!("runs: {run}"),
+        run,
+        off: false,
+    };
+    let mut v = app.ribbon.entries.clone();
+    let at = v
+        .iter()
+        .rposition(|o| o.tab == e.tab && o.group == e.group)
+        .or_else(|| v.iter().rposition(|o| o.tab == e.tab))
+        .map_or(v.len(), |p| p + 1);
+    let name = e.tab.clone();
+    let shown = e.label.clone();
+    v.insert(at, e);
+    if apply(app, v, format!("button {shown} added to the tab {name}")) {
+        app.ribbon.extra_tabs.retain(|t| *t != name);
+        app.swin.ribbon.tab = name;
+        app.swin.ribbon.sel = Some(at);
+    } else {
+        app.swin.ribbon.form = Some(f);
+    }
+}
+
+// ---------------------------------------------------------------- input
+
+/// a key; true when the page used it (a typed text, the form, a question)
+pub(super) fn key(app: &mut App, c: char) -> bool {
+    if let Some((what, mut text)) = app.swin.ribbon.typing.take() {
+        match c {
+            '\n' => commit(app, what, text),
+            '\x1b' => say(app, String::from("cancelled")),
+            _ => {
+                match c {
+                    '\x08' => {
+                        text.pop();
+                    }
+                    c if (' '..='~').contains(&c) && text.len() < 300 => text.push(c),
+                    _ => {}
+                }
+                app.swin.ribbon.typing = Some((what, text));
+            }
+        }
+        return true;
+    }
+    if app.swin.ribbon.form.is_some() {
+        match c {
+            '\n' => submit_form(app),
+            '\x1b' => {
+                app.swin.ribbon.form = None;
+                say(app, String::from("cancelled"));
+            }
+            _ => {
+                if let Some(f) = &mut app.swin.ribbon.form {
+                    match c {
+                        '\t' => f.focus = (f.focus + 1) % f.values.len(),
+                        '\x08' => {
+                            f.values[f.focus].pop();
+                        }
+                        c if (' '..='~').contains(&c) && f.values[f.focus].len() < 200 => f.values[f.focus].push(c),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    if app.swin.ribbon.confirm {
+        app.swin.ribbon.confirm = false;
+        if c == '\x1b' {
+            say(app, String::from("cancelled"));
+            return true;
+        }
+    }
+    false
+}
+
+pub(super) fn wheel(app: &mut App, notches: f64) {
+    let g = super::geo(app, &app.swin);
+    let most = (rows(app).len() + macro_lines(app).len()).saturating_sub(shown_rows(app, &g));
+    app.swin.ribbon.top = (app.swin.ribbon.top as f64 - notches * 3.0).clamp(0.0, most as f64) as usize;
+}
+
+pub(super) fn press(app: &mut App, sx: f64, sy: f64) {
+    let g = super::geo(app, &app.swin);
+    let was_confirm = app.swin.ribbon.confirm;
+    app.swin.ribbon.confirm = false;
+    // while a text is typed the mouse waits
+    if app.swin.ribbon.typing.is_some() {
+        return;
+    }
+    if app.swin.ribbon.form.is_some() {
+        let [ok, cancel] = form_buttons(&g);
+        if inside(sx, sy, ok) {
+            return submit_form(app);
+        }
+        if inside(sx, sy, cancel) {
+            app.swin.ribbon.form = None;
+            return say(app, String::from("cancelled"));
+        }
+        let n = ((sy - g.area_y) / g.row).floor();
+        let count = FORM_FIELDS.len();
+        if n >= 0.0 && (n as usize) < count && sx >= box_x(&g) - 2.0 {
+            if let Some(f) = &mut app.swin.ribbon.form {
+                f.focus = n as usize;
+            }
+        }
+        for k in 0..crate::icons::NAMES.len() {
+            if inside(sx, sy, icon_cell(&g, k)) {
+                if let Some(f) = &mut app.swin.ribbon.form {
+                    f.icon = k;
+                }
+            }
+        }
+        return;
+    }
+    for (b, r) in buttons(&g, was_confirm) {
+        if !inside(sx, sy, r) {
+            continue;
+        }
+        return match b {
+            Btn::Up => move_row(app, true),
+            Btn::Down => move_row(app, false),
+            Btn::Label => begin(app, Typing::Label),
+            Btn::Icon => begin(app, Typing::Icon),
+            Btn::Tip => begin(app, Typing::Tip),
+            Btn::Command => begin(app, Typing::Command),
+            Btn::Group => begin(app, Typing::Group),
+            Btn::ToTab => begin(app, Typing::ToTab),
+            Btn::Remove => remove(app),
+            Btn::AddCommand => open_form(app),
+            Btn::AddTab => begin(app, Typing::NewTab),
+            Btn::Reset => {
+                app.swin.ribbon.confirm = was_confirm;
+                reset(app)
+            }
+        };
+    }
+    let n = ((sy - g.area_y) / g.row).floor();
+    if n < 0.0 || n as usize >= shown_rows(app, &g) {
+        return;
+    }
+    // the list of tabs
+    if sx >= g.x + g.pane + 8.0 && sx < g.x + g.pane + 8.0 + TABS_W {
+        if let Some(t) = tabs(app).get(n as usize).cloned() {
+            app.swin.ribbon.tab = t;
+            app.swin.ribbon.sel = None;
+            app.swin.ribbon.top = 0;
+        }
+        return;
+    }
+    // the rows of the tab
+    if sx >= list_x(&g) {
+        let list = rows(app);
+        let Some(&i) = list.get(app.swin.ribbon.top + n as usize) else { return };
+        if sx < list_x(&g) + 20.0 {
+            switch_off(app, i);
+        }
+        app.swin.ribbon.sel = Some(i);
+    }
+}
+
+// ---------------------------------------------------------------- the picture
+
+pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
+    let p = &app.swin.ribbon;
+    let col = |n: &str| app.set.color(&format!("colors.{n}"));
+    let (text, dim, hidden, strip, button, hi, warn, mark) = (col("text"), col("text_dim"), col("text_hidden"), col("tab_strip"), col("button"), col("highlight"), col("warning"), col("active_mark"));
+    let room = |w: f64| ((w.max(0.0)) as usize) / CHAR_W;
+    let clip = |s: &str, n: usize| -> String { s.chars().take(n).collect() };
+    let (mx, my) = app.mouse;
+    let rx = g.x + g.pane + 8.0;
+    let side = |x: f64| room(g.x + g.w - x - 8.0);
+    // the form of a new button
+    if let Some(f) = &p.form {
+        let [ok, cancel] = form_buttons(g);
+        for (r, label) in [(ok, "Add"), (cancel, "Cancel")] {
+            c.rect(r.0, r.1, r.2, r.3, if inside(mx, my, r) { hi } else { button });
+            c.letters(r.0 as isize + 8, r.1 as isize + 2, label, text);
+        }
+        c.letters(rx as isize + 170, g.tool_y as isize + 2, &clip("new button with a command   (* = required)", side(rx + 170.0)), text);
+        for (n, name) in FORM_FIELDS.iter().enumerate() {
+            let y = g.area_y + n as f64 * g.row;
+            c.letters(rx as isize, y as isize + 2, name, text);
+            c.rect(box_x(g) - 2.0, y, box_w() + 4.0, g.row - 2.0, if n == f.focus { hi } else { button });
+            c.rect(box_x(g), y + 1.0, box_w(), g.row - 4.0, app.set.color("colors.text_box"));
+            let shown = if n == f.focus { format!("{}_", f.values[n]) } else { f.values[n].clone() };
+            let tail = shown.len().saturating_sub(box_w() as usize / CHAR_W - 1);
+            c.letters(box_x(g) as isize + 2, y as isize + 2, &shown[tail..], text);
+        }
+        c.letters(rx as isize, (grid_y(g) - 18.0) as isize, &format!("picture: {}", crate::icons::NAMES[f.icon.min(crate::icons::NAMES.len() - 1)]), text);
+        for (k, name) in crate::icons::NAMES.iter().enumerate() {
+            let r = icon_cell(g, k);
+            c.rect(r.0, r.1, r.2, r.3, if k == f.icon { hi } else { strip });
+            crate::icons::draw(c, name, r.0 + 2.0, r.1 + 2.0, if k == f.icon { 0xffffff } else { col("icon") });
+        }
+        return;
+    }
+    // the buttons, or the text that is being typed
+    if let Some((what, typed)) = &p.typing {
+        let name = match what {
+            Typing::Label => "label",
+            Typing::Group => "group",
+            Typing::Icon => "icon",
+            Typing::Tip => "tip",
+            Typing::Command => "command",
+            Typing::ToTab => "to tab",
+            Typing::NewTab => "new tab",
+        };
+        c.letters(rx as isize, g.tool_y as isize + 2, &format!("{name}:"), text);
+        let bx = rx + 10.0 * CHAR_W as f64;
+        c.rect(bx - 2.0, g.tool_y, box_w() + 4.0, g.row - 2.0, hi);
+        c.rect(bx, g.tool_y + 1.0, box_w(), g.row - 4.0, app.set.color("colors.text_box"));
+        let shown = format!("{typed}_");
+        let tail = shown.len().saturating_sub(box_w() as usize / CHAR_W - 1);
+        c.letters(bx as isize + 2, g.tool_y as isize + 2, &shown[tail..], text);
+    } else {
+        for (b, r) in buttons(g, p.confirm) {
+            let ask = b == Btn::Reset && p.confirm;
+            c.rect(r.0, r.1, r.2, r.3, if ask { warn } else if inside(mx, my, r) { hi } else { button });
+            c.letters(r.0 as isize + 8, r.1 as isize + 2, b.name(p.confirm), text);
+        }
+    }
+    // the tabs
+    let chosen = tab_name(app);
+    let all = tabs(app);
+    for (n, t) in all.iter().enumerate().take(shown_rows(app, g)) {
+        let y = g.area_y + n as f64 * g.row;
+        if *t == chosen {
+            c.rect(rx - 2.0, y, TABS_W + 2.0, g.row - 2.0, hi);
+        } else if inside(mx, my, (rx, y, TABS_W, g.row)) {
+            c.rect(rx - 2.0, y, TABS_W + 2.0, g.row - 2.0, button);
+        }
+        let empty = !app.ribbon.entries.iter().any(|e| e.tab == *t);
+        c.letters(rx as isize + 2, y as isize + 2, &clip(t, room(TABS_W - 4.0)), if empty { hidden } else { text });
+    }
+    // the rows of the chosen tab
+    let lx = list_x(g);
+    let list = rows(app);
+    let macs = macro_lines(app);
+    let total = list.len() + macs.len();
+    for n in 0..shown_rows(app, g) {
+        let idx = p.top + n;
+        let y = g.area_y + n as f64 * g.row;
+        if idx >= list.len() {
+            let Some(m) = macs.get(idx - list.len()) else { break };
+            c.letters(lx as isize, y as isize + 2, &clip(m, side(lx)), if idx == list.len() { dim } else { text });
+            continue;
+        }
+        let i = list[idx];
+        let e = &app.ribbon.entries[i];
+        if p.sel == Some(i) {
+            c.rect(lx - 2.0, y, g.x + g.w - lx - 6.0, g.row - 2.0, hi);
+        } else if inside(mx, my, (lx, y, g.x + g.w - lx - 8.0, g.row)) {
+            c.rect(lx - 2.0, y, g.x + g.w - lx - 6.0, g.row - 2.0, button);
+        }
+        c.rect(lx, y + 2.0, 14.0, 14.0, dim);
+        c.rect(lx + 1.0, y + 3.0, 12.0, 12.0, app.set.color("colors.text_box"));
+        if !e.off {
+            c.rect(lx + 3.0, y + 5.0, 8.0, 8.0, mark);
+        }
+        let line = format!("{:<14} {:<16} {}", clip(&e.group, 14), clip(&label_of(e), 16), what_of(e));
+        c.letters((lx + 22.0) as isize, y as isize + 2, &clip(&line, side(lx + 22.0)), if e.off { hidden } else { text });
+    }
+    if list.is_empty() {
+        c.letters(lx as isize, g.area_y as isize + 2, "no button in this tab yet", hidden);
+    }
+    // the slider
+    if total > shown_rows(app, g) {
+        let all = shown_rows(app, g) as f64 * g.row;
+        let (len, at) = (all * shown_rows(app, g) as f64 / total as f64, all * p.top as f64 / total as f64);
+        c.rect(g.x + g.w - 8.0, g.area_y, 6.0, all, strip);
+        c.rect(g.x + g.w - 8.0, g.area_y + at, 6.0, len.max(12.0), hi);
+    }
+}

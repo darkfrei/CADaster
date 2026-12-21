@@ -12,11 +12,15 @@ mod gpu;
 mod icons;
 mod library;
 mod library_edit;
+mod macros;
 mod luaml;
 mod mcp;
 mod model;
 mod paint;
+mod places;
 mod project;
+mod ribbon;
+mod ribbon_core;
 mod settings;
 mod settings_window;
 mod soft;
@@ -115,7 +119,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.29").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.30").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -267,6 +271,7 @@ fn main() {
     }
     // the settings file lies next to the program
     let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+    let moved = if a.len() > 2 && a[1] == "--run" { vec![] } else { places::start(&dir) };
     let set = if a.len() > 2 && a[1] == "--run" { settings::Settings::defaults() } else { settings::Settings::load(&dir) };
     let mut app = App::new(set);
     if !(a.len() > 2 && a[1] == "--run") {
@@ -275,11 +280,12 @@ fn main() {
         if let Some(p) = app.lib.problem.clone() {
             app.note = format!("! {p}");
         }
+        ribbon::load_files(&mut app);
     }
     if a.len() > 1 && a[1] == "--mcp" {
         // speaks MCP on stdin and stdout; an open window does the work when there is one,
         // else this process works on project.cadaster itself
-        let home = dir.join("project.cadaster");
+        let home = places::project_file(&dir);
         if let Ok(text) = std::fs::read_to_string(&home) {
             let _ = app.load(&text);
         }
@@ -296,24 +302,27 @@ fn main() {
         return;
     }
     // the log of this run; the one of the run before is kept as cadaster-log-old.txt
-    let log = dir.join("cadaster-log.txt");
-    let _ = std::fs::rename(&log, dir.join("cadaster-log-old.txt"));
+    let log = places::log_file(&dir);
+    let _ = std::fs::rename(&log, places::log_old(&dir));
     app.log = Some(log);
     if std::env::var("CADASTER_UPDATED").is_ok() {
         app.note = format!("updated: this is CADaster {} now (the file before is cadaster-old, it is removed at the next start)", env!("CARGO_PKG_VERSION"));
     }
     app.record(&format!("CADaster {} started, drawn by: {}", env!("CARGO_PKG_VERSION"), app.painter));
+    if !moved.is_empty() {
+        app.record(&places::moved_note(&moved));
+    }
     // the project file next to the program: read now, written after every command, so the
     // program opens as it was closed. With --open nothing is read or kept.
     if a.len() < 2 {
-        let home = dir.join("project.cadaster");
+        let home = places::project_file(&dir);
         let mut blank = true;
         if let Ok(text) = std::fs::read_to_string(&home) {
             blank = !text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
             match app.load(&text) {
                 Ok(n) => app.note = format!("project.cadaster read: {n} commands"),
                 Err(e) => {
-                    let _ = std::fs::copy(&home, dir.join("project-broken.cadaster"));
+                    let _ = std::fs::copy(&home, places::project_broken(&dir));
                     app.note = format!("! project.cadaster stopped at {e}; the whole file is kept as project-broken.cadaster");
                 }
             }
@@ -336,6 +345,10 @@ fn main() {
             }
             Err(e) => app.note = format!("! {}: {e}", a[2]),
         }
+    }
+    if !moved.is_empty() {
+        let text = places::moved_note(&moved);
+        app.note = if app.note.is_empty() { text } else { format!("{} | {text}", app.note) };
     }
     let port = app.set.n("mcp.port") as u16;
     let mut win = Win { app, last_click: None, window: None, gpu: None, soft: None, asked: None };

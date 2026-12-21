@@ -6,19 +6,17 @@ use crate::model::{Frame, How};
 use crate::project::Kind;
 use crate::view::{shade, Canvas, Look, CHAR_W};
 
-pub(crate) const TAB_NAMES: [&str; 6] = ["File", "Sketch", "Model", "Sheet", "Structure", "View"];
-
 /// a button of the ribbon: pressing it is pressing its key
 pub(crate) struct Button {
     pub x: f64,
     pub w: f64,
-    label: &'static str,
-    icon: &'static str,
-    group: &'static str,
+    label: String,
+    icon: String,
+    group: String,
     pub key: char,
     on: bool,
     /// what it does, shown under the ribbon while the mouse is on it
-    about: &'static str,
+    about: String,
 }
 
 impl App {
@@ -76,97 +74,16 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     (label.to_string(), about.to_string())
 }
 
-/// the buttons of the open tab; the Modeling tab depends on what the person is doing
+/// the buttons of the open tab: they come from the ribbon file (ribbon.rs)
     pub(crate) fn buttons(&self) -> Vec<Button> {
-        let sketch = self.mode == Mode::Sketch;
-        let t = |tool: Tool| self.tool == tool;
-        // group, label, icon, key, lit, what it does
-        type Row = (&'static str, &'static str, &'static str, char, bool, &'static str);
-        let new: [Row; 3] = [
-            ("New", "Part", "cube", 'p', false, "a new part on the current plane; it becomes the active part and its sketch opens"),
-            ("New", "Assembly", "assembly", 'a', false, "a new assembly; new parts go into it until another place is chosen in the tree"),
-            ("New", "Standard", "hex", '<', self.fast.is_some(), "standard parts from the library: bolt, nut, washer by thread size; a bolt cuts its hole into the other parts where it stands"),
-        ];
-        let mut list: Vec<Row> = match self.tab_now() {
-            0 => vec![
-                ("File", "New project", "clear", 'k', false, "an empty project; the project is kept in project.cadaster all the time, the old one goes to project-old.cadaster"),
-                ("Project", "Open", "sketch", '[', false, "open a saved project or an example from a list (folders projects and examples beside the program); it becomes the working project"),
-                ("Project", "Save as", "save", ']', false, "save the project under a name into the folder projects beside the program (the working project is kept in project.cadaster all the time anyway)"),
-                ("Part", "Save part", "save", '{', false, "save the active part alone (its sketches and what is made of them; a sketch without a body too) under a name into the folder parts"),
-                ("Part", "Insert", "cube", '}', false, "insert a saved part or sketch from the folder parts as a new part"),
-                ("File", "Save STEP", "save", 's', false, "write the selected part (or the active one) as a STEP file next to the program"),
-                ("File", "Save STL", "save", '$', false, "write the selected part (or the active one) as an STL file for printing, next to the program; threaded standard parts get their real thread (settings: stl.*)"),
-                ("Look", "Theme", "grid", '~', self.set.s("view.theme") == "light", "light or dark colors"),
-                ("Look", "Settings", "hex", '\u{e010}', false, "the settings window: switch materials, thicknesses, threads and fasteners on or off, add rows, change the settings of the program"),
-            ],
-            1 => vec![
-                ("Sketch", "New", "sketch", '+', false, "a new sketch: on a plane of the world, on the selected face, through the axis of the selected cylinder"),
-                ("Plane", "To XY", "front", '\u{e001}', false, "put this sketch (or the part made of it) upright onto the plane XY: the side view"),
-                ("Plane", "To YZ", "section", '\u{e002}', false, "turn this sketch by 90 degrees onto the plane YZ: it stands upright, seen from +X"),
-                ("Plane", "To XZ", "grid", '\u{e003}', false, "lay this sketch flat onto the plane XZ, the floor when Y points up"),
-                ("Draw", "Select", "select", 'v', t(Tool::Select), "click a line or a circle, type its size, press Enter"),
-                ("Draw", "Line", "line", 'l', t(Tool::Line), "click points; close on the first point or with Enter; Esc ends the chain open (the profile of a bent sheet)"),
-                ("Draw", "Rectangle", "rect", 'r', t(Tool::Rect), "click two opposite corners"),
-                ("Draw", "Circle", "circle", 'c', t(Tool::Circle), "click the center, then a point of the rim"),
-                ("Draw", "Polygon", "hex", 'y', t(Tool::Hex), "click the center, then a corner; or type the size across the flat sides and press Enter"),
-                ("Helper lines", "Parallel", "parallel", 'q', t(Tool::Parallel), "click a line, then the point a parallel helper line goes through"),
-                ("Helper lines", "Square", "perp", 'w', t(Tool::Square), "click a line, then the point a helper line square to it goes through"),
-                ("Helper lines", "At angle", "angle", 't', t(Tool::Angle), "click a line, then a point, then type the angle and press Enter"),
-                ("Aids", "Grid", "grid", 'g', self.grid, "show or hide the grid of the sketch plane"),
-                ("Aids", "Snap", "snap", 'b', self.snapping, "the mouse sticks to points, helper lines and the grid; hold Ctrl to switch it off for a moment"),
-                ("Make", "Extrude", "extrude", 'e', false, "straight extrude: drag an arrow or type the height; Enter accepts"),
-                ("Make", "Revolve", "revolve", 'd', false, "turn the closed outline around the vertical line through the sketch origin"),
-                ("View", "Look at", "front", 'f', false, "look straight at the sketch plane"),
-                ("View", "Section", "section", '!', self.section, "show the bodies cut open by the plane of this sketch (only the picture; the bodies stay whole)"),
-                ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
-                ("Edit", "Clear", "clear", 'n', false, "empty the open sketch"),
-            ],
-            2 => vec![
-                ("Sketch", "New", "sketch", '+', false, "a new sketch: on a plane of the world, on the selected face, through the axis of the selected cylinder"),
-                ("Model", "Extrude", "extrude", 'e', self.pull.is_some_and(|p| p.how == How::Pull), "straight extrude: drag the arrow or type the height; the first body grows to either side, on a face one way adds and the other cuts; Enter accepts"),
-                ("Model", "Revolve", "revolve", 'd', self.pull.is_some_and(|p| p.how == How::Turn), "revolve: the closed outline of the first sketch is turned a full turn around the vertical line through the sketch origin"),
-                ("Model", "Chamfer", "chamfer", 'u', self.pull.is_some_and(|p| p.how == How::Chamfer), "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)"),
-                ("Combine", "Fuse", "assembly", 'F', false, "select two parts: the first gets the second fused on (flat faces, and cylinders and cones in the usual positions)"),
-                ("Combine", "Cut", "chamfer", 'C', false, "select two parts: the second is cut out of the first"),
-                ("Combine", "Common", "cube", 'M', false, "select two parts: the first keeps only what both hold"),
-                ("Combine", "Mirror", "perp", '\u{e005}', false, "the selected part becomes its mirror image in a plane of the world; copy it first (right click > Copy) to get a left and a right part"),
-                ("Part", "Material", "grid", 'W', false, "the material of the selected parts from the list of library\\materials.lua: color, density (mass), elasticity"),
-                ("Model", "Move", "move", 'i', t(Tool::Move), "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm"),
-                ("Inspect", "Measure", "measure", 'm', t(Tool::Measure), "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face"),
-                ("Inspect", "Section", "section", '!', self.section, "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)"),
-                ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
-            ],
-            3 => vec![
-                ("Model", "Sheet", "rect", 'j', self.pull.is_some_and(|p| p.how == How::Sheet), "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)"),
-                ("Sheet", "Flange", "angle", '\u{e004}', self.flange.is_some(), "bend one side of the flat sheet up: click a side of the plate, set angle, height and rim in the panel, Enter accepts; every side has its own angle and height, neighbours are cut to stand 0.2 mm apart"),
-                ("Sheet", "Flat", "sheet", '`', false, "the flat pattern of the selected bent sheet or tray as a new part beside it"),
-                ("Part", "Material", "grid", 'W', false, "the material of the selected parts from the list of library\\materials.lua"),
-                ("Edit", "Undo", "undo", 'z', false, "take back the last command of the project"),
-            ],
-            4 => vec![new[0], new[1], new[2], ("Model", "Move", "move", 'i', t(Tool::Move), "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm"),],
-            _ => vec![
-                ("Look", "At sketch", "front", 'f', false, "look straight at the sketch plane of the active part"),
-                ("Look", "Corner", "cube", 'h', false, "the view from the front, the right and above"),
-                ("Look", "Fit", "rect", 'x', false, "show the whole active part"),
-                ("Look", "Section", "section", '!', self.section, "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)"),
-                ("Detail", "Holes", "hex", '(', self.project.detail.holes, "the negative bodies of fasteners cut their holes into the other parts (off: the parts stay whole, on the screen and in the files)"),
-                ("Detail", "Sinks", "chamfer", ')', self.project.detail.sinks, "with the countersinks of countersunk screws and the counterbores of cap screws"),
-                ("Detail", "Chamfers", "chamfer", '_', self.project.detail.chamfer > 0.0, "the edges of those holes get a chamfer (its width: detail.hole_chamfer_mm in the settings, 0.5 mm when that is 0)"),
-            ],
-        };
-        list.retain(|r| crate::model::CONES || (r.2 != "revolve" && r.2 != "chamfer"));
-        // a flat face is selected: a sketch can be put on it
-        if false && !sketch {
-            list.insert(3, ("Sketch", "On face", "sketch", 'o', true, "a new plane on the selected face and a NEW PART sketched on it; to add to or cut the same part: double click or right click the face"));
-        }
         let mut x = 8.0;
         let mut out: Vec<Button> = vec![];
-        for (group, label, icon, key, on, about) in list {
-            if out.last().is_some_and(|b| b.group != group) {
+        for r in self.ribbon.shown(self, self.tab_now()) {
+            if out.last().is_some_and(|b| b.group != r.group) {
                 x += 14.0;
             }
-            let w = ((label.len() * CHAR_W) as f64 + 14.0).max(self.set.n("layout.button_min_width"));
-            out.push(Button { x, w, label, icon, group, key, on, about });
+            let w = ((r.label.len() * CHAR_W) as f64 + 14.0).max(self.set.n("layout.button_min_width"));
+            out.push(Button { x, w, label: r.label, icon: r.icon, group: r.group, key: r.key, on: r.on, about: r.tip });
             x += w + 2.0;
         }
         out
@@ -314,7 +231,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let (panel, words, dim, hi) = (self.col("panel"), self.col("text"), self.col("text_dim"), self.col("highlight"));
         c.rect(0.0, 0.0, w, tabs, self.col("tab_strip"));
         c.rect(0.0, tabs, w, bar - tabs, panel);
-        for (i, name) in TAB_NAMES.iter().enumerate() {
+        for (i, name) in self.ribbon.layout.tabs.iter().enumerate() {
             let x = 6.0 + i as f64 * tab_w;
             if i == self.tab_now() {
                 c.rect(x, 3.0, tab_w - 4.0, tabs - 3.0, panel);
@@ -322,20 +239,20 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.29 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.30 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
             if b.on {
                 c.rect(b.x, tabs + 4.0, b.w, 56.0, hi);
             }
-            icons::draw(c, b.icon, b.x + b.w / 2.0 - 12.0, tabs + 8.0, if b.on { 0xffffff } else { self.col("icon") });
-            c.letters((b.x + b.w / 2.0) as isize - (b.label.len() * CHAR_W / 2) as isize, (tabs + 40.0) as isize, b.label, words);
+            icons::draw(c, &b.icon, b.x + b.w / 2.0 - 12.0, tabs + 8.0, if b.on { 0xffffff } else { self.col("icon") });
+            c.letters((b.x + b.w / 2.0) as isize - (b.label.len() * CHAR_W / 2) as isize, (tabs + 40.0) as isize, &b.label, words);
             // the name of a group under its buttons, a thin line after it
             if buttons.get(n + 1).is_none_or(|next| next.group != b.group) {
                 let from = buttons[..=n].iter().rev().take_while(|o| o.group == b.group).last().map_or(b.x, |o| o.x);
                 let mid = (from + b.x + b.w) / 2.0;
-                c.letters(mid as isize - (b.group.len() * CHAR_W / 2) as isize, (bar - 20.0) as isize, b.group, dim);
+                c.letters(mid as isize - (b.group.len() * CHAR_W / 2) as isize, (bar - 20.0) as isize, &b.group, dim);
                 c.rect(b.x + b.w + 7.0, tabs + 6.0, 1.0, bar - tabs - 12.0, self.col("button"));
             }
         }

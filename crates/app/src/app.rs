@@ -184,6 +184,8 @@ pub struct App {
     pub painter: String,
     /// the settings window (settings_window.rs)
     pub(crate) swin: crate::settings_window::SWin,
+    /// the ribbon: its rows (file ribbon.lua) and the buttons built from them (ribbon.rs)
+    pub(crate) ribbon: crate::ribbon::State,
 }
 
 pub(crate) fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -248,6 +250,7 @@ impl App {
             size: (set.n("window.width") as usize, set.n("window.height") as usize),
             painter: String::from("processor"),
             swin: Default::default(),
+            ribbon: Default::default(),
             set,
         };
         a.project.height = a.set.n("model.default_height_mm");
@@ -269,7 +272,7 @@ impl App {
     /// the tab that is shown: in a sketch always the Sketch tab; with the bodies never
     pub(crate) fn tab_now(&self) -> usize {
         // sketch and bodies are worked on side by side: the tab only chooses the tools
-        self.tab
+        self.tab.min(self.ribbon.layout.tabs.len().saturating_sub(1))
     }
 
     /// the folder of the program: settings, libraries, projects and parts lie beside it
@@ -329,7 +332,7 @@ impl App {
 
     // the files of a folder beside the program with one of these endings, by name
     fn files_in(&self, folder: &str, endings: &[&str]) -> Vec<String> {
-        let mut out: Vec<String> = std::fs::read_dir(self.folder().join(folder)).map_or(vec![], |d| d.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| endings.iter().any(|e| n.ends_with(e))).collect());
+        let mut out: Vec<String> = std::fs::read_dir(crate::places::named(&self.folder(), folder)).map_or(vec![], |d| d.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| endings.iter().any(|e| n.ends_with(e))).collect());
         out.sort();
         out
     }
@@ -340,7 +343,7 @@ impl App {
         match kind {
             "open" => {
                 let (folder, name) = item.split_once(": ").unwrap_or(("projects", item));
-                match std::fs::read_to_string(self.folder().join(folder).join(name)) {
+                match std::fs::read_to_string(crate::places::named(&self.folder(), folder).join(name)) {
                     Ok(text) => {
                         self.new_project();
                         let read = self.load(&text);
@@ -353,7 +356,7 @@ impl App {
                     Err(e) => self.note = format!("! {name}: {e}"),
                 }
             }
-            "insert" => match std::fs::read_to_string(self.folder().join("parts").join(item)) {
+            "insert" => match std::fs::read_to_string(crate::places::parts(&self.folder()).join(item)) {
                 Ok(text) => {
                     let name = item.trim_end_matches(".cadaster-part");
                     if self.run(&format!("part {name}")) {
@@ -520,6 +523,10 @@ impl App {
     }
 
     pub fn run(&mut self, cmd: &str) -> bool {
+        // ui <id> and macro <name> are commands of the interface: not model, not logged
+        if let Some(ok) = crate::macros::interface_command(self, cmd) {
+            return ok;
+        }
         let ok = self.run_quiet(cmd);
         self.record(&format!("  command: {cmd}"));
         if ok {
@@ -578,7 +585,7 @@ impl App {
             "save" => ("projects", ".cadaster", format!("{}\n{}\n", Self::FILE_HEAD, self.project.recipe().join("\n"))),
             _ => ("parts", ".cadaster-part", format!("# CADaster part {}: the commands that make it\n{}\n", self.doc().name, self.doc().history().join("\n"))),
         };
-        let dir = self.folder().join(folder);
+        let dir = crate::places::named(&self.folder(), folder);
         let file = format!("{}{ending}", name.trim_end_matches(ending));
         self.note = match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&file), text)) {
             Ok(()) => format!("saved {} (File > {} brings it back)", dir.join(&file).display(), if what == "save" { "Open" } else { "Insert part" }),
@@ -2243,7 +2250,7 @@ impl App {
         }
         if sy < self.set.n("layout.tabs_height") {
             let i = ((sx - 6.0) / self.set.n("layout.tab_width")).floor();
-            if i >= 0.0 && (i as usize) < crate::paint::TAB_NAMES.len() {
+            if i >= 0.0 && (i as usize) < self.ribbon.layout.tabs.len() {
                 self.tab = i as usize;
 
             }
@@ -2508,6 +2515,10 @@ impl App {
     pub fn key(&mut self, c: char) {
         if self.swin.open {
             return crate::settings_window::key(self, c);
+        }
+        // a button of the ribbon file with a command of its own
+        if crate::ribbon::run_key(self, c) {
+            return;
         }
         if self.popup.take().is_some() && c == '\x1b' {
             return;
@@ -2820,10 +2831,13 @@ impl App {
     /// writes an STL: the row alone, or with None the whole project; next to the program
     /// or to the path given
     pub(crate) fn save_stl(&mut self, node: Option<usize>, path: Option<&str>) -> bool {
-        let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+        let dir = self.folder();
+        if path.is_none() {
+            let _ = std::fs::create_dir_all(crate::places::exports(&dir));
+        }
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
         let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-        let to = path.map_or(dir.join(format!("{file}.stl")), std::path::PathBuf::from);
+        let to = path.map_or(crate::places::export_file(&dir, &format!("{file}.stl")), std::path::PathBuf::from);
         let made = crate::stl::write(&self.project, node, &self.stl_options()).and_then(|(bytes, n, real)| std::fs::write(&to, bytes).map(|_| (n, real)).map_err(|e| e.to_string()));
         self.note = match &made {
             Ok((n, real)) => format!("saved {}: {n} triangles{}", to.display(), if *real > 0 { format!(", {real} with a real thread") } else { String::new() }),
@@ -2833,11 +2847,12 @@ impl App {
     }
 
     fn save_all(&mut self, node: Option<usize>) {
-        let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+        let dir = self.folder();
+        let _ = std::fs::create_dir_all(crate::places::exports(&dir));
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
         let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-        self.note = match crate::stepasm::write(&self.project, node, &name, &self.export_turn()).and_then(|text| std::fs::write(dir.join(format!("{file}.step")), text).map_err(|e| e.to_string())) {
-            Ok(()) => format!("saved {file}.step in {}: one file, every part at its place", dir.display()),
+        self.note = match crate::stepasm::write(&self.project, node, &name, &self.export_turn()).and_then(|text| std::fs::write(crate::places::export_file(&dir, &format!("{file}.step")), text).map_err(|e| e.to_string())) {
+            Ok(()) => format!("saved {file}.step in {}: one file, every part at its place", crate::places::exports(&dir).display()),
             Err(e) => format!("! not saved: {e}"),
         };
     }
@@ -2847,7 +2862,8 @@ impl App {
             return self.save_all(Some(node));
         }
         let node = self.project.owner(node);
-        let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+        let dir = self.folder();
+        let _ = std::fs::create_dir_all(crate::places::exports(&dir));
         let clean = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect::<String>();
         let front = match self.project.nodes[node].kind {
             Kind::Assembly => format!("{}-", clean(&self.project.nodes[node].name)),
@@ -2861,7 +2877,7 @@ impl App {
                 continue;
             };
             let name = format!("{front}{}", clean(&d.name));
-            let done = std::fs::write(dir.join(format!("{name}.step")), p.step()).and_then(|_| std::fs::write(dir.join(format!("{name}.txt")), d.history().join("\n")));
+            let done = std::fs::write(crate::places::export_file(&dir, &format!("{name}.step")), p.step()).and_then(|_| std::fs::write(crate::places::export_file(&dir, &format!("{name}.txt")), d.history().join("\n")));
             if let Err(e) = done {
                 self.note = format!("! not saved: {e}");
                 return;
@@ -2870,8 +2886,8 @@ impl App {
         }
         self.note = match (made.is_empty(), skipped) {
             (true, _) => String::from("! nothing to save: no body here yet (Extrude first)"),
-            (false, 0) => format!("saved {} in {}", made.join(", "), dir.display()),
-            (false, n) => format!("saved {} in {}; {n} without a body skipped", made.join(", "), dir.display()),
+            (false, 0) => format!("saved {} in {}", made.join(", "), crate::places::exports(&dir).display()),
+            (false, n) => format!("saved {} in {}; {n} without a body skipped", made.join(", "), crate::places::exports(&dir).display()),
         };
     }
 
@@ -2913,10 +2929,16 @@ impl App {
                 // of the program (without it a run uses the built-in values and no files)
                 "files" => {
                     let dir = self.folder();
+                    let moved = crate::places::start(&dir);
                     self.set = Settings::load(&dir);
                     self.lib = Library::load(&dir, self.set.s("sheet.library_file"));
                     self.swin.files = true;
                     self.note = self.set.problem.clone().or(self.lib.problem.clone()).map(|p| format!("! {p}")).unwrap_or_default();
+                    crate::ribbon::load_files(self);
+                    let text = crate::places::moved_note(&moved);
+                    if !text.is_empty() {
+                        self.note = if self.note.is_empty() { text } else { format!("{} | {text}", self.note) };
+                    }
                 }
                 "wheel" => self.wheel(n(1)?),
                 "type" => self.text(&w[1..].join(" ")),

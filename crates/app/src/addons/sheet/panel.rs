@@ -44,6 +44,9 @@ pub struct Flanging {
     pub by_height: bool,
     pub size: f64,
     pub rim: f64,
+    /// kept from the flange the side has already (the panel has no rows for them yet)
+    pub ends: [f64; 2],
+    pub inset: [f64; 2],
     pub gap: f64,
     /// the number row that takes typed digits (0 angle, 1 size, 2 rim, 3 gap) and what
     /// has been typed into it so far
@@ -208,7 +211,7 @@ impl App {
         self.mode = Mode::Model;
         self.tool = Tool::Select;
         self.typed.clear();
-        self.flange = Some(Flanging { part: self.project.part, side: None, had: false, hover: None, angle: 90.0, by_height: true, size: 50.0, rim: 0.0, gap: 0.2, row: 0, typed: String::new(), good: None });
+        self.flange = Some(Flanging { part: self.project.part, side: None, had: false, hover: None, angle: 90.0, by_height: true, size: 50.0, rim: 0.0, ends: [0.0; 2], inset: [0.0; 2], gap: 0.2, row: 0, typed: String::new(), good: None });
         self.note = String::from("flange: point at a side of the plate (its upper or lower edge, or its wall) and click; Esc ends");
     }
 
@@ -244,6 +247,7 @@ impl App {
         };
         if let Some(f) = &mut self.flange {
             (f.side, f.had, f.angle, f.by_height, f.size, f.rim, f.gap, f.row, f.typed, f.good) = (Some(side), have.is_some(), angle, by_height, size, rim, plate.gap, 0, String::new(), None);
+            (f.ends, f.inset) = have.map_or(([0.0; 2], [0.0; 2]), |a| (a.ends, a.inset));
         }
         self.flange_try();
     }
@@ -253,7 +257,7 @@ impl App {
     fn flange_try(&mut self) -> bool {
         let Some(f) = self.flange.clone() else { return false };
         let Some(side) = f.side else { return false };
-        let ask = Ask { side, angle: f.angle, by_height: f.by_height, size: f.size, rim: f.rim };
+        let ask = Ask { side, angle: f.angle, by_height: f.by_height, size: f.size, rim: f.rim, ends: f.ends, inset: if f.rim > 0.0 { f.inset } else { [0.0; 2] } };
         let made = match self.project.nodes.get_mut(f.part).map(|n| &mut n.kind) {
             Some(Kind::Part(d)) => d.preview_flange(side, Some(ask), f.gap),
             _ => Err(String::from("the part is gone")),
@@ -298,7 +302,12 @@ impl App {
         let Some(side) = f.side else { return };
         let Some(plate) = self.flange_plate() else { return };
         let mut cmd = format!("flange {side} {} {} {}", short(f.angle), if f.by_height { "height" } else { "length" }, short(f.size));
-        if f.rim > 0.0 {
+        if f.ends != [0.0; 2] {
+            cmd += &format!(" ends {} {}", short(f.ends[0]), short(f.ends[1]));
+        }
+        if f.rim > 0.0 && f.inset != [0.0; 2] {
+            cmd += &format!(" rim {} inset {} {}", short(f.rim), short(f.inset[0]), short(f.inset[1]));
+        } else if f.rim > 0.0 {
             cmd += &format!(" rim {}", short(f.rim));
         }
         if (f.gap - plate.gap).abs() > 1e-9 {

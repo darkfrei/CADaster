@@ -473,7 +473,7 @@ thread <circle> <diameter> <pitch> [length]   a thread TAG on the cylinder or ho
 thread <circle> off                   removes the tag
 
 # files
-The project is kept in project.cadaster next to the program after every command (the list of commands that made it).
+The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
 cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command.
 ";
 

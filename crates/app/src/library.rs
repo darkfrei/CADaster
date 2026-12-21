@@ -471,7 +471,7 @@ impl Library {
     /// reads library/<file> next to the program; writes it when it is not there
     pub fn load(dir: &std::path::Path, file: &str) -> Library {
         let mut lib = Library::load_sheet(dir, file);
-        let path = dir.join("library").join("thread-metric.lua");
+        let path = crate::places::library_file(dir, "thread-metric.lua");
         match std::fs::read_to_string(&path) {
             Ok(text) => match read_threads(&text) {
                 Ok(rows) if !rows.is_empty() => lib.take_threads(rows),
@@ -482,7 +482,7 @@ impl Library {
                 let _ = std::fs::write(&path, THREAD_FILE);
             }
         }
-        let path = dir.join("library").join("materials.lua");
+        let path = crate::places::library_file(dir, "materials.lua");
         match std::fs::read_to_string(&path) {
             Ok(text) => match read_materials(&text) {
                 Ok(rows) if !rows.is_empty() => lib.take_materials(rows),
@@ -493,7 +493,7 @@ impl Library {
                 let _ = std::fs::write(&path, MATERIAL_FILE);
             }
         }
-        let path = dir.join("library").join("fasteners-metric.lua");
+        let path = crate::places::library_file(dir, "fasteners-metric.lua");
         match std::fs::read_to_string(&path) {
             Ok(text) => match read_fasteners(&text) {
                 Ok(rows) if !rows.is_empty() => lib.take_fasteners(rows),
@@ -508,8 +508,8 @@ impl Library {
     }
 
     fn load_sheet(dir: &std::path::Path, file: &str) -> Library {
-        let folder = dir.join("library");
-        let path = folder.join(file);
+        let folder = crate::places::library(dir);
+        let path = crate::places::library_file(dir, file);
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let lib = Library::read(&text);

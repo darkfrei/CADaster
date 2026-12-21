@@ -11,9 +11,13 @@ use crate::library_edit::{self as edit, Kind};
 use crate::settings::Settings;
 use crate::view::{Canvas, CHAR_W};
 
+mod ribbon_page;
+
 /// the pages: the four library files, then the program settings
-const PAGES: usize = 5;
+const PAGES: usize = 6;
 const PROGRAM: usize = 4;
+/// the page of the ribbon (ribbon_page.rs)
+const RIBBON: usize = 5;
 
 #[derive(Clone, PartialEq)]
 enum Id {
@@ -66,6 +70,7 @@ pub struct SWin {
     /// the setting that is being typed: its key and the text so far
     edit: Option<(String, String)>,
     form: Option<Form>,
+    ribbon: ribbon_page::Page,
 }
 
 impl SWin {
@@ -105,6 +110,7 @@ fn geo(app: &App, s: &SWin) -> Geo {
 fn page_name(page: usize) -> &'static str {
     match Kind::ALL.get(page) {
         Some(k) => k.label(),
+        None if page == RIBBON => "Ribbon",
         None => "Program",
     }
 }
@@ -124,7 +130,7 @@ fn read_text(app: &App, kind: Kind) -> Result<String, String> {
         let held = app.swin.memory.iter().find(|m| m.0 == name).map(|m| m.1.clone());
         return Ok(held.unwrap_or_else(|| kind.builtin().to_string()));
     }
-    let path = dir_of(app).join("library").join(&name);
+    let path = crate::places::library_file(&dir_of(app), &name);
     match std::fs::read_to_string(&path) {
         Ok(t) => Ok(t),
         // not written yet: the program writes the built-in text
@@ -141,8 +147,8 @@ fn write_text(app: &mut App, kind: Kind, text: &str) -> Result<(), String> {
         app.swin.memory.push((name, text.to_string()));
         return Ok(());
     }
-    let folder = dir_of(app).join("library");
-    std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(folder.join(&name), text)).map_err(|e| format!("library/{name} could not be written: {e}"))
+    let folder = crate::places::library(&dir_of(app));
+    std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(crate::places::library_file(&dir_of(app), &name), text)).map_err(|e| format!("library/{name} could not be written: {e}"))
 }
 
 // the program takes the library again, so that a change is usable at once
@@ -176,6 +182,7 @@ fn refresh(app: &mut App) {
     let page = app.swin.page;
     let lines = match Kind::ALL.get(page) {
         Some(kind) => library_lines(app, *kind),
+        None if page == RIBBON => vec![],
         None => program_lines(app),
     };
     let most = lines.len().saturating_sub(1);
@@ -305,6 +312,7 @@ pub fn open(app: &mut App) {
     s.top = 0;
     s.edit = None;
     s.form = None;
+    s.ribbon = Default::default();
     s.msg = String::from("a check box switches a row on or off; the change is written to its file at once");
     refresh(app);
 }
@@ -469,6 +477,9 @@ fn form_focus(app: &mut App, to: usize) {
 
 /// a key: Enter '\n', Esc '\x1b', Backspace '\x08', Tab '\t', anything else is a letter
 pub fn key(app: &mut App, c: char) {
+    if app.swin.page == RIBBON && ribbon_page::key(app, c) {
+        return;
+    }
     if let Some((key, mut typed)) = app.swin.edit.clone() {
         match c {
             '\n' => commit_edit(app),
@@ -534,6 +545,9 @@ pub fn text(app: &mut App, s: &str) {
 }
 
 pub fn wheel(app: &mut App, notches: f64) {
+    if app.swin.page == RIBBON {
+        return ribbon_page::wheel(app, notches);
+    }
     let g = geo(app, &app.swin);
     if let Some(f) = &mut app.swin.form {
         let most = f.values.len().saturating_sub(g.rows.saturating_sub(1).max(1));
@@ -621,11 +635,15 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
             app.swin.top = 0;
             app.swin.edit = None;
             app.swin.form = None;
+            app.swin.ribbon = Default::default();
             refresh(app);
             app.note = String::new();
             app.swin.msg = String::new();
         }
         return;
+    }
+    if app.swin.page == RIBBON {
+        return ribbon_page::press(app, sx, sy);
     }
     // the form
     if let Some(form) = &app.swin.form {
@@ -715,6 +733,9 @@ pub fn paint(app: &App, c: &mut Canvas) {
     }
     // the grip
     c.rect(g.x + g.w - 14.0, g.y + g.h - 14.0, 14.0, 14.0, hi);
+    if s.page == RIBBON {
+        return ribbon_page::paint(app, c, &g);
+    }
     // the form
     if let Some(f) = &s.form {
         let [ok, cancel] = form_buttons(&g);

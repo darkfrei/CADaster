@@ -1,7 +1,51 @@
-CADaster 0.0.29   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.30   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.30 (ribbon file, folders, macros, short rims):
+  Short rim  A rim may be shorter than its wall, and a wall shorter than its side:
+               flange 0 90 height 250 rim 50 inset 50 100
+             the rim stops 50 mm from the left and 100 mm from the right end of the wall
+             (left and right as seen from outside, looking at the wall); on a wall of 800
+             the rim is 650 long.
+               flange 2 90 height 150 ends 100 200 rim 30
+             the wall itself starts 100 mm from the left and ends 200 mm before the right
+             corner of its side. Ends that are set back are cut square. The flange panel
+             keeps these numbers of a side but has no rows for them yet: type the command.
+             Example: examples\short-rim.txt
+  Folders  Only cadaster.exe lies in the folder of the program. Every file has its folder:
+           settings\ (settings-interface.lua, settings-modeling.lua, ribbon.lua),
+           library\ (the tables), macros\ (one text file per macro), work\ (project.cadaster,
+           the working project, and project-old.cadaster), projects\ and parts\ (saved by
+           you), examples\, logs\ (cadaster-log.txt), exports\ (STEP and STL files that the
+           program writes without being given a place), docs\ (these texts). Folders that are
+           missing are made at the start. Files of the old layout that lie beside the program
+           are moved to their folders once (never over a file that is there); the program says
+           which in the note line and the log.
+  Ribbon   settings\ribbon.lua is the ribbon: one row per line, every row has tab, group,
+           label, icon, tip and run (the command line the button runs). The file is written
+           when it is missing and has a comment header that explains every field. Change it
+           with a text editor (it is read at the start), or in the settings window, page
+           Ribbon: switch rows off, move them (also into the next group or another tab), change
+           label, icon, tip, group and command line by typing, add a button with a command of
+           your own (Add button), add a tab, remove a button of your own, Reset (asks once).
+           Every change is written at once and shows at once. Rows that cannot be read are
+           skipped with one note line; with nothing usable the built-in ribbon is used. A
+           built-in function that no row calls (a new one after an update) is added at the end
+           of its tab and group.
+  ui       The command  ui <id>  does what a button of that function does, for example
+           ui sketch.line, ui model.extrude, ui sheet.flange. ui alone lists the ids. A button
+           whose run is exactly one ui command is lit when that function is lit.
+  macro    The command  macro <name>  runs the commands of macros\<name>.txt, one per line,
+           # starts a comment, a line may use {selected} (the selected row, else the active
+           part) and {last} (the newest row). It stops at the first refusal and says which
+           line; macros may call ui commands and other macros (to a depth of 8). macro alone
+           lists them. The model commands inside are logged one by one, as if typed (Undo
+           works); ui and macro words are interface and are not in the project log. Default
+           macros (new-assembly, clear-sketch, mirror-copy) are written only when the folder
+           has no file of that name. The macro file is read at every click: a fix needs no
+           restart and no new program. New default button: Model > Combine > Mirror copy.
 
 New in 0.0.29: mirror, cut and fuse with round bodies
   Mirror  Model tab > Combine > Mirror: the selected part becomes its mirror image

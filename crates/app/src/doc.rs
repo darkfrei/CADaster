@@ -1375,19 +1375,43 @@ impl Doc {
                             _ => return Err(String::from("flange: after the angle say height <mm> (over the lower face of the plate) or length <mm> (of the flat wall)")),
                         };
                         let size = num(4).filter(|x| *x > 0.0).ok_or("flange: the height or length in mm is missing")?;
-                        let (rim, next) = match args.get(4).copied() {
-                            Some("rim") => (num(6).filter(|x| *x > 0.0).ok_or("flange: rim needs its length in mm")?, 6),
-                            None | Some("gap") => (0.0, 4),
-                            Some(other) => return Err(format!("flange: rim <mm> may follow, not {other}")),
-                        };
-                        // the distance of neighbouring flanges may follow: gap <mm> (as flange gap <mm>)
-                        match args.get(next).copied() {
-                            Some("gap") => self.steps[0].gap = num(next + 2).filter(|g| *g >= 0.0).ok_or("flange: gap needs the distance in mm")?,
-                            Some(other) => return Err(format!("flange: gap <mm> may follow, not {other}")),
-                            None => {}
+                        // what may follow, in any order: ends <left> <right> (the wall is
+                        // shorter than its side), rim <mm>, inset <left> <right> (the rim is
+                        // shorter than the wall), gap <mm>
+                        let (mut rim, mut ends, mut inset) = (0.0, [0.0; 2], [0.0; 2]);
+                        let mut i = 5;
+                        while let Some(word) = args.get(i - 1).copied() {
+                            let two = |what: &str| -> Result<[f64; 2], String> {
+                                match (num(i + 1).filter(|x| *x >= 0.0), num(i + 2).filter(|x| *x >= 0.0)) {
+                                    (Some(a), Some(b)) => Ok([a, b]),
+                                    _ => Err(format!("flange: {what} needs two lengths in mm, left and right (seen from outside): {what} 50 100")),
+                                }
+                            };
+                            match word {
+                                "rim" => {
+                                    rim = num(i + 1).filter(|x| *x > 0.0).ok_or("flange: rim needs its length in mm")?;
+                                    i += 2;
+                                }
+                                "gap" => {
+                                    self.steps[0].gap = num(i + 1).filter(|g| *g >= 0.0).ok_or("flange: gap needs the distance in mm")?;
+                                    i += 2;
+                                }
+                                "ends" => {
+                                    ends = two("ends")?;
+                                    i += 3;
+                                }
+                                "inset" => {
+                                    inset = two("inset")?;
+                                    i += 3;
+                                }
+                                other => return Err(format!("flange: ends <l> <r>, rim <mm>, inset <l> <r> or gap <mm> may follow, not {other}")),
+                            }
+                        }
+                        if rim == 0.0 && inset != [0.0; 2] {
+                            return Err(String::from("flange: inset shortens the rim, so a rim is needed: rim 50 inset 50 100"));
                         }
                         self.steps[0].flanges.retain(|f| f.side != side);
-                        self.steps[0].flanges.push(crate::addons::sheet::flange::Ask { side, angle, by_height, size, rim });
+                        self.steps[0].flanges.push(crate::addons::sheet::flange::Ask { side, angle, by_height, size, rim, ends, inset });
                         self.steps[0].flanges.sort_by_key(|f| f.side);
                         said = format!("side {side} is bent up by {} degrees", short(angle));
                     }

@@ -56,6 +56,7 @@ known from the thing, not from its number.
 | body | a solid of the part: visible, base, negative, hidden | roles and meta per body |
 | face | a bounded piece of a surface | the thing people click; colour, finish, label |
 | surface | the unbounded carrier of faces: a plane, a cylinder, a torus | several faces may lie on ONE surface: "move surface 12" moves them together, which is what direct editing needs |
+| patch | a piece of a face the KERNEL works with: a closed face (torus, sphere, a full cylinder wall) is kept as two or more patches so that every patch has a real boundary | the person never sees patches: display, picking, labels, meta and commands use the FACE; the edges between patches of one face are inner seams: not drawn, not pickable, not offered for chamfers |
 | side of a surface | a surface seen from one side (material on this side) | two bodies touching on one plane are told apart; a negative body's wall |
 | loop | one closed boundary of a face (outer rim, the rim of a hole) | "the hole in face 17" |
 | edge | a bounded piece of a curve | chamfer, fillet, weld seam, bend line |
@@ -67,6 +68,13 @@ known from the thing, not from its number.
 | mark, plane, negative body, hidden body | the helpers of the part | fixing parts to each other |
 
 Rules:
+- FACE and PATCH (owner: "make the torus of two half-surfaces, but show, pick and do
+  everything with it as one surface"): a face is what the person means; it owns one or
+  more patches. A torus is ONE face of two patches; a lemon is one face of two patches
+  that meet in two seams and two tips. Patches carry ids too (sub-numbers of their face,
+  `17.a`, `17.b`), but no command of the person needs them. Whether a face is split, and
+  where, is the kernel's choice and may differ between two builds of the same shape: so
+  nothing outside the kernel may depend on patch ids or on seam edges.
 - A thing cut in two keeps its id and gets sub-numbers (`17.1`, `17.2`), never reused. A
   thing that disappears takes its id with it.
 - Nothing is addressed through its neighbours. (Draft 1 named an edge by the two faces

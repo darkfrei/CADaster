@@ -59,7 +59,7 @@ fn a_menu_is_read_written_and_read_again_and_a_bad_line_refuses_the_row() {
     // the set direct holds menus and reads back the same from its file
     let (rows, look) = crate::ribbon_sets::builtin("direct").unwrap();
     assert!(rows.iter().filter(|e| !e.menu.is_empty()).count() >= 10);
-    let r = read_with(&text_with(&rows, look), registry(), &rows, look, false, "direct.lua");
+    let r = read_with(&text_with(&rows, &look), registry(), &rows, look, false, "direct.lua");
     assert!(r.skipped.is_empty(), "{:?}", r.skipped);
     assert_eq!(r.entries, rows);
 }
@@ -73,7 +73,7 @@ fn the_corner_arrow_opens_the_list_a_line_runs_and_a_line_not_built_yet_only_say
     let pull = b.iter().find(|x| x.label == "Pull").unwrap();
     assert!(!pull.menu.is_empty());
     let g = a.ribbon_geo();
-    let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&pull.spot(), pull.size);
+    let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&pull.spot(), pull.size, &g);
     // the arrow is inside the button, at its bottom right; the rest of the button is not the arrow
     assert!(ax > pull.x && ax + aw <= pull.x + pull.w + 0.01 && ay + ah <= pull.y + pull.h + 0.01);
     assert!(a.on_arrow(pull, ax + aw / 2.0, ay + ah / 2.0));
@@ -92,12 +92,12 @@ fn the_corner_arrow_opens_the_list_a_line_runs_and_a_line_not_built_yet_only_say
     assert!(p.y >= a.bar_h());
     // a third-height button: the arrow at its right end
     let fuse = b.iter().find(|x| x.label == "Boolean").unwrap();
-    let (fx, _, fw, _) = crate::ribbon_layout::arrow_box(&fuse.spot(), fuse.size);
+    let (fx, _, fw, _) = crate::ribbon_layout::arrow_box(&fuse.spot(), fuse.size, &g);
     assert!((fx + fw - (fuse.x + fuse.w)).abs() < 0.01);
     // a line runs: Revolve is the revolve tool (a key, nothing in the log)
     a.popup = None;
     a.ribbon_menu = pull.menu.clone();
-    a.popup_do("ribbon_menu", "Revolve");
+    a.popup_do("ribbon_menu", "Turned (revolve)");
     assert_eq!(a.project.recipe().len(), recipe);
     // a line not built yet only says so
     let rect = b.iter().find(|x| x.label == "Rectangle").unwrap();

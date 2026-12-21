@@ -86,22 +86,28 @@ pub(crate) fn register(r: &mut Registry) {
         "empty the open sketch"));
     r.add(Action::new("model.extrude", "Extrude", "model.extrude", 'e',
         "straight extrude: drag the arrow or type the height; the first body grows to either side, on a face one way adds and the other cuts; Enter accepts")
-        .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Pull)));
+        .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Pull))
+        .usable(crate::ribbon_more::has_part));
     r.add(Action::new("model.revolve", "Revolve", "model.revolve", 'd',
         "revolve: the closed outline of the first sketch is turned a full turn around the vertical line through the sketch origin")
         .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Turn))
+        .usable(crate::ribbon_more::has_part)
         .cones());
     r.add(Action::new("model.chamfer", "Chamfer", "model.chamfer", 'u',
         "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)")
         .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Chamfer))
+        .usable(crate::ribbon_more::has_part)
         .cones());
     r.add(Action::new("combine.fuse", "Fuse", "combine.fuse", 'F',
-        "select two parts: the first gets the second fused on (flat faces, and cylinders and cones in the usual positions)"));
+        "select two parts: the first gets the second fused on (flat faces, and cylinders and cones in the usual positions)")
+        .usable(crate::ribbon_more::two_parts));
     r.add(Action::new("combine.cut", "Cut", "combine.cut", 'C',
         "select two parts: the second is cut out of the first")
+        .usable(crate::ribbon_more::two_parts)
         .cones());
     r.add(Action::new("combine.common", "Common", "combine.common", 'M',
-        "select two parts: the first keeps only what both hold"));
+        "select two parts: the first keeps only what both hold")
+        .usable(crate::ribbon_more::two_parts));
     r.add(Action::new("combine.mirror", "Mirror", "combine.mirror", '\u{e005}',
         "the selected part becomes its mirror image in a plane of the world; copy it first (right click > Copy) to get a left and a right part"));
     r.add(Action::new("model.material", "Material", "model.material", 'W',
@@ -139,6 +145,36 @@ pub(crate) fn register(r: &mut Registry) {
         "the edges of those holes get a chamfer (its width: detail.hole_chamfer_mm in the settings, 0.5 mm when that is 0)")
         .lit(|a: &App| a.project.detail.chamfer > 0.0)
         .cones());
+
+    // functions that only other sets than default place (0.0.45): the default set stays as it was
+    use crate::ribbon_more::icon_or;
+    r.add(Action::new("edit.delete", "Delete", icon_or("util.delete", "tree.error_row"), '\x7f',
+        "delete the row that was clicked last (Undo brings it back)")
+        .usable(crate::ribbon_more::picked));
+    r.add(Action::new("rows.copy", "Copy", icon_or("struct.copy", "model.copy"), '\u{e030}',
+        "a copy of the selected rows: a part of its own, no tie to the first (command copy)")
+        .usable(crate::ribbon_more::selected));
+    r.add(Action::new("rows.instance", "Instance", "model.instance", '\u{e031}',
+        "the selected part once more: it follows every change of the part (command instance)")
+        .usable(crate::ribbon_more::selected));
+    r.add(Action::new("rows.hide", "Hide", icon_or("util.hide", "view.eye_off"), '\u{e032}',
+        "hide the selected rows (command hide; the eye in the tree does the same)")
+        .usable(crate::ribbon_more::selected));
+    r.add(Action::new("rows.show", "Show", "view.eye_on", '\u{e033}',
+        "show the selected rows again (command show)")
+        .usable(crate::ribbon_more::selected));
+    r.add(Action::new("ribbon.less", "Less", icon_or("ui.less", "ui.value_minus"), '\u{e034}',
+        "the ribbon shows only the main tools (once more: all of them); command ribbon less on|off|switch")
+        .lit(|a: &App| a.ribbon_less()));
+    r.add(Action::new("ribbon.fold", "Fold ribbon", "ui.move_up", '\u{e035}',
+        "fold the ribbon away: only the tabs stay, a click on a tab shows its buttons (command ribbon fold on|off|switch)")
+        .lit(|a: &App| a.ribbon_folded()));
+    r.add(Action::new("view.full", "Full Screen", icon_or("view.full_screen", "view.zoom"), '\u{e036}',
+        "the view takes the whole window: the ribbon folds away and the tree is hidden; once more: back (command view full on|off|switch)")
+        .lit(|a: &App| a.ribbon_folded() && a.set.s("view.tree_hidden") == "on"));
+    r.add(Action::new("view.enhanced", "Enhanced", icon_or("view.enhanced", "view.shaded"), '\u{e037}',
+        "shaded with edges: the only look of the view today")
+        .lit(|_: &App| true));
 
     r.place("File", "File", "file.new");
     r.place("File", "Project", "file.open");

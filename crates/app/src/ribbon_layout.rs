@@ -18,6 +18,9 @@ pub(crate) struct Geo {
     pub captions: Captions,
     /// the smallest width of a large button
     pub min_w: f64,
+    /// the close style of the set direct: smaller gaps between groups, less room around
+    /// labels (SetLook::compact)
+    pub compact: bool,
 }
 
 /// the height of the strip of the group names (Captions::Strip), and of the plain names
@@ -26,6 +29,8 @@ pub(crate) const CAPTION_H: f64 = 15.0;
 pub(crate) const LETTER_H: f64 = 14.0;
 /// the room the corner arrow of a menu takes at the right of a button
 pub(crate) const ARROW_W: f64 = 10.0;
+/// the width of the corner box of a group (at the right end of its caption)
+pub(crate) const CORNER_W: f64 = 12.0;
 
 impl Geo {
     /// the band the buttons stand in: top and bottom
@@ -57,6 +62,21 @@ impl Geo {
     pub(crate) fn small_icon(&self) -> f64 {
         (self.row_h() - 2.0).max(10.0)
     }
+
+    /// the room between two groups (the line between them stands in its middle)
+    pub(crate) fn gap(&self) -> f64 {
+        if self.compact { 6.0 } else { 14.0 }
+    }
+
+    /// the room the corner arrow of a menu takes
+    pub(crate) fn arrow_w(&self) -> f64 {
+        if self.compact { 7.0 } else { ARROW_W }
+    }
+
+    // the room beside the label of a full button (both sides together)
+    fn large_pad(&self) -> f64 {
+        if self.compact { 4.0 } else { 12.0 }
+    }
 }
 
 /// what the layout needs to know of a button
@@ -66,6 +86,8 @@ pub(crate) struct Item<'a> {
     pub size: Size,
     /// the button has a corner menu
     pub menu: bool,
+    /// its group has a corner box (the same for every row of the group)
+    pub corner: bool,
 }
 
 /// the place of a button
@@ -83,18 +105,39 @@ pub(crate) struct Span {
     pub name: String,
     pub from: f64,
     pub to: f64,
+    /// the group has a corner box at the right end of its caption
+    pub corner: bool,
 }
 
 /// the width of a third button with its label (padding, icon, gap, letters, margin)
 pub(crate) fn row_w(label: &str, g: &Geo) -> f64 {
-    2.0 + g.small_icon() + 4.0 + (label.len() * CHAR_W) as f64 + 4.0
+    match g.compact {
+        true => 2.0 + g.small_icon() + 3.0 + (label.len() * CHAR_W) as f64 + 2.0,
+        false => 2.0 + g.small_icon() + 4.0 + (label.len() * CHAR_W) as f64 + 4.0,
+    }
+}
+
+/// the label of a full button in two lines (a compact set, a label with a space that is wider
+/// than the icon): the two lines, split at the space nearest the middle. The icon is smaller then
+pub(crate) fn two_lines<'a>(label: &'a str, g: &Geo, menu: bool) -> Option<(&'a str, &'a str)> {
+    let arrow = if menu { g.arrow_w() } else { 0.0 };
+    if !g.compact || (label.len() * CHAR_W) as f64 + g.large_pad() + arrow <= g.big_icon(true) + 8.0 {
+        return None;
+    }
+    let mid = label.len() / 2;
+    let at = label.char_indices().filter(|(_, c)| *c == ' ').map(|(i, _)| i).min_by_key(|i| i.abs_diff(mid))?;
+    Some((&label[..at], &label[at + 1..]))
 }
 
 /// the width of a button
 fn width(it: &Item, g: &Geo) -> f64 {
-    let arrow = if it.menu { ARROW_W } else { 0.0 };
+    let arrow = if it.menu { g.arrow_w() } else { 0.0 };
+    let text = match two_lines(it.label, g, it.menu) {
+        Some((a, b)) => a.len().max(b.len()),
+        None => it.label.len(),
+    };
     match it.size {
-        Size::Large => ((it.label.len() * CHAR_W) as f64 + 12.0 + arrow).max(g.min_w).max(g.big_icon(true) + 8.0),
+        Size::Large => ((text * CHAR_W) as f64 + g.large_pad() + arrow).max(g.min_w).max(g.big_icon(true) + 8.0),
         Size::Tall => g.big_icon(false) + 6.0 + arrow,
         Size::Row => row_w(it.label, g) + arrow,
         Size::Icon => g.row_h().max(20.0) + 2.0 + arrow,
@@ -112,10 +155,10 @@ pub(crate) fn place(items: &[Item], g: &Geo) -> (Vec<Spot>, Vec<Span>) {
     while i < items.len() {
         let it = &items[i];
         if i > 0 && items[i - 1].group != it.group {
-            x = close(&mut spans, x, g) + 14.0;
+            x = close(&mut spans, x, g) + g.gap();
         }
         if i == 0 || items[i - 1].group != it.group {
-            spans.push(Span { name: it.group.to_string(), from: x, to: x });
+            spans.push(Span { name: it.group.to_string(), from: x, to: x, corner: it.corner });
         }
         match it.size {
             Size::Large | Size::Tall => {
@@ -150,7 +193,8 @@ pub(crate) fn place(items: &[Item], g: &Geo) -> (Vec<Spot>, Vec<Span>) {
 fn close(spans: &mut [Span], x: f64, g: &Geo) -> f64 {
     let Some(s) = spans.last_mut() else { return x };
     if g.captions == Captions::Strip {
-        let need = (s.name.len() * CHAR_W) as f64 + 12.0;
+        let corner = if s.corner { CORNER_W } else { 0.0 };
+        let need = (s.name.len() * CHAR_W) as f64 + if s.corner { 2.0 + corner } else { 12.0 };
         if s.to - s.from < need {
             s.to = s.from + need;
         }
@@ -169,27 +213,51 @@ pub(crate) fn hit(spot: &Spot, size: Size, g: &Geo, sx: f64, sy: f64) -> bool {
 }
 
 /// the box of the corner arrow of a button that has a menu: x, y, w, h
-pub(crate) fn arrow_box(spot: &Spot, size: Size) -> (f64, f64, f64, f64) {
+pub(crate) fn arrow_box(spot: &Spot, size: Size, g: &Geo) -> (f64, f64, f64, f64) {
+    let aw = g.arrow_w();
     match size.full() {
-        true => (spot.x + spot.w - ARROW_W - 3.0, spot.y + spot.h - LETTER_H - 2.0, ARROW_W + 3.0, LETTER_H + 2.0),
-        false => (spot.x + spot.w - ARROW_W - 1.0, spot.y, ARROW_W + 1.0, spot.h),
+        true => (spot.x + spot.w - aw - 3.0, spot.y + spot.h - LETTER_H - 2.0, aw + 3.0, LETTER_H + 2.0),
+        false => (spot.x + spot.w - aw - 1.0, spot.y, aw + 1.0, spot.h),
     }
+}
+
+/// the corner box of a group: at the right end of its caption (x, y, w, h); None: the group
+/// has no corner or the set writes no captions
+pub(crate) fn corner_box(span: &Span, g: &Geo) -> Option<(f64, f64, f64, f64)> {
+    if !span.corner || g.captions == Captions::None {
+        return None;
+    }
+    let h = CAPTION_H - 2.0;
+    Some((span.to - CORNER_W + 2.0, g.bar - CAPTION_H, CORNER_W, h))
+}
+
+/// the group whose corner box is under the point
+pub(crate) fn corner_hit<'a>(spans: &'a [Span], g: &Geo, sx: f64, sy: f64) -> Option<&'a Span> {
+    spans.iter().find(|s| corner_box(s, g).is_some_and(|(x, y, w, h)| sx >= x - 1.0 && sx < x + w + 1.0 && sy >= y - 1.0 && sy < y + h + 2.0))
 }
 
 /// is the point on the corner arrow of a button with a menu (it opens the menu; the rest of
 /// the button runs the button). A full button's arrow reaches down to the bottom of the ribbon
 pub(crate) fn arrow_hit(spot: &Spot, size: Size, g: &Geo, sx: f64, sy: f64) -> bool {
-    let (x, y, w, h) = arrow_box(spot, size);
+    let (x, y, w, h) = arrow_box(spot, size, g);
     let bottom = if size.full() { g.bar } else { y + h };
     sx >= x && sx < x + w && sy >= y && sy < bottom.max(y + h) && hit(spot, size, g, sx, sy)
 }
 
 /// where the icon of a button stands: x, y and its side
 pub(crate) fn icon_box(spot: &Spot, size: Size, g: &Geo, menu: bool) -> (f64, f64, f64) {
-    let arrow = if menu { ARROW_W } else { 0.0 };
+    icon_box_of(spot, size, g, menu, "")
+}
+
+/// the same for a button with this label (a label in two lines leaves a smaller icon)
+pub(crate) fn icon_box_of(spot: &Spot, size: Size, g: &Geo, menu: bool, label: &str) -> (f64, f64, f64) {
+    let arrow = if menu { g.arrow_w() } else { 0.0 };
     match size {
         Size::Large => {
-            let s = g.big_icon(true);
+            let s = match size == Size::Large && two_lines(label, g, menu).is_some() {
+                true => g.big_icon(true) - LETTER_H,
+                false => g.big_icon(true),
+            };
             ((spot.x + (spot.w - s) / 2.0).floor(), spot.y + 1.0, s)
         }
         Size::Tall => {

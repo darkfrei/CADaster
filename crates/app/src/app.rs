@@ -152,6 +152,12 @@ pub struct App {
     pub(crate) popup: Option<Popup>,
     /// the lines of the corner menu of a ribbon button that is open (the list "ribbon_menu")
     pub(crate) ribbon_menu: Vec<crate::ribbon::Entry>,
+    /// how far the tab strip is scrolled to the left (pixels; when the tabs do not fit)
+    pub(crate) tab_scroll: f64,
+    /// the ribbon is folded and the buttons of a tab are shown over the view for a moment
+    pub(crate) ribbon_pop: bool,
+    /// the view before the last view command (view last)
+    pub(crate) view_before: Option<crate::view::View>,
     /// the open extrude works on a sketch on its own: it will give new parts (direct
     /// modeling); and the names of the selected sketches it pulls besides
     pub(crate) pull_free: bool,
@@ -235,6 +241,9 @@ impl App {
             fast: None,
             popup: None,
             ribbon_menu: vec![],
+            tab_scroll: 0.0,
+            ribbon_pop: false,
+            view_before: None,
             pull_free: false,
             pull_rows: vec![],
             asking: None,
@@ -328,6 +337,7 @@ impl App {
             "ribbon_menu" => {
                 let lines = std::mem::take(&mut self.ribbon_menu);
                 if let Some(line) = lines.iter().find(|l| crate::ribbon::menu_item(l) == item) {
+                    self.ribbon_pop = false;
                     crate::ribbon::run_line(self, line);
                 }
             }
@@ -455,12 +465,30 @@ impl App {
         }
     }
 
-    /// the height of the ribbon: the shown set may ask for its own
+    /// the room the ribbon takes at the top of the window: its height, or only the tab strip
+    /// when it is folded away (the view, the tree and the panels start under it)
     pub(crate) fn bar_h(&self) -> f64 {
+        match self.ribbon_folded() {
+            true => self.set.n("layout.tabs_height"),
+            false => self.full_bar_h(),
+        }
+    }
+
+    /// the height of the ribbon with its buttons: the shown set may ask for its own
+    pub(crate) fn full_bar_h(&self) -> f64 {
         self.ribbon.look.height.unwrap_or_else(|| self.set.n("layout.ribbon_height"))
     }
 
+    /// the height of the ribbon as it is drawn now: folded, only the tabs, unless a tab is
+    /// shown over the view
+    pub(crate) fn ribbon_drawn_h(&self) -> f64 {
+        if self.ribbon_pop { self.full_bar_h() } else { self.bar_h() }
+    }
+
     pub(crate) fn tree_w(&self) -> f64 {
+        if self.set.s("view.tree_hidden") == "on" {
+            return 0.0;
+        }
         self.set.n("layout.tree_width")
     }
 
@@ -472,7 +500,7 @@ impl App {
         (self.set.n("view.zoom_min"), self.set.n("view.zoom_max"))
     }
 
-    fn corner(&mut self) {
+    pub(crate) fn corner(&mut self) {
         self.view.turn = View::front().turn;
         self.view.drag(self.set.n("view.corner_turn_degrees").to_radians(), self.set.n("view.corner_tip_degrees").to_radians());
     }
@@ -485,7 +513,7 @@ impl App {
         }
     }
 
-    fn fit(&mut self) {
+    pub(crate) fn fit(&mut self) {
         self.fitted = true;
         let (middle, reach) = match &self.doc().part {
             Some(p) => (p.middle, p.reach),
@@ -1223,7 +1251,7 @@ impl App {
     }
 
     fn in_panel(&self, sx: f64, sy: f64) -> bool {
-        sy < self.bar_h() || sx < self.tree_w()
+        sy < self.ribbon_drawn_h() || sx < self.tree_w()
     }
 
     /// the mouse moved; true: the picture must be drawn again
@@ -1337,7 +1365,7 @@ impl App {
                     return true;
                 }
                 let changed = was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
-                return changed || self.hover_edge.is_some() || self.menu.is_some() || sy < self.bar_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
+                return changed || self.hover_edge.is_some() || self.menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
             }
         }
         true
@@ -2397,26 +2425,8 @@ impl App {
         if button != "left" {
             return;
         }
-        if sy < self.set.n("layout.tabs_height") {
-            // the list of the ribbon sets at the right end
-            let ((bx, by, bw, bh), _) = self.set_box();
-            if sx >= bx && sx < bx + bw && sy >= by && sy < by + bh {
-                let names = crate::ribbon_sets::names(self);
-                self.popup_open_w("ribbon", names, Some(bw.max(160.0)));
-                return;
-            }
-            if let Some(i) = self.tab_spans().iter().position(|(x, w)| sx >= *x && sx < x + w) {
-                self.tab = i;
-            }
-            return;
-        }
-        if sy < self.bar_h() {
-            match self.button_at(sx, sy) {
-                // the corner arrow of a button with a menu opens the list of its lines
-                Some(b) if self.on_arrow(&b, sx, sy) => self.open_ribbon_menu(&b),
-                Some(b) => self.key(b.key),
-                None => {}
-            }
+        // the tab strip, the buttons, the corners of the groups
+        if self.ribbon_press(sx, sy) {
             return;
         }
         if sx < self.tree_w() {
@@ -2605,13 +2615,16 @@ impl App {
         if self.popup_wheel(notches) {
             return;
         }
+        if self.strip_wheel(notches) {
+            return;
+        }
         if self.box_wheel(notches) {
             return;
         }
         if self.mouse.0 < self.tree_w() && self.mouse.1 >= self.bar_h() {
             return self.tree_wheel(notches);
         }
-        let panel = self.mouse.1 < self.bar_h() || self.mouse.0 < self.tree_w();
+        let panel = self.mouse.1 < self.ribbon_drawn_h() || self.mouse.0 < self.tree_w();
         let cursor = Some(self.mouse).filter(|_| !panel && self.set.n("view.zoom_to_cursor") != 0.0);
         let factor = (1.0 + self.set.n("view.zoom_percent") / 100.0).powf(notches);
         self.view.zoom_by(factor, self.limits(), cursor, self.size.0, self.size.1);
@@ -2738,6 +2751,11 @@ impl App {
                 return;
             }
             return crate::settings_window::key(self, c);
+        }
+        // Esc hides the buttons of a folded ribbon that were shown over the view
+        if c == '\x1b' && self.ribbon_pop {
+            self.ribbon_pop = false;
+            return;
         }
         // a button of the ribbon file with a command of its own
         if crate::ribbon::run_key(self, c) {
@@ -3035,6 +3053,7 @@ impl App {
                 None => self.note = String::from("! there is nothing to save"),
             },
             'f' => {
+                self.view_before = Some(self.view.clone());
                 let f = self.sketch_frame();
                 self.view.look_at(&f);
             }
@@ -3042,8 +3061,32 @@ impl App {
                 self.section = !self.section;
                 self.note = String::from(if self.section { "section on: the bodies are shown cut open by the plane of the open sketch (only the picture)" } else { "section off" });
             }
-            'h' => self.corner(),
-            'x' => self.fit(),
+            'h' | 'x' => {
+                self.view_before = Some(self.view.clone());
+                if c == 'h' { self.corner() } else { self.fit() }
+            }
+            '\u{e030}' => {
+                self.run("copy");
+            }
+            '\u{e031}' => {
+                self.run("instance");
+            }
+            '\u{e032}' => {
+                self.run("hide");
+            }
+            '\u{e033}' => {
+                self.run("show");
+            }
+            '\u{e034}' => {
+                self.run("ribbon less switch");
+            }
+            '\u{e035}' => {
+                self.run("ribbon fold switch");
+            }
+            '\u{e036}' => {
+                self.run("view full switch");
+            }
+            '\u{e037}' => self.note = String::from("shaded with edges: the only look of the view today (Render is not built yet)"),
             _ => {}
         }
     }

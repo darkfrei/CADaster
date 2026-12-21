@@ -213,19 +213,27 @@ impl App {
     /// the corner menu of a ribbon button: a list of its lines, each with its picture, right
     /// under the button (not where a list was left: it belongs to its button)
     pub(crate) fn open_ribbon_menu(&mut self, b: &crate::paint::Button) {
-        if b.menu.is_empty() {
+        let y = if b.size.full() { self.ribbon_drawn_h() } else { b.y + b.h };
+        self.open_ribbon_lines(&b.label, b.menu.clone(), b.x, y);
+    }
+
+    /// a list of ribbon lines (a corner menu of a button, the list of the corner of a group)
+    /// under a point: each line with its picture; lines not built yet or of no use now are dimmed
+    pub(crate) fn open_ribbon_lines(&mut self, label: &str, lines: Vec<crate::ribbon::Entry>, x: f64, y: f64) {
+        if lines.is_empty() {
             return;
         }
-        let items: Vec<String> = b.menu.iter().map(crate::ribbon::menu_item).collect();
-        let icons: Vec<(String, bool)> = b.menu.iter().map(|l| (l.icon.clone(), l.soon)).collect();
+        let items: Vec<String> = lines.iter().map(crate::ribbon::menu_item).collect();
+        let icons: Vec<(String, bool)> = lines.iter().map(|l| (l.icon.clone(), l.soon || crate::ribbon::line_why(self, l).is_some())).collect();
         let w = items.iter().map(|t| t.len() * CHAR_W).max().unwrap_or(0) as f64 + self.row_h() + 30.0;
         let w = w.clamp(140.0, (self.size.0 as f64 - 8.0).max(140.0));
-        let rows = items.len().max(1);
-        let x = b.x.min(self.size.0 as f64 - w - 4.0).max(4.0);
-        let y = if b.size.full() { self.bar_h() } else { b.y + b.h };
-        self.ribbon_menu = b.menu.clone();
+        // as many rows as fit under the ribbon (the list scrolls when it has more)
+        let room = ((self.size.1 as f64 - y - 8.0) / self.row_h()).floor().max(3.0) as usize;
+        let rows = items.len().clamp(1, room);
+        let x = x.min(self.size.0 as f64 - w - 4.0).max(4.0);
+        self.note = format!("{label}, more: {}", lines.iter().map(|l| l.label.as_str()).collect::<Vec<_>>().join(", "));
+        self.ribbon_menu = lines;
         self.popup = Some(Popup { kind: "ribbon_menu", items, x, y, w, rows, top: 0, drag: 0, pages: vec![], page: 0, tables: vec![], order: vec![], sort: None, icons });
-        self.note = format!("{}, more: {}", b.label, b.menu.iter().map(|l| l.label.as_str()).collect::<Vec<_>>().join(", "));
     }
 
     // the place and size of the open list are kept for the next time

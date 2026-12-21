@@ -97,8 +97,8 @@ fn an_unknown_set_is_refused_with_the_names() {
 #[test]
 fn small_buttons_stand_three_in_a_column_and_a_large_one_takes_a_column() {
     use Size::{Icon, Large, Row};
-    let g = Geo { tabs: 24.0, bar: 116.0, captions: Captions::Strip, min_w: 58.0 };
-    let it = |group: &'static str, label: &'static str, size: Size| Item { group, label, size, menu: false };
+    let g = Geo { tabs: 24.0, bar: 116.0, captions: Captions::Strip, min_w: 58.0, compact: false };
+    let it = |group: &'static str, label: &'static str, size: Size| Item { group, label, size, menu: false, corner: false };
     let items = [
         it("A", "Big", Large),
         it("A", "One", Row),
@@ -136,13 +136,13 @@ fn small_buttons_stand_three_in_a_column_and_a_large_one_takes_a_column() {
     a.tab = a.ribbon.layout.tabs.iter().position(|t| t == "Modeling").unwrap();
     let b = a.buttons();
     let find = |l: &str| b.iter().find(|x| x.label == l).unwrap();
-    let (line, rect, circle, poly) = (find("Line"), find("Rectangle"), find("Circle"), find("Polygon"));
-    assert!(line.x == rect.x && rect.x == circle.x && line.y < rect.y && rect.y < circle.y);
-    assert_eq!((poly.size, poly.y, poly.h), (Size::Large, top, bottom - top));
-    assert!(poly.x > line.x);
+    let (arc, spline, project, circle) = (find("Arc"), find("Spline"), find("Project"), find("Circle"));
+    assert!(arc.x == spline.x && spline.x == project.x && arc.y < spline.y && spline.y < project.y);
+    assert_eq!((circle.size, circle.y, circle.h), (Size::Large, top, bottom - top));
+    assert!(arc.x > circle.x);
     // a click hits the row it is on
-    let hit = a.button_at(rect.x + 5.0, rect.y + 5.0).unwrap();
-    assert_eq!(hit.label, "Rectangle");
+    let hit = a.button_at(spline.x + 5.0, spline.y + 5.0).unwrap();
+    assert_eq!(hit.label, "Spline");
     a.script(&format!("click {} {}", circle.x + 5.0, circle.y + 5.0)).unwrap();
     assert!(a.tool == crate::app::Tool::Circle);
     // no button lies over another
@@ -176,7 +176,7 @@ fn a_button_that_is_not_built_yet_is_dim_and_only_says_so() {
     assert!(r.note().contains("size must be large, row or icon"), "{}", r.note());
     // written with the words of 0.0.44
     assert_eq!(row_text(e), "{ tab = \"A\", group = \"G\", label = \"Blend\", icon = \"hex\", tip = \"not built yet\", soon = true, height = \"third\" },");
-    let again = read_with(&text_with(&r.entries, r.look), registry(), &[], SetLook::default(), false, "t.lua");
+    let again = read_with(&text_with(&r.entries, &r.look), registry(), &[], SetLook::default(), false, "t.lua");
     assert_eq!(again.entries, r.entries);
 }
 
@@ -233,7 +233,7 @@ fn only_the_set_default_gets_missing_functions_added() {
     let rows: Vec<Entry> = registry().default_entries().into_iter().filter(|e| e.run != "ui model.chamfer").collect();
     let text = text_of(&rows);
     assert_eq!(read(&text, registry()).added.len(), 1);
-    let r = read_with(&text, registry(), &crate::ribbon_direct::rows(), crate::ribbon_direct::LOOK, false, "ribbons/mine.lua");
+    let r = read_with(&text, registry(), &crate::ribbon_direct::rows(), crate::ribbon_direct::look(), false, "ribbons/mine.lua");
     assert!(r.added.is_empty() && !r.rewrite);
     assert_eq!(r.entries, rows);
 }
@@ -241,13 +241,13 @@ fn only_the_set_default_gets_missing_functions_added() {
 #[test]
 fn the_set_direct_is_whole_and_reads_back_the_same() {
     let rows = crate::ribbon_direct::rows();
-    let look = crate::ribbon_direct::LOOK;
-    let r = read_with(&text_with(&rows, look), registry(), &[], SetLook::default(), false, "ribbons/direct.lua");
+    let look = crate::ribbon_direct::look();
+    let r = read_with(&text_with(&rows, &look), registry(), &[], SetLook::default(), false, "ribbons/direct.lua");
     assert!(r.skipped.is_empty() && r.fallback.is_none(), "{}", r.note());
     assert_eq!((r.entries.clone(), r.look), (rows.clone(), look));
     for e in &rows {
         assert!(crate::icons::known(&e.icon), "{}: {}", e.label, e.icon);
-        assert!(e.soon || !e.run.is_empty(), "{}", e.label);
+        assert!(e.soon || !e.run.is_empty() || e.is_more(), "{}", e.label);
         assert!(unknown_ui(&e.run, registry()).is_none(), "{}", e.run);
     }
     // the groups of the picture on the tab Modeling, in order
@@ -257,13 +257,13 @@ fn the_set_direct_is_whole_and_reads_back_the_same() {
             groups.push(&e.group);
         }
     }
-    assert_eq!(groups, ["New", "Draw", "Modify 2D", "Model", "Modify 3D", "Engineering", "Utilities"]);
+    assert_eq!(groups, ["New", "Draw", "Modify 2D", "Model", "Modify 3D", "Engineering", "Utilities", "UI"]);
     // the sheet-metal add-on is off in this set: none of its buttons stands anywhere
     assert!(!rows.iter().any(|e| e.run.starts_with("ui sheet.")));
     assert!(rows.iter().any(|e| e.tab == "Applications"));
     // what is not built yet
     let soon: Vec<&str> = rows.iter().filter(|e| e.soon).map(|e| e.label.as_str()).collect();
-    for l in ["Blend", "Taper", "Imprint", "Trim"] {
+    for l in ["Blend", "Shell", "Imprint", "Trim"] {
         assert!(soon.contains(&l), "{l}");
     }
     // the buttons that run something do it without a refusal on an empty project
@@ -283,7 +283,7 @@ fn a_set_of_its_own_is_listed_shown_and_edited_in_its_file() {
     let dir = a.folder();
     let _ = std::fs::create_dir_all(crate::places::ribbons(&dir));
     let path = crate::places::ribbon_set_file(&dir, &name);
-    std::fs::write(&path, text_with(&crate::ribbon_direct::rows(), crate::ribbon_direct::LOOK)).unwrap();
+    std::fs::write(&path, text_with(&crate::ribbon_direct::rows(), &crate::ribbon_direct::look())).unwrap();
     assert!(crate::ribbon_sets::names(&a).contains(&name));
     assert!(a.run(&format!("ribbon set {name}")), "{}", a.note);
     assert_eq!((a.ribbon.name.as_str(), a.bar_h()), (name.as_str(), 116.0));

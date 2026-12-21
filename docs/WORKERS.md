@@ -197,4 +197,32 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   tab gives those rows to the add-on file once (`migrate`).
 - CHANGELOG.md and CHANGELOG.ru.md (repository root): every new version gets a section at the top of BOTH files (same bullets; groups Added / Changed / Fixed / Removed / Docs; a change that breaks old commands, macros or projects is marked **BREAKING:**). Write what the user gets, with the exact command or setting name.
 - The manual is GUIDE.txt (it was named READ-ME up to 0.0.43); GUIDE.ru.txt is its Russian copy (stale).
+
+## Ribbon of 0.0.45 (group corners, More, usable, tab scroll, Less, fold, built-in updates)
+- The set direct: ribbon_direct.rs (builders, look(), Utilities, the guessed tabs) and
+  ribbon_direct_tabs.rs (Modeling, Structure, View). Builders: `ui`, `ui_as`, `ui_icon`, `run`,
+  `soon`, `list_row` (a button that only opens its list), `more` (row "... More"), `main`
+  (level = "main"), `with_menu`; icons through `ic(want, fallback)` = ribbon_more::icon_or,
+  resolved when the rows are built: a new picture appears after a merge without a change here.
+- SetLook is no longer Copy (it holds `groups`); `text_with(rows, &look)`. Look words:
+  `group_corners`, `groups`. Layout: Item.corner, Span.corner, ribbon_layout::corner_box /
+  corner_hit, Geo.compact (captions = strip: gap 6, arrow 7, tab width from the text, two-line
+  labels of wide full buttons with a space). The set default is not compact: its pinned
+  numbers (gap 14, tab width 96) stay.
+- Ribbon clicks go through App::ribbon_press (ribbon_more.rs); the tab strip (tabs, scroll
+  arrows, set list, version, fold button) is ribbon_strip.rs: tab_spans/set_box live there now.
+- Heights: bar_h() = room the ribbon takes (only the tabs when folded) - use it for the view,
+  tree and panels; full_bar_h() = the set's height (layout); ribbon_drawn_h() = what is drawn
+  now (full while a folded tab is shown over the view) - use it for ribbon hit tests and tips.
+- Action::usable(fn(&App) -> Result<(), &str>): dimmed + a click writes the reason; only where
+  the answer is cheap and certain (ribbon_more.rs has the functions). Actions placed only by
+  other sets than default (edit.delete, rows.*, ribbon.less, ribbon.fold, view.full,
+  view.enhanced) have no Place: the set default does not get them appended.
+- Built-in set files (not default) carry a mark line `-- built-in layout, untouched: <fnv>`;
+  ribbon_builtin.rs replaces untouched old files and keeps changed ones (note + `ribbon reset`).
+  The old direct.lua files of 0.0.43/0.0.44 (no mark yet) are in src/ribbon/old, their
+  checksums in OLD_DIRECT. The mark is the checksum of the file's own text after the comment,
+  so a later change of the writer does not spoil it.
+- Tests: src/ribbon/direct_tests.rs (corners, More, usable, 16 tabs, Less, fold, view
+  commands, icon fallback, every tab of both sets at 1600 and 1000 with the add-on on and off).
 - REFERENCES ARE NEVER PUBLISHED (owner's rule, 2026-12-21): screenshots, manuals or files of other programs that the owner gives as a model stay in /home/claude/work/refs/ and never enter the repository, the delivery folder or any document: not as files, not embedded, not linked. A document may describe what a reference shows in our own words.

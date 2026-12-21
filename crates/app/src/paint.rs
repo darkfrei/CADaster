@@ -18,11 +18,15 @@ pub(crate) struct Button {
     pub label: String,
     icon: String,
     pub key: char,
-    on: bool,
+    pub on: bool,
     /// what it does, shown under the ribbon while the mouse is on it
     about: String,
     /// the lines of its corner menu (empty: no corner arrow)
     pub menu: Vec<crate::ribbon::Entry>,
+    /// a row "More": a click anywhere opens the menu
+    pub more: bool,
+    /// it cannot be used now: why (dimmed, a click writes it)
+    pub why: Option<&'static str>,
 }
 
 impl Button {
@@ -117,19 +121,21 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
 
 /// the measures of the ribbon of the shown set
     pub(crate) fn ribbon_geo(&self) -> crate::ribbon_layout::Geo {
-        crate::ribbon_layout::Geo { tabs: self.set.n("layout.tabs_height"), bar: self.bar_h(), captions: self.ribbon.look.captions, min_w: self.set.n("layout.button_min_width") }
+        crate::ribbon_layout::Geo { tabs: self.set.n("layout.tabs_height"), bar: self.full_bar_h(), captions: self.ribbon.look.captions, min_w: self.set.n("layout.button_min_width"), compact: self.ribbon.look.compact() }
     }
 
     /// the buttons of the open tab and its groups: they come from the ribbon set (ribbon.rs),
     /// their places from ribbon_layout.rs
     pub(crate) fn ribbon_now(&self) -> (Vec<Button>, Vec<crate::ribbon_layout::Span>) {
         let shown = self.ribbon.shown(self, self.tab_now());
-        let items: Vec<crate::ribbon_layout::Item> = shown.iter().map(|r| crate::ribbon_layout::Item { group: &r.group, label: &r.label, size: r.size, menu: !r.menu.is_empty() }).collect();
+        let tab = self.ribbon.layout.tabs.get(self.tab_now()).cloned().unwrap_or_default();
+        let look = &self.ribbon.look;
+        let items: Vec<crate::ribbon_layout::Item> = shown.iter().map(|r| crate::ribbon_layout::Item { group: &r.group, label: &r.label, size: r.size, menu: !r.menu.is_empty(), corner: look.corner_of(&tab, &r.group) }).collect();
         let (spots, spans) = crate::ribbon_layout::place(&items, &self.ribbon_geo());
         let out = shown
             .into_iter()
             .zip(spots)
-            .map(|(r, p)| Button { x: p.x, w: p.w, y: p.y, h: p.h, size: r.size, soon: r.soon, label: r.label, icon: r.icon, key: r.key, on: r.on, about: r.tip, menu: r.menu })
+            .map(|(r, p)| Button { x: p.x, w: p.w, y: p.y, h: p.h, size: r.size, soon: r.soon, label: r.label, icon: r.icon, key: r.key, on: r.on, about: r.tip, menu: r.menu, more: r.more, why: r.why })
             .collect();
         (out, spans)
     }
@@ -144,45 +150,15 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.buttons().into_iter().find(|b| crate::ribbon_layout::hit(&b.spot(), b.size, &g, sx, sy))
     }
 
-    /// the point is on the corner arrow of this button (it has a menu)
+    /// the point is on the corner arrow of this button (it has a menu); a row "More" is all arrow
     pub(crate) fn on_arrow(&self, b: &Button, sx: f64, sy: f64) -> bool {
-        !b.menu.is_empty() && crate::ribbon_layout::arrow_hit(&b.spot(), b.size, &self.ribbon_geo(), sx, sy)
+        let g = self.ribbon_geo();
+        !b.menu.is_empty() && (b.more && crate::ribbon_layout::hit(&b.spot(), b.size, &g, sx, sy) || crate::ribbon_layout::arrow_hit(&b.spot(), b.size, &g, sx, sy))
     }
 
     /// the colours of the pictures on a ground (the theme of the settings)
     pub(crate) fn palette(&self, ground: u32) -> crate::icons_paint::Palette {
         crate::icons_paint::Palette::theme(self.set.s("view.theme") == "light", ground)
-    }
-
-    /// the tabs: left edge and width of each (a long name makes its tab wider)
-    pub(crate) fn tab_spans(&self) -> Vec<(f64, f64)> {
-        let tab_w = self.set.n("layout.tab_width");
-        let mut x = 6.0;
-        let mut out = vec![];
-        for name in &self.ribbon.layout.tabs {
-            let w = tab_w.max((name.len() * CHAR_W) as f64 + 16.0);
-            out.push((x, w));
-            x += w;
-        }
-        out
-    }
-
-    fn version_text(&self) -> String {
-        format!("CADaster 0.0.44 | drawn by: {}", self.painter)
-    }
-
-    /// the list of the ribbon sets at the right end of the tab strip: its box, and where the
-    /// version text stands (None: there is no room for it)
-    pub(crate) fn set_box(&self) -> ((f64, f64, f64, f64), Option<f64>) {
-        let (w, tabs) = (self.size.0 as f64, self.set.n("layout.tabs_height"));
-        let bw = ((self.ribbon.name.len() + 1) * CHAR_W) as f64 + 18.0;
-        let end = self.tab_spans().last().map_or(6.0, |t| t.0 + t.1);
-        let vx = w - (self.version_text().len() * CHAR_W) as f64 - 8.0;
-        let bx = vx - 12.0 - bw;
-        match bx >= end + 8.0 {
-            true => ((bx, 3.0, bw, tabs - 5.0), Some(vx)),
-            false => (((w - 8.0 - bw).max(end + 4.0), 3.0, bw, tabs - 5.0), None),
-        }
     }
 
     fn chain(&self, c: &mut Canvas, pts: &[[f64; 2]], color: u32, thick: bool) {
@@ -371,36 +347,21 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     fn bar(&self, c: &mut Canvas) {
         use crate::ribbon::Captions;
         let w = self.size.0 as f64;
-        let (tabs, bar) = (self.set.n("layout.tabs_height"), self.bar_h());
+        let (tabs, bar) = (self.set.n("layout.tabs_height"), self.ribbon_drawn_h());
         let (panel, words, dim, hi) = (self.col("panel"), self.col("text"), self.col("text_dim"), self.col("highlight"));
         let captions = self.ribbon.look.captions;
-        c.rect(0.0, 0.0, w, tabs, self.col("tab_strip"));
+        self.strip_paint(c);
+        // folded and no tab open over the view: only the strip
+        if bar <= tabs {
+            return;
+        }
         c.rect(0.0, tabs, w, bar - tabs, panel);
         let cap_h = crate::ribbon_layout::CAPTION_H;
         if captions == Captions::Strip {
             c.rect(0.0, bar - cap_h, w, cap_h, self.col("tab_strip"));
             c.rect(0.0, bar - cap_h, w, 1.0, self.col("button"));
         }
-        for (i, (name, (x, tw))) in self.ribbon.layout.tabs.iter().zip(self.tab_spans()).enumerate() {
-            if i == self.tab_now() {
-                c.rect(x, 3.0, tw - 4.0, tabs - 3.0, panel);
-                c.rect(x, 3.0, tw - 4.0, 2.0, hi);
-            }
-            c.letters((x + tw / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
-        }
-        // the list of the ribbon sets, then the version
-        let ((bx, by, bw, bh), vx) = self.set_box();
         let (mx, my) = self.mouse;
-        let over = mx >= bx && mx < bx + bw && my >= by && my < by + bh;
-        c.rect(bx, by, bw, bh, if over { hi } else { self.col("button") });
-        c.letters(bx as isize + 6, 5, &self.ribbon.name, words);
-        let ax = bx + bw - 14.0;
-        for k in 0..4 {
-            c.rect(ax + k as f64, by + bh / 2.0 - 2.0 + k as f64, 7.0 - 2.0 * k as f64, 1.0, dim);
-        }
-        if let Some(vx) = vx {
-            c.letters(vx as isize, 5, &self.version_text(), dim);
-        }
         let (buttons, spans) = self.ribbon_now();
         let g = self.ribbon_geo();
         let pal = self.palette(panel);
@@ -418,8 +379,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 c.rect(bx, by, bw, bh, if b.on { hi } else { crate::icons_paint::mix(hi, panel, 0.45) });
                 c.rect(bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0, if b.on { lit_fill } else { over_fill });
                 // the part of the arrow is a box of its own under the mouse
-                if under && !b.menu.is_empty() {
-                    let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&spot, b.size);
+                if under && !b.menu.is_empty() && !b.more {
+                    let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&spot, b.size, &g);
                     let on_arrow = self.on_arrow(b, mx, my);
                     c.rect(ax, ay, 1.0, ah, crate::icons_paint::mix(hi, panel, 0.45));
                     if on_arrow {
@@ -429,14 +390,24 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             let ground = if b.on { lit_fill } else if under { over_fill } else { panel };
             let pal = if ground == panel { pal.clone() } else { self.palette(ground) };
-            let (pal, text) = match b.soon {
+            // not built yet, or no use now: dimmed
+            let (pal, text) = match b.soon || b.why.is_some() {
                 true => (pal.faded(ground, 0.62), self.col("text_hidden")),
                 false => (pal, words),
             };
-            let (ix, iy, side) = crate::ribbon_layout::icon_box(&spot, b.size, &g, !b.menu.is_empty());
+            let (ix, iy, side) = crate::ribbon_layout::icon_box_of(&spot, b.size, &g, !b.menu.is_empty(), &b.label);
             icons::draw_in(c, &b.icon, ix, iy, side, &pal);
-            let arrow_w = if b.menu.is_empty() { 0.0 } else { crate::ribbon_layout::ARROW_W };
+            let arrow_w = if b.menu.is_empty() { 0.0 } else { g.arrow_w() };
             match b.size {
+                crate::ribbon::Size::Large if crate::ribbon_layout::two_lines(&b.label, &g, !b.menu.is_empty()).is_some() => {
+                    // two lines, each in the middle; the arrow stands after the second
+                    let (one, two) = crate::ribbon_layout::two_lines(&b.label, &g, !b.menu.is_empty()).unwrap_or_default();
+                    for (k, line) in [one, two].into_iter().enumerate() {
+                        let lx = (b.x + (b.w - arrow_w) / 2.0) as isize - (line.len() * CHAR_W / 2) as isize;
+                        let ly = (b.y + b.h - crate::ribbon_layout::LETTER_H * (2 - k) as f64) as isize - 1;
+                        c.letters(lx.max(b.x as isize + 2), ly, line, text);
+                    }
+                }
                 crate::ribbon::Size::Large => {
                     let room = ((b.w - 4.0 - arrow_w) as usize / CHAR_W).max(1);
                     let label: String = b.label.chars().take(room).collect();
@@ -445,15 +416,15 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
                 crate::ribbon::Size::Row => {
                     let ty = b.y + ((b.h - 16.0) / 2.0).floor();
-                    c.letters((ix + side + 4.0) as isize, ty as isize, &b.label, text);
+                    c.letters((ix + side + if g.compact { 3.0 } else { 4.0 }) as isize, ty as isize, &b.label, text);
                 }
                 _ => {}
             }
             if !b.menu.is_empty() {
                 // the corner arrow: a small triangle pointing down
-                let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&spot, b.size);
+                let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&spot, b.size, &g);
                 let (cx, cy) = ((ax + aw / 2.0).floor(), (ay + ah / 2.0).floor() - 1.0);
-                let col = if b.soon { self.col("text_hidden") } else { dim };
+                let col = if b.soon || b.why.is_some() { self.col("text_hidden") } else { dim };
                 for k in 0..3 {
                     c.rect(cx - 2.0 + k as f64, cy + k as f64, 5.0 - 2.0 * k as f64, 1.0, col);
                 }
@@ -465,15 +436,24 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             match captions {
                 Captions::Plain => c.letters(mid as isize - (s.name.len() * CHAR_W / 2) as isize, (bar - cap_h) as isize, &s.name, dim),
                 Captions::Strip => {
-                    let room = ((s.to - s.from) as usize / CHAR_W).max(1);
+                    // the corner box takes the right end of the caption
+                    let corner = crate::ribbon_layout::corner_box(s, &g);
+                    let right = corner.map_or(s.to, |b| b.0 - 2.0);
+                    let room = ((right - s.from) as usize / CHAR_W).max(1);
                     let name: String = s.name.chars().take(room).collect();
+                    let mid = (s.from + right) / 2.0;
                     c.letters(mid as isize - (name.len() * CHAR_W / 2) as isize, (bar - cap_h) as isize, &name, dim);
+                    if let Some(b) = corner {
+                        self.corner_paint(c, b, s);
+                    }
                 }
                 Captions::None => {}
             }
+            // the line between two groups stands in the middle of the gap
+            let line_x = if g.compact { s.to + 2.0 + g.gap() / 2.0 - 1.0 } else { s.to + 7.0 };
             match captions {
-                Captions::Strip => c.rect(s.to + 7.0, tabs + 3.0, 1.0, bar - tabs - 4.0, self.col("button")),
-                _ => c.rect(s.to + 7.0, tabs + 6.0, 1.0, bar - tabs - 12.0, self.col("button")),
+                Captions::Strip => c.rect(line_x, tabs + 3.0, 1.0, bar - tabs - 4.0, self.col("button")),
+                _ => c.rect(line_x, tabs + 6.0, 1.0, bar - tabs - 12.0, self.col("button")),
             }
         }
         c.rect(0.0, bar - 1.0, w, 1.0, self.col("button"));
@@ -482,7 +462,16 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     // the button under the mouse says what it does and which key does the same
     fn tip(&self, c: &mut Canvas) {
         let (mx, my) = self.mouse;
-        if my < self.set.n("layout.tabs_height") || my >= self.bar_h() {
+        if my < self.set.n("layout.tabs_height") || my >= self.ribbon_drawn_h() {
+            return;
+        }
+        // the group corner under the mouse says so
+        if let Some(name) = self.corner_at(mx, my) {
+            let text = format!("{name}: all tools of the group");
+            let x = (mx as isize - 40).min(self.size.0 as isize - (text.len() * CHAR_W) as isize - 8).max(4);
+            let y = self.ribbon_drawn_h();
+            c.rect(x as f64 - 5.0, y + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
+            c.text(x, y as isize + 6, &text, self.col("text"));
             return;
         }
         let Some(b) = self.button_at(mx, my) else { return };
@@ -490,13 +479,15 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             '\t' => self.set.s("keys.sketch_or_3d"),
             k => self.set.key_of(k),
         };
-        let text = match b.soon {
-            true => format!("{}: {}", b.label, b.about),
-            false => format!("{} [{}]: {}", b.label, key, b.about),
+        let text = match (b.soon || b.more, b.why) {
+            (_, Some(why)) => format!("{}: {why}", b.label),
+            (true, None) => format!("{}: {}", b.label, b.about),
+            (false, None) => format!("{} [{}]: {}", b.label, key, b.about),
         };
         let x = (b.x as isize).min(self.size.0 as isize - (text.len() * CHAR_W) as isize - 8).max(4);
-        c.rect(x as f64 - 5.0, self.bar_h() + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
-        c.text(x, self.bar_h() as isize + 6, &text, self.col("text"));
+        let y = self.ribbon_drawn_h();
+        c.rect(x as f64 - 5.0, y + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
+        c.text(x, y as isize + 6, &text, self.col("text"));
     }
 
     // an eye: open (the row is shown) or closed
@@ -1134,7 +1125,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.preview(&mut c);
         self.words(&mut c);
         self.bar(&mut c);
-        self.tree(&mut c);
+        if self.tree_w() > 0.0 {
+            self.tree(&mut c);
+        }
+        // the buttons of a folded ribbon lie over the view and the tree
+        if self.ribbon_pop {
+            self.bar(&mut c);
+        }
         self.tip(&mut c);
         self.menu(&mut c);
         crate::settings_window::paint(self, &mut c);

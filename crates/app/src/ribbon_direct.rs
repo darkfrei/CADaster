@@ -1,15 +1,43 @@
-// the built-in ribbon set "direct": tabs and groups laid out like a direct-modeling CAD (big
-// buttons for the main tools, small ones three in a column, the names of the groups in a strip
-// under them). The pictures are our own (icons.rs); every button runs a CADaster action or
-// command line, and a function CADaster does not have yet stands there as `soon` (dimmed, a
-// click says "not built yet"). Small extras that would only crowd a group live in the corner
-// menu of the fitting tool. The rows of the core only: an add-on that is on puts its own tab
-// into the set (addons/<name>/ribbon.rs, ribbon_addons.rs), the sheet-metal one "Sheet Metal"
-// right after File.
-use crate::ribbon::{registry, Captions, Entry, SetLook, Size};
+// the built-in ribbon set "direct": tabs and groups laid out like a direct-modeling CAD
+// (docs/spec-ribbon-direct.md: the order, grouping and sizes of the owner's reference pictures;
+// the pictures are our own). Big buttons for the main tools, small ones three in a column, the
+// names of the groups in a strip under them, a corner box at the right end of every name that
+// lists all tools of the group (not for Utilities and UI). Every button runs a CADaster action
+// or command line; a function CADaster does not have yet stands there as `soon` (dimmed, a click
+// says "not built yet", the tip says what it will do). Rows "More" hold the rest of a group.
+// The tabs Modeling, Structure and View are in ribbon_direct_tabs.rs; this file has the
+// builders, the look, the group Utilities and the tabs that keep their guess of 0.0.44 (File,
+// Feature, 3D Geometry, Analysis, Applications). The rows of the core only: an add-on that is on
+// puts its own tab into the set (addons/<name>/ribbon.rs, ribbon_addons.rs), the sheet-metal
+// one "Sheet Metal" right after File.
+pub(crate) use crate::ribbon_more::icon_or as ic;
+use crate::ribbon::{registry, Captions, Entry, GroupList, SetLook, Size};
 
-/// the look of the set: captions in a strip, room for three small rows
-pub(crate) const LOOK: SetLook = SetLook { captions: Captions::Strip, height: Some(116.0) };
+/// the look of the set: captions in a strip, room for three small rows, group corners, the
+/// extra lines of the corners and the groups without a corner
+pub(crate) fn look() -> SetLook {
+    let groups = vec![
+        GroupList { group: String::from("Utilities"), no_corner: true, ..Default::default() },
+        GroupList { group: String::from("UI"), no_corner: true, ..Default::default() },
+        GroupList { tab: String::from("View"), group: String::from("Screen"), no_corner: true, ..Default::default() },
+        GroupList {
+            tab: String::from("Modeling"),
+            group: String::from("Draw"),
+            menu: vec![
+                ui_line("Polygon", "sketch.polygon"),
+                soon_line("Slot", ic("draw.slot", "sketch.offset"), "a slot: two half circles joined by two lines"),
+                ui_line("New sketch", "sketch.new"),
+                soon_line("Point", "sketch.point", "a single point of the sketch"),
+            ],
+            ..Default::default()
+        },
+    ];
+    let groups = groups
+        .into_iter()
+        .map(|g| GroupList { menu: g.menu.iter().map(|m| Entry { tab: g.tab.clone(), group: g.group.clone(), ..m.clone() }).collect(), ..g })
+        .collect();
+    SetLook { captions: Captions::Strip, height: Some(116.0), corners: true, groups }
+}
 
 /// a row that runs one built-in action, with the label of the action
 pub(crate) fn ui(out: &mut Vec<Entry>, tab: &str, group: &str, id: &str, size: Size) {
@@ -25,6 +53,14 @@ pub(crate) fn ui_as(out: &mut Vec<Entry>, tab: &str, group: &str, id: &str, labe
     }
 }
 
+/// a row that runs one built-in action, with a label and an icon of its own
+pub(crate) fn ui_icon(out: &mut Vec<Entry>, tab: &str, group: &str, id: &str, label: &str, icon: &str, size: Size) {
+    ui_as(out, tab, group, id, label, size);
+    if let Some(e) = out.last_mut().filter(|e| e.run == format!("ui {id}")) {
+        e.icon = icon.into();
+    }
+}
+
 /// a row with a command line of its own
 pub(crate) fn run(out: &mut Vec<Entry>, tab: &str, group: &str, label: &str, icon: &str, tip: &str, line: &str, size: Size) {
     out.push(Entry { tab: tab.into(), group: group.into(), label: label.into(), icon: icon.into(), tip: tip.into(), run: line.into(), size, ..Default::default() });
@@ -33,6 +69,18 @@ pub(crate) fn run(out: &mut Vec<Entry>, tab: &str, group: &str, label: &str, ico
 /// a row of a function that is not built yet
 pub(crate) fn soon(out: &mut Vec<Entry>, tab: &str, group: &str, label: &str, icon: &str, what: &str, size: Size) {
     out.push(Entry { tab: tab.into(), group: group.into(), label: label.into(), icon: icon.into(), tip: format!("not built yet: {what}"), soon: true, size, ..Default::default() });
+}
+
+/// a row that only opens its list (a row "More", or a button whose own click has nothing
+/// better to do than show its lines)
+pub(crate) fn list_row(out: &mut Vec<Entry>, tab: &str, group: &str, label: &str, icon: &str, tip: &str, size: Size, lines: Vec<Entry>) {
+    out.push(Entry { tab: tab.into(), group: group.into(), label: label.into(), icon: icon.into(), tip: tip.into(), size, ..Default::default() });
+    with_menu(out, lines);
+}
+
+/// a row "... More": the rest of a group in a list
+pub(crate) fn more(out: &mut Vec<Entry>, tab: &str, group: &str, lines: Vec<Entry>) {
+    list_row(out, tab, group, "More", ic("common.more", "ui.dropdown"), "more tools of the group: a click opens the list", Size::Row, lines);
 }
 
 /// a line of a corner menu with a command line
@@ -58,14 +106,53 @@ pub(crate) fn with_menu(out: &mut [Entry], lines: Vec<Entry>) {
     }
 }
 
-const WORKPLANE: &str = "a new plane at the origin with the axes of the world XY (command plane); new parts are sketched on it";
-const ASSEMBLY: &str = "a new assembly; new parts go into it until another place is chosen in the tree (macro new-assembly)";
-const MIRROR_COPY: &str = "a copy of the selected part, mirrored in the plane XY of the world (macro mirror-copy)";
-const CLEAR: &str = "empty the open sketch (macro clear-sketch)";
+/// the row made last stays when the ribbon shows less (level = "main")
+pub(crate) fn main(out: &mut [Entry]) {
+    if let Some(e) = out.last_mut() {
+        e.main = true;
+    }
+}
+
+pub(crate) const WORKPLANE: &str = "a new plane at the origin with the axes of the world XY (command plane); new parts are sketched on it";
+pub(crate) const ASSEMBLY: &str = "a new assembly; new parts go into it until another place is chosen in the tree (macro new-assembly)";
+pub(crate) const MIRROR_COPY: &str = "a copy of the selected part, mirrored in the plane XY of the world (macro mirror-copy)";
+
+/// the group Utilities: the same at the end of every tab but View (a grid of 4 columns of 3
+/// icons; the first column with menus)
+pub(crate) fn utilities(o: &mut Vec<Entry>, t: &str) {
+    use Size::Icon;
+    let g = "Utilities";
+    ui_icon(o, t, g, "inspect.measure", "Measure distance", ic("util.distance", "inspect.measure"), Icon);
+    main(o);
+    with_menu(o, vec![ui_line("Distance: an edge to a face", "inspect.measure"), soon_line("Length of an edge", ic("util.distance", "sketch.length"), "the length of the edge that is clicked"), soon_line("Between two faces", ic("util.distance", "inspect.measure"), "the distance of two faces")]);
+    soon(o, t, g, "Measure angle", ic("util.angle", "helper.angle"), "the angle between two lines, edges or faces", Icon);
+    with_menu(o, vec![soon_line("Between two edges", ic("util.angle", "helper.angle"), "the angle between two edges"), soon_line("Between two faces", ic("util.angle", "helper.angle"), "the angle between two faces")]);
+    soon(o, t, g, "Measure size", ic("util.size", "sketch.dimension"), "radius, area, volume and mass of what is selected", Icon);
+    with_menu(
+        o,
+        vec![
+            soon_line("Radius", ic("util.size", "sketch.radius"), "the radius of a round face or edge"),
+            soon_line("Area", ic("util.size", "sketch.dimension"), "the area of a face"),
+            soon_line("Volume", ic("util.size", "sketch.dimension"), "the volume of a body (the command list writes it today)"),
+            soon_line("Mass", ic("util.size", "model.material"), "the mass of a body from its material"),
+        ],
+    );
+    ui_icon(o, t, g, "sketch.select", "Select", ic("util.select", "sketch.select"), Icon);
+    ui_icon(o, t, g, "edit.undo", "Undo", ic("util.undo", "edit.undo"), Icon);
+    main(o);
+    soon(o, t, g, "Redo", ic("util.redo", "edit.redo"), "take the last Undo back", Icon);
+    ui_icon(o, t, g, "edit.delete", "Delete", ic("util.delete", "tree.error_row"), Icon);
+    ui_icon(o, t, g, "rows.hide", "Hide", ic("util.hide", "view.eye_off"), Icon);
+    soon(o, t, g, "Colour", ic("util.colour", "model.color"), "a colour of its own for the selected parts (the command color hex #rrggbb works today)", Icon);
+    ui_icon(o, t, g, "view.fit", "Fit", "view.fit", Icon);
+    main(o);
+    soon(o, t, g, "Command line", ic("util.command", "sys.command"), "put the keyboard into a command line under the view", Icon);
+    ui_icon(o, t, g, "look.settings", "Settings", ic("util.settings", "look.settings"), Icon);
+}
 
 /// the rows of the set
 pub(crate) fn rows() -> Vec<Entry> {
-    use Size::{Icon, Large, Row};
+    use Size::{Large, Row};
     let mut v = vec![];
     let o = &mut v;
     // File
@@ -80,77 +167,10 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Export", "file.save_stl", Row);
     ui(o, t, "Look", "look.theme", Row);
     ui(o, t, "Look", "look.settings", Row);
-    // Modeling: the tab of the picture
-    let t = "Modeling";
-    run(o, t, "New", "Workplane", "new.plane", WORKPLANE, "plane", Row);
-    ui(o, t, "New", "new.part", Row);
-    run(o, t, "New", "Assembly", "tree.assembly", ASSEMBLY, "macro new-assembly", Row);
-    ui_as(o, t, "Draw", "sketch.line", "Line", Row);
-    with_menu(
-        o,
-        vec![
-            ui_line("Line", "sketch.line"),
-            ui_line("Auxiliary (switch)", "sketch.auxiliary"),
-            ui_line("Helper: parallel", "helper.parallel"),
-            ui_line("Helper: square", "helper.square"),
-            ui_line("Helper: at angle", "helper.angle"),
-            soon_line("Arc", "sketch.arc", "an arc through three points"),
-        ],
-    );
-    ui_as(o, t, "Draw", "sketch.rect", "Rectangle", Row);
-    with_menu(o, vec![ui_line("By two corners", "sketch.rect"), soon_line("From the centre", "sketch.rect", "a rectangle from its centre and a corner"), soon_line("Turned", "sketch.rect", "a rectangle at an angle")]);
-    ui(o, t, "Draw", "sketch.circle", Row);
-    with_menu(o, vec![ui_line("Centre and radius", "sketch.circle"), soon_line("Three points", "sketch.circle", "a circle through three points"), soon_line("Arc", "sketch.arc", "an arc through three points")]);
-    ui(o, t, "Draw", "sketch.polygon", Large);
-    with_menu(o, vec![ui_line("Polygon", "sketch.polygon"), ui_line("New sketch", "sketch.new"), soon_line("Point", "sketch.point", "a single point of the sketch")]);
-    ui(o, t, "Draw", "sketch.select", Icon);
-    ui(o, t, "Draw", "aids.grid", Icon);
-    ui(o, t, "Draw", "aids.snap", Icon);
-    soon(o, t, "Modify 2D", "Move/Stretch", "sketch.move", "move or stretch lines of the sketch", Large);
-    soon(o, t, "Modify 2D", "Diameter", "sketch.diameter", "a diameter set on a circle as a size", Row);
-    soon(o, t, "Modify 2D", "Trim", "sketch.trim", "cut a line at its crossings", Row);
-    with_menu(o, vec![soon_line("Trim", "sketch.trim", "cut a line at its crossings"), soon_line("Extend", "sketch.extend", "lengthen a line to the next one"), soon_line("Offset", "sketch.offset", "an outline at a distance")]);
-    run(o, t, "Modify 2D", "Clear", "sketch.clear", CLEAR, "macro clear-sketch", Row);
-    ui_as(o, t, "Modify 2D", "plane.xy", "Plane", Icon);
-    with_menu(o, vec![ui_line("To XY", "plane.xy"), ui_line("To YZ", "plane.yz"), ui_line("To XZ", "plane.xz")]);
-    ui_as(o, t, "Model", "model.extrude", "Pull", Large);
-    with_menu(
-        o,
-        vec![
-            ui_line("Extrude", "model.extrude"),
-            ui_line("Revolve", "model.revolve"),
-            line("Extrude with a draft of 5 deg", "model.extrude_angle", "the open sketch pulled to the default height, the walls leaning inward by 5 degrees (command extrude angle 5)", "extrude angle 5"),
-            line("Extrude twisted by 30 deg", "model.extrude_twist", "the first sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
-        ],
-    );
-    soon(o, t, "Model", "Remove", "ui.row_remove", "remove faces and let the body close over them", Row);
-    ui_as(o, t, "Model", "combine.fuse", "Boolean", Row);
-    with_menu(o, vec![ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")]);
-    soon(o, t, "Model", "Imprint", "sketch.on_face", "press the lines of a sketch into a face", Row);
-    ui(o, t, "Modify 3D", "model.move", Large);
-    with_menu(o, vec![ui_line("Move", "model.move"), ui_line("Mirror", "combine.mirror"), line("Mirror copy", "combine.mirror_copy", MIRROR_COPY, "macro mirror-copy")]);
-    ui(o, t, "Modify 3D", "model.material", Icon);
-    soon(o, t, "Engineering", "Blend", "model.edge_fillet", "round an edge", Row);
-    ui(o, t, "Engineering", "model.chamfer", Row);
-    soon(o, t, "Engineering", "Taper", "model.extrude_angle", "tilt faces by an angle", Row);
-    ui(o, t, "Utilities", "inspect.measure", Icon);
-    ui(o, t, "Utilities", "view.section", Icon);
-    ui(o, t, "Utilities", "edit.undo", Icon);
-    ui(o, t, "Utilities", "view.fit", Icon);
-    with_menu(o, vec![ui_line("Fit", "view.fit"), ui_line("At sketch", "view.at_sketch"), ui_line("Corner", "view.corner")]);
-    ui(o, t, "Utilities", "new.standard", Icon);
-    ui(o, t, "Utilities", "look.settings", Icon);
-    with_menu(o, vec![ui_line("Settings", "look.settings"), ui_line("Theme", "look.theme")]);
-    // Structure
-    let t = "Structure";
-    ui(o, t, "New", "new.part", Large);
-    run(o, t, "New", "Assembly", "tree.assembly", ASSEMBLY, "macro new-assembly", Large);
-    ui(o, t, "New", "new.standard", Large);
-    run(o, t, "Plane", "Workplane", "new.plane", WORKPLANE, "plane", Large);
-    ui(o, t, "Arrange", "model.move", Row);
-    ui(o, t, "Arrange", "combine.mirror", Row);
-    run(o, t, "Arrange", "Mirror copy", "combine.mirror_copy", MIRROR_COPY, "macro mirror-copy", Row);
-    // Feature
+    // Modeling, Structure: the tabs of the pictures
+    crate::ribbon_direct_tabs::modeling(o);
+    crate::ribbon_direct_tabs::structure(o);
+    // Feature (no picture yet: the guess of 0.0.44)
     let t = "Feature";
     ui(o, t, "Make", "model.extrude", Large);
     with_menu(o, vec![ui_line("Extrude", "model.extrude"), line("Draft 5 deg", "model.extrude_angle", "extrude angle 5", "extrude angle 5"), line("Twist 30 deg", "model.extrude_twist", "extrude twist 30", "extrude twist 30")]);
@@ -163,6 +183,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     with_menu(o, vec![soon_line("In a row", "model.pattern_row", "copies in a row"), soon_line("In a circle", "model.pattern_circle", "copies round an axis")]);
     soon(o, t, "More", "Hole", "model.hole", "a drilled hole on a face", Row);
     with_menu(o, vec![soon_line("Drilled", "model.hole", "a drilled hole"), soon_line("Countersunk", "model.countersink", "a countersunk hole"), soon_line("Counterbored", "model.counterbore", "a counterbored hole")]);
+    utilities(o, t);
     // 3D Geometry
     let t = "3D Geometry";
     ui(o, t, "Sketch", "sketch.new", Large);
@@ -175,6 +196,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Combine", "combine.fuse", Row);
     ui(o, t, "Combine", "combine.cut", Row);
     ui(o, t, "Combine", "combine.common", Row);
+    utilities(o, t);
     // Analysis
     let t = "Analysis";
     ui(o, t, "Inspect", "inspect.measure", Large);
@@ -182,19 +204,13 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Detail", "detail.holes", Row);
     ui(o, t, "Detail", "detail.sinks", Row);
     ui(o, t, "Detail", "detail.chamfers", Row);
-    // View
-    let t = "View";
-    ui(o, t, "Look", "view.at_sketch", Large);
-    ui(o, t, "Look", "view.corner", Large);
-    ui(o, t, "Look", "view.fit", Large);
-    ui(o, t, "Show", "view.section", Row);
-    ui(o, t, "Show", "aids.grid", Row);
-    ui(o, t, "Show", "aids.snap", Row);
-    ui(o, t, "Window", "look.theme", Row);
-    ui(o, t, "Window", "look.settings", Row);
+    utilities(o, t);
+    // View: the tab of the picture
+    crate::ribbon_direct_tabs::view(o);
     // Applications: the place of the add-ons (they are switched in the settings window, page
     // Ribbon, button Add-ons; an add-on that is on brings its own tab)
     let t = "Applications";
     run(o, t, "Add-ons", "Add-ons", "sys.addon", "the settings window: page Ribbon, button Add-ons switches an add-on on or off", "ui look.settings", Large);
+    utilities(o, t);
     v
 }

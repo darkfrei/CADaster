@@ -2,6 +2,30 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.45 - 2026-12-21
+
+### Added
+- The ribbon set `direct`: the tabs Modeling, Structure and View rebuilt from the reference pictures (groups, order, sizes, corner menus); tools that are not built yet are dimmed with a tip saying what they will do. Every tab but File and View ends with the group Utilities; View ends with Show.
+- Group corners: a small box at the right end of a group name opens the list of all tools of the group. Set file words `group_corners = true` and `groups = { { tab = ..., group = ..., menu = { ... } }, { group = ..., corner = false } }`.
+- Rows "More": a row with a menu and no `run` opens its list wherever it is clicked.
+- Buttons that make no sense now are dimmed and a click says why (Pull without a part, Boolean without two selected parts, Delete / Copy / Hide / Show with nothing selected).
+- Tabs as wide as their names in the set `direct`; arrows at the ends of the tab strip (and the wheel) scroll the tabs when they do not fit; the shown tab is scrolled into view.
+- Less: the button Less (tab Modeling, group UI), the command `ribbon less on|off|switch` and the setting `view.ribbon_less` show only the main tools (full-height buttons and rows with `level = "main"`).
+- Fold the ribbon: the button at the right end of the tabs, the command `ribbon fold on|off|switch` and the setting `view.ribbon_folded`; a click on a tab then shows its buttons over the view until a tool is chosen.
+- Interface commands `view front|back|left|right|top|bottom|corner|fit|flip|last`, `view tree on|off|switch` (setting `view.tree_hidden`) and `view full on|off|switch` (full screen).
+- `ribbon reset <set>` writes the built-in layout of a set and keeps the old file as `<set>.old.lua`.
+- Icons: 148 new pictures for the tools of the set `direct` and 96 redrawn ones (sheet metal is now a filled steel band with a visible bend); every new picture has a second idea as `<id>.a`.
+- Kernel, reading STEP: stage 3 (cones and cone tips) and stage 4 (ellipse edges; hyperbola and parabola arcs that other programs write as splines are read as exact curves). 47 of the owner's 171 files now read and write back unchanged; the rest are refused with the entity named.
+- Kernel: checked measures `volume_checked`, `area_checked`, `mesh_checked`: an exact value or a refusal, never a silent wrong number; a general mesher for plane, cylinder and cone faces with any outline. Not yet reachable from the program window.
+
+### Changed
+- A `settings\ribbons\direct.lua` you never changed is replaced by the new built-in layout at the start; a changed one is kept and one status line points to `ribbon reset direct`.
+- Buttons of the set `direct` ask for the new icon names and show a picture of today until the new one is drawn.
+- The set `default` is unchanged.
+
+### Docs
+- GUIDE.txt "New in 0.0.45", docs/commands.md (ribbon less, ribbon fold, ribbon reset, view), docs/spec-ribbon-direct.md state columns.
+
 ## 0.0.44 - 2026-12-21
 
 ### Added

@@ -1,4 +1,4 @@
-CADaster 0.0.44   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.45   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,50 @@ Table lists:
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.45: the ribbon set direct as in the reference pictures, group corners, More, Less, fold
+  Tabs       The set direct (ribbon set direct) has the tabs Modeling, Structure and View laid
+             out as in the reference pictures: the same groups, order and sizes (full height,
+             one third with label, one third icon only) and the corner menus of the tools. A
+             tool CADaster has runs its command; one it has not yet is dimmed and its tip says
+             what it will do. Every tab but File and View ends with the group Utilities
+             (measure, select, undo, delete, hide, fit, settings ...); View ends with Show.
+  Corners    Every group of the set direct (but Utilities and UI) has a small box with an
+             arrow at the right end of its name: a click opens the list of ALL tools of the
+             group, with pictures: its buttons, every line of their menus and the extra lines
+             the set gives the group (Draw: Polygon, Slot, New sketch, Point). A set file
+             switches this with  group_corners = true  and gives single groups lines or no
+             corner:  groups = { { tab = "Modeling", group = "Draw", menu = { ... } },
+             { group = "Utilities", corner = false } }  (tab left out: every tab).
+  More       A row with a menu and no run is a row "More": a click anywhere on it opens the
+             list. Labelled More, it holds the rest of a group.
+  Dimmed     A button that makes no sense now is dimmed, and a click writes why on the status
+             line instead of running it: Pull, Revolve, Chamfer without a part; Boolean, Fuse,
+             Cut, Common without two parts selected; Delete, Copy, Hide, Show with nothing
+             selected. Lines of a menu are dimmed the same way.
+  Tabs scroll  A tab of the set direct is as wide as its name. When the tabs do not fit, small
+             arrows at both ends of the strip scroll them; the wheel over the strip scrolls
+             too; the tab that is shown is always scrolled into view.
+  Less       The button Less at the right end of the tab Modeling (group UI) shows only the
+             main tools: full-height buttons and rows with  level = "main"  in the set file.
+             It then reads More. Command: ribbon less on|off|switch; setting view.ribbon_less.
+  Fold       The small button at the right end of the tab strip folds the ribbon away: only
+             the tabs stay and the view takes the room. A click on a tab shows its buttons
+             over the view until a tool is chosen, a click lands elsewhere or Esc. Command:
+             ribbon fold on|off|switch; setting view.ribbon_folded.
+  View       New interface commands (not in the project log): view front|back|left|right|
+             top|bottom (the up axis of the project stays up), view corner, view fit, view
+             flip (from behind), view last (the view before), view tree on|off|switch (setting
+             view.tree_hidden), view full on|off|switch (full screen: ribbon folded and tree
+             hidden). Tab View: Full Screen, Last, Flip, View Dir, Toolbars use them.
+  Update     A settings\ribbons\direct.lua that you never changed (written by 0.0.43, 0.0.44
+             or later) is replaced by the new built-in layout without a word. A file you
+             changed is kept; one status line then says that a newer built-in layout exists:
+             ribbon reset direct  writes it and keeps your file as ribbons\direct.old.lua.
+             The set default stays as it was.
+  Icons      The tools use the names of the new pictures (model.pull, draw.arc, util.undo ...);
+             while a picture is not drawn yet the button shows a picture of today instead,
+             and the new one appears as soon as it is there.
 
 New in 0.0.44: coloured icons, two button parameters, corner menus, add-ons on and off
   Icons      The pictures of the buttons and the tree are coloured and drawn as vectors at

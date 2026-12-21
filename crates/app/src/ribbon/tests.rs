@@ -73,8 +73,18 @@ fn the_registry_is_consistent() {
     for a in crate::addons::ADDONS {
         d.extend(reg.addon_entries(a));
     }
+    // (or, since 0.0.45, by a row or a menu line of another built-in set: the set default stays
+    // as it was)
+    let mut others: Vec<String> = vec![];
+    for set in crate::ribbon_sets::BUILT_IN {
+        for e in crate::ribbon_sets::builtin(set).unwrap().0 {
+            others.push(e.run.clone());
+            others.extend(e.menu.iter().map(|m| m.run.clone()));
+        }
+    }
     for a in &reg.actions {
-        assert!(d.iter().any(|e| reg.calls(a.id).contains(&e.run)), "{} is called by no default row", a.id);
+        let called = d.iter().any(|e| reg.calls(a.id).contains(&e.run)) || others.contains(&format!("ui {}", a.id));
+        assert!(called, "{} is called by no default row", a.id);
     }
     let mut spots: Vec<(String, String, String, String)> = d.iter().map(|e| (e.tab.clone(), e.group.clone(), e.label.clone(), e.run.clone())).collect();
     let n = spots.len();

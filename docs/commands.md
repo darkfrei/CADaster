@@ -344,6 +344,13 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `ribbon` | lists the ribbon sets (every file of settings\ribbons) and marks the one shown (since 0.0.43) | `ribbon` |
 | `ribbon set <name>` | shows that set and keeps its name in the setting `view.ribbon`; an unknown name is refused with the list of the names | `ribbon set direct` |
 | `ribbon next` | shows the next set of the list (round) | `ribbon next` |
+| `ribbon less on\|off\|switch` | the ribbon shows only its main tools: full-height buttons and rows with `level = "main"` (the button Less of the set direct; setting `view.ribbon_less`; since 0.0.45) | `ribbon less on` |
+| `ribbon fold on\|off\|switch` | folds the ribbon away: only the tabs stay, a click on a tab shows its buttons over the view until a tool is chosen (the button at the right end of the tabs; setting `view.ribbon_folded`; since 0.0.45) | `ribbon fold switch` |
+| `ribbon reset <set>` | writes the built-in layout of a built-in set into its file and keeps the file before as `ribbons\<set>.old.lua` (since 0.0.45). A `direct.lua` you never changed is replaced at the start anyway; a changed one is kept and a status line names this command | `ribbon reset direct` |
+| `view front\|back\|left\|right\|top\|bottom` | the view from that side; the up axis of the project (`up`) stays up in the views from the sides (since 0.0.45) | `view top` |
+| `view corner`, `view fit`, `view flip`, `view last` | the view from the corner; everything into the window; from behind (turned half round the upright of the screen); back to the view before the last view command or key | `view flip` |
+| `view tree on\|off\|switch` | hides or shows the tree at the left (setting `view.tree_hidden`) | `view tree off` |
+| `view full on\|off\|switch` | full screen: the ribbon folded and the tree hidden, or both back | `view full on` |
 | `set addons.<name> on\|off` | switches an add-on (since 0.0.44; today one: `sheet`). Off: no tab, button or corner-menu line of it in any set; its commands typed or clicked (`sheet.plate`, `ui sheet.flat`, the old words `tray`, `box`, `flat`, `clashes`, `flange`) are refused with `! the add-on sheet (sheet metal) is off; switch it on with: set addons.sheet on ...`. Reading a project file is not refused: a project with sheet commands still opens. A `--run` script types its commands, so its `sheet.*` lines are refused while the add-on is off | `set addons.sheet off` |
 
 The ribbon is a SET file settings\ribbons\<name>.lua (since 0.0.43; before it was
@@ -352,9 +359,13 @@ group, label, icon, tip and `run` (a command line; several commands separated by
 optionally `height = "full"|"third"`, `show_label = true|false` (since 0.0.44; the older
 `size = "large"|"row"|"icon"` is still read), `soon = true` (not built yet: dimmed, a click only
 says so, no `run` needed) and `menu = { { label = ..., icon = ..., run = ... }, ... }` (a corner
-menu: the arrow at the bottom right of the button opens the list of these lines). The rows of
+menu: the arrow at the bottom right of the button opens the list of these lines; a row with a
+menu and no `run` is a row "More": a click anywhere opens the list) and `level = "main"` (the
+row stays with `ribbon less on`; since 0.0.45). The rows of
 an add-on are not in the set file: the add-on keeps them in addons\<name>\ribbon-<set>.lua and
-puts its tab into the shown set while it is on. Beside the rows a set may say `captions = "plain"|"strip"|"none"` and
-`height = <pixels>`. Built-in sets: `default`, `direct`. File > Settings > Ribbon edits the set
+puts its tab into the shown set while it is on. Beside the rows a set may say `captions = "plain"|"strip"|"none"`,
+`height = <pixels>`, `group_corners = true` (a box at the right end of every group name lists all
+tools of the group; since 0.0.45) and `groups = { { tab = "Modeling", group = "Draw", menu = {...} },
+{ group = "Utilities", corner = false } }` (extra lines of the list of a corner, or no corner). Built-in sets: `default`, `direct`. File > Settings > Ribbon edits the set
 that is shown. Files no longer lie beside the program: settings\, library\, macros\, work\ (the
 working project), projects\, parts\, logs\, exports\.

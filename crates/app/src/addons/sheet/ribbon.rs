@@ -69,7 +69,7 @@ pub(crate) fn rows_in(set: &str) -> Vec<crate::ribbon::Entry> {
 /// (soon); a corner menu holds the same tool with other input
 fn direct() -> Vec<crate::ribbon::Entry> {
     use crate::ribbon::Size::{Icon, Large, Row};
-    use crate::ribbon_direct::{line, run, soon, soon_line, ui, ui_as, with_menu};
+    use crate::ribbon_direct::{line, run, soon, soon_line, ui_as, with_menu};
     let (tab, _) = place_in("direct");
     let mut v = vec![];
     let o = &mut v;
@@ -129,12 +129,7 @@ fn direct() -> Vec<crate::ribbon::Entry> {
     let g = "TDB Browser";
     run(o, tab, g, "Show", "settings.sheet_table", "the table of sheet thicknesses with radius and k: the settings window, page Sheet thicknesses", "ui look.settings", Row);
     soon(o, tab, g, "Update", "sys.refresh", "read the table of sheet thicknesses again from a database", Row);
-    let g = "Utilities";
-    ui(o, tab, g, "inspect.measure", Icon);
-    ui(o, tab, g, "edit.undo", Icon);
-    ui(o, tab, g, "view.fit", Icon);
-    ui(o, tab, g, "view.corner", Icon);
-    ui(o, tab, g, "view.section", Icon);
-    ui(o, tab, g, "look.settings", Icon);
+    // the group Utilities of the set (the same at the end of every tab but View)
+    crate::ribbon_direct::utilities(o, tab);
     v
 }

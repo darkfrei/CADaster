@@ -41,11 +41,24 @@ pub(crate) struct Action {
     pub lit: Option<fn(&App) -> bool>,
     /// the add-on that registered it (None: the core)
     pub addon: Option<&'static str>,
+    /// can it be used now; Err: why not (the button is dimmed, a click writes the reason).
+    /// Only where the answer is cheap and certain; None: always usable
+    pub usable: Option<fn(&App) -> Result<(), &'static str>>,
 }
 
 impl Action {
     pub(crate) fn new(id: &'static str, label: &'static str, icon: &'static str, key: char, tip: &'static str) -> Action {
-        Action { id, label, icon, key, tip, cones: false, lit: None, addon: None }
+        Action { id, label, icon, key, tip, cones: false, lit: None, addon: None, usable: None }
+    }
+
+    pub(crate) fn usable(mut self, f: fn(&App) -> Result<(), &'static str>) -> Action {
+        self.usable = Some(f);
+        self
+    }
+
+    /// why the action cannot be used now (None: it can)
+    pub(crate) fn why_not(&self, app: &App) -> Option<&'static str> {
+        self.usable.and_then(|f| f(app).err())
     }
 
     pub(crate) fn lit(mut self, f: fn(&App) -> bool) -> Action {
@@ -212,6 +225,16 @@ pub(crate) struct Entry {
     /// the lines of the corner menu (the same tool with other input, or tools that did not
     /// fit): rows without tab and group of their own; empty: no corner arrow
     pub menu: Vec<Entry>,
+    /// level = "main": a third-height row that stays when the ribbon shows less (full-height
+    /// buttons always stay)
+    pub main: bool,
+}
+
+impl Entry {
+    /// a row "... More": a menu and no command of its own (a click anywhere opens the list)
+    pub(crate) fn is_more(&self) -> bool {
+        !self.soon && self.run.trim().is_empty() && !self.menu.is_empty()
+    }
 }
 
 /// the size of a button: two parameters, the height (the full height of the ribbon or one
@@ -296,11 +319,47 @@ impl Captions {
 }
 
 /// what a set file says beside its rows
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct SetLook {
     pub captions: Captions,
     /// the height of the ribbon (tabs and buttons) in pixels; None: the setting layout.ribbon_height
     pub height: Option<f64>,
+    /// group_corners = true: every group has a corner box at the right end of its caption that
+    /// opens the list of all its tools (a group may say corner = false in `groups`)
+    pub corners: bool,
+    /// what the set says about single groups (`groups = { ... }`)
+    pub groups: Vec<GroupList>,
+}
+
+/// a line of `groups = { ... }`: a group (of one tab, or of every tab when tab is left out)
+/// with its own extra lines for the list of its corner, or without a corner
+#[derive(Clone, Debug, PartialEq, Default)]
+pub(crate) struct GroupList {
+    /// empty: the group of this name in every tab
+    pub tab: String,
+    pub group: String,
+    /// corner = false: this group has no corner
+    pub no_corner: bool,
+    /// lines that only the list of the corner shows (after the tools of the group)
+    pub menu: Vec<Entry>,
+}
+
+impl SetLook {
+    /// does this group of this tab have a corner
+    pub(crate) fn corner_of(&self, tab: &str, group: &str) -> bool {
+        self.corners && self.captions != Captions::None && !self.groups.iter().any(|g| g.no_corner && g.group == group && (g.tab.is_empty() || g.tab == tab))
+    }
+
+    /// the extra lines of the corner list of a group
+    pub(crate) fn extra_of(&self, tab: &str, group: &str) -> Vec<Entry> {
+        self.groups.iter().filter(|g| g.group == group && (g.tab.is_empty() || g.tab == tab)).flat_map(|g| g.menu.iter().cloned()).collect()
+    }
+
+    /// a set laid out in the close style of the set direct (captions in a strip): smaller gaps
+    /// between groups, less room around labels, tabs as wide as their names
+    pub(crate) fn compact(&self) -> bool {
+        self.captions == Captions::Strip
+    }
 }
 
 /// the smallest and the largest height a set may ask for
@@ -417,8 +476,22 @@ fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
     let mut e = entry_fields(row, reg, tab.clone(), group.clone())?;
     e.size = size_of(row)?;
     e.menu = menu_of(row, reg, &tab, &group)?;
+    e.main = match field(row, "level", 10)? {
+        None => false,
+        Some(w) if w == "main" => true,
+        Some(_) => return Err(String::from("level must be \"main\" (or left out)")),
+    };
+    if e.run.is_empty() && !e.soon && e.menu.is_empty() {
+        return Err(String::from("no run"));
+    }
+    if e.run.is_empty() && !e.soon && e.tip == MORE_TIP_MARK {
+        e.tip = String::from("more tools: a click opens the list");
+    }
     Ok(e)
 }
+
+// the tip a row "More" gets when its file names none (replaced in entry_of)
+const MORE_TIP_MARK: &str = "\u{1}more";
 
 /// the fields a row and a line of a menu share: label, icon, tip, run, soon, off
 fn entry_fields(row: &Table, reg: &Registry, tab: String, group: String) -> Result<Entry, String> {
@@ -426,14 +499,18 @@ fn entry_fields(row: &Table, reg: &Registry, tab: String, group: String) -> Resu
     let size = Size::Large;
     // a row written for an older version says its commands in the old form; a button that is
     // not built yet needs no command line
+    // a row "More" has a menu and no command of its own (entry_of checks that it has the menu)
+    let more = matches!(row.get("menu"), Some(Value::Table(_)));
     let run = match (field(row, "run", MAX_RUN)?, soon) {
         (Some(r), _) => r,
         (None, true) => String::new(),
+        (None, false) if more => String::new(),
         (None, false) => return Err(String::from("no run")),
     };
     let (run, notes) = crate::pairs::migrate_run_noted(&run);
     let label = field(row, "label", MAX_LABEL)?.ok_or("no label")?;
-    let icon = field(row, "icon", 20)?;
+    // as long as a name of icons.lua may be (sketch.chamfer_corner has 21 letters)
+    let icon = field(row, "icon", 40)?;
     let tip = field(row, "tip", MAX_TIP)?;
     if let Some(i) = &icon {
         if !crate::icons::known(i) {
@@ -447,6 +524,7 @@ fn entry_fields(row: &Table, reg: &Registry, tab: String, group: String) -> Resu
     let icon = icon.unwrap_or_else(|| action.map_or(RUN_ICON, |a| a.icon).to_string());
     let mut tip = tip.unwrap_or_else(|| match soon {
         true => String::from("not built yet"),
+        false if run.is_empty() => String::from(MORE_TIP_MARK),
         false => action.map_or_else(|| format!("runs: {run}"), |a| a.tip.to_string()),
     });
     if !notes.is_empty() {
@@ -454,7 +532,7 @@ fn entry_fields(row: &Table, reg: &Registry, tab: String, group: String) -> Resu
         tip = format!("{tip}   (moved to the new form: {})", notes.join("; "));
     }
     let off = matches!(row.get("off"), Some(Value::Bool(true)));
-    Ok(Entry { tab, group, label, icon, tip, run, off, size, soon, menu: vec![] })
+    Ok(Entry { tab, group, label, icon, tip, run, off, size, soon, menu: vec![], main: false })
 }
 
 /// the text of one row, one line
@@ -465,6 +543,9 @@ pub(crate) fn row_text(e: &Entry) -> String {
     }
     if !e.size.label() {
         s.push_str(", show_label = false");
+    }
+    if e.main {
+        s.push_str(", level = \"main\"");
     }
     if e.off {
         s.push_str(", off = true");
@@ -484,7 +565,8 @@ fn fields_text(e: &Entry, place: bool) -> String {
         s.push_str(&format!("tab = {}, group = {}, ", luaml::quote(&e.tab), luaml::quote(&e.group)));
     }
     s.push_str(&format!("label = {}, icon = {}, tip = {}", luaml::quote(&e.label), luaml::quote(&e.icon), luaml::quote(&e.tip)));
-    if !(e.soon && e.run.is_empty()) {
+    // a row not built yet and a row "More" need no command line
+    if !(e.run.is_empty() && (e.soon || !e.menu.is_empty())) {
         s.push_str(&format!(", run = {}", luaml::quote(&e.run)));
     }
     if e.soon {
@@ -553,12 +635,24 @@ fn header() -> String {
               menu = { { label = \"Cut\", icon = \"model.extrude_cut\", run = \"ui combine.cut\" },
                        { label = \"Twist\", icon = \"model.extrude_twist\", soon = true } }
             The same tool with other input, or tools that did not fit into the group.
+            A row with a menu and no run is a row \"More\": a click anywhere on it opens
+            the list (label it More, icon common.more).
+    level   level = \"main\": the row stays when the ribbon shows less (ribbon less on, the
+            button Less); full-height buttons always stay, other rows only with this word.
 
   Beside the table ribbon a set may say (left out: as written here)
     captions = \"plain\"   the names of the groups under the buttons; \"strip\": in a strip of
                          their own with lines between the groups; \"none\": no names
     height = 104         the height of the ribbon, tabs included, in pixels (60 to 240);
                          left out: the setting layout.ribbon_height
+    group_corners = true every group gets a small box with an arrow at the right end of its
+                         name; a click opens the list of ALL tools of the group: its rows,
+                         every line of their menus and the extra lines of groups below
+    groups = { { tab = \"Modeling\", group = \"Draw\", menu = { { label = \"Polygon\",
+                 run = \"ui sketch.polygon\" } } }, { group = \"Utilities\", corner = false } }
+                         lines for single groups (tab left out: the group of that name in every
+                         tab): menu = extra lines of the list of its corner, corner = false: no
+                         corner for this group
 
   A row that cannot be used (an unknown ui id, an unknown icon, no tab, group, label or run,
   a line that cannot be read) is skipped and the program says so once at the start. If
@@ -579,18 +673,48 @@ fn header() -> String {
 
 /// the whole file for these rows (with the look of the default set)
 pub(crate) fn text_of(entries: &[Entry]) -> String {
-    text_with(entries, SetLook::default())
+    text_with(entries, &SetLook::default())
 }
 
-/// the whole file for these rows and this look
-pub(crate) fn text_with(entries: &[Entry], look: SetLook) -> String {
-    let mut s = header();
+/// the text of the words beside the rows: captions, height, group_corners, groups
+pub(crate) fn look_text(look: &SetLook) -> String {
+    let mut s = String::new();
     if look.captions != Captions::Plain {
         s.push_str(&format!("captions = {}\n", luaml::quote(look.captions.word())));
     }
     if let Some(h) = look.height {
         s.push_str(&format!("height = {}\n", h.round()));
     }
+    if look.corners {
+        s.push_str("group_corners = true\n");
+    }
+    if !look.groups.is_empty() {
+        s.push_str("groups = {\n");
+        for g in &look.groups {
+            let mut line = String::from("  { ");
+            if !g.tab.is_empty() {
+                line.push_str(&format!("tab = {}, ", luaml::quote(&g.tab)));
+            }
+            line.push_str(&format!("group = {}", luaml::quote(&g.group)));
+            if g.no_corner {
+                line.push_str(", corner = false");
+            }
+            if !g.menu.is_empty() {
+                let lines: Vec<String> = g.menu.iter().map(|m| format!("{{ {} }}", fields_text(m, false))).collect();
+                line.push_str(&format!(", menu = {{ {} }}", lines.join(", ")));
+            }
+            line.push_str(" },\n");
+            s.push_str(&line);
+        }
+        s.push_str("}\n");
+    }
+    s
+}
+
+/// the whole file for these rows and this look
+pub(crate) fn text_with(entries: &[Entry], look: &SetLook) -> String {
+    let mut s = header();
+    s.push_str(&look_text(look));
     s.push_str("ribbon = {\n");
     let mut last: Option<&str> = None;
     for e in entries {
@@ -623,6 +747,8 @@ pub(crate) struct Read {
     pub look: SetLook,
     /// the name of the file in the note
     pub file: String,
+    /// a kept file of a built-in set made from an older built-in layout: the line that says so
+    pub newer: Option<String>,
 }
 
 impl Read {
@@ -638,6 +764,9 @@ impl Read {
             parts.push(why.clone());
         }
         let bad = !parts.is_empty();
+        if let Some(n) = &self.newer {
+            parts.insert(0, n.clone());
+        }
         if !self.added.is_empty() {
             let what = format!("new buttons added at the end of their tab and group{}: {}", if self.rewrite { " and written to the file" } else { "" }, self.added.join(", "));
             parts.push(what);
@@ -700,7 +829,38 @@ fn look_of(root: &luaml::Table, skipped: &mut Vec<String>) -> SetLook {
         Some(Value::Num(h)) if h.is_finite() && (HEIGHTS.0..=HEIGHTS.1).contains(h) => look.height = Some(h.round()),
         Some(_) => skipped.push(format!("height (must be a number from {} to {})", HEIGHTS.0, HEIGHTS.1)),
     }
+    match root.get("group_corners") {
+        None | Some(Value::Nil) => {}
+        Some(Value::Bool(b)) => look.corners = *b,
+        Some(_) => skipped.push(String::from("group_corners (must be true or false)")),
+    }
+    match root.get("groups") {
+        None | Some(Value::Nil) => {}
+        Some(Value::Table(t)) => {
+            for (n, v) in t.list.iter().enumerate() {
+                match group_list(v) {
+                    Ok(g) => look.groups.push(g),
+                    Err(why) => skipped.push(format!("groups line {} ({why})", n + 1)),
+                }
+            }
+        }
+        Some(_) => skipped.push(String::from("groups (must be a table of lines)")),
+    }
     look
+}
+
+// a line of `groups = { ... }`
+fn group_list(v: &Value) -> Result<GroupList, String> {
+    let Value::Table(row) = v else { return Err(String::from("not a table")) };
+    let tab = field(row, "tab", MAX_TAB)?.unwrap_or_default();
+    let group = field(row, "group", MAX_GROUP)?.ok_or("no group")?;
+    let no_corner = match row.get("corner") {
+        None | Some(Value::Nil) => false,
+        Some(Value::Bool(b)) => !*b,
+        Some(_) => return Err(String::from("corner must be true or false")),
+    };
+    let menu = menu_of(row, registry(), &tab, &group)?;
+    Ok(GroupList { tab, group, no_corner, menu })
 }
 
 /// reads the text of a set file. `builtin`/`builtin_look`: what is used when nothing usable is
@@ -712,7 +872,7 @@ pub(crate) fn read_with(text: &str, reg: &Registry, builtin: &[Entry], builtin_l
 /// the same for the rows of a set file (owner None) or of the file of an add-on: `append` adds
 /// only the actions of that owner
 pub(crate) fn read_owned(text: &str, reg: &Registry, builtin: &[Entry], builtin_look: SetLook, append: bool, file: &str, owner: Option<&str>) -> Read {
-    let mut r = Read { entries: vec![], skipped: vec![], added: vec![], fallback: None, rewrite: false, look: SetLook::default(), file: file.to_string() };
+    let mut r = Read { entries: vec![], skipped: vec![], added: vec![], fallback: None, rewrite: false, look: SetLook::default(), file: file.to_string(), newer: None };
     let mut whole = true;
     let rows: Rows = match luaml::read(text) {
         Ok(root) => match root.table("ribbon") {
@@ -814,6 +974,10 @@ pub(crate) struct Shown {
     pub soon: bool,
     /// the lines of the corner menu (empty: no arrow)
     pub menu: Vec<Entry>,
+    /// a row "More": a click anywhere on it opens its list
+    pub more: bool,
+    /// it cannot be used now: why (dimmed; a click writes the reason)
+    pub why: Option<&'static str>,
 }
 
 struct Row {
@@ -831,6 +995,19 @@ struct Row {
     /// not built yet: a click only says so
     soon: bool,
     menu: Vec<Entry>,
+    main: bool,
+    more: bool,
+}
+
+impl Row {
+    /// the row as a line of a list (the list of the corner of its group)
+    fn line(&self) -> Entry {
+        let run = match self.action {
+            Some(a) => format!("ui {}", a.id),
+            None => self.run.clone().unwrap_or_default(),
+        };
+        Entry { label: self.label.clone(), icon: self.icon.clone(), tip: self.tip.clone(), run, soon: self.soon, size: Size::Row, ..Default::default() }
+    }
 }
 
 /// the tabs and the buttons that are shown (rows that are off are not here)
@@ -878,6 +1055,8 @@ impl Layout {
                 size: e.size,
                 soon: e.soon,
                 menu: e.menu.clone(),
+                main: e.main,
+                more: e.is_more(),
             });
         }
         if rows.is_empty() {
@@ -933,8 +1112,9 @@ impl State {
         self.layout = Layout::build(&self.entries, registry());
     }
 
-    /// the buttons of a tab, as paint.rs draws them
+    /// the buttons of a tab, as paint.rs draws them (with Less on only the main ones)
     pub(crate) fn shown(&self, app: &App, tab: usize) -> Vec<Shown> {
+        let less = app.ribbon_less();
         let mut out = vec![];
         for r in self.layout.rows.iter().filter(|r| r.tab == tab) {
             if let Some(a) = r.action {
@@ -942,8 +1122,48 @@ impl State {
                     continue;
                 }
             }
+            if less && !(r.size.full() || r.main) {
+                continue;
+            }
             let on = r.action.and_then(|a| a.lit).is_some_and(|f| f(app));
-            out.push(Shown { group: r.group.clone(), label: r.label.clone(), icon: r.icon.clone(), key: r.key, on, tip: r.tip.clone(), size: r.size, soon: r.soon, menu: r.menu.clone() });
+            let why = if r.soon { None } else { r.action.and_then(|a| a.why_not(app)) };
+            let (label, icon) = crate::ribbon_more::face_of(app, r.action, &r.label, &r.icon);
+            out.push(Shown { group: r.group.clone(), label, icon, key: r.key, on, tip: r.tip.clone(), size: r.size, soon: r.soon, menu: r.menu.clone(), more: r.more, why });
+        }
+        out
+    }
+
+    /// every tool of a group of a tab, for the list of its corner: each row (also those that
+    /// Less hides), then the lines of its menu, then the extra lines the set gives the group.
+    /// A line that is the same as one before it (same command, or same label when it is not
+    /// built yet) is left out; a row "More" itself is no line, its menu is
+    pub(crate) fn group_lines(&self, tab: usize, group: &str) -> Vec<Entry> {
+        let mut out: Vec<Entry> = vec![];
+        let mut push = |l: Entry| {
+            let same = |o: &Entry| match l.soon || l.run.is_empty() {
+                true => o.soon == l.soon && o.label == l.label && o.icon == l.icon && o.run == l.run,
+                false => o.run == l.run,
+            };
+            if !out.iter().any(same) {
+                out.push(l);
+            }
+        };
+        for r in self.layout.rows.iter().filter(|r| r.tab == tab && r.group == group) {
+            if let Some(a) = r.action {
+                if a.cones && !crate::model::CONES {
+                    continue;
+                }
+            }
+            if !r.more {
+                push(r.line());
+            }
+            for m in &r.menu {
+                push(m.clone());
+            }
+        }
+        let tab_name = self.layout.tabs.get(tab).map_or("", |t| t.as_str());
+        for m in self.look.extra_of(tab_name, group) {
+            push(m);
         }
         out
     }
@@ -1008,12 +1228,24 @@ pub(crate) fn run_line(app: &mut App, line: &Entry) -> bool {
         app.note = format!("{}: not built yet", line.label);
         return false;
     }
+    if let Some(why) = line_why(app, line) {
+        app.note = format!("{}: {why}", line.label);
+        return false;
+    }
     for part in line.run.split(';').map(str::trim).filter(|p| !p.is_empty()) {
         if !app.run(part) {
             return false;
         }
     }
     true
+}
+
+/// a line that runs exactly one `ui <id>` whose action cannot be used now: why
+pub(crate) fn line_why(app: &App, line: &Entry) -> Option<&'static str> {
+    if line.soon {
+        return None;
+    }
+    single_ui(&line.run).and_then(|a| a.why_not(app))
 }
 
 /// a button with a command line of its own was pressed: runs its commands. False: not such a key.
@@ -1037,3 +1269,5 @@ mod tests;
 mod sets_tests;
 #[cfg(test)]
 mod menu_tests;
+#[cfg(test)]
+mod direct_tests;

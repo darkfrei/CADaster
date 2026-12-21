@@ -21,7 +21,7 @@ pub(crate) const BUILT_IN: [&str; 2] = [DEFAULT, "direct"];
 pub(crate) fn builtin(name: &str) -> Option<(Vec<Entry>, SetLook)> {
     match name {
         DEFAULT => Some((ribbon::registry().default_entries(), SetLook::default())),
-        "direct" => Some((crate::ribbon_direct::rows(), crate::ribbon_direct::LOOK)),
+        "direct" => Some((crate::ribbon_direct::rows(), crate::ribbon_direct::look())),
         _ => None,
     }
 }
@@ -60,14 +60,23 @@ pub(crate) fn write_missing(base: &std::path::Path) -> Result<Vec<String>, Strin
             continue;
         }
         let Some((rows, look)) = builtin(name) else { continue };
-        std::fs::write(&path, ribbon::text_with(&rows, look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
+        std::fs::write(&path, builtin_text(name, &rows, &look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
         done.push(name.to_string());
     }
     Ok(done)
 }
 
+/// the text of the file of a built-in set: the set default as before, the others with the mark
+/// line of an untouched built-in layout (ribbon_builtin.rs)
+fn builtin_text(name: &str, rows: &[Entry], look: &SetLook) -> String {
+    match name {
+        DEFAULT => ribbon::text_with(rows, look),
+        _ => crate::ribbon_builtin::text(rows, look),
+    }
+}
+
 fn plain(rows: Vec<Entry>, look: SetLook, name: &str) -> Read {
-    Read { entries: rows, skipped: vec![], added: vec![], fallback: None, rewrite: false, look, file: file_name(name) }
+    Read { entries: rows, skipped: vec![], added: vec![], fallback: None, rewrite: false, look, file: file_name(name), newer: None }
 }
 
 /// the rows of a set: from its file (when this run uses files), else the built-in ones
@@ -80,7 +89,22 @@ fn read_set(app: &App, name: &str) -> Result<Read, String> {
     let path = crate::places::ribbon_set_file(&app.folder(), name);
     match std::fs::read_to_string(&path) {
         Ok(text) => {
+            // a built-in layout of before that nobody changed gives way to the one of now; a
+            // changed one is kept (a note when a newer built-in layout exists)
+            let mut newer = None;
+            if built.is_some() && name != DEFAULT {
+                let now = builtin_text(name, &rows, &look);
+                match crate::ribbon_builtin::judge(&text, &now, name) {
+                    crate::ribbon_builtin::Verdict::Replace => {
+                        std::fs::write(&path, &now).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
+                        return Ok(plain(rows, look, name));
+                    }
+                    crate::ribbon_builtin::Verdict::Kept { older: true } => newer = Some(crate::ribbon_builtin::newer_note(name)),
+                    _ => {}
+                }
+            }
             let mut r = ribbon::read_with(&text, ribbon::registry(), &rows, look, name == DEFAULT, &file_name(name));
+            r.newer = newer;
             // a file of 0.0.43 with the rows of an add-on: they move to the add-on's own file
             if r.fallback.is_none() {
                 if let Some(core) = crate::ribbon_addons::migrate(app, name, &r.entries) {
@@ -89,13 +113,13 @@ fn read_set(app: &App, name: &str) -> Result<Read, String> {
                 }
             }
             if r.rewrite {
-                std::fs::write(&path, ribbon::text_with(&r.entries, r.look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
+                std::fs::write(&path, ribbon::text_with(&r.entries, &r.look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
             }
             Ok(r)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && built.is_some() => {
             let _ = std::fs::create_dir_all(crate::places::ribbons(&app.folder()));
-            std::fs::write(&path, ribbon::text_with(&rows, look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
+            std::fs::write(&path, builtin_text(name, &rows, &look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
             Ok(plain(rows, look, name))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!("there is no set {name} ({} is missing)", file_name(name))),
@@ -117,6 +141,7 @@ fn show(app: &mut App, name: &str) -> Result<(), String> {
     let was = app.bar_h();
     app.ribbon.show(name, rows, r.look);
     app.view.shift[1] += (app.bar_h() - was) / 2.0;
+    app.tab_scroll = 0.0;
     ribbon::keep_tab(app, tab);
     ribbon::add_note(app, note);
     Ok(())
@@ -202,6 +227,9 @@ pub(crate) fn command(app: &mut App, rest: &str) -> bool {
             true
         }
         ["set", name] => switch(app, name),
+        ["less", word] => app.ribbon_less_word(word),
+        ["fold", word] => app.ribbon_fold_word(word),
+        ["reset", name] => reset(app, name),
         ["next"] => {
             let all = names(app);
             let at = all.iter().position(|n| *n == app.ribbon.name).map_or(0, |p| (p + 1) % all.len().max(1));
@@ -211,8 +239,39 @@ pub(crate) fn command(app: &mut App, rest: &str) -> bool {
             }
         }
         _ => {
-            app.note = String::from("! ribbon: ribbon (the list), ribbon set <name> or ribbon next");
+            app.note = String::from("! ribbon: ribbon (the list), ribbon set <name>, ribbon next, ribbon less on|off|switch, ribbon fold on|off|switch, ribbon reset <built-in set>");
             false
         }
     }
+}
+
+/// `ribbon reset <name>`: the file of a built-in set gets the built-in layout of this version;
+/// the file that was there is kept as <name>.old.lua (one older copy; the one before goes)
+fn reset(app: &mut App, name: &str) -> bool {
+    let Some((rows, look)) = builtin(name) else {
+        app.note = format!("! ribbon reset: {name} is no built-in set; the built-in sets: {}", BUILT_IN.join(", "));
+        return false;
+    };
+    let mut kept = String::new();
+    if app.swin.files {
+        let path = crate::places::ribbon_set_file(&app.folder(), name);
+        let _ = std::fs::create_dir_all(crate::places::ribbons(&app.folder()));
+        if path.exists() {
+            let old = path.with_file_name(format!("{name}.old.lua"));
+            if let Err(e) = std::fs::rename(&path, &old) {
+                app.note = format!("! ribbon reset: {} could not be kept as {name}.old.lua: {e}", file_name(name));
+                return false;
+            }
+            kept = format!("; the file before is kept as ribbons/{name}.old.lua");
+        }
+        if let Err(e) = std::fs::write(&path, builtin_text(name, &rows, &look)) {
+            app.note = format!("! ribbon reset: {} not written: {e}", file_name(name));
+            return false;
+        }
+    }
+    if app.ribbon.name == name {
+        reshow(app, name);
+    }
+    app.note = format!("ribbon reset {name}: the built-in layout of the set {name} is written{kept}");
+    true
 }

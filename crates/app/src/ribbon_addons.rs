@@ -119,6 +119,11 @@ pub(crate) fn merge(app: &App, set: &str, core: Vec<Entry>) -> (Vec<Entry>, Stri
     (out, notes.join(" | "))
 }
 
+/// the lines of a list without those of add-ons that are off
+pub(crate) fn lines_on(app: &App, lines: Vec<Entry>) -> Vec<Entry> {
+    lines.into_iter().filter(|m| addons::owner_of_run(&m.run).is_none_or(|a| addons::is_on(app, a))).collect()
+}
+
 /// the built-in rows of a set with the built-in rows of every add-on that is on (Reset of the
 /// settings window)
 pub(crate) fn builtin_merged(app: &App, set: &str, core: Vec<Entry>) -> Vec<Entry> {
@@ -157,7 +162,7 @@ pub(crate) fn write(app: &App, entries: &[Entry]) -> Result<(), String> {
     let set = app.ribbon.name.clone();
     let (core, parts) = split(&set, entries);
     let path = crate::places::ribbon_set_file(&app.folder(), &set);
-    std::fs::write(&path, ribbon::text_with(&core, app.ribbon.look)).map_err(|e| format!("{} could not be written: {e}", crate::ribbon_sets::file_name(&set)))?;
+    std::fs::write(&path, ribbon::text_with(&core, &app.ribbon.look)).map_err(|e| format!("{} could not be written: {e}", crate::ribbon_sets::file_name(&set)))?;
     for (addon, rows) in parts.into_iter().filter(|p| addons::is_on(app, p.0)) {
         let _ = std::fs::create_dir_all(crate::places::addon_dir(&app.folder(), addon));
         std::fs::write(file(&app.folder(), addon, &set), text_of(addon, &set, &rows)).map_err(|e| format!("{} could not be written: {e}", file_name(addon, &set)))?;

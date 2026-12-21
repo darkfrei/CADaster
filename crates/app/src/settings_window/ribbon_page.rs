@@ -405,8 +405,7 @@ fn reset(app: &mut App) {
     // a set of the person's own goes back to the rows of the set default
     let (rows, look) = crate::ribbon_sets::builtin(&app.ribbon.name).or_else(|| crate::ribbon_sets::builtin(crate::ribbon_sets::DEFAULT)).unwrap_or_default();
     let rows = crate::ribbon_addons::builtin_merged(app, &app.ribbon.name.clone(), rows);
-    let was = app.ribbon.look;
-    app.ribbon.look = look;
+    let was = std::mem::replace(&mut app.ribbon.look, look);
     if !apply(app, rows, String::from("the built-in rows are back")) {
         app.ribbon.look = was;
     } else {
@@ -451,6 +450,7 @@ fn submit_form(app: &mut App) {
         size: ribbon::Size::Large,
         menu: vec![],
         soon: false,
+        main: false,
     };
     let mut v = app.ribbon.entries.clone();
     let at = v

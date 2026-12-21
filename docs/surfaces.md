@@ -69,6 +69,19 @@ Legend: yes / part (only some positions or operations, see the note) / no.
 | A face with a seam (full cylinder, cone) | yes, as special forms; to become "a face of patches" (spec-part-file.md) |
 | A tip (apex of a cone, tips of a lemon) | part: cone apexes in a few built forms only |
 
+> STATE (2026-12-21, evening): the order below was proposed WITHOUT looking at how other
+> kernels grew. docs/research-kernel-roadmap.md argues for a different order, and the lead
+> agrees with its three main points: (1) the ELLIPSE as an edge curve (a plane cutting a
+> cylinder or cone at an angle) comes BEFORE sphere and torus: it is the wall met most
+> often; parabola and hyperbola are refused at first; (2) fillets and chamfers only in the
+> few cases that are analytic (plane-plane: a cylinder; a plane with a cylinder or cone
+> square to it: a torus; the corner: a sphere), built as a cut or a fuse with a tool body,
+> nothing through a numerical walk; (3) cylinder against cylinder: the curve is kept as a
+> RULE ("where surface A meets surface B") and written to STEP as a tolerant spline with a
+> stated error. It also argues for reading STEP early, because real files are the only
+> honest test corpus. The list below is kept for the record; a new order is to be agreed
+> with the owner.
+
 ## 6. Order proposed
 
 1. Ids and "a face owns patches" in the kernel (spec-part-file.md): every later surface is

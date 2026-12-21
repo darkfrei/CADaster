@@ -1,0 +1,468 @@
+# Changelog
+
+All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
+
+## 0.0.43 - 2026-12-21
+
+### Added
+- Ribbon sets: the ribbon is read from one of several set files `settings\ribbons\<name>.lua`; copy one under a new name to make a set of your own.
+- Two built-in sets: `default` (the ribbon as before) and `direct` (laid out like a direct-modeling CAD: File, Modeling, Structure, Feature, 3D Geometry, Analysis, View, Applications; the sheet-metal add-on is off in it).
+- A list at the right end of the tabs shows and switches the set; commands `ribbon`, `ribbon set direct` and `ribbon next` do the same, and the setting `view.ribbon` keeps the name.
+- Three button sizes in a set file: `size = "large"` (big icon, label under it), `"row"` (small icon and label) and `"icon"` (small icon alone).
+- Set-wide options `captions = "strip"` (group names in a strip of their own) or `"none"`, and `height = 116` (ribbon height in pixels).
+- Buttons with `soon = true` stand for functions that are not built yet (Blend, Taper, Trim, Imprint in `direct`); they are dimmed and a click says "not built yet".
+
+### Changed
+- `settings\ribbon.lua` becomes `settings\ribbons\default.lua` at the first start, with all your changes.
+- File > Settings > Ribbon edits the shown set; "Other set" switches, "Size" changes the selected button, "Reset" brings back the built-in rows of the set.
+
+### Docs
+- Notes on levels and tool groups.
+
+## 0.0.42 - 2026-12-21
+
+### Added
+- Regions: the lines and circles of a sketch cut the plane into regions (a line through a rectangle gives two, two crossing circles give a lens and two crescents).
+- While Extrude, Sheet (a plate) or a pull of a free sketch (`make`) is open, the region under the mouse lights up and a click takes it or drops it; taken regions are hatched and the preview follows.
+- Command `regions` lists the regions of the open sketch; `extrude height 10 regions 1,3` takes only the named ones.
+- A region keeps its id when the sketch changes elsewhere; a region cut in two becomes 3.1 and 3.2; a change that would take away a region a body is made of is refused.
+- Regions bounded by arcs (lens, crescent, slot) are pulled exactly.
+
+### Changed
+- The project file keeps a point inside every region (`regions 12.5 30`), not its number.
+- Loose ends and lines that bound nothing are left out of regions.
+
+### Docs
+- Research note on how other geometry kernels grew and in which order to build; one specification marked to be revised.
+- Notes on what the owner's own STEP files contain (171 files measured).
+
+## 0.0.41 - 2026-12-21
+
+### Added
+- Settings `view.tint_hue` (0..360) and `view.tint_strength` (0..100) change the colors of panels, ribbon, tree, lists, buttons, frames and text in both themes; text is kept readable.
+- Setting `view.accent` (`#rrggbb`) is the highlight color: active-part mark, lit tool, selected row and the face under the mouse follow it.
+- Setting `view.background` for the 3D view: one color, two colors (top to bottom), three colors, or `theme`; plus `view.background_middle` and `view.background_angle`; the gradient shows no bands.
+- File > Settings > Look page with a list of named looks (Dark, Light, Graphite, Blue steel, Warm paper, Forest, Dusk, High contrast, Print (white)) and your own in `settings\look-presets.lua`, saved with "Save as preset".
+- Auxiliary lines and circles in a sketch (key X): short dashes, snapped to and dimensioned like real ones, never part of an outline; a second state, the centre line, is dash-dot.
+- Commands `aux line 3`, `aux lines 1,2,5`, `aux circle 0`, `aux mode on|off`, `aux helper 2 off`, or the word `aux` after a drawing command; the pattern is the setting `sketch.aux_pattern`.
+- Command `set view.tint_hue 30` and the like; a wrong value is refused in plain words and the old one stays.
+
+### Docs
+- Research note on the identity of faces and edges in existing kernels and STEP; the part-file draft marked for rewrite.
+
+## 0.0.40 - 2026-12-21
+
+### Added
+- Rows of the tree show a small picture (assembly, part, sheet-metal part, standard part, sketch, plane, flat blank, instance) instead of `[A] [P] [S] [=]`.
+- Every ribbon button has a picture of its own: 261 things drawn in 844 variants.
+- File `settings\icons.lua` replaces or adds a picture without rebuilding the program; a row of `settings\ribbon.lua` picks a variant with `icon = "tree.part.c"`.
+
+### Docs
+- Icon sheets (`docs\icon-sheets`, `icons-bw.pdf`) and the icon catalog `docs\icons-catalog.md`.
+- Research notes on sketch and command practice and on open icon sets.
+
+## 0.0.39 - 2026-12-21
+
+### Changed
+- Saving the project or an assembly as STEP or STL writes only what is shown; hidden blocks and hidden parts are left out.
+
+### Docs
+- Icon catalog (208 things, ideas and style rules) and the full list of surfaces and what the kernel has.
+
+## 0.0.38 - 2026-12-21
+
+### Changed
+- **BREAKING:** row commands act on the selected rows, not on the active part. Selected is what you clicked in the tree or the picture; active is where new geometry goes.
+- **BREAKING:** `pick` is now `activate row "A"`; new commands `select row "A" "B"` and `select off` do in a script what a click does.
+- **BREAKING:** `hide`, `show`, `rename`, `delete`, `copy`, `instance`, `move`, `cut`, `fuse`, `common`, `combine`, `mirror`, `lay`, `material`, `color`, `standard`, `threadform`, `fix`, `join`, `place`, `turn`, `sheet.flat`, `sheet.box`, `step` and `stl` take the selected rows when no row is named; with nothing selected and no row named they are refused.
+- `delete` now works on the selection; several rows are one log line, so one undo brings all of them back.
+- An old ribbon row `box "P" base -z open +z` becomes `sheet.box part "P" base bottom open top`; faces that cannot be said (`+x`, `-y`) are dropped and the button tip says so.
+
+## 0.0.37 - 2026-12-21
+
+### Added
+- `sheet.box` works on a block in any pose and with any straight outline (an L, a hexagon); the sheet stands exactly where the block stands.
+- Faces are named as the block was made: `sheet.box base bottom open top open side 2` (`bottom`, `top`, `side N`).
+
+### Changed
+- **BREAKING:** the face words `+x -y ...` of `sheet.box` are gone; use `bottom`, `top`, `side N`.
+- Limits: a lid and a side face as the base only for rectangles; an L-shaped box cannot be cut from one sheet and the answer says so.
+
+### Docs
+- Part-file draft: ids for everything (bodies, faces, edges, vertices, sketch things, changes) instead of names; a face owns patches.
+
+## 0.0.36 - 2026-12-21
+
+### Changed
+- **BREAKING:** the rest of the commands follow "operation, then name value pairs": `hide row "Part.1"`, `rename row "Part.1" to Base`, `cut row Block by Pin`, `mirror plane xy row "Part.1"`, `material name S235`, `step file part.step`.
+- **BREAKING:** your own macro files in `macros\` are not rewritten; an old line there stops and shows the new form.
+- An older `settings\ribbon.lua` is rewritten into the new words when it is read.
+- A row that is not named is the selected row.
+- The command list `docs\commands.md` is rewritten (Russian: `commands.ru.md`).
+
+## 0.0.35 - 2026-12-21
+
+### Added
+- Commands take name-value pairs in any order (`name=value` works too); what you leave out takes the standard value and the answer says what was filled in: `rect from 0 -200 to 2000 200`, `extrude height 250`, `bolt size M8 length 30`.
+- Commands of the sheet add-on carry its name: `sheet.plate`, `sheet.profile`, `sheet.tray`, `sheet.box`, `sheet.flange`, `sheet.flat`, `sheet.clashes`; `sheet` alone lists them.
+- Level for a common rim: `longest`, `shortest` or `off` (the Level row).
+- Tables in lists: column names on top, a click on a row fills all its fields, a click on a column name sorts; used for flange presets (tabs Mine and Standard), sheet thickness (thickness, radius, K) and bolt size (button "Mx v").
+
+### Changed
+- **BREAKING:** every command has only the name-value form; the old forms with bare numbers or bare names are gone and the program answers such a line with the new form ("It is: ...").
+- **BREAKING:** a project saved by an older version may not open; old macros are refused with the new line and old ribbon rows are rewritten.
+- Rows are named by `row`: `hide row "Part.1"`, `rename row "Part.1" to "Base"`, `cut row Block by Pin`, `material name S235`; with `row` left out it is the selected row.
+- Files: `step file a.step`, `stepall file all.step`.
+
+## 0.0.34 - 2026-12-21
+
+### Added
+- Several sides at once in the flange panel: Shift+click adds or removes a side, a number you change goes to all of them, differing rows show "mixed", OK writes one command and one undo takes it all back.
+- Level tick box: the selected sides get one common height so their rims join into one flange around the corner: `sheet.flange sides 0,3 height 250 rim 50 level`.
+- L | Z tabs at the top of the flange panel; each remembers its own last values.
+- One list per number with four tabs: Last, Standard, Most used, Custom (`+ add` stores a value, right click removes one).
+
+### Changed
+- **BREAKING:** new form of `sheet.flange`: after the sides only the words you want to change (`angle`, `height | length`, `ends`, `rim`, `inset`, `slit`, `gap`, `level`).
+- The files of the sheet add-on move to `addons\sheet\` (`sheet-steel.lua`, `flange-presets.lua`, `settings-sheet.lua` with every `sheet.*` setting); old files and values move at the first start.
+
+### Docs
+- Draft of the part file (STEP + changes + meta + negative and hidden bodies).
+
+## 0.0.33 - 2026-12-21
+
+### Added
+- Row "Preset" in the flange panel: a named row fills several fields at once; "Save as preset" keeps the panel values in `addons\sheet\flange-presets.lua`.
+- Setting `sheet.slit`: `t` (the start value), `0.5t`, `2t` or a number in mm.
+
+### Changed
+- The lists of the flange rows are the same list as the material chooser: wheel scrolls it, the upper-left grip moves it, the lower-right grip sizes it; place and size are kept per list.
+- The From block panel is as tall as its text and has a legend of the edge colors.
+
+## 0.0.32 - 2026-12-21
+
+### Added
+- From block: a block becomes a sheet-metal box of the same outer size (Sheet tab, button "From block"; click the base face, click the faces that stay open, Enter); the block is hidden and the new part works with Flange L, Flange Z, Flat and clashes.
+- Command `sheet.box part "Part.1" base -z open +z thickness 4 radius 10 k 0.33`, with `lid split` (lid in two halves) and `propose` (only says what it would do).
+- A closed face opposite the base becomes a rim bent inward on the longest wall: `sheet.flange ... rim 380 in`.
+- Flange L (a plain wall) and Flange Z (a wall with a rim) with new rows: Wall left / Wall right, Rim left / Rim right, Slit; numbers can be typed (Tab: next row).
+- Value lists: a click on a number opens the last accepted values and often used ones (settings `sheet.flange_often_<row>`).
+
+## 0.0.31 - 2026-12-21
+
+### Added
+- Slit beside a short rim: the wall goes on straight up as a tab and a slit parts it from the bend: `sheet.flange side 0 angle 90 height 250 rim 50 inset 50 100`.
+- Word `slit` sets the slit width (`slit 2`); the start width is the sheet thickness; `slit 0` gives the old form.
+
+## 0.0.30 - 2026-12-21
+
+### Added
+- Short rim: a rim shorter than its wall (`sheet.flange side 0 angle 90 height 250 rim 50 inset 50 100`) and a wall shorter than its side (`sheet.flange side 2 angle 90 height 150 ends 100 200 rim 30`); example `examples\short-rim.txt`.
+- Every file has its own folder: `settings\`, `library\`, `addons\sheet\`, `macros\`, `work\`, `projects\`, `parts\`, `examples\`, `logs\`, `exports\`, `docs\`; only `cadaster.exe` stays in the program folder.
+- The ribbon is a file `settings\ribbon.lua`: switch rows off, move them, change label, icon, tip, group and command, add your own buttons and tabs, Reset; changes are written and shown at once.
+- Command `ui <id>` does what a button does (`ui sketch.line`, `ui model.extrude`); `ui` alone lists the ids.
+- Command `macro <name>` runs the commands of `macros\<name>.txt` (`{selected}`, `{last}`, nested macros to depth 8); default macros `new-assembly`, `clear-sketch`, `mirror-copy`; new button Model > Combine > Mirror copy.
+
+### Changed
+- Files of the old layout beside the program are moved to their folders once; the program says which.
+
+## 0.0.29 - 2026-12-21
+
+### Added
+- Mirror: Model tab > Combine > Mirror turns the selected part into its mirror image in the plane XY, XZ or YZ: `mirror plane xy row "Part.2"`; `mirror off` takes it back; flanged sheets mirror too.
+- Fuse, Cut and Common now also take bodies with cylinders and cones: a round pin through a block, coaxial tubes and shafts, a cylinder cut by a flat body at any angle, cylinders with parallel axes.
+- Command `sheet.clashes distance 0.5` lists every pair of walls, rims and bends nearer than 0.5 mm, with the place.
+- Sheet add-on: trim any two flat pieces to a gap (First, Second, Both).
+
+### Changed
+- Still refused with a message: two cylinders that cross, a cone cut at a slant, threads, bodies that only touch.
+
+### Docs
+- README for the front page, commands list checked against 0.0.29, Russian copies of the main texts and 13 research notes, research note on unfolding in open-source CAD.
+
+## 0.0.28 - 2026-12-21
+
+### Added
+- Settings window (File > Settings): pages at the left, rows at the right; Materials, Sheet thicknesses, Threads, Fasteners show the library files and a check box switches a row off or on (off rows are not offered but stay in the file, `off = true`).
+- "Add row" form with one line per field; a wrong or duplicate row is refused; a new row is usable at once and has a Remove button.
+- Page Program edits the values of `settings-modeling.lua` and `settings-interface.lua` (a click, type, Enter); `window.*`, `gpu.*` and `mcp.*` are taken at the next start.
+- Script word `files` makes a script run read and write the settings and library files beside the program.
+- Flange panel: Sheet tab > Flange (or right click a flat sheet) picks a side with the mouse, shows it thick with a preview, and opens a panel with Angle, Height / Length, Rim, Gap, OK, Cancel and Remove flange.
+- OK writes one command, for example `sheet.flange side 3 angle 60 height 250 rim 50`; Remove flange writes `sheet.flange sides N off`; the command takes `gap <mm>` at its end.
+- Settings `sheet.flange_angle_deg` (90), `sheet.flange_height_mm` (50), `sheet.flange_rim_mm` (0) give the start values.
+- Script words `log` and key `u+hex`.
+
+### Changed
+- Settings window and flange panel: a refusal of the kernel is said in the note line and the panel stays open with the last good body.
+
+## 0.0.27 - 2026-12-20
+
+### Added
+- Flanges on single sides of a sheet: Sheet tab > Flange, type `side angle height [rim]` ("3 60 250 50"; "3 off" makes the side flat again); sides count from 0 in drawing order; each side has its own angle and height.
+- Where two flanged sides meet, walls and rims are cut obliquely to stand 0.2 mm apart (`sheet.flange gap 0.5`).
+- Flat (Sheet tab) makes the flat blank with its bend lines; example `examples\flanged-plate.txt`.
+- Sketch tab > Plane: To XY, To YZ, To XZ put a sketch (or its part) onto a plane with one click.
+- Command `lay xy|xz|yz`.
+- Add-ons folder: the sheet-metal code starts to move into its own folder (flanges only so far).
+- Kernel: folded and flat forms of a sheet with flanges, corner cuts with a gap.
+- Kernel: `folded_clashes` finds which parts of a folded sheet come near or run into each other, and where; command `clashes`.
+
+### Changed
+- A new project starts on Plane XY again.
+- Limits: the wall goes up (0 to 180 degrees), the rim always comes back level with the plate, one inside radius for all bends, straight sides only.
+
+### Docs
+- Research note on Creo Elements/Direct; specification of kernel block 12 (flanges per side).
+
+## 0.0.26 - 2026-12-20
+
+### Added
+- Setting `model.up_axis = "y"`: the floor is Plane XZ, its normal is +Y.
+- Setting `export.up_axis` (`same`, `y`, `z`): STEP and STL of an assembly or the project are turned so that this axis points up.
+- Coordinates of the next point and the distance from the previous one are written beside the mouse in a sketch.
+- Preview of the body while a free sketch is pulled.
+
+### Changed
+- Extrude arrows can be grabbed anywhere along their length, also both arrows at height 0 (before only the small square).
+- An empty active part takes the body itself; only a sketch row makes new parts when pulled.
+
+### Fixed
+- The icons of Sheet and Flat were swapped.
+
+## 0.0.25 - 2026-12-20
+
+### Added
+- Natural sorting in the tree: Bolt M8 comes before Bolt M10.
+- Names and numbers are kept apart: `Part.3` is the name "Part" and the number 3; a copy of `Part.3` is `Part.3.1`; numbers are never used twice.
+- Middle click on one spot confirms what is open (a panel, a typed number, a name), like Enter.
+- Open outline: Line, click the points, Esc keeps the chain open; it is the profile of a bent sheet.
+- Drawing into an empty scene makes a sketch.
+
+### Changed
+- Sketches stand first in the tree, then planes, then assemblies and parts sorted by name.
+- A sketch holds only its lines; Extrude, Revolve and Sheet on a sketch make new parts and leave the sketch.
+- The sketches a part was made of are kept inside the part and are no longer rows of the tree.
+- Rename changes only the name; old files that say "Part 2" still find `Part.2`.
+
+### Docs
+- Specification of kernel block 12 (flanges per side).
+
+## 0.0.24 - 2026-12-20
+
+### Added
+- Direct modeling: sketches are things of their own (Sketch > New: plane XY, XZ, YZ, on the selected face, through the axis of a cylinder); a click on a line or circle takes it, a click on a body takes the body.
+- Extrude of a free sketch makes a new part of every separate outline: `make height 20` or `make height 20 sketches "Sketch 1" "Sketch 2"`.
+- Combine on two selected parts: Fuse, Cut, Common (`fuse row "A" with "B"`, `cut row "A" by "B"`, `common row "A" with "B"`, `combine row "A"`); only bodies with flat faces for now.
+- Materials: `library\materials.lua` with 43 materials; Model > Material gives selected parts a material with its color and mass; `color hex #c04020` and `color off`.
+- Light theme (File > Theme); New project, Open, Save as, Save part, Insert, Save STEP, Save STL in the File tab.
+- Eyes in the tree show or hide every row; a section switch on sketch rows; a small square shows the part color.
+- Scrollable lists with a movable grip and a sizing grip; place and size kept (`windows.*`).
+- Sheet panel chooses material and thickness from lists.
+- Short context menu words.
+- The scene may be empty.
+- New settings are written into existing settings files at the start.
+
+### Changed
+- Tabs: File, Sketch, Model, Sheet, Structure, View; the tab only chooses the tools, sketch and bodies are worked on side by side; "edit sketch" is gone.
+- Project, part and example files are text, one command per line.
+
+## 0.0.23 - 2026-12-20
+
+### Added
+- Tray: a box folded from one sheet, `sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 90 50`; more `bend` pairs bend the rim back outward; walls meet at the corners in diagonal planes; example `examples\trays.txt`.
+- Flat blank of a tray: `sheet.flat row "Tray 90"` or with `gap 0.2`.
+- View > Detail: buttons Holes, Sinks, Chamfers.
+- Kernel: cut, common and fuse of flat bodies, elliptic arc edges.
+
+### Changed
+- The thread mesh for STL was reworked: a regular grid, run-out, no slivers.
+
+### Docs
+- Sheet test report and examples; range of the K factor.
+
+## 0.0.22 - 2026-12-20
+
+### Added
+- More standard parts: `countersunk size M6 length 20` (ISO 10642), `capscrew size M8 length 25` (ISO 4762), `washer size M12 thick` (DIN 7349), `stud size M12 length 30` (weld stud ISO 13918 PD), `stud size M6 length 20 pt` (tip ignition, M3 to M8 only); sizes M3 to M30.
+- A countersunk screw cuts its hole and 90 degree countersink (DIN 74 F); a cap screw its counterbore (DIN 974-1); any direction through flat faces.
+- Detail switches: `detail holes on|off`, `detail sinks on|off`, `detail chamfer 0.5`.
+- STL for printing: File > Save STL; commands `stl file <path>`, `stlall file <path>`; MCP tool `cad_save_stl`; bolts and nuts get a real watertight thread with a run-out.
+- `threadform angle 90` prints a standard part with 90 degree flanks instead of 60; settings `stl.chord`, `stl.clearance`, `stl.fastener_threads`.
+- Marks: `mark name A at 15 25`; `fix row "Bolt" on Plate mark A` keeps a bolt on a mark and with the plate; `join row Cover mark B to Plate to_mark A` moves a cover so its mark lies on the axis through A.
+- Kernel: holes with a profile (countersink, counterbore, chamfer), fastener meshes with real thread, cut, common and fuse of flat bodies (not used by the program yet).
+- 45 bent-sheet examples of 4 mm sheet with inside radius 10 (`examples\sheets`).
+
+### Changed
+- If you have an older `fasteners-metric.lua`, delete it: the program writes the new one.
+
+### Docs
+- Research notes on fasteners and on the boolean method; the fastener table checked against supplier catalogues.
+- Sheet test report `docs/test-sheets-4mm-r10.md`.
+
+## 0.0.21 - 2026-12-20
+
+### Added
+- Kernel block 6 (drill): a round hole in any direction through flat faces, with ellipse edges.
+- Bolts cut their holes in any direction (through the legs of an angle, flanges of a bent sheet, tilted); a hole that cannot be cut is left out and the note line says why.
+
+## 0.0.20 - 2026-12-20
+
+### Added
+- Standard parts from a library (LuaML files, Lua syntax used as data): New > Standard panel with thread size M3 to M24 and bolt length; commands `bolt size M8 length 30`, `nut size M8`, `washer size M8`.
+- Negative bodies: every bolt carries a hidden cylinder as wide as the clearance hole and as long as the shank, and cuts that hole out of every part it reaches; through hole or blind hole; move the bolt and the holes move.
+- Any part can carry such a body: `hole diameter <mm> from <mm> to <mm>`, `hole off`; `standard name <text>` marks a part that must not be cut.
+- Example `examples\bolted-plates.txt`.
+
+### Docs
+- Specification of kernel block 6 (drill).
+
+## 0.0.19 - 2026-12-20
+
+### Added
+- MCP server (a way for an AI assistant to drive the program): register `cadaster.exe --mcp`; tools `cad_help`, `cad_command`, `cad_state`, `cad_measure`, `cad_view`, `cad_undo`, `cad_save_step`; the window listens on this computer only (setting `mcp.port`, 47800).
+- Thread color: the threaded length and lead-in chamfer of a tagged cylinder or hole are drawn in `colors.thread` and `colors.thread_line`.
+- Twisted extrude: row "Twist deg" in the Extrude panel, command `extrude height 20 twist 15`.
+- Helix: rows "Pitch mm" and "Turns" in the Revolve panel, command `helix pitch 2.5 turns 7.3`; screw surfaces in STEP are B-splines within 0.00001 mm.
+- Sketch plane size follows the geometry (10 mm wider on every side); the sketch name stands in its lower left corner; settings `sketch.plane_*`.
+- Key G switches the grid; `sketch.show_grid = 0` starts without it.
+
+### Changed
+- The sketch plane follows the geometry.
+- Limits: twisted bodies and helices are bodies of their own, nothing can be added to or cut from them yet.
+
+## 0.0.18 - 2026-12-20
+
+### Added
+- Section (F3): bodies are shown cut open by the plane of the open sketch; the cut is drawn as yellow lines; only the picture is cut.
+- In every sketch the outline that its plane cuts out of the bodies is drawn as thin yellow lines and the mouse snaps to it.
+- Right click a cylinder or hole: "Section and sketch through the axis" makes a plane through the axis so Revolve turns an outline around it.
+
+## 0.0.17 - 2026-12-20
+
+### Added
+- Rows have names that are used once; commands name rows by it, in quotes when it has spaces: `activate row "Bolt M20x60"`, `move row "Bolt M20x60" to "M20 set"`; the project file is written with names.
+- Command `list` prints the tree as text (names, kinds, volumes, sketches).
+- A sketch made on a face is tied to the sketch that made the face; change the height of the lower sketch and everything sketched on its top moves along.
+- Thread tag: right click a cylinder or hole, "Thread tag (metric, from the library)"; a thin screw line is drawn and a click says "thread M20 x 2.5, outside, length 46 mm"; command `thread circle <n> diameter <mm> pitch <mm> [length <mm>]`.
+
+### Changed
+- Old files with row numbers still read.
+
+### Docs
+- Specification for screw shapes.
+
+## 0.0.16 - 2026-12-20
+
+### Changed
+- The settings of 0.0.14 are carried over into the LuaML files.
+
+## 0.0.15 - 2026-12-20
+
+### Added
+- Revolve (T) and Chamfer (D) are tools of their own, each with a small panel.
+- Settings and library are LuaML files (`settings-interface.lua`, `settings-modeling.lua`, `addons\sheet\sheet-steel.lua`, `addons\sheet\settings-sheet.lua`); the old `cadaster-settings.txt` is read once and kept as `cadaster-settings-old.txt`.
+- Update at start: a file `cadaster-update.exe` beside `cadaster.exe` takes its place at the next start.
+
+### Changed
+- Extrude (E) is the straight pull only and starts at 0; it goes both ways; on a face, pulling out adds material and pulling in cuts; buttons Add and Cut show which.
+- Cones are shaded along the cone.
+
+## 0.0.14 - 2026-12-20
+
+### Added
+- Sheet metal: Sheet (Q) opens the sheet panel for the first sketch of the active part: Thickness, Length, Side, bend radius and K.
+- A closed outline gives a flat sheet (inner outlines are holes); an open chain of lines gives a bent sheet.
+- Flat pattern: right click a bent part, "Flat pattern", gives a flat sheet of the developed size with a helper line on every bend.
+- Sheet library with thickness, inside radius, K, die width, smallest flange; K `auto` is the rule of DIN 6935.
+- Kernel block 4 (outlines with arcs).
+- Settings in two files.
+
+### Changed
+- Limits: one thickness and one radius for all bends, no flanges on a finished sheet, no hems.
+
+## 0.0.13 - 2026-12-20
+
+### Added
+- Icon in `cadaster.exe`.
+- In a sketch the line or circle under the mouse lights up and its length (a circle: diameter and the way around) is written beside the mouse; edges of bodies answer too.
+- An empty project opens in the sketch with the rectangle tool.
+
+### Fixed
+- STEP file of an assembly: the first transformation item of a component is written as it should be.
+
+### Docs
+- Research reports and notes on what matters in them.
+
+## 0.0.12 - 2026-12-20
+
+### Added
+- Select several: Shift+click adds a part; once two are selected a plain click adds too; a click on a selected part takes it out; Esc empties the selection; works in the picture and in the tree.
+- Turn: three balls on quarter circles beside the move arrows turn selected parts around that axis in steps of 5 degrees (exact with Ctrl held), or type the degrees.
+- One STEP file for an assembly or the whole project: every part once, every use with its place; an instance stays an instance.
+
+## 0.0.11 - 2026-12-20
+
+### Added
+- Move (W): three arrows in the middle of the selection; drag the tip (rounded to 1 mm, exact with Ctrl) or click the tip, type the way in mm and press Enter.
+- Copy (right click menu): a part of its own with the same sketches.
+- Instance (right click menu): the same part again at another place; change the part and every instance changes.
+
+## 0.0.10 - 2026-12-20
+
+### Added
+- Project file `project.cadaster`: written after every command and read at the start, plain text, one command per line; "New project" (F2) starts empty and keeps the old file as `project-old.cadaster`.
+- Tree scrolling with the wheel (Shift for sideways); a part clicked in the picture is selected in the tree.
+
+## 0.0.9 - 2026-12-20
+
+### Added
+- Round chamfer on a flat face (right click, "Round chamfer on this face (cone)") with an angle you can type.
+- Row "Angle deg" in Extrude: walls lean inward (a cone from a circle, a pyramid stump from a path).
+- Revolve (T): a closed outline of lines is turned a full turn around the vertical line through the sketch origin.
+- Kernel block 3: cones (revolve, draft angle, round chamfer with hyperbola edges).
+- `open-m20-example.bat` builds the set with chamfers.
+
+### Changed
+- Limits: the chamfer circle must lie inside the face; revolve and chamfer on faces of other directions are refused.
+
+## 0.0.8 - 2026-12-20
+
+### Added
+- Delete (right click, or the Delete key) for a part, assembly or plane.
+- Undo (Z) takes back the last command of the whole project.
+- Under every part its sketches are listed in the tree; double click a sketch row to edit it.
+- In a sketch, drag a line (its whole outline goes with it) or a circle with Select (V); with snap on the way is rounded to the grid.
+- Log file `cadaster-log.txt` of every click, key, menu line and command; the run before is kept as `cadaster-log-old.txt`.
+- Logo: the isometric C as vector, window icon, ico file.
+
+### Changed
+- The program starts empty (no cube).
+- Cone tools prepared behind the feature `cones`.
+
+## 0.0.7 - 2026-12-20
+
+### Added
+- Add and cut on faces; Extrude panel with an arrow.
+- Measure (M).
+- Hover highlight and tooltips on ribbon buttons.
+- M20 bolt example `examples\m20-bolt-set.txt`.
+
+### Docs
+- Specification of kernel boss and pocket.
+
+## 0.0.6 - 2026-12-20
+
+### Added
+- Helper lines: parallel, square or at an angle to a line through a point.
+- Switches for the grid and the snap; a held key suspends the snap.
+
+### Docs
+- Three research reports on common practice in other CAD programs.
+
+## 0.0.5 - 2026-12-20
+
+### Added
+- First version of the kernel, the sketch solver and the program: sketches on planes, extrude, a new part on a selected flat face, a tree of assemblies, parts and planes, a ribbon, STEP export, one settings file.
+
+### Docs
+- License: the CADaster authors.

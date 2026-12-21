@@ -154,3 +154,4 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - Examples loop (every examples/*.txt must run without a refusal):
   `for f in examples/*.txt; do cmds=$(grep -v '^\s*#' "$f" | grep -v '^\s*$' | paste -sd';'); \
    crates/app/target/release/cadaster --run "$cmds" | grep -c -- "-> !"; done` (all 0).
+- CHANGELOG.md and CHANGELOG.ru.md (repository root): every new version gets a section at the top of BOTH files (same bullets; groups Added / Changed / Fixed / Removed / Docs; a change that breaks old commands, macros or projects is marked **BREAKING:**). Write what the user gets, with the exact command or setting name.

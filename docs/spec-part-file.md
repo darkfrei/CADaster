@@ -37,35 +37,38 @@ the visible body. CADaster reads the rest too.
 | role of a solid | the name field of the solid: `cadaster:<role>:<name>` |
 | changes | one text property of the product, name `cadaster.changes`, one command per line |
 | part meta | properties of the product, names `cadaster.<key>` |
-| face and edge names | the name field of each face / edge (empty today) |
-| face and edge meta | properties named `cadaster.face.<face name>.<key>` |
+| face ids | the name field of each face (empty today) |
+| face and edge meta | properties named `cadaster.face.<id>.<key>` |
 
 Open question to test before building (with OpenCascade and FreeCAD as readers): how do
 other programs show the extra solids? If they show a negative body as a lump of metal, the
 extra solids go into their own product marked invisible, or the "Save STEP" for others
 writes the visible body only and "Save part" writes everything. Decide by test, not by guess.
 
-## 3. Names of faces and edges
+## 3. Ids of faces and edges (owner: "why names at all, not ids?")
 
-A name is given by the operation that made the face, not by counting faces:
+Faces and edges carry an ID, not a name. An id is a number of the part, given once and
+never used again (the same rule as the numbers in the tree: `name.n1.n2`).
 
-    <operation id>.<role>[.<index>]
+- A new face gets the next free number of its part: `17`.
+- An operation that cuts a face in two keeps the id and adds a sub-number: `17.1`, `17.2`
+  (again never reused). A face that disappears takes its id with it.
+- An edge needs no id of its own while it lies between two faces: it is `17|23`. Where two
+  faces share several edges a sub-number is added: `17|23.2`.
+- The ids are stored in the file (the name field of each face in STEP holds the id), so a
+  part read back has the same ids. Nothing has to be re-derived from history, and a face of
+  a foreign file simply gets ids on first reading.
+- Ids are also reproducible: the same list of changes run on the same base gives the same
+  ids (numbers are handed out in the order the operation makes its faces, and that order
+  is part of each kernel operation's contract). That keeps undo by replay working.
+- A readable LABEL ("top", "wall of flange 3") is optional meta of a face
+  (`cadaster.face.17.label`), shown to the person and usable in typed commands as a
+  convenience; commands in the log always use the id.
 
-    plate1.top   plate1.bottom   plate1.side.2
-    flange3.wall.outer   flange3.bend.inner   flange3.rim.top   flange3.tab.left
-    extrude2.cap.top   extrude2.side.4      hole5.wall   hole5.sink
-
-- The operation id is the operation word plus its number in the part's changes.
-- `index` follows what the person drew or named (side 2 of the outline), never the order in
-  which the kernel happens to make faces.
-- A later operation that cuts a face in two keeps the name on both pieces and adds its own
-  id: `plate1.top/hole5.a`. A face that disappears takes its name with it.
-- An edge is named by the two faces it lies between: `plate1.top|plate1.side.2`.
-- A face read from a foreign file has no operation: it is named `base.<n>` in the order of
-  the file and gets a better name only when something recognises it (section 6).
-
-With these names a later operation can say "chamfer 2 mm on edge plate1.top|plate1.side.2"
-and still find its edge after the plate has changed size.
+With ids a later operation can say "chamfer 2 mm on edge 17|23" and still find its edge
+after the part has changed size. What ids cannot survive is an edit of an EARLIER change in
+the list that makes different faces: then later changes that point at lost ids are marked
+broken and shown to the person, never silently re-pointed.
 
 ## 4. Reading a file
 
@@ -86,11 +89,11 @@ then gone or kept as stale text). Thaw is not possible. This is how a part moves
 
 | Step | What | Where | Size |
 |---|---|---|---|
-| A | faces and edges of a kernel body carry a tag given by the caller; cuts and unions pass tags on (rule of section 3) | kernel (new block, API append-only) | large |
+| A | faces of a kernel body carry an id; cuts and unions pass ids on and number new faces in a fixed order (rule of section 3) | kernel (new block, API append-only) | large |
 | B | the STEP writer writes names, roles, the changes and the meta | app (stepasm.rs) | small |
 | C | a STEP reader for what our own writer writes: planes, cylinders, cones, lines, circles, the properties | new module | medium |
 | D | the part model base + changes + meta + roles in doc.rs; freeze; the check of section 4 | app | medium |
-| E | chamfer and fillet of a straight edge between flat faces, addressed by edge name | kernel block + command | medium each |
+| E | chamfer and fillet of a straight edge between flat faces, addressed by edge id | kernel block + command | medium each |
 | F | a STEP reader for foreign files: more surface kinds, or keeping an unknown face as an opaque piece that can be shown and exported but not cut | reader + kernel | large |
 | G | recognising in a base: holes, chamfers, fillets, sheet with bends | new add-on | large, open-ended |
 

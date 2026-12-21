@@ -17,7 +17,7 @@ pub(crate) const OPERATIONS: &str = "\
 sheet.plate     a flat sheet from a closed outline:  sheet.plate thickness 4 radius 10 k 0.33
 sheet.profile   a bent sheet from an open chain of lines:  sheet.profile thickness 4 radius 10 k 0.33 length 50 flip
 sheet.tray      a box folded from one sheet:  sheet.tray width 200 depth 120 bend 90 50
-sheet.box       a sheet-metal box from a block:  sheet.box part \"Part.1\" base -z open +z
+sheet.box       a sheet-metal box from a block:  sheet.box part \"Part.1\" base bottom open top
 sheet.flat      the flat blank:  sheet.flat row \"Part.1\" gap 0.2
 sheet.clashes   pairs of parts that are nearer than a distance:  sheet.clashes distance 0.5
 sheet.flange    bend sides of a plate up:  sheet.flange side 0 angle 90 height 30
@@ -41,9 +41,9 @@ const FLAT: Form = Form { cmd: "sheet.flat", example: "sheet.flat row \"Part.1\"
 const CLASHES: Form = Form { cmd: "sheet.clashes", example: "sheet.clashes distance 0.5   (0.5 when left out)", names: &[("distance", 1)], repeat: NO, text: NO };
 const BOX: Form = Form {
     cmd: "sheet.box",
-    example: "sheet.box part \"Part.1\" base -z open +z thickness 4 radius 10 k 0.33 lid split gap 0.2   (the active part, the sheet of the Sheet button, gap 0.2 and the lid of the program when left out; propose only asks what the program would build)",
-    names: &[("part", 1), ("base", 1), ("open", REST), ("thickness", 1), ("radius", 1), ("k", 1), ("lid", 1), ("gap", 1), ("propose", 0)],
-    repeat: NO,
+    example: "sheet.box part \"Part.1\" base bottom open top open side 2 thickness 4 radius 10 k 0.33 lid side 1 gap 0.2   (faces as the block was made: bottom = the cap on the sketch plane, top, side N = the wall over side N of the outline; lid side N|split|none|auto; the active part, the sheet of the Sheet button, gap 0.2 and the lid of the program when left out; propose only asks what the program would build)",
+    names: &[("part", 1), ("base", REST), ("open", REST), ("thickness", 1), ("radius", 1), ("k", 1), ("lid", REST), ("gap", 1), ("propose", 0)],
+    repeat: &["open"],
     text: &["part", "base", "open", "lid"],
 };
 
@@ -169,20 +169,39 @@ fn sheet_box(args: &[String], c: &Ctx) -> Result<Norm, String> {
             None => return Err(refuse(f, "there is no part: give part <name of the block>")),
         },
     };
-    let base = need(f, &p, "base", &mut o)?;
-    let mut pos = format!("box {part} base {base}");
-    if let Some(v) = p.get("open") {
-        o.put("open", v.clone());
-        pos += &format!(" open {}", v.join(" "));
+    // faces as the block was made: bottom, top, side N (one word each in the text of the core)
+    use crate::addons::sheet::boxwrap::{faces_of, Face};
+    let faces = |name: &str| -> Result<Vec<Face>, String> { faces_of(p.get(name).map(|v| v.as_slice()).unwrap_or(&[])).map_err(|e| refuse(f, &format!("{name}: {e}"))) };
+    let base = faces("base")?;
+    let [base] = base.as_slice() else { return Err(refuse(f, if base.is_empty() { "base is missing" } else { "base is one face" })) };
+    o.put("base", base.word().split(' ').map(String::from).collect());
+    let mut pos = format!("box {part} base {}", base.token());
+    let open: Vec<Vec<String>> = p.items.iter().filter(|i| i.0 == "open").map(|i| i.1.clone()).collect();
+    if !open.is_empty() {
+        let mut all = vec![];
+        for v in &open {
+            all.extend(faces_of(v).map_err(|e| refuse(f, &format!("open: {e}")))?);
+        }
+        o.put("open", all.iter().flat_map(|x| x.word().split(' ').map(String::from).collect::<Vec<_>>()).collect());
+        pos += &format!(" open {}", all.iter().map(|x| x.token()).collect::<Vec<_>>().join(" "));
     }
     if let Some(n) = sheet_numbers(f, &p, &mut o)? {
         pos += &format!(" sheet {} {} {}", n[0], n[1], n[2]);
     }
-    for n in ["lid", "gap"] {
-        if let Some(v) = p.one(n) {
-            o.put(n, vec![v.to_string()]);
-            pos += &format!(" {n} {v}");
-        }
+    if let Some(v) = p.get("lid") {
+        let word = match v.as_slice() {
+            [one] if matches!(one.as_str(), "split" | "none" | "auto") => one.clone(),
+            _ => match faces_of(v).map_err(|e| refuse(f, &format!("lid: {e}")))?.as_slice() {
+                [face] => face.token(),
+                _ => return Err(refuse(f, "lid is one face (side N), split, none or auto")),
+            },
+        };
+        o.put("lid", v.clone());
+        pos += &format!(" lid {word}");
+    }
+    if let Some(v) = p.one("gap") {
+        o.put("gap", vec![v.to_string()]);
+        pos += &format!(" gap {v}");
     }
     if p.has("propose") {
         o.put("propose", vec![]);
@@ -245,9 +264,11 @@ mod tests {
         assert_eq!(pos("sheet.flat row \"Part.1\" gap 0.2"), "flat \"Part.1\" gap 0.2");
         assert_eq!(pos("sheet.clashes"), "clashes 0.5");
         assert_eq!(pos("sheet.clashes distance=1"), "clashes 1");
-        assert_eq!(pos("sheet.box part \"Part.1\" base -z open +z thickness 4 radius 10 k 0.33 lid split"), "box \"Part.1\" base -z open +z sheet 4 10 0.33 lid split");
-        assert_eq!(pos("sheet.box k 0.33 base -z radius 10 thickness 4 part \"P\" propose"), "box \"P\" base -z sheet 4 10 0.33 ?");
-        assert_eq!(pos("sheet.box base -z open +z +y"), "box \"Part.1\" base -z open +z +y");
+        assert_eq!(pos("sheet.box part \"Part.1\" base bottom open top thickness 4 radius 10 k 0.33 lid split"), "box \"Part.1\" base bottom open top sheet 4 10 0.33 lid split");
+        assert_eq!(pos("sheet.box k 0.33 base side 1 radius 10 thickness 4 part \"P\" propose"), "box \"P\" base side:1 sheet 4 10 0.33 ?");
+        assert_eq!(pos("sheet.box base bottom open top side 2 open side 3 lid side 0"), "box \"Part.1\" base bottom open top side:2 side:3 lid side:0");
+        assert!(err("sheet.box base -z open +z").contains("bottom (the cap on the sketch plane)"));
+        assert!(err("sheet.box base bottom open +y").contains("world axes"));
         assert_eq!(pos("sheet.flange sides 0,3 angle 70 height 250"), "sheet.flange sides 0,3 angle 70 height 250");
     }
 
@@ -273,7 +294,7 @@ mod tests {
         let m = err("sheet.plate thickness 4 radius 10");
         assert!(m.contains("not all given") && m.contains("Names of sheet.plate: thickness, radius, k"), "{m}");
         assert!(err("sheet.plate").contains("thickness, radius and k are missing"));
-        assert!(err("sheet.box base -z thickness 4").contains("not all given"));
+        assert!(err("sheet.box base bottom thickness 4").contains("not all given"));
         assert!(err("sheet.profile thickness 4 thickness 5 radius 1 k 0.3").contains("given twice"));
     }
 }

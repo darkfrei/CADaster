@@ -2,9 +2,10 @@
 // faces that stay open (a second click closes one again). A panel at the usual place lists
 // base, open faces, who carries the lid, and the bends and seams the program proposes; the
 // edges of the block are drawn in the colour of what they become. Nothing here changes the
-// model: OK (Enter) sends ONE text command (box ..., boxwrap.rs), Esc cancels.
+// model: OK (Enter) sends ONE text command (sheet.box ..., boxwrap.rs), Esc cancels. Faces
+// are named the way the block was made (bottom, top, side N), in any pose of the block.
 
-use crate::addons::sheet::boxwrap::{self, Lid, FACES};
+use crate::addons::sheet::boxwrap::{self, Face, Lid};
 use crate::app::{App, Mode, Tool};
 use crate::view::CHAR_W;
 
@@ -13,20 +14,26 @@ use crate::view::CHAR_W;
 pub struct Boxing {
     /// the row of the block and its base face
     pub node: Option<usize>,
-    pub base: Option<usize>,
-    pub open: [bool; 6],
+    pub base: Option<Face>,
+    pub open: Vec<Face>,
     pub lid: Lid,
     /// the first line of the text of the proposal that is shown (the wheel scrolls it)
     pub scroll: usize,
 }
 
 impl App {
-    /// the face of a block under the screen point: the row and the face (+x -x +y -y +z -z)
-    fn box_face_at(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
+    /// the face of a block under the screen point: the row and the face (bottom, top, side N),
+    /// found in the coordinates of the part whatever its pose
+    fn box_face_at(&self, sx: f64, sy: f64) -> Option<(usize, Face)> {
         let (node, tri) = self.box_pick(sx, sy)?;
-        let n = self.part_of(node)?.normals.get(tri)?[0];
-        let k = (0..3).find(|&k| n[k].abs() > 0.999)?;
-        Some((node, 2 * k + usize::from(n[k] < 0.0)))
+        let part = self.part_of(node)?;
+        let n = part.normals.get(tri)?[0].map(f64::from);
+        let t = part.triangles.get(tri)?;
+        let mid = [0, 1, 2].map(|k| t.iter().map(|&i| part.points[i as usize][k]).sum::<f64>() / 3.0);
+        let b = boxwrap::block_of(&self.project, node).ok()?;
+        let back = crate::project::back(&b.turn);
+        let q = crate::project::apply(&back, [mid[0] - b.shift[0], mid[1] - b.shift[1], mid[2] - b.shift[2]]);
+        Some((node, b.face_at(q, crate::project::apply(&back, n))?))
     }
 
     fn box_pick(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
@@ -46,7 +53,7 @@ impl App {
         }
         self.mode = Mode::Model;
         self.tool = Tool::Select;
-        self.boxing = Some(Boxing { node: None, base: None, open: [false; 6], lid: Lid::Auto, scroll: 0 });
+        self.boxing = Some(Boxing { node: None, base: None, open: vec![], lid: Lid::Auto, scroll: 0 });
         self.note = String::from("from block: click the base face of a block (the plate of the sheet); Esc ends");
     }
 
@@ -55,8 +62,8 @@ impl App {
         let b = self.boxing.as_ref()?;
         let (node, base) = (b.node?, b.base?);
         let s = self.sheet_of_pub();
-        Some(boxwrap::block_of(&self.project, node).and_then(|(lo, hi)| {
-            let inp = boxwrap::Input { lo, hi, base, open: b.open, t: s.t, r: s.r, k: s.k, gap: 0.2, lid: b.lid };
+        Some(boxwrap::block_of(&self.project, node).and_then(|block| {
+            let inp = boxwrap::Input { block, base, open: b.open.clone(), t: s.t, r: s.r, k: s.k, gap: 0.2, lid: b.lid };
             boxwrap::propose(&inp).map(|p| (inp, p))
         }))
     }
@@ -65,14 +72,13 @@ impl App {
     pub(crate) fn box_command(&self) -> Option<String> {
         let b = self.boxing.as_ref()?;
         let (node, base) = (b.node?, b.base?);
-        let mut cmd = format!("sheet.box part {} base {}", self.project.name_of(node), FACES[base]);
-        let open: Vec<&str> = (0..6).filter(|&f| b.open[f]).map(|f| FACES[f]).collect();
-        if !open.is_empty() {
-            cmd += &format!(" open {}", open.join(" "));
+        let mut cmd = format!("sheet.box part {} base {}", self.project.name_of(node), base.word());
+        for f in &b.open {
+            cmd += &format!(" open {}", f.word());
         }
         match b.lid {
             Lid::Auto => {}
-            Lid::On(f) => cmd += &format!(" lid {}", FACES[f]),
+            Lid::On(f) => cmd += &format!(" lid {}", f.word()),
             Lid::Split => cmd += " lid split",
             Lid::None => cmd += " lid none",
         }
@@ -91,14 +97,18 @@ impl App {
 
     // the lid choices in turn: the program's, each wall, split, none
     fn box_next_lid(&mut self) {
-        let walls: Vec<usize> = match self.box_proposal() {
-            Some(Ok((_, p))) => p.sides.iter().copied().filter(|f| p.walls.iter().any(|w| w.face == *f)).collect(),
+        let walls: Vec<Face> = match self.box_proposal() {
+            Some(Ok((_, p))) if p.rect => p.sides.iter().copied().filter(|f| p.walls.iter().any(|w| w.face == *f)).collect(),
             _ => vec![],
         };
         let Some(b) = &mut self.boxing else { return };
+        // a lid on a wall or split: rectangular outlines only
         let mut order = vec![Lid::Auto];
+        if !walls.is_empty() {
+            order.push(Lid::Split);
+        }
         order.extend(walls.into_iter().map(Lid::On));
-        order.extend([Lid::Split, Lid::None]);
+        order.push(Lid::None);
         let at = order.iter().position(|l| *l == b.lid).unwrap_or(0);
         b.lid = order[(at + 1) % order.len()];
     }
@@ -134,12 +144,17 @@ impl App {
                 self.note = format!("! {e}");
                 return true;
             }
-            *b = Boxing { node: Some(node), base: Some(face), open: [false; 6], lid: Lid::Auto, scroll: 0 };
+            *b = Boxing { node: Some(node), base: Some(face), open: vec![], lid: Lid::Auto, scroll: 0 };
         } else if b.base == Some(face) {
             self.note = String::from("that is the base; click the faces that stay open, Enter makes the box");
             return true;
         } else {
-            b.open[face] = !b.open[face];
+            match b.open.iter().position(|f| *f == face) {
+                Some(i) => {
+                    b.open.remove(i);
+                }
+                None => b.open.push(face),
+            }
             if b.lid == Lid::On(face) {
                 b.lid = Lid::Auto;
             }
@@ -270,29 +285,17 @@ impl App {
         let (w, h) = self.size;
         let col = |name: &str| self.set.color(&format!("colors.{name}"));
         let prop = self.box_proposal();
-        if let (Some(node), Some(Ok((_, p)))) = (b.node, &prop) {
-            if let Ok((lo, hi)) = boxwrap::block_of(&self.project, node) {
-                let _ = node;
-                // a corner of the block: for each axis the low or high end
-                let corner = |hi_of: [bool; 3]| [0, 1, 2].map(|k| if hi_of[k] { hi[k] } else { lo[k] });
-                for (f, g, what) in &p.edges {
-                    // the edge lies on both faces: their axes are fixed, the third runs
-                    let (af, ag) = (f / 2, g / 2);
-                    let free = 3 - af - ag;
-                    let mut s = [false; 3];
-                    s[af] = f % 2 == 0;
-                    s[ag] = g % 2 == 0;
-                    let mut e = s;
-                    e[free] = true;
-                    let color = match *what {
-                        "bend" => col("measure"),
-                        "seam" => col("hover_edge"),
-                        _ => col("text_hidden"),
-                    };
-                    let (a, z) = (self.view.at(&corner(s), w, h), self.view.at(&corner(e), w, h));
-                    c.line(a, z, color, None, true);
-                    c.line([a[0] + 1.0, a[1] + 1.0, a[2]], [z[0] + 1.0, z[1] + 1.0, z[2]], color, None, true);
-                }
+        if let (Some(Ok((inp, p))), true) = (&prop, b.node.is_some()) {
+            // the edges in the world, wherever the block stands
+            for e in &p.edges {
+                let color = match e.what {
+                    "bend" => col("measure"),
+                    "seam" => col("hover_edge"),
+                    _ => col("text_hidden"),
+                };
+                let (a, z) = (self.view.at(&inp.block.world(e.ends[0]), w, h), self.view.at(&inp.block.world(e.ends[1]), w, h));
+                c.line(a, z, color, None, true);
+                c.line([a[0] + 1.0, a[1] + 1.0, a[2]], [z[0] + 1.0, z[1] + 1.0, z[2]], color, None, true);
             }
         }
         if b.base.is_none() {
@@ -305,9 +308,9 @@ impl App {
         c.rect(x - 1.0, y - 1.0, pw, ph, hil);
         c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
         let name = b.node.and_then(|n| self.project.nodes.get(n)).map_or(String::new(), |n| n.name.clone());
-        let mut lines = vec![(format!("From block: {name}"), words), (format!("base {}", b.base.map_or("?", |f| FACES[f])), words)];
-        let open: Vec<&str> = (0..6).filter(|&f| b.open[f]).map(|f| FACES[f]).collect();
-        lines.push((format!("open: {}", if open.is_empty() { String::from("none") } else { open.join(" ") }), words));
+        let mut lines = vec![(format!("From block: {name}"), words), (format!("base {}", b.base.map_or(String::from("?"), |f| f.word())), words)];
+        let open: Vec<String> = b.open.iter().map(|f| f.word()).collect();
+        lines.push((format!("open: {}", if open.is_empty() { String::from("none") } else { open.join(", ") }), words));
         let tail = self.box_tail();
         for (i, (l, color)) in lines.iter().enumerate() {
             c.letters(x as isize + 10, y as isize + 6 + 20 * i as isize, l, *color);
@@ -332,7 +335,7 @@ impl App {
             let label = match what {
                 "lid" => match b.lid {
                     Lid::Auto => String::from("Lid: program (L)"),
-                    Lid::On(f) => format!("Lid: on {} (L)", FACES[f]),
+                    Lid::On(f) => format!("Lid: on {} (L)", f.word()),
                     Lid::Split => String::from("Lid: split (L)"),
                     Lid::None => String::from("Lid: none (L)"),
                 },
@@ -347,45 +350,55 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use crate::addons::sheet::boxwrap::Face;
     use crate::app::App;
     use crate::settings::Settings;
 
     #[test]
     fn boxwrap_window_flow_gives_one_command() {
         let mut a = App::new(Settings::defaults());
-        a.script("size 1000 700; rect from 0 0 to 2000 400; extrude height 250").unwrap();
+        // a block turned in space: the faces are found by how it was made
+        a.script("size 1000 700; rect from 0 0 to 2000 400; extrude height 250; turn row Part.1 axis x angle 30; turn row Part.1 axis z angle 20").unwrap();
+        // seen from slantwise above, so that three faces show
+        a.view.turn = crate::project::mul(&crate::project::around(0, -60.0), &crate::project::around(2, -30.0));
+        a.key('x');
         let rows = a.project.recipe().len();
         // the button of the ribbon starts the flow; a click on the block takes its base face
         a.key('\u{e011}');
         assert!(a.boxing.is_some());
         let (w, h) = a.size;
-        let mut hit = None;
-        'find: for i in 1..20 {
-            for j in 1..20 {
-                let (sx, sy) = (w as f64 * i as f64 / 20.0, h as f64 * j as f64 / 20.0);
+        let mut hits = vec![];
+        for i in 1..40 {
+            for j in 1..40 {
+                let (sx, sy) = (w as f64 * i as f64 / 40.0, h as f64 * j as f64 / 40.0);
                 if let Some(f) = a.box_face_at(sx, sy) {
-                    hit = Some((sx, sy, f));
-                    break 'find;
+                    if !hits.iter().any(|x: &(f64, f64, (usize, Face))| x.2 == f) {
+                        hits.push((sx, sy, f));
+                    }
                 }
             }
         }
-        let (sx, sy, (node, face)) = hit.expect("a face of the block on the screen");
+        // three faces of a turned block are in sight
+        assert!(hits.len() >= 3, "{hits:?}");
+        let (sx, sy, (node, face)) = hits[0];
         assert!(a.box_press(sx, sy));
         assert_eq!(a.boxing.as_ref().map(|b| (b.node, b.base)), Some((Some(node), Some(face))));
-        // a second click on the same face is the base still; the panel and the edges paint
-        assert!(a.box_press(sx, sy));
+        // another face toggles open and closed again
+        let (tx, ty, (_, other)) = hits[1];
+        assert!(a.box_press(tx, ty));
+        assert_eq!(a.boxing.as_ref().unwrap().open, vec![other]);
+        assert!(a.box_press(tx, ty));
+        assert!(a.boxing.as_ref().unwrap().open.is_empty());
         let _ = a.frame();
         if let Some(b) = &mut a.boxing {
-            (b.node, b.base) = (Some(1), Some(5));
-            b.open = [false; 6];
-            b.open[4] = true;
+            (b.node, b.base, b.open) = (Some(1), Some(Face::Bottom), vec![Face::Top]);
         }
         let _ = a.frame();
-        assert_eq!(a.box_command().unwrap(), "sheet.box part \"Part.1\" base -z open +z");
+        assert_eq!(a.box_command().unwrap(), "sheet.box part \"Part.1\" base bottom open top");
         a.key('\n');
         assert!(a.boxing.is_none(), "{}", a.note);
         assert_eq!(a.project.recipe().len(), rows + 1);
-        assert!(a.project.recipe().last().unwrap().starts_with("sheet.box part \"Part.1\" base -z open +z thickness "));
+        assert!(a.project.recipe().last().unwrap().starts_with("sheet.box part \"Part.1\" base bottom open top thickness "));
         // Esc leaves the log alone
         a.box_start();
         a.key('\x1b');

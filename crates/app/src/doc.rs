@@ -1014,6 +1014,14 @@ impl Doc {
     }
 
     /// the name of the plane the open sketch lies on
+    /// how the first sketch made the body, for add-ons that read the shape of a part (the
+    /// sheet box): its outlines, height (None: not made), how, draft angle, twist, frame in
+    /// the coordinates of the part, and whether a later sketch adds or cuts anything
+    pub(crate) fn made_by(&self) -> (Vec<Outline>, Option<f64>, How, f64, [f64; 2], Frame, bool) {
+        let s = &self.steps[0];
+        (s.outlines(), s.height, s.how, s.angle, s.screw, self.frame_of(0), self.steps[1..].iter().any(|s| s.height.is_some()))
+    }
+
     pub fn plane_name(&self) -> String {
         self.step().plane.clone()
     }

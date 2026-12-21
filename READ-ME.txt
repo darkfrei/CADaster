@@ -1,4 +1,4 @@
-CADaster 0.0.36   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.37   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,21 @@ Table lists (next version):
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.37 (a box from a block in any pose and of any straight outline):
+  sheet.box  The block may stand anywhere and be turned any way, and its outline may have
+             any number of straight sides (an L, a hexagon). Its faces are named the way
+             the block was made, not by the axes of the world:
+               sheet.box base bottom open top
+               sheet.box base bottom open top open side 2
+             bottom = the face on the sketch plane, top = the other one, side N = the wall
+             over line N of the outline (the numbering of sheet.flange). The sheet stands
+             exactly where the block stands. The words +x -y ... are gone.
+             Limits: a lid and a side face as the base only for rectangles; an L-shaped
+             box is one valid body but cannot be cut from ONE sheet (laid flat its walls
+             would lie on each other): the answer says so. At an inside corner the bends
+             stand 0.194 mm apart instead of 0.2 and the floor has a relief hole of about
+             14 x 14 mm there.
 
 New in 0.0.36 (every command in name-value pairs):
   Commands   The rest of the commands follow the rule "operation, then name value pairs":
@@ -53,7 +68,7 @@ New in 0.0.35 (commands as name-value pairs, add-on names, tables in the lists):
              sheet.clashes. "sheet" alone does nothing and lists these operations.
                sheet.plate thickness 4 radius 10 k 0.33
                sheet.flange sides 0,3 angle 70 height 250 rim 50 level shortest
-               sheet.box base -z open +z
+               sheet.box base bottom open top   (faces: bottom, top, side N, as the block was made)
   Level      The common rim asks: longest, shortest or off (click the Level row).
   Tables     A list may be a table: column names on top, a click on a row puts all its
              values into their fields, a click on a column name sorts. Used for the flange

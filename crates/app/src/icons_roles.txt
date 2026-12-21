@@ -43,274 +43,1158 @@ clear r
 save b+ l^ l^
 
 tree.assembly b* b*^ b* a* a*^ a*
+tree.assembly.b b b+ b+
+tree.assembly.c b+ b b b b b b
+tree.assembly.d b+ b* b+ b b b b
+tree.assembly.e b+ b+
 tree.part b* b*^ b*
+tree.part.c b* b b b b*
+tree.part.d b*^ b b b
 tree.part_sheet m^ m m m+ m
 tree.part_standard m+ m+ l l
+tree.part_standard.b m l
+tree.part_standard.c m+ m m m
+tree.part_standard.d m l
+tree.part_standard.e m l
 tree.sketch_free s+ a+
+tree.sketch_free.b s s s+
+tree.sketch_free.c a a a a s a+ a+ a+
+tree.sketch_free.d s+ s
+tree.sketch_free.e s a+ a+ s s
 tree.sketch_in_part b* b*^ b* s+
+tree.sketch_in_part.a b+ b b* b+
+tree.sketch_in_part.d b* b
+tree.sketch_in_part.e b b+
 tree.plane p+
 tree.instance b* b*^ b* a+
+tree.instance.a b* b* b* b b b b b b b b b a b b b b b
+tree.instance.c b+ b b b
+tree.instance.d b* b*^ b* b a
+tree.instance.e b* b*^ b* a b
 tree.copy b* b*^ b* a* a*^ a*
-tree.hidden d
+tree.copy.b b+ b
+tree.copy.c b* b* b b b b+ b b
+tree.copy.d b+ b b a*
+tree.hidden d#
+tree.hidden.a d d d d
+tree.hidden.b d+ d
+tree.hidden.c d d d d d d d
 tree.active a+
+tree.active.b a a+
+tree.active.c a+ a a a a
 tree.selected a
+tree.selected.d a+ a+
 tree.fixed a+ l l
+tree.fixed.b a+ a
+tree.fixed.c a a a a+ a a
+tree.fixed.d a a a a+ a
 tree.joined b+ b+ a
+tree.joined.d b b b b a
 tree.negative r* r* r* r* r
+tree.negative.c r+ r r r+ r r
 tree.hidden_body d* d*^ d* d
+tree.hidden_body.c d* d d d d d d
 tree.tool_part b* b*^ b* a* a*^ a*
-tree.flat_blank m+ a
+tree.tool_part.a b* b* b b b b b b b
+tree.tool_part.c b* b* b b b
+tree.flat_blank m^ a
+tree.flat_blank.a m a a a a a a
+tree.flat_blank.b m+ a a a a
+tree.flat_blank.c m m m m m m
+tree.flat_blank.d m+
 tree.new_target b* b*^ b* k* k*^ k* a
+tree.new_target.b b+ b b
+tree.new_target.c b b+
 tree.sketch_target p+ a
+tree.sketch_target.a p+ p+
 tree.expand l+
 tree.collapse l+
-tree.mirrored b+ a+ p
+tree.mirrored b+ p# p# p# p# p# p# a+
+tree.mirrored.a b+ b b p p p p b+ b b
+tree.mirrored.b b+ a+ p p p p
+tree.mirrored.c b b b b b+ b b
 tree.error_row b* b*^ b* r
-tree.root l l l l b+
+tree.error_row.a b* b*^ b* b+
+tree.root a+ l# l# l# b+ l# b+ l# b+
+tree.root.a l l l l b+ b+ b+
+tree.root.b l l+ b l l+ b l
+tree.root.c l l
 
 file.new l^ l a
 file.open a+ a^
 file.save b+ l^ l^
 file.save_as b+ l^ l^ a+
+file.save_as.c b+ l l b b b
 file.save_part b+ l^ l^ a* a*^ a*
+file.save_part.b b b+ b b
+file.save_part.c b b b+ b b
 file.insert_part b* b*^ b* a
+file.insert_part.b b b+ b b
 file.save_step l^ l b+
+file.save_step.b l^ l l
+file.save_step.c l+ l l l+ l
 file.save_stl l^ l b*
+file.save_stl.c l+ l l
 file.export l a
+file.export.c l+ l l
 file.import l k
+file.import.b l k l l
 file.examples b^ b
+file.examples.a b b+ b b
 look.settings l l l b+ a+ s+
+look.settings.b l l+
 look.theme l+ l b s a
-edit.undo a
-edit.redo a
+look.theme.b l+ l l l l l l l
+look.theme.c l+ l l
+edit.undo a#
+edit.undo.a a a
+edit.undo.b a a
+edit.undo.c a a
+edit.redo a#
+edit.redo.a a a
+edit.redo.b a a
+edit.redo.c a a
 
 sketch.new s s a+
+sketch.new.a s+ s s s
 sketch.select l+
+sketch.select.c l l l l+
 sketch.line s a+
+sketch.line.b s a a
+sketch.line.c s a+ a+ s
 sketch.chain s a+
+sketch.chain.b s s a+ s
+sketch.chain.c s a+ a+ a+ s s
 sketch.rect s+ a+
+sketch.rect.c s+ s s
 sketch.circle s+ a+
+sketch.circle.a s+ a a
 sketch.arc s a+
+sketch.arc.c s s a s s s s s s s a
 sketch.polygon s+ l a+
+sketch.polygon.b s+ a+
+sketch.polygon.c s+ s s s
 sketch.ngon_sides s+
-sketch.point s
+sketch.ngon_sides.c s s+
+sketch.point s# s# s# s# a^
+sketch.point.a s s
+sketch.point.b s+ s s s s
+sketch.point.c s s+
 sketch.mark l l a+ l
-sketch.aux p
-helper.parallel s p
+sketch.mark.b l+ l
+sketch.mark.c l l+
+sketch.aux d#
+sketch.aux.a p p p p
+sketch.aux.b p p p p
+sketch.aux.c p p p p p p p p
+helper.parallel s# d# d# d# d# a#
+helper.parallel.a s s p
+helper.parallel.b s p p p p
+helper.parallel.c s s s s
 helper.square s p p p a+ a
+helper.square.c s p p p
 helper.angle s p p p p a+ a
 sketch.length s a+ a+ a
+sketch.length.b s a s s a
 sketch.diameter s+ a
+sketch.diameter.b s+ s
 sketch.radius s+ a
-sketch.trim s s r
-sketch.extend s s a
+sketch.radius.c s+ s+ s
+sketch.trim s# s# r#
+sketch.trim.a s s r r
+sketch.trim.b s+ s+ s s
+sketch.trim.c s s s s s s
+sketch.extend s# s# a# a^
+sketch.extend.a s s a a
+sketch.extend.b s s a a a
+sketch.extend.c s s s s s s
 sketch.offset s a+
+sketch.offset.c s a+
 sketch.mirror p p p p s+ a+
-sketch.fillet s
-sketch.chamfer_corner s
+sketch.mirror.b p p p p p p p+ p+
+sketch.fillet d d d s# s# s# a^
+sketch.fillet.a s
+sketch.fillet.b s s
+sketch.fillet.c s+
+sketch.chamfer_corner d d d s# s# s# a^
+sketch.chamfer_corner.a s
+sketch.chamfer_corner.b s s s s s s s
+sketch.chamfer_corner.c s+
 sketch.dimension s a
-sketch.move s d d a
+sketch.dimension.a s a a s s
+sketch.dimension.c s s s a s s
+sketch.move s# s+ a#
+sketch.move.a s d d a a
+sketch.move.b s s s s s s a
+sketch.move.c s+ s s
 sketch.clear r+ r s
 sketch.edit b* b*^ b* a+
 sketch.on_face b* b*^ b* s+
+sketch.on_face.a b* b*^ b* s+
 sketch.add_on b* b*^ b* k
+sketch.add_on.b b* b* b b b
+sketch.add_on.c b* b* b b
 sketch.cut_on b* b*^ b* r
+sketch.cut_on.b b* b* b b b
+sketch.cut_on.c b* b* b b+
 sketch.make s+ s+ p a
+sketch.make.b s+ s+ a a s+ s a s+ s
 
-constraint.horizontal s a
-constraint.vertical s a
-constraint.coincident s s a+
-constraint.tangent s a
-constraint.equal s s a
-constraint.concentric s s a+
-constraint.midpoint s a+
+constraint.horizontal s# a+
+constraint.horizontal.a s a
+constraint.horizontal.b s s s a
+constraint.horizontal.c s s
+constraint.vertical s# a+
+constraint.vertical.a s a
+constraint.vertical.b s s s s
+constraint.vertical.c s a
+constraint.coincident s# s# a+
+constraint.coincident.a s s a+
+constraint.coincident.b s s
+constraint.coincident.c s s+
+constraint.tangent s# s+ s# s# a#
+constraint.tangent.a s a
+constraint.tangent.b s s
+constraint.tangent.c s+ s+
+constraint.equal s# s# a#
+constraint.equal.a s s a a
+constraint.equal.b s+ s+ a a
+constraint.equal.c s s s s
+constraint.concentric s# s^ s# s+ a#
+constraint.concentric.a s s a+
+constraint.concentric.b s a+
+constraint.concentric.c s s s s s
+constraint.midpoint s# s# a^ a^ a+
+constraint.midpoint.a s a+ a+
+constraint.midpoint.b s a+ s
+constraint.midpoint.c s s s
 constraint.lock a+ l
+constraint.lock.b a+ a+ a
+constraint.lock.c a+ a a a
 
 aids.grid p
+aids.grid.c p+ p p
 aids.snap r+
+aids.snap.b r+ r r
+aids.snap.c r+ r r r
 plane.xy d* d*^ d* p+
+plane.xy.c d+
 plane.yz d* d*^ d* p+
+plane.yz.c d+
 plane.xz d* d*^ d* p+
+plane.xz.c d+
 sketch.look_at l^ a+ s+ a
+sketch.look_at.c l+ l
 view.at_sketch l^ a+ s+ a
+view.at_sketch.c l+ l l
 
 model.extrude b* b*^ b* a
+model.extrude.c b b b b a a
+model.extrude.d b+ b b* b b
+model.extrude.e b+ b+ b+ b b
 model.extrude_cut b* b*^ b* r
+model.extrude_cut.b b+ b b b+ b b
+model.extrude_cut.c b+ b b
+model.extrude_cut.d b+ b b+ b b
+model.extrude_cut.e b b b r b b
 model.extrude_angle b* b*^ b*
+model.extrude_angle.c b b+ b b
 model.extrude_twist s+ a
+model.extrude_twist.c s+ s s s s
 model.extrude_both b* b*^ b* a
-model.revolve p s+ a
-model.helix b
-model.edge_chamfer b* b*^ b* a
-model.edge_fillet b* b*^ b* a
+model.extrude_both.a b+ b* b b b b b
+model.extrude_both.c b+ b b b+ b b b b b b
+model.revolve p# p# p# p# p# p# b+ b+ b+ b+ b^ a# s# s+
+model.revolve.a p s+ a a
+model.revolve.b p p p p p p
+model.revolve.c p+ p a p p p
+model.revolve.d p s+ p p
+model.revolve.e p p+ p
+model.revolve.f p# p# p# s# s# s+ a#
+model.helix d# d# d# d# b#
+model.helix.a b
+model.helix.b b b
+model.helix.c b b b b b b
+model.edge_chamfer b+ b^ a+ b+
+model.edge_chamfer.a b* b*^ b* a
+model.edge_chamfer.b b+
+model.edge_chamfer.c b* b* a b b
+model.edge_fillet b+ b^ a+ b+
+model.edge_fillet.a b* b*^ b* a a
+model.edge_fillet.b b+
+model.edge_fillet.c b* b b a
 model.chamfer b* b* b* b*^ a+
-model.hole b b b b a
-model.countersink a a b
-model.counterbore a a b
-model.thread b b b a
-model.shell b a
-combine.cut b b r
-combine.fuse b b b b b b k
-combine.common b a
+model.chamfer.c b+ b b b+ b
+model.hole b+ b+ a# a# d#
+model.hole.a b b b b a a
+model.hole.b b+ b b b+ b b
+model.hole.c b b b b
+model.hole.d b+ b b
+model.countersink b+ b+ a# a# d#
+model.countersink.a a a b b
+model.countersink.b a a a a a a
+model.countersink.c a+ a a a a a a
+model.counterbore b+ b+ a# a# d#
+model.counterbore.a a a b b
+model.counterbore.b a+ a a a a
+model.counterbore.c a+ a a a a a a
+model.thread b+ a#
+model.thread.a b b b a a a
+model.thread.b b b b b b b b b b b
+model.thread.c b b
+model.shell b+ b^ b+ b+ b^
+model.shell.a b b b+ b b
+model.shell.b b a
+model.shell.c b b b b+ b b
+model.shell.d b+ b^ b+ a+ b^
+combine.cut b+ b^ r+ r^ b+ r#
+combine.cut.a b b r r r r
+combine.cut.b b b b
+combine.cut.c b b b b
+combine.cut.d b b r b+ r
+combine.cut.e b b b b+ b b
+combine.fuse b+ b^ b^ b+ b+ b^ b+ k#
+combine.fuse.a b b b b b b k k
+combine.fuse.b b+
+combine.fuse.c b b b b b
+combine.fuse.d b b b b b+
+combine.fuse.e b+ b
+combine.common d+ d^ d+ d+ d^ d+ b+ b^ b+
+combine.common.a b b b b b b b+
+combine.common.b b a b b b
+combine.common.c b a
+combine.common.d b+ b b b+
+combine.common.e b b b b b b b b
 combine.combine b* b*^ b* a a b
 combine.mirror b* b*^ b* p p p p a
+combine.mirror.b p p p p b+ b+
+combine.mirror.c b+ b+
 combine.mirror_copy b* b*^ b* p p p p a
+combine.mirror_copy.a b* b b* b b p p b+ b p b b
+combine.mirror_copy.c b+ b+ b b
 model.copy b* b*^ b* a* a*^ a*
+model.copy.b b b b+ b b*
+model.copy.c b* b* b b b b+ b b
 model.instance b* b*^ b* a
-model.pattern_row b
-model.pattern_circle b+
+model.instance.b b* b* b* a a
+model.instance.c b+ b b b
+model.pattern_row b+ b^ b+ a+ a^ a+ a+ a^ a+ a#
+model.pattern_row.a b b b b b b b b b b
+model.pattern_row.b b b b b b b
+model.pattern_row.c b+ b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
+model.pattern_row.d b+ b^ b+ a+ a^ a+ a+ a^ a+ a+ a^ a+ a+ a^ a+ a+ a^ a+
+model.pattern_circle b+ b^ a#
+model.pattern_circle.a b+ b+ b+ b+ b+ b+
+model.pattern_circle.b b+ b b b+ b b b+ b b b
+model.pattern_circle.c b+ b+ b+ b+ b b
 model.move a
+model.move.b a+ a a a a a a a a
+model.move.c a a a a a a a a a a a a a a a a a a a+ a a
 model.turn b* b*^ b* a
-model.place a
+model.turn.b b b b+
+model.turn.c b+ b
+model.place d+ d^ d+ b+ b^ b+ a#
+model.place.a a a a a a a a a a a a a a a a a a a a a a a a
+model.place.b a+ a a a a a a a a
+model.place.c a a a a a a
 model.fix a+ l l
+model.fix.b a a a a+ a a
+model.fix.c a+ a
 model.join b+ b+ a
-new.plane p+ a
+model.join.c b b b b a
+new.plane p+ p a#
+new.plane.a p+ a a a
+new.plane.b p+ a a
+new.plane.c p+ p
+new.plane.d p+ p a#
 view.section b* b*^ b* r
+view.section.c b*^ b b b b b
 inspect.measure b* b*^ b* a
 model.material m+ m
+model.material.c m+ m m m m
+model.material.d m m m m m+ m m m m m m m m m m
 model.color a+
-detail.holes b b b b a
-detail.sinks a a b
-detail.chamfers a a b
+detail.holes b+ b+ a# a# d# d# d# d# d# d# l^ l#
+detail.holes.a b b b b a a
+detail.holes.b b+ b b b+ b b
+detail.holes.c b+ a a
+detail.sinks b+ b+ a# a# d# d# d# d# d# d# l^ l#
+detail.sinks.a a a b b
+detail.sinks.b a+ a a a a a
+detail.sinks.c a a a a a
+detail.chamfers b+ b+ a# a# d# d# d# d# d# d# l^ l#
+detail.chamfers.a a a b b
+detail.chamfers.b a+ a a a a+
+detail.chamfers.c a+ a a
 
-sheet.sheet m^ m
-sheet.plate m^ m a+
-sheet.profile s m a+
-sheet.tray m
-sheet.box m* m*^ m*
-sheet.flange_l m m a
-sheet.flange_z m
-sheet.flange_in m
-sheet.rim m^ a
-sheet.inset m^ a
-sheet.slit m^ m r
-sheet.wall_ends m^ m+ a
-sheet.level m m m a
-sheet.gap m+ m+ a
-sheet.flat m m a a m
-sheet.fold_back m m a a m
-sheet.clashes m r m
-sheet.trim m m r
-sheet.bend_line m^ a
-sheet.relief m^ a
-sheet.remove_flange m m r
-sheet.angle m m a
-sheet.height m m a
-sheet.length m a
-sheet.thickness m m a
-sheet.radius m m a
-sheet.k_factor m
-sheet.lid_side m^ a
-sheet.lid_split m^ a
-sheet.lid_none m^
-sheet.open_face m a m
-sheet.base_face m* m*^ m* a
-sheet.propose l^ a
-sheet.select_sides m^ a a+
-sheet.material m^ m m a
+sheet.sheet m+ m^ m+ m
+sheet.sheet.a m^ m m
+sheet.sheet.b m m m m
+sheet.sheet.c m+ m
+sheet.sheet.d m m
+sheet.sheet.e m^ m m m
+sheet.sheet.f m+ m^
+sheet.plate m+ m^ m^ m+ s#
+sheet.plate.a m^ m a+ a+ a+ a+ a+
+sheet.plate.b m+ m
+sheet.plate.c m m+ m
+sheet.plate.d m m a m
+sheet.plate.e m^ m a+ m a m
+sheet.plate.f s# s+ a# m+
+sheet.profile m+ m+ m+ m^ m^ m^ m^ m+
+sheet.profile.a s m a+ a+ a+ a+
+sheet.profile.b s s s a+ a+
+sheet.profile.c s s a+ a+ s s
+sheet.profile.d s s
+sheet.profile.e s s
+sheet.profile.f s# s# s# s# a^
+sheet.tray m+ m^ m+ m+ m^
+sheet.tray.a m+ m m m+
+sheet.tray.b m m
+sheet.tray.c m m
+sheet.tray.d m m
+sheet.tray.e m m m
+sheet.tray.f m+
+sheet.box m+ m^ m+ a#
+sheet.box.a m* m*^ m* m* m*
+sheet.box.b m+ m m m m m+
+sheet.box.c m* m* m*
+sheet.box.d m* m m* m+
+sheet.box.e m+ m m m m m
+sheet.box.f b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# m+ m^ m+ m+ m^
+sheet.flange_l m+ m^ m+ a+ a+ a^ a^ a+
+sheet.flange_l.a m m a
+sheet.flange_l.b m m
+sheet.flange_l.c m m m m
+sheet.flange_l.d m m m+ m+
+sheet.flange_l.e m m m m m
+sheet.flange_l.f m+ a+ a#
+sheet.flange_z m+ m^ m+ a+ a+ a^ a^ a+
+sheet.flange_z.a m m
+sheet.flange_z.b m m m m
+sheet.flange_z.c m m
+sheet.flange_z.d m m m
+sheet.flange_z.e m+ m m m+ m
+sheet.flange_z.f m+
+sheet.flange_in m+ m^ m+ m+ m^ m+ a+ a+ a^ a^ a+
+sheet.flange_in.a m m
+sheet.flange_in.b m m m m
+sheet.flange_in.c m+ m m m
+sheet.flange_in.d m m
+sheet.flange_in.e m m m
+sheet.flange_in.f m+ a#
+sheet.rim m+ a# l
+sheet.rim.a m m m m m
+sheet.rim.b m^ a
+sheet.rim.c m m m
+sheet.rim.d m+ a+
+sheet.inset m+ a+ a#
+sheet.inset.a m^ a a a
+sheet.inset.b m^ a
+sheet.inset.c m^ m+
+sheet.inset.d m+ m^ a#
+sheet.slit m+ m+ r# m^
+sheet.slit.a m^ m r r
+sheet.slit.b m m m
+sheet.slit.c m^ m m
+sheet.slit.d m+ r# l# l# r# r^ r# r^
+sheet.wall_ends m+ a+ a#
+sheet.wall_ends.a m^ m+ a a a a a a
+sheet.wall_ends.b m^ m+
+sheet.wall_ends.c m m m
+sheet.wall_ends.d m+ m^ a#
+sheet.level m+ m+ m+ l# a#
+sheet.level.a m m m a a a a a
+sheet.level.b m m
+sheet.level.c m m m m m m m m
+sheet.level.d m+ m^ m+ m+ m^ m+ a#
+sheet.gap m+ m+ a#
+sheet.gap.a m+ m+ m m
+sheet.gap.b m+ m+ a a a
+sheet.gap.c m+ m+
+sheet.gap.d m+ m+ a#
+sheet.flat m+ m+ m^ m^ m+ a# m^ a
+sheet.flat.a m m a a m m
+sheet.flat.b m m m m m
+sheet.flat.c m m m m m
+sheet.flat.d m m
+sheet.flat.e m m m
+sheet.flat.f m+ a# m+
+sheet.fold_back m^ a a a a a a a a a# m+ m+ m^ m^ m+
+sheet.fold_back.a m m a a m m
+sheet.fold_back.b m m m
+sheet.fold_back.c m+ m m
+sheet.fold_back.d m+ a# m+
+sheet.clashes m+ m+ m^ m^ r#
+sheet.clashes.a m m m m m m
+sheet.clashes.b m r m m m m
+sheet.clashes.c m m m m
+sheet.clashes.d m+ m+ m^ m^ m+ r#
+sheet.trim m+ m^ r# a#
+sheet.trim.a m m r
+sheet.trim.b m+ m
+sheet.trim.c m+ m+ m m
+sheet.trim.d m+ r# r# r# l# l# r# r^ r# r^
+sheet.bend_line m+ m^ m+ a#
+sheet.bend_line.a m^ a a a
+sheet.bend_line.b m m m m a
+sheet.bend_line.c m m m m
+sheet.bend_line.d m^ a#
+sheet.relief m^ a# a# a# a# a# a# r#
+sheet.relief.a m^ a a m a
+sheet.relief.b m^ a a a
+sheet.relief.c m^
+sheet.relief.d m+ m+ m^ m^ m+ m+ r#
+sheet.remove_flange m+ m^ m+ r+ r+ r^ r^ r+ r#
+sheet.remove_flange.a m m r
+sheet.remove_flange.b m m m m
+sheet.remove_flange.c m m m
+sheet.remove_flange.d m+ r#
+sheet.angle m+ a#
+sheet.angle.a m m a
+sheet.angle.b m m m
+sheet.angle.c m m m
+sheet.angle.d m+ a#
+sheet.height m+ a# l
+sheet.height.a m m a a a
+sheet.height.b m m m m m m+
+sheet.height.c m m m m m
+sheet.height.d m+ m^ m+ a+ a+ a^ a^ a+ a#
+sheet.length m+ m^ m+ a#
+sheet.length.a m a a a
+sheet.length.b m m m m m
+sheet.length.c m m m
+sheet.length.d m+ a# l
+sheet.thickness m+ a#
+sheet.thickness.a m m a a a a
+sheet.thickness.b m+ m m m
+sheet.thickness.c m m m m m m m
+sheet.thickness.d m+ m+ m^ m+ a#
+sheet.radius m+ a#
+sheet.radius.a m m a a
+sheet.radius.b m m m
+sheet.radius.c m m+
+sheet.radius.d m+ m+ m^ m^ m+ a#
+sheet.k_factor m+ a#
+sheet.k_factor.a m m
+sheet.k_factor.b m m m
+sheet.k_factor.c m m m m m m m m m m
+sheet.k_factor.d m+ a#
+sheet.lid_side m+ a+
+sheet.lid_side.a m^ a
+sheet.lid_side.b m m
+sheet.lid_side.c m+ m
+sheet.lid_side.d m+ m+ a#
+sheet.lid_split m+ a+
+sheet.lid_split.a m^ a a
+sheet.lid_split.b m m m m
+sheet.lid_split.c m+ m
+sheet.lid_split.d m+
+sheet.lid_none m+ r#
+sheet.lid_none.a m^
+sheet.lid_none.b m
+sheet.lid_none.c m+
+sheet.lid_none.d m+
+sheet.open_face d^ d^ d^ a+ a#
+sheet.open_face.a m a m
+sheet.open_face.b m m m m m
+sheet.open_face.c m m m m+
+sheet.open_face.d m+ m^ m^ m+ m+ m^ a#
+sheet.base_face d^ d^ d^ a+
+sheet.base_face.a m* m*^ m* a
+sheet.base_face.b m* m*^ m*
+sheet.base_face.c m* m*^ m* a a
+sheet.base_face.d d^ d^ d^ d^ a#
+sheet.propose d+ d^ d+ d+ d^ l^ l^ a#
+sheet.propose.a l^ a a
+sheet.propose.b l l l+ l l
+sheet.propose.c l l+ l l l l l l l l l l l l l l l l l l l l l
+sheet.propose.d m+ m+ m^ m^ m+ l^ l^ a#
+sheet.select_sides m^ a# a# l^
+sheet.select_sides.a m^ a a+
+sheet.select_sides.b m^ m m m
+sheet.select_sides.c m^ m m m m
+sheet.select_sides.d m+ m^ m+ a#
+sheet.material m+ m^ m+ m# m# m# m# l^ m+ l
+sheet.material.a m+ m m m m
+sheet.material.b m^ m m a a
+sheet.material.c m m m
+sheet.material.d m^ m#
 
 std.library m+ m+ a
+std.library.a m+ m m m+
+std.library.c m m+ m m
 std.bolt m+ m+ l l a
+std.bolt.b m+ m m m
+std.bolt.c m+ m m m
+std.bolt.d m l
+std.bolt.e m+ m m m m m m
 std.nut m+ l^
+std.nut.b m+ m m
+std.nut.c m+ l
 std.washer m+ l^
+std.washer.b m l^ m m
+std.washer.c m+ m+
 std.washer_thick m* l^ m*
+std.washer_thick.b m m l^
+std.washer_thick.c m+ m+
 std.countersunk m+ m m l l a
+std.countersunk.b m m l
+std.countersunk.c m m m+
 std.capscrew m+ a m+ l
-std.stud m
+std.capscrew.b m l
+std.stud m+ m+ m# m# m# m# m^
+std.stud.a m m m m m m m
+std.stud.b m m m m m m
+std.stud.c m+ m m
 std.threadform m+ a
+std.threadform.c m+ m a m m
 std.size_table l^ l
+std.size_table.b l+ l+ l
+std.size_table.c l l l l l+ l+
 std.mark_standard b* b*^ b* m+
+std.mark_standard.b b* b*^ b* m+
+std.mark_standard.c b* b*^ b* m+ m
 
 view.at_front p+ a
+view.at_front.b p p p p+
+view.at_front.c p p+ p+
 view.top d* d*^ d* p+
+view.top.b p p d+ d+
+view.top.c d d+
 view.side d* d*^ d* p+
-view.corner p
-view.fit a a a a b* b*^ b*
-view.zoom l^ b a
-view.rotate a b+ a
-view.pan a
-view.wire b
+view.side.c d+ d
+view.corner b+ b^ b+ a#
+view.corner.a p+ p p p p
+view.corner.b p p p
+view.corner.c p+ p p
+view.fit a# a# a# a# b+ b^ b+
+view.fit.a a a a a b* b*^ b*
+view.fit.b a a a a a a a a
+view.fit.c a+ a+
+view.fit.d b+ b^ b+ a#
+view.zoom l# l^ a#
+view.zoom.a l^ b a a
+view.zoom.b l+ l l b
+view.zoom.c l+ l l l l l+ l l
+view.zoom.d l# l^ b+ b^ b+ a#
+view.rotate b+ b+ b^ b^ b+ a#
+view.rotate.a a b+ a
+view.rotate.b a a a a a
+view.rotate.c a a
+view.rotate.d b+ b+ b^ b a#
+view.pan l^ l^ a#
+view.pan.a a a a a a a a
+view.pan.b a a a
+view.pan.c a a a
+view.pan.d a+
+view.wire b#
+view.wire.a b b b b b b
+view.wire.b b b+ b
+view.wire.c b b b b
 view.shaded b* b*^ b* l
 view.eye_on l l b+
-view.eye_off d
+view.eye_on.a l b+
+view.eye_on.c l l b+ l l l
+view.eye_off d#
+view.eye_off.a d d d d
+view.eye_off.b d d d+ d
+view.eye_off.c d d
 view.light a+ a
+view.light.b a+ a a
+view.light.c a+ a a
 view.dark p^ p
-view.perspective l l a
+view.dark.c p+ p p
+view.perspective p+ d b+ b^ b+
+view.perspective.a l+ l l l l l
+view.perspective.b l l a a
+view.perspective.c l+ l l l
 view.up_axis b b r k a+
+view.up_axis.b b+ b b b b
 
 ui.dropdown l+
 list.last l^ a
 list.standard b^ b
+list.standard.b b+
+list.standard.c b^ b+
 list.most_used b+ a+ s+
+list.most_used.c b+
 list.custom a+ k
+list.custom.c a a+
 list.mine l^ a
+list.mine.a l+ l l
+list.mine.c l+ l
 ui.preset l l l a+
+ui.preset.c l a
 ui.preset_save a+
-ui.row_add k
-ui.row_remove r
-ui.value_plus k
-ui.value_minus r
-ui.ok k
-ui.cancel r
+ui.preset_save.a a a a a+
+ui.row_add k#
+ui.row_add.a k k
+ui.row_add.b k k k
+ui.row_add.c k k k
+ui.row_remove r#
+ui.row_remove.a r
+ui.row_remove.b r r
+ui.row_remove.c r r
+ui.value_plus k#
+ui.value_plus.a k k
+ui.value_plus.b k k k
+ui.value_plus.c k k
+ui.value_minus r#
+ui.value_minus.a r
+ui.value_minus.b r r
+ui.value_minus.c r
+ui.ok k#
+ui.ok.a k
+ui.ok.b k k
+ui.ok.c k k
+ui.cancel r#
+ui.cancel.a r r
+ui.cancel.b r r r
+ui.cancel.c r r
 ui.level_longest m m m a
+ui.level_longest.b m m m a m
 ui.level_shortest m m m a
+ui.level_shortest.b m m m a m
 ui.tab_l m
+ui.tab_l.c m+ m m m+
 ui.tab_z m
-ui.close r
+ui.tab_z.c m+ m m m+ m
+ui.close l#
+ui.close.a r r
+ui.close.b r r r
+ui.close.c r r r
 ui.search l^ l
+ui.search.b l^ l
+ui.search.c l+ l+ l
 ui.reset a a b+
+ui.reset.b a a a+
+ui.reset.c a a b+
 ui.check_on l^ k
+ui.check_on.b l^ l+
+ui.check_on.c l^ k
 ui.check_off l^
+ui.check_off.b l+
 ui.move_up a+
 ui.move_down a+
 
 sys.addon l l b+ l
+sys.addon.a l+
+sys.addon.c l+ l l l
 sys.macro l l l k+
-sys.script b
+sys.macro.c l l+
+sys.script l^ a#
+sys.script.a b b
+sys.script.b b b b
+sys.script.c b+ b
 sys.command l^ a
-sys.mcp a+ l l l a+ b+ s+
+sys.command.c l^ l
+sys.mcp a+ l# l# l# b+ s+ k+ a#
+sys.mcp.a a+ l l l a+ b+ s+
+sys.mcp.b a a a a a+
+sys.mcp.c a a a
 sys.llm l^ a
+sys.llm.c l^ a
 sys.voice b+ l
+sys.voice.c b+ b b
 sys.help b
+sys.help.c b b+ b b b b
 sys.info b^ b
+sys.info.c b b+
 sys.warning a+ l
+sys.warning.b a l l
+sys.warning.c a l l
 sys.error r^ r
+sys.error.b r^ r
+sys.error.c r^ r
 sys.refusal r^ r
+sys.refusal.b r+ r r r r
 sys.broken_change l l a
-sys.id l
+sys.id l^ a# a# a# a# l#
+sys.id.a l l l l
+sys.id.b l l+ l l l
+sys.id.c l+ l l l
 sys.label l^ a
+sys.label.b l l+
+sys.label.c a l+
 sys.log l^ l b s a
+sys.log.b l b l l l l l
+sys.log.c l^ l l l l
 sys.history l^ a
+sys.history.b a a l l l
 sys.run k+
+sys.run.b k k+
+sys.run.c k+ k
 sys.stop r+
+sys.stop.b r+
 sys.refresh a a k
+sys.refresh.c a+ a a
 settings.materials m+ m
+settings.materials.b m+ m+ m+ m+ m+ m+ m+ m+ m+
+settings.materials.c m+ m+
 settings.thicknesses m^ m m a
 settings.threads m m m a
+settings.threads.c m a a
 settings.fasteners m+ m+ l
+settings.fasteners.b m+ m m m+
+settings.fasteners.c m+ m+ m+
 settings.sheet_table l^ l
 settings.keys l^ a
+settings.keys.b l a
+settings.keys.c l l a
 settings.colors a+
+settings.colors.b a+ a+ a+ a a a
 settings.mouse l^ l
+settings.mouse.b l+ l+
+settings.mouse.c l+ l l
 settings.ribbon b^ a+ b+ s+
-settings.detail b b b b a
+settings.ribbon.b b^ b+ b b
+settings.ribbon.c b^
+settings.detail b+ b+ b+ a# a# d# d# d# d# d# d# l^ l+
+settings.detail.a b b b b a a
+settings.detail.b b+ b b b+
+settings.detail.c b b b
 settings.export l a
+settings.export.c l+ l l l l
 settings.windows l^ b^
+settings.windows.b l+ l
+settings.windows.c l+ l l
 settings.model b* b*^ b* a+
+settings.model.b b* b*^ b* a a+
+settings.model.c b* b*^ b* a
 
 future.drawing_sheet l^ p
+future.drawing_sheet.b l^ l+ l l l
+future.drawing_sheet.c l^ l l+
 future.drawing_view b
+future.drawing_view.b b+ b b b b b b
 future.bom a+ r+ b+ l
+future.bom.a a a a l a a
+future.bom.c a a+ a a a
 future.weld_seam m m a+
+future.weld_seam.c m+ m m
 future.status_in_work l^ l a+
+future.status_in_work.b l+ l l
 future.status_checked l^ l k
+future.status_checked.b l+ l+ l l
 future.status_released l^ l a+ a
+future.status_released.b l+ l+ l+ l l
+future.status_released.c l l+
 future.version l l b+ s+ a+
+future.version.a l+ l l l
+future.version.c l+ l l l+
 future.database b*^ b b* b* b*
+future.database.b b b b+ b+ b+ b+
 future.note l^ a
-future.tolerance a
+future.note.b l l+ l
+future.tolerance a# a# a# l#
+future.tolerance.a a a a
+future.tolerance.b a a a a a
+future.tolerance.c a a a a a a
 future.balloon l^ a
+future.balloon.b l+ l l+
+future.balloon.c l+ l l+ l l
 future.title_block l^ l
+future.title_block.b l l l+
 future.print l+ l^ l^
 future.pdf l^ l r
+future.pdf.b l^ l r
 future.render b* b*^ b* a
+future.render.b b b+
+future.render.c b* b*^ b* a
+new.part b+ b^ b+ a#
+new.part.a b+ b^ b+ a#
+new.assembly b+ b^ b+ b+ b^ b+ a#
+new.assembly.a b+ b^ b+ b+ b^ b+ l# a#
+draw.line_arc s# s# a^
+draw.line_arc.a s# s# s# a^
+draw.rect s# s# s+ a^
+draw.rect.a s# s+ a# a^
+draw.circle s# s+ a#
+draw.circle.a s# s+ a#
+draw.arc s# s# d d a^ a^ a^ a#
+draw.arc.a s# d d a^ a^ a#
+draw.spline s# s# s# a^
+draw.spline.a d d d s# a^
+draw.project p+ s+ s# s# b+ b^ b+ a#
+draw.project.a p+ s# s+ b+ b^ a
+draw.fillet s# s# s# a# a# a^
+draw.fillet.a d d d s# s# s# a^
+draw.equidistance s# s# a#
+draw.equidistance.a s# s^ s# s+ a#
+draw.overdraw d# d# d# d# s# a+ l^ l#
+draw.overdraw.a d# d# d# d# d# d# d# d# d# s# a+ l^ l#
+draw.helper_line d# d# d# d# d# d# a^
+draw.helper_line.a d# d# d# d# d# d# d# d# d# d# a#
+draw.helper_circle d# d# d# d# d# d# d# d# d# d# d# d# a#
+draw.helper_circle.a d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# a#
+draw.helper_point d^ a#
+draw.helper_point.a d# d# d# d# d# d# d# a# a^ a#
+draw.polygon s# s+ a# a^
+draw.polygon.a s# s+ d d d d d d d d d d d d d d d d d a^
+draw.slot s# s+ d a#
+draw.slot.a s# s+ a^
+draw.palette l^ s+
+draw.palette.a l^ s+
+mod2d.move s# s# s# s# s# s# s# s# s# s# s# s# s# a#
+mod2d.move.a d# d# d# d# d# d# d# d# d# d# s# s+ a#
+mod2d.radius s# a#
+mod2d.radius.a s# s+ s+ a#
+mod2d.trim s# s# r# r# r# r# l# l# r# r^ r# r^
+mod2d.trim.a s# s# s# s# r#
+mod2d.extend s# s# a# a# a# a^
+mod2d.extend.a s# s# a# a^
+mod2d.split s# s# a# a^
+mod2d.split.a s# s# a^ a^ a#
+mod2d.corner s# s# a# a# a# a# a^ a#
+mod2d.corner.a s# s# s# s# r# r# a^
+mod2d.turn d# d# d# d# d# s# s+ a#
+mod2d.turn.a s# s+ a#
+mod2d.mirror s# s+ p# p# p# p# p# p# a# a+
+mod2d.mirror.a s# s+ p# p# p# p# p# p# a#
+mod2d.scale d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# d# s# s+ a#
+mod2d.scale.a s# s^ s# s+ a#
+mod2d.pattern_row s# s+ a# a+ a# a+ a#
+mod2d.pattern_row.a s# s+ a# a+ a# a+ a# a+ a# a+ a# a+
+mod2d.pattern_ring s# s+ a# a+ a# a+ a# a+ a# a+ a# a+ a#
+mod2d.pattern_ring.a d d d d d d d d d d s# s+ a# a+ a# a+ a# a+ a#
+mod2d.clear s# s+ s# s# s# s# s+ r#
+mod2d.clear.a p+ s# r+ l^
+model.pull p+ p+ s# s+ b+ b^ b+ a+
+model.pull.a s# s+ b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# a+
+model.remove b+ b^ b^ b+ r^ r+ r+ r# a#
+model.remove.a b+ b^ b+ r+ r^ a#
+model.boolean b+ b^ b+ a+ a^ a+
+model.boolean.a b+ b^ b+ b+ b^ b+ b
+model.fuse b+ b^ b^ b+ b+ b^ b+ k#
+model.fuse.a b^ b+ b+ b^ b+ k#
+model.cut b+ b^ r+ r^ b+ r#
+model.cut.a b+ b^ b+ r#
+model.common d+ d^ d+ d+ d^ d+ b+ b^ b+
+model.common.a d d b+
+model.imprint b+ b^ b+ s# s+ a#
+model.imprint.a b+ b^ b+ s# s^ a#
+model.thicken b^ a#
+model.thicken.a b+ b^ b^ b+ a#
+model.position b+ b+ b^ b^ b+ b+ a#
+model.position.a b+ b^ b+ d# d# d# d# d# d# d# a#
+model.split_plane b+ b^ b+ p+ b+ b^ b+
+model.split_plane.a b+ b^ b^ b+ b+ p^ r#
+model.mirror_body b+ b^ b+ p+ a+ a^ a+
+model.mirror_body.a b+ b^ b+ p# p# p# p# p# p# a#
+model.pattern_ring d d d d d d d a+ a^ a+ a+ a^ a+ a+ a^ a+ b+ b^ b+
+model.pattern_ring.a b+ b^ a#
+mod3d.modify b^ b+ a+ a#
+mod3d.modify.a b+ b^ b+ a# a# a# a# a# a# a# a# a+ a#
+mod3d.offset_face b+ b^ b+ a+ a#
+mod3d.offset_face.a b+ b^ b+ a#
+mod3d.turn_face b+ b^ b+ b^ b^ a+ a+ a#
+mod3d.turn_face.a b+ b^ b+ a+ a#
+mod3d.cut a+ l# l# r# r^ r# r^
+mod3d.cut.a b+ b^ b+ b+ a+ r# r# r# r# r# r# r# r# r# r# r# r# r# r# r# r# r# l# l# r# r^ r# r^
+mod3d.copy a^ a+ a#
+mod3d.copy.a l+ l^ m+ a+
+mod3d.paste l+ l^ m+ a+ a#
+mod3d.paste.a b+ b^ b^ b+ a+ a#
+mod3d.align b+ b^ b+ b+ b^ b+ a#
+mod3d.align.a b+ b^ b+ b+ b^ b+ a#
+mod3d.radius b+ b^ a#
+mod3d.radius.a b+ b^ b+ b+ a#
+mod3d.remove_face b+ b^ b+ r+ r#
+mod3d.remove_face.a b+ b^ b+ r#
+mod3d.replace_face b+ b^ b+ r+ a+ a#
+mod3d.replace_face.a b+ b^ b+ r+ a#
+eng.blend b+ b^ a+ b+
+eng.blend.a b+ b^ b+ b+ a#
+eng.chamfer b+ b^ a+ b+ d#
+eng.chamfer.a b+ b^ a+ b+
+eng.taper b^ a+ b+ l# l# l# l# l# l# a#
+eng.taper.a b+ a+ d d d d d d d a#
+struct.copy b+ b^ b+ a+ a^ a+ a#
+struct.copy.a b+ b^ b+ a# a+ a^ a+ a+ a^ a+
+struct.share b+ b^ b+ b+ b^ b+ a# a^ a# a^
+struct.share.a b+ b^ b+ b+ b^ b+ a+ a^ a+ a#
+struct.unshare b+ b^ b^ b+ b+ b^ b+ a# a^ a# a^ r#
+struct.unshare.a b+ b^ b+ b+ b^ b+ b+ b^ b+ d# r#
+struct.mirror b+ b^ b+ b+ b^ b+ p# p# p# p# p# p# a+ a^ a+ a+ a^ a+
+struct.mirror.a b+ b^ b+ p+ a+
+struct.position b+ b^ b+ b+ b+ b^ b+ a#
+struct.position.a b+ b^ b+ b+ b^ b+ a#
+struct.selective b+ b^ b+ b+ b^ b+ a+ a#
+struct.selective.a b+ b^ b+ a+ a#
+struct.version b+ b^ b+ l^ a#
+struct.version.a d+ d^ d+ d+ d^ d+ b+ b^ b+ a#
+struct.inseparable a# a# b^ b+ b+ b^ b+ a#
+struct.inseparable.a b^ b+ b+ b^ b+ l# l# a+ l#
+struct.stock_finish d^ d^ d^ b+ b^ b+
+struct.stock_finish.a d+ d^ d+ a# b+ b^ b+
+wp.copy p+ a+ a#
+wp.copy.a p+ a# a^
+wp.share p+ p+ a# a^ a# a^
+wp.share.a p+ p+ a# a^ a# a^
+wp.unshare p+ p+ a# a^ a# a^ r#
+wp.unshare.a p+ p+ r#
+wp.last p+ a#
+wp.last.a p+ d d d d d d d d d d d d d d d d a#
+wp.position p+ p+ a#
+wp.position.a p+ a#
+wp.image_add p+ l^ k+ a#
+wp.image_add.a p+ p+ l^ k+ a#
+wp.image_position p+ l^ k+ a#
+wp.image_position.a l^ k+ a#
+wp.image_remove p+ l^ k+ a# r#
+wp.image_remove.a l^ k+ a# r#
+conf.new l^ l^ b+ b^ b+ a+ a^ a+ a#
+conf.new.a b+ b^ b+ a+ a^ a+ l a#
+conf.act l^ l^ b+ b^ b+ a+ a^ a+ k+ k#
+conf.act.a l^ l^ b+ b^ b+ a+ a^ a+ d+ d#
+conf.modify l^ l^ l^ b+ b^ b+ a+ a^ a+ a+ l^ l#
+conf.modify.a l^ l^ b+ b^ b+ l^ l+
+conf.delete l^ l^ b+ b^ b+ a+ a^ a+ r#
+conf.delete.a l^ l^ b+ b^ b+ r#
+conf.hold l^ l^ l^ b+ b^ b+ a+ a^ a+ l# r+
+conf.hold.a l^ l^ l^ b+ b^ b+ l# l# a+ l#
+conf.explode b+ b^ b+ b+ b+ b^ b+ b+ b^ b+ b+ b^ b+ a#
+conf.explode.a b+ b^ b+ b+ b^ b+ d# d# d# a#
+cs.new k# r# b# l# a#
+cs.new.a k# r# b# l# k#
+cs.position k# r# b# l# a#
+cs.position.a k# r# b# l# a#
+cs.rename k# r# b# l# l^ a# l#
+cs.rename.a k# r# b# l# a+ l^ l#
+view.full_screen l^ a#
+view.full_screen.a a# a# a# a# b+ b^ b+
+view.last l^ b+ b+ b^ b+ a#
+view.last.a l^ b+ l# a#
+view.flip b+ b+ b+ b^ b+ b+ a#
+view.flip.a b+ d^ a#
+view.window a# a# a# a# a# a# a# a# a# a# a# a# a# a# l# l^
+view.window.a a# a# a# a# a# a# a# a# a# a# a# a# a# a# a# a# a# a# a# a# a# a# b+ b^ b+
+view.by p+ l^ b+ l#
+view.by.a p+ a# s#
+view.dir b+ b^ b+ a+
+view.dir.a b+ b^ b+ a+ a#
+view.camera l+ l+ b# b^ b#
+view.camera.a l+ l+ b# b^ b# d
+view.center_mode b+ b+ b^ b^ b+ a#
+view.center_mode.a d d d d d d d d d d d d a+ l# a#
+view.set_center b+ b+ b^ b^ b+ b+ a#
+view.set_center.a a#
+win.new l^ b+ b+ a#
+win.new.a l^ b+ l^ b+ a#
+win.delete l^ l^ l^ b+ r#
+win.delete.a l^ b+ r#
+win.clipboard l+ l^ m+ l^ k+ a#
+win.clipboard.a l^ b+ a# l^ k+ a#
+win.switch l^ b+ l^ b+ a#
+win.switch.a l^ b+ l^ b+ a#
+win.toolbars l^ b+ s+ a+ l# r+
+win.toolbars.a l^ l^ b+ l+ l+ a+
+view.enhanced b# b^ b+ l#
+view.enhanced.a b+ b^ b
+view.render d+ b+ b^ b
+view.render.a b+ b^ b a#
+clip.new b+ b^ b+ r+ p a#
+clip.new.a b+ b^ b^ b+ b+ p+ a#
+clip.act b+ b^ b+ r+ p k+ k#
+clip.act.a b+ b^ b+ r+ p k#
+clip.delete b^ b+ r+ p r#
+clip.delete.a b+ b^ b+ r+ p r#
+show.shaded b# b^ b+
+show.shaded.a b+ b^ b
+show.edges l^ l^ l^ b#
+show.edges.a b+ b^ b+ a#
+show.hidden d# d# d# d# d# d# d# d# d# d# d# b#
+show.hidden.a b+ b^ b+ a#
+show.wire b#
+show.wire.a b#
+show.planes p+ p^ p+
+show.planes.a p+ p^
+show.sketches s# s+ s# s^
+show.sketches.a p+ s#
+show.aux d# d# d# d# d# d# d# d# d# d# d# a#
+show.aux.a d#
+show.grid p#
+show.grid.a p+ p#
+show.snap r+ l^
+show.snap.a p+ p# p# p# p# r+ l^
+show.axes k# r# b#
+show.axes.a k# r# b# k# r# b#
+show.sizes l# l# a# l^ l#
+show.sizes.a b+ b^ b+ a#
+util.distance s# s# a# l#
+util.distance.a b+ b^ b+ b+ b^ b+ a#
+util.angle s# s# a#
+util.angle.a b+ b^ b+ b+ a#
+util.size s# s+ a# a# a+ a
+util.size.a b+ b^ b+ l^ a#
+util.select l^
+util.select.a l^ a#
+util.undo a#
+util.undo.a a# a# b+ b^ b+
+util.redo a#
+util.redo.a a# b+ b^ b+
+util.delete r#
+util.delete.a b+ b+ b^ b+ r#
+util.hide l^ b+ l# r#
+util.hide.a d#
+util.colour a+ a^
+util.colour.a l^ r# a# k# b#
+util.command l+ a#
+util.command.a l^ l# l# a#
+util.settings l^ l+
+util.settings.a l# l# a+ l# l# a+ l# l# a+
+ui.less l#
+ui.less.a l# d#
+ui.more l#
+ui.more.a l# d#
+common.more l#
+common.more.a l#
+group.corner l#
+group.corner.a l^ l#
+panel.ok k+ k#
+panel.ok.a k#
+panel.cancel r+ r#
+panel.cancel.a r#
+panel.help b+ l#
+panel.help.a b#
+panel.pin l# r+
+panel.pin.a l# l# r+
+list.preferred a+
+list.preferred.a a#
+list.not_preferred d^
+list.not_preferred.a d^ r#
+sheet.hem m^ m+ m^ m+ a+ a+ a+ a^ a^ a+
+sheet.hem.a m+ a#
+sheet.offset m+ a#
+sheet.offset.a m+ m^ m+ a+ a#
+sheet.add_by m+ m^ m+ a+ a+ a^ a^ a+ a#
+sheet.add_by.a m+ s# a#
+sheet.punch m+ m^ m+ r+ l+ a+
+sheet.punch.a m^ r# r+
+sheet.stamp m+ a#
+sheet.stamp.a m+ m^ m+ m+ m^
+sheet.bend m+ a#
+sheet.bend.a m+ m^ m+ m+ m+ m^ m^ m+ a#
+sheet.fold_unfold m+ m+ a#
+sheet.fold_unfold.a m+ m+ m^ m^ m+ m^ a
+sheet.unfold_parts m+ m+ m^ m^ m+ m+ m+ m^ m^ m+ a# m^ a a a a a a a a m^ a
+sheet.unfold_parts.a m+ m+ m^ m^ m+ m^ a a a a a a a a m^ a
+sheet.refold_parts m^ a a a a a a a a m^ a a a a a a a a a# m+ m+ m^ m^ m+ m+ m+ m^ m^ m+
+sheet.refold_parts.a m^ a a a a a a a a m+ m+ m^ m^ m+ a#
+sheet.feature m+ m^ m+ m+ m+ m+ a+
+sheet.feature.a m^ m+ l# m+ l# m+ l#
+sheet.unfold_2d m^ a
+sheet.unfold_2d.a l^ m^ a
+sheet.multi_unfold m^ a a a a a a a a a a a a m^ a
+sheet.multi_unfold.a l^ m^ a a a a a a a a m^ a a a a a a a a m^ a a a a a a a a m^ a
+sheet.bend_anim m+ d^ d^ a+ k#
+sheet.bend_anim.a m+ m+ m^ m^ m+ k#
+sheet.inquire m+ m+ m^ m^ m+ b+ b#
+sheet.inquire.a m+ l# l^
+sheet.cost m+ m+ m^ m^ m+ a+ a# a^
+sheet.cost.a l^ l# l# l# a+ a# a^
+sheet.table_show l^ m+ l
+sheet.table_show.a l^ m+ l l l l l l# l^
+sheet.table_update l^ l^ m+ l l l l k#
+sheet.table_update.a l^ m+ l l l k# a#

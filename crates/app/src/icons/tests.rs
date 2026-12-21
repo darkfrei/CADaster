@@ -176,8 +176,12 @@ fn every_built_in_thing_has_roles_that_fit_its_strokes_and_variants_inherit_them
         let n = builtin_strokes(t).unwrap().len();
         assert!(tokens.len() <= n, "{t}: {} tokens for {n} strokes", tokens.len());
     }
-    for k in roles.keys() {
-        assert!(things.contains(k), "icons_roles.txt names {k}, which is no thing");
+    // a line may also name a VARIANT <thing>.<letter> whose strokes differ from its thing (its own
+    // colours instead of the plain rule below)
+    for (k, tokens) in &roles {
+        let variant = k.rsplit_once('.').is_some_and(|(b, v)| v.len() == 1 && things.iter().any(|t| t == b)) && builtin_strokes(k).is_some();
+        assert!(things.contains(k) || variant, "icons_roles.txt names {k}, which is no thing and no variant of one");
+        assert!(tokens.len() <= builtin_strokes(k).map_or(0, |s| s.len()), "{k}: more tokens than strokes");
     }
     // the ribbon really is coloured: more than the line ink in most pictures
     let coloured = things.iter().filter(|t| builtin_paints(t).iter().flatten().any(|p| p.role != Role::Line)).count();

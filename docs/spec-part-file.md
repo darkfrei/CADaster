@@ -37,44 +37,55 @@ the visible body. CADaster reads the rest too.
 | role of a solid | the name field of the solid: `cadaster:<role>:<name>` |
 | changes | one text property of the product, name `cadaster.changes`, one command per line |
 | part meta | properties of the product, names `cadaster.<key>` |
-| ids of faces, edges, vertices | the name field of each (empty today) |
-| face and edge meta | properties named `cadaster.face.<id>.<key>` |
+| ids of everything (section 3) | the name field of each thing (empty today) |
+| meta of a thing | properties named `cadaster.<id>.<key>` |
 
 Open question to test before building (with OpenCascade and FreeCAD as readers): how do
 other programs show the extra solids? If they show a negative body as a lump of metal, the
 extra solids go into their own product marked invisible, or the "Save STEP" for others
 writes the visible body only and "Save part" writes everything. Decide by test, not by guess.
 
-## 3. Ids of faces and edges (owner: "why names at all, not ids?")
+## 3. Ids for everything (owner: "why names, not ids?", then: "give ids to everything")
 
-Faces and edges carry an ID, not a name. An id is a number of the part, given once and
-never used again (the same rule as the numbers in the tree: `name.n1.n2`).
+EVERY thing of a part carries an id: one counter per part, a number given once and never
+used again (the rule of the numbers in the tree, `name.n1.n2`). The kind of a thing is
+known from the thing, not from its number.
 
-- A new face gets the next free number of its part: `17`.
-- An operation that cuts a face in two keeps the id and adds a sub-number: `17.1`, `17.2`
-  (again never reused). A face that disappears takes its id with it.
-- An EDGE has its own id, and so has a VERTEX, from the same counter of the part. (Draft 1
-  named an edge by the two faces it lies between. The owner: "sounds dangerous" - and it
-  is: a lemon or an apple torus is ONE face whose seam edge has the same face on both
-  sides; its two tips are vertices with no edge at all between different faces; half of
-  such a body has two separate edges between the same pair of faces; a sphere or a torus
-  has faces with no edge. A pair of faces does not name an edge.)
-- "The edge between face 17 and face 23" stays possible as a QUESTION the person or a script
-  may ask; the answer is a list of edge ids, which may be empty or hold several.
-- The ids are stored in the file (the name fields of each face, edge and vertex in STEP hold the ids), so a
-  part read back has the same ids. Nothing has to be re-derived from history, and a face of
-  a foreign file simply gets ids on first reading.
-- Ids are also reproducible: the same list of changes run on the same base gives the same
-  ids (numbers are handed out in the order the operation makes its faces, and that order
-  is part of each kernel operation's contract). That keeps undo by replay working.
-- A readable LABEL ("top", "wall of flange 3") is optional meta of a face
-  (`cadaster.face.17.label`), shown to the person and usable in typed commands as a
-  convenience; commands in the log always use the id.
+| Kind | What it is | Why it wants an id of its own |
+|---|---|---|
+| body | a solid of the part: visible, base, negative, hidden | roles and meta per body |
+| face | a bounded piece of a surface | the thing people click; colour, finish, label |
+| surface | the unbounded carrier of faces: a plane, a cylinder, a torus | several faces may lie on ONE surface: "move surface 12" moves them together, which is what direct editing needs |
+| side of a surface | a surface seen from one side (material on this side) | two bodies touching on one plane are told apart; a negative body's wall |
+| loop | one closed boundary of a face (outer rim, the rim of a hole) | "the hole in face 17" |
+| edge | a bounded piece of a curve | chamfer, fillet, weld seam, bend line |
+| edge as used by a face | an edge with a direction, once per face it bounds | a seam edge is used twice by the SAME face (lemon, apple, cylinder); the two uses differ |
+| curve | the unbounded carrier of edges: a line, a circle | several edges on one line: "move this line" |
+| vertex | a point where edges end, or a tip with no edge (the tips of a lemon) | marks, dimensions, weld points |
+| sketch, sketch line, sketch point | the 2D things | a face can say which sketch line it came from |
+| change | one entry of the list of changes | "the faces made by change 7"; broken changes can be pointed at |
+| mark, plane, negative body, hidden body | the helpers of the part | fixing parts to each other |
 
-With ids a later operation can say "chamfer 2 mm on edge 41" and still find its edge
-after the part has changed size. What ids cannot survive is an edit of an EARLIER change in
-the list that makes different faces: then later changes that point at lost ids are marked
-broken and shown to the person, never silently re-pointed.
+Rules:
+- A thing cut in two keeps its id and gets sub-numbers (`17.1`, `17.2`), never reused. A
+  thing that disappears takes its id with it.
+- Nothing is addressed through its neighbours. (Draft 1 named an edge by the two faces
+  beside it. The owner: "sounds dangerous" - a lemon or apple torus is ONE face whose seam
+  has the same face on both sides, its tips are vertices without edges between faces, half
+  of it has two edges between the same two faces, a sphere has a face without any edge.)
+  "The edges between face 17 and face 23" is a QUESTION with a list as its answer (empty,
+  one, several); so are "the faces on surface 12" and "what did change 7 make".
+- The ids are stored in the file: STEP gives every such thing a name field (face, surface,
+  loop, edge, oriented edge, curve, vertex, solid), which holds the id. A part read back
+  has the same ids; a foreign file gets ids at first reading. (STEP's own `#123` numbers
+  are only line numbers of one file and change at every writing: they are not these ids.)
+- Ids are reproducible: the same changes run on the same base give the same ids (each
+  kernel operation hands out numbers in a fixed, documented order). Undo by replay works.
+- Meta hangs on an id: `cadaster.<id>.<key>`. A readable LABEL ("top", "wall of flange 3")
+  is such a meta value: for people and for typed commands; the log uses ids.
+- What ids cannot survive: editing an EARLIER change so that it makes different things.
+  Later changes that point at lost ids are marked broken and shown, never re-pointed
+  silently.
 
 ## 4. Reading a file
 
@@ -95,7 +106,7 @@ then gone or kept as stale text). Thaw is not possible. This is how a part moves
 
 | Step | What | Where | Size |
 |---|---|---|---|
-| A | faces of a kernel body carry an id; cuts and unions pass ids on and number new faces in a fixed order (rule of section 3) | kernel (new block, API append-only) | large |
+| A | every thing of a kernel body carries an id (section 3); operations pass ids on and number new things in a fixed order | kernel (new block, API append-only) | large |
 | B | the STEP writer writes names, roles, the changes and the meta | app (stepasm.rs) | small |
 | C | a STEP reader for what our own writer writes: planes, cylinders, cones, lines, circles, the properties | new module | medium |
 | D | the part model base + changes + meta + roles in doc.rs; freeze; the check of section 4 | app | medium |

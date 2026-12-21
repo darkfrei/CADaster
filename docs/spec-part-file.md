@@ -45,6 +45,22 @@ other programs show the extra solids? If they show a negative body as a lump of 
 extra solids go into their own product marked invisible, or the "Save STEP" for others
 writes the visible body only and "Save part" writes everything. Decide by test, not by guess.
 
+> STATE (2026-12-21, evening): section 3 below was written WITHOUT looking at prior art.
+> The note docs/research-entity-ids.md compares it with OpenCascade, FreeCAD 1.0,
+> Parasolid, Onshape and the CAx-IF practices and finds three things to change before any
+> kernel work starts: (1) every kernel operation must RETURN A HISTORY RECORD (old thing ->
+> modified into / generated / removed, mergeable over several operations; the form of
+> OpenCascade's BRepTools_History): ids, undo, broken references and STEP relations are
+> derived from that one table, "operations pass ids on" is the weaker half; (2) no stored
+> face -> patches tree and no stored ids for surfaces and curves as units of editing: no
+> system does it; kernel pieces carry the id of their user-level face (many pieces, one id)
+> and "same surface" is re-derived from geometry; (3) split AND MERGE through a lineage
+> table with new flat ids (17 -> split into [41, 42]; merged into ...), references resolve
+> to SETS; sub-numbers grow without bound and "a thing that disappears takes its id with
+> it" loses the data of a face that was only absorbed. Also: ids in STEP `name` fields are
+> not the standard route (CAx-IF uses separate uuid attributes). Section 3 will be
+> rewritten along these lines; do not build from it as it stands.
+
 ## 3. Ids for everything (owner: "why names, not ids?", then: "give ids to everything")
 
 EVERY thing of a part carries an id: one counter per part, a number given once and never

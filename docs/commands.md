@@ -139,6 +139,7 @@ Example (run): `up z; part A; rect 0 0 30 20; extrude 10; lay xz A; lay yz A; la
 | `flange <side> <angle> length <mm> [rim <mm>] [gap <mm>]` | the same, but `length` is the length of the flat wall |
 | `flange … ends <left> <right>` | the wall is shorter than its side: it starts `left` mm from the left corner and stops `right` mm before the right one (seen from outside, looking at the wall); the ends are cut square |
 | `flange … rim <mm> inset <left> <right>` | the rim is shorter than the top of its wall by these lengths at its left and right end; wall 800, `inset 50 100`: rim 650 |
+| `flange … inset <left> <right> slit <mm>` | beside a short rim the wall goes on straight up to the height of the rim (a tab); a slit of this width parts it from the bend. Without `slit`: as wide as the sheet is thick; `slit 0`: no tab |
 | `flange <side> off` | makes the side flat again |
 | `flange gap <mm>` | the distance of neighbouring flanges at the corners (default 0.2) |
 | `flat <row>` | the flat pattern as a new part beside it: of a bent sheet (open chain), of a tray, or of a flat sheet with flanges |

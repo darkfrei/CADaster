@@ -31,6 +31,9 @@ pub struct Ask {
     pub ends: [f64; 2],
     /// the rim is shorter than the top of the wall by these lengths at its left and right end
     pub inset: [f64; 2],
+    /// beside a short rim the wall goes on straight up to the height of the rim, parted
+    /// from the bend by a slit of this width; 0: the wall ends where the bend starts
+    pub slit: f64,
 }
 
 fn add(a: V3, b: V3) -> V3 {
@@ -134,7 +137,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         if !(a.angle > 0.0 && a.angle < 180.0) {
             return Err(String::from("the angle of a flange lies between 0 and 180 degrees (90: a square wall)"));
         }
-        if a.rim < 0.0 || !a.rim.is_finite() || !a.size.is_finite() || a.ends.iter().chain(&a.inset).any(|x| !x.is_finite() || *x < 0.0) {
+        if a.rim < 0.0 || !a.rim.is_finite() || !a.size.is_finite() || a.ends.iter().chain(&a.inset).chain([&a.slit]).any(|x| !x.is_finite() || *x < 0.0) {
             return Err(String::from("the sizes of a flange must be numbers above 0"));
         }
         let (p, q) = (base[a.side], base[(a.side + 1) % n]);
@@ -328,18 +331,14 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         };
         let hi = end(to, high_cut, w.clear[1], w.w1, true);
         let lo = end(from, low_cut, w.clear[0], w.w1, false);
-        let mut outline = vec![[from, 0.0], [to, 0.0]];
-        outline.extend(hi.iter().copied());
-        outline.extend(lo.iter().rev().copied());
         let (top_hi, top_lo) = (hi[hi.len() - 1][0], lo[lo.len() - 1][0]);
         if top_hi - top_lo < 1e-3 {
             return Err(format!("side {}: the wall runs out between its neighbours before it reaches its height", w.ask.side));
         }
+        // the top side of the wall runs from the high end back to the low end
+        let (mut top_from, mut top_to) = (hi.clone(), lo.clone());
         let mut flanges = vec![];
         if w.ask.rim > 0.0 {
-            // the rim grows from the top side of the wall, which runs from the high end
-            // back to the low end: its s is counted from the high end
-            let top_side = 1 + hi.len();
             let (mut r_hi, mut r_lo) = (top_hi.min(w.rim_cap[1]), top_lo.max(w.rim_cap[0]));
             if let Some((s, _)) = w.rim_high {
                 r_hi = r_hi.min(s);
@@ -354,15 +353,47 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
             if r_hi - r_lo < 1e-3 {
                 return Err(format!("side {}: nothing is left of the rim between its ends", w.ask.side));
             }
+            // beside a short rim the wall goes on straight, as high as the rim lies, with a
+            // slit between it and the bend. `more` is the length the wall needs for that:
+            // the bend lifts the upper face of the rim by (r + t/2)(1 - cos a) + t/2 over
+            // the middle of the end of the wall, a straight piece of length x by
+            // x sin a + t/2 |cos a|
+            let a = w.ask.angle.to_radians();
+            let more = ((r + t / 2.0) * (1.0 - a.cos()) + t / 2.0 * (1.0 - a.cos().abs())) / a.sin();
+            let slit = w.ask.slit;
+            let tab = |end: &mut Vec<[f64; 2]>, joint: f64, inset: f64, rim_end: f64, high: bool| {
+                let room = if high { end[end.len() - 1][0] - rim_end } else { rim_end - end[end.len() - 1][0] };
+                if !(slit > 0.0 && inset > 0.0 && more > 1e-6 && room > slit + 1e-3) {
+                    return;
+                }
+                // the end of the wall goes on in its line where that line draws back from the
+                // neighbour, and straight up where it would run on outwards: up there the
+                // neighbour may have a bend to its own rim, which lies nearer than its wall
+                let last = end[end.len() - 1];
+                let before = if end.len() >= 2 { end[end.len() - 2] } else { [joint, 0.0] };
+                let k = if (last[1] - before[1]).abs() > 1e-9 { (last[0] - before[0]) / (last[1] - before[1]) } else { 0.0 };
+                let k = if high { k.min(0.0) } else { k.max(0.0) };
+                let n = end.len();
+                end[n - 1] = [last[0] + k * more, w.w1 + more];
+                let at = if high { rim_end + slit } else { rim_end - slit };
+                end.push([at, w.w1 + more]);
+                end.push([at, w.w1]);
+            };
+            tab(&mut top_from, to, i_hi, r_hi, true);
+            tab(&mut top_to, from, i_lo, r_lo, false);
             let e_hi = end(r_hi, rim_high, 0.0, w.ask.rim, true);
             let e_lo = end(r_lo, rim_low, 0.0, w.ask.rim, false);
             let mut rim = vec![[r_hi, 0.0], [r_lo, 0.0]];
             rim.extend(e_lo.iter().copied());
             rim.extend(e_hi.iter().rev().copied());
-            // into the s of the top side
-            let rim: Vec<[f64; 2]> = rim.iter().map(|q| [top_hi - q[0], q[1]]).collect();
-            flanges.push(kernel::Flange { side: top_side, from: top_hi - r_hi, to: top_hi - r_lo, angle: -w.ask.angle, radius: r, outline: rim, flanges: vec![] });
+            // into the s of the top side: counted from its first point
+            let first = top_from[top_from.len() - 1][0];
+            let rim: Vec<[f64; 2]> = rim.iter().map(|q| [first - q[0], q[1]]).collect();
+            flanges.push(kernel::Flange { side: 1 + top_from.len(), from: first - r_hi, to: first - r_lo, angle: -w.ask.angle, radius: r, outline: rim, flanges: vec![] });
         }
+        let mut outline = vec![[from, 0.0], [to, 0.0]];
+        outline.extend(top_from.iter().copied());
+        outline.extend(top_to.iter().rev().copied());
         out.push(kernel::Flange { side: w.ask.side, from, to, angle: w.ask.angle, radius: r, outline, flanges });
     }
     Ok(out)

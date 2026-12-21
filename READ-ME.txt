@@ -3,6 +3,18 @@ CADaster 0.0.30   (source: https://github.com/darkfrei/CADaster)
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
 
+New in 0.0.31 (slit beside a short rim):
+  Slit       Beside a short rim the wall now goes on straight up, as high as the rim lies
+             (a tab), and a slit parts it from the bend:
+               flange 0 90 height 250 rim 50 inset 50 100
+             makes a slit as wide as the sheet is thick; `... inset 50 100 slit 2` sets the
+             width, `slit 0` gives the old form (the wall ends where the bend starts).
+             At 90 degrees the tab is r + t higher than the start of the bend; at other
+             angles the length is worked out so that its highest edge is level with the
+             upper face of the rim.
+             Not ready yet: rows for this in the flange panel, and "From block" (a block
+             turned into a sheet box) - both are being built.
+
 New in 0.0.30 (ribbon file, folders, macros, short rims):
   Short rim  A rim may be shorter than its wall, and a wall shorter than its side:
                flange 0 90 height 250 rim 50 inset 50 100

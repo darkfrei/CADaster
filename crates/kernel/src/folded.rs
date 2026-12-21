@@ -286,8 +286,10 @@ impl Tree {
                 // the parent polygon must lie on one side of the line of its side
                 let (_, o) = p.side_frame(f.side);
                 let (a, _) = p.side(f.side);
+                let (e, _) = p.side_frame(f.side);
                 for q in &p.pts {
-                    if (q[0] - a[0]) * o[0] + (q[1] - a[1]) * o[1] > JOINT_TOL {
+                    let along = (q[0] - a[0]) * e[0] + (q[1] - a[1]) * e[1];
+                    if (q[0] - a[0]) * o[0] + (q[1] - a[1]) * o[1] > JOINT_TOL && along > from - JOINT_TOL && along < to + JOINT_TOL {
                         return Err(Refusal::Unsupported);
                     }
                 }

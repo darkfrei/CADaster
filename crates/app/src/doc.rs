@@ -1379,6 +1379,8 @@ impl Doc {
                         // shorter than its side), rim <mm>, inset <left> <right> (the rim is
                         // shorter than the wall), gap <mm>
                         let (mut rim, mut ends, mut inset) = (0.0, [0.0; 2], [0.0; 2]);
+                        // the slit beside a short rim is as wide as the sheet is thick unless said
+                        let mut slit = None;
                         let mut i = 5;
                         while let Some(word) = args.get(i - 1).copied() {
                             let two = |what: &str| -> Result<[f64; 2], String> {
@@ -1400,18 +1402,23 @@ impl Doc {
                                     ends = two("ends")?;
                                     i += 3;
                                 }
+                                "slit" => {
+                                    slit = Some(num(i + 1).filter(|x| *x >= 0.0).ok_or("flange: slit needs its width in mm (0: no slit, the wall ends where the bend starts)")?);
+                                    i += 2;
+                                }
                                 "inset" => {
                                     inset = two("inset")?;
                                     i += 3;
                                 }
-                                other => return Err(format!("flange: ends <l> <r>, rim <mm>, inset <l> <r> or gap <mm> may follow, not {other}")),
+                                other => return Err(format!("flange: ends <l> <r>, rim <mm>, inset <l> <r>, slit <mm> or gap <mm> may follow, not {other}")),
                             }
                         }
                         if rim == 0.0 && inset != [0.0; 2] {
                             return Err(String::from("flange: inset shortens the rim, so a rim is needed: rim 50 inset 50 100"));
                         }
                         self.steps[0].flanges.retain(|f| f.side != side);
-                        self.steps[0].flanges.push(crate::addons::sheet::flange::Ask { side, angle, by_height, size, rim, ends, inset });
+                        let slit = if inset == [0.0; 2] { 0.0 } else { slit.unwrap_or(self.steps[0].sheet.map_or(0.0, |s| s.t)) };
+                        self.steps[0].flanges.push(crate::addons::sheet::flange::Ask { side, angle, by_height, size, rim, ends, inset, slit });
                         self.steps[0].flanges.sort_by_key(|f| f.side);
                         said = format!("side {side} is bent up by {} degrees", short(angle));
                     }

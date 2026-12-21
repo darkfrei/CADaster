@@ -3000,11 +3000,22 @@ impl App {
                     self.lib = Library::load(&dir, self.set.s("sheet.library_file"));
                     self.swin.files = true;
                     self.note = self.set.problem.clone().or(self.lib.problem.clone()).map(|p| format!("! {p}")).unwrap_or_default();
+                    crate::icons::load_files(self);
                     crate::ribbon::load_files(self);
                     let text = crate::places::moved_note(&moved);
                     if !text.is_empty() {
                         self.note = if self.note.is_empty() { text } else { format!("{} | {text}", self.note) };
                     }
+                }
+                // icons dump f.lua: every built-in picture in the format of settings\icons.lua
+                "icons" if w.get(1) == Some(&"dump") && w.len() == 3 => {
+                    let r = std::fs::write(w[2], crate::icons::dump_text());
+                    self.note = r.map_or_else(|e| format!("! {e}"), |_| format!("icons written to {}", w[2]));
+                }
+                // icons sheet <folder>: the contact sheets of all pictures (dark, light, black on white)
+                "icons" if w.get(1) == Some(&"sheet") && w.len() == 3 => {
+                    let names = crate::icons_sheet::write_all(self, w[2])?;
+                    self.note = format!("{} pages: {}", names.len(), names.join(" "));
                 }
                 // shift on | off: the shift key is held (for clicks with Shift in scripts)
                 "shift" => self.shift = w.get(1) != Some(&"off"),

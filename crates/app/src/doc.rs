@@ -932,6 +932,11 @@ impl Doc {
         s.sheet.filter(|_| s.how == How::Sheet).zip(s.height)
     }
 
+    /// the first step of the part is a sheet (flat plate or bent profile): a sheet-metal part
+    pub fn starts_as_sheet(&self) -> bool {
+        self.steps.first().is_some_and(|s| s.sheet.is_some() && s.how == How::Sheet)
+    }
+
     /// the open sketch has an open chain of lines
     pub fn has_profile(&self) -> bool {
         self.step().profile().is_some()

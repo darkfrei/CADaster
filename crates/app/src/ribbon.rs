@@ -320,6 +320,7 @@ fn header() -> String {
 ",
     );
     s.push_str(&format!("              {}\n", crate::icons::NAMES.join(" ")));
+    s.push_str("              and many more: every name of the built-in set (tree.part, sketch.arc, ...) and of the\n              file icons.lua; each thing has variants <id>.a, <id>.b ... to choose from\n");
     s.push_str(
         "\
     tip     the sentence that is shown under the ribbon while the mouse is on the button.

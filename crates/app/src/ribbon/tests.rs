@@ -38,7 +38,7 @@ fn default_layout_written_and_read_again_is_the_same() {
 fn every_row_of_the_default_file_spells_out_label_icon_tip_and_run() {
     let text = text_of(&defaults());
     let line = text.lines().find(|l| l.contains("run = \"ui combine.mirror\"")).unwrap();
-    assert!(line.starts_with("  { tab = \"Model\", group = \"Combine\", label = \"Mirror\", icon = \"perp\", tip = \"the selected part becomes"), "{line}");
+    assert!(line.starts_with("  { tab = \"Model\", group = \"Combine\", label = \"Mirror\", icon = \"combine.mirror\", tip = \"the selected part becomes"), "{line}");
     assert!(line.ends_with("run = \"ui combine.mirror\" },"));
     assert!(!text.contains("action ="));
     for l in text.lines().filter(|l| l.starts_with("  { tab")) {

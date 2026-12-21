@@ -19,9 +19,36 @@ pub(crate) struct Button {
     about: String,
 }
 
+/// the width of the place before the name of a row where the picture stands (3 letters)
+const ROW_MARK: &str = "   ";
+
+/// every picture a row of the tree can show
+pub(crate) const TREE_ICONS: [&str; 7] = ["tree.assembly", "tree.part", "tree.part_sheet", "tree.part_standard", "tree.sketch_free", "tree.plane", "tree.flat_blank"];
+/// the picture of a row that is the same part once more
+pub(crate) const TREE_INSTANCE: &str = "tree.instance";
+
+/// the picture of a row by its kind: assembly, part, sheet-metal part (its first step is a
+/// sheet), standard part, free sketch, plane, flat blank (a sheet part made by Flat), instance
+pub(crate) fn tree_icon(kind: &Kind, name: &str) -> &'static str {
+    match kind {
+        Kind::Assembly => "tree.assembly",
+        Kind::Instance(_) => TREE_INSTANCE,
+        Kind::Plane(_) => "tree.plane",
+        Kind::Part(d) if d.free => "tree.sketch_free",
+        Kind::Part(d) if d.standard.is_some() => "tree.part_standard",
+        Kind::Part(d) if d.starts_as_sheet() && name.contains(" flat") => "tree.flat_blank",
+        Kind::Part(d) if d.starts_as_sheet() => "tree.part_sheet",
+        Kind::Part(_) => "tree.part",
+    }
+}
+
 impl App {
     pub(crate) fn col(&self, name: &str) -> u32 {
         self.set.color(&format!("colors.{name}"))
+    }
+
+    pub(crate) fn look_for_sheet(&self) -> Look {
+        self.look()
     }
 
     fn look(&self) -> Look {
@@ -239,7 +266,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.39 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.40 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {
@@ -354,18 +381,18 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             let active = i == self.project.part;
             let (mut text, mut color) = match &node.kind {
-                Kind::Assembly => (format!("[A] {name}{numbers}{}", if self.project.home == Some(i) { "  <- new" } else { "" }), words),
+                Kind::Assembly => (format!("{ROW_MARK}{name}{numbers}{}", if self.project.home == Some(i) { "  <- new" } else { "" }), words),
                 Kind::Part(d) => {
                     part += 1;
                     let tail = if active { "  active" } else { "" };
                     // a part without a body is a sketch on its own
-                    (format!("{} {name}{numbers}{tail}", if d.free { "[S]" } else { "[P]" }), words)
+                    (format!("{ROW_MARK}{name}{numbers}{tail}"), words)
                 }
                 Kind::Instance(s) => {
                     part += 1;
-                    (format!("[I] {name}{numbers} -> {}", self.project.nodes[*s].name), words)
+                    (format!("{ROW_MARK}{name}{numbers} -> {}", self.project.nodes[*s].name), words)
                 }
-                Kind::Plane(_) => (format!("[=] {name}{numbers}{}", if self.project.plane == i { "  <- sketch" } else { "" }), self.col("text_dim")),
+                Kind::Plane(_) => (format!("{ROW_MARK}{name}{numbers}{}", if self.project.plane == i { "  <- sketch" } else { "" }), self.col("text_dim")),
             };
             if !self.project.visible(i) {
                 color = self.col("text_hidden");
@@ -397,13 +424,21 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 c.rect(tree - 24.0, y + 1.0, 18.0, row_h - 4.0, if lit { hi } else { self.col("button") });
                 icons::draw_small(c, "section", tree - 23.0, y + 1.0, if lit { 0xffffff } else { self.col("icon") });
             }
+            if seen {
+                // the kind of the row as a picture in the place of the old text mark
+                let icon = tree_icon(&node.kind, &node.name);
+                let ix = (x - slide_x as isize) as f64;
+                if ix >= 24.0 && ix + 16.0 < tree - 4.0 {
+                    icons::draw_small(c, icon, ix, y + (row_h - 2.0 - 16.0) / 2.0, color);
+                }
+            }
             put(c, x, y, &text, if grabbed { self.col("preview") } else { color });
             if active {
                 // the active part is bold
                 put(c, x + 1, y, &text, color);
             }
             if !numbers.is_empty() && !grabbed && self.project.visible(i) {
-                let at = x + ((4 + name.chars().count()) * CHAR_W) as isize;
+                let at = x + ((ROW_MARK.len() + name.chars().count()) * CHAR_W) as isize;
                 put(c, at, y, &numbers, self.col("text_dim"));
             }
         }

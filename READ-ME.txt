@@ -1,4 +1,4 @@
-CADaster 0.0.39   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.40   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,20 @@ Table lists (next version):
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.40 (icons):
+  Tree       The rows of the tree show a small picture instead of [A] [P] [S] [=]:
+             assembly, part, sheet-metal part, standard part, sketch, plane, flat blank,
+             instance.
+  Buttons    Every button of the ribbon has a picture of its own.
+  Choice     261 things are drawn, most in three to six variants (844 pictures). The sheets
+             to choose from: docs\icon-sheets\ (black on white: icons-bw.pdf, 15 pages).
+             The picture in use is named like the thing (tree.part), the variants
+             tree.part.a, tree.part.b ...
+  File       settings\icons.lua: a row there replaces a picture or adds one, without
+             rebuilding the program; a row of settings\ribbon.lua picks a variant with
+             icon = "tree.part.c". The catalog with every idea in words: docs\icons-catalog.md
+             on GitHub.
 
 New in 0.0.39:
   Export     Saving the project or an assembly as STEP or STL writes only what is SHOWN:

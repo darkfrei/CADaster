@@ -2,7 +2,7 @@
 // (the "base"); every other file has its place in a sub-folder. No other file of the program
 // builds a path: it asks one of the functions here.
 //
-//   settings\   settings-interface.lua, settings-modeling.lua, ribbon.lua
+//   settings\   settings-interface.lua, settings-modeling.lua, ribbon.lua, icons.lua
 //   library\    the library tables (materials, threads, fasteners)
 //   addons\<name>\  the files of one add-on: for the sheet-metal add-on (addons\sheet\)
 //               settings-sheet.lua (every sheet.* setting), sheet-steel.lua (the sheet
@@ -73,6 +73,10 @@ pub fn settings_file(base: &Path, name: &str) -> PathBuf {
 /// the folder of an add-on (addons\sheet, ...): its files lie there, none elsewhere
 pub fn addon_dir(base: &Path, name: &str) -> PathBuf {
     base.join("addons").join(name)
+}
+
+pub fn icons_file(base: &Path) -> PathBuf {
+    settings(base).join("icons.lua")
 }
 
 pub fn ribbon_file(base: &Path) -> PathBuf {

@@ -187,6 +187,8 @@ Example (run): `up axis z; part name A; rect from 0 0 to 30 20; extrude height 1
 
 ## Sheet metal (the add-on `sheet`: sheet.plate, sheet.profile, sheet.tray, sheet.box, sheet.flat, sheet.clashes, sheet.flange)
 
+The add-on can be switched off (`set addons.sheet off`, since 0.0.44): then every command of this section is refused when typed, clicked or run by `--run`; a project file that holds them still opens.
+
 | Form | What it does |
 |---|---|
 | `sheet.plate [thickness <mm>] [radius <mm>] [k <k>] [flip]` | first sketch only: a CLOSED outline becomes a flat sheet of the thickness. Thickness, radius and k are those of the Sheet button when left out; with `thickness` alone the radius and k of the sheet table for that thickness and the material. `k`: where the fibre that keeps its length lies, from the inside, as part of the thickness (0.33 is usual for radius = thickness) |
@@ -342,12 +344,17 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `ribbon` | lists the ribbon sets (every file of settings\ribbons) and marks the one shown (since 0.0.43) | `ribbon` |
 | `ribbon set <name>` | shows that set and keeps its name in the setting `view.ribbon`; an unknown name is refused with the list of the names | `ribbon set direct` |
 | `ribbon next` | shows the next set of the list (round) | `ribbon next` |
+| `set addons.<name> on\|off` | switches an add-on (since 0.0.44; today one: `sheet`). Off: no tab, button or corner-menu line of it in any set; its commands typed or clicked (`sheet.plate`, `ui sheet.flat`, the old words `tray`, `box`, `flat`, `clashes`, `flange`) are refused with `! the add-on sheet (sheet metal) is off; switch it on with: set addons.sheet on ...`. Reading a project file is not refused: a project with sheet commands still opens. A `--run` script types its commands, so its `sheet.*` lines are refused while the add-on is off | `set addons.sheet off` |
 
 The ribbon is a SET file settings\ribbons\<name>.lua (since 0.0.43; before it was
 settings\ribbon.lua, which is moved to ribbons\default.lua once): one row per button, with tab,
 group, label, icon, tip and `run` (a command line; several commands separated by `;`), and
-optionally `size = "large"|"row"|"icon"` and `soon = true` (not built yet: dimmed, a click only
-says so, no `run` needed). Beside the rows a set may say `captions = "plain"|"strip"|"none"` and
+optionally `height = "full"|"third"`, `show_label = true|false` (since 0.0.44; the older
+`size = "large"|"row"|"icon"` is still read), `soon = true` (not built yet: dimmed, a click only
+says so, no `run` needed) and `menu = { { label = ..., icon = ..., run = ... }, ... }` (a corner
+menu: the arrow at the bottom right of the button opens the list of these lines). The rows of
+an add-on are not in the set file: the add-on keeps them in addons\<name>\ribbon-<set>.lua and
+puts its tab into the shown set while it is on. Beside the rows a set may say `captions = "plain"|"strip"|"none"` and
 `height = <pixels>`. Built-in sets: `default`, `direct`. File > Settings > Ribbon edits the set
 that is shown. Files no longer lie beside the program: settings\, library\, macros\, work\ (the
 working project), projects\, parts\, logs\, exports\.

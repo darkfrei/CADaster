@@ -1,8 +1,10 @@
-// where the buttons of the open tab stand: pure arithmetic (paint.rs draws, app.rs hit-tests).
-// Inside a group the rows stand in their order: a large button takes a column of the full
-// height, rows that follow each other with the size "row" stand three in a column, the same for
-// "icon". Groups are 14 pixels apart. The default set (large buttons, plain captions) gives the
-// places the ribbon had before sets came (0.0.42).
+// where the buttons of the open tab stand and where their pictures go: pure arithmetic
+// (paint.rs draws, app.rs hit-tests). Inside a group the rows stand in their order: a full
+// button takes a column of the full height, third buttons that follow each other (with label,
+// or without) stand three in a column. Groups are 14 pixels apart. The icon takes all the room
+// its button has: a full button with a label has the label at the bottom with a small padding
+// and the icon above it; without a label the icon fills the button. A button with a corner menu
+// is a little wider: its arrow stands at the bottom right (the right end of a third button).
 use crate::ribbon::{Captions, Size};
 use crate::view::CHAR_W;
 
@@ -19,13 +21,17 @@ pub(crate) struct Geo {
 }
 
 /// the height of the strip of the group names (Captions::Strip), and of the plain names
-pub(crate) const CAPTION_H: f64 = 20.0;
+pub(crate) const CAPTION_H: f64 = 15.0;
+/// the height of the letters of a label (the glyphs are 16 high, their ink is in rows 1 to 13)
+pub(crate) const LETTER_H: f64 = 14.0;
+/// the room the corner arrow of a menu takes at the right of a button
+pub(crate) const ARROW_W: f64 = 10.0;
 
 impl Geo {
     /// the band the buttons stand in: top and bottom
     pub(crate) fn area(&self) -> (f64, f64) {
         match self.captions {
-            Captions::Plain => (self.tabs + 4.0, self.bar - CAPTION_H),
+            Captions::Plain => (self.tabs + 4.0, self.bar - CAPTION_H - 6.0),
             Captions::Strip => (self.tabs + 3.0, self.bar - CAPTION_H - 3.0),
             Captions::None => (self.tabs + 4.0, self.bar - 4.0),
         }
@@ -36,6 +42,21 @@ impl Geo {
         let (top, bottom) = self.area();
         ((bottom - top) / 3.0).floor().max(1.0)
     }
+
+    /// the side of the icon of a full button (with or without the label under it)
+    pub(crate) fn big_icon(&self, label: bool) -> f64 {
+        let (top, bottom) = self.area();
+        let h = bottom - top;
+        match label {
+            true => (h - LETTER_H - 3.0).floor().max(16.0),
+            false => (h - 4.0).floor().max(16.0),
+        }
+    }
+
+    /// the side of the icon of a third button: the row minus a small padding
+    pub(crate) fn small_icon(&self) -> f64 {
+        (self.row_h() - 2.0).max(10.0)
+    }
 }
 
 /// what the layout needs to know of a button
@@ -43,6 +64,8 @@ pub(crate) struct Item<'a> {
     pub group: &'a str,
     pub label: &'a str,
     pub size: Size,
+    /// the button has a corner menu
+    pub menu: bool,
 }
 
 /// the place of a button
@@ -62,9 +85,20 @@ pub(crate) struct Span {
     pub to: f64,
 }
 
-/// the width of a small button with its label (icon, gap, letters, margin)
-pub(crate) fn row_w(label: &str) -> f64 {
-    22.0 + (label.len() * CHAR_W) as f64 + 6.0
+/// the width of a third button with its label (padding, icon, gap, letters, margin)
+pub(crate) fn row_w(label: &str, g: &Geo) -> f64 {
+    2.0 + g.small_icon() + 4.0 + (label.len() * CHAR_W) as f64 + 4.0
+}
+
+/// the width of a button
+fn width(it: &Item, g: &Geo) -> f64 {
+    let arrow = if it.menu { ARROW_W } else { 0.0 };
+    match it.size {
+        Size::Large => ((it.label.len() * CHAR_W) as f64 + 12.0 + arrow).max(g.min_w).max(g.big_icon(true) + 8.0),
+        Size::Tall => g.big_icon(false) + 6.0 + arrow,
+        Size::Row => row_w(it.label, g) + arrow,
+        Size::Icon => g.row_h().max(20.0) + 2.0 + arrow,
+    }
 }
 
 /// the places of the buttons (in the order of `items`) and the groups
@@ -84,8 +118,8 @@ pub(crate) fn place(items: &[Item], g: &Geo) -> (Vec<Spot>, Vec<Span>) {
             spans.push(Span { name: it.group.to_string(), from: x, to: x });
         }
         match it.size {
-            Size::Large => {
-                let w = ((it.label.len() * CHAR_W) as f64 + 14.0).max(g.min_w);
+            Size::Large | Size::Tall => {
+                let w = width(it, g);
                 spots.push(Spot { x, y: top, w, h: bottom - top });
                 x += w + 2.0;
                 i += 1;
@@ -93,10 +127,7 @@ pub(crate) fn place(items: &[Item], g: &Geo) -> (Vec<Spot>, Vec<Span>) {
             size => {
                 // up to three of the same size in this group make one column
                 let n = items[i..].iter().take(3).take_while(|o| o.size == size && o.group == it.group).count().max(1);
-                let w = match size {
-                    Size::Icon => rh.max(20.0) + 2.0,
-                    _ => items[i..i + n].iter().map(|o| row_w(o.label)).fold(0.0, f64::max),
-                };
+                let w = items[i..i + n].iter().map(|o| width(o, g)).fold(0.0, f64::max);
                 for k in 0..n {
                     spots.push(Spot { x, y: top + k as f64 * rh, w, h: rh });
                 }
@@ -131,8 +162,47 @@ fn close(spans: &mut [Span], x: f64, g: &Geo) -> f64 {
 /// is the point on a button at this spot (a large button takes the whole height under the tabs)
 pub(crate) fn hit(spot: &Spot, size: Size, g: &Geo, sx: f64, sy: f64) -> bool {
     let across = sx >= spot.x && sx < spot.x + spot.w;
+    match size.full() {
+        true => across && sy >= g.tabs && sy < g.bar,
+        false => across && sy >= spot.y && sy < spot.y + spot.h,
+    }
+}
+
+/// the box of the corner arrow of a button that has a menu: x, y, w, h
+pub(crate) fn arrow_box(spot: &Spot, size: Size) -> (f64, f64, f64, f64) {
+    match size.full() {
+        true => (spot.x + spot.w - ARROW_W - 3.0, spot.y + spot.h - LETTER_H - 2.0, ARROW_W + 3.0, LETTER_H + 2.0),
+        false => (spot.x + spot.w - ARROW_W - 1.0, spot.y, ARROW_W + 1.0, spot.h),
+    }
+}
+
+/// is the point on the corner arrow of a button with a menu (it opens the menu; the rest of
+/// the button runs the button). A full button's arrow reaches down to the bottom of the ribbon
+pub(crate) fn arrow_hit(spot: &Spot, size: Size, g: &Geo, sx: f64, sy: f64) -> bool {
+    let (x, y, w, h) = arrow_box(spot, size);
+    let bottom = if size.full() { g.bar } else { y + h };
+    sx >= x && sx < x + w && sy >= y && sy < bottom.max(y + h) && hit(spot, size, g, sx, sy)
+}
+
+/// where the icon of a button stands: x, y and its side
+pub(crate) fn icon_box(spot: &Spot, size: Size, g: &Geo, menu: bool) -> (f64, f64, f64) {
+    let arrow = if menu { ARROW_W } else { 0.0 };
     match size {
-        Size::Large => across && sy >= g.tabs && sy < g.bar,
-        _ => across && sy >= spot.y && sy < spot.y + spot.h,
+        Size::Large => {
+            let s = g.big_icon(true);
+            ((spot.x + (spot.w - s) / 2.0).floor(), spot.y + 1.0, s)
+        }
+        Size::Tall => {
+            let s = g.big_icon(false);
+            ((spot.x + (spot.w - arrow - s) / 2.0).floor(), spot.y + 2.0, s)
+        }
+        Size::Row => {
+            let s = g.small_icon();
+            (spot.x + 2.0, spot.y + ((spot.h - s) / 2.0).floor(), s)
+        }
+        Size::Icon => {
+            let s = g.small_icon();
+            ((spot.x + (spot.w - arrow - s) / 2.0).floor(), spot.y + ((spot.h - s) / 2.0).floor(), s)
+        }
     }
 }

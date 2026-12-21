@@ -17,6 +17,7 @@ mod dropdown;
 mod addons;
 mod gpu;
 mod icons;
+mod icons_paint;
 mod icons_set;
 mod icons_sheet;
 mod library;
@@ -33,6 +34,7 @@ mod regions;
 #[cfg(test)]
 mod regions_tests;
 mod ribbon;
+mod ribbon_addons;
 mod ribbon_core;
 mod ribbon_direct;
 mod ribbon_layout;
@@ -135,7 +137,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.43").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.44").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();

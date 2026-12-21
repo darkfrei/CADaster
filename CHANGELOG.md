@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.44 - 2026-12-21
+
+### Added
+- Coloured vector icons: a stroke or a filled shape of an icon carries a colour role (line, body, sketch, plane, accent, remove, ok, metal, dim); every role has a colour for the dark and for the light theme, changed in `settings\icons.lua` (`colors = { body = "#dark #light" }`).
+- Icons fill the room of their button and are drawn sharp at any size; the text of the ribbon has smaller paddings.
+- Two switches per button in a ribbon set file: `height = "full" | "third"` and `show_label = true | false`.
+- Corner menu: a button with `menu = { ... }` shows a small arrow; a click on it opens a list with the same tool in other forms or similar tools.
+- Add-ons can be switched off: `set addons.sheet off` (or File > Settings > Ribbon > Add-ons). An add-on that is off has no tab, no button and no menu line, and its commands answer with one line saying how to switch it on. A saved project that holds its commands still opens.
+- The sheet-metal add-on brings its own tab: "Sheet" in the set `default`, "Sheet Metal" right after File in the set `direct`.
+- Kernel: reading of STEP files, stage 1 and 2: planes and cylinders with straight and circular edges, several solids, hollows, assemblies with their structure, colours, units converted to mm. Other files are refused with the entity named. Not yet reachable from the program window.
+
+### Changed
+- **BREAKING:** the manual `READ-ME.txt` is now `GUIDE.txt`.
+- The rows of an add-on moved out of the set files into `addons\sheet\ribbon-<set>.lua` (done once at the start, your changes are kept).
+- The old word `size = "large" | "row" | "icon"` of a set file is still read; files are written with the new words.
+- A script run with `--run` counts as typing: with the sheet add-on off its `sheet.*` lines are refused.
+
+### Docs
+- `CHANGELOG.md` and `CHANGELOG.ru.md`; notes on locale files and on standard parts as library add-ons; progress of the STEP reader.
+
 ## 0.0.43 - 2026-12-21
 
 ### Added

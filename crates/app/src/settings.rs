@@ -178,6 +178,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("windows.flange_gap_page", "", ""),
     ("windows.ribbon", "", ""),
     ("view.ribbon", "default", "the ribbon set that is shown: the name of a file in settings\\ribbons without .lua (default, direct or your own copy); the list at the right end of the tabs, or the command ribbon set <name>"),
+    ("addons.sheet", "on", "the sheet-metal add-on: on or off (off: no tab, button or menu line of it in any ribbon set, its typed commands are refused; projects that hold them still open). Command: set addons.sheet off"),
     ("view.theme", "dark", "dark or light: light replaces every color that still has its dark starting value by a light one (File > Theme)"),
     ("view.tint_hue", "218", "the hue of the tint of the interface, 0..360 degrees (218 = the blue-grey it starts with); panels, ribbon, tree, lists, buttons, frames and text take it, each keeping its lightness"),
     ("view.tint_strength", "50", "how strong the tint is, 0..100 (0 = a neutral grey interface, 50 = the starting look, 100 = strongly colored)"),

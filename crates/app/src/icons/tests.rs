@@ -113,3 +113,121 @@ fn the_default_ribbon_gives_every_button_its_own_icon_except_the_pairs_that_mean
         seen.push((a.id, a.icon));
     }
 }
+
+// ---------------------------------------------------------------- colour roles (0.0.44)
+
+use crate::icons_paint::{self as ip, Fill, Paint, Palette, Role, ROLES};
+
+#[test]
+fn tokens_are_read_and_written_and_wrong_ones_refused() {
+    assert_eq!(Paint::of_token("b"), Some(vec![Paint { role: Role::Body, fill: Fill::None }]));
+    assert_eq!(Paint::of_token("s+"), Some(vec![Paint { role: Role::Sketch, fill: Fill::Light }]));
+    assert_eq!(Paint::of_token("b*^"), Some(vec![Paint { role: Role::Body, fill: Fill::Hull }, Paint { role: Role::Body, fill: Fill::Bright }]));
+    assert_eq!(Paint::of_token("a#"), Some(vec![Paint { role: Role::Accent, fill: Fill::Ink }]));
+    for bad in ["", "x", "b**", "b+^", "b?", "bb", "*b"] {
+        assert_eq!(Paint::of_token(bad), None, "{bad}");
+    }
+    let line = "b* b*^ s+ a r k m d l p^ a#";
+    assert_eq!(ip::tokens_text(&ip::parse_tokens(line).unwrap()), line);
+    assert!(ip::parse_tokens("b* zz").is_none());
+    // a stroke without a token of its own takes the last one; no tokens at all: the line ink
+    let p = ip::parse_tokens("b* a").unwrap();
+    let s = ip::spread(&p, 4);
+    assert_eq!((s[1][0].role, s[3][0].role), (Role::Accent, Role::Accent));
+    assert_eq!(ip::spread(&vec![], 2), vec![vec![Paint::PLAIN]; 2]);
+}
+
+#[test]
+fn every_role_has_a_colour_in_both_themes_that_stands_out_from_the_ground() {
+    let dist = |a: u32, b: u32| {
+        let c = |x: u32, s: u32| ((x >> s) & 255) as f64;
+        ((c(a, 16) - c(b, 16)).powi(2) + (c(a, 8) - c(b, 8)).powi(2) + (c(a, 0) - c(b, 0)).powi(2)).sqrt()
+    };
+    for (light, ground) in [(false, 0x15181d), (true, 0xf8f9fb)] {
+        let p = Palette::theme(light, ground);
+        for (i, r) in ROLES.iter().enumerate() {
+            assert_eq!(p.ink[i], ip::ink_of(*r, light));
+            // the ink is far from the ground, the fill lies between, the roles differ
+            assert!(dist(p.ink[i], ground) > 90.0, "{} on {}: too weak", r.word(), if light { "light" } else { "dark" });
+            assert!(dist(p.fill[i], ground) < dist(p.ink[i], ground), "{}", r.word());
+            assert_eq!(Role::of_letter(r.letter()), Some(*r));
+            assert_eq!(Role::of_word(r.word()), Some(*r));
+        }
+        let mut inks = p.ink.to_vec();
+        inks.sort();
+        inks.dedup();
+        assert_eq!(inks.len(), ROLES.len(), "two roles share a colour");
+    }
+    // the printout: every role black, fills light
+    let bw = Palette::print();
+    assert!(bw.ink.iter().all(|c| *c == 0) && bw.fill.iter().all(|c| *c >= 0xd0d0d0));
+}
+
+#[test]
+fn every_built_in_thing_has_roles_that_fit_its_strokes_and_variants_inherit_them() {
+    let (roles, bad) = ip::parse_roles(include_str!("../icons_roles.txt"));
+    assert!(bad.is_empty(), "lines that cannot be read: {bad:?}");
+    let mut things: Vec<String> = NAMES.iter().map(|s| s.to_string()).collect();
+    for (_, ids) in &crate::icons_set::set().groups {
+        things.extend(ids.iter().cloned());
+    }
+    for t in &things {
+        let tokens = roles.get(t).unwrap_or_else(|| panic!("{t} has no line in icons_roles.txt"));
+        let n = builtin_strokes(t).unwrap().len();
+        assert!(tokens.len() <= n, "{t}: {} tokens for {n} strokes", tokens.len());
+    }
+    for k in roles.keys() {
+        assert!(things.contains(k), "icons_roles.txt names {k}, which is no thing");
+    }
+    // the ribbon really is coloured: more than the line ink in most pictures
+    let coloured = things.iter().filter(|t| builtin_paints(t).iter().flatten().any(|p| p.role != Role::Line)).count();
+    assert!(coloured * 10 >= things.len() * 9, "{coloured} of {}", things.len());
+    // a variant takes the role of a stroke that is the same as one of its thing
+    let base = builtin_strokes("tree.part").unwrap();
+    let v = builtin_strokes("tree.part.b").unwrap();
+    let pv = builtin_paints("tree.part.b");
+    let pb = builtin_paints("tree.part");
+    assert_eq!(pv.len(), v.len());
+    for (i, s) in v.iter().enumerate() {
+        match base.iter().position(|b| b == s) {
+            Some(j) => assert_eq!(pv[i], pb[j]),
+            None => assert_eq!(pv[i], vec![Paint { role: Role::Body, fill: Fill::None }]),
+        }
+    }
+    // every built-in name has a paint per stroke
+    for n in builtin_names() {
+        assert_eq!(builtin_paints(n).len(), builtin_strokes(n).unwrap().len(), "{n}");
+    }
+}
+
+#[test]
+fn the_file_may_give_roles_and_colours_and_a_wrong_one_is_named() {
+    let text = "colors = { body = \"#112233 #445566\", accent = \"- #00ff00\", nope = \"#000000\", sketch = \"red\" }\nicons = {\n  { name = \"my.box\", strokes = { {4,9, 15,9, 15,20}, {1,1, 2,2} }, roles = \"b* a\" },\n  { name = \"my.plain\", strokes = { {1,1, 2,2} } },\n  { name = \"my.bad\", strokes = { {1,1, 2,2} }, roles = \"zz\" },\n}\n";
+    let (rows, colors, notes) = read_full(text);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].2.as_ref().map(|p| p.len()), Some(2));
+    assert!(rows[1].2.is_none() && rows[2].2.is_none());
+    assert!(notes.iter().any(|n| n.contains("my.bad")) && notes.iter().any(|n| n.contains("nope")) && notes.iter().any(|n| n.contains("colors.sketch")), "{notes:?}");
+    assert!(colors.contains(&(Role::Body, Some(0x112233), Some(0x445566))));
+    assert!(colors.contains(&(Role::Accent, None, Some(0x00ff00))));
+    // a row of the dump keeps its roles
+    let row = row_text_with("x", &builtin_strokes("cube").unwrap(), Some(&builtin_paints("cube")));
+    assert!(row.contains("roles = \"b* b*^ b*\""), "{row}");
+}
+
+#[test]
+fn hull_and_triangles_cover_what_they_should() {
+    let h = ip::hull(&[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (2.0, 2.0), (2.0, 0.0)]);
+    assert_eq!(h.len(), 4);
+    // an L of 3 squares: 4 triangles, area 3
+    let l = [(0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0), (1.0, 2.0), (0.0, 2.0), (0.0, 0.0)];
+    let t = ip::triangles(&l);
+    let area: f64 = t.iter().map(|[a, b, c]| ((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)).abs() / 2.0).sum();
+    assert_eq!(t.len(), 4);
+    assert!((area - 3.0).abs() < 1e-9, "{area}");
+    assert!(ip::triangles(&[(0.0, 0.0), (1.0, 1.0)]).is_empty());
+    // lines grow with the size
+    assert_eq!(ip::line_width(16.0), 1.0);
+    assert_eq!(ip::line_width(24.0), 1.0);
+    assert!(ip::line_width(56.0) >= 2.0 && ip::line_width(96.0) >= 3.0);
+}

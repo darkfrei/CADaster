@@ -1,5 +1,6 @@
 // the contact sheets of the icons: every picture with its name, the variants of one thing side
-// by side, at 32 and 64 pixels, as .ppm pages (dark theme, light theme, and black on white).
+// by side, at 32 and 64 pixels, in their colours (the roles of icons_roles.txt), as .ppm pages
+// (dark theme, light theme, and black on white for a printout: every role black).
 // Script word:  icons sheet <folder>   (the pages are <folder>/icons-<theme>-<n>.ppm)
 use crate::app::App;
 use crate::icons;
@@ -17,7 +18,7 @@ const ACROSS: usize = 2;
 struct Colors {
     back: u32,
     text: u32,
-    icon: u32,
+    pal: crate::icons_paint::Palette,
     frame: u32,
 }
 
@@ -81,7 +82,7 @@ fn page(app: &App, c: &Colors, list: &[&Item]) -> Canvas {
                         for (fx, fy, fw, fh) in [(bx, by, s, 1.0), (bx, by + s - 1.0, s, 1.0), (bx, by, 1.0, s), (bx + s - 1.0, by, 1.0, s)] {
                             cv.rect(fx, fy, fw, fh, c.frame);
                         }
-                        icons::draw_sized(&mut cv, v, bx, by, s, c.icon);
+                        icons::draw_in(&mut cv, v, bx, by, s, &c.pal);
                     }
                 }
                 k += 1;
@@ -151,10 +152,10 @@ pub(crate) fn write_all(app: &mut App, dir: &str) -> Result<Vec<String>, String>
     let mut names = vec![];
     for theme in ["dark", "light", "bw"] {
         let c = if theme == "bw" {
-            Colors { back: 0xffffff, text: 0x000000, icon: 0x000000, frame: 0xcccccc }
+            Colors { back: 0xffffff, text: 0x000000, pal: crate::icons_paint::Palette::print(), frame: 0xcccccc }
         } else {
             app.set.put_quiet("view.theme", theme);
-            Colors { back: app.col("panel"), text: app.col("text"), icon: app.col("icon"), frame: app.col("button") }
+            Colors { back: app.col("panel"), text: app.col("text"), pal: app.palette(app.col("panel")), frame: app.col("button") }
         };
         for (n, p) in list.iter().enumerate() {
             let refs: Vec<&Item> = p.iter().collect();

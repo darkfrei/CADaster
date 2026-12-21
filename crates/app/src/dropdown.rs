@@ -39,6 +39,9 @@ pub(crate) struct Popup {
     /// column and descending
     pub order: Vec<usize>,
     pub sort: Option<(usize, bool)>,
+    /// a picture before each line (the corner menus of the ribbon): its name and whether the
+    /// line is dimmed (not built yet); empty: lines of text only
+    pub icons: Vec<(String, bool)>,
 }
 
 /// a table to choose a row from: columns with names, rows of cells (text; an empty cell
@@ -204,7 +207,25 @@ impl App {
         let w = w.max(pages.iter().map(|g| (g.0.len() * CHAR_W) as f64 + 16.0).sum::<f64>() + 4.0);
         let x = x.min(self.size.0 as f64 - w - 4.0).max(4.0);
         let y = y.min(self.size.1 as f64 - rows as f64 * self.row_h() - 14.0).max(self.bar_h() + 2.0);
-        self.popup = Some(Popup { kind, items, x, y, w, rows, top: 0, drag: 0, pages, page, tables: vec![], order: vec![], sort: None });
+        self.popup = Some(Popup { kind, items, x, y, w, rows, top: 0, drag: 0, pages, page, tables: vec![], order: vec![], sort: None, icons: vec![] });
+    }
+
+    /// the corner menu of a ribbon button: a list of its lines, each with its picture, right
+    /// under the button (not where a list was left: it belongs to its button)
+    pub(crate) fn open_ribbon_menu(&mut self, b: &crate::paint::Button) {
+        if b.menu.is_empty() {
+            return;
+        }
+        let items: Vec<String> = b.menu.iter().map(crate::ribbon::menu_item).collect();
+        let icons: Vec<(String, bool)> = b.menu.iter().map(|l| (l.icon.clone(), l.soon)).collect();
+        let w = items.iter().map(|t| t.len() * CHAR_W).max().unwrap_or(0) as f64 + self.row_h() + 30.0;
+        let w = w.clamp(140.0, (self.size.0 as f64 - 8.0).max(140.0));
+        let rows = items.len().max(1);
+        let x = b.x.min(self.size.0 as f64 - w - 4.0).max(4.0);
+        let y = if b.size.full() { self.bar_h() } else { b.y + b.h };
+        self.ribbon_menu = b.menu.clone();
+        self.popup = Some(Popup { kind: "ribbon_menu", items, x, y, w, rows, top: 0, drag: 0, pages: vec![], page: 0, tables: vec![], order: vec![], sort: None, icons });
+        self.note = format!("{}, more: {}", b.label, b.menu.iter().map(|l| l.label.as_str()).collect::<Vec<_>>().join(", "));
     }
 
     // the place and size of the open list are kept for the next time
@@ -274,10 +295,11 @@ impl App {
             let head = tabs + hdr;
             let all = head + p.shown() as f64 * row_h;
             // the two corners: the top left one moves the list, the bottom right one sizes it
-            if button == "left" && sx >= p.x - 4.0 && sx < p.x + 12.0 && sy >= p.y - 10.0 && sy < p.y + 2.0 {
+            let grips = p.kind != "ribbon_menu";
+            if grips && button == "left" && sx >= p.x - 4.0 && sx < p.x + 12.0 && sy >= p.y - 10.0 && sy < p.y + 2.0 {
                 p.drag = 1;
                 self.popup = Some(p);
-            } else if button == "left" && sx >= p.x + p.w - 12.0 && sx < p.x + p.w + 4.0 && sy >= p.y + all && sy < p.y + all + 12.0 {
+            } else if grips && button == "left" && sx >= p.x + p.w - 12.0 && sx < p.x + p.w + 4.0 && sy >= p.y + all && sy < p.y + all + 12.0 {
                 p.drag = 2;
                 self.popup = Some(p);
             } else if button == "left" && hdr > 0.0 && sx >= p.x && sx < p.x + p.w && sy >= p.y + tabs && sy < p.y + head {
@@ -436,7 +458,19 @@ impl App {
                         from += wd;
                     }
                 }
-                None => c.letters(p.x as isize + 10, top as isize + 2, &text[..text.len().min(room)], self.col("text")),
+                None => match p.icons.get(p.top + n) {
+                    Some((icon, dim)) => {
+                        let side = (row_h - 3.0).max(10.0);
+                        let ground = if p.drag == 0 && self.mouse.0 >= p.x && self.mouse.0 < p.x + w && self.mouse.1 >= top && self.mouse.1 < top + row_h { self.col("button") } else { self.col("panel") };
+                        let pal = self.palette(ground);
+                        let pal = if *dim { pal.faded(ground, 0.62) } else { pal };
+                        crate::icons::draw_in(c, icon, p.x + 4.0, top + 1.0, side, &pal);
+                        let room = room.saturating_sub(((side as usize) + 4) / CHAR_W);
+                        let color = if *dim { self.col("text_hidden") } else { self.col("text") };
+                        c.letters((p.x + 10.0 + side) as isize, top as isize + 2, &text[..text.len().min(room)], color);
+                    }
+                    None => c.letters(p.x as isize + 10, top as isize + 2, &text[..text.len().min(room)], self.col("text")),
+                },
             }
         }
         if table.is_some() && p.items.is_empty() {
@@ -447,9 +481,11 @@ impl App {
             c.rect(p.x + w - 7.0, p.y + head, 6.0, all - head, self.col("tab_strip"));
             c.rect(p.x + w - 7.0, p.y + head + at, 6.0, len.max(12.0), hi);
         }
-        // the grips
-        c.rect(p.x - 4.0, p.y - 10.0, 16.0, 10.0, hi);
-        c.rect(p.x + w - 12.0, p.y + all, 16.0, 10.0, hi);
+        // the grips (a corner menu of the ribbon belongs to its button: no grips)
+        if p.kind != "ribbon_menu" {
+            c.rect(p.x - 4.0, p.y - 10.0, 16.0, 10.0, hi);
+            c.rect(p.x + w - 12.0, p.y + all, 16.0, 10.0, hi);
+        }
     }
 
 }

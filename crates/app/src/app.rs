@@ -150,6 +150,8 @@ pub struct App {
     pub(crate) fast: Option<(usize, f64)>,
     /// a list to choose from is open (files, materials, thicknesses, where a new sketch goes)
     pub(crate) popup: Option<Popup>,
+    /// the lines of the corner menu of a ribbon button that is open (the list "ribbon_menu")
+    pub(crate) ribbon_menu: Vec<crate::ribbon::Entry>,
     /// the open extrude works on a sketch on its own: it will give new parts (direct
     /// modeling); and the names of the selected sketches it pulls besides
     pub(crate) pull_free: bool,
@@ -232,6 +234,7 @@ impl App {
             fitted: false,
             fast: None,
             popup: None,
+            ribbon_menu: vec![],
             pull_free: false,
             pull_rows: vec![],
             asking: None,
@@ -250,6 +253,9 @@ impl App {
             ribbon: Default::default(),
             set,
         };
+        // the set of view.ribbon with the tabs of the add-ons that are on (built-in rows: this
+        // run reads no files yet; main.rs and the script word files read them)
+        crate::ribbon_sets::load_files(&mut a);
         a.project.height = a.set.n("model.default_height_mm");
         a.project.quality = [a.set.n("model.chord_part_of_size"), a.set.n("model.chord_min_mm")];
         a.project.detail = crate::doc::Detail { holes: a.set.n("detail.holes") != 0.0, sinks: a.set.n("detail.countersinks") != 0.0, chamfer: a.set.n("detail.hole_chamfer_mm").max(0.0) };
@@ -319,6 +325,12 @@ impl App {
     pub(crate) fn popup_do(&mut self, kind: &'static str, item: &str) {
         self.record(&format!("  list {kind}: {item}"));
         match kind {
+            "ribbon_menu" => {
+                let lines = std::mem::take(&mut self.ribbon_menu);
+                if let Some(line) = lines.iter().find(|l| crate::ribbon::menu_item(l) == item) {
+                    crate::ribbon::run_line(self, line);
+                }
+            }
             "open" => {
                 let (folder, name) = item.split_once(": ").unwrap_or(("projects", item));
                 match std::fs::read_to_string(crate::places::named(&self.folder(), folder).join(name)) {
@@ -393,6 +405,13 @@ impl App {
             k if k.starts_with("flange_") => self.flange_pick(k, item),
             "ribbon" => {
                 self.run(&format!("ribbon set {item}"));
+            }
+            // the list of the add-ons (settings window, page Ribbon): a line switches its add-on
+            "addons" => {
+                if let Some((name, state)) = item.split_once(": ") {
+                    let to = if state.starts_with("on") { "off" } else { "on" };
+                    self.run(&format!("set addons.{name} {to}"));
+                }
             }
             _ => {}
         }
@@ -505,6 +524,12 @@ impl App {
     }
 
     pub fn run(&mut self, cmd: &str) -> bool {
+        // a command of an add-on that is switched off is refused (a project that is read
+        // again does not come here: App::load runs its lines with run_quiet)
+        if let Some(line) = crate::addons::refused(self, cmd) {
+            self.note = line;
+            return false;
+        }
         // ui <id> and macro <name> are commands of the interface: not model, not logged
         if let Some(ok) = crate::macros::interface_command(self, cmd) {
             return ok;
@@ -2386,8 +2411,11 @@ impl App {
             return;
         }
         if sy < self.bar_h() {
-            if let Some(k) = self.button_at(sx, sy).map(|b| b.key) {
-                self.key(k);
+            match self.button_at(sx, sy) {
+                // the corner arrow of a button with a menu opens the list of its lines
+                Some(b) if self.on_arrow(&b, sx, sy) => self.open_ribbon_menu(&b),
+                Some(b) => self.key(b.key),
+                None => {}
             }
             return;
         }
@@ -2746,6 +2774,11 @@ impl App {
             return;
         }
         if self.flange_key(c) {
+            return;
+        }
+        // a key of a tool of an add-on that is switched off
+        if let Some(line) = crate::addons::refused_key(self, c) {
+            self.note = line;
             return;
         }
         self.menu = None;
@@ -3184,7 +3217,7 @@ impl App {
                     let value = crate::look::check(w[1], &w[2..].join(" ")).ok_or("set: not a key")??;
                     self.store_setting(w[1], &value)?;
                 }
-                "set" if w.len() == 3 => self.set.put_quiet(w[1], w[2]),
+                "set" if w.len() == 3 && !w[1].starts_with("addons.") => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
                     let file = crate::pairs::file_of(cmd)?;
                     let text = crate::stepasm::write(&self.project, None, "Project", &self.export_turn())?;

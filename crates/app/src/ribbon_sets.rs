@@ -80,7 +80,14 @@ fn read_set(app: &App, name: &str) -> Result<Read, String> {
     let path = crate::places::ribbon_set_file(&app.folder(), name);
     match std::fs::read_to_string(&path) {
         Ok(text) => {
-            let r = ribbon::read_with(&text, ribbon::registry(), &rows, look, name == DEFAULT, &file_name(name));
+            let mut r = ribbon::read_with(&text, ribbon::registry(), &rows, look, name == DEFAULT, &file_name(name));
+            // a file of 0.0.43 with the rows of an add-on: they move to the add-on's own file
+            if r.fallback.is_none() {
+                if let Some(core) = crate::ribbon_addons::migrate(app, name, &r.entries) {
+                    r.entries = core;
+                    r.rewrite = true;
+                }
+            }
             if r.rewrite {
                 std::fs::write(&path, ribbon::text_with(&r.entries, r.look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
             }
@@ -100,10 +107,15 @@ fn read_set(app: &App, name: &str) -> Result<Read, String> {
 /// keeps its place in the room under the ribbon. The note of the reading is added.
 fn show(app: &mut App, name: &str) -> Result<(), String> {
     let r = read_set(app, name)?;
-    let note = r.note();
+    let mut note = r.note();
+    // the add-ons that are on put in their tabs
+    let (rows, more) = crate::ribbon_addons::merge(app, name, r.entries);
+    if !more.is_empty() {
+        note = if note.is_empty() { more } else { format!("{note} | {more}") };
+    }
     let tab = app.ribbon.layout.tabs.get(app.tab_now()).cloned();
     let was = app.bar_h();
-    app.ribbon.show(name, r.entries, r.look);
+    app.ribbon.show(name, rows, r.look);
     app.view.shift[1] += (app.bar_h() - was) / 2.0;
     ribbon::keep_tab(app, tab);
     ribbon::add_note(app, note);
@@ -128,7 +140,15 @@ pub(crate) fn load_files(app: &mut App) {
     if let Err(e) = show(app, &name) {
         ribbon::add_note(app, format!("! {e}; the set {DEFAULT} is shown"));
         let (rows, look) = builtin(DEFAULT).unwrap_or_default();
+        let (rows, _) = crate::ribbon_addons::merge(app, DEFAULT, rows);
         app.ribbon.show(DEFAULT, rows, look);
+    }
+}
+
+/// shows the same set again (an add-on was switched): what it had read is read again
+pub(crate) fn reshow(app: &mut App, name: &str) {
+    if let Err(e) = show(app, name) {
+        ribbon::add_note(app, format!("! {e}"));
     }
 }
 

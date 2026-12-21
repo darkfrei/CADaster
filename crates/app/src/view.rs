@@ -173,6 +173,17 @@ impl Canvas {
         }
     }
 
+    /// one filled triangle over everything (the pictures of the buttons are made of these)
+    pub fn triangle(&mut self, a: [f64; 2], b: [f64; 2], c: [f64; 2], color: u32) {
+        let far = 4.0 * (self.w + self.h) as f64;
+        if [a[0], a[1], b[0], b[1], c[0], c[1]].iter().any(|v| !v.is_finite() || v.abs() > far) {
+            return;
+        }
+        for p in [a, b, c] {
+            corner(&mut self.over, [p[0], p[1], 0.0], color);
+        }
+    }
+
     pub fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, color: u32) {
         let q = [[x, y, 0.0], [x, y + h, 0.0], [x + w, y + h, 0.0], [x + w, y, 0.0]];
         for i in [0, 1, 2, 0, 2, 3] {

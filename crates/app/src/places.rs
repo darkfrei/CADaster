@@ -13,7 +13,7 @@
 //   projects\   saved projects      parts\  saved parts      examples\  the examples
 //   logs\       cadaster-log.txt and cadaster-log-old.txt
 //   exports\    STEP and STL files the program writes without being given a path
-//   docs\       READ-ME.txt and other texts (the program does not write here)
+//   docs\       GUIDE.txt and other texts (the program does not write here)
 use std::path::{Path, PathBuf};
 
 pub fn settings(base: &Path) -> PathBuf {

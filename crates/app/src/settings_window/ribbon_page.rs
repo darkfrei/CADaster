@@ -43,7 +43,9 @@ enum Btn {
     AddTab,
     Reset,
     Set,
-    Size,
+    ShowLabel,
+    Height,
+    Addons,
 }
 
 impl Btn {
@@ -63,7 +65,9 @@ impl Btn {
             Btn::Reset if confirm => "Really reset?",
             Btn::Reset => "Reset",
             Btn::Set => "Other set",
-            Btn::Size => "Size",
+            Btn::ShowLabel => "Show label",
+            Btn::Height => "Height",
+            Btn::Addons => "Add-ons",
         }
     }
 }
@@ -130,7 +134,10 @@ fn label_of(e: &Entry) -> String {
 fn what_of(e: &Entry) -> String {
     let mut out = String::new();
     if e.size != ribbon::Size::Large {
-        out.push_str(&format!("[{}] ", e.size.word()));
+        out.push_str(&format!("[{}] ", e.size.describe()));
+    }
+    if !e.menu.is_empty() {
+        out.push_str(&format!("[menu: {}] ", e.menu.len()));
     }
     if e.soon {
         out.push_str("[not built yet] ");
@@ -138,16 +145,17 @@ fn what_of(e: &Entry) -> String {
     out + &e.run
 }
 
-/// the next size of the selected row: large, row, icon, large ...
-fn next_size(app: &mut App) {
+/// the selected row switches one of its two parameters: the label shown or not, the full
+/// height or one third
+fn switch_size(app: &mut App, label: bool) {
     let Some(i) = selected(app) else { return say(app, String::from("! select a row first (click it)")) };
     let mut v = app.ribbon.entries.clone();
-    v[i].size = match v[i].size {
-        ribbon::Size::Large => ribbon::Size::Row,
-        ribbon::Size::Row => ribbon::Size::Icon,
-        ribbon::Size::Icon => ribbon::Size::Large,
+    let s = v[i].size;
+    v[i].size = match label {
+        true => ribbon::Size::of_parts(!s.label(), s.full()),
+        false => ribbon::Size::of_parts(s.label(), !s.full()),
     };
-    let msg = format!("{} is a {} button now", v[i].label, v[i].size.word());
+    let msg = format!("{}: {} now", v[i].label, v[i].size.describe());
     apply(app, v, msg);
 }
 
@@ -177,8 +185,8 @@ fn buttons(g: &Geo, confirm: bool) -> Vec<(Btn, (f64, f64, f64, f64))> {
     let x0 = g.x + g.pane + 8.0;
     let mut out = vec![];
     for (line, set) in [
-        (0.0, vec![Btn::Up, Btn::Down, Btn::Label, Btn::Icon, Btn::Tip, Btn::Command, Btn::Size]),
-        (g.row + 4.0, vec![Btn::Group, Btn::ToTab, Btn::Remove, Btn::AddCommand, Btn::AddTab, Btn::Reset, Btn::Set]),
+        (0.0, vec![Btn::Up, Btn::Down, Btn::Label, Btn::Icon, Btn::Tip, Btn::Command, Btn::ShowLabel, Btn::Height]),
+        (g.row + 4.0, vec![Btn::Group, Btn::ToTab, Btn::Remove, Btn::AddCommand, Btn::AddTab, Btn::Reset, Btn::Set, Btn::Addons]),
     ] {
         let mut x = x0;
         for b in set {
@@ -396,6 +404,7 @@ fn reset(app: &mut App) {
     app.swin.ribbon.confirm = false;
     // a set of the person's own goes back to the rows of the set default
     let (rows, look) = crate::ribbon_sets::builtin(&app.ribbon.name).or_else(|| crate::ribbon_sets::builtin(crate::ribbon_sets::DEFAULT)).unwrap_or_default();
+    let rows = crate::ribbon_addons::builtin_merged(app, &app.ribbon.name.clone(), rows);
     let was = app.ribbon.look;
     app.ribbon.look = look;
     if !apply(app, rows, String::from("the built-in rows are back")) {
@@ -440,6 +449,7 @@ fn submit_form(app: &mut App) {
         run,
         off: false,
         size: ribbon::Size::Large,
+        menu: vec![],
         soon: false,
     };
     let mut v = app.ribbon.entries.clone();
@@ -572,7 +582,13 @@ pub(super) fn press(app: &mut App, sx: f64, sy: f64) {
                 app.swin.ribbon.confirm = was_confirm;
                 reset(app)
             }
-            Btn::Size => next_size(app),
+            Btn::ShowLabel => switch_size(app, true),
+            Btn::Height => switch_size(app, false),
+            Btn::Addons => {
+                let lines = crate::addons::switch_lines(app);
+                app.popup_open_w("addons", lines, Some(260.0));
+                say(app, String::from("a click on an add-on switches it on or off (setting addons.<name>; its tab, buttons and commands follow at once)"));
+            }
             Btn::Set => {
                 let names = crate::ribbon_sets::names(app);
                 app.popup_open_w("ribbon", names, Some(200.0));
@@ -665,7 +681,7 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
             c.letters(r.0 as isize + 8, r.1 as isize + 2, b.name(p.confirm), text);
         }
         // the set this page edits
-        if let Some((_, r)) = all.iter().find(|b| b.0 == Btn::Size) {
+        if let Some((_, r)) = all.iter().find(|b| b.0 == Btn::Height) {
             let x = r.0 + r.2 + 10.0;
             let words = format!("set: {} ({})", app.ribbon.name, crate::ribbon_sets::file_name(&app.ribbon.name));
             c.letters(x as isize, r.1 as isize + 2, &clip(&words, side(x)), dim);

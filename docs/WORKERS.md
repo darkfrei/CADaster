@@ -154,4 +154,46 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - Examples loop (every examples/*.txt must run without a refusal):
   `for f in examples/*.txt; do cmds=$(grep -v '^\s*#' "$f" | grep -v '^\s*$' | paste -sd';'); \
    crates/app/target/release/cadaster --run "$cmds" | grep -c -- "-> !"; done` (all 0).
+
+## Coloured icons, button parameters, corner menus, add-ons on/off (0.0.44)
+- Icons: icons_paint.rs (roles, palette, hull/ear-clipping fills, line width by size) draws;
+  icons.rs `picture_of` / `draw_in(c, name, x, y, size, &Palette)` is the entry. The roles of the
+  built-in things are icons_roles.txt (one line per thing: tokens per stroke, the last token
+  repeats; variants take the token of an IDENTICAL stroke of their thing, else the first role
+  without fill). tools/icons/gen.py does not know roles: a regenerated icons_set.txt keeps
+  working, but check the stroke counts against icons_roles.txt (test
+  every_built_in_thing_has_roles...). To see the stroke numbers of a thing: dump with
+  `icons dump f.lua` and draw each stroke in its own colour with a few lines of Python (PIL).
+- The software painter (soft.rs) has no antialiasing and no alpha: icons look jaggier in
+  headless shots than in the window (wgpu, 4 samples). Points are snapped to whole pixels from
+  20 px up, so level lines are crisp.
+- Button size = two parameters: `Size::{Large, Tall, Row, Icon}` with `full()` and `label()`.
+  Set files write `height = "third"` / `show_label = false` (`label` is the TEXT of the button,
+  so the switch could not be called label); `size = ...` of 0.0.43 is only read.
+- Layout (ribbon_layout.rs): `big_icon`, `small_icon`, `icon_box`, `arrow_box`, `arrow_hit`;
+  LETTER_H 14 (the glyphs have ink in rows 1..13 only), CAPTION_H 15.
+- Corner menus: `Entry.menu` (rows without tab/group of their own); paint.rs `Button.menu`,
+  `App::on_arrow`; dropdown.rs `open_ribbon_menu` (Popup.icons; kind "ribbon_menu", no grips);
+  `App::ribbon_menu` holds the open lines, `popup_do("ribbon_menu", item)` runs one through
+  `ribbon::run_line`. Builders for built-in sets: ribbon_direct.rs `line`, `ui_line`,
+  `soon_line`, `with_menu`; default set menus: ribbon_core.rs `default_menu`.
+- ADD-ONS (rule for the next one): register the name in addons/mod.rs `ADDONS` and give it an
+  arm in `owns_word`, `title`, `register`, `ribbon_place`, `ribbon_rows`, `sample`,
+  `close_panels`, plus a row `addons.<name>` in settings.rs DEFAULTS. NEVER test for an add-on
+  by its name anywhere else: ask `addons::is_on(app, name)` (or `on_in(&settings, name)`).
+  The test addons/tests.rs loops over every on/off combination of ADDONS in every built-in
+  set, so a new add-on is covered without a new test.
+- What asks is_on: the ribbon (ribbon_addons.rs `merge`: tab, rows, menu lines), App::run
+  (typed / clicked commands, `ui <id>` of its actions), App::key (keys of its actions),
+  switching closes its panels. NOT gated yet: places::start still writes addons\sheet\ files
+  at every start (it runs before the settings are read), and the Sheet panels of the settings
+  window (library pages) are still shown.
+- Replay is never refused: App::load and the undo use run_quiet / the log; only App::run
+  refuses. A `--run` script goes through App::run, so with the add-on off the sheet examples
+  refuse their sheet.* lines (that is by design: typing).
+- The rows of an add-on live in addons\<name>\ribbon-<set>.lua; set files hold core rows only.
+  `ribbon_addons::split` decides by the add-on's tab of that set or by its command line;
+  `ribbon::change` writes both files (`ribbon_addons::write`). A 0.0.43 set file with the Sheet
+  tab gives those rows to the add-on file once (`migrate`).
 - CHANGELOG.md and CHANGELOG.ru.md (repository root): every new version gets a section at the top of BOTH files (same bullets; groups Added / Changed / Fixed / Removed / Docs; a change that breaks old commands, macros or projects is marked **BREAKING:**). Write what the user gets, with the exact command or setting name.
+- The manual is GUIDE.txt (it was named READ-ME up to 0.0.43); GUIDE.ru.txt is its Russian copy (stale).

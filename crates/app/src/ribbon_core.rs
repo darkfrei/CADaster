@@ -209,3 +209,24 @@ pub(crate) fn register(r: &mut Registry) {
     r.macro_file("clear-sketch", "# empty the open sketch, then the sketch tools (the rectangle) are on again\nclear\nui sketch.rect\n");
     r.macro_file("mirror-copy", "# a copy of the selected part (else of the active part), mirrored in the plane XY of the world\n# {selected} and {last} are filled in: the selected row, and the newest row (the copy)\ncopy row {selected}\nmirror plane xy row {last}\n");
 }
+
+/// the corner menus of the default set: the same tool with other input, or the tools beside it
+pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribbon::Entry> {
+    use crate::ribbon_direct::{line, soon_line, ui_line};
+    let lines = match run {
+        "ui model.extrude" | "ui sketch.extrude" => vec![
+            ui_line("Extrude", "model.extrude"),
+            line("Extrude with a draft of 5 deg", "model.extrude_angle", "the open sketch pulled to the default height, the walls leaning inward by 5 degrees (command extrude angle 5)", "extrude angle 5"),
+            line("Extrude twisted by 30 deg", "model.extrude_twist", "the first sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
+            ui_line("Revolve", "model.revolve"),
+        ],
+        "ui combine.fuse" => vec![ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")],
+        "ui file.save_step" => vec![ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl"), ui_line("Save part", "file.save_part")],
+        "ui sketch.line" => vec![ui_line("Line", "sketch.line"), ui_line("Auxiliary (switch)", "sketch.auxiliary"), soon_line("Arc", "sketch.arc", "an arc through three points")],
+        "ui sketch.rect" => vec![ui_line("By two corners", "sketch.rect"), soon_line("From the centre", "sketch.rect", "a rectangle from its centre and a corner")],
+        "ui sketch.circle" => vec![ui_line("Centre and radius", "sketch.circle"), soon_line("Three points", "sketch.circle", "a circle through three points")],
+        "ui view.fit" => vec![ui_line("Fit", "view.fit"), ui_line("At sketch", "view.at_sketch"), ui_line("Corner", "view.corner")],
+        _ => vec![],
+    };
+    lines.into_iter().map(|l| crate::ribbon::Entry { tab: tab.to_string(), group: group.to_string(), ..l }).collect()
+}

@@ -14,7 +14,7 @@ fn app() -> App {
 }
 
 fn row(tab: &str, group: &str, label: &str, run: &str) -> Entry {
-    Entry { tab: tab.into(), group: group.into(), label: label.into(), icon: "hex".into(), tip: "tip".into(), run: run.into(), off: false, size: Size::Large, soon: false }
+    Entry { tab: tab.into(), group: group.into(), label: label.into(), icon: "hex".into(), tip: "tip".into(), run: run.into(), ..Default::default() }
 }
 
 /// the default rows without the one that calls an action, as the text of a file
@@ -68,8 +68,11 @@ fn the_registry_is_consistent() {
         assert!(p.own.is_some() || reg.action(p.id).is_some(), "place of an unknown action {}", p.id);
         assert!(reg.tab_order().contains(&p.tab), "unknown tab {}", p.tab);
     }
-    // every action is called by a default row (an action like Undo by several)
-    let d = defaults();
+    // every action is called by a default row of the core or of its add-on
+    let mut d = defaults();
+    for a in crate::addons::ADDONS {
+        d.extend(reg.addon_entries(a));
+    }
     for a in &reg.actions {
         assert!(d.iter().any(|e| reg.calls(a.id).contains(&e.run)), "{} is called by no default row", a.id);
     }
@@ -88,8 +91,9 @@ fn the_registry_is_consistent() {
 
 #[test]
 fn the_default_tabs_are_the_six_of_before() {
-    let s = State::default();
-    assert_eq!(s.layout.tabs, ["File", "Sketch", "Model", "Sheet", "Structure", "View"]);
+    // the core has five; the sheet-metal add-on (on by default) brings Sheet after Model
+    assert_eq!(State::default().layout.tabs, ["File", "Sketch", "Model", "Structure", "View"]);
+    assert_eq!(app().ribbon.layout.tabs, ["File", "Sketch", "Model", "Sheet", "Structure", "View"]);
 }
 
 #[test]
@@ -141,22 +145,29 @@ fn nothing_usable_gives_the_default_ribbon_and_says_so() {
 
 #[test]
 fn a_ui_function_that_no_row_calls_is_added_to_its_tab_and_group() {
-    let text = text_without("sheet.flat");
+    // (an action that a line of a corner menu calls counts as called: Chamfer is in no menu)
+    let text = text_without("model.chamfer");
     let r = read(&text, registry());
     assert_eq!(r.added.len(), 1);
     assert!(r.rewrite);
-    let at = r.entries.iter().position(|e| e.run == "ui sheet.flat").unwrap();
-    assert_eq!(r.entries[at - 1].run, "ui sheet.flange_z");
-    assert_eq!((r.entries[at].tab.as_str(), r.entries[at].group.as_str()), ("Sheet", "Sheet"));
-    assert!(r.note().contains("new buttons added") && r.note().contains("sheet.flat (Sheet / Sheet)") && r.note().contains("written"), "{}", r.note());
+    let at = r.entries.iter().position(|e| e.run == "ui model.chamfer").unwrap();
+    assert_eq!(r.entries[at - 1].run, "ui model.move");
+    assert_eq!((r.entries[at].tab.as_str(), r.entries[at].group.as_str()), ("Model", "Model"));
+    assert!(r.note().contains("new buttons added") && r.note().contains("model.chamfer (Model / Model)") && r.note().contains("written"), "{}", r.note());
     assert!(!r.note().starts_with('!'));
     assert_eq!(read(&text_of(&r.entries), registry()).entries, r.entries);
     // a whole tab that is gone comes back as a tab at the end
-    let rows: Vec<Entry> = defaults().into_iter().filter(|e| e.tab != "Sheet").collect();
+    let rows: Vec<Entry> = defaults().into_iter().filter(|e| e.tab != "View").collect();
     let r = read(&text_of(&rows), registry());
-    assert_eq!(r.entries.last().unwrap().tab, "Sheet");
-    // Sheet, Flange L, Flange Z, Flat, From block, Material
-    assert_eq!(r.added.len(), 6);
+    assert_eq!(r.entries.last().unwrap().tab, "View");
+    // At sketch, Corner, Fit, Holes, Sinks, Chamfers (Section stands in the tab Model too)
+    assert_eq!(r.added.len(), 6, "{:?}", r.added);
+    // the actions of an add-on are added only to the add-on's own file, never to the core's
+    assert!(r.added.iter().all(|a| !a.starts_with("sheet.")));
+    let sheet: Vec<Entry> = registry().addon_entries("sheet").into_iter().filter(|e| e.run != "ui sheet.flat").collect();
+    let r = read_owned(&text_of(&sheet), registry(), &[], SetLook::default(), true, "addons/sheet/ribbon-default.lua", Some("sheet"));
+    assert_eq!(r.added.len(), 1);
+    assert!(r.note().contains("sheet.flat (Sheet / Sheet)"), "{}", r.note());
     // a row that is off still calls the function: nothing is added
     let mut rows = defaults();
     rows[0].off = true;
@@ -202,15 +213,15 @@ fn off_rows_are_not_in_the_buttons_and_an_all_off_tab_is_not_shown() {
         e.off = true;
     }
     a.ribbon.set(rows);
-    assert_eq!(a.ribbon.layout.tabs, ["Sketch", "Model", "Sheet", "Structure", "View"]);
+    assert_eq!(a.ribbon.layout.tabs, ["Sketch", "Model", "Structure", "View"]);
     a.tab = 5;
-    assert_eq!(a.tab_now(), 4);
+    assert_eq!(a.tab_now(), 3);
     let all: Vec<Entry> = defaults().into_iter().map(|mut e| {
         e.off = true;
         e
     }).collect();
     a.ribbon.set(all);
-    assert_eq!(a.ribbon.layout.tabs.len(), 6);
+    assert_eq!(a.ribbon.layout.tabs.len(), 5);
 }
 
 #[test]

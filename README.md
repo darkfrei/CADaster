@@ -66,7 +66,7 @@ docs            commands.md (all text commands), WORKERS.md (map of the code),
 examples        example projects as command files
 tools           small helper scripts (checking STEP files, distances)
 art             icon and logo
-READ-ME.txt     what is new in every version, mouse and keys
+GUIDE.txt     what is new in every version, mouse and keys
 ```
 
 ## Build
@@ -91,7 +91,7 @@ cargo zigbuild --release --target x86_64-pc-windows-gnu
 
 Early. Version 0.0.29. Things that work: sketches, extrude, revolve, helix, draft and twist, direct modeling, cut / fuse / common of bodies with flat faces, cylinders and cones, mirror, planes, assemblies and instances, standard parts with holes that follow them, marks and joins, sheet metal (bent profile, tray, flanges, flat pattern, clash check), STEP and STL export, settings window, MCP server.
 
-What is not there yet (taken from the notes in `READ-ME.txt`):
+What is not there yet (taken from the notes in `GUIDE.txt`):
 
 - Booleans refuse: two cylinders that cross, a cone cut at a slant, threads, bodies that only touch.
 - Sheet metal: one inside radius for all bends of a sheet; flanges only on straight sides of a flat plate, no holes in the plate before bending; the rim always comes back level with the plate; no corner reliefs in trays; different bends per side of a tray; the flat pattern of a bent profile loses bolt holes; no sketch on a flange.

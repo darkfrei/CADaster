@@ -290,6 +290,7 @@ fn check_value(key: &str, default: &str, typed: &str) -> Result<String, String> 
             }
         }
         "view.theme" => one_of(&["dark", "light"]),
+        k if k.starts_with("addons.") => one_of(&["on", "off"]),
         "model.up_axis" => one_of(&["y", "z"]),
         "export.up_axis" => one_of(&["same", "y", "z"]),
         "mouse.rotate" | "mouse.pan" => one_of(&["left", "middle", "right"]),
@@ -452,6 +453,9 @@ fn commit_edit(app: &mut App) {
             // a few values are copied into the project when the program starts
             if key.starts_with("detail.") {
                 app.project.detail = crate::doc::Detail { holes: app.set.n("detail.holes") != 0.0, sinks: app.set.n("detail.countersinks") != 0.0, chamfer: app.set.n("detail.hole_chamfer_mm").max(0.0) };
+            }
+            if key.starts_with("addons.") {
+                crate::ribbon_addons::rebuild(app);
             }
             if key.starts_with("model.chord") {
                 app.project.quality = [app.set.n("model.chord_part_of_size"), app.set.n("model.chord_min_mm")];

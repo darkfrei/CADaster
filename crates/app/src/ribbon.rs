@@ -39,11 +39,13 @@ pub(crate) struct Action {
     pub cones: bool,
     /// is the button lit now
     pub lit: Option<fn(&App) -> bool>,
+    /// the add-on that registered it (None: the core)
+    pub addon: Option<&'static str>,
 }
 
 impl Action {
     pub(crate) fn new(id: &'static str, label: &'static str, icon: &'static str, key: char, tip: &'static str) -> Action {
-        Action { id, label, icon, key, tip, cones: false, lit: None }
+        Action { id, label, icon, key, tip, cones: false, lit: None, addon: None }
     }
 
     pub(crate) fn lit(mut self, f: fn(&App) -> bool) -> Action {
@@ -67,6 +69,8 @@ pub(crate) struct Place {
     pub run: Option<&'static str>,
     /// label, icon and tip of a row that is no action
     pub own: Option<(&'static str, &'static str, &'static str)>,
+    /// the add-on that placed it (None: the core)
+    pub addon: Option<&'static str>,
 }
 
 /// all actions, the default rows, the default macros and the order of the default tabs
@@ -88,17 +92,17 @@ impl Registry {
 
     /// a default row that runs `ui <id>`
     pub(crate) fn place(&mut self, tab: &'static str, group: &'static str, id: &'static str) {
-        self.places.push(Place { tab, group, id, run: None, own: None });
+        self.places.push(Place { tab, group, id, run: None, own: None, addon: None });
     }
 
     /// a default row with the look of an action that runs something else (a macro)
     pub(crate) fn place_run(&mut self, tab: &'static str, group: &'static str, id: &'static str, run: &'static str) {
-        self.places.push(Place { tab, group, id, run: Some(run), own: None });
+        self.places.push(Place { tab, group, id, run: Some(run), own: None, addon: None });
     }
 
     /// a default row that belongs to no action
     pub(crate) fn place_own(&mut self, tab: &'static str, group: &'static str, label: &'static str, icon: &'static str, tip: &'static str, run: &'static str) {
-        self.places.push(Place { tab, group, id: "", run: Some(run), own: Some((label, icon, tip)) });
+        self.places.push(Place { tab, group, id: "", run: Some(run), own: Some((label, icon, tip)), addon: None });
     }
 
     pub(crate) fn macro_file(&mut self, name: &'static str, text: &'static str) {
@@ -113,7 +117,13 @@ impl Registry {
     fn build() -> Registry {
         let mut r = Registry { actions: vec![], places: vec![], macros: vec![], tabs: vec![] };
         crate::ribbon_core::register(&mut r);
-        crate::addons::sheet::ribbon::register(&mut r);
+        // every add-on registers its own; what it adds is marked as its own
+        for name in crate::addons::ADDONS {
+            let (a, p) = (r.actions.len(), r.places.len());
+            crate::addons::register(name, &mut r);
+            r.actions[a..].iter_mut().for_each(|x| x.addon = Some(name));
+            r.places[p..].iter_mut().for_each(|x| x.addon = Some(name));
+        }
         r
     }
 
@@ -137,14 +147,24 @@ impl Registry {
             (None, Some(a)) => (a.label, a.icon, a.tip, p.run.map_or(format!("ui {}", a.id), |r| r.to_string())),
             _ => return None,
         };
-        Some(Entry { tab: p.tab.to_string(), group: p.group.to_string(), label: label.to_string(), icon: icon.to_string(), tip: tip.to_string(), run, off: false, size: Size::Large, soon: false })
+        let menu = crate::ribbon_core::default_menu(&run, p.tab, p.group);
+        Some(Entry { tab: p.tab.to_string(), group: p.group.to_string(), label: label.to_string(), icon: icon.to_string(), tip: tip.to_string(), run, menu, ..Default::default() })
     }
 
-    /// the default ribbon as rows
+    /// the default ribbon of the core as rows (an add-on puts in its own rows: ribbon_addons.rs)
     pub(crate) fn default_entries(&self) -> Vec<Entry> {
+        self.entries_of(None)
+    }
+
+    /// the default rows an add-on placed
+    pub(crate) fn addon_entries(&self, name: &str) -> Vec<Entry> {
+        self.entries_of(Some(name))
+    }
+
+    fn entries_of(&self, owner: Option<&str>) -> Vec<Entry> {
         let order = self.tab_order();
         let mut rows: Vec<(usize, Entry)> = vec![];
-        for p in &self.places {
+        for p in self.places.iter().filter(|p| p.addon == owner) {
             let Some(e) = self.entry_of(p) else { continue };
             let at = order.iter().position(|t| *t == p.tab).unwrap_or(order.len());
             rows.push((at, e));
@@ -154,7 +174,7 @@ impl Registry {
     }
 
     /// the first default place of an action
-    fn first_place(&self, id: &str) -> Option<&Place> {
+    pub(crate) fn first_place(&self, id: &str) -> Option<&Place> {
         self.places.iter().find(|p| p.id == id)
     }
 
@@ -175,7 +195,7 @@ pub(crate) fn registry() -> &'static Registry {
 // ---------------------------------------------------------------- rows of the file
 
 /// one row of a set file: a button and the command line it runs
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct Entry {
     pub tab: String,
     pub group: String,
@@ -189,24 +209,32 @@ pub(crate) struct Entry {
     pub size: Size,
     /// a button of a function that is not built yet: drawn dimmed, a click only says so
     pub soon: bool,
+    /// the lines of the corner menu (the same tool with other input, or tools that did not
+    /// fit): rows without tab and group of their own; empty: no corner arrow
+    pub menu: Vec<Entry>,
 }
 
-/// the size of a button
+/// the size of a button: two parameters, the height (the full height of the ribbon or one
+/// third of it) and whether the label is shown
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub(crate) enum Size {
-    /// a big icon with the label under it, the full height of the ribbon (the buttons of before)
+    /// full height, the label under the icon (the buttons of before)
     #[default]
     Large,
-    /// a small icon with the label beside it; three stand in one column
+    /// full height, no label: the icon fills the button
+    Tall,
+    /// one third of the height, the label beside the icon; three stand in one column
     Row,
-    /// a small icon alone; three stand in one column
+    /// one third of the height, no label; three stand in one column
     Icon,
 }
 
 impl Size {
+    /// the word of 0.0.43 (size = "large" | "row" | "icon"); still read, no longer written
     pub(crate) fn word(self) -> &'static str {
         match self {
             Size::Large => "large",
+            Size::Tall => "tall",
             Size::Row => "row",
             Size::Icon => "icon",
         }
@@ -214,6 +242,30 @@ impl Size {
 
     pub(crate) fn of(word: &str) -> Option<Size> {
         [Size::Large, Size::Row, Size::Icon].into_iter().find(|s| s.word() == word)
+    }
+
+    /// the label is shown
+    pub(crate) fn label(self) -> bool {
+        matches!(self, Size::Large | Size::Row)
+    }
+
+    /// the button takes the full height of the ribbon
+    pub(crate) fn full(self) -> bool {
+        matches!(self, Size::Large | Size::Tall)
+    }
+
+    pub(crate) fn of_parts(label: bool, full: bool) -> Size {
+        match (full, label) {
+            (true, true) => Size::Large,
+            (true, false) => Size::Tall,
+            (false, true) => Size::Row,
+            (false, false) => Size::Icon,
+        }
+    }
+
+    /// how the settings window names it
+    pub(crate) fn describe(self) -> String {
+        format!("{} height, {}", if self.full() { "full" } else { "third" }, if self.label() { "label" } else { "no label" })
     }
 }
 
@@ -316,15 +368,62 @@ pub(crate) fn unknown_ui(run: &str, reg: &Registry) -> Option<String> {
     None
 }
 
+/// the most lines a corner menu may have
+pub(crate) const MAX_MENU: usize = 24;
+
+/// the size of a row: the words of 0.0.44 (show_label = true|false, height = "full"|"third") over
+/// the word of 0.0.43 (size = "large" | "row" | "icon")
+fn size_of(row: &Table) -> Result<Size, String> {
+    let old = match field(row, "size", 10)? {
+        None => Size::Large,
+        Some(w) => Size::of(&w).ok_or("size must be large, row or icon")?,
+    };
+    let full = match field(row, "height", 10)? {
+        None => old.full(),
+        Some(w) if w == "full" => true,
+        Some(w) if w == "third" => false,
+        Some(_) => return Err(String::from("height must be \"full\" or \"third\"")),
+    };
+    // `label` is the text of the button, so the switch has a name of its own
+    let label = match row.get("show_label") {
+        None | Some(Value::Nil) => old.label(),
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(String::from("show_label must be true or false")),
+    };
+    Ok(Size::of_parts(label, full))
+}
+
+/// the lines of the corner menu of a row
+fn menu_of(row: &Table, reg: &Registry, tab: &str, group: &str) -> Result<Vec<Entry>, String> {
+    let Some(t) = row.get("menu") else { return Ok(vec![]) };
+    let Value::Table(t) = t else { return Err(String::from("menu must be a table of rows")) };
+    let mut out = vec![];
+    for (n, v) in t.list.iter().enumerate() {
+        let Value::Table(line) = v else { return Err(format!("menu line {} is not a table", n + 1)) };
+        let mut e = entry_fields(line, reg, tab.to_string(), group.to_string()).map_err(|why| format!("menu line {}: {why}", n + 1))?;
+        e.size = Size::Row;
+        out.push(e);
+    }
+    if out.len() > MAX_MENU {
+        return Err(format!("a menu may have {MAX_MENU} lines at most"));
+    }
+    Ok(out)
+}
+
 /// a row of the file as an entry, or why it cannot be used
 fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
     let tab = field(row, "tab", MAX_TAB)?.ok_or("no tab")?;
     let group = field(row, "group", MAX_GROUP)?.ok_or("no group")?;
+    let mut e = entry_fields(row, reg, tab.clone(), group.clone())?;
+    e.size = size_of(row)?;
+    e.menu = menu_of(row, reg, &tab, &group)?;
+    Ok(e)
+}
+
+/// the fields a row and a line of a menu share: label, icon, tip, run, soon, off
+fn entry_fields(row: &Table, reg: &Registry, tab: String, group: String) -> Result<Entry, String> {
     let soon = matches!(row.get("soon"), Some(Value::Bool(true)));
-    let size = match field(row, "size", 10)? {
-        None => Size::Large,
-        Some(w) => Size::of(&w).ok_or("size must be large, row or icon")?,
-    };
+    let size = Size::Large;
     // a row written for an older version says its commands in the old form; a button that is
     // not built yet needs no command line
     let run = match (field(row, "run", MAX_RUN)?, soon) {
@@ -355,25 +454,42 @@ fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
         tip = format!("{tip}   (moved to the new form: {})", notes.join("; "));
     }
     let off = matches!(row.get("off"), Some(Value::Bool(true)));
-    Ok(Entry { tab, group, label, icon, tip, run, off, size, soon })
+    Ok(Entry { tab, group, label, icon, tip, run, off, size, soon, menu: vec![] })
 }
 
 /// the text of one row, one line
 pub(crate) fn row_text(e: &Entry) -> String {
-    let mut s = format!("{{ tab = {}, group = {}, label = {}, icon = {}, tip = {}", luaml::quote(&e.tab), luaml::quote(&e.group), luaml::quote(&e.label), luaml::quote(&e.icon), luaml::quote(&e.tip));
-    if !(e.soon && e.run.is_empty()) {
-        s.push_str(&format!(", run = {}", luaml::quote(&e.run)));
+    let mut s = format!("{{ {}", fields_text(e, true));
+    if !e.size.full() {
+        s.push_str(", height = \"third\"");
     }
-    if e.size != Size::Large {
-        s.push_str(&format!(", size = {}", luaml::quote(e.size.word())));
-    }
-    if e.soon {
-        s.push_str(", soon = true");
+    if !e.size.label() {
+        s.push_str(", show_label = false");
     }
     if e.off {
         s.push_str(", off = true");
     }
+    if !e.menu.is_empty() {
+        let lines: Vec<String> = e.menu.iter().map(|m| format!("{{ {} }}", fields_text(m, false))).collect();
+        s.push_str(&format!(", menu = {{ {} }}", lines.join(", ")));
+    }
     s.push_str(" },");
+    s
+}
+
+// tab and group (when asked for), label, icon, tip, run and soon of a row or a menu line
+fn fields_text(e: &Entry, place: bool) -> String {
+    let mut s = String::new();
+    if place {
+        s.push_str(&format!("tab = {}, group = {}, ", luaml::quote(&e.tab), luaml::quote(&e.group)));
+    }
+    s.push_str(&format!("label = {}, icon = {}, tip = {}", luaml::quote(&e.label), luaml::quote(&e.icon), luaml::quote(&e.tip)));
+    if !(e.soon && e.run.is_empty()) {
+        s.push_str(&format!(", run = {}", luaml::quote(&e.run)));
+    }
+    if e.soon {
+        s.push_str(", soon = true");
+    }
     s
 }
 
@@ -420,12 +536,23 @@ fn header() -> String {
             A button whose run is exactly one \"ui <id>\" is lit when that function is
             lit (the active tool, a switch that is on).
     off     off = true hides the button. A visible button has no off field at all.
-    size    \"large\" (a big icon, the label under it, the full height: the default),
-            \"row\" (a small icon and the label beside it) or \"icon\" (a small icon alone).
-            In a group the rows stand in their order: a large button takes a column of its
-            own, rows that follow each other stand three in a column, icons the same.
+    height  \"full\" (the full height of the ribbon: the default) or \"third\" (one third of
+            it). In a group the rows stand in their order: a full button takes a column of
+            its own, third buttons that follow each other stand three in a column.
+    show_label  true (the default) or false: the label is written on the button (under the
+            icon of a full button, beside the icon of a third one) or not. The icon takes all
+            the room that is left. (The word size = \"large\" | \"row\" | \"icon\" of 0.0.43
+            is still read: large = full with label, row = third with label, icon = third
+            without label; the file is written with the new words.)
     soon    soon = true: a function that is not built yet. The button is drawn dimmed and a
             click only says so; it needs no run.
+    menu    the corner menu: a small arrow at the bottom right corner of the button (at the
+            right end of a third button) opens a list of more lines; a click on the rest of
+            the button runs the button itself. Each line has the fields label, icon, tip,
+            run and soon of a row (no tab, no group), for example
+              menu = { { label = \"Cut\", icon = \"model.extrude_cut\", run = \"ui combine.cut\" },
+                       { label = \"Twist\", icon = \"model.extrude_twist\", soon = true } }
+            The same tool with other input, or tools that did not fit into the group.
 
   Beside the table ribbon a set may say (left out: as written here)
     captions = \"plain\"   the names of the groups under the buttons; \"strip\": in a strip of
@@ -579,6 +706,12 @@ fn look_of(root: &luaml::Table, skipped: &mut Vec<String>) -> SetLook {
 /// reads the text of a set file. `builtin`/`builtin_look`: what is used when nothing usable is
 /// left; `append`: a built-in function that no row calls is added (the set default only)
 pub(crate) fn read_with(text: &str, reg: &Registry, builtin: &[Entry], builtin_look: SetLook, append: bool, file: &str) -> Read {
+    read_owned(text, reg, builtin, builtin_look, append, file, None)
+}
+
+/// the same for the rows of a set file (owner None) or of the file of an add-on: `append` adds
+/// only the actions of that owner
+pub(crate) fn read_owned(text: &str, reg: &Registry, builtin: &[Entry], builtin_look: SetLook, append: bool, file: &str, owner: Option<&str>) -> Read {
     let mut r = Read { entries: vec![], skipped: vec![], added: vec![], fallback: None, rewrite: false, look: SetLook::default(), file: file.to_string() };
     let mut whole = true;
     let rows: Rows = match luaml::read(text) {
@@ -621,6 +754,14 @@ pub(crate) fn read_with(text: &str, reg: &Registry, builtin: &[Entry], builtin_l
         if let Some(run) = row.text("run") {
             lines.extend(run.split(';').map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")));
         }
+        // a function that a line of a corner menu calls is called too
+        for m in row.table("menu").map(|t| t.list.clone()).unwrap_or_default() {
+            if let Value::Table(m) = m {
+                if let Some(run) = m.text("run") {
+                    lines.extend(run.split(';').map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")));
+                }
+            }
+        }
         match entry_of(&row, reg) {
             Ok(e) => r.entries.push(e),
             Err(why) => r.skipped.push(format!("{name} ({why})")),
@@ -639,7 +780,7 @@ pub(crate) fn read_with(text: &str, reg: &Registry, builtin: &[Entry], builtin_l
     r.entries = normalize(std::mem::take(&mut r.entries));
     // a function that no row calls comes back at the end of its default tab and group (only in
     // the set default: in a set of another layout it would spoil the layout)
-    for a in reg.actions.iter().filter(|_| append) {
+    for a in reg.actions.iter().filter(|a| append && a.addon == owner) {
         if reg.calls(a.id).iter().any(|c| lines.contains(c)) {
             continue;
         }
@@ -671,6 +812,8 @@ pub(crate) struct Shown {
     pub tip: String,
     pub size: Size,
     pub soon: bool,
+    /// the lines of the corner menu (empty: no arrow)
+    pub menu: Vec<Entry>,
 }
 
 struct Row {
@@ -687,6 +830,7 @@ struct Row {
     size: Size,
     /// not built yet: a click only says so
     soon: bool,
+    menu: Vec<Entry>,
 }
 
 /// the tabs and the buttons that are shown (rows that are off are not here)
@@ -733,6 +877,7 @@ impl Layout {
                 run: action.is_none().then(|| e.run.clone()),
                 size: e.size,
                 soon: e.soon,
+                menu: e.menu.clone(),
             });
         }
         if rows.is_empty() {
@@ -798,7 +943,7 @@ impl State {
                 }
             }
             let on = r.action.and_then(|a| a.lit).is_some_and(|f| f(app));
-            out.push(Shown { group: r.group.clone(), label: r.label.clone(), icon: r.icon.clone(), key: r.key, on, tip: r.tip.clone(), size: r.size, soon: r.soon });
+            out.push(Shown { group: r.group.clone(), label: r.label.clone(), icon: r.icon.clone(), key: r.key, on, tip: r.tip.clone(), size: r.size, soon: r.soon, menu: r.menu.clone() });
         }
         out
     }
@@ -839,13 +984,36 @@ pub(crate) fn change(app: &mut App, entries: Vec<Entry>) -> Result<(), String> {
         return Err(String::from("the ribbon cannot be empty"));
     }
     if app.swin.files {
-        let path = crate::places::ribbon_set_file(&app.folder(), &app.ribbon.name);
-        std::fs::write(&path, text_with(&entries, app.ribbon.look)).map_err(|e| format!("{} could not be written: {e}", crate::ribbon_sets::file_name(&app.ribbon.name)))?;
+        // the core rows to the set file, the rows of each add-on to its own file
+        crate::ribbon_addons::write(app, &entries)?;
     }
     let name = app.ribbon.layout.tabs.get(app.tab).cloned();
     app.ribbon.set(entries);
     keep_tab(app, name);
     Ok(())
+}
+
+/// the text of a line of a corner menu in the list
+pub(crate) fn menu_item(line: &Entry) -> String {
+    match line.soon {
+        true => format!("{} (not built yet)", line.label),
+        false => line.label.clone(),
+    }
+}
+
+/// a line of a corner menu was chosen: a line that is not built yet says so, else its command
+/// line runs (stops at the first command that is refused). False: refused or not built
+pub(crate) fn run_line(app: &mut App, line: &Entry) -> bool {
+    if line.soon {
+        app.note = format!("{}: not built yet", line.label);
+        return false;
+    }
+    for part in line.run.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+        if !app.run(part) {
+            return false;
+        }
+    }
+    true
 }
 
 /// a button with a command line of its own was pressed: runs its commands. False: not such a key.
@@ -867,3 +1035,5 @@ pub(crate) fn run_key(app: &mut App, c: char) -> bool {
 mod tests;
 #[cfg(test)]
 mod sets_tests;
+#[cfg(test)]
+mod menu_tests;

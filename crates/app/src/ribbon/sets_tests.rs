@@ -59,8 +59,9 @@ fn the_sets_are_listed_and_switched_and_nothing_goes_into_the_project_log() {
     assert!(a.run("ribbon set direct"), "{}", a.note);
     assert_eq!(a.ribbon.name, "direct");
     assert_eq!(a.set.s("view.ribbon"), "direct");
-    assert_eq!(a.ribbon.layout.tabs, ["File", "Modeling", "Structure", "Feature", "3D Geometry", "Analysis", "View", "Applications"]);
-    assert!(a.note.starts_with("ribbon set direct is shown: tabs File, Modeling,"), "{}", a.note);
+    // the sheet-metal add-on (on by default) puts its tab right after File
+    assert_eq!(a.ribbon.layout.tabs, ["File", "Sheet Metal", "Modeling", "Structure", "Feature", "3D Geometry", "Analysis", "View", "Applications"]);
+    assert!(a.note.starts_with("ribbon set direct is shown: tabs File, Sheet Metal, Modeling,"), "{}", a.note);
     assert_eq!(a.bar_h(), 116.0);
     assert!(a.run("ribbon") && a.note.contains("default, direct (shown)"), "{}", a.note);
     // next goes round
@@ -97,7 +98,7 @@ fn an_unknown_set_is_refused_with_the_names() {
 fn small_buttons_stand_three_in_a_column_and_a_large_one_takes_a_column() {
     use Size::{Icon, Large, Row};
     let g = Geo { tabs: 24.0, bar: 116.0, captions: Captions::Strip, min_w: 58.0 };
-    let it = |group: &'static str, label: &'static str, size: Size| Item { group, label, size };
+    let it = |group: &'static str, label: &'static str, size: Size| Item { group, label, size, menu: false };
     let items = [
         it("A", "Big", Large),
         it("A", "One", Row),
@@ -112,7 +113,7 @@ fn small_buttons_stand_three_in_a_column_and_a_large_one_takes_a_column() {
     let (s, spans) = place(&items, &g);
     let (top, bottom) = g.area();
     let rh = g.row_h();
-    assert_eq!((top, bottom, rh), (27.0, 93.0, 22.0));
+    assert_eq!((top, bottom, rh), (27.0, 98.0, 23.0));
     // the large button: the full height
     assert_eq!((s[0].x, s[0].y, s[0].h), (8.0, top, bottom - top));
     // three rows in one column, the same x and width, one under the other
@@ -121,7 +122,7 @@ fn small_buttons_stand_three_in_a_column_and_a_large_one_takes_a_column() {
     assert_eq!(s[1].x, s[0].x + s[0].w + 2.0);
     // the fourth row starts a new column at the top; the width fits the longest label
     assert_eq!((s[4].x, s[4].y), (s[1].x + s[1].w + 2.0, top));
-    assert_eq!(s[1].w, crate::ribbon_layout::row_w("Three"));
+    assert_eq!(s[1].w, crate::ribbon_layout::row_w("Three", &g));
     // icons are a column of their own, then the large one
     assert_eq!((s[5].x, s[5].y, s[6].x, s[6].y), (s[4].x + s[4].w + 2.0, top, s[4].x + s[4].w + 2.0, top + rh));
     assert_eq!(s[7].x, s[5].x + s[5].w + 2.0);
@@ -132,7 +133,7 @@ fn small_buttons_stand_three_in_a_column_and_a_large_one_takes_a_column() {
     // in the window: the Draw group of the set direct
     let mut a = app();
     a.run("ribbon set direct");
-    a.tab = 1;
+    a.tab = a.ribbon.layout.tabs.iter().position(|t| t == "Modeling").unwrap();
     let b = a.buttons();
     let find = |l: &str| b.iter().find(|x| x.label == l).unwrap();
     let (line, rect, circle, poly) = (find("Line"), find("Rectangle"), find("Circle"), find("Polygon"));
@@ -157,7 +158,7 @@ fn small_buttons_stand_three_in_a_column_and_a_large_one_takes_a_column() {
 fn a_button_that_is_not_built_yet_is_dim_and_only_says_so() {
     let mut a = app();
     a.run("ribbon set direct");
-    a.tab = 1;
+    a.tab = a.ribbon.layout.tabs.iter().position(|t| t == "Modeling").unwrap();
     let trim = a.buttons().into_iter().find(|b| b.label == "Trim").unwrap();
     assert!(trim.soon);
     a.script(&format!("click {} {}", trim.x + 5.0, trim.y + 5.0)).unwrap();
@@ -173,7 +174,8 @@ fn a_button_that_is_not_built_yet_is_dim_and_only_says_so() {
     let e = &r.entries[0];
     assert!(e.soon && e.run.is_empty() && e.size == Size::Row && e.tip == "not built yet");
     assert!(r.note().contains("size must be large, row or icon"), "{}", r.note());
-    assert_eq!(row_text(e), "{ tab = \"A\", group = \"G\", label = \"Blend\", icon = \"hex\", tip = \"not built yet\", size = \"row\", soon = true },");
+    // written with the words of 0.0.44
+    assert_eq!(row_text(e), "{ tab = \"A\", group = \"G\", label = \"Blend\", icon = \"hex\", tip = \"not built yet\", soon = true, height = \"third\" },");
     let again = read_with(&text_with(&r.entries, r.look), registry(), &[], SetLook::default(), false, "t.lua");
     assert_eq!(again.entries, r.entries);
 }
@@ -188,20 +190,24 @@ fn the_set_default_is_the_ribbon_of_before() {
         ("Structure", "Part | Assembly | Standard | Move"),
         ("View", "At sketch | Corner | Fit | Section | Holes | Sinks | Chamfers"),
     ];
-    let d = registry().default_entries();
+    // the core rows and the rows of the sheet-metal add-on (on by default) after the tab Model
+    let mut a = app();
+    let d = a.ribbon.entries.clone();
     assert_eq!(d.len(), 62);
+    assert_eq!(registry().default_entries().len(), 55);
     assert!(d.iter().all(|e| e.size == Size::Large && !e.soon));
     for (tab, labels) in pinned {
         let got: Vec<&str> = d.iter().filter(|e| e.tab == tab).map(|e| e.label.as_str()).collect();
         assert_eq!(got.join(" | "), labels, "{tab}");
     }
-    // the file of the set default has no line of the new fields
-    let text = text_of(&d);
+    // the file of the set default has no line of the fields of other sets (a corner menu may
+    // hold a line that is not built yet)
+    let text = text_of(&registry().default_entries());
     let text = &text[text.find("]]").unwrap()..];
-    assert!(!text.contains("captions =") && !text.contains("height =") && !text.contains("size = \"") && !text.contains("soon = true"));
-    // the places of the buttons: the formula of 0.0.42 (x from 8, the width by the label, 2
-    // between buttons, 14 between groups, all 56 high under the tabs)
-    let mut a = app();
+    assert!(!text.contains("captions =") && !text.contains("height =") && !text.contains("size = \"") && !text.contains("show_label"));
+    // the places of the buttons: the formula of 0.0.44 (x from 8, the width by the label and
+    // the corner arrow, at least 58, 2 between buttons, 14 between groups, all 55 high under
+    // the tabs: the labels and captions take less room than before)
     assert_eq!(a.bar_h(), 104.0);
     for tab in 0..a.ribbon.layout.tabs.len() {
         a.tab = tab;
@@ -211,8 +217,9 @@ fn the_set_default_is_the_ribbon_of_before() {
             if last.as_ref().is_some_and(|g| *g != s.group) {
                 x += 14.0;
             }
-            let w = ((s.label.len() * crate::view::CHAR_W) as f64 + 14.0).max(58.0);
-            assert_eq!((b.x, b.w, b.y, b.h), (x, w, 28.0, 56.0), "{}", s.label);
+            let arrow = if s.menu.is_empty() { 0.0 } else { crate::ribbon_layout::ARROW_W };
+            let w = ((s.label.len() * crate::view::CHAR_W) as f64 + 12.0 + arrow).max(58.0);
+            assert_eq!((b.x, b.w, b.y, b.h), (x, w, 28.0, 55.0), "{}", s.label);
             x += w + 2.0;
             last = Some(s.group.clone());
         }
@@ -223,7 +230,7 @@ fn the_set_default_is_the_ribbon_of_before() {
 
 #[test]
 fn only_the_set_default_gets_missing_functions_added() {
-    let rows: Vec<Entry> = registry().default_entries().into_iter().filter(|e| e.run != "ui sheet.flat").collect();
+    let rows: Vec<Entry> = registry().default_entries().into_iter().filter(|e| e.run != "ui model.chamfer").collect();
     let text = text_of(&rows);
     assert_eq!(read(&text, registry()).added.len(), 1);
     let r = read_with(&text, registry(), &crate::ribbon_direct::rows(), crate::ribbon_direct::LOOK, false, "ribbons/mine.lua");
@@ -288,5 +295,6 @@ fn a_set_of_its_own_is_listed_shown_and_edited_in_its_file() {
     assert!(text.contains("label = \"Fresh\"") && text.contains("captions = \"strip\""), "{text}");
     assert!(a.run("ribbon set default"));
     let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(crate::ribbon_addons::file(&dir, "sheet", &name));
     assert!(!crate::ribbon_sets::names(&a).contains(&name));
 }

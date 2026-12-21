@@ -1,0 +1,316 @@
+# The colour roles of the built-in pictures (read by icons.rs once).
+# One line per thing:  <thing id>  <token of stroke 0>  <token of stroke 1> ...
+# A stroke without a token of its own takes the LAST token of the line.
+# The variants <id>.a, <id>.b ... take the token of a stroke that is the same as a stroke of
+# <id>; their other strokes take the role of the first token, without a fill.
+# A token is a role letter and marks:
+#   l line (the neutral ink)  b body (solid material)  s sketch (2D geometry)
+#   p plane / aid             a accent (what the tool acts on or makes)
+#   r remove                  k ok (yes, add, run)     m metal (sheet and standard parts)
+#   d dim (hidden, not active)
+#   *  the stroke belongs to the outline of its role: the hull of all such strokes of one
+#      role is filled with the light colour of the role (a box drawn as three strokes)
+#   +  the stroke is filled with the light colour of its role (closed by a straight line)
+#   ^  the same with a lighter colour (the top face of a box, a sheet of paper)
+#   #  filled with the ink colour itself (dots, small marks)
+# The rule: what the thing IS decides the colour (a body blue, a sketch green, a sheet or a
+# bolt steel, a plane violet); what the tool DOES is the accent (an arrow, a handle, a new
+# edge in orange; taking away in red; adding and confirming in green).
+
+select l+
+line s a+ a+
+rect s+
+circle s+ l l
+parallel s a
+perp s s a
+angle s s a
+grid p
+snap r+
+hex s+
+measure a l l a a l+
+move a
+section b* r a a a
+chamfer b* a+ b* b*
+sheet m
+revolve p s+ a a
+extrude s+ b* b* b* a a
+sketch s s a+
+cube b* b*^ b*
+assembly b* b*^ b* a* a*^ a*
+front p+ a a
+undo a
+clear r
+save b+ l^ l^
+
+tree.assembly b* b*^ b* a* a*^ a*
+tree.part b* b*^ b*
+tree.part_sheet m^ m m m+ m
+tree.part_standard m+ m+ l l
+tree.sketch_free s+ a+
+tree.sketch_in_part b* b*^ b* s+
+tree.plane p+
+tree.instance b* b*^ b* a+
+tree.copy b* b*^ b* a* a*^ a*
+tree.hidden d
+tree.active a+
+tree.selected a
+tree.fixed a+ l l
+tree.joined b+ b+ a
+tree.negative r* r* r* r* r
+tree.hidden_body d* d*^ d* d
+tree.tool_part b* b*^ b* a* a*^ a*
+tree.flat_blank m+ a
+tree.new_target b* b*^ b* k* k*^ k* a
+tree.sketch_target p+ a
+tree.expand l+
+tree.collapse l+
+tree.mirrored b+ a+ p
+tree.error_row b* b*^ b* r
+tree.root l l l l b+
+
+file.new l^ l a
+file.open a+ a^
+file.save b+ l^ l^
+file.save_as b+ l^ l^ a+
+file.save_part b+ l^ l^ a* a*^ a*
+file.insert_part b* b*^ b* a
+file.save_step l^ l b+
+file.save_stl l^ l b*
+file.export l a
+file.import l k
+file.examples b^ b
+look.settings l l l b+ a+ s+
+look.theme l+ l b s a
+edit.undo a
+edit.redo a
+
+sketch.new s s a+
+sketch.select l+
+sketch.line s a+
+sketch.chain s a+
+sketch.rect s+ a+
+sketch.circle s+ a+
+sketch.arc s a+
+sketch.polygon s+ l a+
+sketch.ngon_sides s+
+sketch.point s
+sketch.mark l l a+ l
+sketch.aux p
+helper.parallel s p
+helper.square s p p p a+ a
+helper.angle s p p p p a+ a
+sketch.length s a+ a+ a
+sketch.diameter s+ a
+sketch.radius s+ a
+sketch.trim s s r
+sketch.extend s s a
+sketch.offset s a+
+sketch.mirror p p p p s+ a+
+sketch.fillet s
+sketch.chamfer_corner s
+sketch.dimension s a
+sketch.move s d d a
+sketch.clear r+ r s
+sketch.edit b* b*^ b* a+
+sketch.on_face b* b*^ b* s+
+sketch.add_on b* b*^ b* k
+sketch.cut_on b* b*^ b* r
+sketch.make s+ s+ p a
+
+constraint.horizontal s a
+constraint.vertical s a
+constraint.coincident s s a+
+constraint.tangent s a
+constraint.equal s s a
+constraint.concentric s s a+
+constraint.midpoint s a+
+constraint.lock a+ l
+
+aids.grid p
+aids.snap r+
+plane.xy d* d*^ d* p+
+plane.yz d* d*^ d* p+
+plane.xz d* d*^ d* p+
+sketch.look_at l^ a+ s+ a
+view.at_sketch l^ a+ s+ a
+
+model.extrude b* b*^ b* a
+model.extrude_cut b* b*^ b* r
+model.extrude_angle b* b*^ b*
+model.extrude_twist s+ a
+model.extrude_both b* b*^ b* a
+model.revolve p s+ a
+model.helix b
+model.edge_chamfer b* b*^ b* a
+model.edge_fillet b* b*^ b* a
+model.chamfer b* b* b* b*^ a+
+model.hole b b b b a
+model.countersink a a b
+model.counterbore a a b
+model.thread b b b a
+model.shell b a
+combine.cut b b r
+combine.fuse b b b b b b k
+combine.common b a
+combine.combine b* b*^ b* a a b
+combine.mirror b* b*^ b* p p p p a
+combine.mirror_copy b* b*^ b* p p p p a
+model.copy b* b*^ b* a* a*^ a*
+model.instance b* b*^ b* a
+model.pattern_row b
+model.pattern_circle b+
+model.move a
+model.turn b* b*^ b* a
+model.place a
+model.fix a+ l l
+model.join b+ b+ a
+new.plane p+ a
+view.section b* b*^ b* r
+inspect.measure b* b*^ b* a
+model.material m+ m
+model.color a+
+detail.holes b b b b a
+detail.sinks a a b
+detail.chamfers a a b
+
+sheet.sheet m^ m
+sheet.plate m^ m a+
+sheet.profile s m a+
+sheet.tray m
+sheet.box m* m*^ m*
+sheet.flange_l m m a
+sheet.flange_z m
+sheet.flange_in m
+sheet.rim m^ a
+sheet.inset m^ a
+sheet.slit m^ m r
+sheet.wall_ends m^ m+ a
+sheet.level m m m a
+sheet.gap m+ m+ a
+sheet.flat m m a a m
+sheet.fold_back m m a a m
+sheet.clashes m r m
+sheet.trim m m r
+sheet.bend_line m^ a
+sheet.relief m^ a
+sheet.remove_flange m m r
+sheet.angle m m a
+sheet.height m m a
+sheet.length m a
+sheet.thickness m m a
+sheet.radius m m a
+sheet.k_factor m
+sheet.lid_side m^ a
+sheet.lid_split m^ a
+sheet.lid_none m^
+sheet.open_face m a m
+sheet.base_face m* m*^ m* a
+sheet.propose l^ a
+sheet.select_sides m^ a a+
+sheet.material m^ m m a
+
+std.library m+ m+ a
+std.bolt m+ m+ l l a
+std.nut m+ l^
+std.washer m+ l^
+std.washer_thick m* l^ m*
+std.countersunk m+ m m l l a
+std.capscrew m+ a m+ l
+std.stud m
+std.threadform m+ a
+std.size_table l^ l
+std.mark_standard b* b*^ b* m+
+
+view.at_front p+ a
+view.top d* d*^ d* p+
+view.side d* d*^ d* p+
+view.corner p
+view.fit a a a a b* b*^ b*
+view.zoom l^ b a
+view.rotate a b+ a
+view.pan a
+view.wire b
+view.shaded b* b*^ b* l
+view.eye_on l l b+
+view.eye_off d
+view.light a+ a
+view.dark p^ p
+view.perspective l l a
+view.up_axis b b r k a+
+
+ui.dropdown l+
+list.last l^ a
+list.standard b^ b
+list.most_used b+ a+ s+
+list.custom a+ k
+list.mine l^ a
+ui.preset l l l a+
+ui.preset_save a+
+ui.row_add k
+ui.row_remove r
+ui.value_plus k
+ui.value_minus r
+ui.ok k
+ui.cancel r
+ui.level_longest m m m a
+ui.level_shortest m m m a
+ui.tab_l m
+ui.tab_z m
+ui.close r
+ui.search l^ l
+ui.reset a a b+
+ui.check_on l^ k
+ui.check_off l^
+ui.move_up a+
+ui.move_down a+
+
+sys.addon l l b+ l
+sys.macro l l l k+
+sys.script b
+sys.command l^ a
+sys.mcp a+ l l l a+ b+ s+
+sys.llm l^ a
+sys.voice b+ l
+sys.help b
+sys.info b^ b
+sys.warning a+ l
+sys.error r^ r
+sys.refusal r^ r
+sys.broken_change l l a
+sys.id l
+sys.label l^ a
+sys.log l^ l b s a
+sys.history l^ a
+sys.run k+
+sys.stop r+
+sys.refresh a a k
+settings.materials m+ m
+settings.thicknesses m^ m m a
+settings.threads m m m a
+settings.fasteners m+ m+ l
+settings.sheet_table l^ l
+settings.keys l^ a
+settings.colors a+
+settings.mouse l^ l
+settings.ribbon b^ a+ b+ s+
+settings.detail b b b b a
+settings.export l a
+settings.windows l^ b^
+settings.model b* b*^ b* a+
+
+future.drawing_sheet l^ p
+future.drawing_view b
+future.bom a+ r+ b+ l
+future.weld_seam m m a+
+future.status_in_work l^ l a+
+future.status_checked l^ l k
+future.status_released l^ l a+ a
+future.version l l b+ s+ a+
+future.database b*^ b b* b* b*
+future.note l^ a
+future.tolerance a
+future.balloon l^ a
+future.title_block l^ l
+future.print l+ l^ l^
+future.pdf l^ l r
+future.render b* b*^ b* a

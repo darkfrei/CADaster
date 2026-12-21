@@ -1,9 +1,9 @@
-CADaster 0.0.43   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.44   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
 
-Table lists (next version):
+Table lists:
   A page of a list can be a TABLE: a header line with the column names (it stays when the
   wheel scrolls the rows), the rows under it, numbers right-aligned, the first column is the
   name of the row. A click on a row gives the whole row to the tool, which decides which
@@ -21,6 +21,60 @@ Table lists (next version):
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.44: coloured icons, two button parameters, corner menus, add-ons on and off
+  Icons      The pictures of the buttons and the tree are coloured and drawn as vectors at
+             the size their button has (sharp at every size; the lines get wider on big
+             buttons). Every stroke has a colour ROLE: line (neutral ink), body (blue),
+             sketch (green), plane / aid (violet), accent (orange: what the tool makes or
+             acts on), remove (red), ok (teal-green), metal (steel: sheet metal and bolts),
+             dim (grey). Boxes are filled light with a lighter top face. Each role has one
+             colour for the dark and one for the light theme; settings\icons.lua changes
+             them:  colors = { body = "#6fa8ee #1f5fb8" }  (dark ground, light ground; "-"
+             keeps one). A row of icons.lua may give the roles of its strokes:
+             roles = "b* b*^ b* a" (see the comment at the top of that file); a row without
+             roles is drawn in the colour of line, as before. The black-and-white contact
+             sheet (icons sheet <folder>) draws every role black for a printout.
+  Size       The icon takes all the room of its button; the labels and the group names have
+             smaller paddings. A row of a set file has two parameters instead of one size:
+               height = "full" | "third"     the full height of the ribbon or one third
+               show_label = true | false     the label written under (full) or beside
+                                             (third) the icon, or none
+             (the word is show_label because label is the text of the button). The words of
+             0.0.43 are still read: size = "large" (full, label), "row" (third, label),
+             "icon" (third, no label); the file is written with the new words. A full button
+             without a label is new: its icon fills the button. Settings window, page Ribbon:
+             the buttons "Show label" and "Height" replace "Size".
+  Menus      A row may carry a corner menu:  menu = { { label = "Cut", icon = "...",
+             run = "ui combine.cut" }, ... }  (the fields of a row without tab and group;
+             soon = true allowed). The button shows a small arrow at its bottom right (at the
+             right end of a third button); a click on the arrow opens the list of the lines
+             with their pictures, a line runs its command line (a line not built yet says
+             so); a click on the rest of the button runs the button as before. The built-in
+             sets have menus: Extrude/Pull (draft 5 deg, twist 30 deg, Revolve), Fuse or
+             Boolean (Cut, Common), Save STEP / Save as (STL, part), Line (Auxiliary, the
+             helper lines), Rectangle and Circle (other forms: not built yet), Fit (At
+             sketch, Corner), Move (Mirror, Mirror copy), Pattern and Hole (not built yet).
+             In the set direct the small extras that crowded the groups (helper lines, To
+             XY/YZ/XZ, the views, Theme) moved into the menus of the fitting tools.
+  Add-ons    An add-on can be switched on or off: setting addons.sheet = on | off (default
+             on), the command  set addons.sheet off  (not in the project log), or the
+             settings window, page Ribbon, button Add-ons. OFF: no tab, no button and no
+             menu line of the add-on in any ribbon set, its typed or clicked commands and its
+             keys are refused with one line that says how to switch it on. A project that
+             holds its commands still opens (reading a project is not typing). A script run
+             with --run types its commands, so with the add-on off its sheet.* lines refuse.
+  Its tab    The tab of an add-on comes from the add-on, not from the set file: the set
+             files hold the rows of the core only, the add-on keeps its rows per set in
+             addons\<name>\ribbon-<set>.lua (written with its built-in rows when missing;
+             the settings window writes the changed rows of the add-on there). The tab Sheet
+             stands after Model in the set default, the tab "Sheet Metal" after File in the
+             set direct, laid out like the sheet-metal tab of a direct-modeling CAD (Model
+             Sheet, Modify Sheet, Attach, Post Process, TDB Browser, Utilities; what CADaster
+             does not have yet is a dimmed button). A set file of 0.0.43 that holds the Sheet
+             tab gives those rows to the add-on's file once (your changes are kept).
+  Light      The light theme got its lit buttons (a pale highlight with a frame), the button
+             under the mouse, dimmed buttons and lists checked with the coloured icons.
 
 New in 0.0.43: ribbon sets - several ribbons for one person
   Sets       The ribbon comes from one of several SET files: settings\ribbons\<name>.lua.

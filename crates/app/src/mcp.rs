@@ -374,7 +374,7 @@ impl Reply {
 pub const TOOLS: &str = r#"[
 {"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part Plate\nrect from 0 0 to 60 40\nextrude height 10"}},"required":["commands"]}},
 {"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, direct, standard, marks, thread, files): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
-{"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their sketches; which part is active and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
+{"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their sketches; which part is active, which rows are selected and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm). Without a name: all parts.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part; leave out for all parts"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
 {"name":"cad_undo","description":"Takes back the last command of the project (any kind: a sketch line, an extrude, a new part, a delete). Can be called several times.","inputSchema":{"type":"object","properties":{"times":{"type":"number"}}}},
@@ -420,18 +420,19 @@ chamfer [angle <deg>]                 sketch on a face with ONE circle: everythi
 part [name <text>]                    a new part (it becomes active, its first sketch is open) on the current plane
 assembly [name <text>]                a new assembly; new parts go into it
 plane [name <text>] [origin <x> <y> <z>] [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>]   a new plane (origin 0 0 0 and the axes of the world XY when left out); new parts are sketched on it
-pick row <row>                        make a part active, or choose the assembly or plane for new parts; pick root: new parts go to the top level
-rename [row <row>] to <new name>      delete row <row>      hide [row <row>]      show [row <row>]   (row left out: the active part; delete needs its row)
+activate row <row>                    make a part ACTIVE (new geometry goes into it), or choose the assembly or plane for new parts; activate root: new parts go to the top level. Not the same as select\nselect row <row> [<row> ...] | select off   SELECT rows, like a click in the tree (several = Shift+click); the commands on existing rows act on them when no row is named. Not a step of the model: not logged, not undone
+rename [row <row>] to <new name>      delete [row <row>]      hide [row <row>]      show [row <row>]   (row left out: the SELECTED rows, all of them; nothing selected: refused; the active part is never the default here; rename needs exactly one row)
 move [row <row>] to <assembly>|root   put a row into an assembly or to the top level
 copy [row <row>]                      a part of its own with the same sketches
 instance [row <row>]                  the same part once more (it follows every change of the part)
 mirror plane xy|xz|yz [row <row>]     the part becomes its mirror image in that plane of the world; mirror off [row <row>] takes it back
 lay plane xy|xz|yz [row <row>]        puts the sketch (or the part) onto that plane of the world      up axis y|z   which axis points up
 list                                  the tree as text
+Active and selected are two different things: the ACTIVE part is where new geometry goes (sketch words, extrude, make, helix, chamfer, thread, hole, sheet.plate, sheet.profile, sheet.flange ...); the SELECTED rows are what the commands on existing rows (hide, show, rename, delete, copy, instance, move, cut, fuse, common, combine, mirror, lay, material, color, standard, threadform, fix, join, place, turn, sheet.flat, sheet.box, step, stl) act on when no row is named. With nothing selected they refuse.
 
 # place
-place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]   move rows by a step in space (the active part when row is left out; at least one of dx, dy, dz)
-turn [row <row> ...] [axis x|y|z] angle <deg> [center <x> <y> <z>]   turn rows around an axis of space through the center (axis z, center 0 0 0, the active part when left out)
+place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]   move rows by a step in space (the selected rows when row is left out; at least one of dx, dy, dz)
+turn [row <row> ...] [axis x|y|z] angle <deg> [center <x> <y> <z>]   turn rows around an axis of space through the center (axis z, center 0 0 0, the selected rows when left out)
 A new copy or instance lies exactly on the original until it is placed.
 
 # sheet
@@ -444,7 +445,7 @@ Rows are named name.n1.n2: the name and the numbers are kept apart, the program 
 newsketch [name <text>]               a sketch of its own (a row [S]) on the current plane; draw into it with the sketch commands
 make [height <mm>] [angle <deg>] [sketches \"<sketch>\" ...]   DIRECT modeling: every separate outline of the active sketch (or of the sketches named) becomes a new part of its own, pulled to the height (default height of the settings; below 0: the other side); holes inside an outline stay holes. The sketch stays and is free of the parts
 cut [row <part>] by <tool>           the tool part is cut out of the part where it stands; fuse [row <part>] with <tool> joins it on; common [row <part>] with <tool> keeps what both hold. The tool is hidden and stays a part: move it and the part follows. combine [row <part>] takes all of it back. Bodies with flat faces only for now
-material name <name> [row <row>] | material off   the material of the part (the active one when row is left out; a name of library/materials.lua): color and mass
+material name <name> [row <row>] | material off   the material of the part (the selected rows when row is left out; a name of library/materials.lua): color and mass
 color hex #rrggbb [row <row>] | color off   a color of its own for the part (wins over the material)
 eye sketch <n> on|off                 show or hide a sketch of the active part among the bodies
 
@@ -459,7 +460,7 @@ stud [size M12] [length 30] [pt] [name <text>]   a weld stud: its weld face is z
 hole diameter <mm> [from <mm>] to <mm> [countersink_diameter <mm> countersink_angle <deg> | counterbore_diameter <mm> counterbore_depth <mm>]   gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it (from 0 when left out), with a countersink or a counterbore at its start; hole off removes it
 threadform [angle <deg>] [row <row>]   the threaded standard part is printed (STL) with this angle between the flanks: 60 metric (the default), 90 prints without supports
 detail [holes on|off] [sinks on|off] [chamfer <mm>]   switches of the program (not steps of the project): whether negative bodies cut holes, whether with countersinks and counterbores, and a chamfer on the hole edges
-standard name <text> [row <row>] | standard off   marks the part (the active one when row is left out) as a standard part (it is then not cut by negative bodies)
+standard name <text> [row <row>] | standard off   marks the part (the selected rows when row is left out) as a standard part (it is then not cut by negative bodies)
 
 # marks
 mark name <name> at <x> <y>          a named point in the open sketch (mark name <name> off removes it). Marks say where bolts go
@@ -473,7 +474,7 @@ thread [circle <n>] off             removes the tag
 
 # files
 The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
-In a script (cadaster --run) the files are written by step file <f>, stepall file <f>, stl file <f>, stlall file <f>.
+In a script (cadaster --run) the files are written by step file <f> [row <row>] (one row: the named or the selected one), stepall file <f> (every row with a body, hidden ones too), stl file <f> [row <row>], stlall file <f>.
 cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command.
 ";
 fn help(topic: &str) -> String {
@@ -499,7 +500,9 @@ fn help(topic: &str) -> String {
 fn state(app: &App) -> String {
     let d = app.doc();
     let (sketches, open) = d.sketches();
-    format!("{}\nactive part: \"{}\"; open sketch: {} of {} ({})", app.project.list(), d.name, open + 1, sketches.len(), sketches[open])
+    let sel = app.selected_labels();
+    let sel = if sel.is_empty() { String::from("nothing") } else { sel.iter().map(|l| format!("\"{l}\"")).collect::<Vec<_>>().join(", ") };
+    format!("{}\nactive part: \"{}\"; selected: {sel}; open sketch: {} of {} ({})", app.project.list(), d.name, open + 1, sketches.len(), sketches[open])
 }
 fn measure(app: &App, only: Option<&str>) -> Reply {
     let mut out = vec![];

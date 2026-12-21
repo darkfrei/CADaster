@@ -124,6 +124,9 @@ pub struct Project {
     counts: std::collections::HashMap<String, u32>,
     /// what is wrong with rows fixed to marks or joined by them
     tie_trouble: Vec<String>,
+    /// the labels of the selected rows (set by whoever selects: the window, `select`); the
+    /// default of the commands that act on existing rows; not part of the model, not logged
+    pub selection: Vec<String>,
     /// every command that worked, in order: undo runs all but the last again
     log: Vec<String>,
     /// for every row with a body: the body at its place in space (what is drawn and picked);
@@ -135,7 +138,7 @@ impl Project {
     pub fn new() -> Project {
         let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
         let part = Node { name: String::from("Part.1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part.1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
-        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] }
+        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], selection: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -627,7 +630,7 @@ impl Project {
             let mut log = std::mem::take(&mut self.log);
             let mut gone = None;
             while let Some(c) = log.pop() {
-                if !c.starts_with("pick ") {
+                if !c.starts_with("activate ") {
                     gone = Some(c);
                     break;
                 }
@@ -712,10 +715,24 @@ impl Project {
 
     /// what the pair form needs to know of the project: the default height, the active part
     pub(crate) fn pair_ctx(&self) -> crate::pairs::Ctx {
-        crate::pairs::Ctx { height: self.height, part: self.has_part().then(|| format!("\"{}\"", self.nodes[self.part].name)) }
+        crate::pairs::Ctx { height: self.height, part: self.has_part().then(|| format!("\"{}\"", self.nodes[self.part].name)), selected: self.selection.iter().filter(|l| self.nodes.iter().any(|n| &n.name == *l)).map(|l| format!("\"{l}\"")).collect(), inside: false }
     }
 
     fn apply(&mut self, cmd: &str) -> Result<String, String> {
+        // a line with several rows is run once for every row
+        let lines = crate::pairs::split_rows(cmd);
+        if lines.len() > 1 {
+            let (mut said, word) = (vec![], cmd.split_whitespace().next().unwrap_or(""));
+            for l in &lines {
+                match self.apply(l) {
+                    Ok(m) => said.push(m),
+                    // a row that went with the one before it (an assembly and a part in it)
+                    Err(e) if word == "delete" && e.contains("there is no row named") => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            return Ok(said.join("; "));
+        }
         // the pair form is read as the text the arms below read
         let ctx = self.pair_ctx();
         let norm = crate::pairs::normalize(cmd, &ctx)?;

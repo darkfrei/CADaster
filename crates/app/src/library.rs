@@ -391,7 +391,7 @@ impl Library {
     pub fn standard(&self, cmd: &str) -> Option<Result<String, String>> {
         // the pair form `bolt size M8 length 30` is read as `bolt M8 30` first
         let first = cmd.split_whitespace().next().filter(|k| crate::pairs::is_standard(k))?;
-        let ctx = crate::pairs::Ctx { height: 40.0, part: None };
+        let ctx = crate::pairs::Ctx { height: 40.0, part: None, selected: vec![], inside: true };
         let read = match crate::pairs::normalize(cmd, &ctx) {
             Ok(Some(n)) => n.pos,
             Ok(None) => cmd.to_string(),

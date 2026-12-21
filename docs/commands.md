@@ -6,7 +6,7 @@ Every example below was run with the release binary (`cadaster --run "..."` in a
 
 ## Basics
 
-- A project is a tree of rows: assemblies, parts, planes, sketches. Every row has a NAME. In a command a name with spaces goes in double quotes: `pick row "Bolt M8x30.1"`.
+- A project is a tree of rows: assemblies, parts, planes, sketches. Every row has a NAME. In a command a name with spaces goes in double quotes: `activate row "Bolt M8x30.1"`.
 - One part is ACTIVE: sketch and body commands go to it. A part is made of sketches in order: the first makes the body, later ones lie on a flat face and add to or cut from it.
 - One sketch of the active part is OPEN: drawing commands go into it. Units: mm and degrees. Sketch coordinates are `x y` in the plane of the sketch.
 - A new project holds an empty `Part.1`. It stays in the tree until you delete it. Drawing into a project with no part makes a sketch row.
@@ -23,7 +23,12 @@ The old form with bare numbers (`rect 0 0 10 10`, `extrude 250`) is NOT accepted
 
 Commands of an add-on carry its name: `sheet.plate`, `sheet.box`. A bare `sheet`, or an unknown `sheet.xyz`, does nothing and lists the operations of the add-on. Core commands (`rect`, `extrude`, `bolt`, ...) have no prefix.
 
-A command that works on a row (`hide`, `rename`, `copy`, `mirror`, `lay`, `cut`, `fix`, `join`, `material`, `color`, `standard`, `threadform`, `place`, `turn`, `sheet.flat`) takes the row by `row <name>`; left out, it is the ACTIVE part and the answer says so (`(by default: row "Part.1")`). Exceptions: `pick` and `delete` must name their row (no default is safe there). A row name with a space is written in double quotes, or without quotes when it is the last words of the name (`show row Plane XY`).
+ACTIVE and SELECTED are two different things. The ACTIVE part is where new geometry goes (the part that is worked on, shown in the tree by its mark). The SELECTED rows are what the person picked in the tree (click, Shift+click for several) or in the picture. `select row "A" "B"` and `select off` do the same in a script; `activate row <row>` makes a part active.
+
+- Commands that act ON existing rows (`hide`, `show`, `rename`, `delete`, `copy`, `instance`, `move`, `cut`, `fuse`, `common`, `combine`, `mirror`, `lay`, `material`, `color`, `standard`, `threadform`, `fix`, `join`, `place`, `turn`, `sheet.flat`, `sheet.box` (its `part`), `step`, `stl`) take the row by `row <name>`. Left out, they act on the SELECTED rows, all of them, and the answer says so (`(by default: the selected rows "A", "B")`). A line over several rows is ONE step of the log (`hide row "A" "B"`), so one undo gives all of them back. Nothing selected and no row named: the command is refused (`! hide: nothing is selected ...`); the active part is never a default for these. `rename`, `step`, `stl`, `sheet.flat` and `sheet.box` work on exactly one row (several selected: refused). `cut`, `fuse` and `common` change the first selected row; the tool is named by `by` or `with`. `delete` with a selection deletes it; `undo` brings it back.
+- Commands that BUILD geometry (the sketch words, `extrude`, `make`, `revolve`, `helix`, `chamfer`, `thread`, `hole`, `mark`, `edit`, `eye`, `sheet.plate`, `sheet.profile`, `sheet.tray`, `sheet.flange`, `bolt`, `nut`, ...) work on the ACTIVE part, whatever is selected.
+
+A row name with a space is written in double quotes, or without quotes when it is the last words of the name (`show row Plane XY`); several rows: quote each (`row "Leg 1" "Leg 2"`).
 
 The same rule for the second and third names: `rename row A to B`, `move row A to Frame` (or `to root`), `cut row A by B`, `fuse row A with B`, `join row A mark M to B to_mark N`, `fix row Bolt on Plate mark M`. In the log a name is quoted only when it has a space.
 
@@ -48,20 +53,23 @@ Example (run): `part name A; rect from 0 0 to 10 10; extrude height 5; list; det
 | `part [name <text>]` | a new part (it becomes active, its first sketch is open) on the current plane (`Part.<n>` when `name` is left out) |
 | `assembly [name <text>]` | a new assembly; new parts go into it (`Assembly.<n>` when left out) |
 | `plane [name <text>] [origin <x> <y> <z>] [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>]` | a new plane; new parts are sketched on it. Left out: origin 0 0 0 and the axes of the world XY |
-| `pick row <row>` | makes a part active, or chooses the assembly or plane for new parts |
-| `pick root` | new parts go to the top level (`root` is a flag) |
+| `activate row <row>` | makes a part ACTIVE (new geometry goes into it), or chooses the assembly or plane for new parts |
+| `activate root` | new parts go to the top level (`root` is a flag) |
+| `select row <row> [<row> ...]` | SELECTS rows, as a click in the tree does (several: quote each name); `select off` empties the selection. Not a step of the model: not logged, not undone. The commands on existing rows act on the selection |
 | `rename [row <row>] to <new name>` | changes the name (a number is added only when another row has that name); `to` has no default |
 | `delete row <row>` | deletes the row (instances of a deleted part go with it); the row must be named |
 | `hide [row <row>]` / `show [row <row>]` | hides or shows a row |
 | `move [row <row>] to <assembly>` / `move [row <row>] to root` | puts a row into an assembly or to the top level; `to` has no default |
 | `copy [row <row>]` | a part of its own with the same sketches; no tie to the first; it is not made active (it is the newest row) |
 | `instance [row <row>]` | the same part once more; it follows every change of the part |
-| `place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]` | moves rows by a step in space (at least one of dx, dy, dz; 0 for those left out; the active part when `row` is left out) |
-| `turn [row <row> ...] [axis x\|y\|z] angle <deg> [center <x> <y> <z>]` | turns rows around an axis of space through the center (axis z, center 0 0 0 and the active part when left out) |
+| `place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]` | moves rows by a step in space (at least one of dx, dy, dz; 0 for those left out; the selected rows when `row` is left out) |
+| `turn [row <row> ...] [axis x\|y\|z] angle <deg> [center <x> <y> <z>]` | turns rows around an axis of space through the center (axis z, center 0 0 0 and the selected rows when left out) |
 
 A new copy or instance lies exactly on the original until it is placed.
 
-Example (run): `assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; copy row Leg; instance row Leg; place dx 20 dy 0 dz 0 row Leg.1; turn row Leg.1 axis z angle 90 center 0 0 0; hide row Leg; show row Leg; move row Leg to root; move row Leg to Frame; pick root; pick row Leg; rename to Post; delete row Post; list`
+Example (run): `assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; copy row Leg; instance row Leg; place dx 20 dy 0 dz 0 row Leg.1; turn row Leg.1 axis z angle 90 center 0 0 0; hide row Leg; show row Leg; move row Leg to root; move row Leg to Frame; activate root; activate row Leg; select row Leg; rename to Post; delete row Post; list`
+
+Example (run) of `select` and of the default rows: `part name A; rect from 0 0 to 10 10; extrude height 5; part name B; rect from 20 0 to 30 10; extrude height 5; select row "A" "B"; hide; show; select row A; copy; select off; hide row B; show row B`
 
 Example (run) of `plane`: `plane origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name Top; part name Lid; rect from 0 0 to 20 20; extrude height 3`
 
@@ -136,7 +144,7 @@ Example (run): `newsketch name Base; rect from 0 0 to 30 20; circle at 15 10 rad
 
 | Form | What it does |
 |---|---|
-| `lay plane xy\|xz\|yz [row <row>]` | puts the sketch (or the part with all that was made of its first sketch) onto that plane of the world; its lines keep their numbers (the active part when `row` is left out; `plane` has no default) |
+| `lay plane xy\|xz\|yz [row <row>]` | puts the sketch (or the part with all that was made of its first sketch) onto that plane of the world; its lines keep their numbers (the selected rows when `row` is left out; `plane` has no default) |
 | `up axis y\|z` | which axis points up: for the export and for the planes XZ and YZ of new sketches; what is already drawn stays where it is |
 
 A new project starts on Plane XY. See also `plane` in "Tree and rows".
@@ -160,8 +168,8 @@ Example (run): `up axis z; part name A; rect from 0 0 to 30 20; extrude height 1
 | `sheet.flange sides <list> off` | `off` is a flag: the sides are flat again (it stands alone) |
 | `sheet.flange gap <mm>` | the distance of neighbouring flanges at the corners (default 0.2); the only form that needs no sides |
 | `sheet.flange … rim <mm> in` | the rim is bent on INWARD over the plate (a C shape, a lid) instead of back level outward; `height` is then the highest point of the outside of that bend |
-| `sheet.flat [row <row>] [gap <mm>]` | the flat pattern as a new part beside it: of a bent sheet (open chain), of a tray, or of a flat sheet with flanges (the active part when `row` is left out). `gap`: for a tray, the distance between neighbouring walls at the corners when folded |
-| `sheet.box [part "<part>"] base <face> [open <face> ...] [thickness <t> radius <r> k <k>] [lid side <N>\|split\|none\|auto] [gap <mm>] [propose]` | a NEW part `<part> sheet` at the place of the block `<part>` (the active part when `part` is left out), in any pose (any sketch plane, `lay`, `turn`, `place`, a turned assembly): a flat sheet with flanges whose folded body has the outer shape of the block; the block is hidden. The block must be ONE closed outline of straight lines (any number of sides, also an L) extruded straight, nothing added, cut, combined, mirrored, tapered or twisted. Faces are named the way the block was made: `bottom` (the cap on the sketch plane), `top` (the other cap), `side N` (the wall over side N of the outline, numbered as `sheet.flange side N`); `open` may be given more than once (`open top open side 2` or `open top side 2`). The base becomes the plate, every closed face next to it a wall bent up 90 degrees. A closed face opposite the base: for a rectangular outline a lid, a rim bent INWARD on the longest wall (`lid side N`: on that wall, `lid split`: half on each long wall, `lid none`: left open); for other outlines it stays open (`lid none` is the default there, a lid is refused). A side face as the base only for a rectangular outline. All other edges are seams that butt with the gap (default 0.2). Without `thickness radius k` the sheet of the Sheet button is taken. The answer lists walls, lid, bends, seams and the box reached in the world. `propose` only gives the proposal in words. World-axis words (`+x -z`) are refused |
+| `sheet.flat [row <row>] [gap <mm>]` | the flat pattern as a new part beside it: of a bent sheet (open chain), of a tray, or of a flat sheet with flanges (the selected rows when `row` is left out). `gap`: for a tray, the distance between neighbouring walls at the corners when folded |
+| `sheet.box [part "<part>"] base <face> [open <face> ...] [thickness <t> radius <r> k <k>] [lid side <N>\|split\|none\|auto] [gap <mm>] [propose]` | a NEW part `<part> sheet` at the place of the block `<part>` (the selected row when `part` is left out), in any pose (any sketch plane, `lay`, `turn`, `place`, a turned assembly): a flat sheet with flanges whose folded body has the outer shape of the block; the block is hidden. The block must be ONE closed outline of straight lines (any number of sides, also an L) extruded straight, nothing added, cut, combined, mirrored, tapered or twisted. Faces are named the way the block was made: `bottom` (the cap on the sketch plane), `top` (the other cap), `side N` (the wall over side N of the outline, numbered as `sheet.flange side N`); `open` may be given more than once (`open top open side 2` or `open top side 2`). The base becomes the plate, every closed face next to it a wall bent up 90 degrees. A closed face opposite the base: for a rectangular outline a lid, a rim bent INWARD on the longest wall (`lid side N`: on that wall, `lid split`: half on each long wall, `lid none`: left open); for other outlines it stays open (`lid none` is the default there, a lid is refused). A side face as the base only for a rectangular outline. All other edges are seams that butt with the gap (default 0.2). Without `thickness radius k` the sheet of the Sheet button is taken. The answer lists walls, lid, bends, seams and the box reached in the world. `propose` only gives the proposal in words. World-axis words (`+x -z`) are refused |
 | `sheet.clashes [distance <mm>]` | on a flat sheet with flanges: lists every pair of plates, walls, rims and bends that is nearer than the distance (0.5 by default), nearest first, with the place |
 
 The sides of a plate count from 0 in the order the lines were drawn (a rectangle from corner to corner: 0 is the side at the lower Y, then around). The wall goes up (angle 0 to 180); the rim, if any, comes back level with the plate. In the answer of `sheet.clashes` the words `RUN INTO EACH OTHER` mark a pair that overlaps.
@@ -178,7 +186,7 @@ Example (run) of a tray with a rim: `sheet.tray width 200 depth 120 thickness 4 
 
 Example (run) of `sheet.flange`: `part name Plate; rect from 0 0 to 100 60; sheet.plate thickness 2 radius 2 k 0.33; sheet.flange side 0 angle 90 height 30; sheet.flange side 1 angle 90 length 20 rim 10 gap 0.5; sheet.flange gap 0.3; sheet.flange side 0 off; sheet.flat row Plate`
 
-Example (run) of `sheet.box` (a block made into a sheet-metal box, top open; then the closed one with the lid on the long wall side 0; then an L-shaped block turned in space): `rect from 0 0 to 2000 400; extrude height 250; sheet.box part "Part.1" base bottom open top thickness 4 radius 10 k 0.33; sheet.clashes distance 0.5; sheet.box part "Part.1" base bottom thickness 4 radius 10 k 0.33 propose; part L; poly points 0 0 600 0 600 200 200 200 200 500 0 500; extrude height 300; turn row L axis x angle 30; sheet.box part L base bottom open top thickness 4 radius 10 k 0.33`
+Example (run) of `sheet.box` (a block made into a sheet-metal box, top open; then the closed one with the lid on the long wall side 0; then an L-shaped block turned in space): `rect from 0 0 to 2000 400; extrude height 250; sheet.box part "Part.1" base bottom open top thickness 4 radius 10 k 0.33; sheet.clashes distance 0.5; sheet.box part "Part.1" base bottom thickness 4 radius 10 k 0.33 propose; show row "Part.1"; part name L; poly points 0 0 600 0 600 200 200 200 200 500 0 500; extrude height 300; turn row L axis x angle 30; sheet.box part L base bottom open top thickness 4 radius 10 k 0.33`
 
 Example (run) of `sheet.clashes`: `part name Plate; rect from 0 0 to 100 60; sheet.plate thickness 2 radius 2 k 0.33; sheet.flange side 0 angle 90 height 30; sheet.flange side 1 angle 90 height 30; sheet.clashes distance 0.5` (answers two pairs: the two walls 0.2 mm apart, the two bends 0.2828 mm apart)
 
@@ -196,14 +204,14 @@ The sizes come from `library/fasteners-metric.lua` (M3, M4, M5, M6, M8, M10, M12
 | `stud [size M12] [length 30] [pt] [name <text>]` | a weld stud: its weld face is z = 0, it stands along +Z; no hole. `pt` is the tip ignition type (M3 to M8) |
 | `hole diameter <mm> [from <mm>] to <mm> [countersink_diameter <mm> countersink_angle <deg> \| counterbore_diameter <mm> counterbore_depth <mm>]` | gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it (`from` 0 when left out), with a countersink or a counterbore at its start; `hole off` removes it |
 | `threadform [angle <deg>] [row <row>]` | the threaded standard part is printed (STL) with this angle between the flanks, 20 to 120: 60 is metric (the default), 90 prints without supports |
-| `standard name <text> [row <row>]` | marks the part (the active one when `row` is left out) as a standard part (it is then not cut by negative bodies); `standard off [row <row>]` |
+| `standard name <text> [row <row>]` | marks the part (the selected rows when `row` is left out) as a standard part (it is then not cut by negative bodies); `standard off [row <row>]` |
 | `thread [circle <n>] diameter <mm> pitch <mm> [length <mm>]` | a thread TAG on the cylinder or hole made by a circle of the open sketch (circle 0 when left out); the body stays smooth. `thread [circle <n>] off` removes it |
 
 A bolt, a countersunk screw and a cap screw carry a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank (with a countersink or a counterbore for the last two). Wherever the part stands, that hole is cut out of every other part it reaches (not out of standard parts); move the screw and the hole moves. `list` shows "cut by negative bodies" or why a hole could not be cut (for example: the hole touches an edge of the face). Each time the hole goes into or out of the material it must lie inside one flat face, clear of edges, round faces and other holes. Instead of a size every number can be given by its name, for example `bolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9`.
 
-Example (run) of the whole group: `part name Plate; rect from 0 0 to 60 40; extrude height 10; bolt size M8 length 30; place dx 30 dy 20 dz -20 row "Bolt M8x30.1"; nut size M8; washer size M8; washer size M8 thick; countersunk size M6 length 20; capscrew size M6 length 16; stud size M12 length 30; stud size M6 length 20 pt; bolt size M8 length 30 name Mybolt; threadform angle 90; list`
+Example (run) of the whole group: `part name Plate; rect from 0 0 to 60 40; extrude height 10; bolt size M8 length 30; place dx 30 dy 20 dz -20 row "Bolt M8x30.1"; nut size M8; washer size M8; washer size M8 thick; countersunk size M6 length 20; capscrew size M6 length 16; stud size M12 length 30; stud size M6 length 20 pt; bolt size M8 length 30 name Mybolt; threadform angle 90 row "Bolt M8x30.1"; list`
 
-Example (run) of `hole`, `standard`: `part name A; circle at 0 0 radius 10; extrude height 20; hole diameter 6 from 0 to 20 countersink_diameter 10 countersink_angle 90; hole off; hole diameter 6 from 0 to 20 counterbore_diameter 10 counterbore_depth 4; standard name Washer; standard off`
+Example (run) of `hole`, `standard`: `part name A; circle at 0 0 radius 10; extrude height 20; hole diameter 6 from 0 to 20 countersink_diameter 10 countersink_angle 90; hole off; hole diameter 6 from 0 to 20 counterbore_diameter 10 counterbore_depth 4; standard name Washer row A; standard off row A`
 
 Example (run) of `thread`: `part name A; circle at 0 0 radius 10; extrude height 20; thread circle 0 diameter 20 pitch 2.5; thread circle 0 off; thread circle 0 diameter 20 pitch 2.5 length 15`
 
@@ -211,7 +219,7 @@ Example (run) of `thread`: `part name A; circle at 0 0 radius 10; extrude height
 
 | Form | What it does |
 |---|---|
-| `cut [row <part>] by <tool>` | the tool part is cut out of the part where it stands (the part is the active one when `row` is left out; `by` has no default) |
+| `cut [row <part>] by <tool>` | the tool part is cut out of the part where it stands (the first selected row when `row` is left out; `by` has no default) |
 | `fuse [row <part>] with <tool>` | the tool is joined on |
 | `common [row <part>] with <tool>` | keeps what both hold |
 | `combine [row <part>]` | takes back every cut, fuse and common of the part and shows the tools again |
@@ -229,10 +237,10 @@ Example (run) of `mirror`: `part name A; rect from 0 0 to 30 20; extrude height 
 
 | Form | What it does |
 |---|---|
-| `material name <name> [row <row>]` | the material of the part (the active one when `row` is left out) from `library/materials.lua` (colour and mass); `material off [row <row>]` |
+| `material name <name> [row <row>]` | the material of the part (the selected rows when `row` is left out) from `library/materials.lua` (colour and mass); `material off [row <row>]` |
 | `color hex #rrggbb [row <row>]` | a colour of its own for the part (wins over the material); `color off [row <row>]` |
 
-Example (run): `part name A; rect from 0 0 to 10 10; extrude height 5; material name "Steel S235"; color hex #c04020; color off; material off`
+Example (run): `part name A; rect from 0 0 to 10 10; extrude height 5; select row A; material name "Steel S235"; color hex #c04020; color off; material off`
 
 ## Marks, fix, join
 
@@ -251,16 +259,16 @@ STEP and STL are written by the ribbon (File > Save STEP, Save STL) and by the M
 
 | Form | What it does |
 |---|---|
-| `step file <path>` | the active part as a STEP file |
+| `step file <path> [row <row>]` | the row as a STEP file (the selected row when `row` is left out; exactly one) |
 | `stepall file <path>` | the whole project as one STEP file, every part at its place |
-| `stl file <path>` | the active part as STL (threaded standard parts with their real thread) |
+| `stl file <path> [row <row>]` | the row as STL (threaded standard parts with their real thread; the selected row when `row` is left out; exactly one) |
 | `stlall file <path>` | the whole project as STL |
 
 `file` has no default: a line without it is refused (`! step: file is missing`). A path with spaces needs no quotes (it is the rest of the line up to the next name).
 
 Setting `export.up_axis` = "same" \| "y" \| "z" turns the export so that this axis points up (slicers want "z").
 
-Example (run): `part name A; rect from 0 0 to 20 20; extrude height 5; step file a.step; stepall file all.step; stl file a.stl; stlall file all.stl`
+Example (run): `part name A; rect from 0 0 to 20 20; extrude height 5; step file a.step row A; stepall file all.step; stl file a.stl row A; stlall file all.stl`
 
 ## Script words (for tests, `--run` only)
 

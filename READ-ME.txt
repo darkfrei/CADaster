@@ -1,4 +1,4 @@
-CADaster 0.0.37   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.38   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -22,6 +22,24 @@ Table lists (next version):
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
 
+New in 0.0.38 (commands act on the SELECTED rows, not on the active part):
+  Selected is not active. The ACTIVE part is where new geometry goes; the SELECTED rows are
+             what you clicked in the tree or the picture (Shift+click: several).
+               select row "A" "B"           select off          activate row "A"
+             select and select off do in a script what a click does (not a model step, not
+             in the log); activate makes a part active (it was called pick).
+  Rows       hide, show, rename, delete, copy, instance, move, cut, fuse, common, combine, mirror,
+             lay, material, color, standard, threadform, fix, join, place, turn, sheet.flat,
+             sheet.box (its part), step and stl act on the selected rows when no row is named; the
+             answer says so (by default: the selected rows "A", "B"). Several rows are ONE
+             log line, so one undo brings all of them back. Nothing selected and no row
+             named: refused, the active part is never taken. delete now works on the selection.
+             Sketch words, extrude, make, revolve, helix, chamfer, thread, hole, sheet.plate,
+             sheet.profile, sheet.tray, sheet.flange, bolt, nut ... still build in the active part.
+  Ribbon     An old ribbon row  box "P" base -z open +z  becomes
+             sheet.box part "P" base bottom open top; faces that cannot be said (+x, -y)
+             are dropped and the button tip says so.
+
 New in 0.0.37 (a box from a block in any pose and of any straight outline):
   sheet.box  The block may stand anywhere and be turned any way, and its outline may have
              any number of straight sides (an L, a hexagon). Its faces are named the way
@@ -42,7 +60,7 @@ New in 0.0.36 (every command in name-value pairs):
                hide row "Part.1"            rename row "Part.1" to Base
                cut row Block by Pin         mirror plane xy row "Part.1"
                material name S235           step file part.step
-             A row that is not named is the active part (the answer says so). An older
+             A row that is not named is the selected row (see the next version). An older
              settings\ribbon.lua is rewritten into the new words when it is read; your own
              macro files in macros\ are NOT rewritten: an old line there stops with the
              new form shown. The full list: docs\commands.md (Russian: commands.ru.md).
@@ -56,7 +74,7 @@ New in 0.0.35 (commands as name-value pairs, add-on names, tables in the lists):
                bolt size M8 length 30
              Rows are named by `row`: hide row "Part.1", rename row "Part.1" to "Base",
              cut row Block by Pin, mirror plane xy row "Part.1", material name S235;
-             left out, the row is the active part. Files: step file a.step, stepall
+             left out, the row is the selected one. Files: step file a.step, stepall
              file all.step. Every command has this one form: the old forms with bare
              numbers or bare names are GONE, the program answers such a line with its
              new form (It is: ...). A project saved by an older version may not open;
@@ -582,7 +600,7 @@ New in 0.0.18: section
 New in 0.0.17
   Names instead of row numbers. Every row of the tree has a name that is used
           once; commands name rows by it, in quotes when it has spaces:
-            pick row "Bolt M20x60"     move row "Bolt M20x60" to "M20 set"
+            activate row "Bolt M20x60"     move row "Bolt M20x60" to "M20 set"
           The project file is written with names, so deleting a row does not
           shift the meaning of later lines. Old files with numbers still read.
           "list" prints the tree as text (names, kinds, volumes, sketches).

@@ -8,7 +8,7 @@
 
 ## Основы
 
-- Проект — это дерево строк (rows): сборки, детали, плоскости, эскизы. У каждой строки есть ИМЯ. В команде имя с пробелами пишется в двойных кавычках: `pick row "Bolt M8x30.1"`.
+- Проект — это дерево строк (rows): сборки, детали, плоскости, эскизы. У каждой строки есть ИМЯ. В команде имя с пробелами пишется в двойных кавычках: `activate row "Bolt M8x30.1"`.
 - Одна деталь АКТИВНА: команды эскиза и тела идут в неё. Деталь состоит из эскизов по порядку: первый делает тело, следующие лежат на плоской грани и добавляют материал или вырезают.
 - Один эскиз активной детали ОТКРЫТ: команды рисования идут в него. Единицы: мм и градусы. Координаты эскиза — `x y` в плоскости эскиза.
 - Новый проект содержит пустую `Part.1`. Она остаётся в дереве, пока вы её не удалите. Рисование в проекте без детали создаёт строку-эскиз.
@@ -21,7 +21,12 @@
 
 КАЖДОЕ имя необязательно: что не задано, берётся стандартным для этого случая с учётом заданных имён (`extrude` без параметров тянет высоту по умолчанию из настроек; `sheet.plate thickness 4` берёт радиус и k из таблицы листов для 4 мм). Ответ команды говорит, что было подставлено: `(by default: height 40)`. В журнале проекта команда хранится со всеми выписанными значениями, поэтому повтор не зависит от настроек. Только там, где разумного значения быть не может (точки прямоугольника), команда отклоняется и называет, чего не хватает. Имя, заданное дважды, имя, которого команда не знает, или имя без значения отклоняются простыми словами со списком имён этой команды и примером.
 
-Команда над строкой (`hide`, `rename`, `copy`, `mirror`, `lay`, `cut`, `fix`, `join`, `material`, `color`, `standard`, `threadform`, `place`, `turn`, `sheet.flat`) берёт строку как `row <имя>`; если `row` не задан, это АКТИВНАЯ деталь, и ответ говорит об этом (`(by default: row "Part.1")`). Исключения: `pick` и `delete` обязаны назвать строку (для них безопасного значения по умолчанию нет). Имя строки с пробелом пишется в двойных кавычках, а без кавычек — если это последние слова команды или имени (`show row Plane XY`).
+АКТИВНАЯ и ВЫДЕЛЕННАЯ — разные вещи. АКТИВНАЯ деталь — та, куда идёт новая геометрия (над которой работают). ВЫДЕЛЕННЫЕ строки — то, что человек выбрал в дереве (клик, Shift+клик для нескольких) или на картинке. `select row "A" "B"` и `select off` делают то же в скрипте; `activate row <row>` делает деталь активной.
+
+- Команды, которые действуют НА существующие строки (`hide`, `show`, `rename`, `delete`, `copy`, `instance`, `move`, `cut`, `fuse`, `common`, `combine`, `mirror`, `lay`, `material`, `color`, `standard`, `threadform`, `fix`, `join`, `place`, `turn`, `sheet.flat`, `sheet.box` (его `part`), `step`, `stl`), берут строку как `row <имя>`. Если `row` не задан, они действуют на ВЫДЕЛЕННЫЕ строки, на все, и ответ говорит об этом (`(by default: the selected rows "A", "B")`). Строка над несколькими строками — ОДИН шаг журнала (`hide row "A" "B"`), поэтому один `undo` возвращает все. Ничего не выделено и строка не названа: команда отклоняется (`! hide: nothing is selected ...`); активная деталь здесь никогда не подставляется. `rename`, `step`, `stl`, `sheet.flat` и `sheet.box` работают ровно с одной строкой (выделено несколько: отказ). `cut`, `fuse` и `common` меняют первую выделенную строку; инструмент задаётся через `by` или `with`. `delete` с выделением удаляет его; `undo` возвращает.
+- Команды, которые СТРОЯТ геометрию (слова эскиза, `extrude`, `make`, `revolve`, `helix`, `chamfer`, `thread`, `hole`, `mark`, `edit`, `eye`, `sheet.plate`, `sheet.profile`, `sheet.tray`, `sheet.flange`, `bolt`, `nut`, ...), работают с АКТИВНОЙ деталью, что бы ни было выделено.
+
+Имя строки с пробелом пишется в двойных кавычках, а без кавычек — если это последние слова имени (`show row Plane XY`); несколько строк: каждое имя в кавычках (`row "Leg 1" "Leg 2"`).
 
 То же правило для вторых имён: `rename row A to B`, `move row A to Frame` (или `to root`), `cut row A by B`, `fuse row A with B`, `join row A mark M to B to_mark N`, `fix row Bolt on Plate mark M`. В журнале имя берётся в кавычки, только если в нём есть пробел.
 
@@ -50,20 +55,23 @@
 | `part [name <text>]` | новая деталь (становится активной, её первый эскиз открыт) на текущей плоскости (`Part.<n>`, если `name` не задано) |
 | `assembly [name <text>]` | новая сборка; новые детали попадают в неё (`Assembly.<n>`, если не задано) |
 | `plane [name <text>] [origin <x> <y> <z>] [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>]` | новая плоскость; новые детали рисуются на ней. Если не задано: начало 0 0 0 и оси плоскости XY мира |
-| `pick row <row>` | делает деталь активной или выбирает сборку или плоскость для новых деталей |
-| `pick root` | новые детали идут на верхний уровень (`root` — флаг) |
+| `activate row <row>` | делает деталь АКТИВНОЙ (новая геометрия идёт в неё) или выбирает сборку или плоскость для новых деталей |
+| `activate root` | новые детали идут на верхний уровень (`root` — флаг) |
+| `select row <row> [<row> ...]` | ВЫДЕЛЯЕТ строки, как клик в дереве (несколько: имя каждой в кавычках); `select off` снимает выделение. Не шаг модели: не пишется в журнал, не отменяется. Команды над существующими строками действуют на выделение |
 | `rename [row <row>] to <new name>` | меняет имя (номер добавляется, только если у другой строки уже такое имя); у `to` нет значения по умолчанию |
 | `delete row <row>` | удаляет строку (экземпляры удалённой детали уходят вместе с ней); строку надо назвать |
 | `hide [row <row>]` / `show [row <row>]` | прячет или показывает строку |
 | `move [row <row>] to <assembly>` / `move [row <row>] to root` | кладёт строку в сборку или на верхний уровень; у `to` нет значения по умолчанию |
 | `copy [row <row>]` | самостоятельная деталь с теми же эскизами; связи с первой нет; активной она не становится (это самая новая строка) |
 | `instance [row <row>]` | та же деталь ещё раз (экземпляр); он следует за каждым изменением детали |
-| `place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]` | сдвигает строки на шаг в пространстве (нужен хотя бы один из dx, dy, dz; для остальных 0; активная деталь, если `row` не задан) |
-| `turn [row <row> ...] [axis x\|y\|z] angle <deg> [center <x> <y> <z>]` | поворачивает строки вокруг оси пространства, проходящей через центр (ось z, центр 0 0 0 и активная деталь, если не задано) |
+| `place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]` | сдвигает строки на шаг в пространстве (нужен хотя бы один из dx, dy, dz; для остальных 0; выбранные строки, если `row` не задан) |
+| `turn [row <row> ...] [axis x\|y\|z] angle <deg> [center <x> <y> <z>]` | поворачивает строки вокруг оси пространства, проходящей через центр (ось z, центр 0 0 0 и выбранные строки, если не задано) |
 
 Новая копия или экземпляр лежит точно на оригинале, пока его не переместят (`place`).
 
-Пример (выполнен): `assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; copy row Leg; instance row Leg; place dx 20 dy 0 dz 0 row Leg.1; turn row Leg.1 axis z angle 90 center 0 0 0; hide row Leg; show row Leg; move row Leg to root; move row Leg to Frame; pick root; pick row Leg; rename to Post; delete row Post; list`
+Пример (выполнен): `assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; copy row Leg; instance row Leg; place dx 20 dy 0 dz 0 row Leg.1; turn row Leg.1 axis z angle 90 center 0 0 0; hide row Leg; show row Leg; move row Leg to root; move row Leg to Frame; activate root; activate row Leg; select row Leg; rename to Post; delete row Post; list`
+
+Пример (выполнен) для `select` и строк по умолчанию: `part name A; rect from 0 0 to 10 10; extrude height 5; part name B; rect from 20 0 to 30 10; extrude height 5; select row "A" "B"; hide; show; select row A; copy; select off; hide row B; show row B`
 
 Пример (выполнен) для `plane`: `plane origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name Top; part name Lid; rect from 0 0 to 20 20; extrude height 3`
 
@@ -138,7 +146,7 @@
 
 | Форма | Что делает |
 |---|---|
-| `lay plane xy\|xz\|yz [row <row>]` | кладёт эскиз (или деталь со всем, что сделано из её первого эскиза) на эту плоскость мира; линии сохраняют свои номера (активная деталь, если `row` не задан; у `plane` нет значения по умолчанию) |
+| `lay plane xy\|xz\|yz [row <row>]` | кладёт эскиз (или деталь со всем, что сделано из её первого эскиза) на эту плоскость мира; линии сохраняют свои номера (выбранные строки, если `row` не задан; у `plane` нет значения по умолчанию) |
 | `up axis y\|z` | какая ось смотрит вверх: для экспорта и для плоскостей XZ и YZ новых эскизов; то, что уже нарисовано, остаётся на месте |
 
 Новый проект начинается на Plane XY. См. также `plane` в разделе «Дерево и строки».
@@ -162,8 +170,8 @@
 | `sheet.flange sides <list> off` | `off` — флаг: стороны снова плоские (стоит один) |
 | `sheet.flange gap <mm>` | расстояние между соседними отбортовками в углах (по умолчанию 0.2); единственная форма, которой не нужны стороны |
 | `sheet.flange … rim <mm> in` | отворот загнут ВНУТРЬ над пластиной (форма C, крышка), а не обратно наружу вровень; `height` тогда — самая высокая точка наружной стороны этого гиба |
-| `sheet.flat [row <row>] [gap <mm>]` | развёртка как новая деталь рядом: гнутого листа (открытая цепочка), лотка или плоского листа с отбортовками (активная деталь, если `row` не задан). `gap`: для лотка — расстояние между соседними стенками в углах после сгибания |
-| `sheet.box [part "<part>"] base <face> [open <face> ...] [thickness <t> radius <r> k <k>] [lid <face>\|split\|none] [gap <mm>] [propose]` | НОВАЯ деталь `<part> sheet`: плоский лист с отбортовками, сложенное тело которого имеет внешний размер блока `<part>` (прямоугольное тело, параллельное осям; активная деталь, если `part` не задан); блок скрывается. Грань — это `+x -x +y -y +z -z` (оси мира). Основание становится пластиной, каждая закрытая грань рядом с ним — стенкой, загнутой вверх на 90 градусов, закрытая грань напротив основания — крышкой: отворот, загнутый ВНУТРЬ на самой длинной стенке (`lid <face>`: на этой стенке, `lid split`: по половине на каждой длинной стенке, `lid none`: оставить открытой). Все остальные рёбра — стыки, которые смыкаются с зазором (по умолчанию 0.2). Без `thickness radius k` берётся лист кнопки Sheet. Ответ перечисляет стенки, крышку, гибы, стыки и достигнутый размер. `propose` только выдаёт предложение словами; ничего не меняется. После этого `sheet.flange`, `sheet.flat`, `sheet.clashes` работают с новой деталью как с любым листом с отбортовками |
+| `sheet.flat [row <row>] [gap <mm>]` | развёртка как новая деталь рядом: гнутого листа (открытая цепочка), лотка или плоского листа с отбортовками (выбранные строки, если `row` не задан). `gap`: для лотка — расстояние между соседними стенками в углах после сгибания |
+| `sheet.box [part "<part>"] base <face> [open <face> ...] [thickness <t> radius <r> k <k>] [lid side <N>\|split\|none\|auto] [gap <mm>] [propose]` | НОВАЯ деталь `<part> sheet` на месте блока `<part>` (выбранная строка, если `part` не задан), в любом положении (любая плоскость эскиза, `lay`, `turn`, `place`, повёрнутая сборка): плоский лист с отбортовками, сложенное тело которого имеет внешнюю форму блока; блок скрывается. Блок — ОДИН замкнутый контур из прямых линий (любое число сторон, в том числе Г), вытянутый прямо, ничего не добавлено, не вырезано, не объединено, не отзеркалено, без уклона и скручивания. Грани называются так, как блок был сделан: `bottom` (крышка на плоскости эскиза), `top` (другая крышка), `side N` (стенка над стороной N контура, нумерация как у `sheet.flange side N`); `open` можно давать несколько раз (`open top open side 2` или `open top side 2`). Основание становится пластиной, каждая закрытая грань рядом с ним — стенкой, загнутой вверх на 90 градусов. Закрытая грань напротив основания: у прямоугольного контура крышка, отворот, загнутый ВНУТРЬ на самой длинной стенке (`lid side N`: на этой стенке, `lid split`: по половине на каждой длинной стенке, `lid none`: оставить открытой); у других контуров она остаётся открытой (там по умолчанию `lid none`, крышка отклоняется). Боковая грань как основание — только для прямоугольного контура. Все остальные рёбра — стыки, которые смыкаются с зазором (по умолчанию 0.2). Без `thickness radius k` берётся лист кнопки Sheet. Ответ перечисляет стенки, крышку, гибы, стыки и достигнутый размер в мире. `propose` только выдаёт предложение словами. Слова осей мира (`+x -z`) отклоняются |
 | `sheet.clashes [distance <mm>]` | для плоского листа с отбортовками: перечисляет каждую пару пластин, стенок, кромок и гибов, расстояние между которыми меньше заданного (по умолчанию 0.5), самые близкие первыми, с местом |
 
 Стороны пластины считаются с 0 в порядке рисования линий (прямоугольник от угла к углу: 0 — сторона с меньшим Y, дальше по кругу). Стенка идёт вверх (угол от 0 до 180); кромка, если она есть, возвращается вровень с пластиной. В ответе `sheet.clashes` слова `RUN INTO EACH OTHER` отмечают пару, которая перекрывается.
@@ -180,7 +188,7 @@
 
 Пример (выполнен) для `sheet.flange`: `part name Plate; rect from 0 0 to 100 60; sheet.plate thickness 2 radius 2 k 0.33; sheet.flange side 0 angle 90 height 30; sheet.flange side 1 angle 90 length 20 rim 10 gap 0.5; sheet.flange gap 0.3; sheet.flange side 0 off; sheet.flat row Plate`
 
-Пример (выполнен) для `sheet.box` (блок, превращённый в листовую коробку, верх открыт; затем закрытая, с крышкой на длинной стенке +y): `rect from 0 0 to 2000 400; extrude height 250; sheet.box part "Part.1" base -z open +z thickness 4 radius 10 k 0.33; sheet.clashes distance 0.5; sheet.box part "Part.1" base -z thickness 4 radius 10 k 0.33 propose`
+Пример (выполнен) для `sheet.box` (блок, превращённый в листовую коробку, верх открыт; затем закрытая, с крышкой на длинной стенке side 0; затем блок в форме буквы Г, повёрнутый в пространстве): `rect from 0 0 to 2000 400; extrude height 250; sheet.box part "Part.1" base bottom open top thickness 4 radius 10 k 0.33; sheet.clashes distance 0.5; sheet.box part "Part.1" base bottom thickness 4 radius 10 k 0.33 propose; show row "Part.1"; part name L; poly points 0 0 600 0 600 200 200 200 200 500 0 500; extrude height 300; turn row L axis x angle 30; sheet.box part L base bottom open top thickness 4 radius 10 k 0.33`
 
 Пример (выполнен) для `sheet.clashes`: `part name Plate; rect from 0 0 to 100 60; sheet.plate thickness 2 radius 2 k 0.33; sheet.flange side 0 angle 90 height 30; sheet.flange side 1 angle 90 height 30; sheet.clashes distance 0.5` (отвечает двумя парами: две стенки на расстоянии 0.2 мм, два гиба на расстоянии 0.2828 мм)
 
@@ -198,14 +206,14 @@
 | `stud [size M12] [length 30] [pt] [name <text>]` | приварная шпилька: её привариваемая грань — z = 0, она стоит вдоль +Z; отверстия не делает. `pt` — тип с зажиганием по кончику (M3 до M8) |
 | `hole diameter <mm> [from <mm>] to <mm> [countersink_diameter <mm> countersink_angle <deg> \| counterbore_diameter <mm> counterbore_depth <mm>]` | даёт АКТИВНОЙ детали собственное отрицательное тело: отверстие вокруг её оси (нормаль её первого эскиза через его начало), от..до мм вдоль неё (`from` 0, если не задано), с зенковкой или цековкой в начале; `hole off` убирает его |
 | `threadform [angle <deg>] [row <row>]` | стандартная деталь с резьбой печатается (STL) с этим углом между боковыми сторонами профиля, от 20 до 120: 60 — метрическая резьба (по умолчанию), 90 печатается без поддержек |
-| `standard name <text> [row <row>]` | помечает деталь (активную, если `row` не задан) как стандартную (отрицательные тела её тогда не режут); `standard off [row <row>]` |
+| `standard name <text> [row <row>]` | помечает деталь (выбранные строки, если `row` не задан) как стандартную (отрицательные тела её тогда не режут); `standard off [row <row>]` |
 | `thread [circle <n>] diameter <mm> pitch <mm> [length <mm>]` | МЕТКА резьбы на цилиндре или отверстии, созданном окружностью открытого эскиза (окружность 0, если не задано); тело остаётся гладким. `thread [circle <n>] off` убирает её |
 
 Болт, винт с потайной головкой и винт с цилиндрической головкой несут скрытое ОТРИЦАТЕЛЬНОЕ ТЕЛО (negative body): цилиндр шириной с отверстие с зазором и длиной со стержень (у двух последних — с зенковкой или цековкой). Где бы ни стоял винт, это отверстие вырезается из каждой другой детали, которой он касается (не из стандартных деталей); сдвиньте винт — и отверстие сдвинется. `list` показывает «cut by negative bodies» или причину, почему отверстие вырезать не удалось (например: отверстие касается кромки грани). Каждый раз, когда отверстие входит в материал или выходит из него, оно должно лежать внутри одной плоской грани, вдали от кромок, круглых граней и других отверстий. Вместо размера каждое число можно задать по имени, например `bolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9`.
 
-Пример (выполнен) для всей группы: `part name Plate; rect from 0 0 to 60 40; extrude height 10; bolt size M8 length 30; place dx 30 dy 20 dz -20 row "Bolt M8x30.1"; nut size M8; washer size M8; washer size M8 thick; countersunk size M6 length 20; capscrew size M6 length 16; stud size M12 length 30; stud size M6 length 20 pt; bolt size M8 length 30 name Mybolt; threadform angle 90; list`
+Пример (выполнен) для всей группы: `part name Plate; rect from 0 0 to 60 40; extrude height 10; bolt size M8 length 30; place dx 30 dy 20 dz -20 row "Bolt M8x30.1"; nut size M8; washer size M8; washer size M8 thick; countersunk size M6 length 20; capscrew size M6 length 16; stud size M12 length 30; stud size M6 length 20 pt; bolt size M8 length 30 name Mybolt; threadform angle 90 row "Bolt M8x30.1"; list`
 
-Пример (выполнен) для `hole`, `standard`: `part name A; circle at 0 0 radius 10; extrude height 20; hole diameter 6 from 0 to 20 countersink_diameter 10 countersink_angle 90; hole off; hole diameter 6 from 0 to 20 counterbore_diameter 10 counterbore_depth 4; standard name Washer; standard off`
+Пример (выполнен) для `hole`, `standard`: `part name A; circle at 0 0 radius 10; extrude height 20; hole diameter 6 from 0 to 20 countersink_diameter 10 countersink_angle 90; hole off; hole diameter 6 from 0 to 20 counterbore_diameter 10 counterbore_depth 4; standard name Washer row A; standard off row A`
 
 Пример (выполнен) для `thread`: `part name A; circle at 0 0 radius 10; extrude height 20; thread circle 0 diameter 20 pitch 2.5; thread circle 0 off; thread circle 0 diameter 20 pitch 2.5 length 15`
 
@@ -213,7 +221,7 @@
 
 | Форма | Что делает |
 |---|---|
-| `cut [row <part>] by <tool>` | деталь-инструмент вырезается из детали там, где стоит (деталь — активная, если `row` не задан; у `by` нет значения по умолчанию) |
+| `cut [row <part>] by <tool>` | деталь-инструмент вырезается из детали там, где стоит (первая выбранная строка, если `row` не задан; у `by` нет значения по умолчанию) |
 | `fuse [row <part>] with <tool>` | инструмент присоединяется |
 | `common [row <part>] with <tool>` | остаётся то, что есть у обоих |
 | `combine [row <part>]` | возвращает назад все cut, fuse и common этой детали и снова показывает инструменты |
@@ -231,10 +239,10 @@
 
 | Форма | Что делает |
 |---|---|
-| `material name <name> [row <row>]` | материал детали (активной, если `row` не задан) из `library/materials.lua` (цвет и масса); `material off [row <row>]` |
+| `material name <name> [row <row>]` | материал детали (выбранных строк, если `row` не задан) из `library/materials.lua` (цвет и масса); `material off [row <row>]` |
 | `color hex #rrggbb [row <row>]` | собственный цвет детали (главнее цвета материала); `color off [row <row>]` |
 
-Пример (выполнен): `part name A; rect from 0 0 to 10 10; extrude height 5; material name "Steel S235"; color hex #c04020; color off; material off`
+Пример (выполнен): `part name A; rect from 0 0 to 10 10; extrude height 5; select row A; material name "Steel S235"; color hex #c04020; color off; material off`
 
 ## Метки, fix, join
 
@@ -253,16 +261,16 @@ STEP и STL записываются лентой (File > Save STEP, Save STL) �
 
 | Форма | Что делает |
 |---|---|
-| `step file <path>` | активная деталь в файл STEP |
+| `step file <path> [row <row>]` | строка в файл STEP (выбранная строка, если `row` не задан; ровно одна) |
 | `stepall file <path>` | весь проект одним файлом STEP, каждая деталь на своём месте |
-| `stl file <path>` | активная деталь в STL (стандартные детали с резьбой — с настоящей резьбой) |
+| `stl file <path> [row <row>]` | строка в STL (стандартные детали с резьбой — с настоящей резьбой; выбранная строка, если `row` не задан; ровно одна) |
 | `stlall file <path>` | весь проект в STL |
 
 У `file` нет значения по умолчанию: строка без него отклоняется (`! step: file is missing`). Путь с пробелами в кавычки брать не нужно (это остаток строки до следующего имени).
 
 Настройка `export.up_axis` = "same" \| "y" \| "z" поворачивает экспорт так, чтобы эта ось смотрела вверх (слайсеры хотят "z").
 
-Пример (выполнен): `part name A; rect from 0 0 to 20 20; extrude height 5; step file a.step; stepall file all.step; stl file a.stl; stlall file all.stl`
+Пример (выполнен): `part name A; rect from 0 0 to 20 20; extrude height 5; step file a.step row A; stepall file all.step; stl file a.stl row A; stlall file all.stl`
 
 ## Слова скрипта (для тестов, только `--run`)
 

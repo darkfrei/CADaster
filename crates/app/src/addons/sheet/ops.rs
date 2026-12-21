@@ -37,11 +37,11 @@ pub(crate) fn moved(word: &str) -> Option<&'static str> {
 const PLATE: Form = Form { cmd: "sheet.plate", example: "sheet.plate thickness 4 radius 10 k 0.33   (thickness, radius and k of the Sheet button when left out; radius and k of the sheet table for the thickness given)", names: &[("thickness", 1), ("radius", 1), ("k", 1), ("flip", 0)], repeat: NO, text: NO };
 const PROFILE: Form = Form { cmd: "sheet.profile", example: "sheet.profile thickness 4 radius 10 k 0.33 length 50 flip   (the material lies on the left of the drawn lines, flip: right)", names: &[("thickness", 1), ("radius", 1), ("k", 1), ("length", 1), ("flip", 0), ("tray", 2)], repeat: NO, text: NO };
 const TRAY: Form = Form { cmd: "sheet.tray", example: "sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 90 50   (a rim: bend 90 50 bend 90 15; bend 90 50 when left out)", names: &[("width", 1), ("depth", 1), ("thickness", 1), ("radius", 1), ("k", 1), ("bend", 2)], repeat: &["bend"], text: NO };
-const FLAT: Form = Form { cmd: "sheet.flat", example: "sheet.flat row \"Part.1\" gap 0.2   (the active part when row is left out; gap only for a tray)", names: &[("row", 1), ("gap", 1)], repeat: NO, text: &["row"] };
+const FLAT: Form = Form { cmd: "sheet.flat", example: "sheet.flat row \"Part.1\" gap 0.2   (the selected row when row is left out; gap only for a tray)", names: &[("row", 1), ("gap", 1)], repeat: NO, text: &["row"] };
 const CLASHES: Form = Form { cmd: "sheet.clashes", example: "sheet.clashes distance 0.5   (0.5 when left out)", names: &[("distance", 1)], repeat: NO, text: NO };
 const BOX: Form = Form {
     cmd: "sheet.box",
-    example: "sheet.box part \"Part.1\" base bottom open top open side 2 thickness 4 radius 10 k 0.33 lid side 1 gap 0.2   (faces as the block was made: bottom = the cap on the sketch plane, top, side N = the wall over side N of the outline; lid side N|split|none|auto; the active part, the sheet of the Sheet button, gap 0.2 and the lid of the program when left out; propose only asks what the program would build)",
+    example: "sheet.box part \"Part.1\" base bottom open top open side 2 thickness 4 radius 10 k 0.33 lid side 1 gap 0.2   (faces as the block was made: bottom = the cap on the sketch plane, top, side N = the wall over side N of the outline; lid side N|split|none|auto; the selected row, the sheet of the Sheet button, gap 0.2 and the lid of the program when left out; propose only asks what the program would build)",
     names: &[("part", 1), ("base", REST), ("open", REST), ("thickness", 1), ("radius", 1), ("k", 1), ("lid", REST), ("gap", 1), ("propose", 0)],
     repeat: &["open"],
     text: &["part", "base", "open", "lid"],
@@ -120,6 +120,18 @@ fn tray(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("sheet.tray", pos))
 }
 
+/// the selected row, when exactly one is selected (the active part is not a default here)
+fn selected_one(f: &Form, c: &Ctx, o: &mut Out, name: &'static str) -> Result<String, String> {
+    match c.selected.as_slice() {
+        [one] => {
+            o.fill_as(name, vec![one.clone()], format!("the selected row {one}"));
+            Ok(one.clone())
+        }
+        [] => Err(format!("{}: nothing is selected: select a row or name one with {name} <name>. Example: {}", f.cmd, f.example)),
+        many => Err(format!("{}: {} rows are selected and this works on one: name one with {name} <name>. Example: {}", f.cmd, many.len(), f.example)),
+    }
+}
+
 fn flat(args: &[String], c: &Ctx) -> Result<Norm, String> {
     let f = &FLAT;
     let p = parse(f, args)?;
@@ -129,13 +141,7 @@ fn flat(args: &[String], c: &Ctx) -> Result<Norm, String> {
             o.put("row", vec![r.to_string()]);
             r.to_string()
         }
-        None => match &c.part {
-            Some(n) => {
-                o.fill("row", vec![n.clone()]);
-                n.clone()
-            }
-            None => return Err(refuse(f, "there is no part: give row <name>")),
-        },
+        None => selected_one(f, c, &mut o, "row")?,
     };
     let mut pos = format!("flat {row}");
     if let Some(g) = p.one("gap") {
@@ -161,13 +167,7 @@ fn sheet_box(args: &[String], c: &Ctx) -> Result<Norm, String> {
             o.put("part", vec![v.to_string()]);
             v.to_string()
         }
-        None => match &c.part {
-            Some(n) => {
-                o.fill("part", vec![n.clone()]);
-                n.clone()
-            }
-            None => return Err(refuse(f, "there is no part: give part <name of the block>")),
-        },
+        None => selected_one(f, c, &mut o, "part")?,
     };
     // faces as the block was made: bottom, top, side N (one word each in the text of the core)
     use crate::addons::sheet::boxwrap::{faces_of, Face};
@@ -245,7 +245,7 @@ mod tests {
     use super::*;
 
     fn ctx() -> Ctx {
-        Ctx { height: 40.0, part: Some(String::from("\"Part.1\"")) }
+        Ctx { height: 40.0, part: Some(String::from("\"Part.1\"")), selected: vec![String::from("\"Part.1\"")], inside: false }
     }
     fn pos(cmd: &str) -> String {
         crate::pairs::normalize(cmd, &ctx()).unwrap().map(|n| n.pos).unwrap_or_else(|| String::from("-"))

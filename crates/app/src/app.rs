@@ -400,8 +400,8 @@ impl App {
             // the plane of the world: the row that has it, or a new one
             let have = self.project.nodes.iter().position(|n| matches!(&n.kind, Kind::Plane(f) if f == frame));
             let ok = match have {
-                Some(i) => self.run(&format!("pick row {}", self.project.name_of(i))),
-                None => self.run("pick root") && self.run(&format!("plane origin 0 0 0 x_axis {} y_axis {} normal {} name Plane {name}", numbers.split(' ').take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(3).take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(6).take(3).collect::<Vec<_>>().join(" "))),
+                Some(i) => self.run(&format!("activate row {}", self.project.name_of(i))),
+                None => self.run("activate root") && self.run(&format!("plane origin 0 0 0 x_axis {} y_axis {} normal {} name Plane {name}", numbers.split(' ').take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(3).take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(6).take(3).collect::<Vec<_>>().join(" "))),
             };
             if ok && self.run("newsketch") {
                 self.forget();
@@ -589,7 +589,35 @@ impl App {
         self.note = String::from("new empty project; the one before is kept as project-old.cadaster");
     }
 
+    /// the labels of the selected rows (what the commands on existing rows act on by default)
+    pub(crate) fn selected_labels(&self) -> Vec<String> {
+        let count = self.project.nodes.len();
+        let rows: Vec<usize> = if self.picks.is_empty() { self.picked.into_iter().collect() } else { self.picks.clone() };
+        rows.into_iter().filter(|i| *i < count).map(|i| self.project.nodes[i].name.clone()).collect()
+    }
+
     fn run_quiet(&mut self, cmd: &str) -> bool {
+        // `select row "A" "B"` / `select off`: chooses the rows like a click does; it is not a
+        // step of the model: not logged, not undone
+        if cmd.split_whitespace().next() == Some("select") {
+            return match crate::pairs::select_rows(cmd).and_then(|names| names.iter().map(|n| self.project.find(n)).collect::<Result<Vec<usize>, String>>()) {
+                Ok(rows) => {
+                    self.note = match rows.len() {
+                        0 => String::from("nothing is selected"),
+                        1 => format!("selected {}", self.project.name_of(rows[0])),
+                        n => format!("selected {n} rows: {}", rows.iter().map(|i| self.project.name_of(*i)).collect::<Vec<_>>().join(", ")),
+                    };
+                    (self.picked, self.picks) = (rows.last().copied(), rows);
+                    self.project.selection = self.selected_labels();
+                    true
+                }
+                Err(e) => {
+                    self.note = format!("! {e}");
+                    false
+                }
+            };
+        }
+        self.project.selection = self.selected_labels();
         let had = self.doc().part.is_some();
         let part = self.project.part;
         // which details of negative bodies are cut: a switch of the program, not a step of
@@ -964,7 +992,7 @@ impl App {
         };
         // the tag belongs to the sketch of the circle: open it, tag, open the one before again
         let name = self.project.name_of(owner);
-        if self.run(&format!("pick row {name}")) && self.run(&format!("edit sketch {sketch}")) && self.run(&what) {
+        if self.run(&format!("activate row {name}")) && self.run(&format!("edit sketch {sketch}")) && self.run(&what) {
             let said = self.note.clone();
             self.run(&format!("edit sketch {open}"));
             self.note = said;
@@ -1591,7 +1619,7 @@ impl App {
             self.pull_end(false);
         }
         let node = self.project.owner(node);
-        if !self.run(&format!("pick row {}", self.project.name_of(node))) || number.is_some_and(|n| !self.run(&format!("edit sketch {n}"))) {
+        if !self.run(&format!("activate row {}", self.project.name_of(node))) || number.is_some_and(|n| !self.run(&format!("edit sketch {n}"))) {
             return;
         }
         self.forget();
@@ -1607,7 +1635,7 @@ impl App {
             On::Root => None,
             On::Node(n) | On::Face(n, _) => Some(n),
         };
-        let pick = node.map_or(String::from("pick root"), |n| format!("pick row {}", self.project.name_of(n)));
+        let pick = node.map_or(String::from("activate root"), |n| format!("activate row {}", self.project.name_of(n)));
         self.record(&format!("  menu: {what}"));
         if let (Some(rest), Some(n)) = (what.strip_prefix("Edit sketch "), node) {
             let number = rest.split_whitespace().next().and_then(|s| s.parse().ok());
@@ -1909,7 +1937,7 @@ impl App {
                 // a sheet is of the material that was chosen in its panel
                 if p.how == How::Sheet && !self.note.starts_with('!') && self.lib.material(&self.sheet_material).is_some() && self.doc().material.as_deref() != Some(self.sheet_material.as_str()) {
                     let said = self.note.clone();
-                    self.run(&format!("material name {}", self.sheet_material));
+                    self.run(&format!("material name {} row {}", self.sheet_material, self.project.name_of(self.project.part)));
                     self.note = format!("{said}; {}", self.sheet_material);
                 }
             }
@@ -2041,7 +2069,7 @@ impl App {
             // the printed thread of the active standard part: 60 or 90 degrees
             "angle" => {
                 let next = if self.doc().thread_angle == 60.0 { 90 } else { 60 };
-                self.run(&format!("threadform angle {next}"));
+                self.run(&format!("threadform angle {next} row {}", self.project.name_of(self.project.part)));
             }
             _ => self.fast = None,
         }
@@ -2215,7 +2243,7 @@ impl App {
             Some((k, word)) => format!("on {k} face {word}"),
             None => crate::pairs::frame_text(&[own(f.o), project::apply(&inv, f.u), project::apply(&inv, f.v), project::apply(&inv, f.n)].iter().flatten().map(|v| format!("{v}")).collect::<Vec<String>>()),
         };
-        if self.run(&format!("pick row {}", self.project.name_of(node))) && self.run(&format!("sketch {} {place}", op.word())) {
+        if self.run(&format!("activate row {}", self.project.name_of(node))) && self.run(&format!("sketch {} {place}", op.word())) {
             self.mode = Mode::Sketch;
             self.tool(Tool::Rect);
             self.face = None;
@@ -2306,12 +2334,12 @@ impl App {
                         Some(k) => {
                             let on = matches!(&self.project.nodes[node].kind, Kind::Part(d) if d.sketch_shown(k));
                             let was = self.project.part;
-                            if self.run(&format!("pick row {name}")) {
+                            if self.run(&format!("activate row {name}")) {
                                 self.run(&format!("eye sketch {} {}", k + 1, if on { "off" } else { "on" }));
                             }
                             if was < self.project.nodes.len() && was != self.project.part {
                                 let back = self.project.name_of(was);
-                                self.run(&format!("pick row {back}"));
+                                self.run(&format!("activate row {back}"));
                             }
                         }
                         None => {
@@ -2328,7 +2356,7 @@ impl App {
                     if open && self.section {
                         self.section = false;
                         self.note = String::from("section off");
-                    } else if self.run(&format!("pick row {name}")) {
+                    } else if self.run(&format!("activate row {name}")) {
                         self.section = true;
                         self.note = format!("section by {}: the bodies are shown cut open by its plane (only the picture)", self.doc().name);
                     }
@@ -2341,7 +2369,7 @@ impl App {
                     if open && self.section {
                         self.section = false;
                         self.note = String::from("section off");
-                    } else if self.run(&format!("pick row {name}")) && self.run(&format!("edit sketch {}", k + 1)) {
+                    } else if self.run(&format!("activate row {name}")) && self.run(&format!("edit sketch {}", k + 1)) {
                         self.section = true;
                         self.note = format!("section by sketch {} of {}: the bodies are shown cut open by its plane (only the picture)", k + 1, self.doc().name);
                     }
@@ -2382,7 +2410,7 @@ impl App {
             // a line of another sketch: that sketch becomes the open one
             if let Some((node, k)) = self.sketch_under(sx, sy) {
                 let name = self.project.name_of(node);
-                if self.run(&format!("pick row {name}")) && self.run(&format!("edit sketch {}", k + 1)) {
+                if self.run(&format!("activate row {name}")) && self.run(&format!("edit sketch {}", k + 1)) {
                     self.picked = Some(node);
                     self.note = format!("sketch {} of {} is open: click its lines to change them, draw with the tools of the Sketch tab; the body follows", k + 1, self.doc().name);
                 }
@@ -2749,7 +2777,7 @@ impl App {
             }
             c @ ('\u{e001}' | '\u{e002}' | '\u{e003}') => {
                 let word = ["xy", "yz", "xz"][c as usize - 0xe001];
-                if self.run(&format!("lay plane {word}")) {
+                if self.run(&format!("lay plane {word} row {}", self.project.name_of(self.project.part))) {
                     // the view follows the sketch while it is drawn in
                     if self.mode == Mode::Sketch {
                         let f = self.doc().frame();
@@ -3013,17 +3041,29 @@ impl App {
                     let text = crate::stepasm::write(&self.project, None, "Project", &self.export_turn())?;
                     std::fs::write(file, text).map_err(|e| e.to_string())?;
                 }
-                "stl" | "stlall" => {
+                "stlall" => {
                     let file = crate::pairs::file_of(cmd)?;
-                    let node = (w[0] == "stl").then_some(self.project.part).filter(|n| *n < self.project.nodes.len());
-                    if !self.save_stl(node, Some(&file)) {
+                    if !self.save_stl(None, Some(&file)) {
                         return Err(self.note.clone());
                     }
                 }
-                "step" => {
-                    let file = crate::pairs::file_of(cmd)?;
-                    let p = self.doc().part.as_ref().ok_or("step: there is no body")?;
-                    std::fs::write(file, p.step()).map_err(|e| e.to_string())?;
+                // one row: the one named, else the selected one (not the active part)
+                "stl" | "step" => {
+                    let (file, row) = crate::pairs::file_and_row(cmd, &self.selected_labels())?;
+                    let node = self.project.find(&row)?;
+                    if w[0] == "stl" {
+                        if !self.save_stl(Some(node), Some(&file)) {
+                            return Err(self.note.clone());
+                        }
+                    } else {
+                        let node = self.project.owner(node);
+                        let body = match &self.project.nodes[node].kind {
+                            Kind::Part(d) => d.part.as_ref(),
+                            _ => None,
+                        };
+                        let p = body.ok_or("step: the row has no body")?;
+                        std::fs::write(file, p.step()).map_err(|e| e.to_string())?;
+                    }
                 }
                 _ => {
                     self.run(cmd);

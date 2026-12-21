@@ -867,7 +867,7 @@ mod tests {
             &["rect from 0 0 to 2000 400", "extrude height 250", "sheet.box part Part.1 base bottom open top thickness 4 radius 10 k 0.33"],
             &["rect from 0 0 to 2000 400", "extrude height 250", "sheet.box part Part.1 base bottom lid split thickness 4 radius 10 k 0.33"],
             &["rect from 0 0 to 2000 400", "extrude height 250", "sheet.box part Part.1 base side 1 open top bottom thickness 4 radius 10 k 0.33"],
-            &["up axis y", "lay plane xz", "rect from 0 0 to 2000 400", "extrude height 250", "turn row Part.1 axis x angle 30 center 100 0 0", "place row Part.1 dx 50 dy -20 dz 7", "sheet.box part Part.1 base bottom open top thickness 4 radius 10 k 0.33"],
+            &["up axis y", "lay plane xz row Part.1", "rect from 0 0 to 2000 400", "extrude height 250", "turn row Part.1 axis x angle 30 center 100 0 0", "place row Part.1 dx 50 dy -20 dz 7", "sheet.box part Part.1 base bottom open top thickness 4 radius 10 k 0.33"],
             &["rect from 0 0 to 2000 400", "extrude height -250", "turn row Part.1 axis y angle 30", "sheet.box part Part.1 base top open bottom thickness 4 radius 10 k 0.33"],
             &["poly points 0 0 600 0 600 200 200 200 200 500 0 500", "extrude height 300", "turn row Part.1 axis z angle 30", "sheet.box part Part.1 base bottom open top thickness 4 radius 10 k 0.33"],
         ];

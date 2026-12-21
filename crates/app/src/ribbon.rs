@@ -253,7 +253,7 @@ fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
     let tab = field(row, "tab", MAX_TAB)?.ok_or("no tab")?;
     let group = field(row, "group", MAX_GROUP)?.ok_or("no group")?;
     // a row written for an older version says its commands in the old form
-    let run = crate::pairs::migrate_run(&field(row, "run", MAX_RUN)?.ok_or("no run")?);
+    let (run, notes) = crate::pairs::migrate_run_noted(&field(row, "run", MAX_RUN)?.ok_or("no run")?);
     let label = field(row, "label", MAX_LABEL)?.ok_or("no label")?;
     let icon = field(row, "icon", 20)?;
     let tip = field(row, "tip", MAX_TIP)?;
@@ -267,7 +267,11 @@ fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
     }
     let action = single_ui(&run);
     let icon = icon.unwrap_or_else(|| action.map_or(RUN_ICON, |a| a.icon).to_string());
-    let tip = tip.unwrap_or_else(|| action.map_or_else(|| format!("runs: {run}"), |a| a.tip.to_string()));
+    let mut tip = tip.unwrap_or_else(|| action.map_or_else(|| format!("runs: {run}"), |a| a.tip.to_string()));
+    if !notes.is_empty() {
+        // what the move to the new form could not carry over stays with the button
+        tip = format!("{tip}   (moved to the new form: {})", notes.join("; "));
+    }
     let off = matches!(row.get("off"), Some(Value::Bool(true)));
     Ok(Entry { tab, group, label, icon, tip, run, off })
 }

@@ -1,0 +1,421 @@
+// B-spline curves (plain and rational, any degree) as edges, stage 5 of the STEP reader.
+// The curve is kept exactly as the file writes it. Values and derivatives follow from the
+// textbook basis recursion (Cox - de Boor); integrals along it are taken with Gauss-Legendre
+// panels between the knots, halved until two results agree, and give that difference as error.
+
+use crate::geom::{cross3, dot3, sub3};
+use crate::model::*;
+
+/// a B-spline curve: `points.len() + degree + 1` is the sum of `mults`, `knots` are the
+/// different knots in rising order, `weights` (all > 0) make it rational
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplineCurve {
+    pub degree: usize,
+    pub points: Vec<Vec3>,
+    pub weights: Option<Vec<f64>>,
+    pub knots: Vec<f64>,
+    pub mults: Vec<usize>,
+    /// the file's closed_curve flag (kept for writing back)
+    pub closed: bool,
+}
+
+/// the exact rule of an edge: the curve is where surface `a` meets surface `b`. The spline of
+/// the edge is only the file's picture of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meet {
+    pub a: Surface,
+    pub b: Surface,
+}
+
+impl SplineCurve {
+    /// why the numbers do not make a curve, if they do not
+    pub fn fault(&self) -> Option<&'static str> {
+        let p = self.degree;
+        if p == 0 || p > 25 {
+            return Some("has a degree outside 1 to 25");
+        }
+        if self.points.len() < p + 1 {
+            return Some("has too few control points for its degree");
+        }
+        if self.knots.len() != self.mults.len() || self.knots.len() < 2 {
+            return Some("has knots and multiplicities that do not match");
+        }
+        let last = self.mults.len() - 1;
+        if self.mults.iter().enumerate().any(|(i, &m)| m == 0 || m > p + 1 || (m > p && i > 0 && i < last)) {
+            return Some("has a knot multiplicity that breaks the curve");
+        }
+        let sum: usize = self.mults.iter().sum();
+        if sum != self.points.len() + p + 1 {
+            return Some("has a knot count that does not fit its control points");
+        }
+        if self.knots.windows(2).any(|w| !(w[1] > w[0])) || self.knots.iter().any(|k| !k.is_finite()) {
+            return Some("has knots that do not rise");
+        }
+        if let Some(w) = &self.weights {
+            if w.len() != self.points.len() || w.iter().any(|x| !(*x > 0.0 && x.is_finite())) {
+                return Some("has weights that are not all positive");
+            }
+        }
+        let (a, b) = self.domain();
+        if !(b > a) {
+            return Some("has an empty parameter range");
+        }
+        None
+    }
+
+    fn flat_knots(&self) -> Vec<f64> {
+        self.knots.iter().zip(self.mults.iter()).flat_map(|(k, &m)| std::iter::repeat(*k).take(m)).collect()
+    }
+
+    /// the parameter range of the curve
+    pub fn domain(&self) -> (f64, f64) {
+        let u = self.flat_knots();
+        (u[self.degree], u[self.points.len()])
+    }
+
+    /// the parameters where polynomial pieces meet, with both ends of the range
+    pub fn breaks(&self) -> Vec<f64> {
+        let (a, b) = self.domain();
+        self.knots.iter().copied().filter(|k| *k >= a && *k <= b).collect()
+    }
+
+    /// the point at `t`
+    pub fn point(&self, t: f64) -> Vec3 {
+        self.with_slope(t).0
+    }
+
+    /// the point and the derivative at `t`
+    pub fn with_slope(&self, t: f64) -> (Vec3, Vec3) {
+        self.eval(&self.flat_knots(), t)
+    }
+
+    fn eval(&self, u: &[f64], t: f64) -> (Vec3, Vec3) {
+        let (p, n) = (self.degree, self.points.len());
+        let t = t.clamp(u[p], u[n]);
+        // the piece holding t (the last one for the end of the range)
+        let mut k = u[p..=n].partition_point(|x| *x <= t) + p - 1;
+        k = k.min(n - 1);
+        while k > p && u[k] == u[k + 1] {
+            k -= 1;
+        }
+        // the basis functions of degree p - 1, then of degree p
+        let mut b = vec![0.0; p + 1];
+        let mut low = vec![0.0; p + 1];
+        b[0] = 1.0;
+        for d in 1..=p {
+            if d == p {
+                low.copy_from_slice(&b);
+            }
+            let mut saved = 0.0;
+            for r in 0..d {
+                let (hi, lo) = (u[k + r + 1], u[k + 1 + r - d]);
+                let q = b[r] / (hi - lo);
+                b[r] = saved + (hi - t) * q;
+                saved = (t - lo) * q;
+            }
+            b[d] = saved;
+        }
+        let (mut a, mut da) = ([0.0; 4], [0.0; 4]);
+        for r in 0..=p {
+            let i = k - p + r;
+            // N'_(i,p) = p (N_(i,p-1) / (u_(i+p) - u_i) - N_(i+1,p-1) / (u_(i+p+1) - u_(i+1)))
+            let left = if r > 0 { low[r - 1] / (u[i + p] - u[i]) } else { 0.0 };
+            let right = if r < p { low[r] / (u[i + p + 1] - u[i + 1]) } else { 0.0 };
+            let db = p as f64 * (left - right);
+            let w = self.weights.as_ref().map_or(1.0, |w| w[i]);
+            for c in 0..3 {
+                a[c] += b[r] * w * self.points[i][c];
+                da[c] += db * w * self.points[i][c];
+            }
+            a[3] += b[r] * w;
+            da[3] += db * w;
+        }
+        if self.weights.is_none() {
+            return ([a[0], a[1], a[2]], [da[0], da[1], da[2]]);
+        }
+        let q: Vec3 = std::array::from_fn(|c| a[c] / a[3]);
+        (q, std::array::from_fn(|c| (da[c] - da[3] * q[c]) / a[3]))
+    }
+
+    /// parameters from `t0` to `t1` (either way) with every knot between and `n` steps in each
+    /// piece; both ends included
+    pub(crate) fn steps(&self, t0: f64, t1: f64, n: usize) -> Vec<f64> {
+        let (lo, hi) = (t0.min(t1), t0.max(t1));
+        let mut cuts = vec![lo];
+        cuts.extend(self.knots.iter().copied().filter(|k| *k > lo && *k < hi));
+        cuts.push(hi);
+        let mut out = vec![lo];
+        for w in cuts.windows(2) {
+            for j in 1..=n {
+                out.push(if j == n { w[1] } else { w[0] + (w[1] - w[0]) * j as f64 / n as f64 });
+            }
+        }
+        if t0 > t1 {
+            out.reverse();
+        }
+        out
+    }
+
+    /// how many samples of a piece make a dense check
+    pub(crate) fn dense(&self) -> usize {
+        (8 * (self.degree + 1)).max(32)
+    }
+
+    /// the parameter of the curve point nearest to `p` and its distance
+    pub fn nearest(&self, p: Vec3) -> (f64, f64) {
+        let (a, b) = self.domain();
+        let d2 = |t: f64| {
+            let d = sub3(self.point(t), p);
+            dot3(d, d)
+        };
+        let ts = self.steps(a, b, self.dense());
+        let i = (0..ts.len()).min_by(|&i, &j| d2(ts[i]).total_cmp(&d2(ts[j]))).unwrap_or(0);
+        // golden section between the neighbours
+        let (mut lo, mut hi) = (ts[i.saturating_sub(1)], ts[(i + 1).min(ts.len() - 1)]);
+        let g = (5f64.sqrt() - 1.0) / 2.0;
+        for _ in 0..80 {
+            let (x, y) = (hi - g * (hi - lo), lo + g * (hi - lo));
+            if d2(x) < d2(y) {
+                hi = y;
+            } else {
+                lo = x;
+            }
+        }
+        let best = [ts[i], (lo + hi) / 2.0, a, b].into_iter().min_by(|x, y| d2(*x).total_cmp(&d2(*y))).unwrap_or(ts[i]);
+        (best, d2(best).sqrt())
+    }
+
+    /// the integral of f(point, derivative) dt from t0 to t1, and an error estimate: the sum
+    /// over the panels of the difference between one 12-point Gauss rule and two on the halves
+    /// (a panel is halved until that is at the level of rounding). Polynomials up to degree 23
+    /// are exact, so plain splines give the closed-form value of p x dp.
+    pub(crate) fn integral<const N: usize>(&self, t0: f64, t1: f64, f: &dyn Fn(Vec3, Vec3) -> [f64; N]) -> ([f64; N], f64) {
+        let rule = gauss12();
+        let u = self.flat_knots();
+        let panel = |a: f64, b: f64| -> ([f64; N], f64) {
+            let (mut s, mut size) = ([0.0; N], 0.0);
+            for (x, w) in rule {
+                let (p, d) = self.eval(&u, (a + b) / 2.0 + (b - a) / 2.0 * x);
+                let v = f(p, d);
+                for i in 0..N {
+                    s[i] += w * (b - a) / 2.0 * v[i];
+                    size += (w * (b - a) / 2.0 * v[i]).abs();
+                }
+            }
+            (s, size)
+        };
+        let (lo, hi) = (t0.min(t1), t0.max(t1));
+        let (mut sum, mut err) = ([0.0; N], 0.0);
+        for c in self.steps(lo, hi, 1).windows(2) {
+            let mut todo = vec![(c[0], c[1], panel(c[0], c[1]).0, 0)];
+            while let Some((a, b, whole, depth)) = todo.pop() {
+                let m = (a + b) / 2.0;
+                let ((l, sl), (r, sr)) = (panel(a, m), panel(m, b));
+                let diff = (0..N).map(|i| (l[i] + r[i] - whole[i]).abs()).fold(0.0, f64::max);
+                if diff <= 1e-13 * (sl + sr) || depth >= 14 {
+                    for i in 0..N {
+                        sum[i] += l[i] + r[i];
+                    }
+                    err += diff;
+                } else {
+                    todo.push((a, m, l, depth + 1));
+                    todo.push((m, b, r, depth + 1));
+                }
+            }
+        }
+        if t0 > t1 {
+            sum.iter_mut().for_each(|x| *x = -*x);
+        }
+        (sum, err)
+    }
+
+    /// the curve with every control point moved by `f` (a rigid motion or a mirror)
+    pub(crate) fn mapped(&self, f: &dyn Fn(Vec3) -> Vec3) -> SplineCurve {
+        SplineCurve { points: self.points.iter().map(|p| f(*p)).collect(), ..self.clone() }
+    }
+
+    /// sample parameters from t0 to t1 so that the polyline stays within `chord` of the curve
+    pub(crate) fn polyline(&self, t0: f64, t1: f64, chord: f64) -> Vec<f64> {
+        let mut out = vec![t0];
+        let far = |a: Vec3, b: Vec3, p: Vec3| -> f64 {
+            let (d, v) = (sub3(b, a), sub3(p, a));
+            let l2 = dot3(d, d);
+            let t = if l2 > 0.0 { (dot3(v, d) / l2).clamp(0.0, 1.0) } else { 0.0 };
+            let q: Vec3 = std::array::from_fn(|i| v[i] - t * d[i]);
+            dot3(q, q).sqrt()
+        };
+        for c in self.steps(t0, t1, 1).windows(2) {
+            let mut todo = vec![(c[0], c[1], 0)];
+            while let Some((a, b, depth)) = todo.pop() {
+                let (pa, pb) = (self.point(a), self.point(b));
+                let off = [0.25, 0.5, 0.75].iter().map(|k| far(pa, pb, self.point(a + (b - a) * k))).fold(0.0, f64::max);
+                if off <= chord || depth >= 16 {
+                    out.push(b);
+                } else {
+                    let m = (a + b) / 2.0;
+                    todo.push((m, b, depth + 1));
+                    todo.push((a, m, depth + 1));
+                }
+            }
+        }
+        out
+    }
+}
+
+// nodes and weights of the 12-point Gauss-Legendre rule, from the Legendre recursion
+fn gauss12() -> [(f64, f64); 12] {
+    let n = 12;
+    std::array::from_fn(|i| {
+        let mut x = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
+        let mut dp = 1.0;
+        for _ in 0..50 {
+            let (mut p0, mut p1) = (1.0, x);
+            for k in 2..=n {
+                let p2 = ((2 * k - 1) as f64 * x * p1 - (k - 1) as f64 * p0) / k as f64;
+                p0 = p1;
+                p1 = p2;
+            }
+            dp = n as f64 * (x * p1 - p0) / (x * x - 1.0);
+            let dx = p1 / dp;
+            x -= dx;
+            if dx.abs() < 1e-16 {
+                break;
+            }
+        }
+        (x, 2.0 / ((1.0 - x * x) * dp * dp))
+    })
+}
+
+// signed distance from a plane, cylinder or cone and its gradient; None for other surfaces
+fn level(s: &Surface, p: Vec3) -> Option<(f64, Vec3)> {
+    let round = |o: Vec3, z: Vec3| -> Option<(f64, f64, Vec3)> {
+        let d = sub3(p, o);
+        let h = dot3(d, z);
+        let v: Vec3 = std::array::from_fn(|i| d[i] - h * z[i]);
+        let rho = dot3(v, v).sqrt();
+        (rho > 0.0).then(|| (h, rho, std::array::from_fn(|i| v[i] / rho)))
+    };
+    match s {
+        Surface::Plane { origin, normal } => Some((dot3(sub3(p, *origin), *normal), *normal)),
+        Surface::Cylinder { origin, axis, radius } => round(*origin, *axis).map(|(_, rho, u)| (rho - radius, u)),
+        Surface::Cone { origin, axis, radius, half_angle } => {
+            let (sn, cs) = half_angle.sin_cos();
+            round(*origin, *axis).map(|(h, rho, u)| ((rho - radius) * cs - h * sn, std::array::from_fn(|i| cs * u[i] - sn * axis[i])))
+        }
+        Surface::Screw { .. } => None,
+    }
+}
+
+impl Meet {
+    /// the point of the true curve near `p` (Newton steps square to the curve); None where the
+    /// two surfaces touch without crossing or the steps do not settle
+    pub fn point_near(&self, p: Vec3) -> Option<Vec3> {
+        let mut q = p;
+        let size = p.iter().fold(1.0f64, |m, x| m.max(x.abs()));
+        for _ in 0..30 {
+            let ((fa, na), (fb, nb)) = (level(&self.a, q)?, level(&self.b, q)?);
+            if fa.abs().max(fb.abs()) <= 1e-14 * size {
+                return Some(q);
+            }
+            let c = dot3(na, nb);
+            let x = cross3(na, nb);
+            let det = dot3(x, x);
+            if det < 1e-8 {
+                return None;
+            }
+            let (la, lb) = ((fa - c * fb) / det, (fb - c * fa) / det);
+            q = std::array::from_fn(|i| q[i] - la * na[i] - lb * nb[i]);
+        }
+        let (fa, fb) = (level(&self.a, q)?.0, level(&self.b, q)?.0);
+        (fa.abs().max(fb.abs()) <= 1e-12 * size).then_some(q)
+    }
+}
+
+impl Body {
+    /// the integral of -h dt (h height along the unit axis z, t the angle about it, both from
+    /// o) along a spline edge walked forward, with its error estimate
+    pub(crate) fn spline_turn(&self, e: EdgeId, o: Vec3, z: Vec3) -> (f64, f64) {
+        let Edge::Spline { curve, range, .. } = &self.edges[e.0 as usize] else { return (f64::NAN, f64::INFINITY) };
+        let ([s], err) = curve.integral(range[0], range[1], &|p, dp| {
+            let d = sub3(p, o);
+            let h = dot3(d, z);
+            let v: Vec3 = std::array::from_fn(|i| d[i] - h * z[i]);
+            [-h * dot3(cross3(v, dp), z) / dot3(v, v)]
+        });
+        (s, err)
+    }
+
+    /// the integral of (p - p0) x dp along a spline edge walked forward, with its error
+    pub(crate) fn spline_cross(&self, e: EdgeId, p0: Vec3) -> (Vec3, f64) {
+        let Edge::Spline { curve, range, .. } = &self.edges[e.0 as usize] else { return ([f64::NAN; 3], f64::INFINITY) };
+        curve.integral(range[0], range[1], &|p, dp| cross3(sub3(p, p0), dp))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // a quarter circle as a rational quadratic piece, and a full turn of four
+    fn circle(pieces: usize) -> SplineCurve {
+        let h = std::f64::consts::FRAC_PI_4;
+        let points = (0..=2 * pieces).map(|k| {
+            let (a, r) = (h * k as f64, if k % 2 == 1 { 1.0 / h.cos() } else { 1.0 });
+            [r * a.cos(), r * a.sin(), 2.0]
+        });
+        let mut mults = vec![2; pieces + 1];
+        (mults[0], mults[pieces]) = (3, 3);
+        SplineCurve {
+            degree: 2,
+            points: points.collect(),
+            weights: Some((0..=2 * pieces).map(|k| if k % 2 == 1 { h.cos() } else { 1.0 }).collect()),
+            knots: (0..=pieces).map(|k| k as f64).collect(),
+            mults,
+            closed: pieces == 4,
+        }
+    }
+
+    #[test]
+    fn a_rational_circle_has_its_radius_slope_and_area() {
+        let c = circle(4);
+        assert_eq!(c.fault(), None);
+        for k in 0..=100 {
+            let t = 0.04 * k as f64;
+            let (p, d) = c.with_slope(t);
+            assert!((p[0].hypot(p[1]) - 1.0).abs() < 1e-14);
+            assert!((p[0] * d[0] + p[1] * d[1]).abs() < 1e-13);
+            if k % 25 != 0 {
+                let (a, b) = (c.point(t - 1e-6), c.point(t + 1e-6));
+                assert!((0..3).all(|i| ((b[i] - a[i]) / 2e-6 - d[i]).abs() < 1e-8));
+            }
+        }
+        let (v, err) = c.integral(0.0, 4.0, &|p, dp| cross3(p, dp));
+        assert!((v[2] / 2.0 - std::f64::consts::PI).abs() < 1e-13 && err < 1e-12);
+        // against the curve: the other sign
+        let (w, _) = c.integral(4.0, 0.0, &|p, dp| cross3(p, dp));
+        assert_eq!(w[2], -v[2]);
+        let (t, d) = c.nearest([0.0, 3.0, 2.0]);
+        assert!((t - 1.0).abs() < 1e-6 && (d - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn high_degrees_and_uneven_knots_keep_a_straight_line_straight() {
+        // control points at the knot averages give x(t) = t for every degree and knots
+        for degree in 1..=9usize {
+            let knots = vec![0.0, 0.5, 2.0, 2.25, 7.0];
+            let mut mults = vec![1; 5];
+            mults[2] = degree.min(2);
+            (mults[0], mults[4]) = (degree + 1, degree + 1);
+            let flat: Vec<f64> = knots.iter().zip(&mults).flat_map(|(k, &m)| std::iter::repeat(*k).take(m)).collect();
+            let n = flat.len() - degree - 1;
+            let points = (0..n).map(|i| [flat[i + 1..=i + degree].iter().sum::<f64>() / degree as f64, 0.0, 0.0]).collect();
+            let c = SplineCurve { degree, points, weights: None, knots, mults, closed: false };
+            assert_eq!(c.fault(), None);
+            for k in 0..=70 {
+                let t = 0.1 * k as f64;
+                let (p, d) = c.with_slope(t);
+                assert!((p[0] - t).abs() < 1e-13 && (d[0] - 1.0).abs() < 1e-12, "degree {} t {}: {:?} {:?}", degree, t, p, d);
+            }
+        }
+    }
+}

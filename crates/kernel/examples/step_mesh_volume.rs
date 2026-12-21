@@ -7,7 +7,7 @@ fn main() {
     let chord: f64 = a[2].parse().expect("chord");
     let t = cadaster_kernel::read_step_tree(&bytes).expect("refused");
     for (k, p) in t.parts.iter().enumerate() {
-        let m = p.body.mesh(chord);
+        let m = p.body.mesh_checked(chord).unwrap();
         let mut vol = 0.0;
         for tri in &m.triangles {
             let (a, b, c) = (m.points[tri[0] as usize], m.points[tri[1] as usize], m.points[tri[2] as usize]);

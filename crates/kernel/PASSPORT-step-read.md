@@ -1,4 +1,4 @@
-# cadaster-kernel passport: reading STEP (stages 1 to 4 and 4b of 7)
+# cadaster-kernel passport: reading STEP (stages 1 to 5 of 7)
 
 Clean room: written from the Part 21 grammar (ISO 10303-21) and the entity definitions of
 ISO 10303-42/-43 and AP214 (names, attribute order). No code of other readers. No new
@@ -23,6 +23,9 @@ dependencies. OpenCascade (python OCP) is used only to measure (tools/check_corp
   bodies; flattened it equals `read_step` (checked on every corpus file).
 - Stage 4: `Edge::Parabola { from, to, apex, axis, refdir, focal }`; `StepPart::spline_conics`.
 - Stage 4b: `Body::volume_checked()`, `Body::area_checked()`, `Body::mesh_checked(chord)`.
+- Stage 5: `Body::mesh_checked_rel(chord, rel)` with `MESH_REL`, `Edge::Spline { from, to, curve,
+  range, meet }`, `SplineCurve`, `Meet { a, b }` with `point_near`, `Measured { value, error,
+  closing }`, `Body::volume_measured()`, `Body::area_measured()`.
 - `write_step(&[Body], name, uncertainty) -> String`: several solids in one file (one
   ADVANCED_BREP_SHAPE_REPRESENTATION); a body with several shells is written as
   BREP_WITH_VOIDS, the shell holding face 0 being the outer one. `Body::step` is unchanged.
@@ -314,9 +317,57 @@ Fallback values that could hide "I do not know this face" (searched in the whole
 - to look at with the boolean work: round_geo.rs `unit3(..).unwrap_or([0, 0, 1])` (the normal
   of a degenerate conic) and hole.rs `plane_z` `Surface::Screw => 0.0`.
 
+## Stage 5: spline edges, and what changed in the mesher
+
+Edges. A B_SPLINE_CURVE_WITH_KNOTS (plain or rational, degree 1 to 25) that is not a conic is
+`Edge::Spline`: `curve` holds degree, control points, knots, multiplicities, weights and the
+closed flag exactly as written (points converted to mm), `range` the parameters at `from` and
+`to` (falling when the EDGE_CURVE runs against the curve). Only the form and knot-type words
+(.UNSPECIFIED. in all files seen) are not kept. The parameters are the ends of the curve when the
+vertices lie there, else the nearest ones. SURFACE_CURVE / SEAM_CURVE / INTERSECTION_CURVE: the
+curve in space is read, the pictures on the faces are not. (Not met in the corpus up to here.)
+
+Proof. Every spline edge is sampled at 8 (degree + 1), at least 32, points in every piece between
+two knots; each must lie on BOTH faces within the file's uncertainty, else the file is refused
+naming the EDGE_CURVE, the face and the distance. Dense sampling, not a mathematical proof
+between the samples.
+
+The exact rule. `meet` = the two surfaces of the edge's faces, kept when they cross (not merely
+touch) at every sample and the true curve is within the uncertainty of the spline there.
+`Meet::point_near(p)` gives the point of the true curve beside p (Newton steps, to rounding).
+`placed` and `mirrored` move it along. Nothing in the kernel uses it yet.
+
+Measures use the SPLINE, not the rule. Plain splines on planes and cones: closed form (Gauss rule
+of 12 points per piece, exact up to degree 12). On cylinders, and for rational splines: the same
+rule with halving until two results agree; `Measured::error` is the sum of those differences (an
+estimate), over 1e-9 of the value the checked measures refuse. A second, larger uncertainty is
+the file's: spline and vertices lie off the surfaces, the faces do not quite meet.
+`Measured::closing` bounds it to first order (slit area x reach / 3). `volume_checked` returns the
+value alone; ask `volume_measured` where the last digits matter.
+
+Seams. Correction to stage 3: "with lines and circles the pieces of a face without its seam always
+close" was wrong for a hole that lies ACROSS the seam (bird-feeder: a hole through a cone's
+seam): it leaves two halves. `join_seams` now goes on from a piece into the one that starts
+where it ends; only if that is not possible or not unique the seam stays. The outer loop is the
+highest of the loops that go round the axis (a hole is never taken for it).
+
+Writer. A cone face that ends in its tip and has holes gets a VERTEX_LOOP at the tip (without it
+OpenCascade reads the face as empty).
+
+Mesher.
+- `mesh_checked_rel(chord, rel)`: the chord of a round face is at most `rel` x its radius (cone:
+  smallest radius on the face; tip face: its rim), never under chord / 20; an edge takes the
+  finest chord of its faces and is still sampled once. `MESH_REL` = 0.0015 is the default to pass.
+- Flat charts of cylinders and cones are pressed along their straight lines, so that triangles
+  run across the face instead of filling it with points. Cone faces that reach the tip keep the
+  unrolled polar chart. The refinement measures the distance to the surface itself.
+- The cut to a cone's tip is chosen so that it crosses no hole.
+- For picking: `Mesh::face_of[t]` is the kernel face of triangle t, `Mesh::edges[k]` the chain
+  of mesh points of kernel edge k (each neighbouring pair is one boundary piece). With
+  `StepPart::faces[..]` and `StepPart::edges[..]` these give the numbers of the file.
+
 ## Not covered yet
 
-Spline curves, SURFACE_CURVE / PCURVE (5), sphere,
-torus (6), spline surfaces (7). The swapped-relationship and MAPPED_ITEM branches are tested
-only by hand-made texts (no corpus file of classes 1-2 uses them). Colours per use in an
-assembly are not read.
+Sphere, torus (6), spline surfaces (7). The swapped-relationship and MAPPED_ITEM branches, unit
+conversion and the SURFACE_CURVE wrappers have no corpus file up to class 4; the first three are
+tested by hand-made texts, the last not at all. Colours per use in an assembly are not read.

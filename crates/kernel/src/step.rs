@@ -173,6 +173,30 @@ impl Body {
                 let _ = id;
                 w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], curve))
             }
+            Edge::Spline { from, to, curve, range, .. } => {
+                // the file's own spline, with the edge's sense when it runs against it
+                let ids: Vec<String> = curve.points.iter().map(|&p| format!("#{}", w.point(p))).collect();
+                let flag = if curve.closed { ".T." } else { ".F." };
+                let (pts, mults, knots) = (ids.join(","), ints(&curve.mults), reals(&curve.knots));
+                let c = match &curve.weights {
+                    None => w.add(&format!(
+                        "B_SPLINE_CURVE_WITH_KNOTS('',{},({}),.UNSPECIFIED.,{},.F.,({}),({}),.UNSPECIFIED.)",
+                        curve.degree, pts, flag, mults, knots
+                    )),
+                    Some(ws) => w.add(&format!(
+                        "( BOUNDED_CURVE() B_SPLINE_CURVE({},({}),.UNSPECIFIED.,{},.F.) B_SPLINE_CURVE_WITH_KNOTS(({}),({}),.UNSPECIFIED.) \
+                         CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(({})) REPRESENTATION_ITEM('') )",
+                        curve.degree,
+                        pts,
+                        flag,
+                        mults,
+                        knots,
+                        reals(ws)
+                    )),
+                };
+                let sense = if range[1] > range[0] { ".T." } else { ".F." };
+                w.add(&format!("EDGE_CURVE('',#{},#{},#{},{})", verts[from.0 as usize], verts[to.0 as usize], c, sense))
+            }
             Edge::Parabola { from, to, apex, axis, refdir, focal } => {
                 let c = w.point(*apex);
                 let pl = w.placement(c, *axis, *refdir);
@@ -242,6 +266,12 @@ impl Body {
         let mut bounds = vec![self.step_loop(w, &f.outer, curves, true)];
         for l in &f.inner {
             bounds.push(self.step_loop(w, l, curves, false));
+        }
+        if let Some(tip) = self.holed_tip(f) {
+            let p = w.point(tip);
+            let v = w.add(&format!("VERTEX_POINT('',#{})", p));
+            let l = w.add(&format!("VERTEX_LOOP('',#{})", v));
+            bounds.push(w.add(&format!("FACE_BOUND('',#{},.T.)", l)));
         }
         let mut screw_sense = None;
         let surf = match &f.surface {

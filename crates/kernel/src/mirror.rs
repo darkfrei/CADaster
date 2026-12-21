@@ -77,6 +77,26 @@ impl Body {
                     a: *a,
                     b: *bb,
                 },
+                Edge::Spline { from, to, curve, range, meet } => {
+                    let turned = |s: &Surface| {
+                        let mut s = s.clone();
+                        match &mut s {
+                            Surface::Plane { origin, normal: d } | Surface::Cylinder { origin, axis: d, .. } | Surface::Cone { origin, axis: d, .. } => {
+                                *origin = m.point(*origin);
+                                *d = m.dir(*d);
+                            }
+                            Surface::Screw { .. } => {}
+                        }
+                        s
+                    };
+                    Edge::Spline {
+                        from: *from,
+                        to: *to,
+                        curve: Box::new(curve.mapped(&|p| m.point(p))),
+                        range: *range,
+                        meet: meet.as_ref().map(|x| Box::new(crate::spline::Meet { a: turned(&x.a), b: turned(&x.b) })),
+                    }
+                }
                 Edge::Parabola { from, to, apex, axis, refdir, focal } => Edge::Parabola {
                     from: *from,
                     to: *to,

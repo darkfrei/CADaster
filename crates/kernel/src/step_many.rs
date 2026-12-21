@@ -2,6 +2,7 @@
 // file at its place). Uses the entity writer of step.rs; the product and unit block is the
 // same as there, with the list of solids and the stated uncertainty.
 
+use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::step::{header, Writer};
 use std::collections::HashMap;
@@ -33,6 +34,37 @@ pub fn write_step(bodies: &[Body], name: &str, uncertainty: f64) -> String {
 }
 
 impl Body {
+    /// does the loop go once round the axis z through o (a hole in the wall does not)
+    pub(crate) fn winds(&self, l: &Loop, o: Vec3, z: Vec3) -> bool {
+        let flat = |p: Vec3| -> Vec3 {
+            let d = sub3(p, o);
+            let h = dot3(d, z);
+            std::array::from_fn(|i| d[i] - h * z[i])
+        };
+        let mut pts = self.vertices.clone();
+        let size = l.iter().map(|&(e, _)| flat(self.pos(self.edge_ends(e, false).0))).map(|v| dot3(v, v).sqrt()).fold(1e-3, f64::max);
+        let mut turn = 0.0;
+        for &(e, r) in l {
+            let ids = self.sample_edge(e, &self.edges[e.0 as usize], 0.01 * size, (1, 1), &mut pts);
+            for w in ids.windows(2) {
+                let (a, b) = (flat(pts[w[0] as usize]), flat(pts[w[1] as usize]));
+                let t = dot3(cross3(a, b), z).atan2(dot3(a, b));
+                turn += if r { -t } else { t };
+            }
+        }
+        turn.abs() > std::f64::consts::PI
+    }
+
+    // the tip of a cone face that ends in it and has holes besides its rim: other readers
+    // need it named there
+    pub(crate) fn holed_tip(&self, f: &Face) -> Option<Vec3> {
+        let Surface::Cone { origin, axis, radius, half_angle } = &f.surface else { return None };
+        if f.inner.is_empty() || std::iter::once(&f.outer).chain(f.inner.iter()).filter(|l| self.winds(l, *origin, *axis)).count() != 1 {
+            return None;
+        }
+        Some(crate::measure::cone_apex(*origin, *axis, *radius, *half_angle))
+    }
+
     // the entities of one solid; returns the number of its solid entity
     fn step_solid(&self, w: &mut Writer, name: &str) -> usize {
         let vpts: Vec<usize> = self.vertices.iter().map(|&p| w.point(p)).collect();

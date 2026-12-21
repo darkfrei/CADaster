@@ -13,8 +13,8 @@ use std::fmt;
 
 /// how far the reader goes (see PASSPORT-step-read.md): 1 planes and lines, 2 cylinders
 /// and circles, 3 cones (and cone tips as vertex loops), 4 ellipses, hyperbolas, parabolas
-/// (also quadratic B-splines that are proved to be one of them).
-pub(crate) const READ_STAGE: u32 = 4;
+/// (also quadratic B-splines that are proved to be one of them), 5 B-spline edges.
+pub(crate) const READ_STAGE: u32 = 5;
 
 /// why a STEP file was refused. `entity` is the #number of the entity that caused it (if one
 /// did), `kind` its entity name (or a word for a problem of the whole file), `text` a
@@ -194,7 +194,7 @@ const SHAPE: &[(&str, u32)] = &[
     ("BOUNDED_CURVE", 5),
     ("SURFACE_CURVE", 5),
     ("SEAM_CURVE", 5),
-    ("PCURVE", 5),
+    ("INTERSECTION_CURVE", 5),
     ("SPHERICAL_SURFACE", 6),
     ("TOROIDAL_SURFACE", 6),
     ("B_SPLINE_SURFACE_WITH_KNOTS", 7),
@@ -220,6 +220,10 @@ fn stage_words(s: u32) -> &'static str {
     }
 }
 
+/// curves written as a curve in space plus its pictures on the faces: only the first (the
+/// curve in space) is read, the pictures are not followed
+pub(crate) const CURVE_WRAPS: &[&str] = &["SURFACE_CURVE", "SEAM_CURVE", "INTERSECTION_CURVE"];
+
 // every entity reachable from `roots` through references
 pub(crate) fn reachable(p: &P21, roots: &[u64]) -> HashSet<u64> {
     fn push_refs(v: &Val, stack: &mut Vec<u64>) {
@@ -237,8 +241,9 @@ pub(crate) fn reachable(p: &P21, roots: &[u64]) -> HashSet<u64> {
             continue;
         }
         if let Some(e) = p.ents.get(&id) {
-            for (_, params) in &e.parts {
-                params.iter().for_each(|v| push_refs(v, &mut stack));
+            for (name, params) in &e.parts {
+                let used = if CURVE_WRAPS.contains(&name.as_str()) { params.len().min(2) } else { params.len() };
+                params[..used].iter().for_each(|v| push_refs(v, &mut stack));
             }
         }
     }
@@ -627,7 +632,12 @@ fn load(p: &P21) -> Result<Loaded, StepRefusal> {
         if built.body.check().is_err() {
             return rd.bad(sid, "is not a closed solid: an edge is not used exactly once each way, or a loop is open");
         }
-        let (gap, volume) = crate::step_check::check_read(&built.body, unc).map_err(|t| StepRefusal { entity: Some(sid), kind: p.ents[&sid].name().to_string(), text: t })?;
+        let (gap, volume) = match crate::step_check::check_read(&built.body, unc) {
+            Ok(x) => x,
+            // an edge that is not on its face is named itself
+            Err((Some(e), t)) => return refuse(Some(built.edges[e]), "EDGE_CURVE", t),
+            Err((None, t)) => return rd.bad(sid, &t),
+        };
         max_gap = max_gap.max(gap).max(built.gap);
         // the colour of the solid, else of its outer shell
         let shell = p.ents[&sid].parts[0].1.get(1).and_then(as_ref);

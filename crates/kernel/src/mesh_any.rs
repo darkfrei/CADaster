@@ -36,11 +36,19 @@ struct Corner {
     id: u32,
 }
 
-// proper crossing of two segments in the parameter plane
-fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+// the radius of a round chart at the second parameter s
+fn chart_radius(c: &Chart, s: f64) -> f64 {
+    match c {
+        Chart::Plane { .. } => 0.0,
+        Chart::Cylinder { r, .. } => *r,
+        Chart::Cone { sin_a, .. } => s * sin_a,
+    }
+}
+
+// do two segments of the parameter plane cross or touch
+fn touches(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-    let (d1, d2, d3, d4) = (o(a, b, c), o(a, b, d), o(c, d, a), o(c, d, b));
-    ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0)) && d1 != 0.0 && d2 != 0.0 && d3 != 0.0 && d4 != 0.0
+    o(a, b, c) * o(a, b, d) <= 0.0 && o(c, d, a) * o(c, d, b) <= 0.0
 }
 
 fn inside(poly: &[Corner], q: [f64; 2]) -> bool {
@@ -64,23 +72,84 @@ fn shifted(l: &[Corner], k: i64) -> Vec<Corner> {
     l.iter().map(|c| Corner { prm: [c.prm[0] + k as f64 * TAU, c.prm[1]], id: c.id }).collect()
 }
 
+/// the default for `mesh_checked_rel`: the largest value at which every file of the owner's
+/// corpus up to stage 5 has a mesh volume within 0.2 % of the exact one at the app's chord
+pub const MESH_REL: f64 = 0.0015;
+
 impl Body {
     /// a closed triangle mesh of the body with any faces on planes, cylinders and cones (the
     /// faces read from STEP files too); `chord` is the largest distance between the mesh and
     /// the surface. Refused (Unsupported) for a face it cannot lay flat (a screw face, a cone
     /// face whose seam runs to the tip, loops it cannot cut open); the body is untouched.
     pub fn mesh_checked(&self, chord: f64) -> Result<Mesh, Refusal> {
+        self.mesh_checked_rel(chord, f64::INFINITY)
+    }
+
+    /// as `mesh_checked`, but the chord of a round face is also at most `rel` times its own
+    /// radius (a cone: its smallest radius on the face, a tip face: its rim radius; never below
+    /// a twentieth of `chord`), so a small hole in a large part stays round. An edge takes the
+    /// finest chord of the faces it bounds (it is still sampled once). Flat faces cost nothing
+    /// more.
+    pub fn mesh_checked_rel(&self, chord: f64, rel: f64) -> Result<Mesh, Refusal> {
         let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let rel = if rel > 0.0 { rel } else { f64::INFINITY };
+        // the chord of every face
+        let mut face_chord = vec![chord; self.faces.len()];
+        if rel.is_finite() {
+            // the smallest radius of a face about its axis, from a first sampling
+            let mut probe: Vec<Vec3> = self.vertices.clone();
+            let probe_edges: Vec<Vec<u32>> = (0..self.edges.len()).map(|k| self.sample_edge(EdgeId(k as u32), &self.edges[k], chord, (1, 1), &mut probe)).collect();
+            for (fi, f) in self.faces.iter().enumerate() {
+                let rho = match &f.surface {
+                    Surface::Cylinder { radius, .. } => *radius,
+                    Surface::Cone { origin, axis, .. } => {
+                        let mut m = f64::INFINITY;
+                        let mut tip_rim = 0.0f64;
+                        for l in std::iter::once(&f.outer).chain(f.inner.iter()) {
+                            for &(e, _) in l {
+                                for &id in &probe_edges[e.0 as usize] {
+                                    let d = sub3(probe[id as usize], *origin);
+                                    let h = dot3(d, *axis);
+                                    let r = (dot3(d, d) - h * h).max(0.0).sqrt();
+                                    m = m.min(r);
+                                    tip_rim = tip_rim.max(r);
+                                }
+                            }
+                        }
+                        // a face that ends in its tip: its rim decides
+                        if f.inner.is_empty() && f.outer.len() == 1 && matches!(self.edges[f.outer[0].0 .0 as usize], Edge::Circle { .. }) {
+                            tip_rim
+                        } else {
+                            m
+                        }
+                    }
+                    _ => continue,
+                };
+                face_chord[fi] = chord.min((rel * rho).max(chord / 20.0));
+            }
+        }
+        // every edge with the finest chord of its faces
+        let mut edge_chord = vec![chord; self.edges.len()];
+        for (fi, f) in self.faces.iter().enumerate() {
+            for l in std::iter::once(&f.outer).chain(f.inner.iter()) {
+                for &(e, _) in l {
+                    let c = &mut edge_chord[e.0 as usize];
+                    *c = c.min(face_chord[fi]);
+                }
+            }
+        }
         let mut m = Mesh { points: self.vertices.clone(), ..Mesh::default() };
         for (k, e) in self.edges.iter().enumerate() {
-            let ids = self.sample_edge(EdgeId(k as u32), e, chord, (1, 1), &mut m.points);
+            let ids = self.sample_edge(EdgeId(k as u32), e, edge_chord[k], (1, 1), &mut m.points);
             m.edges.push(ids);
         }
+        let edges = std::mem::take(&mut m.edges);
         for (fi, f) in self.faces.iter().enumerate() {
             let before = m.triangles.len();
-            self.mesh_face_any(f, chord, &m.edges.clone(), &mut m.points, &mut m.triangles)?;
+            self.mesh_face_any(f, face_chord[fi], &edges, &mut m.points, &mut m.triangles)?;
             m.face_of.extend(std::iter::repeat(fi as u32).take(m.triangles.len() - before));
         }
+        m.edges = edges;
         Ok(m)
     }
 
@@ -148,8 +217,10 @@ impl Body {
             d.get(d.len() / 2).copied().unwrap_or(1.0)
         };
         // a cut from parameters a to b (both ends excluded): new points shared by both sides
-        let cut = |a: [f64; 2], b: [f64; 2], a3: Vec3, b3: Vec3, points: &mut Vec<Vec3>, new_points: &mut Vec<(u32, [f64; 2])>| -> Vec<(u32, [f64; 2])> {
-            let n = ((dist(a3, b3) / spacing).ceil() as usize).max(1);
+        let cut = |a: [f64; 2], b: [f64; 2], points: &mut Vec<Vec3>, new_points: &mut Vec<(u32, [f64; 2])>| -> Vec<(u32, [f64; 2])> {
+            // only the turn about the axis needs points between (the other way is straight)
+            let turn = (b[0] - a[0]).abs() * chart_radius(&chart, a[1].max(b[1]));
+            let n = ((turn / spacing).ceil() as usize).max(1);
             let mut out = Vec::new();
             for k in 1..n {
                 let t = k as f64 / n as f64;
@@ -224,7 +295,7 @@ impl Body {
                                 if [c.id, d.id].contains(&wa[i].id) || [c.id, d.id].contains(&wb[j].id) {
                                     continue;
                                 }
-                                if crosses(pa, pb, c.prm, d.prm) {
+                                if (d.prm[0] - c.prm[0]).abs() <= PI && touches(pa, pb, c.prm, d.prm) {
                                     continue 'pairs;
                                 }
                             }
@@ -235,8 +306,7 @@ impl Body {
                 }
                 let Some((i, j, pb)) = chosen else { return bad!() };
                 let pa = wa[i].prm;
-                let (a3, b3) = (points[wa[i].id as usize], points[wb[j].id as usize]);
-                let seam = cut(pa, pb, a3, b3, points, &mut new_points);
+                let seam = cut(pa, pb, points, &mut new_points);
                 let turn = ta as f64 * TAU;
                 let mut poly: Vec<Corner> = Vec::new();
                 // loop A from pa round to pa + one turn
@@ -303,14 +373,29 @@ impl Body {
                 // a cone face that ends in its tip: cut from a point of the loop to the tip
                 let ia = winding[0];
                 let (wa, ta) = (&loops[ia].0, loops[ia].1);
-                // the loop point nearest to the tip
-                let i = (0..wa.len()).min_by(|&a, &b| wa[a].prm[1].partial_cmp(&wa[b].prm[1]).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0);
+                // the loop points, nearest to the tip first; the cut must cross no loop
+                let mut order: Vec<usize> = (0..wa.len()).collect();
+                order.sort_by(|&a, &b| wa[a].prm[1].total_cmp(&wa[b].prm[1]));
+                let free = |i: usize| -> bool {
+                    let (pa, pt) = (wa[i].prm, [wa[i].prm[0], 0.0]);
+                    (-2i64..=2).all(|s| {
+                        loops.iter().all(|(l, _)| {
+                            let l = shifted(l, s);
+                            (0..l.len()).all(|k| {
+                                let (c, d) = (l[k], l[(k + 1) % l.len()]);
+                                // the closing side of a loop that goes round is no side here
+                                c.id == wa[i].id || d.id == wa[i].id || (d.prm[0] - c.prm[0]).abs() > PI || !touches(pa, pt, c.prm, d.prm)
+                            })
+                        })
+                    })
+                };
+                let Some(i) = order.into_iter().find(|&i| free(i)) else { return bad!() };
                 let pa = wa[i].prm;
                 let tip = [pa[0], 0.0];
                 let apex = chart.point([0.0, 0.0]);
                 points.push(apex);
                 let tip_point = points.len() as u32 - 1;
-                let seam = cut(pa, tip, points[wa[i].id as usize], apex, points, &mut new_points);
+                let seam = cut(pa, tip, points, &mut new_points);
                 let turn = ta as f64 * TAU;
                 let mut poly: Vec<Corner> = Vec::new();
                 let na = wa.len();
@@ -327,6 +412,8 @@ impl Body {
                     poly.push(Corner { prm: [prm[0] + turn, prm[1]], id });
                 }
                 poly.push(Corner { prm: [pa[0] + turn, 0.0], id: tip_point });
+                // the tip once more from the other side (one point when laid flat)
+                poly.push(Corner { prm: tip, id: tip_point });
                 for &(id, prm) in seam.iter().rev() {
                     poly.push(Corner { prm, id });
                 }
@@ -360,6 +447,13 @@ impl Body {
                 hi = hi.max(c.prm[0]);
             }
             chart.center_on((lo + hi) / 2.0);
+            let (mut slo, mut shi) = (f64::MAX, f64::MIN);
+            for c in polys.iter().flatten() {
+                slo = slo.min(c.prm[1]);
+                shi = shi.max(c.prm[1]);
+            }
+            let tip = slo <= 1e-9 * scale;
+            chart.press(slo, shi, chord, tip);
         }
         for &(id, prm) in &new_points {
             points[id as usize] = chart.point(chart.flat(prm));
@@ -458,16 +552,25 @@ impl Body {
                     let v = cdt.tri[t];
                     let p3 = [pos(&cdt, &id_of, points, v[0]), pos(&cdt, &id_of, points, v[1]), pos(&cdt, &id_of, points, v[2])];
                     let q = [cdt.pts[v[0]], cdt.pts[v[1]], cdt.pts[v[2]]];
+                    // the true distance of the flat triangle from the surface, at the middles of
+                    // its sides and its centroid; a side that is a boundary piece is as good as
+                    // its sampling, a new point inside the face cannot better it
                     let mut err: f64 = 0.0;
-                    for (a, b) in [(0usize, 1usize), (1, 2), (2, 0)] {
-                        let mid = chart.point([(q[a][0] + q[b][0]) / 2.0, (q[a][1] + q[b][1]) / 2.0]);
-                        let lin: Vec3 = std::array::from_fn(|i| (p3[a][i] + p3[b][i]) / 2.0);
-                        err = err.max(dist(mid, lin));
+                    for (a, b, o) in [(0usize, 1usize, 2usize), (1, 2, 0), (2, 0, 1)] {
+                        if cdt.constrained(t, o) {
+                            continue;
+                        }
+                        err = err.max(chart.gap(std::array::from_fn(|i| (p3[a][i] + p3[b][i]) / 2.0)));
+                        // two points a long way round from each other can look close
+                        if chart.turn(q[a], q[b]) > PI / 2.0 {
+                            err = f64::INFINITY;
+                        }
                     }
-                    let cen = chart.point([(q[0][0] + q[1][0] + q[2][0]) / 3.0, (q[0][1] + q[1][1] + q[2][1]) / 3.0]);
-                    let lin: Vec3 = std::array::from_fn(|i| (p3[0][i] + p3[1][i] + p3[2][i]) / 3.0);
-                    err = err.max(dist(cen, lin));
-                    if err > chord && cdt.area2(t) > 1e-18 * scale * scale {
+                    err = err.max(chart.gap(std::array::from_fn(|i| (p3[0][i] + p3[1][i] + p3[2][i]) / 3.0)));
+                    // the corners may lie off the surface themselves (within the file's
+                    // uncertainty): no new point can better that
+                    let own = p3.iter().map(|p| chart.gap(*p)).fold(0.0, f64::max);
+                    if err > chord + own && cdt.area2(t) > 1e-18 * scale * scale {
                         if let Some(k) = cdt.insert_centroid(t) {
                             let p = chart.point(cdt.pts[k]);
                             points.push(p);

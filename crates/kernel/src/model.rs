@@ -50,6 +50,12 @@ pub enum Edge {
     /// symmetry pointing into the curve, `axis` (unit) the plane normal, `focal` > 0 the
     /// distance from apex to focus. The edge runs from `from` to `to` with t increasing.
     Parabola { from: VertexId, to: VertexId, apex: Vec3, axis: Vec3, refdir: Vec3, focal: f64 },
+    /// a piece of a B-spline curve (STEP reading, stage 5), kept as the file writes it:
+    /// `range[0]` is the parameter at `from`, `range[1]` at `to` (falling when the edge runs
+    /// against the curve). `from` = `to` for a closed curve. `meet`: the exact rule beside the
+    /// spline, the two surfaces whose intersection it pictures (None where they touch without
+    /// crossing somewhere along the edge).
+    Spline { from: VertexId, to: VertexId, curve: Box<crate::spline::SplineCurve>, range: [f64; 2], meet: Option<Box<crate::spline::Meet>> },
 }
 
 /// surfaces. a plane normal points out of the body. a cylinder axis is a unit vector; which
@@ -132,7 +138,7 @@ impl Body {
         let (a, b) = match &self.edges[e.0 as usize] {
             Edge::Line { from, to } => (*from, *to),
             Edge::Circle { vertex, .. } | Edge::Ellipse { vertex, .. } => (*vertex, *vertex),
-            Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } | Edge::Helix { from, to, .. } | Edge::EllipseArc { from, to, .. } | Edge::Parabola { from, to, .. } => (*from, *to),
+            Edge::Hyperbola { from, to, .. } | Edge::Arc { from, to, .. } | Edge::Helix { from, to, .. } | Edge::EllipseArc { from, to, .. } | Edge::Parabola { from, to, .. } | Edge::Spline { from, to, .. } => (*from, *to),
         };
         if reversed {
             (b, a)
@@ -160,7 +166,7 @@ impl Body {
     pub(crate) fn edge_prim(&self, e: EdgeId) -> crate::arcs::Prim {
         use crate::arcs::{Arc2, Prim};
         match &self.edges[e.0 as usize] {
-            Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } => Prim::Seg(self.xy(*from), self.xy(*to)),
+            Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } | Edge::Spline { from, to, .. } => Prim::Seg(self.xy(*from), self.xy(*to)),
             // seen from above a helix runs round its circle; callers only use this for flat loops
             Edge::Helix { from, .. } => Prim::Seg(self.xy(*from), self.xy(*from)),
             // faces with an elliptic loop are refused by every caller that looks at the plan

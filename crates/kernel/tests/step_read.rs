@@ -592,11 +592,11 @@ fn parse_counts_entities() {
 #[test]
 fn a_rational_spline_is_named_by_its_telling_parts() {
     let text = one_cube([0.0; 3], 1.0, Opt::default());
-    let (text, id) = swap_first(&text, "LINE", |_| {
-        "( BOUNDED_CURVE() B_SPLINE_CURVE(1,(#10,#10),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS((2,2),(0.,1.),.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE((1.,1.)) REPRESENTATION_ITEM('') )".to_string()
+    let (text, id) = swap_first(&text, "PLANE", |_| {
+        "( BOUNDED_SURFACE() B_SPLINE_SURFACE(1,1,((#10,#10),(#10,#10)),.UNSPECIFIED.,.F.,.F.,.F.) B_SPLINE_SURFACE_WITH_KNOTS((2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE(((1.,1.),(1.,1.))) REPRESENTATION_ITEM('') SURFACE() )".to_string()
     });
     let r = read_step(text.as_bytes()).unwrap_err();
-    assert_eq!((r.entity, r.kind.as_str()), (Some(id), "B_SPLINE_CURVE_WITH_KNOTS+RATIONAL_B_SPLINE_CURVE"));
+    assert_eq!((r.entity, r.kind.as_str()), (Some(id), "B_SPLINE_SURFACE_WITH_KNOTS+RATIONAL_B_SPLINE_SURFACE"));
 }
 
 #[test]

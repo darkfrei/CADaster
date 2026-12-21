@@ -161,6 +161,7 @@ impl Body {
                 std::array::from_fn(|i| c[i] + sweep * mm[i])
             }
             Edge::Helix { from, angle, rise, .. } => crate::screw::helix_cross(self.pos(*from), *angle, *rise, p0),
+            Edge::Spline { .. } => self.spline_cross(e, p0).0,
             // p = A + f t^2 X + 2 f t Y: (p - p0) x dp = (A - p0) x dp - 2 f^2 t^2 (X x Y) dt
             Edge::Parabola { apex, axis, refdir, focal, .. } => {
                 let (t0, t1) = self.parabola_params(e);

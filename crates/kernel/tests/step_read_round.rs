@@ -15,6 +15,8 @@ enum Curve {
     Parabola([f64; 3], [f64; 3], [f64; 3], f64),
     // a B-spline of degree 2: control points, weights (None: not rational), multiplicities
     Spline(Vec<[f64; 3]>, Option<Vec<f64>>, Vec<usize>),
+    // a plain cubic B-spline: control points, multiplicities
+    Cubic(Vec<[f64; 3]>, Vec<usize>),
 }
 
 #[derive(Clone)]
@@ -121,6 +123,12 @@ fn text(s: &Spec) -> String {
             Curve::Parabola(c, z, x, fd) => {
                 let f = frame_x(*c, *z, *x, &mut out, &mut add);
                 add(format!("PARABOLA('',#{},{:?})", f, fd), &mut out)
+            }
+            Curve::Cubic(pts, mult) => {
+                let ids: Vec<String> = pts.iter().map(|p| format!("#{}", add(format!("CARTESIAN_POINT('',({:?},{:?},{:?}))", p[0], p[1], p[2]), &mut out))).collect();
+                let ms: Vec<String> = mult.iter().map(|m| m.to_string()).collect();
+                let ks: Vec<String> = (0..mult.len()).map(|k| format!("{:?}", k as f64)).collect();
+                add(format!("B_SPLINE_CURVE_WITH_KNOTS('',3,({}),.UNSPECIFIED.,.F.,.F.,({}),({}),.UNSPECIFIED.)", ids.join(","), ms.join(","), ks.join(",")), &mut out)
             }
             Curve::Spline(pts, w, mult) => {
                 let ids: Vec<String> = pts.iter().map(|p| format!("#{}", add(format!("CARTESIAN_POINT('',({:?},{:?},{:?}))", p[0], p[1], p[2]), &mut out))).collect();
@@ -429,6 +437,8 @@ fn dump_the_texts_for_a_judge() {
         ("frustum_cut_parabola", frustum_cut_parabola(0)),
         ("frustum_cut_parabola_spline", frustum_cut_parabola(1)),
         ("frustum_cut_parabola_rational", frustum_cut_parabola(2)),
+        ("bar_with_stub", bar_with_stub(false, false)),
+        ("bar_with_stub_across_seam", bar_with_stub(true, false)),
     ] {
         std::fs::write(dir.join(format!("{}.step", name)), text(&s)).unwrap();
     }
@@ -800,7 +810,7 @@ fn a_frustum_cut_along_a_generator_has_parabola_edges() {
 }
 
 #[test]
-fn a_spline_of_two_different_conics_waits_for_stage_5() {
+fn a_spline_of_two_different_conics_that_leaves_its_faces_is_refused() {
     // the slanted bar's first top arc: its second piece taken from another ellipse
     let mut s = slanted_bar(2.0, 5.0, 0.4, true);
     if let (_, _, Curve::Spline(pts, _, _), _) = &mut s.edges[2] {
@@ -809,8 +819,9 @@ fn a_spline_of_two_different_conics_waits_for_stage_5() {
         panic!("not the spline");
     }
     let r = read_step(text(&s).as_bytes()).unwrap_err();
-    assert!(r.kind.contains("B_SPLINE_CURVE_WITH_KNOTS"), "{}", r);
-    assert!(r.text.contains("stage 5"), "{}", r);
+    // read as the spline it is (stage 5), and that leaves its plane: the edge is named
+    assert_eq!(r.kind, "EDGE_CURVE");
+    assert!(r.text.contains("leaves the surface"), "{}", r);
 }
 
 #[test]
@@ -858,6 +869,8 @@ fn all_specs() -> Vec<(&'static str, Spec)> {
         ("slanted_bar_halves", slanted_bar(2.0, 5.0, 0.4, true)),
         ("hyperbola_cut", frustum_cut_hyperbola(false)),
         ("parabola_cut", frustum_cut_parabola(0)),
+        ("bar_with_stub", bar_with_stub(false, false)),
+        ("bar_with_stub_across_seam", bar_with_stub(true, true)),
     ]
 }
 
@@ -912,4 +925,191 @@ fn a_face_the_measure_does_not_know_never_gives_a_number() {
     // the old measure says NaN, not 0 (every guard comparing volumes then refuses)
     assert!(b.volume().is_nan());
     assert!(b.area().is_nan());
+}
+
+// --- stage 5: spline edges ----------------------------------------------------------------
+
+const BIG: f64 = 2.0;
+const BAR: f64 = 6.0;
+const REACH: f64 = 5.0;
+
+// where the bar (radius 2 about z) meets the stub (radius 1 about the line y = 0, z = 3), and
+// the slope there, t the angle about the stub
+fn meet_at(t: f64) -> ([f64; 3], [f64; 3]) {
+    let (y, z) = (t.cos(), 3.0 + t.sin());
+    let x = (BIG * BIG - y * y).sqrt();
+    ([x, y, z], [y * t.sin() / x, -t.sin(), t.cos()])
+}
+
+// the meeting curve from t0 to t1 as a cubic B-spline of n Bezier pieces with the true points
+// and slopes at their ends
+fn meet_spline(t0: f64, t1: f64, n: usize) -> Curve {
+    let h = (t1 - t0) / n as f64;
+    let mut pts = vec![meet_at(t0).0];
+    for k in 0..n {
+        let ((a, da), (b, db)) = (meet_at(t0 + h * k as f64), meet_at(t0 + h * (k + 1) as f64));
+        pts.extend([v3(a, da, h / 3.0), v3(b, db, -h / 3.0), b]);
+    }
+    let mut mult = vec![3; n + 1];
+    (mult[0], mult[n]) = (4, 4);
+    Curve::Cubic(pts, mult)
+}
+
+// an upright round bar with a round stub growing out of its side along +x. `across`: the
+// bar's seam runs through the stub's root, which cuts the meeting curve in two; `against`:
+// the splines are written the other way round with same_sense .F.
+fn bar_with_stub(across: bool, against: bool) -> Spec {
+    let mut s = Spec::default();
+    let x = [1.0, 0.0, 0.0];
+    let side = if across { BIG } else { -BIG };
+    let (vb, vt) = (s.v([side, 0.0, 0.0]), s.v([side, 0.0, BAR]));
+    let bot = s.e(vb, vb, Curve::Circle([0.0; 3], Z, BIG), true);
+    let top = s.e(vt, vt, Curve::Circle([0.0, 0.0, BAR], Z, BIG), true);
+    let mut meet = |s: &mut Spec, a: usize, b: usize, t0: f64, t1: f64| {
+        if against {
+            s.e(a, b, meet_spline(t1, t0, 64), false)
+        } else {
+            s.e(a, b, meet_spline(t0, t1, 64), true)
+        }
+    };
+    let h = PI / 2.0;
+    let (wall, root, first, end) = if across {
+        let (hi, lo) = (s.v(meet_at(h).0), s.v(meet_at(3.0 * h).0));
+        let (m1, m2) = (meet(&mut s, hi, lo, h, 3.0 * h), meet(&mut s, lo, hi, 3.0 * h, 5.0 * h));
+        let (sa, sb) = (s.e(vb, lo, Curve::Line, true), s.e(hi, vt, Curve::Line, true));
+        let wall = vec![vec![(bot, true), (sa, true), (m1, false), (sb, true), (top, false), (sb, false), (m2, false), (sa, false)]];
+        (wall, vec![(m1, true), (m2, true)], hi, [REACH, 0.0, 4.0])
+    } else {
+        let v = s.v(meet_at(0.0).0);
+        let m = meet(&mut s, v, v, 0.0, 4.0 * h);
+        let seam = s.e(vb, vt, Curve::Line, true);
+        (vec![vec![(bot, true), (seam, true), (top, false), (seam, false)], vec![(m, false)]], vec![(m, true)], v, [REACH, 1.0, 3.0])
+    };
+    let ve = s.v(end);
+    let rim = s.e(ve, ve, Curve::Circle([REACH, 0.0, 3.0], x, 1.0), true);
+    let line = s.e(first, ve, Curve::Line, true);
+    s.faces.push((Surf::Plane([0.0; 3], Z), false, vec![vec![(bot, false)]]));
+    s.faces.push((Surf::Plane([0.0, 0.0, BAR], Z), true, vec![vec![(top, true)]]));
+    s.faces.push((Surf::Cyl([0.0; 3], Z, BIG), true, wall));
+    s.faces.push((Surf::Plane([REACH, 0.0, 3.0], x), true, vec![vec![(rim, true)]]));
+    let stub: Vec<(usize, bool)> = root.into_iter().chain([(line, true), (rim, false), (line, false)]).collect();
+    s.faces.push((Surf::Cyl([0.0, 0.0, 3.0], x, 1.0), true, vec![stub]));
+    s
+}
+
+// pi R^2 h + the integral of (reach - sqrt(R^2 - y^2)) over the stub's disc, y = sin a
+fn stub_volume() -> f64 {
+    let n = 2000;
+    let f = |a: f64| 2.0 * a.cos().powi(2) * (REACH - (BIG * BIG - a.sin().powi(2)).sqrt());
+    // the trapezoid rule on a full period of a smooth function is exact to rounding
+    PI * BIG * BIG * BAR + (0..n).map(|k| f(PI * k as f64 / n as f64)).sum::<f64>() * PI / n as f64
+}
+
+#[test]
+fn a_cylinder_growing_out_of_a_cylinder() {
+    let want = stub_volume();
+    for (across, against) in [(false, false), (false, true), (true, false), (true, true)] {
+        let t = read_step_tree(text(&bar_with_stub(across, against)).as_bytes()).unwrap_or_else(|e| panic!("{} {}: {}", across, against, e));
+        let p = &t.parts[0];
+        assert!(p.body.check().is_ok());
+        // the bar's wall: two rims and the root of the stub, no seam left
+        let wall = &p.body.faces[2];
+        assert_eq!((wall.outer.len(), wall.inner.len()), (1, 2));
+        assert!(matches!(p.body.edges[wall.outer[0].0 .0 as usize], Edge::Circle { .. }), "the upper rim is the outer loop");
+        let m = p.body.volume_measured().unwrap();
+        // the spline is within 1e-6 mm of the true curve; the measure says what that may cost
+        assert!(m.error <= 1e-12 * want && m.closing < 1e-4, "{:?}", m);
+        assert!((m.value - want).abs() <= m.closing + 1e-9, "{:?} {}", m, want);
+        assert!((p.volume - want).abs() < 1e-5 && (p.body.volume() - want).abs() < 1e-5);
+        for e in &p.body.edges {
+            let Edge::Spline { curve, range, meet, .. } = e else { continue };
+            assert_eq!(range[0] > range[1], against);
+            // the exact rule gives points on both cylinders beside every spline point
+            let rule = meet.as_ref().expect("no rule beside the spline");
+            for k in 0..=50 {
+                let c = curve.point(range[0] + (range[1] - range[0]) * k as f64 / 50.0);
+                let q = rule.point_near(c).unwrap();
+                assert!((q[0].hypot(q[1]) - BIG).abs() < 1e-13 && (q[1].hypot(q[2] - 3.0) - 1.0).abs() < 1e-13);
+                assert!((0..3).all(|i| (q[i] - c[i]).abs() < 1e-6));
+            }
+        }
+        // written back unchanged
+        let splines = |b: &cadaster_kernel::Body| -> Vec<cadaster_kernel::SplineCurve> {
+            b.edges.iter().filter_map(|e| if let Edge::Spline { curve, .. } = e { Some((**curve).clone()) } else { None }).collect()
+        };
+        let again = read_step_tree(write_step(&[p.body.clone()], "stub", 1e-6).as_bytes()).unwrap();
+        let (old, new) = (splines(&p.body), splines(&again.parts[0].body));
+        assert!(old.len() == new.len() && old.iter().all(|c| new.contains(c)), "a spline changed on the way");
+        assert!((again.parts[0].volume - p.volume).abs() < 1e-11 * want);
+        // moved and mirrored bodies keep volume and rule
+        let moved = p.body.placed([5.0, -3.0, 2.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]).unwrap();
+        let turned = p.body.mirrored([1.0, 0.0, 0.0], [1.0, 0.0, 0.0]).unwrap();
+        for b in [&moved, &turned] {
+            assert!((b.volume_checked().unwrap() - m.value).abs() < 1e-7);
+            for e in &b.edges {
+                if let Edge::Spline { curve, range, meet: Some(r), .. } = e {
+                    let c = curve.point(range[0]);
+                    let q = r.point_near(c).unwrap();
+                    assert!((0..3).all(|i| (q[i] - c[i]).abs() < 1e-6));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_spline_off_its_faces_is_refused_by_name() {
+    let mut s = bar_with_stub(false, false);
+    for (_, _, c, _) in s.edges.iter_mut() {
+        if let Curve::Cubic(pts, _) = c {
+            // one control point in the middle, a tenth of a millimetre out
+            pts[70][0] += 0.1;
+        }
+    }
+    let r = read_step(text(&s).as_bytes()).unwrap_err();
+    assert_eq!(r.kind, "EDGE_CURVE");
+    assert!(r.text.contains("leaves the surface"), "{}", r);
+    // broken numbers are refused, not read
+    let t = text(&bar_with_stub(false, false));
+    for (from, to) in [("(4,3,3,", "(4,3,2,"), ("(4,3,3,", "(4,4,3,"), (",(0.0,1.0,2.0,", ",(0.0,2.0,1.0,"), ("KNOTS('',3,", "KNOTS('',0,")] {
+        assert!(t.contains(from));
+        let r = read_step(t.replacen(from, to, 1).as_bytes()).unwrap_err();
+        assert_eq!(r.kind, "B_SPLINE_CURVE_WITH_KNOTS", "{} -> {}: {}", from, to, r);
+    }
+}
+
+#[test]
+fn the_mesh_tells_the_face_of_a_triangle_and_the_edge_of_a_boundary_piece() {
+    for (name, s) in all_specs() {
+        let b = &read_step_tree(text(&s).as_bytes()).unwrap().parts[0].body;
+        let m = b.mesh_checked_rel(0.05, cadaster_kernel::MESH_REL).unwrap();
+        let mut faces: std::collections::HashMap<(u32, u32), Vec<u32>> = std::collections::HashMap::new();
+        for (t, f) in m.triangles.iter().zip(&m.face_of) {
+            for k in 0..3 {
+                let (a, c) = (t[k], t[(k + 1) % 3]);
+                faces.entry((a.min(c), a.max(c))).or_default().push(*f);
+            }
+        }
+        assert_eq!(m.edges.len(), b.edges.len());
+        for (k, line) in m.edges.iter().enumerate() {
+            let mut want: Vec<u32> = Vec::new();
+            for (i, f) in b.faces.iter().enumerate() {
+                want.extend(std::iter::once(&f.outer).chain(&f.inner).flatten().filter(|x| x.0 .0 as usize == k).map(|_| i as u32));
+            }
+            for w in line.windows(2) {
+                let mut got = faces[&(w[0].min(w[1]), w[0].max(w[1]))].clone();
+                got.sort_unstable();
+                assert_eq!(got, want, "{} edge {}", name, k);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_small_hole_in_a_large_part_stays_round() {
+    let b = &read_step_tree(text(&block_with_hole(0.5, 4.0)).as_bytes()).unwrap().parts[0].body;
+    let (coarse, fine) = (b.mesh_checked(0.2).unwrap(), b.mesh_checked_rel(0.2, 0.01).unwrap());
+    let rim = |m: &cadaster_kernel::Mesh| m.edges.iter().map(|l| l.len()).max().unwrap();
+    assert!(2 * rim(&fine) > 3 * rim(&coarse), "{} {}", rim(&fine), rim(&coarse));
+    assert!(mesh_facts(&fine).0);
 }

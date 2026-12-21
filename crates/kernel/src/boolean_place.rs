@@ -54,6 +54,20 @@ impl Body {
                     *axis = dr(*axis);
                     *refdir = dr(*refdir);
                 }
+                Edge::Spline { curve, meet, .. } => {
+                    **curve = curve.mapped(&pt);
+                    if let Some(m) = meet {
+                        for s in [&mut m.a, &mut m.b] {
+                            match s {
+                                Surface::Plane { origin, normal: d } | Surface::Cylinder { origin, axis: d, .. } | Surface::Cone { origin, axis: d, .. } => {
+                                    *origin = pt(*origin);
+                                    *d = dr(*d);
+                                }
+                                Surface::Screw { .. } => {}
+                            }
+                        }
+                    }
+                }
                 Edge::Parabola { apex, axis, refdir, .. } => {
                     *apex = pt(*apex);
                     *axis = dr(*axis);

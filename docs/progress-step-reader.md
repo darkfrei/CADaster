@@ -240,3 +240,38 @@ Changed: measure.rs (no `map_or(0.0)` for faces: checked measure, else NaN), mes
   kernel's own prism with a hole, a face the measure does not know gives Err / NaN), cdt unit
   tests 2 (+1 replay test that runs only with CDT_REPLAY). Full suite
   (`cargo test --release --no-fail-fast`): 271 passed, 0 failed.
+
+## Stage 5: spline edges; chord relative to the radius (done 2026-12-21)
+
+New: src/spline.rs. Extended: model.rs (`Edge::Spline`) and every match on edges, step_build.rs,
+step_check.rs, step_many.rs, measure_checked.rs, chart.rs, cdt.rs, mesh_any.rs. READ_STAGE = 5.
+Rules and limits: PASSPORT-step-read.md, "Stage 5".
+
+- Corpus up to class 4: 56 of 56 pass, the mesh rule included. Later classes: 115 of 115 refused
+  by name (TOROIDAL_SURFACE 51, B_SPLINE_SURFACE_WITH_KNOTS 29 (+26 rational),
+  SPHERICAL_SURFACE 9). Part 21: 171 of 171.
+- 78 spline edges in the 9 new files, all with an exact rule beside them:
+  | file | splines | largest gap mm | reader vs OCC original | closing bound (relative) | mesh volume at default |
+  |---|---|---|---|---|---|
+  | 18650-holder | 16 | 7.0e-4 | 7.6e-7 | 9e-5 | -2.3e-4 |
+  | bird-feeder v2 (23 solids) | 17 | 9.2e-4 | 5.2e-8 | 2e-5 | -1.6e-3 |
+  | ikea-lillabo-40-f-f | 8 | 4.0e-8 | -3.5e-11 | 3e-10 | 3.5e-4 |
+  | ikea-lillabo-40 | 8 | 1.8e-7 | -2.4e-10 | 8e-10 | 4.9e-5 |
+  | nikita | 1 | 6.3e-5 | 1.7e-9 | 3e-7 | -1.8e-4 |
+  | old-brio-40 | 8 | 2.3e-7 | -3.2e-10 | 1e-9 | 7.1e-5 |
+  | shelf-100degrees | 4 | 1.6e-3 | -4.3e-6 | 1e-5 | 1.6e-3 |
+  | spool-holder v1, v2 | 8 each | 3.1e-4 | 2.2e-8 | 8e-7 | 3.0e-4 |
+- The JUDGE was changed: check_corpus.py now asks OpenCascade for its adaptive integration
+  (1e-8), solid by solid. With the default one bird-feeder failed (1.7e-5): OpenCascade's total
+  for the original differed from the sum of its own solids. Adaptive, original and written file
+  agree to 5e-9. The old number is kept as `vol_default` in results.jsonl.
+- rel, measured over the 56 files (within 0.2 % / triangles): none 52 / 84664, 0.0025 55 / 177594,
+  0.002 55 / 188984, 0.0015 56 / 201556, 0.001 56 / 216088. Chosen 0.0015.
+- The 47 files of stage 4b: before 45 within 0.2 %, 209086 triangles, 385 ms, slowest 114 ms; now
+  47, 158362 triangles, 250 ms, slowest 56 ms. Price: longer triangles, 99th percentile of the
+  shape number median 145 (was 79), largest 5929 (was 377).
+- The convergence rule now shrinks rel together with the chord (else rel hides the chord).
+- Full suite (`cargo test --release --no-fail-fast`): 277 passed, 0 failed. New: 2 unit tests in
+  spline.rs, 4 in tests/step_read_round.rs (cylinder out of a cylinder in four spellings against
+  the volume from an integral, a spline off its faces and broken knots refused, face and edge of
+  every mesh piece, a small hole in a large part).

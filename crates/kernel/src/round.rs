@@ -74,7 +74,7 @@ fn edge_seg(geo: &mut Geo, b: &Body, e: EdgeId, vmap: &HashMap<u32, u32>) -> Res
             let (a, c) = (v(from)?, v(to)?);
             Ok(if flip { (Seg { curve: k, a: c, b: a }, true) } else { (Seg { curve: k, a, b: c }, false) })
         }
-        Edge::Hyperbola { .. } | Edge::Parabola { .. } | Edge::Helix { .. } => Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!())),
+        Edge::Hyperbola { .. } | Edge::Parabola { .. } | Edge::Spline { .. } | Edge::Helix { .. } => Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!())),
     }
 }
 

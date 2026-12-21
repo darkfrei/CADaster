@@ -40,6 +40,8 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let bytes = std::fs::read(&a[1]).expect("read");
     let t = read_step_tree(&bytes).expect("refused");
+    // a second word: the part of its own radius a round face's chord may be (default: MESH_REL)
+    let relf: f64 = a.get(2).and_then(|x| x.parse().ok()).unwrap_or(cadaster_kernel::MESH_REL);
     // the app's default chord: 0.0004 of the size, at least 0.005 mm
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
     for p in &t.parts {
@@ -71,7 +73,7 @@ fn main() {
             let mut v = 0.0;
             for p in &t.parts {
                 let m = if new {
-                    match p.body.mesh_checked(*c) {
+                    match p.body.mesh_checked_rel(*c, relf / 10f64.powi(k as i32)) {
                         Ok(m) => m,
                         Err(_) => {
                             refused += 1;
@@ -128,6 +130,18 @@ pub fn worst_triangle(t: &cadaster_kernel::StepTree, chord: f64) {
             if asp > best.0 {
                 best = (asp, k);
             }
+        }
+        // edges not used exactly twice, once each way
+        let mut und: std::collections::HashMap<(u32, u32), Vec<(u32, bool)>> = std::collections::HashMap::new();
+        for (k, t) in m.triangles.iter().enumerate() {
+            for i in 0..3 {
+                let (a, b) = (t[i], t[(i + 1) % 3]);
+                und.entry((a.min(b), a.max(b))).or_default().push((m.face_of[k], a < b));
+            }
+        }
+        for (e, u) in und.iter().filter(|(_, u)| u.len() != 2 || u[0].1 == u[1].1) {
+            let kinds: Vec<String> = u.iter().map(|x| format!("{}:{}", x.0, format!("{:?}", p.body.faces[x.0 as usize].surface).split(' ').next().unwrap_or("").to_string())).collect();
+            eprintln!("bad edge {:?} {:?} {:?} faces {:?}", e, m.points[e.0 as usize], m.points[e.1 as usize], kinds);
         }
         let tr = m.triangles[best.1];
         let f = m.face_of[best.1] as usize;

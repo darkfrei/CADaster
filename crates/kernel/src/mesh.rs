@@ -144,6 +144,20 @@ impl Body {
                 ids.push(to.0);
                 ids
             }
+            Edge::Spline { from, to, curve, range, .. } => {
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let mut ts = curve.polyline(range[0], range[1], chord);
+                if from == to && ts.len() < 4 {
+                    ts = curve.steps(range[0], range[1], 4);
+                }
+                let mut ids = vec![from.0];
+                for t in &ts[1..ts.len() - 1] {
+                    ids.push(points.len() as u32);
+                    points.push(curve.point(*t));
+                }
+                ids.push(to.0);
+                ids
+            }
             Edge::Parabola { from, to, apex, axis, refdir, focal } => {
                 let (t0, t1) = self.parabola_params(id);
                 let w = cross3(*axis, *refdir);

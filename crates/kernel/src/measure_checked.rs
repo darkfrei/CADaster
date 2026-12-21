@@ -6,81 +6,191 @@
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 
 fn unit(v: Vec3) -> Vec3 {
     let l = dot3(v, v).sqrt();
     [v[0] / l, v[1] / l, v[2] / l]
 }
 
+fn settled(m: Measured) -> Result<Measured, Refusal> {
+    if m.value.is_finite() && m.error <= 1e-9 * m.value.abs() {
+        Ok(m)
+    } else {
+        Err(Refusal::Unsupported)
+    }
+}
+
+/// a measure with what is known about its error
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Measured {
+    pub value: f64,
+    /// error estimate of the numerical integration along spline edges (the sum of the
+    /// differences between two Gauss rules, panel by panel); 0 for bodies without splines, where
+    /// every term is a closed form
+    pub error: f64,
+    /// how much the value can depend on the way the body is closed: its spline edges and its
+    /// vertices lie off the surfaces of their faces by up to the file's uncertainty, which
+    /// leaves slits between the faces. First-order bound: the area of the slits (length of an
+    /// edge x largest distance), for the volume times a third of the body's reach.
+    pub closing: f64,
+}
+
+// one face: flux of (p - c) through it, area, integration error of the flux and of the area
+struct Terms {
+    flux: f64,
+    area: f64,
+    flux_err: f64,
+    area_err: f64,
+}
+
 impl Body {
-    /// the exact volume (mm^3), or Unsupported when a face is of a form the measure does not
-    /// know (then no number is given at all). Faces: planes, cylinders and cones bounded by
-    /// any lines, circles, ellipses, hyperbolas and parabolas that lie on them, screw faces.
+    /// the volume (mm^3), or Unsupported when a face is of a form the measure does not know
+    /// (then no number is given at all). Faces: planes, cylinders and cones bounded by any
+    /// lines, circles, ellipses, hyperbolas, parabolas and B-splines that lie on them, screw
+    /// faces. Exact (closed forms), but for spline edges on cylinders and for rational splines:
+    /// these are integrated numerically, and the body is refused when the error estimate is over
+    /// 1e-9 of the volume. `volume_measured` tells the estimate.
     pub fn volume_checked(&self) -> Result<f64, Refusal> {
-        let mut v = 0.0;
-        for f in &self.faces {
-            v += self.face_terms_checked(f).ok_or(Refusal::Unsupported)?.0 / 3.0;
-        }
-        if v.is_finite() {
-            Ok(v)
-        } else {
-            Err(Refusal::Unsupported)
-        }
+        self.volume_measured().map(|m| m.value)
     }
 
-    /// the exact area (mm^2), or Unsupported as for `volume_checked`
+    /// the area (mm^2), exact or refused as for `volume_checked`
     pub fn area_checked(&self) -> Result<f64, Refusal> {
-        let mut a = 0.0;
+        self.area_measured().map(|m| m.value)
+    }
+
+    /// the volume with its error estimate; refused as `volume_checked`
+    pub fn volume_measured(&self) -> Result<Measured, Refusal> {
+        let c = self.middle();
+        let mut m = Measured { value: 0.0, error: 0.0, closing: 0.0 };
         for f in &self.faces {
-            a += self.face_terms_checked(f).ok_or(Refusal::Unsupported)?.1;
+            let t = self.face_terms(f, c).ok_or(Refusal::Unsupported)?;
+            m.value += t.flux / 3.0;
+            m.error += t.flux_err / 3.0;
         }
-        if a.is_finite() {
-            Ok(a)
-        } else {
-            Err(Refusal::Unsupported)
+        let (slits, reach) = self.slits(c);
+        m.closing = slits * reach / 3.0;
+        settled(m)
+    }
+
+    /// the area with its error estimate; refused as `volume_checked`
+    pub fn area_measured(&self) -> Result<Measured, Refusal> {
+        let c = self.middle();
+        let mut m = Measured { value: 0.0, error: 0.0, closing: self.slits(c).0 };
+        for f in &self.faces {
+            let t = self.face_terms(f, c).ok_or(Refusal::Unsupported)?;
+            m.value += t.area;
+            m.error += t.area_err;
         }
+        settled(m)
     }
 
     /// (flux of the position through the face, area) for any face the measure knows
     pub(crate) fn face_terms_checked(&self, f: &Face) -> Option<(f64, f64)> {
-        let r = match &f.surface {
+        self.face_terms(f, [0.0; 3]).map(|t| (t.flux, t.area))
+    }
+
+    // the point the volume is measured from: near the body, so that far coordinates cost no
+    // digits (a screw face is tied to the origin)
+    fn middle(&self) -> Vec3 {
+        if self.vertices.is_empty() || self.has_screw() {
+            return [0.0; 3];
+        }
+        std::array::from_fn(|i| {
+            let (lo, hi) = self.vertices.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[i]), h.max(p[i])));
+            (lo + hi) / 2.0
+        })
+    }
+
+    // the area of the slits between the faces (first order) and the reach of the body from c
+    fn slits(&self, c: Vec3) -> (f64, f64) {
+        let far = |p: Vec3| dot3(sub3(p, c), sub3(p, c)).sqrt();
+        let (mut area, mut reach) = (0.0, 0.0f64);
+        for f in &self.faces {
+            if matches!(f.surface, Surface::Screw { .. }) {
+                continue;
+            }
+            for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
+                let (a, b) = self.edge_ends(e, false);
+                let mut ps = crate::step_check::conic_samples(self, e);
+                if ps.is_empty() {
+                    ps = vec![self.pos(a), self.pos(b)];
+                }
+                let gap = ps.iter().map(|p| crate::step_check::surface_gap(&f.surface, *p)).fold(0.0, f64::max);
+                let length: f64 = match &self.edges[e.0 as usize] {
+                    Edge::Circle { radius, .. } => TAU * radius,
+                    Edge::Arc { radius, .. } => radius * self.arc_sweep(e),
+                    _ => ps.windows(2).map(|w| dot3(sub3(w[1], w[0]), sub3(w[1], w[0])).sqrt()).sum(),
+                };
+                reach = ps.iter().map(|p| far(*p)).fold(reach, f64::max);
+                area += gap * length;
+            }
+        }
+        (area, reach)
+    }
+
+    fn face_terms(&self, f: &Face, c: Vec3) -> Option<Terms> {
+        // the integration error of the vector area (half of that of p x dp)
+        let mut va_err = 0.0;
+        for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
+            if let Edge::Spline { curve, .. } = &self.edges[e.0 as usize] {
+                // a plain spline of degree 12 or less is integrated exactly
+                if curve.weights.is_some() || curve.degree > 12 {
+                    va_err += self.spline_cross(e, self.pos(self.edge_ends(e, false).0)).1 / 2.0;
+                }
+            }
+        }
+        let t = match &f.surface {
             Surface::Plane { origin, normal } => {
                 let a = dot3(self.face_vector_area(f), *normal);
                 if !(a > 0.0) {
                     return None;
                 }
-                (dot3(*origin, *normal) * a, a)
+                let h = dot3(sub3(*origin, c), *normal);
+                Terms { flux: h * a, area: a, flux_err: h.abs() * va_err, area_err: va_err }
             }
             Surface::Cylinder { origin, axis, radius } => {
-                let s = self.cyl_turn_integral(f, *origin, *axis, *radius)?;
+                let (s, s_err) = self.cyl_turn_integral(f, *origin, *axis, *radius)?;
                 if s == 0.0 || (s > 0.0) != f.outward {
                     return None;
                 }
-                (dot3(*origin, self.face_vector_area(f)) + radius * radius * s, radius * s.abs())
+                let d = sub3(*origin, c);
+                Terms {
+                    flux: dot3(d, self.face_vector_area(f)) + radius * radius * s,
+                    area: radius * s.abs(),
+                    flux_err: dot3(d, d).sqrt() * va_err + radius * radius * s_err,
+                    area_err: radius * s_err,
+                }
             }
             Surface::Cone { origin, axis, radius, half_angle } => {
-                let apex = crate::measure::cone_apex(*origin, *axis, *radius, *half_angle);
+                let d = sub3(crate::measure::cone_apex(*origin, *axis, *radius, *half_angle), c);
                 let va = self.face_vector_area(f);
                 let ax = dot3(va, unit(*axis));
                 if ax == 0.0 || (ax < 0.0) != f.outward {
                     return None;
                 }
-                (dot3(apex, va), ax.abs() / half_angle.sin())
+                Terms { flux: dot3(d, va), area: ax.abs() / half_angle.sin(), flux_err: dot3(d, d).sqrt() * va_err, area_err: va_err / half_angle.sin() }
             }
             Surface::Screw { gen, angle, rise } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
-                (sign * crate::screw::screw_flux(gen, *angle, *rise), crate::screw::screw_area(gen, *angle, *rise))
+                Terms {
+                    flux: sign * crate::screw::screw_flux(gen, *angle, *rise),
+                    area: crate::screw::screw_area(gen, *angle, *rise),
+                    flux_err: 0.0,
+                    area_err: 0.0,
+                }
             }
         };
-        (r.0.is_finite() && r.1.is_finite()).then_some(r)
+        (t.flux.is_finite() && t.area.is_finite()).then_some(t)
     }
 
     // the closed integral of -h dt along the loops of a cylinder face (t the angle about the
     // axis, h the height along it): the face's area over the radius, positive when the loops
     // run with the material on the left seen from radially outside. Every edge must lie in a
-    // plane (a straight edge along the axis, a circle, an ellipse); else None.
-    pub(crate) fn cyl_turn_integral(&self, f: &Face, o: Vec3, axis: Vec3, r: f64) -> Option<f64> {
+    // plane (a straight edge along the axis, a circle, an ellipse) or be a spline (integrated
+    // numerically); else None. With it the error estimate.
+    pub(crate) fn cyl_turn_integral(&self, f: &Face, o: Vec3, axis: Vec3, r: f64) -> Option<(f64, f64)> {
         let z = unit(axis);
         let t = if z[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
         let x = unit(cross3(t, z));
@@ -89,11 +199,17 @@ impl Body {
             let v = sub3(p, o);
             dot3(v, y).atan2(dot3(v, x))
         };
-        let mut s = 0.0;
+        let (mut s, mut err) = (0.0, 0.0);
         for l in std::iter::once(&f.outer).chain(f.inner.iter()) {
             for &(e, rev) in l {
                 let (from, to) = self.edge_ends(e, false);
                 let (n, c, dt) = match &self.edges[e.0 as usize] {
+                    Edge::Spline { .. } => {
+                        let (i, e1) = self.spline_turn(e, o, z);
+                        s += if rev { -i } else { i };
+                        err += e1;
+                        continue;
+                    }
                     Edge::Line { .. } => {
                         let d = sub3(self.pos(to), self.pos(from));
                         let off = dot3(cross3(d, z), cross3(d, z)).sqrt();
@@ -129,7 +245,6 @@ impl Body {
                 s += (dot3(n, sub3(o, c)) * d + r * (dot3(n, x) * (t1.sin() - t0.sin()) - dot3(n, y) * (t1.cos() - t0.cos()))) / nz;
             }
         }
-        let _ = PI;
-        Some(s)
+        Some((s, err))
     }
 }

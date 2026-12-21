@@ -208,7 +208,20 @@ pub(crate) fn piece_point(p: &[Vec3; 3], w: &[f64; 3], t: f64) -> Vec3 {
 }
 
 // the parts of a B-spline curve entity: (degree, points, multiplicities, weights)
-fn spline_parts(e: &Ent) -> Option<(i64, Vec<u64>, Vec<i64>, Option<Vec<f64>>)> {
+pub(crate) type SplineParts = (i64, Vec<u64>, Vec<i64>, Option<Vec<f64>>);
+
+/// the knots of a B-spline curve entity and its closed_curve flag
+pub(crate) fn spline_knots(e: &Ent) -> Option<(Vec<f64>, bool)> {
+    let (knots, closed) = if e.is_complex() {
+        (e.part("B_SPLINE_CURVE_WITH_KNOTS")?.get(1)?, e.part("B_SPLINE_CURVE")?.get(3)?)
+    } else {
+        (e.parts[0].1.get(7)?, e.parts[0].1.get(4)?)
+    };
+    let k = as_list(knots)?.iter().map(as_f64).collect::<Option<Vec<f64>>>()?;
+    Some((k, crate::step_read::as_bool(closed).unwrap_or(false)))
+}
+
+pub(crate) fn spline_parts(e: &Ent) -> Option<SplineParts> {
     let ints = |v: &Val| -> Option<Vec<i64>> {
         as_list(v)?.iter().map(|x| if let Val::Int(i) = x { Some(*i) } else { None }).collect()
     };

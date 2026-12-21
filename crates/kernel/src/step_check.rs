@@ -15,12 +15,12 @@ fn len(v: Vec3) -> f64 {
 
 /// the largest distance of a vertex from a face surface and the volume of the body, or why
 /// the body is not sound
-pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
+pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Option<usize>, String)> {
     let mut gap: f64 = 0.0;
     let mut flux = vec![0.0; b.faces.len()];
     for (i, f) in b.faces.iter().enumerate() {
         let loops: Vec<&Loop> = std::iter::once(&f.outer).chain(f.inner.iter()).collect();
-        let bad = |t: String| Err(format!("face {} (kernel index): {}", i, t));
+        let bad = |t: String| Err((None, format!("face {} (kernel index): {}", i, t)));
         match &f.surface {
             Surface::Plane { origin, normal } => {
                 for l in &loops {
@@ -39,7 +39,7 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                                     return bad(format!("a circle edge leaves its plane by up to {:.3e} mm", off));
                                 }
                             }
-                            Edge::Ellipse { .. } | Edge::EllipseArc { .. } | Edge::Hyperbola { .. } | Edge::Parabola { .. } => {}
+                            Edge::Ellipse { .. } | Edge::EllipseArc { .. } | Edge::Hyperbola { .. } | Edge::Parabola { .. } | Edge::Spline { .. } => {}
                             _ => return bad("an edge kind the check does not know on a plane".to_string()),
                         }
                     }
@@ -84,6 +84,11 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                         }
                         // the edge's plane (normal, point) and its signed turn about the axis
                         let (n, c, dt) = match &b.edges[e.0 as usize] {
+                            Edge::Spline { .. } => {
+                                let s = b.spline_turn(e, *origin, *axis).0;
+                                param_area += if r { -s } else { s };
+                                continue;
+                            }
                             Edge::Line { .. } => {
                                 // a straight edge on a cylinder is a ruling: along the axis
                                 let off = len(cross3(sub3(pt, ps), *axis));
@@ -182,7 +187,7 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                                     return bad(format!("a circle edge is not a section of the cone (off by {:.3e} mm)", miss));
                                 }
                             }
-                            Edge::Ellipse { .. } | Edge::EllipseArc { .. } | Edge::Hyperbola { .. } | Edge::Parabola { .. } => {}
+                            Edge::Ellipse { .. } | Edge::EllipseArc { .. } | Edge::Hyperbola { .. } | Edge::Parabola { .. } | Edge::Spline { .. } => {}
                             _ => return bad("an edge kind the check does not know on a cone".to_string()),
                         }
                     }
@@ -207,7 +212,7 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
                     let d = surface_gap(&f.surface, p);
                     gap = gap.max(d);
                     if d > tol {
-                        return bad(format!("a conic edge leaves the face's surface by {:.3e} mm (the file allows {:.1e})", d, tol));
+                        return Err((Some(e.0 as usize), format!("leaves the surface of face {} (kernel index) by {:.3e} mm, the file allows {:.1e}", i, d, tol)));
                     }
                 }
             }
@@ -219,10 +224,10 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), String> {
         let v: f64 = g.iter().map(|&i| flux[i]).sum::<f64>() / 3.0;
         let outer = g.contains(&0);
         if outer && v <= 0.0 {
-            return Err(format!("the outer shell encloses no positive volume ({:.6e}: faces turned inside out)", v));
+            return Err((None, format!("the outer shell encloses no positive volume ({:.6e}: faces turned inside out)", v)));
         }
         if !outer && v >= 0.0 {
-            return Err("a second shell is not a hollow (it is a separate solid, or turned inside out)".to_string());
+            return Err((None, "a second shell is not a hollow (it is a separate solid, or turned inside out)".to_string()));
         }
         volume += v;
     }
@@ -270,6 +275,7 @@ pub(crate) fn conic_samples(b: &Body, e: EdgeId) -> Vec<Vec3> {
                 at(*apex, *refdir, w, focal * t * t, 2.0 * focal * t)
             }).collect()
         }
+        Edge::Spline { curve, range, .. } => curve.steps(range[0], range[1], curve.dense()).into_iter().map(|t| curve.point(t)).collect(),
         _ => Vec::new(),
     }
 }

@@ -84,7 +84,8 @@ pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64, rad: Option<f64>, tol: f64
     let seams: Vec<u64> = b.drop.iter().map(|&e| b.edges[e as usize]).collect();
     let mut seams = seams;
     seams.sort_unstable();
-    let (body, edges, vertices) = compact(b.body, &b.drop, b.edges, b.vertices);
+    let (mut body, edges, vertices) = compact(b.body, &b.drop, b.edges, b.vertices);
+    attach_meets(&mut body, tol);
     Ok(Built { body, name, faces: b.faces, edges, vertices, seams, gap: b.gap.max(b.tip_gap), spline_conics: b.spline_conics })
 }
 
@@ -129,6 +130,9 @@ fn compact(body: Body, drop: &HashSet<u32>, edge_ids: Vec<u64>, vert_ids: Vec<u6
             Edge::Arc { from, to, center, axis, radius } => {
                 Edge::Arc { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids), center, axis, radius }
             }
+            Edge::Spline { from, to, curve, range, meet } => {
+                Edge::Spline { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids), curve, range, meet }
+            }
             Edge::Ellipse { center, major, minor, vertex: v } => Edge::Ellipse { center, major, minor, vertex: vertex(&mut out, v, &mut new_vids) },
             Edge::EllipseArc { from, to, center, major, minor } => {
                 Edge::EllipseArc { from: vertex(&mut out, from, &mut new_vids), to: vertex(&mut out, to, &mut new_vids), center, major, minor }
@@ -150,6 +154,37 @@ fn compact(body: Body, drop: &HashSet<u32>, edge_ids: Vec<u64>, vert_ids: Vec<u6
         out.faces.push(Face { surface: f.surface.clone(), outward: f.outward, outer: ml(&f.outer), inner: f.inner.iter().map(ml).collect() });
     }
     (out, new_eids, new_vids)
+}
+
+// the exact rule of every spline edge: the two different surfaces of its faces, when they
+// cross along the whole edge and the true curve stays within `tol` of the spline
+fn attach_meets(body: &mut Body, tol: f64) {
+    let mut sides: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (i, f) in body.faces.iter().enumerate() {
+        for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
+            sides.entry(e.0).or_default().push(i);
+        }
+    }
+    for k in 0..body.edges.len() {
+        let Some([a, b]) = sides.get(&(k as u32)).map(|v| v.as_slice()) else { continue };
+        let (sa, sb) = (body.faces[*a].surface.clone(), body.faces[*b].surface.clone());
+        if a == b || sa == sb {
+            continue;
+        }
+        if let Edge::Spline { curve, range, meet, .. } = &mut body.edges[k] {
+            let rule = crate::spline::Meet { a: sa, b: sb };
+            let holds = curve.steps(range[0], range[1], curve.dense()).iter().all(|&t| {
+                let p = curve.point(t);
+                rule.point_near(p).is_some_and(|q| {
+                    let d = sub3(q, p);
+                    dot3(d, d).sqrt() <= tol
+                })
+            });
+            if holds {
+                *meet = Some(Box::new(rule));
+            }
+        }
+    }
 }
 
 // distance of p from the line through o along the unit d
@@ -199,18 +234,16 @@ impl<'a, 'b> Build<'a, 'b> {
         let curve = rd.ref_at(id, p, 3)?;
         let same = rd.bool_at(id, p, 4)?;
         let (a, b) = (self.body.pos(v1), self.body.pos(v2));
-        let ce = rd.ent(curve)?;
+        let mut curve = curve;
+        let mut ce = rd.ent(curve)?;
+        // a curve written together with its pictures on the faces: the curve in space counts
+        if !ce.is_complex() && crate::step_read::CURVE_WRAPS.contains(&ce.name()) {
+            curve = rd.ref_at(curve, &ce.parts[0].1, 1)?;
+            ce = rd.ent(curve)?;
+        }
         // a B-spline curve of whole quadratic Bezier pieces: the conic it is, if proved
         if crate::step_conic::conic_shaped(ce) {
-            let kind = if ce.is_complex() { "B_SPLINE_CURVE_WITH_KNOTS+RATIONAL_B_SPLINE_CURVE" } else { "B_SPLINE_CURVE_WITH_KNOTS" };
-            let not = || {
-                Err(StepRefusal {
-                    entity: Some(curve),
-                    kind: kind.to_string(),
-                    text: "is a quadratic spline that is not one conic within the file's uncertainty; spline edges come in stage 5".to_string(),
-                })
-            };
-            let Some(mut conic) = crate::step_conic::spline_conic(rd, curve, self.mm, self.tol)? else { return not() };
+            if let Some(mut conic) = crate::step_conic::spline_conic(rd, curve, self.mm, self.tol)? {
             if !same {
                 conic = conic.reversed();
             }
@@ -218,9 +251,17 @@ impl<'a, 'b> Build<'a, 'b> {
             if g > self.tol {
                 return rd.bad(id, &format!("has a vertex {:.3e} mm away from its curve (the file allows {:.1e})", g, self.tol));
             }
-            let Some(edge) = conic.edge(v1, v2) else { return not() };
+            let Some(edge) = conic.edge(v1, v2) else { return rd.bad(id, "is a closed edge on an open curve") };
             self.spline_conics.push((id, conic.kind()));
             let e = self.body.push_edge(edge);
+            self.edge_of.insert(id, e);
+            self.edges.push(id);
+            return Ok(e);
+            }
+        }
+        // any other B-spline curve: kept as it is written
+        if let Some(sp) = crate::step_conic::spline_parts(ce) {
+            let e = self.spline(id, curve, sp, (v1, v2), same)?;
             self.edge_of.insert(id, e);
             self.edges.push(id);
             return Ok(e);
@@ -290,6 +331,49 @@ impl<'a, 'b> Build<'a, 'b> {
         self.edge_of.insert(id, e);
         self.edges.push(id);
         Ok(e)
+    }
+
+    // an edge on a B-spline curve, from vertex v.0 to v.1
+    fn spline(&mut self, id: u64, curve: u64, parts: crate::step_conic::SplineParts, v: (VertexId, VertexId), same: bool) -> Result<EdgeId, StepRefusal> {
+        let rd = self.rd;
+        let (degree, refs, mults, weights) = parts;
+        let Some((knots, closed)) = crate::step_conic::spline_knots(rd.ent(curve)?) else {
+            return rd.bad(curve, "is a spline whose knots cannot be read");
+        };
+        let mut points = Vec::with_capacity(refs.len());
+        for r in refs {
+            points.push(scale(rd.point(r)?, self.mm));
+        }
+        let c = crate::spline::SplineCurve {
+            degree: usize::try_from(degree).unwrap_or(0),
+            points,
+            weights,
+            knots,
+            mults: mults.iter().map(|&m| usize::try_from(m).unwrap_or(0)).collect(),
+            closed,
+        };
+        if let Some(t) = c.fault() {
+            return rd.bad(curve, t);
+        }
+        // the piece between the vertices: mostly the whole curve; else the nearest parameters
+        let (lo, hi) = c.domain();
+        let (t0, t1) = if same { (lo, hi) } else { (hi, lo) };
+        let off = |t: f64, p: Vec3| {
+            let d = sub3(c.point(t), p);
+            dot3(d, d).sqrt()
+        };
+        let (a, b) = (self.body.pos(v.0), self.body.pos(v.1));
+        let pick = |t: f64, p: Vec3| if off(t, p) <= self.tol { (t, off(t, p)) } else { c.nearest(p) };
+        let ((ta, ga), (tb, gb)) = (pick(t0, a), pick(t1, b));
+        let g = ga.max(gb);
+        if g > self.tol {
+            return rd.bad(id, &format!("has a vertex {:.3e} mm away from its curve (the file allows {:.1e})", g, self.tol));
+        }
+        if ta == tb || (ta < tb) != same {
+            return rd.bad(id, "does not run along its curve from its first vertex to its second");
+        }
+        self.gap = self.gap.max(g);
+        Ok(self.body.push_edge(Edge::Spline { from: v.0, to: v.1, curve: Box::new(c), range: [ta, tb], meet: None }))
     }
 
     // the loop of a bound, as the kernel walks it (material on the left seen from outside);
@@ -429,12 +513,8 @@ impl<'a, 'b> Build<'a, 'b> {
             let s: f64 = l.iter().map(|&(e, r)| dot3(sub3(self.body.pos(self.body.edge_ends(e, r).0), o), z)).sum();
             s / l.len() as f64
         };
-        let mut k = 0;
-        for i in 1..pieces.len() {
-            if height(&pieces[i]) > height(&pieces[k]) {
-                k = i;
-            }
-        }
+        let rank: Vec<(bool, f64)> = pieces.iter().map(|l| (self.body.winds(l, o, z), height(l))).collect();
+        let k = (0..pieces.len()).rev().max_by(|&i, &j| rank[i].0.cmp(&rank[j].0).then(rank[i].1.total_cmp(&rank[j].1))).unwrap_or(0);
         let outer = pieces.remove(k);
         (outer, pieces)
     }
@@ -442,7 +522,7 @@ impl<'a, 'b> Build<'a, 'b> {
 
 /// a face's loops without its seams: edges the face uses twice, once each way, are taken
 /// out and every loop is cut at them. Returns the new loops and the seam edges, or None when
-/// the face has no seam or a piece does not close on itself (then the seam must stay).
+/// the face has no seam or the pieces do not make closed loops (then the seam must stay).
 pub(crate) fn join_seams(body: &Body, loops: &[Loop]) -> Option<(Vec<Loop>, Vec<u32>)> {
     // uses of an edge by this face: [forward, reversed]
     let mut count: HashMap<u32, [u32; 2]> = HashMap::new();
@@ -476,12 +556,22 @@ pub(crate) fn join_seams(body: &Body, loops: &[Loop]) -> Option<(Vec<Loop>, Vec<
             }
         }
     }
-    let closed = |l: &Loop| -> bool {
-        let s = body.edge_ends(l[0].0, l[0].1).0;
-        let e = body.edge_ends(l[l.len() - 1].0, l[l.len() - 1].1).1;
-        s == e
-    };
-    if pieces.is_empty() || !pieces.iter().all(|l| closed(l)) {
+    // a piece that does not close on itself goes on in the piece that starts where it ends (a
+    // hole lying across the seam leaves its two halves); then every loop must close
+    let start = |l: &Loop| body.edge_ends(l[0].0, l[0].1).0;
+    let end = |l: &Loop| body.edge_ends(l[l.len() - 1].0, l[l.len() - 1].1).1;
+    let (mut done, mut open): (Vec<Loop>, Vec<Loop>) = pieces.into_iter().partition(|l| start(l) == end(l));
+    while let Some(mut l) = open.pop() {
+        while start(&l) != end(&l) {
+            let next: Vec<usize> = (0..open.len()).filter(|&i| start(&open[i]) == end(&l)).collect();
+            // none, or no telling which
+            let [i] = next.as_slice() else { return None };
+            l.extend(open.remove(*i));
+        }
+        done.push(l);
+    }
+    let pieces = done;
+    if pieces.is_empty() {
         return None;
     }
     Some((pieces, seam))

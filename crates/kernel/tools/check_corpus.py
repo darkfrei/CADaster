@@ -34,10 +34,15 @@ def cnt(k):
     while e.More(): n += 1; e.Next()
     return n
 g = GProp_GProps(); BRepGProp.VolumeProperties_s(s, g)
+# the default integration can be off by 1e-5 on faces with several holes and differs between a
+# compound and the sum of its solids: the judge's number is the adaptive one, solid by solid
+fine = 0.0; e = TopExp_Explorer(s, TopAbs_SOLID)
+while e.More():
+    h = GProp_GProps(); BRepGProp.VolumeProperties_s(e.Current(), h, 1e-8); fine += h.Mass(); e.Next()
 b = Bnd_Box(); BRepBndLib.AddOptimal_s(s, b, False, False)
 c0 = b.CornerMin(); c1 = b.CornerMax()
 print(json.dumps(dict(solids=cnt(TopAbs_SOLID), faces=cnt(TopAbs_FACE), valid=bool(BRepCheck_Analyzer(s).IsValid()),
-      vol=g.Mass(), lo=[c0.X(), c0.Y(), c0.Z()], hi=[c1.X(), c1.Y(), c1.Z()])))
+      vol=fine, vol_default=g.Mass(), lo=[c0.X(), c0.Y(), c0.Z()], hi=[c1.X(), c1.Y(), c1.Z()])))
 '''
 
 # the stage at which a file of a class must pass

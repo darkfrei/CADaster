@@ -89,6 +89,20 @@ fn main() {
                         })
                         .sum();
                     let kernel_volume: f64 = m.solids.iter().map(|s| s.body.volume()).sum();
+                    // the checked volume of every part: refused?, against the reader's, and errors
+                    let (mut refused, mut apart, mut quad, mut closing) = (0, 0.0f64, 0.0f64, 0.0f64);
+                    for p in &t.parts {
+                        match p.body.volume_measured() {
+                            Ok(m) => {
+                                apart = apart.max(((m.value - p.volume) / p.volume).abs());
+                                quad = quad.max(m.error / m.value);
+                                closing = closing.max(m.closing / m.value);
+                            }
+                            Err(_) => refused += 1,
+                        }
+                    }
+                    let splines = t.parts.iter().flat_map(|p| p.body.edges.iter()).filter(|e| matches!(e, cadaster_kernel::Edge::Spline { .. })).count();
+                    let rules = t.parts.iter().flat_map(|p| p.body.edges.iter()).filter(|e| matches!(e, cadaster_kernel::Edge::Spline { meet: Some(_), .. })).count();
                     // the kernel's mesh of every part: closed? its volume against the exact one
                     let mut mesh_closed = true;
                     let mut mesh_worst: f64 = 0.0;
@@ -118,7 +132,7 @@ fn main() {
                     (
                         same,
                         format!(
-                            ",\"parts\":{},\"nodes\":{},\"own_volume\":{:e},\"part_colours\":{},\"face_colours\":{},\"seams_joined\":{},\"seams_kept\":{},\"kernel_volume\":{:e},\"mesh_closed\":{},\"mesh_vol_rel\":{:e},\"spline_conics\":\"{}\",\"ellipse_edges\":{},\"unused\":\"{}\"",
+                            ",\"parts\":{},\"nodes\":{},\"own_volume\":{:e},\"part_colours\":{},\"face_colours\":{},\"seams_joined\":{},\"seams_kept\":{},\"kernel_volume\":{:e},\"mesh_closed\":{},\"mesh_vol_rel\":{:e},\"spline_conics\":\"{}\",\"ellipse_edges\":{},\"spline_edges\":{},\"spline_rules\":{},\"checked_refused\":{},\"checked_apart\":{:e},\"quad_err\":{:e},\"closing\":{:e},\"unused\":\"{}\"",
                             t.parts.len(),
                             t.nodes.len(),
                             vol,
@@ -131,6 +145,12 @@ fn main() {
                             mesh_worst,
                             conics.join(" "),
                             ellipse_edges,
+                            splines,
+                            rules,
+                            refused,
+                            apart,
+                            quad,
+                            closing,
                             esc(&unused.join(", "))
                         ),
                     )

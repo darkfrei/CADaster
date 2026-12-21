@@ -494,6 +494,11 @@ impl Cdt {
         Some(p)
     }
 
+    /// is the edge opposite vertex i of t a constraint
+    pub fn constrained(&self, t: usize, i: usize) -> bool {
+        self.cons[t][i]
+    }
+
     pub fn area2(&self, t: usize) -> f64 {
         let v = self.tri[t];
         orient(self.p(v[0]), self.p(v[1]), self.p(v[2]))

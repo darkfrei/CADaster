@@ -54,3 +54,18 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   needed for the chart of a ROUND face, where points in one line of the chart lie on a
   curve in space). Mixing them up gives a closed mesh with a wrong volume.
 - `CADASTER_TRACE=1` prints where a refusal was made.
+
+## Sheet add-on (crates/app/src/addons/sheet)
+- flange.rs: wishes per plate side -> pieces for `kernel::folded`, corner cuts with a gap.
+  panel.rs: picking a side and the flange panel. trim.rs: cut any two flat pieces so that
+  they stand a gap apart (`trim`, `distance`, `Cut`, `Trimmed`); not wired to the window yet.
+- The app build is slow (minutes). For pure mathematics build and test in a small scratch
+  crate that compiles your one file alone (pattern: the trim worker's trim-checks/dev).
+- Bends are never cut: a cut that reaches a bend is refused, and so is a bend that still
+  touches after a cut. A piece cut in its middle would need a window (a hole): outlines have
+  no holes, so that is refused too; often cutting the OTHER piece works.
+- Test geometry: square-ended walls on a rectangular plate collide only when they reach a
+  few mm past the plate corner (about 4.5 mm for 90/90 with radius 2); much more and they
+  pierce each other (window). A hem piece sits r1 + L + r2 above the plate.
+- Independent checks: `kernel::folded_clashes` (the kernel's own list of near pairs) and
+  OpenCascade (tools/gaps.py, or one piece alone = plate + its chain, cut by its outline prism).

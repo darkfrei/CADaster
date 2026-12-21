@@ -654,6 +654,174 @@ impl Doc {
         Some(crate::addons::sheet::panel::Plate { frame, base, t: sh.t, r: sh.r, asks: s.flanges.clone(), gap: s.gap })
     }
 
+    /// the sides of the word form of the flange command: `flange 0,3 <words>` or `flange 3
+    /// <words>` where the first word is not a number: None for the old form
+    /// (`flange <side> <angle> height|length <mm> ...`, `flange <side> off`, `flange gap <mm>`)
+    fn flange_side_list(args: &[&str]) -> Option<Vec<usize>> {
+        let first = args.first()?;
+        let sides: Vec<usize> = first.split(',').map(|x| x.parse::<usize>()).collect::<Result<_, _>>().ok()?;
+        let word = args.get(1).copied()?;
+        let keyword = ["angle", "height", "length", "ends", "rim", "inset", "slit", "gap", "level"].contains(&word);
+        let off_of_many = word == "off" && sides.len() > 1;
+        (keyword || off_of_many || (sides.len() > 1 && args.get(1).is_some())).then_some(sides)
+    }
+
+    /// flange <side>,<side>,... <words>: the sides are changed together, only by the words that
+    /// are given: angle <deg>, height <mm> | length <mm>, ends <l> <r>, rim <mm> [in] (0: no
+    /// rim), inset <l> <r>, slit <mm>, gap <mm>, level (the sides get ONE common height: the
+    /// one after `height`, else the largest height the listed sides have). A side without a
+    /// flange needs angle and height or length. `off` makes the sides flat.
+    fn flange_words(&mut self, sides: &[usize], words: &[&str]) -> Result<String, String> {
+        use crate::addons::sheet::flange::Ask;
+        let was = (self.steps[0].flanges.clone(), self.steps[0].gap);
+        let t = self.steps[0].sheet.map_or(0.0, |s| s.t);
+        let num = |i: usize| words.get(i).and_then(|x| x.replace(',', ".").parse::<f64>().ok()).filter(|x| x.is_finite());
+        let said;
+        if words == ["off"] {
+            self.steps[0].flanges.retain(|f| !sides.contains(&f.side));
+            said = format!("sides {} are flat again", sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", "));
+        } else {
+            let (mut angle, mut size, mut ends, mut rim, mut inset, mut slit) = (None, None, None, None, None, None);
+            let (mut level, mut gap) = (false, None);
+            let two = |i: usize, what: &str| match (num(i + 1).filter(|x| *x >= 0.0), num(i + 2).filter(|x| *x >= 0.0)) {
+                (Some(a), Some(b)) => Ok([a, b]),
+                _ => Err(format!("flange: {what} needs two lengths in mm, left and right (seen from outside): {what} 50 100")),
+            };
+            let mut i = 0;
+            while let Some(word) = words.get(i).copied() {
+                match word {
+                    "angle" => {
+                        angle = Some(num(i + 1).ok_or("flange: angle needs the degrees")?);
+                        i += 2;
+                    }
+                    "height" | "length" => {
+                        size = Some((word == "height", num(i + 1).filter(|x| *x > 0.0).ok_or("flange: the height or length in mm is missing")?));
+                        i += 2;
+                    }
+                    "ends" => {
+                        ends = Some(two(i, "ends")?);
+                        i += 3;
+                    }
+                    "rim" => {
+                        let r = num(i + 1).filter(|x| *x >= 0.0).ok_or("flange: rim needs its length in mm (0: no rim)")?;
+                        let inward = words.get(i + 2) == Some(&"in");
+                        rim = Some((r, inward));
+                        i += if inward { 3 } else { 2 };
+                    }
+                    "inset" => {
+                        inset = Some(two(i, "inset")?);
+                        i += 3;
+                    }
+                    "slit" => {
+                        slit = Some(num(i + 1).filter(|x| *x >= 0.0).ok_or("flange: slit needs its width in mm")?);
+                        i += 2;
+                    }
+                    "gap" => {
+                        gap = Some(num(i + 1).filter(|g| *g >= 0.0).ok_or("flange: gap needs the distance in mm")?);
+                        i += 2;
+                    }
+                    "level" => {
+                        level = true;
+                        i += 1;
+                    }
+                    other => return Err(format!("flange: angle, height, length, ends, rim, inset, slit, gap or level may follow the sides, not {other}")),
+                }
+            }
+            // the common height of `level`: the one given, else the largest the sides have
+            let common = match (level, size) {
+                (true, Some((_, h))) => Some(h),
+                (true, None) => {
+                    let h = self.steps[0].flanges.iter().filter(|f| sides.contains(&f.side) && f.by_height).map(|f| f.size).fold(0.0, f64::max);
+                    if h <= 0.0 {
+                        return Err(String::from("flange: level needs a height: the sides have none yet, say height <mm>"));
+                    }
+                    Some(h)
+                }
+                _ => None,
+            };
+            let mut made = vec![];
+            for &side in sides {
+                let ex = self.steps[0].flanges.iter().find(|f| f.side == side).copied();
+                let mut a = match ex {
+                    Some(a) => a,
+                    None => {
+                        if angle.is_none() || size.is_none() && common.is_none() {
+                            return Err(format!("flange: side {side} has no flange yet: say angle and height or length for it"));
+                        }
+                        Ask { side, angle: 0.0, by_height: true, size: 0.0, rim: 0.0, rim_in: false, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0 }
+                    }
+                };
+                if let Some(v) = angle {
+                    a.angle = v;
+                }
+                if let Some((h, v)) = size {
+                    (a.by_height, a.size) = (h, v);
+                }
+                if let Some(h) = common {
+                    (a.by_height, a.size) = (true, h);
+                }
+                if let Some(v) = ends {
+                    a.ends = v;
+                }
+                if let Some((r, inward)) = rim {
+                    (a.rim, a.rim_in) = (r, inward && r > 0.0);
+                }
+                if let Some(v) = inset {
+                    a.inset = v;
+                }
+                if a.rim <= 0.0 {
+                    if a.inset != [0.0; 2] {
+                        return Err(String::from("flange: inset shortens the rim, so a rim is needed: rim 50 inset 50 100"));
+                    }
+                    (a.rim_in, a.slit) = (false, 0.0);
+                } else if a.inset == [0.0; 2] {
+                    a.slit = 0.0;
+                } else if let Some(v) = slit {
+                    a.slit = v;
+                } else if ex.is_none_or(|e| e.inset == [0.0; 2]) {
+                    // the slit beside a short rim is as wide as the sheet is thick unless said
+                    a.slit = t;
+                }
+                made.push(a);
+            }
+            self.steps[0].flanges.retain(|f| !sides.contains(&f.side));
+            self.steps[0].flanges.extend(made);
+            self.steps[0].flanges.sort_by_key(|f| f.side);
+            if let Some(g) = gap {
+                self.steps[0].gap = g;
+            }
+            said = format!("sides {} are bent up", sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", "));
+        }
+        if let Err(e) = self.rebuild() {
+            (self.steps[0].flanges, self.steps[0].gap) = was;
+            let _ = self.rebuild();
+            return Err(e);
+        }
+        let body = self.part.as_ref().map_or(String::new(), |p| format!(": volume {:.3} mm3, {} faces", p.volume, p.faces));
+        Ok(format!("{said}{body}"))
+    }
+
+    /// shows the plate with these flanges (a side with None: flat) and this gap at once,
+    /// without writing anything down (the sides not named keep what the part has written);
+    /// a refusal keeps the body that was shown before
+    pub fn preview_flanges(&mut self, asks: &[(usize, Option<crate::addons::sheet::flange::Ask>)], gap: f64) -> Result<(), String> {
+        if self.flange_plate().is_none() {
+            return Err(String::from("flange bends a side of a flat sheet: make the sheet from a closed outline first (Sheet)"));
+        }
+        let good = (self.steps[0].flanges.clone(), self.steps[0].gap);
+        let written = self.before_flanges.get_or_insert_with(|| good.clone()).0.clone();
+        self.steps[0].flanges = written.into_iter().filter(|f| !asks.iter().any(|(s, _)| *s == f.side)).collect();
+        self.steps[0].flanges.extend(asks.iter().filter_map(|(_, a)| *a));
+        self.steps[0].flanges.sort_by_key(|f| f.side);
+        self.steps[0].gap = gap;
+        let made = self.rebuild();
+        if made.is_err() {
+            (self.steps[0].flanges, self.steps[0].gap) = good;
+            let _ = self.rebuild();
+        }
+        made
+    }
+
     /// shows the plate with this flange (None: the side flat) and this gap, without writing
     /// anything down; a refusal keeps the body that was shown before. End it with a command
     /// or with cancel_preview.
@@ -1354,6 +1522,10 @@ impl Doc {
                 let s0 = &self.steps[0];
                 if s0.how != How::Sheet || s0.height.is_none() || s0.profile().is_some() {
                     return Err(String::from("flange bends a side of a flat sheet: make the sheet from a closed outline first (Sheet)"));
+                }
+                // the word form (several sides, each word optional): see flange_words
+                if let Some(sides) = Self::flange_side_list(&args) {
+                    return self.flange_words(&sides, &args[1..]);
                 }
                 let num = |i: usize| args.get(i - 1).and_then(|x| x.replace(',', ".").parse::<f64>().ok()).filter(|x| x.is_finite());
                 let was = (self.steps[0].flanges.clone(), self.steps[0].gap);

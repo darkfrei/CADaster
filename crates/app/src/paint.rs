@@ -239,7 +239,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             c.letters((x + tab_w / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
         }
-        let v = format!("CADaster 0.0.33 | drawn by: {}", self.painter);
+        let v = format!("CADaster 0.0.34 | drawn by: {}", self.painter);
         c.letters(w as isize - (v.len() * CHAR_W) as isize - 8, 5, &v, dim);
         let buttons = self.buttons();
         for (n, b) in buttons.iter().enumerate() {

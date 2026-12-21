@@ -147,8 +147,9 @@ fn write_text(app: &mut App, kind: Kind, text: &str) -> Result<(), String> {
         app.swin.memory.push((name, text.to_string()));
         return Ok(());
     }
-    let folder = crate::places::library(&dir_of(app));
-    std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(crate::places::library_file(&dir_of(app), &name), text)).map_err(|e| format!("library/{name} could not be written: {e}"))
+    let path = crate::places::library_file(&dir_of(app), &name);
+    let folder = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&path, text)).map_err(|e| format!("{} could not be written: {e}", path.display()))
 }
 
 // the program takes the library again, so that a change is usable at once

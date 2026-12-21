@@ -3,7 +3,10 @@
 // builds a path: it asks one of the functions here.
 //
 //   settings\   settings-interface.lua, settings-modeling.lua, ribbon.lua
-//   library\    the library tables
+//   library\    the library tables (materials, threads, fasteners)
+//   addons\<name>\  the files of one add-on: for the sheet-metal add-on (addons\sheet\)
+//               settings-sheet.lua (every sheet.* setting), sheet-steel.lua (the sheet
+//               thicknesses), flange-presets.lua
 //   macros\     one text file per macro
 //   work\       project.cadaster (the working project), project-old.cadaster, project-broken.cadaster
 //   projects\   saved projects      parts\  saved parts      examples\  the examples
@@ -60,7 +63,16 @@ pub fn named(base: &Path, folder: &str) -> PathBuf {
 
 /// a settings file (settings-interface.lua ...)
 pub fn settings_file(base: &Path, name: &str) -> PathBuf {
-    settings(base).join(name)
+    match name {
+        // the settings of an add-on lie in the folder of the add-on
+        "settings-sheet.lua" => addon_dir(base, "sheet").join(name),
+        _ => settings(base).join(name),
+    }
+}
+
+/// the folder of an add-on (addons\sheet, ...): its files lie there, none elsewhere
+pub fn addon_dir(base: &Path, name: &str) -> PathBuf {
+    base.join("addons").join(name)
 }
 
 pub fn ribbon_file(base: &Path) -> PathBuf {
@@ -69,11 +81,20 @@ pub fn ribbon_file(base: &Path) -> PathBuf {
 
 /// the presets of the flange panel (rows of LuaML the person can edit)
 pub fn flange_presets_file(base: &Path) -> PathBuf {
-    settings(base).join("flange-presets.lua")
+    addon_dir(base, "sheet").join("flange-presets.lua")
 }
 
 pub fn library_file(base: &Path, name: &str) -> PathBuf {
-    library(base).join(name)
+    match name.starts_with("sheet-") {
+        // the sheet tables belong to the sheet-metal add-on
+        true => sheet_library_file(base, name),
+        false => library(base).join(name),
+    }
+}
+
+/// a table of the sheet-metal add-on (sheet-steel.lua)
+pub fn sheet_library_file(base: &Path, name: &str) -> PathBuf {
+    addon_dir(base, "sheet").join(name)
 }
 
 pub fn macro_file(base: &Path, name: &str) -> PathBuf {
@@ -107,9 +128,10 @@ pub fn export_file(base: &Path, name: &str) -> PathBuf {
     exports(base).join(name)
 }
 
-/// the files of the old layout and where they go now
-fn moves(base: &Path) -> Vec<(&'static str, PathBuf)> {
-    vec![
+/// the files of the old layouts and where they go now: the path of the old one under the
+/// folder of the program, and the new place
+fn moves(base: &Path) -> Vec<(String, PathBuf)> {
+    let mut v: Vec<(String, PathBuf)> = [
         ("settings-interface.lua", settings_file(base, "settings-interface.lua")),
         ("settings-modeling.lua", settings_file(base, "settings-modeling.lua")),
         ("ribbon.lua", ribbon_file(base)),
@@ -118,19 +140,31 @@ fn moves(base: &Path) -> Vec<(&'static str, PathBuf)> {
         ("project-broken.cadaster", project_broken(base)),
         ("cadaster-log.txt", log_file(base)),
         ("cadaster-log-old.txt", log_old(base)),
+        // 0.0.33: the presets lay in settings\
+        ("settings/flange-presets.lua", flange_presets_file(base)),
     ]
+    .into_iter()
+    .map(|(a, b)| (a.to_string(), b))
+    .collect();
+    // 0.0.33: the sheet tables lay in library\
+    if let Ok(d) = std::fs::read_dir(library(base)) {
+        let mut names: Vec<String> = d.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.starts_with("sheet-") && n.ends_with(".lua")).collect();
+        names.sort();
+        v.extend(names.into_iter().map(|n| (format!("library/{n}"), sheet_library_file(base, &n))));
+    }
+    v
 }
 
-/// at the start: the missing folders are made; a file of the old layout that lies beside the
-/// program is moved to its new place when that place is empty (renamed; when that fails it is
-/// copied and the old one stays). Nothing is overwritten. Returns the names that were moved.
+/// at the start: the missing folders are made; a file of an old layout is moved to its new
+/// place when that place is empty (renamed; when that fails it is copied and the old one
+/// stays). Nothing is overwritten. Returns the names that were moved.
 pub fn start(base: &Path) -> Vec<String> {
-    for d in [settings(base), library(base), macros(base), work(base), projects(base), parts(base), logs(base)] {
+    for d in [settings(base), library(base), macros(base), work(base), projects(base), parts(base), logs(base), addon_dir(base, "sheet")] {
         let _ = std::fs::create_dir_all(d);
     }
     let mut done = vec![];
     for (old, new) in moves(base) {
-        let from = beside(base, old);
+        let from = base.join(&old);
         if !from.is_file() || new.exists() {
             continue;
         }
@@ -151,5 +185,113 @@ pub fn moved_note(done: &[String]) -> String {
     match done.is_empty() {
         true => String::new(),
         false => format!("files moved to their folders: {}", done.join(", ")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Settings;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cadaster-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    // the folder of the program as 0.0.33 left it
+    fn old_layout(dir: &Path) {
+        for d in ["settings", "library"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        std::fs::write(dir.join("library/sheet-steel.lua"), "-- my sheet table\nreturn {}\n").unwrap();
+        std::fs::write(dir.join("library/materials.lua"), "-- materials\n").unwrap();
+        std::fs::write(dir.join("settings/flange-presets.lua"), "return { { name = \"Mine\", mode = \"L\", angle = 45, height = 30 } }\n").unwrap();
+        std::fs::write(dir.join("settings/settings-modeling.lua"), "model = {\n  default_height_mm = 33,\n}\nsheet = {\n  slit = \"2t\",\n  default_thickness_mm = 5,\n  flange_height_mm = 77,\n  flange_often_angle = \"10 20\",\n}\n").unwrap();
+        std::fs::write(dir.join("settings/settings-interface.lua"), "sheet = {\n  flange_z_last_angle = \"45 75\",\n}\nview = {\n  theme = \"light\",\n}\n").unwrap();
+    }
+
+    #[test]
+    fn the_sheet_files_move_into_the_folder_of_the_add_on_once() {
+        let dir = temp("migrate");
+        old_layout(&dir);
+        let moved = start(&dir);
+        assert!(moved.contains(&String::from("library/sheet-steel.lua")) && moved.contains(&String::from("settings/flange-presets.lua")), "{moved:?}");
+        assert!(addon_dir(&dir, "sheet").join("sheet-steel.lua").is_file() && addon_dir(&dir, "sheet").join("flange-presets.lua").is_file());
+        assert!(!dir.join("library/sheet-steel.lua").exists() && !dir.join("settings/flange-presets.lua").exists());
+        // general files stay
+        assert!(dir.join("library/materials.lua").is_file());
+        // the sheet.* keys are carried with their values; the old files lose them
+        let s = Settings::load(&dir);
+        assert_eq!((s.s("sheet.slit"), s.n("sheet.default_thickness_mm"), s.n("sheet.flange_height_mm"), s.s("sheet.flange_often_angle"), s.s("sheet.flange_z_last_angle")), ("2t", 5.0, 77.0, "10 20", "45 75"));
+        assert_eq!((s.n("model.default_height_mm"), s.s("view.theme")), (33.0, "light"));
+        let sheet = std::fs::read_to_string(settings_file(&dir, "settings-sheet.lua")).unwrap();
+        assert!(settings_file(&dir, "settings-sheet.lua").starts_with(addon_dir(&dir, "sheet")));
+        assert!(sheet.contains("slit = \"2t\"") && sheet.contains("default_thickness_mm = 5"), "{sheet}");
+        let modeling = std::fs::read_to_string(settings_file(&dir, "settings-modeling.lua")).unwrap();
+        let interface = std::fs::read_to_string(settings_file(&dir, "settings-interface.lua")).unwrap();
+        assert!(!modeling.contains("slit") && !modeling.contains("sheet") && modeling.contains("default_height_mm = 33"), "{modeling}");
+        assert!(!interface.contains("flange_z_last_angle") && interface.contains("theme = \"light\""), "{interface}");
+        // the presets are read from the new place
+        assert_eq!(crate::addons::sheet::presets::load(&dir).0[0].name, "Mine");
+        // a second start moves nothing and changes nothing
+        let files = |d: &Path| {
+            let mut v = vec![];
+            for sub in ["settings", "library", "addons/sheet"] {
+                for e in std::fs::read_dir(d.join(sub)).unwrap() {
+                    let p = e.unwrap().path();
+                    v.push((p.clone(), std::fs::read_to_string(&p).unwrap_or_default()));
+                }
+            }
+            v.sort();
+            v
+        };
+        // (the first load writes numbers like 0.40 in their normal form 0.4 on the next one)
+        let _ = Settings::load(&dir);
+        let before = files(&dir);
+        assert!(start(&dir).is_empty());
+        let again = Settings::load(&dir);
+        assert_eq!((again.s("sheet.slit"), again.n("sheet.flange_height_mm")), ("2t", 77.0));
+        let after = files(&dir);
+        for (b, a) in before.iter().zip(&after) {
+            let line = b.1.lines().zip(a.1.lines()).find(|(x, y)| x != y);
+            assert!(b == a, "{} changed: {:?}", b.0.display(), line);
+        }
+        assert_eq!(before.len(), after.len());
+        // a file that is there already is never overwritten
+        std::fs::write(dir.join("library/sheet-steel.lua"), "old again").unwrap();
+        assert!(start(&dir).is_empty());
+        assert_eq!(std::fs::read_to_string(dir.join("library/sheet-steel.lua")).unwrap(), "old again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_sheet_setting_lands_in_the_sheet_file_and_survives_a_restart() {
+        let dir = temp("setting");
+        start(&dir);
+        let mut s = Settings::load(&dir);
+        s.put_checked(&dir, "sheet.slit", "2t").unwrap();
+        let text = std::fs::read_to_string(settings_file(&dir, "settings-sheet.lua")).unwrap();
+        assert!(settings_file(&dir, "settings-sheet.lua").starts_with(addon_dir(&dir, "sheet")) && text.contains("slit = \"2t\""), "{text}");
+        assert!(!std::fs::read_to_string(settings_file(&dir, "settings-modeling.lua")).unwrap().contains("slit"));
+        assert_eq!(Settings::load(&dir).s("sheet.slit"), "2t");
+        // the sheet table is found where the add-on keeps it (and made there when missing)
+        let lib = crate::library::Library::load(&dir, "sheet-steel.lua");
+        assert!(!lib.sheet.is_empty());
+        assert!(addon_dir(&dir, "sheet").join("sheet-steel.lua").is_file() && !dir.join("library/sheet-steel.lua").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_run_without_files_writes_and_moves_nothing() {
+        let dir = temp("nofiles");
+        old_layout(&dir);
+        // Settings::defaults and a script without `files` touch no folder
+        let mut a = crate::app::App::new(Settings::defaults());
+        a.script("size 1000 700; set sheet.slit 0.5t").unwrap();
+        assert_eq!(a.set.s("sheet.slit"), "0.5t");
+        assert!(dir.join("library/sheet-steel.lua").is_file() && !addon_dir(&dir, "sheet").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,7 +1,27 @@
-CADaster 0.0.30   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.34   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.34 (several sides at once, tabs, the add-on's own folder):
+  Several    In the flange panel Shift+click adds a side to the selection (Shift+click
+  sides      again takes it out). A number you change goes to all selected sides; a row
+             that differs between them shows "mixed" and stays as it is on each side
+             until you set it. OK writes ONE command; one undo takes all of it back.
+  Level      Tick box (on with several sides): the selected sides get one common height,
+             so their rims lie level and join into one flange around the corner. A wall
+             of 70 degrees and its neighbour of 90 degrees keep their angles.
+               flange 0,3 height 250 rim 50 level
+             New form of the command: after the sides only the words you want to change
+             (angle, height | length, ends, rim, inset, slit, gap, level).
+  L | Z      Tabs at the top of the flange panel; each remembers its own last values.
+  Lists      One list per number with four tabs: Last, Standard, Most used, Custom.
+             Last, Most used and Custom are kept apart for L and for Z; Standard is
+             shared. Custom: "+ add" puts the value of the row into it, a right click on
+             an entry removes it.
+  Folder     The files of the sheet add-on now lie in addons\sheet\: sheet-steel.lua,
+             flange-presets.lua and settings-sheet.lua (every sheet.* setting). The
+             program moves the old files and values there at the first start.
 
 New in 0.0.33 (one list for everything, presets, slit setting):
   Lists      The lists of the flange rows are now the same list as the material chooser:
@@ -10,7 +30,7 @@ New in 0.0.33 (one list for everything, presets, slit setting):
   Presets    Row "Preset v" at the top of the flange panel: a named row puts several
              values into their fields at once ("Z 60/250/50": angle 60, height 250,
              rim 50). "Save as preset" asks for a name and keeps the values of the panel.
-             The rows live in settings\flange-presets.lua (read each time the panel
+             The rows live in addons\sheet\flange-presets.lua (read each time the panel
              opens; edit it freely):
                { name = "Z 60/250/50", mode = "Z", angle = 60, height = 250, rim = 50 },
   Slit       Setting sheet.slit: t (as thick as the sheet, the start value), 0.5t, 2t or
@@ -63,7 +83,9 @@ New in 0.0.30 (ribbon file, folders, macros, short rims):
              Example: examples\short-rim.txt
   Folders  Only cadaster.exe lies in the folder of the program. Every file has its folder:
            settings\ (settings-interface.lua, settings-modeling.lua, ribbon.lua),
-           library\ (the tables), macros\ (one text file per macro), work\ (project.cadaster,
+           library\ (materials, threads, fasteners), addons\sheet\ (everything of the
+           sheet-metal add-on: settings-sheet.lua with every sheet.* setting,
+           sheet-steel.lua, flange-presets.lua), macros\ (one text file per macro), work\ (project.cadaster,
            the working project, and project-old.cadaster), projects\ and parts\ (saved by
            you), examples\, logs\ (cadaster-log.txt), exports\ (STEP and STL files that the
            program writes without being given a place), docs\ (these texts). Folders that are
@@ -517,8 +539,9 @@ New in 0.0.15 and 0.0.16
   Files are LuaML now (Lua syntax as data, nothing is run,
           https://github.com/darkfrei/LuaML):
             settings-interface.lua   window, mouse, keys, colors
-            settings-modeling.lua    sizes, steps, rounding, the sheet library
-            library\sheet-steel.lua  the sheet thicknesses and bending numbers
+            settings-modeling.lua    sizes, steps, rounding
+            addons\sheet\sheet-steel.lua      the sheet thicknesses and bending numbers
+            addons\sheet\settings-sheet.lua   every sheet.* setting (flange panel, slit ...)
           The old cadaster-settings.txt is read once and kept as
           cadaster-settings-old.txt.
   New versions while the program is open: a file cadaster-update.exe beside
@@ -550,7 +573,8 @@ New in 0.0.14: sheet metal
   for all bends; no flanges on a finished sheet, no hems; holes made after
   bending are not carried into the flat pattern.
 
-  Library: the folder "library" next to the program, file sheet-steel.lua:
+  Library: the folder "addons\sheet" next to the program, file sheet-steel.lua
+  (0.0.34 and later; before it lay in "library" and is moved there once at the start):
   one table per thickness with inside radius, K, die width, smallest flange.
   The rows are starting values from general tables (checked = false): put in
   the numbers of your shop. K "auto" is the rule of DIN 6935.

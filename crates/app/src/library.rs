@@ -508,8 +508,8 @@ impl Library {
     }
 
     fn load_sheet(dir: &std::path::Path, file: &str) -> Library {
-        let folder = crate::places::library(dir);
         let path = crate::places::library_file(dir, file);
+        let folder = path.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| crate::places::library(dir));
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let lib = Library::read(&text);

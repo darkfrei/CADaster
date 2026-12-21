@@ -52,13 +52,71 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.chamfer_circle_part", "0.93", "the circle of a round chamfer made from the face menu: this part of the largest circle that fits the face"),
     ("model.turn_round_deg", "5", "a turn dragged with a turn ball is rounded to this (not while the no-snap key is held)"),
     ("model.move_arrow_pixels", "90", "the length of the move arrows on the screen"),
-    ("sheet.library_file", "sheet-steel.lua", "the file in the folder library with the sheet thicknesses and their bending numbers"),
+    ("sheet.library_file", "sheet-steel.lua", "the file in the folder addons\\sheet with the sheet thicknesses and their bending numbers"),
     ("sheet.default_thickness_mm", "2", "the thickness the sheet panel starts with"),
     ("sheet.default_length_mm", "100", "the length a sheet profile is pulled to when none was given yet"),
     ("sheet.flange_angle_deg", "90", "the flange panel starts with this angle for a side that has no flange yet (90: a square wall)"),
     ("sheet.flange_height_mm", "50", "the flange panel starts with this height over the lower face of the plate"),
     ("sheet.slit", "t", "the slit beside a short rim (flange panel, Slit row): 0.5t, t or 2t (times the thickness of the plate) or a number in mm; used when an inset first becomes non-zero"),
     ("sheet.flange_rim_mm", "0", "the flange panel starts with this rim (the part bent back level on top); 0: no rim"),
+    ("sheet.flange_l_last_angle", "", "the last values accepted with OK on the L tab of the flange panel, row angle (the program writes this)"),
+    ("sheet.flange_l_last_height", "", "the last values accepted with OK on the L tab of the flange panel, row height (the program writes this)"),
+    ("sheet.flange_l_last_wall_left", "", "the last values accepted with OK on the L tab of the flange panel, row wall_left (the program writes this)"),
+    ("sheet.flange_l_last_wall_right", "", "the last values accepted with OK on the L tab of the flange panel, row wall_right (the program writes this)"),
+    ("sheet.flange_l_last_gap", "", "the last values accepted with OK on the L tab of the flange panel, row gap (the program writes this)"),
+    ("sheet.flange_l_count_angle", "", "how often each value was accepted with OK on the L tab, row angle: value:count (the program writes this)"),
+    ("sheet.flange_l_count_height", "", "how often each value was accepted with OK on the L tab, row height: value:count (the program writes this)"),
+    ("sheet.flange_l_count_wall_left", "", "how often each value was accepted with OK on the L tab, row wall_left: value:count (the program writes this)"),
+    ("sheet.flange_l_count_wall_right", "", "how often each value was accepted with OK on the L tab, row wall_right: value:count (the program writes this)"),
+    ("sheet.flange_l_count_gap", "", "how often each value was accepted with OK on the L tab, row gap: value:count (the program writes this)"),
+    ("sheet.flange_l_custom_angle", "", "your own values for row angle on the L tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_l_custom_height", "", "your own values for row height on the L tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_l_custom_wall_left", "", "your own values for row wall_left on the L tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_l_custom_wall_right", "", "your own values for row wall_right on the L tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_l_custom_gap", "", "your own values for row gap on the L tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_z_last_angle", "", "the last values accepted with OK on the Z tab of the flange panel, row angle (the program writes this)"),
+    ("sheet.flange_z_last_height", "", "the last values accepted with OK on the Z tab of the flange panel, row height (the program writes this)"),
+    ("sheet.flange_z_last_wall_left", "", "the last values accepted with OK on the Z tab of the flange panel, row wall_left (the program writes this)"),
+    ("sheet.flange_z_last_wall_right", "", "the last values accepted with OK on the Z tab of the flange panel, row wall_right (the program writes this)"),
+    ("sheet.flange_z_last_rim", "", "the last values accepted with OK on the Z tab of the flange panel, row rim (the program writes this)"),
+    ("sheet.flange_z_last_rim_left", "", "the last values accepted with OK on the Z tab of the flange panel, row rim_left (the program writes this)"),
+    ("sheet.flange_z_last_rim_right", "", "the last values accepted with OK on the Z tab of the flange panel, row rim_right (the program writes this)"),
+    ("sheet.flange_z_last_slit", "", "the last values accepted with OK on the Z tab of the flange panel, row slit (the program writes this)"),
+    ("sheet.flange_z_last_gap", "", "the last values accepted with OK on the Z tab of the flange panel, row gap (the program writes this)"),
+    ("sheet.flange_z_count_angle", "", "how often each value was accepted with OK on the Z tab, row angle: value:count (the program writes this)"),
+    ("sheet.flange_z_count_height", "", "how often each value was accepted with OK on the Z tab, row height: value:count (the program writes this)"),
+    ("sheet.flange_z_count_wall_left", "", "how often each value was accepted with OK on the Z tab, row wall_left: value:count (the program writes this)"),
+    ("sheet.flange_z_count_wall_right", "", "how often each value was accepted with OK on the Z tab, row wall_right: value:count (the program writes this)"),
+    ("sheet.flange_z_count_rim", "", "how often each value was accepted with OK on the Z tab, row rim: value:count (the program writes this)"),
+    ("sheet.flange_z_count_rim_left", "", "how often each value was accepted with OK on the Z tab, row rim_left: value:count (the program writes this)"),
+    ("sheet.flange_z_count_rim_right", "", "how often each value was accepted with OK on the Z tab, row rim_right: value:count (the program writes this)"),
+    ("sheet.flange_z_count_slit", "", "how often each value was accepted with OK on the Z tab, row slit: value:count (the program writes this)"),
+    ("sheet.flange_z_count_gap", "", "how often each value was accepted with OK on the Z tab, row gap: value:count (the program writes this)"),
+    ("sheet.flange_z_custom_angle", "", "your own values for row angle on the Z tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_z_custom_height", "", "your own values for row height on the Z tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_z_custom_wall_left", "", "your own values for row wall_left on the Z tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_z_custom_wall_right", "", "your own values for row wall_right on the Z tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_z_custom_rim", "", "your own values for row rim on the Z tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_z_custom_rim_left", "", "your own values for row rim_left on the Z tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_z_custom_rim_right", "", "your own values for row rim_right on the Z tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_z_custom_slit", "", "your own values for row slit on the Z tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_z_custom_gap", "", "your own values for row gap on the Z tab of the flange panel (Custom tab of its list; numbers with a space between)"),
+    ("sheet.flange_l_angle", "", "the value last accepted with OK on the L tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_l_by_height", "", "the value last accepted with OK on the L tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_l_size", "", "the value last accepted with OK on the L tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_l_wall_left", "", "the value last accepted with OK on the L tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_l_wall_right", "", "the value last accepted with OK on the L tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_l_gap", "", "the value last accepted with OK on the L tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_angle", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_by_height", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_size", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_wall_left", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_wall_right", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_gap", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_rim", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_rim_left", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_rim_right", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
+    ("sheet.flange_z_slit", "", "the value last accepted with OK on the Z tab of the flange panel: where a side without a flange starts (the program writes this)"),
     ("sheet.flange_often_angle", "30 45 60 90 120 135", "the often used angles in the list of the flange panel (numbers with a space between)"),
     ("sheet.flange_often_height", "20 30 50 100 150 250", "the often used heights and lengths in the list of the flange panel"),
     ("sheet.flange_often_wall_left", "0 5 10 20 50", "the often used values of Wall left in the list of the flange panel"),
@@ -91,27 +149,27 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("windows.thickness", "", ""),
     ("windows.open", "", ""),
     ("windows.insert", "", ""),
-    ("sheet.flange_last_angle", "", "the last angles accepted with OK in the flange panel (the program writes this)"),
-    ("sheet.flange_last_height", "", "the last heights or lengths accepted in the flange panel (the program writes this)"),
-    ("sheet.flange_last_wall_left", "", "the last values of Wall left accepted in the flange panel (the program writes this)"),
-    ("sheet.flange_last_wall_right", "", "the last values of Wall right accepted in the flange panel (the program writes this)"),
-    ("sheet.flange_last_rim", "", "the last rims accepted in the flange panel (the program writes this)"),
-    ("sheet.flange_last_rim_left", "", "the last values of Rim left accepted in the flange panel (the program writes this)"),
-    ("sheet.flange_last_rim_right", "", "the last values of Rim right accepted in the flange panel (the program writes this)"),
-    ("sheet.flange_last_slit", "", "the last slits accepted in the flange panel (the program writes this)"),
-    ("sheet.flange_last_gap", "", "the last gaps accepted in the flange panel (the program writes this)"),
     ("windows.settings", "", "the settings window: x y width height (the program writes this)"),
     ("windows.sketch", "", ""),
     ("windows.flange_preset", "", ""),
     ("windows.flange_angle", "", ""),
+    ("windows.flange_angle_page", "", ""),
     ("windows.flange_height", "", ""),
+    ("windows.flange_height_page", "", ""),
     ("windows.flange_wall_left", "", ""),
+    ("windows.flange_wall_left_page", "", ""),
     ("windows.flange_wall_right", "", ""),
+    ("windows.flange_wall_right_page", "", ""),
     ("windows.flange_rim", "", ""),
+    ("windows.flange_rim_page", "", ""),
     ("windows.flange_rim_left", "", ""),
+    ("windows.flange_rim_left_page", "", ""),
     ("windows.flange_rim_right", "", ""),
+    ("windows.flange_rim_right_page", "", ""),
     ("windows.flange_slit", "", ""),
+    ("windows.flange_slit_page", "", ""),
     ("windows.flange_gap", "", ""),
+    ("windows.flange_gap_page", "", ""),
     ("view.theme", "dark", "dark or light: light replaces every color that still has its dark starting value by a light one (File > Theme)"),
     ("colors.background", "#1d2026", ""),
     ("colors.panel", "#15181d", "ribbon and tree"),
@@ -205,7 +263,7 @@ pub struct Settings {
 /// in settings-modeling.lua; how the program looks and is handled (window, mouse, keys,
 /// colors, sizes on the screen) is in settings-interface.lua. Both are LuaML (luaml.rs):
 /// one table per group, numbers as numbers, everything else as text in quotes.
-pub const FILES: [&str; 2] = ["settings-interface.lua", "settings-modeling.lua"];
+pub const FILES: [&str; 3] = ["settings-interface.lua", "settings-modeling.lua", "settings-sheet.lua"];
 /// the colors of the light theme
 const LIGHT: &[(&str, &str)] = &[
     ("colors.background", "#eef1f4"),
@@ -243,11 +301,16 @@ const LIGHT: &[(&str, &str)] = &[
 const MODELING: &[&str] = &[
     "model.default_height_mm", "model.up_axis", "export.up_axis", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
     "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
-    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "sheet.flange_angle_deg", "sheet.flange_height_mm", "sheet.flange_rim_mm", "sheet.slit", "sheet.flange_often_angle", "sheet.flange_often_height", "sheet.flange_often_wall_left", "sheet.flange_often_wall_right", "sheet.flange_often_rim", "sheet.flange_often_rim_left", "sheet.flange_often_rim_right", "sheet.flange_often_slit", "sheet.flange_often_gap", "standard.size_mm", "standard.bolt_length_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
+    "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "sheet.flange_angle_deg", "sheet.flange_height_mm", "sheet.flange_rim_mm", "sheet.slit", "sheet.flange_l_custom_angle", "sheet.flange_l_custom_height", "sheet.flange_l_custom_wall_left", "sheet.flange_l_custom_wall_right", "sheet.flange_l_custom_gap", "sheet.flange_z_custom_angle", "sheet.flange_z_custom_height", "sheet.flange_z_custom_wall_left", "sheet.flange_z_custom_wall_right", "sheet.flange_z_custom_rim", "sheet.flange_z_custom_rim_left", "sheet.flange_z_custom_rim_right", "sheet.flange_z_custom_slit", "sheet.flange_z_custom_gap", "sheet.flange_l_angle", "sheet.flange_l_by_height", "sheet.flange_l_size", "sheet.flange_l_wall_left", "sheet.flange_l_wall_right", "sheet.flange_l_gap", "sheet.flange_z_angle", "sheet.flange_z_by_height", "sheet.flange_z_size", "sheet.flange_z_wall_left", "sheet.flange_z_wall_right", "sheet.flange_z_gap", "sheet.flange_z_rim", "sheet.flange_z_rim_left", "sheet.flange_z_rim_right", "sheet.flange_z_slit", "sheet.flange_often_angle", "sheet.flange_often_height", "sheet.flange_often_wall_left", "sheet.flange_often_wall_right", "sheet.flange_often_rim", "sheet.flange_often_rim_left", "sheet.flange_often_rim_right", "sheet.flange_often_slit", "sheet.flange_often_gap", "standard.size_mm", "standard.bolt_length_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
 
 fn file_of(key: &str) -> usize {
-    MODELING.contains(&key) as usize
+    // every sheet.* setting lies in the file of the sheet-metal add-on (addons\sheet)
+    if key.starts_with("sheet.") {
+        2
+    } else {
+        MODELING.contains(&key) as usize
+    }
 }
 
 /// the number of the file (in FILES) that holds this setting
@@ -259,7 +322,8 @@ pub fn file_index(key: &str) -> usize {
 fn text_of(file: usize, value: &dyn Fn(&str) -> String) -> String {
     let what = match file {
         0 => "the interface (window, mouse, keys, colors, sizes on the screen)",
-        _ => "modelling (sizes, steps, rounding, the sheet library)",
+        1 => "modelling (sizes, steps, rounding, threads)",
+        _ => "the sheet-metal add-on (every sheet.* setting: the sheet library, flange panel, slit)",
     };
     let mut out = format!("--[[\n  CADaster settings: {what}.\n  Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML\n  Delete this file to get the defaults back.\n]]\n");
     let mut section = "";
@@ -348,6 +412,17 @@ impl Settings {
                     }
                     // settings of earlier versions that are gone: dropped without a word
                     false if matches!(full.as_str(), "sketch.plane_margin" | "sketch.plane_round_mm") => {}
+                    // the lists of the flange rows were one set; they are one set per tab now
+                    // (L and Z): the old values go into both, once (the old keys are not written again)
+                    false if full.strip_prefix("sheet.flange_").and_then(|r| r.split_once('_')).is_some_and(|(w, row)| matches!(w, "last" | "count" | "custom") && ["angle", "height", "wall_left", "wall_right", "rim", "rim_left", "rim_right", "slit", "gap"].contains(&row)) => {
+                        let (w, row) = full.strip_prefix("sheet.flange_").and_then(|r| r.split_once('_')).unwrap_or(("", ""));
+                        for m in ["l", "z"] {
+                            let new = format!("sheet.flange_{m}_{w}_{row}");
+                            if self.values.get(&new).is_some_and(|v| v.is_empty()) {
+                                self.values.insert(new, text.clone());
+                            }
+                        }
+                    }
                     false => self.problem = Some(format!("{name}: {full} is not a setting of this program")),
                 }
             }
@@ -373,12 +448,12 @@ impl Settings {
                     // settings that are new in this version are written into the file
                     let full = text_of(i, &|k| s.s(k).to_string());
                     if full != text {
-                        let _ = std::fs::write(crate::places::settings_file(dir, name), full);
+                        let _ = Self::write_file(dir, name, full);
                     }
                 }
                 Err(_) => {
                     let text = text_of(i, &|k| s.s(k).to_string());
-                    if let Err(e) = std::fs::write(crate::places::settings_file(dir, name), text) {
+                    if let Err(e) = Self::write_file(dir, name, text) {
                         s.problem = Some(format!("{name} not written: {e}"));
                     }
                 }
@@ -402,13 +477,22 @@ impl Settings {
                 s.values.insert(String::from("sheet.library_file"), String::from("sheet-steel.lua"));
             }
             for (i, name) in FILES.iter().enumerate() {
-                let _ = std::fs::write(crate::places::settings_file(dir, name), text_of(i, &|k| s.s(k).to_string()));
+                let _ = Self::write_file(dir, name, text_of(i, &|k| s.s(k).to_string()));
             }
         }
         s
     }
 
-    /// sets one setting and writes the files again
+    /// writes one settings file (the folder of an add-on is made when it is missing)
+fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Result<()> {
+    let path = crate::places::settings_file(dir, name);
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::write(path, text)
+}
+
+/// sets one setting and writes the files again
     /// a value for this run only; nothing is written
     pub fn put_quiet(&mut self, key: &str, value: &str) {
         self.values.insert(key.to_string(), value.to_string());
@@ -417,7 +501,7 @@ impl Settings {
     pub fn put(&mut self, dir: &std::path::Path, key: &str, value: &str) {
         self.values.insert(key.to_string(), value.to_string());
         for (i, name) in FILES.iter().enumerate() {
-            let _ = std::fs::write(crate::places::settings_file(dir, name), text_of(i, &|k| self.s(k).to_string()));
+            let _ = Self::write_file(dir, name, text_of(i, &|k| self.s(k).to_string()));
         }
     }
 
@@ -435,7 +519,7 @@ impl Settings {
         }
         let i = file_of(key);
         let text = text_of(i, &|k| if k == key { value.to_string() } else { self.s(k).to_string() });
-        std::fs::write(crate::places::settings_file(dir, FILES[i]), text).map_err(|e| format!("{} could not be written: {e}", FILES[i]))?;
+        Self::write_file(dir, FILES[i], text).map_err(|e| format!("{} could not be written: {e}", FILES[i]))?;
         self.values.insert(key.to_string(), value.to_string());
         Ok(())
     }

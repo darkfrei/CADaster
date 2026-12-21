@@ -2884,6 +2884,8 @@ impl App {
                         self.note = if self.note.is_empty() { text } else { format!("{} | {text}", self.note) };
                     }
                 }
+                // shift on | off: the shift key is held (for clicks with Shift in scripts)
+                "shift" => self.shift = w.get(1) != Some(&"off"),
                 "wheel" => self.wheel(n(1)?),
                 "type" => self.text(&w[1..].join(" ")),
                 "key" => {

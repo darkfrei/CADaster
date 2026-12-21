@@ -25,11 +25,17 @@ const MINUS: [&str; 9] = ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"];
 const PLUS: [&str; 9] = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"];
 // a click on the value of a row: typing there and the list of values
 const VAL: [&str; 9] = ["v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"];
-// the names of the rows in the settings: sheet.flange_often_<name>, sheet.flange_last_<name>
-// the names of the lists of the rows (the setting windows.<name> keeps place and size)
+// the names of the rows in the settings: sheet.flange_often_<name> (shared by the tabs L and Z),
+// sheet.flange_l_last_<name>, sheet.flange_z_last_<name> and so on for count and custom
+// the names of the lists of the rows (the setting windows.<name> keeps place and size,
+// windows.<name>_page the tab that was open last)
 const LISTS: [&str; 9] = ["flange_angle", "flange_height", "flange_wall_left", "flange_wall_right", "flange_rim", "flange_rim_left", "flange_rim_right", "flange_slit", "flange_gap"];
+// the "v" button of a row opens its list (tabs: Last, Standard, Most used)
+const BOFTEN: [&str; 9] = ["o0", "o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8"];
 const NAMES: [&str; 9] = ["angle", "height", "wall_left", "wall_right", "rim", "rim_left", "rim_right", "slit", "gap"];
 const PANEL_W: f64 = 252.0;
+// the tabs L | Z under the title take this much
+const TABS_H: f64 = 26.0;
 const STEP: [f64; 9] = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.0, 0.1];
 
 /// the plate of a flat sheet: where it lies (the frame its outline and its thickness are
@@ -44,6 +50,15 @@ pub struct Plate {
     pub gap: f64,
 }
 
+/// a side of the selection as it was before the panel: whether it had a flange, and its
+/// numbers (the settings' starting ones when it had none)
+#[derive(Clone, Debug)]
+pub struct Own {
+    pub side: usize,
+    pub had: bool,
+    pub ask: Ask,
+}
+
 /// the state while the person picks sides: the panel has the chosen side and its numbers
 #[derive(Clone, Debug)]
 pub struct Flanging {
@@ -52,6 +67,16 @@ pub struct Flanging {
     /// the side that was taken (its panel is open) and whether it had a flange before
     pub side: Option<usize>,
     pub had: bool,
+    /// all the sides that are selected (Shift+click adds or takes one away); `side` is the first
+    pub sides: Vec<usize>,
+    pub own: Vec<Own>,
+    /// the rows whose values differ between the selected sides at the start, and the rows the
+    /// person has set since: a row that differs and was not set shows "mixed" and leaves each
+    /// side its own value
+    pub diff: [bool; 9],
+    pub touched: [bool; 9],
+    /// the selected sides get ONE common height (several sides only)
+    pub level: bool,
     /// the side under the mouse: the row that shows it (a copy of the part may stand
     /// elsewhere) and the number of the side
     pub hover: Option<(usize, usize)>,
@@ -76,7 +101,7 @@ pub struct Flanging {
     pub row: usize,
     pub typed: String,
     /// the flange and gap of the last preview the kernel accepted
-    pub good: Option<(Ask, f64)>,
+    pub good: Option<(Vec<Ask>, f64)>,
 }
 
 impl Flanging {
@@ -92,10 +117,30 @@ impl Flanging {
         }
     }
 
+    fn many(&self) -> bool {
+        self.sides.len() > 1
+    }
+
+    // several sides are levelled: the Height row is one common value
+    fn levelled(&self) -> bool {
+        self.many() && self.level
+    }
+
+    /// the row shows "mixed": the sides differ in it and it was not set
+    fn is_mixed(&self, row: usize) -> bool {
+        self.diff[row] && !self.touched[row] && !(row == 1 && self.levelled())
+    }
+
     // sets a row (never below 0); the slit gets the thickness when an inset becomes
     // non-zero for the first time while the slit is 0
     fn set(&mut self, row: usize, v: f64, thickness: f64) {
         let was = self.inset != [0.0; 2];
+        // a pair (wall left and right, rim left and right) is set together
+        match row {
+            2 | 3 => (self.touched[2], self.touched[3]) = (true, true),
+            5 | 6 => (self.touched[5], self.touched[6]) = (true, true),
+            _ => self.touched[row] = true,
+        }
         let v = if row >= 2 { v.max(0.0) } else { v };
         match row {
             0 => self.angle = v,
@@ -108,6 +153,7 @@ impl Flanging {
         }
         if !was && self.inset != [0.0; 2] && self.slit == 0.0 {
             self.slit = thickness;
+            self.touched[7] = true;
         }
     }
 
@@ -124,15 +170,24 @@ impl Flanging {
     // the top of a row inside the panel: the rows that are not shown leave no gap
     fn top(&self, row: usize) -> f64 {
         if row == 0 {
-            58.0
+            58.0 + TABS_H
         } else {
-            114.0 + 28.0 * (1..row).filter(|r| self.shown(*r)).count() as f64
+            114.0 + TABS_H + self.extra() + 28.0 * (1..row).filter(|r| self.shown(*r)).count() as f64
         }
     }
 
     // the hint line, the buttons and the height of the panel
     fn hint_y(&self) -> f64 {
-        114.0 + 28.0 * (1..9).filter(|r| self.shown(*r)).count() as f64
+        114.0 + TABS_H + self.extra() + 28.0 * (1..9).filter(|r| self.shown(*r)).count() as f64
+    }
+
+    // the Level tick box takes a row when several sides are selected
+    fn extra(&self) -> f64 {
+        if self.many() {
+            28.0
+        } else {
+            0.0
+        }
     }
 
     fn height(&self) -> f64 {
@@ -300,7 +355,7 @@ impl App {
         self.mode = Mode::Model;
         self.tool = Tool::Select;
         self.typed.clear();
-        self.flange = Some(Flanging { part: self.project.part, side: None, had: false, hover: None, angle: 90.0, by_height: true, size: 50.0, rim: 0.0, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0, rim_in: false, gap: 0.2, z, presets: vec![], row: 0, typed: String::new(), good: None });
+        self.flange = Some(Flanging { part: self.project.part, side: None, had: false, sides: vec![], own: vec![], diff: [false; 9], touched: [false; 9], level: false, hover: None, angle: 90.0, by_height: true, size: 50.0, rim: 0.0, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0, rim_in: false, gap: 0.2, z, presets: vec![], row: 0, typed: String::new(), good: None });
         let (presets, said) = if self.swin.files { presets::load(&self.folder()) } else { (presets::defaults(), String::new()) };
         if let Some(f) = &mut self.flange {
             f.presets = presets;
@@ -324,7 +379,7 @@ impl App {
     // closes the panel of the side (the preview goes away); the picking goes on
     fn flange_drop(&mut self) {
         let Some(f) = &mut self.flange else { return };
-        f.side = None;
+        (f.side, f.sides, f.own) = (None, vec![], vec![]);
         if let Some(Kind::Part(d)) = self.project.nodes.get_mut(f.part).map(|n| &mut n.kind) {
             d.cancel_preview();
         }
@@ -332,30 +387,75 @@ impl App {
     }
 
     // the panel of the side: its numbers are those of the flange the side has, else those
-    // of the settings
-    fn flange_take(&mut self, side: usize) {
-        let Some(plate) = self.flange_plate() else { return };
-        self.flange_drop();
-        let have = plate.asks.iter().find(|a| a.side == side).copied();
-        let (angle, by_height, size, rim) = match have {
-            Some(a) => (a.angle, a.by_height, a.size, a.rim),
-            None => {
-                let rim = self.set.n("sheet.flange_rim_mm").max(0.0);
-                (self.set.n("sheet.flange_angle_deg"), true, self.set.n("sheet.flange_height_mm"), if self.flange.as_ref().is_some_and(|f| f.z) { if rim > 0.0 { rim } else { 50.0 } } else { 0.0 })
-            }
+    // of the settings. add: Shift+click: the side joins the selection (or leaves it)
+    fn flange_take(&mut self, side: usize, add: bool) {
+        // the originals are read with the preview away
+        let mut sides = match &self.flange {
+            Some(f) if add && f.side.is_some() => f.sides.clone(),
+            _ => vec![],
         };
+        match sides.iter().position(|s| *s == side) {
+            Some(i) => {
+                sides.remove(i);
+            }
+            None => sides.push(side),
+        }
+        self.flange_load(sides);
+    }
+
+    // the panel for these sides (the numbers are those of the flanges they have, else the ones
+    // last accepted on the tab of the mode, else those of the settings)
+    fn flange_load(&mut self, sides: Vec<usize>) {
+        self.flange_unshow();
+        let Some(plate) = self.flange_plate() else { return };
+        if sides.is_empty() {
+            self.flange_drop();
+            self.note = String::from("point at a side, Esc ends");
+            return;
+        }
         // a flange with a rim opened by the L tool is shown in Z mode
         let mut switched = false;
         if let Some(f) = &mut self.flange {
-            if !f.z && rim > 0.0 {
+            if !f.z && sides.iter().any(|s| plate.asks.iter().any(|a| a.side == *s && a.rim > 0.0)) {
                 f.z = true;
                 switched = true;
             }
         }
+        let z = self.flange.as_ref().is_some_and(|f| f.z);
+        let rim = self.set.n("sheet.flange_rim_mm").max(0.0);
+        let own: Vec<Own> = sides
+            .iter()
+            .map(|&s| match plate.asks.iter().find(|a| a.side == s).copied() {
+                Some(ask) => Own { side: s, had: true, ask },
+                None => Own { side: s, had: false, ask: self.flange_start_ask(s, z, rim) },
+            })
+            .collect();
+        let first = own[0].ask;
+        let differs = |get: &dyn Fn(&Ask) -> Vec<f64>| own.iter().any(|o| get(&o.ask) != get(&first));
+        let mut diff = [false; 9];
+        diff[0] = differs(&|a| vec![a.angle]);
+        diff[1] = differs(&|a| vec![a.size, f64::from(u8::from(a.by_height))]);
+        diff[2] = differs(&|a| a.ends.to_vec());
+        diff[3] = diff[2];
+        diff[4] = differs(&|a| vec![if z { a.rim } else { 0.0 }]);
+        diff[5] = differs(&|a| a.inset.to_vec());
+        diff[6] = diff[5];
+        diff[7] = differs(&|a| vec![a.slit]);
+        let highest = own.iter().filter(|o| o.had && o.ask.by_height).map(|o| o.ask.size).fold(0.0, f64::max);
+        let many = own.len() > 1;
+        let any_had = own.iter().any(|o| o.had);
+        let gap = plate.gap;
         if let Some(f) = &mut self.flange {
-            (f.side, f.had, f.angle, f.by_height, f.size, f.rim, f.gap, f.row, f.typed, f.good) = (Some(side), have.is_some(), angle, by_height, size, rim, plate.gap, 0, String::new(), None);
-            (f.ends, f.inset, f.slit) = have.map_or(([0.0; 2], [0.0; 2], 0.0), |a| (a.ends, a.inset, a.slit));
-            f.rim_in = have.is_some_and(|a| a.rim_in);
+            (f.side, f.had, f.angle, f.by_height, f.size, f.rim, f.gap, f.row, f.typed, f.good) = (Some(sides[0]), any_had, first.angle, first.by_height, first.size, first.rim, gap, 0, String::new(), None);
+            (f.ends, f.inset, f.slit, f.rim_in) = (first.ends, first.inset, first.slit, first.rim_in);
+            (f.sides, f.own, f.diff, f.touched, f.level) = (sides, own, diff, [false; 9], many);
+            if many && highest > 0.0 {
+                f.size = highest;
+                f.by_height = true;
+            }
+            if many {
+                f.by_height = true;
+            }
         }
         self.flange_try();
         if switched {
@@ -363,25 +463,121 @@ impl App {
         }
     }
 
+    /// the flange a side without one starts with on the tab L or Z: what was last accepted
+    /// there (sheet.flange_l_* / sheet.flange_z_*), else the settings
+    fn flange_start_ask(&self, side: usize, z: bool, rim: f64) -> Ask {
+        let m = if z { "z" } else { "l" };
+        let key = |n: &str| self.set.s(&format!("sheet.flange_{m}_{n}")).trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        let both = |a: &str, b: &str| [key(a).unwrap_or(0.0).max(0.0), key(b).unwrap_or(0.0).max(0.0)];
+        let mut a = Ask { side, angle: key("angle").unwrap_or(self.set.n("sheet.flange_angle_deg")), by_height: key("by_height").is_none_or(|v| v != 0.0), size: key("size").filter(|v| *v > 0.0).unwrap_or(self.set.n("sheet.flange_height_mm")), rim: 0.0, rim_in: false, ends: both("wall_left", "wall_right"), inset: [0.0; 2], slit: 0.0 };
+        if z {
+            a.rim = key("rim").filter(|v| *v > 0.0).unwrap_or(if rim > 0.0 { rim } else { 50.0 });
+            a.inset = both("rim_left", "rim_right");
+            if a.inset != [0.0; 2] {
+                a.slit = key("slit").unwrap_or(0.0).max(0.0);
+            }
+        }
+        a
+    }
+
+    // writes a setting (the file only in the real program or with `files`)
+    fn flange_put(&mut self, key: &str, text: &str) {
+        if self.swin.files {
+            let dir = self.folder();
+            let _ = self.set.put_checked(&dir, key, text);
+        } else {
+            self.set.put_quiet(key, text);
+        }
+    }
+
+    // OK was accepted on the tab of this mode: its values are the start values of that tab
+    fn flange_keep_mode(&mut self, f: &Flanging) {
+        let m = if f.z { "z" } else { "l" };
+        let mut rows = vec![("angle", f.angle, 0), ("size", f.size, 1), ("wall_left", f.ends[0], 2), ("wall_right", f.ends[1], 3)];
+        if f.z {
+            rows.extend([("rim", f.rim, 4), ("rim_left", f.inset[0], 5), ("rim_right", f.inset[1], 6), ("slit", f.slit, 7)]);
+        }
+        let mut puts: Vec<(String, String)> = rows.into_iter().filter(|r| !f.is_mixed(r.2)).map(|(n, v, _)| (format!("sheet.flange_{m}_{n}"), short(v))).collect();
+        if !f.is_mixed(1) {
+            puts.push((format!("sheet.flange_{m}_by_height"), String::from(if f.by_height { "1" } else { "0" })));
+        }
+        for (key, text) in puts {
+            self.flange_put(&key, &text);
+        }
+    }
+
+    // the preview goes away (the selection stays)
+    fn flange_unshow(&mut self) {
+        let Some(f) = &self.flange else { return };
+        if let Some(Kind::Part(d)) = self.project.nodes.get_mut(f.part).map(|n| &mut n.kind) {
+            d.cancel_preview();
+        }
+        self.project.settle();
+    }
+
+    // the flange of side i of the selection as the panel makes it: every row that is not
+    // "mixed" goes to every side, a mixed row leaves the side its own value
+    fn flange_ask(f: &Flanging, i: usize) -> Ask {
+        let mut a = f.own[i].ask;
+        if !f.is_mixed(0) {
+            a.angle = f.angle;
+        }
+        if f.levelled() {
+            (a.by_height, a.size) = (true, f.size);
+        } else if !f.is_mixed(1) {
+            (a.by_height, a.size) = (f.by_height, f.size);
+        }
+        if !f.is_mixed(2) {
+            a.ends = f.ends;
+        }
+        if !f.z {
+            a.rim = 0.0;
+        } else if !f.is_mixed(4) {
+            a.rim = f.rim;
+            a.rim_in = f.rim_in && f.rim > 0.0;
+        }
+        if !f.is_mixed(5) {
+            a.inset = f.inset;
+        }
+        if !f.is_mixed(7) {
+            a.slit = f.slit;
+        }
+        // the rim rows mean nothing without a rim, the slit nothing without an inset
+        if a.rim <= 0.0 {
+            (a.rim_in, a.inset) = (false, [0.0; 2]);
+        }
+        if a.inset == [0.0; 2] {
+            a.slit = 0.0;
+        }
+        a
+    }
+
+    fn flange_asks(f: &Flanging) -> Vec<Ask> {
+        (0..f.own.len()).map(|i| Self::flange_ask(f, i)).collect()
+    }
+
     // shows the flange of the panel on the body; false: the kernel refused it (the note
     // says why, the body stays as it was shown last)
     fn flange_try(&mut self) -> bool {
         let Some(f) = self.flange.clone() else { return false };
-        let Some(side) = f.side else { return false };
-        let ask = Ask { side, angle: f.angle, by_height: f.by_height, size: f.size, rim: if f.z { f.rim } else { 0.0 }, rim_in: f.rim_in && f.z && f.rim > 0.0, ends: f.ends, inset: if f.rim > 0.0 && f.z { f.inset } else { [0.0; 2] }, slit: f.slit };
+        if f.side.is_none() || f.own.is_empty() {
+            return false;
+        }
+        let asks = Self::flange_asks(&f);
         let made = match self.project.nodes.get_mut(f.part).map(|n| &mut n.kind) {
-            Some(Kind::Part(d)) => d.preview_flange(side, Some(ask), f.gap),
+            Some(Kind::Part(d)) => d.preview_flanges(&asks.iter().map(|a| (a.side, Some(*a))).collect::<Vec<_>>(), f.gap),
             _ => Err(String::from("the part is gone")),
         };
         self.project.settle();
+        let names = f.sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         match made {
             Ok(()) => {
                 if let Some(f) = &mut self.flange {
-                    f.good = Some((ask, f.gap));
+                    f.good = Some((asks, f.gap));
                 }
                 self.note = match self.project.placed.get(f.part).and_then(|p| p.as_ref()) {
-                    Some(p) => format!("side {side}: volume {:.3} mm3, {} faces; Enter accepts, Esc cancels", p.volume, p.faces),
-                    None => format!("side {side}"),
+                    Some(p) => format!("{} {names}: volume {:.3} mm3, {} faces; Enter accepts, Esc cancels", if f.many() { "sides" } else { "side" }, p.volume, p.faces),
+                    None => format!("side {names}"),
                 };
                 true
             }
@@ -389,6 +585,16 @@ impl App {
                 self.note = format!("! {e}");
                 false
             }
+        }
+    }
+
+    // after a refusal the body shows the last flanges that were accepted again
+    fn flange_reshow(&mut self, f: &Flanging) {
+        if let Some((asks, gap)) = &f.good {
+            if let Some(Kind::Part(d)) = self.project.nodes.get_mut(f.part).map(|n| &mut n.kind) {
+                let _ = d.preview_flanges(&asks.iter().map(|a| (a.side, Some(*a))).collect::<Vec<_>>(), *gap);
+            }
+            self.project.settle();
         }
     }
 
@@ -403,31 +609,74 @@ impl App {
         self.flange_try();
     }
 
-    // OK: the flange becomes ONE command; the picking goes on
+    /// the ONE command of the panel. One side: `flange <side> <angle> height|length <mm> ...`
+    /// as always. Several: `flange <side>,<side> <words>` with only the words that change
+    /// something (angle, height|length, ends, rim, inset, slit, level, gap); a "mixed" row
+    /// gives no word, so the sides keep their own values there.
+    fn flange_command(f: &Flanging, plate_gap: f64) -> String {
+        if !f.many() {
+            let side = f.sides.first().copied().or(f.side).unwrap_or(0);
+            let mut cmd = format!("flange {side} {} {} {}", short(f.angle), if f.by_height { "height" } else { "length" }, short(f.size));
+            if f.ends != [0.0; 2] {
+                cmd += &format!(" ends {} {}", short(f.ends[0]), short(f.ends[1]));
+            }
+            if f.z && f.rim > 0.0 {
+                cmd += &format!(" rim {}{}", short(f.rim), if f.rim_in { " in" } else { "" });
+                if f.inset != [0.0; 2] {
+                    cmd += &format!(" inset {} {} slit {}", short(f.inset[0]), short(f.inset[1]), short(f.slit));
+                }
+            }
+            if (f.gap - plate_gap).abs() > 1e-9 {
+                cmd += &format!(" gap {}", short(f.gap));
+            }
+            return cmd;
+        }
+        // what each side has now; a side without a flange has nothing (every number differs)
+        let was: Vec<Ask> = f.own.iter().map(|o| if o.had { o.ask } else { Ask { side: o.side, angle: -1.0, by_height: !f.by_height, size: -1.0, rim: 0.0, rim_in: false, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0 } }).collect();
+        let now = Self::flange_asks(f);
+        let any = |g: &dyn Fn(&Ask, &Ask) -> bool| was.iter().zip(&now).any(|(w, n)| g(w, n));
+        let mut cmd = format!("flange {}", f.sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(","));
+        if any(&|w, n| w.angle != n.angle) {
+            cmd += &format!(" angle {}", short(f.angle));
+        }
+        if f.levelled() {
+            cmd += &format!(" height {} level", short(f.size));
+        } else if !f.is_mixed(1) && any(&|w, n| w.size != n.size || w.by_height != n.by_height) {
+            cmd += &format!(" {} {}", if f.by_height { "height" } else { "length" }, short(f.size));
+        }
+        if !f.is_mixed(2) && any(&|w, n| w.ends != n.ends) {
+            cmd += &format!(" ends {} {}", short(f.ends[0]), short(f.ends[1]));
+        }
+        if !f.is_mixed(4) && f.z && any(&|w, n| w.rim != n.rim || w.rim_in != n.rim_in) {
+            cmd += &format!(" rim {}{}", short(f.rim), if f.rim_in && f.rim > 0.0 { " in" } else { "" });
+        }
+        if !f.is_mixed(5) && f.z && f.rim > 0.0 && any(&|w, n| w.inset != n.inset || (n.inset != [0.0; 2] && w.slit != n.slit)) {
+            if f.inset != [0.0; 2] {
+                cmd += &format!(" inset {} {} slit {}", short(f.inset[0]), short(f.inset[1]), short(f.slit));
+            } else {
+                cmd += " inset 0 0";
+            }
+        }
+        if (f.gap - plate_gap).abs() > 1e-9 {
+            cmd += &format!(" gap {}", short(f.gap));
+        }
+        cmd
+    }
+
+    // OK: the flange (of every selected side) becomes ONE command; the picking goes on
     fn flange_ok(&mut self) {
         self.flange_commit();
         let Some(f) = self.flange.clone() else { return };
-        let Some(side) = f.side else { return };
+        if f.side.is_none() {
+            return;
+        }
         let Some(plate) = self.flange_plate() else { return };
-        let mut cmd = format!("flange {side} {} {} {}", short(f.angle), if f.by_height { "height" } else { "length" }, short(f.size));
-        if f.ends != [0.0; 2] {
-            cmd += &format!(" ends {} {}", short(f.ends[0]), short(f.ends[1]));
-        }
-        if f.z && f.rim > 0.0 {
-            cmd += &format!(" rim {}{}", short(f.rim), if f.rim_in { " in" } else { "" });
-            if f.inset != [0.0; 2] {
-                cmd += &format!(" inset {} {} slit {}", short(f.inset[0]), short(f.inset[1]), short(f.slit));
-            }
-        }
-        if (f.gap - plate.gap).abs() > 1e-9 {
-            cmd += &format!(" gap {}", short(f.gap));
-        }
+        let cmd = Self::flange_command(&f, plate.gap);
         // the preview goes first, then the command makes the body for good
-        if let Some(Kind::Part(d)) = self.project.nodes.get_mut(f.part).map(|n| &mut n.kind) {
-            d.cancel_preview();
-        }
+        self.flange_unshow();
         if self.run(&cmd) {
             self.flange_remember(&f);
+            self.flange_keep_mode(&f);
             self.flange_drop();
             let said = self.note.clone();
             self.note = format!("{said}; point at the next side, Esc ends");
@@ -435,12 +684,7 @@ impl App {
             // refused: the panel stays open and the body shows the last flange that was
             // accepted (the command took the preview away)
             let said = self.note.clone();
-            if let Some((ask, gap)) = f.good {
-                if let Some(Kind::Part(d)) = self.project.nodes.get_mut(f.part).map(|n| &mut n.kind) {
-                    let _ = d.preview_flange(side, Some(ask), gap);
-                }
-                self.project.settle();
-            }
+            self.flange_reshow(&f);
             self.note = said;
         }
     }
@@ -460,23 +704,49 @@ impl App {
 
     /// the often used values of a row and the last accepted ones (those first): the setting
     /// texts as numbers
-    fn flange_list(&self, row: usize) -> (Vec<f64>, Vec<f64>) {
+    fn flange_list(&self, row: usize, z: bool) -> (Vec<f64>, Vec<f64>) {
         let nums = |k: String| self.set.s(&k).split_whitespace().filter_map(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()).collect::<Vec<f64>>();
-        (nums(format!("sheet.flange_last_{}", NAMES[row])), nums(format!("sheet.flange_often_{}", NAMES[row])))
+        (nums(Self::lkey("last", row, z)), nums(format!("sheet.flange_often_{}", NAMES[row])))
+    }
+
+    /// the key of a list that belongs to a tab: last, count, custom (Standard is shared)
+    fn lkey(what: &str, row: usize, z: bool) -> String {
+        format!("sheet.flange_{}_{what}_{}", if z { "z" } else { "l" }, NAMES[row])
+    }
+
+    // is the panel on the Z tab
+    fn flange_z(&self) -> bool {
+        self.flange.as_ref().is_none_or(|f| f.z)
     }
 
     // OK was accepted: the values of the rows that are shown become the last values of their
     // rows (five different ones, the newest first), kept in the settings
     fn flange_remember(&mut self, f: &Flanging) {
         for k in 0..9 {
-            if !f.shown(k) {
+            if !f.shown(k) || f.is_mixed(k) {
                 continue;
             }
             let v = f.get(k);
             let mut now = vec![v];
-            now.extend(self.flange_list(k).0.into_iter().filter(|o| (o - v).abs() > 1e-9));
+            now.extend(self.flange_list(k, f.z).0.into_iter().filter(|o| (o - v).abs() > 1e-9));
             now.truncate(5);
-            let key = format!("sheet.flange_last_{}", NAMES[k]);
+            // how often it was accepted (the 20 most frequent are kept)
+            let mut counts = self.flange_counts(k, f.z);
+            match counts.iter_mut().find(|(o, _)| (o - v).abs() < 1e-9) {
+                Some(c) => c.1 += 1,
+                None => counts.push((v, 1)),
+            }
+            counts.sort_by(|a, b| b.1.cmp(&a.1));
+            counts.truncate(20);
+            let ctext = counts.iter().map(|(v, n)| format!("{}:{n}", short(*v))).collect::<Vec<_>>().join(" ");
+            let ckey = Self::lkey("count", k, f.z);
+            if self.swin.files {
+                let dir = self.folder();
+                let _ = self.set.put_checked(&dir, &ckey, &ctext);
+            } else {
+                self.set.put_quiet(&ckey, &ctext);
+            }
+            let key = Self::lkey("last", k, f.z);
             let text = now.iter().map(|v| short(*v)).collect::<Vec<_>>().join(" ");
             if self.swin.files {
                 let dir = self.folder();
@@ -487,24 +757,72 @@ impl App {
         }
     }
 
-    /// the rows of the list of a row (widget dropdown.rs): the value first, then where it
-    /// comes from; the slit also offers fractions of the thickness
-    fn flange_items(&self, row: usize) -> Vec<String> {
-        let (last, often) = self.flange_list(row);
-        let mut items = vec![];
-        if row == 7 {
-            let t = self.flange_plate().map_or(2.0, |p| p.t);
-            items.extend([(0.5, "0.5 x t"), (1.0, "t"), (2.0, "2 x t")].map(|(k, n)| format!("{}  = {n}", short(k * t))));
-        }
-        items.extend(last.iter().map(|v| format!("{}  last", short(*v))));
-        items.extend(often.iter().map(|v| format!("{}  often", short(*v))));
-        items
+    /// how often each value was accepted for a row: "90:14 60:3" in sheet.flange_count_<row>
+    fn flange_counts(&self, row: usize, z: bool) -> Vec<(f64, u32)> {
+        self.set.s(&Self::lkey("count", row, z)).split_whitespace().filter_map(|w| w.split_once(':')).filter_map(|(v, n)| Some((v.parse::<f64>().ok().filter(|v| v.is_finite())?, n.parse::<u32>().ok()?))).collect()
     }
 
-    /// the list of values of a row opens under the mouse (or where the person put it)
+    /// the pages of the list of a row (widget dropdown.rs): the last accepted values, the
+    /// standard ones of the settings (the slit also offers fractions of the thickness), and
+    /// the values accepted most often (the top 8, the most frequent first)
+    fn flange_pages(&self, row: usize) -> Vec<(String, Vec<String>)> {
+        let z = self.flange_z();
+        let (last, often) = self.flange_list(row, z);
+        let mut standard = vec![];
+        if row == 7 {
+            let t = self.flange_plate().map_or(2.0, |p| p.t);
+            standard.extend([(0.5, "0.5 x t"), (1.0, "t"), (2.0, "2 x t")].map(|(k, n)| format!("{}  = {n}", short(k * t))));
+        }
+        standard.extend(often.iter().map(|v| short(*v)));
+        let mut counts = self.flange_counts(row, z);
+        counts.sort_by(|a, b| b.1.cmp(&a.1));
+        let most: Vec<String> = counts.iter().take(8).map(|(v, n)| format!("{}  ({n}x)", short(*v))).collect();
+        let fill = |v: Vec<String>| if v.is_empty() { vec![String::from("(nothing yet)")] } else { v };
+        // Custom: the values the person set up (+ add takes the value now in the row)
+        let now = self.flange.as_ref().map_or(0.0, |f| f.get(row));
+        let mut custom = vec![format!("+ add {}", short(now))];
+        custom.extend(self.flange_custom(row, z).iter().map(|v| short(*v)));
+        vec![(String::from("Last"), fill(last.iter().map(|v| short(*v)).collect())), (String::from("Standard"), fill(standard)), (String::from("Most used"), fill(most)), (String::from("Custom"), custom)]
+    }
+
+    /// the custom values of a row: sheet.flange_custom_<row>
+    fn flange_custom(&self, row: usize, z: bool) -> Vec<f64> {
+        self.set.s(&Self::lkey("custom", row, z)).split_whitespace().filter_map(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()).collect()
+    }
+
+    // writes the custom values of a row (the file only in the real program or with `files`)
+    fn flange_put_custom(&mut self, row: usize, z: bool, values: &[f64]) {
+        let (key, text) = (Self::lkey("custom", row, z), values.iter().map(|v| short(*v)).collect::<Vec<_>>().join(" "));
+        if self.swin.files {
+            let dir = self.folder();
+            let _ = self.set.put_checked(&dir, &key, &text);
+        } else {
+            self.set.put_quiet(&key, &text);
+        }
+    }
+
+    /// a right click on an entry of a list: on the Custom tab it takes the value away. true:
+    /// the list stays open (with the entry gone)
+    pub(crate) fn flange_alt(&mut self, kind: &str, item: &str, page: &str) -> bool {
+        let Some(k) = LISTS.iter().position(|l| *l == kind) else { return false };
+        let Some(v) = item.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()) else { return false };
+        if page != "Custom" || item.starts_with('+') {
+            return false;
+        }
+        let z = self.flange_z();
+        let mut all = self.flange_custom(k, z);
+        all.retain(|o| (o - v).abs() > 1e-9);
+        self.flange_put_custom(k, z, &all);
+        let pages = self.flange_pages(k);
+        self.popup_set_pages(pages);
+        true
+    }
+
+    /// the list of a row opens under the mouse (or where the person put it), on the tab
+    /// that was open last for this row (the first time: Standard)
     fn flange_open_list(&mut self, row: usize) {
-        let items = self.flange_items(row);
-        self.popup_open_w(LISTS[row], items, Some(150.0));
+        let pages = self.flange_pages(row);
+        self.popup_open_pages(LISTS[row], pages, Some(130.0), 1);
     }
 
     /// an entry of one of the lists was chosen (App::popup_do): a value of a row, or a preset
@@ -529,6 +847,18 @@ impl App {
             return;
         }
         let Some(k) = LISTS.iter().position(|l| *l == kind) else { return };
+        if item.starts_with("+ add ") {
+            let now = self.flange.as_ref().map_or(0.0, |f| f.get(k));
+            let z = self.flange_z();
+            let mut all = self.flange_custom(k, z);
+            if !all.iter().any(|o| (o - now).abs() < 1e-9) {
+                all.push(now);
+            }
+            self.flange_put_custom(k, z, &all);
+            self.note = format!("{} is in your own list of this row (Custom tab; a right click on an entry takes it away)", short(now));
+            self.flange_open_list(k);
+            return;
+        }
         let Some(v) = item.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()) else { return };
         if let Some(f) = &mut self.flange {
             if f.shown(k) {
@@ -574,7 +904,7 @@ impl App {
         };
     }
 
-    // Remove flange: the side is flat again (one command), or nothing to take away
+    // Remove flange: the sides are flat again (one command), or nothing to take away
     fn flange_remove(&mut self) {
         let Some(f) = self.flange.clone() else { return };
         let Some(side) = f.side else { return };
@@ -583,22 +913,16 @@ impl App {
             self.note = format!("side {side} has no flange; point at the next side, Esc ends");
             return;
         }
-        if let Some(Kind::Part(d)) = self.project.nodes.get_mut(f.part).map(|n| &mut n.kind) {
-            d.cancel_preview();
-        }
-        if self.run(&format!("flange {side} off")) {
+        self.flange_unshow();
+        let list: Vec<String> = f.sides.iter().map(|s| s.to_string()).collect();
+        if self.run(&format!("flange {} off", list.join(","))) {
             self.flange_drop();
             let said = self.note.clone();
             self.note = format!("{said}; point at the next side, Esc ends");
         } else {
             // refused: the panel stays, with what it showed
             let said = self.note.clone();
-            if let Some((ask, gap)) = f.good {
-                if let Some(Kind::Part(d)) = self.project.nodes.get_mut(f.part).map(|n| &mut n.kind) {
-                    let _ = d.preview_flange(side, Some(ask), gap);
-                }
-                self.project.settle();
-            }
+            self.flange_reshow(&f);
             self.note = said;
         }
     }
@@ -652,10 +976,42 @@ impl App {
                         self.asking = Some(("flange_preset", String::new()));
                         self.note = String::from("type a name for the preset (it takes the values of this panel) and press Enter; Esc cancels");
                     }
+                    "tabl" | "tabz" => {
+                        self.flange_commit();
+                        let z = b.4 == "tabz";
+                        let (changed, fresh, sides) = self.flange.as_ref().map_or((false, false, vec![]), |f| (f.z != z, f.own.iter().all(|o| !o.had), f.sides.clone()));
+                        if changed {
+                            if let Some(f) = &mut self.flange {
+                                f.z = z;
+                            }
+                            // sides without a flange: that tab's own values; sides that have one
+                            // keep theirs (L only hides the rim rows, Z brings them back)
+                            if fresh {
+                                self.flange_load(sides);
+                            } else {
+                                self.flange_try();
+                            }
+                        }
+                    }
+                    "level" => {
+                        self.flange_commit();
+                        let (hi, free): (f64, bool) = self.flange.as_ref().map_or((0.0, false), |f| (f.own.iter().filter(|o| o.had && o.ask.by_height).map(|o| o.ask.size).fold(0.0, f64::max), !f.touched[1]));
+                        if let Some(f) = &mut self.flange {
+                            f.level = !f.level;
+                            if f.level {
+                                f.by_height = true;
+                                if free && hi > 0.0 {
+                                    f.size = hi;
+                                }
+                            }
+                        }
+                        self.flange_try();
+                    }
                     "switch" => {
                         self.flange_commit();
                         if let Some(f) = &mut self.flange {
                             f.by_height = !f.by_height;
+                            f.touched[1] = true;
                         }
                         self.flange_try();
                     }
@@ -678,18 +1034,17 @@ impl App {
                                 f.set(i, v, t);
                             }
                             self.flange_try();
+                        } else if let Some(k) = BOFTEN.iter().position(|r| *r == what) {
+                            self.flange_open_list(k);
                         } else if let Some(k) = ROW.iter().position(|r| *r == what).or_else(|| VAL.iter().position(|r| *r == what)) {
-                            // a click on the row (its label or value) takes typing there; the value
-                            // also opens the list of values
+                            // a click on the row (its label or value) takes typing there
                             if let Some(f) = &mut self.flange {
                                 if f.shown(k) {
                                     f.row = k;
                                     f.typed.clear();
                                 }
                             }
-                            if VAL[k] == what && self.flange.as_ref().is_some_and(|f| f.shown(k)) {
-                                self.flange_open_list(k);
-                            }
+
                         }
                     }
                 }
@@ -706,8 +1061,10 @@ impl App {
         match self.flange_find(sx, sy) {
             Some((_, side)) => {
                 // the side that is open already: nothing changes
-                if self.flange.as_ref().is_none_or(|f| f.side != Some(side)) {
-                    self.flange_take(side);
+                let shift = self.shift && self.flange.as_ref().is_some_and(|f| f.side.is_some());
+                let same = self.flange.as_ref().is_some_and(|f| f.sides == vec![side]);
+                if shift || !same {
+                    self.flange_take(side, shift);
                 }
                 true
             }
@@ -742,10 +1099,16 @@ impl App {
             v.push((x + 96.0, y + top, 26.0, 22.0, MINUS[k]));
             v.push((x + 214.0, y + top, 26.0, 22.0, PLUS[k]));
             // the value lies between the buttons: a click there takes typing too
-            v.push((x + 124.0, y + top, 88.0, 22.0, VAL[k]));
+            v.push((x + 124.0, y + top, 70.0, 22.0, VAL[k]));
+            v.push((x + 195.0, y + top, 17.0, 22.0, BOFTEN[k]));
         }
-        v.push((x + 8.0, y + 30.0, 232.0, 22.0, "preset"));
-        v.push((x + 10.0, y + 86.0, 230.0, 22.0, "switch"));
+        v.push((x + 8.0, y + 28.0, 56.0, 22.0, "tabl"));
+        v.push((x + 66.0, y + 28.0, 56.0, 22.0, "tabz"));
+        v.push((x + 8.0, y + 30.0 + TABS_H, 232.0, 22.0, "preset"));
+        v.push((x + 10.0, y + 86.0 + TABS_H, 230.0, 22.0, "switch"));
+        if self.flange.as_ref().is_some_and(|f| f.many()) {
+            v.push((x + 10.0, y + 114.0 + TABS_H, 230.0, 22.0, "level"));
+        }
         v.extend([(x + 10.0, y + oy, 112.0, 24.0, "ok"), (x + 128.0, y + oy, 112.0, 24.0, "cancel"), (x + 10.0, y + oy + 30.0, 230.0, 24.0, "remove"), (x + 10.0, y + oy + 60.0, 230.0, 24.0, "save")]);
         v
     }
@@ -837,17 +1200,18 @@ impl App {
                 }
             }
         };
-        if let Some(side) = f.side {
-            // the chosen side at every place the part is shown
+        for &side in &f.sides {
+            // the chosen sides at every place the part is shown
             for node in 0..self.project.nodes.len() {
                 if self.project.owner(node) == f.part {
                     draw(c, node, side, self.col_of("measure"));
                 }
             }
         }
-        if let Some((node, side)) = f.hover.filter(|h| Some(h.1) != f.side) {
+        if let Some((node, side)) = f.hover.filter(|h| !f.sides.contains(&h.1)) {
             draw(c, node, side, self.col_of("hover_edge"));
-            c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &format!("side {side}: click to bend it"), self.col_of("hover_edge"));
+            let tip = if f.sides.is_empty() { "click to bend it" } else { "click: only this one; Shift+click: add it" };
+            c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &format!("side {side}: {tip}"), self.col_of("hover_edge"));
         } else if let Some((_, side)) = f.hover {
             c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &format!("side {side}"), self.col_of("highlight"));
         }
@@ -859,8 +1223,13 @@ impl App {
         let (pw, ph) = (PANEL_W, f.height());
         c.rect(x - 1.0, y - 1.0, pw, ph, hi);
         c.rect(x, y, pw - 2.0, ph - 2.0, self.col_of("panel"));
-        let side = f.side.unwrap_or(0);
-        c.letters(x as isize + 10, y as isize + 6, &format!("Flange: side {side}{}", if f.had { " (bent)" } else { "" }), words);
+        for (bx, name, on) in [(8.0, "L", !f.z), (66.0, "Z", f.z)] {
+            c.rect(x + bx, y + 28.0, 56.0, 22.0, if on { hi } else { self.col_of("tab_strip") });
+            c.rect(x + bx + 1.0, y + 29.0, 54.0, 21.0, if on { self.col_of("panel") } else { button });
+            c.letters(x as isize + bx as isize + 24, y as isize + 31, name, if on { words } else { dim });
+        }
+        let names_of = f.sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
+        c.letters(x as isize + 10, y as isize + 6, &format!("Flange: {} {names_of}{}", if f.many() { "sides" } else { "side" }, if f.had { " (bent)" } else { "" }), words);
         let shown = |me: usize, v: f64| if f.row == me && !f.typed.is_empty() { format!("{}_", f.typed) } else { short(v) };
         let size_name = if f.by_height { "Height mm" } else { "Length mm" };
         let names = ["Angle deg", size_name, "Wall left", "Wall right", "Rim mm", "Rim left", "Rim right", "Slit mm", "Gap mm"];
@@ -876,9 +1245,12 @@ impl App {
                 c.rect(x + 7.0, y + top - 1.0, 236.0, 24.0, self.col_of("panel"));
             }
             c.letters(x as isize + 10, y as isize + top as isize + 3, names[me], dim);
-            c.letters(x as isize + 130, y as isize + top as isize + 3, &shown(me, f.get(me)), words);
-            // the value opens a list
-            c.letters(x as isize + 200, y as isize + top as isize + 3, "v", dim);
+            c.letters(x as isize + 130, y as isize + top as isize + 3, &if f.is_mixed(me) { String::from("mixed") } else { shown(me, f.get(me)) }, words);
+            // the button of the list (Last, Standard, Most used)
+            for (bx, mark) in [(195.0, "v")] {
+                c.rect(x + bx, y + top, 17.0, 22.0, button);
+                c.letters(x as isize + bx as isize + 5, y as isize + top as isize + 3, mark, dim);
+            }
         }
         c.letters(x as isize + 10, y as isize + f.hint_y() as isize, if !f.z { "L: a plain wall, no rim" } else if f.rim > 0.0 && f.rim_in { "rim bent inward (a lid)" } else if f.rim > 0.0 { "rim bent back level on top" } else { "rim 0: no rim" }, dim);
         for (bx, by, bw, bh, what) in self.flange_boxes() {
@@ -896,6 +1268,12 @@ impl App {
                 "cancel" => "Cancel (Esc)",
                 "remove" => "Remove flange",
                 "save" => "Save as preset",
+                "level" => {
+                    c.rect(bx, by, bw, bh, button);
+                    c.letters(bx as isize + 6, by as isize + 3, &format!("[{}] Level: one common height", if f.level { "x" } else { " " }), words);
+                    continue;
+                }
+                "tabl" | "tabz" => continue,
                 "preset" => {
                     c.rect(bx, by, bw, bh, button);
                     c.letters(bx as isize + 4, by as isize + 3, "Preset", dim);
@@ -1058,7 +1436,8 @@ mod tests {
         let p = a.popup.as_ref().expect("a list is open");
         let at = p.items.iter().position(|i| i.starts_with(text)).unwrap_or_else(|| panic!("{text} is not in {:?}", p.items));
         assert!(at >= p.top && at < p.top + p.rows, "{text} is not on view");
-        let (x, y) = (p.x + 20.0, p.y + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
+        let head = if p.pages.len() > 1 { a.row_h() } else { 0.0 };
+        let (x, y) = (p.x + 20.0, p.y + head + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
         a.script(&format!("click {} {}", x.round(), y.round())).unwrap();
     }
 
@@ -1074,14 +1453,16 @@ mod tests {
         // next side: the list of the angle has 75 first among the last values
         let (x, y) = spot(&a, 3, 0.4);
         a.script(&format!("click {x} {y}")).unwrap();
-        let (vx, vy) = middle(&a, "v0");
+        // one list with tabs; the first time it shows Standard
+        let (vx, vy) = middle(&a, "o0");
         a.script(&format!("click {vx} {vy}")).unwrap();
         let p = a.popup.as_ref().expect("the list is open");
-        assert_eq!(p.kind, "flange_angle");
-        assert_eq!(p.items[0], "75  last");
-        assert!(p.items.iter().any(|i| i == "135  often"));
+        assert_eq!((p.kind, p.page), ("flange_angle", 1));
+        assert_eq!(p.pages.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), vec!["Last", "Standard", "Most used", "Custom"]);
+        assert!(p.items.iter().any(|i| i == "135"));
+        assert_eq!(p.pages[0].1, vec![String::from("75")]);
         // a click on an often used entry sets the value like typing it
-        pick(&mut a, "45  ");
+        pick(&mut a, "45");
         assert!(a.popup.is_none());
         assert!(a.flange.as_ref().is_some_and(|f| f.angle == 45.0));
         a.key('\n');
@@ -1089,12 +1470,12 @@ mod tests {
         let mut typed = app(PLATE_XZ);
         assert!(typed.run("flange 0 75 height 50") && typed.run("flange 3 45 height 50"));
         assert!((volume(&a) - volume(&typed)).abs() < 1e-6);
-        assert_eq!(a.set.s("sheet.flange_last_angle"), "45 75");
+        assert_eq!(a.set.s("sheet.flange_l_last_angle"), "45 75");
         // Esc closes a list and keeps the panel
         a.flange_start_mode(false);
         let (x, y) = spot(&a, 1, 0.4);
         a.script(&format!("click {x} {y}")).unwrap();
-        let (vx, vy) = middle(&a, "v8");
+        let (vx, vy) = middle(&a, "o8");
         a.script(&format!("click {vx} {vy}")).unwrap();
         assert!(a.popup.is_some());
         a.key('\x1b');
@@ -1160,11 +1541,306 @@ mod tests {
             // rim 50, then an inset of 50 on the left
             a.script("key tab; key tab; key tab; key tab; key 5; key 0; key tab; key 5; key 0; key tab").unwrap();
             assert_eq!(a.flange.as_ref().unwrap().slit, want, "{setting}");
-            let (vx, vy) = middle(&a, "v7");
+            let (vx, vy) = middle(&a, "o7");
             a.script(&format!("click {vx} {vy}")).unwrap();
             assert!(a.popup.as_ref().unwrap().items.iter().any(|i| i == items), "{setting}: {:?}", a.popup.as_ref().unwrap().items);
             a.key('\x1b');
         }
+    }
+
+    const PLATE_800: &str = "up y; lay xz; rect 0 -200 800 200; sheet 4 10 0.33";
+
+    fn heights(a: &App) -> Vec<(usize, f64, f64)> {
+        a.flange_plate().unwrap().asks.iter().map(|k| (k.side, k.angle, k.size)).collect()
+    }
+
+    // sides 3 (70 degrees) and 0 (90 degrees) are selected with click + Shift+click
+    fn select_two(a: &mut App) {
+        a.flange_start_mode(true);
+        let (x, y) = spot(a, 3, 0.4);
+        a.script(&format!("click {x} {y}")).unwrap();
+        let (x, y) = spot(a, 0, 0.4);
+        a.shift = true;
+        a.script(&format!("click {x} {y}")).unwrap();
+        a.shift = false;
+    }
+
+    #[test]
+    fn two_sides_get_one_rim_with_one_command_and_one_undo() {
+        let mut typed = app(PLATE_800);
+        assert!(typed.run("flange 3 70 height 250 rim 50") && typed.run("flange 0 90 height 250 rim 50"));
+        let want = volume(&typed);
+        assert!((want - 2886940.634).abs() < 1e-3, "{want}");
+        let mut a = app(PLATE_800);
+        assert!(a.run("flange 3 70 height 250") && a.run("flange 0 90 height 250"));
+        let before = a.project.recipe().len();
+        select_two(&mut a);
+        let f = a.flange.as_ref().unwrap();
+        assert_eq!(f.sides, vec![3, 0]);
+        assert!(f.is_mixed(0) && !f.is_mixed(1) && f.levelled(), "angle differs, level makes the height one value");
+        let _ = a.frame();
+        // Rim 50 on its row (a click on the value takes typing there)
+        let (vx, vy) = middle(&a, "v4");
+        a.script(&format!("click {vx} {vy}; key 5; key 0; key tab")).unwrap();
+        assert!(a.flange.as_ref().is_some_and(|f| f.is_mixed(0) && f.rim == 50.0), "{}", a.note);
+        assert!((volume(&a) - want).abs() < 1e-3, "{} {}", volume(&a), want);
+        a.key('\n');
+        assert_eq!(a.project.recipe().len(), before + 1, "{}", a.note);
+        let line = a.project.recipe().last().unwrap().clone();
+        assert!(line.starts_with("flange 3,0 ") && line.contains("rim 50") && !line.contains("angle"), "{line}");
+        assert!((volume(&a) - want).abs() < 1e-3);
+        // the angles stayed as they were
+        assert_eq!(heights(&a), vec![(0, 90.0, 250.0), (3, 70.0, 250.0)]);
+        // the typed word form gives the same
+        let mut again = app(PLATE_800);
+        assert!(again.run("flange 3 70 height 250") && again.run("flange 0 90 height 250"));
+        assert!(again.run(&line), "{}", again.note);
+        assert!((volume(&again) - want).abs() < 1e-3);
+        // one undo takes both rims away
+        a.script("undo").unwrap();
+        assert_eq!(a.project.recipe().len(), before);
+        assert!(a.flange_plate().unwrap().asks.iter().all(|k| k.rim == 0.0));
+    }
+
+    #[test]
+    fn level_makes_one_height_and_off_keeps_each_its_own() {
+        let mut a = app(PLATE_800);
+        assert!(a.run("flange 3 70 height 250") && a.run("flange 0 90 height 200"));
+        select_two(&mut a);
+        // level is on: the largest present height is the common one
+        let f = a.flange.as_ref().unwrap();
+        assert!(f.level && f.size == 250.0);
+        let (lx, ly) = middle(&a, "level");
+        a.script(&format!("click {lx} {ly}")).unwrap();
+        let f = a.flange.as_ref().unwrap();
+        assert!(!f.level && f.is_mixed(1), "heights differ and are mixed when level is off");
+        let (vx, vy) = middle(&a, "v4");
+        a.script(&format!("click {vx} {vy}; key 5; key 0; key tab")).unwrap();
+        a.key('\n');
+        let line = a.project.recipe().last().unwrap().clone();
+        assert!(!line.contains("level") && !line.contains("height"), "{line}");
+        assert_eq!(heights(&a), vec![(0, 90.0, 200.0), (3, 70.0, 250.0)]);
+        // level on gives both 250
+        let mut b = app(PLATE_800);
+        assert!(b.run("flange 3 70 height 250") && b.run("flange 0 90 height 200"));
+        assert!(b.run("flange 3,0 rim 50 level"), "{}", b.note);
+        assert_eq!(heights(&b), vec![(0, 90.0, 250.0), (3, 70.0, 250.0)]);
+        // a plain click selects only that side again, Shift+click on a selected one removes it
+        select_two(&mut a);
+        let (x, y) = spot(&a, 0, 0.4);
+        a.shift = true;
+        a.script(&format!("click {x} {y}")).unwrap();
+        a.shift = false;
+        assert_eq!(a.flange.as_ref().unwrap().sides, vec![3]);
+        let (x, y) = spot(&a, 0, 0.4);
+        a.script(&format!("click {x} {y}")).unwrap();
+        assert_eq!(a.flange.as_ref().unwrap().sides, vec![0]);
+    }
+
+    #[test]
+    fn the_word_form_keeps_the_old_one_working() {
+        let mut old = app(PLATE_800);
+        assert!(old.run("flange 3 70 height 250 rim 50 inset 50 100 slit 4"));
+        let mut new = app(PLATE_800);
+        assert!(new.run("flange 3 angle 70 height 250 rim 50 inset 50 100 slit 4"), "{}", new.note);
+        assert!((volume(&old) - volume(&new)).abs() < 1e-6);
+        // a side without a flange needs angle and height
+        assert!(!new.run("flange 0,1 rim 20"));
+        assert!(new.note.contains("no flange yet"), "{}", new.note);
+        // off for several sides, one command
+        assert!(new.run("flange 0,3 off"));
+        assert!(new.flange_plate().unwrap().asks.is_empty());
+    }
+
+    #[test]
+    fn most_used_counts_accepted_values_and_the_open_tab_and_size_are_kept() {
+        let mut a = app(PLATE_XZ);
+        a.set.put_quiet("windows.flange_angle", "10 150 300 4");
+        // 60 accepted three times, 90 once (each on another side)
+        for (side, angle) in [(0, "6; key 0"), (1, "6; key 0"), (2, "6; key 0"), (3, "9; key 0")] {
+            a.flange_start_mode(false);
+            let (x, y) = spot(&a, side, 0.4);
+            a.script(&format!("click {x} {y}; key {angle}")).unwrap();
+            a.key('\n');
+            assert!(a.note.contains("point at the next side") || a.note.contains("bent"), "{}", a.note);
+        }
+        assert_eq!(a.set.s("sheet.flange_l_count_angle"), "60:3 90:1");
+        a.flange_start_mode(false);
+        let (x, y) = spot(&a, 0, 0.4);
+        a.script(&format!("click {x} {y}")).unwrap();
+        let (ox, oy) = middle(&a, "o0");
+        a.script(&format!("click {ox} {oy}")).unwrap();
+        let p = a.popup.as_ref().unwrap();
+        // the remembered size is applied; the first time the tab is Standard
+        assert_eq!((p.kind, p.w, p.rows, p.page), ("flange_angle", 300.0, 4, 1));
+        // a click on the third tab: Most used, 60 first
+        let cw = crate::view::CHAR_W as f64;
+        let (tx, ty) = (p.x + 4.0 * cw + 16.0 + 8.0 * cw + 16.0 + 10.0, p.y + 4.0);
+        a.script(&format!("click {tx} {ty}")).unwrap();
+        let p = a.popup.as_ref().unwrap();
+        assert_eq!(p.page, 2);
+        assert_eq!(p.items, vec![String::from("60  (3x)"), String::from("90  (1x)")]);
+        a.key('\x1b');
+        // the tab that was open last is shown the next time
+        a.script(&format!("click {ox} {oy}")).unwrap();
+        assert_eq!(a.popup.as_ref().unwrap().page, 2);
+    }
+
+    #[test]
+    fn custom_values_are_added_once_removed_and_kept_in_the_settings() {
+        let mut a = app(PLATE_XZ);
+        a.flange_start_mode(true);
+        let (x, y) = spot(&a, 0, 0.4);
+        a.script(&format!("click {x} {y}; key 6; key 7; key tab")).unwrap();
+        let cw = crate::view::CHAR_W as f64;
+        let open = |a: &mut App| {
+            let (ox, oy) = middle(a, "o0");
+            a.script(&format!("click {ox} {oy}")).unwrap();
+            let p = a.popup.as_ref().unwrap();
+            let (tx, ty) = (p.x + (4.0 + 8.0 + 9.0) * cw + 48.0 + 10.0, p.y + 4.0);
+            a.script(&format!("click {tx} {ty}")).unwrap();
+            assert_eq!(a.popup.as_ref().unwrap().page, 3);
+        };
+        open(&mut a);
+        assert_eq!(a.popup.as_ref().unwrap().items, vec![String::from("+ add 67")]);
+        pick(&mut a, "+ add");
+        // the list was opened again, now with 67 in it; adding twice gives no duplicate
+        assert_eq!(a.set.s("sheet.flange_z_custom_angle"), "67");
+        assert_eq!(a.popup.as_ref().unwrap().items, vec![String::from("+ add 67"), String::from("67")]);
+        pick(&mut a, "+ add");
+        assert_eq!(a.set.s("sheet.flange_z_custom_angle"), "67");
+        // it is a setting that is written to its file and read back
+        let dir = std::env::temp_dir().join(format!("cadaster-custom-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(crate::places::settings(&dir));
+        a.set.put_checked(&dir, "sheet.flange_z_custom_angle", "67 12").unwrap();
+        assert_eq!(Settings::load(&dir).s("sheet.flange_z_custom_angle"), "67 12");
+        let _ = std::fs::remove_dir_all(&dir);
+        // a click on the entry sets it like typing; a right click takes it away
+        a.set.put_quiet("sheet.flange_z_custom_angle", "67 12");
+        a.key('\x1b');
+        open(&mut a);
+        let p = a.popup.as_ref().unwrap();
+        let head = a.row_h();
+        let (x, y) = (p.x + 20.0, p.y + head + 2.0 * a.row_h() + a.row_h() / 2.0);
+        a.script(&format!("rclick {} {}", x.round(), y.round())).unwrap();
+        assert_eq!(a.set.s("sheet.flange_z_custom_angle"), "67");
+        assert!(a.popup.is_some(), "the list stays open");
+        // Standard stays read-only: a right click there only closes the list
+        let (tx, ty) = {
+            let p = a.popup.as_ref().unwrap();
+            (p.x + 4.0 * cw + 16.0 + 10.0, p.y + 4.0)
+        };
+        a.script(&format!("click {tx} {ty}")).unwrap();
+        let before = a.set.s("sheet.flange_often_angle").to_string();
+        let p = a.popup.as_ref().unwrap();
+        let (x, y) = (p.x + 20.0, p.y + head + a.row_h() / 2.0);
+        a.script(&format!("rclick {} {}", x.round(), y.round())).unwrap();
+        assert!(a.popup.is_none());
+        assert_eq!(a.set.s("sheet.flange_often_angle"), before);
+    }
+
+    #[test]
+    fn each_tab_starts_fresh_sides_with_its_own_last_accepted_values() {
+        let mut a = app(PLATE_XZ);
+        // OK on the L tab with 45 / 30, then on the Z tab with 60 / 250 / rim 50
+        a.flange_start_mode(false);
+        let (x, y) = spot(&a, 0, 0.4);
+        a.script(&format!("click {x} {y}; key 4; key 5; key tab; key 3; key 0")).unwrap();
+        a.key('\n');
+        assert_eq!(a.project.recipe().last().unwrap(), "flange 0 45 height 30");
+        a.flange_start_mode(true);
+        let (x, y) = spot(&a, 1, 0.4);
+        a.script(&format!("click {x} {y}; key 6; key 0; key tab; key 2; key 5; key 0; key tab; key tab; key tab; key 5; key 0")).unwrap();
+        a.key('\n');
+        assert_eq!(a.project.recipe().last().unwrap(), "flange 1 60 height 250 rim 50");
+        // fresh sides: each tab starts with its own numbers
+        a.flange_start_mode(false);
+        let (x, y) = spot(&a, 2, 0.4);
+        a.script(&format!("click {x} {y}")).unwrap();
+        let f = a.flange.as_ref().unwrap();
+        assert_eq!((f.z, f.angle, f.size), (false, 45.0, 30.0));
+        // the tab Z in the open panel switches to the Z numbers, the tab L back
+        let (zx, zy) = middle(&a, "tabz");
+        a.script(&format!("click {zx} {zy}")).unwrap();
+        let f = a.flange.as_ref().unwrap();
+        assert_eq!((f.z, f.angle, f.size, f.rim), (true, 60.0, 250.0, 50.0));
+        assert!(a.flange_boxes().iter().any(|b| b.4 == "r4"));
+        let (lx, ly) = middle(&a, "tabl");
+        a.script(&format!("click {lx} {ly}")).unwrap();
+        let f = a.flange.as_ref().unwrap();
+        assert_eq!((f.z, f.angle, f.size), (false, 45.0, 30.0));
+        assert!(a.flange_boxes().iter().all(|b| b.4 != "r4"));
+        a.key('\n');
+        assert_eq!(a.project.recipe().last().unwrap(), "flange 2 45 height 30");
+    }
+
+    #[test]
+    fn on_a_side_with_a_flange_l_hides_the_rim_and_z_brings_it_back() {
+        let mut a = app(PLATE_XZ);
+        assert!(a.run("flange 0 90 height 80 rim 20"));
+        a.flange_start_mode(true);
+        let (x, y) = spot(&a, 0, 0.4);
+        a.script(&format!("click {x} {y}")).unwrap();
+        let before = volume(&a);
+        let (lx, ly) = middle(&a, "tabl");
+        a.script(&format!("click {lx} {ly}")).unwrap();
+        let f = a.flange.as_ref().unwrap();
+        assert!(!f.z && f.rim == 20.0 && f.angle == 90.0);
+        assert!(volume(&a) < before, "without the rim the body is smaller");
+        let (zx, zy) = middle(&a, "tabz");
+        a.script(&format!("click {zx} {zy}")).unwrap();
+        assert!((volume(&a) - before).abs() < 1e-6);
+        assert_eq!(a.flange.as_ref().unwrap().rim, 20.0);
+    }
+
+    #[test]
+    fn last_most_used_and_custom_are_separate_for_l_and_z_standard_is_shared() {
+        let mut a = app(PLATE_XZ);
+        a.flange_start_mode(false);
+        let (x, y) = spot(&a, 0, 0.4);
+        a.script(&format!("click {x} {y}; key 4; key 5")).unwrap();
+        a.key('\n');
+        a.flange_start_mode(true);
+        let (x, y) = spot(&a, 1, 0.4);
+        a.script(&format!("click {x} {y}; key 6; key 0")).unwrap();
+        a.key('\n');
+        // a Custom value added on L
+        a.flange_start_mode(false);
+        let (x, y) = spot(&a, 2, 0.4);
+        a.script(&format!("click {x} {y}")).unwrap();
+        a.set.put_quiet("sheet.flange_l_custom_angle", "33");
+        let page = |a: &App, name: &str| a.flange_pages(0).into_iter().find(|p| p.0 == name).unwrap().1;
+        assert_eq!(page(&a, "Last"), vec!["45"]);
+        assert_eq!(page(&a, "Most used"), vec!["45  (1x)"]);
+        assert_eq!(page(&a, "Custom"), vec!["+ add 45", "33"]);
+        let standard = page(&a, "Standard");
+        let (zx, zy) = middle(&a, "tabz");
+        a.script(&format!("click {zx} {zy}")).unwrap();
+        assert_eq!(page(&a, "Last"), vec!["60"]);
+        assert_eq!(page(&a, "Most used"), vec!["60  (1x)"]);
+        assert!(!page(&a, "Custom").iter().any(|i| i == "33"));
+        assert_eq!(page(&a, "Standard"), standard);
+    }
+
+    #[test]
+    fn old_unsplit_list_keys_are_carried_into_both_tabs() {
+        let dir = std::env::temp_dir().join(format!("cadaster-split-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(crate::places::settings(&dir));
+        std::fs::write(crate::places::settings_file(&dir, "settings-interface.lua"), "return { sheet = { flange_last_angle = \"75 45\", flange_count_angle = \"75:2 45:1\" } }").unwrap();
+        let s = Settings::load(&dir);
+        for m in ["l", "z"] {
+            assert_eq!(s.s(&format!("sheet.flange_{m}_last_angle")), "75 45");
+            assert_eq!(s.s(&format!("sheet.flange_{m}_count_angle")), "75:2 45:1");
+        }
+        // the file was written again without the old keys
+        let again = std::fs::read_to_string(crate::places::settings_file(&dir, "settings-interface.lua")).unwrap();
+        let sheet = std::fs::read_to_string(crate::places::settings_file(&dir, "settings-sheet.lua")).unwrap();
+        assert!(!again.contains("flange_last_angle") && !again.contains("flange_l_last_angle"), "{again}");
+        assert!(sheet.contains("flange_l_last_angle = \"75 45\""), "{sheet}");
+        assert_eq!(Settings::load(&dir).s("sheet.flange_z_last_angle"), "75 45");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

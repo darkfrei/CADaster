@@ -33,6 +33,18 @@ pub struct Flange {
     /// the segment (from, 0)-(to, 0) (in either direction); every other point has w > 0.
     /// The polygon may be wider or narrower than the bend elsewhere, and may be given
     /// clockwise or counter-clockwise.
+    ///
+    /// Parent material beside the bend (tabs and slits, block 14): the parent polygon may
+    /// reach beyond the line of the side the bend sits on (on its outer side), but only
+    /// outside the strip of the bend. Exactly: a parent edge that reaches more than 1e-7
+    /// beyond that line must have, along all of its part beyond the line, a position along
+    /// the side (the same s as `from`, `to`) of at most `from - 1e-6` or at least
+    /// `to + 1e-6`, else `Unsupported`.
+    /// Edges are tested, not points, so an edge that bridges over the bend is refused even
+    /// when its end points lie beside it; a slit narrower than 1e-6 (a tab touching the
+    /// bend) is refused. Material beside the strip is free: whether the bent child, its
+    /// bends or flanges run into such a tab is decided by the self-contact test as for any
+    /// other two parts (`SelfOverlap`).
     pub outline: Vec<[f64; 2]>,
     /// flanges of this piece: `side` counts the sides of `outline` as given
     pub flanges: Vec<Flange>,
@@ -132,9 +144,9 @@ pub(crate) struct Tree {
 
 const MAX_NODES: usize = 128;
 const MAX_COORD: f64 = 1e9;
-const JOINT_TOL: f64 = 1e-7;
+pub(crate) const JOINT_TOL: f64 = 1e-7;
 const SNAP: f64 = 1e-9;
-const MIN_CUT: f64 = 1e-6;
+pub(crate) const MIN_CUT: f64 = 1e-6;
 const MIN_THICK: f64 = 1e-5;
 const MIN_ARC: f64 = 1e-4;
 
@@ -283,15 +295,12 @@ impl Tree {
                 pts[j] = [if first_is_from { from } else { to }, 0.0];
                 pts[(j + 1) % m] = [if first_is_from { to } else { from }, 0.0];
                 let _ = qb;
-                // the parent polygon must lie on one side of the line of its side
-                let (_, o) = p.side_frame(f.side);
-                let (a, _) = p.side(f.side);
-                let (e, _) = p.side_frame(f.side);
-                for q in &p.pts {
-                    let along = (q[0] - a[0]) * e[0] + (q[1] - a[1]) * e[1];
-                    if (q[0] - a[0]) * o[0] + (q[1] - a[1]) * o[1] > JOINT_TOL && along > from - JOINT_TOL && along < to + JOINT_TOL {
-                        return Err(Refusal::Unsupported);
-                    }
+                // parent material beyond the line of the side (tabs beside the bend) must
+                // keep clear of the strip of the bend: a parent EDGE that reaches more than
+                // JOINT_TOL beyond the line may not come, with its part beyond the line
+                // (o >= 0), within MIN_CUT of [from, to] along the side (see `Flange`)
+                if crate::folded_tabs::blocks_strip(p, f.side, from, to) {
+                    return Err(Refusal::Unsupported);
                 }
                 let (s, c) = sin_cos(deg);
                 let bi = bends.len();

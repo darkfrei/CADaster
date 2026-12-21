@@ -1,4 +1,6 @@
 // add-on: sheet metal
+pub mod boxpanel;
+pub mod boxwrap;
 pub mod flange;
 pub mod panel;
 pub mod trim;

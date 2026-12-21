@@ -25,6 +25,9 @@ pub struct Ask {
     pub size: f64,
     /// the flat length of the upper rim, bent back level with the plate; 0: no rim
     pub rim: f64,
+    /// true: the rim is bent on INWARD, over the plate (a C shape, the same way as the wall:
+    /// a lid); false: back level outward (a Z shape)
+    pub rim_in: bool,
     /// the wall is shorter than its side by these lengths at its left and right end (seen
     /// from outside, looking at the wall); 0: as long as the neighbours allow. An end that
     /// is set back is cut square.
@@ -151,6 +154,8 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         // the length of the wall from the height asked for
         let w1 = match (a.by_height, a.rim > 0.0) {
             (false, _) => a.size,
+            // an inward rim: the highest point of the outside of its bend lies at the height
+            (true, true) if a.rim_in => (a.size - up[2] - r * cos - (r + t) * if 2.0 * a.angle >= 180.0 { 1.0 } else { -(2.0 * a.angle).to_radians().cos() }) / sin,
             // with a rim: the upper face of the rim lies at the height
             (true, true) => (a.size - t - (2.0 * r + t) * (1.0 - cos)) / sin,
             // without: the highest point of the end of the wall
@@ -222,7 +227,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         // the rims: both level with the plate; where they overlap in height they are
         // mitred along the line through the corners of their inner and outer edges
         let mut rims = None;
-        if a.ask.rim > 0.0 && b.ask.rim > 0.0 && (a.rim_up[2] - b.rim_up[2]).abs() < t + gap {
+        if a.ask.rim > 0.0 && b.ask.rim > 0.0 && !a.ask.rim_in && !b.ask.rim_in && (a.rim_up[2] - b.rim_up[2]).abs() < t + gap {
             let meet = |pa: V3, pb: V3| {
                 // pa + x a.e = pb + y b.e in the plan
                 let d = a.e[0] * (-b.e[1]) - a.e[1] * (-b.e[0]);
@@ -254,13 +259,26 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
             let other_top = other.up[2] + other.w1 * other.ew[2] + (-t * other.n[2]).max(0.0) + t;
             let mut pts = vec![];
             let a = w.ask.angle.to_radians();
-            for i in 0..=12 {
+            if w.ask.rim_in {
+                // the inward bend turns about a centre on the upper side of the wall
+                let centre = add(top, mul(w.n, r));
+                let radial = |phi: f64| add(mul(w.n, -phi.cos()), mul(w.ew, phi.sin()));
+                for i in 0..=12 {
+                    pts.push(add(centre, mul(radial(a * i as f64 / 12.0), r)));
+                    pts.push(add(centre, mul(radial(a * i as f64 / 12.0), r + t)));
+                }
+                let d = add(mul(w.ew, a.cos()), mul(w.n, a.sin()));
+                for (along, off) in [(0.0, r), (w.ask.rim, r), (0.0, r + t), (w.ask.rim, r + t)] {
+                    pts.push(add(add(centre, mul(radial(a), off)), mul(d, along)));
+                }
+            }
+            for i in (0..=12).filter(|_| !w.ask.rim_in) {
                 let phi = a * (1.0 - i as f64 / 12.0);
                 let dir = add(mul(w.o, -phi.sin()), mul(z, phi.cos()));
                 pts.push(add(centre, mul(dir, r)));
                 pts.push(add(centre, mul(dir, r + t)));
             }
-            for (along, down) in [(0.0, 0.0), (w.ask.rim, 0.0), (0.0, t), (w.ask.rim, t)] {
+            for (along, down) in [(0.0, 0.0), (w.ask.rim, 0.0), (0.0, t), (w.ask.rim, t)].into_iter().filter(|_| !w.ask.rim_in) {
                 pts.push(sub(add(w.rim_up, mul(w.o, along)), mul(z, down)));
             }
             let c = side * dot(other.n, w.e);
@@ -389,7 +407,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
             // into the s of the top side: counted from its first point
             let first = top_from[top_from.len() - 1][0];
             let rim: Vec<[f64; 2]> = rim.iter().map(|q| [first - q[0], q[1]]).collect();
-            flanges.push(kernel::Flange { side: 1 + top_from.len(), from: first - r_hi, to: first - r_lo, angle: -w.ask.angle, radius: r, outline: rim, flanges: vec![] });
+            flanges.push(kernel::Flange { side: 1 + top_from.len(), from: first - r_hi, to: first - r_lo, angle: if w.ask.rim_in { w.ask.angle } else { -w.ask.angle }, radius: r, outline: rim, flanges: vec![] });
         }
         let mut outline = vec![[from, 0.0], [to, 0.0]];
         outline.extend(top_from.iter().copied());

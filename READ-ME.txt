@@ -3,6 +3,27 @@ CADaster 0.0.30   (source: https://github.com/darkfrei/CADaster)
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
 
+New in 0.0.32 (box from a block, Flange L and Flange Z, lists of values):
+  From block A block becomes a sheet-metal box with the same outer size. Sheet tab, button
+             "From block": click the base face of the block, click the faces that stay open
+             (a second click closes one again), L changes who carries the lid, Enter makes
+             the box. The block is hidden, the new part "<name> sheet" is an ordinary sheet
+             with flanges: Flange L / Flange Z, Flat and clashes work on it. As a command:
+               box "Part.1" base -z open +z sheet 4 10 0.33
+               box "Part.1" base -z lid split        (closed, the lid in two halves)
+               box "Part.1" base -z ?                (only says what it would do)
+             Faces are named +x -x +y -y +z -z. A closed face opposite the base becomes a
+             rim bent INWARD on the longest wall (new word: flange ... rim 380 in).
+             Rough still: while choosing, only the edges of the block are coloured (bend,
+             seam, free edge) and the text of the panel is cut off when it is long; walls
+             are 90 degrees; the gap is 0.2 in the window (the command takes gap <mm>).
+  Flange L   A plain wall. Flange Z: a wall with a rim. Two buttons, one panel. New rows:
+  Flange Z   Wall left / Wall right (a wall shorter than its side), Rim left / Rim right
+             (a rim shorter than its wall), Slit. Numbers can be typed (Tab: next row).
+  Lists      A click on a number opens a list: on the left the last values you accepted
+             with OK for that row, on the right values used often (settings keys
+             sheet.flange_often_<row>; change them in the settings file).
+
 New in 0.0.31 (slit beside a short rim):
   Slit       Beside a short rim the wall now goes on straight up, as high as the rim lies
              (a tab), and a slit parts it from the bend:
@@ -12,8 +33,6 @@ New in 0.0.31 (slit beside a short rim):
              At 90 degrees the tab is r + t higher than the start of the bend; at other
              angles the length is worked out so that its highest edge is level with the
              upper face of the rim.
-             Not ready yet: rows for this in the flange panel, and "From block" (a block
-             turned into a sheet box) - both are being built.
 
 New in 0.0.30 (ribbon file, folders, macros, short rims):
   Short rim  A rim may be shorter than its wall, and a wall shorter than its side:

@@ -48,8 +48,8 @@ really clear but nearer than that, or whose slices overlap, may be refused (a be
 a distance of a few micrometres); a wrong "clear" is not possible (a separating axis is a proof). Not compared: a piece
 and the bends that start or end on it. They share only the joint rectangle, because the bend lies on one side of the
 plane of the joint (|a| < 180) and the piece on the other: the polygon of the child has w > 0 except its joint side
-(checked), and the parent polygon must lie on one side of the line of the side that carries a bend (checked, otherwise
-`Unsupported`). Pieces and bends that touch in a point or an edge (two bends of neighbouring plate sides that both run to
+(checked), and the parent polygon keeps out of the strip of the bend on the outer side of the line of its side (checked,
+otherwise `Unsupported`; since block 14 material beyond the line BESIDE the strip is allowed, see block 14 below). Pieces and bends that touch in a point or an edge (two bends of neighbouring plate sides that both run to
 the corner, two bends of one side that meet in a point) are `SelfOverlap`; neighbouring walls 0.2 mm apart are Ok.
 Independent check in the tests: the mesh of every accepted body (fine chord) is searched for two triangles without
 a common vertex that meet (thousands of random bodies, dense random bodies, three levels): none.
@@ -72,8 +72,8 @@ given, with its sign. `develop` does not build or test the folded state; `folded
   small that |a| r < 1e-4 mm; thickness < 1e-5; to - from < 1e-6; an outline that does not have exactly the side (from, 0)-(to, 0)
   (1e-7) or has another point with w <= 1e-7 (this includes an outline wider than the bend AT w = 0: the whole side at
   w = 0 must be the bend, so the "free cut face at w = 0 beyond the bend" of the introduction does not occur); a flange
-  on the joint side of a flange; a flange on a side whose line does not carry the whole parent polygon on one side
-  (a reflex side of a non-convex plate); two bends of one side that share more than a point (1e-9); cut points of one
+  on the joint side of a flange; parent material beyond the line of the side that comes within 1e-6 of the strip of the
+  bend (block 14; before: any parent point beyond the line); two bends of one side that share more than a point (1e-9); cut points of one
   side that are closer than 1e-6 but not equal; more than 128 pieces; a number larger than 1e9; a polygon that the
   triangulation does not cover exactly; the safety net above; `develop`: a union that is not one polygon without holes.
 - `SelfOverlap`: see above, in the folded state (`folded`) or in the blank (`develop`).
@@ -177,3 +177,71 @@ listed 1.7 ms and 0.46 s).
 ## Changes to existing files
 `src/lib.rs`: `mod folded_clash; mod folded_clash_cv;` and `pub use folded_clash::{folded_clashes, Clash, SheetPart};`.
 `src/folded_clear.rs`: only visibility: `pub(crate)` on `SLICE`, `struct Convex` fields `lo`, `hi`, `Convex::prism` and `separated`.
+
+# Block 14: parent material beside a bend (tabs and slits)
+
+New file: src/folded_tabs.rs; tests/tabs.rs (12 tests; whole kernel suite now 207 tests, all green). The API is unchanged (no new public items).
+
+## The rule (input check in `Tree::parse`, also in the doc comment of `Flange`)
+Take the side of the parent that carries a bend, s along it from its first point (the s of `from`, `to`), o the distance
+beyond its line (positive on the outer side, away from the inside of the parent). A parent EDGE that reaches more than
+1e-7 (`JOINT_TOL`) beyond the line must have, along ALL of its part beyond the line (o >= 0), s <= from - 1e-6 or
+s >= to + 1e-6 (`MIN_CUT`); otherwise the answer is `Unsupported` (`folded`, `develop` and `folded_clashes`, the same
+check). The s range of the clipped edge is tested, not its end points, so an edge that bridges over the strip of the bend
+with both ends beside it is refused. The edge is clipped at o = 0, not at o = 1e-7: clipped at 1e-7, an edge that leaves
+the END of the bend (a reflex corner of the side) at an angle below 0.1 rad started more than 1e-6 beside the strip and
+passed (found by the random test of block 13: `folded` built, `folded_clashes` reported the touch at the corner).
+Consequences:
+- tabs beside the bend with slits of 1e-6 or more are allowed (the parent polygon has free cut faces there);
+- a slit of 0 (or below 1e-6), a tab touching or overhanging the start of the bend, a reflex corner at an end of the bend
+  (any angle; as before block 14): `Unsupported`. (Not `SelfOverlap`:
+  the old test of the L notch expects `Unsupported`, and the input check is one exact 2D test.)
+- material beyond the line on the far side of the strip (a slot open to one side, the wall growing from one edge of
+  it, the other edge across the strip) is refused even when the folded body would be clear: a limit, not a necessity.
+Why this is enough for the joined pair (piece, a bend on its side), which the self-contact test does not compare: the
+bend lies in s in [from, to] (flat end faces square to the side) and o >= 0 (|a| < 180); material of the parent with o > 1e-7
+lies outside [from - 1e-6, to + 1e-6] (a point of the parent beyond the line inside the strip would have a boundary edge
+above it in the strip, which is refused); material with 0 < o <= 1e-7 inside the strip would need an edge within 1e-7 of
+the side, which the outline check of `prism` refuses (sides closer than 1e-7). So the piece and the bend still share only
+the joint rectangle, in 3D and in the flat blank (the strip is the same s range). Everything else (the child, a child wider
+than its bend, children bent back near 180 degrees, the bends and flanges of the child) was already compared with the
+parent by the self-contact test, tabs included (the whole parent polygon is triangulated): `SelfOverlap` as before.
+Inputs without material beyond the line are unchanged (the rule only allows more than the old point test).
+
+The experiment that preceded this (only parent POINTS beyond the line with s in [from, to] refused) was unsafe: a plate with
+a slot 3 wide open to the left, wall from the lower edge of the slot (from 10 to 70 of a side 80 long, 90 degrees, r 2, t 2):
+the edge of the upper arm has its end points at s = 0 and 80, the point test passed it, and `folded` returned a body that
+passed `check` with the formula volume although the bend (reaching o = r + t = 4) cuts through the arm (o >= 3). Now: `Unsupported`.
+
+## folded_clashes
+The pair (piece, a bend on one of its sides) is now compared too, but only with the part of the piece beyond the line of
+that side: its triangles clipped at o >= 0, slivers that reach no more than 1e-7 beyond the line left out (the triangles at
+the side itself). One entry per pair, as before: two tabs of one wall beside one bend are one entry (the nearer). `folded`
+never refuses such a pair (the input check), so the consistency rule is unchanged. For inputs without material beyond the
+line the list is unchanged.
+
+## develop
+No change in the code: the tabs, the slits and the strip are traced by the union as before (the slit edges are free edges
+of the parent, the strip starts at from / to). Example of the task, k = 0.5: 12 corners, slits 4 wide and 14 deep (the
+strip is pi/2 (10 + 2) = 18.85 wide, the tabs 14), area = plate + strip + wall with tabs + strip + rim, to 1e-6.
+
+## Numbers checked (tests/tabs.rs)
+Example (plate 800 x 400, t 4, wall 222 with tabs 14 over x in [0, 46] and [704, 800], rim -90 r 10 from 4 to 654 of side 4):
+volume 2237679.424344925 = formula = 2229727.424 + (46 + 96) x 14 x 4 (the hand numbers of the task are right); judged
+valid, one solid. `folded_clashes`: clearance 3 nothing, clearance 5 one entry (wall, bend of the rim) at distance 4.0 to
+1e-9 (the slit; the slit edge of a tab against the flat end face of the bend), clearance 11 also (wall, rim) at sqrt(116)
+= 10.770 (4 along the side, 10 = r out of the wall: the RIM is not 4 from the tab, only its bend). Also: one tab; slits 0.5,
+4, 30, 2e-6 (Ok) and 5e-7, 0 (Unsupported); children -60, 60, 90, -150, 150, -170, 170; a tab on the plate (notched base,
+wall from 2 to 38: slits 2; clash distance 2.0; blank 12 corners); an L notch with slit 1 (Ok; slit 0 Unsupported as before);
+a wide rim over a tab bent 20 degrees toward the tab (`SelfOverlap`, clash entry (wall, rim) with overlap) and bent -90
+(Ok); the refusals (slit 0 at either end, an overhanging hook, a bridge 3 and 40 beyond the line); 600 random walls with
+tabs, random slits (also 0 and 1e-7 .. 1e-5), random child angles and wider children: every Ok body checked, formula
+volume, `folded_clashes` at 0 empty, 100 meshes closed and not meeting themselves; every `SelfOverlap` has a clash entry;
+every slit below 1e-6 refused; blank areas by formula.
+
+## Weak spots
+- The rule refuses legitimate shapes with parent material far across the strip (a tongue in a slot).
+- Material within 1e-7 beyond the line relies on the 1e-7 outline check of `prism`; an edge from a reflex corner of the
+  side that runs back over the side at an angle below about 1e-9 rad is not covered exactly (overlap of at most 1e-7 mm).
+- The slit must be at least 1e-6 mm; the self-contact margin of 1e-6 is not applied to it in 3D (the bend and the tab
+  are separated by the input check, not by the convex test).

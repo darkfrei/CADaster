@@ -166,6 +166,8 @@ pub struct App {
     pub(crate) asking: Option<(&'static str, String)>,
     /// the sides of a flat sheet are being picked for flanges (addons/sheet/panel.rs)
     pub(crate) flange: Option<crate::addons::sheet::panel::Flanging>,
+    /// Sheet > From block: the faces of a block are being picked (addons/sheet/boxpanel.rs)
+    pub(crate) boxing: Option<crate::addons::sheet::boxpanel::Boxing>,
     /// the material the sheet panel works with
     pub(crate) sheet_material: String,
     /// a line or circle of the sketch is being dragged: what, and where the drag began
@@ -240,6 +242,7 @@ impl App {
             pull_rows: vec![],
             asking: None,
             flange: None,
+            boxing: None,
             sheet_material: String::new(),
             carry: None,
             log: None,
@@ -662,6 +665,9 @@ impl App {
             }
             None => cmd.to_string(),
         };
+        // box without sheet: the sheet of the Sheet button is written into the command
+        let s = self.sheet_of(self.set.n("sheet.default_thickness_mm"), false);
+        let full = crate::addons::sheet::boxwrap::with_sheet(&full, s.t, s.r, s.k).unwrap_or(full);
         match self.project.run(&full) {
             Ok(m) => {
                 self.note = m;
@@ -852,6 +858,10 @@ impl App {
     }
 
     // the body under the mouse: its node and the triangle that was hit
+    pub(crate) fn pick_body_pub(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
+        self.pick_body(sx, sy)
+    }
+
     fn pick_body(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
         let (w, h) = self.size;
         let mut best: Option<(f64, usize, usize)> = None;
@@ -1730,6 +1740,11 @@ impl App {
     }
 
     // a thickness with the bending numbers the library has for it
+    /// the sheet the Sheet button takes (thickness of the settings, the library row of it)
+    pub(crate) fn sheet_of_pub(&self) -> Sheet {
+        self.sheet_of(self.set.n("sheet.default_thickness_mm"), false)
+    }
+
     fn sheet_of(&self, t: f64, flip: bool) -> Sheet {
         let row = self.lib.row_of(&self.sheet_material, t);
         Sheet { t: row.t, r: row.r, k: row.k.unwrap_or(library::k_of(row.r, row.t)), flip }
@@ -2224,6 +2239,10 @@ impl App {
             self.click = None;
             return;
         }
+        if button == "left" && self.box_press(sx, sy) {
+            self.click = None;
+            return;
+        }
         if button == "left" && self.flange_press(sx, sy) {
             self.click = None;
             return;
@@ -2545,6 +2564,9 @@ impl App {
                 '\n' | '\x1b' => {}
                 _ => self.naming = Some((node, name)),
             }
+            return;
+        }
+        if self.box_key(c) {
             return;
         }
         if self.flange_key(c) {

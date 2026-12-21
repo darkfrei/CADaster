@@ -20,6 +20,7 @@ mod folded_clash;
 mod folded_clash_cv;
 mod folded_clear;
 mod folded_flat;
+mod folded_tabs;
 mod geom;
 mod hole;
 mod locate;

@@ -84,3 +84,27 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - `copy` needs a row name and does not make the copy active (macros use {selected}, {last}).
 - The script word `files` rewrites settings numbers in a normal form (0.40 -> 0.4).
 - The real window can be started headless: `timeout 8 xvfb-run -a ./cadaster` in a folder.
+
+## Kernel: tabs beside a bend (block 14)
+- A parent piece may have material beyond the line of a side that carries a bend, as long as
+  no EDGE of it crosses the strip of the bend (s within [from, to]); slits narrower than 1e-6
+  are refused. The rule is in folded_tabs.rs and PASSPORT-folded.md.
+- `folded_clashes` gives ONE entry per pair of parts (the nearest place), not one per contact:
+  two tabs of one wall near the same bend are one entry.
+- The random tests of block 13 use plates with a reflex corner: they catch mistakes at the ends
+  of a bend that tidy rectangles never show.
+
+## More that workers said they had missed (2026-12-21, second round)
+- The binary is crates/app/target/release/cadaster (each crate has its own target folder).
+- `App::run` takes ONE command; `script("a; b")` takes a list.
+- The ribbon tests (ribbon/tests.rs) pin the count and the order of the buttons of the Sheet
+  tab: a new button means new numbers there. A button missing in ribbon.lua is appended at
+  the end of its group.
+- Undo replays the log through `apply` without `settle`: `placed` is stale during a replay;
+  read the pose from `d.part` and `pose_of`.
+- `step f.step` writes the active part alone, in the coordinates of its sketch plane;
+  `stepall` writes everything that is shown (hide what you do not want measured).
+- Times on this machine when others work too: release build 2-5 min, test build up to 9 min,
+  app tests 3-10 min, kernel suite 8-15 min.
+- NEVER stop processes by pattern (pkill -f cargo ...): other workers run cargo too. Stop
+  only what you started, by its process id.

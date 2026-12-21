@@ -1,0 +1,10 @@
+# CADaster project, format 1
+# A block 2000 x 400 x 250 made into a sheet-metal box: the floor (-z) is the plate, the
+# top (+z) stays open, every other face is a wall bent up 90 degrees; the four corners are
+# seams where the walls butt 0.2 mm apart. The block itself is hidden.
+rect 0 0 2000 400
+extrude 250
+box "Part.1" base -z open +z sheet 4 10 0.33
+# the same block closed: the lid is a rim bent inward on the long wall +y
+show "Part.1"
+box "Part.1" base -z sheet 4 10 0.33

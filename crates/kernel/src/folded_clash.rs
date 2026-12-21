@@ -45,7 +45,9 @@ pub struct Clash {
 /// every pair of parts of the folded sheet that are not joined to each other and are
 /// nearer than `clearance` (>= 0), nearest first. An empty list: the sheet is clear, and
 /// with clearance 0 `folded` builds it. Parts that are joined (a piece and the bends that
-/// start or end on it) are not compared, as in `folded`.
+/// start or end on it) are not compared, as in `folded`; except that the part of a piece
+/// beyond the line of a side that carries a bend (a tab beside the bend, separated from it
+/// by a slit) is compared with that bend.
 pub fn folded_clashes(base: &[[f64; 2]], thickness: f64, flanges: &[Flange], clearance: f64) -> Result<Vec<Clash>, Refusal> {
     if !clearance.is_finite() {
         return Err(Refusal::NotFinite);
@@ -197,6 +199,33 @@ fn clashes(tree: &Tree, geo: &Geo, t: f64, clearance: f64, paths: &[Vec<usize>])
     for i in 0..total {
         for j in i + 1..total {
             if joined(i, j) {
+                // a piece and a bend on one of its sides: only the material of the piece beyond
+                // the line of that side (a tab beside the bend, block 14) is compared; `folded`
+                // never refuses this pair (the input check keeps such tabs off the strip)
+                if i < nn && tree.bends[j - nn].parent == i {
+                    let b = &tree.bends[j - nn];
+                    let tabs = crate::folded_tabs::beyond(&tree.nodes[i], b.side).ok_or(Refusal::Unsupported)?;
+                    if tabs.is_empty() {
+                        continue;
+                    }
+                    let fr = geo.frames[i];
+                    let up = mul(fr.n, t);
+                    let cvs: Vec<Cv> = tabs.iter().filter_map(|poly| Cv::prism(&poly.iter().map(|q| fr.at(q[0], q[1], 0.0)).collect::<Vec<V3>>(), up)).collect();
+                    if fine[j - nn].is_none() {
+                        fine[j - nn] = Some(fine_slices(tree, geo, t, j - nn));
+                    }
+                    let res = nearest(&cvs, fine[j - nn].as_deref().unwrap_or(&[]), clearance);
+                    if let Some(r) = res {
+                        out.push(Clash {
+                            first: SheetPart { path: paths[i].clone(), bend: false },
+                            second: SheetPart { path: paths[b.child].clone(), bend: true },
+                            distance: r.d,
+                            at: [r.p, r.q],
+                            on: [local(tree, geo, i, r.p), local(tree, geo, j, r.q)],
+                            overlap: r.overlap,
+                        });
+                    }
+                }
                 continue;
             }
             let (bi, bj) = (&boxes[i], &boxes[j]);

@@ -4,8 +4,9 @@
 // separating axis (face normal or edge x edge) keeps them at least CLEAR apart. This can say
 // "touching" for parts that are really clear (over-estimate, safe), never "clear" for parts
 // that touch. Joined parts (a piece and the bends on its sides) are not compared: the bend lies
-// on one side of the plane of the joint and the piece on the other (checked when the input is
-// parsed), so they only share the joint rectangle.
+// in the strip [from, to] on the outer side of the plane of the joint, and the piece keeps out of
+// that strip (checked when the input is parsed, folded_tabs.rs: material beyond the line is
+// allowed only beside the strip, at least 1e-6 away), so they only share the joint rectangle.
 
 use crate::folded::*;
 use crate::geom::signed_area;

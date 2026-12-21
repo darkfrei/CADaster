@@ -144,6 +144,9 @@ Example (run): `up z; part A; rect 0 0 30 20; extrude 10; lay xz A; lay yz A; la
 | `flange gap <mm>` | the distance of neighbouring flanges at the corners (default 0.2) |
 | `flat <row>` | the flat pattern as a new part beside it: of a bent sheet (open chain), of a tray, or of a flat sheet with flanges |
 | `flat "<tray>" gap <mm>` | the blank of a tray; gap is the distance between neighbouring walls at the corners when folded |
+| `box "<part>" base <face> [open <face> ...] [sheet <t> <r> <k>] [lid <face>\|split\|none] [gap <mm>]` | a NEW part `<part> sheet`: a flat sheet with flanges whose folded body has the outer size of the block `<part>` (a rectangular body parallel to the axes); the block is hidden. A face is `+x -x +y -y +z -z` (world axes). The base becomes the plate, every closed face next to it a wall bent up 90 degrees, a closed face opposite the base a lid: a rim bent INWARD on the longest wall (`lid <face>`: on that wall, `lid split`: half on each long wall, `lid none`: left open). All other edges are seams that butt with the gap (default 0.2). Without `sheet` the window takes the sheet of the Sheet button. The answer lists walls, lid, bends, seams and the size reached. Afterwards `flange`, `flat`, `clashes` work on the new part as on any flanged sheet |
+| `box "<part>" base <face> ... ?` | (or `propose`) only the proposal in words; nothing changes |
+| `flange … rim <mm> in` | the rim is bent on INWARD over the plate (a C shape, a lid) instead of back level outward; `height` is then the highest point of the outside of that bend |
 | `clashes [mm]` | on a flat sheet with flanges: lists every pair of plates, walls, rims and bends that is nearer than the distance (0.5 by default), nearest first, with the place |
 
 The sides of a plate count from 0 in the order the lines were drawn (a rectangle from corner to corner: 0 is the side at the lower Y, then around). The wall goes up (angle 0 to 180); the rim, if any, comes back level with the plate. In the answer of `clashes` the words `RUN INTO EACH OTHER` mark a pair that overlaps.
@@ -159,6 +162,8 @@ Example (run) of `tray` and its blank: `tray 200 120 4 10 0.4 90 50; flat Part.1
 Example (run) of a tray with a rim: `tray 200 120 4 10 0.4 80 50 80 20`
 
 Example (run) of `flange`: `part Plate; rect 0 0 100 60; sheet 2 2 0.33; flange 0 90 height 30; flange 1 90 length 20 rim 10 gap 0.5; flange gap 0.3; flange 0 off; flat Plate`
+
+Example (run) of `box` (a block made into a sheet-metal box, top open; then the closed one with the lid on the long wall +y): `rect 0 0 2000 400; extrude 250; box "Part.1" base -z open +z sheet 4 10 0.33; clashes 0.5; box "Part.1" base -z sheet 4 10 0.33 ?`
 
 Example (run) of `clashes`: `part Plate; rect 0 0 100 60; sheet 2 2 0.33; flange 0 90 height 30; flange 1 90 height 30; clashes 0.5` (answers two pairs: the two walls 0.2 mm apart, the two bends 0.2828 mm apart)
 

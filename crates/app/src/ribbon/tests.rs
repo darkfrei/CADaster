@@ -146,7 +146,7 @@ fn a_ui_function_that_no_row_calls_is_added_to_its_tab_and_group() {
     assert_eq!(r.added.len(), 1);
     assert!(r.rewrite);
     let at = r.entries.iter().position(|e| e.run == "ui sheet.flat").unwrap();
-    assert_eq!(r.entries[at - 1].run, "ui sheet.flange");
+    assert_eq!(r.entries[at - 1].run, "ui sheet.flange_z");
     assert_eq!((r.entries[at].tab.as_str(), r.entries[at].group.as_str()), ("Sheet", "Sheet"));
     assert!(r.note().contains("new buttons added") && r.note().contains("sheet.flat (Sheet / Sheet)") && r.note().contains("written"), "{}", r.note());
     assert!(!r.note().starts_with('!'));
@@ -155,7 +155,8 @@ fn a_ui_function_that_no_row_calls_is_added_to_its_tab_and_group() {
     let rows: Vec<Entry> = defaults().into_iter().filter(|e| e.tab != "Sheet").collect();
     let r = read(&text_of(&rows), registry());
     assert_eq!(r.entries.last().unwrap().tab, "Sheet");
-    assert_eq!(r.added.len(), 4);
+    // Sheet, Flange L, Flange Z, Flat, From block, Material
+    assert_eq!(r.added.len(), 6);
     // a row that is off still calls the function: nothing is added
     let mut rows = defaults();
     rows[0].off = true;

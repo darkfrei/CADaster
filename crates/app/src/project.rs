@@ -443,7 +443,7 @@ impl Project {
     }
 
     // a row from its label, or from its number in the tree
-    fn find(&self, word: &str) -> Result<usize, String> {
+    pub(crate) fn find(&self, word: &str) -> Result<usize, String> {
         if let Some(i) = self.nodes.iter().position(|n| n.name == word) {
             return Ok(i);
         }
@@ -506,7 +506,7 @@ impl Project {
 
     // a label for a name the person gave: the name as it is; when a row has it already, a
     // number is added (names never clash)
-    fn fresh(&mut self, wish: &str) -> String {
+    pub(crate) fn fresh(&mut self, wish: &str) -> String {
         let wish = Self::clean(wish);
         if self.taken(&wish) {
             return self.numbered(&wish, &[]);
@@ -1349,6 +1349,8 @@ impl Project {
                     n => format!("{name}: pair {n} of marks is checked against the place the first pair gives (the part is not turned)"),
                 })
             }
+            // box "<part>" base <face> ...: a sheet-metal box of the outer size of a block
+            Some("box") => crate::addons::sheet::boxwrap::run(self, &w),
             Some("delete") => {
                 let i = self.row(&w, 1)?;
                 self.delete(i)

@@ -24,3 +24,11 @@ resets; all on a page of the settings window with sliders.
 - Text at any size: the built-in font must draw sharp at fractional sizes (today's font: to
   be checked: bitmap or outline?); icons are vectors already.
 - The layout tests (no overlaps, fits 1600 px) run at several scales.
+
+## Order decided by the owner (2026-12-22)
+1. When the running app workers have finished and are merged: CUT THE LARGE FILES (app.rs,
+   doc.rs, paint.rs) into parts by meaning, behaviour unchanged, and split docs/WORKERS.md by
+   area. 2. Then the interface scale of this document. 
+LATER (asked the same day, not now): a SECOND WINDOW opened by a button that holds a console:
+the command line with its history and answers, where commands such as `icons reload` are
+typed, so the main window does not need them on screen.

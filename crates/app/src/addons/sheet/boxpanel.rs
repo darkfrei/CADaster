@@ -399,7 +399,9 @@ mod tests {
         }
         let _ = a.frame();
         assert_eq!(a.box_command().unwrap(), "sheet.box part \"Part.1\" base bottom open top");
-        a.key('\n');
+        // (a middle click is Enter)
+        a.press(sx, sy, "middle");
+        a.release("middle");
         assert!(a.boxing.is_none(), "{}", a.note);
         assert_eq!(a.project.recipe().len(), rows + 1);
         assert!(a.project.recipe().last().unwrap().starts_with("sheet.box part \"Part.1\" base bottom open top thickness "));

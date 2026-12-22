@@ -12,8 +12,6 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("window.height", "800", ""),
     ("gpu.wait_for_screen", "0", "1: wait for the screen before every picture (no tearing, but the picture follows the mouse later)"),
     ("gpu.smooth_edges", "4", "samples per pixel: 1 (off) or 4"),
-    ("mouse.rotate", "right", "the button that turns the view when dragged: left, middle or right"),
-    ("mouse.pan", "middle", "the button that moves the view when dragged"),
     ("mouse.left_rotates_in_3d", "1", "1: outside a sketch the left button turns the view too"),
     ("mouse.no_snap_while_held", "ctrl", "holding this key switches snap off for a moment: ctrl, alt or shift"),
     ("mouse.rotate_degrees_per_pixel", "0.45", ""),
@@ -21,6 +19,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("mouse.edge_pixels", "7", "how near the mouse must be to an edge of a body to point at it"),
     ("mouse.click_pixels", "5", "a press that moves less than this is a click, more is a drag"),
     ("view.arrow_degrees", "5", "the arrow keys turn the view by this much"),
+    ("view.mouse", "middle_turns", "middle_turns: a drag with the middle button turns the view, one with the right button moves it; right_turns: the other way round (as up to 0.0.55). A click on one spot stays what it is: middle accepts, right opens the menu"),
     ("view.zoom_percent", "25", "how much one notch of the wheel zooms"),
     ("view.zoom_to_cursor", "1", "1: the point under the mouse stays in place while zooming"),
     ("view.zoom_min", "0.02", "zoom 1 shows view.span_mm on the short side of the drawing area"),
@@ -62,7 +61,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.angle_step_deg", "5", "the + and - of the extrude panel change the angle by this"),
     ("model.chamfer_angle_deg", "30", "the angle between cone and face a round chamfer starts with (30 for bolts and nuts)"),
     ("model.chamfer_circle_part", "0.93", "the circle of a round chamfer made from the face menu: this part of the largest circle that fits the face"),
-    ("model.turn_round_deg", "5", "a turn dragged with a turn ball is rounded to this (not while the no-snap key is held)"),
+    ("move.turn_step_px", "4", "the tool Move: the step of a turn (15, 5, 1, 0.5 or 0.1 degrees) is the finest that is still this many pixels of way for the mouse; the farther the mouse is from the pivot, the finer the step"),
+    ("move.shift_step_px", "8", "the tool Move: the step of a shift (100, 50, 10, 5, 1, 0.5, 0.1, 0.05 or 0.01 mm) is the finest that is still this many pixels long at the zoom of this moment"),
     ("model.move_arrow_pixels", "90", "the length of the move arrows on the screen"),
     ("model.drag_round_mm", "1", "a height dragged with the arrow is rounded to this (not while the no-snap key is held)"),
     ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),
@@ -77,7 +77,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("layout.ribbon_height", "104", "tabs and buttons together"),
     ("layout.tab_width", "96", ""),
     ("layout.button_min_width", "58", ""),
-    ("layout.tree_width", "250", ""),
+    ("layout.tree_width", "250", "the width of the tree at the left, in pixels (80 up to half of the window): drag its right border; a double click on the border gives 250 again"),
     ("layout.row_height", "20", ""),
     ("layout.tree_indent", "16", ""),
     ("layout.tree_wheel_rows", "3", "one step of the wheel slides the tree by this many rows (with Shift: sideways)"),
@@ -303,7 +303,7 @@ const LIGHT: &[(&str, &str)] = &[
 
 const MODELING: &[&str] = &[
     "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
-    "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
+    "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
 
@@ -415,7 +415,7 @@ impl Settings {
                         self.forget();
                     }
                     // settings of earlier versions that are gone: dropped without a word
-                    false if matches!(full.as_str(), "sketch.plane_margin" | "sketch.plane_round_mm") => {}
+                    false if matches!(full.as_str(), "sketch.plane_margin" | "sketch.plane_round_mm" | "model.turn_round_deg" | "mouse.rotate" | "mouse.pan") => {}
                     // up to 0.0.53 two colors, white in every file that was never changed; now one,
                     // green. A color the person chose for the edges goes on as that one
                     false if full == "colors.sketch_selected" => {}
@@ -665,5 +665,19 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
     /// the key of an action, for the hints on the buttons
     pub fn key_of(&self, action: char) -> &str {
         ACTIONS.iter().find(|a| a.1 == action).map_or("", |a| self.s(&format!("keys.{}", a.0)))
+    }
+}
+
+#[cfg(test)]
+mod step_and_mouse_tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_that_are_gone_are_dropped_without_a_word_and_the_new_defaults_hold() {
+        let mut s = Settings::defaults();
+        s.take("mouse = {\n  rotate = \"right\",\n  pan = \"middle\",\n  click_pixels = 6,\n}\nmodel = {\n  turn_round_deg = 5,\n}\n", "settings.lua");
+        assert_eq!(s.problem, None);
+        assert_eq!((s.s("view.mouse"), s.s("move.turn_step_px"), s.s("mouse.click_pixels")), ("middle_turns", "4", "6"));
+        assert!(!s.values.contains_key("mouse.rotate"));
     }
 }

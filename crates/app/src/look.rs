@@ -252,7 +252,7 @@ mod tests {
         assert!(check("view.background", "#101418 #2a3340 #0c0e12 #ffffff").unwrap().is_err());
         assert!(check("view.background", "dark blue").unwrap().is_err());
         assert!(check("view.theme", "blue").unwrap().is_err());
-        assert!(check("mouse.rotate", "left").is_none());
+        assert!(check("mouse.edge_pixels", "7").is_none());
     }
 
     #[test]

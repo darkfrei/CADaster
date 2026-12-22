@@ -189,7 +189,7 @@ impl App {
     }
 
     // the boxes of the two bars: x, y, width, height, what
-    fn list_boxes(&self, p: &Popup) -> Vec<(f64, f64, f64, f64, &'static str)> {
+    pub(crate) fn list_boxes(&self, p: &Popup) -> Vec<(f64, f64, f64, f64, &'static str)> {
         let Some(_) = self.list_ui(p.kind) else { return vec![] };
         let row_h = self.row_h();
         let tabs = if p.pages.len() > 1 { row_h } else { 0.0 };
@@ -246,16 +246,11 @@ impl App {
                 self.pui.help = None;
                 self.help_toggle();
             }
-            "apply" => match self.list_selected(kind).and_then(|k| t.rows(self).ok()?.rows.into_iter().find(|r| tables::same_key(&r.key, &k))) {
-                Some(r) => {
-                    let keep = flag(self, "windows.pinned", table);
-                    self.table_apply(t, &r);
-                    if !keep {
-                        self.popup = None;
-                    }
+            "apply" => {
+                if !self.list_apply() {
+                    self.note = String::from("! choose a row first (a click takes it; a right click only selects it)");
                 }
-                None => self.note = String::from("! choose a row first (a click takes it; a right click only selects it)"),
-            },
+            }
             "insert" => self.editor_open(t, None),
             "edit" | "delete" => match self.list_selected(kind) {
                 None => self.note = String::from("! choose a row first: a right click selects it without taking it"),
@@ -263,6 +258,32 @@ impl App {
                 Some(key) => self.delete_ask(t, &key),
             },
             _ => {}
+        }
+        true
+    }
+
+    // takes the selected row of the open table list. false: none is selected
+    fn list_apply(&mut self) -> bool {
+        let Some(kind) = self.popup.as_ref().map(|p| p.kind) else { return false };
+        let Some(table) = self.list_ui(kind).map(|l| l.table) else { return false };
+        let Some((t, _)) = tables::find(table) else { return false };
+        let Some(r) = self.list_selected(kind).and_then(|k| t.rows(self).ok()?.rows.into_iter().find(|r| tables::same_key(&r.key, &k))) else { return false };
+        let keep = flag(self, "windows.pinned", table);
+        self.table_apply(t, &r);
+        if !keep {
+            self.popup = None;
+        }
+        true
+    }
+
+    /// a middle click while a list is open: the selected row of a table list is taken (Apply),
+    /// any other list closes; the panel under it is not accepted. true: a list was open
+    pub(crate) fn popup_middle(&mut self) -> bool {
+        if self.popup.is_none() {
+            return false;
+        }
+        if !self.list_apply() {
+            self.popup = None;
         }
         true
     }
@@ -384,6 +405,10 @@ impl App {
 
     pub(crate) fn editor_press(&mut self, sx: f64, sy: f64, button: &str) {
         let Some(e) = &self.pui.editor else { return };
+        // the middle button accepts, like Enter
+        if button == "middle" {
+            return self.editor_save();
+        }
         if button != "left" {
             return;
         }

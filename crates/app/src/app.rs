@@ -80,6 +80,9 @@ pub(crate) enum On {
     Face(usize, usize),
 }
 
+/// the narrowest tree: the eye, the picture of a row and the first letters of its name
+pub(crate) const TREE_LEAST: f64 = 80.0;
+
 pub struct App {
     pub project: Project,
     pub set: Settings,
@@ -146,12 +149,10 @@ pub struct App {
     pub(crate) hover_sel: Sel,
     /// all rows that are selected (Ctrl+click adds one); picked is the last of them
     pub(crate) picks: Vec<usize>,
-    /// the move arrows: the axis that was grabbed last, whether it is dragged, how far the
-    /// drag has moved the parts and the exact way of the mouse
-    pub(crate) move_axis: Option<usize>,
-    move_drag: bool,
-    pub(crate) move_done: f64,
-    move_raw: f64,
+    /// the tool Move: the handle that is dragged, what was done since it was opened (move_tool.rs)
+    pub(crate) mv: crate::move_tool::MoveTool,
+    /// the border of the tree is dragged: how far from it the mouse took it
+    pub(crate) tree_drag: Option<f64>,
     /// how far the tree is slid: to the left and up, in pixels
     pub(crate) tree_scroll: (f64, f64),
     /// the view was fitted to the window once (an empty project is fitted when the window
@@ -264,10 +265,8 @@ impl App {
             section_side: None,
             hover_sel: Sel::None,
             picks: vec![],
-            move_axis: None,
-            move_drag: false,
-            move_done: 0.0,
-            move_raw: 0.0,
+            mv: Default::default(),
+            tree_drag: None,
             tree_scroll: (0.0, 0.0),
             fitted: false,
             fast: None,
@@ -550,7 +549,33 @@ impl App {
         if self.set.s("view.tree_hidden") == "on" {
             return 0.0;
         }
-        self.set.n("layout.tree_width")
+        self.set.n("layout.tree_width").clamp(TREE_LEAST, self.tree_most())
+    }
+
+    // half of the window (a small window may have the tree of the default width)
+    fn tree_most(&self) -> f64 {
+        (self.size.0 as f64 / 2.0).max(250.0)
+    }
+
+    /// the border between the tree and the view: a strip of 5 pixels
+    pub(crate) fn on_tree_edge(&self, sx: f64, sy: f64) -> bool {
+        let tree = self.tree_w();
+        tree > 0.0 && sy >= self.ribbon_drawn_h() && sx >= tree - 3.0 && sx < tree + 2.0
+    }
+
+    // the tree gets this width at once; the picture keeps its place in what is left for the view
+    fn tree_wide(&mut self, wide: f64) {
+        let was = self.tree_w();
+        let wide = wide.clamp(TREE_LEAST, self.tree_most()).round();
+        self.set.put_quiet("layout.tree_width", &wide.to_string());
+        self.view.shift[0] += (self.tree_w() - was) / 2.0;
+    }
+
+    // the width goes into the settings of the person
+    fn tree_keep(&mut self) {
+        let wide = self.set.s("layout.tree_width").to_string();
+        self.popup_store("layout.tree_width", &wide);
+        self.note = format!("the tree is {wide} pixels wide (double click its border: 250 again)");
     }
 
     pub(crate) fn row_h(&self) -> f64 {
@@ -568,7 +593,9 @@ impl App {
 
     /// the window has this size now
     pub fn sized(&mut self, w: usize, h: usize) {
+        let tree = self.tree_w();
         self.size = (w, h);
+        self.view.shift[0] += (self.tree_w() - tree) / 2.0;
         if !self.fitted {
             self.fit();
         }
@@ -765,6 +792,12 @@ impl App {
     }
 
     fn run_quiet(&mut self, cmd: &str) -> bool {
+        let ok = self.run_line(cmd);
+        self.move_follows_log();
+        ok
+    }
+
+    fn run_line(&mut self, cmd: &str) -> bool {
         // `select row "A" "B"` / `select off`: chooses the rows like a click does; it is not a
         // step of the model: not logged, not undone
         if cmd.split_whitespace().next() == Some("select") {
@@ -1278,20 +1311,6 @@ impl App {
         p
     }
 
-    // moves the selected rows along an axis (0, 1, 2: mm) or turns them around one
-    // (3, 4, 5: degrees, around the middle of the selected) and writes it down
-    fn place(&mut self, k: usize, by: f64) {
-        let rows: Vec<String> = self.movers().iter().map(|i| self.project.name_of(*i)).collect();
-        let Some((mid, _)) = self.mover().filter(|_| !rows.is_empty() && by != 0.0) else { return };
-        if k < 3 {
-            let mut d = [0.0; 3];
-            d[k] = by;
-            self.run(&format!("place dx {} dy {} dz {} row {}", d[0], d[1], d[2], rows.join(" ")));
-        } else {
-            self.run(&format!("turn row {} axis {} angle {by} center {} {} {}", rows.join(" "), ["x", "y", "z"][k - 3], mid[0], mid[1], mid[2]));
-        }
-    }
-
     // a click chose a row or nothing. Shift+click adds a row to the selected ones; once
     // several are selected a plain click adds too. A click on a selected row takes it out
     // (toggle; the right click for the menu does not). A click on nothing changes nothing:
@@ -1363,6 +1382,10 @@ impl App {
         if self.popup_moved(sx, sy, dx, dy) {
             return true;
         }
+        if let Some(off) = self.tree_drag {
+            self.tree_wide(sx - off);
+            return true;
+        }
         if let Some((_, from, dragged)) = &mut self.grab {
             *dragged |= (sy - *from).abs() > self.set.n("mouse.click_pixels");
             return true;
@@ -1371,52 +1394,8 @@ impl App {
             self.pull_drag(dx, dy);
             return true;
         }
-        if let (true, Some(k), Some((mid, len))) = (self.move_drag, self.move_axis, self.mover()) {
-            let (w, h) = self.size;
-            let rows = self.movers();
-            if k < 3 {
-                // the way of the mouse along the arrow on the screen, in mm
-                let mut one = mid;
-                one[k] += 1.0;
-                let (a, b) = (self.view.at(&mid, w, h), self.view.at(&one, w, h));
-                let (ax, ay) = (b[0] - a[0], b[1] - a[1]);
-                let len2 = ax * ax + ay * ay;
-                if len2 > 1e-6 {
-                    self.move_raw += (dx * ax + dy * ay) / len2;
-                    let round = if self.hold { 0.0 } else { self.set.n("model.drag_round_mm") };
-                    let want = if round > 0.0 { (self.move_raw / round).round() * round } else { self.move_raw };
-                    if want != self.move_done {
-                        let mut d = [0.0; 3];
-                        d[k] = want - self.move_done;
-                        self.project.nudge(&rows, d);
-                        self.move_done = want;
-                    }
-                    self.note = format!("moved by {} mm along {}; release to drop", short(self.move_done), ["X", "Y", "Z"][k]);
-                }
-            } else {
-                // the ball runs on a circle around the axis: the way of the mouse along the
-                // circle on the screen, as an angle
-                let axis = k - 3;
-                let ball = Self::handle(mid, len, k);
-                let r = [0, 1, 2].map(|i| ball[i] - mid[i]);
-                let mut e = [0.0; 3];
-                e[axis] = 1.0;
-                let along = [e[1] * r[2] - e[2] * r[1], e[2] * r[0] - e[0] * r[2], e[0] * r[1] - e[1] * r[0]];
-                let (a, b) = (self.view.at(&ball, w, h), self.view.at(&[0, 1, 2].map(|i| ball[i] + along[i]), w, h));
-                let (ax, ay) = (b[0] - a[0], b[1] - a[1]);
-                let len2 = ax * ax + ay * ay;
-                if len2 > 1e-6 {
-                    // along has the length of the radius, so one of it is one radian
-                    self.move_raw += ((dx * ax + dy * ay) / len2).to_degrees();
-                    let round = if self.hold { 0.0 } else { self.set.n("model.turn_round_deg") };
-                    let want = if round > 0.0 { (self.move_raw / round).round() * round } else { self.move_raw };
-                    if want != self.move_done {
-                        self.project.spin(&rows, axis, want - self.move_done, mid);
-                        self.move_done = want;
-                    }
-                    self.note = format!("turned by {} degrees around {}; release to drop", short(self.move_done), ["X", "Y", "Z"][axis]);
-                }
-            }
+        if self.mv.drag {
+            self.move_drag((sx - dx, sy - dy));
             return true;
         }
         if self.carry.is_some() {
@@ -1433,9 +1412,16 @@ impl App {
                 let k = self.set.n("mouse.rotate_degrees_per_pixel").to_radians();
                 self.view.drag(dx * k, dy * k);
             }
-            Drag::Pan => self.view.pan(dx, dy, self.size.0, self.size.1),
-            Drag::Turn => {}
+            Drag::Pan if self.far => self.view.pan(dx, dy, self.size.0, self.size.1),
+            // not farther than a click may move yet
+            Drag::Turn | Drag::Pan => {}
             Drag::None => {
+                // the border of the tree lights up under the mouse, nothing behind it does
+                let edge = self.on_tree_edge(sx - dx, sy - dy);
+                if self.on_tree_edge(sx, sy) {
+                    (self.hover, self.hover_edge, self.hover_sel) = (None, None, Sel::None);
+                    return true;
+                }
                 // a tool that takes regions: the region under the mouse
                 if self.region_moved(sx, sy) {
                     return true;
@@ -1453,7 +1439,7 @@ impl App {
                     return true;
                 }
                 let changed = was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
-                return changed || self.hover_edge.is_some() || self.menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
+                return edge || changed || self.hover_edge.is_some() || self.menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
             }
         }
         true
@@ -1539,9 +1525,15 @@ impl App {
             return crate::settings_window::release(self, button);
         }
         if let (Some(m), "middle") = (self.middle.take(), button) {
-            if (m.0 - self.mouse.0).hypot(m.1 - self.mouse.1) < 4.0 {
+            // (moved farther than a click may, it was a drag, also when it came back)
+            if (m.0 - self.mouse.0).hypot(m.1 - self.mouse.1) <= self.set.n("mouse.click_pixels") && !self.far {
                 self.drag = Drag::None;
-                self.key('\n');
+                self.click = None;
+                // the tool Move ends also when a number was typed: it is taken first
+                match self.move_open() && !self.typing_name() {
+                    true => self.move_end(true),
+                    false => self.key('\n'),
+                }
                 return;
             }
         }
@@ -1549,6 +1541,9 @@ impl App {
             return;
         }
         self.drag = Drag::None;
+        if self.tree_drag.take().is_some() {
+            return self.tree_keep();
+        }
         if let Some(p) = &mut self.pull {
             p.drag = false;
         }
@@ -1557,6 +1552,10 @@ impl App {
         if button == "right" {
             // a right click (not a drag) opens the menu of what is under the mouse
             let Some((sx, sy)) = click else { return };
+            // in the tool Move it means no: all goes back to where it was
+            if self.move_open() && !self.in_panel(sx, sy) {
+                return self.move_end(false);
+            }
             let at = (sx.min(self.size.0 as f64 - self.set.n("layout.menu_width")), sy);
             if sx < self.tree_w() && sy >= self.bar_h() {
                 match self.tree_row(sy) {
@@ -1600,22 +1599,8 @@ impl App {
             }
             return;
         }
-        if self.move_drag {
-            // the drag moved the parts already: take that back and write the whole way down
-            self.move_drag = false;
-            if let (Some(k), true, Some((mid, _))) = (self.move_axis, self.move_done != 0.0, self.mover()) {
-                let (rows, done) = (self.movers(), self.move_done);
-                self.move_done = 0.0;
-                if k < 3 {
-                    let mut d = [0.0; 3];
-                    d[k] = -done;
-                    self.project.nudge(&rows, d);
-                } else {
-                    self.project.spin(&rows, k - 3, -done, mid);
-                }
-                self.place(k, done);
-            }
-            return;
+        if self.mv.drag {
+            return self.move_drop();
         }
         if let Some((sel, _)) = self.carry {
             let by = self.carried().filter(|d| self.far && (d[0] != 0.0 || d[1] != 0.0));
@@ -1651,6 +1636,11 @@ impl App {
             }
             return crate::settings_window::press(self, sx, sy, "left");
         }
+        if self.on_tree_edge(sx, sy) {
+            let first = Settings::all().find(|s| s.0 == "layout.tree_width").and_then(|s| s.1.parse().ok());
+            self.tree_wide(first.unwrap_or(250.0));
+            return self.tree_keep();
+        }
         if sx < self.tree_w() && sy >= self.bar_h() {
             if let Some(Some(node)) = self.tree_row(sy) {
                 // a sketch: it is opened; a part: it is the active one; anything else: as its first
@@ -1669,6 +1659,9 @@ impl App {
                 }
             }
             return;
+        }
+        if self.move_holds(sx, sy) {
+            return self.press(sx, sy, "left");
         }
         if self.mode == Mode::Model && !self.in_panel(sx, sy) {
             self.face = self.pick_body(sx, sy);
@@ -1947,7 +1940,7 @@ impl App {
     // forgets everything that points at rows of the tree (their numbers have changed)
     fn forget(&mut self) {
         self.picks.clear();
-        (self.move_axis, self.move_drag) = (None, false);
+        (self.mv.axis, self.mv.drag) = (None, false);
         (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
         (self.measure_from, self.measured) = (None, None);
         self.pending.clear();
@@ -2380,6 +2373,11 @@ impl App {
         }
     }
 
+    /// the buttons whose drag turns and moves the view (setting view.mouse)
+    pub(crate) fn view_buttons(&self) -> (&'static str, &'static str) {
+        if self.set.s("view.mouse") == "right_turns" { ("right", "middle") } else { ("middle", "right") }
+    }
+
     /// a button went down (left, middle or right)
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
         self.mouse = (sx, sy);
@@ -2389,6 +2387,9 @@ impl App {
             return;
         }
         if self.swin.open {
+            if button == "middle" && self.popup_middle() {
+                return;
+            }
             if self.popup.is_some() && self.popup_press(sx, sy, button) {
                 return;
             }
@@ -2399,15 +2400,18 @@ impl App {
             return;
         }
         // the middle button pressed and let go on one spot confirms what is open (like
-        // Enter); held and moved it turns the view as before
-        self.middle = (button == "middle").then_some((sx, sy));
+        // Enter); held and moved it navigates (view.mouse)
+        if button == "middle" && self.popup_middle() {
+            return;
+        }
+        self.middle = (button == "middle" && self.menu.is_none()).then_some((sx, sy));
+        self.far = false;
         let (naming, asking) = (self.naming.take(), self.asking.take());
         if button == "middle" && (naming.is_some() || asking.is_some()) {
             (self.naming, self.asking) = (naming, asking);
             return;
         }
         self.click = Some((sx, sy));
-        self.far = false;
         let panel = self.in_panel(sx, sy);
         if self.popup_press(sx, sy, button) {
             return;
@@ -2419,6 +2423,11 @@ impl App {
                     self.menu_do(on, &what);
                 }
             }
+            self.click = None;
+            return;
+        }
+        if button == "left" && self.on_tree_edge(sx, sy) {
+            self.tree_drag = Some(sx - self.tree_w());
             self.click = None;
             return;
         }
@@ -2434,6 +2443,10 @@ impl App {
             self.click = None;
             return;
         }
+        if button == "left" && self.move_press(sx, sy) {
+            self.click = None;
+            return;
+        }
         if button == "left" && self.pull_press(sx, sy) {
             self.click = None;
             self.pull_raw = None;
@@ -2443,11 +2456,12 @@ impl App {
             self.click = None;
             return;
         }
-        if !panel && button == self.set.s("mouse.pan") {
+        let (turns, moves) = self.view_buttons();
+        if !panel && button == moves {
             self.drag = Drag::Pan;
             return;
         }
-        if !panel && button == self.set.s("mouse.rotate") {
+        if !panel && button == turns {
             self.drag = Drag::Turn;
             return;
         }
@@ -2488,21 +2502,10 @@ impl App {
             }
             return;
         }
-        if let Some((mid, len)) = self.mover() {
-            // a move arrow is grabbed at its tip (0, 1, 2), a turn handle at its ball (3, 4, 5)
-            for k in 0..6 {
-                let p = self.view.at(&Self::handle(mid, len, k), self.size.0, self.size.1);
-                if (p[0] - sx).hypot(p[1] - sy) <= 14.0 {
-                    (self.move_axis, self.move_drag, self.move_done, self.move_raw) = (Some(k), true, 0.0, 0.0);
-                    self.typed.clear();
-                    self.click = None;
-                    self.note = match k < 3 {
-                        true => format!("moving along {}: drag, or type the way in mm and press Enter", ["X", "Y", "Z"][k]),
-                        false => format!("turning around {}: drag, or type the degrees and press Enter", ["X", "Y", "Z"][k - 3]),
-                    };
-                    return;
-                }
-            }
+        if let Some(k) = self.move_handle_at(sx, sy) {
+            self.move_grab(k);
+            self.click = None;
+            return;
         }
         // sketch and bodies are worked on side by side: with the Select tool a click on a
         // line or circle of the open sketch takes that, a click anywhere else goes to the
@@ -2623,6 +2626,10 @@ impl App {
         let cursor = Some(self.mouse).filter(|_| !panel && self.set.n("view.zoom_to_cursor") != 0.0);
         let factor = (1.0 + self.set.n("view.zoom_percent") / 100.0).powf(notches);
         self.view.zoom_by(factor, self.limits(), cursor, self.size.0, self.size.1);
+        // the step of a drag follows the zoom at once
+        if self.mv.drag {
+            self.move_drag(self.mouse);
+        }
     }
 
     fn enter(&mut self) {
@@ -2709,8 +2716,16 @@ impl App {
         self.tool(Tool::Select);
     }
 
-    fn tool(&mut self, t: Tool) {
+    pub(crate) fn tool(&mut self, t: Tool) {
+        // a drag that runs is written down, whatever ends the tool
+        self.move_drop();
         self.tool = t;
+        if t == Tool::Move {
+            // its panel stands where that of the standard parts does
+            self.fast = None;
+            self.mv.axis = None;
+            self.move_begin();
+        }
         self.base = None;
         self.measure_from = None;
         self.pending.clear();
@@ -2808,31 +2823,8 @@ impl App {
             return;
         }
         self.menu = None;
-        if self.tool == Tool::Move && self.mode == Mode::Model && self.pull.is_none() {
-            match c {
-                '0'..='9' | '.' | '-' => {
-                    self.typed.push(c);
-                    return;
-                }
-                '\x08' => {
-                    self.typed.pop();
-                    return;
-                }
-                '\n' => {
-                    let way = std::mem::take(&mut self.typed).parse::<f64>().ok();
-                    match (self.move_axis, way) {
-                        (Some(k), Some(v)) => self.place(k, v),
-                        _ => self.note = String::from("! click the tip of an arrow or a turn ball first, then type mm or degrees"),
-                    }
-                    return;
-                }
-                '\x1b' => {
-                    self.tool(Tool::Select);
-                    self.note = String::from("move ended; Esc once more empties the selection");
-                    return;
-                }
-                _ => {}
-            }
+        if self.move_open() && self.move_key(c) {
+            return;
         }
         if self.pull.is_some() {
             match c {
@@ -2858,9 +2850,13 @@ impl App {
             '\x08' => {
                 self.typed.pop();
             }
+            // the panel of standard parts has nothing pending: OK closes it
+            '\n' if self.fast.is_some() && self.typed.is_empty() && self.pending.is_empty() => self.fast = None,
             '\n' => self.enter(),
             '\x1b' => {
-                if !self.typed.is_empty() {
+                if self.fast.is_some() && self.typed.is_empty() && self.pending.is_empty() {
+                    self.fast = None;
+                } else if !self.typed.is_empty() {
                     self.typed.clear();
                 } else if self.tool == Tool::Line && self.pending.len() >= 2 {
                     // the chain of lines ends here and stays open: the profile of a bent sheet
@@ -2886,10 +2882,12 @@ impl App {
             'g' => self.grid = !self.grid,
             'b' => self.snapping = !self.snapping,
             'i' => {
-                self.mode = Mode::Model;
-                self.tool(Tool::Move);
-                self.move_axis = None;
-                self.note = String::from(if self.movers().is_empty() { "move: click a part (Ctrl+click adds more), then drag an arrow" } else { "move: drag an arrow, or click its tip and type the way in mm, Enter" });
+                // (already on: what was done so far can still be cancelled)
+                if !self.move_open() {
+                    self.mode = Mode::Model;
+                    self.tool(Tool::Move);
+                }
+                self.note = String::from(if self.movers().is_empty() { "move: click a part (Shift+click adds more), then drag an arrow or a ball" } else { "move: drag an arrow or a ball, or type numbers in the panel" });
             }
             'm' => {
                 self.mode = Mode::Model;

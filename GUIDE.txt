@@ -1,7 +1,31 @@
-CADaster 0.0.55   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.56   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.56: the tool Move with a panel, fine steps, the buttons of the mouse
+  Move    (W) has a panel: Along X, Y, Z in mm and Around X, Y, Z in degrees show how far the
+          selected parts have gone since the tool was opened. Click a field (or an arrow, or a
+          ball; Tab: the next field), type a number, Enter: the parts go so far that the field
+          shows this number. The pivot is the middle of what is selected.
+  Steps   Turn: the farther the mouse is from the pivot, the finer the step: 15, 5, 1, 0.5 or
+          0.1 degrees. From 46 pixels on it is 5 degrees, from 230 on 1, from 459 on half a
+          degree (move.turn_step_px 4: a step is at least 4 pixels of way; a smaller number
+          makes the fine steps come nearer).
+          Shift: the more you zoom in, the finer the step: 100, 50, 10 ... 0.05, 0.01 mm, always
+          at least 8 pixels long (move.shift_step_px). The wheel works while you drag.
+          The step stands beside the value. Ctrl held, or "Snap" in the panel off: no steps.
+  Done    A middle click on one spot, OK, or Enter with nothing typed: all is right, the tool
+          ends. Esc, Cancel or a right click in the view: all goes back to where it was when the
+          tool was opened. (A command of another kind given in between stays, with what was
+          moved before it.)
+  Mouse   A drag with the middle button turns the view, one with the right button moves it. As
+          before: set view.mouse right_turns (or the settings window). Clicks stay: middle
+          accepts, right opens the menu.
+          A middle click also accepts in the row editor and in the settings window (a value that
+          is typed), and takes the selected row of a table list. It never answers "delete?".
+  Tree    Drag the border between the tree and the view to make the tree wider or narrower (80
+          pixels up to half of the window). A double click on the border: the first width again.
 
 New in 0.0.54: standard parts look like what they are, and nothing changes them
   Standard parts (bolts, pins ...) have a color and a picture of their own in the tree. They are
@@ -801,7 +825,7 @@ New in 0.0.25: the tree, names and numbers, sketches
           Drawing with no sketch open makes a sketch.
   Mouse   The middle button pressed and let go on one spot confirms what is
           open (a panel, a typed number, a name), like Enter. Held and moved
-          it turns the view as before.
+          it turns the view (setting view.mouse).
   Open outline: choose Line, click the points, end with Esc: the chain stays
           open (Enter or a click on the first point closes it). An open chain
           is the profile of a bent sheet (Sheet tab).
@@ -1137,8 +1161,9 @@ New in 0.0.12
           the selection. In the picture and in the tree alike.
   Turn:   the move tool (W) has three balls on quarter circles beside the
           arrows: drag a ball and the selected parts turn around that axis
-          through their middle (steps of 5 degrees, exact while Ctrl is
-          held); or click the ball, type the degrees, Enter.
+          through their middle (the farther the mouse, the finer the step:
+          see "New in 0.0.56"; exact while Ctrl is held); or click the
+          ball, type the degrees, Enter.
   One STEP file for an assembly: right click an assembly, "Save STEP", or
           right click "Project", "Save STEP of the whole project (one
           file)". Every part is in the file once, every use of it with its
@@ -1149,9 +1174,10 @@ New in 0.0.11: move, copy, instance
   Select several: see "New in 0.0.12".
   Move (W, ribbon, or "Move" in the right click menu): three arrows X Y Z
           stand in the middle of what is selected. Drag the square at the
-          tip of an arrow: everything selected moves along it (rounded to
-          1 mm, exact while Ctrl is held). Or click the tip, type the way
-          in mm (minus goes the other way) and press Enter. Esc ends Move.
+          tip of an arrow: everything selected moves along it (the step
+          follows the zoom, exact while Ctrl is held). Or click the tip,
+          type the way in mm (minus goes the other way) and press Enter.
+          Esc puts everything back, a middle click or Enter ends Move.
           An assembly that is selected moves all that lies in it.
   Copy (right click menu): a part of its own with the same history; no
           tie to the first one.
@@ -1212,8 +1238,9 @@ Mouse
   left click           select: the part and the face under the mouse
   right click          menu of the thing under the mouse (face, tree row)
   double click a face  new sketch on that face; its extrude adds to that part
-  right button drag    turn the view      (in 3D the left button drag turns too)
-  middle button drag   move the view
+  middle click         done: accepts the open panel or tool, like Enter
+  middle button drag   turn the view      (in 3D the left button drag turns too)
+  right button drag    move the view      (the other way round: view.mouse right_turns)
   wheel                zoom at the mouse
   arrow keys           turn the view by 5 degrees
 Moving the mouse lights up the part, the face and the edge under it; for an

@@ -194,6 +194,9 @@ impl App {
         if let Some(f) = &self.fast {
             return Some((f.lib.title.to_string(), f.lib.items.first().map_or("", |i| i.form.cmd)));
         }
+        if self.move_open() {
+            return Some((String::from("Move"), "place"));
+        }
         None
     }
 
@@ -204,7 +207,11 @@ impl App {
         }
         match self.panel_now() {
             Some((title, cmd)) => {
-                let lines = help_lines(self, cmd);
+                let mut lines = help_lines(self, cmd);
+                if cmd == "place" {
+                    // the tool Move writes two commands
+                    lines.extend(help_lines(self, "turn"));
+                }
                 // left of the panels (they stand at the right edge), under the ribbon
                 let x = (self.size.0 as f64 - 262.0 - HELP_W - 10.0).max(4.0);
                 let x = match self.popup.as_ref().filter(|_| cmd == "table") {
@@ -254,7 +261,10 @@ impl App {
             return true;
         }
         if self.pui.confirm.is_some() {
-            self.confirm_press(sx, sy);
+            // (a middle click must not delete: only the button does)
+            if button == "left" {
+                self.confirm_press(sx, sy);
+            }
             return true;
         }
         if let Some(h) = &self.pui.help {

@@ -518,6 +518,28 @@ impl Project {
         self.settle();
     }
 
+    /// where every row stands in what holds it
+    pub fn poses(&self) -> Vec<Pose> {
+        self.nodes.iter().map(|n| (n.turn, n.shift)).collect()
+    }
+
+    /// puts every row where `poses` said (settle comes after)
+    pub fn set_poses(&mut self, poses: &[Pose]) {
+        if poses.len() == self.nodes.len() {
+            self.nodes.iter_mut().zip(poses).for_each(|(n, p)| (n.turn, n.shift) = *p);
+        }
+    }
+
+    /// takes back the commands after the first `len`, which only moved and turned rows, given
+    /// where the rows stood then
+    pub fn take_back(&mut self, len: usize, poses: &[Pose]) {
+        if poses.len() == self.nodes.len() {
+            self.log.truncate(len);
+            self.set_poses(poses);
+            self.settle();
+        }
+    }
+
     /// turns rows around an axis of space through the point c, without writing it down
     pub fn spin(&mut self, rows: &[usize], axis: usize, degrees: f64, c: [f64; 3]) {
         let r = around(axis, degrees);

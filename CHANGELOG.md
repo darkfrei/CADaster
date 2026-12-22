@@ -2,6 +2,29 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.56 - 2026-12-22
+
+### Added
+- The tool Move has a panel with OK, Cancel and Help: the ways along X, Y, Z and the turns around them show what the drags have done and take typed numbers; below them the pivot, the two steps and a switch for snapping.
+- While a turn ball is dragged, a line shows the lever, and beside the mouse stand the angle and the step.
+- The border between the tree and the view can be dragged: 80 pixels up to half of the window. A double click on it puts back the default. The width is kept in `layout.tree_width`.
+- Settings `move.turn_step_px` (4), `move.shift_step_px` (8) and `view.mouse`.
+
+### Changed
+- A drag with the middle button turns the view, one with the right button moves it. `view.mouse right_turns` gives the way of before. A click on one spot stays what it was: middle accepts, right opens the menu. `view.mouse` takes the place of `mouse.rotate` and `mouse.pan`; values set there are not taken over.
+- The step of a turn in Move depends on how far the mouse is from the pivot: 15, 5, 1, 0.5 or 0.1 degrees, finer farther out. `move.turn_step_px` takes the place of `model.turn_round_deg`.
+- The step of a shift in Move depends on the zoom of the moment, also while dragging: 100 to 0.01 mm. Before, it was always 1 mm (`model.drag_round_mm`, which now is only for the pull arrow).
+- A number typed in Move is what the field shows afterwards, counted from when the tool was opened; before, every number was one more step.
+- Esc, Cancel or a right click in the view ends Move and takes back all its movements; before, Esc left them.
+
+### Fixed
+- A middle click did not end the tool Move; it only asked for a number.
+- Esc while an arrow was held left the parts at a place that was not written down.
+- A middle click that closed a list or a menu also accepted the panel under it. In a table list it now takes the selected row.
+- A middle click now accepts the row editor of a table list and a value typed in the settings window. On the question whether to delete a row it does nothing; before, it could press the button.
+- Enter and Esc close the panel of the standard parts, as its help says.
+- A double click on a handle or the panel of Move started a sketch on the face behind it.
+
 ## 0.0.55 - 2026-12-22
 
 ### Added

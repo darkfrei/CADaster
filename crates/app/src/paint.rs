@@ -567,7 +567,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let (bar, tree, row_h, indent) = (self.bar_h(), self.tree_w(), self.row_h(), self.set.n("layout.tree_indent"));
         let (words, hi) = (self.col("text"), self.col("highlight"));
         c.rect(0.0, bar, tree, self.size.1 as f64 - bar, self.col("panel"));
-        c.rect(tree - 1.0, bar, 1.0, self.size.1 as f64 - bar, self.col("button"));
+        // the border can be dragged: it lights up under the mouse
+        let hot = self.tree_drag.is_some() || self.click.is_none() && self.on_tree_edge(self.mouse.0, self.mouse.1);
+        let (wide, color) = if hot { (4.0, self.col("highlight")) } else { (1.0, self.col("button")) };
+        c.rect(tree - wide, bar, wide, self.size.1 as f64 - bar, color);
         let (slide_x, slide_y) = self.tree_scroll;
         let y_of = |n: usize| bar + 8.0 + n as f64 * row_h - slide_y;
         let bottom = self.size.1 as f64;
@@ -753,7 +756,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         };
         c.text(left, top, &text, words);
         // the answer of the program; it ends before a panel that is open at the right
-        let room = self.size.0 as isize - left - if self.pull.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
+        let room = self.size.0 as isize - left - if self.pull.is_some() || self.move_open() || self.fast.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
         let shown: String = self.note.chars().take((room.max(0) as usize) / CHAR_W).collect();
         match &self.asking {
             Some((what, typed)) => self.asking_paint(c, left, top + 18, room, what, typed),
@@ -767,6 +770,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (true, Tool::Angle, _) if !self.pending.is_empty() => "type the angle in degrees (counter-clockwise from the line) and press Enter",
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) => "click the point the helper line goes through; Esc ends",
             (true, Tool::Hex, _) => "click the center, then a corner; or type the size across the flat sides and press Enter",
+            (false, Tool::Move, _) => "drag an arrow or a ball, or type a number   Enter, middle click: done   Esc, right click: all back",
             (false, Tool::Measure, _) => "measure: click an edge, then a flat face; Esc ends",
             (true, Tool::Select, Sel::None) => "click a line or a circle to set its size; or type a height and press Enter to extrude",
             (true, Tool::Select, Sel::Line(_)) => "type the length in mm and press Enter",
@@ -774,14 +778,15 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (false, ..) => "click: select   double click a flat face: sketch on it   right click: menu   arrows: turn",
             _ => "",
         };
-        let mouse = format!("{}-drag: turn   {}-drag: move   wheel: zoom", self.set.s("mouse.rotate"), self.set.s("mouse.pan"));
+        let mouse = format!("{}-drag: turn   {}-drag: move   wheel: zoom", self.view_buttons().0, self.view_buttons().1);
         c.text(left, self.size.1 as isize - 40, hint, dim);
         // the face or edge of a STEP file under the mouse, with its number there
         if let Some(words) = self.step_words() {
             c.text(left, self.size.1 as isize - 60, &words, self.col("text"));
         }
         c.text(left, self.size.1 as isize - 22, &mouse, dim);
-        if !self.typed.is_empty() {
+        // (in the tool Move the panel shows it)
+        if !self.typed.is_empty() && !self.move_open() {
             let what = match self.sel {
                 _ if self.tool == Tool::Angle => String::from("angle in degrees"),
                 _ if self.tool == Tool::Hex => String::from("size across the flat sides"),
@@ -802,16 +807,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let a = self.view.at(&mid, w, h);
         for k in 0..6 {
             let b = self.view.at(&App::handle(mid, len, k), w, h);
-            let on = self.move_axis == Some(k);
+            let on = self.mv.axis == Some(k);
             let r = if on { 8.0 } else { 6.0 };
             let color = colors[k % 3];
-            let mut label = String::from(["X", "Y", "Z", "turn X", "turn Y", "turn Z"][k]);
-            let unit = if k < 3 { "mm" } else { "deg" };
-            if on && !self.typed.is_empty() {
-                label = format!("{label} {}_ {unit}", self.typed);
-            } else if on && self.move_done != 0.0 {
-                label = format!("{label} {} {unit}", short(self.move_done));
-            }
+            let label = self.move_label(k);
             if k < 3 {
                 c.line(a, b, color, None, true);
                 c.line([a[0] + 1.0, a[1] + 1.0, a[2]], [b[0] + 1.0, b[1] + 1.0, b[2]], color, None, true);
@@ -836,7 +835,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
                 c.rect(b[0] - r, b[1] - r, 2.0 * r, 2.0 * r, self.col("panel"));
                 c.rect(b[0] - r + 2.0, b[1] - r + 2.0, 2.0 * r - 4.0, 2.0 * r - 4.0, color);
-                if on {
+                // (while it is dragged that stands beside the mouse)
+                if on && self.mv.drag {
+                    self.move_lever_paint(c, color);
+                } else if on {
                     c.text(b[0] as isize + 12, b[1] as isize - 8, &label, color);
                 }
             }
@@ -1077,6 +1079,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.flange_paint(&mut c);
         self.box_paint(&mut c);
         self.fast_panel_paint(&mut c);
+        self.move_panel_paint(&mut c);
         self.preview(&mut c);
         self.words(&mut c);
         self.bar(&mut c);

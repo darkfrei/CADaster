@@ -252,7 +252,7 @@ impl App {
     pub(crate) const POPUP_ROWS: usize = 24;
 
     // a value for the settings (written to the file only in the real program)
-    fn popup_store(&mut self, key: &str, value: &str) {
+    pub(crate) fn popup_store(&mut self, key: &str, value: &str) {
         if self.swin.files {
             let dir = self.folder();
             self.set.put(&dir, key, value);

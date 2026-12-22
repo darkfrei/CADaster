@@ -92,7 +92,7 @@ pub struct SWin {
     msg: String,
     lines: Vec<Line>,
     /// the setting that is being typed: its key and the text so far
-    edit: Option<(String, String)>,
+    pub(crate) edit: Option<(String, String)>,
     form: Option<Form>,
     ribbon: ribbon_page::Page,
     look: look_page::Page,
@@ -324,6 +324,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         let x = v.replace(',', ".");
         return match x.parse::<f64>() {
             Ok(n) if key == "sheet.unfold_seconds" && !(0.1..=10.0).contains(&n) => Err(format!("{key}: seconds, 0.1 to 10")),
+            Ok(n) if key == "layout.tree_width" && n < crate::app::TREE_LEAST => Err(format!("{key}: pixels, {} or more", crate::app::TREE_LEAST)),
+            Ok(n) if key.starts_with("move.") && !(1.0..=100.0).contains(&n) => Err(format!("{key}: pixels, 1 to 100")),
             Ok(n) if n.is_finite() => Ok(x),
             _ => Err(format!("{key}: \"{v}\" is not a number")),
         };
@@ -349,7 +351,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         k if k.starts_with("addons.") => one_of(&["on", "off"]),
         "model.up_axis" => one_of(&["y", "z"]),
         "export.up_axis" => one_of(&["same", "y", "z"]),
-        "mouse.rotate" | "mouse.pan" => one_of(&["left", "middle", "right"]),
+        "view.mouse" => one_of(&["middle_turns", "right_turns"]),
         "mouse.no_snap_while_held" => one_of(&["ctrl", "alt", "shift"]),
         "sheet.unfold_animation" => one_of(&["on", "off"]),
         "sheet.unfold_order" => one_of(&["together", "one_by_one"]),
@@ -689,6 +691,11 @@ fn remove_button(g: &Geo, y: f64) -> (f64, f64, f64, f64) {
 
 pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
     app.mouse = (sx, sy);
+    // the middle button accepts what is being typed, like Enter; else there is nothing to accept
+    let s = &app.swin;
+    if button == "middle" && (s.edit.is_some() || s.form.is_some() || ribbon_page::typing(app) || look_page::typing(app)) {
+        return key(app, '\n');
+    }
     if button != "left" {
         return;
     }

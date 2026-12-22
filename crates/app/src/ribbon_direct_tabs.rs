@@ -318,7 +318,7 @@ pub(crate) fn view(o: &mut Vec<Entry>) {
     ui_icon(o, t, g, "view.fit", "Fit", "view.fit", Large);
     run(o, t, g, "Last", ic("view.last", "edit.undo"), "back to the view before the last view command (command view last)", "view last", Row);
     run(o, t, g, "Flip", ic("view.flip", "view.rotate"), "look from behind: the view turned half round its upright (command view flip)", "view flip", Row);
-    soon(o, t, g, "Pan", ic("view.pan", "view.pan"), "while on, a left drag moves the view (today: the middle mouse button)", Row);
+    soon(o, t, g, "Pan", ic("view.pan", "view.pan"), "while on, a left drag moves the view (today: a drag with the button the setting view.mouse names)", Row);
     soon(o, t, g, "Rotate", ic("view.rotate", "view.rotate"), "while on, a left drag turns the view (today: the right mouse button)", Row);
     soon(o, t, g, "Zoom", ic("view.zoom", "view.zoom"), "while on, a left drag zooms (today: the wheel)", Row);
     soon(o, t, g, "Window", ic("view.window", "view.zoom"), "zoom to a rectangle that is dragged", Row);

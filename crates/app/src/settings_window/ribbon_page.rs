@@ -472,6 +472,11 @@ fn submit_form(app: &mut App) {
 
 // ---------------------------------------------------------------- input
 
+/// a text is being typed on this page
+pub(super) fn typing(app: &App) -> bool {
+    app.swin.ribbon.typing.is_some() || app.swin.ribbon.form.is_some()
+}
+
 /// a key; true when the page used it (a typed text, the form, a question)
 pub(super) fn key(app: &mut App, c: char) -> bool {
     if let Some((what, mut text)) = app.swin.ribbon.typing.take() {

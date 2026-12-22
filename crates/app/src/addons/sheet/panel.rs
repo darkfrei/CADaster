@@ -1404,6 +1404,20 @@ mod tests {
     }
 
     #[test]
+    fn a_middle_click_accepts_the_flange_and_the_picking_goes_on() {
+        let mut a = app(PLATE_XY);
+        let n = a.project.recipe().len();
+        a.flange_start();
+        // nothing chosen yet: nothing to accept
+        a.script("mdrag 990 690 990 690").unwrap();
+        assert!(a.flange.is_some() && a.project.recipe().len() == n);
+        let (x, y) = spot(&a, 1, 0.4);
+        a.script(&format!("click {x} {y}; key 6; key 0; mdrag 990 690 990 690")).unwrap();
+        assert_eq!(a.project.recipe().len(), n + 1, "{}", a.note);
+        assert!(a.project.recipe()[n].contains("60") && a.flange.as_ref().is_some_and(|f| f.side.is_none()), "{:?}", a.project.recipe());
+    }
+
+    #[test]
     fn each_side_is_found_by_its_pixel() {
         for plate in [PLATE_XZ, PLATE_XY] {
             let mut a = app(plate);

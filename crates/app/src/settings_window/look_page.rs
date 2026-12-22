@@ -314,6 +314,11 @@ fn commit(app: &mut App, f: Field, typed: &str) -> Result<String, String> {
     }
 }
 
+/// a text is being typed on this page
+pub(super) fn typing(app: &App) -> bool {
+    app.swin.look.typing.is_some()
+}
+
 pub(super) fn key(app: &mut App, c: char) -> bool {
     let Some((f, mut typed)) = app.swin.look.typing.clone() else { return false };
     match c {

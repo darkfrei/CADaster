@@ -333,6 +333,10 @@ pub(crate) fn toggle(app: &mut App, l: &'static PartLibrary) {
     let wish = app.set.n(&l.set_size());
     let row = rows.iter().position(|r| l.size_of(r) >= wish - 1e-9).unwrap_or(0);
     app.note = l.hint.to_string();
+    // its panel stands where that of the tool Move does
+    if app.tool == crate::app::Tool::Move {
+        app.tool(crate::app::Tool::Select);
+    }
     app.fast = Some(Open { lib: l, row, len: app.set.n(&l.set_length()) });
 }
 

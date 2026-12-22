@@ -125,9 +125,28 @@ says where its front is, where its top is, and optionally where its right is.
   the base of ordinate dimensions on a drawing.
 - Not set: the axes and the origin of the part's own system are used as they are.
 
-Open (proposal first): the marks are stored as three directions in the part and its
-coordinates are NOT rewritten. Then nothing moves in the assemblies, sketches stay, and
-the hash does not change. The other way is to rewrite the part into the new axes.
+### Two coordinate systems (owner)
+
+Every part and every assembly has two:
+
+- TRUE: fixed when the part is made (for a read STEP file: the coordinates of the file).
+  It never changes. The kernel geometry, the hash, and every stored relation (the place
+  of an instance in its assembly, a sketch on a face) are in true coordinates.
+- WORKING: true + the turn and shift given by `orient` (front, top, right, zero). The
+  program shows and takes only working coordinates, as if there were no other: numbers
+  on screen and in panels, coordinates typed in commands, L B H, views, drawings, the
+  flat pattern, exported files.
+
+Rules:
+- One place converts: command input -> true, every output -> working. No other code may
+  know that two systems exist. (Groundwork: today seven places decide what a command
+  word means; that has to become one first, see architecture-review.md.)
+- `orient` changes only the working system. Nothing moves in any assembly, no sketch is
+  rewritten, the hash stays.
+- The log keeps the numbers as typed. `orient` is itself a step of the log, so a replay
+  meets every line with the same working system it was typed in.
+- Two parts with the same hash and different `orient` are still exact copies; made
+  instances they share one `orient` (the offer says which one wins).
 
 ## What it changes in the program
 

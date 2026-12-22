@@ -183,7 +183,7 @@ fn a_button_that_is_not_built_yet_is_dim_and_only_says_so() {
 #[test]
 fn the_set_default_is_the_ribbon_of_before() {
     let pinned = [
-        ("File", "New project | Open | Save as | Save part | Insert | Save STEP | Save STL | Theme | Settings"),
+        ("File", "New project | Open | Save as | Save part | Insert | Open STEP | Save STEP | Save STL | Theme | Settings"),
         ("Sketch", "New | To XY | To YZ | To XZ | Select | Line | Rectangle | Circle | Polygon | Parallel | Square | At angle | Auxiliary | Grid | Snap | Extrude | Revolve | Look at | Section | Undo | Clear"),
         ("Model", "New | Extrude | Revolve | Chamfer | Fuse | Cut | Common | Mirror | Mirror copy | Material | Move | Measure | Section | Undo"),
         ("Sheet", "Sheet | From block | Flange L | Flange Z | Flat | Material | Undo"),
@@ -193,8 +193,8 @@ fn the_set_default_is_the_ribbon_of_before() {
     // the core rows and the rows of the sheet-metal add-on (on by default) after the tab Model
     let mut a = app();
     let d = a.ribbon.entries.clone();
-    assert_eq!(d.len(), 62);
-    assert_eq!(registry().default_entries().len(), 55);
+    assert_eq!(d.len(), 63);
+    assert_eq!(registry().default_entries().len(), 56);
     assert!(d.iter().all(|e| e.size == Size::Large && !e.soon));
     for (tab, labels) in pinned {
         let got: Vec<&str> = d.iter().filter(|e| e.tab == tab).map(|e| e.label.as_str()).collect();

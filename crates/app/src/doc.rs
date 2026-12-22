@@ -234,6 +234,11 @@ pub struct Doc {
     tools: Vec<model::Tool>,
     /// why they could not be cut, when they could not
     pub drill_problem: Option<String>,
+    /// the body the part starts from when it was read from a STEP file: then the first sketch
+    /// stays empty (it only holds the plane the part stands on) and later ones change the body
+    pub(crate) read: Option<std::sync::Arc<crate::stepin::ReadPart>>,
+    /// the project's copy of the STEP file cannot be read: why (the row stays, without a body)
+    pub missing: Option<String>,
     /// the height and kind the last step had before a preview changed them
     before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2])>,
     /// the flanges and their gap the first sketch had before a flange preview changed them
@@ -501,7 +506,22 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, free: false, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, before_preview: None, before_flanges: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, free: false, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None }
+    }
+
+    /// a part whose body is a solid of a STEP file
+    pub(crate) fn from_file(name: &str, read: std::sync::Arc<crate::stepin::ReadPart>, quality: [f64; 2]) -> Result<Doc, String> {
+        let mut d = Doc::new(name, model::WORLD, "Plane XY");
+        d.quality = quality;
+        d.history.push(read.line());
+        d.read = Some(read);
+        d.rebuild()?;
+        Ok(d)
+    }
+
+    /// the part is a read one and no sketch on it is open: there is nothing to draw in
+    pub fn on_file(&self) -> bool {
+        self.at == 0 && (self.read.is_some() || self.missing.is_some())
     }
 
     fn step(&self) -> &Step {
@@ -533,7 +553,11 @@ impl Doc {
             Some((k, role)) => format!(", on the {} of sketch {}", role.word(self.steps[k].op), k + 1),
             None => String::new(),
         };
-        (self.steps.iter().map(|s| format!("{}{}", line(s), place(s))).collect(), self.at)
+        let mut all: Vec<String> = self.steps.iter().map(|s| format!("{}{}", line(s), place(s))).collect();
+        if let Some(r) = &self.read {
+            all[0] = r.line();
+        }
+        (all, self.at)
     }
 
     /// a sketch that was made into a body but has no outline only because of auxiliary things:
@@ -1277,6 +1301,13 @@ impl Doc {
     /// the body once more, its round faces cut this finely (chord in mm): for printing
     pub fn fine(&self, chord: f64) -> Result<Option<Part>, String> {
         let shapes = self.shapes();
+        if let Some(r) = &self.read {
+            let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, [0.0, chord.max(1e-4)], &self.drills, &self.tools, self.mirror)?;
+            return match p.read.as_ref().and_then(|r| r.boxed.clone()) {
+                Some(why) => Err(format!("{}: no triangles can be made: {why}", self.name)),
+                None => Ok(Some(p)),
+            };
+        }
         match shapes.is_empty() {
             true => Ok(None),
             false => model::build(&shapes, &self.name, [0.0, chord.max(1e-4)], &self.drills, &self.tools, self.mirror).map(Some),
@@ -1288,6 +1319,12 @@ impl Doc {
             return Err(why);
         }
         let shapes = self.shapes();
+        if let Some(r) = &self.read {
+            let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, self.quality, &self.drills, &self.tools, self.mirror)?;
+            self.drill_problem = p.not_cut.clone();
+            self.part = Some(p);
+            return Ok(());
+        }
         self.part = match shapes.is_empty() {
             true => {
                 self.drill_problem = None;
@@ -1457,7 +1494,7 @@ impl Doc {
 
     fn about(&self) -> String {
         match &self.part {
-            Some(p) => format!("body: volume {:.3} mm3, {} faces", p.volume, p.faces),
+            Some(p) => format!("body: {}", p.about()),
             None => String::from("no body"),
         }
     }
@@ -1465,6 +1502,9 @@ impl Doc {
     /// shows what the last step would give made this way, without writing it down; end it
     /// with a command (extrude, revolve, chamfer) or with cancel_preview
     pub fn preview(&mut self, m: Make) -> Result<(), String> {
+        if self.on_file() {
+            return Err(self.no_sketch("this"));
+        }
         let first = self.at == 0;
         match (m.how, first) {
             (How::Turn, false) => return Err(String::from("revolve makes the first body of a part for now")),
@@ -1529,6 +1569,13 @@ impl Doc {
             }
             return Ok(String::from("undone"));
         }
+        // a read part has no first sketch: what draws in one or makes a body of one is refused
+        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit" | "eye") {
+            return Err(self.no_sketch(name));
+        }
+        if self.read.is_some() && *name == "edit" && w.get(1) == Some(&"1") {
+            return Err(format!("edit: the first line of this part is not a sketch ({})", self.sketches().0[0]));
+        }
         let before = self.clone();
         // regions named by ids are kept as points inside them (doc_regions.rs)
         let canon = self.regions_at_form(&canon)?;
@@ -1545,6 +1592,10 @@ impl Doc {
                 Err(e)
             }
         }
+    }
+
+    fn no_sketch(&self, name: &str) -> String {
+        format!("{name} needs a sketch, and no sketch of {} is open (its body was read from a STEP file): sketch on a flat face of it (double click the face), or draw in a part of its own (part)", self.name)
     }
 
     fn apply(&mut self, name: &str, args: &[&str]) -> Result<String, String> {

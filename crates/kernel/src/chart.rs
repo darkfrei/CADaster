@@ -5,12 +5,10 @@
 // is closed round it), the flat position of parameters (lengths kept where the surface can
 // be unrolled), the way back, and the shift of one turn. Planes, cylinders and cones unroll
 // without stretching. One turn round the axis is the angle parameter plus 2 pi (the mesher
-// moves whole loops by turns in parameters, then lays them flat). A sphere, a torus or a
-// spline surface joins by adding an arm here: parameters and their point (the surface's own
-// map), a flat position (it may stretch: the mesher refines by the true distance to the
-// surface, not by the chart), and which parameters are periodic (a torus is closed both
-// ways: the band cut of mesh_any.rs is then made in both directions); a pole of a sphere is
-// a tip as for the cone.
+// moves whole loops by turns in parameters, then lays them flat). Spheres and tori stretch when
+// laid flat: the mesher refines by the true distance to the surface, not by the chart. Their
+// charts are made by mesh_curved.rs, which picks one that needs no cut; a spline surface joins
+// in the same way (parameters and their point, a flat position, distance and normal).
 
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
@@ -27,6 +25,48 @@ pub(crate) enum Chart {
     /// (s, t sin(a) - phi0); a face that stays off the tip: flat (rho t, k s) instead when
     /// `band` holds (rho, k)
     Cone { apex: Vec3, x: Vec3, y: Vec3, z: Vec3, sin_a: f64, cos_a: f64, phi0: f64, band: Option<(f64, f64)> },
+    /// the sphere seen from its point o + r z (stereographic projection): parameters are the
+    /// flat position itself, lengths true opposite to that point; angles are kept everywhere
+    Sphere { o: Vec3, x: Vec3, y: Vec3, z: Vec3, r: f64 },
+    /// p = o + (major + minor cos v) (cos u x + sin u y) + minor sin v z, laid flat as `flat`
+    Torus { o: Vec3, x: Vec3, y: Vec3, z: Vec3, major: f64, minor: f64, flat: TorusFlat },
+}
+
+/// how (u, v) of a torus is laid flat (mesh_curved.rs chooses)
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TorusFlat {
+    /// (a u, b v)
+    Net { a: f64, b: f64 },
+    /// a ring: parameter `about` (0 u, 1 v) is the angle, exp(k (the other - mid)) the radius
+    Ring { about: usize, k: f64, mid: f64 },
+    /// the tip at v (top) or -v in the middle: u the angle, the way to it in v the radius
+    Tip { v: f64, top: bool },
+}
+
+impl TorusFlat {
+    fn lay(&self, p: [f64; 2]) -> [f64; 2] {
+        let (a, r) = match *self {
+            TorusFlat::Net { a, b } => return [a * p[0], b * p[1]],
+            TorusFlat::Ring { about, k, mid } => (p[about], (k * (p[1 - about] - mid)).exp()),
+            TorusFlat::Tip { v, top } => (p[0], if top { v - p[1] } else { v + p[1] }),
+        };
+        [r * a.cos(), r * a.sin()]
+    }
+    fn back(&self, f: [f64; 2]) -> [f64; 2] {
+        let (a, r) = (f[1].atan2(f[0]), f[0].hypot(f[1]));
+        match *self {
+            TorusFlat::Net { a, b } => [f[0] / a, f[1] / b],
+            TorusFlat::Ring { about, k, mid } => {
+                let s = r.ln() / k + mid;
+                if about == 0 {
+                    [a, s]
+                } else {
+                    [s, a]
+                }
+            }
+            TorusFlat::Tip { v, top } => [a, if top { v - r } else { r - v }],
+        }
+    }
 }
 
 fn unit(v: Vec3) -> Vec3 {
@@ -59,13 +99,14 @@ impl Chart {
                 let apex = crate::measure::cone_apex(*origin, z, *radius, *half_angle);
                 Chart::Cone { apex, x, y, z, sin_a: half_angle.sin(), cos_a: half_angle.cos(), phi0: 0.0, band: None }
             }
-            Surface::Screw { .. } => return None,
+            // mesh_curved.rs makes their charts
+            Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Screw { .. } => return None,
         })
     }
 
     /// is the surface closed round an axis (the first parameter is an angle)
     pub fn periodic(&self) -> bool {
-        !matches!(self, Chart::Plane { .. })
+        matches!(self, Chart::Cylinder { .. } | Chart::Cone { .. })
     }
 
     /// the parameters of a point: (angle or u, the other); the angle in (-pi, pi]
@@ -83,6 +124,18 @@ impl Chart {
                 let d = sub3(p, apex);
                 [dot3(d, y).atan2(dot3(d, x)), dot3(d, d).sqrt()]
             }
+            Chart::Sphere { o, x, y, z, r } => {
+                let d = sub3(p, o);
+                let l = dot3(d, d).sqrt();
+                let q = 2.0 * r / (l - dot3(d, z));
+                // y turned over: a loop counter-clockwise seen from outside stays so
+                [q * dot3(d, x), -q * dot3(d, y)]
+            }
+            Chart::Torus { o, x, y, z, major, .. } => {
+                let d = sub3(p, o);
+                let (a, b) = (dot3(d, x), dot3(d, y));
+                [b.atan2(a), dot3(d, z).atan2(a.hypot(b) - major)]
+            }
         }
     }
 
@@ -93,7 +146,8 @@ impl Chart {
 
     pub fn flat(&self, prm: [f64; 2]) -> [f64; 2] {
         match *self {
-            Chart::Plane { .. } => prm,
+            Chart::Plane { .. } | Chart::Sphere { .. } => prm,
+            Chart::Torus { flat, .. } => flat.lay(prm),
             Chart::Cylinder { r, k, .. } => [r * prm[0], k * prm[1]],
             Chart::Cone { band: Some((rho, k)), .. } => [rho * prm[0], k * prm[1]],
             Chart::Cone { sin_a, phi0, .. } => {
@@ -120,6 +174,12 @@ impl Chart {
                 let (sn, cs) = t.sin_cos();
                 std::array::from_fn(|i| apex[i] + s * (cos_a * z[i] + sin_a * (cs * x[i] + sn * y[i])))
             }
+            Chart::Sphere { o, x, y, z, r } => {
+                let (a, b) = (f[0] / (2.0 * r), -f[1] / (2.0 * r));
+                let s = a * a + b * b;
+                std::array::from_fn(|i| o[i] + r * (2.0 * a * x[i] + 2.0 * b * y[i] + (s - 1.0) * z[i]) / (s + 1.0))
+            }
+            Chart::Torus { flat, .. } => self.torus_point(flat.back(f)),
         }
     }
 
@@ -145,6 +205,11 @@ impl Chart {
                 let h = dot3(d, z);
                 ((dot3(d, d) - h * h).max(0.0).sqrt() * cos_a - h * sin_a).abs()
             }
+            Chart::Sphere { o, r, .. } => {
+                let d = sub3(p, o);
+                (dot3(d, d).sqrt() - r).abs()
+            }
+            Chart::Torus { o, z, major, minor, .. } => crate::sphere_torus::torus_level(o, z, major, minor, p).map_or(minor, |x| x.0.abs()),
         }
     }
 
@@ -152,6 +217,17 @@ impl Chart {
     pub fn turn(&self, a: [f64; 2], b: [f64; 2]) -> f64 {
         match *self {
             Chart::Plane { .. } => 0.0,
+            // the angle between the normals
+            Chart::Sphere { .. } | Chart::Torus { .. } => {
+                let (p, q) = (self.point(a), self.point(b));
+                // the normal of a tip says nothing
+                if self.tip_near(p) || self.tip_near(q) {
+                    return 0.0;
+                }
+                let (n, m) = (self.normal(p), self.normal(q));
+                let c = cross3(n, m);
+                dot3(c, c).sqrt().atan2(dot3(n, m))
+            }
             Chart::Cylinder { r, .. } => (a[0] - b[0]).abs() / r,
             Chart::Cone { band: Some((rho, _)), .. } => (a[0] - b[0]).abs() / rho,
             Chart::Cone { sin_a, .. } => {
@@ -205,6 +281,31 @@ impl Chart {
                 }
                 std::array::from_fn(|i| cos_a * r[i] / l - sin_a * z[i])
             }
+            Chart::Sphere { o, .. } => unit(sub3(p, o)),
+            Chart::Torus { o, z, major, minor, .. } => crate::sphere_torus::torus_level(o, z, major, minor, p).map_or(z, |x| x.1),
         }
+    }
+}
+
+impl Chart {
+    /// the chart of the torus (origin, unit axis, major, minor)
+    pub fn torus(geo: (Vec3, Vec3, f64, f64), flat: TorusFlat) -> Chart {
+        let (x, y) = frame(geo.1);
+        Chart::Torus { o: geo.0, x, y, z: geo.1, major: geo.2, minor: geo.3, flat }
+    }
+
+    /// the point of a torus at (u, v)
+    pub fn torus_point(&self, prm: [f64; 2]) -> Vec3 {
+        let Chart::Torus { o, x, y, z, major, minor, .. } = *self else { return [f64::NAN; 3] };
+        let ((su, cu), (sv, cv)) = (prm[0].sin_cos(), prm[1].sin_cos());
+        let rho = major + minor * cv;
+        std::array::from_fn(|i| o[i] + rho * (cu * x[i] + su * y[i]) + minor * sv * z[i])
+    }
+
+    /// is p on the axis of a torus (a tip of an apple or lemon)
+    pub fn tip_near(&self, p: Vec3) -> bool {
+        let Chart::Torus { o, x, y, minor, .. } = *self else { return false };
+        let d = sub3(p, o);
+        dot3(d, x).hypot(dot3(d, y)) <= 1e-6 * minor
     }
 }

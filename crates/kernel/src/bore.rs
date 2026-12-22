@@ -360,6 +360,10 @@ impl Body {
             pts[pts.len() - 1][1]
         };
         let m = self.mesh(CHORD);
+        if m.triangles.is_empty() {
+            // a body the mesher cannot take cannot be told clear of the hole
+            return Err(Refusal::Unsupported);
+        }
         let margin = TOL + MARGIN_FACTOR * CHORD;
         let at = |t: f64| add3(origin, scale3(d, t));
 

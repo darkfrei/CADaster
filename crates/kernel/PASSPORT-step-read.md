@@ -1,4 +1,4 @@
-# cadaster-kernel passport: reading STEP (stages 1 to 5 of 7)
+# cadaster-kernel passport: reading STEP (stages 1 to 6 of 7)
 
 Clean room: written from the Part 21 grammar (ISO 10303-21) and the entity definitions of
 ISO 10303-42/-43 and AP214 (names, attribute order). No code of other readers. No new
@@ -26,6 +26,7 @@ dependencies. OpenCascade (python OCP) is used only to measure (tools/check_corp
 - Stage 5: `Body::mesh_checked_rel(chord, rel)` with `MESH_REL`, `Edge::Spline { from, to, curve,
   range, meet }`, `SplineCurve`, `Meet { a, b }` with `point_near`, `Measured { value, error,
   closing }`, `Body::volume_measured()`, `Body::area_measured()`.
+- Stage 6: `Surface::Sphere { origin, axis, radius }`, `Surface::Torus { origin, axis, major, minor }`.
 - `write_step(&[Body], name, uncertainty) -> String`: several solids in one file (one
   ADVANCED_BREP_SHAPE_REPRESENTATION); a body with several shells is written as
   BREP_WITH_VOIDS, the shell holding face 0 being the outer one. `Body::step` is unchanged.
@@ -33,8 +34,10 @@ dependencies. OpenCascade (python OCP) is used only to measure (tools/check_corp
 Files: src/p21.rs (text), src/step_read.rs (entity lists, stage, reachability, the public
 reading), src/step_build.rs (one solid: topology, geometry, seams), src/step_place.rs
 (assemblies), src/step_units.rs (units), src/step_colour.rs (colours), src/step_check.rs
-(geometric check, exact volume), src/step_many.rs (writer for several solids),
-tests/step_read.rs, tests/step_read_round.rs,
+(geometric check, exact volume), src/step_many.rs (writer for several solids), src/spline.rs
+(spline curves, integration), src/sphere_torus.rs (parameters and measures of spheres and tori),
+src/measure_checked.rs, src/mesh_any.rs, src/mesh_curved.rs (mesh of spheres and tori), src/chart.rs,
+src/cdt.rs, tests/step_read.rs, tests/step_read_round.rs, tests/step_read_ball.rs,
 examples/step_roundtrip.rs, tools/check_corpus.py.
 
 ## Part 21 text
@@ -366,8 +369,83 @@ Mesher.
   of mesh points of kernel edge k (each neighbouring pair is one boundary piece). With
   `StepPart::faces[..]` and `StepPart::edges[..]` these give the numbers of the file.
 
+## Stage 6: spheres and tori
+
+How they are held (model.rs):
+- Torus: `S(u, v) = origin + (major + minor cos v)(cos u x + sin u y) + minor sin v axis`, normal away
+  from the tube's middle line, `outward` = same_sense as for the cylinder.
+- `major` >= `minor`: a ring. `major` < `minor`: the formula crosses itself on the axis and only the
+  sheet with major + minor cos v > 0 is meant: the APPLE (outer part) for `major` >= 0, the LEMON
+  (inner part) for a NEGATIVE `major` (the lemon of a torus with radius R is held as -R; formula and
+  normal then stay the same). DEGENERATE_TOROIDAL_SURFACE: select_outer .T. apple, .F. lemon. A plain
+  TOROIDAL_SURFACE with major < minor does not say which: the sheet its edges lie on is taken. No
+  corpus file has either.
+- Sphere: `axis` is only the file's placement.
+- A sphere face with loops has no seam: it is the part to the left of its loops (seams are joined away as
+  on the cylinder; poles are no vertices). A cap is one loop, a ball with a hole two.
+- A WHOLE sphere, apple or lemon keeps its seam: one arc from pole to pole (tip to tip), which the outer
+  loop walks there and back (2 vertices, 1 edge, 1 face). So `Body::check` and every loop stay as they
+  are: no face without a loop. An app that draws edges can leave out an edge that one face uses twice.
+- A ring torus: when two loops that go round (its axis or its tube) remain, the seams are joined away; else
+  (whole ring, whole ring with holes in it) both seams stay, 4 uses in the outer loop.
+- A bound that is only a point (VERTEX_LOOP) is checked to lie on the surface and dropped. When it is the
+  only bound (another way to write a whole surface) the reader makes the seams: these edges and
+  vertices have the number 0 in `edges` / `vertices`.
+
+Reading check: every edge on its sphere or torus by points along it (circles and conics 6 per quarter,
+at least 7: more than the 8 points a circle can share with a torus it does not lie in, once the
+sweep is a quarter or more; for shorter arcs it is a sample, like the splines), no straight edges. Which
+side of its loops a face is follows from their direction. It cannot be wrong for one face alone (a cap
+and the rest of the ball are both proper faces); the topology (each edge once each way) and the sign of
+the shell's volume catch a wrong one.
+
+Measures (src/sphere_torus.rs; the formulas are at its top). Closed forms: circles on a sphere; circles
+round the axis and round the tube of a torus. Numerical with the error estimate of stage 5: splines, and
+any other curve on them (e.g. the slanting circles of a torus). The area of the region is known from the
+loops up to the whole surface (4 pi of solid angle; 4 pi^2 in (u, v)) and must lie between 0 and
+that; a face so thin that this cannot be told is refused (within 1e-10 of the whole plus the
+looseness of its loops).
+
+The rule for ending the numerical halving got a floor at the level of rounding (stage 5 had none and
+halved 14 times over noise): same volumes, reading of files with many splines about 100 times faster
+(ikea-weiche-v2: 12.7 s, now 0.1 s with all measures).
+
+Mesher (src/mesh_curved.rs). No face is cut open, the chart is chosen instead:
+- sphere: stereographic projection from a point outside the face; poles need no care.
+- torus: loops round the axis or the tube: a ring in the plane (log-polar); none: (u, v) flat; round a tip:
+  the tip in the middle.
+- whole ring: (u, v) with both seams; whole sphere, apple, lemon: two halves along a circle through a
+  seam point (mesh points only).
+- the triangle test measures the true distance as before; besides, triangles whose corners or middle look
+  in directions more than 90 degrees apart are split, and a sphere face starts with up to 32 spread points
+  (a ball with a pinhole has all its given points close together).
+- a constraint walked there and back (a slit) no longer splits the region (cdt.rs, smallest crossing count).
+- chord rule: `rel` x radius of the sphere, `rel` x MINOR radius of the torus.
+- the cut of a band no longer runs along an edge that lies on the same line (found by tor-fussball).
+- NEW in `mesh_checked_rel` (finite `rel`): the mesh volume is compared with the measured one; when it is
+  off by more than 0.2 %, all chords shrink together and the mesh is made once more. (razor-holder-21.6, a
+  wall 1.8 mm thick at radius 10: 0.35 % before.) `mesh_checked` is unchanged.
+
+`Body::mesh` (the old one) hands bodies with such faces to `mesh_checked`; when that refuses the mesh is
+EMPTY. `bore` / `drill` refuse then.
+
+Writer: SPHERICAL_SURFACE, TOROIDAL_SURFACE, DEGENERATE_TOROIDAL_SURFACE. Faces without seams are read
+rightly by OpenCascade, except an apple or lemon face round its tip: there a seam from the rim to the
+tip is written.
+
+`Meet` works for spheres and tori (points and normals of their level functions). Where a rounding touches its
+neighbour the surfaces do not cross: files write circles there (read as circles) or splines, and those
+get no rule.
+
+The judge is wrong on some sphere faces: a ball cut flat askew to its own axis (tests/step_read_ball.rs,
+cut_ball_tilted_3) has a closed-form volume; OpenCascade's adaptive integration is 5.5e-5 off, on the file
+and on ours alike.
+
+Not meshed (refused): an apple or lemon face that holds both tips without being the whole sheet.
+Not verified: spheres and tori in hollows of real files; SURFACE_CURVE around their edges.
+
 ## Not covered yet
 
-Sphere, torus (6), spline surfaces (7). The swapped-relationship and MAPPED_ITEM branches, unit
-conversion and the SURFACE_CURVE wrappers have no corpus file up to class 4; the first three are
+Spline surfaces (7). The swapped-relationship and MAPPED_ITEM branches, unit
+conversion and the SURFACE_CURVE wrappers have no corpus file up to class 5; the first three are
 tested by hand-made texts, the last not at all. Colours per use in an assembly are not read.

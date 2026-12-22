@@ -473,6 +473,7 @@ thread [circle <n>] diameter <mm> pitch <mm> [length <mm>]   a thread TAG on the
 thread [circle <n>] off             removes the tag
 
 # files
+step.open file \"<path>\" [as part|assembly] [name <row name>]   opens a STEP file: one solid becomes a part, several an assembly with the tree of the file (a solid used twice is one part and its instance). The file is copied into the folder imports beside the program and the project uses that copy. A file with something the kernel cannot hold exactly is refused whole, and the answer counts what (TOROIDAL_SURFACE: 12 faces ...). A read part can be hidden, moved, turned, copied, mirrored, coloured, measured, cut, saved; its history is one line STEP: <file>, <n> faces. Its flat faces take sketches; what the kernel refuses changes nothing
 The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
 In a script (cadaster --run) the files are written by step file <f> [row <row>] (one row: the named or the selected one), stepall file <f> (every row with a body, hidden ones too), stl file <f> [row <row>], stlall file <f>.
 cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command.
@@ -519,8 +520,8 @@ fn measure(app: &App, only: Option<&str>) -> Reply {
             }
         }
         out.push(format!(
-            "\"{}\": volume {:.3} mm3, {} faces, box from {:.3} {:.3} {:.3} to {:.3} {:.3} {:.3} (size {:.3} x {:.3} x {:.3})",
-            n.name, p.volume, p.faces, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]
+            "\"{}\": {}, box from {:.3} {:.3} {:.3} to {:.3} {:.3} {:.3} (size {:.3} x {:.3} x {:.3})",
+            n.name, p.about(), lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]
         ));
     }
     match (out.is_empty(), only) {
@@ -589,7 +590,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
             let Some(path) = args.text("path") else { return Reply::no(String::from("cad_save_step needs path")) };
             let text = match args.text("part") {
                 Some(name) => match app.project.nodes.iter().position(|n| n.name == name).and_then(|i| app.part_of(i)) {
-                    Some(p) => Ok(p.step().to_string()),
+                    Some(p) => Ok(p.step_text(name).into_owned()),
                     None => Err(format!("there is no part with a body named {name}")),
                 },
                 None => crate::stepasm::write(&app.project, None, "Project", &app.export_turn()),

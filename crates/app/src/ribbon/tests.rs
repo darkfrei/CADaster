@@ -213,7 +213,7 @@ fn rows_of_a_tab_stand_together_and_tabs_follow_their_first_row() {
 fn off_rows_are_not_in_the_buttons_and_an_all_off_tab_is_not_shown() {
     let mut a = app();
     let n = a.buttons().len();
-    assert_eq!(n, 9);
+    assert_eq!(n, 10);
     let mut rows = defaults();
     rows[1].off = true;
     a.ribbon.set(rows.clone());

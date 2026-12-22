@@ -1,5 +1,5 @@
 // the general mesher (stage 4b of the STEP reader): plane, cylinder and cone faces with any
-// loops. Every edge is sampled once, so the faces that share it share its points; every
+// loops (spheres and tori: mesh_curved.rs, which ends in `fill_flat` here). Every edge is sampled once, so the faces that share it share its points; every
 // face is cut open in its flat chart (chart.rs), triangulated there with its loops as
 // constraints (cdt.rs), refined until every triangle is within the chord of the surface,
 // and the new points are put back on the surface.
@@ -42,6 +42,8 @@ fn chart_radius(c: &Chart, s: f64) -> f64 {
         Chart::Plane { .. } => 0.0,
         Chart::Cylinder { r, .. } => *r,
         Chart::Cone { sin_a, .. } => s * sin_a,
+        // no cuts there
+        Chart::Sphere { .. } | Chart::Torus { .. } => 0.0,
     }
 }
 
@@ -49,6 +51,19 @@ fn chart_radius(c: &Chart, s: f64) -> f64 {
 fn touches(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
     o(a, b, c) * o(a, b, d) <= 0.0 && o(c, d, a) * o(c, d, b) <= 0.0
+}
+
+// do the segments a-b and c-d lie on one line (up to rounding) and overlap
+fn along(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
+    let (l, m) = (u[0] * u[0] + u[1] * u[1], v[0] * v[0] + v[1] * v[1]);
+    if (u[0] * v[1] - u[1] * v[0]).abs() > 1e-9 * (l * m).sqrt() {
+        return false;
+    }
+    let at = |p: [f64; 2]| ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / l;
+    let off = |p: [f64; 2]| ((p[0] - a[0]) * u[1] - (p[1] - a[1]) * u[0]).abs() / l.sqrt();
+    let (s, t) = (at(c).min(at(d)), at(c).max(at(d)));
+    off(c).max(off(d)) <= 1e-9 * l.sqrt().max(1e-3) && s < 1.0 - 1e-9 && t > 1e-9
 }
 
 fn inside(poly: &[Corner], q: [f64; 2]) -> bool {
@@ -76,23 +91,50 @@ fn shifted(l: &[Corner], k: i64) -> Vec<Corner> {
 /// corpus up to stage 5 has a mesh volume within 0.2 % of the exact one at the app's chord
 pub const MESH_REL: f64 = 0.0015;
 
+// how far the volume of a mesh of `mesh_checked_rel` may be from the exact one
+const MESH_VOLUME: f64 = 0.002;
+
 impl Body {
-    /// a closed triangle mesh of the body with any faces on planes, cylinders and cones (the
-    /// faces read from STEP files too); `chord` is the largest distance between the mesh and
+    /// a closed triangle mesh of the body with any faces on planes, cylinders, cones, spheres and
+    /// tori (the faces read from STEP files too); `chord` is the largest distance between the mesh and
     /// the surface. Refused (Unsupported) for a face it cannot lay flat (a screw face, a cone
-    /// face whose seam runs to the tip, loops it cannot cut open); the body is untouched.
+    /// face whose seam runs to the tip, an apple or lemon face that holds both tips but is not the
+    /// whole surface, loops it cannot cut open); the body is untouched.
     pub fn mesh_checked(&self, chord: f64) -> Result<Mesh, Refusal> {
         self.mesh_checked_rel(chord, f64::INFINITY)
     }
 
     /// as `mesh_checked`, but the chord of a round face is also at most `rel` times its own
-    /// radius (a cone: its smallest radius on the face, a tip face: its rim radius; never below
+    /// radius (a torus: the radius of its tube; a cone: its smallest radius on the face, a tip face: its rim radius; never below
     /// a twentieth of `chord`), so a small hole in a large part stays round. An edge takes the
     /// finest chord of the faces it bounds (it is still sampled once). Flat faces cost nothing
     /// more.
+    /// With a finite `rel` the mesh volume is also held within 0.2 % of the exact one: a thin round
+    /// wall may need a finer mesh than its radius asks for; then all chords shrink together.
     pub fn mesh_checked_rel(&self, chord: f64, rel: f64) -> Result<Mesh, Refusal> {
         let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
         let rel = if rel > 0.0 { rel } else { f64::INFINITY };
+        let m = self.mesh_with(chord, rel)?;
+        if rel.is_finite() {
+            if let Ok(exact) = self.volume_checked() {
+                let c = self.vertices.first().copied().unwrap_or([0.0; 3]);
+                let six: f64 = m.triangles.iter().map(|t| {
+                    let [p, q, r] = t.map(|i| sub3(m.points[i as usize], c));
+                    dot3(p, cross3(q, r))
+                }).sum();
+                let off = (six / 6.0 / exact - 1.0).abs();
+                // the error falls with the chord; a mesh far off is not of that kind
+                if off > MESH_VOLUME && off < 0.1 {
+                    let k = 0.75 * MESH_VOLUME / off;
+                    return self.mesh_with(k * chord, k * rel);
+                }
+            }
+        }
+        Ok(m)
+    }
+
+    // the mesh with the chord `chord`, on round faces at most `rel` of their radius
+    fn mesh_with(&self, chord: f64, rel: f64) -> Result<Mesh, Refusal> {
         // the chord of every face
         let mut face_chord = vec![chord; self.faces.len()];
         if rel.is_finite() {
@@ -101,7 +143,7 @@ impl Body {
             let probe_edges: Vec<Vec<u32>> = (0..self.edges.len()).map(|k| self.sample_edge(EdgeId(k as u32), &self.edges[k], chord, (1, 1), &mut probe)).collect();
             for (fi, f) in self.faces.iter().enumerate() {
                 let rho = match &f.surface {
-                    Surface::Cylinder { radius, .. } => *radius,
+                    Surface::Cylinder { radius, .. } | Surface::Sphere { radius, .. } | Surface::Torus { minor: radius, .. } => *radius,
                     Surface::Cone { origin, axis, .. } => {
                         let mut m = f64::INFINITY;
                         let mut tip_rim = 0.0f64;
@@ -146,7 +188,11 @@ impl Body {
         let edges = std::mem::take(&mut m.edges);
         for (fi, f) in self.faces.iter().enumerate() {
             let before = m.triangles.len();
-            self.mesh_face_any(f, face_chord[fi], &edges, &mut m.points, &mut m.triangles)?;
+            if let Surface::Sphere { .. } | Surface::Torus { .. } = &f.surface {
+                self.mesh_face_curved(f, face_chord[fi], &edges, &mut m.points, &mut m.triangles)?;
+            } else {
+                self.mesh_face_any(f, face_chord[fi], &edges, &mut m.points, &mut m.triangles)?;
+            }
             m.face_of.extend(std::iter::repeat(fi as u32).take(m.triangles.len() - before));
         }
         m.edges = edges;
@@ -293,9 +339,13 @@ impl Body {
                             for k in 0..l.len() {
                                 let (c, d) = (l[k], l[(k + 1) % l.len()]);
                                 if [c.id, d.id].contains(&wa[i].id) || [c.id, d.id].contains(&wb[j].id) {
+                                    // a side that starts where the cut does must not run along it
+                                    if (d.prm[0] - c.prm[0]).abs() <= PI && along(pa, pb, c.prm, d.prm) {
+                                        continue 'pairs;
+                                    }
                                     continue;
                                 }
-                                if (d.prm[0] - c.prm[0]).abs() <= PI && touches(pa, pb, c.prm, d.prm) {
+                                if (d.prm[0] - c.prm[0]).abs() <= PI && (touches(pa, pb, c.prm, d.prm) || along(pa, pb, c.prm, d.prm)) {
                                     continue 'pairs;
                                 }
                             }
@@ -384,7 +434,7 @@ impl Body {
                             (0..l.len()).all(|k| {
                                 let (c, d) = (l[k], l[(k + 1) % l.len()]);
                                 // the closing side of a loop that goes round is no side here
-                                c.id == wa[i].id || d.id == wa[i].id || (d.prm[0] - c.prm[0]).abs() > PI || !touches(pa, pt, c.prm, d.prm)
+                                c.id == wa[i].id || d.id == wa[i].id || (d.prm[0] - c.prm[0]).abs() > PI || !(touches(pa, pt, c.prm, d.prm) || along(pa, pt, c.prm, d.prm))
                             })
                         })
                     })
@@ -458,8 +508,26 @@ impl Body {
         for &(id, prm) in &new_points {
             points[id as usize] = chart.point(chart.flat(prm));
         }
-        // the triangulation
         let flat: Vec<Vec<P2>> = polys.iter().map(|p| p.iter().map(|c| chart.flat(c.prm)).collect()).collect();
+        let ids: Vec<Vec<u32>> = polys.iter().map(|p| p.iter().map(|c| c.id).collect()).collect();
+        self.fill_flat(f, &chart, &ids, &flat, &[], chord, points, tris)
+    }
+
+    /// the triangles of a face laid flat: `ids` the mesh points of its closed polygons, `flat`
+    /// their flat positions (a polygon may walk a slit there and back), `free` points inside
+    /// that must be corners. New points go to `points`, the triangles, facing out of the body,
+    /// to `tris`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn fill_flat(&self, f: &Face, chart: &Chart, ids: &[Vec<u32>], flat: &[Vec<P2>], free: &[(u32, P2)], chord: f64, points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+        macro_rules! bad {
+            () => {
+                Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()))
+            };
+        }
+        let scale = self.vertices.iter().fold(0.0f64, |m, p| m.max(p[0].abs()).max(p[1].abs()).max(p[2].abs())).max(1.0);
+        // flat charts that stretch have their own lengths: no smallest triangle there
+        let stretched = matches!(chart, Chart::Torus { .. } | Chart::Sphere { .. });
+        let least = if stretched { 0.0 } else { 1e-18 * scale * scale };
         let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
         for q in flat.iter().flatten() {
             lo = [lo[0].min(q[0]), lo[1].min(q[1])];
@@ -469,13 +537,13 @@ impl Body {
         let mut id_of: Vec<u32> = vec![u32::MAX; 3];
         let mut at: HashMap<[u64; 2], usize> = HashMap::new();
         let mut index: Vec<Vec<usize>> = Vec::new();
-        for (p, fl) in polys.iter().zip(flat.iter()) {
+        for (p, fl) in ids.iter().zip(flat.iter()) {
             let mut ix = Vec::with_capacity(p.len());
             for (c, q) in p.iter().zip(fl.iter()) {
                 let key = [(q[0] + 0.0).to_bits(), (q[1] + 0.0).to_bits()];
                 let k = match at.get(&key) {
                     Some(&k) => {
-                        if id_of[k] != c.id {
+                        if id_of[k] != *c {
                             return bad!();
                         }
                         k
@@ -488,7 +556,7 @@ impl Body {
                                     let text: Vec<String> = flat.iter().map(|l| format!("[{}]", l.iter().map(|q| format!("[{:?},{:?}]", q[0], q[1])).collect::<Vec<_>>().join(","))).collect();
                                     let _ = std::fs::write(path, format!("[{}]", text.join(",")));
                                 }
-                                eprintln!("insert failed at {:?} (id {}), close points {:?}, ids {:?}", q, c.id, same, same.iter().map(|x| id_of.get(x.0)).collect::<Vec<_>>());
+                                eprintln!("insert failed at {:?} (id {}), close points {:?}, ids {:?}", q, c, same, same.iter().map(|x| id_of.get(x.0)).collect::<Vec<_>>());
                             }
                             return bad!();
                         };
@@ -496,13 +564,18 @@ impl Body {
                         if id_of.len() <= k {
                             id_of.resize(k + 1, u32::MAX);
                         }
-                        id_of[k] = c.id;
+                        id_of[k] = *c;
                         k
                     }
                 };
                 ix.push(k);
             }
             index.push(ix);
+        }
+        for &(id, q) in free {
+            let Some(k) = cdt.insert(q) else { return bad!() };
+            id_of.resize(k + 1, u32::MAX);
+            id_of[k] = id;
         }
         for ix in &index {
             for k in 0..ix.len() {
@@ -542,6 +615,8 @@ impl Body {
         };
         if !matches!(chart, Chart::Plane { .. }) {
             let mut added = 0usize;
+            // the corners a triangle had when it was found good: it is not measured again
+            let mut good: Vec<[usize; 3]> = Vec::new();
             loop {
                 let mut changed = false;
                 let n = cdt.tri.len();
@@ -550,6 +625,9 @@ impl Body {
                         continue;
                     }
                     let v = cdt.tri[t];
+                    if good.get(t) == Some(&v) {
+                        continue;
+                    }
                     let p3 = [pos(&cdt, &id_of, points, v[0]), pos(&cdt, &id_of, points, v[1]), pos(&cdt, &id_of, points, v[2])];
                     let q = [cdt.pts[v[0]], cdt.pts[v[1]], cdt.pts[v[2]]];
                     // the true distance of the flat triangle from the surface, at the middles of
@@ -567,10 +645,18 @@ impl Body {
                         }
                     }
                     err = err.max(chart.gap(std::array::from_fn(|i| (p3[0][i] + p3[1][i] + p3[2][i]) / 3.0)));
+                    // corners near each other with the bulk of the surface between them (a small hole in
+                    // a ball): the middle of the flat triangle shows it
+                    if stretched {
+                        let mid = [(q[0][0] + q[1][0] + q[2][0]) / 3.0, (q[0][1] + q[1][1] + q[2][1]) / 3.0];
+                        if q.iter().any(|c| chart.turn(*c, mid) > PI / 2.0) {
+                            err = f64::INFINITY;
+                        }
+                    }
                     // the corners may lie off the surface themselves (within the file's
                     // uncertainty): no new point can better that
                     let own = p3.iter().map(|p| chart.gap(*p)).fold(0.0, f64::max);
-                    if err > chord + own && cdt.area2(t) > 1e-18 * scale * scale {
+                    if err > chord + own && cdt.area2(t) > least {
                         if let Some(k) = cdt.insert_centroid(t) {
                             let p = chart.point(cdt.pts[k]);
                             points.push(p);
@@ -581,6 +667,11 @@ impl Body {
                             added += 1;
                             changed = true;
                         }
+                    } else {
+                        if good.len() <= t {
+                            good.resize(cdt.tri.len(), [usize::MAX; 3]);
+                        }
+                        good[t] = v;
                     }
                 }
                 if !changed {

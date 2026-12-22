@@ -9,7 +9,9 @@ fn main() {
     let m = read_step(&bytes).expect("refused");
     let body = &m.solids[0].body;
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-    for v in &body.vertices {
+    // the size from the mesh: a round part may have all its vertices in one plane
+    let mesh = body.mesh_checked(0.1).expect("mesh");
+    for v in &mesh.points {
         for i in 0..3 {
             lo[i] = lo[i].min(v[i]);
             hi[i] = hi[i].max(v[i]);

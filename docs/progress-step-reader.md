@@ -275,3 +275,92 @@ Rules and limits: PASSPORT-step-read.md, "Stage 5".
   spline.rs, 4 in tests/step_read_round.rs (cylinder out of a cylinder in four spellings against
   the volume from an integral, a spline off its faces and broken knots refused, face and edge of
   every mesh piece, a small hole in a large part).
+
+## Stage 6: spheres and tori (done 2026-12-22)
+
+New: src/sphere_torus.rs, src/mesh_curved.rs, tests/step_read_ball.rs. Extended: model.rs
+(`Surface::Sphere`, `Surface::Torus`) and every match on surfaces, chart.rs, cdt.rs, mesh_any.rs,
+mesh.rs, bore.rs, measure_checked.rs, spline.rs, step.rs, step_many.rs, step_read.rs, step_build.rs,
+step_check.rs. READ_STAGE = 6. Rules and limits: PASSPORT-step-read.md, "Stage 6".
+
+- Corpus up to class 5: 85 of 85 pass (`check_corpus.py 6`, which now also prints triangles and mesh
+  times). Later classes: 86 of 86 refused by name (B_SPLINE_SURFACE_WITH_KNOTS 57 (+29 rational)).
+  Part 21: 171 of 171.
+- All 85: written against original at most 2.8e-7 of the volume (the 29 new: 1.8e-9), box at most
+  1.0e-7 mm; meshes closed, at most 1.58e-3 off at the default chord, at most 3.7e-5 at a hundredth;
+  slowest reading 0.38 s.
+- Triangles: the 56 older files 204 078, 347 ms (201 556 in stage 5: files over 0.2 % are now remeshed);
+  the 29 new ones 431 802, 1258 ms, slowest 142 ms (razor-holder, meshed twice).
+- 412 spline edges in the 29 files, all with an exact rule; no seam kept; closing over 1e-6 of the volume:
+  13 of the 29, 4 of the 56.
+- The 29 new files:
+  | file | solids | written vs original | reader vs OCC original | closing bound | mesh volume at default | triangles | ms |
+  |---|---|---|---|---|---|---|---|
+  | BG-dislay-TFT-2-inch-v10.step | 3 | 2.2e-12 | -4.5e-13 | 3.6e-11 | 7.3e-05 | 9194 | 20 |
+  | BG-dislay-TFT-2-inch-v4.step | 3 | 4.4e-12 | 1.9e-12 | 3.5e-11 | 8.2e-05 | 9382 | 17 |
+  | BG-dislay-TFT-2-inch-v6.step | 3 | 4.2e-12 | 1.9e-12 | 3.5e-11 | 8.2e-05 | 9378 | 17 |
+  | backplate-v25.step | 2 | 4.0e-11 | -6.1e-06 | 7.7e-05 | 1.8e-04 | 22776 | 64 |
+  | button-095.step | 1 | 6.4e-15 | 6.0e-14 | 4.7e-16 | -1.6e-03 | 2948 | 9 |
+  | button-100.step | 1 | 6.8e-15 | 6.0e-14 | 3.9e-16 | -1.5e-03 | 2952 | 11 |
+  | button-105.step | 1 | 6.3e-15 | 6.0e-14 | 3.9e-16 | -1.5e-03 | 2954 | 9 |
+  | cockpit-cp10-R.step | 1 | 4.7e-13 | 8.0e-11 | 1.1e-13 | -7.3e-04 | 5098 | 12 |
+  | cockpit-cp10.step | 1 | 5.3e-13 | 8.0e-11 | 1.0e-13 | -7.3e-04 | 5012 | 11 |
+  | cover-ikea.step | 1 | 1.2e-09 | -8.7e-09 | 2.9e-08 | -1.1e-03 | 26828 | 90 |
+  | display-button-only.step | 1 | 2.0e-10 | -1.5e-11 | 1.1e-15 | -1.5e-03 | 8622 | 25 |
+  | display-cover-back.step | 3 | 6.8e-12 | 1.0e-12 | 3.8e-15 | -2.1e-05 | 5486 | 17 |
+  | display-cover-button.step | 1 | 2.6e-10 | -1.5e-11 | 1.5e-15 | -1.4e-03 | 8622 | 28 |
+  | display-cover-only-v14.step | 1 | 7.0e-11 | -1.1e-05 | 7.3e-05 | 3.4e-04 | 17986 | 47 |
+  | display-cover-only.step | 1 | 6.6e-11 | -1.0e-05 | 7.7e-05 | 3.3e-04 | 18040 | 48 |
+  | display-cover-v12.step | 3 | 5.8e-11 | -1.1e-05 | 7.2e-05 | 3.1e-04 | 22168 | 58 |
+  | display-cover-v14.step | 3 | 5.9e-11 | -1.1e-05 | 7.3e-05 | 3.1e-04 | 22168 | 58 |
+  | display-cover-v15.step | 3 | 5.8e-11 | -1.1e-05 | 7.3e-05 | 3.2e-04 | 22150 | 59 |
+  | display-cover-v16.step | 3 | 6.2e-11 | -1.1e-05 | 7.7e-05 | 3.0e-04 | 25644 | 94 |
+  | display-cover.step | 3 | 5.5e-11 | -9.9e-06 | 7.7e-05 | 3.0e-04 | 22222 | 59 |
+  | hand-prosthesis v9.step | 1 | 2.1e-11 | 8.3e-10 | 1.8e-09 | 4.2e-04 | 16882 | 38 |
+  | holder-12-holes.step | 1 | 8.2e-12 | 8.2e-12 | 4.9e-16 | 2.3e-04 | 18692 | 48 |
+  | hook-8mm.step | 1 | 3.4e-14 | -1.0e-07 | 1.1e-10 | -8.0e-04 | 22244 | 58 |
+  | ikea-weiche-1.step | 1 | 1.7e-09 | 3.7e-06 | 2.7e-06 | 1.1e-03 | 16818 | 48 |
+  | ikea-weiche-v2.step | 2 | 1.3e-09 | 4.5e-06 | 1.7e-05 | 1.0e-03 | 21098 | 65 |
+  | kabel-haken.step | 1 | 3.5e-12 | 2.5e-06 | 6.6e-05 | -8.5e-05 | 9306 | 27 |
+  | razor-holder-21.6.step | 1 | 3.6e-13 | 4.2e-13 | 7.4e-15 | 1.5e-03 | 37096 | 142 |
+  | solder-spool.step | 1 | 2.2e-16 | 1.8e-07 | 1.2e-05 | -9.6e-04 | 6932 | 17 |
+  | tor-fussball.step | 1 | 4.6e-10 | 5.4e-06 | 8.0e-06 | -7.1e-04 | 13104 | 64 |
+- Reader and OpenCascade apart, third opinion by the kernel's mesh carried on to chord 0:
+  - hook-8mm: 1.0e-7 apart though the file is sharp (closing 1e-10). The mesh gives the reader's value (within
+    1e-8). OpenCascade's integration is off on spheres cut askew to their axis (a hand-made ball with a
+    closed form shows up to 5.5e-5).
+  - the display covers, backplate: about 1e-5 apart, closing bound 7e-5: the splines lie up to 4.4e-4 mm off
+    their faces. Here the mesh lies nearer to OpenCascade (8e-6 from the reader). The reader's number
+    leaves out the strips between the faces and the splines; adding them (stage 7 or later) would make
+    it the volume the meshes tend to.
+  - ikea-weiche-1: 3.7e-6 apart, bound 2.7e-6; the mesh is 7e-7 from the reader.
+- Hand-written texts (tests/step_read_ball.rs, 30 bodies): ball in four spellings, ball cut flat (straight
+  and askew, down to a pinhole-sized cut), ball with a hole through, ring torus in four spellings,
+  elbow, rounded bar, post with a fillet, half of it, apple and lemon (whole, and as the end of a bar), an eighth
+  of a ball, ball and ring drilled beside the axis (spline edges, also across the seam). Volumes equal the
+  closed forms to 1e-11 (splines: within the closing bound). OpenCascade on what we write: valid, volumes
+  to 1e-13, but for the three askew cuts (its own error) and the spline ones (2e-10, 3e-10).
+- One digit or sense changed at random in these texts, 9000 times: no panic, no hang, 2115 read,
+  6876 refused; every meshed one closed and within 5 % of its measured volume at a coarse chord (0.03 mm); 6 read
+  but refused by the mesher (seams that no longer end in the poles). The suite runs 12 rounds per text,
+  `CADASTER_ROUNDS=300` the 9000.
+- Booleans on 12 read bodies with torus or sphere faces (a box cut out of a corner): all refused cleanly
+  (Unsupported), none wrong. A drilled hole clear of the rounding works, through it is refused.
+- Full suite (`cargo test --release --no-fail-fast`): 287 passed, 0 failed (277 before + 10 in
+  tests/step_read_ball.rs). Two tests of tests/step_read.rs that used SPHERICAL_SURFACE as the refused
+  entity now use B_SPLINE_SURFACE_WITH_KNOTS.
+- examples/step_boolean_try.rs takes the size from the mesh (round parts have all vertices in a plane).
+
+## Facts for stage 7 (spline surfaces), measured before any code
+
+- 86 files; 3767 of their 30519 faces are spline surfaces. Degrees: 3 x 3 plain 3216, 2 x 1 plain 155,
+  2 x 2 rational 132, 3 x 3 rational 116, 5 x 1 rational 68, others 80 (up to 6 x 6). Control points median 25,
+  largest 1936; knot patches median 4, largest 608.
+- 3764 faces have one loop, 15 a seam (closed surface), 221 a side whose control points fall together (a pole
+  or a corner). 1693 are trimmed (a vertex that is not a corner of the patch), in 64 files.
+- Edges on them: spline curves 7851 (517 rational), CIRCLE 2401, ELLIPSE 1939, LINE 570, SURFACE_CURVE 181.
+  Neighbours: cylinder 4665, plane 3029, spline 2664, cone 2188, torus 342, sphere 54.
+- Distance of the edges from their spline surface (OpenCascade's projection, up to 40 faces a file, 83 files
+  below 3 MB): largest per file median 1.1e-3 mm, at most 9.5e-3; always under the stated 0.01 mm.
+- No other surface kind occurs (no offset, extrusion, revolution surface, no degenerate torus).
+- Scripts: /home/claude/work/step6-scratch/census7.py, census7b.py, tol.py.

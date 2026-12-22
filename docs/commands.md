@@ -44,6 +44,14 @@ The project is written to `project.cadaster` next to the program after every com
 | `list` | the tree as text: names, kinds, volumes, sketches |
 | `detail [holes on\|off] [sinks on\|off] [chamfer <mm>]` | switches of the program (not steps of the project), any of the three in any order (`detail holes=off sinks=off`): `holes`: negative bodies cut their holes or not; `sinks`: the same for countersinks and counterbores; `chamfer`: a chamfer of this width on every hole edge, 0 to 10. Without a name it only says the state |
 
+| `step.open file "<path>" [as part\|assembly] [name <text>]` | opens a STEP file (since 0.0.47). `as`: `part` when the file holds one solid, else `assembly` (`as part` with several solids is refused); `name`: the name of the file. The log keeps `file "imports/<checksum>-<name>"`, the project's own copy, so a replay does not depend on the original. A path that is not absolute is looked for in the current folder, beside the program and in `import-step`. Always quote a path. A file that cannot be read exactly is refused whole and changes nothing |
+
+Why `step.open`: `step` writes a STEP file, `step.open` reads one, so the two stand together; a bare `open` or `import` would not say which kind of file. It is the only core word with a dot (all others belong to an add-on). In a script without `files` no copy is written: the file stays in memory for this run (undo works), and a log taken from such a run names a copy that does not exist.
+
+On a part that was read, the first sketch does not exist: `rect`, `extrude`, `revolve` ... are refused until a sketch on a face is open (`sketch add origin ... normal ...`, or a double click on a flat face); that sketch is number 2. `chamfer` is refused on read parts.
+
+Example (run, in a folder with `plate.step`): `step.open file "plate.step" name Plate; list; mirror plane yz row Plate; step file out.step row Plate`
+
 Example (run): `part name A; rect from 0 0 to 10 10; extrude height 5; list; detail holes off; detail sinks off chamfer 0.5; detail; undo`
 
 ## Tree and rows

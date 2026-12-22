@@ -1169,6 +1169,34 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
     }
 }
 
+const FORM_STEP_OPEN: Form = Form { cmd: "step.open", example: "step.open file \"C:\\parts\\holder.step\"   or   step.open file holder.step as assembly name Holder   (as: part when the file holds one solid, else assembly; name: the name of the file, when left out)", names: &[("file", REST), ("as", 1), ("name", REST)], repeat: NO, text: &["file", "as", "name"] };
+
+/// `step.open file <path> [as part|assembly] [name <row name>]`: the project writes the two
+/// that are missing into the line before the log keeps it (Project::open_line)
+fn step_open(args: &[String]) -> Result<Norm, String> {
+    let f = &FORM_STEP_OPEN;
+    if args.first().is_some_and(|a| !is_name_of(f, a)) {
+        return Err(refuse(f, &format!("{} is not a name; it is: step.open file \"{}\"", args[0], plain(args))));
+    }
+    let p = parse(f, args)?;
+    let file = p.get("file").map(|v| plain(v)).filter(|s| !s.is_empty()).ok_or_else(|| refuse(f, "file is missing: which STEP file"))?;
+    let mut o = Out::new();
+    o.put("file", vec![format!("\"{file}\"")]);
+    let kind = match p.one("as").map(|v| v.trim_matches('"')) {
+        None => String::new(),
+        Some(k @ ("part" | "assembly")) => {
+            o.put("as", vec![k.to_string()]);
+            k.to_string()
+        }
+        Some(other) => return Err(refuse(f, &format!("as is part or assembly, not {other}"))),
+    };
+    let name = p.get("name").map(|v| plain(v)).unwrap_or_default();
+    if !name.is_empty() {
+        o.put("name", vec![format!("\"{name}\"")]);
+    }
+    Ok(o.finish("step.open", format!("step.open \"{file}\" \"{kind}\" \"{name}\"")))
+}
+
 fn state_name(s: &str) -> &'static str {
     if s == "on" {
         "on"
@@ -1335,6 +1363,10 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     let t = tokens(cmd);
     let Some(name) = t.first() else { return Ok(None) };
     let args = &t[1..];
+    // the one word with a dot that is core: it reads what `step` writes
+    if name == "step.open" {
+        return step_open(args).map(Some);
+    }
     // `sheet.plate`, `sheet`, and the words that moved into an add-on
     if name.contains('.') || crate::addons::is_addon(name) || crate::addons::moved(name).is_some() {
         return crate::addons::normalize(name, args, c).map(Some);

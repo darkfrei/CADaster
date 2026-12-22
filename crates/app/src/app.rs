@@ -5,6 +5,8 @@
 mod app_regions;
 #[path = "app_panels.rs"]
 mod app_panels;
+#[path = "app_step.rs"]
+mod app_step;
 use crate::doc::{short, Doc, Make, Op};
 pub(crate) use crate::dropdown::Popup;
 use crate::library::{self, Library};
@@ -172,6 +174,8 @@ pub struct App {
     pub(crate) boxing: Option<crate::addons::sheet::boxpanel::Boxing>,
     /// the material the sheet panel works with
     pub(crate) sheet_material: String,
+    /// a large STEP file waits for the answer whether it is opened
+    pub(crate) step_big: Option<std::path::PathBuf>,
     /// a line or circle of the sketch is being dragged: what, and where the drag began
     pub(crate) carry: Option<(Sel, [f64; 2])>,
     /// the file the log goes to; None: no log
@@ -255,6 +259,7 @@ impl App {
             boxing: None,
             pui: Default::default(),
             sheet_material: String::new(),
+            step_big: None,
             carry: None,
             log: None,
             lib: Library::defaults(),
@@ -301,7 +306,7 @@ impl App {
     /// of the palette (n counts the parts)
     pub(crate) fn color_of(&self, node: usize, n: usize) -> u32 {
         match &self.project.nodes[self.project.owner(node)].kind {
-            Kind::Part(d) => d.color.or_else(|| d.material.as_ref().and_then(|m| self.lib.material(m)).map(|m| m.color)).unwrap_or_else(|| self.set.part_color(n)),
+            Kind::Part(d) => d.color.or_else(|| d.material.as_ref().and_then(|m| self.lib.material(m)).map(|m| m.color)).or_else(|| d.read.as_ref().and_then(|r| r.colour())).unwrap_or_else(|| self.set.part_color(n)),
             _ => self.set.part_color(n),
         }
     }
@@ -310,7 +315,7 @@ impl App {
     pub(crate) fn mass_of(&self, node: usize) -> Option<(f64, String)> {
         let Kind::Part(d) = &self.project.nodes[self.project.owner(node)].kind else { return None };
         let m = self.lib.material(d.material.as_ref()?)?;
-        Some((d.part.as_ref()?.volume / 1000.0 * m.density, m.name.clone()))
+        Some((d.part.as_ref()?.volume / 1000.0 * m.density, m.name.clone())).filter(|g| g.0.is_finite())
     }
 
     // the files of a folder beside the program with one of these endings, by name
@@ -377,6 +382,8 @@ impl App {
                 }
                 Err(e) => self.note = format!("! {item}: {e}"),
             },
+            "step_open" => self.step_chosen(item),
+            "step_big" => self.step_answer(item),
             "sketch" => self.new_sketch(item),
             "material" => {
                 if self.pull.is_some_and(|p| p.how == How::Sheet) {
@@ -521,7 +528,7 @@ impl App {
     pub(crate) fn fit(&mut self) {
         self.fitted = true;
         let (middle, reach) = match &self.doc().part {
-            Some(p) => (p.middle, p.reach),
+            Some(p) => self.step_reach().unwrap_or((p.middle, p.reach)),
             None => {
                 // no body yet: the shown piece of the sketch plane fills the window
                 let [below, above, margin, part] = self.plane_numbers();
@@ -592,18 +599,27 @@ impl App {
     /// that fails stops the reading; what was read so far stays.
     pub fn load(&mut self, text: &str) -> Result<usize, String> {
         let mut n = 0;
-        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-            if !self.run_quiet(line) {
-                return Err(format!("line \"{line}\": {}", self.note.trim_start_matches("! ")));
-            }
-            n += 1;
-        }
+        // a STEP copy that is gone does not stop the reading (Project::again)
+        self.project.replaying = true;
+        let done = self.load_lines(text, &mut n);
+        self.project.replaying = false;
+        done?;
         if self.doc().part.is_some() {
             self.mode = Mode::Model;
             self.tool(Tool::Select);
         }
         self.fit();
         Ok(n)
+    }
+
+    fn load_lines(&mut self, text: &str, n: &mut usize) -> Result<(), String> {
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            if !self.run_quiet(line) {
+                return Err(format!("line \"{line}\": {}", self.note.trim_start_matches("! ")));
+            }
+            *n += 1;
+        }
+        Ok(())
     }
 
     // an empty project; the file of the old one is kept beside it with -old in its name
@@ -756,6 +772,12 @@ impl App {
             }
             None => cmd.to_string(),
         };
+        let opens = w.first() == Some(&"step.open");
+        let count = self.project.nodes.len();
+        if opens {
+            // the copies of the files lie beside the program; a script without `files` writes none
+            (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
+        }
         match self.project.run(&full) {
             Ok(m) => {
                 self.note = match window_defaults.is_empty() {
@@ -770,6 +792,9 @@ impl App {
                 let alone = self.project.nodes.iter().filter(|n| matches!(n.kind, Kind::Part(_))).count() == 1;
                 if alone && !had && part == self.project.part && self.doc().part.is_some() {
                     self.fit();
+                }
+                if opens && count < self.project.nodes.len() {
+                    self.step_shown(count);
                 }
                 true
             }
@@ -986,6 +1011,11 @@ impl App {
     }
 
     fn pick_body(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
+        self.pick_front(sx, sy).map(|b| (b.1, b.2))
+    }
+
+    // the same with its depth on the screen
+    fn pick_front(&self, sx: f64, sy: f64) -> Option<(f64, usize, usize)> {
         let (w, h) = self.size;
         let mut best: Option<(f64, usize, usize)> = None;
         for (i, node) in self.project.nodes.iter().enumerate() {
@@ -1009,7 +1039,7 @@ impl App {
                 }
             }
         }
-        best.map(|b| (b.1, b.2))
+        best
     }
 
     // the edge of a body near the mouse: the node of its part and the edge
@@ -1026,6 +1056,11 @@ impl App {
                     let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
                     let d = (a[0] + t * dx - sx).hypot(a[1] + t * dy - sy);
                     if d < best.0 {
+                        // a part of a STEP file has many edges: one that lies behind a face
+                        // does not take the mouse from that face
+                        if p.read.is_some() && self.pick_front(a[0] + t * dx, a[1] + t * dy).is_some_and(|f| f.0 > a[2] + t * (b[2] - a[2]) + 2.0) {
+                            continue;
+                        }
                         best = (d, Some((i, e)));
                     }
                 }
@@ -1248,6 +1283,9 @@ impl App {
     /// what the edge under the mouse is, in words
     pub(crate) fn edge_words(&self) -> Option<String> {
         let (node, e) = self.hover_edge?;
+        if let Some(words) = crate::stepin::edge_words(self.part_of(node)?, e) {
+            return Some(words);
+        }
         let (len, _, dia) = self.part_of(node)?.edge_facts(e);
         Some(match dia {
             Some(d) => format!("circle D{} mm, around {} mm", short(d), short((len * 100.0).round() / 100.0)),
@@ -1432,6 +1470,11 @@ impl App {
                     Some((_, Some(t))) => format!(": thread M{} x {}, {}, length {} mm (a tag: the body is smooth)", short(t.diameter), short(t.pitch), if t.inside { "inside" } else { "outside" }, short(t.length)),
                     _ => String::new(),
                 };
+                let read = self.part_of(node).and_then(|p| crate::stepin::face_words(p, *p.face_of.get(tri)? as usize)).zip(self.step_measures(node));
+                if let Some((words, measures)) = read {
+                    self.note = format!("selected: {words} of {}; {measures}", self.project.nodes[node].name);
+                    return;
+                }
                 format!("selected: a {} face of {}{}{thread}", if flat { "flat" } else { "round" }, self.project.nodes[node].name, if flat { " (double click or right click: sketch on it)" } else { "" })
             }
             None => String::from("nothing selected"),
@@ -1674,7 +1717,7 @@ impl App {
         let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
         // the sketches of a part come first: "Edit sketch 2 (extrude 60 add)"
         let sketches = |node: usize| match &self.project.nodes[node].kind {
-            Kind::Part(d) => d.sketches().0.iter().enumerate().map(|(i, s)| format!("Edit sketch {} ({s})", i + 1)).collect(),
+            Kind::Part(d) => d.sketches().0.iter().enumerate().skip((d.read.is_some() || d.missing.is_some()) as usize).map(|(i, s)| format!("Edit sketch {} ({s})", i + 1)).collect(),
             _ => vec![],
         };
         let node = match on {
@@ -1735,6 +1778,12 @@ impl App {
         }
         self.forget();
         self.picked = Some(node);
+        if self.doc().on_file() {
+            self.mode = Mode::Model;
+            self.tool(Tool::Select);
+            self.note = format!("{}: {}; double click a flat face to sketch on it", self.doc().name, self.doc().missing.clone().unwrap_or_else(|| self.doc().sketches().0[0].clone()));
+            return;
+        }
         self.mode = Mode::Sketch;
         self.tool(Tool::Select);
         let (list, at) = self.doc().sketches();
@@ -2914,10 +2963,12 @@ impl App {
                 self.asking = Some(("flange", String::new()));
                 self.note = String::from("flange: type side angle height [rim] and press Enter, for example 3 60 250 50 (the sides of the outline count from 0 in the order they were drawn; 3 off takes it away)");
             }
+            '{' if self.doc().read.is_some() => self.note = String::from("! a part read from a STEP file is saved with Save STEP; Save part writes the commands of a part, and this one is not made of commands"),
             ']' | '{' => {
                 self.asking = Some((if c == ']' { "save" } else { "part" }, String::new()));
                 self.note = format!("type a name for the {} and press Enter (it goes into the folder {} beside the program)", if c == ']' { "project" } else { "active part (its sketches and what is made of them)" }, if c == ']' { "projects" } else { "parts" });
             }
+            '\u{e038}' => self.step_list(),
             '}' => {
                 let items = self.files_in("parts", &[".cadaster-part"]);
                 self.popup_open("insert", items);
@@ -3115,7 +3166,7 @@ impl App {
                 continue;
             };
             let name = format!("{front}{}", clean(&d.name));
-            let done = std::fs::write(crate::places::export_file(&dir, &format!("{name}.step")), p.step()).and_then(|_| std::fs::write(crate::places::export_file(&dir, &format!("{name}.txt")), d.history().join("\n")));
+            let done = std::fs::write(crate::places::export_file(&dir, &format!("{name}.step")), p.step_text(&d.name).as_bytes()).and_then(|_| std::fs::write(crate::places::export_file(&dir, &format!("{name}.txt")), d.history().join("\n")));
             if let Err(e) = done {
                 self.note = format!("! not saved: {e}");
                 return;
@@ -3251,7 +3302,7 @@ impl App {
                             _ => None,
                         };
                         let p = body.ok_or("step: the row has no body")?;
-                        std::fs::write(file, p.step()).map_err(|e| e.to_string())?;
+                        std::fs::write(file, p.step_text(&self.project.nodes[node].name).as_bytes()).map_err(|e| e.to_string())?;
                     }
                 }
                 _ => {

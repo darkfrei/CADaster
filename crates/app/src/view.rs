@@ -221,14 +221,17 @@ impl Canvas {
     }
 
     /// a body in one color; every corner is as bright as its face looks at the light.
-    /// marked: faces drawn in another color (the first match counts)
-    pub fn part(&mut self, part: &Part, view: &View, color: u32, edge: u32, marked: &[(u32, u32)]) {
+    /// marked: faces drawn in another color (the first match counts); paint: the faces that have a
+    /// color of their own (from a STEP file) show it, this bright
+    pub fn part(&mut self, part: &Part, view: &View, color: u32, edge: u32, marked: &[(u32, u32)], paint: Option<f64>) {
         let (w, h) = (self.w, self.h);
         let pts: Vec<[f64; 3]> = part.points.iter().map(|p| view.at(p, w, h)).collect();
         let t = &view.turn;
+        let paints = paint.and_then(|k| part.read.as_ref().map(|r| (&r.paint, k)));
         let (light, shadow, lit_k) = (self.look.light, self.look.shadow, self.look.lit);
         for ((tri, normals), face) in part.triangles.iter().zip(&part.normals).zip(&part.face_of) {
-            let base = marked.iter().find(|m| m.0 == *face).map_or(color, |m| m.1);
+            let own = paints.and_then(|(p, k)| p.get(*face as usize).copied().flatten().map(|c| shade(c, k)));
+            let base = marked.iter().find(|m| m.0 == *face).map_or(own.unwrap_or(color), |m| m.1);
             for (p, n) in tri.iter().zip(normals) {
                 let n = [n[0] as f64, n[1] as f64, n[2] as f64];
                 let lit: f64 = (0..3).map(|r| light[r] * (t[r][0] * n[0] + t[r][1] * n[1] + t[r][2] * n[2])).sum();
@@ -236,6 +239,18 @@ impl Canvas {
             }
         }
         let lift = Some(self.look.lift);
+        // a body without triangles is its box, in dashes
+        if part.read.as_ref().is_some_and(|r| r.boxed.is_some()) {
+            for e in &part.edges {
+                let (a, b) = (pts[e[0] as usize], pts[e[1] as usize]);
+                let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let at = |s: f64| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * s / l.max(1e-9));
+                for (from, to) in crate::dash::spans(&[8.0, 6.0], 0.0, 0.0, l.min(4.0 * (w + h) as f64)) {
+                    self.line(at(from), at(to), edge, lift, true);
+                }
+            }
+            return;
+        }
         for e in &part.edges {
             for s in e.windows(2) {
                 self.line(pts[s[0] as usize], pts[s[1] as usize], edge, lift, false);

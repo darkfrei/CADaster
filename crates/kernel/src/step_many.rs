@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 /// length uncertainty written into the file (1e-7 when it is not positive or not finite).
 pub fn write_step(bodies: &[Body], name: &str, uncertainty: f64) -> String {
     let name: String = name.replace('\'', "");
-    let mut w = Writer { text: String::with_capacity(64 * 1024), count: 0, dir_x: 0, dir_z: 0, dir_mz: 0, pts: HashMap::new(), pieces: 1 };
+    let mut w = Writer { text: String::with_capacity(64 * 1024), count: 0, dir_x: 0, dir_z: 0, dir_mz: 0, pts: HashMap::new(), pieces: 1, verts: Vec::new() };
     w.text.push_str(&header(&name));
     w.dir_x = w.add("DIRECTION('',(1.,0.,0.))");
     w.dir_z = w.add("DIRECTION('',(0.,0.,1.))");
@@ -65,10 +65,37 @@ impl Body {
         Some(crate::measure::cone_apex(*origin, *axis, *radius, *half_angle))
     }
 
+    // a face of an apple or lemon that goes round a tip is held by its rim alone; other readers
+    // need a seam from the rim to the tip. (the loop that goes round, the vertex where the seam
+    // starts, the tip, the seam's centre and axis)
+    pub(crate) fn tip_seam(&self, f: &Face) -> Option<(usize, VertexId, Vec3, Vec3, Vec3)> {
+        let Surface::Torus { origin, axis, major, minor } = &f.surface else { return None };
+        let v = crate::sphere_torus::tip_angle(*major, *minor)?;
+        let loops: Vec<&Loop> = std::iter::once(&f.outer).chain(f.inner.iter()).collect();
+        let turns: Vec<i64> = loops.iter().map(|l| self.torus_turns(l, &f.surface).map_or(0, |t| t[0])).collect();
+        if self.only_seams(f) || turns.iter().sum::<i64>() == 0 {
+            return None;
+        }
+        let k = turns.iter().position(|t| *t != 0)?;
+        let up = (turns[k] > 0) == f.outward;
+        let h = minor * v.sin() * if up { 1.0 } else { -1.0 };
+        let tip = std::array::from_fn(|i| origin[i] + h * axis[i]);
+        let &(e, r) = loops[k].first()?;
+        let from = self.edge_ends(e, r).0;
+        let d = sub3(self.pos(from), *origin);
+        let z = dot3(d, *axis);
+        let x = crate::sphere_torus::unit(std::array::from_fn(|i| d[i] - z * axis[i]));
+        // turning about it leads from x to the axis
+        let round = cross3(x, *axis);
+        let s = if up { 1.0 } else { -1.0 };
+        Some((k, from, tip, std::array::from_fn(|i| origin[i] + major * x[i]), round.map(|c| s * c)))
+    }
+
     // the entities of one solid; returns the number of its solid entity
     fn step_solid(&self, w: &mut Writer, name: &str) -> usize {
         let vpts: Vec<usize> = self.vertices.iter().map(|&p| w.point(p)).collect();
         let verts: Vec<usize> = vpts.iter().map(|&p| w.add(&format!("VERTEX_POINT('',#{})", p))).collect();
+        w.verts = verts.clone();
         let curves: Vec<usize> =
             self.edges.iter().enumerate().map(|(k, e)| self.step_edge(w, EdgeId(k as u32), e, &vpts, &verts)).collect();
         let faces: Vec<usize> = self.faces.iter().map(|f| self.step_face(w, f, &curves)).collect();

@@ -47,9 +47,10 @@ struct Terms {
 impl Body {
     /// the volume (mm^3), or Unsupported when a face is of a form the measure does not know
     /// (then no number is given at all). Faces: planes, cylinders and cones bounded by any
-    /// lines, circles, ellipses, hyperbolas, parabolas and B-splines that lie on them, screw
-    /// faces. Exact (closed forms), but for spline edges on cylinders and for rational splines:
-    /// these are integrated numerically, and the body is refused when the error estimate is over
+    /// lines, circles, ellipses, hyperbolas, parabolas and B-splines that lie on them, spheres
+    /// and tori with any edges on them, screw faces. Exact (closed forms), but for spline edges
+    /// on cylinders, spheres and tori, for rational splines, and for circles on a torus that run
+    /// neither round its axis nor round its tube: these are integrated numerically, and the body is refused when the error estimate is over
     /// 1e-9 of the volume. `volume_measured` tells the estimate.
     pub fn volume_checked(&self) -> Result<f64, Refusal> {
         self.volume_measured().map(|m| m.value)
@@ -116,6 +117,10 @@ impl Body {
                 let mut ps = crate::step_check::conic_samples(self, e);
                 if ps.is_empty() {
                     ps = vec![self.pos(a), self.pos(b)];
+                    // a circle on a sphere or a torus can leave it between its ends
+                    if matches!(f.surface, Surface::Sphere { .. } | Surface::Torus { .. }) {
+                        ps = self.edge_curve(e).map_or(ps, |c| c.samples(4));
+                    }
                 }
                 let gap = ps.iter().map(|p| crate::step_check::surface_gap(&f.surface, *p)).fold(0.0, f64::max);
                 let length: f64 = match &self.edges[e.0 as usize] {
@@ -171,6 +176,10 @@ impl Body {
                     return None;
                 }
                 Terms { flux: dot3(d, va), area: ax.abs() / half_angle.sin(), flux_err: dot3(d, d).sqrt() * va_err, area_err: va_err / half_angle.sin() }
+            }
+            Surface::Sphere { .. } | Surface::Torus { .. } => {
+                let (flux, area, flux_err, area_err) = self.curved_terms(f, c, va_err)?;
+                Terms { flux, area, flux_err, area_err }
             }
             Surface::Screw { gen, angle, rise } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };

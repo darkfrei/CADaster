@@ -97,7 +97,7 @@ impl Body {
         let leaning = self.faces.iter().any(|f| match &f.surface {
             Surface::Plane { normal, .. } => normal[2].abs() > 1e-12 && (normal[2].abs() - 1.0).abs() > 1e-12,
             Surface::Cylinder { .. } => false,
-            Surface::Cone { .. } | Surface::Screw { .. } => true,
+            Surface::Cone { .. } | Surface::Screw { .. } | Surface::Sphere { .. } | Surface::Torus { .. } => true,
         });
         if leaning || self.check_outline(face, wide).is_err() {
             return Err(Refusal::Unsupported);

@@ -674,12 +674,16 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (Some(i), None) => match self.mass_of(i) {
                 Some((grams, material)) if grams >= 1000.0 => format!("{} ({material}, {:.3} kg)", self.project.nodes[i].name, grams / 1000.0),
                 Some((grams, material)) => format!("{} ({material}, {:.1} g)", self.project.nodes[i].name, grams),
-                None => self.project.nodes[i].name.clone(),
+                None => match self.step_measures(i) {
+                    Some(m) => format!("{} ({m})", self.project.nodes[i].name),
+                    None => self.project.nodes[i].name.clone(),
+                },
             },
             _ => String::from("nothing"),
         };
         let what = match sketch {
             true => format!("sketch on {}, free moves: {}", self.doc().plane(), self.doc().freedom()),
+            false if self.doc().on_file() => String::from(if self.doc().missing.is_some() { "its STEP file is missing" } else { "read from a STEP file" }),
             false if self.doc().free => format!("sketch on {}", self.doc().plane()),
             false => format!("height {} mm", short(self.doc().height())),
         };
@@ -705,6 +709,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         };
         let mouse = format!("{}-drag: turn   {}-drag: move   wheel: zoom", self.set.s("mouse.rotate"), self.set.s("mouse.pan"));
         c.text(left, self.size.1 as isize - 40, hint, dim);
+        // the face or edge of a STEP file under the mouse, with its number there
+        if let Some(words) = self.step_words() {
+            c.text(left, self.size.1 as isize - 60, &words, self.col("text"));
+        }
         c.text(left, self.size.1 as isize - 22, &mouse, dim);
         if !self.typed.is_empty() {
             let what = match self.sel {
@@ -870,6 +878,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let mut marked = vec![];
             marked.extend(self.face.filter(|f| f.0 == i).map(|f| (p.face_of[f.1], self.col("highlight"))));
             marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
+            // the colours of single faces from a STEP file, unless the person gave the part one
+            let paint = matches!(&self.project.nodes[self.project.owner(i)].kind, Kind::Part(d) if d.color.is_none() && d.material.is_none()).then_some(dark);
             // thread tags: the threaded length of the cylinder or hole and its lead-in chamfer
             // take the thread color; the rest of the cylinder keeps the color of the part
             let tags = match &self.project.nodes[self.project.owner(i)].kind {
@@ -894,13 +904,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     // cut open by the plane of the open sketch; the cut is drawn as lines
                     let (o, towards) = self.section_plane();
                     let (cut, lines) = p.cut_by(o, towards);
-                    c.part(&cut, &self.view, shade(self.color_of(i, n - 1), dark), edge, &marked);
+                    c.part(&cut, &self.view, shade(self.color_of(i, n - 1), dark), edge, &marked, paint);
                     for l in lines {
                         c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), true);
                     }
                 }
                 false => {
-                    c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i, n - 1), dark), edge, &marked);
+                    c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i, n - 1), dark), edge, &marked, paint);
                     // in a sketch the outline its plane cuts out of the body is a guide
                     if sketch {
                         let f = self.sketch_frame();
@@ -947,7 +957,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             if !self.project.visible(i) {
                 continue;
             }
-            match *f == active {
+            match *f == active && !self.doc().on_file() {
                 true => {
                     let [below, above, margin, part] = self.plane_numbers();
                     let d = self.doc();

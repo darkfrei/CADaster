@@ -69,6 +69,18 @@ pub enum Surface {
     /// radius grows along +axis. Its normal points away from the axis (and against +axis);
     /// `Face::outward` tells whether that is the body normal, as for the cylinder.
     Cone { origin: Vec3, axis: Vec3, radius: f64, half_angle: f64 },
+    /// a sphere (STEP reading, stage 6): `axis` (unit) only keeps the file's placement, it says
+    /// nothing about the shape. Its normal points away from the centre. A face with loops is
+    /// the part to the left of them; a whole sphere is held with its seam: one half great circle
+    /// from pole to pole that the outer loop walks there and back.
+    Sphere { origin: Vec3, axis: Vec3, radius: f64 },
+    /// a torus (STEP reading, stage 6): `S(u, v) = origin + (major + minor cos v) (cos u x + sin
+    /// u y) + minor sin v axis`, normal away from the circle of radius `major`. `minor` > 0. When
+    /// `major` < `minor` the surface would cross itself; only the part with major + minor cos v
+    /// > 0 is meant: the apple (outer part, `major` >= 0) or, with a NEGATIVE `major`, the lemon
+    /// (inner part of the torus of radius -major). A whole torus is held with both seams (the
+    /// outer loop walks each there and back), a whole apple or lemon with one, tip to tip.
+    Torus { origin: Vec3, axis: Vec3, major: f64, minor: f64 },
     /// the screw surface of a generator curve: at parameter s in [0, 1] the generator is
     /// turned by `angle` s around the Z axis and moved by `rise` s along it:
     /// `S(u, s) = rot(angle s) g(u) + (0, 0, rise s)`, u in [0, 1] along the generator. The
@@ -183,6 +195,11 @@ impl Body {
     pub(crate) fn has_screw(&self) -> bool {
         self.faces.iter().any(|f| matches!(f.surface, Surface::Screw { .. }))
             || self.edges.iter().any(|e| matches!(e, Edge::Helix { .. }))
+    }
+
+    /// does the body have a face on a sphere or a torus
+    pub(crate) fn has_curved(&self) -> bool {
+        self.faces.iter().any(|f| matches!(f.surface, Surface::Sphere { .. } | Surface::Torus { .. }))
     }
 
     /// two circles (z0 below, z1 above) joined by one cylinder face. `hole` tells the wall

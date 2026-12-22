@@ -47,6 +47,7 @@ mod ribbon_sets;
 mod settings;
 mod settings_window;
 mod soft;
+mod stepin;
 mod stepasm;
 mod stl;
 mod table_list;
@@ -146,7 +147,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.46").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.47").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -182,6 +183,12 @@ impl ApplicationHandler for Win {
                 if let Some(g) = &mut self.gpu {
                     g.resize(s.width, s.height);
                 }
+                self.redraw();
+            }
+            // a STEP file dragged onto the window opens
+            WindowEvent::DroppedFile(path) => {
+                self.app.step_path(&path);
+                self.app.record("file dropped");
                 self.redraw();
             }
             WindowEvent::MouseInput { state, button, .. } => {

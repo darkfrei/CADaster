@@ -92,6 +92,7 @@ def main():
     os.makedirs(outd, exist_ok=True)
     res = open(os.path.join(outd, 'results.jsonl'), 'w')
     volume_notes = []
+    meshes = []
     summary = {'parse_ok': 0, 'files': 0, 'pass': 0, 'due': 0, 'refused_later': 0, 'later': 0}
     fails = []
     for f in sorted(os.listdir(corpus)):
@@ -148,6 +149,8 @@ def main():
             if why is None and stage >= 4 and os.path.exists(MESH):
                 mc = run([MESH, src])
                 rec['mesh'] = mc
+                if 'new_tris' in mc:
+                    meshes.append((f, mc['new_tris'], mc['new_ms']))
                 if not mc.get('new_closed'):
                     why = 'general mesh not closed or refused: %s' % json.dumps(mc)[:200]
                 elif abs(mc['new_rel'][0]) > 2e-3:
@@ -166,6 +169,12 @@ def main():
             else:
                 fails.append((f, 'later class but not refused cleanly: ' + json.dumps(r)[:200]))
         res.write(json.dumps(rec) + '\n'); res.flush()
+    # the general mesh of all files that passed: triangles, and the time of all and of the slowest
+    summary['triangles'] = sum(t for _, t, _ in meshes)
+    summary['mesh_ms'] = round(sum(m for _, _, m in meshes), 1)
+    if meshes:
+        summary['slowest_mesh'] = max(meshes, key=lambda x: x[2])
+        summary['most_triangles'] = max(meshes, key=lambda x: x[1])
     print(json.dumps(summary))
     for f, w in fails:
         print('FAIL', f, '|', w)

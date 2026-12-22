@@ -13,6 +13,8 @@ pub(crate) fn register(r: &mut Registry) {
         "an empty project; the project is kept in project.cadaster all the time, the old one goes to project-old.cadaster"));
     r.add(Action::new("file.open", "Open", "file.open", '[',
         "open a saved project or an example from a list (folders projects and examples beside the program); it becomes the working project"));
+    r.add(Action::new("file.open_step", "Open STEP", "file.import", '\u{e038}',
+        "open a STEP file of other programs from a list (folder import-step beside the program; or drag a file onto the window): a part, or an assembly with the tree of the file (command step.open)"));
     r.add(Action::new("file.save_as", "Save as", "file.save_as", ']',
         "save the project under a name into the folder projects beside the program (the working project is kept in project.cadaster all the time anyway)"));
     r.add(Action::new("file.save_part", "Save part", "file.save_part", '{',
@@ -181,6 +183,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("File", "Project", "file.save_as");
     r.place("File", "Part", "file.save_part");
     r.place("File", "Part", "file.insert_part");
+    r.place("File", "File", "file.open_step");
     r.place("File", "File", "file.save_step");
     r.place("File", "File", "file.save_stl");
     r.place("File", "Look", "look.theme");

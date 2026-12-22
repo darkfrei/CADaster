@@ -13,8 +13,9 @@ use std::fmt;
 
 /// how far the reader goes (see PASSPORT-step-read.md): 1 planes and lines, 2 cylinders
 /// and circles, 3 cones (and cone tips as vertex loops), 4 ellipses, hyperbolas, parabolas
-/// (also quadratic B-splines that are proved to be one of them), 5 B-spline edges.
-pub(crate) const READ_STAGE: u32 = 5;
+/// (also quadratic B-splines that are proved to be one of them), 5 B-spline edges, 6 spheres and
+/// tori.
+pub(crate) const READ_STAGE: u32 = 6;
 
 /// why a STEP file was refused. `entity` is the #number of the entity that caused it (if one
 /// did), `kind` its entity name (or a word for a problem of the whole file), `text` a
@@ -197,6 +198,7 @@ const SHAPE: &[(&str, u32)] = &[
     ("INTERSECTION_CURVE", 5),
     ("SPHERICAL_SURFACE", 6),
     ("TOROIDAL_SURFACE", 6),
+    ("DEGENERATE_TOROIDAL_SURFACE", 6),
     ("B_SPLINE_SURFACE_WITH_KNOTS", 7),
     ("B_SPLINE_SURFACE", 7),
     ("RATIONAL_B_SPLINE_SURFACE", 7),

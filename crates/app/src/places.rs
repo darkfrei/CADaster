@@ -13,6 +13,8 @@
 //   projects\   saved projects      parts\  saved parts      examples\  the examples
 //   logs\       cadaster-log.txt and cadaster-log-old.txt
 //   exports\    STEP and STL files the program writes without being given a path
+//   imports\    the copies of the STEP files that projects have opened (named by checksum)
+//   import-step\  put STEP files here: File > Open STEP lists them
 //   docs\       GUIDE.txt and other texts (the program does not write here)
 use std::path::{Path, PathBuf};
 
@@ -48,6 +50,17 @@ pub fn logs(base: &Path) -> PathBuf {
     base.join("logs")
 }
 
+/// the project's own copies of the STEP files that were opened (stepin.rs): the logs of all
+/// projects name them, so a file here must stay as long as a project uses it
+pub fn imports(base: &Path) -> PathBuf {
+    base.join("imports")
+}
+
+/// the folder whose STEP files File > Open STEP lists
+pub fn step_files(base: &Path) -> PathBuf {
+    base.join("import-step")
+}
+
 pub fn exports(base: &Path) -> PathBuf {
     base.join("exports")
 }
@@ -58,6 +71,7 @@ pub fn named(base: &Path, folder: &str) -> PathBuf {
         "projects" => projects(base),
         "parts" => parts(base),
         "examples" => examples(base),
+        "import-step" => step_files(base),
         other => base.join(other),
     }
 }
@@ -172,7 +186,7 @@ fn moves(base: &Path) -> Vec<(String, PathBuf)> {
 /// place when that place is empty (renamed; when that fails it is copied and the old one
 /// stays). Nothing is overwritten. Returns the names that were moved.
 pub fn start(base: &Path) -> Vec<String> {
-    for d in [settings(base), ribbons(base), library(base), macros(base), work(base), projects(base), parts(base), logs(base), addon_dir(base, "sheet")] {
+    for d in [settings(base), ribbons(base), library(base), macros(base), work(base), projects(base), parts(base), step_files(base), logs(base), addon_dir(base, "sheet")] {
         let _ = std::fs::create_dir_all(d);
     }
     let mut done = vec![];

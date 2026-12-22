@@ -189,44 +189,21 @@ impl SplineCurve {
     /// over the panels of the difference between one 12-point Gauss rule and two on the halves
     /// (a panel is halved until that is at the level of rounding). Polynomials up to degree 23
     /// are exact, so plain splines give the closed-form value of p x dp.
-    pub(crate) fn integral<const N: usize>(&self, t0: f64, t1: f64, f: &dyn Fn(Vec3, Vec3) -> [f64; N]) -> ([f64; N], f64) {
-        let rule = gauss12();
+    pub(crate) fn integral<const N: usize>(&self, t0: f64, t1: f64, f: &dyn Fn(Vec3, Vec3) -> [f64; N], floor: f64) -> ([f64; N], f64) {
         let u = self.flat_knots();
-        let panel = |a: f64, b: f64| -> ([f64; N], f64) {
-            let (mut s, mut size) = ([0.0; N], 0.0);
-            for (x, w) in rule {
-                let (p, d) = self.eval(&u, (a + b) / 2.0 + (b - a) / 2.0 * x);
-                let v = f(p, d);
-                for i in 0..N {
-                    s[i] += w * (b - a) / 2.0 * v[i];
-                    size += (w * (b - a) / 2.0 * v[i]).abs();
-                }
-            }
-            (s, size)
-        };
-        let (lo, hi) = (t0.min(t1), t0.max(t1));
-        let (mut sum, mut err) = ([0.0; N], 0.0);
-        for c in self.steps(lo, hi, 1).windows(2) {
-            let mut todo = vec![(c[0], c[1], panel(c[0], c[1]).0, 0)];
-            while let Some((a, b, whole, depth)) = todo.pop() {
-                let m = (a + b) / 2.0;
-                let ((l, sl), (r, sr)) = (panel(a, m), panel(m, b));
-                let diff = (0..N).map(|i| (l[i] + r[i] - whole[i]).abs()).fold(0.0, f64::max);
-                if diff <= 1e-13 * (sl + sr) || depth >= 14 {
-                    for i in 0..N {
-                        sum[i] += l[i] + r[i];
-                    }
-                    err += diff;
-                } else {
-                    todo.push((a, m, l, depth + 1));
-                    todo.push((m, b, r, depth + 1));
-                }
-            }
-        }
+        let (mut sum, err) = integrate(&self.steps(t0.min(t1), t0.max(t1), 1), &|t| self.eval(&u, t), f, floor);
         if t0 > t1 {
             sum.iter_mut().for_each(|x| *x = -*x);
         }
         (sum, err)
+    }
+
+    /// how large the coordinates are and how long the curve is at most: its points are known to
+    /// about 1e-16 of the first, an integral over it to that times the second
+    fn extent(&self) -> (f64, f64) {
+        let far = self.points.iter().flatten().fold(0.0f64, |m, x| m.max(x.abs()));
+        let long = self.points.windows(2).map(|w| dot3(sub3(w[1], w[0]), sub3(w[1], w[0])).sqrt()).sum();
+        (far, long)
     }
 
     /// the curve with every control point moved by `f` (a rigid motion or a mirror)
@@ -262,6 +239,45 @@ impl SplineCurve {
     }
 }
 
+/// the integral of f(point, derivative) dt along any curve `at`, from the first to the last of
+/// the rising `cuts` (the parameters where its smooth pieces meet), with the error estimate of
+/// `SplineCurve::integral`. `floor`: a difference this small ends the halving too (the level of
+/// rounding where the integral itself may be nothing); it is still counted as error
+pub(crate) fn integrate<const N: usize>(cuts: &[f64], at: &dyn Fn(f64) -> (Vec3, Vec3), f: &dyn Fn(Vec3, Vec3) -> [f64; N], floor: f64) -> ([f64; N], f64) {
+    let rule = gauss12();
+    let panel = |a: f64, b: f64| -> ([f64; N], f64) {
+        let (mut s, mut size) = ([0.0; N], 0.0);
+        for (x, w) in rule {
+            let (p, d) = at((a + b) / 2.0 + (b - a) / 2.0 * x);
+            let v = f(p, d);
+            for i in 0..N {
+                s[i] += w * (b - a) / 2.0 * v[i];
+                size += (w * (b - a) / 2.0 * v[i]).abs();
+            }
+        }
+        (s, size)
+    };
+    let (mut sum, mut err) = ([0.0; N], 0.0);
+    for c in cuts.windows(2) {
+        let mut todo = vec![(c[0], c[1], panel(c[0], c[1]).0, 0)];
+        while let Some((a, b, whole, depth)) = todo.pop() {
+            let m = (a + b) / 2.0;
+            let ((l, sl), (r, sr)) = (panel(a, m), panel(m, b));
+            let diff = (0..N).map(|i| (l[i] + r[i] - whole[i]).abs()).fold(0.0, f64::max);
+            if diff <= (1e-13 * (sl + sr)).max(floor) || depth >= 14 {
+                for i in 0..N {
+                    sum[i] += l[i] + r[i];
+                }
+                err += diff;
+            } else {
+                todo.push((a, m, l, depth + 1));
+                todo.push((m, b, r, depth + 1));
+            }
+        }
+    }
+    (sum, err)
+}
+
 // nodes and weights of the 12-point Gauss-Legendre rule, from the Legendre recursion
 fn gauss12() -> [(f64, f64); 12] {
     let n = 12;
@@ -286,7 +302,7 @@ fn gauss12() -> [(f64, f64); 12] {
     })
 }
 
-// signed distance from a plane, cylinder or cone and its gradient; None for other surfaces
+// signed distance from a plane, cylinder, cone, sphere or torus and its gradient; None for other surfaces
 fn level(s: &Surface, p: Vec3) -> Option<(f64, Vec3)> {
     let round = |o: Vec3, z: Vec3| -> Option<(f64, f64, Vec3)> {
         let d = sub3(p, o);
@@ -302,6 +318,12 @@ fn level(s: &Surface, p: Vec3) -> Option<(f64, Vec3)> {
             let (sn, cs) = half_angle.sin_cos();
             round(*origin, *axis).map(|(h, rho, u)| ((rho - radius) * cs - h * sn, std::array::from_fn(|i| cs * u[i] - sn * axis[i])))
         }
+        Surface::Sphere { origin, radius, .. } => {
+            let d = sub3(p, *origin);
+            let l = dot3(d, d).sqrt();
+            (l > 0.0).then(|| (l - radius, std::array::from_fn(|i| d[i] / l)))
+        }
+        Surface::Torus { origin, axis, major, minor } => crate::sphere_torus::torus_level(*origin, *axis, *major, *minor, p),
         Surface::Screw { .. } => None,
     }
 }
@@ -341,14 +363,15 @@ impl Body {
             let h = dot3(d, z);
             let v: Vec3 = std::array::from_fn(|i| d[i] - h * z[i]);
             [-h * dot3(cross3(v, dp), z) / dot3(v, v)]
-        });
+        }, 1e-15 * curve.extent().0);
         (s, err)
     }
 
     /// the integral of (p - p0) x dp along a spline edge walked forward, with its error
     pub(crate) fn spline_cross(&self, e: EdgeId, p0: Vec3) -> (Vec3, f64) {
         let Edge::Spline { curve, range, .. } = &self.edges[e.0 as usize] else { return ([f64::NAN; 3], f64::INFINITY) };
-        curve.integral(range[0], range[1], &|p, dp| cross3(sub3(p, p0), dp))
+        let (far, long) = curve.extent();
+        curve.integral(range[0], range[1], &|p, dp| cross3(sub3(p, p0), dp), 1e-15 * far * long)
     }
 }
 
@@ -389,10 +412,10 @@ mod tests {
                 assert!((0..3).all(|i| ((b[i] - a[i]) / 2e-6 - d[i]).abs() < 1e-8));
             }
         }
-        let (v, err) = c.integral(0.0, 4.0, &|p, dp| cross3(p, dp));
+        let (v, err) = c.integral(0.0, 4.0, &|p, dp| cross3(p, dp), 0.0);
         assert!((v[2] / 2.0 - std::f64::consts::PI).abs() < 1e-13 && err < 1e-12);
         // against the curve: the other sign
-        let (w, _) = c.integral(4.0, 0.0, &|p, dp| cross3(p, dp));
+        let (w, _) = c.integral(4.0, 0.0, &|p, dp| cross3(p, dp), 0.0);
         assert_eq!(w[2], -v[2]);
         let (t, d) = c.nearest([0.0, 3.0, 2.0]);
         assert!((t - 1.0).abs() < 1e-6 && (d - 2.0).abs() < 1e-12);

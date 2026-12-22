@@ -15,6 +15,10 @@ pub struct Mesh {
 impl Body {
     /// `chord` is the largest distance between a circle and its polygon
     pub fn mesh(&self, chord: f64) -> Mesh {
+        // spheres and tori: only the general mesher knows them (no triangles when it refuses)
+        if self.has_curved() {
+            return self.mesh_checked(chord).unwrap_or_default();
+        }
         let mut m = Mesh { points: self.vertices.clone(), ..Mesh::default() };
         // every helix of the body is cut into the same number of pieces, so that the grids of
         // the screw faces fit together along their shared helices
@@ -88,6 +92,8 @@ impl Body {
                     self.mesh_cyl_general(f, (*origin, *axis, *radius), &m.edges, &m.points, &mut m.triangles)
                 }
                 Surface::Cylinder { axis, .. } => self.mesh_cylinder(f, *axis, &m.edges, &mut m.triangles),
+                // not reached: `mesh` hands such bodies to the general mesher
+                Surface::Sphere { .. } | Surface::Torus { .. } => {}
                 Surface::Screw { .. } => self.mesh_screw(f, &m.edges, &mut m.points, &mut m.triangles),
                 Surface::Cone { origin, axis, radius, half_angle } => {
                     self.mesh_cone(f, (*origin, *axis, *radius, *half_angle), &m.edges, &mut m.points, &mut m.triangles)

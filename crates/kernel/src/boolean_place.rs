@@ -59,7 +59,7 @@ impl Body {
                     if let Some(m) = meet {
                         for s in [&mut m.a, &mut m.b] {
                             match s {
-                                Surface::Plane { origin, normal: d } | Surface::Cylinder { origin, axis: d, .. } | Surface::Cone { origin, axis: d, .. } => {
+                                Surface::Plane { origin, normal: d } | Surface::Cylinder { origin, axis: d, .. } | Surface::Cone { origin, axis: d, .. } | Surface::Sphere { origin, axis: d, .. } | Surface::Torus { origin, axis: d, .. } => {
                                     *origin = pt(*origin);
                                     *d = dr(*d);
                                 }
@@ -95,7 +95,7 @@ impl Body {
                     *o = pt(*o);
                     *normal = dr(*normal);
                 }
-                Surface::Cylinder { origin: o, axis, .. } | Surface::Cone { origin: o, axis, .. } => {
+                Surface::Cylinder { origin: o, axis, .. } | Surface::Cone { origin: o, axis, .. } | Surface::Sphere { origin: o, axis, .. } | Surface::Torus { origin: o, axis, .. } => {
                     *o = pt(*o);
                     *axis = dr(*axis);
                 }

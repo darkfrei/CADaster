@@ -81,7 +81,7 @@ impl Body {
                     let turned = |s: &Surface| {
                         let mut s = s.clone();
                         match &mut s {
-                            Surface::Plane { origin, normal: d } | Surface::Cylinder { origin, axis: d, .. } | Surface::Cone { origin, axis: d, .. } => {
+                            Surface::Plane { origin, normal: d } | Surface::Cylinder { origin, axis: d, .. } | Surface::Cone { origin, axis: d, .. } | Surface::Sphere { origin, axis: d, .. } | Surface::Torus { origin, axis: d, .. } => {
                                 *origin = m.point(*origin);
                                 *d = m.dir(*d);
                             }
@@ -133,6 +133,10 @@ impl Body {
                 }
                 Surface::Cone { origin, axis, radius, half_angle } => {
                     Surface::Cone { origin: m.point(*origin), axis: m.dir(*axis), radius: *radius, half_angle: *half_angle }
+                }
+                Surface::Sphere { origin, axis, radius } => Surface::Sphere { origin: m.point(*origin), axis: m.dir(*axis), radius: *radius },
+                Surface::Torus { origin, axis, major, minor } => {
+                    Surface::Torus { origin: m.point(*origin), axis: m.dir(*axis), major: *major, minor: *minor }
                 }
                 Surface::Screw { gen, angle, rise } => {
                     // reflect, then run the generator backwards so that S_u x S_s is again

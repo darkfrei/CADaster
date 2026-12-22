@@ -9,6 +9,7 @@
 //   flat <row>   (the flat pattern of a bent sheet as a new part beside it)
 //   delete <row> (with all that lies in it) | undo (takes back the last command of the project)
 //   rename <row> <name> | move <row> <assembly row | root> | hide <row> | show <row>
+//   step.open file "<path>" [as part|assembly] [name <row name>]   (a STEP file: stepin.rs)
 //   list   (the tree as text: every row with its name, kind, volume and sketches)
 // A row is given by its NAME, in double quotes when it has spaces: pick "Bolt M20x60".
 // Names are unique. A bare number is the number of the row in the tree, counted from 0:
@@ -127,6 +128,14 @@ pub struct Project {
     /// the labels of the selected rows (set by whoever selects: the window, `select`); the
     /// default of the commands that act on existing rows; not part of the model, not logged
     pub selection: Vec<String>,
+    /// the STEP files the project has opened (stepin.rs)
+    pub imports: crate::stepin::Store,
+    /// the commands of a file are run again (App::load, undo): a STEP copy that cannot be read
+    /// then does not stop the reading, see `again`
+    pub replaying: bool,
+    /// the STEP copies that could not be read, and how many later lines wait for them
+    missing: Vec<String>,
+    waiting: usize,
     /// every command that worked, in order: undo runs all but the last again
     log: Vec<String>,
     /// for every row with a body: the body at its place in space (what is drawn and picked);
@@ -138,7 +147,7 @@ impl Project {
     pub fn new() -> Project {
         let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
         let part = Node { name: String::from("Part.1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part.1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
-        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], selection: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] }
+        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -241,7 +250,7 @@ impl Project {
                 let way = then(&then(&of_frame(&part.base), &self.pose_of(j)), &inverse(&here));
                 let (m, t) = way;
                 match part.solid.placed(t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]) {
-                    Ok(b) => tools.push((*how, b)),
+                    Ok(b) => tools.push((*how, b, part.read.as_ref().map(|r| r.uncertainty))),
                     Err(_) => self.tie_trouble.push(format!("{}: the body of {name} cannot be moved into place for combining", self.nodes[i].name)),
                 }
             }
@@ -378,6 +387,16 @@ impl Project {
             Kind::Part(d) => d.drill_problem.as_ref().map(|e| format!("{}: {e}", n.name)),
             _ => None,
         }).collect();
+        all.extend(self.missing.iter().cloned());
+        if self.waiting > 0 {
+            all.push(format!("{} later step{} of the project wait{} for the missing STEP file: they are kept", self.waiting, if self.waiting == 1 { "" } else { "s" }, if self.waiting == 1 { "s" } else { "" }));
+        }
+        // a read body without triangles is shown as its box: say so
+        for (i, n) in self.nodes.iter().enumerate() {
+            if let (Kind::Part(_), Some(why)) = (&n.kind, self.placed.get(i).and_then(|p| p.as_ref()?.read.as_ref()?.boxed.clone())) {
+                all.push(format!("{} is shown as its box only: {why}", n.name));
+            }
+        }
         all.extend(self.tie_trouble.iter().cloned());
         all
     }
@@ -539,7 +558,12 @@ impl Project {
                 Kind::Plane(_) => String::from("plane"),
                 Kind::Instance(s) => format!("instance of \"{}\"", self.nodes[*s].name),
                 Kind::Part(d) => {
-                    let mut body = d.part.as_ref().map_or(String::from("no body"), |p| format!("{:.3} mm3, {} faces", p.volume, p.faces));
+                    let mut body = match (&d.part, &d.missing) {
+                        (Some(p), _) if p.read.is_some() => p.about(),
+                        (Some(p), _) => format!("{:.3} mm3, {} faces", p.volume, p.faces),
+                        (None, Some(why)) => format!("no body: {why}"),
+                        (None, None) => String::from("no body"),
+                    };
                     if let Some(p) = d.part.as_ref().filter(|p| p.holes > 0) {
                         body += &format!(", {} cut by negative bodies", p.holes);
                     }
@@ -577,6 +601,9 @@ impl Project {
                     let aux = if aux.is_empty() { aux } else { format!("; open sketch: {aux}") };
                     match d.free {
                         true => format!("sketch on {}, {} closed outline(s){aux}", d.plane_name(), d.islands().len()),
+                        false if d.missing.is_some() => format!("part, {body}"),
+                        // a read part: its history begins with the line of the file
+                        false if d.read.is_some() => format!("part, {body}; {}{aux}", std::iter::once(&sketches[0][2..]).chain(sketches[1..].iter().map(String::as_str)).collect::<Vec<_>>().join("; sketch ")),
                         false => format!("part, {body}; sketches: {}{aux}", sketches.join(" | ")),
                     }
                 }
@@ -640,23 +667,41 @@ impl Project {
             let Some(gone) = gone else { return Err(String::from("nothing to undo")) };
             let mut fresh = Project::new();
             (fresh.height, fresh.quality, fresh.detail) = (self.height, self.quality, self.detail);
+            (fresh.imports, fresh.replaying) = (self.imports.clone(), true);
             for c in &log {
-                fresh.apply(c)?;
+                let done = fresh.apply(c);
+                fresh.again(done)?;
             }
+            fresh.replaying = self.replaying;
             fresh.log = log;
             fresh.settle();
             *self = fresh;
             return Ok(format!("undone: {}", gone.split_whitespace().next().unwrap_or("")));
         }
+        let line;
+        let cmd = match cmd.split_whitespace().next() {
+            Some("step.open") => {
+                line = self.open_line(cmd)?;
+                line.0.as_str()
+            }
+            _ => {
+                line = (String::new(), vec![]);
+                cmd
+            }
+        };
         // the pair form with every value written out is what the log keeps
         let ctx = self.pair_ctx();
         let (canon, defaults) = match crate::pairs::normalize(cmd, &ctx)? {
-            Some(n) => (n.canon, n.defaults),
+            Some(n) => (n.canon, [n.defaults, line.1].concat()),
             None => (cmd.trim().to_string(), vec![]),
         };
         // regions named by ids are logged as points inside them (doc_regions.rs)
-        let canon = self.regions_at_form(&canon)?;
+        let canon = match self.regions_at_form(&canon) {
+            Err(_) if self.replaying && !self.missing.is_empty() => canon,
+            other => other?,
+        };
         let said = self.apply(&canon);
+        let said = self.again(said);
         self.settle();
         let said = said?;
         // asking for the list changes nothing: it is not written down
@@ -667,6 +712,110 @@ impl Project {
             true => said,
             false => format!("{said} (by default: {})", defaults.join(", ")),
         })
+    }
+
+    // while the lines of a file are run again and a STEP copy is missing, a line that fails (it
+    // names a row of that file) is kept in the log and waits: when the copy is back, everything is
+    // as it was. Else a failure stays a failure
+    fn again(&mut self, done: Result<String, String>) -> Result<String, String> {
+        match done {
+            Err(e) if self.replaying && !self.missing.is_empty() => {
+                self.waiting += 1;
+                Ok(format!("waits for the missing STEP file ({e})"))
+            }
+            other => other,
+        }
+    }
+
+    /// `step.open` as the log keeps it: the file is read and copied into the store, and the line
+    /// names that copy, the kind and the name of the row; and what was filled in
+    fn open_line(&mut self, cmd: &str) -> Result<(String, Vec<String>), String> {
+        let ctx = self.pair_ctx();
+        let norm = crate::pairs::normalize(cmd, &ctx)?.ok_or("step.open")?;
+        let t: Vec<String> = crate::pairs::tokens(&norm.pos).iter().map(|w| w.trim_matches('"').to_string()).collect();
+        let [_, file, kind, name] = &t[..] else { return Err(String::from("step.open: the line cannot be read")) };
+        let import = match self.imports.take(file, self.quality) {
+            Ok(i) => i,
+            // the row stands without a body (see the arm step.open of apply)
+            Err(_) if self.replaying => return Ok((norm.canon, vec![])),
+            Err(e) => return Err(e),
+        };
+        let mut said = vec![];
+        let kind = match kind.as_str() {
+            "" => {
+                let k = if import.single() { "part" } else { "assembly" };
+                said.push(format!("as {k}"));
+                k
+            }
+            k => k,
+        };
+        if kind == "part" && !import.single() {
+            return Err(format!("step.open: {} holds {} solids: it opens as an assembly, not as one part", import.file, import.parts.len()));
+        }
+        let name = match name.is_empty() {
+            true => {
+                let n = crate::stepin::stem(&import.file).to_string();
+                said.push(format!("name {n}"));
+                n
+            }
+            false => crate::stepin::ascii(name),
+        };
+        Ok((format!("step.open file \"{}\" as {kind} name \"{name}\"", import.stored), said))
+    }
+
+    // the rows a STEP file becomes; nothing is changed when it cannot be read
+    fn open_step(&mut self, file: &str, kind: &str, name: &str) -> Result<String, String> {
+        let home = self.home;
+        let node = |name: String, parent, kind, turn, shift| Node { name, parent, kind, shown: true, shift, turn, fixed: None, joined: vec![] };
+        let import = match self.imports.take(file, self.quality) {
+            Ok(i) => i,
+            Err(e) if self.replaying => {
+                let name = self.fresh(name);
+                let mut d = Doc::new(&name, WORLD, "Plane XY");
+                d.missing = Some(e.clone());
+                self.missing.push(format!("{name}: {e}"));
+                self.nodes.push(node(name, home, Kind::Part(Box::new(d)), ID, [0.0; 3]));
+                self.part = self.nodes.len() - 1;
+                return Ok(e);
+            }
+            Err(e) => return Err(e),
+        };
+        let start = self.nodes.len();
+        let rows = import.rows(kind == "assembly", name);
+        // the parts first: only when every one of them stands is the tree touched
+        let mut docs = vec![];
+        for p in &import.parts {
+            docs.push(Some(Doc::from_file("", p.clone(), self.quality)?));
+        }
+        // a solid used several times: the first use is the part, the others are its instances
+        let mut first: Vec<Option<usize>> = vec![None; docs.len()];
+        for (k, r) in rows.iter().enumerate() {
+            let name = self.fresh(&r.name);
+            let kind = match r.part {
+                None => Kind::Assembly,
+                Some(p) => match (first[p], docs[p].take()) {
+                    (None, Some(mut d)) => {
+                        first[p] = Some(start + k);
+                        d.name = name.clone();
+                        Kind::Part(Box::new(d))
+                    }
+                    (at, _) => Kind::Instance(at.unwrap_or(start)),
+                },
+            };
+            self.nodes.push(node(name, r.parent.map_or(home, |p| Some(start + p)), kind, r.turn, r.shift));
+        }
+        if let Some(p) = first.iter().flatten().min() {
+            self.part = *p;
+        }
+        let uses = rows.iter().filter(|r| r.part.is_some()).count();
+        let faces: usize = import.parts.iter().map(|p| p.part.faces.len()).sum();
+        let mut said = format!("{} opened as {}: ", import.file, self.name_of(start));
+        said += &match uses {
+            1 => format!("1 part, {faces} faces; {}", self.nodes.iter().skip(start).find_map(|n| match &n.kind { Kind::Part(d) => d.part.as_ref()?.read.as_ref().map(|r| r.measures()), _ => None }).unwrap_or_default()),
+            n if n == import.parts.len() => format!("{n} parts, {faces} faces, {} rows", rows.len()),
+            n => format!("{} parts used {n} times, {faces} faces, {} rows", import.parts.len(), rows.len()),
+        };
+        Ok(format!("{said}; read in {:.0} ms, drawn in {:.0} ms", import.ms[0], import.ms[1]))
     }
 
     // takes a node and all that lies in it out of the tree; the numbers of later rows change
@@ -1259,6 +1408,10 @@ impl Project {
                     _ => Err(format!("{kind}: {} is not a part", self.nodes[i].name)),
                 }
             }
+            Some("step.open") => match &w[1..] {
+                [file, kind, name] => self.open_step(file, kind, name),
+                _ => Err(String::from("step.open file \"<path>\"")),
+            },
             Some("list") => Ok(self.list()),
             // the regions of the open sketch of the active part: a question, nothing changes
             Some("regions") => match &self.nodes.get(self.part).map(|n| &n.kind) {

@@ -64,13 +64,16 @@ pub struct Part {
     /// the middle of the body and how far it reaches from there
     pub middle: [f64; 3],
     pub reach: f64,
-    step: String,
+    /// the STEP text of the body; empty for a part that was read (see step_text)
+    pub(crate) step: String,
     /// the body itself, in the coordinates it was built in (see base)
     pub solid: kernel::Body,
     /// the plane the body was built on: the STEP text is written as seen from this plane
     pub base: Frame,
     /// for a bent sheet made from a profile: its flat pattern
     pub flat: Option<Flat>,
+    /// the body came out of a STEP file (or was cut by one that did): what is known of its faces
+    pub read: Option<std::sync::Arc<crate::stepin::Read>>,
 }
 
 pub fn area(o: &Outline) -> f64 {
@@ -115,7 +118,7 @@ fn arc_draft(o: &Outline, e: kernel::Refusal) -> String {
     }
 }
 
-fn why(r: kernel::Refusal) -> String {
+pub(crate) fn why(r: kernel::Refusal) -> String {
     use kernel::Refusal::*;
     let text = match r {
         NotFinite => "a number is not finite",
@@ -151,7 +154,7 @@ fn cross(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
 // direction than its wide end has, and the cone looks cut like a gem. So in every triangle
 // a corner whose triangles spread much wider than those of the other corners takes the
 // normals of those other corners instead: the shade then runs straight along the cone.
-fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
+pub(crate) fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
     let flat: Vec<[f64; 3]> = m.triangles.iter().map(|t| cross(m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize])).collect();
     let unit = |v: [f64; 3]| {
         let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
@@ -408,7 +411,7 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 // an outline of a later step in the x y of the first step, and a point of it in space there
-fn into_base(o: &Outline, f: &Frame, base: &Frame) -> (kernel::Outline, [f64; 3]) {
+pub(crate) fn into_base(o: &Outline, f: &Frame, base: &Frame) -> (kernel::Outline, [f64; 3]) {
     let local = |p: [f64; 2]| {
         let w = f.at(p[0], p[1], 0.0);
         let d = [w[0] - base.o[0], w[1] - base.o[1], w[2] - base.o[2]];
@@ -644,7 +647,7 @@ fn drill_along_z(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, fr
 
 // a hole in any direction: the drill of the kernel. It goes through flat faces only, each
 // cut lying inside one face
-fn kernel_drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, from: f64, to: f64) -> Result<usize, String> {
+pub(crate) fn kernel_drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, from: f64, to: f64) -> Result<usize, String> {
     // a bolt starts exactly on the face it sits on: a stretch that only touches the part
     // cuts nothing, and one that goes in starts a hair outside the face
     let hair = 1e-3;
@@ -661,7 +664,7 @@ fn kernel_drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, fro
 // a hole with a profile (countersink, counterbore) and, when asked, chamfered edges: the
 // bore of the kernel. With a chamfer every wall is bored by itself: its piece of the
 // profile, with a small cone where the plain hole goes into and out of the wall.
-fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[f64; 2]], chamfer: f64) -> Result<usize, String> {
+pub(crate) fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[f64; 2]], chamfer: f64) -> Result<usize, String> {
     let say = |e: kernel::Refusal| match e {
         kernel::Refusal::Unsupported => String::from("the hole of a fastener meets a round face, an edge or another hole here, or its countersink goes through a slanted face: not supported yet"),
         kernel::Refusal::TooCloseToEdge | kernel::Refusal::NotInsideFace => String::from("the hole of a fastener touches an edge of the face it goes through"),
@@ -721,7 +724,72 @@ fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[
 /// quality: the chord error as a part of the body size, and its smallest value in mm
 /// another body that changes this one: c cuts it out, f is fused on, m keeps what both
 /// hold; the body is given in the coordinates this body is built in
-pub type Tool = (char, kernel::Body);
+/// (the last value: it came from a STEP file, and how exactly that file says its faces meet)
+pub type Tool = (char, kernel::Body, Option<f64>);
+
+/// what the bodies and holes of other parts did to a body
+pub struct Cut {
+    /// how many walls were drilled through
+    pub holes: usize,
+    /// the last thing that could not be done, and why
+    pub not_cut: Option<String>,
+    pub changed: bool,
+}
+
+/// cuts out, fuses on or crosses the bodies of other parts, then cuts the holes of the
+/// fasteners. What cannot be done is left out and said. `read`: a body of a STEP file takes part
+/// (with the quality its triangles are made in): then every result is checked before it is taken
+pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Tool], drills: &[Drill], read: Option<[f64; 2]>) -> Cut {
+    let mut not_cut = None;
+    let mut changed = false;
+    for (how, tool, _) in tools {
+        let op = match how {
+            'c' => kernel::Combine::Cut,
+            'f' => kernel::Combine::Fuse,
+            _ => kernel::Combine::Common,
+        };
+        let made = kernel::combine(body, tool, op).map_err(|e| {
+            String::from(match e {
+                kernel::Refusal::Unsupported => "the two bodies cannot be combined in this position yet (two cylinders that cross, a cone cut at a slant, a thread)",
+                kernel::Refusal::Empty => "nothing would be left of the part",
+                kernel::Refusal::Pieces => "the part would fall into separate pieces",
+                kernel::Refusal::Touching => "the bodies only touch, or meet too closely to decide: move one a little",
+                _ => "the kernel refused to combine the bodies",
+            })
+        });
+        let made = match read {
+            Some(quality) => made.and_then(|b| crate::stepin::combined_well(body, tool, *how, &b, quality).map(|_| b)),
+            None => made,
+        };
+        match made {
+            Ok(b) => (*body, changed) = (b, true),
+            Err(e) => not_cut = Some(e),
+        }
+    }
+    // the round negative bodies of other parts (bolts): each cuts its hole
+    let mut holes = 0;
+    for d in drills {
+        let to = |p: [f64; 3]| {
+            let q = [p[0] - frame.o[0], p[1] - frame.o[1], p[2] - frame.o[2]];
+            [dot(q, frame.u), dot(q, frame.v), dot(q, frame.n)]
+        };
+        let turned = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
+        let (o, dir) = (to(d.o), turned(d.dir));
+        // one hole that cannot be cut does not stop the others
+        let made = match read {
+            None => drill(body, o, dir, &d.profile, d.chamfer),
+            Some(quality) => crate::stepin::drilled(body, o, dir, d, quality),
+        };
+        match made {
+            Ok(n) => {
+                holes += n;
+                changed |= n > 0;
+            }
+            Err(e) => not_cut = Some(e),
+        }
+    }
+    Cut { holes, not_cut, changed }
+}
 
 pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
     let first = shapes.first().ok_or("nothing to build")?;
@@ -766,40 +834,14 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
             e => why(e),
         })?;
     }
-    let mut not_cut = None;
-    // the bodies of other parts that are cut out, fused on or crossed with this one
-    for (how, tool) in tools {
-        let op = match how {
-            'c' => kernel::Combine::Cut,
-            'f' => kernel::Combine::Fuse,
-            _ => kernel::Combine::Common,
-        };
-        match kernel::combine(&body, tool, op) {
-            Ok(b) => body = b,
-            Err(e) => {
-                not_cut = Some(String::from(match e {
-                    kernel::Refusal::Unsupported => "the two bodies cannot be combined in this position yet (two cylinders that cross, a cone cut at a slant, a thread)",
-                    kernel::Refusal::Empty => "nothing would be left of the part",
-                    kernel::Refusal::Pieces => "the part would fall into separate pieces",
-                    kernel::Refusal::Touching => "the bodies only touch, or meet too closely to decide: move one a little",
-                    _ => "the kernel refused to combine the bodies",
-                }))
-            }
-        }
-    }
-    // the round negative bodies of other parts (bolts): each cuts its hole
-    let mut holes = 0;
-    for d in drills {
-        let to = |p: [f64; 3]| {
-            let q = [p[0] - frame.o[0], p[1] - frame.o[1], p[2] - frame.o[2]];
-            [dot(q, frame.u), dot(q, frame.v), dot(q, frame.n)]
-        };
-        let turned = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
-        // one hole that cannot be cut does not stop the others
-        match drill(&mut body, to(d.o), turned(d.dir), &d.profile, d.chamfer) {
-            Ok(n) => holes += n,
-            Err(e) => not_cut = Some(e),
-        }
+    let made = cut_by_others(&mut body, frame, tools, drills, tools.iter().any(|t| t.2.is_some()).then_some(quality));
+    let (holes, not_cut) = (made.holes, made.not_cut);
+    // a body of a STEP file cut into or joined onto this one brings faces the old mesh and
+    // measure do not know
+    if let (true, Some(uncertainty)) = (made.changed, tools.iter().filter_map(|t| t.2).reduce(f64::max)) {
+        let mut p = crate::stepin::foreign(&body, frame, quality, uncertainty);
+        (p.holes, p.not_cut) = (holes, not_cut);
+        return Ok(p);
     }
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
     let rough = body.mesh(1.0);
@@ -833,6 +875,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
             (How::Sheet, Some(p), Some(sh)) if first.screw[0] == 0.0 => bent_profile(p, sh).ok().map(|(_, width, bends)| Flat { sheet: sh, width, length: first.height, bends }),
             _ => None,
         },
+        read: None,
     })
 }
 
@@ -872,6 +915,7 @@ impl Part {
             solid: self.solid.clone(),
             base: self.base,
             flat: None,
+            read: self.read.clone(),
         };
         let tol = 1e-4 * self.reach.max(1.0);
         // where a point lies for a zone: along the axis and away from it
@@ -974,11 +1018,24 @@ impl Part {
     pub fn face_plane(&self, triangle: usize) -> Option<Frame> {
         let face = self.face_of[triangle];
         let normal = |t: &[u32; 3]| unit(cross(self.points[t[0] as usize], self.points[t[1] as usize], self.points[t[2] as usize]));
-        let n = normal(&self.triangles[triangle]);
+        let mut n = normal(&self.triangles[triangle]);
+        if self.read.is_some() {
+            // the body itself says whether the face is flat; its thin triangles have no sure
+            // normal, all of them together have
+            if !matches!(self.solid.faces.get(face as usize)?.surface, kernel::Surface::Plane { .. }) {
+                return None;
+            }
+            let mut all = [0.0; 3];
+            for (t, _) in self.triangles.iter().zip(&self.face_of).filter(|(_, f)| **f == face) {
+                let c = cross(self.points[t[0] as usize], self.points[t[1] as usize], self.points[t[2] as usize]);
+                (0..3).for_each(|i| all[i] += c[i]);
+            }
+            n = unit(all);
+        }
         let (mut sum, mut count) = ([0.0; 3], 0.0);
         for (t, _) in self.triangles.iter().zip(&self.face_of).filter(|(_, f)| **f == face) {
             let m = normal(t);
-            if (0..3).any(|i| (m[i] - n[i]).abs() > 1e-6) {
+            if self.read.is_none() && (0..3).any(|i| (m[i] - n[i]).abs() > 1e-6) {
                 return None;
             }
             for p in t {
@@ -1187,7 +1244,34 @@ impl Part {
         (len, mid, None)
     }
 
-    pub fn step(&self) -> &str {
-        &self.step
+    /// volume and faces as the answers of the commands say them
+    pub fn about(&self) -> String {
+        match &self.read {
+            Some(r) => format!("{}, {} faces", r.measures(), self.faces),
+            None => format!("volume {:.3} mm3, {} faces", self.volume, self.faces),
+        }
+    }
+
+    /// the STEP text of this body alone, seen from the plane it was built on. A part that was
+    /// read is written anew (with the exactness its file stated), under this name
+    pub fn step_text(&self, name: &str) -> std::borrow::Cow<'_, str> {
+        match &self.read {
+            Some(r) => kernel::write_step(std::slice::from_ref(&self.solid), name, r.uncertainty).into(),
+            None => self.step.as_str().into(),
+        }
+    }
+
+    /// a part made on the plane XY is put onto this plane
+    pub(crate) fn stand_on(&mut self, f: &Frame) {
+        self.base = *f;
+        if *f == WORLD {
+            return;
+        }
+        self.points.iter_mut().for_each(|p| *p = f.at(p[0], p[1], p[2]));
+        self.middle = f.at(self.middle[0], self.middle[1], self.middle[2]);
+        for n in self.normals.iter_mut().flatten() {
+            let v = n.map(f64::from);
+            *n = [0, 1, 2].map(|i| (f.u[i] * v[0] + f.v[i] * v[1] + f.n[i] * v[2]) as f32);
+        }
     }
 }

@@ -202,6 +202,32 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Option<usize
                 // p . n is apex . n on a cone: the flux is apex . (vector area)
                 flux[i] = dot3(apex, va);
             }
+            Surface::Sphere { .. } | Surface::Torus { .. } => {
+                // every edge on the surface, by points along it: a circle or another conic that
+                // shares more than eight points with a sphere or a torus lies in it
+                for l in &loops {
+                    for &(e, _) in l.iter() {
+                        if let Edge::Line { .. } = &b.edges[e.0 as usize] {
+                            return bad("a straight edge cannot lie on a sphere or a torus".to_string());
+                        }
+                        let Some(c) = b.edge_curve(e) else { return bad("an edge kind the check does not know on a sphere or a torus".to_string()) };
+                        // splines are sampled more densely below
+                        let n = if let Edge::Spline { .. } = &b.edges[e.0 as usize] { 1 } else { 6 };
+                        for p in c.samples(n).into_iter().chain([b.pos(b.edge_ends(e, false).0), b.pos(b.edge_ends(e, false).1)]) {
+                            let d = surface_gap(&f.surface, p);
+                            gap = gap.max(d);
+                            if d > tol {
+                                let t = format!("leaves the surface of face {} (kernel index) by {:.3e} mm, the file allows {:.1e}", i, d, tol);
+                                return Err((Some(e.0 as usize), t));
+                            }
+                        }
+                    }
+                }
+                match b.face_terms_checked(f) {
+                    Some(t) => flux[i] = t.0,
+                    None => return bad("its loops do not bound a part of its sphere or torus, or one too thin to tell from the rest".to_string()),
+                }
+            }
             _ => return bad("a surface kind the check does not know".to_string()),
         }
         // conic edges: points along them on the face's surface (a conic and a section of
@@ -300,6 +326,11 @@ pub(crate) fn surface_gap(s: &Surface, p: Vec3) -> f64 {
             } else {
                 ((rho - want) * half_angle.cos()).abs()
             }
+        }
+        Surface::Sphere { origin, radius, .. } => (len(sub3(p, *origin)) - radius).abs(),
+        // the sheet that is meant: the distance in the half plane through p and the axis
+        Surface::Torus { origin, axis, major, minor } => {
+            crate::sphere_torus::torus_level(*origin, *axis, *major, *minor, p).map_or(*minor, |x| x.0.abs())
         }
         Surface::Screw { .. } => f64::INFINITY,
     }

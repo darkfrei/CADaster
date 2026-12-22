@@ -33,6 +33,8 @@ pub(crate) struct Writer {
     pub(crate) pts: HashMap<[u64; 3], usize>,
     // number of polynomial pieces of every helix and screw surface of the body
     pub(crate) pieces: usize,
+    // the VERTEX_POINTs of the body being written
+    pub(crate) verts: Vec<usize>,
 }
 
 fn ints(v: &[usize]) -> String {
@@ -117,6 +119,7 @@ impl Body {
             dir_mz: 0,
             pts: HashMap::new(),
             pieces: self.spline_pieces(),
+            verts: Vec::new(),
         };
         let name: String = name.replace('\'', "");
         w.text.push_str(&header(&name));
@@ -125,6 +128,7 @@ impl Body {
         w.dir_mz = w.add("DIRECTION('',(0.,0.,-1.))");
         let vpts: Vec<usize> = self.vertices.iter().map(|&p| w.point(p)).collect();
         let verts: Vec<usize> = vpts.iter().map(|&p| w.add(&format!("VERTEX_POINT('',#{})", p))).collect();
+        w.verts = verts.clone();
         let curves: Vec<usize> =
             self.edges.iter().enumerate().map(|(k, e)| self.step_edge(&mut w, EdgeId(k as u32), e, &vpts, &verts)).collect();
         let faces: Vec<usize> = self.faces.iter().map(|f| self.step_face(&mut w, f, &curves)).collect();
@@ -249,23 +253,39 @@ impl Body {
         }
     }
 
-    fn step_loop(&self, w: &mut Writer, l: &Loop, curves: &[usize], outer: bool) -> usize {
-        let items: Vec<String> = l
+    fn step_loop(&self, w: &mut Writer, l: &Loop, curves: &[usize], outer: bool, seam: Option<usize>) -> usize {
+        let mut items: Vec<String> = l
             .iter()
             .map(|&(e, r)| {
                 let o = w.add(&format!("ORIENTED_EDGE('',*,*,#{},{})", curves[e.0 as usize], if r { ".F." } else { ".T." }));
                 format!("#{}", o)
             })
             .collect();
+        // a seam from the loop's first vertex to a tip, there and back
+        if let Some(c) = seam {
+            for sense in [".T.", ".F."] {
+                items.push(format!("#{}", w.add(&format!("ORIENTED_EDGE('',*,*,#{},{})", c, sense))));
+            }
+        }
         let lp = w.add(&format!("EDGE_LOOP('',({}))", items.join(",")));
         let kind = if outer { "FACE_OUTER_BOUND" } else { "FACE_BOUND" };
         w.add(&format!("{}('',#{},.T.)", kind, lp))
     }
 
     pub(crate) fn step_face(&self, w: &mut Writer, f: &Face, curves: &[usize]) -> usize {
-        let mut bounds = vec![self.step_loop(w, &f.outer, curves, true)];
-        for l in &f.inner {
-            bounds.push(self.step_loop(w, l, curves, false));
+        let seam = self.tip_seam(f).map(|(k, from, tip, center, axis)| {
+            let (p, c) = (w.point(tip), w.point(center));
+            let v = w.add(&format!("VERTEX_POINT('',#{})", p));
+            let d = sub3(self.pos(from), center);
+            let pl = w.placement(c, axis, unit(d));
+            let circle = w.add(&format!("CIRCLE('',#{},{})", pl, real(dot3(d, d).sqrt())));
+            let start = w.verts[from.0 as usize];
+            (k, w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", start, v, circle)))
+        });
+        let at = |k: usize| seam.filter(|s| s.0 == k).map(|s| s.1);
+        let mut bounds = vec![self.step_loop(w, &f.outer, curves, true, at(0))];
+        for (k, l) in f.inner.iter().enumerate() {
+            bounds.push(self.step_loop(w, l, curves, false, at(k + 1)));
         }
         if let Some(tip) = self.holed_tip(f) {
             let p = w.point(tip);
@@ -294,6 +314,22 @@ impl Body {
                 let o = w.point(*origin);
                 let pl = w.placement(o, *axis, perpendicular(*axis));
                 w.add(&format!("CONICAL_SURFACE('',#{},{},{})", pl, real(*radius), real(*half_angle)))
+            }
+            Surface::Sphere { origin, axis, radius } => {
+                let o = w.point(*origin);
+                let pl = w.placement(o, *axis, perpendicular(*axis));
+                w.add(&format!("SPHERICAL_SURFACE('',#{},{})", pl, real(*radius)))
+            }
+            Surface::Torus { origin, axis, major, minor } => {
+                let o = w.point(*origin);
+                let pl = w.placement(o, *axis, perpendicular(*axis));
+                if major >= minor {
+                    w.add(&format!("TOROIDAL_SURFACE('',#{},{},{})", pl, real(*major), real(*minor)))
+                } else {
+                    // apple (.T.) or lemon (.F.)
+                    let outer = if *major >= 0.0 { ".T." } else { ".F." };
+                    w.add(&format!("DEGENERATE_TOROIDAL_SURFACE('',#{},{},{},{})", pl, real(major.abs()), real(*minor), outer))
+                }
             }
         };
         let list: Vec<String> = bounds.iter().map(|b| format!("#{}", b)).collect();

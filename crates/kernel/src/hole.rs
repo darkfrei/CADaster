@@ -44,7 +44,7 @@ impl Body {
     fn plane_z(&self, f: FaceId) -> f64 {
         match &self.faces[f.0 as usize].surface {
             Surface::Plane { origin, .. } => origin[2],
-            Surface::Cylinder { origin, .. } | Surface::Cone { origin, .. } => origin[2],
+            Surface::Cylinder { origin, .. } | Surface::Cone { origin, .. } | Surface::Sphere { origin, .. } | Surface::Torus { origin, .. } => origin[2],
             Surface::Screw { .. } => 0.0,
         }
     }

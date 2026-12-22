@@ -96,7 +96,7 @@ fn part(out: &mut Out, text: &str, name: &str) -> Result<Made, String> {
         if *n == product {
             // the part has the name it has in the tree now
             let rest = body.splitn(5, '\'').nth(4).unwrap_or("").to_string();
-            body = format!("PRODUCT('{0}','{0}{rest}", quote(name));
+            body = format!("PRODUCT('{0}','{0}'{rest}", quote(name));
         }
         out.lines.push(format!("#{}={body};", n + off));
         top = top.max(n + off);
@@ -135,7 +135,7 @@ fn assembly(out: &mut Out, p: &Project, node: Option<usize>, name: &str, world: 
                     None => match &p.nodes[src].kind {
                         Kind::Part(d) => match &d.part {
                             Some(body) => {
-                                let made = part(out, body.step(), &p.nodes[src].name)?;
+                                let made = part(out, &body.step_text(&p.nodes[src].name), &p.nodes[src].name)?;
                                 out.parts.push((src, made));
                                 Some(made)
                             }

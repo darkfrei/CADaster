@@ -242,3 +242,29 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - The panels of extrude, sheet and standard parts are drawn in app_panels.rs (a child module of app.rs).
 - The app is built with the feature `cones` by default: Extrude has an Angle row.
 - Keys order in `App::key`: settings window, overlays (row editor, delete question, help), ribbon keys, list, panels.
+
+## Opening STEP files (0.0.47)
+- stepin.rs: `Store` (the copies in imports\, checksum = FNV-1a 64), `Import` (one file: parts and
+  rows), `ReadPart` (one solid = the BASE of a part), `Read` (hangs on `model::Part.read`: file
+  numbers of faces and edges, colours, measures, uncertainty, `boxed`), `build` (base + sketches
+  + mirror + tools + holes), the refusal table `plain_kind`. app_step.rs: list, drop, question.
+  Project: `open_line` writes the log line, `open_step` makes the rows.
+- `Doc.read` is the base; `steps[0]` of such a part is EMPTY and only holds the plane it stands on.
+  Ask `Doc::on_file()` before touching the first sketch. Sketch numbers start at 2 there.
+- `Part.read` is also set on a part of ours that was cut by a read one: then only `mesh_checked_rel`
+  and `volume_measured` may be used. `Part.volume` can be NaN: use `Part::about()` for texts.
+  `Part::step_text(name)` replaces `step()`; a read body is written with the uncertainty of its
+  file (1e-7 would make our own reader refuse it).
+- `Project.replaying` is on while a file is read or undo runs: only then does a missing copy leave
+  a row without a body and let later lines wait (`again`). A typed command always fails plainly.
+- Names from files go through `stepin::ascii`: the tree cuts texts by bytes and would panic.
+- Changes of read bodies are checked by us (`changed`, `sound`, `combined_well`, `hole_is_clear`),
+  because kernel::feature takes spline edges for straight lines, and drill, bore and round.rs look
+  for free room with the OLD mesher. The volume alone proves nothing: a pocket that comes out of a
+  sloped wall still removes exactly area x depth. When the kernel fixes this, the guards can go.
+- The kernel refuses EVERY pocket in a body that has a part of a cylinder lying across it
+  (`drill_walls_in_box`): 226 of 349 small cuts of the corpus test.
+- Corpus test: `CADASTER_STEP_CORPUS=<folder> cargo test --release the_corpus_opens -- --nocapture`.
+  Which files must open is read from the entity names in the text: when the kernel learns sphere
+  and torus, raise the class limit there (`class <= 4`).
+- After copying a worker's kernel folder into the main tree with tar, TOUCH the kernel sources (`find crates/kernel -name "*.rs" -exec touch {} +`): tar keeps the old file times, and cargo then keeps a stale kernel for the test profile (seen 2026-12-22: the app tests ran against the kernel of one stage before).

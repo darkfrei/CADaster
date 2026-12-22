@@ -409,13 +409,13 @@ fn swap_first(text: &str, kind: &str, new: impl Fn(&str) -> String) -> (String, 
 }
 
 #[test]
-fn a_sphere_used_by_a_face_is_refused_naming_the_entity() {
+fn a_spline_surface_used_by_a_face_is_refused_naming_the_entity() {
     let text = one_cube([0.0; 3], 1.0, Opt::default());
-    let (text, id) = swap_first(&text, "PLANE", |a| format!("SPHERICAL_SURFACE({},1.)", a));
+    let (text, id) = swap_first(&text, "PLANE", |a| format!("B_SPLINE_SURFACE_WITH_KNOTS({},1.)", a));
     let r = read_step(text.as_bytes()).unwrap_err();
     assert_eq!(r.entity, Some(id));
-    assert_eq!(r.kind, "SPHERICAL_SURFACE");
-    assert!(r.to_string().starts_with(&format!("#{} SPHERICAL_SURFACE", id)));
+    assert_eq!(r.kind, "B_SPLINE_SURFACE_WITH_KNOTS");
+    assert!(r.to_string().starts_with(&format!("#{} B_SPLINE_SURFACE_WITH_KNOTS", id)));
 }
 
 #[test]
@@ -431,12 +431,12 @@ fn an_unknown_entity_used_by_a_face_is_refused() {
 fn entities_no_solid_uses_are_ignored_and_counted() {
     let text = one_cube([0.0; 3], 1.0, Opt::default()).replace(
         "ENDSEC;\nEND-ISO",
-        "#99990=SPHERICAL_SURFACE('',#10,2.);\n#99991=SOMETHING_ELSE('',1.);\n#99992=SOMETHING_ELSE('',2.);\nENDSEC;\nEND-ISO",
+        "#99990=B_SPLINE_SURFACE_WITH_KNOTS('',#10,2.);\n#99991=SOMETHING_ELSE('',1.);\n#99992=SOMETHING_ELSE('',2.);\nENDSEC;\nEND-ISO",
     );
     let m = read_step(text.as_bytes()).unwrap();
     assert!(near(m.solids[0].body.volume(), 1.0));
     let t = cadaster_kernel::read_step_tree(text.as_bytes()).unwrap();
-    assert_eq!(t.unused, vec![("SPHERICAL_SURFACE".to_string(), 1), ("SOMETHING_ELSE".to_string(), 2)]);
+    assert_eq!(t.unused, vec![("B_SPLINE_SURFACE_WITH_KNOTS".to_string(), 1), ("SOMETHING_ELSE".to_string(), 2)]);
 }
 
 #[test]

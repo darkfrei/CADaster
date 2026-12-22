@@ -481,7 +481,14 @@ Doubts.
 
 Reading STEP files: PASSPORT-step-read.md. Added there for every body, not only read ones:
 `Body::volume_checked()` / `Body::area_checked()` (exact or `Unsupported`, never a wrong
-number), `Body::mesh_checked(chord)` (closed mesh of any plane, cylinder and cone faces, or
+number), `Body::mesh_checked(chord)` (closed mesh of any plane, cylinder, cone, sphere and torus faces, or
 `Unsupported`), `Edge::Parabola`. `Body::volume` / `Body::area` now give NaN instead of 0 for
 a face their arms do not know. `Body::mesh` is unchanged and still meshes the kernel's own
 bodies; for bodies read from files the app must use `mesh_checked`.
+
+Stage 6 of the reader (2026-12-22) added two surface kinds to the model, for every body:
+`Surface::Sphere { origin, axis, radius }` and `Surface::Torus { origin, axis, major, minor }`
+(`major` < `minor`: the apple; `major` < 0: the lemon). No builder of the kernel makes them yet.
+`Body::mesh` hands a body with such faces to the general mesher and gives an empty mesh when that
+refuses. Booleans on such bodies are refused (Unsupported); `drill` and `bore` work when the hole
+stays clear of the round faces.

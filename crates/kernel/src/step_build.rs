@@ -1,6 +1,6 @@
 // STEP reader: one solid (MANIFOLD_SOLID_BREP or BREP_WITH_VOIDS) into a kernel body in the
-// frame and unit (mm) of its representation. Faces on planes and cylinders, edges on lines
-// and circles (stage 2). A whole-turn face with a seam edge is joined into the kernel's own
+// frame and unit (mm) of its representation. Faces on planes, cylinders, cones, spheres and
+// tori, edges on lines, conics and splines. A whole-turn face with a seam edge is joined into the kernel's own
 // form (the seam dropped, the face bounded by loops that wind around the axis).
 
 use crate::geom::{cross3, dot3, sub3};
@@ -416,10 +416,29 @@ impl<'a, 'b> Build<'a, 'b> {
         let bounds = rd.refs_at(id, p, 1)?;
         let surf = rd.ref_at(id, p, 2)?;
         let same = rd.bool_at(id, p, 3)?;
-        let (sk, sp) = rd.simple(surf, &["PLANE", "CYLINDRICAL_SURFACE", "CONICAL_SURFACE"])?;
+        let (sk, sp) = rd.simple(
+            surf,
+            &["PLANE", "CYLINDRICAL_SURFACE", "CONICAL_SURFACE", "SPHERICAL_SURFACE", "TOROIDAL_SURFACE", "DEGENERATE_TOROIDAL_SURFACE"],
+        )?;
         let fr = rd.frame(rd.ref_at(surf, sp, 1)?)?.scaled(self.mm);
         let along = same != flip;
-        let (surface, outward) = match sk {
+        let (mut surface, outward) = match sk {
+            "SPHERICAL_SURFACE" => {
+                let radius = rd.f64_at(surf, sp, 2)? * self.mm;
+                if !(radius > 0.0) {
+                    return rd.bad(surf, "is a sphere with a radius that is not positive");
+                }
+                (Surface::Sphere { origin: fr.o, axis: fr.z, radius }, along)
+            }
+            "TOROIDAL_SURFACE" | "DEGENERATE_TOROIDAL_SURFACE" => {
+                let (major, minor) = (rd.f64_at(surf, sp, 2)? * self.mm, rd.f64_at(surf, sp, 3)? * self.mm);
+                if !(major >= 0.0 && minor > 0.0) {
+                    return rd.bad(surf, "is a torus with a radius that is not positive");
+                }
+                // which sheet of a torus that crosses itself: .T. the apple, .F. the lemon
+                let lemon = sk != "TOROIDAL_SURFACE" && major < minor && !rd.bool_at(surf, sp, 4)?;
+                (Surface::Torus { origin: fr.o, axis: fr.z, major: if lemon { -major } else { major }, minor }, along)
+            }
             "PLANE" => {
                 let s = if along { 1.0 } else { -1.0 };
                 (Surface::Plane { origin: fr.o, normal: [s * fr.z[0], s * fr.z[1], s * fr.z[2]] }, true)
@@ -445,9 +464,17 @@ impl<'a, 'b> Build<'a, 'b> {
         };
         let mut loops = Vec::new();
         let mut marked = Vec::new();
+        let mut lone = Vec::new();
         for b in bounds {
             let (l, outer, tip) = self.bound(b, flip)?;
             if let Some(pt) = tip {
+                // on a sphere or a torus: a bound without extent. It may mark a pole or a tip, or
+                // be the only bound of the whole surface (its seams are made below)
+                if let Surface::Sphere { .. } | Surface::Torus { .. } = &surface {
+                    self.tip_gap = self.tip_gap.max(crate::step_check::surface_gap(&surface, pt));
+                    lone.push(b);
+                    continue;
+                }
                 // a vertex loop is only met at the tip of a cone, which the kernel holds
                 // without a vertex (the face is closed there)
                 let Surface::Cone { origin, axis, radius, half_angle } = &surface else {
@@ -460,6 +487,23 @@ impl<'a, 'b> Build<'a, 'b> {
             }
             loops.push(l);
             marked.push(outer);
+        }
+        if loops.is_empty() && !lone.is_empty() {
+            loops.push(self.made_seams(&surface, fr.x, outward));
+            marked.push(true);
+        }
+        // a torus written without saying which sheet: the one its edges lie on
+        if let (Surface::Torus { origin, axis, major, minor }, "TOROIDAL_SURFACE") = (&surface, sk) {
+            if major < minor {
+                let far = |major: f64| -> f64 {
+                    let s = Surface::Torus { origin: *origin, axis: *axis, major, minor: *minor };
+                    let points = loops.iter().flatten().filter_map(|x| self.body.edge_curve(x.0)).flat_map(|c| c.samples(4));
+                    points.map(|p| crate::step_check::surface_gap(&s, p)).fold(0.0, f64::max)
+                };
+                if far(-major) < far(*major) {
+                    surface = Surface::Torus { origin: *origin, axis: *axis, major: -major, minor: *minor };
+                }
+            }
         }
         if loops.is_empty() {
             return rd.bad(id, "has no bound");
@@ -489,11 +533,58 @@ impl<'a, 'b> Build<'a, 'b> {
                 let outer = loops.remove(k);
                 (outer, loops)
             }
+            // a ring torus keeps its seams unless two loops round it or its tube remain without them
+            Surface::Torus { major, minor, .. } if major >= minor && !self.band(&loops, &surface) => {
+                let k = marked.iter().position(|&m| m).unwrap_or(0);
+                let outer = loops.remove(k);
+                (outer, loops)
+            }
             _ => self.round_loops(loops, &marked, fr.o, fr.z),
         };
         self.body.push_face(Face { surface, outward, outer, inner });
         self.faces.push(id);
         Ok(())
+    }
+
+    // do two loops that go round a ring torus (its axis or its tube) remain without the seams
+    fn band(&self, loops: &[Loop], s: &Surface) -> bool {
+        let pieces = join_seams(&self.body, loops).map_or(loops.to_vec(), |p| p.0);
+        pieces.iter().filter(|l| self.body.torus_turns(l, s).is_some_and(|t| t != [0, 0])).count() == 2
+    }
+
+    // the seams of a whole sphere or torus whose file gives only a point as its bound: edges and
+    // vertices of our own, with the number 0
+    fn made_seams(&mut self, s: &Surface, x: Vec3, outward: bool) -> Loop {
+        let (o, z, major, minor) = match s {
+            Surface::Torus { origin, axis, major, minor } => (*origin, *axis, *major, *minor),
+            Surface::Sphere { origin, axis, radius } => (*origin, *axis, 0.0, *radius),
+            _ => return Vec::new(),
+        };
+        let at = |v: f64| -> Vec3 { std::array::from_fn(|i| o[i] + (major + minor * v.cos()) * x[i] + minor * v.sin() * z[i]) };
+        // turning about it leads from x to z
+        let round = cross3(x, z);
+        let center = std::array::from_fn(|i| o[i] + major * x[i]);
+        let mut edges = Vec::new();
+        if let Some(v) = crate::sphere_torus::tip_angle(major, minor) {
+            // tip to tip; exactly on the axis
+            let h = minor * v.sin();
+            let (a, b) = (std::array::from_fn(|i| o[i] - h * z[i]), std::array::from_fn(|i| o[i] + h * z[i]));
+            let (from, to) = (self.body.push_vertex(a), self.body.push_vertex(b));
+            edges.push(Edge::Arc { from, to, center, axis: round, radius: minor });
+        } else {
+            let vertex = self.body.push_vertex(at(0.0));
+            edges.push(Edge::Circle { center: o, axis: z, radius: major + minor, vertex });
+            edges.push(Edge::Circle { center, axis: round, radius: minor, vertex });
+        }
+        let ids: Vec<EdgeId> = edges.into_iter().map(|e| self.body.push_edge(e)).collect();
+        self.edges.resize(self.body.edges.len(), 0);
+        self.vertices.resize(self.body.vertices.len(), 0);
+        let mut l: Loop = ids.iter().map(|&e| (e, false)).chain(ids.iter().map(|&e| (e, true))).collect();
+        if !outward {
+            l.reverse();
+            l.iter_mut().for_each(|x| x.1 = !x.1);
+        }
+        l
     }
 
     // the loops of a face on a surface of revolution: seams joined away (see `join_seams`),

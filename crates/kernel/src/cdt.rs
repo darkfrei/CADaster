@@ -465,7 +465,9 @@ impl Cdt {
         while let Some(t) = queue.pop_front() {
             for i in 0..3 {
                 let u = self.nbr[t][i];
-                if u == NONE || depth[u] != usize::MAX {
+                // the smallest number of crossings counts: a slit (a constraint with the region on
+                // both sides) is walked round, not crossed
+                if u == NONE || depth[u] <= depth[t] + self.cons[t][i] as usize {
                     continue;
                 }
                 depth[u] = depth[t] + self.cons[t][i] as usize;

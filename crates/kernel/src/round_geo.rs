@@ -321,7 +321,7 @@ impl Surf {
                 let (u0, v0) = frame(a);
                 Ok(Surf { kind: Kind::Cone, o: apex, a, r: *radius, th, eps, u0, v0, src: s.clone() })
             }
-            Surface::Screw { .. } => Err(Refusal::Unsupported),
+            Surface::Screw { .. } | Surface::Sphere { .. } | Surface::Torus { .. } => Err(Refusal::Unsupported),
         }
     }
 

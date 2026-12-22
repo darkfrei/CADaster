@@ -1,4 +1,4 @@
-CADaster 0.0.46   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.47   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,41 @@ Table lists:
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+New in 0.0.47: STEP files of other programs open
+  Open       File > Open STEP lists the .step and .stp files of the folder import-step beside
+             the program; a click opens one. Or drag a file from anywhere onto the window. A
+             file over 10 MB asks first (setting import.ask_over_mb). The window stands still
+             while a file is read; the answer says how long reading and drawing took.
+  Tree       A file with one solid becomes one part, any other file an assembly with the names
+             and the tree of the file. A solid that is used several times is one part and its
+             instances. Opening a file twice gives two rows. The colours of the file are shown;
+             a colour or material you give the part wins.
+  Copy       The file is copied to  imports\<checksum>-<name>  and the project uses that copy:
+             you may change or delete the original. To take a project to another computer, take
+             the copies it names along. When a copy is missing, its row stands without a body
+             and says so, everything else opens; put the file back and open the project again.
+             Undo does not delete copies.
+  Refused    Flat faces, cylinders, cones, balls and rounded edges (sphere and torus faces)
+             are read, with any edges. Free-form faces are not read yet: such a file is
+             refused as a whole, and the answer says what is in the way and how many
+             (B_SPLINE_SURFACE_WITH_KNOTS: 12 faces ...).
+  Pointing   The line above the hints at the bottom names the face or edge under the mouse
+             with its number in the file and its size. A click on a face writes the volume and
+             the area of the part. "do not meet exactly: +- x mm3" means that the file leaves
+             small gaps between its faces, so the volume is only sure to that amount. Measure
+             works as on your own parts.
+  Working    Hide, rename, delete, copy, instance, move, turn, lay, mirror, material, colour,
+             Save STEP and Save STL work as on your own parts. Double click a flat face to
+             sketch on it: Extrude adds or cuts. Cut, Fuse, Common and the holes of bolts are
+             tried; often the kernel refuses (round walls lying across the sketch, holes or
+             edges in the way), and then nothing has changed. Not possible: round chamfer, a
+             draft that widens, Save part, changing the sketches the part was once made of.
+             After a change a new face has no number of the file.
+  Box        If the kernel can read a body but not draw it, its box is shown in dashed lines
+             and the status line says why.
+  Command    step.open file "C:\parts\holder.step" as part name Holder   (as and name can be
+             left out)
 
 New in 0.0.46: one header for every tool panel, table lists with preferred and used
   Header     Every tool panel (Extrude, Revolve, Round chamfer, Sheet, Standard part,
@@ -612,6 +647,8 @@ New in 0.0.24: the way of working changed (direct modeling)
           library\                materials, sheet, threads, fasteners (LuaML)
           project.cadaster        the working project, written after every step
           projects\               projects saved under a name (File > Save as)
+          import-step\            put STEP files here (File > Open STEP lists them)
+          imports\                the projects' copies of opened STEP files: do not delete
           parts\                  single parts and sketches (File > Save part)
           examples\               example projects (File > Open lists them too)
           The format of all of them is text: one command per line, the same

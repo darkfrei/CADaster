@@ -159,6 +159,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     let t = "File";
     ui(o, t, "Project", "file.new", Large);
     ui(o, t, "Project", "file.open", Large);
+    ui(o, t, "Project", "file.open_step", Large);
     ui(o, t, "Project", "file.save_as", Large);
     with_menu(o, vec![ui_line("Save as", "file.save_as"), ui_line("Save part", "file.save_part"), ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl")]);
     ui(o, t, "Part", "file.save_part", Row);

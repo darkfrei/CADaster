@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.47 - 2026-12-22
+
+### Added
+- The program opens STEP files: File > Open STEP (both ribbon sets) lists the files of the folder `import-step` beside the program; a `.step` or `.stp` file can also be dragged onto the window. Command: `step.open file "<path>" [as part|assembly] [name <row name>]`. Undo takes the import back, a saved project opens again.
+- What can be read: solids of flat faces, cylinders, cones, spheres and tori (rounded edges) with straight, round, elliptic and free-form edges: 85 of the owner's 171 test files. A file with free-form faces is refused whole, in one line that names and counts them: `B_SPLINE_SURFACE_WITH_KNOTS: 12 faces: free-form faces are not read yet`. The project stays as it was.
+- Kernel: STEP reading stage 5 (spline edges kept as written, with the rule of the two meeting surfaces) and stage 6 (sphere and torus, also the lemon and apple forms); the mesh takes its fineness from the radius of each round face; measures return the value, its error and the gap by which the file's faces miss each other.
+- One solid becomes a part; several become an assembly with the tree and the names of the file. A solid used several times is one part and its instances. Colours of solids and of single faces are shown (a colour or material you give the part wins; `color off` brings them back).
+- Every opened file is copied to `imports\<checksum>-<name>` and the project uses that copy, so later changes of the original do not matter. When the copy is missing, its row says so, the other steps of the project still open, and nothing is lost: put the file back and open the project again.
+- A read part can be hidden, renamed, deleted, copied, instanced, moved, turned, laid, placed, mirrored, coloured, measured, cut and fused, and saved as STEP and STL. A double click on a flat face starts a sketch that adds or cuts material. What the kernel cannot do is refused and leaves the part as it was.
+- The face or edge of a read part under the mouse is named with its number in the file, above the hints at the bottom: `face #850 (cylinder r 15.5) of spool-holder v1`.
+- Volume and area of read parts, with a note when the faces of the file do not meet exactly.
+- Setting `import.ask_over_mb` (10): a larger file is opened in the window only after a question.
+
+### Fixed
+- STEP files of an assembly or of the whole project had a broken line for the name of every part (a missing quote); strict readers refused them. Export them again if another program could not open them.
+
 ## 0.0.46 - 2026-12-21
 
 ### Added

@@ -47,6 +47,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.centre_pattern", "12 3 2 3", "centre lines (aux line N centre): long dash, gap, dot, gap in screen pixels (ISO 128 line type 04.1)"),
     ("model.default_height_mm", "40", ""),
     ("model.up_axis", "y", "which axis of the world points up in a NEW project: y (the floor is the plane XZ) or z (the floor is the plane XY)"),
+    ("import.ask_over_mb", "10", "a STEP file larger than this (MB) is opened in the window only after a question"),
     ("export.up_axis", "same", "STEP and STL of an assembly or the project: same = as in the project; y or z = the file is turned so that this axis points up (slicers want z)"),
     ("model.height_step_mm", "1", "the + and - of the extrude panel change the height by this"),
     ("model.angle_step_deg", "5", "the + and - of the extrude panel change the angle by this"),
@@ -324,7 +325,7 @@ const LIGHT: &[(&str, &str)] = &[
 ];
 
 const MODELING: &[&str] = &[
-    "model.default_height_mm", "model.up_axis", "export.up_axis", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
+    "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part",
     "model.turn_round_deg", "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.polygon_sides", "sketch.circle_step_mm", "sheet.library_file", "sheet.default_thickness_mm", "sheet.default_length_mm", "sheet.flange_angle_deg", "sheet.flange_height_mm", "sheet.flange_rim_mm", "sheet.slit", "sheet.flange_l_custom_angle", "sheet.flange_l_custom_height", "sheet.flange_l_custom_wall_left", "sheet.flange_l_custom_wall_right", "sheet.flange_l_custom_gap", "sheet.flange_z_custom_angle", "sheet.flange_z_custom_height", "sheet.flange_z_custom_wall_left", "sheet.flange_z_custom_wall_right", "sheet.flange_z_custom_rim", "sheet.flange_z_custom_rim_left", "sheet.flange_z_custom_rim_right", "sheet.flange_z_custom_slit", "sheet.flange_z_custom_gap", "sheet.flange_l_angle", "sheet.flange_l_by_height", "sheet.flange_l_size", "sheet.flange_l_wall_left", "sheet.flange_l_wall_right", "sheet.flange_l_gap", "sheet.flange_z_angle", "sheet.flange_z_by_height", "sheet.flange_z_size", "sheet.flange_z_wall_left", "sheet.flange_z_wall_right", "sheet.flange_z_gap", "sheet.flange_z_rim", "sheet.flange_z_rim_left", "sheet.flange_z_rim_right", "sheet.flange_z_slit", "sheet.flange_often_angle", "sheet.flange_often_height", "sheet.flange_often_wall_left", "sheet.flange_often_wall_right", "sheet.flange_often_rim", "sheet.flange_often_rim_left", "sheet.flange_often_rim_right", "sheet.flange_often_slit", "sheet.flange_often_gap", "standard.size_mm", "standard.bolt_length_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];

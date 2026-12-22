@@ -1,0 +1,118 @@
+// STEP files in the window: the list of File > Open STEP, a file dropped on the window, the
+// question before a large one, and what is shown after opening. The command itself is
+// step.open (project.rs, stepin.rs).
+use super::{App, Mode, Tool};
+use crate::project::Kind;
+use std::path::{Path, PathBuf};
+
+const KINDS: [&str; 4] = [".step", ".stp", ".STEP", ".STP"];
+
+impl App {
+    /// File > Open STEP: the STEP files of the folder import-step beside the program
+    pub(crate) fn step_list(&mut self) {
+        let items: Vec<String> = self.files_in("import-step", &KINDS).iter().map(|f| crate::stepin::ascii(f)).collect();
+        if items.is_empty() {
+            self.note = String::from("! no STEP files in the folder import-step beside the program: put them there, or drag a file onto the window");
+            return;
+        }
+        self.popup_open("step_open", items);
+    }
+
+    /// a line of that list
+    pub(crate) fn step_chosen(&mut self, item: &str) {
+        match self.files_in("import-step", &KINDS).into_iter().find(|f| crate::stepin::ascii(f) == item) {
+            Some(f) => self.step_path(&crate::places::step_files(&self.folder()).join(f)),
+            None => self.note = format!("! {item} is not in the folder import-step any more"),
+        }
+    }
+
+    /// opens a file the person chose; a large one only after a question (setting
+    /// import.ask_over_mb). A command that is typed, a script and a language model are not asked
+    pub fn step_path(&mut self, path: &Path) {
+        let name = crate::stepin::ascii(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        if !KINDS.iter().any(|k| name.ends_with(k)) {
+            self.note = format!("! {name} is not a STEP file (.step, .stp)");
+            return;
+        }
+        let mb = std::fs::metadata(path).map_or(0.0, |m| m.len() as f64 / 1e6);
+        if mb > self.set.n("import.ask_over_mb") {
+            self.step_big = Some(path.to_path_buf());
+            self.note = format!("{name} has {mb:.1} MB: the window stands still while it is read");
+            self.popup_open("step_big", vec![format!("Open {name} ({mb:.1} MB)"), String::from("Do not open it")]);
+            return;
+        }
+        self.step_open(path.to_path_buf());
+    }
+
+    pub(crate) fn step_answer(&mut self, item: &str) {
+        match self.step_big.take() {
+            Some(p) if item.starts_with("Open ") => self.step_open(p),
+            _ => self.note = String::from("not opened"),
+        }
+    }
+
+    fn step_open(&mut self, path: PathBuf) {
+        self.run(&format!("step.open file \"{}\"", path.display()));
+    }
+
+    /// a STEP file was opened: all of it is shown. Nothing is selected (a click on a selected part
+    /// takes it out of the selection: the first click on the new part must select it)
+    pub(super) fn step_shown(&mut self, top: usize) {
+        let note = std::mem::take(&mut self.note);
+        self.forget();
+        self.mode = Mode::Model;
+        self.tool(Tool::Select);
+        self.show_in_tree(top);
+        self.fit();
+        self.note = note;
+    }
+
+    /// the middle and the reach of the STEP file the active part came from: everything that is
+    /// shown under the topmost assembly above it; None: the active part was not read
+    pub(super) fn step_reach(&self) -> Option<([f64; 3], f64)> {
+        self.doc().read.as_ref()?;
+        let mut top = self.project.part;
+        while let Some(p) = self.project.nodes[top].parent {
+            top = p;
+        }
+        let inside = |mut i: usize| loop {
+            if i == top {
+                return true;
+            }
+            match self.project.nodes[i].parent {
+                Some(p) => i = p,
+                None => return false,
+            }
+        };
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for i in (0..self.project.nodes.len()).filter(|i| *i == self.project.part || (inside(*i) && self.project.visible(*i))) {
+            for p in self.part_of(i).map_or(&[][..], |p| &p.points) {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+        }
+        let half = [0, 1, 2].map(|k| (hi[k] - lo[k]) / 2.0);
+        (lo[0] <= hi[0]).then(|| ([0, 1, 2].map(|k| lo[k] + half[k]), half.iter().map(|h| h * h).sum::<f64>().sqrt()))
+    }
+
+    /// what lies under the mouse when it is a part that was read: the face or edge with its number
+    /// in the file ("face #1234 (cylinder r 5) of Holder"), for the status line
+    pub(crate) fn step_words(&self) -> Option<String> {
+        if let Some((node, e)) = self.hover_edge {
+            return Some(format!("{} of {}", crate::stepin::edge_words(self.part_of(node)?, e)?, self.project.nodes[node].name));
+        }
+        let (node, tri) = self.hover?;
+        let p = self.part_of(node)?;
+        Some(format!("{} of {}", crate::stepin::face_words(p, *p.face_of.get(tri)? as usize)?, self.project.nodes[node].name))
+    }
+
+    /// volume and area of a row that was read, for the status line
+    pub(crate) fn step_measures(&self, node: usize) -> Option<String> {
+        match self.project.nodes[node].kind {
+            Kind::Part(_) | Kind::Instance(_) => Some(self.part_of(node)?.read.as_ref()?.measures()),
+            _ => None,
+        }
+    }
+}

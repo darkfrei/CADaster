@@ -185,6 +185,9 @@ Meaning: a standard part (bolt, nut, washer, stud) from the library.
 - E: a hexagon of radius 7 with a smaller concentric hexagon of radius 3 (a nut with its hole as a hexagon, `hex` twice). 2 strokes.
 Pick: A; the bolt is what most people mean by "standard part", and the hexagon head tells it apart from K at 16 px.
 
+### tree.part_stock
+Meaning: a part of a library of stock (a profile, a bar): it may be sawn and cut. Drawn in 0.0.54 as a short I-beam in the family view, the cut end filled with the ink. In the same version tree.part_standard became a plainer bolt (its old drawing is variant a) and tree.part_sheet a bent sheet seen from its end (the old one is variant b).
+
 ### tree.sketch_free - EXISTS(sketch, WEAK)
 Meaning: a free sketch row (a part without a body: only outlines, `newsketch`).
 - A: a flat closed four-corner outline `[(4,17),(7,6),(18,5),(20,17)] closed` with a node on each corner. 5 strokes.

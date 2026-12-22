@@ -82,10 +82,42 @@ pub(crate) struct Extra {
     pub press: fn(&mut App),
 }
 
+/// what the parts of a library are to the project
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PartKind {
+    /// bought as they are (bolts, pins): nothing changes them (protect.rs), a copy is an
+    /// ordinary part
+    Protected,
+    /// stock (profiles): sawn, drilled and cut like any part; a copy is stock too
+    Stock,
+}
+
+/// what a part is: made by a library, or marked by hand with fasteners.standard (protected
+/// too, until the mark is taken off); None: an ordinary part
+pub(crate) fn kind_of(d: &Doc) -> Option<PartKind> {
+    d.standard.as_ref()?;
+    Some(d.library.and_then(super::find).and_then(|a| a.library).map_or(PartKind::Protected, |l| l.kind))
+}
+
+pub(crate) fn protected(d: &Doc) -> bool {
+    kind_of(d) == Some(PartKind::Protected)
+}
+
+/// the colour a part of a library is drawn in: that of its library, else the one of the look
+/// settings; None: an ordinary part
+pub(crate) fn colour_of(d: &Doc, set: &crate::settings::Settings) -> Option<u32> {
+    let kind = kind_of(d)?;
+    let own = d.library.and_then(super::find).and_then(|a| a.library).and_then(|l| l.color);
+    Some(own.unwrap_or_else(|| set.color(if kind == PartKind::Stock { "colors.stock_part" } else { "colors.standard_part" })))
+}
+
 /// a library of standard parts
 pub(crate) struct PartLibrary {
     /// the name of the add-on
     pub name: &'static str,
+    /// what its parts are, and a colour of their own instead of that of the settings
+    pub kind: PartKind,
+    pub color: Option<u32>,
     /// the file of sizes; its first field is the size
     pub sizes: Kind,
     /// how a command names the size: `size M8` or `diameter 6`, and the letter before the number
@@ -270,7 +302,7 @@ pub(crate) fn make(w: &[&str], height: f64, quality: [f64; 2], name: impl FnOnce
     for line in (it.lines)(&v).map_err(|e| format!("{label}: {e}"))? {
         doc.run(&line).map_err(|e| format!("{label}: {line}: {e}"))?;
     }
-    doc.standard = Some(label.clone());
+    (doc.standard, doc.library) = (Some(label.clone()), Some(l.name));
     doc.made_from = w.get(2).filter(|k| **k != "-").map(|k| (l.name, k.to_string()));
     (it.finish)(&mut doc, &v);
     Ok((doc, it.says))

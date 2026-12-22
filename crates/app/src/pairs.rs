@@ -855,7 +855,13 @@ pub(crate) struct CopyAsk {
     /// the rows in it that are own copies while the others are instances
     pub own: Vec<String>,
     pub sketches: bool,
+    /// the word own_part: a copy of a protected standard part is an ordinary part (project.rs
+    /// copy_form writes it; a line of before 0.0.54 lacks it and copies the mark too)
+    pub released: bool,
 }
+
+/// the word of a line `copy ...` that frees the copies of standard parts
+pub(crate) const OWN_PART: &str = "own_part";
 
 /// a line `copy ...` in canonical form; None: another command
 pub(crate) fn copy_ask(canon: &str) -> Option<CopyAsk> {
@@ -865,7 +871,7 @@ pub(crate) fn copy_ask(canon: &str) -> Option<CopyAsk> {
     }
     let p = parse(&FORM_COPY, &t[1..]).ok()?;
     let bare = |v: String| v.trim_matches('"').to_string();
-    Some(CopyAsk { rows: p.items.iter().filter(|i| i.0 == "row").flat_map(|i| i.1.iter().cloned().map(bare)).collect(), parts: p.one("parts").map(str::to_string), own: copied_apart(&p).into_iter().map(bare).collect(), sketches: p.has("sketches") })
+    Some(CopyAsk { rows: p.items.iter().filter(|i| i.0 == "row").flat_map(|i| i.1.iter().cloned().map(bare)).collect(), parts: p.one("parts").map(str::to_string), own: copied_apart(&p).into_iter().map(bare).collect(), sketches: p.has("sketches"), released: p.has(OWN_PART) })
 }
 
 /// the first row only (cut, fuse, common: the row that is changed)
@@ -971,7 +977,7 @@ const FORM_DELETE: Form = Form { cmd: "delete", example: "delete row \"Part.1\" 
 const FORM_HIDE: Form = Form { cmd: "hide", example: "hide row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_SHOW: Form = Form { cmd: "show", example: "show row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_MOVE: Form = Form { cmd: "move", example: "move row \"Leg\" to \"Frame\"   or   move row \"Leg\" to root   (a sketch goes into a part too; the selected rows when row is left out)", names: &[("row", REST), ("to", REST)], repeat: &["row"], text: TEXT_ROW };
-const FORM_COPY: Form = Form { cmd: "copy", example: "copy row \"Leg\" sketches   or   copy row \"Frame\" parts instances own \"Leg\" \"Rail\"   (the selected rows when row is left out; sketches: the sketches that lie in it are copied too; for an assembly parts instances|copies says what its parts become, instances when left out, and own names the rows in it that become own copies all the same)", names: &[("row", REST), ("parts", 1), ("own", REST), ("sketches", 0)], repeat: &["row", "own"], text: &["row", "parts", "own"] };
+const FORM_COPY: Form = Form { cmd: "copy", example: "copy row \"Leg\" sketches   or   copy row \"Frame\" parts instances own \"Leg\" \"Rail\"   (the selected rows when row is left out; sketches: the sketches that lie in it are copied too; for an assembly parts instances|copies says what its parts become, instances when left out, and own names the rows in it that become own copies all the same)", names: &[("row", REST), ("parts", 1), ("own", REST), ("sketches", 0), (OWN_PART, 0)], repeat: &["row", "own"], text: &["row", "parts", "own"] };
 const FORM_INSTANCE: Form = Form { cmd: "instance", example: "instance row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_CUT: Form = Form { cmd: "cut", example: "cut row Block by Pin   (the first selected row when row is left out)", names: &[("row", REST), ("by", REST)], repeat: NO, text: TEXT_ROW };
 const FORM_FUSE: Form = Form { cmd: "fuse", example: "fuse row Plate with Tool   (the selected rows when row is left out)", names: &[("row", REST), ("with", REST)], repeat: NO, text: TEXT_ROW };
@@ -1127,6 +1133,9 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
             }
             if p.has("sketches") {
                 o.put("sketches", vec![]);
+            }
+            if p.has(OWN_PART) {
+                o.put(OWN_PART, vec![]);
             }
             Ok(o.finish(cmd, format!("copy {r}")))
         }

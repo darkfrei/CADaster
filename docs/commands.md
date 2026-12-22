@@ -272,7 +272,7 @@ The sizes come from `library/fasteners-metric.lua` (M3, M4, M5, M6, M8, M10, M12
 | `stud [size M12] [length 30] [pt] [name <text>]` | a weld stud: its weld face is z = 0, it stands along +Z; no hole. `pt` is the tip ignition type (M3 to M8) |
 | `hole diameter <mm> [from <mm>] to <mm> [countersink_diameter <mm> countersink_angle <deg> \| counterbore_diameter <mm> counterbore_depth <mm>]` | gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of the outline of its first step through its origin), from..to mm along it (`from` 0 when left out), with a countersink or a counterbore at its start; `hole off` removes it |
 | `threadform [angle <deg>] [row <row>]` | the threaded standard part is printed (STL) with this angle between the flanks, 20 to 120: 60 is metric (the default), 90 prints without supports |
-| `standard name <text> [row <row>]` | marks the part (the selected rows when `row` is left out) as a standard part (it is then not cut by negative bodies); `standard off [row <row>]` |
+| `standard name <text> [row <row>]` | marks the part (the selected rows when `row` is left out) as a standard part (it is then not cut by negative bodies and is protected); `standard off [row <row>]` |
 | `thread [circle <n>] diameter <mm> pitch <mm> [length <mm>]` | a thread TAG on the cylinder or hole made by a circle of the open sketch (circle 0 when left out); the body stays smooth. `thread [circle <n>] off` removes it |
 
 A bolt, a countersunk screw and a cap screw carry a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank (with a countersink or a counterbore for the last two). Wherever the part stands, that hole is cut out of every other part it reaches (not out of standard parts); move the screw and the hole moves. `list` shows "cut by negative bodies" or why a hole could not be cut (for example: the hole touches an edge of the face). Each time the hole goes into or out of the material it must lie inside one flat face, clear of edges, round faces and other holes. Instead of a size every number can be given by its name, for example `bolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9`.
@@ -282,6 +282,23 @@ Example (run) of the whole group: `part name Plate; rect from 0 0 to 60 40; extr
 Example (run) of `hole`, `standard`: `part name A; circle at 0 0 radius 10; extrude height 20; hole diameter 6 from 0 to 20 countersink_diameter 10 countersink_angle 90; hole off; hole diameter 6 from 0 to 20 counterbore_diameter 10 counterbore_depth 4; standard name Washer row A; standard off row A`
 
 Example (run) of `thread`: `part name A; circle at 0 0 radius 10; extrude height 20; thread circle 0 diameter 20 pitch 2.5; thread circle 0 off; thread circle 0 diameter 20 pitch 2.5 length 15`
+
+### Protected and stock parts (0.0.54)
+
+A part made by a library command says what it is. A PROTECTED part (bolts, nuts, washers, studs, pins; also a part marked with `fasteners.standard name`) is bought as it is: the project refuses what would change it and names the way out, `copy`. A STOCK part (a library with `kind = "stock"`: profiles, bars) is changed like any part. Sheet parts are not protected.
+
+| Refused on a protected part | Allowed |
+|---|---|
+| `sketch add`, `sketch cut` on its face; a pull that changes it (`extrude`, `revolve`, `helix`, `chamfer`, `sheet.plate`, `sheet.profile`); `edit sketch`, `history` | `place`, `turn`, `lay`, `move`, `fix`, `join`, `mark` |
+| `cut`, `fuse`, `common` with it as the row that is changed | being the tool: `cut row Plate by "Bolt M8x30.1"` |
+| `mirror plane`; `hole`; `fasteners.thread`; `sheet.flange` | `mirror off`, `combine off` (they take back a change an old project holds) |
+| `material` (it belongs to what was bought) | `color`, `fasteners.threadform` (only the printed thread) |
+| `fasteners.standard` on a library part | `fasteners.standard off` on a part marked by hand |
+| | `rename`, `hide`, `show`, `select`, `copy`, `instance`, `delete`, `step`, `stl` |
+
+`copy` of a protected part gives an ordinary part: palette color, no mark, not counted in the tables of sizes, free to change, and drilled by negative bodies like any other (when it carries none itself). The project line then ends in `own_part`; a line of an older project lacks the word and its copy keeps the mark. This also holds for `parts copies` and `own`. `instance` keeps everything; a copy of a stock part is stock.
+
+The color: `color hex` of the part, else `color` of its library, else the settings `colors.standard_part` and `colors.stock_part`, before the color of a material. STEP files get the same.
 
 ## Combine (cut, fuse, common, mirror)
 
@@ -414,7 +431,7 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `sheet.unfold_animation` | on | off: the end state appears at once, no moving picture is made |
 | `sheet.unfold_seconds` | 1.2 | time of one way, 0.1 to 10 s; Bend Anim takes 2.25 times this |
 | `sheet.unfold_order` | together | one_by_one: by priority, equal numbers together |
-| `section [row <sketch>] on\|off\|switch\|flip` | shows the bodies cut open by the plane of any sketch (since 0.0.53; `row` left out: the open sketch, without one the plane XY; for `off` and `flip` the section that is on). `flip` takes away the other half, which then stays the same half when the view turns. One section at a time. Only the picture: not logged, not undone; `section` alone says what is on. F3 is `section switch` | `section row Sketch.1 on` |
+| `section [row <sketch>] on\|off\|switch\|flip` | shows the bodies cut open by the plane of any sketch (since 0.0.53; `row` left out: the open sketch, without one the plane XY; for `off` and `flip` the section that is on). `flip` takes away the other half, which then stays the same half when the view turns. One section at a time. The cut face is closed (since 0.0.54; color `colors.section_face`). Only the picture: not logged, not undone; `section` alone says what is on. F3 is `section switch` | `section row Sketch.1 on` |
 | `set sketch.through off\|on` | `off` (default): a sketch is hidden by the bodies in front of it; `on`: drawn on top of them (since 0.0.53) | `set sketch.through on` |
 | `set section.side towards_viewer\|normal\|against` | the half a new section takes away: the one nearer to you (default; it follows the view), the one the normal of the sketch points to, or the other one | `set section.side normal` |
 | `set model.keep_tool on\|off` | `on` (default): after `cut`, `fuse`, `common` and `sheet.box` the other part stays shown; `off`: it is hidden. The log line then ends in the word `hide_tool`, so a project gives the same picture whatever the setting is | `set model.keep_tool off` |

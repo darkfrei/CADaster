@@ -266,7 +266,7 @@ fn an_assembly_keeps_its_tree_and_shares_its_parts() {
     assert_eq!(span("Fusse.1"), [[-1.0, 0.0], [20.0, 21.0], [0.0, 1.0]]);
     assert_eq!(span("right"), [[5.0, 8.0], [0.0, 3.0], [30.0, 33.0]]);
     // written and read back: the same solids at the same places
-    let text = crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).unwrap();
+    let text = crate::stepasm::write(&a.project, &a.lib, &a.set, None, "all", &ID).unwrap();
     let back = kernel::read_step_tree(text.as_bytes()).unwrap();
     assert_eq!((back.parts.len(), back.flatten().len()), (3, 4));
     assert!(near(back.flatten().iter().map(|u| back.parts[u.0].volume).sum(), 1.0 + 1.0 + 8.0 + 27.0));
@@ -431,7 +431,7 @@ fn the_row_commands_work_on_a_read_part() {
     assert!(String::from_utf8(std::fs::read(&to).unwrap()).unwrap().contains("PRODUCT('Plate.1'"));
     assert!(std::fs::metadata(d.join("one.stl")).unwrap().len() > 84 + 50 * 12);
     // the whole project: both, the mirrored one too
-    let text = crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).unwrap();
+    let text = crate::stepasm::write(&a.project, &a.lib, &a.set, None, "all", &ID).unwrap();
     let back = kernel::read_step(text.as_bytes()).unwrap();
     assert_eq!(back.solids.len(), 2);
     assert!(back.solids.iter().all(|s| (s.body.volume_checked().unwrap() - v).abs() < 1e-8 * v));
@@ -508,7 +508,7 @@ fn cut_and_fuse_with_a_read_part_check_or_leave_everything() {
     // written and read back
     // (the cube that cuts is not hidden by the program: it is written too, until it is hidden)
     let volumes = |a: &App| -> Vec<f64> {
-        let text = crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).unwrap();
+        let text = crate::stepasm::write(&a.project, &a.lib, &a.set, None, "all", &ID).unwrap();
         kernel::read_step(text.as_bytes()).unwrap().solids.iter().map(|s| s.body.volume_checked().unwrap()).collect()
     };
     let both = volumes(&a);
@@ -713,7 +713,7 @@ fn the_corpus_opens() {
         // the checked value where the body has one; else the measured one (free-form faces whose
         // closing is wider than the checked limit): written and read back it must still be the same
         let sum = |t: &kernel::StepTree| -> Option<f64> { t.flatten().iter().map(|u| { let b = &t.parts[u.0].body; b.volume_checked().ok().or_else(|| b.volume_measured().ok().map(|m| m.value)) }).sum() };
-        match crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).map(|t| kernel::read_step_tree(t.as_bytes())) {
+        match crate::stepasm::write(&a.project, &a.lib, &a.set, None, "all", &ID).map(|t| kernel::read_step_tree(t.as_bytes())) {
             Ok(Ok(back)) => match (sum(&tree), sum(&back)) {
                 (Some(x), Some(y)) => {
                     let off = (x - y).abs() / x;

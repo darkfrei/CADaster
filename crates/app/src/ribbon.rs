@@ -493,6 +493,14 @@ pub(crate) fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
 // the tip a row "More" gets when its file names none (replaced in entry_of)
 const MORE_TIP_MARK: &str = "\u{1}more";
 
+/// tips of buttons as older versions wrote them into the files of the sets, wrong by now: a row
+/// that still has one shows the tip of its button today
+const OLD_TIPS: [&str; 3] = [
+    "save the active part alone (its sketches and what is made of them; a sketch without a body too) under a name into the folder parts",
+    "write the selected part (or the active one) as a STEP file next to the program",
+    "write the selected part (or the active one) as an STL file for printing, next to the program; threaded standard parts get their real thread (settings: stl.*)",
+];
+
 /// the fields a row and a line of a menu share: label, icon, tip, run, soon, off
 fn entry_fields(row: &Table, reg: &Registry, tab: String, group: String) -> Result<Entry, String> {
     let soon = matches!(row.get("soon"), Some(Value::Bool(true)));
@@ -511,7 +519,7 @@ fn entry_fields(row: &Table, reg: &Registry, tab: String, group: String) -> Resu
     let label = field(row, "label", MAX_LABEL)?.ok_or("no label")?;
     // as long as a name of icons.lua may be (sketch.chamfer_corner has 21 letters)
     let icon = field(row, "icon", 40)?;
-    let tip = field(row, "tip", MAX_TIP)?;
+    let tip = field(row, "tip", MAX_TIP)?.filter(|t| !OLD_TIPS.contains(&t.as_str()));
     if let Some(i) = &icon {
         if !crate::icons::known(i) {
             return Err(format!("unknown icon \"{i}\""));

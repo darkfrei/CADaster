@@ -406,3 +406,19 @@ fn changing_a_macro_file_changes_the_next_click_without_a_restart() {
     assert!(log.contains("part name One"), "{log}");
     assert!(log.contains("Two"), "{log}");
 }
+
+/// a file of a set written by an older version keeps its rows; a tip that is wrong by now is not
+/// shown any more, one the person wrote is
+#[test]
+fn an_outdated_tip_in_a_file_gives_way_to_the_one_of_today() {
+    let old = include_str!("old/direct-044.lua");
+    let row = old.lines().find(|l| l.contains("group = \"Part\", label = \"Save part\"") && l.contains("its sketches")).unwrap();
+    let mine = row.replace("save the active part alone (its sketches", "MINE (its sketches");
+    for (line, want) in [(row, "the lines of its history"), (mine.as_str(), "MINE")] {
+        let table = crate::luaml::read(&format!("rows = {{\n{line}\n}}\n")).unwrap();
+        let Some(Value::Table(rows)) = table.get("rows") else { panic!("no rows") };
+        let Some(Value::Table(one)) = rows.list.first() else { panic!("no row") };
+        let e = entry_fields(one, registry(), "File".into(), "Part".into()).unwrap();
+        assert!(e.tip.contains(want), "{}", e.tip);
+    }
+}

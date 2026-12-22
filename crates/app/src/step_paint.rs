@@ -3,14 +3,17 @@
 // for every face that has a colour of its own, the chain the kernel's reader reads back.
 use crate::doc::Doc;
 use crate::library::Library;
+use crate::settings::Settings;
 use std::fmt::Write;
 
 /// the colours the program shows for a part: the body's (the person's own, else its material's,
-/// else the file's; None: a colour of the palette, which is not written) and those of single
+/// else the file's; a part of a library: the colour of such parts; None: a colour of the palette,
+/// which is not written) and those of single
 /// faces, which count only while the person gave the part neither a colour nor a material
-fn colours<'a>(d: &'a Doc, lib: &Library) -> (Option<u32>, &'a [Option<u32>]) {
+fn colours<'a>(d: &'a Doc, lib: &Library, set: &Settings) -> (Option<u32>, &'a [Option<u32>]) {
     let body = d
         .color
+        .or_else(|| crate::addons::library::colour_of(d, set))
         .or_else(|| d.material.as_ref().and_then(|m| lib.material(m)).map(|m| m.color))
         .or_else(|| d.read.as_ref().and_then(|r| r.colour()));
     let faces = match (d.color, &d.material, d.part.as_ref().and_then(|p| p.read.as_ref())) {
@@ -21,9 +24,9 @@ fn colours<'a>(d: &'a Doc, lib: &Library) -> (Option<u32>, &'a [Option<u32>]) {
 }
 
 /// the STEP text of the body of a part under this name, with its colours; None: no body
-pub(crate) fn step_text(d: &Doc, lib: &Library, name: &str) -> Option<String> {
+pub(crate) fn step_text(d: &Doc, lib: &Library, set: &Settings, name: &str) -> Option<String> {
     let text = d.part.as_ref()?.step_text(name);
-    let (body, faces) = colours(d, lib);
+    let (body, faces) = colours(d, lib, set);
     Some(painted(&text, body, faces))
 }
 

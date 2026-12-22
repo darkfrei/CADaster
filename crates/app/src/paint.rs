@@ -39,21 +39,33 @@ impl Button {
 const ROW_MARK: &str = "   ";
 
 /// every picture a row of the tree can show
-pub(crate) const TREE_ICONS: [&str; 6] = ["tree.assembly", "tree.part", "tree.part_sheet", "tree.part_standard", "tree.sketch_free", "tree.flat_blank"];
+pub(crate) const TREE_ICONS: [&str; 9] = ["tree.assembly", "tree.part", "tree.part_sheet", "tree.part_standard", "tree.part_stock", "tree.sketch_free", "tree.flat_blank", TREE_INSTANCE, INSTANCE_MARK];
 /// the picture of a row that is the same part once more
 pub(crate) const TREE_INSTANCE: &str = "tree.instance";
+/// its mark alone: it is drawn over the picture of a standard, stock or sheet part
+pub(crate) const INSTANCE_MARK: &str = "tree.instance_mark";
 
 /// the picture of a row by its kind: assembly, part, sheet-metal part (its first step is a
-/// sheet), standard part, sketch, flat blank (a sheet part made by Flat), instance
+/// sheet), standard part, stock part (a profile), sketch, flat blank (a sheet part made by Flat), instance
 pub(crate) fn tree_icon(kind: &Kind, name: &str) -> &'static str {
     match kind {
         Kind::Assembly => "tree.assembly",
         Kind::Instance(_) => TREE_INSTANCE,
         Kind::Part(d) if d.free => "tree.sketch_free",
-        Kind::Part(d) if d.standard.is_some() => "tree.part_standard",
+        Kind::Part(d) if d.standard.is_some() => if crate::addons::library::protected(d) { "tree.part_standard" } else { "tree.part_stock" },
         Kind::Part(d) if d.starts_as_sheet() && name.contains(" flat") => "tree.flat_blank",
         Kind::Part(d) if d.starts_as_sheet() => "tree.part_sheet",
         Kind::Part(_) => "tree.part",
+    }
+}
+
+/// the picture of a row of the project, and whether the mark of an instance goes over it: an
+/// instance shows the picture of its part (of an ordinary part: the picture of its own)
+pub(crate) fn row_icon(p: &crate::project::Project, i: usize) -> (&'static str, bool) {
+    let of = &p.nodes[p.owner(i)];
+    match tree_icon(&of.kind, &of.name) {
+        "tree.part" if p.owner(i) != i => (TREE_INSTANCE, false),
+        icon => (icon, p.owner(i) != i),
     }
 }
 
@@ -120,7 +132,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         "Activate this part" | "Activate (make it the active part)" | "Activate its part" => ("Activate", "the tools that change a part work on this one; the open sketch is closed"),
         "Hide this part" | "Hide" => ("Hide", "do not draw it (the eye at the left of its row does the same)"),
         "Show" => ("Show", "draw it again"),
-        "Save STEP of this part" | "Save STEP" => ("Save STEP", "write it as a STEP file next to the program"),
+        "Save STEP of this part" | "Save STEP" => ("Save STEP", "write it as a STEP file into the folder exports beside the program"),
         "Delete this part" | "Delete" => ("Delete", "remove it (Undo brings it back)"),
         "Delete (with all in it)" => ("Delete", "remove the assembly with everything in it (Undo brings it back)"),
         "Rename" => ("Rename", "type a new name and press Enter"),
@@ -271,19 +283,19 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             return;
         }
         let sketch = self.mode == Mode::Sketch;
-        let color = |picked: bool| if picked { self.col("sketch_selected") } else { self.col("sketch") };
+        let color = |picked: bool| if picked { self.col("selected") } else { self.col("sketch") };
         // an auxiliary thing is dash-dot in the colour of the helper lines (thin); a real one is solid
         for i in 0..self.sketch_doc().line_count() {
             let way = self.sketch_doc().line_points(i);
             match self.sketch_doc().line_aux(i) {
-                true => self.dash_chain(c, &way, if sketch && self.is_selected(Sel::Line(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.sketch_doc().line_state(i) == 2),
+                true => self.dash_chain(c, &way, if sketch && self.is_selected(Sel::Line(i)) { self.col("selected") } else { self.col("helper_line") }, self.sketch_doc().line_state(i) == 2),
                 false => self.chain(c, &way, color(sketch && self.is_selected(Sel::Line(i))), true),
             }
         }
         for i in 0..self.sketch_doc().circle_count() {
             let (o, r) = self.sketch_doc().circle(i);
             match self.sketch_doc().circle_aux(i) {
-                true => self.dash_chain(c, &self.ring(o, r), if sketch && self.is_selected(Sel::Circle(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.sketch_doc().circle_state(i) == 2),
+                true => self.dash_chain(c, &self.ring(o, r), if sketch && self.is_selected(Sel::Circle(i)) { self.col("selected") } else { self.col("helper_line") }, self.sketch_doc().circle_state(i) == 2),
                 false => self.chain(c, &self.ring(o, r), color(sketch && self.is_selected(Sel::Circle(i))), true),
             }
         }
@@ -483,8 +495,25 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         c.rect(0.0, bar - 1.0, w, 1.0, self.col("button"));
     }
 
-    // the button under the mouse says what it does and which key does the same
+    /// the button or the group corner of the ribbon under the mouse, as a place; None: neither
+    pub(crate) fn tip_spot(&self) -> Option<(i64, i64)> {
+        let (mx, my) = self.mouse;
+        if my < self.set.n("layout.tabs_height") || my >= self.ribbon_drawn_h() {
+            return None;
+        }
+        if self.corner_at(mx, my).is_some() {
+            return Some((mx as i64 / 40, -1));
+        }
+        self.button_at(mx, my).map(|b| (b.x as i64, b.y as i64))
+    }
+
+    // the button under the mouse says what it does and which key does the same. The tip lies
+    // below the message lines at the top of the view (`words`): it must never cover an answer or an error
     fn tip(&self, c: &mut Canvas) {
+        if self.tip_off.is_some() {
+            return;
+        }
+        let y = self.ribbon_drawn_h().max(self.bar_h() + 58.0);
         let (mx, my) = self.mouse;
         if my < self.set.n("layout.tabs_height") || my >= self.ribbon_drawn_h() {
             return;
@@ -493,7 +522,6 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if let Some(name) = self.corner_at(mx, my) {
             let text = format!("{name}: all tools of the group");
             let x = (mx as isize - 40).min(self.size.0 as isize - (text.len() * CHAR_W) as isize - 8).max(4);
-            let y = self.ribbon_drawn_h();
             c.rect(x as f64 - 5.0, y + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
             c.text(x, y as isize + 6, &text, self.col("text"));
             return;
@@ -506,10 +534,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let text = match (b.soon || b.more, b.why) {
             (_, Some(why)) => format!("{}: {why}", b.label),
             (true, None) => format!("{}: {}", b.label, b.about),
+            (false, None) if key.is_empty() => format!("{}: {}", b.label, b.about),
             (false, None) => format!("{} [{}]: {}", b.label, key, b.about),
         };
         let x = (b.x as isize).min(self.size.0 as isize - (text.len() * CHAR_W) as isize - 8).max(4);
-        let y = self.ribbon_drawn_h();
         c.rect(x as f64 - 5.0, y + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
         c.text(x, y as isize + 6, &text, self.col("text"));
     }
@@ -638,7 +666,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             if seen {
                 // the kind of the row as a picture in the place of the old text mark
-                let icon = tree_icon(&node.kind, &node.name);
+                let (icon, marked) = row_icon(&self.project, i);
                 let ix = (x - slide_x as isize) as f64;
                 if ix >= 24.0 && ix + 16.0 < tree - 4.0 {
                     // in the colours of the pictures; a hidden row in its dim text colour
@@ -646,7 +674,14 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                         true => self.palette(if self.picked == Some(i) || self.picks.contains(&i) { self.col("button") } else { self.col("panel") }),
                         false => crate::icons_paint::Palette::single(color),
                     };
-                    icons::draw_in(c, icon, ix, y + (row_h - 2.0 - 16.0) / 2.0, 16.0, &pal);
+                    let iy = y + (row_h - 2.0 - 16.0) / 2.0;
+                    if marked {
+                        // the picture smaller, down at the left: its corner is free for the mark
+                        icons::draw_in(c, icon, ix, iy + 3.0, 13.0, &pal);
+                        icons::draw_in(c, INSTANCE_MARK, ix, iy, 16.0, &pal);
+                    } else {
+                        icons::draw_in(c, icon, ix, iy, 16.0, &pal);
+                    }
                 }
             }
             // the active part is bold
@@ -900,13 +935,17 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
             let dark = if sketch { self.set.n("view.sketch_body_brightness") } else if i == self.project.part { 1.0 } else { self.set.n("view.other_parts_brightness") };
             let hovered = !sketch && self.hover.is_some_and(|h| h.0 == i);
-            let edge = if self.picked == Some(i) || self.picks.contains(&i) { self.col("edge_selected") } else if hovered { self.col("hover_face") } else { self.col("edge") };
-            // the selected face, then the face under the mouse
+            let edge = if self.is_chosen(i) { self.col("selected") } else if hovered { self.col("hover_face") } else { self.col("edge") };
+            // what is selected keeps its colour under a thin layer of green (selection.rs)
+            let chosen_face = self.face.filter(|f| f.0 == i).and_then(|f| p.face_of.get(f.1).copied());
+            c.glow = self.glow_of(i, chosen_face);
+            c.bold = self.bold_for(i);
+            // the face under the mouse
             let mut marked = vec![];
-            marked.extend(self.face.filter(|f| f.0 == i).map(|f| (p.face_of[f.1], self.col("highlight"))));
             marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
             // a sheet part that unfolds or is shown flat: its picture instead of the body
             if crate::addons::sheet::unfold_play::paint(self, i, &mut c, shade(self.color_of(i), dark), edge, &marked) {
+                c.bold = 0.0;
                 continue;
             }
             let unfolding = crate::addons::sheet::unfold_play::picture(self, i);
@@ -935,18 +974,24 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             match self.section {
                 true => {
-                    // cut open by the plane of a sketch; the cut is drawn as lines
+                    // cut open by the plane of a sketch: what is left of the surface, the face of
+                    // the cut (cap.rs) and the lines round it
                     let (o, towards) = self.section_plane();
-                    let (cut, lines) = p.cut_by(o, towards);
-                    c.part(&cut, &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
-                    for l in lines {
+                    let cut = p.cut_open(o, towards);
+                    c.part(&cut.shell, &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
+                    c.cap(&crate::cap::fill(&cut.rim, towards, 0.05 / self.view.scale(w, h).max(1e-9)), &self.view, self.col("section_face"));
+                    self.outline_paint(&mut c, i, p, &cut.shell, chosen_face);
+                    // (none round a body that only touched the plane and is gone)
+                    for l in cut.lines.iter().filter(|_| !cut.rim.is_empty()) {
                         c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), true);
                     }
                 }
                 false => {
                     c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
-                    // in a sketch the outline its plane cuts out of the body is a guide
-                    if sketch {
+                    self.outline_paint(&mut c, i, p, p, chosen_face);
+                    // in a sketch the outline its plane cuts out of the body is a guide; it belongs
+                    // to the sketch: with a hidden one it is not drawn
+                    if sketch && (!self.project.sketch_open() || self.project.visible(self.project.open)) {
                         let f = self.sketch_frame();
                         for l in p.cut_by(f.o, f.n).1 {
                             c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), false);
@@ -954,6 +999,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     }
                 }
             }
+            (c.bold, c.glow) = (0.0, vec![]);
             // and a thin line with the pitch of the thread runs round it, over the chamfer too
             for (ti, t) in tags.iter().enumerate() {
                 // two directions square to the axis
@@ -1012,7 +1058,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 if of != Some(i) {
                     (c.on, of) = (self.slope(&self.frame_of(i)), Some(i));
                 }
-                c.line(self.view.at(&a, w, h), self.view.at(&b, w, h), self.col("sketch"), None, false);
+                let chosen = self.is_chosen(i);
+                c.line(self.view.at(&a, w, h), self.view.at(&b, w, h), self.col(if chosen { "selected" } else { "sketch" }), None, chosen);
             }
         }
         c.on = None;

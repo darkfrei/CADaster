@@ -442,7 +442,7 @@ impl Project {
     }
 
     // every negative body (the hole cylinder of a bolt) is cut out of the parts it reaches:
-    // parts that are not standard parts and have no negative body themselves. A part with
+    // parts that are not bought as they are (stock is drilled) and have no negative body themselves. A part with
     // instances is cut where the part itself stands.
     fn cut_negatives(&mut self) {
         let mut all: Vec<(usize, crate::model::Drill)> = vec![];
@@ -458,7 +458,7 @@ impl Project {
         }
         for i in 0..self.nodes.len() {
             let Kind::Part(d) = &self.nodes[i].kind else { continue };
-            let free = d.standard.is_none() && d.negative.is_none();
+            let free = !crate::addons::library::protected(d) && d.negative.is_none();
             let (t, s) = self.pose_of(i);
             let inv = back(&t);
             let mut mine = vec![];
@@ -600,6 +600,28 @@ impl Project {
         self.nodes[i].shown && self.nodes[i].parent.is_none_or(|p| self.visible(p) && (self.nodes[p].folder || !self.is_sketch(i)))
     }
 
+    // a drawing command went into the open sketch: when that was hidden it is shown again, with the
+    // folder and the rows it lies in, and the answer says so
+    fn show_drawn(&mut self, said: String) -> String {
+        if self.visible(self.open) {
+            return said;
+        }
+        let mut names = vec![];
+        let mut row = Some(self.open);
+        while let Some(i) = row {
+            if !self.nodes[i].shown {
+                self.nodes[i].shown = true;
+                names.push(self.nodes[i].name.clone());
+            }
+            row = self.nodes[i].parent;
+        }
+        if let Some(p) = self.nodes[self.open].parent.filter(|p| !self.nodes[*p].folder) {
+            self.nodes[p].folder = true;
+            names.push(format!("the sketches of {}", self.nodes[p].name));
+        }
+        format!("{said}; shown again: {}", names.join(", "))
+    }
+
     /// the part the open sketch lies on and pulls into (sketch add|cut on a face); None: what is
     /// pulled from it is a part of its own
     pub fn tied(&self, sketch: usize) -> Option<usize> {
@@ -632,6 +654,9 @@ impl Project {
     /// shows what a pull of the open sketch would give without writing it down: on the part it
     /// lies on, or as a body in the sketch itself. End it with a command or cancel_preview
     pub fn preview(&mut self, m: crate::doc::Make) -> Result<(), String> {
+        if let Some(e) = self.pull_locked() {
+            return Err(e);
+        }
         let Some(t) = self.sketch_open().then(|| self.tied(self.open)).flatten() else { return self.doc_mut().preview(m) };
         if self.trial.is_none() {
             let was = match &self.nodes[t].kind {
@@ -846,7 +871,7 @@ impl Project {
                         body += &format!("; color #{c:06x}");
                     }
                     if let Some(s) = &d.standard {
-                        body += &format!("; standard: {s}");
+                        body += &format!("; {}: {s}", if crate::addons::library::protected(d) { "standard" } else { "stock" });
                         // the row of the size table that gave the numbers
                         if let Some((library, key)) = &d.made_from {
                             body += &format!(" ({library} {key})");
@@ -989,6 +1014,11 @@ impl Project {
                 canon
             }
         };
+        // a protected standard part is not changed. A line of a file is run again: what was
+        // possible when it was given stays as it is
+        if !self.replaying {
+            self.guard(&canon)?;
+        }
         // whether the other part is hidden is settled now, not when the line is run again
         hide |= self.hide_tools && !self.replaying && hides(&canon);
         let canon = if hide { format!("{canon} {HIDE_TOOL}") } else { canon };
@@ -1449,9 +1479,10 @@ impl Project {
                 })?;
                 let name = doc.name.clone();
                 let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
+                let what = if crate::addons::library::protected(&doc) { "standard" } else { "stock" };
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
                 (self.part, self.open) = (self.nodes.len() - 1, NONE);
-                Ok(format!("new standard part {name} {place}: {volume:.3} mm3; {says}"))
+                Ok(format!("new {what} part {name} {place}: {volume:.3} mm3; {says}"))
             }
             // mirror xy | xz | yz | off ["<row>"]: the part becomes its mirror image in that
             // plane of the world (copy the part first to get a left and a right one)
@@ -1895,7 +1926,8 @@ impl Project {
             // drawing goes into the open sketch; with none open it starts one on XY at the root
             Some(word) if matches!(word, "rect" | "line" | "poly" | "polyarc" | "ngon" | "circle" | "chain" | "aux") || (word == "mark" && (self.sketch_open() || !self.has_part() || self.empty_part().is_some())) => {
                 if self.sketch_open() {
-                    return self.doc_mut().run(cmd_given);
+                    let said = self.doc_mut().run(cmd_given)?;
+                    return Ok(self.show_drawn(said));
                 }
                 let new = self.apply("sketch xy")?;
                 let said = self.doc_mut().run(cmd_given);
@@ -1907,7 +1939,7 @@ impl Project {
             }
             // these change what is drawn: only a sketch has it
             Some(word @ ("len" | "dia" | "moveline" | "movecircle" | "clear" | "auxline" | "auxcircle" | "auxhelper")) => match self.sketch_open() {
-                true => self.doc_mut().run(cmd_given),
+                true => self.doc_mut().run(cmd_given).map(|said| self.show_drawn(said)),
                 false => Err(format!("{}: no sketch is open: open one (activate row \"Sketch.1\") or draw one", if word.starts_with("aux") { "aux" } else { word })),
             },
             // a box folded from one sheet draws its own profile: a part without a sketch
@@ -1994,16 +2026,19 @@ impl Project {
     /// a line `copy ...` with the way the parts of an assembly are copied written out, and what was
     /// filled in; every other line as it is. Refused: a row after `own` that is not in it
     fn copy_form(&self, canon: &str) -> Result<(String, Option<&'static str>), String> {
-        let same = Ok((canon.to_string(), None));
-        let Some(ask) = crate::pairs::copy_ask(canon) else { return same };
+        let Some(ask) = crate::pairs::copy_ask(canon) else { return Ok((canon.to_string(), None)) };
         // (a row that is not there: the command itself says so)
-        let Ok(rows) = ask.rows.iter().map(|r| self.find(r)).collect::<Result<Vec<_>, _>>() else { return same };
+        let Ok(rows) = ask.rows.iter().map(|r| self.find(r)).collect::<Result<Vec<_>, _>>() else { return Ok((canon.to_string(), None)) };
+        // a copy of a protected standard part is an ordinary part: the line says so, so that the
+        // copies of an older file stay what they were
+        let locked = |i: usize| matches!(&self.nodes[i].kind, Kind::Part(d) if crate::addons::library::protected(d));
+        let word = |line: String, free: bool| if free && !self.replaying && !ask.released { format!("{line} {}", crate::pairs::OWN_PART) } else { line };
         let tops: Vec<usize> = rows.iter().copied().filter(|&i| matches!(self.nodes[i].kind, Kind::Assembly)).collect();
         let names = |v: &[usize]| v.iter().map(|&i| self.name_of(i)).collect::<Vec<_>>().join(" ");
         if tops.is_empty() {
             return match ask.parts.is_some() || !ask.own.is_empty() {
                 true => Err(format!("copy: {} is not an assembly: {} says how the parts of an assembly are copied (a copy of a part is always a part of its own; the same part once more: instance row {})", names(&rows), if ask.parts.is_some() { "parts" } else { "own" }, names(&rows))),
-                false => same,
+                false => Ok((word(canon.to_string(), rows.iter().any(|&i| locked(i))), None)),
             };
         }
         let own = ask.own.iter().map(|r| self.find(r).map_err(|e| format!("copy: own: {e}"))).collect::<Result<Vec<_>, _>>()?;
@@ -2022,6 +2057,14 @@ impl Project {
         if ask.sketches {
             line += " sketches";
         }
+        if ask.released {
+            line += &format!(" {}", crate::pairs::OWN_PART);
+        }
+        // own copies are made of these rows, and of the parts the instances after `own` show
+        let deep = ask.parts.as_deref() == Some("copies");
+        let copied = |i: usize| (deep && tops.iter().any(|&t| self.lies_in(i, t))) || own.iter().any(|&o| o == i || self.lies_in(i, o));
+        let free = (0..self.nodes.len()).any(|i| locked(self.owner(i)) && copied(i)) || rows.iter().any(|&i| locked(i));
+        let line = word(line, free);
         Ok((line, ask.parts.is_none().then_some("parts instances")))
     }
 
@@ -2073,6 +2116,8 @@ impl Project {
         let first = self.nodes.len();
         let mut new = std::collections::HashMap::new();
         let mut count = [0; 4];
+        // copies of standard parts that are ordinary parts now
+        let mut free = 0;
         for (c, way) in rows {
             let of = match way {
                 As::Own(s) | As::Instance(s) => s,
@@ -2086,6 +2131,10 @@ impl Project {
                     let mut d = d.clone();
                     // a copy is a new part
                     (d.name, d.tint) = (name.clone(), None);
+                    if ask.released && crate::addons::library::protected(&d) {
+                        d.release();
+                        free += 1;
+                    }
                     count[if d.free { 3 } else { 0 }] += 1;
                     Kind::Part(d)
                 }
@@ -2157,8 +2206,13 @@ impl Project {
         Ok(match self.nodes[end].kind {
             Kind::Assembly => {
                 let what: Vec<String> = [(count[1], "instance", "instances"), (count[0], "own part", "own parts"), (count[2] - 1, "assembly", "assemblies"), (count[3], "sketch", "sketches")].iter().filter(|x| x.0 > 0).map(|&(n, one, more)| many(n, one, more)).collect();
-                format!("{name} is a copy of the assembly {base}, it lies on it until it is moved; in it: {}{note}", if what.is_empty() { String::from("nothing") } else { what.join(", ") })
+                format!("{name} is a copy of the assembly {base}, it lies on it until it is moved; in it: {}{note}", if what.is_empty() { String::from("nothing") } else { what.join(", ") }) + &match free {
+                    0 => String::new(),
+                    1 => String::from("; 1 copy of a standard part is an ordinary part now"),
+                    n => format!("; {n} copies of standard parts are ordinary parts now"),
+                }
             }
+            _ if free > 0 => format!("{name} is a part of your own now, not a standard part; it lies on {base} until it is moved{note}"),
             _ => {
                 let with = if count[3] > 0 && !sketch { format!(", with {}", sketches(count[3])) } else { String::new() };
                 format!("{name} is a {} of its own{with}, it lies on {base} until it is moved{note}", if sketch { "sketch" } else { "part" })

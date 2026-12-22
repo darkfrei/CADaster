@@ -427,7 +427,7 @@ activate row <row>                    a part: make it ACTIVE (and close the open
 rename [row <row>] to <new name>   (gets a number too: Base makes Base.1)      delete [row <row>]      hide [row <row>]      show [row <row>]   (row left out: the SELECTED rows, all of them; nothing selected: refused; the active part is never the default here; rename needs exactly one row)
 move [row <row>] to <assembly>|root   put a row into an assembly or to the top level; move row <sketch> to <part> works too: a part and an assembly show their sketches in a folder \"Sketches\". Whatever is moved stays where it is in space, also into a turned or shifted assembly, and moves with what holds it from then on
 eye sketches on|off [row <row>]       show or hide that whole folder (hide and show: one sketch)
-copy [row <row>] [sketches]           a part (or sketch) of its own; it takes the next free number: Leg.1 gives Leg.2; with the word sketches the sketches in the part's folder are copied too
+copy [row <row>] [sketches]           a part (or sketch) of its own; it takes the next free number: Leg.1 gives Leg.2; with the word sketches the sketches in the part's folder are copied too. A copy of a standard part (bolt, pin ...) is an ordinary part that can be changed (the line then ends in own_part)
 copy [row <assembly>] [parts instances|copies] [own \"<row>\" ...] [sketches]   a new assembly with the same tree: its parts are instances of the same parts (when left out) or own copies; own: these rows in it are own copies, the others instances (an assembly there: everything in it)
 instance [row <row>]                  the same part once more (it follows every change of the part); the second number: Leg.1 gives Leg.1.1, Leg.1.2; not of an assembly: copy row <assembly> parts instances
 mirror plane xy|xz|yz [row <row>]     the part becomes its mirror image in that plane of the world; mirror off [row <row>] takes it back
@@ -452,7 +452,7 @@ Rows are named name.n1.n2: the name and the numbers are kept apart, the program 
 make [height <mm>] [angle <deg>] [sketches \"<sketch>\" ...]   DIRECT modeling: every separate outline of the open sketch (or of the sketches named) becomes a part of its own, pulled to the height (default height of the settings; below 0: the other side); holes inside an outline stay holes. The sketch stays and is free of the parts
 cut [row <part>] by <tool>           the tool part is cut out of the part where it stands; fuse [row <part>] with <tool> joins it on; common [row <part>] with <tool> keeps what both hold. The tool stays a part and stays shown (hide row <tool> to see the cut; after set model.keep_tool off it is hidden and the log line ends in hide_tool): move it and the part follows. combine [row <part>] takes all of it back. Bodies with flat faces only for now
 material name <name> [row <row>] | material off   the material of the part (the selected rows when row is left out; a name of library/materials.lua): color and mass
-color hex #rrggbb [row <row>] | color off   a color of its own for the part (wins over the material)
+color hex #rrggbb [row <row>] | color off   a color of its own for the part (wins over the material; standard parts have the color of the setting colors.standard_part)
 
 # holes
 What cuts holes into other parts: a hidden negative body. Bolts, screws and dowels of the libraries of standard parts carry one; hole gives one to any part.
@@ -598,7 +598,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                     Some(p) => Ok(p.step_text(name).into_owned()),
                     None => Err(format!("there is no part with a body named {name}")),
                 },
-                None => crate::stepasm::write(&app.project, &app.lib, None, "Project", &app.export_turn()),
+                None => crate::stepasm::write(&app.project, &app.lib, &app.set, None, "Project", &app.export_turn()),
             };
             match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
                 Ok(()) => Reply::ok(format!("written: {path}")),

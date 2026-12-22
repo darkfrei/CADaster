@@ -155,7 +155,16 @@ pub(crate) static ADDONS: std::sync::LazyLock<Vec<&'static Addon>> = std::sync::
 
 /// an add-on by its name
 pub(crate) fn find(name: &str) -> Option<&'static Addon> {
-    ADDONS.iter().copied().find(|a| a.name == name)
+    let found = ADDONS.iter().copied().find(|a| a.name == name);
+    #[cfg(test)]
+    let found = found.or_else(|| EXTRA.with(|e| e.borrow().iter().copied().find(|a| a.name == name)));
+    found
+}
+
+#[cfg(test)]
+thread_local! {
+    /// libraries only this test knows (find gives them, so their full commands run)
+    pub(crate) static EXTRA: std::cell::RefCell<Vec<&'static Addon>> = const { std::cell::RefCell::new(vec![]) };
 }
 
 fn names() -> String {

@@ -31,6 +31,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.corner_tip_degrees", "23", ""),
     ("view.other_parts_brightness", "0.55", "parts that are not the active one are drawn this much darker (1 = same)"),
     ("view.sketch_body_brightness", "0.45", "the bodies while a sketch is edited"),
+    ("view.selected_opacity", "0.10", "how much of the color colors.selected lies over the faces of what is selected: 0 = none, 1 = nothing else is seen"),
     ("sketch.snap_pixels", "9", "how near the mouse must be to a point or to level/plumb to snap"),
     ("sketch.pick_pixels", "6", "how near a click must be to a line to select it"),
     ("sketch.show_grid", "1", "1: the grid of the sketch plane is shown at the start (the key keys.toggle_grid switches it)"),
@@ -141,18 +142,18 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.warning", "#ff7766", ""),
     ("colors.icon", "#9fc4ee", ""),
     ("colors.sketch", "#ffb020", ""),
-    ("colors.sketch_selected", "#ffffff", ""),
     ("colors.preview", "#66ccff", ""),
     ("colors.helper_line", "#6f86b3", ""),
     ("colors.grid", "#282d36", ""),
     ("colors.plane", "#56637a", ""),
     ("colors.size_set", "#ffd070", "a size the person has set"),
     ("colors.edge", "#10141a", ""),
-    ("colors.edge_selected", "#ffffff", ""),
+    ("colors.selected", "#30e070", "what is selected: its outline, its edges and a thin layer over its faces (how thick: view.selected_opacity)"),
     ("colors.hover_face", "#4f7fb8", "the face and the edge under the mouse"),
     ("colors.hover_edge", "#ffe066", ""),
     ("colors.measure", "#ff66cc", ""),
     ("colors.section", "#ffd24a", "the lines where the plane of the sketch cuts a body"),
+    ("colors.section_face", "#5c4d33", "the face of the cut in a section"),
     ("detail.holes", "1", "1: the negative bodies of fasteners cut their holes into the other parts (the command: detail holes on|off)"),
     ("detail.countersinks", "1", "1: with their countersinks and counterbores (detail sinks on|off)"),
     ("detail.hole_chamfer_mm", "0", "the edges of those holes get a chamfer this wide; 0: none (detail chamfer <mm>)"),
@@ -170,6 +171,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.part_4", "#c8a2dc", ""),
     ("colors.part_5", "#dc9a9a", ""),
     ("colors.part_6", "#98d2d2", ""),
+    ("colors.standard_part", "#c9a43c", "parts of a library that are bought as they are (bolts, pins); a color of the part itself (color hex ...) or of its library wins"),
+    ("colors.stock_part", "#b5aa8e", "parts of a library that are sawn and cut (profiles)"),
     ("mcp.port", "47800", "the window listens here (this computer only) for language models that come through cadaster --mcp; 0 = off"),
     ("keys.select", "V", "a key by its place on the keyboard: a letter, F1..F12, Tab, Space, Home, End, Delete, Insert"),
     ("keys.line", "L", ""),
@@ -276,19 +279,21 @@ const LIGHT: &[(&str, &str)] = &[
     ("colors.warning", "#c22a1a"),
     ("colors.icon", "#28588f"),
     ("colors.sketch", "#c05a00"),
-    ("colors.sketch_selected", "#000000"),
     ("colors.preview", "#0077bb"),
     ("colors.helper_line", "#5a72a8"),
     ("colors.grid", "#d5dae1"),
     ("colors.plane", "#8794aa"),
     ("colors.size_set", "#9a5b00"),
     ("colors.edge", "#20262e"),
-    ("colors.edge_selected", "#000000"),
+    ("colors.selected", "#008a35"),
     ("colors.hover_face", "#6f9fd8"),
     ("colors.hover_edge", "#b07a00"),
     ("colors.measure", "#c0208a"),
     ("colors.section", "#b06a00"),
+    ("colors.section_face", "#ead9b8"),
     ("colors.thread", "#5f9a8f"),
+    ("colors.standard_part", "#c0942a"),
+    ("colors.stock_part", "#b0a282"),
     ("colors.thread_line", "#20302e"),
     ("colors.axis_x", "#d02020"),
     ("colors.axis_y", "#1f9a1f"),
@@ -410,6 +415,15 @@ impl Settings {
                     }
                     // settings of earlier versions that are gone: dropped without a word
                     false if matches!(full.as_str(), "sketch.plane_margin" | "sketch.plane_round_mm") => {}
+                    // up to 0.0.53 two colors, white in every file that was never changed; now one,
+                    // green. A color the person chose for the edges goes on as that one
+                    false if full == "colors.sketch_selected" => {}
+                    false if full == "colors.edge_selected" => {
+                        if text != "#ffffff" && !t.named.iter().any(|n| n.0 == "selected") {
+                            self.values.insert(String::from("colors.selected"), text);
+                            self.forget();
+                        }
+                    }
                     // the lists of the flange rows were one set; they are one set per tab now
                     // (L and Z): the old values go into both, once (the old keys are not written again)
                     false if full.strip_prefix("sheet.flange_").and_then(|r| r.split_once('_')).is_some_and(|(w, row)| matches!(w, "last" | "count" | "custom") && ["angle", "height", "wall_left", "wall_right", "rim", "rim_left", "rim_right", "slit", "gap"].contains(&row)) => {

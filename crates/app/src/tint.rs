@@ -10,10 +10,10 @@
 // DERIVED by the accent (only when view.accent is not its starting value): colors.active_mark
 //   (the accent itself), colors.highlight and colors.hover_face (hue and saturation of the
 //   accent, their own lightness).
-// LINES (view.lines, only when it is a color): edge, edge_selected, sketch, sketch_selected, helper_line,
+// LINES (view.lines, only when it is a color): edge, selected, sketch, helper_line,
 //   plane, preview, section, size_set, thread_line are all painted in that one color.
-// LEFT ALONE: warning, the sketch colors (sketch, sketch_selected, preview, helper_line, plane,
-//   size_set, section), the model colors (part_1..6, edge, edge_selected, hover_edge, measure,
+// LEFT ALONE: warning, the sketch colors (sketch, preview, helper_line, plane,
+//   size_set, section, section_face), the model colors (part_1..6, edge, selected, hover_edge, measure,
 //   thread, thread_line) and the axes (axis_x red, axis_y green, axis_z blue).
 
 pub const HUE0: f64 = 218.0;
@@ -29,8 +29,8 @@ pub const ACCENTED: [&str; 3] = ["colors.active_mark", "colors.highlight", "colo
 
 /// the lines of the drawing area that view.lines paints in ONE color when it is not "theme"
 /// (the Print preset: black lines for a black-and-white printer); the axes and the bodies keep theirs
-pub const LINES: [&str; 10] = [
-    "colors.edge", "colors.edge_selected", "colors.sketch", "colors.sketch_selected", "colors.helper_line", "colors.plane", "colors.preview", "colors.section", "colors.size_set", "colors.thread_line",
+pub const LINES: [&str; 9] = [
+    "colors.edge", "colors.selected", "colors.sketch", "colors.helper_line", "colors.plane", "colors.preview", "colors.section", "colors.size_set", "colors.thread_line",
 ];
 
 pub fn is_derived(key: &str) -> bool {

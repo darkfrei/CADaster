@@ -58,7 +58,8 @@ impl App {
     /// the regions of the open sketch while such a tool is open: taken ones hatched, the
     /// one under the mouse outlined and hatched in another color, every id at its region
     pub(crate) fn regions_paint(&self, c: &mut Canvas) {
-        if !self.region_tool() || self.project.at() >= self.project.nodes.len() {
+        // the regions of a hidden sketch are as hidden as its lines
+        if !self.region_tool() || self.project.at() >= self.project.nodes.len() || !self.project.visible(self.project.at()) {
             return;
         }
         let d = self.doc();

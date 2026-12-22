@@ -354,13 +354,16 @@ fn moving(app: &App, row: usize, c: &Canvas, color: u32, edge: u32, marked: &[(u
             zones: m.unfolder.bones(&o, &place, &|p| app.view.at(&p, c.w, c.h)),
             look: [
                 [c.w as f32, c.h as f32, crate::gpu::DEEP, all],
-                [t, k, l.thin as f32, l.lift as f32],
+                [t, k, (l.thin + c.bold) as f32, l.lift as f32],
                 // the light in window pixels: y runs down there
                 [(l.light[0] / per) as f32, (-l.light[1] / per) as f32, (l.light[2] / per) as f32, l.shadow as f32],
                 rgb(color, l.lit as f32),
                 rgb(edge, 0.0),
                 mark(0),
                 mark(1),
+                // the layers of a selected part (Canvas::glow): over all of it, over one face
+                c.glow.iter().find(|g| g.face.is_none()).map_or([0.0; 4], |g| rgb(g.color, g.k as f32)),
+                c.glow.iter().find_map(|g| Some([g.face? as f32, g.k as f32, 0.0, 0.0])).unwrap_or([-1.0, 0.0, 0.0, 0.0]),
             ],
         })
     })

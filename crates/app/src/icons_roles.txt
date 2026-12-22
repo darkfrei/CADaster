@@ -50,8 +50,12 @@ tree.assembly.e b+ b+
 tree.part b* b*^ b*
 tree.part.c b* b b b b*
 tree.part.d b*^ b b b
-tree.part_sheet m^ m m m+ m
-tree.part_standard m+ m+ l l
+tree.part_sheet m+ m^ m# m m
+tree.part_sheet.b m^ m m m+ m
+tree.part_sheet.e m^ m m m m
+tree.part_standard m+ m+ m
+tree.part_standard.a m+ m+ l l
+tree.part_stock m# m^ m+ m+
 tree.part_standard.b m l
 tree.part_standard.c m+ m m m
 tree.part_standard.d m l
@@ -67,6 +71,7 @@ tree.sketch_in_part.d b* b
 tree.sketch_in_part.e b b+
 tree.plane p+
 tree.instance b* b*^ b* a+
+tree.instance_mark a+
 tree.instance.a b* b* b* b b b b b b b b b a b b b b b
 tree.instance.c b+ b b b
 tree.instance.d b* b*^ b* b a

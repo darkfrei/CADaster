@@ -71,10 +71,10 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.53 | A copy of a part copies its sketches on request. A copy of an assembly makes instances of what is in it, or copies, or copies only of what is listed. Any move of an object keeps its place in the world: its local coordinates are rewritten for the target coordinate system. |
 | 0.0.53 | A sketch is hidden by bodies like anything else in space; to see inside, a sketch is the section plane (context menu: section here, flip). What the default is belongs to the settings; so does whether the other part of a cut, fuse or common stays shown. |
 | 0.0.53 | A sketch is a working tool, not a named thing: it is called Sketch.1 and may serve a whole session, moved and redrawn; examples do not give sketches names. |
-| planned | The look of a selection: a green outline and a slightly green fill at 10 %. |
-| planned | Standard parts have a colour of their own and their own icon in the tree, and are protected from editing. A copy is an ordinary part: it changes colour and loses the library mark. |
+| 0.0.54 | The look of a selection: a green outline and a slightly green fill at 10 %. |
+| 0.0.54 | Standard parts have a colour of their own and their own icon in the tree, and are protected from editing. A copy is an ordinary part: it changes colour and loses the library mark. |
 | planned | Profiles are standard too, but they may be sawn and cut in any way; their colour differs a little from the colour of bolts. |
-| planned | Sheet-metal parts get a mark (icon) of their own in the tree as well. |
+| 0.0.54 | Sheet-metal parts get a mark (icon) of their own in the tree as well. |
 | planned | Bolts, washers and the other fasteners get the same hierarchy as the profiles: type, norm, size, each level can be switched off, with materials. |
 | planned | Structural profiles are ONE library, the add-on `profiles`: types of profiles, below them the norms, below them the sizes; any level can be switched off. Materials belong to it: availability is set per size and material (the plain steel channel 100 available, the stainless A2 one not). A user can add a group and a profile of his own; a maker of profiles can add his profiles in a library of his own. |
 | 0.0.51 | A row always gets a dot and a number by default (`Wall hook.1`); a setting gives the old way (number only on a clash). |

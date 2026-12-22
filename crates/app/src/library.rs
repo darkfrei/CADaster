@@ -164,8 +164,9 @@ pub struct Library {
     pub sheet: Vec<SheetRow>,
     /// all materials, in the order of the file
     pub materials: Vec<Material>,
-    /// the size tables of the add-ons (bolts, threads, pins ...): file name and rows
-    pub(crate) sizes: Vec<(&'static str, Vec<SizeRow>)>,
+    /// the size tables of the add-ons (bolts, threads, pins ...) and their rows. A table is known
+    /// by its add-on AND its file: two libraries may both call theirs sizes.lua
+    pub(crate) sizes: Vec<(Kind, Vec<SizeRow>)>,
     /// the rows that are switched off in the files (off = true). The lists above hold only
     /// the rows that are on; these are kept so that a part which uses one still finds it
     pub materials_off: Vec<Material>,
@@ -239,12 +240,12 @@ impl Library {
     }
 
     // a size table of an add-on from a text; when it cannot be read the built-in rows stay
-    fn take_sizes(&mut self, kind: Kind, text: &str) {
+    pub(crate) fn take_sizes(&mut self, kind: Kind, text: &str) {
         let file = kind.0.file;
         match read_sizes(kind, text) {
             Ok((rows, trouble)) if !rows.is_empty() => {
-                self.sizes.retain(|s| s.0 != file);
-                self.sizes.push((file, rows));
+                self.sizes.retain(|s| s.0 != kind);
+                self.sizes.push((kind, rows));
                 if let Some(t) = trouble {
                     self.problem = Some(format!("{file}: {t}"));
                 }
@@ -271,7 +272,7 @@ impl Library {
 
     /// every row of a size table (switched off ones too), in the order of the table
     pub(crate) fn sizes(&self, kind: Kind) -> &[SizeRow] {
-        self.sizes.iter().find(|s| s.0 == kind.0.file).map_or(&[], |s| &s.1)
+        self.sizes.iter().find(|s| s.0 == kind).map_or(&[], |s| &s.1)
     }
 
     /// the rows of a size table that are on: the ones that are offered
@@ -280,7 +281,7 @@ impl Library {
     }
 
     pub(crate) fn read(text: &str) -> Library {
-        let sizes = crate::addons::size_files().into_iter().map(|k| (k.0.file, read_sizes(k, k.builtin()).map(|r| r.0).unwrap_or_default())).collect();
+        let sizes = crate::addons::size_files().into_iter().map(|k| (k, read_sizes(k, k.builtin()).map(|r| r.0).unwrap_or_default())).collect();
         let mut lib = Library { material: String::from("Sheet"), sheet: vec![], sizes, materials: read_materials(MATERIAL_FILE).unwrap_or_default(), materials_off: vec![], sheet_off: vec![], problem: None };
         let root = match crate::luaml::read(text) {
             Ok(root) => root,

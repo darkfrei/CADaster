@@ -406,6 +406,7 @@ impl Unfolder {
         };
         let picture = Part {
             seams: Default::default(),
+            folds: Default::default(),
             points: vec![],
             triangles: vec![],
             normals: vec![],

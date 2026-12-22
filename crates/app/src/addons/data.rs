@@ -12,7 +12,7 @@
 // What data cannot say yet (then the library is written in Rust like fasteners): a number that
 // comes from a second table (the pitch of a thread), variants of a size by a flag word (thick,
 // pt), the real thread for STL, old words of the core.
-use super::library::{self, Button, Item, PartLibrary, SizeTable, SIZE_FILE};
+use super::library::{self, Button, Item, PartKind, PartLibrary, SizeTable, SIZE_FILE};
 use super::{Addon, Place};
 use crate::doc::short;
 use crate::library_edit::{cell, f, FieldKind, FileTable, Kind};
@@ -250,6 +250,18 @@ pub(crate) fn build(folder: &str, library: &str, sizes: &str, source: &'static s
         return Err(format!("{name} cannot be the name of an add-on"));
     }
     let title = leak(text(&t, "title")?);
+    // what its parts are to the project, and a colour of their own
+    let kind = match t.get("kind") {
+        None => PartKind::Protected,
+        Some(Value::Str(k)) if k == "protected" => PartKind::Protected,
+        Some(Value::Str(k)) if k == "stock" => PartKind::Stock,
+        Some(_) => return Err(String::from("kind is \"protected\" (bought parts, nothing changes them) or \"stock\" (they are sawn and cut)")),
+    };
+    let color = match t.get("color") {
+        None => None,
+        Some(Value::Str(c)) if c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()) => u32::from_str_radix(&c[1..], 16).ok(),
+        Some(_) => return Err(String::from("color is written \"#rrggbb\"")),
+    };
     let panel = t.table("panel").ok_or("the table panel = { ... } is missing")?;
     let mut fields: Vec<(&'static str, &'static str)> = vec![];
     for r in rows(&t, "fields")? {
@@ -301,6 +313,8 @@ pub(crate) fn build(folder: &str, library: &str, sizes: &str, source: &'static s
     let operations = leak(operations);
     let library = once(PartLibrary {
         name,
+        kind,
+        color,
         sizes: file,
         size_word,
         prefix,

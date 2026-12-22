@@ -104,6 +104,8 @@ pub struct App {
     pub(crate) typed: String,
     pub note: String,
     pub(crate) mouse: (f64, f64),
+    /// the tip of the ribbon is gone until the mouse leaves this button (a click or a key)
+    pub(crate) tip_off: Option<(i64, i64)>,
     /// where the middle button went down, until it is let go
     middle: Option<(f64, f64)>,
     pub(crate) drag: Drag,
@@ -226,6 +228,7 @@ impl App {
             typed: String::new(),
             note: String::new(),
             mouse: (0.0, 0.0),
+            tip_off: None,
             drag: Drag::None,
             click: None,
             far: false,
@@ -326,7 +329,7 @@ impl App {
     /// is the same part, so the same colour). Never by the place in a list
     pub(crate) fn color_of(&self, node: usize) -> u32 {
         match &self.project.nodes[self.project.owner(node)].kind {
-            Kind::Part(d) => d.color.or_else(|| d.material.as_ref().and_then(|m| self.lib.material(m)).map(|m| m.color)).or_else(|| d.read.as_ref().and_then(|r| r.colour())).unwrap_or_else(|| self.set.part_color(d.tint.unwrap_or(0))),
+            Kind::Part(d) => d.color.or_else(|| crate::addons::library::colour_of(d, &self.set)).or_else(|| d.material.as_ref().and_then(|m| self.lib.material(m)).map(|m| m.color)).or_else(|| d.read.as_ref().and_then(|r| r.colour())).unwrap_or_else(|| self.set.part_color(d.tint.unwrap_or(0))),
             _ => self.set.part_color(0),
         }
     }
@@ -1023,13 +1026,15 @@ impl App {
     }
 
     fn pick_body(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
-        self.pick_front(sx, sy).map(|b| (b.1, b.2))
+        // the face of a cut is no face of the body: the part is hit there, but none of its faces
+        self.pick_front(sx, sy).filter(|b| self.cap_depth(sx, sy) != Some(b.0)).map(|b| (b.1, b.2))
     }
 
     // the same with its depth on the screen
     pub(crate) fn pick_front(&self, sx: f64, sy: f64) -> Option<(f64, usize, usize)> {
         let (w, h) = self.size;
         let mut best: Option<(f64, usize, usize)> = None;
+        let cap = self.cap_depth(sx, sy);
         for (i, node) in self.project.nodes.iter().enumerate() {
             let _ = node;
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
@@ -1037,6 +1042,8 @@ impl App {
             let flat = crate::addons::sheet::unfold_play::picked(self, i);
             let p = flat.as_ref().map_or(p, |f| &*f.0);
             let pts: Vec<[f64; 3]> = p.points.iter().map(|q| self.view.at(q, w, h)).collect();
+            // the nearest triangle of this part, and whether it is seen from the inside
+            let mut own: Option<(f64, usize, bool)> = None;
             for (n, t) in p.triangles.iter().enumerate() {
                 let (a, b, c) = (pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]);
                 let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -1049,9 +1056,14 @@ impl App {
                     continue;
                 }
                 let z = u * a[2] + v * b[2] + (1.0 - u - v) * c[2];
-                if best.is_none_or(|k| z > k.0) && !self.cut_away(sx, sy, z) {
-                    best = Some((z, i, flat.as_ref().map_or(n, |f| f.1[n] as usize)));
+                if own.is_none_or(|k| z > k.0) && !self.cut_away(sx, sy, z) {
+                    own = Some((z, n, area > 0.0));
                 }
+            }
+            // from the inside only through the cut face of the section: that lies in front
+            let own = own.map(|(z, n, inside)| (if inside { cap.map_or(z, |c| c.max(z)) } else { z }, n));
+            if let Some((z, n)) = own.filter(|o| best.is_none_or(|k| o.0 > k.0)) {
+                best = Some((z, i, flat.as_ref().map_or(n, |f| f.1[n] as usize)));
             }
         }
         best
@@ -1304,6 +1316,9 @@ impl App {
         }
         let (dx, dy) = (sx - self.mouse.0, sy - self.mouse.1);
         self.mouse = (sx, sy);
+        if self.tip_off.is_some() && self.tip_spot() != self.tip_off {
+            self.tip_off = None;
+        }
         if let Some(c) = self.click {
             self.far |= (sx - c.0).hypot(sy - c.1) > self.set.n("mouse.click_pixels");
         }
@@ -1449,7 +1464,8 @@ impl App {
     // a click in the 3d view: selects the body and the face under the mouse
     fn select_at(&mut self, sx: f64, sy: f64, toggle: bool) {
         self.face = self.pick_body(sx, sy);
-        self.choose(self.face.map(|f| f.0), toggle);
+        let cut = self.pick_front(sx, sy).map(|b| b.1).filter(|_| self.face.is_none());
+        self.choose(self.face.map(|f| f.0).or(cut), toggle);
         // the face stays marked only on a part that is selected
         self.face = self.face.filter(|f| self.picks.contains(&f.0));
         if let Some(n) = self.picked {
@@ -1469,7 +1485,10 @@ impl App {
                 }
                 format!("selected: a {} face of {}{}{thread}", if flat { "flat" } else { "round" }, self.project.nodes[node].name, if flat { " (double click or right click: sketch on it)" } else { "" })
             }
-            None => String::from("nothing selected"),
+            None => match cut {
+                Some(n) if self.picks.contains(&n) => format!("selected: {} (its cut face: no face of the body)", self.project.nodes[n].name),
+                _ => String::from("nothing selected"),
+            },
         };
     }
 
@@ -1523,6 +1542,9 @@ impl App {
                 self.select_at(sx, sy, false);
                 if let Some((node, tri)) = self.face {
                     self.menu = Some((On::Face(node, tri), at.0, at.1));
+                } else if let Some((_, node, _)) = self.pick_front(sx, sy) {
+                    // the face of a cut: the menu of the part
+                    self.menu = Some((On::Node(node), at.0, at.1));
                 }
             }
             return;
@@ -1628,6 +1650,7 @@ impl App {
 
     /// letters for a name (ascii only: the built-in font has no other letters yet)
     pub fn text(&mut self, s: &str) {
+        self.tip_off = self.tip_spot();
         if self.editor_text(s) {
             return;
         }
@@ -1712,6 +1735,7 @@ impl App {
         let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
         // how a part was made comes first: "Change step 2 (extrude 60 add)"
         let steps = |node: usize| match &self.project.nodes[node].kind {
+            Kind::Part(d) if crate::addons::library::protected(d) => vec![],
             Kind::Part(d) if !d.free && !d.empty() => d.sketches().0.iter().enumerate().skip((d.read.is_some() || d.missing.is_some()) as usize).map(|(i, s)| format!("Change step {} ({s})", i + 1)).collect(),
             _ => vec![],
         };
@@ -1719,6 +1743,7 @@ impl App {
             On::Root => return own(&["New sketch on XY", "New sketch on XZ", "New sketch on YZ", "New part", "New assembly", "Save STEP of the whole project (one file)"]),
             On::Face(node, tri) => {
                 let mut v = steps(node);
+                let locked = matches!(&self.project.nodes[self.project.owner(node)].kind, Kind::Part(d) if crate::addons::library::protected(d));
                 if self.face_frame(node, tri).is_some() {
                     v.extend(own(&["Add material here (sketch)", "Cut material here (sketch)", "Round chamfer on this face (cone)", "New part on this face (sketch)"]));
                     v.retain(|s| crate::model::CONES || !s.starts_with("Round chamfer"));
@@ -1737,7 +1762,7 @@ impl App {
                     v.push(String::from("Flange on a side"));
                 }
                 v.extend(own(&["Move", "Copy (a part of its own)", "Instance (the same part once more)", "Activate this part", "Hide this part", "Save STEP of this part", "Delete this part"]));
-                v.retain(|l| crate::addons::menu_on(self, l));
+                v.retain(|l| crate::addons::menu_on(self, l) && !(locked && crate::protect::changes(l)));
                 return v;
             }
             On::Node(node) => node,
@@ -1927,6 +1952,11 @@ impl App {
     fn pull_open(&mut self, how: How) {
         if !self.project.sketch_open() && (!self.project.has_part() || self.part_doc().empty()) {
             self.note = String::from("! no sketch is open: draw one first (Sketch tab), or double click one in the tree");
+            return;
+        }
+        // the pull would change a part that is protected: no panel opens for it
+        if let Some(e) = self.project.pull_locked() {
+            self.note = format!("! {e}");
             return;
         }
         // a straight pull of a sketch gives parts of their own, one for every outline; with several
@@ -2311,6 +2341,7 @@ impl App {
     /// a button went down (left, middle or right)
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
         self.mouse = (sx, sy);
+        self.tip_off = self.tip_spot();
         // a click ends a playing animation; the left one does nothing else
         if crate::addons::sheet::unfold_play::finish(self) && button == "left" {
             return;
@@ -2661,6 +2692,7 @@ impl App {
     /// a key: an action letter (settings.rs), a digit, '.', '\n' enter, '\x08' backspace,
     /// '\x1b' escape
     pub fn key(&mut self, c: char) {
+        self.tip_off = self.tip_spot();
         // a key ends a playing animation and does nothing else
         if crate::addons::sheet::unfold_play::finish(self) {
             return;
@@ -3060,7 +3092,7 @@ impl App {
         let _ = std::fs::create_dir_all(crate::places::exports(&dir));
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
         let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-        self.note = match crate::stepasm::write(&self.project, &self.lib, node, &name, &self.export_turn()).and_then(|text| std::fs::write(crate::places::export_file(&dir, &format!("{file}.step")), text).map_err(|e| e.to_string())) {
+        self.note = match crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()).and_then(|text| std::fs::write(crate::places::export_file(&dir, &format!("{file}.step")), text).map_err(|e| e.to_string())) {
             Ok(()) => format!("saved {file}.step in {}: one file, every part at its place", crate::places::exports(&dir).display()),
             Err(e) => format!("! not saved: {e}"),
         };
@@ -3081,7 +3113,7 @@ impl App {
         let (mut made, mut skipped) = (vec![], 0);
         for i in self.project.parts_in(node) {
             let Kind::Part(d) = &self.project.nodes[i].kind else { continue };
-            let Some(text) = crate::step_paint::step_text(d, &self.lib, &d.name) else {
+            let Some(text) = crate::step_paint::step_text(d, &self.lib, &self.set, &d.name) else {
                 skipped += 1;
                 continue;
             };
@@ -3203,7 +3235,7 @@ impl App {
                 "set" if w.len() == 3 && !w[1].starts_with("addons.") && w[1] != "view.seams" && w[1] != "names.number" && !crate::section::SWITCHES.contains(&w[1]) => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
                     let file = crate::pairs::file_of(cmd)?;
-                    let text = crate::stepasm::write(&self.project, &self.lib, None, "Project", &self.export_turn())?;
+                    let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn())?;
                     std::fs::write(file, text).map_err(|e| e.to_string())?;
                 }
                 "stlall" => {
@@ -3226,7 +3258,7 @@ impl App {
                             Kind::Part(d) => Some(d),
                             _ => None,
                         };
-                        let text = body.and_then(|d| crate::step_paint::step_text(d, &self.lib, &self.project.nodes[node].name)).ok_or("step: the row has no body")?;
+                        let text = body.and_then(|d| crate::step_paint::step_text(d, &self.lib, &self.set, &self.project.nodes[node].name)).ok_or("step: the row has no body")?;
                         std::fs::write(file, text).map_err(|e| e.to_string())?;
                     }
                 }

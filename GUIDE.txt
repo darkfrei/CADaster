@@ -1,7 +1,29 @@
-CADaster 0.0.53   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.54   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.54: standard parts look like what they are, and nothing changes them
+  Standard parts (bolts, pins ...) have a color and a picture of their own in the tree. They are
+          bought as they are: a command that would change the body or the material is refused.
+          Move, turn, hide, rename, color, copy, instance, delete, export and cutting OTHER parts
+          with them work as before. A part marked with fasteners.standard is protected too, until
+          fasteners.standard off.
+  Copy    A copy of a standard part is a part of your own: ordinary color and picture, no mark,
+          not counted in the table of sizes, free to change. Like every ordinary part, a copy of a
+          nut or washer is drilled by the bolt that goes through it. The same standard part once
+          more: Instance.
+  Stock   A library can say that its parts are stock (profiles, bars): a color and a picture of
+          their own, but they are sawn, drilled and cut like any part; a copy is stock too. No
+          library of profiles comes with the program yet. In library.lua: kind = "stock", and
+          color = "#rrggbb" for a color of its own (see the top of addons\pins\library.lua).
+  Sheet   Sheet-metal parts have a new picture (a bent sheet). An instance shows the picture of
+          its part with the orange mark.
+  Colors  set colors.standard_part #c9a43c      set colors.stock_part #b5aa8e
+          (or the settings window). A color you gave a part wins. STEP files get what you see.
+  Pictures tree.part_standard, tree.part_stock, tree.part_sheet, tree.instance_mark in
+          icons\icons-set.txt; after an edit: icons reload.
+  Projects of before open as they were, also with a bolt that was cut.
 
 New in 0.0.53: moving keeps the place, copies of assemblies
   Move    Whatever you drag onto an assembly, or out of one, stays where it is in space: a
@@ -51,12 +73,23 @@ Sketches behind bodies, and the section (0.0.53):
           switch at the right edge of the row does the same, F3 does it with the open sketch. The
           sketch need not be open. One section at a time; only the picture is cut.
             section row Sketch.1 on     section flip     section off
+          The cut face is closed (0.0.54), color colors.section_face. It is no face of the body:
+          a click on it selects the part.
   Settings (File > Settings, or a command):
           set sketch.through off|on     hidden by bodies, or drawn on top of them
           set section.side towards_viewer|normal|against     the half a new section takes away:
             the one nearer to you, the one the normal of the sketch points to, the other one
           set model.keep_tool on|off    after Cut, Fuse, Common and the sheet box the other
             part stays shown, or is hidden (a project that is there does not change)
+
+What is selected, hidden sketches, tips (0.0.54):
+  Selected  keeps its own color, with a green outline and a thin green layer over its faces; the
+            clicked face has one layer more and a wider border. Settings: colors.selected,
+            view.selected_opacity (0.10; 0 = no layer).
+  Hidden    An open sketch that is hidden stays open, nothing of it is drawn. Drawing into it
+            shows it again; the answer says so.
+  Tips      The tip of a ribbon button lies below the message lines and goes away with a click or
+            a key; it comes back when the mouse enters the button again.
 
 Table lists:
   A page of a list can be a TABLE: a header line with the column names (it stays when the
@@ -388,8 +421,8 @@ New in 0.0.41: the LOOK of the program (File > Settings > Look)
            and saturation come from the tint. A color you set by hand in the settings file still
            wins. Derived: colors.background (the start of the 3D background), panel, tab_strip,
            button, text, text_dim, text_hidden, text_box, icon, grid. Left alone: warning, the
-           sketch colors (sketch, sketch_selected, preview, helper_line, plane, size_set, section),
-           the model colors (part_1..6, edge, edge_selected, hover_edge, measure, thread,
+           sketch colors (sketch, preview, helper_line, plane, size_set, section, section_face),
+           the model colors (part_1..6, edge, selected, hover_edge, measure, thread,
            thread_line) and the axes (X red, Y green, Z blue). Text stays readable: when a tint
            would bring text under a contrast ratio of 4.5 against its background, its lightness is
            moved until it has it (4.5 for text and icons, 3 for the mark of the active part, 2 for
@@ -993,11 +1026,10 @@ New in 0.0.18: section
   Section (F3; ribbon: Inspect in 3D, View in the sketch): the bodies are
           shown cut open by the plane of the open sketch; the half towards
           you is taken away, the cut is drawn as yellow lines. Only the
-          picture is cut, the bodies stay whole. The cut is open (you look
-          into the body), it is not filled yet.
+          picture is cut, the bodies stay whole. The cut face is filled (0.0.54).
   In every sketch the outline that its plane cuts out of the bodies is drawn
           as thin yellow lines, and the mouse snaps to the points where the
-          edges of the bodies go through the plane.
+          edges of the bodies go through the plane. (Not while it is hidden.)
   Right click a cylinder or hole: "Section and sketch through the axis":
           a plane through the axis, turned towards you; the section goes on
           and a new sketch lies on it. The axis is the vertical line

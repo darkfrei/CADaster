@@ -109,7 +109,7 @@ fn a_new_library_needs_no_rust() {
     let l = a.library.unwrap();
     // the command as typed, the numbers of the table row written in, the text for the project
     let mut lib = crate::library::Library::defaults();
-    lib.sizes.push((l.sizes.0.file, crate::library::read_sizes(l.sizes, SLEEVES).unwrap().0));
+    lib.sizes.push((l.sizes, crate::library::read_sizes(l.sizes, SLEEVES).unwrap().0));
     let full = library::written_out(&lib, l, a.sample[0]).unwrap().unwrap();
     assert_eq!(full, "spacers.sleeve thread 8 inside 8.4 outside 14 length 15 from M8 name Sleeve 14/8.4x15");
     let args = crate::pairs::tokens(&full);

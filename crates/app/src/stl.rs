@@ -48,7 +48,7 @@ fn threaded(d: &Doc, o: &Options) -> Option<Result<Soup, String>> {
 }
 
 fn soup(d: &Doc, o: &Options) -> Result<(Soup, bool), String> {
-    if let (true, Some(_)) = (o.threads, d.print as Option<Print>) {
+    if let (true, Some(_)) = (o.threads && d.untouched(), d.print as Option<Print>) {
         if let Some(made) = threaded(d, o) {
             return made.map(|s| (s, true));
         }

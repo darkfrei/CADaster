@@ -57,6 +57,8 @@ pub struct Part {
     pub edges: Vec<Vec<u32>>,
     /// which of those lines are seam edges, once someone has asked (seams.rs)
     pub seams: std::sync::OnceLock<Vec<bool>>,
+    /// where the surface bends, once the part was selected (selection.rs)
+    pub folds: std::sync::OnceLock<Vec<[u32; 4]>>,
     pub volume: f64,
     pub faces: usize,
     /// how many walls the negative bodies of other parts were cut through
@@ -917,6 +919,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
         triangles: mesh.triangles,
         edges: mesh.edges,
         seams: Default::default(),
+        folds: Default::default(),
         volume: body.volume(),
         faces: body.faces.len(),
         holes,
@@ -961,6 +964,7 @@ impl Part {
             face_of: vec![],
             edges: self.edges.clone(),
             seams: self.seams.clone(),
+            folds: Default::default(),
             volume: self.volume,
             faces: self.faces,
             holes: self.holes,
@@ -1109,12 +1113,23 @@ impl Part {
     /// does NOT point to, and the lines where the plane cuts the faces. Only the picture:
     /// the body itself stays whole.
     pub fn cut_by(&self, o: [f64; 3], n: [f64; 3]) -> (Part, Vec<[[f64; 3]; 2]>) {
+        let cut = self.cut_open(o, n);
+        (cut.shell, cut.lines)
+    }
+
+    /// the same, with the lines that bound the face of the cut (cap.rs fills it)
+    pub(crate) fn cut_open(&self, o: [f64; 3], n: [f64; 3]) -> crate::cap::Open {
+        // a point this near lies ON the plane: a face of the body in the plane of a sketch on it
+        const ON: f64 = 1e-6;
         let far = |p: [f64; 3]| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1] + (p[2] - o[2]) * n[2];
-        let d: Vec<f64> = self.points.iter().map(|p| far(*p)).collect();
+        let d: Vec<f64> = self.points.iter().map(|p| far(*p)).map(|x| if x.abs() <= ON { 0.0 } else { x }).collect();
         let mut out = self.clone();
+        out.folds = Default::default();
         (out.triangles, out.normals, out.face_of, out.edges) = (vec![], vec![], vec![], vec![]);
-        let mut lines = vec![];
-        let eps = 1e-9;
+        let (mut lines, mut lying) = (vec![], vec![]);
+        let eps = 0.0;
+        // the body lies in the half that is taken away and touches the plane at most: nothing is left
+        let gone = !d.iter().any(|x| *x < 0.0) && d.iter().any(|x| *x > 0.0);
         // a new point where the side a-b goes through the plane
         let cross = |points: &mut Vec<[f64; 3]>, a: u32, b: u32| -> (u32, f64) {
             let (da, db) = (d[a as usize], d[b as usize]);
@@ -1126,6 +1141,12 @@ impl Part {
         for ((tri, normals), face) in self.triangles.iter().zip(&self.normals).zip(&self.face_of) {
             let inside = tri.map(|i| d[i as usize] <= eps);
             match inside.iter().filter(|x| **x).count() {
+                // a face on the plane whose body stands on the side that is taken away: it goes with
+                // that body, and the cut has no material there
+                3 if tri.iter().all(|i| d[*i as usize] == 0.0) && normals.iter().map(|m| m[0] as f64 * n[0] + m[1] as f64 * n[1] + m[2] as f64 * n[2]).sum::<f64>() < 0.0 => {
+                    let p = tri.map(|i| self.points[i as usize]);
+                    lying.extend([[p[0], p[1]], [p[1], p[2]], [p[2], p[0]]]);
+                }
                 3 => {
                     out.triangles.push(*tri);
                     out.normals.push(*normals);
@@ -1190,7 +1211,12 @@ impl Part {
             }
         }
         out.seams = std::sync::OnceLock::from(seams);
-        (out, lines)
+        if gone {
+            (out.triangles, out.normals, out.face_of, out.edges, out.seams) = (vec![], vec![], vec![], vec![], Default::default());
+            return crate::cap::Open { shell: out, lines, rim: vec![] };
+        }
+        let rim = lines.iter().copied().chain(lying).collect();
+        crate::cap::Open { shell: out, lines, rim }
     }
 
     /// the points where the true edges of the body go through a plane, and the ends of the

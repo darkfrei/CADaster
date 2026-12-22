@@ -2,6 +2,28 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.54 - 2026-12-22
+
+### Changed
+- What is selected keeps its own color: a green outline (edges, and the silhouette of round bodies) and a green layer of 10 % over its faces. For parts, instances, all parts in a selected assembly, the clicked face (one layer more, a wider border), and sketch lines. Settings `colors.selected` and `view.selected_opacity`; `colors.selected` takes the place of `colors.edge_selected` and `colors.sketch_selected` (a color you had set for the edges is kept).
+- Drawing into an open sketch that is hidden shows it again; the answer says so. Hiding does not close it.
+- The tip of a ribbon button lies below the message lines and no longer covers them. It goes away with a click or a key and comes back when the mouse enters the button again.
+- Standard parts are protected: a command that would change the body or the material is refused and names the way out, a copy. Placing, hiding, renaming, coloring, copying, exporting and cutting other parts with them work as before. Older projects open as they were.
+- A copy of a standard part is an ordinary part: no mark, ordinary color and picture, not counted in the table of sizes, free to change. The project line ends in `own_part`. An instance stays a standard part.
+- The STL file of a threaded part that was changed has the body as it is drawn, without the real thread.
+
+### Fixed
+- A section shows a closed cut face, with holes where the body is hollow (color `colors.section_face`). Before, one looked through the cut at the inside of the far half. A click on the cut face selects the part, not a face behind it.
+- A body that only touches the plane of the section from the half that is taken away leaves nothing in the picture.
+- A hidden open sketch left a yellow line on the bodies (the outline its plane cuts out of them) and the marks of its regions.
+- The tip of Save part told of sketches in a part, also in a ribbon file of an older version; the tips of Save STEP and Save STL name the folder exports.
+- Two libraries whose tables of sizes had the same file name shared one table.
+
+### Added
+- Standard parts have a color of their own: settings `colors.standard_part` (bolts, pins) and `colors.stock_part` (stock such as profiles), each with a value for the dark and the light theme. A color given to the part wins. STEP files get the same colors.
+- New pictures in the tree for a standard part, a stock part and a sheet-metal part (`tree.part_standard`, `tree.part_stock`, `tree.part_sheet` in `icons\icons-set.txt`). An instance shows the picture of its part with the mark of an instance (`tree.instance_mark`).
+- A library says what its parts are: `kind = "protected"` (when left out) or `kind = "stock"` in library.lua, and `color = "#rrggbb"` for a color of its own.
+
 ## 0.0.53 - 2026-12-22
 
 ### Added

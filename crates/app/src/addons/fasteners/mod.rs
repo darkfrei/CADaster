@@ -13,12 +13,14 @@ pub mod ribbon;
 mod tag;
 pub mod tables;
 
-use crate::addons::library::{Button, Extra, PartLibrary};
+use crate::addons::library::{Button, Extra, PartKind, PartLibrary};
 use crate::addons::Addon;
 use crate::doc::short;
 
 pub(crate) static LIBRARY: PartLibrary = PartLibrary {
     name: "fasteners",
+    kind: PartKind::Protected,
+    color: None,
     sizes: tables::SIZES,
     size_word: "size",
     prefix: "M",

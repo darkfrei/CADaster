@@ -176,6 +176,10 @@ pub struct Canvas {
     pub over: Vec<f32>,
     /// what is drawn now lies on a plane and is hidden by the faces (lines, not over)
     pub on: Option<Slope>,
+    /// thin lines are drawn this many pixels wider (the edges of a selected thing)
+    pub bold: f64,
+    /// layers of colour over the faces of the body that is drawn now
+    pub glow: Vec<Glow>,
     /// a sheet part that the video card itself unfolds (gpu_bones.rs); never set for the
     /// processor painter
     pub moving: Option<Moving>,
@@ -191,7 +195,22 @@ pub struct Moving {
     /// the corners of the triangles and of the lines
     pub mesh: std::rc::Rc<(Vec<f32>, Vec<f32>)>,
     pub zones: Vec<[f32; 16]>,
-    pub look: [[f32; 4]; 7],
+    pub look: [[f32; 4]; 9],
+}
+
+/// a layer of a colour over the faces of a body, k of it and 1 - k of what lies below; face: only
+/// over this one
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Glow {
+    pub color: u32,
+    pub k: f64,
+    pub face: Option<u32>,
+}
+
+/// k of the colour `over` and 1 - k of `c`
+pub fn blend(c: u32, over: u32, k: f64) -> u32 {
+    let f = |s: u32| (((c >> s) & 255) as f64 * (1.0 - k) + ((over >> s) & 255) as f64 * k).round() as u32;
+    f(16) << 16 | f(8) << 8 | f(0)
 }
 
 pub fn shade(c: u32, k: f64) -> u32 {
@@ -206,7 +225,7 @@ fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
 
 impl Canvas {
     pub fn new(w: usize, h: usize, look: Look) -> Canvas {
-        Canvas { solid: vec![], lines: vec![], over: vec![], on: None, moving: None, w, h, look }
+        Canvas { solid: vec![], lines: vec![], over: vec![], on: None, bold: 0.0, glow: vec![], moving: None, w, h, look }
     }
 
     /// lift: how far in front of the body the line is drawn; None draws over everything, or on
@@ -218,7 +237,7 @@ impl Canvas {
         }
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let l = dx.hypot(dy).max(1e-9);
-        let half = if thick { self.look.thick } else { self.look.thin } / 2.0;
+        let half = if thick { self.look.thick } else { self.look.thin + self.bold } / 2.0;
         let (nx, ny) = (-dy / l * half, dx / l * half);
         // half a pixel longer at both ends, so joined lines leave no gap
         let (ex, ey) = (dx / l * 0.5, dy / l * 0.5);
@@ -308,10 +327,12 @@ impl Canvas {
         for ((tri, normals), face) in part.triangles.iter().zip(&part.normals).zip(&part.face_of) {
             let own = paints.and_then(|(p, k)| p.get(*face as usize).copied().flatten().map(|c| shade(c, k)));
             let base = marked.iter().find(|m| m.0 == *face).map_or(own.unwrap_or(color), |m| m.1);
+            let over: Vec<Glow> = self.glow.iter().filter(|g| g.face.is_none_or(|f| f == *face)).copied().collect();
             for (p, n) in tri.iter().zip(normals) {
                 let n = [n[0] as f64, n[1] as f64, n[2] as f64];
                 let lit: f64 = (0..3).map(|r| light[r] * (t[r][0] * n[0] + t[r][1] * n[1] + t[r][2] * n[2])).sum();
-                corner(&mut self.solid, pts[*p as usize], shade(base, shadow + lit_k * lit.max(0.0)));
+                let seen = over.iter().fold(shade(base, shadow + lit_k * lit.max(0.0)), |c, g| blend(c, g.color, g.k));
+                corner(&mut self.solid, pts[*p as usize], seen);
             }
         }
         let lift = Some(self.look.lift);
@@ -331,6 +352,14 @@ impl Canvas {
             for s in e.windows(2) {
                 self.line(pts[s[0] as usize], pts[s[1] as usize], edge, lift, false);
             }
+        }
+    }
+
+    /// the face of a cut (cap.rs): one flat colour under the layers of the whole body
+    pub fn cap(&mut self, tris: &[[[f64; 3]; 3]], view: &View, color: u32) {
+        let color = self.glow.iter().filter(|g| g.face.is_none()).fold(color, |c, g| blend(c, g.color, g.k));
+        for p in tris.iter().flatten() {
+            corner(&mut self.solid, view.at(p, self.w, self.h), color);
         }
     }
 

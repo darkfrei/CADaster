@@ -394,3 +394,10 @@ line; only the pinned button lists in ribbon/sets_tests.rs want its button.
 - A brief for work on the picture starts with a 10-line map: the painter's lists (faces
   write depth; `Canvas.lines` is tested against them; `over` stays on top), where a
   command enters, where a setting is checked, how a flag gets into the log line.
+- Settings files and ribbon files store every default: a changed default or tip never
+  reaches an existing user unless the key is renamed or the old value is replaced on
+  reading. Say this in any brief that changes a default.
+- Old projects replay their commands: a new refusal or a changed meaning of a command
+  needs a flag word on new log lines so that old files still open.
+- Facts for pictures: `view fit` fits only the active part; sketch mode darkens bodies;
+  the tree icons `tree.part_standard`, `tree.part_sheet`, `tree.part_stock` exist.

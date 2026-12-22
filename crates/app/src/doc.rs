@@ -219,6 +219,9 @@ pub struct Doc {
     /// a part of a standard (a bolt, a nut, a washer): what it is. Such parts are not cut
     /// by the negative bodies of others
     pub standard: Option<String>,
+    /// the library whose command made the part: it says whether the part is protected or stock
+    /// (addons/library.rs kind_of)
+    pub library: Option<&'static str>,
     /// the library of standard parts and the key of the row of its size table that gave the
     /// numbers (None: they were typed, or it is no part of a library)
     pub made_from: Option<(&'static str, String)>,
@@ -579,7 +582,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, made_from: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -1164,6 +1167,16 @@ impl Doc {
         (self.tint, self.material, self.color, self.standard) = (old.tint, old.material.clone(), old.color, old.standard.clone());
         (self.negative, self.thread_angle) = (old.negative, old.thread_angle);
         self.history.splice(0..0, old.history.iter().cloned());
+    }
+
+    /// the part is no part of a standard any more: an ordinary one, with the same body
+    pub fn release(&mut self) {
+        (self.standard, self.library, self.made_from) = (None, None, None);
+    }
+
+    /// the body is the one its own steps make: no other part or mirror changed it
+    pub fn untouched(&self) -> bool {
+        self.combined.is_empty() && self.drills.is_empty() && self.mirror.is_none()
     }
 
     pub fn height(&self) -> f64 {
@@ -1775,6 +1788,12 @@ impl Doc {
         let canon = self.regions_at_form(&canon)?;
         match self.apply(name, &w[1..]) {
             Ok(m) => {
+                // a threaded part whose body was changed is no fastener for the STL file any more:
+                // the mesh with the real thread knows nothing of the change
+                let volume = |d: &Doc| d.part.as_ref().map(|p| p.volume);
+                if self.print.is_some() && volume(&before) != volume(self) {
+                    self.print = None;
+                }
                 self.history.push(canon);
                 Ok(match defaults.is_empty() {
                     true => m,
@@ -2024,7 +2043,7 @@ impl Doc {
                 // color #rrggbb | color off: a color of its own for this part
                 if args == ["off"] {
                     self.color = None;
-                    return Ok(String::from("the part takes the color of its material again"));
+                    return Ok(String::from(if self.standard.is_some() { "the part takes the color of the parts of its library again" } else { "the part takes the color of its material again" }));
                 }
                 let c = args.first().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().filter(|_| c.trim_start_matches('#').len() == 6)).ok_or("color needs #rrggbb (for example color hex #c04020) or off")?;
                 self.color = Some(c);

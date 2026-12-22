@@ -4,6 +4,13 @@
   addons\<name>\, change them and start the program again.
   Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML
 
+    kind                  what its parts are to a project (may be left out):
+                            "protected"  bought parts like bolts and pins (the default): no
+                                         command changes them; a copy is an ordinary part
+                            "stock"      profiles, bars: sawn, drilled and cut like any part;
+                                         a copy is stock too
+    color                 "#rrggbb": the color its parts are drawn in; left out: that of the
+                          settings colors.standard_part (protected) or colors.stock_part
     name, title, about    the name is the first word of the commands and the name of the folder
     file                  the table of sizes in the same folder; its rows stand in the table
                           <name>; the first field is the size
@@ -34,6 +41,7 @@ size_word = "diameter"
 prefix = ""
 size = 6
 length = 20
+kind = "protected"
 panel = {
   title = "Pins", size_text = "Diameter", icon = "std.stud.b",
   hint = "pins: choose diameter and length, then Pin or Dowel (a dowel cuts its own hole); the new part stands at the origin: place it with Move",

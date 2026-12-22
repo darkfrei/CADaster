@@ -22,9 +22,9 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("file.insert_part", "Insert", "file.insert_part", '}',
         "insert a saved part from the folder parts as a new part"));
     r.add(Action::new("file.save_step", "Save STEP", "file.save_step", 's',
-        "write the selected part (or the active one) as a STEP file next to the program"));
+        "write the selected part (or the active one) as a STEP file into the folder exports beside the program"));
     r.add(Action::new("file.save_stl", "Save STL", "file.save_stl", '$',
-        "write the selected part (or the active one) as an STL file for printing, next to the program; threaded standard parts get their real thread (settings: stl.*)"));
+        "write the selected part (or the active one) as an STL file for printing into the folder exports beside the program; threaded standard parts get their real thread (settings: stl.*)"));
     r.add(Action::new("look.theme", "Theme", "look.theme", '~',
         "light or dark colors")
         .lit(|a: &App| a.set.s("view.theme") == "light"));

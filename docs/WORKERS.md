@@ -405,3 +405,11 @@ line; only the pinned button lists in ribbon/sets_tests.rs want its button.
   a tree that is not green costs the worker two full runs.
 - A click in the window and an MCP call both arrive as the same `ui` command: what must
   happen only for a person at the window needs its own flag (0.0.55 has one for dialogs).
+
+## After 0.0.56 (move tool, mouse, tree border)
+- Points that touch the same code (mouse press and release) belong in the brief from the start; added later they make the worker re-open the same functions.
+- Give the exact log form of the commands the tests will read (`turn row "Part.1" axis x angle 45`), not only their names.
+- Say that the whole suite outlasts the default 120 s limit of the shell tool, and that the script word `drag` presses and releases in one go (a picture in the middle of a drag needs a test; `press`/`release` script words are missing).
+- Do not state a cause as a fact when it is the owner's guess ("the panel did not open", "the step depends on the zoom at tool start"): say "find out whether".
+- A number in the brief must be checked against the owner's wish first (6 to 8 pixels contradicted "half a degree" in his window).
+- Decide the behaviour questions in the brief (a second typed number: total or one more step; does Cancel keep commands given in between).

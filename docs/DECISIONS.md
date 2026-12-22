@@ -64,6 +64,7 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.43 | Meaning of the tool groups: Draw makes geometry on the active sketch; Modify 2D changes it; Model acts with 2D geometry on the active (or selected) 3D geometry; Modify 3D edits selected faces; Engineering puts parametric modifiers that stay easy to edit. |
 | 0.0.44 | Icons are vector and coloured, as large as the place allows; smaller paddings of text. A button has parameters: label on/off, height one third or full. A corner on a tool opens a menu with the same tool with other inputs or similar tools. |
 | 0.0.48 | What can live in data files does, so that a change needs no rebuild of the program. |
+| planned | A choice between two reasonable behaviours is the user's: a parameter in the panel of the tool, with a default. Every tool panel has its own settings window, where parameters that are rarely changed can be hidden. |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |
 | planned | A second window with a console, opened by a button; MCP is shown in the console. |
@@ -118,4 +119,4 @@ Earlier lines carry the nearest version I could tie them to.
 
 | version | decision |
 |---|---|
-| 0.0.50 | Up to version 0.0.99 the project is open source (MIT or Apache 2.0). From 0.0.100 the source stays open, private use stays free, commercial use needs a paid licence from the owner; forks stay open and keep the owner's fee. The text is published with 0.0.50. |
+| 0.0.49 | Up to version 0.0.99 the project is open source (MIT or Apache 2.0). From 0.0.100 the source stays open, private use stays free, commercial use needs a paid licence from the owner; forks stay open and keep the owner's fee. The text is published with 0.0.49. Payment is a matter of conscience; the fee passes to the heirs; the price may change with a later version (perhaps 2 euro from 0.0.200). |

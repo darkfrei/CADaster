@@ -235,3 +235,101 @@ fn hull_and_triangles_cover_what_they_should() {
     assert_eq!(ip::line_width(24.0), 1.0);
     assert!(ip::line_width(56.0) >= 2.0 && ip::line_width(96.0) >= 3.0);
 }
+
+// ---------------------------------------------------------------- the files icons\*.txt
+
+mod old24;
+
+use crate::icons_set::{self, BUILT_ROLES, BUILT_SET, MARK};
+use std::path::PathBuf;
+
+/// an empty folder of this test
+fn folder(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("cadaster-icons-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn the_first_24_look_as_they_did_when_they_were_compiled_in() {
+    for n in NAMES {
+        let before: Strokes = old24::old(n).iter().map(|s| s.to_vec()).collect();
+        assert!(!before.is_empty(), "{n}");
+        assert_eq!(builtin_strokes(n), Some(before), "{n}");
+    }
+    assert_eq!(icons_set::parse(BUILT_SET).1, 0, "a line of the built-in set is skipped");
+}
+
+#[test]
+fn missing_files_are_written_and_an_untouched_old_one_is_replaced() {
+    let base = folder("write");
+    let (set, roles) = (crate::places::icons_set_file(&base), crate::places::icons_roles_file(&base));
+    assert!(icons_set::load(&base).is_empty());
+    let read = |p: &PathBuf| std::fs::read_to_string(p).unwrap();
+    assert_eq!(read(&set), icons_set::file_text(BUILT_SET));
+    assert_eq!(read(&roles), icons_set::file_text(BUILT_ROLES));
+    assert!(read(&set).starts_with(MARK));
+    // as an older version wrote it (with the line ends an editor of Windows may leave)
+    let old = "I cube 1,1 5,5\n";
+    std::fs::write(&set, icons_set::file_text(old).replace('\n', "\r\n")).unwrap();
+    assert!(icons_set::load(&base).is_empty());
+    assert_eq!(read(&set), icons_set::file_text(BUILT_SET));
+    assert_eq!(builtin_strokes("cube").unwrap().len(), 3);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn an_edited_file_is_kept_used_and_its_broken_lines_counted() {
+    let base = folder("edit");
+    icons_set::load(&base);
+    let (set, roles) = (crate::places::icons_set_file(&base), crate::places::icons_roles_file(&base));
+    // one drawing changed, one line broken, one removed, one new
+    let text = std::fs::read_to_string(&set).unwrap();
+    let edited: String = text
+        .lines()
+        .filter(|l| !l.starts_with("I save "))
+        .map(|l| match l.split(' ').nth(1) {
+            Some("cube") if l.starts_with("I ") => "I cube 1,1 5,5\n".to_string(),
+            Some("undo") if l.starts_with("I ") => "I undo 6,9 15;9\n".to_string(),
+            _ => format!("{l}\n"),
+        })
+        .collect::<String>()
+        + "I zz.mine 2,2 9,9\n";
+    std::fs::write(&set, &edited).unwrap();
+    std::fs::write(&roles, "cube r\nline zz\n").unwrap();
+    let notes = icons_set::load(&base);
+    assert_eq!(notes, ["! icons: 1 line skipped in icons\\icons-set.txt", "! icons: 1 line skipped in icons\\icons-roles.txt"]);
+    assert_eq!(std::fs::read_to_string(&set).unwrap(), edited);
+    assert_eq!(builtin_strokes("cube").unwrap(), vec![vec![(1.0, 1.0), (5.0, 5.0)]]);
+    assert_eq!(builtin_paints("cube")[0][0].role, Role::Remove);
+    assert!(known("zz.mine"));
+    // the broken and the removed line: the built-in drawing; so are the roles that are missing
+    for n in ["undo", "save"] {
+        assert_eq!(builtin_strokes(n).unwrap(), old24::old(n).iter().map(|s| s.to_vec()).collect::<Strokes>(), "{n}");
+    }
+    assert!(builtin_paints("line").iter().flatten().count() > 0);
+    assert_eq!(builtin_names().len(), icons_set::set().pictures.len());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn icons_reload_picks_up_an_edit_and_a_run_without_files_writes_nothing() {
+    let mut a = crate::app::App::new(crate::settings::Settings::defaults());
+    // the folder of the test program; only this test writes icons\ there
+    let dir = a.folder().join("icons");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = a.script("icons reload");
+    assert!(a.note.contains("uses no files"), "{}", a.note);
+    assert!(!dir.exists());
+    a.swin.files = true;
+    a.script("icons reload").unwrap();
+    let set = crate::places::icons_set_file(&a.folder());
+    let text = std::fs::read_to_string(&set).unwrap();
+    std::fs::write(&set, text + "I cube 1,1 5,5\n").unwrap();
+    assert_eq!(builtin_strokes("cube").unwrap().len(), 3);
+    a.script("icons reload").unwrap();
+    assert_eq!(a.note, "icons read again");
+    assert_eq!(builtin_strokes("cube").unwrap(), vec![vec![(1.0, 1.0), (5.0, 5.0)]]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

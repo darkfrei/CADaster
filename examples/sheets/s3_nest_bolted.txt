@@ -8,7 +8,7 @@ sheet.profile thickness 4 radius 10 k 0.4 length 100 flip
 part name Outer
 chain points 0 -4 124 -4 124 100
 sheet.profile thickness 4 radius 14 k 0.4 length 100 flip
-bolt size M8 length 30
+fasteners.bolt size M8 length 30
 turn row "Bolt M8x30.1" axis x angle -90 center 0 0 0
 place dx 60 dy -8 dz 50 row "Bolt M8x30.1"
 sheet.flat row Inner

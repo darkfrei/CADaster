@@ -5,13 +5,49 @@
 // The settings window (settings_window.rs) uses this; the readers of library.rs read the field.
 use crate::luaml::{self, Table, Value};
 
-/// the four library files
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind {
-    Materials,
-    Sheet,
-    Threads,
-    Fasteners,
+/// what the program knows of one file of rows: a table of the core (materials) or of an
+/// add-on. An add-on lists its own in its description (addons/mod.rs `Addon::files`); the
+/// settings window, the row editor and the readers take everything from here
+pub struct FileTable {
+    /// the page of the settings window
+    pub label: &'static str,
+    /// the name of the table in the file
+    pub table: &'static str,
+    pub file: &'static str,
+    /// the setting that names another file; empty: always `file`
+    pub file_key: &'static str,
+    /// the add-on whose folder holds the file; None: the folder library
+    pub owner: Option<&'static str>,
+    /// the text the program writes when the file is missing
+    pub builtin: &'static str,
+    pub fields: &'static [Field],
+    /// the rows are kept in the order of the first field, not in that of the file
+    pub sorted: bool,
+    /// what tells one row from another (a name, a thickness, a diameter with a pitch ...)
+    pub identity: &'static (dyn Fn(&Table) -> String + Sync),
+    /// the line of the settings window for a row, and the heading over the lines
+    pub line: &'static (dyn Fn(&Table) -> String + Sync),
+    pub head: &'static str,
+    /// fields that are written when they are left out: name and text
+    pub blanks: &'static [(&'static str, &'static str)],
+    /// a reader of its own: the number of rows and what was wrong; None: a table of sizes
+    pub count: Option<fn(&str) -> Result<(usize, Option<String>), String>>,
+}
+
+/// one file of rows
+#[derive(Clone, Copy)]
+pub struct Kind(pub &'static FileTable);
+
+impl PartialEq for Kind {
+    fn eq(&self, other: &Kind) -> bool {
+        self.0.owner == other.0.owner && self.0.file == other.0.file
+    }
+}
+
+impl std::fmt::Debug for Kind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0.label)
+    }
 }
 
 /// how the text of a field is checked and written
@@ -37,7 +73,7 @@ pub struct Field {
     pub hint: &'static str,
 }
 
-const fn f(name: &'static str, required: bool, kind: FieldKind, hint: &'static str) -> Field {
+pub(crate) const fn f(name: &'static str, required: bool, kind: FieldKind, hint: &'static str) -> Field {
     Field { name, required, kind, hint }
 }
 
@@ -56,95 +92,106 @@ const SHEET_FIELDS: &[Field] = &[
     f("smallest_flange", false, FieldKind::Num, "mm"),
     f("checked", false, FieldKind::Bool, "true: numbers of your own shop"),
 ];
-const THREAD_FIELDS: &[Field] = &[f("diameter", true, FieldKind::Num, "mm, nominal"), f("pitch", true, FieldKind::Num, "mm")];
-const FASTENER_FIELDS: &[Field] = &[
-    f("size", true, FieldKind::Num, "thread diameter, 20 = M20; needs a row in Threads"),
-    f("across_flats", true, FieldKind::Num, "hexagon of bolt and nut"),
-    f("head_height", true, FieldKind::Num, "bolt head"),
-    f("nut_height", true, FieldKind::Num, ""),
-    f("washer_inside", true, FieldKind::Num, ""),
-    f("washer_outside", true, FieldKind::Num, ""),
-    f("washer_thickness", true, FieldKind::Num, ""),
-    f("hole", true, FieldKind::Num, "the hole a bolt gets"),
-    f("thick_washer_outside", false, FieldKind::Num, "DIN 7349"),
-    f("thick_washer_thickness", false, FieldKind::Num, ""),
-    f("countersunk_head", false, FieldKind::Num, "ISO 10642"),
-    f("countersunk_socket", false, FieldKind::Num, ""),
-    f("countersunk_socket_depth", false, FieldKind::Num, ""),
-    f("countersink", false, FieldKind::Num, "DIN 74 F"),
-    f("cap_head", false, FieldKind::Num, "ISO 4762"),
-    f("cap_head_height", false, FieldKind::Num, ""),
-    f("cap_socket", false, FieldKind::Num, ""),
-    f("cap_socket_depth", false, FieldKind::Num, ""),
-    f("counterbore", false, FieldKind::Num, "DIN 974-1"),
-    f("counterbore_depth", false, FieldKind::Num, ""),
-    f("stud_collar", false, FieldKind::Num, "weld stud PD, ISO 13918"),
-    f("stud_collar_height", false, FieldKind::Num, ""),
-    f("stud_thread_from", false, FieldKind::Num, ""),
-    f("stud_pt_flange", false, FieldKind::Num, "weld stud PT"),
-    f("stud_pt_flange_height", false, FieldKind::Num, ""),
-];
 
+/// a number of a row for the lines of the settings window ("-": the row has none)
+pub(crate) fn cell(row: &Table, name: &str) -> String {
+    row.num(name).map_or(String::from("-"), |v| format!("{v}"))
+}
+
+fn text_cell(row: &Table, name: &str) -> String {
+    row.text(name).unwrap_or("-").to_string()
+}
+
+const MATERIALS: FileTable = FileTable {
+    label: "Materials",
+    table: "materials",
+    file: "materials.lua",
+    file_key: "",
+    owner: None,
+    builtin: crate::library::MATERIAL_FILE,
+    fields: MATERIAL_FIELDS,
+    sorted: false,
+    identity: &|r| r.text("name").unwrap_or("?").trim().to_string(),
+    line: &|r| {
+        let name: String = text_cell(r, "name").chars().take(26).collect();
+        format!("{:<26} {:>6} {:>8} {:<8} {} thicknesses", name, cell(r, "density"), cell(r, "elasticity"), text_cell(r, "color"), r.table("thicknesses").map_or(0, |t| t.list.len()))
+    },
+    head: "   name                        g/cm3      MPa color    sheet thicknesses",
+    blanks: &[("thicknesses", "{  }")],
+    count: Some(|t| Ok((crate::library::read_materials(t)?.len(), None))),
+};
+
+// the sheet thicknesses of the sheet-metal add-on (it lists this table in its description)
+const SHEET: FileTable = FileTable {
+    label: "Sheet thicknesses",
+    table: "sheets",
+    file: "sheet-steel.lua",
+    file_key: "sheet.library_file",
+    owner: Some("sheet"),
+    builtin: crate::library::SHEET_FILE,
+    fields: SHEET_FIELDS,
+    sorted: false,
+    identity: &|r| r.num("thickness").map_or(String::from("?"), |v| format!("{v}")),
+    line: &|r| {
+        let k = r.num("k_factor").map_or(text_cell(r, "k_factor"), |v| format!("{v}"));
+        format!("t {:>6}  radius {:>6}  K {:<6}  die {:>4}  flange {:>4}", cell(r, "thickness"), cell(r, "inside_radius"), k, cell(r, "v_die"), cell(r, "smallest_flange"))
+    },
+    head: "   thickness and bending numbers (mm); K and die in mm too",
+    blanks: &[("k_factor", "\"auto\""), ("checked", "false")],
+    count: Some(|t| {
+        let l = crate::library::Library::read(t);
+        Ok((l.sheet.len() + l.sheet_off.len(), l.problem))
+    }),
+};
+
+#[allow(non_upper_case_globals)]
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Materials, Kind::Sheet, Kind::Threads, Kind::Fasteners];
+    pub const Materials: Kind = Kind(&MATERIALS);
+    pub const Sheet: Kind = Kind(&SHEET);
+
+    /// the files of the core and of every add-on
+    #[cfg(test)]
+    pub fn all() -> Vec<Kind> {
+        std::iter::once(Kind::Materials).chain(crate::addons::ADDONS.iter().flat_map(|a| a.files.iter().copied())).collect()
+    }
 
     pub fn label(self) -> &'static str {
-        match self {
-            Kind::Materials => "Materials",
-            Kind::Sheet => "Sheet thicknesses",
-            Kind::Threads => "Threads",
-            Kind::Fasteners => "Fasteners",
-        }
+        self.0.label
     }
 
     /// the name of the table in the file
     pub fn table(self) -> &'static str {
-        match self {
-            Kind::Materials => "materials",
-            Kind::Sheet => "sheets",
-            Kind::Threads => "threads",
-            Kind::Fasteners => "fasteners",
+        self.0.table
+    }
+
+    /// the name of the file (the sheet file is the one named in the settings)
+    pub fn file(self, set: &crate::settings::Settings) -> String {
+        match self.0.file_key {
+            "" => self.0.file.to_string(),
+            key => set.s(key).to_string(),
         }
     }
 
-    /// the file in the folder library; the sheet file is the one named in the settings
-    pub fn file(self, sheet_file: &str) -> String {
-        match self {
-            Kind::Materials => String::from("materials.lua"),
-            Kind::Sheet => sheet_file.to_string(),
-            Kind::Threads => String::from("thread-metric.lua"),
-            Kind::Fasteners => String::from("fasteners-metric.lua"),
+    /// the file with its folder, for the messages
+    pub fn place(self, set: &crate::settings::Settings) -> String {
+        match self.0.owner {
+            None => format!("library/{}", self.file(set)),
+            Some(a) => format!("addons/{a}/{}", self.file(set)),
         }
     }
 
     /// the text the program writes when the file is missing
     pub fn builtin(self) -> &'static str {
-        match self {
-            Kind::Materials => crate::library::MATERIAL_FILE,
-            Kind::Sheet => crate::library::SHEET_FILE,
-            Kind::Threads => crate::library::THREAD_FILE,
-            Kind::Fasteners => crate::library::FASTENER_FILE,
-        }
+        self.0.builtin
     }
 
     pub fn fields(self) -> &'static [Field] {
-        match self {
-            Kind::Materials => MATERIAL_FIELDS,
-            Kind::Sheet => SHEET_FIELDS,
-            Kind::Threads => THREAD_FIELDS,
-            Kind::Fasteners => FASTENER_FIELDS,
-        }
+        self.0.fields
     }
 
     /// what tells one row from another (a name, a thickness, a diameter with a pitch ...)
     pub fn identity(self, row: &Table) -> String {
-        let n = |k: &str| row.num(k).map_or(String::from("?"), |v| format!("{v}"));
-        match self {
-            Kind::Materials => row.text("name").unwrap_or("?").trim().to_string(),
-            Kind::Sheet => n("thickness"),
-            Kind::Threads => format!("{} {}", n("diameter"), n("pitch")),
-            Kind::Fasteners => n("size"),
-        }
+        (self.0.identity)(row)
     }
 }
 
@@ -348,11 +395,8 @@ pub fn build_row(kind: Kind, values: &[String], text: &str) -> Result<String, St
             if fld.required {
                 return Err(format!("{} is required", fld.name));
             }
-            match (kind, fld.name) {
-                (Kind::Materials, "thicknesses") => parts.push(String::from("thicknesses = {  }")),
-                (Kind::Sheet, "k_factor") => parts.push(String::from("k_factor = \"auto\"")),
-                (Kind::Sheet, "checked") => parts.push(String::from("checked = false")),
-                _ => {}
+            if let Some((n, text)) = kind.0.blanks.iter().find(|b| b.0 == fld.name) {
+                parts.push(format!("{n} = {text}"));
             }
             continue;
         }
@@ -399,15 +443,10 @@ pub fn build_row(kind: Kind, values: &[String], text: &str) -> Result<String, St
 /// the reader of the library must take the new text with one row more and no new complaint
 pub fn check_added(kind: Kind, before: &str, after: &str) -> Result<(), String> {
     let count = |t: &str| -> Result<(usize, Option<String>), String> {
-        Ok(match kind {
-            Kind::Materials => (crate::library::read_materials(t)?.len(), None),
-            Kind::Threads => (crate::library::read_threads(t)?.len(), None),
-            Kind::Fasteners => (crate::library::read_fasteners(t)?.len(), None),
-            Kind::Sheet => {
-                let l = crate::library::Library::read(t);
-                (l.sheet.len() + l.sheet_off.len(), l.problem)
-            }
-        })
+        match kind.0.count {
+            Some(own) => own(t),
+            None => crate::library::read_sizes(kind, t).map(|r| (r.0.len(), r.1)),
+        }
     };
     let (a, b) = (count(before)?, count(after)?);
     if b.0 != a.0 + 1 || b.1 != a.1 {
@@ -422,6 +461,8 @@ pub fn check_added(kind: Kind, before: &str, after: &str) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::addons::fasteners::tables::{SIZES as FASTENERS, THREADS};
+    use crate::library::Library;
 
     fn builtin(k: Kind) -> String {
         k.builtin().to_string()
@@ -429,16 +470,16 @@ mod tests {
 
     #[test]
     fn reads_every_builtin_table() {
-        for k in Kind::ALL {
+        for k in Kind::all() {
             let r = rows(k, &builtin(k)).unwrap_or_else(|e| panic!("{k:?}: {e}"));
-            assert!(r.len() > 10, "{k:?}");
+            assert!(r.len() >= 10, "{k:?}");
             assert!(r.iter().all(|x| !x.off && !x.added));
         }
     }
 
     #[test]
     fn off_and_on_again_gives_the_same_text() {
-        for k in Kind::ALL {
+        for k in Kind::all() {
             let t = builtin(k);
             let n = rows(k, &t).unwrap().len();
             for i in [0, n / 2, n - 1] {
@@ -459,12 +500,12 @@ mod tests {
 
     #[test]
     fn crlf_files_keep_their_line_ends() {
-        let t = builtin(Kind::Threads).replace('\n', "\r\n");
-        let off = set_off(Kind::Threads, &t, 3, true).unwrap();
+        let t = builtin(THREADS).replace('\n', "\r\n");
+        let off = set_off(THREADS, &t, 3, true).unwrap();
         assert_eq!(off.matches('\n').count(), off.matches("\r\n").count());
-        assert_eq!(set_off(Kind::Threads, &off, 3, false).unwrap(), t);
-        let body = build_row(Kind::Threads, &[String::from("7"), String::from("1")], &t).unwrap();
-        let added = add_row(Kind::Threads, &t, &body).unwrap();
+        assert_eq!(set_off(THREADS, &off, 3, false).unwrap(), t);
+        let body = build_row(THREADS, &[String::from("7"), String::from("1")], &t).unwrap();
+        let added = add_row(THREADS, &t, &body).unwrap();
         assert_eq!(added.matches('\n').count(), added.matches("\r\n").count());
     }
 
@@ -495,12 +536,12 @@ mod tests {
         assert!(new.contains("-- more rows are fine"));
         let lib = crate::library::Library::read(&new);
         assert!(lib.problem.is_none() && lib.sheet.iter().any(|r| r.t == 1.5 && r.k == Some(0.33)));
-        let t = builtin(Kind::Fasteners);
+        let t = builtin(FASTENERS);
         let mut v: Vec<String> = vec!["33", "50", "20", "28", "34", "60", "5", "36"].into_iter().map(String::from).collect();
-        v.resize(Kind::Fasteners.fields().len(), String::new());
-        let body = build_row(Kind::Fasteners, &v, &t).unwrap();
-        let new = add_row(Kind::Fasteners, &t, &body).unwrap();
-        check_added(Kind::Fasteners, &t, &new).unwrap();
+        v.resize(FASTENERS.fields().len(), String::new());
+        let body = build_row(FASTENERS, &v, &t).unwrap();
+        let new = add_row(FASTENERS, &t, &body).unwrap();
+        check_added(FASTENERS, &t, &new).unwrap();
     }
 
     #[test]
@@ -544,7 +585,7 @@ mod tests {
         let t = builtin(Kind::Sheet);
         let i = rows(Kind::Sheet, &t).unwrap().iter().position(|r| r.row.num("thickness") == Some(3.0)).unwrap();
         let off = set_off(Kind::Sheet, &t, i, true).unwrap();
-        let lib = crate::library::Library::from_texts(&off, &builtin(Kind::Threads), &builtin(Kind::Materials), &builtin(Kind::Fasteners));
+        let lib = Library::from_texts(&|k| if k == Kind::Sheet { off.clone() } else { builtin(k) });
         assert!(lib.problem.is_none());
         assert!(lib.thicknesses("Steel S235").iter().all(|t| *t != 3.0));
         assert!(lib.thicknesses("Steel S235").contains(&2.0));
@@ -557,14 +598,14 @@ mod tests {
     #[test]
     fn off_rows_leave_the_lists_but_stay_findable() {
         let t = set_off(Kind::Materials, &builtin(Kind::Materials), 0, true).unwrap();
-        let lib = crate::library::Library::from_texts(&builtin(Kind::Sheet), &builtin(Kind::Threads), &t, &builtin(Kind::Fasteners));
+        let lib = Library::from_texts(&|k| if k == Kind::Materials { t.clone() } else { builtin(k) });
         assert!(!lib.materials.iter().any(|m| m.name == "Steel S235"));
         assert!(lib.material("Steel S235").is_some());
-        let i = rows(Kind::Fasteners, &builtin(Kind::Fasteners)).unwrap().iter().position(|r| r.row.num("size") == Some(8.0)).unwrap();
-        let f = set_off(Kind::Fasteners, &builtin(Kind::Fasteners), i, true).unwrap();
-        let lib = crate::library::Library::from_texts(&builtin(Kind::Sheet), &builtin(Kind::Threads), &builtin(Kind::Materials), &f);
-        let answer = lib.standard("bolt size M8 length 30").unwrap();
+        let i = rows(FASTENERS, &builtin(FASTENERS)).unwrap().iter().position(|r| r.row.num("size") == Some(8.0)).unwrap();
+        let f = set_off(FASTENERS, &builtin(FASTENERS), i, true).unwrap();
+        let lib = Library::from_texts(&|k| if k == FASTENERS { f.clone() } else { builtin(k) });
+        let answer = crate::addons::written_out(&lib, "fasteners.bolt size M8 length 30").unwrap();
         assert!(answer.unwrap_err().contains("switched off"));
-        assert!(lib.standard("bolt size M10 length 30").unwrap().is_ok());
+        assert!(crate::addons::written_out(&lib, "fasteners.bolt size M10 length 30").unwrap().is_ok());
     }
 }

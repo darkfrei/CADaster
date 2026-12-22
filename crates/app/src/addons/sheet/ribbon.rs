@@ -36,6 +36,14 @@ pub(crate) fn register(r: &mut Registry) {
     );
     r.add(Action::new("sheet.flat", "Flat", "sheet.flat", '`', "the flat pattern of the selected bent sheet or tray as a new part beside it"));
     r.add(Action::new("sheet.material", "Material", "sheet.material", 'W', "the material of the selected parts from the list of library\\materials.lua"));
+    r.add(
+        Action::new("sheet.unfold_view", "Unfold view", "sheet.fold_unfold", super::unfold_play::VIEW_KEY, "shows the active sheet part flat, a second click folded again: only the picture changes, the model, export and measures stay with the folded body")
+            .lit(|a: &App| super::unfold_play::shown_flat(a, a.project.part)),
+    );
+    r.add(
+        Action::new("sheet.bend_anim", "Bend Anim", "sheet.bend_anim", super::unfold_play::SHOW_KEY, "plays the active sheet part unfolding and folding again; the model does not change. Time and order: settings sheet.unfold_seconds, sheet.unfold_order")
+            .lit(super::unfold_play::running),
+    );
     // the tab stands right after the Model tab
     r.tab_after("Sheet", "Model");
     r.place("Sheet", "Model", "sheet.sheet");
@@ -43,17 +51,10 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("Sheet", "Sheet", "sheet.flange");
     r.place("Sheet", "Sheet", "sheet.flange_z");
     r.place("Sheet", "Sheet", "sheet.flat");
+    r.place("Sheet", "Sheet", "sheet.unfold_view");
+    r.place("Sheet", "Sheet", "sheet.bend_anim");
     r.place("Sheet", "Part", "sheet.material");
     r.place("Sheet", "Edit", "edit.undo");
-}
-
-
-/// the tab of the add-on in a ribbon set and the tab it follows
-pub(crate) fn place_in(set: &str) -> (&'static str, &'static str) {
-    match set {
-        "direct" => ("Sheet Metal", "File"),
-        _ => ("Sheet", "Model"),
-    }
 }
 
 /// the built-in rows of the add-on in a ribbon set: in the set direct a tab of its own laid out
@@ -70,7 +71,7 @@ pub(crate) fn rows_in(set: &str) -> Vec<crate::ribbon::Entry> {
 fn direct() -> Vec<crate::ribbon::Entry> {
     use crate::ribbon::Size::{Icon, Large, Row};
     use crate::ribbon_direct::{line, run, soon, soon_line, ui_as, with_menu};
-    let (tab, _) = place_in("direct");
+    let tab = (super::ADDON.place)("direct").tab;
     let mut v = vec![];
     let o = &mut v;
     let g = "Model Sheet";
@@ -114,7 +115,15 @@ fn direct() -> Vec<crate::ribbon::Entry> {
     soon(o, tab, g, "Bend", "sheet.radius", "the bend radius and k of a single bend", Row);
     let g = "Post Process";
     ui_as(o, tab, g, "sheet.flat", "Unfold 2D", Row);
-    soon(o, tab, g, "Bend Anim", "sheet.angle", "the bends shown moving from flat to bent", Row);
+    ui_as(o, tab, g, "sheet.bend_anim", "Bend Anim", Row);
+    with_menu(
+        o,
+        vec![
+            line("Unfold and fold", "sheet.bend_anim", "plays the active sheet part unfolding and folding again", "ui sheet.bend_anim"),
+            line("Unfold view", "sheet.fold_unfold", "shows the active sheet part flat or folded: only the picture", "ui sheet.unfold_view"),
+        ],
+    );
+    ui_as(o, tab, g, "sheet.unfold_view", "Unfold view", Row);
     soon(o, tab, g, "Cost Estim", "future.bom", "the cost of a part from material, cuts and bends", Row);
     soon(o, tab, g, "Multi Unfold", "sheet.flat", "the flat patterns of every sheet part at once", Row);
     run(o, tab, g, "Inquire", "inspect.measure", "the places where the pieces of the bent sheet come nearer than 0.5 mm (command sheet.clashes)", "sheet.clashes", Row);

@@ -17,7 +17,7 @@ circle at 0 0 radius 8.5
 chamfer angle 45
 # the thread is a tag on the shank (sketch 2, its circle 0): M20 x 2.5, 46 long
 edit sketch 2
-thread circle 0 diameter 20 pitch 2.5 length 46
+fasteners.thread circle 0 diameter 20 pitch 2.5 length 46
 rename row "Part.1" to Bolt M20x60
 assembly name M20 set
 move row "Bolt M20x60" to "M20 set"
@@ -43,7 +43,7 @@ sketch cut on 1 face bottom
 circle at 0 0 radius 14
 chamfer angle 30
 edit sketch 1
-thread circle 0 diameter 20 pitch 2.5
+fasteners.thread circle 0 diameter 20 pitch 2.5
 hide row "Plane XY"
 key h
 key x

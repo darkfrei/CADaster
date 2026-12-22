@@ -2,7 +2,8 @@
 // rows of the CORE only; every add-on that is on puts its own rows into the set that is shown:
 // from its file addons\<add-on>\ribbon-<set>.lua (written with its built-in rows when missing),
 // right after the tab it names (the sheet-metal add-on: "Sheet" after "Model" in the set
-// default, "Sheet Metal" after "File" in the set direct). An add-on that is off has no tab, no
+// default, "Sheet Metal" after "File" in the set direct), or at the end of a group of the core
+// (the button Standard of the fasteners library in the set default). An add-on that is off has no tab, no
 // button and no line in a corner menu of any set. The settings window edits the merged rows;
 // `split` gives every add-on its rows back and the core the rest, so each file keeps its own.
 use crate::app::App;
@@ -18,21 +19,38 @@ fn file_name(addon: &str, set: &str) -> String {
     format!("addons/{addon}/ribbon-{set}.lua")
 }
 
-/// does a row belong to an add-on in this set: it stands in the add-on's tab, or its own
-/// command line belongs to the add-on
-pub(crate) fn owns(addon: &str, set: &str, e: &Entry) -> bool {
-    e.tab == addons::ribbon_place(addon, set).0 || addons::owner_of_run(&e.run) == Some(addon)
+/// the add-on a row belongs to: the one its own command line belongs to, else the one whose tab
+/// it stands in (Undo in the tab Sheet)
+pub(crate) fn owner(set: &str, e: &Entry) -> Option<&'static str> {
+    let by_tab = |a: &&&addons::Addon| {
+        let p = (a.place)(set);
+        !p.after.is_empty() && p.tab == e.tab
+    };
+    addons::owner_of_run(&e.run).or_else(|| addons::ADDONS.iter().find(by_tab).map(|a| a.name))
 }
 
-/// the owner of a row among all add-ons
-fn owner(set: &str, e: &Entry) -> Option<&'static str> {
-    addons::ADDONS.iter().copied().find(|a| owns(a, set, e))
+/// puts the rows of an add-on into the rows of a set: its own tab as a whole after the first
+/// tab it names; a row in a tab of the core at the end of its group (a new group before the
+/// group Utilities, else at the end of the tab)
+fn insert(out: &mut Vec<Entry>, a: &addons::Addon, set: &str, rows: Vec<Entry>) {
+    let place = (a.place)(set);
+    let (own, loose): (Vec<Entry>, Vec<Entry>) = rows.into_iter().partition(|e| !place.after.is_empty() && e.tab == place.tab);
+    let at = place.after.iter().find_map(|t| out.iter().rposition(|e| e.tab == *t)).map_or(out.len(), |p| p + 1);
+    out.splice(at..at, own);
+    for e in loose {
+        let last = |f: &dyn Fn(&Entry) -> bool| out.iter().rposition(f).map(|p| p + 1);
+        let at = last(&|o| o.tab == e.tab && o.group == e.group)
+            .or_else(|| out.iter().position(|o| o.tab == e.tab && o.group == "Utilities"))
+            .or_else(|| last(&|o| o.tab == e.tab))
+            .unwrap_or(out.len());
+        out.insert(at, e);
+    }
 }
 
 /// the rows of the core and the rows of each add-on (every add-on of the list, empty ones too)
 pub(crate) fn split(set: &str, entries: &[Entry]) -> (Vec<Entry>, Vec<(&'static str, Vec<Entry>)>) {
     let mut core = vec![];
-    let mut parts: Vec<(&'static str, Vec<Entry>)> = addons::ADDONS.iter().map(|a| (*a, vec![])).collect();
+    let mut parts: Vec<(&'static str, Vec<Entry>)> = addons::ADDONS.iter().map(|a| (a.name, vec![])).collect();
     for e in entries {
         match owner(set, e).and_then(|a| parts.iter_mut().find(|p| p.0 == a)) {
             Some(p) => p.1.push(e.clone()),
@@ -44,9 +62,14 @@ pub(crate) fn split(set: &str, entries: &[Entry]) -> (Vec<Entry>, Vec<(&'static 
 
 /// the text of the file of an add-on's rows
 fn text_of(addon: &str, set: &str, rows: &[Entry]) -> String {
-    let (tab, after) = addons::ribbon_place(addon, set);
+    let place = addons::find(addon).map(|a| (a.place)(set));
+    let stands = match place {
+        Some(p) if !p.after.is_empty() => format!("its tab\n  {} stands after the tab {}", p.tab, p.after.join(" (or, without it, ")) + &")".repeat(p.after.len() - 1),
+        Some(p) => format!("they\n  stand at the end of their groups, in the tab {} unless a row says another", p.tab),
+        None => String::new(),
+    };
     let mut s = format!(
-        "--[[\n  CADaster: the buttons of the add-on {addon} ({}) in the ribbon set {set}. Format: LuaML,\n  the rows as in settings\\ribbons\\{set}.lua (see the comment at the top of that file). The\n  program puts these rows into the set while the add-on is on (setting addons.{addon}); its tab\n  {tab} stands after the tab {after}. The settings window (page Ribbon) writes this file when\n  you change one of these buttons.\n]]\n\nribbon = {{\n",
+        "--[[\n  CADaster: the buttons of the add-on {addon} ({}) in the ribbon set {set}. Format: LuaML,\n  the rows as in settings\\ribbons\\{set}.lua (see the comment at the top of that file). The\n  program puts these rows into the set while the add-on is on (setting addons.{addon}); {stands}.\n  The settings window (page Ribbon) writes this file when you change one of these buttons.\n]]\n\nribbon = {{\n",
         addons::title(addon)
     );
     for e in rows {
@@ -62,15 +85,22 @@ fn text_of(addon: &str, set: &str, rows: &[Entry]) -> String {
 /// the built-in rows when it is missing), else the built-in rows. A note line when the file had
 /// trouble
 fn rows_of(app: &App, addon: &str, set: &str, start: Vec<Entry>) -> (Vec<Entry>, String) {
-    let builtin = addons::ribbon_rows(addon, set);
+    let builtin = addons::find(addon).map_or(vec![], |a| (a.rows)(set));
     if !app.swin.files {
         return (builtin, String::new());
     }
     let path = file(&app.folder(), addon, set);
     match std::fs::read_to_string(&path) {
         Ok(text) => {
-            let r = ribbon::read_owned(&text, ribbon::registry(), &builtin, SetLook::default(), set == crate::ribbon_sets::DEFAULT, &file_name(addon, set), Some(addon));
+            let mut r = ribbon::read_owned(&text, ribbon::registry(), &builtin, SetLook::default(), set == crate::ribbon_sets::DEFAULT, &file_name(addon, set), Some(addon));
             let mut note = r.note();
+            // a button that was "not built yet" when the file was written and works now
+            for e in r.entries.iter_mut().filter(|e| e.soon) {
+                if let Some(b) = builtin.iter().find(|b| !b.soon && (&b.tab, &b.group, &b.label) == (&e.tab, &e.group, &e.label)) {
+                    *e = b.clone();
+                    r.rewrite = true;
+                }
+            }
             if r.rewrite {
                 if let Err(e) = std::fs::write(&path, text_of(addon, set, &r.entries)) {
                     note = format!("! {} not written: {e}", file_name(addon, set));
@@ -79,7 +109,7 @@ fn rows_of(app: &App, addon: &str, set: &str, start: Vec<Entry>) -> (Vec<Entry>,
             (r.entries, note)
         }
         Err(_) => {
-            let rows = if start.is_empty() { builtin } else { start };
+            let rows = if start.is_empty() { builtin } else { first_rows(addon, set, start) };
             let _ = std::fs::create_dir_all(crate::places::addon_dir(&app.folder(), addon));
             let note = match std::fs::write(&path, text_of(addon, set, &rows)) {
                 Ok(()) => String::new(),
@@ -112,9 +142,9 @@ pub(crate) fn merge(app: &App, set: &str, core: Vec<Entry>) -> (Vec<Entry>, Stri
         if !note.is_empty() {
             notes.push(note);
         }
-        let (_, after) = addons::ribbon_place(addon, set);
-        let at = out.iter().rposition(|e| e.tab == after).map_or(out.len(), |p| p + 1);
-        out.splice(at..at, rows);
+        if let Some(a) = addons::find(addon) {
+            insert(&mut out, a, set, rows);
+        }
     }
     (out, notes.join(" | "))
 }
@@ -128,12 +158,22 @@ pub(crate) fn lines_on(app: &App, lines: Vec<Entry>) -> Vec<Entry> {
 /// settings window)
 pub(crate) fn builtin_merged(app: &App, set: &str, core: Vec<Entry>) -> Vec<Entry> {
     let (mut out, _) = split(set, &core);
-    for addon in addons::ADDONS.iter().filter(|a| addons::is_on(app, a)) {
-        let (_, after) = addons::ribbon_place(addon, set);
-        let at = out.iter().rposition(|e| e.tab == after).map_or(out.len(), |p| p + 1);
-        out.splice(at..at, addons::ribbon_rows(addon, set));
+    for a in addons::all_on(app) {
+        insert(&mut out, a, set, (a.rows)(set));
     }
     out
+}
+
+/// the first file of an add-on in a set: the rows taken out of an older set file; when none of
+/// them stands in the tab the add-on has now, its built-in rows come first (a button of the
+/// person's own set must not cost him the new tab)
+fn first_rows(addon: &str, set: &str, old: Vec<Entry>) -> Vec<Entry> {
+    let Some(a) = addons::find(addon) else { return old };
+    let place = (a.place)(set);
+    if old.is_empty() || place.after.is_empty() || old.iter().any(|e| e.tab == place.tab) {
+        return old;
+    }
+    (a.rows)(set).into_iter().chain(old).collect()
 }
 
 /// a set file of 0.0.43 that still holds rows of an add-on (the tab Sheet of the set default):
@@ -149,7 +189,7 @@ pub(crate) fn migrate(app: &App, set: &str, entries: &[Entry]) -> Option<Vec<Ent
         let path = file(&app.folder(), addon, set);
         if !path.exists() {
             let _ = std::fs::create_dir_all(crate::places::addon_dir(&app.folder(), addon));
-            std::fs::write(&path, text_of(addon, set, &rows)).ok()?;
+            std::fs::write(&path, text_of(addon, set, &first_rows(addon, set, rows))).ok()?;
         }
     }
     Some(core)

@@ -375,7 +375,7 @@ fn every_tab_of_both_sets_fits_without_overlaps_at_1600_and_1000() {
         for addon in ["on", "off"] {
             for set in crate::ribbon_sets::BUILT_IN {
                 let mut s = Settings::defaults();
-                s.put_quiet("addons.sheet", addon);
+                crate::addons::ADDONS.iter().for_each(|a| s.put_quiet(&crate::addons::key_of(a.name), addon));
                 s.put_quiet("view.theme", "light");
                 let mut a = App::new(s);
                 a.script(&format!("size {width} 900")).unwrap();
@@ -431,12 +431,22 @@ fn ribbon_reset_keeps_the_old_file_and_writes_the_built_in_one() {
     // a changed one is kept with one line, and reset keeps it as direct.old.lua
     let changed = include_str!("old/direct-044.lua").replacen("label = \"Pull\"", "label = \"Push\"", 1);
     std::fs::write(&path, &changed).unwrap();
+    let own = crate::ribbon_addons::file(&dir, "fasteners", "direct");
+    let _ = std::fs::remove_file(&own);
     assert!(a.run("ribbon set direct"));
     assert!(a.note.contains("a newer built-in layout of the set direct exists: ribbon reset direct"), "{}", a.note);
     assert!(a.ribbon.entries.iter().any(|e| e.label == "Push"));
     assert!(a.run("ribbon reset direct"), "{}", a.note);
     let old = path.with_file_name("direct.old.lua");
-    assert_eq!(std::fs::read_to_string(&old).unwrap(), changed);
+    // (the old button Standard of the tab Modeling went to the file of the fasteners library when
+    // the set was shown, beside the rows of its new tab; everything else is as it was)
+    let kept = std::fs::read_to_string(&old).unwrap();
+    assert!(changed.contains("ui new.standard") && !kept.contains("new.standard") && kept.contains("label = \"Push\""));
+    let text = std::fs::read_to_string(&own).unwrap();
+    assert!(text.contains("tab = \"Modeling\"") && text.contains("tab = \"Fasteners\"") && !text.contains("new.standard"), "{text}");
+    for addon in crate::addons::ADDONS.iter().copied() {
+        let _ = std::fs::remove_file(crate::ribbon_addons::file(&dir, addon.name, "direct"));
+    }
     assert!(!a.ribbon.entries.iter().any(|e| e.label == "Push"));
     assert!(!crate::ribbon_sets::names(&a).contains(&String::from("direct.old")));
     assert!(!a.run("ribbon reset nothing"));

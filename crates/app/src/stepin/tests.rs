@@ -218,7 +218,7 @@ fn a_cube_opens_as_one_part_with_its_colours_ids_and_measures() {
     // the colours: the solid, and its top face
     let i = a.project.part;
     assert_eq!(a.project.nodes[i].name, "my cube");
-    assert_eq!(a.color_of(i, 0), 0x336699);
+    assert_eq!(a.color_of(i), 0x336699);
     let read = b.read.as_ref().unwrap();
     assert_eq!(read.paint, [None, Some(0xff0000), None, None, None, None]);
     assert_eq!(face_words(b, 1).unwrap(), format!("face #{red} (flat)"));
@@ -266,7 +266,7 @@ fn an_assembly_keeps_its_tree_and_shares_its_parts() {
     assert_eq!(span("Fusse.1"), [[-1.0, 0.0], [20.0, 21.0], [0.0, 1.0]]);
     assert_eq!(span("right"), [[5.0, 8.0], [0.0, 3.0], [30.0, 33.0]]);
     // written and read back: the same solids at the same places
-    let text = crate::stepasm::write(&a.project, None, "all", &ID).unwrap();
+    let text = crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).unwrap();
     let back = kernel::read_step_tree(text.as_bytes()).unwrap();
     assert_eq!((back.parts.len(), back.flatten().len()), (3, 4));
     assert!(near(back.flatten().iter().map(|u| back.parts[u.0].volume).sum(), 1.0 + 1.0 + 8.0 + 27.0));
@@ -431,7 +431,7 @@ fn the_row_commands_work_on_a_read_part() {
     assert!(String::from_utf8(std::fs::read(&to).unwrap()).unwrap().contains("PRODUCT('Plate'"));
     assert!(std::fs::metadata(d.join("one.stl")).unwrap().len() > 84 + 50 * 12);
     // the whole project: both, the mirrored one too
-    let text = crate::stepasm::write(&a.project, None, "all", &ID).unwrap();
+    let text = crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).unwrap();
     let back = kernel::read_step(text.as_bytes()).unwrap();
     assert_eq!(back.solids.len(), 2);
     assert!(back.solids.iter().all(|s| (s.body.volume_checked().unwrap() - v).abs() < 1e-8 * v));
@@ -503,7 +503,7 @@ fn cut_and_fuse_with_a_read_part_check_or_leave_everything() {
     assert!(near(body(&a, "Pin").volume, 1280.0 - 160.0));
     assert!(body(&a, "Pin").read.is_some());
     // written and read back
-    let text = crate::stepasm::write(&a.project, None, "all", &ID).unwrap();
+    let text = crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).unwrap();
     assert!(near(kernel::read_step(text.as_bytes()).unwrap().solids[0].body.volume_checked().unwrap(), 1120.0));
     assert!(a.run("undo") && a.run("fuse row cube with Pin"), "{}", a.note);
     assert!(near(body(&a, "cube").volume, 1000.0 + 1280.0 - 160.0));
@@ -522,7 +522,7 @@ fn a_bolt_drills_a_read_part_only_where_the_way_is_clear() {
     let v = 60.0 * 40.0 * 10.0 - std::f64::consts::PI * 25.0 * 10.0;
     assert!(a.run(&file(&d, "plate.step", &plate_text())));
     // the shank runs along +Z from under the head
-    assert!(a.run("bolt size M6 length 30") && a.run("place dx 12 dy 12 dz -5 row \"Bolt M6x30.1\""), "{}", a.note);
+    assert!(a.run("fasteners.bolt size M6 length 30") && a.run("place dx 12 dy 12 dz -5 row \"Bolt M6x30.1\""), "{}", a.note);
     let p = body(&a, "plate");
     let r = doc(&a, "Bolt M6x30.1").negative.unwrap().dia / 2.0;
     assert_eq!((p.holes, p.not_cut.clone()), (1, None));
@@ -576,7 +576,7 @@ fn faces_and_edges_light_up_and_are_named_and_measured() {
 #[test]
 fn a_body_without_triangles_is_a_dashed_box_with_its_reason() {
     let b = kernel::prism(&kernel::Outline::Circle { center: [1.0, 2.0], radius: 3.0 }, &[], 4.0).unwrap();
-    let p = part_of(&b, Err("the reason"), &WORLD, None, 1e-6);
+    let p = part_of(&b, Err("the reason"), 0.01, &WORLD, None, 1e-6);
     let (lo, hi) = p.points.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), q| ([0, 1, 2].map(|i| q[i].min(l[i])), [0, 1, 2].map(|i| q[i].max(h[i]))));
     assert_eq!((lo, hi), ([-2.0, -1.0, 0.0], [4.0, 5.0, 4.0]));
     assert!(p.triangles.is_empty() && p.edges.len() == 12);
@@ -584,7 +584,7 @@ fn a_body_without_triangles_is_a_dashed_box_with_its_reason() {
     // drawn as dashes: many short lines, no face
     let a = app();
     let mut c = crate::view::Canvas::new(1000, 700, a.look_for_sheet());
-    c.part(&p, &a.view, 0xffffff, 0, &[], None);
+    c.part(&p, &a.view, 0xffffff, 0, &[], None, false);
     assert!(c.solid.len() > 12 * 36 * 1 && c.solid.len() % 36 == 0, "{}", c.solid.len());
 }
 
@@ -700,7 +700,7 @@ fn the_corpus_opens() {
         }
         // written and read back
         let sum = |t: &kernel::StepTree| -> Option<f64> { t.flatten().iter().map(|u| t.parts[u.0].body.volume_checked().ok()).sum() };
-        match crate::stepasm::write(&a.project, None, "all", &ID).map(|t| kernel::read_step_tree(t.as_bytes())) {
+        match crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).map(|t| kernel::read_step_tree(t.as_bytes())) {
             Ok(Ok(back)) => match (sum(&tree), sum(&back)) {
                 (Some(x), Some(y)) => {
                     let off = (x - y).abs() / x;

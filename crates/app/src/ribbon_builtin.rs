@@ -20,7 +20,7 @@ pub(crate) const MARK: &str = "-- built-in layout, untouched: ";
 const OLD_DIRECT: [u64; 3] = [0x2364a11487dacd10, 0x317916028c9ebf3a, 0xeeb49a6c557501b6];
 
 /// FNV-1a, 64 bits: a checksum, not a seal
-fn fnv(text: &str) -> u64 {
+pub(crate) fn fnv(text: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in text.bytes() {
         h ^= b as u64;
@@ -45,11 +45,15 @@ fn mark_of(text: &str) -> Option<u64> {
 
 /// the text of a built-in set's file: the rows and the mark line with their checksum
 pub(crate) fn text(rows: &[Entry], look: &SetLook) -> String {
-    let t = ribbon::text_with(rows, look);
-    let sum = fnv(&body(&t));
+    marked(&ribbon::text_with(rows, look))
+}
+
+/// a built-in file with the mark line under the comment at its top
+pub(crate) fn marked(t: &str) -> String {
+    let sum = fnv(&body(t));
     match t.find("]]\n") {
         Some(at) => format!("{}]]\n{MARK}{sum:016x}\n{}", &t[..at], &t[at + 3..]),
-        None => t,
+        None => t.to_string(),
     }
 }
 

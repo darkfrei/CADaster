@@ -370,6 +370,28 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `table <name> pin on\|off` | the list stays open after a choice | `table fasteners pin on` |
 | `table <name> open` | opens the list window | `table thickness open` |
 | `table <name> apply row <key>` | gives the row to the open panel, as a click does | `table thickness apply row 3` |
+| `fasteners.bolt [size M8] [length 30] [name <text>]` | as `bolt` before. All numbers by name: `diameter pitch length across_flats head_height hole` |
+| `fasteners.nut [size M8] [name <text>]` | as `nut` before |
+| `fasteners.washer [size M8] [thick] [name <text>]` | as `washer` before |
+| `fasteners.countersunk [size M6] [length 20] [name <text>]` | as `countersunk` before |
+| `fasteners.capscrew [size M6] [length 16] [name <text>]` | as `capscrew` before |
+| `fasteners.stud [size M12] [length 30] [pt] [name <text>]` | as `stud` before |
+| `fasteners.threadform [angle <deg>] [row <row>]` | as `threadform` before |
+| `fasteners.standard name <text> [row <row>]` | as `standard` before; `fasteners.standard off [row <row>]` |
+| `fasteners.thread [circle <n>] diameter <mm> pitch <mm> [length <mm>]` | as `thread` before; `fasteners.thread [circle <n>] off` |
+| `fasteners` | does nothing; lists the operations of the add-on |
+| `pins.pin [diameter 6] [length 20] [name <text>]` | a parallel pin with a chamfer at both ends, on z = 0 along +Z; the chamfer from `addons/pins/pins-parallel.lua`; or all numbers: `diameter length chamfer` |
+| `pins.dowel [diameter 6] [length 20] [name <text>]` | the same pin with a negative body of its own diameter: it cuts its hole into the parts it reaches |
+| `sheet.unfold_view [on\|off] [row <row>]` | shows a sheet part flat or folded; without on/off it switches. Interface, not model: not logged, not undone. Row: the active part when left out (when that has no bends: the selected one) |
+| `sheet.bend_anim [row <row>]` | plays the unfolding and the folding once; nothing stays changed |
+| `anim window on\|off` | only in `--run` scripts: animations start as in a window |
+| `anim at <0..1>` | only in `--run`: the animation stands at this part of its time (starts the opening of the active part when nothing plays) |
+| `anim end`, `anim bench [n]` | only in `--run`: ends it; measures n pictures |
+| `sheet.unfold_animation` | on | off: the end state appears at once, no moving picture is made |
+| `sheet.unfold_seconds` | 1.2 | time of one way, 0.1 to 10 s; Bend Anim takes 2.25 times this |
+| `sheet.unfold_order` | together | one_by_one: by priority, equal numbers together |
+| `set view.seams on\|off\|switch` | shows or hides the seam edges of round faces (setting `view.seams`, default `off`; kept with the interface settings, never in the project log; since 0.0.48). Hidden seam edges are not drawn, lit, picked or snapped to | `set view.seams on` |
+| `icons reload` | reads `icons\icons-set.txt` and `icons\icons-roles.txt` again, so an edited drawing is seen at once; says how many lines were skipped. Needs a run that uses files (in a script: after `files`) | `icons reload` |
 | `set addons.<name> on\|off` | switches an add-on (since 0.0.44; today one: `sheet`). Off: no tab, button or corner-menu line of it in any set; its commands typed or clicked (`sheet.plate`, `ui sheet.flat`, the old words `tray`, `box`, `flat`, `clashes`, `flange`) are refused with `! the add-on sheet (sheet metal) is off; switch it on with: set addons.sheet on ...`. Reading a project file is not refused: a project with sheet commands still opens. A `--run` script types its commands, so its `sheet.*` lines are refused while the add-on is off | `set addons.sheet off` |
 
 The ribbon is a SET file settings\ribbons\<name>.lua (since 0.0.43; before it was

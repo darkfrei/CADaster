@@ -12,19 +12,20 @@ use crate::addons::sheet::flange::Ask;
 use crate::addons::sheet::presets::{self, Preset};
 use crate::app::{App, Mode, Tool};
 use crate::doc::short;
+use super::flange::{next_priority, MAX_PRIORITY};
 use crate::model::Frame;
 use crate::project::{self, Kind};
 use crate::view::{Canvas, CHAR_W};
 
 type V3 = [f64; 3];
 
-// the nine number rows of the panel in the order they stand: name of the row, of its
+// the ten number rows of the panel in the order they stand: name of the row, of its
 // - and its + button, the step of the buttons
-const ROW: [&str; 9] = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"];
-const MINUS: [&str; 9] = ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"];
-const PLUS: [&str; 9] = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"];
+const ROW: [&str; 10] = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9"];
+const MINUS: [&str; 10] = ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9"];
+const PLUS: [&str; 10] = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"];
 // a click on the value of a row: typing there and the list of values
-const VAL: [&str; 9] = ["v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"];
+const VAL: [&str; 10] = ["v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"];
 // the names of the rows in the settings: sheet.flange_often_<name> (shared by the tabs L and Z),
 // sheet.flange_l_last_<name>, sheet.flange_z_last_<name> and so on for count and custom
 // the names of the lists of the rows (the setting windows.<name> keeps place and size,
@@ -36,7 +37,9 @@ const NAMES: [&str; 9] = ["angle", "height", "wall_left", "wall_right", "rim", "
 const PANEL_W: f64 = 252.0;
 // the tabs L | Z under the title take this much
 const TABS_H: f64 = 26.0;
-const STEP: [f64; 9] = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.0, 0.1];
+// the row of the priority: a whole number, it has no list of values (the lists have nine rows)
+const ORDER: usize = 9;
+const STEP: [f64; 10] = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.0, 0.1, 1.0];
 
 /// the plate of a flat sheet: where it lies (the frame its outline and its thickness are
 /// counted in: z up from the lower face, the flanges rise to +z), the straight outline,
@@ -73,8 +76,8 @@ pub struct Flanging {
     /// the rows whose values differ between the selected sides at the start, and the rows the
     /// person has set since: a row that differs and was not set shows "mixed" and leaves each
     /// side its own value
-    pub diff: [bool; 9],
-    pub touched: [bool; 9],
+    pub diff: [bool; 10],
+    pub touched: [bool; 10],
     /// the selected sides get ONE common height (several sides only)
     pub level: bool,
     /// level takes the SHORTEST of the sides (else the longest): Level: longest / shortest / off
@@ -93,12 +96,14 @@ pub struct Flanging {
     /// kept from the flange the side has: the rim is bent on inward (a lid)
     pub rim_in: bool,
     pub gap: f64,
+    /// the order of bending: 1 is bent first, sides with one number together
+    pub priority: u32,
     /// Flange Z (wall and rim bent back: every row) or Flange L (a plain wall: no rim rows)
     pub z: bool,
     /// the named presets (settings\flange-presets.lua)
     pub presets: Vec<Preset>,
     /// the number row that takes typed digits (0 angle, 1 size, 2 wall left, 3 wall right,
-    /// 4 rim, 5 rim left, 6 rim right, 7 slit, 8 gap: the order on the panel) and what has
+    /// 4 rim, 5 rim left, 6 rim right, 7 slit, 8 gap, 9 priority: the order on the panel) and what has
     /// been typed into it so far
     pub row: usize,
     pub typed: String,
@@ -115,7 +120,8 @@ impl Flanging {
             4 => self.rim,
             5 | 6 => self.inset[row - 5],
             7 => self.slit,
-            _ => self.gap,
+            8 => self.gap,
+            _ => f64::from(self.priority),
         }
     }
 
@@ -169,7 +175,8 @@ impl Flanging {
             4 => self.rim = v,
             5 | 6 => self.inset[row - 5] = v,
             7 => self.slit = v,
-            _ => self.gap = v,
+            8 => self.gap = v,
+            _ => self.priority = v.round().clamp(1.0, f64::from(MAX_PRIORITY)) as u32,
         }
         if !was && self.inset != [0.0; 2] && self.slit == 0.0 {
             self.slit = thickness;
@@ -198,7 +205,7 @@ impl Flanging {
 
     // the hint line, the buttons and the height of the panel
     fn hint_y(&self) -> f64 {
-        114.0 + TABS_H + self.extra() + 28.0 * (1..9).filter(|r| self.shown(*r)).count() as f64
+        114.0 + TABS_H + self.extra() + 28.0 * (1..10).filter(|r| self.shown(*r)).count() as f64
     }
 
     // the Level tick box takes a row when several sides are selected
@@ -398,7 +405,7 @@ impl App {
         self.mode = Mode::Model;
         self.tool = Tool::Select;
         self.typed.clear();
-        self.flange = Some(Flanging { part: self.project.part, side: None, had: false, sides: vec![], own: vec![], diff: [false; 9], touched: [false; 9], level: false, shortest: false, hover: None, angle: 90.0, by_height: true, size: 50.0, rim: 0.0, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0, rim_in: false, gap: 0.2, z, presets: vec![], row: 0, typed: String::new(), good: None });
+        self.flange = Some(Flanging { part: self.project.part, side: None, had: false, sides: vec![], own: vec![], diff: [false; 10], touched: [false; 10], level: false, shortest: false, hover: None, angle: 90.0, by_height: true, size: 50.0, rim: 0.0, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0, rim_in: false, gap: 0.2, priority: 1, z, presets: vec![], row: 0, typed: String::new(), good: None });
         let (presets, said) = if self.swin.files { presets::load(&self.folder()) } else { (crate::addons::sheet::tables::mine(self), String::new()) };
         if let Some(f) = &mut self.flange {
             f.presets = presets;
@@ -466,16 +473,22 @@ impl App {
         }
         let z = self.flange.as_ref().is_some_and(|f| f.z);
         let rim = self.set.n("sheet.flange_rim_mm").max(0.0);
+        // a new flange gets the next number, as the command gives it (doc.rs)
+        let mut next = next_priority(&plate.asks);
         let own: Vec<Own> = sides
             .iter()
             .map(|&s| match plate.asks.iter().find(|a| a.side == s).copied() {
                 Some(ask) => Own { side: s, had: true, ask },
-                None => Own { side: s, had: false, ask: self.flange_start_ask(s, z, rim) },
+                None => {
+                    let ask = Ask { priority: next, ..self.flange_start_ask(s, z, rim) };
+                    next = (next + 1).min(MAX_PRIORITY);
+                    Own { side: s, had: false, ask }
+                }
             })
             .collect();
         let first = own[0].ask;
         let differs = |get: &dyn Fn(&Ask) -> Vec<f64>| own.iter().any(|o| get(&o.ask) != get(&first));
-        let mut diff = [false; 9];
+        let mut diff = [false; 10];
         diff[0] = differs(&|a| vec![a.angle]);
         diff[1] = differs(&|a| vec![a.size, f64::from(u8::from(a.by_height))]);
         diff[2] = differs(&|a| a.ends.to_vec());
@@ -484,14 +497,15 @@ impl App {
         diff[5] = differs(&|a| a.inset.to_vec());
         diff[6] = diff[5];
         diff[7] = differs(&|a| vec![a.slit]);
+        diff[ORDER] = differs(&|a| vec![f64::from(a.priority)]);
         let highest = own.iter().filter(|o| o.had && o.ask.by_height).map(|o| o.ask.size).fold(0.0, f64::max);
         let many = own.len() > 1;
         let any_had = own.iter().any(|o| o.had);
         let gap = plate.gap;
         if let Some(f) = &mut self.flange {
             (f.side, f.had, f.angle, f.by_height, f.size, f.rim, f.gap, f.row, f.typed, f.good) = (Some(sides[0]), any_had, first.angle, first.by_height, first.size, first.rim, gap, 0, String::new(), None);
-            (f.ends, f.inset, f.slit, f.rim_in) = (first.ends, first.inset, first.slit, first.rim_in);
-            (f.sides, f.own, f.diff, f.touched, f.level) = (sides, own, diff, [false; 9], many);
+            (f.ends, f.inset, f.slit, f.rim_in, f.priority) = (first.ends, first.inset, first.slit, first.rim_in, first.priority);
+            (f.sides, f.own, f.diff, f.touched, f.level) = (sides, own, diff, [false; 10], many);
             f.shortest = false;
             if many && highest > 0.0 {
                 f.size = highest;
@@ -514,7 +528,7 @@ impl App {
         let m = if z { "z" } else { "l" };
         let key = |n: &str| self.set.s(&format!("sheet.flange_{m}_{n}")).trim().parse::<f64>().ok().filter(|v| v.is_finite());
         let both = |a: &str, b: &str| [key(a).unwrap_or(0.0).max(0.0), key(b).unwrap_or(0.0).max(0.0)];
-        let mut a = Ask { side, angle: key("angle").unwrap_or(self.set.n("sheet.flange_angle_deg")), by_height: key("by_height").is_none_or(|v| v != 0.0), size: key("size").filter(|v| *v > 0.0).unwrap_or(self.set.n("sheet.flange_height_mm")), rim: 0.0, rim_in: false, ends: both("wall_left", "wall_right"), inset: [0.0; 2], slit: 0.0 };
+        let mut a = Ask { side, angle: key("angle").unwrap_or(self.set.n("sheet.flange_angle_deg")), by_height: key("by_height").is_none_or(|v| v != 0.0), size: key("size").filter(|v| *v > 0.0).unwrap_or(self.set.n("sheet.flange_height_mm")), rim: 0.0, rim_in: false, ends: both("wall_left", "wall_right"), inset: [0.0; 2], slit: 0.0, priority: 1 };
         if z {
             a.rim = key("rim").filter(|v| *v > 0.0).unwrap_or(if rim > 0.0 { rim } else { 50.0 });
             a.inset = both("rim_left", "rim_right");
@@ -586,6 +600,9 @@ impl App {
         }
         if !f.is_mixed(7) {
             a.slit = f.slit;
+        }
+        if !f.is_mixed(ORDER) {
+            a.priority = f.priority;
         }
         // the rim rows mean nothing without a rim, the slit nothing without an inset
         if a.rim <= 0.0 {
@@ -660,7 +677,7 @@ impl App {
     /// "mixed" row gives no word, so the sides keep their own values there.
     fn flange_command(f: &Flanging, plate_gap: f64) -> String {
         // what each side has now; a side without a flange has nothing (every number differs)
-        let was: Vec<Ask> = f.own.iter().map(|o| if o.had { o.ask } else { Ask { side: o.side, angle: -1.0, by_height: !f.by_height, size: -1.0, rim: 0.0, rim_in: false, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0 } }).collect();
+        let was: Vec<Ask> = f.own.iter().map(|o| if o.had { o.ask } else { Ask { side: o.side, angle: -1.0, by_height: !f.by_height, size: -1.0, rim: 0.0, rim_in: false, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0, priority: o.ask.priority } }).collect();
         let now = Self::flange_asks(f);
         let any = |g: &dyn Fn(&Ask, &Ask) -> bool| was.iter().zip(&now).any(|(w, n)| g(w, n));
         let mut cmd = format!("sheet.flange {} {}", if f.many() { "sides" } else { "side" }, f.sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(","));
@@ -693,6 +710,10 @@ impl App {
         }
         if (f.gap - plate_gap).abs() > 1e-9 {
             cmd += &format!(" gap {}", short(f.gap));
+        }
+        // a new flange that keeps the next number needs no word: the command gives it the same
+        if !f.is_mixed(ORDER) && any(&|w, n| w.priority != n.priority) {
+            cmd += &format!(" priority {}", f.priority);
         }
         cmd
     }
@@ -1131,7 +1152,7 @@ impl App {
         let mut v = vec![];
         let oy = self.flange.as_ref().map_or(334.0, |f| f.buttons_y());
         // a row: the label and the value are one box to click, then - and +
-        for k in 0..9 {
+        for k in 0..10 {
             if !self.flange.as_ref().is_some_and(|f| f.shown(k)) {
                 continue;
             }
@@ -1141,7 +1162,9 @@ impl App {
             v.push((x + 214.0, y + top, 26.0, 22.0, PLUS[k]));
             // the value lies between the buttons: a click there takes typing too
             v.push((x + 124.0, y + top, 70.0, 22.0, VAL[k]));
-            v.push((x + 195.0, y + top, 17.0, 22.0, BOFTEN[k]));
+            if k != ORDER {
+                v.push((x + 195.0, y + top, 17.0, 22.0, BOFTEN[k]));
+            }
         }
         v.push((x + 8.0, y + 28.0, 56.0, 22.0, "tabl"));
         v.push((x + 66.0, y + 28.0, 56.0, 22.0, "tabz"));
@@ -1201,7 +1224,7 @@ impl App {
                 self.flange_commit();
                 let back = self.shift;
                 if let Some(f) = &mut self.flange {
-                    f.row = (1..=9).map(|k| if back { (f.row + 9 * k - k) % 9 } else { (f.row + k) % 9 }).find(|r| f.shown(*r)).unwrap_or(f.row);
+                    f.row = (1..=10).map(|k| if back { (f.row + 10 * k - k) % 10 } else { (f.row + k) % 10 }).find(|r| f.shown(*r)).unwrap_or(f.row);
                 }
                 true
             }
@@ -1279,8 +1302,8 @@ impl App {
         self.head_paint(c, x, y, pw - 2.0, &title);
         let shown = |me: usize, v: f64| if f.row == me && !f.typed.is_empty() { format!("{}_", f.typed) } else { short(v) };
         let size_name = if f.by_height { "Height mm" } else { "Length mm" };
-        let names = ["Angle deg", size_name, "Wall left", "Wall right", "Rim mm", "Rim left", "Rim right", "Slit mm", "Gap mm"];
-        for me in 0..9 {
+        let names = ["Angle deg", size_name, "Wall left", "Wall right", "Rim mm", "Rim left", "Rim right", "Slit mm", "Gap mm", "Priority"];
+        for me in 0..10 {
             let top = f.top(me);
             // the rows of the rim are left out while there is no rim
             if !f.shown(me) {
@@ -1293,7 +1316,7 @@ impl App {
             c.letters(x as isize + 10, y as isize + top as isize + 3, names[me], if f.row == me { words } else { dim });
             c.letters(x as isize + 130, y as isize + top as isize + 3, &if f.is_mixed(me) { String::from("mixed") } else { shown(me, f.get(me)) }, words);
             // the button of the list (Last, Standard, Most used)
-            for (bx, mark) in [(195.0, "v")] {
+            for (bx, mark) in [(195.0, "v")].into_iter().filter(|_| me != ORDER) {
                 c.rect(x + bx, y + top, 17.0, 22.0, button);
                 c.letters(x as isize + bx as isize + 5, y as isize + top as isize + 3, mark, dim);
             }

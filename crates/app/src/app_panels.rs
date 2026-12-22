@@ -266,45 +266,6 @@ impl App {
             c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, words);
         }
     }
-
-    /// the panel of standard parts: size, bolt length, what to make
-    pub(crate) fn fast_panel_paint(&self, c: &mut Canvas) {
-        let Some((row, len)) = self.fast else { return };
-        if self.pull.is_some() || self.lib.fasteners.is_empty() {
-            return;
-        }
-        let col = |n: &str| self.set.color(&format!("colors.{n}"));
-        let (words, dim, hi, button) = (col("text"), col("text_dim"), col("highlight"), col("button"));
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = Self::FAST_PANEL;
-        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
-        c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
-        let f = &self.lib.fasteners[row.min(self.lib.fasteners.len() - 1)];
-        self.head_paint(c, x, y, pw - 2.0, "Standard part");
-        c.letters(x as isize + 10, y as isize + 33, "Size", dim);
-        c.letters(x as isize + 10, y as isize + 61, "Length mm", dim);
-        c.letters(x as isize + 130, y as isize + 61, &short(len), words);
-        let angle = format!("Print thread {} deg", short(self.doc().thread_angle));
-        let size = format!("M{} v", short(f.d));
-        for (bx, by, bw, bh, what) in self.fast_boxes() {
-            let label = match what {
-                "size" => &size,
-                "sminus" | "lminus" => "-",
-                "splus" | "lplus" => "+",
-                "bolt" => "Bolt",
-                "nut" => "Nut",
-                "washer" => "Washer",
-                "countersunk" => "Csk",
-                "capscrew" => "Cap scr.",
-                "thick" => "Thick w.",
-                "stud" => "Stud",
-                "angle" => &angle,
-                _ => continue,
-            };
-            c.rect(bx, by, bw, bh, button);
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, words);
-        }
-    }
 }
 
 #[cfg(test)]

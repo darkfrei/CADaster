@@ -38,7 +38,7 @@ pub(crate) struct Action {
     /// the button needs the cone code of the kernel (feature cones): without it it is not shown
     pub cones: bool,
     /// is the button lit now
-    pub lit: Option<fn(&App) -> bool>,
+    pub lit: Option<&'static (dyn Fn(&App) -> bool + Send + Sync)>,
     /// the add-on that registered it (None: the core)
     pub addon: Option<&'static str>,
     /// can it be used now; Err: why not (the button is dimmed, a click writes the reason).
@@ -61,8 +61,8 @@ impl Action {
         self.usable.and_then(|f| f(app).err())
     }
 
-    pub(crate) fn lit(mut self, f: fn(&App) -> bool) -> Action {
-        self.lit = Some(f);
+    pub(crate) fn lit(mut self, f: impl Fn(&App) -> bool + Send + Sync + 'static) -> Action {
+        self.lit = Some(Box::leak(Box::new(f)));
         self
     }
 
@@ -131,11 +131,11 @@ impl Registry {
         let mut r = Registry { actions: vec![], places: vec![], macros: vec![], tabs: vec![] };
         crate::ribbon_core::register(&mut r);
         // every add-on registers its own; what it adds is marked as its own
-        for name in crate::addons::ADDONS {
+        for addon in crate::addons::ADDONS.iter().copied() {
             let (a, p) = (r.actions.len(), r.places.len());
-            crate::addons::register(name, &mut r);
-            r.actions[a..].iter_mut().for_each(|x| x.addon = Some(name));
-            r.places[p..].iter_mut().for_each(|x| x.addon = Some(name));
+            (addon.register)(&mut r);
+            r.actions[a..].iter_mut().for_each(|x| x.addon = Some(addon.name));
+            r.places[p..].iter_mut().for_each(|x| x.addon = Some(addon.name));
         }
         r
     }
@@ -470,7 +470,7 @@ fn menu_of(row: &Table, reg: &Registry, tab: &str, group: &str) -> Result<Vec<En
 }
 
 /// a row of the file as an entry, or why it cannot be used
-fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
+pub(crate) fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
     let tab = field(row, "tab", MAX_TAB)?.ok_or("no tab")?;
     let group = field(row, "group", MAX_GROUP)?.ok_or("no group")?;
     let mut e = entry_fields(row, reg, tab.clone(), group.clone())?;

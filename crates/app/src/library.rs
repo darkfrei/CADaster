@@ -1,6 +1,46 @@
-// the libraries of the program: LuaML files (luaml.rs) in the folder "library" next to the program.
-// For now one: the sheet material, one row per thickness with its bending numbers.
-// A file that is missing is written with the rows below; change it with any editor.
+// the tables of the program: LuaML files (luaml.rs). The materials lie in the folder "library"
+// next to the program; the tables of an add-on (sheet thicknesses, sizes of standard parts) lie
+// in the folder of the add-on, addons\<name> (library_edit.rs `Kind` knows them all).
+// A file that is missing is written with its built-in rows; change it with any editor.
+use crate::library_edit::Kind;
+
+/// one row of a size table of an add-on: its numbers by their names in the file
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SizeRow {
+    pub nums: std::collections::HashMap<String, f64>,
+    /// switched off in the file (off = true)
+    pub off: bool,
+}
+
+impl SizeRow {
+    /// a number of the row; 0 when the row does not have it
+    pub fn n(&self, name: &str) -> f64 {
+        self.nums.get(name).copied().unwrap_or(0.0)
+    }
+}
+
+/// the rows of a size table, and what was wrong with rows that are left out: every required
+/// number must be there and above 0. The order is that of the file, or by the first field
+/// when the table says so (`sorted`)
+pub(crate) fn read_sizes(kind: Kind, text: &str) -> Result<(Vec<SizeRow>, Option<String>), String> {
+    let root = crate::luaml::read(text)?;
+    let rows = root.table(kind.table()).ok_or(format!("the table {} = {{ ... }} is missing", kind.table()))?;
+    let (mut out, mut trouble) = (vec![], None);
+    for (n, v) in rows.list.iter().enumerate() {
+        let crate::luaml::Value::Table(row) = v else { continue };
+        let bad = kind.fields().iter().find(|f| f.required && !row.num(f.name).is_some_and(|x| x.is_finite() && x > 0.0));
+        if let Some(f) = bad {
+            trouble = Some(format!("row {}: {} is missing or not above 0 (the row is left out)", n + 1, f.name));
+            continue;
+        }
+        let nums = row.named.iter().filter_map(|(k, v)| if let crate::luaml::Value::Num(x) = v { Some((k.clone(), *x)) } else { None }).collect();
+        out.push(SizeRow { nums, off: is_off(row) });
+    }
+    if let (true, Some(f)) = (kind.0.sorted, kind.fields().first()) {
+        out.sort_by(|a: &SizeRow, b: &SizeRow| a.n(f.name).total_cmp(&b.n(f.name)));
+    }
+    Ok((out, trouble))
+}
 
 /// one thickness of sheet
 #[derive(Clone, Copy, Debug)]
@@ -13,105 +53,9 @@ pub struct SheetRow {
     pub k: Option<f64>,
 }
 
-/// the sizes of the standard parts of one thread size, in mm
-#[derive(Clone, Debug)]
-pub struct Fastener {
-    /// the nominal diameter of the thread (20 for M20)
-    pub d: f64,
-    /// the hexagon of bolt head and nut, across flats
-    pub across: f64,
-    pub head: f64,
-    pub nut: f64,
-    /// the washer: inside, outside, thickness
-    pub washer: [f64; 3],
-    /// the hole a bolt of this size gets in other parts
-    pub hole: f64,
-    /// switched off in the file (off = true)
-    pub off: bool,
-    /// every number of the row by its name (the parts a size may lack are read from here)
-    pub all: std::collections::HashMap<String, f64>,
-}
-
-pub const FASTENER_FILE: &str = "\
---[[
-  CADaster library: metric fasteners.
-  Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML
-
-  One table per thread size, numbers in mm; a size that lacks a group of numbers does not
-  have that part. The pitch comes from thread-metric.lua.
-    size                                the nominal thread diameter (20 = M20)
-    across_flats, head_height           hexagon bolt, ISO 4017 / 4014 (DIN 933 has 17, 19,
-                                        22 across flats for M10, M12, M14)
-    nut_height                          hexagon nut, ISO 4032
-    washer_inside, _outside, _thickness plain washer, ISO 7089
-    thick_washer_outside, _thickness    thick washer, DIN 7349 (same hole as the plain one)
-    hole                                the hole a screw gets in other parts, ISO 273 medium
-    countersunk_head, _socket, _socket_depth   countersunk screw with hexagon socket,
-                                        ISO 10642 (the head diameter is the theoretical
-                                        one, the sharp cone of 90 degrees)
-    countersink                         its countersink in the part, DIN 74 form F
-    cap_head, cap_head_height, cap_socket, cap_socket_depth   socket head cap screw, ISO 4762
-    counterbore, counterbore_depth      its counterbore, DIN 974-1 series 1
-    stud_collar, stud_collar_height     weld stud for drawn arc welding, ISO 13918 type PD,
-    stud_thread_from                    as it stands after welding: the weld collar on the
-                                        sheet and the height where the thread begins.
-                                        Stock lengths (M12): 25 30 35 40 45 50 60 70.
-    stud_pt_flange, _height             weld stud with tip ignition, ISO 13918 type PT (M3 to M8)
-
-  Where the numbers come from: docs/research-fasteners.md (2026-12-20). Supplier
-  catalogues and standard previews, most values in two sources; the standards themselves
-  were not read. One source only or in doubt: M14 head height 8.8, M3 counterbore 6.5,
-  M14 counterbore, the M20 stud, all PT flanges but M3, the PT flange height (0.7 to 1.4).
-  DIN 7349 M4 and M10: one supplier table gives thickness 2 and hole 11.
-
-  In the program:  bolt M20 60 | nut M20 | washer M20 | washer M20 thick |
-                   countersunk M6 20 | capscrew M6 16 | stud M12 30 | stud M6 20 pt
-]]
-
-fasteners = {
-  { size = 3, across_flats = 5.5, head_height = 2, nut_height = 2.4, washer_inside = 3.2, washer_outside = 7, washer_thickness = 0.5, hole = 3.4, thick_washer_outside = 9, thick_washer_thickness = 1, countersunk_head = 6.72, countersunk_socket = 2, countersunk_socket_depth = 1.1, countersink = 6.9, cap_head = 5.5, cap_head_height = 3, cap_socket = 2.5, cap_socket_depth = 1.3, counterbore = 6.5, counterbore_depth = 3.4, stud_pt_flange = 4.5, stud_pt_flange_height = 1 },
-  { size = 4, across_flats = 7, head_height = 2.8, nut_height = 3.2, washer_inside = 4.3, washer_outside = 9, washer_thickness = 0.8, hole = 4.5, thick_washer_outside = 12, thick_washer_thickness = 1.6, countersunk_head = 8.96, countersunk_socket = 2.5, countersunk_socket_depth = 1.5, countersink = 9.2, cap_head = 7, cap_head_height = 4, cap_socket = 3, cap_socket_depth = 2, counterbore = 8, counterbore_depth = 4.4, stud_pt_flange = 5.5, stud_pt_flange_height = 1 },
-  { size = 5, across_flats = 8, head_height = 3.5, nut_height = 4.7, washer_inside = 5.3, washer_outside = 10, washer_thickness = 1, hole = 5.5, thick_washer_outside = 15, thick_washer_thickness = 2, countersunk_head = 11.2, countersunk_socket = 3, countersunk_socket_depth = 1.9, countersink = 11.5, cap_head = 8.5, cap_head_height = 5, cap_socket = 4, cap_socket_depth = 2.5, counterbore = 10, counterbore_depth = 5.4, stud_pt_flange = 6.5, stud_pt_flange_height = 1 },
-  { size = 6, across_flats = 10, head_height = 4, nut_height = 5.2, washer_inside = 6.4, washer_outside = 12, washer_thickness = 1.6, hole = 6.6, thick_washer_outside = 17, thick_washer_thickness = 3, countersunk_head = 13.44, countersunk_socket = 4, countersunk_socket_depth = 2.2, countersink = 13.7, cap_head = 10, cap_head_height = 6, cap_socket = 5, cap_socket_depth = 3, counterbore = 11, counterbore_depth = 6.4, stud_collar = 8.5, stud_collar_height = 3.5, stud_thread_from = 9, stud_pt_flange = 7.5, stud_pt_flange_height = 1 },
-  { size = 8, across_flats = 13, head_height = 5.3, nut_height = 6.8, washer_inside = 8.4, washer_outside = 16, washer_thickness = 1.6, hole = 9, thick_washer_outside = 21, thick_washer_thickness = 4, countersunk_head = 17.92, countersunk_socket = 5, countersunk_socket_depth = 3, countersink = 18.3, cap_head = 13, cap_head_height = 8, cap_socket = 6, cap_socket_depth = 4, counterbore = 15, counterbore_depth = 8.6, stud_collar = 10, stud_collar_height = 3.5, stud_thread_from = 9, stud_pt_flange = 9.0, stud_pt_flange_height = 1 },
-  { size = 10, across_flats = 16, head_height = 6.4, nut_height = 8.4, washer_inside = 10.5, washer_outside = 20, washer_thickness = 2, hole = 11, thick_washer_outside = 25, thick_washer_thickness = 4, countersunk_head = 22.4, countersunk_socket = 6, countersunk_socket_depth = 3.6, countersink = 22.7, cap_head = 16, cap_head_height = 10, cap_socket = 8, cap_socket_depth = 5, counterbore = 18, counterbore_depth = 10.6, stud_collar = 12.5, stud_collar_height = 4, stud_thread_from = 9.5 },
-  { size = 12, across_flats = 18, head_height = 7.5, nut_height = 10.8, washer_inside = 13, washer_outside = 24, washer_thickness = 2.5, hole = 13.5, thick_washer_outside = 30, thick_washer_thickness = 6, countersunk_head = 26.88, countersunk_socket = 8, countersunk_socket_depth = 4.3, countersink = 27.2, cap_head = 18, cap_head_height = 12, cap_socket = 10, cap_socket_depth = 6, counterbore = 20, counterbore_depth = 12.6, stud_collar = 15.5, stud_collar_height = 4.5, stud_thread_from = 11.5 },
-  { size = 14, across_flats = 21, head_height = 8.8, nut_height = 12.8, washer_inside = 15, washer_outside = 28, washer_thickness = 2.5, hole = 15.5, thick_washer_outside = 36, thick_washer_thickness = 6, cap_head = 21, cap_head_height = 14, cap_socket = 12, cap_socket_depth = 7, counterbore = 24, counterbore_depth = 14.6 },
-  { size = 16, across_flats = 24, head_height = 10, nut_height = 14.8, washer_inside = 17, washer_outside = 30, washer_thickness = 3, hole = 17.5, thick_washer_outside = 40, thick_washer_thickness = 6, countersunk_head = 33.6, countersunk_socket = 10, countersunk_socket_depth = 4.8, countersink = 34.0, cap_head = 24, cap_head_height = 16, cap_socket = 14, cap_socket_depth = 8, counterbore = 26, counterbore_depth = 16.6, stud_collar = 19.5, stud_collar_height = 6, stud_thread_from = 13.5 },
-  { size = 20, across_flats = 30, head_height = 12.5, nut_height = 18, washer_inside = 21, washer_outside = 37, washer_thickness = 3, hole = 22, thick_washer_outside = 44, thick_washer_thickness = 8, countersunk_head = 40.32, countersunk_socket = 12, countersunk_socket_depth = 5.6, countersink = 40.7, cap_head = 30, cap_head_height = 20, cap_socket = 17, cap_socket_depth = 10, counterbore = 33, counterbore_depth = 20.6, stud_collar = 24.5, stud_collar_height = 7, stud_thread_from = 15.5 },
-  { size = 24, across_flats = 36, head_height = 15, nut_height = 21.5, washer_inside = 25, washer_outside = 44, washer_thickness = 4, hole = 26, thick_washer_outside = 50, thick_washer_thickness = 10, cap_head = 36, cap_head_height = 24, cap_socket = 19, cap_socket_depth = 12, counterbore = 40, counterbore_depth = 24.8 },
-  { size = 30, across_flats = 46, head_height = 18.7, nut_height = 25.6, washer_inside = 31, washer_outside = 56, washer_thickness = 4, hole = 33, thick_washer_outside = 68, thick_washer_thickness = 10 },
-}
-";
-
 /// a row with off = true is switched off in the settings window (a row without it is on)
 pub(crate) fn is_off(row: &crate::luaml::Table) -> bool {
     matches!(row.get("off"), Some(crate::luaml::Value::Bool(true)))
-}
-
-pub(crate) fn read_fasteners(text: &str) -> Result<Vec<Fastener>, String> {
-    let root = crate::luaml::read(text)?;
-    let rows = root.table("fasteners").ok_or("the table fasteners = { ... } is missing")?;
-    let mut out = vec![];
-    for (n, v) in rows.list.iter().enumerate() {
-        let crate::luaml::Value::Table(row) = v else { continue };
-        let get = |k: &str| row.num(k).filter(|x| x.is_finite() && *x > 0.0).ok_or(format!("row {}: {k} is missing or not above 0", n + 1));
-        out.push(Fastener {
-            d: get("size")?,
-            across: get("across_flats")?,
-            head: get("head_height")?,
-            nut: get("nut_height")?,
-            washer: [get("washer_inside")?, get("washer_outside")?, get("washer_thickness")?],
-            hole: get("hole")?,
-            off: is_off(row),
-            all: row.named.iter().filter_map(|(k, v)| match v {
-                crate::luaml::Value::Num(x) => Some((k.clone(), *x)),
-                _ => None,
-            }).collect(),
-        });
-    }
-    out.sort_by(|a, b| a.d.total_cmp(&b.d));
-    Ok(out)
 }
 
 /// one material of the library
@@ -218,19 +162,14 @@ pub(crate) fn read_materials(text: &str) -> Result<Vec<Material>, String> {
 pub struct Library {
     pub material: String,
     pub sheet: Vec<SheetRow>,
-    /// metric threads: nominal diameter and pitch of the coarse series
-    pub threads: Vec<(f64, f64)>,
     /// all materials, in the order of the file
     pub materials: Vec<Material>,
-    /// standard parts by thread size, smallest first
-    pub fasteners: Vec<Fastener>,
+    /// the size tables of the add-ons (bolts, threads, pins ...): file name and rows
+    pub(crate) sizes: Vec<(&'static str, Vec<SizeRow>)>,
     /// the rows that are switched off in the files (off = true). The lists above hold only
     /// the rows that are on; these are kept so that a part which uses one still finds it
     pub materials_off: Vec<Material>,
     pub sheet_off: Vec<SheetRow>,
-    /// switched off: the nominal diameters of threads and of fasteners
-    pub threads_off: Vec<f64>,
-    pub fasteners_off: Vec<f64>,
     pub problem: Option<String>,
 }
 
@@ -284,157 +223,65 @@ sheets = {
 }
 ";
 
-pub const THREAD_FILE: &str = "\
---[[
-  CADaster library: metric threads (ISO coarse series).
-  Format: LuaML (Lua syntax as data, nothing is run): https://github.com/darkfrei/LuaML
-
-  One table per size: the nominal diameter and the pitch, in mm.
-  A thread tag on a cylinder takes the row whose diameter is the diameter of the
-  cylinder; on a hole the row whose core hole (diameter - pitch) is the diameter of the hole.
-  Add fine threads as rows of their own, for example { diameter = 20, pitch = 1.5 }:
-  the first row that fits is taken.
-]]
-
-threads = {
-  { diameter = 1.6, pitch = 0.35 },
-  { diameter = 2,   pitch = 0.4 },
-  { diameter = 2.5, pitch = 0.45 },
-  { diameter = 3,   pitch = 0.5 },
-  { diameter = 4,   pitch = 0.7 },
-  { diameter = 5,   pitch = 0.8 },
-  { diameter = 6,   pitch = 1 },
-  { diameter = 8,   pitch = 1.25 },
-  { diameter = 10,  pitch = 1.5 },
-  { diameter = 12,  pitch = 1.75 },
-  { diameter = 14,  pitch = 2 },
-  { diameter = 16,  pitch = 2 },
-  { diameter = 18,  pitch = 2.5 },
-  { diameter = 20,  pitch = 2.5 },
-  { diameter = 22,  pitch = 2.5 },
-  { diameter = 24,  pitch = 3 },
-  { diameter = 27,  pitch = 3 },
-  { diameter = 30,  pitch = 3.5 },
-  { diameter = 36,  pitch = 4 },
-  { diameter = 42,  pitch = 4.5 },
-  { diameter = 48,  pitch = 5 },
-}
-";
-
-/// the rows of the thread file: diameter, pitch and whether the row is switched off
-pub(crate) fn read_threads(text: &str) -> Result<Vec<(f64, f64, bool)>, String> {
-    let root = crate::luaml::read(text)?;
-    let rows = root.table("threads").ok_or("the table threads = { ... } is missing")?;
-    let mut out = vec![];
-    for v in &rows.list {
-        if let crate::luaml::Value::Table(row) = v {
-            if let (Some(d), Some(p)) = (row.num("diameter").filter(|d| *d > 0.0), row.num("pitch").filter(|p| *p > 0.0)) {
-                out.push((d, p, is_off(row)));
-            }
-        }
-    }
-    Ok(out)
-}
-
 impl Library {
     // the rows that are on go into the lists, the rows that are off are kept apart
-    fn take_threads(&mut self, rows: Vec<(f64, f64, bool)>) {
-        self.threads_off = rows.iter().filter(|r| r.2).map(|r| r.0).collect();
-        self.threads = rows.iter().filter(|r| !r.2).map(|r| (r.0, r.1)).collect();
-    }
-
     fn take_materials(&mut self, rows: Vec<Material>) {
         (self.materials_off, self.materials) = rows.into_iter().partition(|m| m.off);
     }
 
-    fn take_fasteners(&mut self, rows: Vec<Fastener>) {
-        self.fasteners_off = rows.iter().filter(|f| f.off).map(|f| f.d).collect();
-        self.fasteners = rows.into_iter().filter(|f| !f.off).collect();
+    // the materials from a text; when it cannot be read the built-in list stays
+    fn take_material_text(&mut self, text: &str) {
+        match read_materials(text) {
+            Ok(rows) if !rows.is_empty() => self.take_materials(rows),
+            Ok(_) => self.problem = Some(String::from("materials.lua has no rows: the built-in list is used")),
+            Err(e) => self.problem = Some(format!("materials.lua: {e}")),
+        }
     }
 
-    /// the library from the four texts (sheet, threads, materials, fasteners) instead of
-    /// the files: the same readers, the same messages. The settings window uses it in a run
-    /// without files.
-    pub fn from_texts(sheet: &str, threads: &str, materials: &str, fasteners: &str) -> Library {
-        let mut lib = Library::read(sheet);
+    // a size table of an add-on from a text; when it cannot be read the built-in rows stay
+    fn take_sizes(&mut self, kind: Kind, text: &str) {
+        let file = kind.0.file;
+        match read_sizes(kind, text) {
+            Ok((rows, trouble)) if !rows.is_empty() => {
+                self.sizes.retain(|s| s.0 != file);
+                self.sizes.push((file, rows));
+                if let Some(t) = trouble {
+                    self.problem = Some(format!("{file}: {t}"));
+                }
+            }
+            Ok((_, trouble)) => self.problem = Some(format!("{file} has no rows{}: the built-in list is used", trouble.map(|t| format!(" ({t})")).unwrap_or_default())),
+            Err(e) => self.problem = Some(format!("{file}: {e}")),
+        }
+    }
+
+    /// the library from texts instead of the files: the same readers, the same messages. The
+    /// settings window uses it in a run without files.
+    pub fn from_texts(text_of: &dyn Fn(Kind) -> String) -> Library {
+        let mut lib = Library::read(&text_of(Kind::Sheet));
         if lib.sheet.is_empty() && lib.sheet_off.is_empty() {
             lib = Library::defaults();
             lib.problem = Some(String::from("the sheet list has no rows: the built-in sheet list is used"));
         }
-        match read_threads(threads) {
-            Ok(rows) if !rows.is_empty() => lib.take_threads(rows),
-            Ok(_) => lib.problem = Some(String::from("thread-metric.lua has no rows: the built-in list is used")),
-            Err(e) => lib.problem = Some(format!("thread-metric.lua: {e}")),
-        }
-        match read_materials(materials) {
-            Ok(rows) if !rows.is_empty() => lib.take_materials(rows),
-            Ok(_) => lib.problem = Some(String::from("materials.lua has no rows: the built-in list is used")),
-            Err(e) => lib.problem = Some(format!("materials.lua: {e}")),
-        }
-        match read_fasteners(fasteners) {
-            Ok(rows) if !rows.is_empty() => lib.take_fasteners(rows),
-            Ok(_) => lib.problem = Some(String::from("fasteners-metric.lua has no rows: the built-in list is used")),
-            Err(e) => lib.problem = Some(format!("fasteners-metric.lua: {e}")),
+        lib.take_material_text(&text_of(Kind::Materials));
+        for k in crate::addons::size_files() {
+            lib.take_sizes(k, &text_of(k));
         }
         lib
     }
 
-    /// the metric thread of a cylinder (outside) or a hole (inside) of this diameter:
-    /// nominal diameter and pitch
-    pub fn thread_for(&self, diameter: f64, inside: bool) -> Option<(f64, f64)> {
-        let fits = |x: f64| (x - diameter).abs() <= 0.05 + diameter * 0.01;
-        self.threads.iter().copied().find(|(d, p)| fits(if inside { d - p } else { *d })).or_else(|| self.threads.iter().copied().find(|(d, _)| fits(*d)))
+    /// every row of a size table (switched off ones too), in the order of the table
+    pub(crate) fn sizes(&self, kind: Kind) -> &[SizeRow] {
+        self.sizes.iter().find(|s| s.0 == kind.0.file).map_or(&[], |s| &s.1)
     }
 
-    /// "bolt M20 60", "nut M20", "washer M20" written out with every size from the
-    /// library, as the project keeps it; None: not such a short command
-    pub fn standard(&self, cmd: &str) -> Option<Result<String, String>> {
-        // the pair form `bolt size M8 length 30` is read as `bolt M8 30` first
-        let first = cmd.split_whitespace().next().filter(|k| crate::pairs::is_standard(k))?;
-        let ctx = crate::pairs::Ctx { height: 40.0, part: None, selected: vec![], inside: true };
-        let read = match crate::pairs::normalize(cmd, &ctx) {
-            Ok(Some(n)) => n.pos,
-            Ok(None) => cmd.to_string(),
-            Err(e) => return Some(Err(e)),
-        };
-        let w: Vec<&str> = read.split_whitespace().collect();
-        let kind = *w.first().filter(|k| **k == first)?;
-        let size = w.get(1)?.strip_prefix(['M', 'm'])?;
-        let Some(d) = size.replace(',', ".").parse::<f64>().ok() else { return Some(Err(format!("not a thread size: {}", w[1]))) };
-        if self.fasteners_off.iter().any(|x| (x - d).abs() < 1e-9) {
-            return Some(Err(format!("M{d} is switched off in the settings (Settings window > Fasteners)")));
-        }
-        let Some(f) = self.fasteners.iter().find(|f| (f.d - d).abs() < 1e-9) else {
-            let have: Vec<String> = self.fasteners.iter().map(|f| format!("M{}", f.d)).collect();
-            return Some(Err(format!("M{d} is not in library/fasteners-metric.lua (it has {})", have.join(", "))));
-        };
-        if self.threads_off.iter().any(|x| (x - d).abs() < 1e-9) && !self.threads.iter().any(|t| (t.0 - d).abs() < 1e-9) {
-            return Some(Err(format!("the thread M{d} is switched off in the settings (Settings window > Threads)")));
-        }
-        let Some(pitch) = self.threads.iter().find(|t| (t.0 - d).abs() < 1e-9).map(|t| t.1) else {
-            return Some(Err(format!("M{d} has no row in library/thread-metric.lua")));
-        };
-        // the name: the one given, else the size
-        let rest = |from: usize, name: String| w.get(from..).filter(|r| !r.is_empty()).map_or(format!(" {name}"), |r| format!(" {}", r.join(" ")));
-        let len = || w.get(2).and_then(|l| l.replace(',', ".").parse::<f64>().ok()).filter(|l| *l > 0.0).ok_or(format!("{kind} needs a length: {kind} M{d} 30"));
-        // the numbers of a part this size may lack
-        let need = |keys: &[&str], what: &str| -> Result<Vec<f64>, String> { keys.iter().map(|k| f.all.get(*k).copied().filter(|x| *x > 0.0).ok_or(format!("the library has no {what} M{d} ({k} is missing in library/fasteners-metric.lua)"))).collect() };
-        let made: Result<String, String> = match kind {
-            "bolt" => len().map(|len| format!("bolt {d} {pitch} {len} {} {} {}{}", f.across, f.head, f.hole, rest(3, format!("Bolt M{d}x{len}")))),
-            "nut" => Ok(format!("nut {d} {pitch} {} {}{}", f.across, f.nut, rest(2, format!("Nut M{d}")))),
-            "washer" if w.get(2) == Some(&"thick") => need(&["thick_washer_outside", "thick_washer_thickness"], "thick washer").map(|v| format!("washer {} {} {}{}", f.washer[0], v[0], v[1], rest(3, format!("Thick washer M{d}")))),
-            "washer" => Ok(format!("washer {} {} {}{}", f.washer[0], f.washer[1], f.washer[2], rest(2, format!("Washer M{d}")))),
-            "countersunk" => len().and_then(|len| need(&["countersunk_head", "countersunk_socket", "countersunk_socket_depth", "countersink"], "countersunk screw").map(|v| format!("countersunk {d} {pitch} {len} {} 90 {} {} {} {}{}", v[0], v[1], v[2], f.hole, v[3], rest(3, format!("Countersunk screw M{d}x{len}"))))),
-            "capscrew" => len().and_then(|len| need(&["cap_head", "cap_head_height", "cap_socket", "cap_socket_depth", "counterbore", "counterbore_depth"], "cap screw").map(|v| format!("capscrew {d} {pitch} {len} {} {} {} {} {} {} {}{}", v[0], v[1], v[2], v[3], f.hole, v[4], v[5], rest(3, format!("Cap screw M{d}x{len}"))))),
-            _ if w.get(3) == Some(&"pt") => len().and_then(|len| need(&["stud_pt_flange", "stud_pt_flange_height"], "weld stud of type PT").map(|v| format!("stud {d} {pitch} {len} {} {} {}{}", v[0], v[1], v[1], rest(4, format!("Weld stud PT M{d}x{len}"))))),
-            _ => len().and_then(|len| need(&["stud_collar", "stud_collar_height", "stud_thread_from"], "weld stud of type PD").map(|v| format!("stud {d} {pitch} {len} {} {} {}{}", v[0], v[1], v[2], rest(3, format!("Weld stud M{d}x{len}"))))),
-        };
-        // the project keeps the command in the pair form, every number written out
-        Some(made.map(|full| crate::pairs::spell_standard(&full)))
+    /// the rows of a size table that are on: the ones that are offered
+    pub(crate) fn sizes_on(&self, kind: Kind) -> Vec<&SizeRow> {
+        self.sizes(kind).iter().filter(|r| !r.off).collect()
     }
 
     pub(crate) fn read(text: &str) -> Library {
-        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], threads: read_threads(THREAD_FILE).unwrap_or_default().into_iter().map(|t| (t.0, t.1)).collect(), fasteners: read_fasteners(FASTENER_FILE).unwrap_or_default(), materials: read_materials(MATERIAL_FILE).unwrap_or_default(), materials_off: vec![], sheet_off: vec![], threads_off: vec![], fasteners_off: vec![], problem: None };
+        let sizes = crate::addons::size_files().into_iter().map(|k| (k.0.file, read_sizes(k, k.builtin()).map(|r| r.0).unwrap_or_default())).collect();
+        let mut lib = Library { material: String::from("Sheet"), sheet: vec![], sizes, materials: read_materials(MATERIAL_FILE).unwrap_or_default(), materials_off: vec![], sheet_off: vec![], problem: None };
         let root = match crate::luaml::read(text) {
             Ok(root) => root,
             Err(e) => {
@@ -478,49 +325,34 @@ impl Library {
         Library::read(SHEET_FILE)
     }
 
-    /// reads library/<file> next to the program; writes it when it is not there
-    pub fn load(dir: &std::path::Path, file: &str) -> Library {
-        let mut lib = Library::load_sheet(dir, file);
-        let path = crate::places::library_file(dir, "thread-metric.lua");
-        match std::fs::read_to_string(&path) {
-            Ok(text) => match read_threads(&text) {
-                Ok(rows) if !rows.is_empty() => lib.take_threads(rows),
-                Ok(_) => lib.problem = Some(String::from("thread-metric.lua has no rows: the built-in list is used")),
-                Err(e) => lib.problem = Some(format!("thread-metric.lua: {e}")),
-            },
-            Err(_) => {
-                let _ = std::fs::write(&path, THREAD_FILE);
-            }
-        }
-        let path = crate::places::library_file(dir, "materials.lua");
-        match std::fs::read_to_string(&path) {
-            Ok(text) => match read_materials(&text) {
-                Ok(rows) if !rows.is_empty() => lib.take_materials(rows),
-                Ok(_) => lib.problem = Some(String::from("materials.lua has no rows: the built-in list is used")),
-                Err(e) => lib.problem = Some(format!("materials.lua: {e}")),
-            },
-            Err(_) => {
-                let _ = std::fs::write(&path, MATERIAL_FILE);
-            }
-        }
-        let path = crate::places::library_file(dir, "fasteners-metric.lua");
-        match std::fs::read_to_string(&path) {
-            Ok(text) => match read_fasteners(&text) {
-                Ok(rows) if !rows.is_empty() => lib.take_fasteners(rows),
-                Ok(_) => lib.problem = Some(String::from("fasteners-metric.lua has no rows: the built-in list is used")),
-                Err(e) => lib.problem = Some(format!("fasteners-metric.lua: {e}")),
-            },
-            Err(_) => {
-                let _ = std::fs::write(&path, FASTENER_FILE);
+    /// reads the library files beside the program. A file that is not there is written, but
+    /// not one of an add-on that is off: that add-on writes nothing (its rows are the built-in
+    /// ones, so that a project which holds its commands still replays)
+    pub fn load(dir: &std::path::Path, set: &crate::settings::Settings) -> Library {
+        let write = |k: Kind| k.0.owner.is_none_or(|a| crate::addons::on_in(set, a));
+        let path = |k: Kind| crate::places::table_file(dir, k.0.owner, &k.file(set));
+        let mut lib = Library::load_sheet(&path(Kind::Sheet), write(Kind::Sheet));
+        let mut others = vec![Kind::Materials];
+        others.extend(crate::addons::size_files());
+        for k in others {
+            let path = path(k);
+            match std::fs::read_to_string(&path) {
+                Ok(text) if k == Kind::Materials => lib.take_material_text(&text),
+                Ok(text) => lib.take_sizes(k, &text),
+                Err(_) if write(k) => {
+                    if let Some(d) = path.parent() {
+                        let _ = std::fs::create_dir_all(d);
+                    }
+                    let _ = std::fs::write(&path, k.builtin());
+                }
+                Err(_) => {}
             }
         }
         lib
     }
 
-    fn load_sheet(dir: &std::path::Path, file: &str) -> Library {
-        let path = crate::places::library_file(dir, file);
-        let folder = path.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| crate::places::library(dir));
-        match std::fs::read_to_string(&path) {
+    fn load_sheet(path: &std::path::Path, write: bool) -> Library {
+        match std::fs::read_to_string(path) {
             Ok(text) => {
                 let lib = Library::read(&text);
                 if lib.sheet.is_empty() && lib.sheet_off.is_empty() {
@@ -532,8 +364,11 @@ impl Library {
             }
             Err(_) => {
                 let mut lib = Library::defaults();
-                if let Err(e) = std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&path, SHEET_FILE)) {
-                    lib.problem = Some(format!("library not written: {e}"));
+                if write {
+                    let made = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(path, SHEET_FILE));
+                    if let Err(e) = made {
+                        lib.problem = Some(format!("library not written: {e}"));
+                    }
                 }
                 lib
             }

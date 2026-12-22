@@ -74,7 +74,7 @@ pub(crate) fn picked(app: &App) -> Result<(), &'static str> {
 // ---------------------------------------------------------------- switches
 
 /// the words on, off and switch: the new state, or None for another word
-fn switch_word(word: &str, now: bool) -> Option<bool> {
+pub(crate) fn switch_word(word: &str, now: bool) -> Option<bool> {
     match word {
         "on" => Some(true),
         "off" => Some(false),
@@ -95,7 +95,7 @@ impl App {
     }
 
     /// a switch of the interface is kept in the settings (in the file when this run uses files)
-    fn keep_switch(&mut self, key: &str, on: bool) {
+    pub(crate) fn keep_switch(&mut self, key: &str, on: bool) {
         let value = if on { "on" } else { "off" };
         if !self.swin.files {
             self.set.put_quiet(key, value);

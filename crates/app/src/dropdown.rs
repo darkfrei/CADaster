@@ -719,10 +719,9 @@ mod tests {
         let at = p.items.iter().position(|i| i == "M12").unwrap();
         let (x, y) = (p.x + 20.0, p.y + a.list_extra(p.kind).0 + a.row_h() + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
         a.script(&format!("click {x} {y}")).unwrap();
-        let (row, _) = a.fast.unwrap();
-        assert_eq!(a.lib.fasteners[row].d, 12.0);
+        assert_eq!(a.fast_size(), Some(12.0));
         // the buttons still do what they did: a bolt of the chosen size
-        assert!(a.run("bolt size M12 length 40"), "{}", a.note);
+        assert!(a.run("fasteners.bolt size M12 length 40"), "{}", a.note);
     }
 
     #[test]

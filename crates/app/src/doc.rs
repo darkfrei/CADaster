@@ -202,6 +202,9 @@ pub struct Doc {
     /// a part of a standard (a bolt, a nut, a washer): what it is. Such parts are not cut
     /// by the negative bodies of others
     pub standard: Option<String>,
+    /// the library of standard parts and the key of the row of its size table that gave the
+    /// numbers (None: they were typed, or it is no part of a library)
+    pub made_from: Option<(&'static str, String)>,
     /// the hidden negative body of the part: a cylinder around the normal of the first
     /// sketch through its origin: diameter, from, to (mm along the normal). It is cut out
     /// of the other parts of the project
@@ -210,6 +213,9 @@ pub struct Doc {
     /// over the color of the material
     pub material: Option<String>,
     pub color: Option<u32>,
+    /// the number of the palette colour of a part without a colour of its own: given once,
+    /// when the part is made (Project), so deleting another part never changes it
+    pub tint: Option<usize>,
     /// made by pulling a free sketch (direct modeling): a plain body, its inner sketch is
     /// not listed in the tree
     pub direct: bool,
@@ -304,6 +310,17 @@ impl Step {
             Closed::Circle(i) if self.aux_circles[*i] != 0 => Some(format!("circle {i} is {}", self.word_of(self.aux_circles[*i]))),
             _ => None,
         })
+    }
+
+    /// the plate of a flat sheet as its BODY is built: the largest outline, mirrored (y to -y)
+    /// when the sheet lies on the other side of its plane (model.rs builds it upside down).
+    /// Left and right of a flange count on THIS outline: whoever plans the flanges again (flat
+    /// pattern, clashes, unfolding) must take it, not the outline as it is drawn
+    fn plate_base(&self) -> Option<Vec<[f64; 2]>> {
+        let outlines = self.outlines();
+        let Some(Outline::Path(base)) = outlines.iter().max_by(|a, b| crate::model::area(a).total_cmp(&crate::model::area(b))) else { return None };
+        let flip = self.sheet.is_some_and(|s| s.flip);
+        Some(base.iter().map(|q| if flip { [q[0], -q[1]] } else { *q }).collect())
     }
 
     // the first open chain of lines: the profile of a bent sheet. Auxiliary lines are not
@@ -506,7 +523,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, negative: None, material: None, color: None, direct: false, free: false, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, made_from: None, negative: None, material: None, color: None, tint: None, direct: false, free: false, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -761,21 +778,17 @@ impl Doc {
     pub fn flange_plate(&self) -> Option<crate::addons::sheet::panel::Plate> {
         let s = self.steps.first()?;
         let sh = s.sheet.filter(|_| s.how == How::Sheet && s.height.is_some() && s.profile().is_none())?;
-        let outlines = s.outlines();
-        let Some(Outline::Path(base)) = outlines.iter().max_by(|a, b| crate::model::area(a).total_cmp(&crate::model::area(b))) else { return None };
+        let base = s.plate_base()?;
         let f = self.frame_of(0);
         // a sheet on the other side of its plane is built upside down (model.rs, base_frame)
-        let (frame, base) = match sh.flip {
-            true => (Frame { o: f.o, u: f.u, v: f.v.map(|x| -x), n: f.n.map(|x| -x) }, base.iter().map(|q| [q[0], -q[1]]).collect()),
-            false => (f, base.clone()),
-        };
+        let frame = if sh.flip { Frame { o: f.o, u: f.u, v: f.v.map(|x| -x), n: f.n.map(|x| -x) } } else { f };
         Some(crate::addons::sheet::panel::Plate { frame, base, t: sh.t, r: sh.r, asks: s.flanges.clone(), gap: s.gap })
     }
 
     /// flange sides <a>[,<b>...] <words>: the first word is the operation, the rest are
     /// name-value pairs in any order, every one optional: side(s) <list>, angle <deg>, height <mm>
     /// | length <mm>, ends <l> <r>, rim <mm> [in] (0: no rim), inset <l> <r>, slit <mm>, gap
-    /// <mm>, level [shortest|longest] (the sides get ONE common height), off (a flag: the sides
+    /// <mm>, priority <n> (the order of bending), level [shortest|longest] (the sides get ONE common height), off (a flag: the sides
     /// are flat again). `sheet.flange gap <mm>` alone sets the gap. What is missing takes the
     /// standard for the case (a side without a flange: the angle and height of the settings,
     /// self.flange_default), and the answer names it. Only the sides are required.
@@ -828,7 +841,7 @@ impl Doc {
             self.steps[0].flanges.retain(|f| !sides.contains(&f.side));
             said = format!("sides {} are flat again", sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", "));
         } else {
-            let (mut angle, mut size, mut ends, mut rim, mut inset, mut slit) = (None, None, None, None, None, None);
+            let (mut angle, mut size, mut ends, mut rim, mut inset, mut slit, mut priority) = (None, None, None, None, None, None, None);
             let (mut level, mut gap, mut shortest) = (false, None, false);
             let two = |i: usize, what: &str| match (num(i + 1).filter(|x| *x >= 0.0), num(i + 2).filter(|x| *x >= 0.0)) {
                 (Some(a), Some(b)) => Ok([a, b]),
@@ -867,6 +880,12 @@ impl Doc {
                         gap = Some(num(i + 1).filter(|g| *g >= 0.0).ok_or("flange: gap needs the distance in mm")?);
                         i += 2;
                     }
+                    "priority" => {
+                        // the order of bending: 1 first, sides with one number together
+                        let most = f64::from(crate::addons::sheet::flange::MAX_PRIORITY);
+                        priority = Some(num(i + 1).filter(|p| p.fract() == 0.0 && (1.0..=most).contains(p)).ok_or("flange: priority needs a whole number from 1 (1 is bent first, sides with the same number together): priority 2")? as u32);
+                        i += 2;
+                    }
                     "level" => {
                         level = true;
                         i += 1;
@@ -895,6 +914,7 @@ impl Doc {
                 _ => None,
             };
             let mut made = vec![];
+            let mut next = crate::addons::sheet::flange::next_priority(&self.steps[0].flanges);
             for &side in &sides {
                 let ex = self.steps[0].flanges.iter().find(|f| f.side == side).copied();
                 let mut a = match ex {
@@ -908,7 +928,10 @@ impl Doc {
                             size = Some((true, self.flange_default[1]));
                             filled.push(format!("height {}", short(self.flange_default[1])));
                         }
-                        Ask { side, angle: 0.0, by_height: true, size: 0.0, rim: 0.0, rim_in: false, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0 }
+                        // every new flange its own number, in the order they are made
+                        let number = next;
+                        next = (next + 1).min(crate::addons::sheet::flange::MAX_PRIORITY);
+                        Ask { side, angle: 0.0, by_height: true, size: 0.0, rim: 0.0, rim_in: false, ends: [0.0; 2], inset: [0.0; 2], slit: 0.0, priority: number }
                     }
                 };
                 if let Some(v) = angle.or(if ex.is_none() { Some(self.flange_default[0]) } else { None }) {
@@ -919,6 +942,9 @@ impl Doc {
                 }
                 if let Some(h) = common {
                     (a.by_height, a.size) = (true, h);
+                }
+                if let Some(v) = priority {
+                    a.priority = v;
                 }
                 if let Some(v) = ends {
                     a.ends = v;
@@ -961,7 +987,8 @@ impl Doc {
             return Err(e);
         }
         let body = self.part.as_ref().map_or(String::new(), |p| format!(": volume {:.3} mm3, {} faces", p.volume, p.faces));
-        Ok(format!("{said}{body}"))
+        let order = crate::addons::sheet::flange::order_words(&self.steps[0].flanges);
+        Ok(format!("{said}{body}{}", if order.is_empty() { order } else { format!("; order of bending {order}") }))
     }
 
     /// shows the plate with these flanges (a side with None: flat) and this gap at once,
@@ -1064,6 +1091,21 @@ impl Doc {
             (None, Some(s)) => (&s.flanges, s.gap),
             _ => (&[], 0.0),
         }
+    }
+
+    /// how the sheet of the first step is folded, for the picture of its unfolding
+    /// (addons/sheet/unfold.rs); None: no sheet, or a flat one
+    pub(crate) fn bent_sheet(&self) -> Option<crate::addons::sheet::unfold::Record> {
+        use crate::addons::sheet::unfold::{Record, RecordKind};
+        let s = self.steps.first().filter(|_| !self.on_file())?;
+        let (sheet, length) = (s.sheet.filter(|_| s.how == How::Sheet)?, s.height?);
+        let kind = match s.profile() {
+            Some(chain) if s.screw[0] > 0.0 && s.screw[1] > 0.0 => RecordKind::Tray { chain, size: s.screw },
+            Some(chain) => RecordKind::Profile { chain, length },
+            None if s.flanges.is_empty() => return None,
+            None => RecordKind::Plate { base: s.plate_base()?, asks: s.flanges.clone(), gap: s.gap },
+        };
+        Some(Record { sheet, kind, mirror: self.mirror })
     }
 
     /// the first step of the part is a sheet (flat plate or bent profile): a sheet-metal part
@@ -1351,8 +1393,7 @@ impl Doc {
         let s = self.steps.first()?;
         // a plate with flanges: the kernel lays every wall and rim flat beside the plate
         if let (Some(sh), false, true) = (s.sheet, s.flanges.is_empty(), s.how == How::Sheet) {
-            let outlines = s.outlines();
-            let Some(Outline::Path(base)) = outlines.iter().max_by(|a, b| crate::model::area(a).total_cmp(&crate::model::area(b))) else {
+            let Some(base) = &s.plate_base() else {
                 return Some(Err(String::from("the plate has no outline of straight lines")));
             };
             let made = crate::addons::sheet::flange::plan(base, sh.t, sh.r, s.gap, &s.flanges).and_then(|f| {
@@ -1361,7 +1402,13 @@ impl Doc {
                     e => format!("the kernel refused the flat pattern: {e:?}"),
                 })
             });
-            return Some(made.map(|b| {
+            return Some(made.map(|mut b| {
+                // back into the coordinates of the sketch (the blank turned over)
+                if sh.flip {
+                    b.outline.iter_mut().for_each(|q| q[1] = -q[1]);
+                    b.outline.reverse();
+                    b.bends.iter_mut().for_each(|x| (x.0[1], x.1[1]) = (-x.0[1], -x.1[1]));
+                }
                 let (lo, hi) = b.outline.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q[0]), lo[1].min(q[1])], [hi[0].max(q[0]), hi[1].max(q[1])]));
                 (b.outline.clone(), b.bends.iter().map(|x| (x.0, [x.1[0] - x.0[0], x.1[1] - x.0[1]])).collect(), sh, [hi[0] - lo[0], hi[1] - lo[1]])
             }));
@@ -1563,6 +1610,7 @@ impl Doc {
             let first = &self.steps[0];
             let mut fresh = Doc::new(&self.name, first.frame, &first.plane);
             (fresh.quality, fresh.default_height, fresh.free, fresh.direct) = (self.quality, self.default_height, self.free, self.direct);
+            fresh.tint = self.tint;
             *self = fresh;
             for c in h {
                 self.run(&c)?;
@@ -1755,14 +1803,14 @@ impl Doc {
             }
             "thread" => {
                 // thread <circle> <diameter> <pitch> [length]   or   thread <circle> off
-                let circle = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|c| *c < self.step().circles.len()).ok_or("thread needs the number of a circle of the open sketch")?;
+                let circle = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|c| *c < self.step().circles.len()).ok_or("fasteners.thread needs the number of a circle of the open sketch")?;
                 if args.get(1) == Some(&"off") {
                     self.step_mut().threads.retain(|t| t.0 != circle);
                     return Ok(String::from("thread tag removed"));
                 }
                 let v = nums(&args[1..args.len().min(4)])?;
                 if v.len() < 2 || v.iter().any(|x| *x <= 0.0) {
-                    return Err(String::from("thread needs the circle, the nominal diameter and the pitch (and a length when not all of it is threaded)"));
+                    return Err(String::from("fasteners.thread needs the circle, the nominal diameter and the pitch (and a length when not all of it is threaded)"));
                 }
                 if self.round(self.at, circle).is_none() {
                     return Err(String::from("a thread tag needs a circle that was pulled straight to a cylinder or cut as a hole"));
@@ -1878,8 +1926,7 @@ impl Doc {
                     Some(x) => x.replace(',', ".").parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0).ok_or("clashes: the distance in mm")?,
                     None => 0.5,
                 };
-                let outlines = s.outlines();
-                let Some(Outline::Path(base)) = outlines.iter().max_by(|a, b| crate::model::area(a).total_cmp(&crate::model::area(b))) else {
+                let Some(base) = &s.plate_base() else {
                     return Err(String::from("the plate has no outline of straight lines"));
                 };
                 let flanges = crate::addons::sheet::flange::plan(base, sh.t, sh.r, s.gap, &s.flanges)?;
@@ -1895,7 +1942,9 @@ impl Doc {
                 if found.is_empty() {
                     return Ok(format!("no two parts of the sheet are nearer than {} mm", short(near)));
                 }
-                let lines: Vec<String> = found.iter().map(|c| format!("{} - {}: {}{:.6} mm at {:.2} {:.2} {:.2}", name(&c.first), name(&c.second), if c.overlap { "RUN INTO EACH OTHER, " } else { "" }, c.distance, c.at[0][0], c.at[0][1], c.at[0][2])).collect();
+                // a sheet on the other side of its plane: its points lie below the sketch
+                let way = if sh.flip { -1.0 } else { 1.0 };
+                let lines: Vec<String> = found.iter().map(|c| format!("{} - {}: {}{:.6} mm at {:.2} {:.2} {:.2}", name(&c.first), name(&c.second), if c.overlap { "RUN INTO EACH OTHER, " } else { "" }, c.distance, c.at[0][0], c.at[0][1] * way, c.at[0][2] * way)).collect();
                 return Ok(format!("{} pair(s) nearer than {} mm (points in the coordinates of the plate):\n{}", found.len(), short(near), lines.join("\n")));
             }
             "mark" => {
@@ -1921,7 +1970,7 @@ impl Doc {
                 // threadform <angle>: the thread of this fastener when it is printed
                 let v = nums(args)?;
                 if v.len() != 1 || !(20.0..=120.0).contains(&v[0]) {
-                    return Err(String::from("threadform needs the angle between the flanks, 20 to 120 degrees (60 is the metric thread, 90 prints without supports)"));
+                    return Err(String::from("fasteners.threadform needs the angle between the flanks, 20 to 120 degrees (60 is the metric thread, 90 prints without supports)"));
                 }
                 self.thread_angle = v[0];
                 Ok(format!("thread form for printing: flanks at {} degrees{}", short(v[0]), if self.print.is_none() { " (this part is not a threaded standard part: nothing changes)" } else { "" }))

@@ -396,6 +396,7 @@ pub(crate) fn view(o: &mut Vec<Entry>) {
     let g = "Show";
     soon(o, t, g, "Shaded", ic("show.shaded", "view.shaded"), "shaded faces on or off", Icon);
     soon(o, t, g, "Edges", ic("show.edges", "view.wire"), "edges on or off", Icon);
+    ui_icon(o, t, g, "view.seams", "Seams", ic("show.edges", "view.wire"), Icon);
     soon(o, t, g, "Hidden edges", ic("show.hidden", "view.wire"), "hidden edges dashed on or off", Icon);
     soon(o, t, g, "Wire", ic("show.wire", "view.wire"), "the bodies as wire only", Icon);
     soon(o, t, g, "Workplanes", ic("show.planes", "tree.plane"), "workplanes on or off", Icon);

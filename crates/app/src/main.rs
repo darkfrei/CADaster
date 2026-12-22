@@ -8,6 +8,8 @@
 mod app;
 #[cfg(test)]
 mod aux_tests;
+#[cfg(test)]
+mod colour_tests;
 mod dash;
 mod backdrop;
 mod look;
@@ -16,6 +18,7 @@ mod doc;
 mod dropdown;
 mod addons;
 mod gpu;
+mod gpu_bones;
 mod icons;
 mod icons_paint;
 mod icons_set;
@@ -44,10 +47,12 @@ mod ribbon_more;
 mod ribbon_strip;
 mod ribbon_builtin;
 mod ribbon_sets;
+mod seams;
 mod settings;
 mod settings_window;
 mod soft;
 mod stepin;
+mod step_paint;
 mod stepasm;
 mod stl;
 mod table_list;
@@ -60,7 +65,7 @@ use std::sync::Arc;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
@@ -121,6 +126,7 @@ impl Win {
             return;
         }
         self.app.sized(size.width as usize, size.height as usize);
+        addons::sheet::unfold_play::tick(&mut self.app, std::time::Instant::now());
         let canvas = self.app.frame();
         if let Some(g) = &mut self.gpu {
             if g.draw(&canvas) {
@@ -147,7 +153,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.47").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.48").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -157,7 +163,19 @@ impl ApplicationHandler for Win {
             None => self.soft = softbuffer::Context::new(w.clone()).and_then(|c| softbuffer::Surface::new(&c, w.clone())).ok(),
         }
         self.window = Some(w);
+        self.app.unfold.live = true;
+        self.app.unfold.card = self.gpu.is_some();
         self.redraw();
+    }
+
+    // while an animation plays the window draws again by a timer; else it sleeps until
+    // something happens
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let (draw, next) = addons::sheet::unfold_play::wake(&mut self.app, std::time::Instant::now());
+        if draw {
+            self.redraw();
+        }
+        el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     // woken by the listener of mcp.rs: a language model asks for something
@@ -305,17 +323,23 @@ fn main() {
     }
     // the settings file lies next to the program
     let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+    // the libraries of standard parts that are data lie in the folder addons (a script reads
+    // files only when it says so)
+    if !(a.len() > 2 && a[1] == "--run") || a[2].split(';').any(|c| c.trim() == "files") {
+        addons::data::read_from(&dir);
+    }
     let moved = if a.len() > 2 && a[1] == "--run" { vec![] } else { places::start(&dir) };
     let set = if a.len() > 2 && a[1] == "--run" { settings::Settings::defaults() } else { settings::Settings::load(&dir) };
     let mut app = App::new(set);
     if !(a.len() > 2 && a[1] == "--run") {
-        app.lib = library::Library::load(&dir, app.set.s("sheet.library_file"));
+        app.lib = library::Library::load(&dir, &app.set);
         app.swin.files = true;
         if let Some(p) = app.lib.problem.clone() {
             app.note = format!("! {p}");
         }
         icons::load_files(&mut app);
         ribbon::load_files(&mut app);
+        ribbon::add_note(&mut app, addons::data::problems());
     }
     if a.len() > 1 && a[1] == "--mcp" {
         // speaks MCP on stdin and stdout; an open window does the work when there is one,
@@ -352,6 +376,8 @@ fn main() {
     if a.len() < 2 {
         let home = places::project_file(&dir);
         let mut blank = true;
+        // what the files said at the start stays in the status line after the project is read
+        let said = std::mem::take(&mut app.note);
         if let Ok(text) = std::fs::read_to_string(&home) {
             blank = !text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
             match app.load(&text) {
@@ -361,6 +387,9 @@ fn main() {
                     app.note = format!("! project.cadaster stopped at {e}; the whole file is kept as project-broken.cadaster");
                 }
             }
+        }
+        if !said.is_empty() {
+            app.note = if app.note.is_empty() { said } else { format!("{} | {said}", app.note) };
         }
         // a project nothing was done in yet takes the up axis of the settings
         if blank {

@@ -37,6 +37,27 @@ pub struct Ask {
     /// beside a short rim the wall goes on straight up to the height of the rim, parted
     /// from the bend by a slit of this width; 0: the wall ends where the bend starts
     pub slit: f64,
+    /// when this bend is made: a whole number from 1, bends with one number are bent together.
+    /// Without a word it is the order the flanges were made in (doc.rs, flange_words). It says
+    /// nothing about the shape: `plan` does not read it
+    pub priority: u32,
+}
+
+/// the largest priority of a bend
+pub const MAX_PRIORITY: u32 = 999;
+
+/// the number a new flange gets when none is said: after all the plate has
+pub fn next_priority(asks: &[Ask]) -> u32 {
+    (asks.iter().map(|a| a.priority).max().unwrap_or(0) + 1).min(MAX_PRIORITY)
+}
+
+/// the order of bending in words: "1: side 3; 2: sides 0, 2"
+pub fn order_words(asks: &[Ask]) -> String {
+    let mut by: std::collections::BTreeMap<u32, Vec<String>> = Default::default();
+    for a in asks {
+        by.entry(a.priority).or_default().push(a.side.to_string());
+    }
+    by.iter().map(|(n, s)| format!("{n}: {} {}", if s.len() == 1 { "side" } else { "sides" }, s.join(", "))).collect::<Vec<_>>().join("; ")
 }
 
 fn add(a: V3, b: V3) -> V3 {

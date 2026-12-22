@@ -270,3 +270,90 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - After copying a worker's kernel folder into the main tree with tar, TOUCH the kernel sources (`find crates/kernel -name "*.rs" -exec touch {} +`): tar keeps the old file times, and cargo then keeps a stale kernel for the test profile (seen 2026-12-22: the app tests ran against the kernel of one stage before).
 - BUILDS (owner's rule, 2026-12-22: one build instead of many). While working use `cargo check` to see whether the code compiles, and `cargo build --profile work` / `cargo test --profile work` when something must run (binary in target/work/). NEVER `--release` in a worker's copy: the release profile (lto, one code unit) is slow on purpose and is built once, by the coordinator, in the main tree, for delivery. Run only the tests of what you changed while working and the whole suite once at the end.
 - What needs no build at all must not be in Rust: ribbon layouts, icons, tables, settings, help and (soon) locale texts, panel layouts and library add-ons are data files read at the start. Before adding a constant or a text to Rust code, ask whether it belongs in such a file.
+
+## Seam edges, STEP colours, bold letters (for 0.0.48)
+- seams.rs `seam_edges(&Body)` is the ONE place that says what a seam is (one face uses an edge
+  twice); `Part::seams()` keeps it per line of `Part.edges`, `edge_left_out(e, shown)` is what
+  drawing, picking and snapping ask. Code that makes new lines (cut_by) must hand the marks on.
+- The kernel's reader joins the seams of whole-turn walls away: on 2026-12-22 none of the owner's
+  files that open had one seam edge. A whole ball or ring keeps them (seams/tests.rs makes both
+  from a hand-written text).
+- STEP export: take `step_paint::step_text(doc, lib, name)`, not `Part::step_text`, or the colours
+  are lost. It relies on one ADVANCED_FACE per face of the body, in the order of the faces.
+- Bold is `Canvas::letters_bold`; never write a text twice 1 px apart (it fills the gaps of an m).
+- `CADASTER_STEP_COLOURS=<folder> cargo test --release every_colour -- --nocapture` writes every
+  coloured part of a folder again and compares the colours.
+- Colours never go by the place in a list: a part's palette colour is `Doc::tint`, given when the
+  part is made (Project::number_parts; a copy gets `None` and so a new one). Face colours of a
+  changed part from a file: stepin::traced (same surface AND the new face lies on the old one's
+  triangles). A face map of the kernel would take its place. colour_tests.rs pins both.
+- A script resets `project.imports.dir` at every command: to open a logged project again in a
+  test, hand the store over (`again.project.imports = a.project.imports.clone()`).
+
+## Add-ons as one description, libraries of standard parts (after 0.0.47)
+(replaces the list "ADD-ONS (rule for the next one)" and "NOT gated yet" under 0.0.44 above)
+- An add-on is ONE `static ADDON: Addon = Addon { name: .., ..Addon::NONE }` in
+  addons/<name>/mod.rs and one entry in `addons::ADDONS` (a library of parts: only data, see
+  below). The struct holds everything: switch,
+  settings, settings page, files of rows, old files / settings / words / `ui` ids, tables, help,
+  menu lines, ribbon place and rows, close, sample, locale. NEVER test for an add-on by its
+  name elsewhere: walk ADDONS and ask `is_on`.
+- Off means: no file written or moved (places::start asks `on_disk`, Settings::load
+  `may_write`, Library::load its `write`), no settings page, table, panel, ribbon row, menu
+  line; typed lines, keys, `table <its table>`, `set <name>.<key>` get `off_line`. Its files
+  are still READ, and reading a project (App::load, undo, File > Insert) never refuses.
+- Settings of an add-on are named <name>.<key> and lie in addons\<name>\settings-<name>.lua by
+  that name alone (settings.rs `files()`, `table()`); `windows.<list>` keys of its lists go into
+  its `settings` too.
+- library_edit.rs `Kind` is a pointer to a `FileTable` (label, fields, line of the settings
+  window, reader), no enum any more. `Library.sizes(kind)` / `sizes_on(kind)` give the rows of
+  a size table; `kind.place(&set)` is the path for messages.
+- Ribbon: `Addon.place` with an empty `after` = the rows stand in tabs of the CORE, each at the
+  end of its group (a new group goes before Utilities). The place INSIDE a group is not kept.
+- `crate::pairs` knows no fastener word. Commands of an add-on that act on rows give their form
+  in `Addon.row_form`; then `row "A" "B"`, the selection and undo work as for `hide`.
+- An old word of the core that moves into an add-on goes into `old_words` + `old_line`: typed or
+  in a project it is refused with the new form (the rule of 0.0.35), in ribbon rows it is
+  rewritten (`migrate_run`).
+
+### The next library add-on (bearings, steel sections, cylinders ...): DATA, not Rust
+THE SAMPLE is crates/app/src/addons/pins/: two files, no Rust: `library.lua` (names, texts,
+panel, parts as command lines with {formulas}, checks, ribbon rows; its header explains every
+word) and the table of sizes. addons/data.rs reads them at the start and makes the same `Addon`
+a Rust add-on writes by hand, so everything above (switch, pages, tables, tests) holds for it.
+1. A library of the program: copy the folder, change both files, add one line to `BUILT_IN` in
+   data.rs (include_str!). A person's own library: the same two files in a new folder
+   addons\<name>\ beside the program, start again; no build at all.
+2. Every number of a part is a field of the table row with the same name, except `length`
+   (from the command). Formulas: + - * / ( ), sqrt, sin, cos, tan (degrees), min, max.
+3. Impossible numbers are refused by `checks` (a formula that must be above 0, and the text).
+4. A part that cuts its hole into others ends its lines with `hole diameter .. from .. to ..`.
+5. Say in the header of the table where the numbers come from and whether they were checked.
+The program line keeps every number plus `from <key>`: a project never needs the table.
+Rust (as fasteners/) only for what data cannot say: a number from a second table (thread pitch),
+flag words (thick, pt), the real thread for STL, old words of the core.
+Traps: `ADDONS` is made once at its first use; `data::read_from` must run before (main.rs). A
+script reads the folder only when it contains the word `files`; tests see the built-in ones only.
+The loop in addons/tests.rs covers a new built-in library in every combination without a new
+line; only the pinned button lists in ribbon/sets_tests.rs want its button.
+
+## Unfolding animation, Unfold view, priority of bends (after 0.0.47)
+- addons/sheet/unfold.rs is pure geometry: the triangles of the REAL folded body are written down once as places in
+  the sheet (zone, along, across, height); `pose` puts them back with the bends opened. x = 0 is the body, x = 1 the
+  part of `sheet.flat`; unfold_tests.rs checks both ends to 1e-6 mm and the volume at x = 1. The record comes from
+  `Doc::bent_sheet`. A new kind of sheet part = an arm there and in `Unfolder::new`.
+- unfold_play.rs: state `App.unfold`. `picture(app, row)` is asked by App::frame, `picked` by the two pick functions.
+  `before` / `after` stand around every command in App::run. Rows shown flat are labels, saved as note lines
+  `# view unfolded "..."` by `App::project_text` (the one place that makes the text of a project file).
+- The only timer of the program: `Win::about_to_wait` in main.rs (`wake`); without an animation the loop waits.
+  `App.unfold.live` is true only with a window; scripts use `anim window on`, `anim at 0.5`, `anim bench 60`.
+- `Project::find` takes a name WITHOUT quotes, `pairs::tokens` keeps them.
+- Face meshes are coarse: the middle of a chord of a bend can lie more than a gap (0.2 mm) inside of the true face.
+  Never decide by the middle of a triangle which piece it belongs to when its corners can tell.
+- `Ask.priority` (flange.rs) = order of bending; `next_priority`, `order_words`. The flange panel has ten rows now;
+  the lists of values (LISTS, NAMES, BOFTEN, presets) still have nine: the row 9 (ORDER) has none.
+- `Step::plate_base` (doc.rs) is the ONE outline to plan flanges on: a plate with `flip` is built on the mirrored
+  outline, and left / right (ends, inset, slit) change sides with it. Planning on `outlines()` directly gave blanks
+  that were wrong by up to the difference of the two numbers.
+- gpu.rs CAN run in the cloud: `VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run -a -s "-screen 0 1200x800x24" ...`
+  (software Vulkan); `import -window root f.png` inside takes the picture. gpu_bones.rs draws the unfolding part.

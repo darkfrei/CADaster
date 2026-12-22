@@ -51,6 +51,7 @@ impl Field {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Btn {
     Theme(bool),
+    Seams(bool),
     Minus(Field),
     Plus(Field),
     Box(Field),
@@ -124,6 +125,10 @@ fn layout(app: &App, g: &Geo) -> Layout {
         ly += pitch;
         l.labels.push((String::from("Lines"), lx, ly, false));
         l.widgets.push((Btn::Box(Field::Lines), (wx(lx), ly, 76.0, g.row - 2.0)));
+        ly += pitch;
+        l.labels.push((String::from("Seam edges"), lx, ly, false));
+        l.widgets.push((Btn::Seams(false), (wx(lx), ly, 64.0, g.row - 2.0)));
+        l.widgets.push((Btn::Seams(true), (wx(lx) + 66.0, ly, 64.0, g.row - 2.0)));
         ly + pitch * 1.5
     };
     let presets = |l: &mut Layout, lx: f64, mut ly: f64| -> f64 {
@@ -361,6 +366,11 @@ pub(super) fn press(app: &mut App, sx: f64, sy: f64) {
     };
     let result = match b {
         Btn::Theme(light) => app.store_setting("view.theme", if light { "light" } else { "dark" }).map(|_| format!("view.theme = {}", if light { "light" } else { "dark" })),
+        Btn::Seams(on) => {
+            let v = if on { "on" } else { "off" };
+            app.hover_edge = None;
+            app.store_setting("view.seams", v).map(|_| format!("view.seams = {v}"))
+        }
         Btn::Minus(f) => nudge(app, f, false),
         Btn::Plus(f) => nudge(app, f, true),
         Btn::Box(f) => {
@@ -417,11 +427,13 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
         let over = inside(mx, my, *r);
         let lit = match b {
             Btn::Theme(l) => *l == theme_light,
+            Btn::Seams(on) => *on == app.seams_on(),
             Btn::Kind(n) => *n == kind,
             _ => false,
         };
         let (fill, label): (u32, String) = match b {
             Btn::Theme(l) => (if lit { hi } else { button }, String::from(if *l { "Light" } else { "Dark" })),
+            Btn::Seams(on) => (if lit { hi } else { button }, String::from(if *on { "Shown" } else { "Hidden" })),
             Btn::Minus(_) => (button, String::from("-")),
             Btn::Plus(_) => (button, String::from("+")),
             Btn::AccentList => (button, String::from("List")),

@@ -150,8 +150,8 @@ pub struct App {
     /// the view was fitted to the window once (an empty project is fitted when the window
     /// first gets its size)
     fitted: bool,
-    /// the panel of standard parts is open: the row of the library and the bolt length
-    pub(crate) fast: Option<(usize, f64)>,
+    /// the panel of a library of standard parts is open (addons/library.rs)
+    pub(crate) fast: Option<crate::addons::library::Open>,
     /// a list to choose from is open (files, materials, thicknesses, where a new sketch goes)
     pub(crate) popup: Option<Popup>,
     /// the lines of the corner menu of a ribbon button that is open (the list "ribbon_menu")
@@ -172,6 +172,8 @@ pub struct App {
     pub(crate) flange: Option<crate::addons::sheet::panel::Flanging>,
     /// Sheet > From block: the faces of a block are being picked (addons/sheet/boxpanel.rs)
     pub(crate) boxing: Option<crate::addons::sheet::boxpanel::Boxing>,
+    /// the unfolding animation and the rows shown flat (addons/sheet/unfold_play.rs)
+    pub(crate) unfold: crate::addons::sheet::unfold_play::Play,
     /// the material the sheet panel works with
     pub(crate) sheet_material: String,
     /// a large STEP file waits for the answer whether it is opened
@@ -257,6 +259,7 @@ impl App {
             asking: None,
             flange: None,
             boxing: None,
+            unfold: Default::default(),
             pui: Default::default(),
             sheet_material: String::new(),
             step_big: None,
@@ -302,12 +305,13 @@ impl App {
         std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
     }
 
-    /// the color a part is drawn in: its own, else that of its material, else the next
-    /// of the palette (n counts the parts)
-    pub(crate) fn color_of(&self, node: usize, n: usize) -> u32 {
+    /// the colour a part is drawn in: its own, else its material's, else the one of the file
+    /// it was read from, else the colour of the palette that belongs to the part (an instance
+    /// is the same part, so the same colour). Never by the place in a list
+    pub(crate) fn color_of(&self, node: usize) -> u32 {
         match &self.project.nodes[self.project.owner(node)].kind {
-            Kind::Part(d) => d.color.or_else(|| d.material.as_ref().and_then(|m| self.lib.material(m)).map(|m| m.color)).or_else(|| d.read.as_ref().and_then(|r| r.colour())).unwrap_or_else(|| self.set.part_color(n)),
-            _ => self.set.part_color(n),
+            Kind::Part(d) => d.color.or_else(|| d.material.as_ref().and_then(|m| self.lib.material(m)).map(|m| m.color)).or_else(|| d.read.as_ref().and_then(|r| r.colour())).unwrap_or_else(|| self.set.part_color(d.tint.unwrap_or(0))),
+            _ => self.set.part_color(0),
         }
     }
 
@@ -333,8 +337,9 @@ impl App {
         match kind {
             "flange_preset" => self.flange_pick_preset(&row),
             "thickness" => self.sheet_pick_row(&row),
-            "fastener" => self.fast_pick_row(&row),
             "look_preset" | "look_accent" => self.look_pick(kind, &row),
+            // the sizes of a library of standard parts
+            _ if self.fast_pick(kind, &row) => {}
             // a list nobody listens to: the row is only said
             _ => self.note = format!("{kind}: {}", said.join(" ")),
         }
@@ -371,7 +376,9 @@ impl App {
                     let name = item.trim_end_matches(".cadaster-part");
                     if self.run(&format!("part name {name}")) {
                         let lines: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect();
-                        let bad = lines.iter().find(|l| !self.run(l)).cloned();
+                        // a file that is read, not typed: an add-on that is off does not matter
+                        let bad = lines.iter().find(|l| !self.run_quiet(l)).cloned();
+                        self.keep();
                         self.mode = Mode::Model;
                         self.tool(Tool::Select);
                         self.note = match bad {
@@ -574,7 +581,9 @@ impl App {
         if let Some(ok) = crate::macros::interface_command(self, cmd) {
             return ok;
         }
+        let names = crate::addons::sheet::unfold_play::before(self);
         let ok = self.run_quiet(cmd);
+        crate::addons::sheet::unfold_play::after(self, cmd, ok, &names);
         self.record(&format!("  command: {cmd}"));
         if ok {
             self.keep();
@@ -586,10 +595,15 @@ impl App {
     /// their meaning. Lines starting with # are notes. Every other line is one command.
     pub const FILE_HEAD: &'static str = "# CADaster project, format 1";
 
+    /// the text of a project file: the head, every command, the view state as notes
+    pub(crate) fn project_text(&self) -> String {
+        format!("{}\n{}\n{}", Self::FILE_HEAD, self.project.recipe().join("\n"), crate::addons::sheet::unfold_play::notes(self))
+    }
+
     // writes the project file: the head and every command that made the project
-    fn keep(&mut self) {
+    pub(crate) fn keep(&mut self) {
         let Some(path) = &self.home else { return };
-        let text = format!("{}\n{}\n", Self::FILE_HEAD, self.project.recipe().join("\n"));
+        let text = self.project_text();
         if let Err(e) = std::fs::write(path, text) {
             self.note = format!("{}   ! the project file was not written: {e}", self.note);
         }
@@ -604,6 +618,7 @@ impl App {
         let done = self.load_lines(text, &mut n);
         self.project.replaying = false;
         done?;
+        crate::addons::sheet::unfold_play::read_notes(self, text);
         if self.doc().part.is_some() {
             self.mode = Mode::Model;
             self.tool(Tool::Select);
@@ -642,7 +657,7 @@ impl App {
             return;
         }
         let (folder, ending, text) = match what {
-            "save" => ("projects", ".cadaster", format!("{}\n{}\n", Self::FILE_HEAD, self.project.recipe().join("\n"))),
+            "save" => ("projects", ".cadaster", self.project_text()),
             _ => ("parts", ".cadaster-part", format!("# CADaster part {}: the commands that make it\n{}\n", self.doc().name, self.doc().history().join("\n"))),
         };
         let dir = crate::places::named(&self.folder(), folder);
@@ -660,6 +675,12 @@ impl App {
         }
     }
 
+    /// leaves the open sketch and shows the bodies
+    pub(crate) fn look_at_bodies(&mut self) {
+        self.mode = Mode::Model;
+        self.tool(Tool::Select);
+    }
+
     fn new_project(&mut self) {
         if let Some(path) = &self.home {
             let _ = std::fs::copy(path, path.with_file_name("project-old.cadaster"));
@@ -667,6 +688,7 @@ impl App {
         let mut fresh = Project::new();
         (fresh.height, fresh.quality, fresh.detail) = (self.project.height, self.project.quality, self.project.detail);
         self.project = fresh;
+        crate::addons::sheet::unfold_play::clear(self);
         self.up_from_settings();
         self.pull = None;
         self.forget();
@@ -756,7 +778,7 @@ impl App {
         }
         // values only the window knows are written into the command: the size and the length of
         // a standard part (settings), thickness, radius and k of a sheet (settings and sheet table)
-        let (mut cmd_filled, window_defaults) = self.window_defaults(cmd);
+        let (mut cmd_filled, window_defaults) = crate::addons::window_defaults(self, cmd);
         // in the auxiliary mode a drawn thing gets the word aux (the log keeps it, so a replay
         // does not depend on the mode)
         if self.aux_mode && matches!(w.first(), Some(&"rect" | &"line" | &"poly" | &"ngon" | &"circle" | &"chain")) && !w.contains(&"aux") {
@@ -764,7 +786,7 @@ impl App {
         }
         let cmd = cmd_filled.as_str();
         // standard parts by size: the sizes of the library are written into the command
-        let full = match self.lib.standard(cmd) {
+        let full = match crate::addons::written_out(&self.lib, cmd) {
             Some(Ok(full)) => full,
             Some(Err(e)) => {
                 self.note = format!("! {e}");
@@ -803,38 +825,6 @@ impl App {
                 false
             }
         }
-    }
-
-    /// the command with the values the window knows written in where the command lacks them
-    pub(crate) fn window_defaults(&self, cmd: &str) -> (String, Vec<String>) {
-        use crate::pairs::{has_word, tokens, with_defaults};
-        let t = tokens(cmd);
-        let word = t.first().map(String::as_str).unwrap_or("");
-        let given = |n: &str| crate::pairs::word_value(cmd, n);
-        if crate::pairs::is_standard(word) && !has_word(cmd, "diameter") && !has_word(cmd, "inside") {
-            let mut extra = vec![];
-            if !has_word(cmd, "size") {
-                extra.push(("size", format!("M{}", self.set.s("standard.size_mm").trim())));
-            }
-            if matches!(word, "bolt" | "countersunk" | "capscrew" | "stud") && !has_word(cmd, "length") {
-                extra.push(("length", self.set.s("standard.bolt_length_mm").trim().to_string()));
-            }
-            return with_defaults(cmd, &extra);
-        }
-        if matches!(word, "sheet.plate" | "sheet.profile" | "sheet.tray" | "sheet.box") {
-            let all = ["thickness", "radius", "k"].iter().all(|n| has_word(cmd, n));
-            if !all {
-                let t = given("thickness").and_then(|v| v.replace(',', ".").parse::<f64>().ok()).unwrap_or(self.set.n("sheet.default_thickness_mm"));
-                let s = self.sheet_of(t, false);
-                let r = given("radius").and_then(|v| v.replace(',', ".").parse::<f64>().ok());
-                let k = match r {
-                    Some(r) if !has_word(cmd, "k") => library::k_of(r, t),
-                    _ => s.k,
-                };
-                return with_defaults(cmd, &[("thickness", format!("{t}")), ("radius", format!("{}", s.r)), ("k", format!("{k}"))]);
-            }
-        }
-        (cmd.to_string(), vec![])
     }
 
     /// the grid step in mm that is wide enough on the screen
@@ -1021,6 +1011,9 @@ impl App {
         for (i, node) in self.project.nodes.iter().enumerate() {
             let _ = node;
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
+            // a sheet part that is shown flat is picked where it is seen
+            let flat = crate::addons::sheet::unfold_play::picked(self, i);
+            let p = flat.as_ref().map_or(p, |f| &*f.0);
             let pts: Vec<[f64; 3]> = p.points.iter().map(|q| self.view.at(q, w, h)).collect();
             for (n, t) in p.triangles.iter().enumerate() {
                 let (a, b, c) = (pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]);
@@ -1035,7 +1028,7 @@ impl App {
                 }
                 let z = u * a[2] + v * b[2] + (1.0 - u - v) * c[2];
                 if best.is_none_or(|k| z > k.0) {
-                    best = Some((z, i, n));
+                    best = Some((z, i, flat.as_ref().map_or(n, |f| f.1[n] as usize)));
                 }
             }
         }
@@ -1049,7 +1042,11 @@ impl App {
         for (i, node) in self.project.nodes.iter().enumerate() {
             let _ = node;
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
-            for (e, line) in p.edges.iter().enumerate() {
+            if crate::addons::sheet::unfold_play::picked(self, i).is_some() {
+                // edges are measured on the folded body only
+                continue;
+            }
+            for (e, line) in p.edges.iter().enumerate().filter(|(e, _)| !p.edge_left_out(*e, self.seams_on())) {
                 for s in line.windows(2) {
                     let (a, b) = (self.view.at(&p.points[s[0] as usize], w, h), self.view.at(&p.points[s[1] as usize], w, h));
                     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -1098,33 +1095,6 @@ impl App {
         Some((made, d.threads().into_iter().find(|t| (t.sketch, t.circle) == made)))
     }
 
-    // puts a metric thread tag on the round face that is selected, or takes it off
-    fn thread_tag(&mut self, on: bool) {
-        let Some((node, tri)) = self.face else { return };
-        let Some(((sketch, circle), _)) = self.thread_at(node, tri) else {
-            self.note = String::from("! a thread tag needs a cylinder or hole made by a circle of a sketch");
-            return;
-        };
-        let owner = self.project.owner(node);
-        let Kind::Part(d) = &self.project.nodes[owner].kind else { return };
-        let (open, radius, inside) = (d.sketches().1 + 1, d.round_of(sketch, circle).map_or(0.0, |r| r.0), d.round_of(sketch, circle).is_some_and(|r| r.1));
-        let what = match (on, self.lib.thread_for(radius * 2.0, inside)) {
-            (false, _) => format!("thread circle {circle} off"),
-            (true, Some((dia, pitch))) => format!("thread circle {circle} diameter {dia} pitch {pitch}"),
-            (true, None) => {
-                self.note = format!("! no metric thread of the library fits a diameter of {} mm: add a row to library/thread-metric.lua", short(radius * 2.0));
-                return;
-            }
-        };
-        // the tag belongs to the sketch of the circle: open it, tag, open the one before again
-        let name = self.project.name_of(owner);
-        if self.run(&format!("activate row {name}")) && self.run(&format!("edit sketch {sketch}")) && self.run(&what) {
-            let said = self.note.clone();
-            self.run(&format!("edit sketch {open}"));
-            self.note = said;
-        }
-    }
-
     /// the plane that cuts the picture when the section is on: the plane of the open sketch,
     /// with the normal turned to the one who looks (that side is taken away)
     pub(crate) fn section_plane(&self) -> ([f64; 3], [f64; 3]) {
@@ -1141,7 +1111,7 @@ impl App {
         let mut out = vec![];
         for i in 0..self.project.nodes.len() {
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
-            for q in p.crossings(f.o, f.n) {
+            for q in p.crossings(f.o, f.n, self.seams_on()) {
                 let d = [0, 1, 2].map(|k| q[k] - f.o[k]);
                 out.push([d[0] * f.u[0] + d[1] * f.u[1] + d[2] * f.u[2], d[0] * f.v[0] + d[1] * f.v[1] + d[2] * f.v[2]]);
             }
@@ -1729,8 +1699,7 @@ impl App {
                     v.retain(|s| crate::model::CONES || !s.starts_with("Round chamfer"));
                 }
                 match self.thread_at(node, tri) {
-                    Some((_, Some(_))) => v.push(String::from("Remove the thread tag")),
-                    Some((_, None)) => v.push(String::from("Thread tag (metric, from the library)")),
+                    Some((_, t)) => v.push(crate::addons::fasteners::ribbon::menu_line(t.is_some())),
                     None => {}
                 }
                 if self.thread_at(node, tri).is_some() {
@@ -1743,6 +1712,7 @@ impl App {
                     v.push(String::from("Flange on a side"));
                 }
                 v.extend(own(&["Move", "Copy (a part of its own)", "Instance (the same part once more)", "Activate this part", "Hide this part", "Save STEP of this part", "Delete this part"]));
+                v.retain(|l| crate::addons::menu_on(self, l));
                 return v;
             }
             On::Node(node) => node,
@@ -1759,6 +1729,7 @@ impl App {
                     v.push(String::from("Flange on a side"));
                 }
                 v.extend(own(&["Activate (make it the active part)", "Move", "Copy (a part of its own)", "Instance (the same part once more)", "Rename", eye, "Save STEP", "Delete"]));
+                v.retain(|l| crate::addons::menu_on(self, l));
                 v
             }
             Kind::Instance(_) => own(&["Activate its part", "Move", "Instance (the same part once more)", "Rename", eye, "Delete"]),
@@ -1833,8 +1804,8 @@ impl App {
                 }
             }
             ("Section and sketch through the axis", _) => self.section_on_axis(),
-            ("Thread tag (metric, from the library)", _) => self.thread_tag(true),
-            ("Remove the thread tag", _) => self.thread_tag(false),
+            (crate::addons::fasteners::TAG, _) => self.thread_tag(true),
+            (crate::addons::fasteners::UNTAG, _) => self.thread_tag(false),
             ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "sheet.flat"),
             ("Copy (a part of its own)", Some(n)) => self.duplicate(n, "copy"),
             ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance"),
@@ -1891,7 +1862,7 @@ impl App {
         self.sheet_of(self.set.n("sheet.default_thickness_mm"), false)
     }
 
-    fn sheet_of(&self, t: f64, flip: bool) -> Sheet {
+    pub(crate) fn sheet_of(&self, t: f64, flip: bool) -> Sheet {
         let row = self.lib.row_of(&self.sheet_material, t);
         Sheet { t: row.t, r: row.r, k: row.k.unwrap_or(library::k_of(row.r, row.t)), flip }
     }
@@ -2035,7 +2006,7 @@ impl App {
         if p.h < 0.0 || (p.h == 0.0 && p.op == Op::Cut) { -1.0 } else { 1.0 }
     }
 
-    fn pull_end(&mut self, accept: bool) {
+    pub(crate) fn pull_end(&mut self, accept: bool) {
         let Some(p) = self.pull else { return };
         if accept && p.how == How::Pull && p.h == 0.0 {
             self.note = String::from("! the height is 0: drag the arrow or type a height first (Esc closes the panel)");
@@ -2087,14 +2058,6 @@ impl App {
         }
     }
 
-    /// a row of the table of sizes was chosen: the panel takes that size (the size buttons do the same)
-    pub(crate) fn fast_pick_row(&mut self, row: &[(String, String)]) {
-        let Some(d) = row.iter().find(|r| r.0 == "size").and_then(|r| r.1.trim_start_matches('M').parse::<f64>().ok()) else { return };
-        if let (Some((_, len)), Some(i)) = (self.fast, self.lib.fasteners.iter().position(|f| (f.d - d).abs() < 1e-9)) {
-            self.fast = Some((i, len));
-        }
-    }
-
     /// a row of the table of thicknesses was chosen: ONE row gives the whole set of the sheet
     /// (thickness, inside radius, K), as the lists of the library had them
     pub(crate) fn sheet_pick_row(&mut self, row: &[(String, String)]) {
@@ -2102,98 +2065,6 @@ impl App {
         let (Some(p), Some(t), Some(r), Some(k)) = (self.pull, num("t"), num("r"), num("K")) else { return };
         let flip = p.sheet.is_some_and(|s| s.flip);
         self.pull_try(Pull { sheet: Some(Sheet { t, r, k, flip }), ..p });
-    }
-
-    /// the buttons of the panel of standard parts: x, y, width, height, what it is
-    pub(crate) fn fast_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
-        if self.fast.is_none() {
-            return vec![];
-        }
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        vec![
-            (x + 96.0, y + 30.0, 26.0, 22.0, "sminus"),
-            (x + 124.0, y + 30.0, 88.0, 22.0, "size"),
-            (x + 214.0, y + 30.0, 26.0, 22.0, "splus"),
-            (x + 96.0, y + 58.0, 26.0, 22.0, "lminus"),
-            (x + 214.0, y + 58.0, 26.0, 22.0, "lplus"),
-            (x + 10.0, y + 88.0, 74.0, 24.0, "bolt"),
-            (x + 88.0, y + 88.0, 74.0, 24.0, "nut"),
-            (x + 166.0, y + 88.0, 74.0, 24.0, "washer"),
-            (x + 10.0, y + 116.0, 74.0, 24.0, "countersunk"),
-            (x + 88.0, y + 116.0, 74.0, 24.0, "capscrew"),
-            (x + 166.0, y + 116.0, 74.0, 24.0, "thick"),
-            (x + 10.0, y + 144.0, 74.0, 24.0, "stud"),
-            (x + 88.0, y + 144.0, 152.0, 24.0, "angle"),
-        ]
-        .into_iter()
-        // the header: OK and Cancel close the panel (it has nothing pending), Help
-        .chain(Self::head_boxes(x, y, Self::FAST_PANEL.0 - 2.0))
-        .collect()
-    }
-
-    pub(crate) const FAST_PANEL: (f64, f64) = (252.0, 180.0);
-
-    // opens or closes the panel of standard parts
-    fn fast_toggle(&mut self) {
-        self.fast = match self.fast {
-            Some(_) => None,
-            None if self.lib.fasteners.is_empty() => {
-                self.note = String::from("! library/fasteners-metric.lua has no rows");
-                None
-            }
-            None => {
-                let wish = self.set.n("standard.size_mm");
-                let row = self.lib.fasteners.iter().position(|f| f.d >= wish - 1e-9).unwrap_or(0);
-                self.note = String::from("standard parts: choose the size, then Bolt, Nut or Washer; the new part stands at the origin: place it with Move");
-                Some((row, self.set.n("standard.bolt_length_mm")))
-            }
-        };
-    }
-
-    // a click on the panel of standard parts; true: it was used
-    fn fast_press(&mut self, sx: f64, sy: f64) -> bool {
-        let Some((row, len)) = self.fast else { return false };
-        let Some(b) = self.fast_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) else {
-            let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-            return sx >= x && sx < x + Self::FAST_PANEL.0 && sy >= y && sy < y + Self::FAST_PANEL.1;
-        };
-        let last = self.lib.fasteners.len() - 1;
-        let size = self.lib.fasteners[row].d;
-        match b.4 {
-            // the sizes as a table list: size, pitch, hole, across flats ... (tables.rs)
-            "size" => self.open_table_list("fasteners"),
-            "help" => self.help_toggle(),
-            "sminus" => self.fast = Some((row.saturating_sub(1), len)),
-            "splus" => self.fast = Some(((row + 1).min(last), len)),
-            "lminus" => self.fast = Some((row, (len - 5.0).max(5.0))),
-            "lplus" => self.fast = Some((row, len + 5.0)),
-            "bolt" => {
-                self.run(&format!("bolt size M{size} length {len}"));
-            }
-            "nut" => {
-                self.run(&format!("nut size M{size}"));
-            }
-            "washer" => {
-                self.run(&format!("washer size M{size}"));
-            }
-            "thick" => {
-                self.run(&format!("washer size M{size} thick"));
-            }
-            "countersunk" | "capscrew" | "stud" => {
-                self.run(&format!("{} size M{size} length {len}", b.4));
-            }
-            // the printed thread of the active standard part: 60 or 90 degrees
-            "angle" => {
-                let next = if self.doc().thread_angle == 60.0 { 90 } else { 60 };
-                self.run(&format!("threadform angle {next} row {}", self.project.name_of(self.project.part)));
-            }
-            _ => self.fast = None,
-        }
-        if matches!(b.4, "bolt" | "nut" | "washer" | "thick" | "countersunk" | "capscrew" | "stud") && !self.note.starts_with('!') {
-            self.mode = Mode::Model;
-            self.tool(Tool::Select);
-        }
-        true
     }
 
     // a click on the open panel or on the tip of its arrow; true: it was used
@@ -2379,6 +2250,10 @@ impl App {
     /// a button went down (left, middle or right)
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
         self.mouse = (sx, sy);
+        // a click ends a playing animation; the left one does nothing else
+        if crate::addons::sheet::unfold_play::finish(self) && button == "left" {
+            return;
+        }
         if self.swin.open {
             if self.popup.is_some() && self.popup_press(sx, sy, button) {
                 return;
@@ -2728,6 +2603,12 @@ impl App {
         self.run(&format!("aux mode {}", if self.aux_mode { "off" } else { "on" }));
     }
 
+    /// back to the 3D view with the tool Select (a new part was made)
+    pub(crate) fn model_select(&mut self) {
+        self.mode = Mode::Model;
+        self.tool(Tool::Select);
+    }
+
     fn tool(&mut self, t: Tool) {
         self.tool = t;
         self.base = None;
@@ -2762,6 +2643,10 @@ impl App {
     /// a key: an action letter (settings.rs), a digit, '.', '\n' enter, '\x08' backspace,
     /// '\x1b' escape
     pub fn key(&mut self, c: char) {
+        // a key ends a playing animation and does nothing else
+        if crate::addons::sheet::unfold_play::finish(self) {
+            return;
+        }
         if self.swin.open {
             // Esc closes a list that was opened from the settings window first
             if self.popup.is_some() {
@@ -2821,6 +2706,9 @@ impl App {
         // a key of a tool of an add-on that is switched off
         if let Some(line) = crate::addons::refused_key(self, c) {
             self.note = line;
+            return;
+        }
+        if crate::addons::sheet::unfold_play::key(self, c) {
             return;
         }
         self.menu = None;
@@ -2945,9 +2833,10 @@ impl App {
             'a' => {
                 self.run("assembly");
             }
+            // the panel of a library of standard parts, and other actions only an add-on knows
+            c if crate::addons::key(self, c) => {}
             'o' => self.sketch_on_face(),
             'k' => self.new_project(),
-            '<' => self.fast_toggle(),
             // File: open a project, save it under a name, save and insert single parts
             '[' => {
                 let mut items = self.files_in("projects", &[".cadaster"]);
@@ -3100,6 +2989,9 @@ impl App {
             '\u{e036}' => {
                 self.run("view full switch");
             }
+            '\u{e039}' => {
+                self.seams_word("switch");
+            }
             '\u{e037}' => self.note = String::from("shaded with edges: the only look of the view today (Render is not built yet)"),
             _ => {}
         }
@@ -3140,7 +3032,7 @@ impl App {
         let _ = std::fs::create_dir_all(crate::places::exports(&dir));
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
         let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-        self.note = match crate::stepasm::write(&self.project, node, &name, &self.export_turn()).and_then(|text| std::fs::write(crate::places::export_file(&dir, &format!("{file}.step")), text).map_err(|e| e.to_string())) {
+        self.note = match crate::stepasm::write(&self.project, &self.lib, node, &name, &self.export_turn()).and_then(|text| std::fs::write(crate::places::export_file(&dir, &format!("{file}.step")), text).map_err(|e| e.to_string())) {
             Ok(()) => format!("saved {file}.step in {}: one file, every part at its place", crate::places::exports(&dir).display()),
             Err(e) => format!("! not saved: {e}"),
         };
@@ -3161,12 +3053,12 @@ impl App {
         let (mut made, mut skipped) = (vec![], 0);
         for i in self.project.parts_in(node) {
             let Kind::Part(d) = &self.project.nodes[i].kind else { continue };
-            let Some(p) = &d.part else {
+            let Some(text) = crate::step_paint::step_text(d, &self.lib, &d.name) else {
                 skipped += 1;
                 continue;
             };
             let name = format!("{front}{}", clean(&d.name));
-            let done = std::fs::write(crate::places::export_file(&dir, &format!("{name}.step")), p.step_text(&d.name).as_bytes()).and_then(|_| std::fs::write(crate::places::export_file(&dir, &format!("{name}.txt")), d.history().join("\n")));
+            let done = std::fs::write(crate::places::export_file(&dir, &format!("{name}.step")), text.as_bytes()).and_then(|_| std::fs::write(crate::places::export_file(&dir, &format!("{name}.txt")), d.history().join("\n")));
             if let Err(e) = done {
                 self.note = format!("! not saved: {e}");
                 return;
@@ -3220,11 +3112,12 @@ impl App {
                     let dir = self.folder();
                     let moved = crate::places::start(&dir);
                     self.set = Settings::load(&dir);
-                    self.lib = Library::load(&dir, self.set.s("sheet.library_file"));
+                    self.lib = Library::load(&dir, &self.set);
                     self.swin.files = true;
                     self.note = self.set.problem.clone().or(self.lib.problem.clone()).map(|p| format!("! {p}")).unwrap_or_default();
                     crate::icons::load_files(self);
                     crate::ribbon::load_files(self);
+                    crate::ribbon::add_note(self, crate::addons::data::problems());
                     let text = crate::places::moved_note(&moved);
                     if !text.is_empty() {
                         self.note = if self.note.is_empty() { text } else { format!("{} | {text}", self.note) };
@@ -3240,6 +3133,8 @@ impl App {
                     let names = crate::icons_sheet::write_all(self, w[2])?;
                     self.note = format!("{} pages: {}", names.len(), names.join(" "));
                 }
+                // anim ...: the unfolding animation (addons/sheet/unfold_play.rs)
+                "anim" => crate::addons::sheet::unfold_play::script(self, &w)?,
                 // shift on | off: the shift key is held (for clicks with Shift in scripts)
                 "shift" => self.shift = w.get(1) != Some(&"off"),
                 "wheel" => self.wheel(n(1)?),
@@ -3275,10 +3170,12 @@ impl App {
                     let value = crate::look::check(w[1], &w[2..].join(" ")).ok_or("set: not a key")??;
                     self.store_setting(w[1], &value)?;
                 }
-                "set" if w.len() == 3 && !w[1].starts_with("addons.") => self.set.put_quiet(w[1], w[2]),
+                // a setting of an add-on that is off, or one that has a new name
+                "set" if w.len() >= 2 && crate::addons::refused_setting(self, w[1]).is_some() => self.note = crate::addons::refused_setting(self, w[1]).unwrap_or_default(),
+                "set" if w.len() == 3 && !w[1].starts_with("addons.") && w[1] != "view.seams" => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
                     let file = crate::pairs::file_of(cmd)?;
-                    let text = crate::stepasm::write(&self.project, None, "Project", &self.export_turn())?;
+                    let text = crate::stepasm::write(&self.project, &self.lib, None, "Project", &self.export_turn())?;
                     std::fs::write(file, text).map_err(|e| e.to_string())?;
                 }
                 "stlall" => {
@@ -3298,11 +3195,11 @@ impl App {
                     } else {
                         let node = self.project.owner(node);
                         let body = match &self.project.nodes[node].kind {
-                            Kind::Part(d) => d.part.as_ref(),
+                            Kind::Part(d) => Some(d),
                             _ => None,
                         };
-                        let p = body.ok_or("step: the row has no body")?;
-                        std::fs::write(file, p.step_text(&self.project.nodes[node].name).as_bytes()).map_err(|e| e.to_string())?;
+                        let text = body.and_then(|d| crate::step_paint::step_text(d, &self.lib, &self.project.nodes[node].name)).ok_or("step: the row has no body")?;
+                        std::fs::write(file, text).map_err(|e| e.to_string())?;
                     }
                 }
                 _ => {

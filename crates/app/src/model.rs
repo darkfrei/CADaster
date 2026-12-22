@@ -55,6 +55,8 @@ pub struct Part {
     pub face_of: Vec<u32>,
     /// the edges of the body as lines through points
     pub edges: Vec<Vec<u32>>,
+    /// which of those lines are seam edges, once someone has asked (seams.rs)
+    pub seams: std::sync::OnceLock<Vec<bool>>,
     pub volume: f64,
     pub faces: usize,
     /// how many walls the negative bodies of other parts were cut through
@@ -862,6 +864,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
         points: mesh.points,
         triangles: mesh.triangles,
         edges: mesh.edges,
+        seams: Default::default(),
         volume: body.volume(),
         faces: body.faces.len(),
         holes,
@@ -905,6 +908,7 @@ impl Part {
             normals: vec![],
             face_of: vec![],
             edges: self.edges.clone(),
+            seams: self.seams.clone(),
             volume: self.volume,
             faces: self.faces,
             holes: self.holes,
@@ -1103,8 +1107,10 @@ impl Part {
                 }
             }
         }
-        // the edges: the pieces that stay
-        for e in &self.edges {
+        // the edges: the pieces that stay, each with the seam mark of its edge
+        let mut seams = vec![];
+        for (number, e) in self.edges.iter().enumerate() {
+            let seam = self.seams().get(number).copied().unwrap_or(false);
             let mut piece: Vec<u32> = vec![];
             for s in e.windows(2) {
                 let (a, b) = (s[0], s[1]);
@@ -1117,6 +1123,7 @@ impl Part {
                     (true, false) => {
                         piece.push(cross(&mut out.points, a, b).0);
                         out.edges.push(std::mem::take(&mut piece));
+                        seams.push(seam);
                     }
                     (false, true) => {
                         piece.push(cross(&mut out.points, a, b).0);
@@ -1127,14 +1134,16 @@ impl Part {
             }
             if piece.len() > 1 {
                 out.edges.push(piece);
+                seams.push(seam);
             }
         }
+        out.seams = std::sync::OnceLock::from(seams);
         (out, lines)
     }
 
     /// the points where the true edges of the body go through a plane, and the ends of the
     /// edges that lie in it: what a sketch on that plane can snap to
-    pub fn crossings(&self, o: [f64; 3], n: [f64; 3]) -> Vec<[f64; 3]> {
+    pub fn crossings(&self, o: [f64; 3], n: [f64; 3], seams: bool) -> Vec<[f64; 3]> {
         let far = |p: [f64; 3]| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1] + (p[2] - o[2]) * n[2];
         let mut out: Vec<[f64; 3]> = vec![];
         let mut add = |p: [f64; 3]| {
@@ -1142,7 +1151,7 @@ impl Part {
                 out.push(p);
             }
         };
-        for e in &self.edges {
+        for (_, e) in self.edges.iter().enumerate().filter(|(k, _)| !self.edge_left_out(*k, seams)) {
             let (Some(first), Some(last)) = (e.first(), e.last()) else { continue };
             for end in [first, last] {
                 let p = self.points[*end as usize];

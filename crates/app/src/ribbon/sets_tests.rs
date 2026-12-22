@@ -60,8 +60,8 @@ fn the_sets_are_listed_and_switched_and_nothing_goes_into_the_project_log() {
     assert_eq!(a.ribbon.name, "direct");
     assert_eq!(a.set.s("view.ribbon"), "direct");
     // the sheet-metal add-on (on by default) puts its tab right after File
-    assert_eq!(a.ribbon.layout.tabs, ["File", "Sheet Metal", "Modeling", "Structure", "Feature", "3D Geometry", "Analysis", "View", "Applications"]);
-    assert!(a.note.starts_with("ribbon set direct is shown: tabs File, Sheet Metal, Modeling,"), "{}", a.note);
+    assert_eq!(a.ribbon.layout.tabs, ["File", "Sheet Metal", "Fasteners", "Modeling", "Structure", "Feature", "3D Geometry", "Analysis", "View", "Applications"]);
+    assert!(a.note.starts_with("ribbon set direct is shown: tabs File, Sheet Metal, Fasteners, Modeling,"), "{}", a.note);
     assert_eq!(a.bar_h(), 116.0);
     assert!(a.run("ribbon") && a.note.contains("default, direct (shown)"), "{}", a.note);
     // next goes round
@@ -186,15 +186,16 @@ fn the_set_default_is_the_ribbon_of_before() {
         ("File", "New project | Open | Save as | Save part | Insert | Open STEP | Save STEP | Save STL | Theme | Settings"),
         ("Sketch", "New | To XY | To YZ | To XZ | Select | Line | Rectangle | Circle | Polygon | Parallel | Square | At angle | Auxiliary | Grid | Snap | Extrude | Revolve | Look at | Section | Undo | Clear"),
         ("Model", "New | Extrude | Revolve | Chamfer | Fuse | Cut | Common | Mirror | Mirror copy | Material | Move | Measure | Section | Undo"),
-        ("Sheet", "Sheet | From block | Flange L | Flange Z | Flat | Material | Undo"),
-        ("Structure", "Part | Assembly | Standard | Move"),
+        ("Sheet", "Sheet | From block | Flange L | Flange Z | Flat | Unfold view | Bend Anim | Material | Undo"),
+        ("Structure", "Part | Assembly | Standard | Pins | Move"),
         ("View", "At sketch | Corner | Fit | Section | Holes | Sinks | Chamfers"),
     ];
-    // the core rows and the rows of the sheet-metal add-on (on by default) after the tab Model
+    // the core rows, the rows of the sheet-metal add-on after the tab Model, the button Standard of
+    // the fasteners library where it always stood, and the button of the sample library pins
     let mut a = app();
     let d = a.ribbon.entries.clone();
-    assert_eq!(d.len(), 63);
-    assert_eq!(registry().default_entries().len(), 56);
+    assert_eq!(d.len(), 66);
+    assert_eq!(registry().default_entries().len(), 55);
     assert!(d.iter().all(|e| e.size == Size::Large && !e.soon));
     for (tab, labels) in pinned {
         let got: Vec<&str> = d.iter().filter(|e| e.tab == tab).map(|e| e.label.as_str()).collect();
@@ -295,6 +296,8 @@ fn a_set_of_its_own_is_listed_shown_and_edited_in_its_file() {
     assert!(text.contains("label = \"Fresh\"") && text.contains("captions = \"strip\""), "{text}");
     assert!(a.run("ribbon set default"));
     let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_file(crate::ribbon_addons::file(&dir, "sheet", &name));
+    for addon in crate::addons::ADDONS.iter().copied() {
+        let _ = std::fs::remove_file(crate::ribbon_addons::file(&dir, addon.name, &name));
+    }
     assert!(!crate::ribbon_sets::names(&a).contains(&name));
 }

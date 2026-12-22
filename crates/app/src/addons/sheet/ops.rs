@@ -21,20 +21,35 @@ sheet.box       a sheet-metal box from a block:  sheet.box part \"Part.1\" base 
 sheet.flat      the flat blank:  sheet.flat row \"Part.1\" gap 0.2
 sheet.clashes   pairs of parts that are nearer than a distance:  sheet.clashes distance 0.5
 sheet.flange    bend sides of a plate up:  sheet.flange side 0 angle 90 height 30
+sheet.unfold_view   the picture flat or folded, the model stays:  sheet.unfold_view on row \"Part.1\"
+sheet.bend_anim     plays the unfolding and folding again:  sheet.bend_anim row \"Part.1\"
 Every name is optional: thickness, radius and k are those of the Sheet button when left out.";
 
 /// the words of sheet.flange (its refusal text and the help box name them from here)
-pub(crate) const FLANGE_WORDS: &str = "side, sides, angle, height, length, ends, rim, inset, slit, gap, level [shortest|longest] or off";
+pub(crate) const FLANGE_WORDS: &str = "side, sides, angle, height, length, ends, rim, inset, slit, gap, priority, level [shortest|longest] or off";
+
+/// the old words of the core that are operations of this add-on now
+pub(crate) const OLD_WORDS: &[(&str, &str)] = &[("tray", "sheet.tray"), ("box", "sheet.box"), ("flat", "sheet.flat"), ("clashes", "sheet.clashes")];
 
 /// an old word of the core that is an operation of this add-on now
 pub(crate) fn moved(word: &str) -> Option<&'static str> {
-    match word {
-        "tray" => Some("sheet.tray"),
-        "box" => Some("sheet.box"),
-        "flat" => Some("sheet.flat"),
-        "clashes" => Some("sheet.clashes"),
-        _ => None,
+    OLD_WORDS.iter().find(|w| w.0 == word).map(|w| w.1)
+}
+
+/// thickness, radius and k of a sheet command that lacks them: from the settings and the sheet table
+pub(crate) fn window_defaults(app: &crate::app::App, cmd: &str) -> Option<(String, Vec<String>)> {
+    let word = cmd.split_whitespace().next()?;
+    if !matches!(word, "sheet.plate" | "sheet.profile" | "sheet.tray" | "sheet.box") || ["thickness", "radius", "k"].iter().all(|n| has_word(cmd, n)) {
+        return None;
     }
+    let given = |n: &str| word_value(cmd, n).and_then(|v| v.replace(',', ".").parse::<f64>().ok());
+    let t = given("thickness").unwrap_or(app.set.n("sheet.default_thickness_mm"));
+    let s = app.sheet_of(t, false);
+    let k = match given("radius") {
+        Some(r) if !has_word(cmd, "k") => crate::library::k_of(r, t),
+        _ => s.k,
+    };
+    Some(with_defaults(cmd, &[("thickness", format!("{t}")), ("radius", format!("{}", s.r)), ("k", format!("{k}"))]))
 }
 
 const PLATE: Form = Form { cmd: "sheet.plate", example: "sheet.plate thickness 4 radius 10 k 0.33   (thickness, radius and k of the Sheet button when left out; radius and k of the sheet table for the thickness given)", names: &[("thickness", 1), ("radius", 1), ("k", 1), ("flip", 0), ("regions", crate::pairs::REST), ("region", crate::pairs::REST)], repeat: NO, text: &["regions", "region"] };

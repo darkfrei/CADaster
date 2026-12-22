@@ -123,13 +123,13 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("view.section", "Section", "view.section", '!',
         "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)")
         .lit(|a: &App| a.section));
+    r.add(Action::new("view.seams", "Seams", icon_or("show.edges", "view.wire"), '\u{e039}',
+        "draw and pick the seam edges of round faces (command set view.seams on|off)")
+        .lit(|a: &App| a.seams_on()));
     r.add(Action::new("new.part", "Part", "tree.part", 'p',
         "a new part on the current plane; it becomes the active part and its sketch opens"));
     r.add(Action::new("new.assembly", "Assembly", "tree.assembly", 'a',
         "a new assembly; new parts go into it until another place is chosen in the tree"));
-    r.add(Action::new("new.standard", "Standard", "tree.part_standard", '<',
-        "standard parts from the library: bolt, nut, washer by thread size; a bolt cuts its hole into the other parts where it stands")
-        .lit(|a: &App| a.fast.is_some()));
     r.add(Action::new("view.at_sketch", "At sketch", "view.at_sketch", 'f',
         "look straight at the sketch plane of the active part"));
     r.add(Action::new("view.corner", "Corner", "view.corner", 'h',
@@ -232,7 +232,6 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("Model", "Edit", "edit.undo");
     r.place("Structure", "New", "new.part");
     r.place_run("Structure", "New", "new.assembly", "macro new-assembly");
-    r.place("Structure", "New", "new.standard");
     r.place("Structure", "Model", "model.move");
     r.place("View", "Look", "view.at_sketch");
     r.place("View", "Look", "view.corner");

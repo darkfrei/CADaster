@@ -48,8 +48,8 @@ fn every_row_of_the_default_file_spells_out_label_icon_tip_and_run() {
     }
     let mirror_copy = text.lines().find(|l| l.contains("Mirror copy")).unwrap();
     assert!(mirror_copy.contains("run = \"macro mirror-copy\""));
-    let e = Entry { off: true, ..row("Model", "Mine", "M8x30", "bolt size M8 length 30") };
-    assert_eq!(row_text(&e), "{ tab = \"Model\", group = \"Mine\", label = \"M8x30\", icon = \"hex\", tip = \"tip\", run = \"bolt size M8 length 30\", off = true },");
+    let e = Entry { off: true, ..row("Model", "Mine", "M8x30", "fasteners.bolt size M8 length 30") };
+    assert_eq!(row_text(&e), "{ tab = \"Model\", group = \"Mine\", label = \"M8x30\", icon = \"hex\", tip = \"tip\", run = \"fasteners.bolt size M8 length 30\", off = true },");
 }
 
 #[test]
@@ -70,8 +70,8 @@ fn the_registry_is_consistent() {
     }
     // every action is called by a default row of the core or of its add-on
     let mut d = defaults();
-    for a in crate::addons::ADDONS {
-        d.extend(reg.addon_entries(a));
+    for a in crate::addons::ADDONS.iter().copied() {
+        d.extend(reg.addon_entries(a.name));
     }
     // (or, since 0.0.45, by a row or a menu line of another built-in set: the set default stays
     // as it was)
@@ -80,6 +80,9 @@ fn the_registry_is_consistent() {
         for e in crate::ribbon_sets::builtin(set).unwrap().0 {
             others.push(e.run.clone());
             others.extend(e.menu.iter().map(|m| m.run.clone()));
+        }
+        for e in crate::addons::ADDONS.iter().flat_map(|a| (a.rows)(set)) {
+            others.push(e.run.clone());
         }
     }
     for a in &reg.actions {
@@ -114,15 +117,15 @@ fn bad_rows_are_skipped_and_the_note_says_which() {
         { tab = \"A\", group = \"G\", label = \"X\", icon = \"nope\", run = \"ui file.open\" },\n\
         { group = \"G\", label = \"X\", run = \"ui file.save_as\" },\n\
         { tab = \"A\", label = \"X\", run = \"ui file.save_step\" },\n\
-        { tab = \"A\", group = \"G\", run = \"bolt size M8 length 30\" },\n\
+        { tab = \"A\", group = \"G\", run = \"fasteners.bolt size M8 length 30\" },\n\
         { tab = \"A\", group = \"G\", label = \"X\" },\n\
         { tab = \"A\", group = \"G\", label = \"X\", action = \"file.new\" },\n\
         42,\n\
-        { tab = \"A\", group = \"G\", label = \"M8\", run = \"bolt size M8 length 30\" },\n\
+        { tab = \"A\", group = \"G\", label = \"M8\", run = \"fasteners.bolt size M8 length 30\" },\n\
     }\n";
     let r = read(text, registry());
     let ok: Vec<String> = r.entries.iter().filter(|e| e.tab == "A").map(|e| e.run.clone()).collect();
-    assert_eq!(ok, ["ui file.new", "bolt size M8 length 30"]);
+    assert_eq!(ok, ["ui file.new", "fasteners.bolt size M8 length 30"]);
     let note = r.note();
     assert!(note.starts_with("! ribbon.lua: skipped row 2 (unknown ui action \"no.such\"), row 3 (unknown icon \"nope\"), row 4 (no tab), row 5 (no group), row 6 (no label), row 7 (no run) and 2 more;"), "{note}");
     assert_eq!(note.lines().count(), 1);
@@ -270,7 +273,7 @@ fn a_row_with_a_command_line_runs_it_and_commands_may_be_mixed() {
     let mut a = app();
     let mut rows = defaults();
     let at = rows.iter().rposition(|e| e.tab == "Model").unwrap() + 1;
-    rows.insert(at, row("Model", "Mine", "M8x30", "bolt size M8 length 30; ui sketch.rect; nut size M8"));
+    rows.insert(at, row("Model", "Mine", "M8x30", "fasteners.bolt size M8 length 30; ui sketch.rect; fasteners.nut size M8"));
     a.ribbon.set(rows);
     a.tab = 2;
     let shown = a.ribbon.shown(&a, 2);

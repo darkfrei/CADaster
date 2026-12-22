@@ -7,7 +7,7 @@
 // the size asked for, the line width grows with the size.
 use crate::view::Canvas;
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::sync::RwLock;
 
 /// what a stroke shows; decides its colour
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -161,17 +161,16 @@ pub(crate) fn spread(tokens: &Paints, n: usize) -> Paints {
     (0..n).map(|i| tokens.get(i).or(tokens.last()).cloned().unwrap_or_else(|| vec![Paint::PLAIN])).collect()
 }
 
-/// the roles of the built-in things (icons_roles.txt)
+/// the roles of the built-in things (icons\icons-roles.txt, over the compiled-in icons_roles.txt)
 pub(crate) fn builtin_roles() -> &'static HashMap<String, Paints> {
-    static R: OnceLock<HashMap<String, Paints>> = OnceLock::new();
-    R.get_or_init(|| parse_roles(include_str!("icons_roles.txt")).0)
+    crate::icons_set::roles()
 }
 
 /// the lines of a roles text and the lines that could not be read
 pub(crate) fn parse_roles(text: &str) -> (HashMap<String, Paints>, Vec<String>) {
     let mut out = HashMap::new();
     let mut bad = vec![];
-    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+    for line in text.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (name, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         match parse_tokens(rest) {
             Some(p) if !p.is_empty() => {

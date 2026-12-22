@@ -373,13 +373,13 @@ impl Reply {
 
 pub const TOOLS: &str = r#"[
 {"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part Plate\nrect from 0 0 to 60 40\nextrude height 10"}},"required":["commands"]}},
-{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, direct, standard, marks, thread, files): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
+{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, direct, holes, marks, files, standard, thread, pins): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their sketches; which part is active, which rows are selected and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm). Without a name: all parts.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part; leave out for all parts"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
 {"name":"cad_undo","description":"Takes back the last command of the project (any kind: a sketch line, an extrude, a new part, a delete). Can be called several times.","inputSchema":{"type":"object","properties":{"times":{"type":"number"}}}},
 {"name":"cad_save_step","description":"Writes a STEP file. With part: that part alone, in its own coordinates. Without: the whole project as one assembly file with every part at its place.","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .step"},"part":{"type":"string"}},"required":["path"]}},
-{"name":"cad_save_stl","description":"Writes a binary STL file for 3D printing. With part: that part alone, in its own coordinates. Without: the whole project, every part at its place. Threaded standard parts (bolt, nut, countersunk, capscrew) are written with their real thread (thread angle per part: command threadform).","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .stl"},"part":{"type":"string"}},"required":["path"]}}
+{"name":"cad_save_stl","description":"Writes a binary STL file for 3D printing. With part: that part alone, in its own coordinates. Without: the whole project, every part at its place. Threaded standard parts (bolt, nut, countersunk, capscrew) are written with their real thread (thread angle per part: command fasteners.threadform).","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .stl"},"part":{"type":"string"}},"required":["path"]}}
 ]"#;
 
 pub const HELP: &str = "\
@@ -388,8 +388,8 @@ A project is a tree of rows: assemblies, parts, planes. Every row has a NAME tha
 One part is ACTIVE: sketch and body commands go to it. A part is made of sketches in order: the first makes the body, later ones lie on a flat face and add to or cut from it.
 One sketch of the active part is OPEN: drawing commands go into it. Units: mm, degrees. Sketch coordinates are x y in the plane of the sketch.
 Typical: part Plate / rect from 0 0 to 60 40 / circle at 30 20 radius 5 / extrude height 10 / sketch cut on 1 face top / circle at 10 10 radius 3 / extrude height 4 cut
-HOW A COMMAND IS WRITTEN: the first word is the operation, everything after it is NAME VALUE pairs in any order (name=value also works): extrude height 250 angle 5 is extrude angle 5 height 250. EVERY name is optional: what is left out takes the standard value for that case, and the answer says which (by default: ...). Only the points of a drawing have no default. Bare numbers (rect 0 0 10 10) are refused and the refusal shows the new form. Commands of an add-on carry its name: sheet.plate, sheet.box; a bare sheet lists them. Check with cad_state and cad_measure. A command that fails changes nothing and says why.
-Topics for cad_help: sketch, extrude, tree, place, sheet, direct, standard, marks, thread, files.
+HOW A COMMAND IS WRITTEN: the first word is the operation, everything after it is NAME VALUE pairs in any order (name=value also works): extrude height 250 angle 5 is extrude angle 5 height 250. EVERY name is optional: what is left out takes the standard value for that case, and the answer says which (by default: ...). Only the points of a drawing have no default. Bare numbers (rect 0 0 10 10) are refused and the refusal shows the new form. Commands of an add-on carry its name: sheet.plate, fasteners.bolt; the bare name (sheet, fasteners, pins) lists them. Check with cad_state and cad_measure. A command that fails changes nothing and says why.
+Topics for cad_help: sketch, extrude, tree, place, sheet, direct, holes, marks, files; of the libraries of standard parts: standard, thread, pins.
 
 # sketch
 rect from <x> <y> to <x> <y>           a rectangle (closed outline) by two opposite corners; or rect x <x> y <y> width <w> height <h>
@@ -428,7 +428,7 @@ instance [row <row>]                  the same part once more (it follows every 
 mirror plane xy|xz|yz [row <row>]     the part becomes its mirror image in that plane of the world; mirror off [row <row>] takes it back
 lay plane xy|xz|yz [row <row>]        puts the sketch (or the part) onto that plane of the world      up axis y|z   which axis points up
 list                                  the tree as text
-Active and selected are two different things: the ACTIVE part is where new geometry goes (sketch words, extrude, make, helix, chamfer, thread, hole, sheet.plate, sheet.profile, sheet.flange ...); the SELECTED rows are what the commands on existing rows (hide, show, rename, delete, copy, instance, move, cut, fuse, common, combine, mirror, lay, material, color, standard, threadform, fix, join, place, turn, sheet.flat, sheet.box, step, stl) act on when no row is named. With nothing selected they refuse.
+Active and selected are two different things: the ACTIVE part is where new geometry goes (sketch words, extrude, make, helix, chamfer, fasteners.thread, hole, sheet.plate, sheet.profile, sheet.flange ...); the SELECTED rows are what the commands on existing rows (hide, show, rename, delete, copy, instance, move, cut, fuse, common, combine, mirror, lay, material, color, fasteners.standard, fasteners.threadform, fix, join, place, turn, sheet.flat, sheet.box, step, stl) act on when no row is named. With nothing selected they refuse.
 
 # place
 place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]   move rows by a step in space (the selected rows when row is left out; at least one of dx, dy, dz)
@@ -438,6 +438,7 @@ A new copy or instance lies exactly on the original until it is placed.
 # sheet
 sheet.plate [thickness <mm>] [radius <mm>] [k <0..1>] [flip]   first sketch only: a CLOSED outline becomes a flat sheet. Thickness, radius and k are those of the Sheet button when left out; with only thickness the radius and k of the sheet table for that thickness. k: where the fibre that keeps its length lies, from the inside, as part of the thickness (0.33 is usual for radius = thickness)\nsheet.profile [thickness <mm>] [radius <mm>] [k <0..1>] [length <mm>] [flip]   first sketch only: an OPEN chain of lines becomes the profile of a bent sheet pulled to the length: every corner is a bend with the inside radius; the drawn lines are one surface, the material lies on their left (flip: right)\nA bare sheet does nothing: it lists the operations of the sheet add-on.
 sheet.box [part <block>] base <face> [open <face> ...] [thickness <mm> radius <mm> k <k>] [lid <face>|split|none] [gap <mm>] [propose]   a sheet-metal box of the outer size of a block (a rectangular body parallel to the axes; the block is hidden): the base face becomes the plate, closed faces next to it walls bent up 90 degrees, a closed face opposite the base a lid (a rim bent inward on the longest wall). A face is +x -x +y -y +z -z. The answer lists walls, lid, bends, seams. propose: only the proposal in words, nothing changes\nsheet.clashes [distance <mm>]   on a flat sheet with flanges: every pair of plates, walls, rims and bends nearer than the distance (0.5 when left out), nearest first\nsheet.flat [row <row>] [gap <mm>]       the flat pattern of a bent sheet, a tray or a flanged plate as a new part beside it
+sheet.unfold_view [on|off] [row <row>]   shows a sheet part (the active one when no row is named) flat or folded: only the picture, no step of the model; export and measures use the folded body
 sheet.tray width <mm> depth <mm> [thickness <mm> radius <mm> k <k>] [bend <angle> <length> ...]   a box folded from one sheet: the floor rectangle, then the same bends on all four sides: up by the angle (90 = upright, less = leaning outward), a straight piece of that length; every further bend pair bends the rim back outward (bend 90 50 when left out). The walls meet at the corners. Example: sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 90 50. First body of a part only. sheet.flat row \"<tray>\" gap <mm> makes its flat blank as a new part: gap is the distance between neighbouring walls at the corners when folded
 
 # direct
@@ -449,18 +450,10 @@ material name <name> [row <row>] | material off   the material of the part (the 
 color hex #rrggbb [row <row>] | color off   a color of its own for the part (wins over the material)
 eye sketch <n> on|off                 show or hide a sketch of the active part among the bodies
 
-# standard
-bolt [size M8] [length 30] [name <text>]   a hexagon bolt from library/fasteners-metric.lua (size and length of the settings when left out). Its origin lies under the head, the shank runs along +Z. Place it with: place row \"Bolt M8x30.1\" dz 5
-nut [size M8] [name <text>]            a hexagon nut; its origin lies in the middle of its lower face
-washer [size M8] [thick] [name <text>]   a plain washer, lying on z = 0; thick: a thick washer (DIN 7349)
-A bolt carries a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole and as long as the shank. Wherever the bolt stands, that hole is cut out of every other part it reaches (not out of standard parts); move the bolt and the hole moves. list shows \"cut by negative bodies\" or why a hole could not be cut. The bolt may stand in any direction, but each time its hole goes into or out of the material it must lie inside one flat face, clear of edges, round faces and other holes; a hole that cannot be cut is left out.
-countersunk [size M6] [length 20] [name <text>]   a countersunk screw with a hexagon socket: the top of its head is z = 0; it cuts its hole and its countersink
-capscrew [size M6] [length 16] [name <text>]   a socket head cap screw: origin under the head; its negative body has a counterbore, cut where the head is sunk into material
-stud [size M12] [length 30] [pt] [name <text>]   a weld stud: its weld face is z = 0, it stands along +Z; no hole; pt: the tip ignition type (M3 to M8)
+# holes
+What cuts holes into other parts: a hidden negative body. Bolts, screws and dowels of the libraries of standard parts carry one; hole gives one to any part.
 hole diameter <mm> [from <mm>] to <mm> [countersink_diameter <mm> countersink_angle <deg> | counterbore_diameter <mm> counterbore_depth <mm>]   gives the ACTIVE part a negative body of its own: a hole around its axis (the normal of its first sketch through its origin), from..to mm along it (from 0 when left out), with a countersink or a counterbore at its start; hole off removes it
-threadform [angle <deg>] [row <row>]   the threaded standard part is printed (STL) with this angle between the flanks: 60 metric (the default), 90 prints without supports
 detail [holes on|off] [sinks on|off] [chamfer <mm>]   switches of the program (not steps of the project): whether negative bodies cut holes, whether with countersinks and counterbores, and a chamfer on the hole edges
-standard name <text> [row <row>] | standard off   marks the part (the selected rows when row is left out) as a standard part (it is then not cut by negative bodies)
 
 # marks
 mark name <name> at <x> <y>          a named point in the open sketch (mark name <name> off removes it). Marks say where bolts go
@@ -468,22 +461,23 @@ fix [row <row>] on <part> mark <mark> [flip]   the row (a bolt) is put with its 
 join [row <part>] mark <mark> to <other> to_mark <mark>   the part is moved (not turned) so that its mark lies on the axis through the mark of the other part, and follows that part; along the axis it keeps its place. A second join of the same part is only checked. join [row <part>] off
 Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 mm from the right edge in the other, join them, fix the bolt on one mark: move either plate and the bolt and both holes stay right.
 
-# thread
-thread [circle <n>] diameter <mm> pitch <mm> [length <mm>]   a thread TAG on the cylinder or hole made by a circle of the open sketch (circle 0 when left out; thread diameter 20 pitch 2.5 is M20). The body stays smooth; the tag is a note that is shown and listed.
-thread [circle <n>] off             removes the tag
-
 # files
 step.open file \"<path>\" [as part|assembly] [name <row name>]   opens a STEP file: one solid becomes a part, several an assembly with the tree of the file (a solid used twice is one part and its instance). The file is copied into the folder imports beside the program and the project uses that copy. A file with something the kernel cannot hold exactly is refused whole, and the answer counts what (TOROIDAL_SURFACE: 12 faces ...). A read part can be hidden, moved, turned, copied, mirrored, coloured, measured, cut, saved; its history is one line STEP: <file>, <n> faces. Its flat faces take sketches; what the kernel refuses changes nothing
 The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
 In a script (cadaster --run) the files are written by step file <f> [row <row>] (one row: the named or the selected one), stepall file <f> (every row with a body, hidden ones too), stl file <f> [row <row>], stlall file <f>.
 cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command.
 ";
-fn help(topic: &str) -> String {
+fn help(app: &App, topic: &str) -> String {
     let topic = topic.trim().to_lowercase();
     let wanted = if topic.is_empty() { String::from("basics") } else { topic };
+    // a topic of an add-on that is off is not explained
+    let has = |a: &crate::addons::Addon| a.topics.contains(&wanted.as_str()) || a.help.lines().any(|l| l.strip_prefix("# ") == Some(wanted.as_str()));
+    if let Some(a) = crate::addons::ADDONS.iter().find(|a| has(a) && !crate::addons::is_on(app, a.name)) {
+        return crate::addons::off_line(a.name);
+    }
     let mut out = String::new();
     let mut on = false;
-    for line in HELP.lines() {
+    for line in HELP.lines().chain(crate::addons::ADDONS.iter().flat_map(|a| a.help.lines())) {
         if let Some(name) = line.strip_prefix("# ") {
             on = name == wanted;
             continue;
@@ -494,7 +488,7 @@ fn help(topic: &str) -> String {
         }
     }
     if out.is_empty() {
-        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, tree, place, sheet, direct, standard, marks, thread, files");
+        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, tree, place, sheet, direct, holes, marks, files, standard, thread, pins");
     }
     out
 }
@@ -549,7 +543,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                 false => Reply::ok(out.join("\n")),
             }
         }
-        "cad_help" => Reply::ok(help(args.text("topic").unwrap_or(""))),
+        "cad_help" => Reply::ok(help(app, args.text("topic").unwrap_or(""))),
         "cad_state" => Reply::ok(state(app)),
         "cad_measure" => measure(app, args.text("part")),
         "cad_undo" => {
@@ -565,6 +559,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
             Reply::ok(out.join("\n"))
         }
         "cad_view" => {
+            crate::addons::sheet::unfold_play::finish(app);
             match args.text("view").unwrap_or("current") {
                 "corner" => app.key('h'),
                 "front" => app.key('f'),
@@ -593,7 +588,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                     Some(p) => Ok(p.step_text(name).into_owned()),
                     None => Err(format!("there is no part with a body named {name}")),
                 },
-                None => crate::stepasm::write(&app.project, None, "Project", &app.export_turn()),
+                None => crate::stepasm::write(&app.project, &app.lib, None, "Project", &app.export_turn()),
             };
             match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
                 Ok(()) => Reply::ok(format!("written: {path}")),

@@ -2,6 +2,48 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.48 - 2026-12-22
+
+### Added
+- Add-on `fasteners`: bolts, nuts, washers, countersunk and cap screws, weld studs and metric threads as a library of standard parts of its own, with the folder `addons\fasteners`, a settings page, and a tab Fasteners in the ribbon set `direct`.
+- Add-on `pins`, a small sample library: `pins.pin diameter 6 length 20`, `pins.dowel diameter 6 length 20` (a dowel cuts its own hole). The chamfer values are not checked against ISO 2338.
+- Your own libraries of standard parts without programming: a folder `addons\<name>` with `library.lua` and a table of sizes is read at the start. `addons\pins` is the sample.
+- Settings window, page Add-ons: a check box switches each add-on.
+- `table threads` and `table pins`: list windows with preferred and used rows.
+- A standard part remembers the table row it was made from: shown by `list`, counted in the column "used", kept in the project line as `from M8`.
+- Unfolding is animated: `sheet.flat` in the window shows the folded shape opening on its way to the new flat part. A click or a key jumps to the end. Settings `sheet.unfold_animation` (on, off), `sheet.unfold_seconds` (1.2; 0.1 to 10), `sheet.unfold_order` (together, one_by_one).
+- Button Unfold view and command `sheet.unfold_view [on|off] [row <row>]`: the active sheet part is shown flat or folded in its place. Picture only: no step of the model; export, mass and measures use the folded body. The project file keeps it as a note line that older versions ignore.
+- Button Bend Anim (it was dimmed in the set `direct`) and command `sheet.bend_anim [row <row>]`: unfolds and folds the active sheet part once without changing the model.
+- Every flange has a priority, the order of bending: `sheet.flange ... priority <n>` (whole number from 1, several flanges may share one) and the row Priority in the flange panel. Without the word it is the order the flanges were made in; old projects open with that. The answers of `sheet.flange` and `sheet.flat` list the order. `sheet.unfold_order one_by_one` follows it.
+- Setting `view.seams` (`off` by default, `on`): seam edges of round faces are hidden or shown. Command `set view.seams on|off`, a switch on the Look page of the settings, the button Seams in View > Show of the ribbon set `direct`. **The default changes what is seen:** seam edges that were drawn before are now hidden.
+- The built-in icons are read from `icons\icons-set.txt` and `icons\icons-roles.txt` in the folder of the program; they are written when missing and can be edited without a rebuild.
+- Command `icons reload`: reads the two files again without a restart.
+
+### Changed
+- **BREAKING:** the commands of standard parts carry the name of their add-on: `bolt` -> `fasteners.bolt`, `nut` -> `fasteners.nut`, `washer` -> `fasteners.washer`, `countersunk` -> `fasteners.countersunk`, `capscrew` -> `fasteners.capscrew`, `stud` -> `fasteners.stud`, `thread` -> `fasteners.thread`, `threadform` -> `fasteners.threadform`, `standard` -> `fasteners.standard`. The old words are refused and the answer shows the new line.
+- **BREAKING:** a project or part file with the old words stops at the first of them and shows the new form. Old ribbon rows are rewritten, your own macros are not. The button id `new.standard` is `fasteners.panel`.
+- **BREAKING:** settings `standard.size_mm` -> `fasteners.size_mm`, `standard.bolt_length_mm` -> `fasteners.length_mm`; your values are carried over.
+- An add-on that is off writes no files at the start and shows none of its settings pages, tables, panels, ribbon rows or menu lines. Its files stay, and projects that hold its commands still open.
+- `fasteners-metric.lua` and `thread-metric.lua` move once from `library\` to `addons\fasteners\`; your edits are kept.
+- A row with a missing number in the fastener table is left out with a message; before, the whole built-in table was used instead of yours.
+- The settings pages Fasteners and Threads are called "Fastener sizes" and "Threads"; the page "Fasteners" holds the settings of the library.
+- `cad_help`: `hole` and `detail` are in the new topic `holes`; new topic `pins`.
+- A button of an add-on that was "not built yet" in your ribbon file and works now is replaced by the working one.
+- The first 24 pictures are part of the same text as all others, so they can be edited too; they look as before.
+- What the files report at the start stays in the status line after the project has been read.
+
+### Fixed
+- Kernel: a pocket or a stud that leaves the material through a sloped or round face, or runs into material, is refused instead of giving a wrong body (7 such results in 2121 trial operations on parts read from STEP; none now). Distance tests no longer take curved edges as straight lines.
+- File > Insert reads a saved part also when an add-on it uses is off.
+- Refusals of a table list said "! !" at the start.
+- Messages about the sheet thicknesses named the folder `library` instead of `addons/sheet`.
+- **Wrong flat pattern:** `sheet.flat` of a plate made with `flip` (Side: below the plane) exchanged left and right of every flange: a wall with unequal `ends` or a rim with unequal `inset` (with its slits) was cut at the wrong end, off by the difference of the two numbers (`ends 10 30`: 20 mm). Folded bodies were right. Affected: parts with `sheet.plate ... flip` AND a `sheet.flange` whose two `ends` or two `inset` numbers differ (Wall left/right, Rim left/right in the panel). Make the blanks, STEP and STL files of such parts again; a project is right as soon as it is opened with this version. Everything else (no `flip`, equal numbers, profiles, trays, From block) was right.
+- `sheet.clashes` exchanged left and right for the same parts, so it could miss a near pair or name one that is not there; its points for a plate below its plane are now those of the sketch (z below 0).
+- STEP export (`step file`, `stepall file`, Save part) writes the colours of bodies and of single faces; they were lost before.
+- Bold text in the tree no longer fills in narrow letters: "hook-8mm" was shown with two filled squares in place of "mm".
+- Deleting a part no longer changes the colours of the parts made after it. The square in the tree and the part in the view now always have the same colour. An instance has the colour of its part (it had one of its own).
+- On a part read from STEP, faces keep their own colours and their numbers of the file through cuts and additions, also when several faces lie in one plane or on one cylinder, and when the part is mirrored and then changed.
+
 ## 0.0.47 - 2026-12-22
 
 ### Added

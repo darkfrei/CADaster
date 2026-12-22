@@ -3,6 +3,7 @@
 // the numbers of each part file are shifted, and the assembly entities of STEP (a product
 // per assembly, NEXT_ASSEMBLY_USAGE_OCCURRENCE per use, a placement per use) are added.
 // An instance is a second use of the same part, so it stays an instance in the file.
+use crate::library::Library;
 use crate::project::{apply, Kind, Project, Turn};
 
 /// what an assembly or a part is in the file: product definition, representation, and the
@@ -120,22 +121,22 @@ fn placement(out: &mut Out, turn: &Turn, shift: [f64; 3]) -> usize {
 
 // an assembly (None: the whole project) with all that lies in it; gives its product
 // definition and representation, or None when nothing in it has a body
-fn assembly(out: &mut Out, p: &Project, node: Option<usize>, name: &str, world: &Turn) -> Result<Option<Made>, String> {
+fn assembly(out: &mut Out, p: &Project, lib: &Library, node: Option<usize>, name: &str, world: &Turn) -> Result<Option<Made>, String> {
     let mut uses = vec![];
     // only what is shown goes into the file: the finished thing, not the tools it was made
     // with (a hidden block, a hidden blank)
     for c in (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node && p.nodes[*c].shown) {
         let made = match &p.nodes[c].kind {
-            Kind::Assembly => assembly(out, p, Some(c), &p.nodes[c].name, &crate::project::ID)?,
+            Kind::Assembly => assembly(out, p, lib, Some(c), &p.nodes[c].name, &crate::project::ID)?,
             Kind::Plane(_) => None,
             Kind::Part(_) | Kind::Instance(_) => {
                 let src = p.owner(c);
                 match out.parts.iter().find(|x| x.0 == src) {
                     Some(x) => Some(x.1),
                     None => match &p.nodes[src].kind {
-                        Kind::Part(d) => match &d.part {
-                            Some(body) => {
-                                let made = part(out, &body.step_text(&p.nodes[src].name), &p.nodes[src].name)?;
+                        Kind::Part(d) => match crate::step_paint::step_text(d, lib, &p.nodes[src].name) {
+                            Some(text) => {
+                                let made = part(out, &text, &p.nodes[src].name)?;
                                 out.parts.push((src, made));
                                 Some(made)
                             }
@@ -185,9 +186,9 @@ fn assembly(out: &mut Out, p: &Project, node: Option<usize>, name: &str, world: 
 }
 
 /// the STEP text of an assembly row, or of the whole project (None)
-pub fn write(p: &Project, node: Option<usize>, name: &str, world: &Turn) -> Result<String, String> {
+pub fn write(p: &Project, lib: &Library, node: Option<usize>, name: &str, world: &Turn) -> Result<String, String> {
     let mut out = Out { lines: vec![], next: 0, ctx: [0; 4], parts: vec![] };
-    assembly(&mut out, p, node, name, world)?.ok_or("nothing to save: no body here yet (Extrude first)")?;
+    assembly(&mut out, p, lib, node, name, world)?.ok_or("nothing to save: no body here yet (Extrude first)")?;
     let head = format!(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('cadaster assembly'),'2;1');\nFILE_NAME('{}.step','2000-01-01T00:00:00',('cadaster'),(''),'cadaster','cadaster','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n",
         quote(name)

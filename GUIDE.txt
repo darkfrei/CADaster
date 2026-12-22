@@ -1,4 +1,4 @@
-CADaster 0.0.47   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.48   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -21,6 +21,88 @@ Table lists:
   a row does not have is empty. Several tables in one list are several files or built-in rows.
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
+
+    New in 0.0.48: libraries of standard parts, every add-on can be switched off completely
+      Fasteners  Bolts, nuts, washers, weld studs and threads are an add-on of their own now,
+                 the first of many libraries. Their commands carry its name:
+                   fasteners.bolt size M8 length 30     fasteners.nut size M8
+                   fasteners.washer size M8 thick       fasteners.stud size M12 length 30
+                 The old words (bolt, nut, washer, countersunk, capscrew, stud, thread,
+                 threadform, standard) are refused and the answer shows the new line. A project
+                 or part file of an older version stops at its first old word and says the new
+                 form; the working project is kept as project-broken.cadaster. Replace the
+                 words in the file with any editor (put "fasteners." before them) and open it
+                 again. Ribbon rows with old words are rewritten by the program, your own
+                 macros are not.
+      Files      addons\fasteners\ holds the tables fasteners-metric.lua and thread-metric.lua
+                 (moved there once from library\, your changes are kept) and
+                 settings-fasteners.lua. library\ keeps materials.lua.
+      Buttons    Set default: the button Standard stands where it stood (Structure, New). Set
+                 direct: a tab Fasteners after Sheet Metal: Insert (standard part, bolt, nut,
+                 washer, stud; the corner of a button has the other forms), Holes (bolt holes,
+                 sinks, chamfers, thread tag), Tables (sizes, threads).
+      Pins       A second, very small library: parallel pins and dowels.
+                   pins.pin diameter 6 length 20        pins.dowel diameter 6 length 20
+                 A dowel cuts its own hole into the parts it reaches. Table
+                 addons\pins\pins-parallel.lua; its numbers are NOT checked against ISO 2338.
+      Your own   A library of standard parts is two text files. Copy the folder addons\pins under
+                 a new name, change library.lua (names, texts, buttons, and the commands that
+                 build each part, with {formulas}) and its table of sizes, start the program
+                 again: the library has its commands, panel, table, settings page and switch.
+                 The comment at the top of library.lua explains every word. A mistake in it is
+                 said in the note line and the library is left out.
+      Table row  A standard part remembers the row of the table it was made from: the command
+                 list shows it (standard: Bolt M8x30 (fasteners M8)), the column "used" counts
+                 it, and the project line ends with "from M8 name ...".
+      Threads    table threads: the thread table has a list with preferred and used too.
+      On, off    Settings window, page Add-ons: a check box per add-on (or: set addons.pins
+                 off). OFF now means everything: no button, no tab, no menu line, no settings
+                 page, no table, no panel, its commands answer with one line, and it writes no
+                 file at the start. Files that are there stay as they are. A project that holds
+                 its commands still opens and shows its parts.
+      Settings   Each library has a page (Fasteners, Pins) with the size and length its panel
+                 starts with. New names: fasteners.size_mm (was standard.size_mm),
+                 fasteners.length_mm (was standard.bolt_length_mm); your values are carried
+                 over.
+
+Places in the older text of the guide that name library\fasteners-metric.lua or
+library\thread-metric.lua (lines 89, 455, 647, 747, 808, 894 of the 0.0.47 text) and the old
+command words want the new form.
+
+    Sheet metal: unfolding is shown moving
+      "Flat" (sheet.flat) makes the flat pattern beside the bent part as before; now the
+      folded shape opens on its way to the place of the new part. 1.2 seconds; a click or a
+      key ends it at once.
+      Unfold view (tab Sheet; tab Sheet Metal of the set direct) shows the ACTIVE sheet part
+      flat where it stands, a second click folded again. Only the picture changes: no step in
+      the project, no undo; export, mass and measures use the folded body. The project file
+      remembers which parts are shown flat. While a sketch or a sheet panel is open the
+      folded part is shown. Edges cannot be measured on the flat picture.
+      Bend Anim opens and closes the active sheet part once and changes nothing.
+      Settings (File > Settings, page Program): sheet.unfold_animation on or off,
+      sheet.unfold_seconds 0.1 to 10, sheet.unfold_order together or one_by_one.
+    The order of bending
+      Every flange has a priority: 1 is bent first, flanges with the same number are bent
+      together. Without a word a flange gets the next number, so the numbers are the order
+      you made them in. Change it in the row Priority of the flange panel or with
+      sheet.flange sides 1,3 priority 2. A rim is bent with its wall. With
+      sheet.unfold_order one_by_one the unfolding starts at the highest number, the folding
+      at 1.
+
+Seam edges. Where a round face closes on itself (a whole ball, a whole ring, some walls of a part
+read from a STEP file) the program holds a line of its own, a seam edge. It is now hidden: not
+drawn, not lit under the mouse, not picked and not snapped to. `set view.seams on` shows seam
+edges and treats them like any edge; so do the switch "Seam edges" on the page Look of the
+settings and the button Seams (ribbon set direct, tab View, group Show). Most STEP files have no
+seam edge left after reading, so nothing changes in them. A STEP file that the program writes now
+carries the colours of the parts.
+
+Colours stay with their part. A part without a colour of its own keeps the palette colour it got
+when it was made, whatever is deleted around it; an instance is the same part and has the same
+colour. A face of a part read from STEP keeps its colour when the part is changed, and a new face
+takes none.
+
+The drawings of the buttons and of the tree lie in two text files in the folder of the program: `icons\icons-set.txt` (one line per picture: `I <name> x,y x,y ; x,y x,y`, a box of 24 x 24) and `icons\icons-roles.txt` (the colour roles of the strokes). The program writes them when they are missing. Edit a line, then run the command `icons reload` (or start the program again): no rebuild is needed. A file you changed is never overwritten, not by a new version either; a file you did not change is replaced by the new built-in one without a word. A picture that is missing from your file, or whose line cannot be read, is drawn as built in, and the status line says how many lines were skipped. To get the newest built-in drawings after your own edits, rename or delete the file and run `icons reload`. A row of `settings\icons.lua` with the same name still comes first.
 
 New in 0.0.47: STEP files of other programs open
   Open       File > Open STEP lists the .step and .stp files of the folder import-step beside

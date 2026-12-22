@@ -35,7 +35,7 @@ struct B { @builtin(position) pos: vec4<f32> };
 ";
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 // depth in pixels that fits between the near and the far end
-const DEEP: f32 = 200_000.0;
+pub(crate) const DEEP: f32 = 200_000.0;
 
 pub struct Gpu {
     pub name: String,
@@ -49,6 +49,8 @@ pub struct Gpu {
     /// the texture of the gradient as a bind group, and what it was made for
     gradient: Option<(u64, wgpu::BindGroup)>,
     targets: Option<(wgpu::TextureView, wgpu::TextureView)>,
+    /// draws an unfolding sheet part; made when the first one is shown
+    bones: Option<crate::gpu_bones::Bones>,
     /// samples per pixel: 1 or 4
     samples: u32,
 }
@@ -147,7 +149,7 @@ impl Gpu {
         let over = pipeline(&device, &shader, format, false, samples);
         let back = back_pipeline(&device, format, samples);
         let name = format!("{} ({:?})", info.name, info.backend);
-        Some(Gpu { name, surface, device, queue, config, solid, over, back, gradient: None, targets: None, samples })
+        Some(Gpu { name, surface, device, queue, config, solid, over, back, gradient: None, targets: None, bones: None, samples })
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -233,6 +235,10 @@ impl Gpu {
             Some(g) => self.gradient_for(g, c.w, c.h),
             None => self.gradient = None,
         }
+        if let Some(m) = &c.moving {
+            let bones = self.bones.get_or_insert_with(|| crate::gpu_bones::Bones::new(&self.device, self.config.format, DEPTH, self.samples));
+            bones.ready(&self.device, &self.queue, m);
+        }
         let Some((color, depth)) = &self.targets else { return false };
         let view = frame.texture.create_view(&Default::default());
         let (w, h) = (c.w as f32, c.h as f32);
@@ -276,6 +282,10 @@ impl Gpu {
                     pass.set_vertex_buffer(0, buffers[i].slice(..));
                     pass.draw(0..n, 0..1);
                 }
+                // the unfolding part after the bodies, under lines and text
+                if let (0, Some(_), Some(b)) = (i, &c.moving, &self.bones) {
+                    b.draw(&mut pass);
+                }
             }
         }
         self.queue.submit([enc.finish()]);
@@ -290,7 +300,7 @@ mod tests {
     /// (types, entry points, the bindings) by the compiler of the shaders the card library uses
     #[test]
     fn the_shaders_are_valid_wgsl() {
-        for (name, text, entries) in [("bodies", super::SHADER, vec!["vs", "fs"]), ("background", super::BACK, vec!["vs_back", "fs_back"])] {
+        for (name, text, entries) in [("bodies", super::SHADER, vec!["vs", "fs"]), ("background", super::BACK, vec!["vs_back", "fs_back"]), ("unfolding sheet", crate::gpu_bones::SHADER, vec!["vs_sheet", "vs_edge", "fs"])] {
             let module = naga::front::wgsl::parse_str(text).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(text)));
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
             for e in entries {

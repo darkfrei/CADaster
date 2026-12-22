@@ -1,9 +1,11 @@
 // the settings window: a window over the drawing area with a list of pages at its left and
-// the rows of the chosen page at its right. The pages: the four library files (materials,
-// sheet thicknesses, threads, fasteners: a check box switches a row on or off, "Add row"
-// opens a form for a new one) and the program settings (a click on a value lets you type a
-// new one). Every change is written to its file at once and takes effect at once.
-// The writing of the library files is in library_edit.rs; the picture is drawn by our own
+// the rows of the chosen page at its right. The pages: the files of rows (materials, and the
+// tables of every add-on that is on: sheet thicknesses, threads, fastener sizes ...: a check box
+// switches a row on or off, "Add row" opens a form for a new one), the program settings (a click
+// on a value lets you type a new one), the ribbon, the look, the add-ons with their switches, and
+// the settings of the add-ons that ask for a page of their own. Every change is written to its
+// file at once and takes effect at once.
+// The writing of the files of rows is in library_edit.rs; the picture is drawn by our own
 // canvas, ascii only, like the popup lists of app.rs.
 use crate::app::App;
 use crate::library::Library;
@@ -14,13 +16,31 @@ use crate::view::{Canvas, CHAR_W};
 mod look_page;
 mod ribbon_page;
 
-/// the pages: the four library files, then the program settings
-const PAGES: usize = 7;
-const PROGRAM: usize = 4;
-/// the page of the ribbon (ribbon_page.rs)
-const RIBBON: usize = 5;
-/// the page of the tint and the background (look_page.rs)
-const LOOK: usize = 6;
+/// a page of the window
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Page {
+    /// a file of rows
+    Table(Kind),
+    Program,
+    /// ribbon_page.rs
+    Ribbon,
+    /// the tint and the background (look_page.rs)
+    Look,
+    /// the switches of the add-ons
+    Addons,
+    /// the settings of one add-on
+    Addon(&'static str),
+}
+
+/// the pages that are shown: nothing of an add-on that is off
+pub(crate) fn pages(app: &App) -> Vec<Page> {
+    let on = || crate::addons::all_on(app);
+    let mut v = vec![Page::Table(Kind::Materials)];
+    v.extend(on().flat_map(|a| a.files.iter().map(|k| Page::Table(*k))));
+    v.extend([Page::Program, Page::Ribbon, Page::Look, Page::Addons]);
+    v.extend(on().filter(|a| a.settings_page.is_some()).map(|a| Page::Addon(a.name)));
+    v
+}
 
 #[derive(Clone, PartialEq)]
 enum Id {
@@ -28,6 +48,8 @@ enum Id {
     /// the number of the row in its table
     Row(usize),
     Key(String),
+    /// the switch of an add-on
+    Addon(&'static str),
 }
 
 /// one line of the page
@@ -53,7 +75,6 @@ struct Form {
     top: usize,
 }
 
-#[derive(Default)]
 pub struct SWin {
     pub open: bool,
     /// the files beside the program are read and written; without it (a run of the script
@@ -66,7 +87,7 @@ pub struct SWin {
     h: f64,
     /// 1: the window is dragged, 2: its size
     drag: u8,
-    page: usize,
+    pub(crate) page: Page,
     top: usize,
     msg: String,
     lines: Vec<Line>,
@@ -79,10 +100,45 @@ pub struct SWin {
     look_mine: Vec<crate::look::Preset>,
 }
 
+impl Default for SWin {
+    fn default() -> SWin {
+        SWin {
+            open: false,
+            files: false,
+            memory: vec![],
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            drag: 0,
+            page: Page::Table(Kind::Materials),
+            top: 0,
+            msg: String::new(),
+            lines: vec![],
+            edit: None,
+            form: None,
+            ribbon: Default::default(),
+            look: Default::default(),
+            look_mine: vec![],
+        }
+    }
+}
+
 impl SWin {
     /// the text goes to the window (and not to a name of the tree)
     pub fn typing(&self) -> bool {
         self.open
+    }
+
+    /// the settings and switches the open page shows (tests)
+    #[cfg(test)]
+    pub(crate) fn keys(&self) -> Vec<String> {
+        let key = |l: &Line| match &l.id {
+            Id::Key(k) => Some(k.clone()),
+            Id::Addon(a) => Some(crate::addons::key_of(a)),
+            _ => None,
+        };
+        self.lines.iter().filter_map(key).collect()
     }
 }
 
@@ -113,13 +169,23 @@ fn geo(app: &App, s: &SWin) -> Geo {
     Geo { x, y, w, h, pane: 170.0, row, tool_y, area_y, rows }
 }
 
-fn page_name(page: usize) -> &'static str {
-    match Kind::ALL.get(page) {
-        Some(k) => k.label(),
-        None if page == RIBBON => "Ribbon",
-        None if page == LOOK => "Look",
-        None => "Program",
+pub(crate) fn page_name(page: Page) -> &'static str {
+    match page {
+        Page::Table(k) => k.label(),
+        Page::Program => "Program",
+        Page::Ribbon => "Ribbon",
+        Page::Look => "Look",
+        Page::Addons => "Add-ons",
+        Page::Addon(name) => crate::addons::find(name).and_then(|a| a.settings_page).unwrap_or(name),
     }
+}
+
+/// an add-on was switched: a page of it that is gone gives way to the page of the switches
+pub(crate) fn addon_switched(app: &mut App) {
+    if !pages(app).contains(&app.swin.page) {
+        (app.swin.page, app.swin.top, app.swin.edit, app.swin.form) = (Page::Addons, 0, None, None);
+    }
+    refresh(app);
 }
 
 pub(crate) fn dir_of(app: &App) -> std::path::PathBuf {
@@ -132,12 +198,12 @@ pub(crate) fn sheet_file(app: &App) -> String {
 
 // the text of a library file: from the disk, or from memory in a run without files
 pub(crate) fn read_text(app: &App, kind: Kind) -> Result<String, String> {
-    let name = kind.file(&sheet_file(app));
+    let name = kind.file(&app.set);
     if !app.swin.files {
         let held = app.swin.memory.iter().find(|m| m.0 == name).map(|m| m.1.clone());
         return Ok(held.unwrap_or_else(|| kind.builtin().to_string()));
     }
-    let path = crate::places::library_file(&dir_of(app), &name);
+    let path = crate::places::table_file(&dir_of(app), kind.0.owner, &name);
     match std::fs::read_to_string(&path) {
         Ok(t) => Ok(t),
         // not written yet: the program writes the built-in text
@@ -148,13 +214,13 @@ pub(crate) fn read_text(app: &App, kind: Kind) -> Result<String, String> {
 
 // writes a library file; when that fails nothing has changed
 pub(crate) fn write_text(app: &mut App, kind: Kind, text: &str) -> Result<(), String> {
-    let name = kind.file(&sheet_file(app));
+    let name = kind.file(&app.set);
     if !app.swin.files {
         app.swin.memory.retain(|m| m.0 != name);
         app.swin.memory.push((name, text.to_string()));
         return Ok(());
     }
-    let path = crate::places::library_file(&dir_of(app), &name);
+    let path = crate::places::table_file(&dir_of(app), kind.0.owner, &name);
     let folder = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
     std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&path, text)).map_err(|e| format!("{} could not be written: {e}", path.display()))
 }
@@ -162,23 +228,13 @@ pub(crate) fn write_text(app: &mut App, kind: Kind, text: &str) -> Result<(), St
 // the program takes the library again, so that a change is usable at once
 pub(crate) fn reload(app: &mut App) {
     let lib = if app.swin.files {
-        Library::load(&dir_of(app), &sheet_file(app))
+        Library::load(&dir_of(app), &app.set)
     } else {
-        let t = |k: Kind| read_text(app, k).unwrap_or_else(|_| k.builtin().to_string());
-        Library::from_texts(&t(Kind::Sheet), &t(Kind::Threads), &t(Kind::Materials), &t(Kind::Fasteners))
+        Library::from_texts(&|k: Kind| read_text(app, k).unwrap_or_else(|_| k.builtin().to_string()))
     };
     app.lib = lib;
-    // the panel of standard parts points into the list of fasteners
-    if let Some((row, len)) = app.fast {
-        match app.lib.fasteners.len() {
-            0 => app.fast = None,
-            n => app.fast = Some((row.min(n - 1), len)),
-        }
-    }
-}
-
-fn show(n: f64) -> String {
-    format!("{n}")
+    // the open panel of a library points into its size table
+    app.fast_settle();
 }
 
 fn clip(s: &str, n: usize) -> String {
@@ -188,10 +244,12 @@ fn clip(s: &str, n: usize) -> String {
 // the lines of the open page
 pub(crate) fn refresh(app: &mut App) {
     let page = app.swin.page;
-    let lines = match Kind::ALL.get(page) {
-        Some(kind) => library_lines(app, *kind),
-        None if page == RIBBON || page == LOOK => vec![],
-        None => program_lines(app),
+    let lines = match page {
+        Page::Table(kind) => library_lines(app, kind),
+        Page::Ribbon | Page::Look => vec![],
+        Page::Program => program_lines(app, None),
+        Page::Addons => addon_lines(app),
+        Page::Addon(name) => program_lines(app, Some(name)),
     };
     let most = lines.len().saturating_sub(1);
     app.swin.lines = lines;
@@ -199,7 +257,6 @@ pub(crate) fn refresh(app: &mut App) {
 }
 
 fn library_lines(app: &App, kind: Kind) -> Vec<Line> {
-    let name = kind.file(&sheet_file(app));
     let one = |text: String| vec![Line { text, head: false, check: None, id: Id::None, removable: false, swatch: None }];
     let text = match read_text(app, kind) {
         Ok(t) => t,
@@ -207,30 +264,11 @@ fn library_lines(app: &App, kind: Kind) -> Vec<Line> {
     };
     let rows = match edit::rows(kind, &text) {
         Ok(r) => r,
-        Err(e) => return one(format!("! library/{name}: {e}")),
+        Err(e) => return one(format!("! {}: {e}", kind.place(&app.set))),
     };
     rows.iter()
         .enumerate()
-        .map(|(i, r)| {
-            let n = |k: &str| r.row.num(k).map_or(String::from("-"), show);
-            let t = |k: &str| r.row.text(k).unwrap_or("-").to_string();
-            let body = match kind {
-                Kind::Materials => {
-                    let th = r.row.table("thicknesses").map_or(0, |t| t.list.len());
-                    format!("{:<26} {:>6} {:>8} {:<8} {} thicknesses", clip(&t("name"), 26), n("density"), n("elasticity"), t("color"), th)
-                }
-                Kind::Sheet => {
-                    let k = r.row.num("k_factor").map_or(t("k_factor"), show);
-                    format!("t {:>6}  radius {:>6}  K {:<6}  die {:>4}  flange {:>4}", n("thickness"), n("inside_radius"), k, n("v_die"), n("smallest_flange"))
-                }
-                Kind::Threads => format!("M{:<8} pitch {}", n("diameter"), n("pitch")),
-                Kind::Fasteners => format!(
-                    "M{:<5} flats {:>5}  head {:>5}  nut {:>5}  washer {}/{}x{}  hole {}",
-                    n("size"), n("across_flats"), n("head_height"), n("nut_height"), n("washer_inside"), n("washer_outside"), n("washer_thickness"), n("hole")
-                ),
-            };
-            Line { text: body, head: false, check: Some(!r.off), id: Id::Row(i), removable: r.added, swatch: None }
-        })
+        .map(|(i, r)| Line { text: (kind.0.line)(&r.row), head: false, check: Some(!r.off), id: Id::Row(i), removable: r.added, swatch: None })
         .collect()
 }
 
@@ -238,18 +276,30 @@ fn group_of(key: &str) -> &str {
     key.split('.').next().unwrap_or(key)
 }
 
-fn program_lines(app: &App) -> Vec<Line> {
+// one line per add-on: its switch, and what it is
+fn addon_lines(app: &App) -> Vec<Line> {
+    let line = |a: &&'static crate::addons::Addon| Line { text: format!("{:<11} {}: {}", a.name, a.title, a.about), head: false, check: Some(crate::addons::is_on(app, a.name)), id: Id::Addon(a.name), removable: false, swatch: None };
+    crate::addons::ADDONS.iter().map(line).collect()
+}
+
+// the settings of the core and of the add-ons without a page of their own, or (only) those of
+// one add-on; nothing of an add-on that is off
+fn program_lines(app: &App, only: Option<&str>) -> Vec<Line> {
+    let here = |k: &str| match crate::addons::owner_of_setting(k) {
+        None => only.is_none(),
+        Some(a) => crate::addons::is_on(app, a) && only.map_or(crate::addons::find(a).is_some_and(|x| x.settings_page.is_none()), |o| o == a),
+    };
     let mut out = vec![];
     let mut groups: Vec<&str> = vec![];
     for (k, _, _) in Settings::all() {
         // the program writes the places of its windows itself
-        if !k.starts_with("windows.") && !groups.contains(&group_of(k)) {
+        if !k.starts_with("windows.") && here(k) && !groups.contains(&group_of(k)) {
             groups.push(group_of(k));
         }
     }
     for g in groups {
         let file = Settings::all().find(|d| group_of(d.0) == g).map_or(0, |d| crate::settings::file_index(d.0));
-        out.push(Line { text: format!("{g}   ({})", crate::settings::FILES[file]), head: true, check: None, id: Id::None, removable: false, swatch: None });
+        out.push(Line { text: format!("{g}   ({})", crate::settings::files()[file]), head: true, check: None, id: Id::None, removable: false, swatch: None });
         for (k, _, about) in Settings::all().filter(|d| group_of(d.0) == g && !d.0.starts_with("windows.")) {
             let name = k.split_once('.').map_or(k, |p| p.1);
             let editing = app.swin.edit.as_ref().filter(|e| e.0 == k);
@@ -265,7 +315,7 @@ fn program_lines(app: &App) -> Vec<Line> {
 }
 
 // what may be typed for a setting; the text that is written, or why not
-fn check_value(key: &str, default: &str, typed: &str) -> Result<String, String> {
+pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<String, String> {
     let v = typed.trim();
     if let Some(r) = crate::look::check(key, typed) {
         return r;
@@ -273,6 +323,7 @@ fn check_value(key: &str, default: &str, typed: &str) -> Result<String, String> 
     if default.parse::<f64>().is_ok() {
         let x = v.replace(',', ".");
         return match x.parse::<f64>() {
+            Ok(n) if key == "sheet.unfold_seconds" && !(0.1..=10.0).contains(&n) => Err(format!("{key}: seconds, 0.1 to 10")),
             Ok(n) if n.is_finite() => Ok(x),
             _ => Err(format!("{key}: \"{v}\" is not a number")),
         };
@@ -290,11 +341,14 @@ fn check_value(key: &str, default: &str, typed: &str) -> Result<String, String> 
             }
         }
         "view.theme" => one_of(&["dark", "light"]),
+        "view.seams" => one_of(&["on", "off"]),
         k if k.starts_with("addons.") => one_of(&["on", "off"]),
         "model.up_axis" => one_of(&["y", "z"]),
         "export.up_axis" => one_of(&["same", "y", "z"]),
         "mouse.rotate" | "mouse.pan" => one_of(&["left", "middle", "right"]),
         "mouse.no_snap_while_held" => one_of(&["ctrl", "alt", "shift"]),
+        "sheet.unfold_animation" => one_of(&["on", "off"]),
+        "sheet.unfold_order" => one_of(&["together", "one_by_one"]),
         "sheet.library_file" => match !v.is_empty() && v.ends_with(".lua") && !v.contains(['/', '\\', ':']) {
             true => Ok(v.to_string()),
             false => Err(format!("{key}: a file name ending in .lua, from the folder library")),
@@ -372,7 +426,7 @@ fn switch(app: &mut App, kind: Kind, index: usize) {
             let what = if off { "switched off (not offered any more)" } else { "switched on" };
             let note = match app.lib.problem.clone() {
                 Some(p) => format!("! {p}"),
-                None => format!("{} row {}: {what}; written to library/{}", kind.label(), index + 1, kind.file(&sheet_file(app))),
+                None => format!("{} row {}: {what}; written to {}", kind.label(), index + 1, kind.place(&app.set)),
             };
             say(app, note);
         }
@@ -394,7 +448,7 @@ fn remove(app: &mut App, kind: Kind, index: usize) {
         Ok(()) => {
             reload(app);
             refresh(app);
-            say(app, format!("row removed from library/{}", kind.file(&sheet_file(app))));
+            say(app, format!("row removed from {}", kind.place(&app.set)));
         }
         Err(e) => say(app, format!("! {e}")),
     }
@@ -417,7 +471,7 @@ fn submit_form(app: &mut App) {
             // the new row is the last one: show it
             let rows = app.swin.lines.len();
             app.swin.top = rows.saturating_sub(geo(app, &app.swin).rows);
-            say(app, format!("row added to library/{}: it is row {n}, usable at once", form.kind.file(&sheet_file(app))));
+            say(app, format!("row added to {}: it is row {n}, usable at once", form.kind.place(&app.set)));
         }
         Err(e) => {
             // a missing required value: the cursor goes there
@@ -454,8 +508,8 @@ fn commit_edit(app: &mut App) {
             if key.starts_with("detail.") {
                 app.project.detail = crate::doc::Detail { holes: app.set.n("detail.holes") != 0.0, sinks: app.set.n("detail.countersinks") != 0.0, chamfer: app.set.n("detail.hole_chamfer_mm").max(0.0) };
             }
-            if key.starts_with("addons.") {
-                crate::ribbon_addons::rebuild(app);
+            if let Some(a) = key.strip_prefix("addons.").and_then(crate::addons::find) {
+                crate::addons::after_switch(app, a);
             }
             if key.starts_with("model.chord") {
                 app.project.quality = [app.set.n("model.chord_part_of_size"), app.set.n("model.chord_min_mm")];
@@ -493,10 +547,10 @@ fn form_focus(app: &mut App, to: usize) {
 
 /// a key: Enter '\n', Esc '\x1b', Backspace '\x08', Tab '\t', anything else is a letter
 pub fn key(app: &mut App, c: char) {
-    if app.swin.page == RIBBON && ribbon_page::key(app, c) {
+    if app.swin.page == Page::Ribbon && ribbon_page::key(app, c) {
         return;
     }
-    if app.swin.page == LOOK && look_page::key(app, c) {
+    if app.swin.page == Page::Look && look_page::key(app, c) {
         return;
     }
     if let Some((key, mut typed)) = app.swin.edit.clone() {
@@ -564,10 +618,10 @@ pub fn text(app: &mut App, s: &str) {
 }
 
 pub fn wheel(app: &mut App, notches: f64) {
-    if app.swin.page == RIBBON {
+    if app.swin.page == Page::Ribbon {
         return ribbon_page::wheel(app, notches);
     }
-    if app.swin.page == LOOK {
+    if app.swin.page == Page::Look {
         return;
     }
     let g = geo(app, &app.swin);
@@ -652,8 +706,9 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
     // the pages
     if sx < g.x + g.pane {
         let n = ((sy - (g.y + TITLE + 8.0)) / (g.row + 6.0)).floor();
-        if n >= 0.0 && (n as usize) < PAGES && n as usize != app.swin.page {
-            app.swin.page = n as usize;
+        let chosen = if n >= 0.0 { pages(app).get(n as usize).copied() } else { None };
+        if let Some(page) = chosen.filter(|p| *p != app.swin.page) {
+            app.swin.page = page;
             app.swin.top = 0;
             app.swin.edit = None;
             app.swin.form = None;
@@ -665,10 +720,10 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
         }
         return;
     }
-    if app.swin.page == RIBBON {
+    if app.swin.page == Page::Ribbon {
         return ribbon_page::press(app, sx, sy);
     }
-    if app.swin.page == LOOK {
+    if app.swin.page == Page::Look {
         return look_page::press(app, sx, sy);
     }
     // the form
@@ -688,13 +743,13 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
         }
         return;
     }
-    if app.swin.page < PROGRAM && inside(sx, sy, add_button(&g)) {
+    if let (Page::Table(kind), true) = (app.swin.page, inside(sx, sy, add_button(&g))) {
         // a file that cannot be read gets no new rows from here
         if let Some(l) = app.swin.lines.first().filter(|l| l.id == Id::None && l.text.starts_with('!')) {
             let why = l.text.clone();
             return say(app, why);
         }
-        return new_form(app, Kind::ALL[app.swin.page]);
+        return new_form(app, kind);
     }
     // the rows
     let n = ((sy - g.area_y) / g.row).floor();
@@ -704,11 +759,17 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
     let Some(line) = app.swin.lines.get(app.swin.top + n as usize).cloned() else { return };
     let row_y = g.area_y + n * g.row;
     match (&line.id, app.swin.page) {
-        (Id::Row(i), p) if p < PROGRAM => {
+        (Id::Addon(name), _) => {
+            let word = if crate::addons::is_on(app, name) { "off" } else { "on" };
+            crate::addons::switch(app, name, word);
+            let said = app.note.clone();
+            say(app, said);
+        }
+        (Id::Row(i), Page::Table(kind)) => {
             if line.removable && inside(sx, sy, remove_button(&g, row_y)) {
-                remove(app, Kind::ALL[p], *i);
+                remove(app, kind, *i);
             } else {
-                switch(app, Kind::ALL[p], *i);
+                switch(app, kind, *i);
             }
         }
         (Id::Key(k), _) => {
@@ -742,8 +803,8 @@ pub fn paint(app: &App, c: &mut Canvas) {
     c.rect(cb.0, cb.1, cb.2, cb.3, if inside(mx, my, cb) { hi } else { button });
     c.letters(cb.0 as isize + 8, cb.1 as isize + 1, "Close", text);
     c.rect(g.x, g.y + TITLE, g.pane, g.h - TITLE, strip);
-    for p in 0..PAGES {
-        let y = g.y + TITLE + 8.0 + p as f64 * (g.row + 6.0);
+    for (n, p) in pages(app).into_iter().enumerate() {
+        let y = g.y + TITLE + 8.0 + n as f64 * (g.row + 6.0);
         if p == s.page {
             c.rect(g.x + 4.0, y - 2.0, g.pane - 8.0, g.row + 4.0, hi);
         } else if inside(mx, my, (g.x + 4.0, y - 2.0, g.pane - 8.0, g.row + 4.0)) {
@@ -759,10 +820,10 @@ pub fn paint(app: &App, c: &mut Canvas) {
     }
     // the grip
     c.rect(g.x + g.w - 14.0, g.y + g.h - 14.0, 14.0, 14.0, hi);
-    if s.page == RIBBON {
+    if s.page == Page::Ribbon {
         return ribbon_page::paint(app, c, &g);
     }
-    if s.page == LOOK {
+    if s.page == Page::Look {
         return look_page::paint(app, c, &g);
     }
     // the form
@@ -795,23 +856,18 @@ pub fn paint(app: &App, c: &mut Canvas) {
         return;
     }
     // the toolbar and the heading of the columns
-    let (head, info) = match Kind::ALL.get(s.page) {
-        Some(k) => {
+    let (head, info) = match s.page {
+        Page::Table(k) => {
             let b = add_button(&g);
             c.rect(b.0, b.1, b.2, b.3, if inside(mx, my, b) { hi } else { button });
             c.letters(b.0 as isize + 8, b.1 as isize + 2, "Add row", text);
             let (on, off) = (s.lines.iter().filter(|l| l.check == Some(true)).count(), s.lines.iter().filter(|l| l.check == Some(false)).count());
-            let head = match k {
-                Kind::Materials => format!("   {:<26} {:>6} {:>8} {:<8} {}", "name", "g/cm3", "MPa", "color", "sheet thicknesses"),
-                Kind::Sheet => String::from("   thickness and bending numbers (mm); K and die in mm too"),
-                Kind::Threads => String::from("   metric thread: nominal diameter and pitch (mm)"),
-                Kind::Fasteners => String::from("   size and the numbers of its parts (mm)"),
-            };
-            (head, format!("{on} on, {off} off   (library/{})", k.file(&sheet_file(app))))
+            (k.0.head.to_string(), format!("{on} on, {off} off   ({})", k.place(&app.set)))
         }
-        None => (format!("   {:<30} {:<14} {}", "setting", "value", "what it does"), String::from("click a value, type, Enter writes it, Esc cancels")),
+        Page::Addons => (String::from("   add-on      what it is"), String::from("a click switches an add-on; its buttons, pages, tables and commands follow at once")),
+        _ => (format!("   {:<30} {:<14} {}", "setting", "value", "what it does"), String::from("click a value, type, Enter writes it, Esc cancels")),
     };
-    let info_x = if s.page < PROGRAM { rx + 112.0 } else { rx };
+    let info_x = if matches!(s.page, Page::Table(_)) { rx + 112.0 } else { rx };
     c.letters(info_x as isize, g.tool_y as isize + 2, &clip(&info, room(g.x + g.w - info_x - 8.0)), dim);
     c.letters(rx as isize, (g.tool_y + g.row + 4.0) as isize, &clip(&head, width), hidden);
     // the rows

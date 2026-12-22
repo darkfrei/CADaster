@@ -5,9 +5,10 @@
 // command `table` (below) both work through here, so everything the list buttons do can be
 // scripted and tested headless.
 //
-// A table is a `TableImpl`. The core has `fasteners`; an add-on lists its own in
-// addons::tables(<add-on>) (the sheet add-on: `thickness`, `flange_presets`). A table of an
-// add-on that is off is not offered (addons::is_on).
+// A table is a `TableImpl`. An add-on lists its own in its description (`Addon::tables`; the
+// sheet add-on: `thickness`, `flange_presets`; a library of standard parts: its sizes, see
+// `SizeTable` in addons/library.rs). A table of an add-on that is off is not offered
+// (addons::is_on).
 //
 // PREFERRED is a mark per row, stored in the table's file as `preferred = true|false` (no
 // field: preferred). STANDARD rows are those the program ships, the others are the person's
@@ -92,16 +93,10 @@ pub(crate) trait TableImpl: Sync {
     }
 }
 
-/// the tables of the core
-const CORE: &[&dyn TableImpl] = &[&Fasteners];
-
 /// every table with the add-on it belongs to (None: the core), offered or not
 pub(crate) fn all() -> Vec<(&'static dyn TableImpl, Option<&'static str>)> {
-    let mut v: Vec<(&'static dyn TableImpl, Option<&'static str>)> = CORE.iter().map(|t| (*t, None)).collect();
-    for a in crate::addons::ADDONS {
-        v.extend(crate::addons::tables(a).iter().map(|t| (*t, Some(*a))));
-    }
-    v
+    // (the core has none today: a table of the core would come first, with None)
+    crate::addons::ADDONS.iter().flat_map(|a| a.tables.iter().map(|t| (*t, Some(a.name)))).collect()
 }
 
 /// a table by its name or by the kind of its list
@@ -350,111 +345,10 @@ pub(crate) fn line_pairs(line: &str) -> Vec<String> {
 }
 
 // ---------------------------------------------------------------------------------------
-// the table of the core: sizes of fasteners (library/fasteners-metric.lua)
-
-pub(crate) struct Fasteners;
-
-const FASTENER_FIELDS: [Field; 9] = [
-    field("size", true, "thread diameter, 8 = M8; needs a row in Threads"),
-    field("across_flats", true, "hexagon of bolt and nut"),
-    field("head_height", true, "bolt head"),
-    field("nut_height", true, "hexagon nut"),
-    field("washer_inside", true, "plain washer"),
-    field("washer_outside", true, ""),
-    field("washer_thickness", true, ""),
-    field("hole", true, "the hole a bolt gets"),
-    field("preferred", false, "on or off"),
-];
-
-impl Fasteners {
-    fn index(app: &App, key: &str) -> Result<usize, String> {
-        lib_rows(app, LKind::Fasteners)?.iter().position(|r| !r.off && same_key(&format!("M{}", num_cell(&r.row, "size")), key)).ok_or(format!("table fasteners has no row {key} (table fasteners list shows them)"))
-    }
-}
-
-impl TableImpl for Fasteners {
-    fn name(&self) -> &'static str {
-        "fasteners"
-    }
-    fn kind(&self) -> &'static str {
-        "fastener"
-    }
-    fn title(&self) -> &'static str {
-        "Fastener sizes"
-    }
-    fn file(&self, _app: &App) -> String {
-        String::from("library\\fasteners-metric.lua")
-    }
-    fn rows(&self, app: &App) -> Result<Rows, String> {
-        let columns = ["size", "pitch", "hole", "across", "head", "nut"].iter().map(|c| c.to_string()).collect();
-        let rows = lib_rows(app, LKind::Fasteners)?
-            .into_iter()
-            .filter(|r| !r.off)
-            .map(|r| {
-                let d = r.row.num("size").unwrap_or(0.0);
-                let pitch = app.lib.threads.iter().find(|t| (t.0 - d).abs() < 1e-9).map(|t| short(t.1)).unwrap_or_default();
-                let key = format!("M{}", short(d));
-                let cells = vec![key.clone(), pitch, num_cell(&r.row, "hole"), num_cell(&r.row, "across_flats"), num_cell(&r.row, "head_height"), num_cell(&r.row, "nut_height")];
-                Row { page: 0, key, cells, preferred: preferred_of(&r.row), standard: !r.added }
-            })
-            .collect();
-        Ok(Rows { pages: vec![String::from("Metric")], columns, rows })
-    }
-    /// a standard part says what it is (Doc::standard): "Bolt M8x30", "Nut M8", "Weld stud
-    /// M8x20"; a washer says "Washer 8.4x16x1.6": its inside is the washer_inside of its size
-    fn uses(&self, app: &App, d: &crate::doc::Doc) -> Vec<String> {
-        let Some(name) = &d.standard else { return vec![] };
-        let lead = |s: &str| s.split('x').next().and_then(|v| v.parse::<f64>().ok());
-        let size = match name.strip_prefix("Washer ") {
-            Some(rest) => lead(rest).and_then(|i| app.lib.fasteners.iter().find(|f| (f.washer[0] - i).abs() < 1e-3).map(|f| f.d)),
-            None => name.split_whitespace().rev().find_map(|w| lead(w.strip_prefix('M')?)),
-        };
-        size.map(|d| vec![format!("M{}", short(d))]).unwrap_or_default()
-    }
-    fn fields(&self) -> Vec<Field> {
-        FASTENER_FIELDS.to_vec()
-    }
-    fn values(&self, app: &App, key: &str) -> Vec<String> {
-        let rows = lib_rows(app, LKind::Fasteners).unwrap_or_default();
-        let Some(r) = rows.iter().find(|r| same_key(&format!("M{}", num_cell(&r.row, "size")), key)) else { return vec![String::new(); FASTENER_FIELDS.len()] };
-        FASTENER_FIELDS.iter().map(|f| if f.name == "preferred" { String::from(if preferred_of(&r.row) { "on" } else { "off" }) } else { num_cell(&r.row, f.name) }).collect()
-    }
-    fn prefer(&self, app: &mut App, key: &str, on: bool) -> Result<String, String> {
-        let i = Self::index(app, key)?;
-        lib_set(app, LKind::Fasteners, i, &[(String::from("preferred"), on.to_string())])?;
-        Ok(format!("{key}: {}", if on { "preferred" } else { "not preferred" }))
-    }
-    fn add(&self, app: &mut App, vals: &[(String, String)]) -> Result<String, String> {
-        lib_add(app, LKind::Fasteners, vals)?;
-        let size = vals.iter().find(|v| v.0 == "size").map(|v| v.1.clone()).unwrap_or_default();
-        Ok(format!("M{size} added to {}", self.file(app)))
-    }
-    fn edit(&self, app: &mut App, key: &str, vals: &[(String, String)]) -> Result<String, String> {
-        let i = Self::index(app, key)?;
-        if let Some(new) = vals.iter().find(|v| v.0 == "size").map(|v| v.1.clone()) {
-            if !same_key(&new, key) && Self::index(app, &new).is_ok() {
-                return Err(format!("the table has a row M{new} already"));
-            }
-        }
-        lib_set(app, LKind::Fasteners, i, vals)?;
-        Ok(format!("{key} changed in {}", self.file(app)))
-    }
-    fn remove(&self, app: &mut App, key: &str) -> Result<String, String> {
-        let i = Self::index(app, key)?;
-        lib_remove(app, LKind::Fasteners, i)?;
-        Ok(format!("{key} deleted from {}", self.file(app)))
-    }
-    fn current(&self, app: &App) -> Option<String> {
-        let (row, _) = app.fast?;
-        app.lib.fasteners.get(row).map(|f| format!("M{}", short(f.d)))
-    }
-}
-
-// ---------------------------------------------------------------------------------------
 // the text command
 
 pub(crate) const USAGE: &str = "\
-table                                     the tables of the lists (thickness, fasteners, flange_presets)
+table                                     the tables of the lists (thickness, flange_presets, fasteners, threads, pins)
 table <name> list                         the rows: key, cells, preferred, used in this project
 table <name> fields                       the fields of a row (for add and edit)
 table <name> prefer row <key> on|off      the mark preferred of a row
@@ -494,7 +388,7 @@ fn command_result(app: &mut App, rest: &str) -> Result<String, String> {
         return Err(format!("table: there is no table {name}. Tables: {}", all().iter().map(|t| t.0.name()).collect::<Vec<_>>().join(", ")));
     };
     if !offered(app, owner) {
-        return Err(format!("table {}: {}", t.name(), crate::addons::off_line(owner.unwrap_or(""))));
+        return Err(crate::addons::off_line(owner.unwrap_or("")).trim_start_matches("! ").to_string());
     }
     let op = w.get(1).map(String::as_str).unwrap_or("list");
     let args = &w[(2.min(w.len()))..];

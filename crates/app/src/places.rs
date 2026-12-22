@@ -4,10 +4,12 @@
 //
 //   settings\   settings-interface.lua, settings-modeling.lua, icons.lua
 //   settings\ribbons\  one file per ribbon set: default.lua, direct.lua, and the person's own
-//   library\    the library tables (materials, threads, fasteners)
+//   icons\      icons-set.txt and icons-roles.txt: the built-in pictures and their colours
+//   library\    the library table of the core (materials)
 //   addons\<name>\  the files of one add-on: for the sheet-metal add-on (addons\sheet\)
 //               settings-sheet.lua (every sheet.* setting), sheet-steel.lua (the sheet
-//               thicknesses), flange-presets.lua
+//               thicknesses), flange-presets.lua; for the libraries of standard parts
+//               (addons\fasteners\, addons\pins\) their settings and tables of sizes
 //   macros\     one text file per macro
 //   work\       project.cadaster (the working project), project-old.cadaster, project-broken.cadaster
 //   projects\   saved projects      parts\  saved parts      examples\  the examples
@@ -16,6 +18,7 @@
 //   imports\    the copies of the STEP files that projects have opened (named by checksum)
 //   import-step\  put STEP files here: File > Open STEP lists them
 //   docs\       GUIDE.txt and other texts (the program does not write here)
+use crate::addons::ADDONS;
 use std::path::{Path, PathBuf};
 
 pub fn settings(base: &Path) -> PathBuf {
@@ -78,10 +81,11 @@ pub fn named(base: &Path, folder: &str) -> PathBuf {
 
 /// a settings file (settings-interface.lua ...)
 pub fn settings_file(base: &Path, name: &str) -> PathBuf {
-    match name {
-        // the settings of an add-on lie in the folder of the add-on
-        "settings-sheet.lua" => addon_dir(base, "sheet").join(name),
-        _ => settings(base).join(name),
+    // the settings of an add-on lie in the folder of the add-on
+    let own = name.strip_prefix("settings-").and_then(|n| n.strip_suffix(".lua")).and_then(crate::addons::find);
+    match own {
+        Some(a) => addon_dir(base, a.name).join(name),
+        None => settings(base).join(name),
     }
 }
 
@@ -92,6 +96,16 @@ pub fn addon_dir(base: &Path, name: &str) -> PathBuf {
 
 pub fn icons_file(base: &Path) -> PathBuf {
     settings(base).join("icons.lua")
+}
+
+/// the drawings of the built-in pictures
+pub fn icons_set_file(base: &Path) -> PathBuf {
+    base.join("icons").join("icons-set.txt")
+}
+
+/// the colour roles of the built-in pictures
+pub fn icons_roles_file(base: &Path) -> PathBuf {
+    base.join("icons").join("icons-roles.txt")
 }
 
 /// the folder of the ribbon sets
@@ -109,17 +123,12 @@ pub fn flange_presets_file(base: &Path) -> PathBuf {
     addon_dir(base, "sheet").join("flange-presets.lua")
 }
 
-pub fn library_file(base: &Path, name: &str) -> PathBuf {
-    match name.starts_with("sheet-") {
-        // the sheet tables belong to the sheet-metal add-on
-        true => sheet_library_file(base, name),
-        false => library(base).join(name),
+/// a file of rows: in the folder of its add-on, or in the folder library (the core)
+pub fn table_file(base: &Path, owner: Option<&str>, name: &str) -> PathBuf {
+    match owner {
+        Some(a) => addon_dir(base, a).join(name),
+        None => library(base).join(name),
     }
-}
-
-/// a table of the sheet-metal add-on (sheet-steel.lua)
-pub fn sheet_library_file(base: &Path, name: &str) -> PathBuf {
-    addon_dir(base, "sheet").join(name)
 }
 
 pub fn macro_file(base: &Path, name: &str) -> PathBuf {
@@ -167,17 +176,13 @@ fn moves(base: &Path) -> Vec<(String, PathBuf)> {
         ("project-broken.cadaster", project_broken(base)),
         ("cadaster-log.txt", log_file(base)),
         ("cadaster-log-old.txt", log_old(base)),
-        // 0.0.33: the presets lay in settings\
-        ("settings/flange-presets.lua", flange_presets_file(base)),
     ]
     .into_iter()
     .map(|(a, b)| (a.to_string(), b))
     .collect();
-    // 0.0.33: the sheet tables lay in library\
-    if let Ok(d) = std::fs::read_dir(library(base)) {
-        let mut names: Vec<String> = d.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.starts_with("sheet-") && n.ends_with(".lua")).collect();
-        names.sort();
-        v.extend(names.into_iter().map(|n| (format!("library/{n}"), sheet_library_file(base, &n))));
+    // what moved into the folder of an add-on (not while it is off: it writes nothing then)
+    for a in ADDONS.iter().filter(|a| crate::addons::on_disk(base, a.name)) {
+        v.extend((a.old_files)(base));
     }
     v
 }
@@ -186,8 +191,12 @@ fn moves(base: &Path) -> Vec<(String, PathBuf)> {
 /// place when that place is empty (renamed; when that fails it is copied and the old one
 /// stays). Nothing is overwritten. Returns the names that were moved.
 pub fn start(base: &Path) -> Vec<String> {
-    for d in [settings(base), ribbons(base), library(base), macros(base), work(base), projects(base), parts(base), step_files(base), logs(base), addon_dir(base, "sheet")] {
+    for d in [settings(base), ribbons(base), library(base), macros(base), work(base), projects(base), parts(base), step_files(base), logs(base)] {
         let _ = std::fs::create_dir_all(d);
+    }
+    for a in ADDONS.iter().filter(|a| crate::addons::on_disk(base, a.name)) {
+        let _ = std::fs::create_dir_all(addon_dir(base, a.name));
+        crate::addons::data::write_missing(base, a);
     }
     let mut done = vec![];
     for (old, new) in moves(base) {
@@ -304,7 +313,7 @@ mod tests {
         assert!(!std::fs::read_to_string(settings_file(&dir, "settings-modeling.lua")).unwrap().contains("slit"));
         assert_eq!(Settings::load(&dir).s("sheet.slit"), "2t");
         // the sheet table is found where the add-on keeps it (and made there when missing)
-        let lib = crate::library::Library::load(&dir, "sheet-steel.lua");
+        let lib = crate::library::Library::load(&dir, &Settings::load(&dir));
         assert!(!lib.sheet.is_empty());
         assert!(addon_dir(&dir, "sheet").join("sheet-steel.lua").is_file() && !dir.join("library/sheet-steel.lua").exists());
         let _ = std::fs::remove_dir_all(&dir);

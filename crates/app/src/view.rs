@@ -18,6 +18,19 @@ pub struct View {
 static FONT: &[u8] = include_bytes!("font.bin");
 pub const CHAR_W: usize = 8;
 
+/// the 16 rows of a letter, the highest bit at the left. Bold: every stroke is one pixel wider,
+/// except where that would close a gap of one pixel (writing the letter twice, one pixel apart,
+/// turns an m into a filled square)
+pub(crate) fn glyph(ch: u8, bold: bool) -> [u8; 16] {
+    let from = if (32..127).contains(&ch) { (ch as usize - 32) * 16 } else { 0 };
+    let mut rows = [0; 16];
+    rows.copy_from_slice(&FONT[from..][..16]);
+    if bold {
+        rows = rows.map(|b| b | ((b >> 1) & !(b << 1)));
+    }
+    rows
+}
+
 fn mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
     let mut o = [[0.0; 3]; 3];
     for i in 0..3 {
@@ -128,9 +141,22 @@ pub struct Look {
 pub struct Canvas {
     pub solid: Vec<f32>,
     pub over: Vec<f32>,
+    /// a sheet part that the video card itself unfolds (gpu_bones.rs); never set for the
+    /// processor painter
+    pub moving: Option<Moving>,
     pub w: usize,
     pub h: usize,
     pub look: Look,
+}
+
+/// a mesh the card keeps, and what changes from picture to picture (the layout: gpu_bones.rs)
+pub struct Moving {
+    /// the number of the mesh: a new mesh has a new one
+    pub id: u64,
+    /// the corners of the triangles and of the lines
+    pub mesh: std::rc::Rc<(Vec<f32>, Vec<f32>)>,
+    pub zones: Vec<[f32; 16]>,
+    pub look: [[f32; 4]; 7],
 }
 
 pub fn shade(c: u32, k: f64) -> u32 {
@@ -145,7 +171,7 @@ fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
 
 impl Canvas {
     pub fn new(w: usize, h: usize, look: Look) -> Canvas {
-        Canvas { solid: vec![], over: vec![], w, h, look }
+        Canvas { solid: vec![], over: vec![], moving: None, w, h, look }
     }
 
     /// lift: how far in front of the body the line is drawn; None draws over everything
@@ -199,10 +225,18 @@ impl Canvas {
 
     /// the same without the box
     pub fn letters(&mut self, x: isize, y: isize, text: &str, color: u32) {
+        self.write(x, y, text, color, false);
+    }
+
+    /// the same in bold
+    pub fn letters_bold(&mut self, x: isize, y: isize, text: &str, color: u32) {
+        self.write(x, y, text, color, true);
+    }
+
+    fn write(&mut self, x: isize, y: isize, text: &str, color: u32, bold: bool) {
         let (x, y) = (x as f64, y as f64);
         for (n, ch) in text.bytes().enumerate() {
-            let glyph = if (32..127).contains(&ch) { &FONT[(ch as usize - 32) * 16..][..16] } else { &FONT[..16] };
-            for (row, bits) in glyph.iter().enumerate() {
+            for (row, bits) in glyph(ch, bold).iter().enumerate() {
                 // runs of lit pixels in a row become one box
                 let mut col = 0;
                 while col < CHAR_W {
@@ -222,8 +256,8 @@ impl Canvas {
 
     /// a body in one color; every corner is as bright as its face looks at the light.
     /// marked: faces drawn in another color (the first match counts); paint: the faces that have a
-    /// color of their own (from a STEP file) show it, this bright
-    pub fn part(&mut self, part: &Part, view: &View, color: u32, edge: u32, marked: &[(u32, u32)], paint: Option<f64>) {
+    /// color of their own (from a STEP file) show it, this bright; seams: the seam edges are drawn
+    pub fn part(&mut self, part: &Part, view: &View, color: u32, edge: u32, marked: &[(u32, u32)], paint: Option<f64>, seams: bool) {
         let (w, h) = (self.w, self.h);
         let pts: Vec<[f64; 3]> = part.points.iter().map(|p| view.at(p, w, h)).collect();
         let t = &view.turn;
@@ -251,7 +285,7 @@ impl Canvas {
             }
             return;
         }
-        for e in &part.edges {
+        for (_, e) in part.edges.iter().enumerate().filter(|(n, _)| !part.edge_left_out(*n, seams)) {
             for s in e.windows(2) {
                 self.line(pts[s[0] as usize], pts[s[1] as usize], edge, lift, false);
             }
@@ -273,5 +307,30 @@ impl Canvas {
             let (lx, ly) = if l > 12.0 { (e[0] + dx / l * 12.0 - 4.0, e[1] + dy / l * 12.0 - 8.0) } else { (e[0] + 8.0, e[1] - 20.0) };
             self.text(lx as isize, ly as isize, name, colors[i]);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // every printable letter is drawn in every variant of the font (regular and bold), and
+    // bold closes no gap: an m stays an m
+    #[test]
+    fn every_printable_letter_is_drawn_regular_and_bold() {
+        for bold in [false, true] {
+            let mut seen = std::collections::HashSet::new();
+            for ch in b'!'..=b'~' {
+                let g = glyph(ch, bold);
+                assert!(g.iter().any(|r| *r != 0), "{} is empty (bold {bold})", ch as char);
+                assert!(seen.insert(g), "{} looks like another letter (bold {bold})", ch as char);
+                for (plain, row) in glyph(ch, false).iter().zip(g) {
+                    let gap = !plain & (plain >> 1) & (plain << 1);
+                    assert!(row & plain == *plain && row & gap == 0, "{} loses a gap (bold {bold})", ch as char);
+                }
+            }
+            assert_eq!(glyph(b' ', bold), [0; 16]);
+        }
+        assert_ne!(glyph(b'm', false), glyph(b'm', true));
     }
 }

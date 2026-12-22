@@ -94,7 +94,7 @@ impl App {
     pub(crate) fn open_table_list(&mut self, name: &str) {
         let Some((t, owner)) = tables::find(name) else { return };
         if !tables::offered(self, owner) {
-            self.note = format!("! {}", crate::addons::off_line(owner.unwrap_or("")));
+            self.note = crate::addons::off_line(owner.unwrap_or(""));
             return;
         }
         let rows = match t.rows(self) {
@@ -427,8 +427,16 @@ impl App {
                 // the new or changed row is the selected one
                 let key_field = e.fields.first().map(|f| f.name).unwrap_or("");
                 let new_key = vals.iter().find(|v| v.0 == key_field).map(|v| v.1.clone()).or(e.key.clone());
-                if let (Some(l), Some(k)) = (&mut self.pui.list, new_key) {
-                    l.selected = Some(if t.name() == "fasteners" && !k.starts_with('M') { format!("M{k}") } else { k });
+                // the key as the table writes it (8 is M8 in the sizes, M8x1 in the threads: there
+                // the new row is the last one)
+                let rows = t.rows(self).map(|r| r.rows).unwrap_or_default();
+                let shown = new_key.map(|k| match rows.iter().find(|r| tables::same_key(&r.key, &k)) {
+                    Some(r) => r.key.clone(),
+                    None if e.key.is_none() => rows.last().map_or(k, |r| r.key.clone()),
+                    None => k,
+                });
+                if let (Some(l), Some(k)) = (&mut self.pui.list, shown) {
+                    l.selected = Some(k);
                 }
                 self.tables_changed(t.name());
             }
@@ -566,7 +574,7 @@ mod tests {
     #[test]
     fn the_list_has_preferred_and_used_columns_and_the_filter_hides_rows() {
         let mut a = app();
-        a.script("rect from -40 -25 to 40 25; extrude height 8; bolt size M8 length 30 name B1; nut size M8 name N1; washer size M10 name W1").unwrap();
+        a.script("rect from -40 -25 to 40 25; extrude height 8; fasteners.bolt size M8 length 30 name B1; fasteners.nut size M8 name N1; fasteners.washer size M10 name W1").unwrap();
         a.open_table_list("fasteners");
         let p = a.popup.as_ref().unwrap();
         let t = &p.tables[0];
@@ -606,12 +614,12 @@ mod tests {
         let (rx, ry) = row_spot(&a, "M10");
         a.script(&format!("click {rx} {ry}")).unwrap();
         assert!(a.popup.is_some(), "pinned: the list stays");
-        assert_eq!(a.lib.fasteners[a.fast.unwrap().0].d, 10.0);
+        assert_eq!(a.fast_size(), Some(10.0));
         assert!(a.run("table fasteners pin off"));
         let (rx, ry) = row_spot(&a, "M12");
         a.script(&format!("click {rx} {ry}")).unwrap();
         assert!(a.popup.is_none(), "unpinned: the list closes as before");
-        assert_eq!(a.lib.fasteners[a.fast.unwrap().0].d, 12.0);
+        assert_eq!(a.fast_size(), Some(12.0));
     }
 
     #[test]

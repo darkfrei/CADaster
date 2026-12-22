@@ -520,7 +520,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let y_of = |n: usize| bar + 8.0 + n as f64 * row_h - slide_y;
         let bottom = self.size.1 as f64;
         // a row is drawn when it lies under the ribbon; its text is cut at the edges of the tree
-        let put = |c: &mut Canvas, x: isize, y: f64, text: &str, color| {
+        let put = |c: &mut Canvas, x: isize, y: f64, text: &str, color, bold: bool| {
             if y < bar || y >= bottom {
                 return;
             }
@@ -529,11 +529,14 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let start = x + (skip * CHAR_W) as isize;
             let room = ((tree as isize - 6 - start).max(0) as usize) / CHAR_W;
             if skip < text.len() {
-                c.letters(start, y as isize + 1, &text[skip..text.len().min(skip + room)], color);
+                let shown = &text[skip..text.len().min(skip + room)];
+                match bold {
+                    true => c.letters_bold(start, y as isize + 1, shown, color),
+                    false => c.letters(start, y as isize + 1, shown, color),
+                }
             }
         };
-        put(c, 10, y_of(0), if self.project.home.is_none() { "Project  <- new" } else { "Project" }, words);
-        let mut part = 0;
+        put(c, 10, y_of(0), if self.project.home.is_none() { "Project  <- new" } else { "Project" }, words, false);
         for (n, (depth, i, sketch)) in self.rows().into_iter().enumerate() {
             let node = &self.project.nodes[i];
             let y = y_of(n + 1);
@@ -551,10 +554,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     icons::draw_small(c, "section", tree - 23.0, y + 1.0, if lit { 0xffffff } else { self.col("icon") });
                 }
                 let color = if !self.project.visible(i) { self.col("text_hidden") } else if open { words } else { self.col("text_dim") };
-                put(c, x, y, &text, color);
-                if open {
-                    put(c, x + 1, y, &text, color);
-                }
+                put(c, x, y, &text, color, open);
                 continue;
             }
             // the name and the numbers of a row are two things: the numbers are drawn dim
@@ -570,13 +570,11 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let (mut text, mut color) = match &node.kind {
                 Kind::Assembly => (format!("{ROW_MARK}{name}{numbers}{}", if self.project.home == Some(i) { "  <- new" } else { "" }), words),
                 Kind::Part(d) => {
-                    part += 1;
                     let tail = if active { "  active" } else { "" };
                     // a part without a body is a sketch on its own
                     (format!("{ROW_MARK}{name}{numbers}{tail}"), words)
                 }
                 Kind::Instance(s) => {
-                    part += 1;
                     (format!("{ROW_MARK}{name}{numbers} -> {}", self.project.nodes[*s].name), words)
                 }
                 Kind::Plane(_) => (format!("{ROW_MARK}{name}{numbers}{}", if self.project.plane == i { "  <- sketch" } else { "" }), self.col("text_dim")),
@@ -588,7 +586,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             if matches!(node.kind, Kind::Part(_) | Kind::Instance(_)) && y >= bar && y < bottom && self.part_of(i).is_some() {
                 let sx = 28.0 + (depth + 1) as f64 * indent - slide_x - 12.0;
                 if sx > 24.0 {
-                    c.rect(sx, y + 4.0, 8.0, row_h - 10.0, self.color_of(i, part - 1));
+                    c.rect(sx, y + 4.0, 8.0, row_h - 10.0, self.color_of(i));
                 }
             }
             let _ = &mut text;
@@ -624,14 +622,11 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     icons::draw_in(c, icon, ix, y + (row_h - 2.0 - 16.0) / 2.0, 16.0, &pal);
                 }
             }
-            put(c, x, y, &text, if grabbed { self.col("preview") } else { color });
-            if active {
-                // the active part is bold
-                put(c, x + 1, y, &text, color);
-            }
+            // the active part is bold
+            put(c, x, y, &text, if grabbed { self.col("preview") } else { color }, active);
             if !numbers.is_empty() && !grabbed && self.project.visible(i) {
                 let at = x + ((ROW_MARK.len() + name.chars().count()) * CHAR_W) as isize;
-                put(c, at, y, &numbers, self.col("text_dim"));
+                put(c, at, y, &numbers, self.col("text_dim"), false);
             }
         }
         if let Some((node, _, true)) = self.grab {
@@ -864,12 +859,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let mut c = Canvas::new(w, h, self.look());
         let sketch = self.mode == Mode::Sketch;
         // the bodies: the active part in its color, the others darker; all dark under a sketch
-        let mut n = 0;
         for (i, node) in self.project.nodes.iter().enumerate() {
             if !matches!(node.kind, Kind::Part(_) | Kind::Instance(_)) {
                 continue;
             }
-            n += 1;
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
             let dark = if sketch { self.set.n("view.sketch_body_brightness") } else if i == self.project.part { 1.0 } else { self.set.n("view.other_parts_brightness") };
             let hovered = !sketch && self.hover.is_some_and(|h| h.0 == i);
@@ -878,11 +871,18 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let mut marked = vec![];
             marked.extend(self.face.filter(|f| f.0 == i).map(|f| (p.face_of[f.1], self.col("highlight"))));
             marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
+            // a sheet part that unfolds or is shown flat: its picture instead of the body
+            if crate::addons::sheet::unfold_play::paint(self, i, &mut c, shade(self.color_of(i), dark), edge, &marked) {
+                continue;
+            }
+            let unfolding = crate::addons::sheet::unfold_play::picture(self, i);
+            let p = unfolding.as_deref().unwrap_or(p);
             // the colours of single faces from a STEP file, unless the person gave the part one
             let paint = matches!(&self.project.nodes[self.project.owner(i)].kind, Kind::Part(d) if d.color.is_none() && d.material.is_none()).then_some(dark);
             // thread tags: the threaded length of the cylinder or hole and its lead-in chamfer
             // take the thread color; the rest of the cylinder keeps the color of the part
             let tags = match &self.project.nodes[self.project.owner(i)].kind {
+                Kind::Part(_) if unfolding.is_some() => vec![],
                 Kind::Part(d) => d.threads(),
                 _ => vec![],
             };
@@ -904,13 +904,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     // cut open by the plane of the open sketch; the cut is drawn as lines
                     let (o, towards) = self.section_plane();
                     let (cut, lines) = p.cut_by(o, towards);
-                    c.part(&cut, &self.view, shade(self.color_of(i, n - 1), dark), edge, &marked, paint);
+                    c.part(&cut, &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
                     for l in lines {
                         c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), true);
                     }
                 }
                 false => {
-                    c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i, n - 1), dark), edge, &marked, paint);
+                    c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
                     // in a sketch the outline its plane cuts out of the body is a guide
                     if sketch {
                         let f = self.sketch_frame();

@@ -179,7 +179,7 @@ impl Import {
             .parts
             .drain(..)
             .map(|part| {
-                let ready = finish(&part.body, &WORLD, quality, Some((&part, true)), uncertainty);
+                let ready = finish(&part.body, &WORLD, quality, Some((&part, None)), uncertainty);
                 Arc::new(ReadPart { file: file.to_string(), part, uncertainty, quality, ready })
             })
             .collect();
@@ -354,34 +354,105 @@ fn rgb(c: [f64; 3]) -> u32 {
     c.iter().fold(0, |n, v| n << 8 | (v.clamp(0.0, 1.0) * 255.0).round() as u32)
 }
 
-/// the surface of a face as a text that is the same for the same surface (to a millionth of a mm)
+/// the surface of a face as a text that is the same for the same surface (to a millionth of a
+/// mm): a plane by its normal and distance, a cylinder by its axis line and radius, so that the
+/// point the kernel happens to hold them by does not matter
 fn surface_text(b: &Body, face: usize) -> String {
-    format!("{:.6?}{}", b.faces[face].surface, b.faces[face].outward).replace("-0.000000", "0.000000")
+    let surface = match &b.faces[face].surface {
+        Surface::Plane { origin, normal } => format!("plane {normal:.6?} {:.6}", dot(*origin, *normal)),
+        Surface::Cylinder { origin, axis, radius } => {
+            let along = dot(*origin, *axis);
+            let foot = [0, 1, 2].map(|i| origin[i] - axis[i] * along);
+            format!("cylinder {axis:.6?} {foot:.6?} {radius:.6}")
+        }
+        other => format!("{other:.6?}"),
+    };
+    format!("{surface}{}", b.faces[face].outward).replace("-0.000000", "0.000000")
 }
 
-// for every face of a changed body the face of the file it is a piece of: the one that lies on
-// the same surface, when there is only one
-fn traced(was: &Body, now: &Body) -> Vec<Option<usize>> {
-    let mut by: HashMap<String, Option<usize>> = HashMap::new();
-    for i in 0..was.faces.len() {
-        by.entry(surface_text(was, i)).and_modify(|x| *x = None).or_insert(Some(i));
+/// the square of the distance of a point from a triangle
+fn off_triangle(p: V3, [a, b, c]: [V3; 3]) -> f64 {
+    let sub = |x: V3, y: V3| [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
+    // how far the point is from the side from x to y
+    let side = |x: V3, y: V3| {
+        let d = sub(y, x);
+        let t = (dot(sub(p, x), d) / dot(d, d).max(1e-300)).clamp(0.0, 1.0);
+        let q = sub(sub(p, x), d.map(|v| v * t));
+        dot(q, q)
+    };
+    let (u, v, w) = (sub(b, a), sub(c, a), sub(p, a));
+    let (uu, uv, vv, wu, wv) = (dot(u, u), dot(u, v), dot(v, v), dot(w, u), dot(w, v));
+    let det = uu * vv - uv * uv;
+    if det > 1e-12 * uu * vv {
+        let (s, t) = ((vv * wu - uv * wv) / det, (uu * wv - uv * wu) / det);
+        if s >= 0.0 && t >= 0.0 && s + t <= 1.0 {
+            let q = [0, 1, 2].map(|i| w[i] - u[i] * s - v[i] * t);
+            return dot(q, q);
+        }
     }
-    (0..now.faces.len()).map(|i| by.get(&surface_text(now, i)).copied().flatten()).collect()
+    side(a, b).min(side(b, c)).min(side(c, a))
+}
+
+// For every face of a changed body the face of the file it is a piece of: among the faces of
+// the file on the same surface, the one whose triangles hold most of the new face (by area);
+// none when the new face lies on none of them (the floor of a pocket that happens to be level
+// with another face). `old`: the triangles of the body of the file, `new`: of the changed one;
+// without them a surface must have one face only. This is the one place to take a face map of
+// the kernel, once it gives one.
+fn traced(was: &Body, old: &Mesh, now: &Body, new: &Mesh, near: f64) -> Vec<Option<usize>> {
+    let mut on: HashMap<String, Vec<usize>> = HashMap::new();
+    for i in 0..was.faces.len() {
+        on.entry(surface_text(was, i)).or_default().push(i);
+    }
+    let mut old_of = vec![vec![]; was.faces.len()];
+    for (t, f) in old.triangles.iter().zip(&old.face_of) {
+        old_of[*f as usize].push(t.map(|i| old.points[i as usize]));
+    }
+    let same: Vec<Option<&Vec<usize>>> = (0..now.faces.len()).map(|i| on.get(&surface_text(now, i))).collect();
+    let mut held: Vec<HashMap<usize, f64>> = vec![HashMap::new(); now.faces.len()];
+    for (t, f) in new.triangles.iter().zip(&new.face_of) {
+        let f = *f as usize;
+        let Some(candidates) = same[f] else { continue };
+        let p = t.map(|i| new.points[i as usize]);
+        let middle = [0, 1, 2].map(|k| (p[0][k] + p[1][k] + p[2][k]) / 3.0);
+        let (u, v) = ([0, 1, 2].map(|k| p[1][k] - p[0][k]), [0, 1, 2].map(|k| p[2][k] - p[0][k]));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        if let Some(of) = candidates.iter().find(|c| old_of[**c].iter().any(|t| off_triangle(middle, *t) <= near * near)) {
+            *held[f].entry(*of).or_insert(0.0) += dot(n, n).sqrt();
+        }
+    }
+    (0..now.faces.len())
+        .map(|i| match same[i] {
+            // a body without triangles
+            Some(c) if old.triangles.is_empty() || new.triangles.is_empty() => (c.len() == 1).then(|| c[0]),
+            _ => held[i].iter().max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))).map(|m| *m.0),
+        })
+        .collect()
 }
 
 /// the body on its plane as the program draws and measures it. `file`: the solid of the file it
 /// came from, and whether it is still that solid as it was (its faces in the same order)
-fn finish(body: &Body, frame: &Frame, quality: [f64; 2], file: Option<(&StepPart, bool)>, uncertainty: f64) -> Part {
-    let made = body.mesh_checked_rel(chord_of(body, quality), kernel::MESH_REL);
-    part_of(body, made.map_err(plain_refusal), frame, file, uncertainty)
+fn finish(body: &Body, frame: &Frame, quality: [f64; 2], file: Option<Source>, uncertainty: f64) -> Part {
+    let chord = chord_of(body, quality);
+    let made = body.mesh_checked_rel(chord, kernel::MESH_REL);
+    part_of(body, made.map_err(plain_refusal), 2.0 * chord, frame, file, uncertainty)
 }
 
-fn part_of(body: &Body, made: Result<Mesh, &'static str>, frame: &Frame, file: Option<(&StepPart, bool)>, uncertainty: f64) -> Part {
-    let whole = file.is_some_and(|f| f.1 && f.0.faces.len() == body.faces.len());
+/// the solid of the file a body came from; with a changed body, what its faces are compared
+/// with (the body of the file as it would stand now, and its triangles)
+type Source<'a> = (&'a StepPart, Option<(&'a Body, &'a Mesh)>);
+
+fn part_of(body: &Body, made: Result<Mesh, &'static str>, near: f64, frame: &Frame, file: Option<Source>, uncertainty: f64) -> Part {
+    // nothing to compare with: the body is still the one of the file, its faces in the same order
+    let whole = file.is_some_and(|f| f.1.is_none() && f.0.faces.len() == body.faces.len());
     let (faces, paint) = match file {
         None => (vec![None; body.faces.len()], vec![None; body.faces.len()]),
-        Some((p, _)) => {
-            let from: Vec<Option<usize>> = if whole { (0..body.faces.len()).map(Some).collect() } else { traced(&p.body, body) };
+        Some((p, old)) => {
+            let from: Vec<Option<usize>> = match old {
+                _ if whole => (0..body.faces.len()).map(Some).collect(),
+                Some((was, mesh)) => traced(was, mesh, body, made.as_ref().unwrap_or(&Mesh::default()), near),
+                None => vec![None; body.faces.len()],
+            };
             let colour: HashMap<usize, u32> = p.face_colours.iter().map(|(f, c)| (f.0 as usize, rgb(*c))).collect();
             (from.iter().map(|f| f.and_then(|f| p.faces.get(f).copied())).collect(), from.iter().map(|f| f.and_then(|f| colour.get(&f).copied())).collect())
         }
@@ -417,6 +488,7 @@ fn part_of(body: &Body, made: Result<Mesh, &'static str>, frame: &Frame, file: O
         normals,
         face_of: mesh.face_of,
         edges: mesh.edges,
+        seams: Default::default(),
         volume: read.volume.as_ref().map_or(f64::NAN, |m| m.value),
         faces: body.faces.len(),
         holes: 0,
@@ -538,7 +610,15 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
     let made = crate::model::cut_by_others(&mut body, frame, tools, drills, Some(quality));
     let (holes, not_cut) = (made.holes, made.not_cut);
     let same = shapes.is_empty() && !made.changed;
-    let mut p = finish(&body, frame, quality, Some((&read.part, same)), read.uncertainty);
+    // the faces of a changed body are compared with the body of the file, mirrored when the
+    // part is
+    let mirrored = match mirror {
+        Some((at, normal)) if !same => read.part.body.mirrored(at, normal).ok(),
+        _ => None,
+    };
+    let was = mirrored.as_ref().unwrap_or(&read.part.body);
+    let old = (!same).then(|| was.mesh_checked_rel(chord_of(was, quality), kernel::MESH_REL).unwrap_or_default());
+    let mut p = finish(&body, frame, quality, Some((&read.part, old.as_ref().map(|m| (was, m)))), read.uncertainty);
     if let (false, Some(why), None) = (shapes.is_empty(), p.read.as_ref().and_then(|r| r.boxed.clone()), read.ready.read.as_ref().and_then(|r| r.boxed.as_ref())) {
         return Err(format!("refused: the changed body cannot be drawn: {why}"));
     }

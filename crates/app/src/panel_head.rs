@@ -48,7 +48,7 @@ const HELP_COLS: usize = 52;
 /// and the names and example of its refusal text
 pub(crate) fn help_lines(app: &App, cmd: &str) -> Vec<String> {
     let mut texts = vec![crate::mcp::HELP, crate::tables::USAGE];
-    texts.extend(crate::addons::ADDONS.iter().filter(|a| crate::addons::is_on(app, a)).map(|a| crate::addons::help(a)));
+    texts.extend(crate::addons::all_on(app).flat_map(|a| [a.operations, a.help]));
     let mut said: Vec<String> = vec![];
     for t in texts {
         for l in t.lines() {
@@ -166,8 +166,8 @@ impl App {
                 How::Sheet => (String::from("Sheet"), "sheet.plate"),
             });
         }
-        if self.fast.is_some() {
-            return Some((String::from("Standard part"), "bolt"));
+        if let Some(f) = &self.fast {
+            return Some((f.lib.title.to_string(), f.lib.items.first().map_or("", |i| i.form.cmd)));
         }
         None
     }
@@ -272,7 +272,7 @@ mod tests {
         assert!(h.contains("sheet.flange side 0 angle 90 height 30") && h.contains("Names of sheet.flange: side, sides, angle"), "{h}");
         let h = help_lines(&a, "table").join(" ");
         assert!(h.contains("table <name> prefer row <key> on|off"), "{h}");
-        assert!(help_lines(&a, "bolt").iter().all(|l| l.len() <= HELP_COLS));
+        assert!(help_lines(&a, "fasteners.bolt").iter().all(|l| l.len() <= HELP_COLS));
     }
 
     #[test]

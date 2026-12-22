@@ -3,94 +3,6 @@ use crate::icons_paint::{self, Paints, Palette};
 use crate::view::Canvas;
 use std::sync::RwLock;
 
-type Stroke = &'static [(f64, f64)];
-
-const CUBE: &[Stroke] = &[
-    &[(4.0, 9.0), (15.0, 9.0), (15.0, 20.0), (4.0, 20.0), (4.0, 9.0)],
-    &[(4.0, 9.0), (9.0, 4.0), (20.0, 4.0), (15.0, 9.0)],
-    &[(20.0, 4.0), (20.0, 15.0), (15.0, 20.0)],
-];
-
-fn old(name: &str) -> &'static [Stroke] {
-    match name {
-        "select" => &[&[(6.0, 3.0), (6.0, 19.0), (10.0, 15.0), (13.0, 21.0), (15.0, 20.0), (12.0, 14.0), (18.0, 14.0), (6.0, 3.0)]],
-        "line" => &[&[(5.0, 19.0), (19.0, 5.0)], &[(3.0, 17.0), (7.0, 17.0), (7.0, 21.0), (3.0, 21.0), (3.0, 17.0)], &[(17.0, 3.0), (21.0, 3.0), (21.0, 7.0), (17.0, 7.0), (17.0, 3.0)]],
-        "rect" => &[&[(3.0, 6.0), (21.0, 6.0), (21.0, 18.0), (3.0, 18.0), (3.0, 6.0)]],
-        "circle" => &[
-            &[(20.0, 12.0), (18.9, 16.0), (16.0, 18.9), (12.0, 20.0), (8.0, 18.9), (5.1, 16.0), (4.0, 12.0), (5.1, 8.0), (8.0, 5.1), (12.0, 4.0), (16.0, 5.1), (18.9, 8.0), (20.0, 12.0)],
-            &[(11.0, 12.0), (13.0, 12.0)],
-            &[(12.0, 11.0), (12.0, 13.0)],
-        ],
-        "parallel" => &[&[(3.0, 17.0), (15.0, 5.0)], &[(9.0, 21.0), (21.0, 9.0)]],
-        "perp" => &[&[(3.0, 19.0), (21.0, 19.0)], &[(12.0, 19.0), (12.0, 4.0)], &[(12.0, 15.0), (16.0, 15.0), (16.0, 19.0)]],
-        "angle" => &[&[(3.0, 19.0), (21.0, 19.0)], &[(3.0, 19.0), (17.0, 5.0)], &[(12.0, 19.0), (11.0, 15.0), (9.0, 13.0)]],
-        "grid" => &[&[(4.0, 9.0), (20.0, 9.0)], &[(4.0, 15.0), (20.0, 15.0)], &[(9.0, 4.0), (9.0, 20.0)], &[(15.0, 4.0), (15.0, 20.0)]],
-        "snap" => &[&[(4.0, 4.0), (4.0, 14.0), (8.0, 18.0), (16.0, 18.0), (20.0, 14.0), (20.0, 4.0), (15.0, 4.0), (15.0, 12.0), (9.0, 12.0), (9.0, 4.0), (4.0, 4.0)]],
-        "hex" => &[&[(21.0, 12.0), (16.5, 19.8), (7.5, 19.8), (3.0, 12.0), (7.5, 4.2), (16.5, 4.2), (21.0, 12.0)]],
-        "measure" => &[&[(3.0, 18.0), (21.0, 18.0)], &[(3.0, 14.0), (3.0, 21.0)], &[(21.0, 14.0), (21.0, 21.0)], &[(6.0, 15.5), (3.0, 18.0), (6.0, 20.5)], &[(18.0, 15.5), (21.0, 18.0), (18.0, 20.5)], &[(8.0, 5.0), (16.0, 5.0), (16.0, 11.0), (8.0, 11.0), (8.0, 5.0)]],
-        "move" => &[
-            &[(12.0, 3.0), (12.0, 21.0)],
-            &[(3.0, 12.0), (21.0, 12.0)],
-            &[(9.5, 5.5), (12.0, 3.0), (14.5, 5.5)],
-            &[(9.5, 18.5), (12.0, 21.0), (14.5, 18.5)],
-            &[(5.5, 9.5), (3.0, 12.0), (5.5, 14.5)],
-            &[(18.5, 9.5), (21.0, 12.0), (18.5, 14.5)],
-        ],
-        "section" => &[
-            &[(4.0, 8.0), (12.0, 4.0), (20.0, 8.0), (20.0, 17.0), (12.0, 21.0), (4.0, 17.0), (4.0, 8.0)],
-            &[(12.0, 2.0), (12.0, 23.0)],
-            &[(14.0, 9.0), (18.0, 7.0)],
-            &[(14.0, 13.0), (18.0, 11.0)],
-            &[(14.0, 17.0), (18.0, 15.0)],
-        ],
-        "chamfer" => &[
-            &[(3.0, 21.0), (3.0, 9.0), (9.0, 4.0), (21.0, 4.0)],
-            &[(3.0, 9.0), (9.0, 9.0), (9.0, 4.0)],
-            &[(9.0, 9.0), (21.0, 9.0)],
-            &[(9.0, 9.0), (9.0, 21.0)],
-        ],
-        "sheet" => &[
-            &[(3.0, 6.0), (3.0, 16.0), (5.0, 19.0), (8.0, 20.0), (21.0, 20.0)],
-            &[(6.0, 6.0), (6.0, 15.0), (7.0, 16.5), (8.5, 17.0), (21.0, 17.0)],
-            &[(3.0, 6.0), (6.0, 6.0)],
-            &[(21.0, 17.0), (21.0, 20.0)],
-        ],
-        "revolve" => &[
-            &[(12.0, 2.0), (12.0, 22.0)],
-            &[(12.0, 6.0), (19.0, 6.0), (19.0, 14.0), (15.0, 18.0), (12.0, 18.0)],
-            &[(5.0, 6.0), (3.0, 8.0), (3.0, 12.0), (5.0, 14.0), (8.0, 15.0)],
-            &[(6.0, 12.5), (8.0, 15.0), (5.5, 17.0)],
-        ],
-        "extrude" => &[
-            &[(3.0, 21.0), (13.0, 21.0), (19.0, 16.0), (9.0, 16.0), (3.0, 21.0)],
-            &[(3.0, 21.0), (3.0, 13.0), (9.0, 8.0), (19.0, 8.0), (19.0, 16.0)],
-            &[(13.0, 21.0), (13.0, 13.0), (3.0, 13.0)],
-            &[(13.0, 13.0), (19.0, 8.0)],
-            &[(21.0, 9.0), (21.0, 2.0)],
-            &[(19.0, 4.0), (21.0, 2.0), (23.0, 4.0)],
-        ],
-        "sketch" => &[&[(3.0, 9.0), (3.0, 21.0), (15.0, 21.0)], &[(3.0, 9.0), (9.0, 9.0)], &[(8.0, 17.0), (7.0, 20.0), (10.0, 19.0), (21.0, 6.0), (19.0, 4.0), (8.0, 17.0)]],
-        "cube" => CUBE,
-        "assembly" => &[
-            &[(2.0, 13.0), (10.0, 13.0), (10.0, 21.0), (2.0, 21.0), (2.0, 13.0)],
-            &[(2.0, 13.0), (5.0, 10.0), (13.0, 10.0), (10.0, 13.0)],
-            &[(13.0, 10.0), (13.0, 18.0), (10.0, 21.0)],
-            &[(13.0, 6.0), (19.0, 6.0), (19.0, 12.0), (15.0, 12.0)],
-            &[(13.0, 6.0), (16.0, 3.0), (22.0, 3.0), (19.0, 6.0)],
-            &[(22.0, 3.0), (22.0, 9.0), (19.0, 12.0)],
-        ],
-        "front" => &[&[(4.0, 4.0), (20.0, 4.0), (20.0, 20.0), (4.0, 20.0), (4.0, 4.0)], &[(12.0, 8.0), (12.0, 16.0)], &[(8.0, 12.0), (16.0, 12.0)]],
-        "undo" => &[&[(6.0, 9.0), (15.0, 9.0), (19.0, 11.0), (20.0, 15.0), (18.0, 19.0), (14.0, 20.0), (8.0, 20.0)], &[(10.0, 5.0), (6.0, 9.0), (10.0, 13.0)]],
-        "clear" => &[&[(5.0, 5.0), (19.0, 19.0)], &[(19.0, 5.0), (5.0, 19.0)]],
-        "save" => &[
-            &[(3.0, 3.0), (17.0, 3.0), (21.0, 7.0), (21.0, 21.0), (3.0, 21.0), (3.0, 3.0)],
-            &[(7.0, 3.0), (7.0, 9.0), (16.0, 9.0), (16.0, 3.0)],
-            &[(6.0, 21.0), (6.0, 13.0), (18.0, 13.0), (18.0, 21.0)],
-        ],
-        _ => &[],
-    }
-}
-
 /// the strokes of a picture: a polyline each, in the box of 24 x 24
 pub type Strokes = Vec<Vec<(f64, f64)>>;
 
@@ -102,15 +14,11 @@ pub(crate) type UserRow = (String, Strokes, Option<Paints>);
 static USER: RwLock<Vec<UserRow>> = RwLock::new(Vec::new());
 
 fn builtin(name: &str) -> Option<Strokes> {
-    let o = old(name);
-    if !o.is_empty() {
-        return Some(o.iter().map(|s| s.to_vec()).collect());
-    }
     let set = crate::icons_set::set();
     set.index.get(name).map(|i| set.pictures[*i].1.clone())
 }
 
-/// the strokes of the built-in picture of this name (never the file's)
+/// the strokes of the built-in picture of this name (never the one of icons.lua)
 #[cfg_attr(not(test), allow(dead_code))] // the tests read the file this way
 pub fn builtin_strokes(name: &str) -> Option<Strokes> {
     builtin(name)
@@ -194,10 +102,10 @@ pub const NAMES: [&str; 24] = [
     "select", "line", "rect", "circle", "parallel", "perp", "angle", "grid", "snap", "hex", "measure", "move", "section", "chamfer", "sheet", "revolve", "extrude", "sketch", "cube", "assembly", "front", "undo", "clear", "save",
 ];
 
-/// every built-in name: the first 24, then the set of icons_set.txt
+/// every built-in name: the first 24, then the rest of the set
 pub fn builtin_names() -> Vec<&'static str> {
     let mut v: Vec<&'static str> = NAMES.to_vec();
-    v.extend(crate::icons_set::set().pictures.iter().map(|(n, _)| n.as_str()));
+    v.extend(crate::icons_set::set().pictures.iter().map(|(n, _)| n.as_str()).filter(|n| !NAMES.contains(n)));
     v
 }
 
@@ -405,8 +313,25 @@ pub(crate) fn dump_text() -> String {
     s
 }
 
-/// reads settings\icons.lua (writes it when it is not there) and takes its pictures
+/// the script word, macro line or MCP command `icons reload`: icons\icons-set.txt and
+/// icons\icons-roles.txt are read again
+pub(crate) fn reload(app: &mut crate::app::App) -> bool {
+    if !app.swin.files {
+        app.note = String::from("! icons reload: this run uses no files (the script word files)");
+        return false;
+    }
+    let notes = crate::icons_set::load(&app.folder());
+    app.note = if notes.is_empty() { String::from("icons read again") } else { notes.join(" | ") };
+    true
+}
+
+/// reads the files of the built-in pictures, then settings\icons.lua (each is written when it
+/// is not there) and takes their pictures
 pub(crate) fn load_files(app: &mut crate::app::App) {
+    let built = crate::icons_set::load(&app.folder()).join(" | ");
+    if !built.is_empty() {
+        app.note = if app.note.is_empty() { built } else { format!("{} | {built}", app.note) };
+    }
     let path = crate::places::icons_file(&app.folder());
     let mut note = String::new();
     match std::fs::read_to_string(&path) {

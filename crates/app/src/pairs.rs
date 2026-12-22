@@ -615,27 +615,6 @@ fn make(args: &[String], c: &Ctx) -> Result<Norm, String> {
     Ok(o.finish("make", pos))
 }
 
-const THREAD: Form = Form { cmd: "thread", example: "thread circle 0 diameter 20 pitch 2.5 length 15   or   thread circle 0 off   (circle 0 when left out)", names: &[("circle", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("off", 0)], repeat: NO, text: NO };
-
-fn thread(args: &[String]) -> Result<Norm, String> {
-    let f = &THREAD;
-    let p = parse(f, args)?;
-    let mut o = Out::new();
-    let c = given_or(&p, &mut o, "circle", "0");
-    if p.has("off") {
-        o.put("off", vec![]);
-        return Ok(o.finish("thread", format!("thread {c} off")));
-    }
-    let d = need(f, &p, "diameter", &mut o)?;
-    let pi = need(f, &p, "pitch", &mut o)?;
-    let mut pos = format!("thread {c} {d} {pi}");
-    if let Some(l) = p.one("length") {
-        o.put("length", vec![l.to_string()]);
-        pos += &format!(" {l}");
-    }
-    Ok(o.finish("thread", pos))
-}
-
 const HOLE: Form = Form {
     cmd: "hole",
     example: "hole diameter 6 from 0 to 20 countersink_diameter 10 countersink_angle 90   or   hole diameter 6 to 20 counterbore_diameter 10 counterbore_depth 4   or   hole off   (from is 0 when left out)",
@@ -718,98 +697,6 @@ fn turn(args: &[String], c: &Ctx) -> Result<Norm, String> {
     Ok(o.finish("turn", format!("turn {axis} {a} {} {} {} {}", ctr[0], ctr[1], ctr[2], rows.join(" "))))
 }
 
-// ---------------------------------------------------------------- standard parts
-
-const NAMES_BOLT: &[(&str, usize)] = &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("across_flats", 1), ("head_height", 1), ("hole", 1), ("name", REST)];
-const NAMES_NUT: &[(&str, usize)] = &[("size", 1), ("diameter", 1), ("pitch", 1), ("across_flats", 1), ("height", 1), ("name", REST)];
-const NAMES_WASHER: &[(&str, usize)] = &[("size", 1), ("inside", 1), ("outside", 1), ("thickness", 1), ("thick", 0), ("name", REST)];
-const NAMES_COUNTERSUNK: &[(&str, usize)] = &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("head_diameter", 1), ("head_angle", 1), ("socket_across_flats", 1), ("socket_depth", 1), ("hole", 1), ("countersink_diameter", 1), ("name", REST)];
-const NAMES_CAPSCREW: &[(&str, usize)] = &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("head_diameter", 1), ("head_height", 1), ("socket_across_flats", 1), ("socket_depth", 1), ("hole", 1), ("counterbore_diameter", 1), ("counterbore_depth", 1), ("name", REST)];
-const NAMES_STUD: &[(&str, usize)] = &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("collar_diameter", 1), ("collar_height", 1), ("thread_from", 1), ("pt", 0), ("name", REST)];
-
-fn standard_form(kind: &str) -> Option<Form> {
-    let (cmd, names, example): (&'static str, &'static [(&'static str, usize)], &'static str) = match kind {
-        "bolt" => ("bolt", NAMES_BOLT, "bolt size M8 length 30 name Mybolt   or   bolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9   (size and length of the settings when left out)"),
-        "nut" => ("nut", NAMES_NUT, "nut size M8 name Mynut   or   nut diameter 8 pitch 1.25 across_flats 13 height 6.8   (size of the settings when left out)"),
-        "washer" => ("washer", NAMES_WASHER, "washer size M8   or   washer size M8 thick   or   washer inside 8.4 outside 16 thickness 1.6"),
-        "countersunk" => ("countersunk", NAMES_COUNTERSUNK, "countersunk size M6 length 20   or   all the numbers by name (diameter, pitch, length, head_diameter, head_angle, ...)"),
-        "capscrew" => ("capscrew", NAMES_CAPSCREW, "capscrew size M6 length 16   or   all the numbers by name (diameter, pitch, length, head_diameter, ...)"),
-        "stud" => ("stud", NAMES_STUD, "stud size M12 length 30   or   stud size M6 length 20 pt"),
-        _ => return None,
-    };
-    Some(Form { cmd, example, names, repeat: NO, text: &["size", "name"] })
-}
-
-pub(crate) fn is_standard(word: &str) -> bool {
-    standard_form(word).is_some()
-}
-
-fn is_size(t: &str) -> bool {
-    t.strip_prefix(['M', 'm']).is_some_and(is_number)
-}
-
-/// `bolt size M8 length 30 name X` -> pos `bolt M8 30 X` (the library writes the numbers in);
-/// with every number by name -> pos `bolt 8 1.25 30 ...`
-fn standard(kind: &str, args: &[String]) -> Result<Norm, String> {
-    let f = standard_form(kind).ok_or("not a standard part")?;
-    let p = parse(&f, args)?;
-    let mut o = Out::new();
-    let mut pos = vec![kind.to_string()];
-    if let Some(s) = p.one("size") {
-        if !is_size(s) {
-            return Err(refuse(&f, &format!("size is a thread size like M8, not {s}")));
-        }
-        for (n, _) in f.names {
-            if p.has(n) && !matches!(*n, "size" | "length" | "thick" | "pt" | "name") {
-                return Err(refuse(&f, &format!("with a size the numbers come from the library: give only size, length and name, not {n}")));
-            }
-        }
-        o.put("size", vec![s.to_string()]);
-        pos.push(s.to_string());
-        if !matches!(kind, "nut" | "washer") {
-            pos.push(need(&f, &p, "length", &mut o)?);
-        } else if p.has("length") {
-            return Err(refuse(&f, &format!("{kind} has no length")));
-        }
-        for fl in ["thick", "pt"] {
-            if p.has(fl) {
-                o.put(if fl == "thick" { "thick" } else { "pt" }, vec![]);
-                pos.push(fl.to_string());
-            }
-        }
-    } else {
-        for (n, _) in f.names.iter().filter(|n| !matches!(n.0, "size" | "name" | "thick" | "pt")) {
-            pos.push(need(&f, &p, n, &mut o)?);
-        }
-    }
-    if let Some(n) = p.get("name") {
-        o.put("name", n.clone());
-        pos.extend(n.iter().cloned());
-    }
-    Ok(o.finish(kind, pos.join(" ")))
-}
-
-/// the full positional command of a standard part (the library writes it) spelled in pairs:
-/// `bolt 8 1.25 30 13 5.3 9 Bolt M8x30` -> `bolt diameter 8 ... hole 9 name Bolt M8x30`
-pub(crate) fn spell_standard(full: &str) -> String {
-    let t = tokens(full);
-    let Some(kind) = t.first() else { return full.to_string() };
-    let Some(f) = standard_form(kind) else { return full.to_string() };
-    let numbers: Vec<&(&str, usize)> = f.names.iter().filter(|n| !matches!(n.0, "size" | "name" | "thick" | "pt")).collect();
-    if t.len() < 1 + numbers.len() || !t[1..=numbers.len()].iter().all(|a| is_number(a)) {
-        return full.to_string();
-    }
-    let mut out = vec![kind.clone()];
-    for (n, v) in numbers.iter().zip(&t[1..]) {
-        out.extend([n.0.to_string(), v.clone()]);
-    }
-    if t.len() > 1 + numbers.len() {
-        out.push(String::from("name"));
-        out.extend(t[1 + numbers.len()..].iter().cloned());
-    }
-    out.join(" ")
-}
-
 // ---------------------------------------------------------------- rows, parts, files (round two)
 
 /// a row name from its words: quotes taken off, joined, and put in quotes again
@@ -836,7 +723,7 @@ fn plain(v: &[String]) -> String {
 /// (all of them; said in the answer). Nothing named and nothing selected: refused; the
 /// active part is never a default here. `list`: every word after row is a row of its own;
 /// else the words are one name, unless they are quoted one by one. `one`: exactly one row.
-fn rows_sel(f: &Form, p: &Pairs, c: &Ctx, o: &mut Out, list: bool, one: bool) -> Result<Vec<String>, String> {
+pub(crate) fn rows_sel(f: &Form, p: &Pairs, c: &Ctx, o: &mut Out, list: bool, one: bool) -> Result<Vec<String>, String> {
     let given: Vec<String> = p.items.iter().filter(|i| i.0 == "row").flat_map(|i| i.1.iter().cloned()).collect();
     if !given.is_empty() {
         let items = p.items.iter().filter(|i| i.0 == "row").count();
@@ -873,7 +760,7 @@ fn row_first(f: &Form, p: &Pairs, c: &Ctx, o: &mut Out) -> Result<String, String
 }
 
 /// a word of this command that needs its value (any words)
-fn text_need(f: &Form, p: &Pairs, name: &'static str, what: &str, o: &mut Out) -> Result<String, String> {
+pub(crate) fn text_need(f: &Form, p: &Pairs, name: &'static str, what: &str, o: &mut Out) -> Result<String, String> {
     let v = p.get(name).filter(|v| !v.is_empty()).ok_or_else(|| refuse(f, &format!("{name} is missing ({what})")))?;
     let t = plain(v);
     o.put(name, vec![nice(v)]);
@@ -902,9 +789,7 @@ const FORM_FIX: Form = Form { cmd: "fix", example: "fix row \"Bolt M8x30.1\" on 
 const FORM_JOIN: Form = Form { cmd: "join", example: "join row Cover mark B to Plate to_mark A   or   join row Cover off   (the selected rows when row is left out)", names: &[("row", REST), ("mark", REST), ("to", REST), ("to_mark", REST), ("off", 0)], repeat: &["row"], text: TEXT_ROW };
 const FORM_MATERIAL: Form = Form { cmd: "material", example: "material name \"Steel S235\" row \"Part.1\"   or   material off   (the selected rows when row is left out)", names: &[("name", REST), ("off", 0), ("row", REST)], repeat: &["row"], text: TEXT_ROW };
 const FORM_COLOR: Form = Form { cmd: "color", example: "color hex #c04020 row \"Part.1\"   or   color off   (the selected rows when row is left out)", names: &[("hex", 1), ("off", 0), ("row", REST)], repeat: &["row"], text: TEXT_ROW };
-const FORM_STANDARD: Form = Form { cmd: "standard", example: "standard name Washer row \"Part.1\"   or   standard off   (the selected rows when row is left out)", names: &[("name", REST), ("off", 0), ("row", REST)], repeat: &["row"], text: TEXT_ROW };
 const FORM_SELECT: Form = Form { cmd: "select", example: "select row \"A\" \"B\"   or   select off   (chooses the rows the next commands act on; not a change of the model, not logged)", names: &[("row", REST), ("off", 0)], repeat: NO, text: TEXT_ROW };
-const FORM_THREADFORM: Form = Form { cmd: "threadform", example: "threadform angle 90 row \"Bolt M8x30.1\"   (60 and the selected rows when left out)", names: &[("angle", 1), ("row", REST)], repeat: &["row"], text: TEXT_ROW };
 const FORM_EDIT: Form = Form { cmd: "edit", example: "edit sketch 2   (the number of a sketch of the active part, from 1)", names: &[("sketch", 1)], repeat: NO, text: TEXT_ROW };
 const FORM_EYE: Form = Form { cmd: "eye", example: "eye sketch 1 off   or   eye sketch 1 on", names: &[("sketch", 1), ("on", 0), ("off", 0)], repeat: NO, text: TEXT_ROW };
 const FORM_CLEAR: Form = Form { cmd: "clear", example: "clear   (it has no names: it empties the open sketch)", names: &[], repeat: NO, text: NO };
@@ -918,7 +803,7 @@ const FORM_STL: Form = Form { cmd: "stl", example: "stl file a.stl row \"Part.1\
 const FORM_STLALL: Form = Form { cmd: "stlall", example: "stlall file all.stl   (the whole project)", names: &[("file", REST)], repeat: NO, text: TEXT_ROW };
 
 /// the words of round two
-const ROUND_TWO: &[&str] = &["activate", "rename", "delete", "hide", "show", "move", "copy", "instance", "cut", "fuse", "common", "combine", "mirror", "lay", "up", "fix", "join", "material", "color", "standard", "threadform", "edit", "eye", "clear", "part", "assembly", "newsketch"];
+const ROUND_TWO: &[&str] = &["activate", "rename", "delete", "hide", "show", "move", "copy", "instance", "cut", "fuse", "common", "combine", "mirror", "lay", "up", "fix", "join", "material", "color", "edit", "eye", "clear", "part", "assembly", "newsketch"];
 
 fn form_two(cmd: &str) -> Option<&'static Form> {
     Some(match cmd {
@@ -941,15 +826,14 @@ fn form_two(cmd: &str) -> Option<&'static Form> {
         "join" => &FORM_JOIN,
         "material" => &FORM_MATERIAL,
         "color" => &FORM_COLOR,
-        "standard" => &FORM_STANDARD,
-        "threadform" => &FORM_THREADFORM,
         "edit" => &FORM_EDIT,
         "eye" => &FORM_EYE,
         "clear" => &FORM_CLEAR,
         "part" => &FORM_PART,
         "assembly" => &FORM_ASSEMBLY,
         "newsketch" => &FORM_NEWSKETCH,
-        _ => return None,
+        // a command of an add-on that acts on rows
+        _ => return crate::addons::row_form(cmd),
     })
 }
 
@@ -986,9 +870,8 @@ fn old_hint_two(cmd: &str, a: &[String]) -> Option<String> {
             let to = a.iter().position(|x| x == "to").filter(|t| *t >= 2 && a.len() >= t + 3)?;
             format!("join row {first} mark {} to {} to_mark {}", j(&a[1..to]), a[to + 1], j(&a[to + 2..]))
         }
-        "material" | "standard" => format!("{cmd} name {}", j(a)),
+        "material" => format!("material name {}", j(a)),
         "color" => format!("color hex {first}"),
-        "threadform" => format!("threadform angle {first}"),
         "edit" => format!("edit sketch {first}"),
         "eye" if a.len() >= 2 => format!("eye sketch {first} {}", a[1]),
         "part" | "assembly" | "newsketch" => format!("{cmd} name {}", j(a)),
@@ -1111,13 +994,13 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
             let theirs = text_need(f, &p, "to_mark", "the mark of the other part", &mut o)?;
             Ok(o.finish(cmd, format!("join {r} {own} to \"{other}\" {theirs}")))
         }
-        "material" | "standard" => {
+        "material" => {
             only_one(f, &p, "name", "off")?;
             let word = if p.has("off") {
                 o.put("off", vec![]);
                 String::from("off")
             } else {
-                text_need(f, &p, "name", if cmd == "material" { "a material of the library" } else { "the name of the standard" }, &mut o).map_err(|e| format!("{e}; or off"))?
+                text_need(f, &p, "name", "a material of the library", &mut o).map_err(|e| format!("{e}; or off"))?
             };
             rows_sel(f, &p, c, &mut o, false, false)?;
             Ok(o.finish(cmd, format!("{cmd} {word}")))
@@ -1132,11 +1015,6 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
             };
             rows_sel(f, &p, c, &mut o, false, false)?;
             Ok(o.finish(cmd, format!("color {word}")))
-        }
-        "threadform" => {
-            let a = given_or(&p, &mut o, "angle", "60");
-            rows_sel(f, &p, c, &mut o, false, false)?;
-            Ok(o.finish(cmd, format!("threadform {a}")))
         }
         "edit" => {
             let n = need(f, &p, "sketch", &mut o)?;
@@ -1290,7 +1168,6 @@ fn old_hint(cmd: &str, args: &[String]) -> Option<String> {
         "make" => &[("height", 1)],
         "helix" => &[("pitch", 1), ("turns", 1)],
         "chamfer" => &[("angle", 1)],
-        "thread" => &[("circle", 1), ("diameter", 1), ("pitch", 1), ("length", 1)],
         "hole" => &[("diameter", 1), ("from", 1), ("to", 1)],
         "place" => &[("dx", 1), ("dy", 1), ("dz", 1)],
         "plane" => &[("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3)],
@@ -1298,13 +1175,11 @@ fn old_hint(cmd: &str, args: &[String]) -> Option<String> {
         "mark" if args.len() >= 3 => return Some(format!("mark name {} at {} {}", args[2..].join(" "), args[0], args[1])),
         "turn" if args.len() >= 6 => return Some(format!("turn row {} axis {} angle {} center {} {} {}", args[5..].join(" "), args[0], args[1], args[2], args[3], args[4])),
         "sketch" if args.len() >= 4 && args[1] == "on" => return Some(format!("sketch {} on {} face {}", args[0], args[2], args[3])),
-        "bolt" | "countersunk" | "capscrew" | "stud" => &[("size", 1), ("length", 1)],
-        "nut" | "washer" => &[("size", 1)],
         _ => return None,
     };
     let (mut out, mut i) = (cmd.to_string(), 0);
     for (n, k) in order {
-        if i + k > args.len() || !args[i..i + k].iter().all(|a| is_number(a) || is_size(a)) {
+        if i + k > args.len() || !args[i..i + k].iter().all(|a| is_number(a)) {
             break;
         }
         out += &format!(" {n} {}", args[i..i + k].join(" "));
@@ -1314,12 +1189,6 @@ fn old_hint(cmd: &str, args: &[String]) -> Option<String> {
     match cmd {
         "place" if !rest.is_empty() => out += &format!(" row {}", rest.join(" ")),
         "plane" if !rest.is_empty() => out += &format!(" name {}", rest.join(" ")),
-        "bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud" if !rest.is_empty() => {
-            out += &match rest[0].as_str() {
-                "thick" | "pt" => format!(" {}", rest[0]) + &if rest.len() > 1 { format!(" name {}", rest[1..].join(" ")) } else { String::new() },
-                _ => format!(" name {}", rest.join(" ")),
-            }
-        }
         "hole" if rest.len() == 3 => {
             out += &match rest[0].as_str() {
                 "cone" => format!(" countersink_diameter {} countersink_angle {}", rest[1], rest[2]),
@@ -1345,13 +1214,12 @@ fn old_hint(cmd: &str, args: &[String]) -> Option<String> {
     Some(out)
 }
 
-/// a line in the old form: the first thing after the word is a bare number or a size
+/// a line in the old form: the first thing after the word is a bare number
 fn is_old(cmd: &str, args: &[String]) -> bool {
     let Some(a) = args.first() else { return false };
     match cmd {
         "turn" => matches!(a.as_str(), "x" | "y" | "z") && args.len() >= 2 && is_number(&args[1]),
         "sketch" => (matches!(a.as_str(), "add" | "cut") && args.get(1).is_some_and(|b| is_number(b))) || (args.get(1).is_some_and(|b| b == "on") && args.get(3).is_some_and(|f| matches!(f.as_str(), "top" | "floor" | "bottom"))),
-        "bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud" => is_number(a) || is_size(a),
         _ => is_number(a),
     }
 }
@@ -1382,7 +1250,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         }
         return two(name, args, c).map(Some);
     }
-    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "plane" | "extrude" | "helix" | "chamfer" | "make" | "thread" | "hole" | "place" | "turn" | "bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud");
+    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "plane" | "extrude" | "helix" | "chamfer" | "make" | "hole" | "place" | "turn");
     if !known {
         return Ok(None);
     }
@@ -1409,11 +1277,9 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "helix" => helix(args),
         "chamfer" => chamfer(args),
         "make" => make(args, c),
-        "thread" => thread(args),
         "hole" => hole(args),
         "place" => place(args, c),
-        "turn" => turn(args, c),
-        kind => standard(kind, args),
+        _ => turn(args, c),
     };
     done.map(Some)
 }
@@ -1498,6 +1364,8 @@ pub(crate) fn migrate_run_noted(run: &str) -> (String, Vec<String>) {
                     }
                     Some(out)
                 }
+                // a word that moved into an add-on, an old id of a button
+                n if crate::addons::new_line(n, args).is_some() => crate::addons::new_line(n, args),
                 n if is_old_two(n, args) => old_hint_two(n, args),
                 n if is_old(n, args) => old_hint(n, args),
                 _ => None,
@@ -1598,8 +1466,6 @@ mod tests {
         assert_eq!(pos("mark at 15 20 name A"), "mark 15 20 A");
         assert_eq!(pos("mark name A off"), "mark A off");
         assert_eq!(pos("helix turns 4 pitch 3"), "helix 3 4");
-        assert_eq!(pos("thread circle 0 pitch 2.5 diameter 20 length 15"), "thread 0 20 2.5 15");
-        assert_eq!(pos("thread circle 0 off"), "thread 0 off");
         assert_eq!(pos("hole to 20 from 0 diameter 6 countersink_diameter 10 countersink_angle 90"), "hole 6 0 20 cone 10 90");
         assert_eq!(pos("hole diameter 6 to 20 counterbore_diameter 10 counterbore_depth 4"), "hole 6 0 20 step 10 4");
         assert_eq!(pos("hole off"), "hole off");
@@ -1651,7 +1517,7 @@ mod tests {
 
     #[test]
     fn old_run_lines_are_migrated() {
-        assert_eq!(migrate_run("bolt M8 30; ui sketch.rect; nut M8"), "bolt size M8 length 30; ui sketch.rect; nut size M8");
+        assert_eq!(migrate_run("bolt M8 30; ui sketch.rect; nut M8"), "fasteners.bolt size M8 length 30; ui sketch.rect; fasteners.nut size M8");
         assert_eq!(migrate_run("rect 0 0 5 5;extrude 3"), "rect from 0 0 to 5 5;extrude height 3");
         assert_eq!(migrate_run("sheet 4 10 0.33 length 50"), "sheet.profile thickness 4 radius 10 k 0.33 length 50");
         assert_eq!(migrate_run("box \"P\" base -z sheet 4 10 0.33 ?"), "sheet.box part \"P\" base bottom thickness 4 radius 10 k 0.33 propose");
@@ -1666,19 +1532,6 @@ mod tests {
     }
 
     #[test]
-    fn standard_parts() {
-        assert_eq!(pos("bolt size M8 length 30"), "bolt M8 30");
-        assert_eq!(pos("bolt name My bolt length 30 size M8"), "bolt M8 30 My bolt");
-        assert_eq!(pos("nut size M8 name Mynut"), "nut M8 Mynut");
-        assert_eq!(pos("washer size M8 thick"), "washer M8 thick");
-        assert_eq!(pos("stud size M6 pt length 20"), "stud M6 20 pt");
-        assert_eq!(pos("bolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9"), "bolt 8 1.25 30 13 5.3 9");
-        assert_eq!(spell_standard("bolt 8 1.25 30 13 5.3 9 Bolt M8x30"), "bolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9 name Bolt M8x30");
-        assert_eq!(pos(&spell_standard("washer 8.4 16 1.6 Washer M8")), "washer 8.4 16 1.6 Washer M8");
-        assert_eq!(pos(&spell_standard("stud 6 1 20 9 3 5 Weld stud M6x20")), "stud 6 1 20 9 3 5 Weld stud M6x20");
-    }
-
-    #[test]
     fn refusals_say_the_names() {
         let m = err("extrude height 250 height 5");
         assert!(m.contains("height is given twice") && m.contains("Names of extrude: height, angle, twist, add, cut, new") && m.contains("Example: extrude height 250"), "{m}");
@@ -1690,7 +1543,6 @@ mod tests {
         assert!(err("rect from 0 0 x 5 to 1 1").contains("from and x together"));
         assert!(err("circle at 1 1 radius 2 diameter 4").contains("radius and diameter together"));
         assert!(err("circle").contains("radius or diameter is missing"));
-        assert!(err("bolt size M8 diameter 9 length 30").contains("come from the library"));
         assert!(err("turn row A axis q angle 3").contains("x, y or z"));
         assert!(err("extrude cut add height 3").contains("give one of them"));
         assert!(err("hole to 20").contains("diameter is missing"));
@@ -1733,10 +1585,6 @@ mod tests {
         assert_eq!(pos("material off"), "material off");
         assert_eq!(pos("color hex #c04020"), "color #c04020");
         assert_eq!(pos("color off row A"), "color off");
-        assert_eq!(pos("standard name Washer"), "standard Washer");
-        assert_eq!(pos("threadform angle 90"), "threadform 90");
-        assert_eq!(pos("threadform"), "threadform 60");
-        assert_eq!(dflt("threadform"), "angle 60, the selected row \"Part.1\"");
         assert_eq!(pos("edit sketch 2"), "edit 2");
         assert_eq!(pos("eye sketch 1 off"), "eye 1 off");
         assert_eq!(pos("clear"), "clear");
@@ -1800,8 +1648,6 @@ mod tests {
         it("join Cover off", "join row Cover off");
         it("material S235", "material name S235");
         it("color #c04020", "color hex #c04020");
-        it("standard Washer", "standard name Washer");
-        it("threadform 90", "threadform angle 90");
         it("edit 2", "edit sketch 2");
         it("eye 1 off", "eye sketch 1 off");
         it("part Plate", "part name Plate");
@@ -1811,7 +1657,7 @@ mod tests {
 
     #[test]
     fn the_ribbon_migration_reads_round_two_too() {
-        assert_eq!(migrate_run("bolt M8 30; macro mirror-copy"), "bolt size M8 length 30; macro mirror-copy");
+        assert_eq!(migrate_run("bolt M8 30; macro mirror-copy"), "fasteners.bolt size M8 length 30; macro mirror-copy");
         assert_eq!(migrate_run("hide \"Part.1\""), "hide row \"Part.1\"");
         assert_eq!(migrate_run("copy Part.1; mirror xy Part.1.1"), "copy row Part.1; mirror plane xy row Part.1.1");
         assert_eq!(migrate_run("rename A B; up y"), "rename row A to B; up axis y");
@@ -1840,10 +1686,8 @@ mod tests {
         assert!(err("mark 15 20 A").ends_with("It is: mark name A at 15 20"));
         assert!(err("turn z 90 0 0 0 Leg.1").ends_with("It is: turn row Leg.1 axis z angle 90 center 0 0 0"));
         assert!(err("place 20 0 0 Leg.1").ends_with("It is: place dx 20 dy 0 dz 0 row Leg.1"));
-        assert!(err("bolt M8 30 Mine").ends_with("It is: bolt size M8 length 30 name Mine"));
         assert!(err("hole 6 0 20 cone 10 90").ends_with("It is: hole diameter 6 from 0 to 20 countersink_diameter 10 countersink_angle 90"));
         assert!(err("sketch cut on 1 floor").ends_with("It is: sketch cut on 1 face floor"));
-        assert!(err("thread 0 20 2.5").ends_with("It is: thread circle 0 diameter 20 pitch 2.5"));
     }
 }
 
@@ -1889,10 +1733,10 @@ mod through_the_program {
         assert!((volume("rect from 0 0 to 100 60; sheet.plate thickness 4") - 24000.0).abs() < 1e-6);
         same("rect from 0 0 to 100 60; sheet.plate thickness 2 radius 2 k 0.33", "rect from 0 0 to 100 60; sheet.plate thickness 2 radius 2 k 0.33 flip");
         // bolt: size M8 and length 30 of the settings
-        same("bolt", "bolt size M8 length 30");
-        same("bolt size M8 length 30", "bolt length=30 size=M8");
-        same("nut", "nut size M8");
-        same("washer size M8 thick", "washer size M8 thick name Mine");
+        same("fasteners.bolt", "fasteners.bolt size M8 length 30");
+        same("fasteners.bolt size M8 length 30", "fasteners.bolt length=30 size=M8");
+        same("fasteners.nut", "fasteners.nut size M8");
+        same("fasteners.washer size M8 thick", "fasteners.washer size M8 thick name Mine");
     }
 
     #[test]
@@ -1950,10 +1794,10 @@ mod through_the_program {
         let mut a = App::new(Settings::defaults());
         a.script("size 1000 700; part name Plate; rect from 0 0 to 60 40; mark name A at 15 20; extrude height 10; part name Tool; rect from 10 10 to 20 20; extrude height 20").unwrap();
         // marks, fix and join
-        a.script("select off; bolt size M8 length 30; fix row \"Bolt M8x30.1\" on Plate mark A; fix row \"Bolt M8x30.1\" off; delete row \"Bolt M8x30.1\"; part name Cover; rect from 0 0 to 60 40; mark name B at 45 20; extrude height 5; join row Cover mark B to Plate to_mark A; join row Cover off").unwrap();
+        a.script("select off; fasteners.bolt size M8 length 30; fix row \"Bolt M8x30.1\" on Plate mark A; fix row \"Bolt M8x30.1\" off; delete row \"Bolt M8x30.1\"; part name Cover; rect from 0 0 to 60 40; mark name B at 45 20; extrude height 5; join row Cover mark B to Plate to_mark A; join row Cover off").unwrap();
         a.script("cut row Plate by Tool; combine row Plate; fuse row Plate with Tool; combine row Plate; common row Plate with Tool; combine row Plate").unwrap();
         a.script("copy row Plate; mirror plane xy row Plate.1; mirror off row Plate.1; lay plane xz row Plate; lay plane xy row Plate; up axis z").unwrap();
-        a.script("material name \"Steel S235\" row Plate; color hex #c04020 row Plate; color off row Plate; material off row Plate; standard name Washer row Plate; standard off row Plate").unwrap();
+        a.script("material name \"Steel S235\" row Plate; color hex #c04020 row Plate; color off row Plate; material off row Plate; fasteners.standard name Washer row Plate; fasteners.standard off row Plate").unwrap();
         assert!(a.run("material name \"Steel S235\" row Plate"), "{}", a.note);
         assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate" && d.material.as_deref() == Some("Steel S235"))));
         // a property of another row than the active part
@@ -1961,7 +1805,7 @@ mod through_the_program {
         assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate" && d.color == Some(0x112233))));
         assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Tool" && d.color.is_none())));
         // sketches
-        a.script("activate row Plate; edit sketch 1; eye sketch 1 off; eye sketch 1 on; threadform angle 90 row Plate").unwrap();
+        a.script("activate row Plate; edit sketch 1; eye sketch 1 off; eye sketch 1 on; fasteners.threadform angle 90 row Plate").unwrap();
         let (log, said) = (a.project.recipe(), a.note.clone());
         assert!(log.iter().any(|l| l == "join row \"Cover\" mark B to Plate to_mark A"), "{log:?}");
         assert!(log.iter().any(|l| l.starts_with("material name \"Steel S235\" row")), "{log:?}");
@@ -2101,13 +1945,13 @@ mod through_the_program {
 
 /// the words that act on rows and take several at once: a line with more than one row
 /// is run once for every row (the log keeps the line as it is: one step for undo)
-const EACH_ROW: &[&str] = &["hide", "show", "delete", "copy", "instance", "move", "combine", "mirror", "lay", "material", "color", "standard", "threadform", "fix", "join"];
+const EACH_ROW: &[&str] = &["hide", "show", "delete", "copy", "instance", "move", "combine", "mirror", "lay", "material", "color", "fix", "join"];
 
 /// a line of a word that takes several rows, in canonical form, as one line per row;
 /// any other line comes back as it is
 pub(crate) fn split_rows(cmd: &str) -> Vec<String> {
     let t = tokens(cmd);
-    let Some(f) = t.first().filter(|w| EACH_ROW.contains(&w.as_str())).and_then(|w| form_two(w)) else { return vec![cmd.to_string()] };
+    let Some(f) = t.first().filter(|w| EACH_ROW.contains(&w.as_str()) || crate::addons::row_form(w).is_some()).and_then(|w| form_two(w)) else { return vec![cmd.to_string()] };
     let args = &t[1..];
     if args.first().is_some_and(|a| !is_name_of(f, a)) {
         return vec![cmd.to_string()];

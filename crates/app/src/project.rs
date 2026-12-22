@@ -15,7 +15,7 @@
 // Names are unique. A bare number is the number of the row in the tree, counted from 0:
 // short, but it changes when rows are deleted, so files and scripts should use names.
 // every other command goes to the part that is being worked on (doc.rs)
-use crate::doc::{Doc, Print};
+use crate::doc::Doc;
 use crate::model::{Frame, Part, FLOOR_Y, SIDE_YZ, WORLD};
 
 pub enum Kind {
@@ -123,6 +123,8 @@ pub struct Project {
     /// the last number given out for a name (under the numbers before it): numbers run on
     /// and are not used twice, also after a row is deleted
     counts: std::collections::HashMap<String, u32>,
+    /// how many palette numbers were given out to parts (Doc::tint); not used twice
+    tints: usize,
     /// what is wrong with rows fixed to marks or joined by them
     tie_trouble: Vec<String>,
     /// the labels of the selected rows (set by whoever selects: the window, `select`); the
@@ -147,7 +149,9 @@ impl Project {
     pub fn new() -> Project {
         let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
         let part = Node { name: String::from("Part.1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part.1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
-        Project { nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] }
+        let mut p = Project { tints: 0, nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] };
+        p.number_parts();
+        p
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -585,6 +589,10 @@ impl Project {
                     }
                     if let Some(s) = &d.standard {
                         body += &format!("; standard: {s}");
+                        // the row of the size table that gave the numbers
+                        if let Some((library, key)) = &d.made_from {
+                            body += &format!(" ({library} {key})");
+                        }
                     }
                     if let Some(n) = d.negative {
                         body += &format!("; negative body D{} from {} to {}{}", n.dia, n.from, n.to, match n.sink {
@@ -887,7 +895,28 @@ impl Project {
         crate::pairs::Ctx { height: self.height, part: self.has_part().then(|| format!("\"{}\"", self.nodes[self.part].name)), selected: self.selection.iter().filter(|l| self.nodes.iter().any(|n| &n.name == *l)).map(|l| format!("\"{l}\"")).collect(), inside: false }
     }
 
+    /// every new part gets its palette number, in the order the parts are made: a replay of
+    /// the log (open, undo) gives the same numbers again
+    fn number_parts(&mut self) {
+        for n in &mut self.nodes {
+            if let Kind::Part(d) = &mut n.kind {
+                if d.tint.is_none() {
+                    d.tint = Some(self.tints);
+                    self.tints += 1;
+                }
+            }
+        }
+    }
+
     fn apply(&mut self, cmd: &str) -> Result<String, String> {
+        let done = self.apply_line(cmd);
+        if done.is_ok() {
+            self.number_parts();
+        }
+        done
+    }
+
+    fn apply_line(&mut self, cmd: &str) -> Result<String, String> {
         // a line with several rows is run once for every row
         let lines = crate::pairs::split_rows(cmd);
         if lines.len() > 1 {
@@ -1036,144 +1065,20 @@ impl Project {
                     _ => format!("new sketch {name} on {on}"),
                 })
             }
-            // standard parts with all their sizes written out (the program fills them in
-            // from the library when you write: bolt M20 60, nut M20, countersunk M6 20 ...)
-            Some(kind @ ("bolt" | "nut" | "washer" | "countersunk" | "capscrew" | "stud")) => {
-                // what the numbers are, in order
-                let sizes: &[&str] = match kind {
-                    "bolt" => &["diameter", "pitch", "length", "across flats", "head height", "hole"],
-                    "nut" => &["diameter", "pitch", "across flats", "height"],
-                    "washer" => &["inside", "outside", "thickness"],
-                    "countersunk" => &["diameter", "pitch", "length", "head diameter", "head angle", "socket across flats", "socket depth", "hole", "countersink diameter"],
-                    "capscrew" => &["diameter", "pitch", "length", "head diameter", "head height", "socket across flats", "socket depth", "hole", "counterbore diameter", "counterbore depth"],
-                    _ => &["diameter", "pitch", "length", "collar diameter", "collar height", "height where the thread begins"],
-                };
-                let count = sizes.len();
-                let v: Vec<f64> = w.iter().skip(1).take(count).filter_map(|s| s.parse().ok()).filter(|x: &f64| x.is_finite() && *x > 0.0).collect();
-                if v.len() != count {
-                    return Err(format!("{kind} needs a size from the library ({kind} M8{}) or all its numbers: {}", if matches!(kind, "nut" | "washer") { "" } else { " 30" }, sizes.join(", ")));
-                }
-                let short = |x: f64| format!("{}", (x * 1000.0).round() / 1000.0);
-                let label = match kind {
-                    "bolt" => format!("Bolt M{}x{}", short(v[0]), short(v[2])),
-                    "nut" => format!("Nut M{}", short(v[0])),
-                    "washer" => format!("Washer {}x{}x{}", short(v[0]), short(v[1]), short(v[2])),
-                    "countersunk" => format!("Countersunk screw M{}x{}", short(v[0]), short(v[2])),
-                    "capscrew" => format!("Cap screw M{}x{}", short(v[0]), short(v[2])),
-                    _ => format!("Weld stud M{}x{}", short(v[0]), short(v[2])),
-                };
-                let name = match w.get(1 + count..).filter(|r| !r.is_empty()) {
-                    // the name of the standard itself is numbered like every name the
-                    // program gives: Bolt M8x30.1, Bolt M8x30.2
-                    Some(r) if r.join(" ") != label => self.fresh(&r.join(" ")),
-                    _ => self.numbered(&label, &[]),
-                };
-                // a countersunk screw is a turned body: its sketch stands upright, so that
-                // the axis of the turn is the Z of the part
-                let upright = Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], n: [0.0, -1.0, 0.0] };
-                let mut doc = Doc::new(&name, if kind == "countersunk" { upright } else { WORLD }, "Plane XY");
-                (doc.default_height, doc.quality) = (self.height, self.quality);
-                let tip = |d: f64, pitch: f64| d / 2.0 - pitch * 0.75;
-                let lines: Vec<String> = match kind {
-                    // the origin lies under the head, the shank runs along +Z
-                    "bolt" => vec![
-                        format!("ngon at 0 0 sides 6 across {} turn 30", v[3]),
-                        format!("extrude height {}", -v[4]),
-                        String::from("sketch add on 1 face bottom"),
-                        format!("circle at 0 0 radius {}", v[0] / 2.0),
-                        format!("extrude height {} add", v[2]),
-                        String::from("sketch cut on 1 face top"),
-                        format!("circle at 0 0 radius {}", v[3] * 0.465),
-                        String::from("chamfer angle 30"),
-                        String::from("sketch cut on 2 face top"),
-                        format!("circle at 0 0 radius {}", tip(v[0], v[1])),
-                        String::from("chamfer angle 45"),
-                        String::from("edit sketch 2"),
-                        format!("thread circle 0 diameter {} pitch {}", v[0], v[1]),
-                        format!("hole diameter {} from 0 to {}", v[5], v[2]),
-                    ],
-                    "nut" => vec![
-                        format!("ngon at 0 0 sides 6 across {} turn 30", v[2]),
-                        format!("circle at 0 0 radius {}", (v[0] - v[1]) / 2.0),
-                        format!("extrude height {}", v[3]),
-                        String::from("sketch cut on 1 face top"),
-                        format!("circle at 0 0 radius {}", v[2] * 0.465),
-                        String::from("chamfer angle 30"),
-                        String::from("sketch cut on 1 face bottom"),
-                        format!("circle at 0 0 radius {}", v[2] * 0.465),
-                        String::from("chamfer angle 30"),
-                        String::from("edit sketch 1"),
-                        format!("thread circle 0 diameter {} pitch {}", v[0], v[1]),
-                    ],
-                    "washer" => vec![format!("circle at 0 0 radius {}", v[1] / 2.0), format!("circle at 0 0 radius {}", v[0] / 2.0), format!("extrude height {}", v[2])],
-                    // the top of the head is z = 0, the cone and the shank run along +Z
-                    "countersunk" => {
-                        let (r, rk) = (v[0] / 2.0, v[3] / 2.0);
-                        let k = (rk - r) / (v[4].to_radians() / 2.0).tan();
-                        if k <= 0.0 || k >= v[2] || tip(v[0], v[1]) <= 0.0 {
-                            return Err(format!("{label}: the head does not fit this length and diameter"));
-                        }
-                        let t = tip(v[0], v[1]);
-                        vec![
-                            format!("poly points 0 0 {rk} 0 {r} {k} {r} {} {t} {} 0 {}", v[2] - (r - t), v[2], v[2]),
-                            String::from("revolve"),
-                            String::from("sketch cut origin 0 0 0 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1"),
-                            format!("ngon at 0 0 sides 6 across {} turn 0", v[5]),
-                            format!("extrude height {} cut", v[6]),
-                            format!("hole diameter {} from 0 to {} countersink_diameter {} countersink_angle {}", v[7], v[2], v[8], v[4]),
-                        ]
-                    }
-                    // the origin lies under the head
-                    "capscrew" => vec![
-                        format!("circle at 0 0 radius {}", v[3] / 2.0),
-                        format!("extrude height {}", -v[4]),
-                        String::from("sketch add on 1 face bottom"),
-                        format!("circle at 0 0 radius {}", v[0] / 2.0),
-                        format!("extrude height {} add", v[2]),
-                        String::from("sketch cut on 1 face top"),
-                        format!("ngon at 0 0 sides 6 across {} turn 0", v[5]),
-                        format!("extrude height {} cut", v[6]),
-                        String::from("sketch cut on 2 face top"),
-                        format!("circle at 0 0 radius {}", tip(v[0], v[1])),
-                        String::from("chamfer angle 45"),
-                        String::from("edit sketch 2"),
-                        format!("thread circle 0 diameter {} pitch {}", v[0], v[1]),
-                        format!("hole diameter {} from 0 to {} counterbore_diameter {} counterbore_depth {}", v[7], v[2], v[8], v[9]),
-                    ],
-                    // the weld face is z = 0: the stud stands on the sheet it is welded to
-                    _ => vec![
-                        format!("circle at 0 0 radius {}", v[3] / 2.0),
-                        format!("extrude height {}", v[4]),
-                        String::from("sketch add on 1 face top"),
-                        format!("circle at 0 0 radius {}", v[0] / 2.0),
-                        format!("extrude height {} add", v[2] - v[4]),
-                        String::from("sketch cut on 2 face top"),
-                        format!("circle at 0 0 radius {}", tip(v[0], v[1])),
-                        String::from("chamfer angle 45"),
-                        String::from("edit sketch 2"),
-                        format!("thread circle 0 diameter {} pitch {} length {}", v[0], v[1], (v[2] - v[5].max(v[4])).max(v[1])),
-                    ],
-                };
-                for l in &lines {
-                    doc.run(l).map_err(|e| format!("{label}: {l}: {e}"))?;
-                }
-                doc.standard = Some(label.clone());
-                doc.print = match kind {
-                    "bolt" => Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 1, a: v[3], b: v[4], socket: [0.0; 2] }),
-                    "nut" => Some(Print::Nut { d: v[0], pitch: v[1], across: v[2], height: v[3] }),
-                    "countersunk" => Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 2, a: v[3], b: v[4], socket: [v[5], v[6]] }),
-                    "capscrew" => Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 3, a: v[3], b: v[4], socket: [v[5], v[6]] }),
-                    _ => None,
-                };
+            // a part of a library of standard parts, all its numbers written out (the library
+            // of the add-on read the command and builds the body: addons/library.rs)
+            Some("library.part") => {
+                // the name of the standard itself is numbered like every name the program
+                // gives: Bolt M8x30.1, Bolt M8x30.2
+                let (doc, says) = crate::addons::library::make(&w[1..], self.height, self.quality, |label, wish| match wish {
+                    Some(n) => self.fresh(&n),
+                    None => self.numbered(label, &[]),
+                })?;
+                let name = doc.name.clone();
                 let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
                 self.part = self.nodes.len() - 1;
-                Ok(format!("new standard part {name} {place}: {volume:.3} mm3; {}", match kind {
-                    "bolt" | "capscrew" => "its origin lies under the head, the shank runs along +Z; it carries a negative body that cuts its hole into other parts",
-                    "countersunk" => "the top of its head is z = 0, the shank runs along +Z; it carries a negative body that cuts its hole and countersink into other parts",
-                    "stud" => "its weld face is z = 0, it stands along +Z; it cuts no hole",
-                    _ => "it lies on z = 0",
-                }))
+                Ok(format!("new standard part {name} {place}: {volume:.3} mm3; {says}"))
             }
             Some("plane") => {
                 let v: Vec<f64> = w.iter().skip(1).take(12).filter_map(|s| s.parse().ok()).collect();
@@ -1387,6 +1292,8 @@ impl Project {
                     false => {
                         let mut copy = copy;
                         copy.name = self.numbered(&plain, &under);
+                        // a copy is a new part
+                        copy.tint = None;
                         let name = copy.name.clone();
                         (Kind::Part(copy), name)
                     }
@@ -1456,7 +1363,10 @@ impl Project {
                     let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
                     self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![] });
                     if matches!(&self.nodes[src].kind, Kind::Part(d) if d.has_flanges()) {
-                        return Ok(format!("{name}: the flat blank, {:.3} x {:.3} mm, {} corners in its outline, {} bend lines, {:.3} mm3", size[0], size[1], outline.len(), lines.len(), volume));
+                        return Ok(format!("{name}: the flat blank, {:.3} x {:.3} mm, {} corners in its outline, {} bend lines, {:.3} mm3; order of bending {}", size[0], size[1], outline.len(), lines.len(), volume, match &self.nodes[src].kind {
+                            Kind::Part(d) => crate::addons::sheet::flange::order_words(d.flanges_kept().0),
+                            _ => String::new(),
+                        }));
                     }
                     return Ok(format!("{name}: the flat blank of the tray, {:.3} x {:.3} mm, {} corners in its outline, {:.3} mm3; the walls stand {gap} mm apart at the corners when folded; the corner cut-outs are curved where they cross a bend (drawn as short lines); helper lines: the middle of every bend", hi[0] - lo[0], hi[1] - lo[1], outline.len(), volume));
                 }
@@ -1647,6 +1557,7 @@ impl Project {
                 let name = self.numbered("Part", &[]);
                 doc.name = name.clone();
                 doc.direct = true;
+                doc.tint = None;
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(doc), shown: true, shift, turn, fixed: None, joined: vec![] });
                 self.part = keep;
                 Ok(format!("new part {name}: {said}; the sketch stays as it is and is free of it"))

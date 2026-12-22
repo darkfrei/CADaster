@@ -25,6 +25,16 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         "macro" => Some(run_macro(app, rest.trim(), 0)),
         "ribbon" => Some(crate::ribbon_sets::command(app, rest.trim())),
         "view" => Some(app.view_command(rest.trim())),
+        // the drawings of the buttons are read again from their files
+        "icons" if rest.trim() == "reload" => Some(crate::icons::reload(app)),
+        // set view.seams on|off: kept with the settings (interface, not logged)
+        "set" if rest.split_whitespace().next() == Some("view.seams") => {
+            let w: Vec<&str> = rest.split_whitespace().collect();
+            Some(app.seams_word(match w[..] {
+                [_, value] => value,
+                _ => "",
+            }))
+        }
         // table <name> ...: the tables of the lists (tables.rs)
         "table" => Some(crate::tables::command(app, rest.trim())),
         // set addons.<name> on|off: an add-on is switched (interface, not logged)
@@ -38,7 +48,8 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
                 }
             })
         }
-        _ => None,
+        // the pictures of an add-on (the unfolding of the sheet add-on)
+        _ => crate::addons::interface_command(app, word, rest.trim()),
     }
 }
 
@@ -51,7 +62,10 @@ fn ui(app: &mut App, id: &str) -> bool {
     }
     match reg.action(id) {
         None => {
-            app.note = format!("! ui: there is no function {id} (the command ui alone lists them)");
+            app.note = match crate::addons::new_line("ui", &[id.to_string()]) {
+                Some(new) => format!("! ui: {id} has a new name. It is: {new}"),
+                None => format!("! ui: there is no function {id} (the command ui alone lists them)"),
+            };
             false
         }
         Some(a) if a.cones && !crate::model::CONES => {

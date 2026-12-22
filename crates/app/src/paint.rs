@@ -39,17 +39,16 @@ impl Button {
 const ROW_MARK: &str = "   ";
 
 /// every picture a row of the tree can show
-pub(crate) const TREE_ICONS: [&str; 7] = ["tree.assembly", "tree.part", "tree.part_sheet", "tree.part_standard", "tree.sketch_free", "tree.plane", "tree.flat_blank"];
+pub(crate) const TREE_ICONS: [&str; 6] = ["tree.assembly", "tree.part", "tree.part_sheet", "tree.part_standard", "tree.sketch_free", "tree.flat_blank"];
 /// the picture of a row that is the same part once more
 pub(crate) const TREE_INSTANCE: &str = "tree.instance";
 
 /// the picture of a row by its kind: assembly, part, sheet-metal part (its first step is a
-/// sheet), standard part, free sketch, plane, flat blank (a sheet part made by Flat), instance
+/// sheet), standard part, sketch, flat blank (a sheet part made by Flat), instance
 pub(crate) fn tree_icon(kind: &Kind, name: &str) -> &'static str {
     match kind {
         Kind::Assembly => "tree.assembly",
         Kind::Instance(_) => TREE_INSTANCE,
-        Kind::Plane(_) => "tree.plane",
         Kind::Part(d) if d.free => "tree.sketch_free",
         Kind::Part(d) if d.standard.is_some() => "tree.part_standard",
         Kind::Part(d) if d.starts_as_sheet() && name.contains(" flat") => "tree.flat_blank",
@@ -85,35 +84,40 @@ impl App {
 
     /// a row of a context menu: its short label and the sentence that says what it does
 pub(crate) fn menu_words(full: &str) -> (String, String) {
-    if let Some(rest) = full.strip_prefix("Edit sketch ") {
+    if let Some(rest) = full.strip_prefix("Change step ") {
         let n = rest.split_whitespace().next().unwrap_or("");
-        return (format!("Sketch {n}"), format!("open sketch {rest} to change it; the body follows"));
+        return (format!("Step {n}"), format!("change the numbers of step {rest} of the history of this part"));
     }
     let (label, about) = match full {
-        "New part" | "New part here" => ("New part", "a new part with an empty sketch"),
+        "New part" | "New part here" => ("New part", "a new empty part: the next body pulled from a sketch goes into it"),
         "New assembly" | "New assembly here" => ("New assembly", "a new assembly; new parts go into it"),
         "Save STEP of the whole project (one file)" => ("Save STEP", "the whole project as one STEP file, every part at its place"),
-        "Add material here (sketch)" => ("Add", "a sketch on this face that adds material to this part"),
-        "Cut material here (sketch)" => ("Cut", "a sketch on this face that cuts into this part"),
+        "Add material here (sketch)" => ("Add", "a new sketch on this face; what is pulled from it is added to this part"),
+        "Cut material here (sketch)" => ("Cut", "a new sketch on this face; what is pulled from it is cut into this part"),
         "Round chamfer on this face (cone)" => ("Chamfer", "a circle on this face becomes the edge of a cone: all outside it is cut away"),
-        "New part on this face (sketch)" => ("New part", "a new plane on this face and a new part sketched on it"),
-        "New plane on this face" => ("New plane", "a plane on this face for later sketches"),
+        "New part on this face (sketch)" => ("New part", "a new sketch on this face; what is pulled from it is a part of its own"),
+        "New sketch on XY" => ("Sketch XY", "a new sketch on the plane XY at the origin"),
+        "New sketch on XZ" => ("Sketch XZ", "a new sketch on the plane XZ at the origin"),
+        "New sketch on YZ" => ("Sketch YZ", "a new sketch on the plane YZ at the origin"),
+        "Open (draw in it)" => ("Open", "draw in this sketch and change its lines; parts made of it stay as they are"),
+        "Move out (to the project)" => ("Move out", "out of the part or the assembly; it stays where it is in space"),
+        "Copy (a sketch of its own)" => ("Copy", "a copy that is a sketch of its own"),
+        "Delete (with the sketches in it)" => ("Delete", "remove the part and the sketches that lie in it (Undo brings them back)"),
         "Remove the thread tag" => ("No thread", "take the thread tag off this cylinder or hole"),
         "Thread tag (metric, from the library)" => ("Thread", "mark this cylinder or hole as a metric thread (size from the library); the body stays smooth"),
-        "Section and sketch through the axis" => ("Axis section", "a plane through the axis of this cylinder: section on, a new sketch on it"),
+        "Section and sketch through the axis" => ("Axis section", "a new sketch through the axis of this cylinder, the section on"),
         "Flange on a side" => ("Flange", "point at a side of this flat sheet and bend it up: angle, height and rim in a panel"),
         "Flat pattern (a new part beside it)" => ("Flat", "the flat pattern of this bent sheet as a new part beside it"),
         "Move" => ("Move", "arrows and balls to move and turn the selected rows; or type the way"),
         "Copy (a part of its own)" => ("Copy", "a copy that is a part of its own: later changes do not reach it"),
         "Instance (the same part once more)" => ("Instance", "the same part once more at another place: a change shows in all of them"),
-        "Activate this part" | "Activate (make it the active part)" | "Activate its part" => ("Activate", "sketch and body tools work on this part"),
+        "Activate this part" | "Activate (make it the active part)" | "Activate its part" => ("Activate", "the tools that change a part work on this one; the open sketch is closed"),
         "Hide this part" | "Hide" => ("Hide", "do not draw it (the eye at the left of its row does the same)"),
         "Show" => ("Show", "draw it again"),
         "Save STEP of this part" | "Save STEP" => ("Save STEP", "write it as a STEP file next to the program"),
         "Delete this part" | "Delete" => ("Delete", "remove it (Undo brings it back)"),
         "Delete (with all in it)" => ("Delete", "remove the assembly with everything in it (Undo brings it back)"),
         "Rename" => ("Rename", "type a new name and press Enter"),
-        "New part on this plane" => ("New part", "a new part sketched on this plane"),
         other => (other, other),
     };
     (label.to_string(), about.to_string())
@@ -247,25 +251,29 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     }
 
     fn sketch(&self, c: &mut Canvas) {
+        // a hidden sketch is not drawn, also while it is open
+        if self.project.sketch_open() && !self.project.visible(self.project.open) {
+            return;
+        }
         let sketch = self.mode == Mode::Sketch;
         let color = |picked: bool| if picked { self.col("sketch_selected") } else { self.col("sketch") };
         // an auxiliary thing is dash-dot in the colour of the helper lines (thin); a real one is solid
-        for i in 0..self.doc().line_count() {
-            let way = self.doc().line_points(i);
-            match self.doc().line_aux(i) {
-                true => self.dash_chain(c, &way, if sketch && self.is_selected(Sel::Line(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.doc().line_state(i) == 2),
+        for i in 0..self.sketch_doc().line_count() {
+            let way = self.sketch_doc().line_points(i);
+            match self.sketch_doc().line_aux(i) {
+                true => self.dash_chain(c, &way, if sketch && self.is_selected(Sel::Line(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.sketch_doc().line_state(i) == 2),
                 false => self.chain(c, &way, color(sketch && self.is_selected(Sel::Line(i))), true),
             }
         }
-        for i in 0..self.doc().circle_count() {
-            let (o, r) = self.doc().circle(i);
-            match self.doc().circle_aux(i) {
-                true => self.dash_chain(c, &self.ring(o, r), if sketch && self.is_selected(Sel::Circle(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.doc().circle_state(i) == 2),
+        for i in 0..self.sketch_doc().circle_count() {
+            let (o, r) = self.sketch_doc().circle(i);
+            match self.sketch_doc().circle_aux(i) {
+                true => self.dash_chain(c, &self.ring(o, r), if sketch && self.is_selected(Sel::Circle(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.sketch_doc().circle_state(i) == 2),
                 false => self.chain(c, &self.ring(o, r), color(sketch && self.is_selected(Sel::Circle(i))), true),
             }
         }
         // named points: a small cross with the name
-        for (name, p) in self.doc().marks() {
+        for (name, p) in self.sketch_doc().marks() {
             let arm = self.plane_half() * 0.012;
             self.chain(c, &[[p[0] - arm, p[1]], [p[0] + arm, p[1]]], self.col("size_set"), true);
             self.chain(c, &[[p[0], p[1] - arm], [p[0], p[1] + arm]], self.col("size_set"), true);
@@ -273,21 +281,21 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         // helper lines run over the whole piece of the plane
         let far = self.plane_half() * 3.0;
-        for (p, d) in self.doc().aux() {
+        for (p, d) in self.sketch_doc().aux() {
             self.dash_chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], self.col("helper_line"), false);
         }
         if !sketch {
             return;
         }
         let tone = |set: bool| if set { self.col("size_set") } else { self.col("text_dim") };
-        for i in 0..self.doc().line_count() {
-            let (a, b) = self.doc().line(i);
-            let size = self.doc().arc_radius(i).map_or_else(|| short(dist(a, b)), |r| format!("R{}", short(r)));
-            self.label(c, self.doc().line_middle(i), &size, tone(self.doc().line_sized(i)));
+        for i in 0..self.sketch_doc().line_count() {
+            let (a, b) = self.sketch_doc().line(i);
+            let size = self.sketch_doc().arc_radius(i).map_or_else(|| short(dist(a, b)), |r| format!("R{}", short(r)));
+            self.label(c, self.sketch_doc().line_middle(i), &size, tone(self.sketch_doc().line_sized(i)));
         }
-        for i in 0..self.doc().circle_count() {
-            let (o, r) = self.doc().circle(i);
-            self.label(c, o, &format!("D{}", short(r * 2.0)), tone(self.doc().circle_sized(i)));
+        for i in 0..self.sketch_doc().circle_count() {
+            let (o, r) = self.sketch_doc().circle(i);
+            self.label(c, o, &format!("D{}", short(r * 2.0)), tone(self.sketch_doc().circle_sized(i)));
         }
     }
 
@@ -541,21 +549,14 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         for (n, (depth, i, sketch)) in self.rows().into_iter().enumerate() {
             let node = &self.project.nodes[i];
             let y = y_of(n + 1);
-            if let (Some(k), Kind::Part(d)) = (sketch, &node.kind) {
-                // a sketch of a part; the one that is open in the active part is bold
-                let (list, at) = d.sketches();
-                let open = i == self.project.part && k == at;
-                let text = format!("sketch {}: {}{}", k + 1, list[k], if open { "  <- open" } else { "" });
+            if sketch {
+                // the folder "Sketches" of a part or an assembly: its eye hides or shows them all
+                let on = node.folder && self.project.visible(i);
                 let x = (28.0 + (depth + 1) as f64 * indent) as isize;
                 if y >= bar && y < bottom {
-                    self.eye(c, 10.0, y + row_h / 2.0 - 1.0, d.sketch_shown(k) && self.project.visible(i));
-                    // the section switch of this sketch at the right edge
-                    let lit = open && self.section;
-                    c.rect(tree - 24.0, y + 1.0, 18.0, row_h - 4.0, if lit { hi } else { self.col("button") });
-                    icons::draw_small(c, "section", tree - 23.0, y + 1.0, if lit { 0xffffff } else { self.col("icon") });
+                    self.eye(c, 10.0, y + row_h / 2.0 - 1.0, on);
                 }
-                let color = if !self.project.visible(i) { self.col("text_hidden") } else if open { words } else { self.col("text_dim") };
-                put(c, x, y, &text, color, open);
+                put(c, x, y, &format!("Sketches ({})", self.project.sketches_in(i).len()), self.col(if on { "text_dim" } else { "text_hidden" }), false);
                 continue;
             }
             // the name and the numbers of a row are two things: the numbers are drawn dim
@@ -567,18 +568,18 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 name = format!("{typed}_");
                 numbers.clear();
             }
-            let active = i == self.project.part;
+            // the active part, and the open sketch: what is drawn goes into it
+            let (part, open) = (i == self.project.part, i == self.project.open);
+            let active = part || open;
             let (mut text, mut color) = match &node.kind {
                 Kind::Assembly => (format!("{ROW_MARK}{name}{numbers}{}", if self.project.home == Some(i) { "  <- new" } else { "" }), words),
-                Kind::Part(d) => {
-                    let tail = if active { "  active" } else { "" };
-                    // a part without a body is a sketch on its own
+                Kind::Part(_) => {
+                    let tail = if part { "  active" } else if open { "  open" } else { "" };
                     (format!("{ROW_MARK}{name}{numbers}{tail}"), words)
                 }
                 Kind::Instance(s) => {
                     (format!("{ROW_MARK}{name}{numbers} -> {}", self.project.nodes[*s].name), words)
                 }
-                Kind::Plane(_) => (format!("{ROW_MARK}{name}{numbers}{}", if self.project.plane == i { "  <- sketch" } else { "" }), self.col("text_dim")),
             };
             if !self.project.visible(i) {
                 color = self.col("text_hidden");
@@ -606,7 +607,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             if seen && matches!(&node.kind, Kind::Part(d) if d.free) {
                 // a sketch has a section switch at the right edge
-                let lit = active && self.section;
+                let lit = open && self.section;
                 c.rect(tree - 24.0, y + 1.0, 18.0, row_h - 4.0, if lit { hi } else { self.col("button") });
                 icons::draw_small(c, "section", tree - 23.0, y + 1.0, if lit { 0xffffff } else { self.col("icon") });
             }
@@ -678,12 +679,19 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             _ => String::from("nothing"),
         };
         let what = match sketch {
-            true => format!("sketch on {}, free moves: {}", self.doc().plane(), self.doc().freedom()),
+            _ if self.project.at() >= self.project.nodes.len() => String::from("nothing yet: draw, the sketch lies on XY"),
+            true if self.project.sketch_open() => format!("sketch on {}, free moves: {}", self.doc().plane(), self.doc().freedom()),
+            true => String::from("no sketch is open: drawing starts one on XY"),
             false if self.doc().on_file() => String::from(if self.doc().missing.is_some() { "its STEP file is missing" } else { "read from a STEP file" }),
             false if self.doc().free => format!("sketch on {}", self.doc().plane()),
             false => format!("height {} mm", short(self.doc().height())),
         };
-        c.text(left, top, &format!("active: {} ({what})  |  selected: {chosen}", self.doc().name), words);
+        let part = if self.project.has_part() { self.part_doc().name.as_str() } else { "none" };
+        let text = match self.project.sketch_open() {
+            true => format!("open: {} ({what})  |  active part: {part}  |  selected: {chosen}", self.doc().name),
+            false => format!("active part: {part} ({what})  |  selected: {chosen}"),
+        };
+        c.text(left, top, &text, words);
         // the answer of the program; it ends before a panel that is open at the right
         let room = self.size.0 as isize - left - if self.pull.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
         let shown: String = self.note.chars().take((room.max(0) as usize) / CHAR_W).collect();
@@ -776,13 +784,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let (w, h) = self.size;
         // a line or circle of the sketch under the mouse: its size beside the mouse
         let said = match self.hover_sel {
-            Sel::Line(i) if i < self.doc().line_count() => {
-                let (a, b) = self.doc().line(i);
-                self.chain(c, &self.doc().line_points(i), self.col("hover_edge"), true);
-                Some(self.doc().arc_radius(i).map_or_else(|| format!("line {} mm", short(dist(a, b))), |r| format!("arc R{} mm", short(r))))
+            Sel::Line(i) if i < self.sketch_doc().line_count() => {
+                let (a, b) = self.sketch_doc().line(i);
+                self.chain(c, &self.sketch_doc().line_points(i), self.col("hover_edge"), true);
+                Some(self.sketch_doc().arc_radius(i).map_or_else(|| format!("line {} mm", short(dist(a, b))), |r| format!("arc R{} mm", short(r))))
             }
-            Sel::Circle(i) if i < self.doc().circle_count() => {
-                let r = self.doc().circle(i).1;
+            Sel::Circle(i) if i < self.sketch_doc().circle_count() => {
+                let r = self.sketch_doc().circle(i).1;
                 Some(format!("circle D{} mm, around {} mm", short(r * 2.0), short(r * 2.0 * std::f64::consts::PI)))
             }
             _ => None,
@@ -848,7 +856,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
             }
             // on a face the buttons Add and Cut tell the side; the first body shows it as a sign
-            let shown = if self.doc().first() || p.how != How::Pull { p.h } else { p.h.abs() };
+            let shown = if self.pull_first() || p.how != How::Pull { p.h } else { p.h.abs() };
             c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(shown)), color);
         }
         // the panel (app_panels.rs)
@@ -951,32 +959,34 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
             }
         }
-        // the planes: the one of the active sketch with its grid, the others as a border
-        let active = self.doc().frame();
+        // a sketch is its plane: that of the open sketch with its grid (none open: XY, while one is
+        // about to be drawn), that of an empty sketch as a border
+        let [below, above, margin, part] = self.plane_numbers();
+        let open = self.project.sketch_open().then_some(self.project.open);
+        match open {
+            Some(i) if self.project.visible(i) => {
+                let d = self.sketch_doc();
+                self.plane(&mut c, &self.sketch_frame(), d.plane_box(below, above, margin, part), &format!("{} on {}", d.name, d.plane_name()), true)
+            }
+            None if sketch => self.plane(&mut c, &crate::model::WORLD, [-below, -below, above, above], "XY", true),
+            _ => {}
+        }
         for (i, node) in self.project.nodes.iter().enumerate() {
-            let Kind::Plane(f) = &node.kind else { continue };
-            if !self.project.visible(i) {
+            let Kind::Part(d) = &node.kind else { continue };
+            if !d.free || Some(i) == open || !self.project.visible(i) || d.line_count() + d.circle_count() > 0 {
                 continue;
             }
-            match *f == active && !self.doc().on_file() {
-                true => {
-                    let [below, above, margin, part] = self.plane_numbers();
-                    let d = self.doc();
-                    let name = format!("{}: sketch {} on {}", d.name, d.sketches().1 + 1, node.name);
-                    self.plane(&mut c, f, d.plane_box(below, above, margin, part), &name, true)
-                }
-                false => {
-                    let [below, above, ..] = self.plane_numbers();
-                    self.plane(&mut c, f, [-below, -below, above, above], &node.name, false)
-                }
-            }
+            let (f, (t, s)) = (d.frame(), self.project.pose_of(i));
+            let turned = |v: [f64; 3]| crate::project::apply(&t, v);
+            let o = turned(f.o);
+            let f = crate::model::Frame { o: [0, 1, 2].map(|k| o[k] + s[k]), u: turned(f.u), v: turned(f.v), n: turned(f.n) };
+            self.plane(&mut c, &f, [-below, -below, above, above], &node.name, false)
         }
-        // the sketches of all parts lie among the bodies as thin lines (the open one is
+        // the other sketches lie among the bodies as thin lines (the open one is
         // drawn thick by itself): a click on one opens it
         let (w, h) = self.size;
-        let open = (self.project.part, self.doc().sketches().1);
-        for (i, k, a, b) in self.sketch_lines() {
-            if (self.project.owner(i), k) != open {
+        for (i, a, b) in self.sketch_lines() {
+            if i != self.project.open {
                 c.line(self.view.at(&a, w, h), self.view.at(&b, w, h), self.col("sketch"), Some(self.set.n("model.edge_lift_pixels") * 2.0), false);
             }
         }

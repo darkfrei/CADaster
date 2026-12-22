@@ -142,8 +142,6 @@ struct Step {
     next_aux: u8,
     /// named points of the sketch: other rows are fixed to them and joined by them
     marks: Vec<(String, [f64; 2])>,
-    /// false: the sketch is not drawn among the bodies (the eye in the tree)
-    shown: bool,
     /// a flat sheet: the sides that are bent up (flange.rs), and the distance the ends of
     /// neighbouring flanges keep
     flanges: Vec<crate::addons::sheet::flange::Ask>,
@@ -194,6 +192,17 @@ pub enum Print {
     Nut { d: f64, pitch: f64, across: f64, height: f64 },
 }
 
+/// the face of a part a sketch was made on: what is pulled from the sketch goes into that part
+#[derive(Clone)]
+pub struct OnFace {
+    /// the name of the row of the part (a rename changes it, Project)
+    pub part: String,
+    /// whether a pull adds or cuts when it does not say
+    pub op: Op,
+    /// the step of its history whose face it is, when the sketch was made so
+    on: Option<(usize, Role)>,
+}
+
 #[derive(Clone)]
 pub struct Doc {
     /// the name of the part, written into the STEP file
@@ -224,12 +233,11 @@ pub struct Doc {
     /// the number of the palette colour of a part without a colour of its own: given once,
     /// when the part is made (Project), so deleting another part never changes it
     pub tint: Option<usize>,
-    /// made by pulling a free sketch (direct modeling): a plain body, its inner sketch is
-    /// not listed in the tree
-    pub direct: bool,
-    /// a sketch on its own (direct modeling): it holds only its lines and never becomes a
-    /// body; pulling it makes new parts
+    /// a SKETCH, an object of its own: it holds only its lines and is never a body; pulling it
+    /// makes or changes parts (Project::pull). Without it: a part, whose steps are its history
     pub free: bool,
+    /// a sketch on a face of a part
+    pub face: Option<OnFace>,
     /// the thread form for printing: the angle between the flanks in degrees (60 metric)
     pub thread_angle: f64,
     /// what a flange command takes for a side without a flange when angle or height is not
@@ -282,7 +290,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], shown: true, flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default() }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default() }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -571,12 +579,12 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, made_from: None, negative: None, material: None, color: None, tint: None, direct: false, free: false, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, made_from: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
     pub(crate) fn from_file(name: &str, read: std::sync::Arc<crate::stepin::ReadPart>, quality: [f64; 2]) -> Result<Doc, String> {
-        let mut d = Doc::new(name, model::WORLD, "Plane XY");
+        let mut d = Doc::new(name, model::WORLD, "XY");
         d.quality = quality;
         d.history.push(read.line());
         d.read = Some(read);
@@ -623,6 +631,11 @@ impl Doc {
             all[0] = r.line();
         }
         (all, self.at)
+    }
+
+    /// why the open sketch has no outline, when an auxiliary thing is the reason
+    pub fn no_outline(&self) -> Option<String> {
+        self.step().aux_reason()
     }
 
     /// a sketch that was made into a body but has no outline only because of auxiliary things:
@@ -1083,8 +1096,74 @@ impl Doc {
         made
     }
 
-    pub fn rename_plane(&mut self, old: &str, new: &str) {
-        self.steps.iter_mut().filter(|s| s.plane == old).for_each(|s| s.plane = new.to_string());
+    /// a part nothing was made of yet
+    pub fn empty(&self) -> bool {
+        !self.free && self.part.is_none() && self.read.is_none() && self.missing.is_none() && self.steps.len() == 1 && self.steps[0].height.is_none() && self.steps[0].closed.is_empty()
+    }
+
+    /// a part that is to be made of this whole sketch, as the sketch is now: the frozen copy it
+    /// keeps as its history, on the plane `frame` (its own coordinates)
+    pub fn snapshot(&self, name: &str, frame: Frame) -> Doc {
+        let mut d = self.clone();
+        d.cancel_preview();
+        d.end_region_choice();
+        (d.name, d.free, d.face, d.tint, d.built_as) = (name.to_string(), false, None, None, None);
+        d.steps[0].frame = frame;
+        d
+    }
+
+    /// a sketch on the face the open step of this part lies on (Project makes that step on a copy
+    /// of the part first, so the part itself does not change)
+    pub fn as_sketch_on(&self, name: &str, part: &str) -> Doc {
+        let s = self.step();
+        let on = match s.on {
+            Some((k, role)) => format!("the {} of {part}", role.word(self.steps[k].op)),
+            None => format!("a face of {part}"),
+        };
+        let mut d = Doc::new(name, self.frame(), &on);
+        d.face = Some(OnFace { part: part.to_string(), op: s.op, on: s.on });
+        d
+    }
+
+    /// the sketch becomes the next step of the history of this part: a frozen copy, on the plane
+    /// `frame` of this part. Lies it still on the face it was made on, the step lies on that face
+    pub fn take_step(&mut self, sketch: &Doc, frame: Frame) {
+        let mut s = sketch.steps[0].clone();
+        let face = sketch.face.as_ref();
+        s.frame = frame;
+        s.op = face.map_or(Op::Add, |f| f.op);
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-7);
+        s.on = face.and_then(|f| f.on).filter(|(k, role)| *k < self.steps.len() && self.face(*k, *role).is_some_and(|g| near(g.o, frame.o) && near(g.u, frame.u) && near(g.v, frame.v)));
+        let word = if s.op == Op::Cut { "cut" } else { "add" };
+        self.history.push(match s.on {
+            Some((k, role)) => format!("sketch {word} on {} face {}", k + 1, role.word(self.steps[k].op)),
+            None => format!("sketch {word} {}", crate::pairs::frame_text(&[frame.o, frame.u, frame.v, frame.n].iter().flatten().map(|v| format!("{v}")).collect::<Vec<_>>())),
+        });
+        self.history.extend(sketch.history.iter().cloned());
+        self.steps.push(s);
+        self.at = self.steps.len() - 1;
+    }
+
+    /// takes the last step away again (it was only shown); step `at` is the open one after that
+    pub fn drop_step(&mut self, at: usize) {
+        self.steps.pop();
+        self.at = at.min(self.steps.len() - 1);
+        // its lines in the history too: a preview writes no pull, so they stand at the end
+        let from = self.history.iter().rposition(|l| l.starts_with("sketch add") || l.starts_with("sketch cut"));
+        self.history.truncate(from.unwrap_or(self.history.len()));
+        let _ = self.rebuild();
+    }
+
+    /// the lines that put the marks of this sketch into another one
+    pub fn mark_lines(&self) -> Vec<String> {
+        self.marks().iter().map(|(n, p)| format!("mark name {n} at {} {}", p[0], p[1])).collect()
+    }
+
+    /// what was said of a part while it was empty (material, colour ...) goes on
+    pub fn take_words(&mut self, old: &Doc) {
+        (self.tint, self.material, self.color, self.standard) = (old.tint, old.material.clone(), old.color, old.standard.clone());
+        (self.negative, self.thread_angle) = (old.negative, old.thread_angle);
+        self.history.splice(0..0, old.history.iter().cloned());
     }
 
     pub fn height(&self) -> f64 {
@@ -1211,16 +1290,11 @@ impl Doc {
         self.step().circle(i)
     }
 
-    /// every sketch of the part for drawing: its plane, whether it is shown, its lines and
-    /// its circles
+    /// a sketch for drawing: its plane, its lines and its circles
     #[allow(clippy::type_complexity)]
-    pub fn all_sketches(&self) -> Vec<(Frame, bool, Vec<([f64; 2], [f64; 2])>, Vec<([f64; 2], f64)>)> {
-        (0..self.steps.len())
-            .map(|k| {
-                let s = &self.steps[k];
-                (self.frame_of(k), s.shown, (0..s.lines.len()).flat_map(|i| s.side(i).points(ARC_STEP).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect(), (0..s.circles.len()).map(|i| s.circle(i)).collect())
-            })
-            .collect()
+    pub fn drawn(&self) -> (Frame, Vec<([f64; 2], [f64; 2])>, Vec<([f64; 2], f64)>) {
+        let s = self.step();
+        (self.frame(), (0..s.lines.len()).flat_map(|i| s.side(i).points(ARC_STEP).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect(), (0..s.circles.len()).map(|i| s.circle(i)).collect())
     }
 
     /// the closed outlines of the open sketch as separate pieces: each an outer outline
@@ -1257,11 +1331,6 @@ impl Doc {
         out
     }
 
-    /// true: this part is a sketch on its own (nothing was made of it)
-    pub fn only_sketch(&self) -> bool {
-        self.steps.len() == 1 && self.steps[0].height.is_none()
-    }
-
     /// the name of the plane the open sketch lies on
     /// how the first sketch made the body, for add-ons that read the shape of a part (the
     /// sheet box): its outlines, height (None: not made), how, draft angle, twist, frame in
@@ -1273,11 +1342,6 @@ impl Doc {
 
     pub fn plane_name(&self) -> String {
         self.step().plane.clone()
-    }
-
-    /// is sketch k (from 0) shown among the bodies
-    pub fn sketch_shown(&self, k: usize) -> bool {
-        self.steps.get(k).is_some_and(|s| s.shown)
     }
 
     /// the named points of the open sketch
@@ -1691,7 +1755,7 @@ impl Doc {
             }
             let first = &self.steps[0];
             let mut fresh = Doc::new(&self.name, first.frame, &first.plane);
-            (fresh.quality, fresh.default_height, fresh.free, fresh.direct) = (self.quality, self.default_height, self.free, self.direct);
+            (fresh.quality, fresh.default_height, fresh.free) = (self.quality, self.default_height, self.free);
             fresh.tint = self.tint;
             *self = fresh;
             for c in h {
@@ -1700,7 +1764,7 @@ impl Doc {
             return Ok(String::from("undone"));
         }
         // a read part has no first sketch: what draws in one or makes a body of one is refused
-        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit" | "eye") {
+        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit") {
             return Err(self.no_sketch(name));
         }
         if self.read.is_some() && *name == "edit" && w.get(1) == Some(&"1") {
@@ -1762,7 +1826,7 @@ impl Doc {
                 s.op = if first { Op::New } else { op.unwrap_or(s.op) };
                 (s.how, s.angle, s.sheet, s.screw) = (How::Pull, angle, None, [twist, 0.0]);
                 if first && op.is_some_and(|o| o != Op::New) {
-                    return Err(String::from("the first sketch of a part makes its body: add and cut need a sketch on a face of it"));
+                    return Err(String::from("this sketch lies on no face: it makes a part of its own; add and cut need a sketch on a face of a part (sketch add on 1 face top)"));
                 }
                 self.take_regions(take, "extrude")?;
                 self.rebuild()?;
@@ -1928,7 +1992,7 @@ impl Doc {
                 }
                 let v = nums(&args[..args.len().min(3)])?;
                 if v.len() != 3 || v[0] <= 0.0 || v[1] >= v[2] {
-                    return Err(String::from("hole needs a diameter above 0 and from < to (mm along the axis of the part, through the origin of its first sketch); then maybe: cone <diameter> <angle> or step <diameter> <depth>; or: hole off"));
+                    return Err(String::from("hole needs a diameter above 0 and from < to (mm along the axis of the part, through the origin of its first outline); then maybe: cone <diameter> <angle> or step <diameter> <depth>; or: hole off"));
                 }
                 let sink = match args.get(3).copied() {
                     None => Sink::None,
@@ -2088,21 +2152,10 @@ impl Doc {
                 self.rebuild()?;
                 Ok(self.about())
             }
-            "eye" => {
-                // eye <sketch number> on|off: show or hide a sketch among the bodies
-                let n = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|n| *n >= 1 && *n <= self.steps.len()).ok_or(format!("eye needs the number of a sketch, 1 to {}", self.steps.len()))?;
-                let on = match args.get(1).copied() {
-                    Some("on") => true,
-                    Some("off") => false,
-                    _ => return Err(String::from("eye sketch <number> on|off")),
-                };
-                self.steps[n - 1].shown = on;
-                Ok(format!("sketch {n} is {}", if on { "shown" } else { "hidden" }))
-            }
             "edit" => {
                 let n = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|n| *n >= 1 && *n <= self.steps.len()).ok_or(format!("edit needs the number of a sketch, 1 to {}", self.steps.len()))?;
                 self.at = n - 1;
-                Ok(format!("sketch {n} is open: change it, the body follows"))
+                Ok(format!("step {n} of the history is chosen: with no sketch open a pull changes its numbers"))
             }
             "clear" => {
                 let old = self.step().clone();
@@ -2118,7 +2171,7 @@ impl Doc {
                 // sketch add|cut <12 numbers: origin, U, V, N>          (a fixed plane)
                 let op = args.first().and_then(|s| Op::read(s)).filter(|o| *o != Op::New).ok_or("sketch needs add or cut")?;
                 if self.part.is_none() {
-                    return Err(String::from("the part has no body yet: extrude its first sketch"));
+                    return Err(String::from("the part has no body yet: pull a sketch first"));
                 }
                 let said = if op == Op::Add { "add" } else { "cut" };
                 if args.get(1) == Some(&"on") {
@@ -2227,7 +2280,7 @@ mod tests {
     const DRAWN: [&str; 8] = ["rect from 5 5 to 12 12", "circle at 20 10 radius 3", "line from 0 0 to 5 1", "aux line 4", "aux line 4 off", "dia circle 0 diameter 8", "clear", "circle at 30 10 radius 4"];
 
     fn plate() -> Doc {
-        let mut d = Doc::new("plate", model::WORLD, "Plane XY");
+        let mut d = Doc::new("plate", model::WORLD, "XY");
         run(&mut d, &["rect from 0 0 to 40 20", "extrude height 10"]);
         d
     }
@@ -2271,14 +2324,14 @@ mod tests {
         assert!((vol(&d) - (8000.0 - pi * 74.0)).abs() < 1e-6, "{}", vol(&d));
         is_current(&d);
         // chosen regions
-        let mut d = Doc::new("two", model::WORLD, "Plane XY");
+        let mut d = Doc::new("two", model::WORLD, "XY");
         run(&mut d, &["rect from 0 0 to 10 10", "circle at 30 5 radius 4", "extrude height 2 regions at 5 5"]);
         assert!((vol(&d) - 200.0).abs() < 1e-6);
         run(&mut d, &["circle at 5 5 radius 1"]);
         is_current(&d);
         // turned, and a flat sheet
         for make in ["revolve", "sheet.plate thickness 2 radius 3 k 0.4"] {
-            let mut d = Doc::new("other", model::WORLD, "Plane XY");
+            let mut d = Doc::new("other", model::WORLD, "XY");
             run(&mut d, &["rect from 20 0 to 60 30", make]);
             let was = vol(&d);
             assert_eq!(rebuilds(&mut d, &["len line 0 length 50"]), 1, "{make}");

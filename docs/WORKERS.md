@@ -380,3 +380,6 @@ line; only the pinned button lists in ribbon/sets_tests.rs want its button.
 - A change of a DEFAULT needs the whole suite twice: once to find what breaks, once at the
   end. A brief for it lists the callers of the functions to change and says what happens
   to names that come from copies and from imported files.
+- A brief that says "keep today's rule" names the rule in full, with what is ACTIVE and
+  OPEN afterwards. "Nothing is hidden" must say whether it covers the other part of a
+  cut or fuse. Say which ribbon tab has no spare width before asking for new buttons.

@@ -184,7 +184,7 @@ fn a_button_that_is_not_built_yet_is_dim_and_only_says_so() {
 fn the_set_default_is_the_ribbon_of_before() {
     let pinned = [
         ("File", "New project | Open | Save as | Save part | Insert | Open STEP | Save STEP | Save STL | Theme | Settings"),
-        ("Sketch", "New | To XY | To YZ | To XZ | Select | Line | Rectangle | Circle | Polygon | Parallel | Square | At angle | Auxiliary | Grid | Snap | Extrude | Revolve | Look at | Section | Undo | Clear"),
+        ("Sketch", "XY | XZ | YZ | New | To XY | To YZ | To XZ | Select | Line | Rectangle | Circle | Polygon | Parallel | Square | At angle | Auxiliary | Grid | Snap | Extrude | Revolve | Look at | Section | Undo | Clear"),
         ("Model", "New | Extrude | Revolve | Chamfer | Fuse | Cut | Common | Mirror | Mirror copy | Material | Move | Measure | Section | Undo"),
         ("Sheet", "Sheet | From block | Flange L | Flange Z | Flat | Unfold view | Bend Anim | Material | Undo"),
         ("Structure", "Part | Assembly | Standard | Pins | Move"),
@@ -194,8 +194,8 @@ fn the_set_default_is_the_ribbon_of_before() {
     // the fasteners library where it always stood, and the button of the sample library pins
     let mut a = app();
     let d = a.ribbon.entries.clone();
-    assert_eq!(d.len(), 66);
-    assert_eq!(registry().default_entries().len(), 55);
+    assert_eq!(d.len(), 69);
+    assert_eq!(registry().default_entries().len(), 58);
     assert!(d.iter().all(|e| e.size == Size::Large && !e.soon));
     for (tab, labels) in pinned {
         let got: Vec<&str> = d.iter().filter(|e| e.tab == tab).map(|e| e.label.as_str()).collect();
@@ -271,7 +271,7 @@ fn the_set_direct_is_whole_and_reads_back_the_same() {
     let mut a = app();
     a.run("ribbon set direct");
     // (mirror-copy needs a body: it is tested in tests.rs)
-    for e in rows.iter().filter(|e| !e.soon && (e.run.starts_with("macro") && e.run != "macro mirror-copy" || e.run == "plane")) {
+    for e in rows.iter().filter(|e| !e.soon && (e.run.starts_with("macro") && e.run != "macro mirror-copy" || e.run.starts_with("ui sketch.x"))) {
         assert!(a.run(&e.run), "{}: {}", e.run, a.note);
     }
 }

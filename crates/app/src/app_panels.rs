@@ -16,7 +16,7 @@ impl App {
     /// the fields of the open panel that take typed numbers, top to bottom: name and top
     pub(crate) fn pull_fields(&self) -> Vec<(&'static str, f64)> {
         let Some(p) = self.pull else { return vec![] };
-        let first = self.doc().first();
+        let first = self.pull_first();
         match p.how {
             How::Pull => {
                 let mut v = vec![("height", 30.0)];
@@ -95,7 +95,7 @@ impl App {
         let row = |top: f64, less: &'static str, more: &'static str| [(x + 96.0, y + top, 26.0, 22.0, less), (x + 214.0, y + top, 26.0, 22.0, more)];
         let mut v = Self::head_boxes(x, y, Self::PULL_PANEL.0 - 2.0);
         let Some(p) = self.pull else { return v };
-        let first = self.doc().first();
+        let first = self.pull_first();
         match p.how {
             How::Sheet => {
                 let profile = self.doc().has_profile();
@@ -149,7 +149,7 @@ impl App {
         let now = fields.get(self.pull_field_now()).map(|f| f.0);
         // the value of a field: what is typed into it, else its number
         let value = |name: &str, v: f64| if now == Some(name) && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
-        let first = self.doc().first();
+        let first = self.pull_first();
         if p.how == How::Sheet {
             return self.sheet_panel_paint(c, p, &value);
         }
@@ -231,7 +231,7 @@ impl App {
             (false, false) => "Side: above the plane",
             (false, true) => "Side: below the plane",
         };
-        let flat = self.doc().part.as_ref().and_then(|b| b.flat.as_ref()).map_or(String::new(), |f| format!("flat {} x {}", short(f.width), short(f.length)));
+        let flat = self.project.preview_doc().part.as_ref().and_then(|b| b.flat.as_ref()).map_or(String::new(), |f| format!("flat {} x {}", short(f.width), short(f.length)));
         let below = if profile { 142.0 } else { 114.0 };
         c.letters(x as isize + 10, (y + below) as isize, &format!("bend r {}  K {}", short(s.r), short(s.k)), dim);
         c.letters(x as isize + 10, (y + below + 16.0) as isize, &flat, dim);

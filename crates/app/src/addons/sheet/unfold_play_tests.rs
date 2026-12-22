@@ -187,7 +187,7 @@ fn plate(cmds: &[&str]) -> App {
 }
 
 fn priorities(a: &App) -> Vec<(usize, u32)> {
-    a.doc().flanges_kept().0.iter().map(|f| (f.side, f.priority)).collect()
+    a.part_doc().flanges_kept().0.iter().map(|f| (f.side, f.priority)).collect()
 }
 
 #[test]
@@ -225,9 +225,9 @@ fn bends_of_one_priority_move_together() {
     assert_eq!(q, [(1, 0.0), (1, 0.0), (2, 0.5), (2, 0.5)]);
     assert_eq!(moves(&a, 0.75, true), [(1, 0.5), (1, 0.5), (2, 1.0), (2, 1.0)]);
     // a model value: in the log, back with undo, kept by save and open, and no other shape
-    let (log, volume) = (a.project.recipe().len(), a.doc().part.as_ref().unwrap().volume);
+    let (log, volume) = (a.project.recipe().len(), a.part_doc().part.as_ref().unwrap().volume);
     assert!(a.run("sheet.flange sides 1,3 priority=1") && a.note.contains("1: sides 0, 1, 3"), "{}", a.note);
-    assert_eq!((a.project.recipe().len(), a.doc().part.as_ref().unwrap().volume), (log + 1, volume));
+    assert_eq!((a.project.recipe().len(), a.part_doc().part.as_ref().unwrap().volume), (log + 1, volume));
     let mut b = App::new(Settings::defaults());
     b.load(&a.project_text()).unwrap();
     assert_eq!(priorities(&b), [(0, 1), (1, 1), (3, 1)]);

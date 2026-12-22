@@ -7,7 +7,7 @@ use crate::ribbon::{Action, Registry};
 
 pub(crate) fn register(r: &mut Registry) {
     r.add(
-        Action::new("sheet.sheet", "Sheet", "sheet.sheet", 'j', "sheet metal: the first sketch of the active part becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)")
+        Action::new("sheet.sheet", "Sheet", "sheet.sheet", 'j', "sheet metal: the open sketch becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)")
             .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Sheet)),
     );
     r.add(
@@ -79,8 +79,8 @@ fn direct() -> Vec<crate::ribbon::Entry> {
     with_menu(
         o,
         vec![
-            line("Plate from a closed outline", "sheet.plate", "the first sketch of the active part, a closed outline, becomes a flat plate (thickness, radius and k of the sheet table)", "sheet.plate"),
-            line("Profile from an open chain", "sheet.profile", "the first sketch of the active part, an open chain of lines, becomes a bent profile 50 mm long", "sheet.profile length 50"),
+            line("Plate from a closed outline", "sheet.plate", "the open sketch, a closed outline, becomes a flat plate (thickness, radius and k of the sheet table)", "sheet.plate"),
+            line("Profile from an open chain", "sheet.profile", "the open sketch, an open chain of lines, becomes a bent profile 50 mm long", "sheet.profile length 50"),
             line("Tray 200 x 120", "sheet.tray", "a tray 200 x 120 with walls bent up by 90 degrees, 50 high", "sheet.tray width 200 depth 120"),
             line("Box from a block", "sheet.box", "a sheet-metal box of the outer size of a block: click its base face, then the open faces", "ui sheet.box"),
         ],

@@ -237,7 +237,7 @@ impl Step {
             return Err(format!("{word}: no region is taken"));
         }
         if first && islands.len() > 1 {
-            return Err(format!("{word}: the regions {ids} make {} separate pieces, but a part is one body; take regions that touch along a line, or make a part of each (newsketch + make regions ...)", islands.len()));
+            return Err(format!("{word}: the regions {ids} make {} separate pieces, but a part is one body; take regions that touch along a line, or make a part of each (make regions ...)", islands.len()));
         }
         if !first && islands.iter().any(|i| !i.1.is_empty()) {
             return Err(format!("{word}: on a face a region with a hole cannot be added or cut yet; take the ring around the hole as pieces, or the hole as a region of its own"));
@@ -284,6 +284,15 @@ impl Doc {
         r.take = Some(pts);
     }
 
+    /// the choice made with the mouse, for the part a preview is shown on (Project::preview)
+    pub fn region_choice(&self) -> Option<Vec<String>> {
+        self.step().regions.chosen.clone()
+    }
+
+    pub fn set_region_choice(&mut self, choice: Option<Vec<String>>) {
+        self.step_mut().regions.chosen = choice;
+    }
+
     /// the tool is closed: the choice of the mouse is forgotten
     pub fn end_region_choice(&mut self) {
         let r = &mut self.step_mut().regions;
@@ -293,7 +302,7 @@ impl Doc {
 
     /// would the tool take the regions of these ids (the plain words of the refusal when not)
     pub fn check_regions(&self, take: &[String]) -> Result<(), String> {
-        let first = self.at == 0 || self.step().how != How::Pull;
+        let first = self.face.is_none() && self.at == 0 || self.step().how != How::Pull;
         let pts = self.step().points_of(&TakeIn::Ids(take.to_vec()))?;
         self.step().check_take(&pts, first, "regions")
     }

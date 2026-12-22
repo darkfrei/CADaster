@@ -3,19 +3,28 @@
 // menu. A tool CADaster has is mapped to its action or command; the rest is `soon` with a tip
 // that says what it will do. The builders and the group Utilities are in ribbon_direct.rs.
 use crate::ribbon::{Entry, Size};
-use crate::ribbon_direct::{ic, line, list_row, main, more, run, soon, soon_line, ui, ui_icon, ui_line, utilities, with_menu, ASSEMBLY, MIRROR_COPY, WORKPLANE};
+use crate::ribbon_direct::{ic, line, list_row, main, more, run, soon, soon_line, ui, ui_icon, ui_line, utilities, with_menu, ASSEMBLY, MIRROR_COPY};
 
-/// the lines of a Workplane menu (New > Workplane, Structure > Workplane)
-fn workplane_lines() -> Vec<Entry> {
+/// the three base sketches at the origin and, in the menu of the first, the other ways to make a sketch (a
+/// sketch is its plane: there are no planes without one). `others`: with that menu (the tab
+/// Modeling has no room for its arrow)
+fn base_sketches(o: &mut Vec<Entry>, t: &str, g: &str, others: bool) {
+    ui(o, t, g, "sketch.xy", Size::Row);
+    main(o);
     let p = "new.plane";
-    vec![
-        line("XY at the origin", p, WORKPLANE, "plane"),
-        line("XZ at the origin (the floor)", p, "a new plane at the origin lying on XZ, its normal +Y (command plane x_axis 1 0 0 y_axis 0 0 -1)", "plane x_axis 1 0 0 y_axis 0 0 -1"),
-        line("YZ at the origin", p, "a new plane at the origin standing on YZ, its normal +X (command plane x_axis 0 0 -1 y_axis 0 1 0)", "plane x_axis 0 0 -1 y_axis 0 1 0"),
-        soon_line("On a face", p, "a workplane on the face that is clicked"),
-        soon_line("Parallel at a distance", p, "a workplane parallel to another at a distance"),
-        soon_line("Through 3 points", p, "a workplane through three points"),
-    ]
+    let lines = vec![
+        ui_line("XY at the origin", "sketch.xy"),
+        ui_line("XZ at the origin", "sketch.xz"),
+        ui_line("YZ at the origin", "sketch.yz"),
+        ui_line("On a face, through an axis", "sketch.new"),
+        soon_line("Parallel at a distance", p, "a sketch parallel to another at a distance"),
+        soon_line("Through 3 points", p, "a sketch through three points"),
+    ];
+    if others {
+        with_menu(o, lines);
+    }
+    ui(o, t, g, "sketch.xz", Size::Row);
+    ui(o, t, g, "sketch.yz", Size::Row);
 }
 
 /// the lines of a Position menu (Model > Position, Structure > Position)
@@ -37,9 +46,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     let t = "Modeling";
     // New
     let g = "New";
-    run(o, t, g, "Workplane", ic("new.plane", "new.plane"), WORKPLANE, "plane", Row);
-    main(o);
-    with_menu(o, workplane_lines());
+    base_sketches(o, t, g, false);
     ui_icon(o, t, g, "new.part", "Part", ic("new.part", "tree.part"), Row);
     main(o);
     run(o, t, g, "Assembly", ic("new.assembly", "tree.assembly"), ASSEMBLY, "macro new-assembly", Row);
@@ -138,7 +145,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             ui_line("Straight (extrude)", "model.extrude"),
             ui_line("Turned (revolve)", "model.revolve"),
             line("With a draft of 5 deg", "model.extrude_angle", "the open sketch pulled to the default height, the walls leaning inward by 5 degrees (command extrude angle 5)", "extrude angle 5"),
-            line("Twisted by 30 deg", "model.extrude_twist", "the first sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
+            line("Twisted by 30 deg", "model.extrude_twist", "the open sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
             soon_line("Add / cut / new body", ic("model.pull", "model.extrude_both"), "choose before the pull whether it adds, cuts or makes a new body"),
             soon_line("Chosen regions", ic("model.pull", "model.extrude"), "pull only the regions that are clicked (the command extrude ... regions works today)"),
         ],
@@ -151,7 +158,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         vec![
             soon_line("Through everything", remove, "the sketch cuts through the whole part"),
             line("To a depth", remove, "the open sketch on a face cuts into the part to the default height (command extrude cut)", "extrude cut"),
-            line("Hole 6 mm, 20 deep", "model.hole", "the active part gets a hole of 6 mm, 20 mm deep, along the normal of its first sketch through its origin (command hole diameter 6 to 20)", "hole diameter 6 to 20"),
+            line("Hole 6 mm, 20 deep", "model.hole", "the active part gets a hole of 6 mm, 20 mm deep, along the normal of its first outline through its origin (command hole diameter 6 to 20)", "hole diameter 6 to 20"),
         ],
     );
     ui_icon(o, t, g, "combine.fuse", "Boolean", ic("model.boolean", "combine.fuse"), Row);
@@ -264,30 +271,23 @@ pub(crate) fn structure(o: &mut Vec<Entry>) {
     soon(o, t, g, "Inseparable", insep, "an assembly handled as one piece (welded, bought)", Row);
     with_menu(o, vec![soon_line("On", insep, "the assembly is one piece"), soon_line("Off", insep, "the assembly is parts again")]);
     soon(o, t, g, "Stock/Finish", ic("struct.stock_finish", "tree.part"), "pairs a raw piece with the finished part", Row);
-    // Workplane
-    let g = "Workplane";
-    run(o, t, g, "Workplane", "new.plane", WORKPLANE, "plane", Large);
-    with_menu(o, workplane_lines());
-    let wcopy = ic("wp.copy", "new.plane");
-    soon(o, t, g, "Copy", wcopy, "a copy of a workplane", Row);
-    with_menu(o, vec![soon_line("Copy", wcopy, "a copy of a workplane"), soon_line("Copy with its sketches", wcopy, "a copy of a workplane and the sketches on it")]);
-    soon(o, t, g, "Share", ic("wp.share", "new.plane"), "workplanes that share one place", Row);
-    soon(o, t, g, "Unshare", ic("wp.unshare", "new.plane"), "a shared workplane gets a place of its own", Row);
-    soon(o, t, g, "Last", ic("wp.last", "new.plane"), "back to the workplane used before", Row);
+    // Sketch
+    let g = "Sketch";
+    base_sketches(o, t, g, true);
     list_row(
         o,
         t,
         g,
         "Position",
         ic("wp.position", "plane.xy"),
-        "where the sketch of the active part lies: a click opens the list",
+        "where the open sketch lies: a click opens the list",
         Row,
-        vec![ui_line("To XY", "plane.xy"), ui_line("To YZ", "plane.yz"), ui_line("To XZ", "plane.xz"), soon_line("Move", ic("wp.position", "model.move"), "move a workplane"), soon_line("Turn", ic("wp.position", "model.turn"), "turn a workplane"), soon_line("Onto a face", ic("wp.position", "sketch.on_face"), "a workplane laid onto a face")],
+        vec![ui_line("To XY", "plane.xy"), ui_line("To YZ", "plane.yz"), ui_line("To XZ", "plane.xz"), ui_line("Move", "model.move"), soon_line("Onto a face", ic("wp.position", "sketch.on_face"), "a sketch laid onto a face")],
     );
-    more(o, t, g, vec![soon_line("Rename", "sys.label", "type a new name for the workplane"), ui_line("Delete", "edit.delete"), ui_line("Hide", "rows.hide"), ui_line("Show", "rows.show")]);
-    soon(o, t, g, "Add Image", ic("wp.image_add", "future.drawing_view"), "a picture lying on the workplane to draw over", Row);
-    soon(o, t, g, "Position Image", ic("wp.image_position", "future.drawing_view"), "move and scale the picture on the workplane", Row);
-    soon(o, t, g, "Remove Image", ic("wp.image_remove", "future.drawing_view"), "take the picture off the workplane", Row);
+    more(o, t, g, vec![soon_line("Rename", "sys.label", "type a new name for the sketch"), ui_line("Delete", "edit.delete"), ui_line("Hide", "rows.hide"), ui_line("Show", "rows.show")]);
+    soon(o, t, g, "Add Image", ic("wp.image_add", "future.drawing_view"), "a picture lying on the sketch to draw over", Row);
+    soon(o, t, g, "Position Image", ic("wp.image_position", "future.drawing_view"), "move and scale the picture on the sketch", Row);
+    soon(o, t, g, "Remove Image", ic("wp.image_remove", "future.drawing_view"), "take the picture off the sketch", Row);
     // Configurations: saved states of an assembly
     let g = "Configurations";
     soon(o, t, g, "New", ic("conf.new", "future.status_in_work"), "a saved state of an assembly: positions and what is shown", Large);

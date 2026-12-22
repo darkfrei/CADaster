@@ -294,6 +294,16 @@ impl App {
         self.project.doc()
     }
 
+    /// the active part, whether a sketch is open or not
+    pub(crate) fn part_doc(&self) -> &Doc {
+        self.project.part_doc()
+    }
+
+    /// the open sketch; with none open an empty one
+    pub(crate) fn sketch_doc(&self) -> &Doc {
+        self.project.sketch_doc()
+    }
+
     /// the tab that is shown: in a sketch always the Sketch tab; with the bodies never
     pub(crate) fn tab_now(&self) -> usize {
         // sketch and bodies are worked on side by side: the tab only chooses the tools
@@ -375,7 +385,8 @@ impl App {
                 Ok(text) => {
                     let name = item.trim_end_matches(".cadaster-part");
                     if self.run(&format!("part name {name}")) {
-                        let lines: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect();
+                        // the part is made from its history: no sketch objects come with it
+                        let lines: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| format!("history {l}")).collect();
                         // a file that is read, not typed: an add-on that is off does not matter
                         let bad = lines.iter().find(|l| !self.run_quiet(l)).cloned();
                         self.keep();
@@ -383,7 +394,7 @@ impl App {
                         self.tool(Tool::Select);
                         self.note = match bad {
                             Some(l) => format!("! {item}: stopped at \"{l}\": {}", self.note.trim_start_matches("! ")),
-                            None => format!("{item} inserted as a new part: {} commands", lines.len()),
+                            None => format!("{item} inserted as a new part: {} lines of its history", lines.len()),
                         };
                     }
                 }
@@ -446,32 +457,18 @@ impl App {
         }
     }
 
-    // a new sketch: a new part on a plane of the world, on the selected face, or through
-    // the axis of the selected cylinder
+    // a new sketch: on a plane of the world, on the selected face, or through the axis of the
+    // selected cylinder
     fn new_sketch(&mut self, where_: &str) {
-        let frames = [("XY", "1 0 0 0 1 0 0 0 1", WORLD), match self.project.up {
-            // with Y up the plane XZ is the floor seen from above, its normal points up
-            'y' => ("XZ", "1 0 0 0 0 -1 0 1 0", crate::model::FLOOR_Y),
-            _ => ("XZ", "1 0 0 0 0 1 0 -1 0", Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], n: [0.0, -1.0, 0.0] }),
-        }, match self.project.up {
-            'y' => ("YZ", "0 0 -1 0 1 0 1 0 0", crate::model::SIDE_YZ),
-            _ => ("YZ", "0 1 0 0 0 1 1 0 0", Frame { o: [0.0; 3], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0], n: [1.0, 0.0, 0.0] }),
-        }];
-        if let Some((name, numbers, frame)) = frames.iter().find(|f| where_.contains(&format!("plane {}", f.0))) {
-            // the plane of the world: the row that has it, or a new one
-            let have = self.project.nodes.iter().position(|n| matches!(&n.kind, Kind::Plane(f) if f == frame));
-            let ok = match have {
-                Some(i) => self.run(&format!("activate row {}", self.project.name_of(i))),
-                None => self.run("activate root") && self.run(&format!("plane origin 0 0 0 x_axis {} y_axis {} normal {} name Plane {name}", numbers.split(' ').take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(3).take(3).collect::<Vec<_>>().join(" "), numbers.split(' ').skip(6).take(3).collect::<Vec<_>>().join(" "))),
-            };
-            if ok && self.run("newsketch") {
-                self.forget();
-                self.picked = Some(self.project.part);
-                self.mode = Mode::Sketch;
-                self.tool(Tool::Rect);
+        if let Some(word) = ["xy", "xz", "yz"].into_iter().find(|p| where_.contains(&format!("plane {}", p.to_uppercase()))) {
+            if self.run(&format!("sketch {word}")) {
+                self.sketch_begun(Tool::Rect);
                 let f = self.sketch_frame();
                 self.view.look_at(&f);
-                self.fit();
+                // the plane that was made is seen whole, also beside bodies
+                let [below, above, margin, part] = self.plane_numbers();
+                let b = self.sketch_doc().plane_box(below, above, margin, part);
+                self.view.fit(f.at((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, 0.0), (b[2] - b[0]).hypot(b[3] - b[1]) / 2.0, self.set.n("view.fit_part_of_window"), self.limits());
             }
         } else if where_.starts_with("On the selected face") {
             self.sketch_on_face();
@@ -482,6 +479,14 @@ impl App {
         } else {
             self.section_on_axis();
         }
+    }
+
+    // a sketch was made: it is the selected row, and the tool draws in it
+    fn sketch_begun(&mut self, tool: Tool) {
+        self.forget();
+        self.picked = Some(self.project.at());
+        self.mode = Mode::Sketch;
+        self.tool(tool);
     }
 
     /// the room the ribbon takes at the top of the window: its height, or only the tab strip
@@ -534,12 +539,12 @@ impl App {
 
     pub(crate) fn fit(&mut self) {
         self.fitted = true;
-        let (middle, reach) = match &self.doc().part {
+        let (middle, reach) = match &self.part_doc().part {
             Some(p) => self.step_reach().unwrap_or((p.middle, p.reach)),
             None => {
                 // no body yet: the shown piece of the sketch plane fills the window
                 let [below, above, margin, part] = self.plane_numbers();
-                let b = self.doc().plane_box(below, above, margin, part);
+                let b = self.sketch_doc().plane_box(below, above, margin, part);
                 let f = self.sketch_frame();
                 (f.at((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, 0.0), (b[2] - b[0]).hypot(b[3] - b[1]) / 2.0)
             }
@@ -549,7 +554,7 @@ impl App {
 
     pub(crate) fn plane_half(&self) -> f64 {
         let [b, t, m, p] = self.plane_numbers();
-        self.doc().plane_half(b, t, m, p)
+        self.sketch_doc().plane_half(b, t, m, p)
     }
 
     // the settings of the shown piece of a plane: below 0, above 0, margin, part of the size
@@ -564,7 +569,7 @@ impl App {
         use std::io::Write;
         let Some(path) = &self.log else { return };
         let mode = if self.mode == Mode::Sketch { "sketch" } else { "3d" };
-        let line = format!("{:8.2}s  {what}   [{mode}, {:?}, active: {}]  {}\n", self.started.elapsed().as_secs_f64(), self.tool, self.doc().name, self.note);
+        let line = format!("{:8.2}s  {what}   [{mode}, {:?}, at: {}]  {}\n", self.started.elapsed().as_secs_f64(), self.tool, self.doc().name, self.note);
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = f.write_all(line.as_bytes());
         }
@@ -593,7 +598,7 @@ impl App {
 
     /// the first line of a native project file; the number grows when the commands change
     /// their meaning. Lines starting with # are notes. Every other line is one command.
-    pub const FILE_HEAD: &'static str = "# CADaster project, format 1";
+    pub const FILE_HEAD: &'static str = "# CADaster project, format 2";
 
     /// the text of a project file: the head, every command, the view state as notes
     pub(crate) fn project_text(&self) -> String {
@@ -612,6 +617,9 @@ impl App {
     /// reads a project file into the empty project: its commands are run again. A command
     /// that fails stops the reading; what was read so far stays.
     pub fn load(&mut self, text: &str) -> Result<usize, String> {
+        if text.lines().next().is_some_and(|l| l.trim() == "# CADaster project, format 1") {
+            return Err(String::from("a project from before 0.0.52: sketches, parts and planes were kept in another way then, it cannot be opened (a new project is empty)"));
+        }
         let mut n = 0;
         // a STEP copy that is gone does not stop the reading (Project::again)
         self.project.replaying = true;
@@ -619,7 +627,7 @@ impl App {
         self.project.replaying = false;
         done?;
         crate::addons::sheet::unfold_play::read_notes(self, text);
-        if self.doc().part.is_some() {
+        if self.project.nodes.iter().any(|n| matches!(&n.kind, Kind::Part(d) if d.part.is_some())) {
             self.mode = Mode::Model;
             self.tool(Tool::Select);
         }
@@ -658,7 +666,7 @@ impl App {
         }
         let (folder, ending, text) = match what {
             "save" => ("projects", ".cadaster", self.project_text()),
-            _ => ("parts", ".cadaster-part", format!("# CADaster part {}: the commands that make it\n{}\n", self.doc().name, self.doc().history().join("\n"))),
+            _ => ("parts", ".cadaster-part", format!("# CADaster part {}: the commands that make it\n{}\n", self.part_doc().name, self.part_doc().history().join("\n"))),
         };
         let dir = crate::places::named(&self.folder(), folder);
         let file = format!("{}{ending}", name.trim_end_matches(ending));
@@ -742,8 +750,7 @@ impl App {
             };
         }
         self.project.selection = self.selected_labels();
-        let had = self.doc().part.is_some();
-        let part = self.project.part;
+        let had = self.project.nodes.iter().any(|n| matches!(&n.kind, Kind::Part(d) if d.part.is_some()));
         // which details of negative bodies are cut: a switch of the program, not a step of
         // the project (it is not written into the project file)
         let w: Vec<&str> = cmd.split_whitespace().collect();
@@ -751,7 +758,7 @@ impl App {
             // a side without a flange starts with what the L tab last accepted, else the settings
             let pick = |last: &str, plain: &str| self.set.s(last).trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0).unwrap_or_else(|| self.set.n(plain));
             let d = [pick("sheet.flange_l_angle", "sheet.flange_angle_deg"), pick("sheet.flange_l_size", "sheet.flange_height_mm")];
-            self.project.doc_mut().flange_default = d;
+            self.project.part_doc_mut().flange_default = d;
         }
         if w.first() == Some(&"detail") {
             let mut d = self.project.detail;
@@ -812,8 +819,8 @@ impl App {
                     self.note = format!("{}   ! {t}", self.note);
                 }
                 // the first body of the first part is shown whole; later the view stays
-                let alone = self.project.nodes.iter().filter(|n| matches!(n.kind, Kind::Part(_))).count() == 1;
-                if alone && !had && part == self.project.part && self.doc().part.is_some() {
+                let alone = self.project.nodes.iter().filter(|n| matches!(&n.kind, Kind::Part(d) if !d.free)).count() == 1;
+                if alone && !had && self.part_doc().part.is_some() {
                     self.fit();
                 }
                 if opens && count < self.project.nodes.len() {
@@ -859,7 +866,7 @@ impl App {
         if let Some(p) = self.pending.first().filter(|p| self.pending.len() >= 3 && near(p)) {
             return Some(*p);
         }
-        if let Some(p) = self.doc().points().iter().find(|p| near(p)) {
+        if let Some(p) = self.sketch_doc().points().iter().find(|p| near(p)) {
             return Some(*p);
         }
         // the corners of the bodies where the sketch plane cuts them
@@ -887,7 +894,7 @@ impl App {
     fn on_helpers(&self, raw: [f64; 2], reach: f64) -> Option<[f64; 2]> {
         let k = self.view.scale(self.size.0, self.size.1);
         let off = |(p, d): &([f64; 2], [f64; 2])| (raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0];
-        let near: Vec<&([f64; 2], [f64; 2])> = self.doc().aux().iter().filter(|a| off(a).abs() * k <= reach).collect();
+        let near: Vec<&([f64; 2], [f64; 2])> = self.sketch_doc().aux().iter().filter(|a| off(a).abs() * k <= reach).collect();
         let (p, d) = *near.first()?;
         if let Some((q, e)) = near.iter().skip(1).find(|(_, e)| (d[0] * e[1] - d[1] * e[0]).abs() > 1e-6) {
             let t = ((q[0] - p[0]) * e[1] - (q[1] - p[1]) * e[0]) / (d[0] * e[1] - d[1] * e[0]);
@@ -901,17 +908,17 @@ impl App {
     fn pick_direction(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
         if let Sel::Line(i) = self.pick_sketch(sx, sy) {
             // an arc has no direction
-            if self.doc().arc_radius(i).is_some() {
+            if self.sketch_doc().arc_radius(i).is_some() {
                 return None;
             }
-            let (a, b) = self.doc().line(i);
+            let (a, b) = self.sketch_doc().line(i);
             let l = dist(a, b).max(1e-12);
             return Some([(b[0] - a[0]) / l, (b[1] - a[1]) / l]);
         }
         let raw = self.on_sketch(sx, sy)?;
         let k = self.view.scale(self.size.0, self.size.1);
         let reach = self.set.n("sketch.pick_pixels");
-        self.doc().aux().iter().find(|(p, d)| ((raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0]).abs() * k <= reach).map(|a| a.1)
+        self.sketch_doc().aux().iter().find(|(p, d)| ((raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0]).abs() * k <= reach).map(|a| a.1)
     }
 
     /// the direction of the helper line the tool would make now
@@ -927,51 +934,43 @@ impl App {
     }
 
     // the line or circle of the sketch under the mouse
-    /// the lines of every shown sketch of every shown part, in space: row, sketch number
-    /// (from 0), the two ends of a piece
-    pub(crate) fn sketch_lines(&self) -> Vec<(usize, usize, [f64; 3], [f64; 3])> {
+    /// the lines of every shown sketch, in space: its row, the two ends of a piece. A part has
+    /// no sketch to draw: what it was made of is its history
+    pub(crate) fn sketch_lines(&self) -> Vec<(usize, [f64; 3], [f64; 3])> {
         let mut out = vec![];
-        for i in 0..self.project.nodes.len() {
-            if !matches!(self.project.nodes[i].kind, Kind::Part(_) | Kind::Instance(_)) || !self.project.visible(i) {
-                continue;
-            }
-            let Kind::Part(d) = &self.project.nodes[self.project.owner(i)].kind else { continue };
-            // a body made by pulling a free sketch keeps no sketch of its own to show
-            if d.direct {
+        for (i, node) in self.project.nodes.iter().enumerate() {
+            let Kind::Part(d) = &node.kind else { continue };
+            if !d.free || !self.project.visible(i) {
                 continue;
             }
             let (t, s) = self.project.pose_of(i);
-            let put = |f: &Frame, p: [f64; 2]| {
+            let (f, lines, circles) = d.drawn();
+            let put = |p: [f64; 2]| {
                 let q = project::apply(&t, f.at(p[0], p[1], 0.0));
                 [q[0] + s[0], q[1] + s[1], q[2] + s[2]]
             };
-            for (k, (f, shown, lines, circles)) in d.all_sketches().into_iter().enumerate() {
-                if !shown {
-                    continue;
-                }
-                out.extend(lines.iter().map(|(a, b)| (i, k, put(&f, *a), put(&f, *b))));
-                for (c, r) in circles {
-                    let at = |j: usize| {
-                        let a = j as f64 / 48.0 * std::f64::consts::TAU;
-                        put(&f, [c[0] + r * a.cos(), c[1] + r * a.sin()])
-                    };
-                    out.extend((0..48).map(|j| (i, k, at(j), at(j + 1))));
-                }
+            out.extend(lines.iter().map(|(a, b)| (i, put(*a), put(*b))));
+            for (c, r) in circles {
+                let at = |j: usize| {
+                    let a = j as f64 / 48.0 * std::f64::consts::TAU;
+                    put([c[0] + r * a.cos(), c[1] + r * a.sin()])
+                };
+                out.extend((0..48).map(|j| (i, at(j), at(j + 1))));
             }
         }
         out
     }
 
-    // the sketch whose line lies under the mouse: row and sketch number (from 0)
-    fn sketch_under(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
+    // the sketch whose line lies under the mouse
+    fn sketch_under(&self, sx: f64, sy: f64) -> Option<usize> {
         let mut best = (self.set.n("sketch.pick_pixels"), None);
-        for (i, k, a, b) in self.sketch_lines() {
+        for (i, a, b) in self.sketch_lines() {
             let (a, b) = (self.view.at(&a, self.size.0, self.size.1), self.view.at(&b, self.size.0, self.size.1));
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
             let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
             let d = (a[0] + dx * t - sx).hypot(a[1] + dy * t - sy);
             if d < best.0 {
-                best = (d, Some((self.project.owner(i), k)));
+                best = (d, Some(i));
             }
         }
         best.1
@@ -979,8 +978,12 @@ impl App {
 
     pub(crate) fn pick_sketch(&self, sx: f64, sy: f64) -> Sel {
         let mut best = (self.set.n("sketch.pick_pixels"), Sel::None);
-        for i in 0..self.doc().line_count() {
-            for w in self.doc().line_points(i).windows(2) {
+        // only an open sketch that is shown has lines to take
+        if !self.project.sketch_open() || !self.project.visible(self.project.open) {
+            return best.1;
+        }
+        for i in 0..self.sketch_doc().line_count() {
+            for w in self.sketch_doc().line_points(i).windows(2) {
                 let (a, b) = (self.px(w[0]), self.px(w[1]));
                 let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
                 let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
@@ -991,8 +994,8 @@ impl App {
             }
         }
         let Some(m) = self.on_sketch(sx, sy) else { return best.1 };
-        for i in 0..self.doc().circle_count() {
-            let (c, r) = self.doc().circle(i);
+        for i in 0..self.sketch_doc().circle_count() {
+            let (c, r) = self.sketch_doc().circle(i);
             let d = (dist(m, c) - r).abs() * self.view.scale(self.size.0, self.size.1);
             if d < best.0 {
                 best = (d, Sel::Circle(i));
@@ -1077,9 +1080,13 @@ impl App {
         self.project.placed.get(node)?.as_ref()
     }
 
-    /// the plane of the open sketch where the active part stands
+    /// the plane of the open sketch in space; with no sketch open the plane XY, where drawing
+    /// starts one (while a panel changes the active part: the plane of the step it changes)
     pub(crate) fn sketch_frame(&self) -> Frame {
-        let (f, (t, s)) = (self.doc().frame(), if self.project.has_part() { self.project.pose_of(self.project.part) } else { (project::ID, [0.0; 3]) });
+        if !self.project.sketch_open() && (self.pull.is_none() || !self.project.has_part()) {
+            return WORLD;
+        }
+        let (f, (t, s)) = (self.doc().frame(), self.project.pose_of(self.project.at()));
         let o = project::apply(&t, f.o);
         Frame { o: [o[0] + s[0], o[1] + s[1], o[2] + s[2]], u: project::apply(&t, f.u), v: project::apply(&t, f.v), n: project::apply(&t, f.n) }
     }
@@ -1126,7 +1133,7 @@ impl App {
     }
 
     // a plane through the axis of the round face that is selected, turned to the one who
-    // looks; the picture is cut open there and a new part is sketched on it. Its sketch has
+    // looks; the picture is cut open there and a new sketch lies on it. The sketch has
     // the axis as its vertical line through the origin, so Revolve turns around that axis.
     fn section_on_axis(&mut self) {
         let Some((node, tri)) = self.face else { return };
@@ -1153,12 +1160,9 @@ impl App {
         n = n.map(|x| x / l);
         let u = [a[1] * n[2] - a[2] * n[1], a[2] * n[0] - a[0] * n[2], a[0] * n[1] - a[1] * n[0]];
         let nums: Vec<String> = [o, u, a, n].iter().flatten().map(|v| format!("{v}")).collect();
-        if self.run(&format!("plane {} name Axis plane", crate::pairs::frame_text(&nums))) && self.run("part") {
-            self.forget();
+        if self.run(&format!("sketch {} name Axis sketch", crate::pairs::frame_text(&nums))) {
+            self.sketch_begun(Tool::Line);
             self.section = true;
-            self.mode = Mode::Sketch;
-            self.tool(Tool::Line);
-            self.picked = Some(self.project.part);
             self.note = String::from("section through the axis: the cut bodies show their outline; the mouse snaps to its corners. The axis is the vertical line through the origin: Revolve turns around it");
         }
     }
@@ -1175,7 +1179,7 @@ impl App {
             }
             false
         };
-        self.picks.iter().copied().filter(|i| *i < self.project.nodes.len() && !inside(*i) && !matches!(self.project.nodes[*i].kind, Kind::Plane(_))).collect()
+        self.picks.iter().copied().filter(|i| *i < self.project.nodes.len() && !inside(*i)).collect()
     }
 
     /// the middle of what is moved and the length of the move arrows in mm
@@ -1187,6 +1191,14 @@ impl App {
         for i in self.movers() {
             for p in self.project.parts_in(i).into_iter().chain((0..self.project.nodes.len()).filter(|c| *c == i)) {
                 mids.extend(self.part_of(p).map(|b| b.middle));
+                // a sketch: the middle of its lines
+                if let Kind::Part(d) = &self.project.nodes[p].kind {
+                    if d.free {
+                        let (m, f, (t, s)) = (d.sketch_middle(), d.frame(), self.project.pose_of(p));
+                        let q = project::apply(&t, f.at(m[0], m[1], 0.0));
+                        mids.push([0, 1, 2].map(|k| q[k] + s[k]));
+                    }
+                }
             }
         }
         if mids.is_empty() {
@@ -1570,10 +1582,14 @@ impl App {
         }
         if sx < self.tree_w() && sy >= self.bar_h() {
             if let Some(Some(node)) = self.tree_row(sy) {
-                // a part: its open sketch is edited; anything else: as its first menu line
-                let sketch = self.tree_at(sy).and_then(|r| r.2).map(|k| k + 1);
+                // a sketch: it is opened; a part: it is the active one; anything else: as its first
+                // menu line
+                if self.tree_at(sy).is_some_and(|r| r.2) {
+                    return;
+                }
                 match self.project.nodes[node].kind {
-                    Kind::Part(_) => self.edit_sketch(node, sketch),
+                    Kind::Part(_) if self.project.is_sketch(node) => self.open_sketch(node),
+                    Kind::Part(_) => self.menu_do(On::Node(node), "Activate (make it the active part)"),
                     _ => {
                         if let Some(first) = self.menu_items(On::Node(node)).first().cloned() {
                             self.menu_do(On::Node(node), &first);
@@ -1645,7 +1661,7 @@ impl App {
 
     // slides the tree so that the row of this node is seen
     fn show_in_tree(&mut self, node: usize) {
-        let Some(n) = self.rows().iter().position(|r| r.1 == node && r.2.is_none()) else { return };
+        let Some(n) = self.rows().iter().position(|r| r.1 == node && !r.2) else { return };
         let (y, room) = ((n + 1) as f64 * self.row_h(), self.size.1 as f64 - self.bar_h() - 2.0 * self.row_h());
         if y < self.tree_scroll.1 {
             self.tree_scroll.1 = y;
@@ -1654,21 +1670,13 @@ impl App {
         }
     }
 
-    /// the rows of the tree under "Project": (depth, node, None) for a node and
-    /// (depth, node, Some(k)) for sketch k of a part, which follow their part
-    pub(crate) fn rows(&self) -> Vec<(usize, usize, Option<usize>)> {
-        let mut out = vec![];
-        for (depth, i) in self.project.rows() {
-            out.push((depth, i, None));
-            // a part made by pulling a free sketch is a plain body: its inner sketch is
-            // not shown (direct modeling); every other part lists its sketches
-            // the tree lists sketches on their own, parts and assemblies; the sketches a
-            // part was made of are kept inside the part and are not rows of the tree
-        }
-        out
+    /// the rows of the tree under "Project": (depth, node, false) for a node and (depth, node,
+    /// true) for the folder "Sketches" of a part or an assembly
+    pub(crate) fn rows(&self) -> Vec<(usize, usize, bool)> {
+        self.project.tree()
     }
 
-    fn tree_at(&self, sy: f64) -> Option<(usize, usize, Option<usize>)> {
+    fn tree_at(&self, sy: f64) -> Option<(usize, usize, bool)> {
         let row = ((sy - self.bar_h() - 8.0 + self.tree_scroll.1) / self.row_h()).floor();
         if row < 1.0 {
             return None;
@@ -1676,8 +1684,8 @@ impl App {
         self.rows().get(row as usize - 1).copied()
     }
 
-    /// None: not on a row; Some(None): the row "Project"; Some(Some(node)); the row of a
-    /// sketch gives its part
+    /// None: not on a row; Some(None): the row "Project"; Some(Some(node)); the folder
+    /// "Sketches" gives the row it lies in
     pub(crate) fn tree_row(&self, sy: f64) -> Option<Option<usize>> {
         let row = ((sy - self.bar_h() - 8.0 + self.tree_scroll.1) / self.row_h()).floor();
         if row < 0.0 {
@@ -1691,17 +1699,17 @@ impl App {
 
     pub(crate) fn menu_items(&self, on: On) -> Vec<String> {
         let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
-        // the sketches of a part come first: "Edit sketch 2 (extrude 60 add)"
-        let sketches = |node: usize| match &self.project.nodes[node].kind {
-            Kind::Part(d) => d.sketches().0.iter().enumerate().skip((d.read.is_some() || d.missing.is_some()) as usize).map(|(i, s)| format!("Edit sketch {} ({s})", i + 1)).collect(),
+        // how a part was made comes first: "Change step 2 (extrude 60 add)"
+        let steps = |node: usize| match &self.project.nodes[node].kind {
+            Kind::Part(d) if !d.free && !d.empty() => d.sketches().0.iter().enumerate().skip((d.read.is_some() || d.missing.is_some()) as usize).map(|(i, s)| format!("Change step {} ({s})", i + 1)).collect(),
             _ => vec![],
         };
         let node = match on {
-            On::Root => return own(&["New part", "New assembly", "Save STEP of the whole project (one file)"]),
+            On::Root => return own(&["New sketch on XY", "New sketch on XZ", "New sketch on YZ", "New part", "New assembly", "Save STEP of the whole project (one file)"]),
             On::Face(node, tri) => {
-                let mut v = sketches(node);
+                let mut v = steps(node);
                 if self.face_frame(node, tri).is_some() {
-                    v.extend(own(&["Add material here (sketch)", "Cut material here (sketch)", "Round chamfer on this face (cone)", "New part on this face (sketch)", "New plane on this face"]));
+                    v.extend(own(&["Add material here (sketch)", "Cut material here (sketch)", "Round chamfer on this face (cone)", "New part on this face (sketch)"]));
                     v.retain(|s| crate::model::CONES || !s.starts_with("Round chamfer"));
                 }
                 match self.thread_at(node, tri) {
@@ -1726,45 +1734,59 @@ impl App {
         let n = &self.project.nodes[node];
         let eye = if n.shown { "Hide" } else { "Show" };
         match n.kind {
+            Kind::Part(_) if self.project.is_sketch(node) => {
+                let mut v = own(&["Open (draw in it)", "Move", "Copy (a sketch of its own)", "Rename", eye, "Delete"]);
+                if n.parent.is_some() {
+                    v.insert(2, String::from("Move out (to the project)"));
+                }
+                v
+            }
             Kind::Part(_) => {
-                let mut v = sketches(node);
+                let mut v = steps(node);
                 if self.part_of(node).is_some_and(|p| p.flat.is_some()) {
                     v.push(String::from("Flat pattern (a new part beside it)"));
                 }
                 if self.flange_able(node) {
                     v.push(String::from("Flange on a side"));
                 }
-                v.extend(own(&["Activate (make it the active part)", "Move", "Copy (a part of its own)", "Instance (the same part once more)", "Rename", eye, "Save STEP", "Delete"]));
+                v.extend(own(&["Activate (make it the active part)", "Move", "Copy (a part of its own)", "Instance (the same part once more)", "Rename", eye, "Save STEP", if self.project.sketches_in(node).is_empty() { "Delete" } else { "Delete (with the sketches in it)" }]));
                 v.retain(|l| crate::addons::menu_on(self, l));
                 v
             }
             Kind::Instance(_) => own(&["Activate its part", "Move", "Instance (the same part once more)", "Rename", eye, "Delete"]),
             Kind::Assembly => own(&["New part here", "New assembly here", "Move", "Rename", eye, "Save STEP", "Delete (with all in it)"]),
-            Kind::Plane(_) => own(&["New part on this plane", "Rename", eye, "Delete"]),
         }
     }
 
-    // opens a sketch of a part for editing (number from 1; None: the one that was open)
-    fn edit_sketch(&mut self, node: usize, number: Option<usize>) {
+    // opens a sketch: it is drawn in from now on
+    fn open_sketch(&mut self, node: usize) {
+        if self.pull.is_some() {
+            self.pull_end(false);
+        }
+        if self.run(&format!("activate row {}", self.project.name_of(node))) {
+            let said = std::mem::take(&mut self.note);
+            self.sketch_begun(Tool::Select);
+            self.note = format!("{said}: click a line or circle and type its size, or draw; Extrude makes a part of it");
+        }
+    }
+
+    // a step of the history of a part (number from 1): its panel opens with the numbers it has
+    fn change_step(&mut self, node: usize, number: usize) {
         if self.pull.is_some() {
             self.pull_end(false);
         }
         let node = self.project.owner(node);
-        if !self.run(&format!("activate row {}", self.project.name_of(node))) || number.is_some_and(|n| !self.run(&format!("edit sketch {n}"))) {
+        if !self.run(&format!("activate row {}", self.project.name_of(node))) || !self.run(&format!("edit sketch {number}")) {
             return;
         }
         self.forget();
         self.picked = Some(node);
+        self.look_at_bodies();
         if self.doc().on_file() {
-            self.mode = Mode::Model;
-            self.tool(Tool::Select);
             self.note = format!("{}: {}; double click a flat face to sketch on it", self.doc().name, self.doc().missing.clone().unwrap_or_else(|| self.doc().sketches().0[0].clone()));
             return;
         }
-        self.mode = Mode::Sketch;
-        self.tool(Tool::Select);
-        let (list, at) = self.doc().sketches();
-        self.note = format!("sketch {} of {} ({}) is open: click a line or circle and type its size, or draw; Extrude makes the body again", at + 1, self.doc().name, list[at]);
+        self.pull_open(self.doc().how());
     }
 
     pub(crate) fn menu_do(&mut self, on: On, what: &str) {
@@ -1774,9 +1796,10 @@ impl App {
         };
         let pick = node.map_or(String::from("activate root"), |n| format!("activate row {}", self.project.name_of(n)));
         self.record(&format!("  menu: {what}"));
-        if let (Some(rest), Some(n)) = (what.strip_prefix("Edit sketch "), node) {
-            let number = rest.split_whitespace().next().and_then(|s| s.parse().ok());
-            self.edit_sketch(n, number);
+        if let (Some(rest), Some(n)) = (what.strip_prefix("Change step "), node) {
+            if let Some(number) = rest.split_whitespace().next().and_then(|s| s.parse().ok()) {
+                self.change_step(n, number);
+            }
             return;
         }
         match (what, node) {
@@ -1785,7 +1808,12 @@ impl App {
                 self.sel = Sel::None;
                 self.pending.clear();
             }
-            ("New part" | "New assembly" | "New part here" | "New assembly here" | "New part on this plane", _) => {
+            ("New sketch on XY" | "New sketch on XZ" | "New sketch on YZ", _) => self.new_sketch(&what.replace("New sketch on", "On plane")),
+            ("Open (draw in it)", Some(n)) => self.open_sketch(n),
+            ("Move out (to the project)", Some(n)) => {
+                self.run(&format!("move row {} to root", self.project.name_of(n)));
+            }
+            ("New part" | "New assembly" | "New part here" | "New assembly here", _) => {
                 self.run(&pick);
                 self.key(if what.contains("assembly") { 'a' } else { 'p' });
             }
@@ -1793,10 +1821,7 @@ impl App {
             ("Cut material here (sketch)", _) => self.step_on_face(Op::Cut),
             ("Round chamfer on this face (cone)", _) => self.chamfer_on_face(),
             ("New part on this face (sketch)", _) => self.sketch_on_face(),
-            ("New plane on this face", _) => {
-                self.plane_on_face();
-            }
-            ("Delete" | "Delete (with all in it)" | "Delete this part", Some(n)) => self.delete(n),
+            ("Delete" | "Delete (with all in it)" | "Delete (with the sketches in it)" | "Delete this part", Some(n)) => self.delete(n),
             ("Save STEP of the whole project (one file)", _) => self.save_all(None),
             ("Move", Some(n)) => {
                 if !self.picks.contains(&n) {
@@ -1813,7 +1838,7 @@ impl App {
             (crate::addons::fasteners::TAG, _) => self.thread_tag(true),
             (crate::addons::fasteners::UNTAG, _) => self.thread_tag(false),
             ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "sheet.flat"),
-            ("Copy (a part of its own)", Some(n)) => self.duplicate(n, "copy"),
+            ("Copy (a part of its own)" | "Copy (a sketch of its own)", Some(n)) => self.duplicate(n, "copy"),
             ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance"),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {
@@ -1875,16 +1900,16 @@ impl App {
 
     // opens the panel of one tool: straight extrude, revolve, round chamfer or sheet
     fn pull_open(&mut self, how: How) {
-        if !self.project.has_part() {
-            self.note = String::from("! there is no part yet: draw a sketch first (Sketch tab)");
+        if !self.project.sketch_open() && (!self.project.has_part() || self.part_doc().empty()) {
+            self.note = String::from("! no sketch is open: draw one first (Sketch tab), or double click one in the tree");
             return;
         }
-        // a sketch nothing was made of yet: a straight pull gives new parts and leaves it;
-        // with several sketches selected (Shift) all of them are pulled
-        // (a PART that is still empty takes the body itself: it is the active part)
-        self.pull_free = how == How::Pull && self.doc().only_sketch() && self.doc().free;
+        // a straight pull of a sketch gives parts of their own, one for every outline; with several
+        // sketches selected (Shift) all of them are pulled. A sketch on a face of a part changes
+        // that part. (with no sketch open the active part itself: the numbers of its last step)
+        self.pull_free = how == How::Pull && self.project.sketch_open() && self.project.tied(self.project.open).is_none();
         self.pull_rows = match self.pull_free {
-            true => self.picks.iter().map(|i| self.project.owner(*i)).filter(|i| matches!(&self.project.nodes[*i].kind, Kind::Part(d) if d.only_sketch() && d.free)).map(|i| self.project.name_of(i)).collect(),
+            true => self.picks.iter().filter(|i| self.project.is_sketch(**i)).map(|i| self.project.name_of(*i)).collect(),
             false => vec![],
         };
         if self.pull_rows.len() < 2 {
@@ -1892,7 +1917,7 @@ impl App {
         }
         self.project.doc_mut().end_region_choice();
         if how == How::Sheet && self.sheet_material.is_empty() {
-            self.sheet_material = self.doc().material.clone().unwrap_or(self.lib.material.clone());
+            self.sheet_material = self.part_doc().material.clone().unwrap_or(self.lib.material.clone());
         }
         let d = self.doc();
         // the sketch was made by this same tool before: start from what it has
@@ -1935,11 +1960,20 @@ impl App {
         });
     }
 
+    /// the panel makes the first body of a part (or parts of their own); false: it changes a part by
+    /// a step on one of its faces
+    pub(crate) fn pull_first(&self) -> bool {
+        match self.project.sketch_open() {
+            true => self.project.tied(self.project.open).is_none(),
+            false => self.doc().first(),
+        }
+    }
+
     // tries a way to make the sketch; false: the body cannot be built so (the note says why).
     // The height of a straight pull has a side: the first body of a part grows to either
     // side of its sketch; on a face, above 0 adds material and below 0 cuts into the part.
     fn pull_try(&mut self, mut want: Pull) -> bool {
-        let first = self.doc().first();
+        let first = self.pull_first();
         match want.how {
             How::Pull if first => want.op = Op::New,
             How::Pull if want.h > 0.0 => want.op = Op::Add,
@@ -1953,7 +1987,7 @@ impl App {
         let drag = self.pull.is_some_and(|p| p.drag);
         if want.how == How::Pull && want.h == 0.0 {
             // nothing is pulled yet: the sketch alone is shown
-            self.project.doc_mut().cancel_preview();
+            self.project.cancel_preview();
             self.project.settle();
             self.pull = Some(Pull { drag, ..want });
             self.note = String::from(match first {
@@ -1968,9 +2002,9 @@ impl App {
             // the body is shown while pulling (as one preview inside the sketch; accepting
             // takes it away again and makes the parts)
             let n = self.doc().islands().len();
-            self.project.doc_mut().cancel_preview();
+            self.project.cancel_preview();
             if want.h != 0.0 {
-                let _ = self.project.doc_mut().preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
+                let _ = self.project.preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
             }
             self.project.settle();
             self.pull = Some(Pull { drag, ..want });
@@ -1981,12 +2015,12 @@ impl App {
             return n > 0;
         }
         let h = if want.how == How::Pull && !first { want.h.abs() } else { want.h };
-        let tried = self.project.doc_mut().preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
+        let tried = self.project.preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
         self.project.settle();
         match tried {
             Ok(()) => {
                 self.pull = Some(Pull { drag, ..want });
-                self.note = match self.doc().part.as_ref() {
+                self.note = match self.project.preview_doc().part.as_ref() {
                     Some(p) => match &p.flat {
                         Some(f) => format!("body: volume {:.3} mm3, {} faces; flat {} x {} mm, {} bends", p.volume, p.faces, short(f.width), short(f.length), f.bends.len()),
                         None => format!("body: volume {:.3} mm3, {} faces", p.volume, p.faces),
@@ -2028,10 +2062,10 @@ impl App {
                 self.project.doc_mut().end_region_choice();
                 self.run(&match p.how {
                     // the first body keeps the side in its height; on a face the word says it
-                    How::Pull if self.doc().first() && p.screw[0] != 0.0 => format!("extrude height {} twist {}{rg}", p.h, p.screw[0]),
+                    How::Pull if self.pull_first() && p.screw[0] != 0.0 => format!("extrude height {} twist {}{rg}", p.h, p.screw[0]),
                     // direct modeling: a sketch on its own gives new parts and stays
                     How::Pull if self.pull_free => format!("make height {}{angle}{rg}{}", p.h, if self.pull_rows.is_empty() { String::new() } else { format!(" sketches{}", self.pull_rows.iter().map(|n| format!(" {n}")).collect::<String>()) }),
-                    How::Pull if self.doc().first() => format!("extrude height {}{angle}{rg}", p.h),
+                    How::Pull if self.pull_first() => format!("extrude height {}{angle}{rg}", p.h),
                     How::Turn if p.screw[1] != 0.0 => format!("helix pitch {} turns {}", p.screw[0], p.screw[1]),
                     How::Pull => format!("extrude height {} {}{angle}{rg}", p.h.abs(), p.op.word()),
                     How::Turn => String::from("revolve"),
@@ -2049,14 +2083,14 @@ impl App {
                     self.face = None;
                 }
                 // a sheet is of the material that was chosen in its panel
-                if p.how == How::Sheet && !self.note.starts_with('!') && self.lib.material(&self.sheet_material).is_some() && self.doc().material.as_deref() != Some(self.sheet_material.as_str()) {
+                if p.how == How::Sheet && !self.note.starts_with('!') && self.lib.material(&self.sheet_material).is_some() && self.part_doc().material.as_deref() != Some(self.sheet_material.as_str()) {
                     let said = self.note.clone();
                     self.run(&format!("material name {} row {}", self.sheet_material, self.project.name_of(self.project.part)));
                     self.note = format!("{said}; {}", self.sheet_material);
                 }
             }
             false => {
-                self.project.doc_mut().cancel_preview();
+                self.project.cancel_preview();
                 self.project.doc_mut().end_region_choice();
                 self.project.settle();
                 self.note = String::from("cancelled");
@@ -2245,11 +2279,7 @@ impl App {
             None => crate::pairs::frame_text(&[own(f.o), project::apply(&inv, f.u), project::apply(&inv, f.v), project::apply(&inv, f.n)].iter().flatten().map(|v| format!("{v}")).collect::<Vec<String>>()),
         };
         if self.run(&format!("activate row {}", self.project.name_of(node))) && self.run(&format!("sketch {} {place}", op.word())) {
-            self.mode = Mode::Sketch;
-            self.tool(Tool::Rect);
-            self.face = None;
-            self.hover = None;
-            self.picked = Some(node);
+            self.sketch_begun(Tool::Rect);
         }
     }
 
@@ -2336,48 +2366,21 @@ impl App {
             if let (Some((_, node, sketch)), "left") = (self.tree_at(sy), button) {
                 let name = self.project.name_of(node);
                 if sx < 26.0 {
-                    match sketch {
-                        Some(k) => {
-                            let on = matches!(&self.project.nodes[node].kind, Kind::Part(d) if d.sketch_shown(k));
-                            let was = self.project.part;
-                            if self.run(&format!("activate row {name}")) {
-                                self.run(&format!("eye sketch {} {}", k + 1, if on { "off" } else { "on" }));
-                            }
-                            if was < self.project.nodes.len() && was != self.project.part {
-                                let back = self.project.name_of(was);
-                                self.run(&format!("activate row {back}"));
-                            }
-                        }
-                        None => {
-                            self.run(&format!("{} row {name}", if self.project.nodes[node].shown { "hide" } else { "show" }));
-                        }
-                    }
+                    self.run(&match sketch {
+                        true => format!("eye sketches {} row {name}", if self.project.nodes[node].folder { "off" } else { "on" }),
+                        false => format!("{} row {name}", if self.project.nodes[node].shown { "hide" } else { "show" }),
+                    });
                     self.click = None;
                     return;
                 }
-                let lone = matches!(&self.project.nodes[node].kind, Kind::Part(d) if d.free);
-                if lone && sketch.is_none() && sx >= self.tree_w() - 26.0 {
+                if !sketch && self.project.is_sketch(node) && sx >= self.tree_w() - 26.0 {
                     // section by this sketch: it becomes the open one
-                    let open = node == self.project.part;
-                    if open && self.section {
+                    if node == self.project.open && self.section {
                         self.section = false;
                         self.note = String::from("section off");
                     } else if self.run(&format!("activate row {name}")) {
                         self.section = true;
                         self.note = format!("section by {}: the bodies are shown cut open by its plane (only the picture)", self.doc().name);
-                    }
-                    self.click = None;
-                    return;
-                }
-                if let (Some(k), true) = (sketch, sx >= self.tree_w() - 26.0) {
-                    // section by this sketch: it becomes the open one
-                    let open = node == self.project.part && self.doc().sketches().1 == k;
-                    if open && self.section {
-                        self.section = false;
-                        self.note = String::from("section off");
-                    } else if self.run(&format!("activate row {name}")) && self.run(&format!("edit sketch {}", k + 1)) {
-                        self.section = true;
-                        self.note = format!("section by sketch {} of {}: the bodies are shown cut open by its plane (only the picture)", k + 1, self.doc().name);
                     }
                     self.click = None;
                     return;
@@ -2412,17 +2415,16 @@ impl App {
         // sketch and bodies are worked on side by side: with the Select tool a click on a
         // line or circle of the open sketch takes that, a click anywhere else goes to the
         // bodies (their faces are chosen when the button is let go)
-        if button == "left" && self.tool == Tool::Select && self.pull.is_none() && self.project.has_part() && self.pick_sketch(sx, sy) == Sel::None {
+        if button == "left" && self.tool == Tool::Select && self.pull.is_none() && self.pick_sketch(sx, sy) == Sel::None {
             // a line of another sketch: that sketch becomes the open one
-            if let Some((node, k)) = self.sketch_under(sx, sy) {
-                let name = self.project.name_of(node);
-                if self.run(&format!("activate row {name}")) && self.run(&format!("edit sketch {}", k + 1)) {
+            if let Some(node) = self.sketch_under(sx, sy) {
+                if self.run(&format!("activate row {}", self.project.name_of(node))) {
                     self.picked = Some(node);
-                    self.note = format!("sketch {} of {} is open: click its lines to change them, draw with the tools of the Sketch tab; the body follows", k + 1, self.doc().name);
+                    self.note = format!("{} is open: click its lines to change them, draw with the tools of the Sketch tab; parts made of it stay as they are", self.project.nodes[node].name);
                 }
             }
         }
-        let on_sketch = button == "left" && self.tool == Tool::Select && self.pull.is_none() && self.project.has_part() && self.pick_sketch(sx, sy) != Sel::None;
+        let on_sketch = button == "left" && self.tool == Tool::Select && self.pull.is_none() && self.pick_sketch(sx, sy) != Sel::None;
         if self.mode == Mode::Model && on_sketch {
             self.mode = Mode::Sketch;
         } else if self.mode == Mode::Sketch && self.tool == Tool::Select && !on_sketch {
@@ -2590,12 +2592,12 @@ impl App {
             let (mut lines, mut circles) = (vec![], vec![]);
             for t in &things {
                 match t {
-                    Sel::Line(i) if *i < self.doc().line_count() => lines.push(*i),
-                    Sel::Circle(i) if *i < self.doc().circle_count() => circles.push(*i),
+                    Sel::Line(i) if *i < self.sketch_doc().line_count() => lines.push(*i),
+                    Sel::Circle(i) if *i < self.sketch_doc().circle_count() => circles.push(*i),
                     _ => {}
                 }
             }
-            let all_aux = lines.iter().all(|i| self.doc().line_aux(*i)) && circles.iter().all(|i| self.doc().circle_aux(*i));
+            let all_aux = lines.iter().all(|i| self.sketch_doc().line_aux(*i)) && circles.iter().all(|i| self.sketch_doc().circle_aux(*i));
             let word = if all_aux { "off" } else { "on" };
             let join = |v: &[usize]| v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
             if !lines.is_empty() {
@@ -2625,24 +2627,15 @@ impl App {
         self.typed.clear();
     }
 
-    // a new plane on the selected flat face
-    fn plane_on_face(&mut self) -> bool {
+    // a new sketch on the selected flat face; what is pulled from it is a part of its own
+    fn sketch_on_face(&mut self) {
         let Some(f) = self.face.and_then(|(node, tri)| self.face_frame(node, tri)) else {
             self.note = String::from("! click a flat face of a body first");
-            return false;
+            return;
         };
         let n: Vec<String> = [f.o, f.u, f.v, f.n].iter().flatten().map(|v| format!("{v}")).collect();
-        self.run(&format!("plane {}", crate::pairs::frame_text(&n)))
-    }
-
-    // a new plane on the selected flat face and a new part sketched on it
-    fn sketch_on_face(&mut self) {
-        if self.plane_on_face() && self.run("part") {
-            self.mode = Mode::Sketch;
-            self.tool(Tool::Rect);
-            self.face = None;
-            self.hover = None;
-            self.picked = Some(self.project.part);
+        if self.run(&format!("sketch {}", crate::pairs::frame_text(&n))) {
+            self.sketch_begun(Tool::Rect);
         }
     }
 
@@ -2829,14 +2822,14 @@ impl App {
             'u' if crate::model::CONES => self.pull_open(How::Chamfer),
             'j' => self.pull_open(How::Sheet),
             'n' => {
-                self.run("clear");
+                if self.project.sketch_open() {
+                    self.run("clear");
+                }
                 self.mode = Mode::Sketch;
                 self.tool(Tool::Rect);
             }
             'p' => {
                 if self.run("part") {
-                    self.mode = Mode::Sketch;
-                    self.tool(Tool::Rect);
                     self.picked = Some(self.project.part);
                 }
             }
@@ -2855,17 +2848,18 @@ impl App {
             }
             '\u{e010}' => crate::settings_window::open(self),
             '\u{e005}' => {
-                let items = vec![String::from("In the plane XY (the plane of symmetry)"), String::from("In the plane XZ"), String::from("In the plane YZ"), String::from("Mirror off: as the sketches make it")];
+                let items = vec![String::from("In the plane XY (the plane of symmetry)"), String::from("In the plane XZ"), String::from("In the plane YZ"), String::from("Mirror off: as it was made")];
                 self.popup_open("mirror", items);
             }
             '\u{e004}' => {
                 self.asking = Some(("flange", String::new()));
                 self.note = String::from("flange: type side angle height [rim] and press Enter, for example 3 60 250 50 (the sides of the outline count from 0 in the order they were drawn; 3 off takes it away)");
             }
-            '{' if self.doc().read.is_some() => self.note = String::from("! a part read from a STEP file is saved with Save STEP; Save part writes the commands of a part, and this one is not made of commands"),
+            '{' if self.part_doc().read.is_some() => self.note = String::from("! a part read from a STEP file is saved with Save STEP; Save part writes the commands of a part, and this one is not made of commands"),
+            '{' if !self.project.has_part() => self.note = String::from("! no part is active: there is nothing to save"),
             ']' | '{' => {
                 self.asking = Some((if c == ']' { "save" } else { "part" }, String::new()));
-                self.note = format!("type a name for the {} and press Enter (it goes into the folder {} beside the program)", if c == ']' { "project" } else { "active part (its sketches and what is made of them)" }, if c == ']' { "projects" } else { "parts" });
+                self.note = format!("type a name for the {} and press Enter (it goes into the folder {} beside the program)", if c == ']' { "project" } else { "active part (the lines of its history)" }, if c == ']' { "projects" } else { "parts" });
             }
             '\u{e038}' => self.step_list(),
             '}' => {
@@ -2874,10 +2868,15 @@ impl App {
             }
             c @ ('\u{e001}' | '\u{e002}' | '\u{e003}') => {
                 let word = ["xy", "yz", "xz"][c as usize - 0xe001];
-                if self.run(&format!("lay plane {word} row {}", self.project.name_of(self.project.part))) {
+                let at = self.project.at();
+                if at >= self.project.nodes.len() {
+                    self.note = String::from("! there is no sketch to lay: the buttons XY, XZ, YZ make one");
+                    return;
+                }
+                if self.run(&format!("lay plane {word} row {}", self.project.name_of(at))) {
                     // the view follows the sketch while it is drawn in
                     if self.mode == Mode::Sketch {
-                        let f = self.doc().frame();
+                        let f = self.sketch_frame();
                         self.view.look_at(&f);
                     }
                     self.fit();
@@ -2889,10 +2888,11 @@ impl App {
                 self.set.put(&dir, "view.theme", next);
                 self.note = format!("{next} theme (view.theme in settings-interface.lua)");
             }
+            c @ ('\u{e03a}' | '\u{e03b}' | '\u{e03c}') => self.new_sketch(["On plane XY", "On plane XZ", "On plane YZ"][c as usize - 0xe03a]),
             '+' => {
                 let mut items = vec![String::from("On plane XY (origin)"), String::from("On plane XZ (origin)"), String::from("On plane YZ (origin)")];
                 if self.face.is_some_and(|f| self.face_frame(f.0, f.1).is_some()) {
-                    items.extend([String::from("Add to this part: sketch on the selected face"), String::from("Cut into this part: sketch on the selected face"), String::from("On the selected face (a new part)")]);
+                    items.extend([String::from("Add to this part: sketch on the selected face"), String::from("Cut into this part: sketch on the selected face"), String::from("On the selected face (parts of their own)")]);
                 }
                 if self.face.is_some_and(|f| self.thread_at(f.0, f.1).is_some()) {
                     items.push(String::from("Through the axis of the selected cylinder (with section)"));
@@ -2958,7 +2958,7 @@ impl App {
                 if let Some(n) = self.picked {
                     self.delete(n);
                 } else {
-                    self.note = String::from("! click a part, an assembly or a plane first, then Delete");
+                    self.note = String::from("! click a part, a sketch or an assembly first, then Delete");
                 }
             }
             's' => match self.picked.or(Some(self.project.part)).filter(|n| *n < self.project.nodes.len()) {

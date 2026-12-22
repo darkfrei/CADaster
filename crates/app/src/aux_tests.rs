@@ -9,7 +9,7 @@ fn app() -> App {
 }
 
 fn vol(a: &App) -> f64 {
-    a.doc().part.as_ref().map_or(f64::NAN, |p| p.volume)
+    a.part_doc().part.as_ref().map_or(f64::NAN, |p| p.volume)
 }
 
 #[test]
@@ -23,10 +23,12 @@ fn a_rectangle_with_an_auxiliary_side_is_no_outline() {
     assert!(a.run("aux line 2 off"));
     assert!(a.run("extrude height 10"), "{}", a.note);
     assert!((vol(&a) - 8000.0).abs() < 1e-6);
-    // after the extrude: turning a side auxiliary is refused with the reason and changes nothing
-    assert!(!a.run("aux line 0"), "{}", a.note);
-    assert!(a.note.contains("line 0 is auxiliary"), "{}", a.note);
-    assert!(!a.doc().line_aux(0));
+    // after the extrude the sketch is free: a side turns auxiliary, the part stays, and the next
+    // pull is refused with the reason
+    assert!(a.run("aux line 0"), "{}", a.note);
+    assert!(a.doc().line_aux(0));
+    assert!((vol(&a) - 8000.0).abs() < 1e-6);
+    assert!(!a.run("extrude height 10") && a.note.contains("line 0 is auxiliary"), "{}", a.note);
     assert!((vol(&a) - 8000.0).abs() < 1e-6);
 }
 
@@ -52,11 +54,13 @@ fn an_auxiliary_circle_makes_no_hole() {
     assert!(a.doc().circle_aux(0));
     assert!(a.run("extrude height 10"), "{}", a.note);
     assert!((vol(&a) - 100_000.0).abs() < 1e-6, "{}", vol(&a));
-    // real again: a hole
+    // real again: a hole, in the part that is pulled next
     assert!(a.run("aux circle 0 off"));
+    assert!((vol(&a) - 100_000.0).abs() < 1e-6, "{}", vol(&a));
+    assert!(a.run("extrude height 10"), "{}", a.note);
     let hole = 100_000.0 - std::f64::consts::PI * 100.0 * 10.0;
     assert!((vol(&a) - hole).abs() < 0.5, "{}", vol(&a));
-    assert!(a.run("aux circles 0"));
+    assert!(a.run("aux circles 0") && a.run("extrude height 10"));
     assert!((vol(&a) - 100_000.0).abs() < 1e-6);
 }
 
@@ -101,13 +105,16 @@ fn the_sides_of_a_plate_keep_their_numbers() {
     let with_circle = plate("circle at 100 50 radius 10 aux");
     assert!((plain - with).abs() < 1e-6, "{plain} {with}");
     assert!((plain - with_circle).abs() < 1e-6, "{plain} {with_circle}");
-    // a plate whose side becomes auxiliary is no plate: refused, the flanges stay
+    // a side of the sketch that becomes auxiliary afterwards: the plate and its flanges stay, and
+    // the sketch gives no plate any more
     let mut a = app();
     for c in ["rect from 0 0 to 200 100", "sheet.plate thickness 2 radius 2 k 0.33", "sheet.flange side 1 angle 90 height 30"] {
         assert!(a.run(c));
     }
     let v = vol(&a);
-    assert!(!a.run("aux line 1"), "{}", a.note);
+    assert!(a.run("aux line 1"), "{}", a.note);
+    assert!((vol(&a) - v).abs() < 1e-9);
+    assert!(!a.run("sheet.plate thickness 2 radius 2 k 0.33"), "{}", a.note);
     assert!(a.note.contains("line 1 is auxiliary"), "{}", a.note);
     assert!((vol(&a) - v).abs() < 1e-9);
 }
@@ -207,8 +214,8 @@ fn a_centre_line_is_a_second_state_and_also_no_outline() {
     assert!(a.run("aux line 4 centre") && a.doc().line_state(4) == 2);
     assert!(a.run("extrude height 10"), "{}", a.note);
     assert!((vol(&a) - 8000.0).abs() < 1e-6);
-    assert!(!a.run("aux line 1 centre"), "{}", a.note);
+    assert!(a.run("aux line 1 centre") && !a.run("extrude height 10"), "{}", a.note);
     assert!(a.note.contains("line 1 is a centre line"), "{}", a.note);
     assert!(!a.run("rect from 0 0 to 1 1 aux centre"));
-    assert_eq!(a.project.recipe().iter().filter(|c| c.ends_with("centre")).count(), 2);
+    assert_eq!(a.project.recipe().iter().filter(|c| c.ends_with("centre")).count(), 3);
 }

@@ -40,9 +40,9 @@ pub(crate) static LIBRARY: PartLibrary = PartLibrary {
     extra: Some(Extra {
         what: "angle",
         columns: 2,
-        text: |app| format!("Print thread {} deg", short(app.doc().thread_angle)),
+        text: |app| format!("Print thread {} deg", short(app.part_doc().thread_angle)),
         press: |app| {
-            let next = if app.doc().thread_angle == 60.0 { 90 } else { 60 };
+            let next = if app.part_doc().thread_angle == 60.0 { 90 } else { 60 };
             let row = app.project.name_of(app.project.part);
             app.run(&format!("fasteners.threadform angle {next} row {row}"));
         },

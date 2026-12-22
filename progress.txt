@@ -11,3 +11,14 @@ old tests updated; next: examples, docs
 examples: 26 of 26 the same solids, volumes and areas; next: docs
 docs, changelog, help written; next: whole suite
 finished: app suite 328 pass, 2 ignored; examples 26 of 26 same
+--- 0.0.52 objects (sketch/part/assembly) started; reading
+design: sketch object = row with Doc.free=true (kept inside); Project.part = row being worked on (open sketch or activated part), new Project.body = active part while a sketch is open; Kind::Plane + Project.plane removed; sketch tied to a face remembers part label (Doc.face); pull into: face part / empty active part / new part per outline; Node.folder = eye of the folder Sketches; copy = first number, instance = second
+stage 0+1: project.rs rewritten (not compiled yet); next doc.rs, pairs.rs, app/paint/mcp, ribbon
+stage 1: project/doc/pairs/app/paint/mcp state compile; next: ribbon, mcp help, examples, then tests
+examples: 24 of 26 same solids at first run, 2 leftovers being fixed; ribbon done; next: tests, then docs
+examples 26 of 26 same; suite survey: 269 pass 59 fail; updating the old tests
+old tests edited, objects_tests.rs written; next: run, docs
+ribbon narrowed (gap 4); whole suite running, next docs
+suite 341 pass (stage 2 tests done); docs: mcp help, commands.md/.ru, GUIDE/.ru, spec, CHANGELOG/.ru next
+docs written; next: final build, suite, examples, UI pass
+finished: suite 341 pass, 2 ignored; examples 26 of 26 same

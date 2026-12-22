@@ -38,14 +38,14 @@ fn the_tabs_of_the_spec_stand_in_order_with_their_groups_sizes_and_menus() {
         assert_eq!(find(l).size, Size::Large, "{l}");
     }
     // a third with a label, the helpers without
-    for l in ["Workplane", "Part", "Assembly", "Arc", "Spline", "Project", "Fillet", "Equidistance", "Overdraw", "Radius", "Trim", "Remove", "Boolean", "Imprint", "Shell", "Position", "Cut", "Copy", "Paste", "Align", "Blend", "Chamfer", "Taper"] {
+    for l in ["XY", "XZ", "YZ", "Part", "Assembly", "Arc", "Spline", "Project", "Fillet", "Equidistance", "Overdraw", "Radius", "Trim", "Remove", "Boolean", "Imprint", "Shell", "Position", "Cut", "Copy", "Paste", "Align", "Blend", "Chamfer", "Taper"] {
         assert_eq!(find(l).size, Size::Row, "{l}");
     }
     for l in ["Helper line", "Helper circle", "Helper point"] {
         assert_eq!(find(l).size, Size::Icon, "{l}");
     }
     // the menus of the table (v)
-    for l in ["Workplane", "Line/Arc", "Rectangle", "Circle", "Arc", "Spline", "Project", "Fillet", "Helper line", "Trim", "Pull", "Remove", "Boolean", "Imprint", "Shell", "Position", "Modify", "Blend", "Chamfer"] {
+    for l in ["Line/Arc", "Rectangle", "Circle", "Arc", "Spline", "Project", "Fillet", "Helper line", "Trim", "Pull", "Remove", "Boolean", "Imprint", "Shell", "Position", "Modify", "Blend", "Chamfer"] {
         assert!(!find(l).menu.is_empty(), "{l} has no menu");
     }
     // the columns: Arc, Spline, Project one under the other; More rows in Modify 2D, Model, Modify 3D
@@ -61,10 +61,12 @@ fn the_tabs_of_the_spec_stand_in_order_with_their_groups_sizes_and_menus() {
     assert_eq!(xs.len(), 4);
     // Structure and View
     let a = direct("Structure");
-    assert_eq!(groups(&a), ["Part & Assembly", "Workplane", "Configurations", "Coordinate System", "Utilities"]);
-    for l in ["New Part", "New Assembly", "Copy", "Share", "Unshare", "Mirror", "Position", "More", "Selective", "Version", "Inseparable", "Stock/Finish", "Workplane", "Last", "Add Image", "Position Image", "Remove Image", "Act/Deact", "Explode", "Hold", "Rename"] {
+    assert_eq!(groups(&a), ["Part & Assembly", "Sketch", "Configurations", "Coordinate System", "Utilities"]);
+    for l in ["New Part", "New Assembly", "Copy", "XY", "XZ", "YZ", "Mirror", "Position", "More", "Selective", "Version", "Inseparable", "Stock/Finish", "Add Image", "Position Image", "Remove Image", "Act/Deact", "Explode", "Hold", "Rename"] {
         assert!(labels(&a).iter().any(|x| x == l), "Structure: {l}");
     }
+    // the other ways to make a sketch stand in the menu of the first base sketch
+    assert!(a.buttons().iter().any(|x| x.label == "XY" && x.menu.len() == 6));
     let a = direct("View");
     assert_eq!(groups(&a), ["Screen", "Viewing", "Window", "Realism", "Clipping", "Show"]);
     for l in ["Full Screen", "Fit", "Last", "Flip", "Pan", "Rotate", "Zoom", "Window", "View by", "View Dir", "Edit Camera", "Center Mode", "Set Center", "Switch Windows", "Toolbars", "Enhanced", "Render", "Act/Deact"] {
@@ -179,12 +181,11 @@ fn a_row_more_opens_its_list_wherever_it_is_clicked() {
 #[test]
 fn a_button_of_no_use_now_is_dim_and_a_click_says_why() {
     let mut a = direct("Modeling");
-    // the part of a new project deleted: nothing to pull
-    a.script("delete row \"Part.1\"").unwrap();
+    // a new project is empty: nothing to pull
     let pull = a.buttons().into_iter().find(|x| x.label == "Pull").unwrap();
-    assert_eq!(pull.why, Some("there is no part yet: draw a sketch first"));
+    assert_eq!(pull.why, Some("no sketch is open: draw one first"));
     a.script(&format!("click {} {}", pull.x + 6.0, pull.y + 6.0)).unwrap();
-    assert_eq!(a.note, "Pull: there is no part yet: draw a sketch first");
+    assert_eq!(a.note, "Pull: no sketch is open: draw one first");
     assert!(a.pull.is_none());
     // the Boolean needs two parts selected
     let boolean = a.buttons().into_iter().find(|x| x.label == "Boolean").unwrap();
@@ -260,7 +261,7 @@ fn less_shows_the_main_tools_and_the_button_reads_more() {
     assert_eq!(a.set.s("view.ribbon_less"), "on");
     let b = a.buttons();
     assert!(b.len() < all);
-    assert!(b.iter().all(|x| x.size.full() || ["Workplane", "Part", "Remove", "Boolean", "Blend", "Chamfer", "Measure distance", "Undo", "Fit"].contains(&x.label.as_str())), "{:?}", labels(&a));
+    assert!(b.iter().all(|x| x.size.full() || ["XY", "Part", "Remove", "Boolean", "Blend", "Chamfer", "Measure distance", "Undo", "Fit"].contains(&x.label.as_str())), "{:?}", labels(&a));
     let more = b.iter().find(|x| x.label == "More" && x.size.full()).expect("the button reads More");
     assert!(more.on);
     // no overlaps with less, and the command

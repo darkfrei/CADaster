@@ -485,8 +485,9 @@ mod tests {
         assert_eq!(a.pull.unwrap().sheet.unwrap().t, 5.0);
         assert_eq!((count(&a, "3"), count(&a, "5")), (1, 0));
         a.script("key enter").unwrap();
-        assert_eq!((count(&a, "3"), count(&a, "5")), (0, 1), "{}", a.note);
-        assert!(a.run("delete row \"Part.1\""), "{}", a.note);
+        // accepted: a second part; the first one stays as it is
+        assert_eq!((count(&a, "3"), count(&a, "5")), (1, 1), "{}", a.note);
+        assert!(a.run("delete row \"Part.2\""), "{}", a.note);
         assert_eq!(count(&a, "5"), 0);
     }
 

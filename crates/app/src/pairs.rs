@@ -533,10 +533,10 @@ fn mark(args: &[String]) -> Result<Norm, String> {
 
 const SKETCH: Form = Form {
     cmd: "sketch",
-    example: "sketch cut on 1 face floor   or   sketch add origin 0 0 0 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1   (add and face top when left out)",
-    names: &[("add", 0), ("cut", 0), ("on", 1), ("face", 1), ("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3)],
+    example: "sketch xy name Base   (xy, xz or yz: at the origin; xy when left out)   or   sketch origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1   (a plane of its own)   or, on a face of the active part:   sketch cut on 1 face floor   or   sketch add origin 0 0 0 ...   (add and face top when left out)",
+    names: &[("xy", 0), ("xz", 0), ("yz", 0), ("add", 0), ("cut", 0), ("on", 1), ("face", 1), ("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3), ("name", REST), (EXACT, 0)],
     repeat: NO,
-    text: &["face"],
+    text: &["face", "name"],
 };
 
 fn frame_values(p: &Pairs, o: &mut Out) -> Vec<String> {
@@ -562,52 +562,56 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
     let p = parse(f, args)?;
     only_one(f, &p, "add", "cut")?;
     let mut o = Out::new();
-    let op = if p.has("cut") { "cut" } else { "add" };
-    if p.has("cut") {
-        o.put("cut", vec![]);
-    } else if p.has("add") {
-        o.put("add", vec![]);
-    } else {
-        o.defaults.push(String::from("add"));
-        o.put("add", vec![]);
-    }
-    if p.has("on") {
-        if p.has("origin") {
-            return Err(refuse(f, "on and origin together: give one of them"));
+    let name = |o: &mut Out| {
+        if let Some(n) = p.get("name") {
+            o.put("name", vec![nice(n)]);
+            put_exact(&p, o);
         }
+    };
+    let plane = ["origin", "x_axis", "y_axis", "normal"].iter().any(|n| p.has(n));
+    let world: Vec<&'static str> = ["xy", "xz", "yz"].into_iter().filter(|n| p.has(n)).collect();
+    let ways = world.len() + usize::from(plane) + usize::from(p.has("on"));
+    if ways > 1 {
+        return Err(refuse(f, "one plane only: xy, xz, yz, origin ..., or on <step> face <face>"));
+    }
+    let tied = p.has("add") || p.has("cut") || p.has("on");
+    if !tied {
+        if plane {
+            let v = frame_values(&p, &mut o);
+            name(&mut o);
+            return Ok(o.finish("sketch", format!("sketch plane {}", v.join(" "))));
+        }
+        let word = world.first().copied().unwrap_or("xy");
+        if world.is_empty() {
+            o.defaults.push(String::from("xy"));
+        }
+        o.put(word, vec![]);
+        name(&mut o);
+        return Ok(o.finish("sketch", format!("sketch {word}")));
+    }
+    if !world.is_empty() {
+        return Err(refuse(f, "add and cut go with a face (on ... or origin ...); a sketch on xy, xz or yz has neither"));
+    }
+    let op = if p.has("cut") { "cut" } else { "add" };
+    if !p.has("cut") && !p.has("add") {
+        o.defaults.push(String::from("add"));
+    }
+    o.put(op, vec![]);
+    if p.has("on") {
         let n = need(f, &p, "on", &mut o)?;
         let face = given_or(&p, &mut o, "face", "top");
         if !matches!(face.as_str(), "top" | "floor" | "bottom") {
             return Err(refuse(f, &format!("face is top, floor or bottom, not {face}")));
         }
+        name(&mut o);
         return Ok(o.finish("sketch", format!("sketch {op} on {n} {face}")));
     }
     if !p.has("origin") {
-        return Err(refuse(f, "on <sketch number> or origin is missing"));
+        return Err(refuse(f, "on <step of the part> or origin is missing"));
     }
     let v = frame_values(&p, &mut o);
+    name(&mut o);
     Ok(o.finish("sketch", format!("sketch {op} {}", v.join(" "))))
-}
-
-const PLANE: Form = Form {
-    cmd: "plane",
-    example: "plane name Top origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1   (origin 0 0 0 and the axes of the world when left out)",
-    names: &[("name", REST), (EXACT, 0), ("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3)],
-    repeat: NO,
-    text: &["name"],
-};
-
-fn plane(args: &[String]) -> Result<Norm, String> {
-    let f = &PLANE;
-    let p = parse(f, args)?;
-    let mut o = Out::new();
-    if let Some(n) = p.get("name") {
-        o.put("name", n.clone());
-        put_exact(&p, &mut o);
-    }
-    let v = frame_values(&p, &mut o);
-    let name = p.get("name").map(|n| format!(" {}", n.join(" "))).unwrap_or_default();
-    Ok(o.finish("plane", format!("plane {}{name}", v.join(" "))))
 }
 
 // ---------------------------------------------------------------- bodies
@@ -854,7 +858,7 @@ fn put_exact(p: &Pairs, o: &mut Out) {
 /// where the name of a new or renamed row stands in a line: the place of the word before it
 fn name_at(t: &[String]) -> Option<usize> {
     let key = match t.first()?.as_str() {
-        "part" | "assembly" | "newsketch" | "plane" | "step.open" => "name",
+        "part" | "assembly" | "newsketch" | "sketch" | "step.open" => "name",
         "rename" => "to",
         w if crate::addons::makes_row(w) => "name",
         _ => return None,
@@ -865,7 +869,7 @@ fn name_at(t: &[String]) -> Option<usize> {
 /// the words of a name: up to the next word the command knows
 fn name_end(t: &[String], at: usize) -> usize {
     let known: &[&str] = match t[0].as_str() {
-        "plane" => &["origin", "x_axis", "y_axis", "normal", EXACT],
+        "sketch" => &["xy", "xz", "yz", "add", "cut", "on", "face", "origin", "x_axis", "y_axis", "normal", EXACT],
         "step.open" => &["file", "as", EXACT],
         "rename" => &["row", EXACT],
         "part" | "assembly" | "newsketch" => &[EXACT],
@@ -887,6 +891,17 @@ pub(crate) fn with_exact_name(canon: &str, label: &str) -> String {
     if !t.iter().any(|w| w == EXACT) {
         t.insert(at + 2, EXACT.to_string());
     }
+    t.join(" ")
+}
+
+/// the line without the name it gives to its row
+pub(crate) fn without_name(canon: &str) -> String {
+    let mut t = tokens(canon);
+    if let Some(at) = name_at(&t) {
+        let end = name_end(&t, at);
+        t.drain(at..end);
+    }
+    t.retain(|w| w != EXACT);
     t.join(" ")
 }
 
@@ -922,7 +937,7 @@ const FORM_RENAME: Form = Form { cmd: "rename", example: "rename row \"Part.1\" 
 const FORM_DELETE: Form = Form { cmd: "delete", example: "delete row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_HIDE: Form = Form { cmd: "hide", example: "hide row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_SHOW: Form = Form { cmd: "show", example: "show row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
-const FORM_MOVE: Form = Form { cmd: "move", example: "move row \"Leg\" to \"Frame\"   or   move row \"Leg\" to root   (the selected rows when row is left out)", names: &[("row", REST), ("to", REST)], repeat: &["row"], text: TEXT_ROW };
+const FORM_MOVE: Form = Form { cmd: "move", example: "move row \"Leg\" to \"Frame\"   or   move row \"Leg\" to root   (a sketch goes into a part too; the selected rows when row is left out)", names: &[("row", REST), ("to", REST)], repeat: &["row"], text: TEXT_ROW };
 const FORM_COPY: Form = Form { cmd: "copy", example: "copy row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_INSTANCE: Form = Form { cmd: "instance", example: "instance row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_CUT: Form = Form { cmd: "cut", example: "cut row Block by Pin   (the first selected row when row is left out)", names: &[("row", REST), ("by", REST)], repeat: NO, text: TEXT_ROW };
@@ -937,12 +952,12 @@ const FORM_JOIN: Form = Form { cmd: "join", example: "join row Cover mark B to P
 const FORM_MATERIAL: Form = Form { cmd: "material", example: "material name \"Steel S235\" row \"Part.1\"   or   material off   (the selected rows when row is left out)", names: &[("name", REST), ("off", 0), ("row", REST)], repeat: &["row"], text: TEXT_ROW };
 const FORM_COLOR: Form = Form { cmd: "color", example: "color hex #c04020 row \"Part.1\"   or   color off   (the selected rows when row is left out)", names: &[("hex", 1), ("off", 0), ("row", REST)], repeat: &["row"], text: TEXT_ROW };
 const FORM_SELECT: Form = Form { cmd: "select", example: "select row \"A\" \"B\"   or   select off   (chooses the rows the next commands act on; not a change of the model, not logged)", names: &[("row", REST), ("off", 0)], repeat: NO, text: TEXT_ROW };
-const FORM_EDIT: Form = Form { cmd: "edit", example: "edit sketch 2   (the number of a sketch of the active part, from 1)", names: &[("sketch", 1)], repeat: NO, text: TEXT_ROW };
-const FORM_EYE: Form = Form { cmd: "eye", example: "eye sketch 1 off   or   eye sketch 1 on", names: &[("sketch", 1), ("on", 0), ("off", 0)], repeat: NO, text: TEXT_ROW };
+const FORM_EDIT: Form = Form { cmd: "edit", example: "edit sketch 2   (the number of a step in the history of the active part, from 1: a pull with no sketch open then changes the numbers of that step)", names: &[("sketch", 1)], repeat: NO, text: TEXT_ROW };
+const FORM_EYE: Form = Form { cmd: "eye", example: "eye sketches off row \"Part.1\"   or   eye sketches on row \"Part.1\"   (the folder Sketches of a part or an assembly; hide and show are for one row)", names: &[("sketches", 0), ("on", 0), ("off", 0), ("row", REST)], repeat: &["row"], text: TEXT_ROW };
 const FORM_CLEAR: Form = Form { cmd: "clear", example: "clear   (it has no names: it empties the open sketch)", names: &[], repeat: NO, text: NO };
 const FORM_PART: Form = Form { cmd: "part", example: "part name Plate   (Part.<n> when left out)", names: &[("name", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
 const FORM_ASSEMBLY: Form = Form { cmd: "assembly", example: "assembly name Frame   (Assembly.<n> when left out)", names: &[("name", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
-const FORM_NEWSKETCH: Form = Form { cmd: "newsketch", example: "newsketch name Base   (Sketch.<n> when left out)", names: &[("name", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
+const FORM_NEWSKETCH: Form = Form { cmd: "newsketch", example: "newsketch name Base   (the same as sketch xy; Sketch.<n> when left out)", names: &[("name", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
 const FORM_DETAIL: Form = Form { cmd: "detail", example: "detail holes off sinks off chamfer 0.5   (any of the three, in any order; none: only says the state)", names: &[("holes", 1), ("sinks", 1), ("chamfer", 1)], repeat: NO, text: TEXT_ROW };
 const FORM_STEP: Form = Form { cmd: "step", example: "step file a.step row \"Part.1\"   (the selected row when row is left out)", names: &[("file", REST), ("row", REST)], repeat: NO, text: TEXT_ROW };
 const FORM_STEPALL: Form = Form { cmd: "stepall", example: "stepall file all.step   (the whole project)", names: &[("file", REST)], repeat: NO, text: TEXT_ROW };
@@ -1020,7 +1035,6 @@ fn old_hint_two(cmd: &str, a: &[String]) -> Option<String> {
         "material" => format!("material name {}", j(a)),
         "color" => format!("color hex {first}"),
         "edit" => format!("edit sketch {first}"),
-        "eye" if a.len() >= 2 => format!("eye sketch {first} {}", a[1]),
         "part" | "assembly" | "newsketch" => format!("{cmd} name {}", j(a)),
         _ => return None,
     })
@@ -1170,14 +1184,15 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
         }
         "eye" => {
             only_one(f, &p, "on", "off")?;
-            let n = need(f, &p, "sketch", &mut o)?;
             let state = match (p.has("on"), p.has("off")) {
                 (true, _) => "on",
                 (_, true) => "off",
                 _ => return Err(refuse(f, "on or off is missing")),
             };
+            o.put("sketches", vec![]);
             o.put(state_name(state), vec![]);
-            Ok(o.finish(cmd, format!("eye {n} {state}")))
+            let rows = rows_sel(f, &p, c, &mut o, false, false)?;
+            Ok(o.finish(cmd, format!("eye {state} {}", rows.join(" "))))
         }
         "clear" => Ok(o.finish(cmd, String::from("clear"))),
         _ => {
@@ -1320,7 +1335,6 @@ fn old_hint(cmd: &str, args: &[String]) -> Option<String> {
         "chamfer" => &[("angle", 1)],
         "hole" => &[("diameter", 1), ("from", 1), ("to", 1)],
         "place" => &[("dx", 1), ("dy", 1), ("dz", 1)],
-        "plane" => &[("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3)],
         "poly" | "chain" => return Some(format!("{cmd} points {}", args.join(" "))),
         "mark" if args.len() >= 3 => return Some(format!("mark name {} at {} {}", args[2..].join(" "), args[0], args[1])),
         "turn" if args.len() >= 6 => return Some(format!("turn row {} axis {} angle {} center {} {} {}", args[5..].join(" "), args[0], args[1], args[2], args[3], args[4])),
@@ -1338,7 +1352,6 @@ fn old_hint(cmd: &str, args: &[String]) -> Option<String> {
     let rest = &args[i..];
     match cmd {
         "place" if !rest.is_empty() => out += &format!(" row {}", rest.join(" ")),
-        "plane" if !rest.is_empty() => out += &format!(" name {}", rest.join(" ")),
         "hole" if rest.len() == 3 => {
             out += &match rest[0].as_str() {
                 "cone" => format!(" countersink_diameter {} countersink_angle {}", rest[1], rest[2]),
@@ -1393,6 +1406,13 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         let row = if args.first().is_some_and(|a| a == "root" || a == "row") { args.join(" ") } else { format!("row {}", args.join(" ")) };
         return Err(format!("pick: this word is gone. `activate` makes a part the one that is worked on, `select` chooses the rows the commands act on. It is: activate {row}"));
     }
+    if name == "plane" {
+        return Err(format!("plane: this word is gone, there are no rows for planes: a sketch is its own plane. It is: {}", plane_line(args)));
+    }
+    // newsketch is the short word for a sketch on XY
+    if name == "newsketch" && args.first().is_none_or(|a| a == "name" || a.starts_with("name=")) {
+        return sketch(&[&[String::from("xy")], args].concat()).map(Some);
+    }
     if ROUND_TWO.contains(&name.as_str()) {
         // `move <x> <y>` with two bare numbers is the mouse of the script, never a command here
         if name == "move" && args.len() == 2 && args.iter().all(|a| is_number(a)) {
@@ -1400,7 +1420,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         }
         return two(name, args, c).map(Some);
     }
-    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "plane" | "extrude" | "helix" | "chamfer" | "make" | "hole" | "place" | "turn");
+    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "make" | "hole" | "place" | "turn");
     if !known {
         return Ok(None);
     }
@@ -1422,7 +1442,6 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "movecircle" => moving("movecircle", args),
         "mark" => mark(args),
         "sketch" => sketch(args),
-        "plane" => plane(args),
         "extrude" => extrude(args, c),
         "helix" => helix(args),
         "chamfer" => chamfer(args),
@@ -1432,6 +1451,14 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         _ => turn(args, c),
     };
     done.map(Some)
+}
+
+/// a line `plane ...` of before 0.0.52 as the sketch that is that plane now
+fn plane_line(args: &[String]) -> String {
+    match args.iter().any(|a| ["origin", "x_axis", "y_axis", "normal"].iter().any(|n| a.split('=').next() == Some(*n))) {
+        true => format!("sketch {}", args.join(" ")),
+        false => format!("sketch xy{}{}", if args.is_empty() { "" } else { " " }, args.join(" ")),
+    }
 }
 
 /// a line of commands (`run` of a ribbon row, a macro) written in the old form, in the new
@@ -1471,6 +1498,7 @@ pub(crate) fn migrate_run_noted(run: &str) -> (String, Vec<String>) {
                     Some(format!("sheet.tray width {} depth {} thickness {} radius {} k {}{bends}", args[0], args[1], args[2], args[3], args[4]))
                 }
                 "flat" if !args.is_empty() => Some(format!("sheet.flat row {}", args.join(" "))),
+                "plane" if !args.first().is_some_and(|a| is_number(a)) => Some(plane_line(args)),
                 "clashes" => Some(format!("sheet.clashes{}", args.first().map(|d| format!(" distance {d}")).unwrap_or_default())),
                 "box" if !args.is_empty() && !tokens_box_new(&args[0]) => {
                     let mut out = format!("sheet.box part {}", args[0]);
@@ -1642,14 +1670,16 @@ mod tests {
         assert_eq!(pos("place dx 5"), "place 5 0 0 \"Part.1\"");
         assert_eq!(dflt("place dx 5"), "the selected row \"Part.1\"");
         assert_eq!(pos("turn angle 90"), "turn z 90 0 0 0 \"Part.1\"");
-        assert_eq!(pos("plane"), "plane 0 0 0 1 0 0 0 1 0 0 0 1");
+        assert_eq!((pos("sketch").as_str(), dflt("sketch").as_str()), ("sketch xy", "xy"));
+        assert_eq!((pos("newsketch"), canon("newsketch name Base")), (String::from("sketch xy"), String::from("sketch xy name Base")));
+        assert_eq!(pos("sketch origin 0 0 3"), "sketch plane 0 0 3 1 0 0 0 1 0 0 0 1");
         assert_eq!(pos("sketch on 1"), "sketch add on 1 top");
         assert_eq!(canon("rect from 0 0 to 5 5"), "rect from 0 0 to 5 5");
     }
 
     #[test]
     fn canonical_text_reads_back_the_same() {
-        for c in ["extrude cut angle 5", "circle diameter 10", "ngon across 30", "place dx 5", "turn angle 90", "plane name Top origin 0 0 3", "sketch on 1", "hole diameter 6 to 20", "mark name A at 1 2"] {
+        for c in ["extrude cut angle 5", "circle diameter 10", "ngon across 30", "place dx 5", "turn angle 90", "sketch name Top origin 0 0 3", "sketch yz name Side", "sketch on 1", "hole diameter 6 to 20", "mark name A at 1 2"] {
             let a = normalize(c, &ctx()).unwrap().unwrap();
             let b = normalize(&a.canon, &ctx()).unwrap().unwrap();
             assert_eq!(a.pos, b.pos, "{c}");
@@ -1662,7 +1692,11 @@ mod tests {
         assert_eq!(pos("place row \"Leg.1\" Leg.2 dz -5 dx 20"), "place 20 0 -5 \"Leg.1\" \"Leg.2\"");
         assert_eq!(pos("turn row \"Leg.1\" axis z angle 90"), "turn z 90 0 0 0 \"Leg.1\"");
         assert_eq!(pos("turn center 1 2 3 angle 90 axis x row Leg.1"), "turn x 90 1 2 3 \"Leg.1\"");
-        assert_eq!(pos("plane name Top origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1"), "plane 0 0 10 1 0 0 0 1 0 0 0 1 Top");
+        assert_eq!(canon("sketch name Top origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1"), "sketch origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name Top");
+        // a plane is a sketch: the word of before says the line of now
+        assert!(err("plane name Top origin 0 0 10").ends_with("It is: sketch name Top origin 0 0 10") && err("plane").ends_with("It is: sketch xy"));
+        assert_eq!(migrate_run("plane; plane x_axis 1 0 0"), "sketch xy; sketch x_axis 1 0 0");
+        assert!(err("sketch xy origin 0 0 5").contains("one plane only") && err("sketch add xz").contains("add and cut go with a face"));
     }
 
     #[test]
@@ -1736,12 +1770,12 @@ mod tests {
         assert_eq!(pos("color hex #c04020"), "color #c04020");
         assert_eq!(pos("color off row A"), "color off");
         assert_eq!(pos("edit sketch 2"), "edit 2");
-        assert_eq!(pos("eye sketch 1 off"), "eye 1 off");
+        assert_eq!(pos("eye sketches off row Leg"), "eye off \"Leg\"");
         assert_eq!(pos("clear"), "clear");
         assert_eq!(pos("part"), "part");
         assert_eq!(pos("part name Lower plate"), "part Lower plate");
         assert_eq!(pos("assembly name=Frame"), "assembly Frame");
-        assert_eq!(pos("newsketch name Base"), "newsketch Base");
+        assert_eq!(pos("newsketch name Base"), "sketch xy");
         assert_eq!(canon("hide"), "hide row \"Part.1\"");
         assert_eq!(canon("material name Steel"), "material name Steel row \"Part.1\"");
         assert_eq!(super::without_row("material name \"Steel S235\" row \"Part.1\""), "material name \"Steel S235\"");
@@ -1765,7 +1799,7 @@ mod tests {
         assert!(err("material").contains("name is missing"));
         assert!(err("color").contains("hex is missing"));
         assert!(err("edit").contains("sketch is missing"));
-        assert!(err("eye sketch 1").contains("on or off is missing"));
+        assert!(err("eye sketches").contains("on or off is missing"));
         assert!(err("hide colour A").contains("is not a name this command knows") || err("hide colour A").contains("old form"));
         assert!(err("clear now").contains("clear"));
     }
@@ -1799,7 +1833,6 @@ mod tests {
         it("material S235", "material name S235");
         it("color #c04020", "color hex #c04020");
         it("edit 2", "edit sketch 2");
-        it("eye 1 off", "eye sketch 1 off");
         it("part Plate", "part name Plate");
         it("assembly Frame", "assembly name Frame");
         it("newsketch Base", "newsketch name Base");
@@ -1851,7 +1884,7 @@ mod through_the_program {
         let mut a = App::new(Settings::defaults());
         a.script(&format!("size 1000 700; {script}")).unwrap_or_else(|e| panic!("{script}: {e}"));
         assert!(!a.note.starts_with('!'), "{script}: {}", a.note);
-        a.doc().part.as_ref().map(|p| p.volume).unwrap_or_else(|| panic!("{script}: no body"))
+        a.part_doc().part.as_ref().map(|p| p.volume).unwrap_or_else(|| panic!("{script}: no body"))
     }
 
     fn same(a: &str, b: &str) {
@@ -1946,7 +1979,7 @@ mod through_the_program {
         // marks, fix and join
         a.script("select off; fasteners.bolt size M8 length 30; fix row \"Bolt M8x30.1\" on Plate mark A; fix row \"Bolt M8x30.1\" off; delete row \"Bolt M8x30.1\"; part name Cover; rect from 0 0 to 60 40; mark name B at 45 20; extrude height 5; join row Cover mark B to Plate to_mark A; join row Cover off").unwrap();
         a.script("cut row Plate by Tool; combine row Plate; fuse row Plate with Tool; combine row Plate; common row Plate with Tool; combine row Plate").unwrap();
-        a.script("copy row Plate; mirror plane xy row Plate.1.1; mirror off row Plate.1.1; delete row Plate.1.1; lay plane xz row Plate; lay plane xy row Plate; up axis z").unwrap();
+        a.script("copy row Plate; mirror plane xy row Plate.2; mirror off row Plate.2; delete row Plate.2; lay plane xz row Plate; lay plane xy row Plate; up axis z").unwrap();
         a.script("material name \"Steel S235\" row Plate; color hex #c04020 row Plate; color off row Plate; material off row Plate; fasteners.standard name Washer row Plate; fasteners.standard off row Plate").unwrap();
         assert!(a.run("material name \"Steel S235\" row Plate"), "{}", a.note);
         assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate.1" && d.material.as_deref() == Some("Steel S235"))));
@@ -1955,7 +1988,7 @@ mod through_the_program {
         assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate.1" && d.color == Some(0x112233))));
         assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Tool.1" && d.color.is_none())));
         // sketches
-        a.script("activate row Plate; edit sketch 1; eye sketch 1 off; eye sketch 1 on; fasteners.threadform angle 90 row Plate").unwrap();
+        a.script("activate row Plate; edit sketch 1; move row Sketch.1 to Plate; eye sketches off row Plate; eye sketches on row Plate; fasteners.threadform angle 90 row Plate").unwrap();
         let (log, said) = (a.project.recipe(), a.note.clone());
         assert!(log.iter().any(|l| l == "join row \"Cover\" mark B to Plate to_mark A"), "{log:?}");
         assert!(log.iter().any(|l| l.starts_with("material name \"Steel S235\" row")), "{log:?}");
@@ -2018,7 +2051,7 @@ mod through_the_program {
     fn delete_takes_the_selected_rows_and_undo_brings_them_back() {
         let mut a = two_parts();
         assert!(!a.run("delete") && a.note.contains("nothing is selected"), "{}", a.note);
-        assert_eq!(a.project.nodes.iter().filter(|n| matches!(n.kind, crate::project::Kind::Part(_))).count(), 3, "Part.1, A.1, B.1");
+        assert_eq!(a.project.nodes.iter().filter(|n| matches!(&n.kind, crate::project::Kind::Part(d) if !d.free)).count(), 2, "A.1, B.1");
         assert!(a.run("select row A") && a.run("delete") && a.note.contains("A.1 deleted"), "{}", a.note);
         assert!(a.project.nodes.iter().all(|n| n.name != "A.1"));
         assert!(a.run("undo") && a.project.nodes.iter().any(|n| n.name == "A.1"), "{}", a.note);
@@ -2095,7 +2128,7 @@ mod through_the_program {
 
 /// the words that act on rows and take several at once: a line with more than one row
 /// is run once for every row (the log keeps the line as it is: one step for undo)
-const EACH_ROW: &[&str] = &["hide", "show", "delete", "copy", "instance", "move", "combine", "mirror", "lay", "material", "color", "fix", "join"];
+const EACH_ROW: &[&str] = &["hide", "show", "delete", "copy", "instance", "move", "combine", "mirror", "lay", "material", "color", "fix", "join", "eye"];
 
 /// a line of a word that takes several rows, in canonical form, as one line per row;
 /// any other line comes back as it is

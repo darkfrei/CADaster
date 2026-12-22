@@ -1,6 +1,5 @@
 # two plates held by two M8 bolts; the holes in the plates come from the bolts:
 # move a bolt (Move, or: place 5 0 0 "Left bolt") and its holes move along
-clear
 rect from -40 -25 to 40 25
 extrude height 8
 rename row "Part.1" to "Lower plate"

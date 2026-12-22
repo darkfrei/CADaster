@@ -11,7 +11,7 @@ fn app(cmds: &str) -> App {
 }
 
 fn vol(a: &App) -> f64 {
-    a.doc().part.as_ref().map_or(f64::NAN, |p| p.volume)
+    a.part_doc().part.as_ref().map_or(f64::NAN, |p| p.volume)
 }
 
 #[track_caller]
@@ -35,7 +35,7 @@ fn button() -> f64 {
 fn a_rounded_button_is_turned_undone_and_replayed() {
     let mut a = app(&format!("{BUTTON}; revolve"));
     is(&a, button());
-    let part = a.doc().part.as_ref().unwrap();
+    let part = a.part_doc().part.as_ref().unwrap();
     assert_eq!(part.faces, 4);
     assert!(part.step.contains("TOROIDAL_SURFACE") && !part.step.contains("B_SPLINE"));
     // the log writes the side of the arc out and gives the same body
@@ -45,18 +45,22 @@ fn a_rounded_button_is_turned_undone_and_replayed() {
     assert_eq!(vol(&a), vol(&b));
     // undo takes the body back, then the drawing
     a.script("undo").unwrap();
-    assert!(a.doc().part.is_none());
+    assert!(a.part_doc().part.is_none());
     assert_eq!(a.doc().line_count(), 5);
     assert!((a.doc().arc_radius(2).unwrap() - 2.0).abs() < 1e-14);
     assert_eq!(a.doc().arc_radius(1), None);
     a.script("revolve").unwrap();
     is(&a, button());
-    // a later change of the sketch: the body follows, undo takes it back
+    // a later change of the sketch does not reach the part: it was made of the sketch as it was
     a.script("dia circle 0 diameter 2").unwrap();
     assert!(a.note.starts_with('!'));
     a.script("len line 1 length 5").unwrap();
+    assert!(!a.note.starts_with('!'), "{}", a.note);
+    is(&a, button());
+    // pulled again it gives another part, of its new shape
+    a.script("revolve").unwrap();
     assert!(vol(&a) > button() + 1.0, "{} {}", vol(&a), a.note);
-    a.script("undo").unwrap();
+    a.script("undo; undo").unwrap();
     is(&a, button());
 }
 
@@ -69,7 +73,7 @@ fn the_same_from_a_circle_and_lines_by_regions() {
     assert_eq!(ids.len(), 2, "{}", a.note);
     let a = app(&format!("{base}; revolve regions {}", ids.join(",")));
     is(&a, button());
-    assert_eq!(a.doc().part.as_ref().unwrap().faces, 4);
+    assert_eq!(a.part_doc().part.as_ref().unwrap().faces, 4);
     // and the regions of an outline with an arc, cut by a line through the arc
     let a = app(&format!("{BUTTON}; line from 4 -1 to 4 7; regions"));
     assert!(a.note.contains("2 regions") && a.note.contains("with arcs"), "{}", a.note);
@@ -87,7 +91,7 @@ fn the_same_from_a_circle_and_lines_by_regions() {
 fn ball_ring_cap_and_the_other_side_of_the_axis() {
     // half a circle needs its side
     let a = app("poly points 0 -3 arc 0 3 around 0 0; revolve");
-    assert!(a.doc().part.is_none());
+    assert!(a.part_doc().part.is_none());
     let mut a = app("");
     assert!(!a.run("poly points 0 -3 arc 0 3 around 0 0"));
     assert!(a.note.contains("half a circle"), "{}", a.note);
@@ -96,12 +100,12 @@ fn ball_ring_cap_and_the_other_side_of_the_axis() {
     // a circle beside the axis: a ring
     let a = app("circle at 10 2 radius 3; revolve");
     is(&a, 2.0 * PI * PI * 10.0 * 9.0);
-    assert_eq!(a.doc().part.as_ref().unwrap().faces, 1);
+    assert_eq!(a.part_doc().part.as_ref().unwrap().faces, 1);
     // a cap whose numbers were rounded is still a piece of a ball
     let edge = 84f64.sqrt();
     let a = app(&format!("poly points 0 0 {edge:.6} 0 arc 0 6 around 0 -4; revolve"));
     assert!((vol(&a) - PI * 36.0 * (30.0 - 6.0) / 3.0).abs() < 1e-3, "{}", a.note);
-    assert!(a.doc().part.as_ref().unwrap().step.contains("SPHERICAL_SURFACE"));
+    assert!(a.part_doc().part.as_ref().unwrap().step.contains("SPHERICAL_SURFACE"));
     // drawn to the left of the axis: the same button
     is(&app("poly points 0 0 -5 0 -5 4 arc -3 6 around -3 4 points 0 6; revolve"), button());
     // a hollow: the arc turns right into the material
@@ -119,11 +123,14 @@ fn the_other_tools_take_the_outline_too() {
     is(&a, area * 3.0);
     a.script("moveline line 1 by 5 5").unwrap();
     is(&a, area * 3.0);
-    // a longer slot keeps its round ends
+    // a longer slot keeps its round ends (the part of before stays, the next pull shows it)
     a.script("len line 0 length 30").unwrap();
+    is(&a, area * 3.0);
+    a.script("extrude height 3").unwrap();
     is(&a, (300.0 + 25.0 * PI) * 3.0);
     a.script("len line 1 length 30").unwrap();
     assert!(a.note.contains("line 1 is an arc"), "{}", a.note);
+    a.script("extrude height 3").unwrap();
     is(&a, (300.0 + 25.0 * PI) * 3.0);
     // as a hole, in a new part, as a plate; an auxiliary one bounds nothing
     is(&app(&format!("rect from -20 -20 to 40 30; {slot}; extrude height 2")), (3000.0 - area) * 2.0);
@@ -150,9 +157,10 @@ fn the_other_tools_take_the_outline_too() {
 fn the_panel_shows_and_takes_it() {
     let mut a = app(BUTTON);
     a.key('d');
-    is(&a, button());
+    let shown = a.project.preview_doc().part.as_ref().unwrap().volume;
+    assert!((shown - button()).abs() <= 1e-9 * button(), "{shown}");
     a.script("key esc").unwrap();
-    assert!(a.doc().part.is_none());
+    assert!(a.part_doc().part.is_none() && a.project.preview_doc().part.is_none());
     a.key('d');
     a.script("key enter").unwrap();
     assert_eq!(a.project.recipe().last().map(String::as_str), Some("revolve"));
@@ -179,6 +187,6 @@ fn what_is_refused_says_why() {
         let mut a = app("");
         let _ = a.script(cmds);
         assert!(a.note.contains(why), "{cmds}: {}", a.note);
-        assert!(a.doc().part.is_none(), "{cmds}");
+        assert!(a.part_doc().part.is_none(), "{cmds}");
     }
 }

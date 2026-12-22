@@ -18,9 +18,9 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("file.save_as", "Save as", "file.save_as", ']',
         "save the project under a name into the folder projects beside the program (the working project is kept in project.cadaster all the time anyway)"));
     r.add(Action::new("file.save_part", "Save part", "file.save_part", '{',
-        "save the active part alone (its sketches and what is made of them; a sketch without a body too) under a name into the folder parts"));
+        "save the active part alone (the lines of its history) under a name into the folder parts"));
     r.add(Action::new("file.insert_part", "Insert", "file.insert_part", '}',
-        "insert a saved part or sketch from the folder parts as a new part"));
+        "insert a saved part from the folder parts as a new part"));
     r.add(Action::new("file.save_step", "Save STEP", "file.save_step", 's',
         "write the selected part (or the active one) as a STEP file next to the program"));
     r.add(Action::new("file.save_stl", "Save STL", "file.save_stl", '$',
@@ -31,13 +31,19 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("look.settings", "Settings", "look.settings", '\u{e010}',
         "the settings window: switch materials, thicknesses, threads and fasteners on or off, add rows, change the settings of the program"));
     r.add(Action::new("sketch.new", "New", "sketch.new", '+',
-        "a new sketch: on a plane of the world, on the selected face, through the axis of the selected cylinder"));
+        "a new sketch, a list of all ways: on a plane of the world, on the selected face, through the axis of the selected cylinder"));
+    r.add(Action::new("sketch.xy", "XY", "plane.xy", '\u{e03a}',
+        "a new sketch on the plane XY at the origin (command sketch xy); the sketch is an object of its own: a row of the tree"));
+    r.add(Action::new("sketch.xz", "XZ", "plane.xz", '\u{e03b}',
+        "a new sketch on the plane XZ at the origin (command sketch xz)"));
+    r.add(Action::new("sketch.yz", "YZ", "plane.yz", '\u{e03c}',
+        "a new sketch on the plane YZ at the origin (command sketch yz)"));
     r.add(Action::new("plane.xy", "To XY", "plane.xy", '\u{e001}',
-        "put this sketch (or the part made of it) upright onto the plane XY: the side view"));
+        "put the open sketch (or the active part) upright onto the plane XY: the side view"));
     r.add(Action::new("plane.yz", "To YZ", "plane.yz", '\u{e002}',
-        "turn this sketch by 90 degrees onto the plane YZ: it stands upright, seen from +X"));
+        "turn the open sketch (or the active part) by 90 degrees onto the plane YZ: it stands upright, seen from +X"));
     r.add(Action::new("plane.xz", "To XZ", "plane.xz", '\u{e003}',
-        "lay this sketch flat onto the plane XZ, the floor when Y points up"));
+        "lay the open sketch (or the active part) flat onto the plane XZ, the floor when Y points up"));
     r.add(Action::new("sketch.select", "Select", "sketch.select", 'v',
         "click a line or a circle, type its size, press Enter")
         .lit(|a: &App| a.tool == Tool::Select));
@@ -91,7 +97,7 @@ pub(crate) fn register(r: &mut Registry) {
         .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Pull))
         .usable(crate::ribbon_more::has_part));
     r.add(Action::new("model.revolve", "Revolve", "model.revolve", 'd',
-        "revolve: the closed outline of the first sketch is turned a full turn around the vertical line through the sketch origin")
+        "revolve: the closed outline of the open sketch is turned a full turn around the vertical line through the sketch origin")
         .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Turn))
         .usable(crate::ribbon_more::has_part)
         .cones());
@@ -127,11 +133,11 @@ pub(crate) fn register(r: &mut Registry) {
         "draw and pick the seam edges of round faces (command set view.seams on|off)")
         .lit(|a: &App| a.seams_on()));
     r.add(Action::new("new.part", "Part", "tree.part", 'p',
-        "a new part on the current plane; it becomes the active part and its sketch opens"));
+        "a new empty part; it becomes the active one, and the next body pulled from a sketch goes into it"));
     r.add(Action::new("new.assembly", "Assembly", "tree.assembly", 'a',
         "a new assembly; new parts go into it until another place is chosen in the tree"));
     r.add(Action::new("view.at_sketch", "At sketch", "view.at_sketch", 'f',
-        "look straight at the sketch plane of the active part"));
+        "look straight at the plane of the open sketch"));
     r.add(Action::new("view.corner", "Corner", "view.corner", 'h',
         "the view from the front, the right and above"));
     r.add(Action::new("view.fit", "Fit", "view.fit", 'x',
@@ -188,6 +194,9 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("File", "File", "file.save_stl");
     r.place("File", "Look", "look.theme");
     r.place("File", "Look", "look.settings");
+    r.place("Sketch", "Sketch", "sketch.xy");
+    r.place("Sketch", "Sketch", "sketch.xz");
+    r.place("Sketch", "Sketch", "sketch.yz");
     r.place("Sketch", "Sketch", "sketch.new");
     r.place("Sketch", "Plane", "plane.xy");
     r.place("Sketch", "Plane", "plane.yz");
@@ -255,7 +264,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         "ui model.extrude" | "ui sketch.extrude" => vec![
             ui_line("Extrude", "model.extrude"),
             line("Extrude with a draft of 5 deg", "model.extrude_angle", "the open sketch pulled to the default height, the walls leaning inward by 5 degrees (command extrude angle 5)", "extrude angle 5"),
-            line("Extrude twisted by 30 deg", "model.extrude_twist", "the first sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
+            line("Extrude twisted by 30 deg", "model.extrude_twist", "the open sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
             ui_line("Revolve", "model.revolve"),
         ],
         "ui combine.fuse" => vec![ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")],

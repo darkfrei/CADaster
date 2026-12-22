@@ -2,6 +2,25 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.52 - 2026-12-22
+
+### Added
+- Three buttons for the base sketches at the origin, XY, XZ, YZ, in both ribbons; commands `sketch xy|xz|yz [name <text>]` and `sketch origin ... [normal ...] [name <text>]`. `newsketch` is the short word for `sketch xy`.
+- `move row <sketch> to <part>`: a sketch goes into a part as well as into an assembly. A folder "Sketches" appears there; its eye (`eye sketches on|off row <row>`) hides or shows all of them, each sketch keeps its own eye. The sketch stays where it is in space and from then on moves and turns with what holds it.
+- The right click menu of a part has a line for every step of its history ("Step 1"): it opens the panel with the numbers of that step.
+- `history <line>`: one line of the history of the active part. Insert (a saved part) uses it, so a part comes in without sketches.
+
+### Changed
+- Assembly, part and sketch are independent objects: each is moved, hidden and deleted by itself. A pull (`extrude`, `make`, `revolve`, `helix`, `chamfer`, `sheet.plate`, `sheet.profile`) takes a frozen copy of the outline: editing, moving or deleting the sketch afterwards never changes the part. A part draws and lists no sketch any more; `list` shows its history.
+- Which part a pull goes into: a sketch on a face changes the part of that face; else an empty active part takes the body; else a new part is made (a straight extrude: one for every separate outline).
+- Nothing is hidden by the program: a sketch stays shown after a pull, and `cut`, `fuse`, `common` and `sheet.box` leave the other part shown.
+- A new project is empty: no `Part.1` and no plane. Drawing with no sketch open starts a sketch on XY.
+- A copy takes the next free number (`Leg.1` gives `Leg.2`); the second number belongs to instances (`Leg.1.1`, `Leg.1.2`). The flat pattern of `Leg.2` is `Leg flat.2` when that is free. A name with a number that is taken (`Bracket.7`) gives the next free one (`Bracket.8`).
+- Projects from before 0.0.52 do not open (the program says so and keeps the file as project-broken.cadaster). The examples are rewritten; their solids are the same.
+
+### Removed
+- The rows for planes and the command `plane`: a sketch is its own plane (the refusal shows the new line). `eye sketch <n>`: a part has no sketches of its own to hide.
+
 ## 0.0.51 - 2026-12-22
 
 ### Added

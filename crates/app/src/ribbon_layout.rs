@@ -65,7 +65,7 @@ impl Geo {
 
     /// the room between two groups (the line between them stands in its middle)
     pub(crate) fn gap(&self) -> f64 {
-        if self.compact { 6.0 } else { 14.0 }
+        if self.compact { 4.0 } else { 14.0 }
     }
 
     /// the room the corner arrow of a menu takes

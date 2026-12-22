@@ -5,5 +5,5 @@ part name "L left"
 chain points 0 80 0 0 60 0
 sheet.profile thickness 4 radius 10 k 0.4 length 100
 copy row "L left"
-rename row "L left.1" to "L right"
+rename row "L left.2" to "L right"
 turn row "L right" axis y angle 180 center 0 0 50

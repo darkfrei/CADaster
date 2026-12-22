@@ -113,7 +113,6 @@ pub(crate) fn main(out: &mut [Entry]) {
     }
 }
 
-pub(crate) const WORKPLANE: &str = "a new plane at the origin with the axes of the world XY (command plane); new parts are sketched on it";
 pub(crate) const ASSEMBLY: &str = "a new assembly; new parts go into it until another place is chosen in the tree (macro new-assembly)";
 pub(crate) const MIRROR_COPY: &str = "a copy of the selected part, mirrored in the plane XY of the world (macro mirror-copy)";
 
@@ -188,12 +187,14 @@ pub(crate) fn rows() -> Vec<Entry> {
     // 3D Geometry
     let t = "3D Geometry";
     ui(o, t, "Sketch", "sketch.new", Large);
+    ui(o, t, "Sketch", "sketch.xy", Row);
+    ui(o, t, "Sketch", "sketch.xz", Row);
+    ui(o, t, "Sketch", "sketch.yz", Row);
     ui(o, t, "Sketch", "sketch.look_at", Row);
     ui(o, t, "Sketch", "sketch.section", Row);
     ui(o, t, "Plane", "plane.xy", Row);
     ui(o, t, "Plane", "plane.yz", Row);
     ui(o, t, "Plane", "plane.xz", Row);
-    run(o, t, "Plane", "Workplane", "new.plane", WORKPLANE, "plane", Row);
     ui(o, t, "Combine", "combine.fuse", Row);
     ui(o, t, "Combine", "combine.cut", Row);
     ui(o, t, "Combine", "combine.common", Row);

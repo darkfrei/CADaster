@@ -1400,7 +1400,7 @@ mod tests {
     }
 
     fn volume(a: &App) -> f64 {
-        a.doc().part.as_ref().map_or(0.0, |p| p.volume)
+        a.part_doc().part.as_ref().map_or(0.0, |p| p.volume)
     }
 
     #[test]

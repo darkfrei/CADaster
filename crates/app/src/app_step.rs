@@ -70,7 +70,7 @@ impl App {
     /// the middle and the reach of the STEP file the active part came from: everything that is
     /// shown under the topmost assembly above it; None: the active part was not read
     pub(super) fn step_reach(&self) -> Option<([f64; 3], f64)> {
-        self.doc().read.as_ref()?;
+        self.part_doc().read.as_ref()?;
         let mut top = self.project.part;
         while let Some(p) = self.project.nodes[top].parent {
             top = p;

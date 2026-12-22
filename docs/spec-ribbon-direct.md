@@ -39,7 +39,7 @@ which ends with the group Show instead.
 4. The row "... More" (three dots, the word More, an arrow): the agreed place for the rest of
    a group when a third-height column is free. It is a normal row with a menu and no action
    of its own (a click anywhere on it opens the list). Built in 0.0.45 (a row with a menu and no
-   run); also used for buttons whose own click has nothing better to do (Position of Workplane,
+   run); also used for buttons whose own click has nothing better to do (Position of a sketch,
    View by, View Dir, Toolbars).
 5. A LIT button (orange ground) is a mode or a switch that is on now (Pan, Enhanced, the
    Show grid, an add-on's running tool). Built (Action.lit); the Show grid uses it (Grid,
@@ -66,7 +66,7 @@ Status: have = CADaster has a command for it today; soon = dimmed button.
 
 | group | tool | size | menu (v) | means | status |
 |---|---|---|---|---|---|
-| New | Workplane | T v | on a face; parallel at a distance; through 3 points; XY / XZ / YZ | a new sketch plane | have (`plane`); XY, XZ, YZ have, rest soon |
+| New | XY / XZ / YZ | T each | | a new sketch on that plane at the origin (since 0.0.52: a sketch is its plane, there are no workplanes) | have (`sketch xy`) |
 | New | Part | T | | a new empty part, made active | have |
 | New | Assembly | T | | a new assembly row | have (macro) |
 | Draw | Line/Arc | F v | line; chain of lines; arc tangent to the last line; line at an angle | draws on the ACTIVE sketch | line have, rest soon |
@@ -119,12 +119,10 @@ Status: have = CADaster has a command for it today; soon = dimmed button.
 | Part & Assembly | Version | F v | keep this state; go back to a state | versions of a part | soon |
 | Part & Assembly | Inseparable | T v | on; off | an assembly handled as one piece (welded, bought) | soon |
 | Part & Assembly | Stock/Finish | T | | pairs a raw piece with the finished part | soon |
-| Workplane | Workplane | F v | as New > Workplane | | have |
-| Workplane | Copy / Share / Unshare | T (Copy v) | | of workplanes and their sketches | soon |
-| Workplane | Last | T | | back to the workplane used before | soon |
-| Workplane | Position | T v | move; turn; onto a face | | opens its list; to XY/YZ/XZ have, rest soon |
-| Workplane | More | T v | rename; delete; hide; show | | delete, hide, show have; rename soon |
-| Workplane | Add Image / Position Image / Remove Image | T | | a picture lying on the workplane to draw over | soon |
+| Sketch | XY / XZ / YZ | T each (XY v) | on a face, through an axis; parallel at a distance; through 3 points | as New | have; parallel and 3 points soon |
+| Sketch | Position | T v | move; turn; onto a face | | opens its list; to XY/YZ/XZ have, rest soon |
+| Sketch | More | T v | rename; delete; hide; show | | delete, hide, show have; rename soon |
+| Sketch | Add Image / Position Image / Remove Image | T | | a picture lying on the workplane to draw over | soon |
 | Configurations | New | F | | a saved state of an assembly: positions and what is shown | soon |
 | Configurations | Act/Deact | T v | | switch a state on or off | soon |
 | Configurations | Modify / Delete / Hold | T | | | soon |

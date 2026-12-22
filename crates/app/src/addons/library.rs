@@ -265,7 +265,7 @@ pub(crate) fn make(w: &[&str], height: f64, quality: [f64; 2], name: impl FnOnce
         false => crate::model::WORLD,
     };
     let wish = w.get(3 + count..).filter(|r| !r.is_empty()).map(|r| r.join(" ")).filter(|n| *n != label);
-    let mut doc = Doc::new(&name(&label, wish), frame, "Plane XY");
+    let mut doc = Doc::new(&name(&label, wish), frame, "XY");
     (doc.default_height, doc.quality) = (height, quality);
     for line in (it.lines)(&v).map_err(|e| format!("{label}: {e}"))? {
         doc.run(&line).map_err(|e| format!("{label}: {line}: {e}"))?;

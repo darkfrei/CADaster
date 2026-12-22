@@ -21,7 +21,7 @@ fn ok(a: &mut App, lines: &[&str]) {
 /// the colour every part and instance is drawn in, by its name
 fn colours(a: &App) -> Vec<(String, u32)> {
     let p = &a.project;
-    (0..p.nodes.len()).filter(|i| matches!(p.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_))).map(|i| (p.nodes[i].name.clone(), a.color_of(i))).collect()
+    (0..p.nodes.len()).filter(|i| matches!(&p.nodes[*i].kind, Kind::Part(d) if !d.free) || matches!(p.nodes[*i].kind, Kind::Instance(_))).map(|i| (p.nodes[i].name.clone(), a.color_of(i))).collect()
 }
 
 fn without(list: &[(String, u32)], gone: &[&str]) -> Vec<(String, u32)> {

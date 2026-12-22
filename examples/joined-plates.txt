@@ -2,7 +2,6 @@
 # edge, the mark of the cover 15 mm from its right edge. The cover is moved so that
 # the marks lie on one axis, the countersunk screw sits on the mark of the cover.
 # Move either plate (place 30 10 0 "Lower plate"): cover, screw and holes follow.
-clear
 rect from 0 0 to 80 50
 mark name A at 15 25
 extrude height 8
@@ -13,7 +12,6 @@ mark name B at 45 25
 extrude height 6
 place dx 0 dy 0 dz 8 row "Cover"
 join row "Cover" mark B to "Lower plate" to_mark A
-plane origin 0 0 14 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name Top of cover
 fasteners.countersunk size M6 length 20 name Screw
 turn row "Screw" axis x angle 180 center 0 0 0
 place dx 15 dy 25 dz 14 row "Screw"

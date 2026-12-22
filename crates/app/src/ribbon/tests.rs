@@ -322,7 +322,7 @@ fn a_macro_runs_its_commands_and_is_not_logged_itself() {
     assert!(a.run("macro mirror-copy"), "{}", a.note);
     let log = a.project.recipe();
     assert_eq!(log.len(), before + 2);
-    assert!(log[before].starts_with("copy row \"A.1\"") && log[before + 1].starts_with("mirror plane xy row \"A.1.1\""), "{log:?}");
+    assert!(log[before].starts_with("copy row \"A.1\"") && log[before + 1].starts_with("mirror plane xy row \"A.2\""), "{log:?}");
     assert!(log.iter().all(|l| !l.contains("macro") && !l.starts_with("ui")));
     // one undo takes back the last model command of the macro, as if it was typed
     assert!(a.run("undo"));
@@ -338,7 +338,7 @@ fn a_macro_stops_at_the_first_refusal_and_says_which_line() {
     let ok = a.run("macro mirror-copy");
     let log = a.project.recipe();
     assert!(!ok);
-    assert!(a.note.starts_with("! macro mirror-copy: line 4 (mirror plane xy row \"A.1.1\") refused"), "{}", a.note);
+    assert!(a.note.starts_with("! macro mirror-copy: line 4 (mirror plane xy row \"A.2\") refused"), "{}", a.note);
     assert_eq!(log.len(), before + 1, "{log:?}");
 }
 
@@ -350,7 +350,7 @@ fn macros_call_macros_but_not_too_deep_and_the_list_has_the_first_comment() {
     assert!(!a.run("macro no-such") && a.note.contains("no macro"));
     assert!(!a.run("macro ../x") && a.note.contains("not a name"));
     assert!(a.run("macro new-assembly"));
-    assert!(a.run("macro clear-sketch"));
+    assert!(a.run("rect from 0 0 to 5 5") && a.run("macro clear-sketch"));
 }
 
 #[test]

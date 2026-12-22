@@ -1,7 +1,31 @@
-CADaster 0.0.51   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.52   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.52: three kinds of objects: assembly, part, sketch
+  Objects They are independent: each is moved, hidden and deleted by itself. Nothing is
+          hidden by the program, only by you (Cut, Fuse and the sheet box leave the other
+          part shown too: hide it to see the cut).
+  Sketch  A sketch IS its plane: there are no rows for planes any more. Sketch tab: the
+          buttons XY, XZ, YZ make a sketch at the origin; New lists the other ways (on the
+          selected face, through the axis of a cylinder). Commands: sketch xy, sketch xz,
+          sketch yz, sketch origin 0 0 10 normal 0 0 1, each with name <text> if you like.
+          A new project is empty; drawing with no sketch open starts one on XY.
+  Pull    Extrude, Revolve, Sheet ... make a part of the open sketch. The sketch stays where it
+          is, shown. The part keeps a frozen copy of the outline as its history: edit, move or
+          delete the sketch, the part does not change.
+          Which part: a sketch on a face (Add, Cut, double click on the face) changes the part
+          of that face; else an EMPTY active part (made with Part) takes the body; else a new
+          part is made (Extrude: one for every separate outline).
+          To change a height afterwards: right click the part, "Step 1 ...".
+  Folder  Drag a sketch onto a part or an assembly: a folder "Sketches" appears in it. Its eye
+          hides or shows all of them, each sketch keeps its own eye. The sketch stays where it
+          is in space and moves with the part from then on. Drag it onto "Project" to take it out.
+            move row Sketch.1 to Leg     eye sketches off row Leg     move row Sketch.1 to root
+  Numbers A copy of Leg.1 is Leg.2 (the next free number); the instances of Leg.1 are Leg.1.1,
+          Leg.1.2: the second number belongs to instances.
+  Projects from before 0.0.52 do not open. Save part files of before do.
 
 Table lists:
   A page of a list can be a TABLE: a header line with the column names (it stays when the
@@ -308,7 +332,7 @@ New in 0.0.42: regions - choose what a tool takes
              a rectangle gives two, two crossing circles give a lens and two crescents, a
              circle in a rectangle gives the disc and the rectangle with a hole. Loose ends
              and lines that bound nothing are left out.
-  Choose     While Extrude, Sheet (a plate) or a pull of a free sketch (make) is open, the
+  Choose     While Extrude, Sheet (a plate) or a pull of a sketch (make) is open, the
              region under the mouse lights up and a click takes it or drops it (no Shift).
              Taken regions are hatched and the preview body follows. Before the first click
              the regions the old rule takes are shown (inside an odd number of closed
@@ -365,7 +389,7 @@ New in 0.0.41: the LOOK of the program (File > Settings > Look)
 
 New in 0.0.40 (icons):
   Tree       The rows of the tree show a small picture instead of [A] [P] [S] [=]:
-             assembly, part, sheet-metal part, standard part, sketch, plane, flat blank,
+             assembly, part, sheet-metal part, standard part, sketch, flat blank,
              instance.
   Buttons    Every button of the ribbon has a picture of its own.
   Choice     261 things are drawn, most in three to six variants (844 pictures). The sheets
@@ -493,7 +517,7 @@ New in 0.0.32 (box from a block, Flange L and Flange Z, lists of values):
   From block A block becomes a sheet-metal box with the same outer size. Sheet tab, button
              "From block": click the base face of the block, click the faces that stay open
              (a second click closes one again), L changes who carries the lid, Enter makes
-             the box. The block is hidden, the new part "<name> sheet" is an ordinary sheet
+             the box. The block stays shown (hide it to see the box), the new part "<name> sheet" is an ordinary sheet
              with flanges: Flange L / Flange Z, Flat and clashes work on it. As a command:
                sheet.box part "Part.1" base -z open +z thickness 4 radius 10 k 0.33
                sheet.box part "Part.1" base -z lid split     (closed, the lid in two halves)
@@ -570,7 +594,7 @@ New in 0.0.29: mirror, cut and fuse with round bodies
   Mirror  Model tab > Combine > Mirror: the selected part becomes its mirror image
           in the plane XY, XZ or YZ of the world (command: mirror plane xy row "Part.2";
           mirror off row "Part.2" takes it back). For a left and a right part: copy the part
-          first, then mirror the copy. Flanged sheets mirror too. A thread or
+          first (Part.1 gives Part.2), then mirror the copy. Flanged sheets mirror too. A thread or
           helix mirrors only in planes along or square to its axis.
   Combine Fuse, Cut and Common now also take bodies with cylinders and cones:
           a round pin through a block, coaxial tubes and shafts, a cylinder cut
@@ -667,44 +691,40 @@ New in 0.0.27: flanges on single sides of a sheet, sketch planes
           Limits: the wall goes up (angle 0 to 180), the rim always comes back
           level with the plate, one inside radius for all bends, no holes in
           the plate before bending, straight sides only.
-  Planes  A new project starts on Plane XY again (the side view), also with
-          Y up. Sketch tab > Plane: To XY, To YZ, To XZ put the sketch (or the
-          part made of it) onto that plane with one click; the lines keep
-          their numbers. To XZ lays it flat on the floor.
+  Planes  Drawing starts on XY (the side view), also with Y up. Sketch tab >
+          Plane: To XY, To YZ, To XZ put the open sketch (or, when none is
+          open, the active part) onto that plane with one click; the lines
+          keep their numbers. To XZ lays it flat on the floor.
   Add-ons The code of sheet metal starts to move into its own folder
           (source: crates\app\src\addons\sheet). Only the flanges are there
           yet.
 
 New in 0.0.26: Y up, export axis, extrude arrows
-  Up      settings-modeling.lua, model.up_axis = "y": the floor is Plane XZ,
+  Up      settings-modeling.lua, model.up_axis = "y": the floor is the plane XZ,
           its normal is +Y. A sketch on it is seen from above: X to the right,
-          the second number of a point is -Z. (Since 0.0.27 a new project
-          starts on Plane XY all the same.)
+          the second number of a point is -Z. (Drawing starts on XY all the same.)
   Export  export.up_axis = "same" | "y" | "z": STEP and STL of an assembly or
           the project are turned so that this axis points up (slicers want
-          "z"). A single part saved as STL lies on its own sketch plane as
-          before.
+          "z"). A single part saved as STL lies on the plane it was made on.
   Extrude The arrows can be grabbed anywhere along their length, also both
           arrows at height 0 (before: only the small square).
-          An empty PART that is active takes the body itself (Part.1 stays
-          Part.1). Only a SKETCH row [S] makes new parts when pulled; now the
-          body is shown while it is pulled.
+          An empty PART that is active takes the body itself; else a new part
+          is made. The body is shown while it is pulled.
   Sketch  The coordinates of the next point are written beside the mouse, and
           the distance from the point before.
   Icons   Sheet and Flat had each other's icons.
-  A sheet lying on XZ: Sketch tab > Rectangle, two clicks; Sheet tab > Sheet,
-          choose material and thickness, Enter; Sketch tab > To XZ.
+  A sheet lying on XZ: Sketch tab > XZ, Rectangle, two clicks; Sheet tab >
+          Sheet, choose material and thickness, Enter.
 
 New in 0.0.25: the tree, names and numbers, sketches
-  Tree    Sketches stand first, at the root, above everything else; then planes;
-          then assemblies and parts sorted by name. Digits in a name count as
+  Tree    Sketches stand first, above everything else (in a part or an
+          assembly: in a folder); then assemblies and parts sorted by name. Digits in a name count as
           numbers (Bolt M8 before Bolt M10).
-          The sketches a part was made of are kept inside the part and are no
-          rows of the tree any more. A sketch row [S] is deleted like any row
-          (Delete, or the menu); parts made from it stay.
+          A sketch is deleted like any row (Delete, or the menu); parts made
+          from it stay.
           A sketch row has the section switch at its right edge.
   Names   The name and the numbers of a row are two things: Part.3 is the name
-          "Part" and the number 3; a copy of Part.3 is Part.3.1. A name may hold
+          "Part" and the number 3; a copy of Part.3 is Part.4, its instance Part.3.1. A name may hold
           dots, spaces, anything. The numbers are drawn dim and are given by the
           program: they run on (a number is not used twice, also after a
           delete) and keep labels from clashing. Since 0.0.51 a name you give
@@ -713,8 +733,8 @@ New in 0.0.25: the tree, names and numbers, sketches
           when the name is taken: set names.number on_clash.
           Old files that say "Part 2" still find Part.2.
   Sketch  A sketch holds only its lines: no height, no thickness. Extrude,
-          Revolve, Sheet on a sketch make NEW parts and leave the sketch.
-          Drawing into an empty scene makes a sketch.
+          Revolve, Sheet on a sketch make parts and leave the sketch.
+          Drawing with no sketch open makes a sketch.
   Mouse   The middle button pressed and let go on one spot confirms what is
           open (a panel, a typed number, a name), like Enter. Held and moved
           it turns the view as before.
@@ -733,34 +753,29 @@ New in 0.0.24: the way of working changed (direct modeling)
           projects\               projects saved under a name (File > Save as)
           import-step\            put STEP files here (File > Open STEP lists them)
           imports\                the projects' copies of opened STEP files: do not delete
-          parts\                  single parts and sketches (File > Save part)
+          parts\                  single parts (File > Save part)
           examples\               example projects (File > Open lists them too)
           The format of all of them is text: one command per line, the same
-          commands the mouse sends. A part file holds the commands of one part.
+          commands the mouse sends. A part file holds the history of one part.
   Tabs: File, Sketch, Model, Sheet, Structure, View. The tab only chooses
           the tools: sketch and bodies are worked on side by side. With the
           Select tool a click on a line or circle of a sketch takes that
           (drag it, type its size), a click on a body takes the body. There is
           no "edit sketch" and no "leave the sketch" any more.
-  Sketches are things of their own. Sketch > New (a list: plane XY, XZ, YZ,
-          on the selected face, through the axis of a cylinder) makes a
-          sketch row [S] in the tree. Sketches of all parts are drawn among
-          the bodies; a click on one opens it.
-  Extrude of a free sketch (nothing made of it yet) is DIRECT: every separate
-          outline becomes a new part of its own (Part 1, Part 2, ...; holes
-          inside an outline stay holes), the last one is selected, and the
-          sketch stays, free of them: change, move or delete it, the parts do
-          not follow. With several sketches selected (Shift) all are pulled.
-          Command: make height 20   or   make height 20 sketches "Sketch 1" "Sketch 2"
+  Sketches are things of their own: rows of the tree, drawn among the bodies;
+          a click on a line of one opens it. See "New in 0.0.52".
+  Extrude of a sketch is DIRECT: every separate outline becomes a part of its
+          own (Part.1, Part.2, ...; holes inside an outline stay holes), the
+          last one is selected, and the sketch stays, free of them: change,
+          move or delete it, the parts do not follow. With several sketches
+          selected (Shift) all are pulled.
+          Command: make height 20   or   make height 20 sketches "Sketch.1" "Sketch.2"
           Two arrows show both directions while the height is 0.
-          The older tied way still exists for a part's own sketches on its
-          faces (Add / Cut on a face) and in project files (extrude).
-  The scene may be empty: Part 1 and the plane can be deleted and stay gone;
-          drawing makes a part again.
+          A sketch on a face of a part changes that part (Add / Cut).
   Combine (Model tab; select two parts, the first is changed by the second):
           Fuse, Cut, Common. As commands: fuse row "A" with "B", cut row "A" by "B",
-          common row "A" with "B", combine row "A". The second part is hidden and
-          stays: move it and the first follows. ONLY bodies with flat faces
+          common row "A" with "B", combine row "A". The second part stays
+          as it is: move it and the first follows. ONLY bodies with flat faces
           for now; with a hole or a round face the program says so. (The
           kernel block for round faces and for mirroring is being written.)
   Materials: library\materials.lua, 43 materials (steels, stainless,
@@ -776,15 +791,14 @@ New in 0.0.24: the way of working changed (direct modeling)
           (settings: windows.*).
   Sheet panel: material and thickness are chosen from lists.
   Tree: an eye at the left of every row shows or hides it with one click
-          (parts, assemblies, planes, sketches); a sketch row has a section
+          (parts, assemblies, sketches); a sketch row has a section
           switch at its right; a small square shows the color of a part.
   File tab: New project, Open (projects and examples), Save as, Save part,
           Insert, Save STEP, Save STL, Theme (light or dark; the light theme
           replaces every color you have not changed yourself).
   Context menu: short words; what a row does stands beside it.
   New settings are now written into existing settings files at the start.
-  Not there yet: a sketch by point and direction or through three points;
-          a preview of the bodies while a free sketch is pulled; one sketch
+  Not there yet: a sketch through three points; one sketch
           cutting several selected parts; mirror; file dialogs of Windows.
 
 New in 0.0.23
@@ -954,7 +968,7 @@ New in 0.0.18: section
           edges of the bodies go through the plane.
   Right click a cylinder or hole: "Section and sketch through the axis":
           a plane through the axis, turned towards you; the section goes on
-          and a new part is sketched on it. The axis is the vertical line
+          and a new sketch lies on it. The axis is the vertical line
           through the origin of that sketch, so Revolve (T) turns the outline
           you draw around the axis of the cylinder.
   Not there yet: cutting a revolved outline OUT of an existing body (the
@@ -967,12 +981,10 @@ New in 0.0.17
             activate row "Bolt M20x60"     move row "Bolt M20x60" to "M20 set"
           The project file is written with names, so deleting a row does not
           shift the meaning of later lines. Old files with numbers still read.
-          "list" prints the tree as text (names, kinds, volumes, sketches).
-  Sketches that follow. A sketch made on a face (double click, right click
-          menu) is tied to the sketch that made that face: "on the top of
-          sketch 1". Change the height of sketch 1 and everything sketched on
-          its top moves along. The tree shows the tie after each sketch.
-          Its origin is the origin of the sketch below, so 0 0 stays on axis.
+          "list" prints the tree as text (names, kinds, volumes, history).
+  Sketches on a face (double click, right click menu): what is pulled from one
+          changes the part of that face. The origin is that of the outline the
+          face was made of, so 0 0 stays on axis.
   Thread tag. Right click a cylinder or hole made by a circle: "Thread tag
           (metric, from the library)". The size comes from the diameter and
           library\thread-metric.lua (coarse series; add rows for fine ones).
@@ -1065,7 +1077,7 @@ New in 0.0.11: move, copy, instance
           1 mm, exact while Ctrl is held). Or click the tip, type the way
           in mm (minus goes the other way) and press Enter. Esc ends Move.
           An assembly that is selected moves all that lies in it.
-  Copy (right click menu): a part of its own with the same sketches; no
+  Copy (right click menu): a part of its own with the same history; no
           tie to the first one.
   Instance (right click menu): the same part once more at another place,
           "[I] name -> part" in the tree. Change the part and every
@@ -1090,8 +1102,8 @@ New in 0.0.9: cones
           "Round chamfer on this face (cone)". A circle is put on the face and
           everything outside the cone through it is cut away. The panel shows
           the angle between cone and face (30 for bolts and nuts): type
-          another one or use - and +, Enter accepts. Another diameter: edit
-          the sketch of the chamfer, click the circle, type the diameter.
+          another one or use - and +, Enter accepts. Another diameter:
+          Undo, or draw the circle of its sketch anew and pull again.
           By hand it is the same: sketch on the face, one circle, Extrude,
           button "Chamfer".
   Angle in Extrude: row "Angle deg" in the panel: the walls lean inward by
@@ -1106,14 +1118,14 @@ New in 0.0.9: cones
 
 New in 0.0.8
   The program starts empty (no cube).
-  Delete: right click a part, assembly or plane, "Delete"; or select it and
+  Delete: right click a part, assembly or sketch, "Delete"; or select it and
           press the Delete key.
   Undo (Z) takes back the last command of the whole project: a new part, a
           delete, an extrude, a line of a sketch.
-  Tree:   under every part its sketches are listed. The active part and the
-          sketch that is open are bold. Double click a sketch row (or the part
-          row) to edit it; the same is the first line of the right click menu:
-          "Edit sketch 1 (extrude 40 new)".
+  Tree:   the active part and the open sketch are bold. Double click a sketch
+          to open it, a part to activate it. The right click menu of a part
+          has a line for every step of its history: "Step 1" opens the panel
+          with its numbers.
   Moving: in a sketch, with Select (V), drag a line (its whole outline goes
           with it) or a circle. With snap on the way is rounded to the grid.
   Log:    cadaster-log.txt next to the program: every click, key, menu line
@@ -1123,7 +1135,7 @@ New in 0.0.8
 Mouse
   left click           select: the part and the face under the mouse
   right click          menu of the thing under the mouse (face, tree row)
-  double click a face  new sketch on that face; its extrude adds material
+  double click a face  new sketch on that face; its extrude adds to that part
   right button drag    turn the view      (in 3D the left button drag turns too)
   middle button drag   move the view
   wheel                zoom at the mouse
@@ -1133,16 +1145,15 @@ edge its length (or the diameter of a circle) is written next to the mouse.
 Holding the mouse on a ribbon button shows what it does and its key.
 
 Active and selected are two things:
-  active    the part that is edited: orange mark in the tree, "active" after
+  active    the part that is worked on: orange mark in the tree, "active" after
             its name, full color in the picture (other parts are darker)
   selected  the last thing clicked: frame in the tree, white edges in the picture
 
 Menu of a flat face (right click):
   Add material here (sketch)     sketch on the face, extrude joins the part
   Cut material here (sketch)     sketch on the face, extrude cuts into the part
-  New part on this face (sketch) a part of its own that starts on the face
-  New plane on this face         only the plane, in the tree; new parts use it
-Limits for now: adding and cutting work on faces parallel to the first sketch
+  New part on this face (sketch) a sketch on the face, extrude makes a part of its own
+Limits for now: adding and cutting work on faces parallel to the first outline
 of the part; the new outline must lie inside the face, not touching its edges.
 
 Extrude (E): a panel opens at the top right and an arrow stands on the sketch.
@@ -1170,7 +1181,7 @@ drawing command. The pattern: sketch.aux_pattern in the settings.
 
 Tree (left): click selects, double click activates, right click opens the
 menu (activate, new part here, rename, hide, save STEP); drag a row onto an
-assembly or onto "Project". Names: latin only.
+assembly or onto "Project", a sketch also onto a part. Names: latin only.
 
 Command files: cadaster.exe --open file.txt runs the commands of a text file
 (one per line) and then shows the window. See examples\m20-bolt-set.txt.

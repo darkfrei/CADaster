@@ -36,11 +36,11 @@ pub(crate) fn face_of(app: &App, action: Option<&Action>, label: &str, icon: &st
 
 // ---------------------------------------------------------------- can it be used now
 
-/// a body to pull, turn or chamfer needs a part (App::pull_open says the same)
+/// a pull needs an open sketch, or a part whose last step it changes (App::pull_open says the same)
 pub(crate) fn has_part(app: &App) -> Result<(), &'static str> {
-    match app.project.has_part() {
+    match app.project.sketch_open() || app.project.has_part() && !app.project.part_doc().empty() {
         true => Ok(()),
-        false => Err("there is no part yet: draw a sketch first"),
+        false => Err("no sketch is open: draw one first"),
     }
 }
 
@@ -67,7 +67,7 @@ pub(crate) fn selected(app: &App) -> Result<(), &'static str> {
 pub(crate) fn picked(app: &App) -> Result<(), &'static str> {
     match app.picked.is_some() {
         true => Ok(()),
-        false => Err("click a part, an assembly or a plane first"),
+        false => Err("click a part, a sketch or an assembly first"),
     }
 }
 

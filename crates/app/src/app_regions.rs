@@ -20,7 +20,7 @@ impl App {
 
     /// the mouse moved over the sketch: the region under it; true when that changed
     pub(crate) fn region_moved(&mut self, sx: f64, sy: f64) -> bool {
-        if !self.region_tool() || !self.project.has_part() {
+        if !self.region_tool() || self.project.at() >= self.project.nodes.len() {
             return false;
         }
         let id = if self.in_panel(sx, sy) { None } else { self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) };
@@ -58,7 +58,7 @@ impl App {
     /// the regions of the open sketch while such a tool is open: taken ones hatched, the
     /// one under the mouse outlined and hatched in another color, every id at its region
     pub(crate) fn regions_paint(&self, c: &mut Canvas) {
-        if !self.region_tool() || !self.project.has_part() {
+        if !self.region_tool() || self.project.at() >= self.project.nodes.len() {
             return;
         }
         let d = self.doc();
@@ -119,7 +119,7 @@ mod tests {
     }
 
     fn vol(a: &App) -> f64 {
-        a.doc().part.as_ref().map_or(0.0, |p| p.volume)
+        a.part_doc().part.as_ref().map_or(0.0, |p| p.volume)
     }
 
     fn near(a: f64, b: f64) -> bool {
@@ -192,7 +192,18 @@ mod tests {
         // a point in no region is refused and named
         a.script("extrude height 10 regions at 500 500").unwrap();
         assert!(a.note.contains("no closed region at 500 500"), "{}", a.note);
-        // the body follows its region when the sketch changes; ids stay
+        // the history of a part follows its region when its lines change; ids stay
+        let mut d = crate::doc::Doc::new("p", crate::model::WORLD, "XY");
+        let is = |d: &crate::doc::Doc| assert!(near(d.part.as_ref().unwrap().volume, (6000.0 - 100.0 * PI) * 10.0));
+        for l in ["rect from 0 0 to 100 60", "circle at 50 30 radius 10", "extrude height 10 regions 1", "movecircle circle 0 by 10 5", "rect from 200 0 to 210 10", "chain points 20 -10 20 70"] {
+            d.run(l).unwrap();
+            if d.part.is_some() {
+                is(&d);
+            }
+        }
+        d.run("undo").unwrap();
+        is(&d);
+        // a sketch that changes after the pull: the ids stay in it, the part does not change
         let mut a = app("rect from 0 0 to 100 60; circle at 50 30 radius 10; extrude height 10 regions 1; movecircle circle 0 by 10 5");
         assert!(near(vol(&a), (6000.0 - 100.0 * PI) * 10.0));
         assert_eq!(a.doc().region_ids().len(), 2);
@@ -246,10 +257,10 @@ mod tests {
         click_region(&mut a, "1");
         assert_eq!(a.doc().taken_region_ids(), vec!["2"]);
         assert!(a.pull_set(10.0, crate::doc::Op::New));
-        assert!(near(vol(&a), 1000.0 * PI), "{}", a.note);
+        assert!(near(a.project.preview_doc().part.as_ref().unwrap().volume, 1000.0 * PI), "{}", a.note);
         a.pull_end(true);
         let last = a.project.recipe().last().unwrap().clone();
-        assert!(last.starts_with("extrude height 10 regions at 50 "), "{last}");
+        assert!(last.starts_with("make height 10 regions at 50 "), "{last}");
         assert!(near(vol(&a), 1000.0 * PI));
         // a choice equal to the old rule writes no regions word; Esc forgets a choice
         let mut a = app("rect from 0 0 to 100 60; circle at 50 30 radius 10; key e");
@@ -257,7 +268,7 @@ mod tests {
         click_region(&mut a, "2");
         a.pull_set(10.0, crate::doc::Op::New);
         a.pull_end(true);
-        assert_eq!(a.project.recipe().last().unwrap(), "extrude height 10");
+        assert_eq!(a.project.recipe().last().unwrap(), "make height 10");
         let mut a = app("rect from 0 0 to 100 60; circle at 50 30 radius 10; key e");
         click_region(&mut a, "2");
         a.pull_end(false);

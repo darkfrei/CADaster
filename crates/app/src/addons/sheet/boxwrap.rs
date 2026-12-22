@@ -680,8 +680,8 @@ fn world_box(points: &[V3], turn: &Turn, shift: V3) -> (V3, V3) {
     (lo, hi)
 }
 
-/// the command: a new part with the sheet-metal box at the place of the block, the block
-/// hidden; or only the proposal
+/// the command: a new part with the sheet-metal box at the place of the block, which stays as
+/// it is; or only the proposal
 pub fn run(p: &mut Project, w: &[&str]) -> Result<String, String> {
     let words = read(w.get(1..).unwrap_or(&[]))?;
     let row = p.find(&words.part)?;
@@ -718,12 +718,11 @@ pub fn run(p: &mut Project, w: &[&str]) -> Result<String, String> {
     let name = p.fresh(&format!("{name_block} sheet"));
     doc.name = name.clone();
     let n = &p.nodes[row];
-    let node = Node { name: name.clone(), parent: n.parent, kind: Kind::Part(Box::new(doc)), shown: true, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: vec![] };
+    let node = Node { name: name.clone(), parent: n.parent, kind: Kind::Part(Box::new(doc)), shown: true, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: vec![], folder: true };
     p.nodes.push(node);
     p.part = p.nodes.len() - 1;
-    p.nodes[row].shown = false;
     Ok(format!(
-        "new part {name}: a sheet-metal box of {name_block} at its place ({name_block} is hidden); volume {volume:.3} mm3; its box in the coordinates of the block {} x {} x {} mm, off the box of the block by at most {off:.2e} mm; {flat}\n{}",
+        "new part {name}: a sheet-metal box of {name_block} at its place ({name_block} stays as it is and is shown: hide row \"{name_block}\" hides it); volume {volume:.3} mm3; its box in the coordinates of the block {} x {} x {} mm, off the box of the block by at most {off:.2e} mm; {flat}\n{}",
         short(bhi[0] - blo[0]),
         short(bhi[1] - blo[1]),
         short(bhi[2] - blo[2]),
@@ -867,7 +866,7 @@ mod tests {
             &["rect from 0 0 to 2000 400", "extrude height 250", "sheet.box part Part.1 base bottom open top thickness 4 radius 10 k 0.33"],
             &["rect from 0 0 to 2000 400", "extrude height 250", "sheet.box part Part.1 base bottom lid split thickness 4 radius 10 k 0.33"],
             &["rect from 0 0 to 2000 400", "extrude height 250", "sheet.box part Part.1 base side 1 open top bottom thickness 4 radius 10 k 0.33"],
-            &["up axis y", "lay plane xz row Part.1", "rect from 0 0 to 2000 400", "extrude height 250", "turn row Part.1 axis x angle 30 center 100 0 0", "place row Part.1 dx 50 dy -20 dz 7", "sheet.box part Part.1 base bottom open top thickness 4 radius 10 k 0.33"],
+            &["up axis y", "sketch xz", "rect from 0 0 to 2000 400", "extrude height 250", "turn row Part.1 axis x angle 30 center 100 0 0", "place row Part.1 dx 50 dy -20 dz 7", "sheet.box part Part.1 base bottom open top thickness 4 radius 10 k 0.33"],
             &["rect from 0 0 to 2000 400", "extrude height -250", "turn row Part.1 axis y angle 30", "sheet.box part Part.1 base top open bottom thickness 4 radius 10 k 0.33"],
             &["poly points 0 0 600 0 600 200 200 200 200 500 0 500", "extrude height 300", "turn row Part.1 axis z angle 30", "sheet.box part Part.1 base bottom open top thickness 4 radius 10 k 0.33"],
         ];
@@ -877,7 +876,7 @@ mod tests {
                 p.run(c).unwrap_or_else(|e| panic!("{c}: {e}"));
             }
             let (s, b) = (p.part, p.find("Part.1").unwrap());
-            assert!(!p.nodes[b].shown);
+            assert!(p.nodes[b].shown, "nothing is hidden by the program");
             // in the coordinates of the block both boxes are the same (in the world the
             // rounded bends of a turned sheet do not reach the sharp edges of the block)
             let pose = block_of(&p, b).unwrap();
@@ -901,6 +900,6 @@ mod tests {
         assert!(p.run("sheet.box part Part.1 base -z thickness 4 radius 10 k 0.33").is_err());
         assert!(p.run("sheet.box part Nothing base bottom thickness 4 radius 10 k 0.33").is_err());
         p.run("extrude height 250 angle 5").unwrap();
-        assert!(p.run("sheet.box part Part.1 base bottom thickness 4 radius 10 k 0.33").unwrap_err().contains("tapered"));
+        assert!(p.run("sheet.box part Part.2 base bottom thickness 4 radius 10 k 0.33").unwrap_err().contains("tapered"));
     }
 }

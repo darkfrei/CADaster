@@ -1,27 +1,37 @@
-// the project: a tree of assemblies, parts and planes. an assembly holds assemblies, parts
-// and planes; parts and planes may also lie at the root. commands of its own:
+// the project: a tree of three kinds of objects: assembly, part, sketch. They are independent:
+// each is moved, hidden and deleted by itself, and nothing is hidden by the program. An assembly
+// holds assemblies, parts and sketches; a part may hold sketches (its folder "Sketches"); all of
+// them may lie at the root. A sketch IS its plane: there are no rows for planes. A part keeps
+// how it was made (its history, doc.rs) as a frozen copy of the outlines: changing, moving or
+// deleting a sketch never changes a part. Commands of its own (the texts the arms below read;
+// pairs.rs makes them of the name value pairs a person writes):
+//   sketch xy|xz|yz | sketch plane <12 numbers: origin, U, V, N> (a sketch at the root, open)
+//   sketch add|cut on <step> top|floor|bottom | sketch add|cut <12 numbers> (on a face of the
+//   active part, in its coordinates: what is pulled from it goes into that part)
 //   part [name] | assembly [name] | pick <row> | pick root
-//   plane ox oy oz ux uy uz vx vy vz nx ny nz [name]   (a new plane; new parts are sketched on it)
-//   place dx dy dz <row> [row ...]   (moves parts, instances or assemblies by a step in mm)
+//   place dx dy dz <row> [row ...]   (moves objects by a step in mm)
 //   turn x|y|z <degrees> cx cy cz <row> [row ...]   (turns them around an axis through a point)
-//   copy <row> (a part of its own, no tie to the first) | instance <row> (the same part once
+//   copy <row> (an object of its own, no tie to the first) | instance <row> (the same part once
 //   more at another place: a change of the part changes all its instances)
 //   flat <row>   (the flat pattern of a bent sheet as a new part beside it)
 //   delete <row> (with all that lies in it) | undo (takes back the last command of the project)
-//   rename <row> <name> | move <row> <assembly row | root> | hide <row> | show <row>
+//   rename <row> <name> | move <row> <assembly row | part row (a sketch only) | root>
+//   hide <row> | show <row> | eye on|off <row> (the folder Sketches of a part or an assembly)
 //   step.open file "<path>" [as part|assembly] [name <row name>]   (a STEP file: stepin.rs)
-//   list   (the tree as text: every row with its name, kind, volume and sketches)
+//   history <line>   (a line of the history of the active part: a saved part is inserted so)
+//   list   (the tree as text: every row with its name, kind, volume and history)
 // A row is given by its NAME, in double quotes when it has spaces: pick "Bolt M20x60".
 // Names are unique. A bare number is the number of the row in the tree, counted from 0:
 // short, but it changes when rows are deleted, so files and scripts should use names.
-// every other command goes to the part that is being worked on (doc.rs)
+// Drawing goes to the open sketch (none open: a new one on XY); a pull makes or changes a part
+// (which one: see `pull`); every other command goes to the active part (doc.rs)
 use crate::doc::Doc;
 use crate::model::{Frame, Part, FLOOR_Y, SIDE_YZ, WORLD};
 
 pub enum Kind {
     Assembly,
+    /// a part; or, with Doc::free, a sketch: an object of its own that only holds its lines
     Part(Box<Doc>),
-    Plane(Frame),
     /// the part of another row once more; it has only a place of its own
     Instance(usize),
 }
@@ -45,6 +55,47 @@ pub struct Node {
     /// not turned, so that the first pair of marks lies on one spot; further pairs are
     /// checked.
     pub joined: Vec<(String, String, String)>,
+    /// the eye of its folder "Sketches": false hides all sketches that lie in this row
+    pub folder: bool,
+}
+
+/// where a row stands: a point p of it lies at turn * p + shift
+pub type Pose = (Turn, [f64; 3]);
+
+/// the place `at` as something that stands at `above` sees it. Nothing is computed when `above`
+/// is the origin or the two are the same, so no digit is lost then
+fn seen_from(above: &Pose, at: &Pose) -> Pose {
+    if above == at {
+        return (ID, [0.0; 3]);
+    }
+    if *above == (ID, [0.0; 3]) {
+        return *at;
+    }
+    let inv = back(&above.0);
+    (mul(&inv, &at.0), apply(&inv, [0, 1, 2].map(|k| at.1[k] - above.1[k])))
+}
+
+/// the plane f of a row that stands at `from`, in the coordinates of a row that stands at `to`
+fn frame_for(to: &Pose, from: &Pose, f: Frame) -> Frame {
+    let (t, s) = seen_from(to, from);
+    if (t, s) == (ID, [0.0; 3]) {
+        return f;
+    }
+    let o = apply(&t, f.o);
+    Frame { o: [0, 1, 2].map(|k| o[k] + s[k]), u: apply(&t, f.u), v: apply(&t, f.v), n: apply(&t, f.n) }
+}
+
+/// a plane of the world by its word. With Y up the planes XZ (the floor) and YZ are seen from
+/// the other side
+pub fn world_plane(word: &str, up: char) -> Option<(Frame, &'static str)> {
+    Some(match (word, up) {
+        ("xy", _) => (WORLD, "XY"),
+        ("xz", 'y') => (FLOOR_Y, "XZ"),
+        ("yz", 'y') => (SIDE_YZ, "YZ"),
+        ("xz", _) => (Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], n: [0.0, -1.0, 0.0] }, "XZ"),
+        ("yz", _) => (Frame { o: [0.0; 3], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0], n: [1.0, 0.0, 0.0] }, "YZ"),
+        _ => return None,
+    })
 }
 
 /// a turn as a matrix of three rows
@@ -113,17 +164,21 @@ fn parted(label: &str) -> (String, Vec<u32>) {
     (name.to_string(), nums)
 }
 
-/// no row: the project has no part to work on, or no plane
+/// no row: no part is active, or no sketch is open
 pub const NONE: usize = usize::MAX;
 
 pub struct Project {
     pub nodes: Vec<Node>,
-    /// the part that is being worked on
+    /// the ACTIVE part (never a sketch): the commands that change a part act on it
     pub part: usize,
+    /// the OPEN sketch: what is drawn goes into it, a pull takes it. NONE: no sketch is open,
+    /// drawing starts a new one on XY
+    pub open: usize,
+    /// a pull that is only shown yet changes this part by one step more: the part, and which
+    /// step of it was open before
+    trial: Option<(usize, usize)>,
     /// the assembly that takes new parts and assemblies; None: the root
     pub home: Option<usize>,
-    /// the plane new parts are sketched on
-    pub plane: usize,
     /// for new parts: the height and the quality of round faces
     pub height: f64,
     pub quality: [f64; 2],
@@ -131,8 +186,8 @@ pub struct Project {
     pub detail: crate::doc::Detail,
     /// an empty document that stands in while the project has no part at all
     blank: Box<Doc>,
-    /// which axis of the world points up: 'z' (the floor is the plane XY) or 'y' (the
-    /// floor is the plane XZ)
+    /// which axis of the world points up, 'z' or 'y': for the export, and for how the planes
+    /// XZ and YZ of new sketches lie
     pub up: char,
     /// naming and numbering are kept apart: for the label of a row (what the tree shows and
     /// commands use) its name and its numbers. A label is name.n1.n2...; a row whose label
@@ -173,11 +228,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
-        let part = Node { name: String::from("Part.1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part.1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
-        let mut p = Project { number_names: true, numbering: false, pinned: None, tints: 0, nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] };
-        p.number_parts();
-        p
+        Project { number_names: true, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -462,28 +513,142 @@ impl Project {
         self.settle();
     }
 
+    /// the row that is worked on: the open sketch, else the active part, else NONE
+    pub fn at(&self) -> usize {
+        if self.sketch_open() { self.open } else { self.part }
+    }
+
+    /// what is worked on: the open sketch, else the active part
     pub fn doc(&self) -> &Doc {
+        match self.nodes.get(self.at()).map(|n| &n.kind) {
+            Some(Kind::Part(d)) => d,
+            _ => &self.blank,
+        }
+    }
+
+    /// the open sketch; with none open an empty one
+    pub fn sketch_doc(&self) -> &Doc {
+        if self.sketch_open() { self.doc() } else { &self.blank }
+    }
+
+    pub fn doc_mut(&mut self) -> &mut Doc {
+        let at = self.at();
+        match self.nodes.get_mut(at).map(|n| &mut n.kind) {
+            Some(Kind::Part(d)) => d,
+            _ => &mut self.blank,
+        }
+    }
+
+    /// the active part, whether a sketch is open or not
+    pub fn part_doc(&self) -> &Doc {
         match self.nodes.get(self.part).map(|n| &n.kind) {
             Some(Kind::Part(d)) => d,
             _ => &self.blank,
         }
     }
 
-    pub fn doc_mut(&mut self) -> &mut Doc {
+    pub fn part_doc_mut(&mut self) -> &mut Doc {
         match self.nodes.get_mut(self.part).map(|n| &mut n.kind) {
             Some(Kind::Part(d)) => d,
             _ => &mut self.blank,
         }
     }
 
-    /// false: the project has no part at all
+    /// false: no part is active (the project has none)
     pub fn has_part(&self) -> bool {
         matches!(self.nodes.get(self.part).map(|n| &n.kind), Some(Kind::Part(_)))
     }
 
-    /// shown, and so is every assembly above it
+    /// a sketch is open
+    pub fn sketch_open(&self) -> bool {
+        self.open < self.nodes.len() && self.is_sketch(self.open)
+    }
+
+    pub fn is_sketch(&self, i: usize) -> bool {
+        matches!(&self.nodes[i].kind, Kind::Part(d) if d.free)
+    }
+
+    /// the sketches that lie in a row (its folder "Sketches")
+    pub fn sketches_in(&self, i: usize) -> Vec<usize> {
+        (0..self.nodes.len()).filter(|&c| self.nodes[c].parent == Some(i) && self.is_sketch(c)).collect()
+    }
+
+    /// shown, and so is every row above it; a sketch in a part or an assembly: its folder too
     pub fn visible(&self, i: usize) -> bool {
-        self.nodes[i].shown && self.nodes[i].parent.is_none_or(|p| self.visible(p))
+        self.nodes[i].shown && self.nodes[i].parent.is_none_or(|p| self.visible(p) && (self.nodes[p].folder || !self.is_sketch(i)))
+    }
+
+    /// the part the open sketch lies on and pulls into (sketch add|cut on a face); None: what is
+    /// pulled from it is a part of its own
+    pub fn tied(&self, sketch: usize) -> Option<usize> {
+        let Kind::Part(d) = &self.nodes.get(sketch)?.kind else { return None };
+        let label = &d.face.as_ref()?.part;
+        self.nodes.iter().position(|n| n.name == *label && matches!(&n.kind, Kind::Part(p) if !p.free))
+    }
+
+    /// the active part while it is empty (made with `part`): the next body goes into it
+    pub fn empty_part(&self) -> Option<usize> {
+        match &self.nodes.get(self.part)?.kind {
+            Kind::Part(d) if d.empty() => Some(self.part),
+            _ => None,
+        }
+    }
+
+    // the sketch `s` as the next step of the part `t` it lies on
+    fn with_step(&self, s: usize, t: usize) -> Result<Box<Doc>, String> {
+        let frame = frame_for(&self.pose_of(t), &self.pose_of(s), match &self.nodes[s].kind {
+            Kind::Part(d) => d.frame(),
+            _ => return Err(String::from("not a sketch")),
+        });
+        let (Kind::Part(sk), Kind::Part(part)) = (&self.nodes[s].kind, &self.nodes[t].kind) else { return Err(String::from("not a part")) };
+        let mut d = part.clone();
+        d.cancel_preview();
+        d.take_step(sk, frame);
+        Ok(d)
+    }
+
+    /// shows what a pull of the open sketch would give without writing it down: on the part it
+    /// lies on, or as a body in the sketch itself. End it with a command or cancel_preview
+    pub fn preview(&mut self, m: crate::doc::Make) -> Result<(), String> {
+        let Some(t) = self.sketch_open().then(|| self.tied(self.open)).flatten() else { return self.doc_mut().preview(m) };
+        if self.trial.is_none() {
+            let was = match &self.nodes[t].kind {
+                Kind::Part(d) => d.sketches().1,
+                _ => 0,
+            };
+            self.nodes[t].kind = Kind::Part(self.with_step(self.open, t)?);
+            self.trial = Some((t, was));
+        }
+        let choice = self.doc().region_choice();
+        match &mut self.nodes[t].kind {
+            Kind::Part(d) => {
+                d.set_region_choice(choice);
+                d.preview(m)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// ends a preview: everything is as it was before
+    pub fn cancel_preview(&mut self) {
+        self.end_trial();
+        self.doc_mut().cancel_preview();
+    }
+
+    fn end_trial(&mut self) {
+        let Some((t, at)) = self.trial.take() else { return };
+        if let Some(Kind::Part(d)) = self.nodes.get_mut(t).map(|n| &mut n.kind) {
+            d.cancel_preview();
+            d.drop_step(at);
+        }
+    }
+
+    /// the part a preview is shown on: the one the open sketch lies on, else the sketch itself
+    pub fn preview_doc(&self) -> &Doc {
+        match self.trial.and_then(|t| self.nodes.get(t.0)).map(|n| &n.kind) {
+            Some(Kind::Part(d)) => d,
+            _ => self.doc(),
+        }
     }
 
     /// the parts that lie in a node at any depth (a part gives itself)
@@ -521,14 +686,6 @@ impl Project {
         word.parse::<usize>().ok().filter(|i| *i < self.nodes.len()).ok_or(format!("there is no row named {word}"))
     }
 
-    /// the floor plane of the world and its name
-    pub fn floor(&self) -> (Frame, &'static str) {
-        match self.up {
-            'y' => (FLOOR_Y, "Plane XZ"),
-            _ => (WORLD, "Plane XY"),
-        }
-    }
-
     /// the turn that brings the world into a file whose up axis is `to`: nothing when it
     /// is the up axis of the project, else a quarter turn about X
     pub fn export_turn(&self, to: char) -> Turn {
@@ -548,8 +705,9 @@ impl Project {
         if wish.trim().is_empty() { String::from("Row") } else { wish.trim().to_string() }
     }
 
-    // a label for a row the program names: the name and the next number of that name. With
-    // numbers under (a copy of Part.2): the next number below them (Part.2.1). A label
+    // a label for a row the program names: the name and the next number of that name (a copy of
+    // Part.1 is Part.2). With numbers under (an instance of Part.2): the next number below them
+    // (Part.2.1): the second number says which instance of that part it is. A label
     // that a row has already is passed over.
     fn numbered(&mut self, name: &str, under: &[u32]) -> String {
         let name = Self::clean(name);
@@ -571,8 +729,8 @@ impl Project {
     /// the label for the name a person gave to a row. `exact` (the line says exact_name, every
     /// line of the log does that was run with names.number = always): this label and no other.
     /// Else, in a new line with names.number = always: the name and its next number; a name
-    /// that ends in a number already (Bracket.7) stays as it is when it is free, and gets a
-    /// number below that one when it is taken (Bracket.7.1). Else the rule of on_clash (`fresh`),
+    /// that ends in a number already (Bracket.7) stays as it is when it is free, and gets the
+    /// next free number of that name when it is taken (Bracket.8). Else the rule of on_clash (`fresh`),
     /// which is also how the lines of older files are read. `now`: the label the row has (rename)
     fn given(&mut self, wish: &str, exact: bool, now: Option<&str>) -> String {
         let wish = Self::clean(wish);
@@ -584,9 +742,11 @@ impl Project {
             // Base.1 renamed to Base: it is called that already
             Some(now) if !exact && !numbered && now.rsplit_once('.').is_some_and(|(front, n)| front == wish && small_number(n).is_some()) => now.to_string(),
             _ if (exact || numbered) && !self.taken(&wish) => wish.clone(),
+            // (the second number belongs to instances: Bracket.7 that is taken gives the next
+            // free first number)
             _ => {
-                let (name, under) = parted(&wish);
-                self.numbered(&name, &under)
+                let (name, _) = parted(&wish);
+                self.numbered(&name, &[])
             }
         };
         // the same bookkeeping whether the number was found now or is read from the log
@@ -628,11 +788,14 @@ impl Project {
     // the tree as text, a line per row
     pub fn list(&self) -> String {
         let mut out = vec![];
-        for (depth, i) in self.rows() {
+        for (depth, i, folder) in self.tree() {
             let n = &self.nodes[i];
+            if folder {
+                out.push(format!("{}Sketches: {}{}", "  ".repeat(depth), self.sketches_in(i).len(), if n.folder { "" } else { ", hidden" }));
+                continue;
+            }
             let what = match &n.kind {
                 Kind::Assembly => String::from("assembly"),
-                Kind::Plane(_) => String::from("plane"),
                 Kind::Instance(s) => format!("instance of \"{}\"", self.nodes[*s].name),
                 Kind::Part(d) => {
                     let mut body = match (&d.part, &d.missing) {
@@ -677,19 +840,21 @@ impl Project {
                     if d.print.is_some() && d.thread_angle != 60.0 {
                         body += &format!("; printed thread at {} deg", d.thread_angle);
                     }
-                    let sketches: Vec<String> = d.sketches().0.iter().enumerate().map(|(k, s)| format!("{} {s}", k + 1)).collect();
+                    // how the part was made: its history, no sketches
+                    let steps: Vec<String> = d.sketches().0.iter().enumerate().map(|(k, s)| format!("{} {s}", k + 1)).collect();
                     let aux = d.aux_summary();
                     let aux = if aux.is_empty() { aux } else { format!("; open sketch: {aux}") };
                     match d.free {
                         true => format!("sketch on {}, {} closed outline(s){aux}", d.plane_name(), d.islands().len()),
                         false if d.missing.is_some() => format!("part, {body}"),
+                        false if d.empty() => String::from("part, empty: the next body pulled from a sketch goes into it while it is active"),
                         // a read part: its history begins with the line of the file
-                        false if d.read.is_some() => format!("part, {body}; {}{aux}", std::iter::once(&sketches[0][2..]).chain(sketches[1..].iter().map(String::as_str)).collect::<Vec<_>>().join("; sketch ")),
-                        false => format!("part, {body}; sketches: {}{aux}", sketches.join(" | ")),
+                        false if d.read.is_some() => format!("part, {body}; {}", std::iter::once(&steps[0][2..]).chain(steps[1..].iter().map(String::as_str)).collect::<Vec<_>>().join("; step ")),
+                        false => format!("part, {body}; history: {}", steps.join(" | ")),
                     }
                 }
             };
-            let marks = format!("{}{}", if i == self.part { ", active" } else { "" }, if n.shown { "" } else { ", hidden" });
+            let marks = format!("{}{}", if i == self.part { ", active" } else if i == self.open { ", open" } else { "" }, if n.shown { "" } else { ", hidden" });
             out.push(format!("{}\"{}\": {what}{marks}", "  ".repeat(depth), n.name));
         }
         out.join("\n")
@@ -708,33 +873,39 @@ impl Project {
     }
 
     /// the tree as rows from top to bottom: how deep a node lies, and its number
+    #[cfg(test)]
     pub fn rows(&self) -> Vec<(usize, usize)> {
+        self.tree().into_iter().filter(|r| !r.2).map(|r| (r.0, r.1)).collect()
+    }
+
+    /// the same with the folders "Sketches": (depth, row, true) is the folder of that part or
+    /// assembly, there when at least one sketch lies in it
+    pub fn tree(&self) -> Vec<(usize, usize, bool)> {
         let mut out = vec![];
         self.rows_under(None, 0, &mut out);
         out
     }
 
-    fn rows_under(&self, parent: Option<usize>, depth: usize, out: &mut Vec<(usize, usize)>) {
-        // sketches on their own first, then planes, then assemblies and parts; each group
-        // by name (digits in a name count as numbers: M8 before M10), then by its numbers
+    fn rows_under(&self, parent: Option<usize>, depth: usize, out: &mut Vec<(usize, usize, bool)>) {
+        // sketches first (in a part or an assembly: in their folder), then assemblies and parts;
+        // each group by name (digits in a name count as numbers: M8 before M10), then by its numbers
         let mut kids: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.nodes[i].parent == parent).collect();
-        let key = |i: usize| {
-            let class = match &self.nodes[i].kind {
-                Kind::Part(d) if d.free => 0,
-                Kind::Plane(_) => 1,
-                _ => 2,
-            };
+        kids.sort_by_cached_key(|&i| {
             let (name, nums) = self.split(i);
-            (class, natural(&name), nums, i)
-        };
-        kids.sort_by_cached_key(|&i| key(i));
+            (!self.is_sketch(i), natural(&name), nums, i)
+        });
+        if let (Some(p), Some(true)) = (parent, kids.first().map(|&i| self.is_sketch(i))) {
+            out.push((depth, p, true));
+        }
         for i in kids {
-            out.push((depth, i));
-            self.rows_under(Some(i), depth + 1, out);
+            let deeper = usize::from(parent.is_some() && self.is_sketch(i));
+            out.push((depth + deeper, i, false));
+            self.rows_under(Some(i), depth + deeper + 1, out);
         }
     }
 
     pub fn run(&mut self, cmd: &str) -> Result<String, String> {
+        self.end_trial();
         if cmd.trim() == "undo" {
             // choosing a row is not a change: it goes together with the change before it
             let mut log = std::mem::take(&mut self.log);
@@ -788,7 +959,12 @@ impl Project {
         // is today
         self.numbering = self.number_names && !self.replaying;
         self.pinned = None;
+        // a line that fails uses up no number: it is not in the log, a replay does not know it
+        let was = (self.names.clone(), self.counts.clone());
         let said = self.apply(&canon);
+        if said.is_err() {
+            (self.names, self.counts) = was;
+        }
         self.numbering = false;
         let said = self.again(said);
         self.settle();
@@ -861,16 +1037,16 @@ impl Project {
     // the rows a STEP file becomes; nothing is changed when it cannot be read
     fn open_step(&mut self, file: &str, kind: &str, name: &str, exact: bool) -> Result<String, String> {
         let home = self.home;
-        let node = |name: String, parent, kind, turn, shift| Node { name, parent, kind, shown: true, shift, turn, fixed: None, joined: vec![] };
+        let node = |name: String, parent, kind, turn, shift| Node { name, parent, kind, shown: true, shift, turn, fixed: None, joined: vec![], folder: true };
         let import = match self.imports.take(file, self.quality) {
             Ok(i) => i,
             Err(e) if self.replaying => {
                 let name = self.given(name, exact, None);
-                let mut d = Doc::new(&name, WORLD, "Plane XY");
+                let mut d = Doc::new(&name, WORLD, "XY");
                 d.missing = Some(e.clone());
                 self.missing.push(format!("{name}: {e}"));
                 self.nodes.push(node(name, home, Kind::Part(Box::new(d)), ID, [0.0; 3]));
-                self.part = self.nodes.len() - 1;
+                (self.part, self.open) = (self.nodes.len() - 1, NONE);
                 return Ok(e);
             }
             Err(e) => return Err(e),
@@ -904,7 +1080,7 @@ impl Project {
             self.nodes.push(node(name, r.parent.map_or(home, |p| Some(start + p)), kind, r.turn, r.shift));
         }
         if let Some(p) = first.iter().flatten().min() {
-            self.part = *p;
+            (self.part, self.open) = (*p, NONE);
         }
         let uses = rows.iter().filter(|r| r.part.is_some()).count();
         let faces: usize = import.parts.iter().map(|p| p.part.faces.len()).sum();
@@ -939,28 +1115,27 @@ impl Project {
             }
         }
         let old = std::mem::take(&mut self.nodes);
-        let (part, plane) = (self.part, self.plane);
+        let (part, open) = (self.part, self.open);
+        let lost: Vec<String> = old.iter().enumerate().filter(|(c, _)| gone[*c]).map(|(_, n)| n.name.clone()).collect();
         for (c, mut n) in old.into_iter().enumerate() {
             if !gone[c] {
                 n.parent = n.parent.map(|p| to[p]);
                 if let Kind::Instance(s) = &mut n.kind {
                     *s = to[*s];
                 }
+                // a sketch on a face of a part that is gone keeps its place and is free of it
+                if let Kind::Part(d) = &mut n.kind {
+                    d.face = d.face.take().filter(|f| !lost.contains(&f.part));
+                }
                 self.nodes.push(n);
             }
         }
         self.home = self.home.filter(|h| !gone[*h]).map(|h| to[h]);
-        self.plane = match gone.get(plane).copied().unwrap_or(true) {
-            false => to[plane],
-            true => self.nodes.iter().position(|n| matches!(n.kind, Kind::Plane(_))).unwrap_or(NONE),
-        };
+        self.open = if gone.get(open).copied().unwrap_or(true) { NONE } else { to[open] };
         self.part = match gone.get(part).copied().unwrap_or(true) {
             false => to[part],
-            true => match self.nodes.iter().rposition(|n| matches!(n.kind, Kind::Part(_))) {
-                Some(p) => p,
-                // the scene may be empty: the next thing drawn makes a part again
-                None => NONE,
-            },
+            // the last part that is left, or none: the scene may be empty
+            true => (0..self.nodes.len()).rev().find(|&i| matches!(self.nodes[i].kind, Kind::Part(_)) && !self.is_sketch(i)).unwrap_or(NONE),
         };
         Ok(format!("{name} deleted"))
     }
@@ -973,7 +1148,7 @@ impl Project {
         }
         let row = match canon.split_once(" sketches ") {
             Some((_, rest)) => self.find(crate::pairs::tokens(rest).first().map(|t| t.trim_matches('"')).unwrap_or(""))?,
-            None => self.part,
+            None => self.at(),
         };
         match self.nodes.get(row).map(|n| &n.kind) {
             Some(Kind::Part(d)) => d.regions_at_form(canon),
@@ -991,7 +1166,7 @@ impl Project {
     fn number_parts(&mut self) {
         for n in &mut self.nodes {
             if let Kind::Part(d) = &mut n.kind {
-                if d.tint.is_none() {
+                if d.tint.is_none() && !d.free {
                     d.tint = Some(self.tints);
                     self.tints += 1;
                 }
@@ -1073,10 +1248,9 @@ impl Project {
             None => String::from("at the root"),
         };
         match w.first().copied() {
-            // make <height> [angle <deg>] ["<sketch>" ...]: direct modeling. Every separate
-            // outline of the sketch (the active one, or the rows named) becomes a NEW part
-            // of its own, pulled to the height; the sketch stays as it is and has no tie
-            // to the parts: it can be changed, moved or deleted afterwards.
+            // make <height> [angle <deg>] ["<sketch>" ...]: every separate outline of the sketch
+            // (the open one, or the rows named) becomes a part of its own (see `pull`); the
+            // sketch stays as it is and has no tie to the parts
             Some("make") => {
                 let h: f64 = w.get(1).and_then(|s| s.replace(',', ".").parse().ok()).filter(|h: &f64| h.is_finite() && *h != 0.0).ok_or("make needs a height in mm (below 0: to the other side): make 20")?;
                 let mut at = 2;
@@ -1100,77 +1274,129 @@ impl Project {
                     return Err(String::from("make: regions are numbered in each sketch of their own: name one sketch with regions, not several"));
                 }
                 if rows.is_empty() {
-                    if !self.has_part() {
-                        return Err(String::from("there is no sketch to make parts of"));
+                    if !self.sketch_open() {
+                        return Err(String::from("no sketch is open to make parts of: draw one, open one (activate row \"Sketch.1\") or name it (make height 20 sketches \"Sketch.1\")"));
                     }
-                    rows.push(self.part);
+                    rows.push(self.open);
                 }
-                let keep = self.part;
+                // all bodies first: only when every one of them stands is the tree touched
+                let mut empty = self.empty_part();
                 let mut made = vec![];
                 for row in rows {
-                    let (islands, frame, plane, shift, turn, parent) = match &mut self.nodes[row].kind {
-                        Kind::Part(d) => {
-                            d.cancel_preview();
-                            let islands = match &take {
-                                Some(t) => d.region_pieces(t)?,
-                                None => d.islands(),
-                            };
-                            (islands, d.frame(), d.plane_name(), self.nodes[row].shift, self.nodes[row].turn, self.home)
+                    let world = self.pose_of(row);
+                    let sk = match &self.nodes[row].kind {
+                        Kind::Part(d) if d.free => {
+                            let mut sk = d.clone();
+                            sk.cancel_preview();
+                            sk
                         }
                         _ => return Err(format!("{} is not a sketch", self.nodes[row].name)),
                     };
+                    let islands = match &take {
+                        Some(t) => sk.region_pieces(t)?,
+                        None => sk.islands(),
+                    };
                     if islands.is_empty() {
-                        return Err(format!("{} has no closed outline to pull", self.nodes[row].name));
+                        let why = sk.no_outline().map_or(String::new(), |w| format!(": {w}, and such a thing makes no outline (aux line N off makes it real again)"));
+                        return Err(format!("{} has no closed outline to pull{why}", self.nodes[row].name));
                     }
+                    // one outline: the part keeps the sketch as it is now, with its sizes and marks
+                    let whole = take.is_none() && islands.len() == 1 && !sk.has_profile();
                     for (outer, holes) in islands {
-                        let name = self.numbered("Part", &[]);
-                        let mut doc = Doc::new(&name, frame, &plane);
-                        (doc.default_height, doc.quality) = (self.height, self.quality);
-                        // lines and arcs: the new sketch gets the lines and the whole circles, and
-                        // its extrude takes the regions that lie in the piece
-                        let (cmds, choose) = crate::doc::region_sketch(&outer, &holes);
-                        for c in &cmds {
-                            doc.run(c)?;
-                        }
-                        let regions = match choose {
-                            true => format!(" regions {}", doc.regions_at_inside(&outer, &holes)),
-                            false => String::new(),
+                        let to = empty.take();
+                        let (name, pose) = match to {
+                            Some(t) => (self.nodes[t].name.clone(), self.pose_of(t)),
+                            None => (self.numbered("Part", &[]), world),
                         };
+                        let frame = frame_for(&pose, &world, sk.frame());
+                        let (doc, regions) = match whole {
+                            true => (sk.snapshot(&name, frame), String::new()),
+                            false => {
+                                let mut doc = Doc::new(&name, frame, &sk.plane_name());
+                                (doc.default_height, doc.quality) = (self.height, self.quality);
+                                // lines and arcs: the part gets the lines and the whole circles, and
+                                // its extrude takes the regions that lie in the piece
+                                let (cmds, choose) = crate::doc::region_sketch(&outer, &holes);
+                                for c in cmds.iter().chain(&sk.mark_lines()) {
+                                    doc.run(c)?;
+                                }
+                                let regions = match choose {
+                                    true => format!(" regions {}", doc.regions_at_inside(&outer, &holes)),
+                                    false => String::new(),
+                                };
+                                (doc, regions)
+                            }
+                        };
+                        let mut doc = doc;
                         doc.run(&if angle == 0.0 { format!("extrude height {h}{regions}") } else { format!("extrude height {h} angle {angle}{regions}") }).map_err(|e| format!("{name}: {e}"))?;
-                        doc.direct = true;
-                        self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![] });
-                        made.push(name);
+                        made.push((to, doc, world));
                     }
                 }
-                // the sketch stays the one that is drawn in
-                self.part = keep;
-                Ok(format!("{} new part{}: {}; the sketch stays as it is and is free of them", made.len(), if made.len() == 1 { "" } else { "s" }, made.join(", ")))
+                // one body: its measures, like every other pull says them
+                let facts = match &made[..] {
+                    [(_, d, _)] => d.part.as_ref().map_or(String::new(), |p| format!(": body: {}", p.about())),
+                    _ => String::new(),
+                };
+                let filled = made.iter().any(|m| m.0.is_some());
+                let names: Vec<String> = made.into_iter().map(|(to, doc, world)| self.seat(to, doc, world)).collect();
+                Ok(match (filled, names.len()) {
+                    (true, 1) => format!("{}{facts}; the sketch stays as it is and is free of it", names[0]),
+                    (true, n) => format!("{} has its body now, {} new part{}: {}; the sketch stays as it is and is free of them", names[0], n - 1, if n == 2 { "" } else { "s" }, names[1..].join(", ")),
+                    (_, 1) => format!("new part {}{facts}; the sketch stays as it is and is free of it", names[0]),
+                    (_, n) => format!("{n} new part{}: {}; the sketch stays as it is and is free of them", if n == 1 { "" } else { "s" }, names.join(", ")),
+                })
             }
-            Some(kind @ ("part" | "newsketch")) => {
-                let word = if kind == "part" { "Part" } else { "Sketch" };
+            // a sketch is an object of its own and IS its plane: at the origin (xy, xz, yz), on a
+            // plane of the world given by numbers, or on a face of the active part. It lies at the
+            // root and is the open one
+            Some("sketch") => {
+                let name = match crate::pairs::word_value(&canon_given, "name") {
+                    Some(n) => self.given(&n, exact, None),
+                    None => self.numbered("Sketch", &[]),
+                };
+                let (mut doc, (turn, shift), said) = match w.get(1).copied() {
+                    Some(op @ ("add" | "cut")) => {
+                        if !self.has_part() {
+                            return Err(format!("sketch {op} needs a part with a flat face: make one, or activate it"));
+                        }
+                        // the part says where its face lies; the sketch stands where the part stands
+                        let mut part = self.part_doc().clone();
+                        part.cancel_preview();
+                        part.run(&crate::pairs::without_name(&canon_given))?;
+                        let label = self.nodes[self.part].name.clone();
+                        let doc = part.as_sketch_on(&name, &label);
+                        let on = doc.plane_name();
+                        (doc, self.pose_of(self.part), format!("new sketch {name} on {on}: a pull {} {label}", if op == "add" { "adds to" } else { "cuts into" }))
+                    }
+                    Some("plane") => {
+                        let v: Vec<f64> = w.iter().skip(2).take(12).filter_map(|s| s.parse().ok()).collect();
+                        if v.len() != 12 {
+                            return Err(String::from("sketch needs 12 numbers: origin, U, V, N"));
+                        }
+                        let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
+                        (Doc::new(&name, frame, "a plane of its own"), (ID, [0.0; 3]), format!("new sketch {name} on a plane of its own through {} {} {}", v[0], v[1], v[2]))
+                    }
+                    word => {
+                        let (frame, on) = world_plane(word.unwrap_or("xy"), self.up).ok_or("sketch needs xy, xz, yz, a plane (origin ... normal ...) or a face (add on 1 face top)")?;
+                        (Doc::new(&name, frame, on), (ID, [0.0; 3]), format!("new sketch {name} on {on}"))
+                    }
+                };
+                (doc.default_height, doc.quality, doc.free) = (self.height, self.quality, true);
+                self.nodes.push(Node { name, parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true });
+                self.open = self.nodes.len() - 1;
+                Ok(said)
+            }
+            // an empty part; it is the active one, and the next body goes into it
+            Some("part") => {
                 let name = match given {
                     Some(g) => self.given(&g, exact, None),
-                    None => self.numbered(word, &[]),
+                    None => self.numbered("Part", &[]),
                 };
-                // no plane left: the world plane comes back
-                if !matches!(self.nodes.get(self.plane).map(|n| &n.kind), Some(Kind::Plane(_))) {
-                    let (floor, word) = self.floor();
-                    let plane = self.fresh(word);
-                    self.nodes.push(Node { name: plane, parent: None, kind: Kind::Plane(floor), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
-                    self.plane = self.nodes.len() - 1;
-                }
-                let Kind::Plane(frame) = self.nodes[self.plane].kind else { return Err(String::from("the plane is gone")) };
-                let on = self.nodes[self.plane].name.clone();
-                let mut doc = Doc::new(&name, frame, &on);
+                let mut doc = Doc::new(&name, WORLD, "XY");
                 (doc.default_height, doc.quality) = (self.height, self.quality);
-                // a sketch holds only itself and lies at the root of the tree
-                doc.free = kind == "newsketch";
-                self.nodes.push(Node { name: name.clone(), parent: if doc.free { None } else { self.home }, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
-                self.part = self.nodes.len() - 1;
-                Ok(match kind {
-                    "part" => format!("new part {name} {place}, sketched on {on}"),
-                    _ => format!("new sketch {name} on {on}"),
-                })
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
+                (self.part, self.open) = (self.nodes.len() - 1, NONE);
+                Ok(format!("new part {name} {place}, empty: the next body pulled from a sketch goes into it"))
             }
             // a part of a library of standard parts, all its numbers written out (the library
             // of the add-on read the command and builds the body: addons/library.rs)
@@ -1183,23 +1409,9 @@ impl Project {
                 })?;
                 let name = doc.name.clone();
                 let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
-                self.part = self.nodes.len() - 1;
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
+                (self.part, self.open) = (self.nodes.len() - 1, NONE);
                 Ok(format!("new standard part {name} {place}: {volume:.3} mm3; {says}"))
-            }
-            Some("plane") => {
-                let v: Vec<f64> = w.iter().skip(1).take(12).filter_map(|s| s.parse().ok()).collect();
-                if v.len() != 12 {
-                    return Err(String::from("plane needs 12 numbers: origin, U, V, N"));
-                }
-                let name = match w.get(13..).filter(|r| !r.is_empty()) {
-                    Some(r) => self.given(&r.join(" "), exact, None),
-                    None => self.numbered("Plane", &[]),
-                };
-                let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
-                self.plane = self.nodes.len() - 1;
-                Ok(format!("new plane {name} {place}; new parts are sketched on it"))
             }
             // mirror xy | xz | yz | off ["<row>"]: the part becomes its mirror image in that
             // plane of the world (copy the part first to get a left and a right one)
@@ -1249,38 +1461,28 @@ impl Project {
             // its first sketch) is put onto that plane of the world, as if turned by 90
             // degrees: its lines keep their numbers
             Some("lay") => {
-                let (frame, word) = match (w.get(1).copied(), self.up) {
-                    (Some("xy"), _) => (WORLD, "Plane XY"),
-                    (Some("xz"), 'y') => (FLOOR_Y, "Plane XZ"),
-                    (Some("yz"), 'y') => (SIDE_YZ, "Plane YZ"),
-                    (Some("xz"), _) => (Frame { o: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], n: [0.0, -1.0, 0.0] }, "Plane XZ"),
-                    (Some("yz"), _) => (Frame { o: [0.0; 3], u: [0.0, 1.0, 0.0], v: [0.0, 0.0, 1.0], n: [1.0, 0.0, 0.0] }, "Plane YZ"),
-                    _ => return Err(String::from("lay needs xy, xz or yz")),
-                };
+                let (frame, word) = w.get(1).and_then(|p| world_plane(p, self.up)).ok_or("lay needs xy, xz or yz")?;
                 let row = match w.get(2) {
                     Some(word) => self.owner(self.find(word)?),
-                    None if self.has_part() => self.part,
+                    None if self.at() < self.nodes.len() => self.at(),
                     None => return Err(String::from("there is no sketch to lay")),
                 };
-                if !matches!(self.nodes[row].kind, Kind::Part(_)) {
-                    return Err(format!("{} is not a sketch or a part", self.nodes[row].name));
+                let above = self.above(row);
+                let node = &mut self.nodes[row];
+                let Kind::Part(d) = &mut node.kind else { return Err(format!("{} is not a sketch or a part", node.name)) };
+                if !d.free && d.empty() {
+                    return Err(format!("{} is empty: make a sketch on that plane (sketch {}) and pull it", node.name, w[1]));
                 }
-                // the row of that plane, or a new one
-                let plane = match self.nodes.iter().position(|n| matches!(&n.kind, Kind::Plane(f) if *f == frame)) {
-                    Some(i) => self.nodes[i].name.clone(),
-                    None => {
-                        let name = self.fresh(word);
-                        self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Plane(frame), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
-                        name
-                    }
-                };
-                let Kind::Part(d) = &mut self.nodes[row].kind else { return Err(String::from("not a part")) };
-                d.lay(frame, &plane)?;
-                Ok(format!("{} lies on {plane} now", self.nodes[row].name))
+                d.lay(frame, word)?;
+                if d.free {
+                    // a sketch is its plane: it lies on that plane of the world, wherever it was
+                    d.face = None;
+                    (node.turn, node.shift) = seen_from(&above, &(ID, [0.0; 3]));
+                }
+                Ok(format!("{} lies on {word} now", node.name))
             }
-            // up y | up z: which axis points up. In a project nothing was done in yet the
-            // floor plane and the first part are put on it; later it only changes what a
-            // new floor plane and the export take as up.
+            // up y | up z: which axis points up: for the export and for the planes XZ and YZ of
+            // new sketches
             Some("up") => {
                 let up = match w.get(1).copied() {
                     Some("y") => 'y',
@@ -1295,7 +1497,7 @@ impl Project {
                     Some(g) => self.given(&g, exact, None),
                     None => self.numbered("Assembly", &[]),
                 };
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
                 self.home = Some(self.nodes.len() - 1);
                 Ok(format!("new assembly {name} {place}; new parts go into it"))
             }
@@ -1307,20 +1509,20 @@ impl Project {
                 let i = self.row(&w, 1)?;
                 let name = self.nodes[i].name.clone();
                 match self.nodes[i].kind {
+                    Kind::Part(_) if self.is_sketch(i) => {
+                        self.open = i;
+                        Ok(format!("{name} is open: what is drawn goes into it"))
+                    }
                     Kind::Part(_) => {
-                        self.part = i;
+                        (self.part, self.open) = (i, NONE);
                         Ok(format!("working on {name}"))
                     }
                     Kind::Assembly => {
                         self.home = Some(i);
                         Ok(format!("new parts go into {name}"))
                     }
-                    Kind::Plane(_) => {
-                        self.plane = i;
-                        Ok(format!("new parts are sketched on {name}"))
-                    }
                     Kind::Instance(s) => {
-                        self.part = s;
+                        (self.part, self.open) = (s, NONE);
                         Ok(format!("working on {}, the part of the instance {name}", self.nodes[s].name))
                     }
                 }
@@ -1348,12 +1550,8 @@ impl Project {
                         for c in d.combined.iter_mut().filter(|c| c.1 == old) {
                             c.1 = name.clone();
                         }
-                    }
-                }
-                if matches!(self.nodes[i].kind, Kind::Plane(_)) {
-                    for n in &mut self.nodes {
-                        if let Kind::Part(d) = &mut n.kind {
-                            d.rename_plane(&old, &name);
+                        if let Some(f) = d.face.as_mut().filter(|f| f.part == old) {
+                            f.part = name.clone();
                         }
                     }
                 }
@@ -1384,29 +1582,32 @@ impl Project {
                 let src = self.owner(i);
                 let (parent, shift, turn) = (self.nodes[i].parent, self.nodes[i].shift, self.nodes[i].turn);
                 let Kind::Part(d) = &self.nodes[src].kind else {
-                    return Err(String::from("only a part or an instance can be copied for now (not an assembly or a plane)"));
+                    return Err(String::from("only a part, a sketch or an instance can be copied for now (not an assembly)"));
                 };
                 let linked = w[0] == "instance" || (w[0] == "copy" && src != i);
-                let base = self.nodes[src].name.clone();
-                // a copy takes the name of its part and a number of its own below the
-                // numbers of the part: Part.2 gives Part.2.1
+                if d.free && linked {
+                    return Err(format!("{} is a sketch: it has no instances, copy it", self.nodes[src].name));
+                }
+                let (base, sketch) = (self.nodes[src].name.clone(), d.free);
+                // a copy is an object of its own: the next free number of that name (Part.1 gives
+                // Part.2). The second number belongs to instances: Part.1.1, Part.1.2
                 let copy = d.clone();
                 let (plain, under) = self.split(src);
                 let (kind, name) = match linked {
                     true => (Kind::Instance(src), self.numbered(&plain, &under)),
                     false => {
                         let mut copy = copy;
-                        copy.name = self.numbered(&plain, &under);
+                        copy.name = self.numbered(&plain, &[]);
                         // a copy is a new part
                         copy.tint = None;
                         let name = copy.name.clone();
                         (Kind::Part(copy), name)
                     }
                 };
-                self.nodes.push(Node { name: name.clone(), parent, kind, shown: true, shift, turn, fixed: None, joined: vec![] });
+                self.nodes.push(Node { name: name.clone(), parent, kind, shown: true, shift, turn, fixed: None, joined: vec![], folder: true });
                 Ok(match linked {
                     true => format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"),
-                    false => format!("{name} is a part of its own, it lies on {base} until it is moved"),
+                    false => format!("{name} is a {} of its own, it lies on {base} until it is moved", if sketch { "sketch" } else { "part" }),
                 })
             }
             Some(kind @ ("material" | "color" | "standard" | "threadform")) => {
@@ -1426,7 +1627,7 @@ impl Project {
             },
             Some("list") => Ok(self.list()),
             // the regions of the open sketch of the active part: a question, nothing changes
-            Some("regions") => match &self.nodes.get(self.part).map(|n| &n.kind) {
+            Some("regions") => match &self.nodes.get(self.at()).map(|n| &n.kind) {
                 Some(Kind::Part(d)) => Ok(d.regions_list()),
                 _ => Err(String::from("regions: there is no sketch (draw one first)")),
             },
@@ -1450,11 +1651,8 @@ impl Project {
                 };
                 if let Some(made) = tray {
                     let ((outline, lines, sheet, size), gap) = made?;
-                    let name = {
-                    let (plain, under) = self.split(src);
-                    self.numbered(&format!("{plain} flat"), &under)
-                };
-                    let mut doc = Doc::new(&name, WORLD, "Plane XY");
+                    let name = self.flat_name(src);
+                    let mut doc = Doc::new(&name, WORLD, "XY");
                     (doc.default_height, doc.quality) = (self.height, self.quality);
                     let points: Vec<String> = outline.iter().map(|q| format!("{} {}", q[0], q[1])).collect();
                     doc.run(&format!("poly points {}", points.join(" ")))?;
@@ -1466,7 +1664,7 @@ impl Project {
                     let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
                     let shift = [mid[0] + reach + 10.0 - lo[0], mid[1] - size[1] / 2.0, mid[2]];
                     let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
-                    self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![] });
+                    self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true });
                     if matches!(&self.nodes[src].kind, Kind::Part(d) if d.has_flanges()) {
                         return Ok(format!("{name}: the flat blank, {:.3} x {:.3} mm, {} corners in its outline, {} bend lines, {:.3} mm3; order of bending {}", size[0], size[1], outline.len(), lines.len(), volume, match &self.nodes[src].kind {
                             Kind::Part(d) => crate::addons::sheet::flange::order_words(d.flanges_kept().0),
@@ -1478,13 +1676,10 @@ impl Project {
                 let Some(f) = flat else {
                     return Err(String::from("only a bent sheet made from an open chain of lines, or a tray, has a flat pattern for now"));
                 };
-                let name = {
-                    let (plain, under) = self.split(src);
-                    self.numbered(&format!("{plain} flat"), &under)
-                };
+                let name = self.flat_name(src);
                 // a part of its own on the world plane: a rectangle, the developed length by
                 // the pulled length, as thick as the sheet, with a helper line on every bend
-                let mut doc = Doc::new(&name, WORLD, "Plane XY");
+                let mut doc = Doc::new(&name, WORLD, "XY");
                 (doc.default_height, doc.quality) = (self.height, self.quality);
                 doc.run(&format!("rect from 0 0 to {} {}", f.width, f.length))?;
                 for (at, _) in &f.bends {
@@ -1493,7 +1688,7 @@ impl Project {
                 doc.run(&format!("sheet.plate thickness {} radius {} k {}", f.sheet.t, f.sheet.r, f.sheet.k))?;
                 let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
                 let shift = [mid[0] + reach + 10.0, mid[1] - f.length / 2.0, mid[2]];
-                self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![] });
+                self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true });
                 let lines: Vec<String> = f.bends.iter().map(|(at, deg)| format!("{:.2} ({:.0} deg)", at, deg)).collect();
                 Ok(format!(
                     "{name}: {:.2} x {:.2} mm, {} thick; bend lines at {}. It is a part of its own: it does not follow later changes of the bent part",
@@ -1505,11 +1700,11 @@ impl Project {
             }
             // cut "<part>" by "<tool>" | fuse "<part>" with "<tool>" | common "<part>" with "<tool>"
             // | combine "<part>" off: the body of the part is changed by the body of another
-            // part where that one stands; the other part stays and is hidden
+            // part where that one stands; the other part stays as it is
             Some(kind @ ("cut" | "fuse" | "common")) => {
                 let (i, j) = (self.row(&w, 1)?, self.row(&w, 3)?);
                 let (i, j) = (self.owner(i), self.owner(j));
-                if !matches!(self.nodes[i].kind, Kind::Part(_)) || !matches!(self.nodes[j].kind, Kind::Part(_)) {
+                if [i, j].into_iter().any(|r| !matches!(self.nodes[r].kind, Kind::Part(_)) || self.is_sketch(r)) {
                     return Err(format!("{kind} needs two parts: {kind} row \"Part\" {} \"Tool\"", if kind == "cut" { "by" } else { "with" }));
                 }
                 if i == j {
@@ -1529,7 +1724,6 @@ impl Project {
                 if let Kind::Part(d) = &mut self.nodes[i].kind {
                     d.combined.push((how, tool.clone()));
                 }
-                self.nodes[j].shown = false;
                 self.settle();
                 let said = match &self.nodes[i].kind {
                     Kind::Part(d) => match (&d.drill_problem, d.part.as_ref()) {
@@ -1539,7 +1733,6 @@ impl Project {
                             if let Kind::Part(d) = &mut self.nodes[i].kind {
                                 d.combined.pop();
                             }
-                            self.nodes[j].shown = true;
                             self.settle();
                             return Err(e);
                         }
@@ -1548,7 +1741,7 @@ impl Project {
                     },
                     _ => String::new(),
                 };
-                Ok(format!("{name} is {} {tool}: {said}; {tool} is hidden and stays a part: move or change it and {name} follows", match kind {
+                Ok(format!("{name} is {} {tool}: {said}; {tool} stays a part and stays shown (hide row \"{tool}\" hides it): move or change it and {name} follows", match kind {
                     "cut" => "cut by",
                     "fuse" => "fused with",
                     _ => "what it has in common with",
@@ -1564,10 +1757,7 @@ impl Project {
                 if let Kind::Part(d) = &mut self.nodes[i].kind {
                     tools = d.combined.drain(..).map(|c| c.1).collect();
                 }
-                for n in self.nodes.iter_mut().filter(|n| tools.contains(&n.name)) {
-                    n.shown = true;
-                }
-                Ok(format!("{} is itself again; shown again: {}", self.nodes[i].name, if tools.is_empty() { String::from("nothing") } else { tools.join(", ") }))
+                Ok(format!("{} is itself again; free of it: {}", self.nodes[i].name, if tools.is_empty() { String::from("nothing") } else { tools.join(", ") }))
             }
             // fix "<row>" on "<part>" <mark> [flip] | fix "<row>" off
             Some("fix") => {
@@ -1620,12 +1810,27 @@ impl Project {
                 self.nodes[i].shown = w[0] == "show";
                 Ok(format!("{} is {}", self.nodes[i].name, if self.nodes[i].shown { "shown" } else { "hidden" }))
             }
+            // the eye of the folder "Sketches" of a part or an assembly
+            Some("eye") => {
+                let i = self.row(&w, 2)?;
+                let count = self.sketches_in(i).len();
+                if count == 0 {
+                    return Err(format!("no sketch lies in {}: it has no folder Sketches (move row \"Sketch.1\" to \"{}\" puts one there)", self.nodes[i].name, self.nodes[i].name));
+                }
+                self.nodes[i].folder = w[1] == "on";
+                Ok(format!("the sketches of {} are {} ({count})", self.nodes[i].name, if self.nodes[i].folder { "shown" } else { "hidden" }))
+            }
             Some("move") => {
                 let i = self.row(&w, 1)?;
                 let to = if w.get(2) == Some(&"root") { None } else { Some(self.row(&w, 2)?) };
+                let sketch = self.is_sketch(i);
                 if let Some(t) = to {
-                    if !matches!(self.nodes[t].kind, Kind::Assembly) {
-                        return Err(String::from("only an assembly (or the project) can hold things"));
+                    let part = matches!(self.nodes[t].kind, Kind::Part(_)) && !self.is_sketch(t);
+                    match (sketch, matches!(self.nodes[t].kind, Kind::Assembly)) {
+                        (_, true) => {}
+                        (true, _) if part => {}
+                        (true, _) => return Err(format!("a sketch goes into a part, an assembly or the project, not into {}{}", self.nodes[t].name, if matches!(self.nodes[t].kind, Kind::Instance(_)) { " (an instance: move it into its part)" } else { "" })),
+                        _ => return Err(String::from("only an assembly (or the project) can hold parts and assemblies; a part holds sketches only")),
                     }
                     // an assembly cannot go into itself or into what lies in it
                     let mut up = Some(t);
@@ -1636,38 +1841,132 @@ impl Project {
                         up = self.nodes[u].parent;
                     }
                 }
+                // a sketch stays where it is in space; from now on it moves with what holds it
+                let world = self.pose_of(i);
                 self.nodes[i].parent = to;
+                if sketch {
+                    (self.nodes[i].turn, self.nodes[i].shift) = seen_from(&self.above(i), &world);
+                }
                 Ok(format!("{} moved to {}", self.nodes[i].name, to.map_or("the project", |t| self.nodes[t].name.as_str())))
             }
-            Some(word) if !self.has_part() => {
-                // an empty scene: drawing makes a part, anything else needs one
-                if !matches!(word, "rect" | "line" | "poly" | "polyarc" | "ngon" | "circle" | "chain" | "tray" | "aux" | "mark") {
-                    return Err(format!("there is no part: draw something or make one first (part); {word} needs a part"));
+            // a line of the history of the active part, as a saved part file has it: it makes the
+            // part without a sketch object
+            Some("history") => {
+                if !self.has_part() {
+                    return Err(String::from("history: there is no part"));
                 }
-                self.apply(if word == "tray" { "part" } else { "newsketch" })?;
-                self.doc_mut().run(cmd_given)
+                let line = cmd_given.trim().strip_prefix("history").unwrap_or("").trim();
+                self.part_doc_mut().run(line)
             }
-            // a sketch on its own knows nothing of heights or thickness: what would make a
-            // body of it makes a NEW part instead, and the sketch stays as it was
-            Some(word @ ("extrude" | "revolve" | "helix" | "sheet" | "chamfer")) if self.doc().free && self.doc().only_sketch() => {
-                let plain = word == "extrude" && (w.len() == 2 || (w.len() == 4 && w[2] == "angle")) && w[1].replace(',', ".").parse::<f64>().is_ok();
-                if plain {
-                    return self.apply(&format!("make height {}", if w.len() == 4 { format!("{} angle {}", w[1], w[3]) } else { w[1].to_string() }));
+            // drawing goes into the open sketch; with none open it starts one on XY at the root
+            Some(word) if matches!(word, "rect" | "line" | "poly" | "polyarc" | "ngon" | "circle" | "chain" | "aux") || (word == "mark" && (self.sketch_open() || !self.has_part() || self.empty_part().is_some())) => {
+                if self.sketch_open() {
+                    return self.doc_mut().run(cmd_given);
                 }
-                let (shift, turn, keep) = (self.nodes[self.part].shift, self.nodes[self.part].turn, self.part);
-                let mut doc = Box::new(self.doc().clone());
-                doc.cancel_preview();
-                doc.free = false;
+                let new = self.apply("sketch xy")?;
+                let said = self.doc_mut().run(cmd_given);
+                if said.is_err() {
+                    self.nodes.pop();
+                    self.open = NONE;
+                }
+                said.map(|m| format!("{m} ({new})"))
+            }
+            // these change what is drawn: only a sketch has it
+            Some(word @ ("len" | "dia" | "moveline" | "movecircle" | "clear" | "auxline" | "auxcircle" | "auxhelper")) => match self.sketch_open() {
+                true => self.doc_mut().run(cmd_given),
+                false => Err(format!("{}: no sketch is open: open one (activate row \"Sketch.1\") or draw one", if word.starts_with("aux") { "aux" } else { word })),
+            },
+            // a box folded from one sheet draws its own profile: a part without a sketch
+            Some("tray") => {
+                let to = self.empty_part();
+                let name = match to {
+                    Some(t) => self.nodes[t].name.clone(),
+                    None => self.numbered("Part", &[]),
+                };
+                let mut doc = Doc::new(&name, WORLD, "XY");
+                (doc.default_height, doc.quality) = (self.height, self.quality);
                 let said = doc.run(cmd_given)?;
-                let name = self.numbered("Part", &[]);
-                doc.name = name.clone();
-                doc.direct = true;
-                doc.tint = None;
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(doc), shown: true, shift, turn, fixed: None, joined: vec![] });
-                self.part = keep;
-                Ok(format!("new part {name}: {said}; the sketch stays as it is and is free of it"))
+                let above = self.home.map_or((ID, [0.0; 3]), |h| self.pose_of(h));
+                let name = self.seat(to, doc, above);
+                Ok(format!("{name}: {said}"))
             }
-            _ => self.doc_mut().run(cmd_given),
+            Some("extrude" | "revolve" | "helix" | "sheet" | "chamfer") if self.sketch_open() => self.pull(&w, cmd_given),
+            Some(word @ ("extrude" | "revolve" | "helix" | "sheet" | "chamfer")) if !self.has_part() || self.empty_part().is_some() => Err(format!("{word}: no sketch is open: draw one, or open one (activate row \"Sketch.1\")")),
+            // everything else changes the active part (a pull with no sketch open: the numbers of
+            // the step of its history that was made last, or that `edit sketch <n>` chose)
+            Some(word) if !self.has_part() => Err(format!("there is no part: {word} needs a part (draw a sketch and pull it)")),
+            _ => self.part_doc_mut().run(cmd_given),
         }
+    }
+
+    // turns the open sketch into geometry. WHICH PART it goes into:
+    // 1. a sketch on a face of a part (sketch add|cut ...) changes THAT part;
+    // 2. else, when the active part is still empty (made with `part`), the body goes into it;
+    // 3. else a NEW part is made, in the active assembly or at the root: for a straight extrude
+    //    one part for every separate outline, for all others one part.
+    // The part that was made or changed is the active one after that (of several the last); the
+    // sketch stays open, shown and as it is. The part keeps a frozen copy of the outline.
+    fn pull(&mut self, w: &[&str], cmd: &str) -> Result<String, String> {
+        let s = self.open;
+        if let Some(t) = self.tied(s) {
+            let mut d = self.with_step(s, t)?;
+            let said = d.run(cmd)?;
+            self.nodes[t].kind = Kind::Part(d);
+            self.part = t;
+            return Ok(format!("{}: {said}; the sketch stays as it is and is free of it", self.nodes[t].name));
+        }
+        if w[0] == "extrude" && (w.len() == 2 || (w.len() == 4 && w[2] == "angle")) && w[1].replace(',', ".").parse::<f64>().is_ok() {
+            return self.apply(&format!("make height {}", if w.len() == 4 { format!("{} angle {}", w[1], w[3]) } else { w[1].to_string() }));
+        }
+        let to = self.empty_part();
+        let world = self.pose_of(s);
+        let (name, pose) = match to {
+            Some(t) => (self.nodes[t].name.clone(), self.pose_of(t)),
+            None => (self.numbered("Part", &[]), world),
+        };
+        let mut doc = self.doc().snapshot(&name, frame_for(&pose, &world, self.doc().frame()));
+        let said = doc.run(cmd)?;
+        let name = self.seat(to, doc, world);
+        Ok(format!("{}{name}: {said}; the sketch stays as it is and is free of it", if to.is_some() { "" } else { "new part " }))
+    }
+
+    // puts a finished body into the tree: into the empty part `to`, which keeps its name, colour
+    // and material, or as a new part that stands at `world`. It is the active part then
+    fn seat(&mut self, to: Option<usize>, mut doc: Doc, world: Pose) -> String {
+        let name = doc.name.clone();
+        match to {
+            Some(t) => {
+                if let Kind::Part(old) = &self.nodes[t].kind {
+                    doc.take_words(old);
+                }
+                self.nodes[t].kind = Kind::Part(Box::new(doc));
+                self.part = t;
+            }
+            None => {
+                let above = self.home.map_or((ID, [0.0; 3]), |h| self.pose_of(h));
+                let (turn, shift) = seen_from(&above, &world);
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true });
+                self.part = self.nodes.len() - 1;
+            }
+        }
+        name
+    }
+
+    // the name of a flat pattern: that of Leg.2 is "Leg flat.2" when it is free, else the next
+    // free number (the second number belongs to instances)
+    fn flat_name(&mut self, of: usize) -> String {
+        let (plain, nums) = self.split(of);
+        let name = format!("{plain} flat");
+        if let Some(n) = nums.first() {
+            let label = format!("{name}.{n}");
+            // (a label that was given out once is not used again)
+            if !self.taken(&label) && !self.names.contains_key(&label) {
+                let count = self.counts.entry(format!("{name}\u{1}")).or_insert(0);
+                *count = (*count).max(*n);
+                self.names.insert(label.clone(), (name, vec![*n]));
+                return label;
+            }
+        }
+        self.numbered(&name, &[])
     }
 }

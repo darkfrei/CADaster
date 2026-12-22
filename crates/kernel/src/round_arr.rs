@@ -336,6 +336,28 @@ pub fn faces_of_cycles_tip(geo: &Geo, surf: &Surf, cycles: Vec<Vec<Use>>, tip: b
     Ok(out)
 }
 
+/// two curvatures (1/mm) closer than this are not told apart
+const MIN_BEND: f64 = 1e-3;
+
+// how much a segment turns to the left where it leaves its start (or, walked backward, its end):
+// the signed curvature, on flat faces and for lines, circles and ellipses only
+fn bend(geo: &Geo, surf: &Surf, (s, back): (Seg, bool)) -> Option<f64> {
+    if surf.kind != Kind::Plane {
+        return None;
+    }
+    match &geo.curves[s.curve as usize] {
+        Curve::Line { .. } => Some(0.0),
+        Curve::Conic { c, .. } => {
+            let (p, t) = if back { (geo.p(s.b), geo.tan_end(s)) } else { (geo.p(s.a), geo.tan_start(s)) };
+            let (d, w) = (surf.dir(p, t), surf.dir(p, sub3(*c, p)));
+            let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
+            let k = cross2(d, w) / (l * l * l);
+            Some(if back { -k } else { k })
+        }
+        Curve::Free(_) => None,
+    }
+}
+
 /// the pieces into which the segments cut the face; pieces outside the face are dropped
 pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal> {
     let surf = &f.surf;
@@ -382,19 +404,34 @@ pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal
             cross2(dx, dy).partial_cmp(&0.0).unwrap_or(Ordering::Equal).reverse()
         });
         let n = l.len();
+        // the pair before was put in order by its curvatures
+        let (mut bent, mut first_bent) = (false, false);
         for i in 0..n {
             if n < 2 {
                 break;
             }
-            let (da, db) = (dir(&l[i]), dir(&l[(i + 1) % n]));
+            let j = (i + 1) % n;
+            let (da, db) = (dir(&l[i]), dir(&l[j]));
             let (la, lb) = ((da[0] * da[0] + da[1] * da[1]).sqrt(), (db[0] * db[0] + db[1] * db[1]).sqrt());
             if la < 1e-12 || lb < 1e-12 {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
             // (with two segments only, a cusp of the outline: no order to decide)
-            if (n > 2 || !f.eased) && cross2(da, db).abs() < 1e-7 * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0 {
-                return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
+            let same = cross2(da, db).abs() < 1e-7 * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0;
+            if same && (n > 2 || !f.eased) {
+                // two that leave the vertex the same way (a cut along the touch line of a round): the
+                // one that turns more to the left comes later. Three such are not put in order
+                match (bend(geo, surf, l[i]), bend(geo, surf, l[j])) {
+                    (Some(a), Some(b)) if n > 2 && !bent && (a - b).abs() > MIN_BEND && !(j == 0 && first_bent) => {
+                        if a > b {
+                            l.swap(i, j);
+                        }
+                    }
+                    _ => return Err(crate::refusal::trace(Refusal::Touching, file!(), line!())),
+                }
             }
+            bent = same;
+            first_bent |= i == 0 && same;
         }
     }
     // trace, the face on the left

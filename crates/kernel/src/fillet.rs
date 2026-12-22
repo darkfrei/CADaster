@@ -13,15 +13,18 @@
 // from one end face to the other.
 
 use crate::boolean_pool::{add3, len3, scale3, unit3};
-use crate::fillet_clear::{chain, free_on_plane, rooms_free, Room, GAP};
+use crate::fillet_clear::{chain, free_on_plane, rooms_free, smooth, Room, GAP};
+use crate::fillet_ring::{ring_of, Ring};
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::{trace, Refusal};
 use std::collections::HashSet;
-use std::f64::consts::{FRAC_PI_4, PI, TAU};
+use std::f64::consts::{PI, TAU};
 
 /// smallest angle between the two faces, and between them and one flat face (1 degree)
-const MIN_ANGLE: f64 = PI / 180.0;
+pub(crate) const MIN_ANGLE: f64 = PI / 180.0;
+/// two faces that meet at less than this along the edge run into each other (a tenth of a degree)
+pub(crate) const SMOOTH: f64 = PI / 1800.0;
 /// sine of the smallest angle between the edge and its end face (3 degrees)
 const MIN_END: f64 = 0.0523;
 
@@ -61,13 +64,14 @@ pub struct EdgeFaces {
 }
 
 /// the two faces of an edge and the angle between them. Refused with EdgeKind when it is neither a
-/// straight edge between flat faces nor a full circle between a flat face and a cylinder square to it.
+/// straight edge between flat faces nor a full circle between two faces of revolution about its axis,
+/// with EdgeSmooth when the faces run into each other there.
 pub fn edge_faces(body: &Body, edge: EdgeId) -> Result<EdgeFaces, Refusal> {
     let uses = uses_of(body)?;
     let [Some(f), Some(g)] = *uses.get(edge.0 as usize).ok_or(Refusal::NoSuchEdge)? else { return Err(Refusal::BrokenModel) };
     let (convex, between) = match lay_of(body, edge, f, g)? {
         Lay::Line(s) => (s.convex, s.phi),
-        Lay::Ring(s) => (s.down, PI / 2.0),
+        Lay::Ring(s) => (s.convex, s.phi),
     };
     let angle = if convex { PI - between } else { PI + between };
     Ok(EdgeFaces { faces: [f, g], convex, angle })
@@ -76,7 +80,8 @@ pub fn edge_faces(body: &Body, edge: EdgeId) -> Result<EdgeFaces, Refusal> {
 /// Rounds edges with a ball of one radius. Outer edges lose material, inner edges gain it.
 ///
 /// Straight edges between two flat faces (1 to 179 degrees between them) give a cylinder face, full
-/// circles between a flat face and a cylinder square to it a torus face. Each end of a straight edge
+/// circles between any two faces of revolution about the circle's axis (planes square to it,
+/// cylinders, cones, spheres, tori) a torus face. Each end of a straight edge
 /// must run into one flat face at a vertex of three edges, at any angle over 3 degrees. The named
 /// edges must not share a vertex. An error names the first reason found, the body is untouched.
 pub fn fillet_edges(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refusal> {
@@ -87,6 +92,11 @@ pub fn fillet_edges(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Fillet
         return Err(Refusal::NotPositive);
     }
     body.check()?;
+    // the body is sound, so from here on that is never the reason
+    lay_all(body, edges, radius).map_err(|r| if r == Refusal::BrokenModel { trace(Refusal::Unsupported, file!(), line!()) } else { r })
+}
+
+fn lay_all(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refusal> {
     let mut named = HashSet::new();
     let mut ends = HashSet::new();
     for &e in edges {
@@ -122,7 +132,9 @@ pub fn fillet_edges(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Fillet
         rooms.push(step.room);
         grown += step.grown;
     }
-    let mesh = body.mesh_checked(chord)?;
+    // a body read from a rough file may only close at a coarser chord: then the rooms are held
+    // that much farther off
+    let (mesh, chord) = [chord, 0.02, 0.05].into_iter().find_map(|c| body.mesh_checked(c).ok().map(|m| (m, c))).ok_or_else(|| trace(Refusal::Unsupported, file!(), line!()))?;
     if !rooms_free(body, &mesh, chord, &rooms) {
         return Err(Refusal::FilletBlocked);
     }
@@ -134,16 +146,18 @@ pub fn fillet_edges(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Fillet
 fn proven(old: &Body, new: &Body, grown: f64) -> Result<(), Refusal> {
     new.check()?;
     let (v, w) = (old.volume_measured()?, new.volume_measured()?);
-    let loose = 1e-9 * v.value.abs() + 1e-7 * grown.abs() + v.error + w.error + 2.0 * (v.closing + w.closing);
+    let loose = 1e-9 * v.value.abs() + 1e-7 * grown.abs() + v.error + w.error + (2.0 * (v.closing + w.closing)).min(0.01 * grown.abs());
     if ((w.value - v.value) - grown).abs() > loose {
         return Err(trace(Refusal::Unsupported, file!(), line!()));
     }
-    for chord in [0.05, 0.004] {
-        if !new.mesh_checked(chord).is_ok_and(|m| crate::clear::closed(&m)) {
-            return Err(trace(Refusal::Unsupported, file!(), line!()));
-        }
+    // (what the old body could not do at this chord is not asked of the new one)
+    let closes = |b: &Body, chord: f64| b.mesh_checked(chord).is_ok_and(|m| crate::clear::closed(&m));
+    let (rough, fine) = (closes(new, 0.05), closes(new, 0.004));
+    if (rough || fine) && (rough || !closes(old, 0.05)) && (fine || !closes(old, 0.004)) {
+        Ok(())
+    } else {
+        Err(trace(Refusal::Unsupported, file!(), line!()))
     }
-    Ok(())
 }
 
 struct Step {
@@ -156,7 +170,7 @@ fn round_one(out: &mut Filleted, e: EdgeId, r: f64, chord: f64) -> Result<Step, 
     let uses = uses_of(&out.body)?;
     let [Some(f), Some(g)] = uses[e.0 as usize] else { return Err(Refusal::BrokenModel) };
     match lay_of(&out.body, e, f, g)? {
-        Lay::Ring(ring) => ring.round(out, e, r, chord),
+        Lay::Ring(ring) => ring.round(out, e, r, chord).map(|(room, grown)| Step { room, grown }),
         Lay::Line(_) => {
             let plan = match straight(&out.body, &uses, e, [f, g], r) {
                 // the face that keeps its touch line comes first; the other one may be used up
@@ -206,26 +220,34 @@ struct Bend {
 }
 
 fn lay_of(b: &Body, e: EdgeId, f: FaceId, g: FaceId) -> Result<Lay, Refusal> {
+    // the faces run into each other smoothly (or it is a seam): nothing to round
+    let other = || if smooth(b, e, f, g) { Refusal::EdgeSmooth } else { Refusal::EdgeKind };
     if f == g {
-        return Err(Refusal::EdgeKind);
+        return Err(other());
     }
     match &b.edges[e.0 as usize] {
         Edge::Line { from, to } => {
-            let (Some((_, n1)), Some((_, n2))) = (plane_of(b, f), plane_of(b, g)) else { return Err(Refusal::EdgeKind) };
+            let (Some((_, n1)), Some((_, n2))) = (plane_of(b, f), plane_of(b, g)) else { return Err(other()) };
             let c = cross3(n1, n2);
             let phi = len3(c).atan2(dot3(n1, n2));
+            if phi < SMOOTH {
+                return Err(Refusal::EdgeSmooth);
+            }
             if !(MIN_ANGLE * (1.0 - 1e-9)..=(PI - MIN_ANGLE) * (1.0 + 1e-12)).contains(&phi) {
                 return Err(Refusal::EdgeAngle);
             }
-            let d = unit3(sub3(b.pos(*to), b.pos(*from))).ok_or(Refusal::BrokenModel)?;
+            let d = unit3(sub3(b.pos(*to), b.pos(*from))).ok_or(Refusal::EdgeLoose)?;
             let along = dot3(d, c) / len3(c);
             if along.abs() < 1.0 - 1e-9 {
-                return Err(Refusal::BrokenModel);
+                return Err(Refusal::EdgeLoose);
             }
             Ok(Lay::Line(Bend { convex: along > 0.0, phi }))
         }
-        Edge::Circle { center, axis, radius, vertex } => ring_of(b, [f, g], (*center, *axis, *radius, *vertex)).map(Lay::Ring),
-        _ => Err(Refusal::EdgeKind),
+        Edge::Circle { center, axis, radius, vertex } => match ring_of(b, [f, g], (*center, *axis, *radius, *vertex)) {
+            Some(r) => r.map(Lay::Ring),
+            None => Err(other()),
+        },
+        _ => Err(other()),
     }
 }
 
@@ -473,7 +495,7 @@ fn side_free(b: &Body, e: EdgeId, plan: &mut Plan, s: usize) -> Result<(), Refus
     let mut flat = Vec::new();
     for k in 0..2 {
         let end = &plan.ends[k];
-        let (left, grows) = plan.left(b, end.side[s], end.v, plan.lift(touch, k)).ok_or_else(|| trace(Refusal::Unsupported, file!(), line!()))?;
+        let (left, grows) = plan.left(b, end.side[s], end.v, plan.lift(touch, k)).ok_or(Refusal::EdgeLoose)?;
         if left < GAP {
             // (a little beyond the line: one that lies on the far edge has left the face)
             let on_by = scale3(sub3(touch, plan.p), GAP / len3(sub3(touch, plan.p)));
@@ -651,128 +673,5 @@ impl Plan {
         }
         out.warnings.extend(self.flat_ends.iter().map(|f| FilletWarning::FlatEnd { edge: e, face: *f }));
         Ok(())
-    }
-}
-
-// ---------------------------------------------------------------- circles
-
-/// a full circle where a flat face meets a cylinder square to it
-struct Ring {
-    flat: FaceId,
-    wall: FaceId,
-    // the edge's use by the wall, and by the flat face
-    in_wall: bool,
-    center: Vec3,
-    axis: Vec3,
-    n: Vec3,
-    radius: f64,
-    vertex: VertexId,
-    // the flat face lies outside the circle
-    outside: bool,
-    // the wall goes down from the flat face, into the material side: an outer edge
-    down: bool,
-}
-
-fn ring_of(b: &Body, faces: [FaceId; 2], (center, axis, radius, vertex): (Vec3, Vec3, f64, VertexId)) -> Result<Ring, Refusal> {
-    let k = faces.iter().position(|f| plane_of(b, *f).is_some()).ok_or(Refusal::EdgeKind)?;
-    let (flat, wall) = (faces[k], faces[1 - k]);
-    let (_, n) = plane_of(b, flat).ok_or(Refusal::EdgeKind)?;
-    let w = &b.faces[wall.0 as usize];
-    let Surface::Cylinder { origin, axis: z, radius: rw } = &w.surface else { return Err(Refusal::EdgeKind) };
-    let z = unit3(*z).ok_or(Refusal::BrokenModel)?;
-    let axis = unit3(axis).ok_or(Refusal::BrokenModel)?;
-    let square = len3(cross3(n, z)).max(len3(cross3(n, axis))) < 1e-9;
-    if !square || len3(cross3(sub3(center, *origin), z)) > 1e-6 || (radius - rw).abs() > 1e-6 {
-        return Err(Refusal::EdgeKind);
-    }
-    // faces[0] walks forward; the face lies to the left of its walk, seen from outside
-    let ccw = |back: bool| (dot3(axis, n) > 0.0) != back;
-    let outside = !ccw(k == 1);
-    // the wall: left = normal x walk; at a point u of the circle the walk runs along +-(n x u), and
-    // u x (n x u) = n
-    let down = !(ccw(k == 0) == w.outward);
-    Ok(Ring { flat, wall, in_wall: k == 0, center, axis, n, radius, vertex, outside, down })
-}
-
-impl Ring {
-    fn round(&self, out: &mut Filleted, e: EdgeId, r: f64, chord: f64) -> Result<Step, Refusal> {
-        let b = &mut out.body;
-        let users = (0..b.edges.len()).filter(|&k| {
-            let (x, y) = b.edge_ends(EdgeId(k as u32), false);
-            x == self.vertex || y == self.vertex
-        });
-        if users.count() != 1 {
-            return Err(Refusal::EdgeEndCrowded);
-        }
-        let away = if self.outside { 1.0 } else { -1.0 };
-        let up = if self.down { -1.0 } else { 1.0 };
-        let touch = self.radius + away * r;
-        if touch < GAP {
-            return Err(Refusal::RadiusTooLarge);
-        }
-        // the flat face must be free as far as the touch circle, the wall as high as the radius
-        let others = |f: FaceId| -> Result<Vec<(Vec<Vec3>, f64)>, Refusal> {
-            let face = &b.faces[f.0 as usize];
-            std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| u.0 != e).map(|u| chain(b, u.0).ok_or(Refusal::Unsupported)).collect()
-        };
-        for (pts, off) in others(self.flat)? {
-            let from_axis = |p: &Vec3| len3(cross3(sub3(*p, self.center), self.n));
-            let free = if self.outside {
-                pts.windows(2).all(|w| crate::boolean_pool::seg_dist(self.center, w[0], w[1]).0 > touch + GAP + off)
-            } else {
-                pts.iter().all(|p| from_axis(p) < touch - GAP - off)
-            };
-            if !free {
-                return Err(Refusal::RadiusTooLarge);
-            }
-        }
-        for (pts, off) in others(self.wall)? {
-            if pts.iter().any(|p| up * dot3(sub3(*p, self.center), self.n) < r + GAP + off) {
-                return Err(Refusal::RadiusTooLarge);
-            }
-        }
-        let u = sub3(b.pos(self.vertex), self.center);
-        let u = unit3(sub3(u, scale3(self.n, dot3(u, self.n)))).ok_or(Refusal::BrokenModel)?;
-        let at = |u: Vec3, rho: f64, h: f64| -> Vec3 { std::array::from_fn(|i| self.center[i] + rho * u[i] + h * self.n[i]) };
-        let room = self.room(u, away, up, r, chord, &at);
-
-        let low = at(u, 0.0, up * r);
-        b.vertices[self.vertex.0 as usize] = at(u, touch, 0.0);
-        let Edge::Circle { center, radius, .. } = &mut b.edges[e.0 as usize] else { return Err(Refusal::EdgeKind) };
-        (*center, *radius) = (self.center, touch);
-        let vertex = b.push_vertex(at(u, self.radius, up * r));
-        let ring = b.push_edge(Edge::Circle { center: low, axis: self.axis, radius: self.radius, vertex });
-        let wall = &mut b.faces[self.wall.0 as usize];
-        let old = std::iter::once(&mut wall.outer).chain(wall.inner.iter_mut()).flatten().find(|x| x.0 == e).ok_or(Refusal::BrokenModel)?;
-        old.0 = ring;
-        let (near_flat, near_wall) = (vec![(e, self.in_wall)], vec![(ring, !self.in_wall)]);
-        // the bigger circle bounds it from outside
-        let (outer, inner) = if self.outside { (near_flat, near_wall) } else { (near_wall, near_flat) };
-        let surface = Surface::Torus { origin: low, axis: self.n, major: touch, minor: r };
-        out.faces.push(b.push_face(Face { surface, outward: self.down, outer, inner: vec![inner] }));
-        // the section (a square less a quarter disc) times the way of its centre of area
-        let area = r * r * (1.0 - FRAC_PI_4);
-        let way = TAU * (self.radius + away * r * (5.0 / 6.0 - FRAC_PI_4) / (1.0 - FRAC_PI_4));
-        Ok(Step { room, grown: up * area * way })
-    }
-
-    fn room(&self, u: Vec3, away: f64, up: f64, r: f64, chord: f64, at: &dyn Fn(Vec3, f64, f64) -> Vec3) -> Room {
-        let pieces = |r: f64, turn: f64| ((turn / (2.0 * (1.0 - (chord / r).min(0.5)).acos())).ceil() as usize).max(4);
-        let m = pieces(r, PI / 2.0);
-        let mut section = vec![[self.radius, 0.0]];
-        section.extend((0..=m).map(|k| {
-            let (s, c) = (PI / 2.0 * k as f64 / m as f64).sin_cos();
-            [self.radius + away * r * (1.0 - s), up * r * (1.0 - c)]
-        }));
-        let v = cross3(self.n, u);
-        let n = pieces(self.radius + r, TAU);
-        let rings: Vec<Vec<Vec3>> = (0..n)
-            .map(|k| {
-                let (s, c) = (TAU * k as f64 / n as f64).sin_cos();
-                let dir = std::array::from_fn(|i| c * u[i] + s * v[i]);
-                section.iter().map(|q| at(dir, q[0], q[1])).collect()
-            })
-            .collect();
-        Room::new(&rings, true, vec![self.flat, self.wall])
     }
 }

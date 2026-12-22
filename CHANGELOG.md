@@ -2,6 +2,15 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.59 - 2026-12-23
+
+### Added
+- Fillets on full circles between any two faces turned about the same axis: flat end, cylinder, cone, ball, torus (a countersink, a chamfered shaft end, a cone on a cylinder). The round face is a torus.
+- The refusal of a fillet says when an edge is smooth already (its two faces run into each other: nothing to round) and when a read file puts a corner off its face.
+
+### Fixed
+- After a fillet, a cut whose tool face lay in the plane of a face beside the fillet, or exactly two radii under it, was refused as "only touch" although nothing touched there.
+
 ## 0.0.58 - 2026-12-23
 
 ### Added

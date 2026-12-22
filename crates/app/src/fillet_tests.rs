@@ -246,7 +246,7 @@ fn refusals_say_what_to_change() {
     // an edge that runs into a fillet
     p.run(&format!("fillet radius 5 edge {top}")).unwrap();
     assert!(no(&mut p, &format!("fillet radius 2 edge {side}")).contains("runs into a round face"));
-    assert!(no(&mut p, &format!("fillet radius 2 edge {top}")).contains("takes no fillet yet"));
+    assert!(no(&mut p, &format!("fillet radius 2 edge {top}")).contains("nothing to round"));
     assert!(no(&mut p, "fillet remove step 1").contains("step 1 is no fillet; the fillets of this part are step 2"));
     // no part, an empty part, a part that is bought
     assert!(Project::new().run("fillet radius 1 edge 0").unwrap_err().contains("there is no part"));

@@ -44,8 +44,8 @@ pub enum Refusal {
     EdgeRepeated,
     // two of the named edges end in the same vertex (corners are a later stage)
     EdgesShareVertex,
-    // neither a straight edge between two flat faces nor a full circle between a flat face and
-    // a cylinder that stands square on it
+    // the faces meet in a corner, but the edge is neither straight between two flat faces nor a
+    // full circle between two faces of revolution about its axis
     EdgeKind,
     // the two faces of the edge meet at less than 1 degree, or lie within 1 degree of one plane
     EdgeAngle,
@@ -63,6 +63,11 @@ pub enum Refusal {
     // something else of the body stands in the room between the edge and the fillet, or two
     // fillets of one call meet
     FilletBlocked,
+    // the two faces run into each other along the edge without a corner: nothing to round
+    EdgeSmooth,
+    // the edge, or one beside its end, lies off its faces by more than a fillet can follow (as
+    // files with a rough precision write them)
+    EdgeLoose,
 }
 
 impl fmt::Display for Refusal {

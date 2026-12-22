@@ -52,6 +52,8 @@ pub(crate) fn free_on_plane(b: &Body, f: FaceId, n: Vec3, poly: &[Vec3], skip: &
 /// faces of the body that bound it
 pub(crate) struct Room {
     pub skin: Mesh,
+    /// how far the room may reach out of the skin (0 but for a room that goes round)
+    pub slack: f64,
     pub beside: Vec<FaceId>,
 }
 
@@ -78,7 +80,7 @@ impl Room {
             }
         }
         let skin = Mesh { points: rings.concat(), face_of: vec![0; t.len()], triangles: t, edges: Vec::new() };
-        Room { skin, beside }
+        Room { skin, slack: 0.0, beside }
     }
 }
 
@@ -118,13 +120,14 @@ pub(crate) fn rooms_free(body: &Body, mesh: &Mesh, chord: f64, rooms: &[Room]) -
     for (r, skin) in rooms.iter().zip(&skins) {
         let lo: Vec3 = std::array::from_fn(|k| skin.iter().map(|t| t.1[k]).fold(f64::MAX, f64::min));
         let hi: Vec3 = std::array::from_fn(|k| skin.iter().map(|t| t.2[k]).fold(f64::MIN, f64::max));
+        let mut seen = std::collections::HashSet::new();
         for (t, &f) in all.iter().zip(&mesh.face_of) {
-            let m = if flat[f as usize] { GAP } else { GAP + 2.0 * chord };
+            let m = r.slack + if flat[f as usize] { GAP } else { GAP + 2.0 * chord };
             if (0..3).any(|k| t.1[k] > hi[k] + m || t.2[k] < lo[k] - m) || r.beside.contains(&FaceId(f)) {
                 continue;
             }
-            // a face that crosses no triangle of the skin may still lie wholly inside
-            if point_in_mesh(&r.skin, t.0[0]) || skin.iter().any(|s| near(s, t, m)) {
+            // a face that crosses no triangle of the skin may still lie wholly inside: one point tells
+            if (seen.insert(f) && point_in_mesh(&r.skin, t.0[0])) || skin.iter().any(|s| near(s, t, m)) {
                 return false;
             }
         }
@@ -133,7 +136,34 @@ pub(crate) fn rooms_free(body: &Body, mesh: &Mesh, chord: f64, rooms: &[Room]) -
         (0..i).all(|j| {
             !point_in_mesh(&rooms[i].skin, rooms[j].skin.points[0])
                 && !point_in_mesh(&rooms[j].skin, rooms[i].skin.points[0])
-                && skins[i].iter().all(|s| skins[j].iter().all(|t| !near(s, t, GAP)))
+                && skins[i].iter().all(|s| skins[j].iter().all(|t| !near(s, t, GAP + rooms[i].slack + rooms[j].slack)))
         })
     })
+}
+
+// the outward normals of a face at some points of it (None: a form without one)
+fn normals(b: &Body, f: FaceId, points: &[Vec3]) -> Option<Vec<Vec3>> {
+    let face = &b.faces[f.0 as usize];
+    let n: Vec<Vec3> = match &face.surface {
+        Surface::Spline(s) => {
+            let mut patch = crate::spline_surface::Patch::seeded(s);
+            points.iter().map(|p| { let q = patch.nearest(*p).0; patch.normal(q) }).collect()
+        }
+        s => points.iter().map(|p| crate::spline::level(s, *p).map(|l| l.1)).collect::<Option<_>>()?,
+    };
+    let sign = if face.outward { 1.0 } else { -1.0 };
+    Some(n.into_iter().map(|n| n.map(|x| sign * x)).collect())
+}
+
+/// do two faces run into each other along the whole edge, without a corner?
+pub(crate) fn smooth(b: &Body, e: EdgeId, f: FaceId, g: FaceId) -> bool {
+    let Some(c) = b.edge_curve(e) else { return false };
+    let mut p = c.samples(4);
+    // (a seam may end in a tip or a pole, where there is no normal)
+    if p.len() > 4 {
+        p.pop();
+        p.remove(0);
+    }
+    let (Some(m), Some(n)) = (normals(b, f, &p), normals(b, g, &p)) else { return false };
+    m.iter().zip(&n).all(|(m, n)| len3(crate::geom::cross3(*m, *n)).atan2(dot3(*m, *n)) < crate::fillet::SMOOTH)
 }

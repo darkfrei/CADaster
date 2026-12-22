@@ -1,7 +1,7 @@
 // the ladder: a fillet of 1 mm on every edge, one edge at a time, of bodies from the simplest
 // to the heaviest. FILLET_LADDER=<out file> switches it on; it never fails, it counts.
 mod common;
-use cadaster_kernel::{fillet_edges, prism, read_step, revolve, Body, EdgeId, FaceId, Outline};
+use cadaster_kernel::{fillet_edges, prism, read_step, revolve, Body, Edge, EdgeId, FaceId, Outline, Surface};
 use common::{circle, rect, square};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -33,6 +33,38 @@ fn files(dir: &str) -> Vec<(u64, std::path::PathBuf)> {
     f
 }
 
+/// what stands in the way of an EdgeKind: the form of the edge and of its two faces
+fn gap(b: &Body, e: usize) -> String {
+    let edge = match &b.edges[e] {
+        Edge::Line { .. } => "line",
+        Edge::Circle { .. } => "circle",
+        Edge::Arc { .. } => "arc",
+        Edge::Ellipse { .. } => "ellipse",
+        Edge::EllipseArc { .. } => "ellipse arc",
+        Edge::Hyperbola { .. } => "hyperbola",
+        Edge::Parabola { .. } => "parabola",
+        Edge::Helix { .. } => "helix",
+        Edge::Spline { .. } => "spline",
+    };
+    let mut s: Vec<&str> = b
+        .faces
+        .iter()
+        .flat_map(|f| std::iter::once(&f.outer).chain(f.inner.iter()).flatten().filter(|u| u.0 .0 as usize == e).map(move |_| &f.surface))
+        .map(|s| match s {
+            Surface::Plane { .. } => "plane",
+            Surface::Cylinder { .. } => "cylinder",
+            Surface::Cone { .. } => "cone",
+            Surface::Sphere { .. } => "sphere",
+            Surface::Torus { .. } => "torus",
+            Surface::Spline(_) => "spline",
+            Surface::Screw { .. } => "screw",
+        })
+        .collect();
+    let order = ["plane", "cylinder", "cone", "sphere", "torus", "spline", "screw"];
+    s.sort_by_key(|x| order.iter().position(|o| o == x));
+    format!("{edge} {}", s.join("/"))
+}
+
 #[test]
 fn ladder() {
     let Ok(out) = std::env::var("FILLET_LADDER") else { return };
@@ -55,6 +87,8 @@ fn ladder() {
     let mut text = String::new();
     let mut first: Option<String> = None;
     let mut total: BTreeMap<String, usize> = BTreeMap::new();
+    // per gap: edges, bodies that have it, the first of them
+    let mut gaps: BTreeMap<String, (usize, usize, String)> = BTreeMap::new();
     for (name, b) in &rungs {
         if name.contains("NOT READ") {
             writeln!(text, "{name}").unwrap();
@@ -64,6 +98,7 @@ fn ladder() {
         let step = n.div_ceil(80).max(1);
         let t0 = std::time::Instant::now();
         let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+        let mut here = std::collections::BTreeSet::new();
         let (mut tried, mut cut) = (0, false);
         for e in (0..n).step_by(step) {
             if t0.elapsed().as_secs_f64() > 40.0 {
@@ -81,6 +116,12 @@ fn ladder() {
             if !k.starts_with("ok") && first.is_none() {
                 first = Some(format!("{name}: edge {e}: {k}"));
             }
+            if k == "EdgeKind" {
+                let g = gap(b, e);
+                let x = gaps.entry(g.clone()).or_insert((0, 0, name.clone()));
+                x.0 += 1;
+                x.1 += here.insert(g) as usize;
+            }
             *kinds.entry(k.clone()).or_default() += 1;
             *total.entry(k).or_default() += 1;
         }
@@ -89,6 +130,11 @@ fn ladder() {
         std::fs::write(&out, &text).unwrap();
     }
     writeln!(text, "FIRST REFUSAL\t{}", first.unwrap_or_default()).unwrap();
+    let mut ranked: Vec<_> = gaps.into_iter().collect();
+    ranked.sort_by_key(|g| std::cmp::Reverse(g.1 .0));
+    for (g, (n, bodies, first)) in ranked {
+        writeln!(text, "GAP\t{n}\tin {bodies} bodies\t{g}\tfirst: {first}").unwrap();
+    }
     writeln!(text, "TOTAL\t{}", total.iter().map(|(k, c)| format!("{k} {c}")).collect::<Vec<_>>().join(", ")).unwrap();
     std::fs::write(&out, &text).unwrap();
 }

@@ -105,7 +105,15 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
             Ok(Rel::Curves(vec![Curve::Line { p: p0, d: scale3(c, 1.0 / s) }]))
         }
         (Plane, Cyl) | (Cyl, Plane) => {
-            let (p, c) = if sf.kind == Plane { (sf, sg) } else { (sg, sf) };
+            let (p, c, face) = if sf.kind == Plane { (sf, sg, g) } else { (sg, sf, f) };
+            // a plane along the touch line of a fillet: the round face only ends there. Where the flat
+            // faces beside that line fall together their own outlines give what the cut needs
+            if dot3(p.a, c.a).abs() < 1e-9 {
+                let d = dot3(p.a, sub3(c.o, p.o));
+                if (d.abs() - c.r).abs() <= SNAP && ends_at(face, add3(c.o, scale3(p.a, -c.r * d.signum()))) {
+                    return Ok(Rel::Apart);
+                }
+            }
             plane_cyl(p, c)
         }
         (Plane, Cone) | (Cone, Plane) => {
@@ -215,6 +223,22 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
     }
 }
 
+// does the straight line of a cylinder through the point q (on the surface) nowhere run through
+// the inside of the face: at no height is there material on both sides of it
+fn ends_at(face: &RFace, q: V3) -> bool {
+    const ASIDE: f64 = 1e-4;
+    let x = face.surf.chart(q)[0];
+    let polys: Vec<&crate::round_geo::Poly> = face.polys.iter().collect();
+    let mut ys: Vec<f64> = polys.iter().flat_map(|p| p.pts.iter().map(|q| q[1])).collect();
+    ys.sort_by(f64::total_cmp);
+    ys.dedup_by(|a, b| *a - *b < 1e-9);
+    let on = |x: f64, y: f64| crate::round_geo::winding(&polys, face.surf.period(), [x, y]) == 1;
+    !face.tip && ys.windows(2).all(|w| {
+        let y = (w[0] + w[1]) / 2.0;
+        !(on(x - ASIDE, y) && on(x + ASIDE, y))
+    })
+}
+
 fn plane_cyl(p: &Surf, c: &Surf) -> Result<Rel, Refusal> {
     let n = p.a;
     let a = c.a;
@@ -270,6 +294,11 @@ fn sgn(x: f64) -> i32 {
 }
 
 pub fn roots(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64) -> Result<Roots, Refusal> {
+    roots_near(geo, s, g, &|_| true)
+}
+
+// `roots`, where a mere touch at a place that is not `near` is no reason to refuse
+fn roots_near(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64, near: &dyn Fn(V3) -> bool) -> Result<Roots, Refusal> {
     let c = &geo.curves[s.curve as usize];
     let (t0, t1) = geo.range(s);
     let sw = t1 - t0;
@@ -336,22 +365,30 @@ pub fn roots(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64) -> Result<Roots, Refusal>
         if sgn(fm) != sgn(b) {
             ts.push(bisect(tk(k - 1), tm));
             ts.push(bisect(tm, tk(k + 1)));
-        } else if fm.abs() <= BAND {
+        } else if fm.abs() <= BAND && near(c.at(tm)) {
             return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
         }
     }
     Ok(Roots::Pts(ts.into_iter().map(|t| c.at(t)).collect()))
 }
 
+// what is farther than this from the box of a face has nothing to do with it (mm)
+const NEAR: f64 = 1e-2;
+
 struct Hit {
     p: V3,
     vid: Option<u32>,
 }
 
-// where the boundary of x meets the surface of y: vertices on it, and interior crossings
+// where the boundary of x meets the surface of y: vertices on it, and interior crossings. The
+// surface goes on beyond the face (a fillet's cylinder all round): what meets it far from the box
+// of the face y is left out. Such a place is outside y, on a line of both surfaces just as well as
+// off it, so no stretch of the section can begin or end there.
 fn edge_hits(geo: &Geo, x: &RFace, y: &RFace) -> Result<Vec<Hit>, Refusal> {
     let mut out = Vec::new();
     let g = |p: V3| y.surf.g(p);
+    let m = NEAR + 4.0 * geo.tol + y.loose;
+    let near = |p: V3| y.in_box(p, m);
     let mut seen: Vec<u32> = Vec::new();
     let mut segs: Vec<Seg> = x.segs().collect();
     segs.sort();
@@ -363,6 +400,9 @@ fn edge_hits(geo: &Geo, x: &RFace, y: &RFace) -> Result<Vec<Hit>, Refusal> {
             }
             seen.push(v);
             let p = geo.p(v);
+            if !near(p) {
+                continue;
+            }
             let d = g(p).abs();
             if d <= SNAP && y.surf.on_sheet(p) {
                 out.push(Hit { p, vid: Some(v) });
@@ -370,15 +410,43 @@ fn edge_hits(geo: &Geo, x: &RFace, y: &RFace) -> Result<Vec<Hit>, Refusal> {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
         }
-        if let Roots::Pts(ps) = roots(geo, s, &g)? {
+        // a straight edge that only touches a cylinder: as two crossings its place would be known
+        // to the root of the rounding error only. On the outline of the face (the touch line of a
+        // fillet) it is one place, beside the face none
+        if let Some(p) = grazing(geo, s, y) {
+            match y.locate(geo, p) {
+                Ok(Loc::On) => out.push(Hit { p, vid: None }),
+                Ok(Loc::Out) => {}
+                _ => return Err(crate::refusal::trace(Refusal::Touching, file!(), line!())),
+            }
+            continue;
+        }
+        if let Roots::Pts(ps) = roots_near(geo, s, &g, &near)? {
             for p in ps {
-                if y.surf.on_sheet(p) {
+                if near(p) && y.surf.on_sheet(p) {
                     out.push(Hit { p, vid: None });
                 }
             }
         }
     }
     Ok(out)
+}
+
+// the point where a straight edge touches the cylinder of a face without crossing it
+fn grazing(geo: &Geo, s: Seg, y: &RFace) -> Option<V3> {
+    let Curve::Line { p, d } = &geo.curves[s.curve as usize] else { return None };
+    if y.surf.kind != Kind::Cyl {
+        return None;
+    }
+    let square = |v: V3| sub3(v, scale3(y.surf.a, dot3(v, y.surf.a)));
+    let (w, e) = (square(sub3(*p, y.surf.o)), square(*d));
+    let k = dot3(e, e);
+    if k < 1e-6 {
+        return None;
+    }
+    let t = -dot3(w, e) / k;
+    let (t0, t1) = geo.range(s);
+    (t > t0 && t < t1 && (len3(add3(w, scale3(e, t))) - y.surf.r).abs() <= SNAP).then(|| add3(*p, scale3(*d, t)))
 }
 
 fn on_curve(c: &Curve, p: V3, tol: f64) -> bool {

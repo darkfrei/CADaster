@@ -1,4 +1,4 @@
-CADaster 0.0.58   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.59   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -13,8 +13,9 @@ New in 0.0.58: fillets (rounded edges)
           keeps its place, fillet change step 2 radius 4 puts it back).
   As text edges (the list), fillet radius 5 edge 7, fillet radius 5 between 1 top 1 side 0 (the
           faces by the step that made them), fillet radius 5 near 20 0 20 (the nearest edge).
-  Limits  Straight edges between flat faces, and full circles between a flat face and a cylinder
-          (the rim of a boss, the mouth of a hole). Corners where rounded edges meet come later.
+  Limits  Straight edges between flat faces, and full circles between two faces turned about
+          one axis: flat end, cylinder, cone, ball, torus (the rim of a boss, the mouth of a
+          hole, a countersink, the foot of a cone). Corners where rounded edges meet come later.
           Edges made by another part (Cut, Fuse, a bolt) are not in the list. The panel does not
           show the rounded body before Enter; Undo takes it back.
 

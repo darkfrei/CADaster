@@ -519,7 +519,11 @@ the angle through the material. Method: docs/spec-fillets.md, stages 1 and 2.
 - Straight edge between two flat faces, 1 to 179 degrees: a cylinder face. Each end runs into one flat
   face at a vertex of three edges, slanted by any angle down to 3 degrees against the edge; the end face
   gets an `Arc` or an `EllipseArc`.
-- Full circle between a flat face and a cylinder square to it (rim, foot, mouth, floor): a torus face.
+- Full circle between ANY two faces of revolution about its axis (src/fillet_ring.rs): planes square to
+  it, cylinders, cones, spheres centred on it, tori about it; outer and inner: a torus face. The centre
+  of the ball is where the offsets of both faces meet in the half plane through the axis; the volume
+  is the closed integral of rho^2 dh round the section. RadiusTooLarge when a touch circle leaves its
+  face or the ball would reach over the axis (a spindle torus).
 - Changed in place, no boolean (a tool body would only touch both faces: `Touching`). Old faces,
   edges and vertices keep their ids; new ones stand at the end. The edge itself becomes the touch line
   in one of its faces. `Filleted::faces` has the fillet faces in the order of the edges. The body
@@ -527,14 +531,22 @@ the angle through the material. Method: docs/spec-fillets.md, stages 1 and 2.
 - Warnings: `FaceUsedUp`: the ball rolls over the far edge of a four-sided face; that face id now names
   the fillet, which ends in a sharp edge in the face behind. `FlatEnd`: at an inside corner the
   fillet stops flat, in the plane of the end face (the corner itself is stage 3).
-- Refused: NotPositive (below 0.001), NotFinite, NoSuchEdge, EdgeRepeated, EdgesShareVertex, EdgeKind,
+- Refused: NotPositive (below 0.001), NotFinite, NoSuchEdge, EdgeRepeated, EdgesShareVertex, EdgeSmooth
+  (the faces run into each other, less than 0.1 degree, or a seam: nothing to round), EdgeLoose (the
+  edge or one beside its end lies off its faces: rough STEP files), EdgeKind (a real corner of a kind not covered),
   EdgeAngle, EdgeEndCurved, EdgeEndCrowded, EdgeEndSlanted, RadiusTooLarge, NeighbourTooShort,
   FilletBlocked (another face in the room of the fillet); Unsupported when the body cannot be measured
   or meshed.
 - Before it is returned the body passes `check`, its volume must have changed by exactly the rooms of
   the fillets (closed formula, 1e-9 of the body), and its mesh must close at two chords.
+  BrokenModel only ever means that the body given does not pass `check`.
 - After a fillet: another fillet, `drill`, cuts and fuses with boxes and cylinders work, across the round
-  face too. A torus face itself cannot be cut yet. Known limit of the booleans: a flat face or an
-  edge of the tool that would touch the WHOLE cylinder of a fillet (also where the face is not, for
-  example a pocket floor exactly 2 r under the top) is refused as Touching.
-Tests: tests/fillet.rs (13; FL57_DUMP=1 writes the bodies to /tmp/fl57/*.step).
+  face too. A torus face itself cannot be cut yet. The booleans look at the round FACE, not at the
+  whole cylinder it lies on: src/round_pair.rs leaves out hits outside the box of the face and lets a
+  plane touch along the line where the face ends; src/round_arr.rs puts two segments that leave a
+  vertex the same way in order by their curvature (flat faces; lines, circles, ellipses). Still
+  `Touching`: a cylinder that is tangent to a face or to a round inside the face. Refused of 300 cuts
+  on a 0.5 mm grid (box, upright, lying cylinder): 0, 24, 15; without the fillet 0, 18, 18.
+Tests: tests/fillet.rs (15; FL57_DUMP=1 writes the bodies to /tmp/fl57/*.step), fillet_turned.rs (5, circles
+between coaxial faces against Pappus), fillet_mixed.rs (4), fillet_touch.rs (ignored, long: 9000 booleans
+on a grid against an integral), fillet_ladder.rs (FILLET_LADDER=<file>: counts, with the ranked real gaps).

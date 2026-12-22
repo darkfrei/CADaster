@@ -16,6 +16,7 @@ mod fastener;
 mod feature;
 mod fillet;
 mod fillet_clear;
+mod fillet_ring;
 mod folded;
 mod folded_build;
 mod folded_clash;

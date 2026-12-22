@@ -326,7 +326,7 @@ fn refusals() {
 
     // a filleted body: the touch line, and an edge that now runs into the round face
     let f = fillet_edges(&b, &[e], 5.0).unwrap().body;
-    assert_eq!(no(&f, &[e], 2.0), Some(Refusal::EdgeKind));
+    assert_eq!(no(&f, &[e], 2.0), Some(Refusal::EdgeSmooth));
     assert_eq!(no(&f, &[line(&f, [0.0, 5.0, 20.0], [0.0, 30.0, 20.0])], 2.0), Some(Refusal::EdgeEndCurved));
 
     // a circle that is cut open
@@ -563,4 +563,124 @@ fn any_edge_any_radius() {
     }
     println!("{done} made ({used} used a face up, {flat} flat ends), refused {refused:?}");
     assert!(done > 300 && used > 10);
+}
+
+/// adaptive Simpson rule
+fn area(f: &dyn Fn(f64) -> f64, a: f64, b: f64, tol: f64) -> f64 {
+    fn go(f: &dyn Fn(f64) -> f64, x: [f64; 3], y: [f64; 3], whole: f64, tol: f64, deep: u32) -> f64 {
+        let (l, r) = ((x[0] + x[1]) / 2.0, (x[1] + x[2]) / 2.0);
+        let (fl, fr) = (f(l), f(r));
+        let h = (x[2] - x[0]) / 12.0;
+        let (sl, sr) = (h * (y[0] + 4.0 * fl + y[1]), h * (y[1] + 4.0 * fr + y[2]));
+        if deep == 0 || (sl + sr - whole).abs() < 15.0 * tol {
+            return sl + sr + (sl + sr - whole) / 15.0;
+        }
+        go(f, [x[0], l, x[1]], [y[0], fl, y[1]], sl, tol / 2.0, deep - 1) + go(f, [x[1], r, x[2]], [y[1], fr, y[2]], sr, tol / 2.0, deep - 1)
+    }
+    if b <= a {
+        return 0.0;
+    }
+    // sixteen pieces, so that no kink hides from the first steps
+    (0..16).map(|k| {
+        let (a, b) = (a + (b - a) * k as f64 / 16.0, a + (b - a) * (k + 1) as f64 / 16.0);
+        let m = (a + b) / 2.0;
+        let y = [f(a), f(m), f(b)];
+        go(f, [a, m, b], y, (b - a) / 6.0 * (y[0] + 4.0 * y[1] + y[2]), tol / 16.0, 30)
+    }).sum()
+}
+
+/// cuts at places on a grid of half a millimetre, where planes and lines often fall together: as
+/// many are taken as without the fillet, and every result has the volume that an integral over the
+/// width gives
+#[test]
+fn cuts_on_a_grid() {
+    let mut lost = [[0usize; 3]; 2];
+    for (row, rounded) in [(0, true), (1, false)] {
+        for kind in 0..3 {
+            // the same tools for both bodies
+            let mut d = Dice(7 + kind as u64);
+            let mut why = std::collections::BTreeMap::new();
+            for _ in 0..300 {
+                let r = (d.get(2.0, 9.0) * 2.0).round() / 2.0;
+                let b = block();
+                let e = line(&b, [0.0, 0.0, 20.0], [40.0, 0.0, 20.0]);
+                let f = if rounded { fillet_edges(&b, &[e], r).unwrap().body } else { b };
+                let mut g = |a: f64, b: f64| (d.get(a, b) * 2.0).round() / 2.0;
+                let (x, y, z) = (g(5.0, 25.0), g(-5.0, 20.0), g(1.0, 18.0));
+                let size = if kind == 0 { g(3.0, 9.0) } else { g(1.0, 6.0) };
+                let mut t = if kind == 0 { prism(&common::square(0.0, 0.0, size), &[], 50.0).unwrap() } else { prism(&circle(0.0, 0.0, size), &[], 50.0).unwrap() };
+                let turn = |p: Vec3| if kind == 2 { [p[2], p[0], p[1]] } else { p };
+                let o = if kind == 2 { [-5.0, y, z] } else { [x, y, z] };
+                let place = |p: Vec3| {
+                    let q = turn(p);
+                    [q[0] + o[0], q[1] + o[1], q[2] + o[2]]
+                };
+                t.vertices.iter_mut().for_each(|v| *v = place(*v));
+                for e in &mut t.edges {
+                    if let Edge::Circle { center, axis, .. } = e {
+                        (*center, *axis) = (place(*center), turn(*axis));
+                    }
+                }
+                for s in &mut t.faces {
+                    match &mut s.surface {
+                        Surface::Plane { origin, normal } => (*origin, *normal) = (place(*origin), turn(*normal)),
+                        Surface::Cylinder { origin, axis, .. } => (*origin, *axis) = (place(*origin), turn(*axis)),
+                        _ => {}
+                    }
+                }
+                let v = f.volume();
+                let got = match combine(&f, &t, Combine::Cut) {
+                    Ok(b) => b,
+                    Err(x) => {
+                        if x != Refusal::Pieces {
+                            lost[row][kind] += 1;
+                        }
+                        *why.entry(format!("{x}")).or_insert(0) += 1;
+                        continue;
+                    }
+                };
+                // what the tool takes: along x and over the height, at each y
+                let top = |y: f64| if rounded && y < r { 20.0 - r + (r * r - (r - y) * (r - y)).max(0.0).sqrt() } else { 20.0 };
+                let half = |u: f64| (size * size - u * u).max(0.0).sqrt();
+                let taken = |y: f64| match kind {
+                    0 => size * (top(y) - z).max(0.0),
+                    1 => (x + half(y - o[1]) - (x - half(y - o[1])).max(0.0)) * (top(y) - z).max(0.0),
+                    _ => 40.0 * ((z + half(y - o[1])).min(top(y)) - (z - half(y - o[1])).max(0.0)).max(0.0),
+                };
+                let (lo, hi) = if kind == 0 { (y, y + size) } else { (y - size, y + size) };
+                let (lo, hi) = (lo.max(0.0), hi.min(30.0));
+                // y = the middle less a cosine: the roots at both ends come out smooth
+                let (m, w) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
+                let cut = if hi > lo { area(&|t| taken(m - w * t.cos()) * w * t.sin(), 0.0, PI, 1e-6) } else { 0.0 };
+                got.check().unwrap();
+                let now = got.volume_measured().unwrap().value;
+                assert!((now - (v - cut)).abs() < 1e-4, "tool {kind} size {size} at {o:?}, fillet {r}: {now} is not {}", v - cut);
+                assert_closed(&got.mesh_checked(0.02).unwrap());
+            }
+            println!("CUT {} tool {kind}: {why:?}", if rounded { "round" } else { "plain" });
+        }
+    }
+    println!("refused (round, plain) by tool: {lost:?}");
+    // (before the booleans looked at the face and not at its whole cylinder: 13, 27, 15)
+    assert_eq!(lost[0][0], 0, "a box");
+    assert!(lost[0][1] <= lost[1][1] + 6 && lost[0][2] <= lost[1][2], "a cylinder {lost:?}");
+}
+
+/// a corner two thousandths off the plane of its faces, as a STEP file of the ladder has it: the body
+/// passes `check`, so BrokenModel is never the answer, and the edges at the corner say EdgeLoose
+#[test]
+fn a_corner_off_its_faces() {
+    let mut b = block();
+    b.vertices[0][0] += 2.09e-3;
+    b.vertices[0][1] += 1.5e-3;
+    assert_eq!(b.check(), Ok(()));
+    let mut loose = 0;
+    for e in 0..b.edges.len() {
+        match fillet_edges(&b, &[EdgeId(e as u32)], 1.0) {
+            Ok(_) => {}
+            Err(Refusal::EdgeLoose) => loose += 1,
+            Err(x) => panic!("edge {e}: {x}"),
+        }
+    }
+    assert!(loose >= 3, "{loose}");
 }

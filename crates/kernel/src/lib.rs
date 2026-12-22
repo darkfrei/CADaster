@@ -29,6 +29,7 @@ mod measure_checked;
 mod mesh_any;
 mod mesh_curved;
 mod chart;
+mod clear;
 mod cdt;
 mod mirror;
 mod mesh;

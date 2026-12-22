@@ -28,3 +28,15 @@ default = ["cones"]
 [dev-dependencies]
 # only to check the text of the shaders without a video card (gpu.rs)
 naga = { version = "31", default-features = false, features = ["wgsl-in"] }
+
+# the WORKING profile: for every build and test run while working (`cargo build --profile work`,
+# `cargo test --profile work`). No link-time optimisation, many code units, incremental:
+# a rebuild after a small change takes a fraction of a release build. `--release` (lto, one unit)
+# is for the delivered program only, built once by the coordinator.
+[profile.work]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+panic = "unwind"

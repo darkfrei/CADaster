@@ -39,6 +39,14 @@ impl Body {
         let near = |a: &[f64; 4], b: &[f64; 4]| !(a[0] > b[2] + TOL || b[0] > a[2] + TOL || a[1] > b[3] + TOL || b[1] > a[3] + TOL);
         let mut best = f64::MAX;
         for &(e, _) in l {
+            if self.bends_in_plan(e) {
+                let g = self.plan_gap(e, &|a, b| pre.prims.iter().map(|q| crate::arcs::prim_gap(&crate::arcs::Prim::Seg(a, b), q)).fold(f64::MAX, f64::min));
+                best = best.min(g);
+                if best <= TOL {
+                    return best;
+                }
+                continue;
+            }
             let pe = self.edge_prim(e);
             let eb = pe.bbox();
             if !near(&eb, &pre.all) {
@@ -66,6 +74,13 @@ impl Body {
         let n = c.len();
         let mut best = f64::MAX;
         for &(e, _) in l {
+            if self.bends_in_plan(e) {
+                best = best.min(self.plan_gap(e, &|a, b| (0..n).map(|i| seg_seg_dist(c[i], c[(i + 1) % n], a, b)).fold(f64::MAX, f64::min)));
+                if best <= TOL {
+                    return best;
+                }
+                continue;
+            }
             for i in 0..n {
                 let (a, b) = (c[i], c[(i + 1) % n]);
                 let g = match &self.edges[e.0 as usize] {

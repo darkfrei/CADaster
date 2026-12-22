@@ -68,10 +68,19 @@ impl Body {
             let wide = if delta < 0.0 { &far } else { o };
             match self.room_ahead(z0, -s, wide) {
                 Some(room) if len < room - TOL => {}
+                // no flat face ahead at all: the sloped or round one is found below
+                None if !self.upright() => {}
                 _ => return Err(Refusal::TooDeep),
             }
         }
+        // sloped and round faces are not seen by the test above; a boss was never tested
+        // against what stands in its way
         let z1 = if add { z0 + s * len } else { z0 - s * len };
+        let wide = if delta < 0.0 { &far } else { o };
+        let doubt = !self.upright() || (add && self.room_ahead(z0, s, wide).map_or(false, |room| len >= room - TOL));
+        if doubt && !self.column_free(face.0 as usize, wide, z0, z1)? {
+            return Err(Refusal::Unsupported);
+        }
         Ok(match (o, &far) {
             (Outline::Circle { center, radius }, Outline::Circle { radius: r1, .. }) => {
                 self.build_round(face, *center, (*radius, *r1), (z0, z1), s, add)
@@ -96,7 +105,7 @@ impl Body {
         // anywhere, and the wide end inside the face region
         let leaning = self.faces.iter().any(|f| match &f.surface {
             Surface::Plane { normal, .. } => normal[2].abs() > 1e-12 && (normal[2].abs() - 1.0).abs() > 1e-12,
-            Surface::Cylinder { .. } => false,
+            Surface::Cylinder { axis, .. } => axis[0] != 0.0 || axis[1] != 0.0,
             Surface::Cone { .. } | Surface::Screw { .. } | Surface::Sphere { .. } | Surface::Torus { .. } => true,
         });
         if leaning || self.check_outline(face, wide).is_err() {

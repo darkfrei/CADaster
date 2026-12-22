@@ -34,6 +34,7 @@ impl Body {
         let mut best = f64::MAX;
         for &(e, _) in l {
             let d = match &self.edges[e.0 as usize] {
+                _ if self.bends_in_plan(e) => self.plan_gap(e, &|a, b| seg_point_dist(a, b, q)),
                 Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } | Edge::Spline { from, to, .. } => seg_point_dist(self.xy(*from), self.xy(*to), q),
                 Edge::Helix { from, .. } => dist(self.xy(*from), q),
                 Edge::Ellipse { center, major, minor, .. } => crate::drill::plan_ellipse_dist(*center, *major, *minor, q),

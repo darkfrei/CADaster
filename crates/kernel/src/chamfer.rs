@@ -199,6 +199,23 @@ impl Body {
                 return Err(Refusal::Unsupported);
             }
         }
+        // on flat faces, cylinders and cones the point deepest in the zone lies on an edge; on
+        // other faces it can lie anywhere
+        if self.has_curved() {
+            return Err(Refusal::Unsupported);
+        }
+        // edges that bend between their vertices: points along them, with what may lie between
+        for (i, e) in self.edges.iter().enumerate() {
+            if !matches!(e, Edge::Arc { .. } | Edge::EllipseArc { .. } | Edge::Parabola { .. } | Edge::Spline { .. }) {
+                continue;
+            }
+            let Some(curve) = self.edge_curve(EdgeId(i as u32)) else { continue };
+            let p = curve.samples(24);
+            let bow = p.windows(3).map(|w| (0..3).map(|k| (w[1][k] - 0.5 * (w[0][k] + w[2][k])).powi(2)).sum::<f64>().sqrt()).fold(0.0, f64::max);
+            if p.iter().any(|q| inside([q[0], q[1]]) && in_zone((s * (z0 - q[2]) - bow).max(0.0), dist([q[0], q[1]], c) + bow)) {
+                return Err(Refusal::Unsupported);
+            }
+        }
         for (i, e) in self.edges.iter().enumerate() {
             if let Edge::Circle { center, radius, .. } = e {
                 if outer.iter().any(|&(x, _)| x.0 as usize == i) {
@@ -274,6 +291,7 @@ impl Body {
         let mut best = f64::MAX;
         for &(e, _) in l {
             let d = match &self.edges[e.0 as usize] {
+                _ if self.bends_in_plan(e) => self.plan_gap(e, &|a, b| seg_point_dist(a, b, q)),
                 Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } | Edge::Spline { from, to, .. } => seg_point_dist(self.xy(*from), self.xy(*to), q),
                 Edge::Helix { from, .. } => dist(self.xy(*from), q),
                 Edge::Ellipse { center, major, minor, .. } => crate::drill::plan_ellipse_dist(*center, *major, *minor, q),

@@ -359,7 +359,7 @@ impl Body {
             }
             pts[pts.len() - 1][1]
         };
-        let m = self.mesh(CHORD);
+        let m = self.sure_mesh(CHORD)?;
         if m.triangles.is_empty() {
             // a body the mesher cannot take cannot be told clear of the hole
             return Err(Refusal::Unsupported);

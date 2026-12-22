@@ -83,6 +83,7 @@ impl Body {
         let mut best = f64::MAX;
         for &(e, _) in l {
             let g = match &self.edges[e.0 as usize] {
+                _ if self.bends_in_plan(e) => self.plan_gap(e, &|a, b| circle_seg_gap(c, r, a, b)),
                 Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } | Edge::Spline { from, to, .. } => circle_seg_gap(c, r, self.xy(*from), self.xy(*to)),
                 Edge::Helix { from, .. } => dist(c, self.xy(*from)),
                 // never reached: a face with an elliptic loop is refused before
@@ -114,6 +115,10 @@ impl Body {
                 if arc.crossed_by_ray(c) {
                     inside = !inside;
                 }
+                continue;
+            }
+            if self.bends_in_plan(e) {
+                inside ^= self.plan_line(e).windows(2).filter(|w| crosses_ray(w[0], w[1], c)).count() % 2 == 1;
                 continue;
             }
             let (a, b) = self.edge_ends(e, r);

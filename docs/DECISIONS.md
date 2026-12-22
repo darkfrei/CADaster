@@ -83,6 +83,7 @@ Earlier lines carry the nearest version I could tie them to.
 | planned | Move tool: the step of a turn depends on the length of the lever (the farther, the finer, down to half a degree); the step of a shift depends on the zoom at that moment; the tool has its panel; the middle button on one spot confirms. |
 | planned | The view turns with the middle button and moves with the right one; a setting. |
 | planned | An article number can be given freely to the parts that the firm already has in its ERP (a text field on executions, parts and assemblies; the list is the team's). |
+| later | Chamfers and fillets are additional PARAMETRIC changes of a part: they lie on top of the body with their own numbers (which edges, size or radius), can be changed or removed afterwards, and the body under them stays as it was. Not now. |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |
 | planned | A second window with a console, opened by a button; MCP is shown in the console. |

@@ -104,30 +104,26 @@ because an instance follows every change of its original. Decided by the owner.
 
 To build: an assembly as instance and as copy (today only a part can be either).
 
-## Moving the part's own coordinate system
+## Front, top, right of a part
 
-Owner: the own coordinate system can be moved, so that orthogonal geometry stands along
-the axes, and the symmetry plane of a symmetric part lies in XY.
+Owner (replaces the earlier idea of automatic axes and symmetry planes): the part itself
+says where its front is, where its top is, and optionally where its right is.
 
-    frame row <part> origin <point> | axis <x|y|z> along <edge|face normal> | plane xy on <face>
-    frame auto row <part>        axes along the directions that carry the most flat-face area
-    frame symmetry row <part>    the symmetry plane into XY
+    orient row <part> front <face|edge|axis> top <face|edge|axis> [right <...>]
 
-- The part does not move in any assembly: the place of every instance is corrected by the
-  opposite step. Sketches, elements and planes of the part are rewritten into the new
-  system; ids and marks stay, so drawings keep their links.
-- It is a step of the part like any other (logged, undone).
-- Symmetry is tested exactly: mirror the body in the candidate plane and compare the
-  hashes. Candidates: planes through the centre of mass with the normal of a flat face or
-  an axis of a round one. Several symmetry planes: the one with the SMALLEST section goes into XY (owner:
-  with the largest, every flat sheet would be turned by its mid-thickness plane, which
-  every unbent sheet has and which says nothing about its outline). The program proposes,
-  the user confirms.
-- The hash changes with the system. All instances share it, so they stay equal; a copy in
-  another project no longer matches until it gets the same system. `frame auto` gives the
-  same system for the same shape in most cases, so running it on both makes parts with
-  differently standing systems findable. It is not sure for shapes with equal directions
-  (a cube has 24 equally good systems).
+- Any two of the three are enough; the third follows. A given third that contradicts the
+  other two is refused (it would be a mirrored system).
+- Top not square to front: the nearest square direction is taken; nearly parallel is refused.
+- With Y up: top = +Y, right = +X, front = +Z (towards the viewer).
+- L, B, H of the part are the sizes of its box along right, front, top: L along X, H along
+  Y, B along Z. They go into the tables (blank size, cutting list).
+- The views of a drawing (front, top, right ...) and `view front` on a part come from
+  these marks, with no further question.
+- Not set: the axes of the part's own system are used as they are.
+
+Open (proposal first): the marks are stored as three directions in the part and its
+coordinates are NOT rewritten. Then nothing moves in the assemblies, sketches stay, and
+the hash does not change. The other way is to rewrite the part into the new axes.
 
 ## What it changes in the program
 

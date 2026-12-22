@@ -64,3 +64,21 @@ Consequence to build with it (coordinator): a number that is used again must nev
 what pointed at the old thing. When an element goes away for good, the colours, sizes and
 other values tied to it go with it (or are shown as broken) at that moment; when it is only
 REBUILT, they stay, which is the point of keeping the number.
+
+## 5. The third number: a random mark that survives (owner's rule, 2026-12-22)
+Besides the part and the short number inside it (section 4, reused when freed), every element
+(and face, edge, vertex where needed) carries a third number: a RANDOM MARK.
+- A new, unrelated element gets a fresh random mark, checked to be unique in the part.
+- An element DERIVED from another (the mirror image of an element, a copy in a row or ring)
+  gets its source's mark with a FEW RANDOM BITS changed, again checked unique. So related
+  elements have similar marks, and the relation can be seen and found again from the numbers
+  alone (few bits apart = relatives), whichever side was the source.
+- When a PART is copied, the marks are KEPT as they are. A drawing, a size, a colour or any
+  other link that names an element by its mark therefore recognises the same element in the
+  copy and loses nothing. (Inside one project a link is then: which part or instance, and the
+  mark.)
+- The short number is what a person reads and may be used again; the mark is what links hold
+  on to and is never used again for another thing.
+To settle when it is built: the width of the mark (proposal: 64 bits, shown as hex only on
+request), how many bits a derivation changes (proposal: 3 of the lower 16, so the upper part
+names the family), and what "similar" search the program offers.

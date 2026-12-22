@@ -283,9 +283,29 @@ impl Body {
             (k, w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", start, v, circle)))
         });
         let at = |k: usize| seam.filter(|s| s.0 == k).map(|s| s.1);
-        let mut bounds = vec![self.step_loop(w, &f.outer, curves, true, at(0))];
-        for (k, l) in f.inner.iter().enumerate() {
-            bounds.push(self.step_loop(w, l, curves, false, at(k + 1)));
+        let mut bounds = Vec::new();
+        if let Some((a, b, c, axis)) = self.band_seam(f) {
+            // one loop: a rim, the seam, the other rim, the seam back
+            let d = sub3(self.pos(a), c);
+            let centre = w.point(c);
+            let pl = w.placement(centre, axis, unit(d));
+            let circle = w.add(&format!("CIRCLE('',#{},{})", pl, real(dot3(d, d).sqrt())));
+            let (va, vb) = (w.verts[a.0 as usize], w.verts[b.0 as usize]);
+            let seam = w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", va, vb, circle));
+            let there: Vec<(usize, bool)> = f.outer.iter().map(|&(e, r)| (curves[e.0 as usize], r)).chain([(seam, false)]).collect();
+            let back = f.inner[0].iter().map(|&(e, r)| (curves[e.0 as usize], r)).chain([(seam, true)]);
+            let items: Vec<String> = there
+                .into_iter()
+                .chain(back)
+                .map(|(e, r)| format!("#{}", w.add(&format!("ORIENTED_EDGE('',*,*,#{},{})", e, if r { ".F." } else { ".T." }))))
+                .collect();
+            let lp = w.add(&format!("EDGE_LOOP('',({}))", items.join(",")));
+            bounds.push(w.add(&format!("FACE_OUTER_BOUND('',#{},.T.)", lp)));
+        } else {
+            bounds.push(self.step_loop(w, &f.outer, curves, true, at(0)));
+            for (k, l) in f.inner.iter().enumerate() {
+                bounds.push(self.step_loop(w, l, curves, false, at(k + 1)));
+            }
         }
         if let Some(tip) = self.holed_tip(f) {
             let p = w.point(tip);

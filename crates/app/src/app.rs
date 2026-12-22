@@ -899,6 +899,10 @@ impl App {
     // the direction of the sketch line or helper line under the mouse
     fn pick_direction(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
         if let Sel::Line(i) = self.pick_sketch(sx, sy) {
+            // an arc has no direction
+            if self.doc().arc_radius(i).is_some() {
+                return None;
+            }
             let (a, b) = self.doc().line(i);
             let l = dist(a, b).max(1e-12);
             return Some([(b[0] - a[0]) / l, (b[1] - a[1]) / l]);
@@ -972,16 +976,17 @@ impl App {
         best.1
     }
 
-    fn pick_sketch(&self, sx: f64, sy: f64) -> Sel {
+    pub(crate) fn pick_sketch(&self, sx: f64, sy: f64) -> Sel {
         let mut best = (self.set.n("sketch.pick_pixels"), Sel::None);
         for i in 0..self.doc().line_count() {
-            let (a, b) = self.doc().line(i);
-            let (a, b) = (self.px(a), self.px(b));
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
-            let d = (a[0] + t * dx - sx).hypot(a[1] + t * dy - sy);
-            if d < best.0 {
-                best = (d, Sel::Line(i));
+            for w in self.doc().line_points(i).windows(2) {
+                let (a, b) = (self.px(w[0]), self.px(w[1]));
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+                let d = (a[0] + t * dx - sx).hypot(a[1] + t * dy - sy);
+                if d < best.0 {
+                    best = (d, Sel::Line(i));
+                }
             }
         }
         let Some(m) = self.on_sketch(sx, sy) else { return best.1 };

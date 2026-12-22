@@ -2,7 +2,7 @@
 // list), the choice in the window. The mathematics is in regions.rs; this is a child module
 // of doc.rs so that it can read the sketch of a step.
 use super::*;
-use crate::regions::{self, Ids, Piece, Src};
+use crate::regions::{self, Ids, Src};
 
 #[derive(Clone, Default, Debug)]
 pub(crate) struct SketchRegions {
@@ -111,17 +111,20 @@ fn names(srcs: &[Src]) -> String {
 
 impl Step {
     /// the lines and circles that can bound regions (helper lines `aux` never do)
-    fn region_input(&self) -> (Vec<(usize, [f64; 2], [f64; 2])>, Vec<(usize, [f64; 2], f64)>) {
+    #[allow(clippy::type_complexity)]
+    fn region_input(&self) -> (Vec<(usize, [f64; 2], [f64; 2])>, Vec<(usize, [f64; 2], f64)>, Vec<(usize, Piece)>) {
         // auxiliary and centre things bound no region (doc.rs: aux_lines, aux_circles)
-        let lines = (0..self.lines.len()).filter(|&i| self.aux_lines.get(i).is_none_or(|s| *s == 0)).map(|i| {
+        let real = || (0..self.lines.len()).filter(|&i| self.aux_lines.get(i).is_none_or(|s| *s == 0));
+        let lines = real().filter(|&i| self.bulge[i] == 0.0).map(|i| {
             let (a, b) = self.line(i);
             (i, a, b)
         });
+        let arcs = real().filter(|&i| self.bulge[i] != 0.0).map(|i| (i, self.side(i)));
         let circles = (0..self.circles.len()).filter(|&i| self.aux_circles.get(i).is_none_or(|s| *s == 0)).map(|i| {
             let (c, r) = self.circle(i);
             (i, c, r)
         });
-        (lines.collect(), circles.collect())
+        (lines.collect(), circles.collect(), arcs.collect())
     }
 
     /// the regions anew after a change of the sketch; the ids follow the rule of regions.rs.
@@ -129,12 +132,12 @@ impl Step {
     /// to the inner point of region 3 (or of its pieces 3.1, 3.2 when it was cut). A change
     /// that takes such a region away is refused.
     pub(super) fn refresh_regions(&mut self) -> Result<(), String> {
-        let (l, c) = self.region_input();
+        let (l, c, a) = self.region_input();
         let before: Option<Vec<([f64; 2], Option<String>)>> = self.regions.take.as_ref().map(|pts| {
             let ids = &self.regions.ids;
             pts.iter().map(|p| (*p, ids.arr.region_at(*p).map(|i| ids.ids[i].clone()))).collect()
         });
-        self.regions.ids.update(regions::arrange(&l, &c));
+        self.regions.ids.update(regions::arrange_arcs(&l, &c, &a));
         let Some(before) = before else { return Ok(()) };
         let ids = &self.regions.ids;
         let mut now: Vec<usize> = vec![];

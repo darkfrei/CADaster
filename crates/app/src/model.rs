@@ -207,6 +207,9 @@ mod cone {
     pub fn revolve(p: &[[f64; 2]]) -> Result<Body, Refusal> {
         kernel::revolve(p)
     }
+    pub fn revolve_outline(o: &Outline) -> Result<Body, Refusal> {
+        kernel::revolve_outline(o)
+    }
     pub fn tapered(o: &Outline, h: f64, a: f64) -> Result<Body, Refusal> {
         kernel::tapered(o, h, a)
     }
@@ -225,6 +228,9 @@ mod cone {
 mod cone {
     use cadaster_kernel::{Body, FaceId, Outline, Refusal};
     pub fn revolve(_: &[[f64; 2]]) -> Result<Body, Refusal> {
+        Err(Refusal::Unsupported)
+    }
+    pub fn revolve_outline(_: &Outline) -> Result<Body, Refusal> {
         Err(Refusal::Unsupported)
     }
     pub fn tapered(_: &Outline, _: f64, _: f64) -> Result<Body, Refusal> {
@@ -476,6 +482,49 @@ fn other_side(s: &Shape) -> bool {
     }
 }
 
+// an outline with arcs, or a circle, turned around the line x = 0
+fn turn_round(o: &Outline) -> Result<kernel::Body, String> {
+    use crate::regions::Piece;
+    let w: Vec<Piece> = match o {
+        Outline::Bent(w) => crate::regions::simplify(w, 1e-9),
+        Outline::Circle(c, r) => vec![Piece::Arc { from: [c[0] + r, c[1]], to: [c[0] + r, c[1]], c: *c, r: *r, ccw: true, sweep: std::f64::consts::TAU }],
+        Outline::Path(_) => return Err(String::from("revolve: an outline of lines")),
+    };
+    let (lo, hi) = w.iter().map(|p| p.bbox()).fold((f64::MAX, f64::MIN), |(l, h), b| (l.min(b[0]), h.max(b[2])));
+    if lo < -1e-7 && hi > 1e-7 {
+        let arc = w.iter().any(|p| matches!(p, Piece::Arc { .. }) && p.start()[0] * p.end()[0] >= 0.0 && p.bbox()[0] < -1e-7 && p.bbox()[2] > 1e-7);
+        return Err(String::from(match arc {
+            true => "revolve: an arc of the outline reaches over the vertical line through the sketch origin; that line is the axis (its round face would cut itself)",
+            false => "revolve: the outline must lie on one side of the vertical line through the sketch origin; that line is the axis",
+        }));
+    }
+    // to the right of the axis
+    let left = lo < -1e-7;
+    let m = |p: [f64; 2]| if left { [-p[0], p[1]] } else { p };
+    let w: Vec<Piece> = w
+        .iter()
+        .map(|p| match *p {
+            Piece::Seg(a, b) => Piece::Seg(m(a), m(b)),
+            Piece::Arc { from, to, c, r, ccw, sweep } => {
+                let (a, b, mut c) = (m(from), m(to), m(c));
+                // a centre meant on the axis (the numbers of the ends were rounded): the point of
+                // the axis that is as far from both ends, so that the face is a sphere
+                let z = (b[0] * b[0] + b[1] * b[1] - a[0] * a[0] - a[1] * a[1]) / (2.0 * (b[1] - a[1]));
+                if c[0].abs() <= 1e-5 && (z - c[1]).abs() <= 1e-4 {
+                    c = [0.0, z];
+                }
+                Piece::Arc { from: a, to: b, c, r, ccw: ccw != left, sweep }
+            }
+        })
+        .collect();
+    cone::revolve_outline(&bent(&w)).map_err(|e| match e {
+        kernel::Refusal::SelfCrossing => String::from("refused: the outline crosses or touches itself, or it touches the axis (the line x = 0) other than with one straight side lying on it"),
+        kernel::Refusal::NotPositive => String::from("refused: the outline reaches over the axis (the line x = 0)"),
+        kernel::Refusal::Unsupported => String::from("refused: an arc runs out along the axis (the line x = 0), or a side is too small to make a face"),
+        e => why(e),
+    })
+}
+
 fn base_body(s: &Shape) -> Result<kernel::Body, String> {
     if s.outlines.is_empty() && !(s.how == How::Sheet && s.profile.is_some()) {
         return Err(String::from(match s.profile {
@@ -488,8 +537,11 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
     let height = s.height.abs();
     match s.how {
         How::Turn => {
-            let [Outline::Path(p)] = &s.outlines[..] else {
-                return Err(String::from("revolve needs one closed outline of lines (no circles yet)"));
+            let p = match &s.outlines[..] {
+                [Outline::Path(p)] => p,
+                [o] if s.screw[1] == 0.0 => return turn_round(o),
+                [_] => return Err(String::from("helix: the outline must be made of lines (arcs and circles are not in the kernel yet for a thread)")),
+                _ => return Err(String::from("revolve needs one closed outline (holes in it are not there yet); choose one with regions")),
             };
             let (left, right) = (p.iter().any(|q| q[0] < -1e-9), p.iter().any(|q| q[0] > 1e-9));
             if left && right {

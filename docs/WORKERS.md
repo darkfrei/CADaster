@@ -373,3 +373,7 @@ line; only the pinned button lists in ribbon/sets_tests.rs want its button.
   sites known to be unreadable from here (SolidWorks help), and the 5 to 10 kernel functions
   to start from. An example in the brief is checked for making sense first (a 6 mm hole
   does not fit in a 4.4 mm bend zone).
+- Sketches have no arc entity: only whole circles, lines (two point numbers) and `regions`;
+  since 0.0.50 a side of `poly` may be an arc (`Step` in doc.rs, `arrange` in regions.rs).
+- A target for a comparison with an owner's file is "1e-9, or the file's own gap": some
+  files have slits of their own (cover-ikea: 1.3e-6 mm).

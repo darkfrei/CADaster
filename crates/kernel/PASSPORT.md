@@ -118,7 +118,7 @@ Holes: HoleOutside / HolesTouch via the same exact gap and a ray-crossing contai
 (arcs cut into pieces monotone in y). `tapered`, `boss_tapered`, `pocket_tapered` with a
 Bent outline and a draft that moves the far end: Unsupported (draft 0 works, it is the plain
 function). `round_chamfer` case 1 on walls with cylinder parts: Unsupported (already so, the
-walls must be vertical planes with 4-edge faces). `revolve` takes points only.
+walls must be vertical planes with 4-edge faces). `revolve` takes points only (`revolve_outline` takes arcs, last section).
 
 Tests (cargo test --release): 72 pass, 0 fail (58 old + 14 in tests/arcs.rs: slot plate,
 rounded rectangle, L / Z / U sheets, both windings, boss/pocket with slots, through_hole in
@@ -488,7 +488,7 @@ bodies; for bodies read from files the app must use `mesh_checked`.
 
 Stage 6 of the reader (2026-12-22) added two surface kinds to the model, for every body:
 `Surface::Sphere { origin, axis, radius }` and `Surface::Torus { origin, axis, major, minor }`
-(`major` < `minor`: the apple; `major` < 0: the lemon). No builder of the kernel makes them yet.
+(`major` < `minor`: the apple; `major` < 0: the lemon). `revolve_outline` makes them (below).
 `Body::mesh` hands a body with such faces to the general mesher and gives an empty mesh when that
 refuses. Booleans on such bodies are refused (Unsupported); `drill` and `bore` work when the hole
 stays clear of the round faces.
@@ -496,3 +496,17 @@ Stage 7 (2026-12-22): `Surface::Spline(Arc<SplineSurface>)`, for bodies read fro
 them to the general mesher, booleans are refused, `drill` and `bore` work clear of the spline faces.
 `Body::volume_closed()` stands beside `volume_measured()` (slits closed / left open), `Body::seam_edges()` gives
 the edges one face uses twice, `Body::mesh_checked_coarse()` a lighter mesh for a moving picture.
+
+## revolve_outline (2026-12-22)
+
+`revolve_outline(&Outline)`: as `revolve`, for outlines [r, z] with arcs. Arc: `Surface::Torus`
+(`major` = r of its centre, below 0 a lemon) or `Surface::Sphere` (centre within 1e-7 of the
+axis); an arc from pole to pole is a whole ball, lemon or apple with its seam; `Circle` (or two
+arcs of one circle) a whole ring torus with both seams. An outline of lines alone goes to
+`revolve`. Refused: NotPositive (a point, arc or circle over the axis), SelfCrossing (crosses or
+touches itself; touches the axis but at the ends of its one straight side there), Unsupported
+(neighbours on one line or circle; an arc that runs out along the axis; a face too thin to be
+measured), BadArc, NotClosed, NotFinite, TooFewPoints. Bodies with arcs pass `check` and the
+exact measure before they are returned. STEP: a band of a lemon is written with a seam between its
+rims (OpenCascade takes the rest of the torus otherwise); the reader joins it away again.
+Tests: tests/revolve_arcs.rs (7, and a dump for a judge).

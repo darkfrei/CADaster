@@ -10,6 +10,7 @@
 //   sketch add|cut ox oy oz ux uy uz vx vy vz nx ny nz   (a new sketch on that plane)
 // the sketch commands go to the last step. a command that fails changes nothing
 use crate::model::{self, Frame, How, Outline, Part, Shape, Sheet};
+use crate::regions::Piece;
 use cadaster_sketch::{Rule, Sketch, Status};
 #[path = "doc_regions.rs"]
 mod doc_regions;
@@ -49,6 +50,9 @@ pub struct Make {
     /// Sheet: thickness, bend radius, K and side
     pub sheet: Option<Sheet>,
 }
+
+/// the largest turn between two drawn points of an arc of a sketch (radians)
+const ARC_STEP: f64 = 0.13;
 
 #[derive(Clone)]
 enum Closed {
@@ -120,6 +124,10 @@ struct Step {
     sheet: Option<Sheet>,
     sk: Sketch,
     lines: Vec<[usize; 2]>,
+    /// per line (same numbers): 0 straight; else it is an arc: the tangent of a quarter of its
+    /// sweep, above 0 counter-clockwise (Piece::bulged). Kept so, an arc always runs through
+    /// its two points and keeps its angle when they move
+    bulge: Vec<f64>,
     /// center point and radius number
     circles: Vec<(usize, usize)>,
     closed: Vec<Closed>,
@@ -274,12 +282,18 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], shown: true, flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default() }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], shown: true, flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default() }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
         let (a, b) = (self.sk.at(self.lines[i][0]), self.sk.at(self.lines[i][1]));
         ([a.0, a.1], [b.0, b.1])
+    }
+
+    /// line i as it runs: straight, or an arc
+    fn side(&self, i: usize) -> Piece {
+        let (a, b) = self.line(i);
+        Piece::bulged(a, b, self.bulge[i])
     }
 
     fn circle(&self, i: usize) -> ([f64; 2], f64) {
@@ -300,6 +314,7 @@ impl Step {
             .iter()
             .filter_map(|c| match c {
                 Closed::Path(p) if self.lines_of(p).iter().any(|&l| self.aux_lines[l] != 0) => None,
+                Closed::Path(p) if self.lines_of(p).iter().any(|&l| self.bulge[l] != 0.0) => Some(Outline::Bent(self.lines_of(p).iter().map(|&l| self.side(l)).collect())),
                 Closed::Path(p) => Some(Outline::Path(p.iter().map(|&i| self.sk.at(i)).map(|q| [q.0, q.1]).collect())),
                 Closed::Circle(i) if self.aux_circles[*i] != 0 => None,
                 Closed::Circle(i) => {
@@ -387,15 +402,22 @@ impl Step {
 
     // a closed chain of lines; a line along an axis stays along it
     fn path(&mut self, p: &[[f64; 2]], closed: bool) -> String {
+        self.path_arcs(p, &vec![0.0; p.len()], closed)
+    }
+
+    // the same with arcs: `bulge` of the side that starts at each point (0: straight)
+    fn path_arcs(&mut self, p: &[[f64; 2]], bulge: &[f64], closed: bool) -> String {
         let ids: Vec<usize> = p.iter().map(|q| self.sk.point(q[0], q[1])).collect();
         for i in 0..ids.len() - (!closed) as usize {
             let j = (i + 1) % ids.len();
+            // (the ends of an arc too: the half circles of a slot stay upright)
             if p[i][1] == p[j][1] {
                 self.sk.rule(Rule::Level(ids[i], ids[j]));
             } else if p[i][0] == p[j][0] {
                 self.sk.rule(Rule::Plumb(ids[i], ids[j]));
             }
             self.lines.push([ids[i], ids[j]]);
+            self.bulge.push(bulge[i]);
             self.aux_lines.push(self.next_aux);
             self.len_rule.push(None);
         }
@@ -403,6 +425,11 @@ impl Step {
         self.closed.push(if closed { Closed::Path(ids) } else { Closed::Open(ids) });
         let first = self.lines.len() - count;
         let kind = if self.next_aux == 2 { "centre" } else { "auxiliary" };
+        let arcs: Vec<String> = (first..self.lines.len()).filter(|&i| self.bulge[i] != 0.0).map(|i| i.to_string()).collect();
+        if !arcs.is_empty() {
+            let what = if self.next_aux != 0 { format!("{kind} outline") } else { String::from("outline") };
+            return format!("{what} with {count} sides ({first}..{}), {} {}", self.lines.len() - 1, if arcs.len() == 1 { "arc" } else { "arcs" }, arcs.join(", "));
+        }
         match (self.next_aux != 0, closed) {
             (true, _) if count == 1 => format!("{kind} line {first}"),
             (true, _) => format!("{kind} lines {first}..{}", self.lines.len() - 1),
@@ -428,6 +455,15 @@ impl Step {
                 }
                 let p: Vec<[f64; 2]> = v.chunks(2).map(|c| [c[0], c[1]]).collect();
                 self.path(&p, true)
+            }
+            // x y bulge of every corner: the bulge is that of the side that starts there
+            "polyarc" => {
+                if v.len() < 6 || v.len() % 3 != 0 {
+                    return Err(String::from("poly with arcs needs at least 2 points"));
+                }
+                let p: Vec<[f64; 2]> = v.chunks(3).map(|c| [c[0], c[1]]).collect();
+                let b: Vec<f64> = v.chunks(3).map(|c| c[2]).collect();
+                self.path_arcs(&p, &b, true)
             }
             "ngon" => {
                 need(5)?;
@@ -505,6 +541,9 @@ impl Step {
                 }
                 if v[1] <= 0.0 {
                     return Err(String::from("a size must be above 0"));
+                }
+                if name == "len" && self.bulge[i] != 0.0 {
+                    return Err(format!("line {i} is an arc: it has no length to set. Set the lines beside it (it keeps its angle and follows), or draw the outline anew"));
                 }
                 let (rule, slot) = match name {
                     "len" => (Rule::Dist(self.lines[i][0], self.lines[i][1], v[1]), &mut self.len_rule[i]),
@@ -1150,6 +1189,24 @@ impl Doc {
         self.step().line(i)
     }
 
+    /// the radius of line i when it is an arc
+    pub fn arc_radius(&self, i: usize) -> Option<f64> {
+        match self.step().side(i) {
+            Piece::Arc { r, .. } => Some(r),
+            Piece::Seg(..) => None,
+        }
+    }
+
+    /// line i as it is drawn: its two ends, with points between them when it is an arc
+    pub fn line_points(&self, i: usize) -> Vec<[f64; 2]> {
+        self.step().side(i).points(ARC_STEP)
+    }
+
+    /// where the size of line i is written: its middle
+    pub fn line_middle(&self, i: usize) -> [f64; 2] {
+        self.step().side(i).middle()
+    }
+
     pub fn circle(&self, i: usize) -> ([f64; 2], f64) {
         self.step().circle(i)
     }
@@ -1161,7 +1218,7 @@ impl Doc {
         (0..self.steps.len())
             .map(|k| {
                 let s = &self.steps[k];
-                (self.frame_of(k), s.shown, (0..s.lines.len()).map(|i| s.line(i)).collect(), (0..s.circles.len()).map(|i| s.circle(i)).collect())
+                (self.frame_of(k), s.shown, (0..s.lines.len()).flat_map(|i| s.side(i).points(ARC_STEP).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect(), (0..s.circles.len()).map(|i| s.circle(i)).collect())
             })
             .collect()
     }
@@ -1320,9 +1377,7 @@ impl Doc {
             }
         };
         for i in 0..self.line_count() {
-            let (a, b) = self.line(i);
-            take(a, 0.0);
-            take(b, 0.0);
+            self.line_points(i).into_iter().for_each(|p| take(p, 0.0));
         }
         for i in 0..self.circle_count() {
             let (c, r) = self.circle(i);

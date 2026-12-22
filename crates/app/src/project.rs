@@ -1536,7 +1536,7 @@ impl Project {
             }
             Some(word) if !self.has_part() => {
                 // an empty scene: drawing makes a part, anything else needs one
-                if !matches!(word, "rect" | "line" | "poly" | "ngon" | "circle" | "chain" | "tray" | "aux" | "mark") {
+                if !matches!(word, "rect" | "line" | "poly" | "polyarc" | "ngon" | "circle" | "chain" | "tray" | "aux" | "mark") {
                     return Err(format!("there is no part: draw something or make one first (part); {word} needs a part"));
                 }
                 self.apply(if word == "tray" { "part" } else { "newsketch" })?;

@@ -2,6 +2,16 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.50 - 2026-12-22
+
+### Added
+- `revolve` and `revolve regions` take outlines with arcs: an arc gives a torus, or a piece of a ball when its centre lies on the axis; a circle beside the axis gives a ring. Written to STEP as real torus and sphere faces.
+- `poly` draws arcs: `poly points 0 0 5 0 5 4 arc 3 6 around 3 4 points 0 6` (then `left` or `right` when the way is not the shorter one). `extrude`, `make`, `sheet.plate` and the regions take such outlines too.
+- Six more parts rebuilt by commands from STEP files, in `examples` (`rebuilt-button-100.txt` and others).
+
+### Fixed
+- STEP writer: a barrel-shaped band (a torus whose centre lies beyond the axis) is written with its seam; other programs took the rest of the torus for it.
+
 ## 0.0.49 - 2026-12-22
 
 ### Added

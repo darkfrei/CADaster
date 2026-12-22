@@ -251,10 +251,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let color = |picked: bool| if picked { self.col("sketch_selected") } else { self.col("sketch") };
         // an auxiliary thing is dash-dot in the colour of the helper lines (thin); a real one is solid
         for i in 0..self.doc().line_count() {
-            let (a, b) = self.doc().line(i);
+            let way = self.doc().line_points(i);
             match self.doc().line_aux(i) {
-                true => self.dash_chain(c, &[a, b], if sketch && self.is_selected(Sel::Line(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.doc().line_state(i) == 2),
-                false => self.chain(c, &[a, b], color(sketch && self.is_selected(Sel::Line(i))), true),
+                true => self.dash_chain(c, &way, if sketch && self.is_selected(Sel::Line(i)) { self.col("sketch_selected") } else { self.col("helper_line") }, self.doc().line_state(i) == 2),
+                false => self.chain(c, &way, color(sketch && self.is_selected(Sel::Line(i))), true),
             }
         }
         for i in 0..self.doc().circle_count() {
@@ -282,7 +282,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let tone = |set: bool| if set { self.col("size_set") } else { self.col("text_dim") };
         for i in 0..self.doc().line_count() {
             let (a, b) = self.doc().line(i);
-            self.label(c, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], &short(dist(a, b)), tone(self.doc().line_sized(i)));
+            let size = self.doc().arc_radius(i).map_or_else(|| short(dist(a, b)), |r| format!("R{}", short(r)));
+            self.label(c, self.doc().line_middle(i), &size, tone(self.doc().line_sized(i)));
         }
         for i in 0..self.doc().circle_count() {
             let (o, r) = self.doc().circle(i);
@@ -777,8 +778,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let said = match self.hover_sel {
             Sel::Line(i) if i < self.doc().line_count() => {
                 let (a, b) = self.doc().line(i);
-                c.line(self.px(a), self.px(b), self.col("hover_edge"), None, true);
-                Some(format!("line {} mm", short(dist(a, b))))
+                self.chain(c, &self.doc().line_points(i), self.col("hover_edge"), true);
+                Some(self.doc().arc_radius(i).map_or_else(|| format!("line {} mm", short(dist(a, b))), |r| format!("arc R{} mm", short(r))))
             }
             Sel::Circle(i) if i < self.doc().circle_count() => {
                 let r = self.doc().circle(i).1;

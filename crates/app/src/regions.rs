@@ -43,6 +43,19 @@ pub enum Piece {
 }
 
 impl Piece {
+    /// the arc from a to b with this bulge: the tangent of a quarter of its sweep, above 0
+    /// when it runs counter-clockwise; 0 is the straight line
+    pub fn bulged(a: [f64; 2], b: [f64; 2], bulge: f64) -> Piece {
+        let (d, m) = ([b[0] - a[0], b[1] - a[1]], [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
+        if bulge == 0.0 {
+            return Piece::Seg(a, b);
+        }
+        // the centre lies on the middle perpendicular of the chord
+        let k = (1.0 - bulge * bulge) / (4.0 * bulge);
+        let c = [m[0] - d[1] * k, m[1] + d[0] * k];
+        let r = d[0].hypot(d[1]) * (1.0 + bulge * bulge) / (4.0 * bulge.abs());
+        Piece::Arc { from: a, to: b, c, r, ccw: bulge > 0.0, sweep: 4.0 * bulge.abs().atan() }
+    }
     pub fn start(&self) -> [f64; 2] {
         match self {
             Piece::Seg(a, _) => *a,
@@ -163,7 +176,7 @@ impl Piece {
         }
     }
     /// [min x, min y, max x, max y]
-    fn bbox(&self) -> [f64; 4] {
+    pub(crate) fn bbox(&self) -> [f64; 4] {
         let (a, b) = (self.start(), self.end());
         let mut bb = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])];
         if let Piece::Arc { from, to, c, r, ccw, sweep } = *self {
@@ -466,14 +479,49 @@ impl Arrangement {
     }
 }
 
+/// a circle of the arrangement, or only the part of it that a side of an outline takes
+struct Round {
+    srcs: Vec<Src>,
+    c: [f64; 2],
+    r: f64,
+    /// where the part starts and ends, counter-clockwise, and its sweep
+    part: Option<([f64; 2], [f64; 2], f64)>,
+}
+
+impl Round {
+    /// the angle from the start of the part to p (p on the circle), a hair before it below 0
+    fn along(&self, p: [f64; 2], eps: f64) -> f64 {
+        let ang = |q: [f64; 2]| (q[1] - self.c[1]).atan2(q[0] - self.c[0]);
+        match self.part {
+            None => ang(p),
+            Some((a, _, _)) if dist(a, p) <= eps => 0.0,
+            Some((_, b, sweep)) if dist(b, p) <= eps => sweep,
+            Some((a, _, _)) => (ang(p) - ang(a)).rem_euclid(TAU),
+        }
+    }
+    /// does the point of the circle lie on the part
+    fn holds(&self, p: [f64; 2], eps: f64) -> bool {
+        self.part.is_none_or(|(_, _, sweep)| self.along(p, eps) <= sweep)
+    }
+}
+
 /// the arrangement of the lines (number, from, to) and circles (number, centre, radius)
+#[cfg(test)]
 pub fn arrange(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f64; 2], f64)]) -> Arrangement {
+    arrange_arcs(lines, circles, &[])
+}
+
+/// the same with sides that are arcs (the number of the line, the arc)
+pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f64; 2], f64)], arcs: &[(usize, Piece)]) -> Arrangement {
     let mut scale: f64 = 1.0;
     for (_, a, b) in lines {
         scale = scale.max(a[0].abs()).max(a[1].abs()).max(b[0].abs()).max(b[1].abs());
     }
     for (_, c, r) in circles {
         scale = scale.max(c[0].abs() + r).max(c[1].abs() + r);
+    }
+    for (_, p) in arcs {
+        scale = p.bbox().iter().fold(scale, |s, x| s.max(x.abs()));
     }
     if !scale.is_finite() {
         scale = 1.0;
@@ -496,15 +544,28 @@ pub fn arrange(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f64; 2
             None => segs.push((vec![Src::Line(i)], a, b)),
         }
     }
-    let mut circs: Vec<(Vec<Src>, [f64; 2], f64)> = vec![];
+    let mut circs: Vec<Round> = vec![];
     for &(i, c, r) in circles {
         if !(c[0].is_finite() && c[1].is_finite() && r.is_finite()) || r <= eps {
             out.zero.push(Src::Circle(i));
             continue;
         }
-        match circs.iter_mut().find(|s| dist(s.1, c) <= eps && (s.2 - r).abs() <= eps) {
-            Some(s) => s.0.push(Src::Circle(i)),
-            None => circs.push((vec![Src::Circle(i)], c, r)),
+        match circs.iter_mut().find(|s| dist(s.c, c) <= eps && (s.r - r).abs() <= eps) {
+            Some(s) => s.srcs.push(Src::Circle(i)),
+            None => circs.push(Round { srcs: vec![Src::Circle(i)], c, r, part: None }),
+        }
+    }
+    for &(i, p) in arcs {
+        let Piece::Arc { from, to, c, r, ccw, sweep } = p else { continue };
+        if !(c[0].is_finite() && c[1].is_finite() && r.is_finite()) || dist(from, to) <= eps {
+            out.zero.push(Src::Line(i));
+            continue;
+        }
+        let (a, b) = if ccw { (from, to) } else { (to, from) };
+        let same = |s: &Round| dist(s.c, c) <= eps && s.part.is_some_and(|(x, y, _)| dist(x, a) <= eps && dist(y, b) <= eps);
+        match circs.iter_mut().find(|s| same(s)) {
+            Some(s) => s.srcs.push(Src::Line(i)),
+            None => circs.push(Round { srcs: vec![Src::Line(i)], c, r, part: Some((a, b, sweep)) }),
         }
     }
     // the points: ends of lines and every crossing or touch
@@ -532,12 +593,16 @@ pub fn arrange(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f64; 2
             }
         }
         for c in &circs {
-            raw.extend(seg_circle(a, b, c.1, c.2, eps));
+            raw.extend(seg_circle(a, b, c.c, c.r, eps).into_iter().filter(|p| c.holds(*p, eps)));
         }
     }
     for i in 0..circs.len() {
+        if let Some((a, b, _)) = circs[i].part {
+            raw.extend([a, b]);
+        }
         for j in i + 1..circs.len() {
-            raw.extend(circle_circle(circs[i].1, circs[i].2, circs[j].1, circs[j].2, eps));
+            let (x, y) = (&circs[i], &circs[j]);
+            raw.extend(circle_circle(x.c, x.r, y.c, y.r, eps).into_iter().filter(|p| x.holds(*p, eps) && y.holds(*p, eps)));
         }
     }
     // one point for every place (the first one found stands for the others)
@@ -568,9 +633,9 @@ pub fn arrange(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f64; 2
             }
         }
     }
-    for (srcs, c, r) in &circs {
-        let ang = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
-        let mut on: Vec<(f64, usize)> = pts.iter().enumerate().filter_map(|(k, p)| ((dist(*p, *c) - r).abs() <= eps).then(|| (ang(*p), k))).collect();
+    for round in &circs {
+        let Round { srcs, c, r, part } = round;
+        let mut on: Vec<(f64, usize)> = pts.iter().enumerate().filter_map(|(k, p)| ((dist(*p, *c) - r).abs() <= eps && round.holds(*p, eps)).then(|| (round.along(*p, eps), k))).collect();
         if on.is_empty() {
             pts.push([c[0] + r, c[1]]);
             on.push((0.0, pts.len() - 1));
@@ -578,20 +643,26 @@ pub fn arrange(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f64; 2
         on.sort_by(|x, y| x.0.total_cmp(&y.0));
         on.dedup_by(|x, y| x.1 == y.1);
         let n = on.len();
-        for k in 0..n {
+        // a part does not go round: no piece from its end to its start
+        for k in 0..n - part.is_some() as usize {
             let (a0, u) = on[k];
             let (a1, v) = on[(k + 1) % n];
             let sweep = if n == 1 { TAU } else { (a1 - a0).rem_euclid(TAU) };
             if sweep <= 0.0 {
                 continue;
             }
-            edges.push(Edge { u, v, geo: Geo::Arc { c: *c, r: *r, sweep }, srcs: srcs.clone() });
+            // a piece of a circle that another one covers too is one edge
+            let same = |e: &Edge| e.u == u && e.v == v && matches!(e.geo, Geo::Arc { c: k, r: q, sweep: s } if dist(k, *c) <= eps && (q - r).abs() <= eps && (s - sweep).abs() <= 1e-3);
+            match edges.iter_mut().find(|e| same(e)) {
+                Some(e) => e.srcs.extend(srcs.iter().copied()),
+                None => edges.push(Edge { u, v, geo: Geo::Arc { c: *c, r: *r, sweep }, srcs: srcs.clone() }),
+            }
         }
     }
     out.pts = pts;
     // edges with the same face on both sides (bridges of the graph) bound nothing
     let bridge = bridges(out.pts.len(), &edges);
-    let all: Vec<Src> = segs.iter().flat_map(|s| s.0.clone()).chain(circs.iter().flat_map(|c| c.0.clone())).collect();
+    let all: Vec<Src> = segs.iter().flat_map(|s| s.0.clone()).chain(circs.iter().flat_map(|c| c.srcs.clone())).collect();
     out.alive = (0..2 * edges.len()).map(|h| !bridge[h / 2]).collect();
     out.edges = edges;
     // the half edges round every point, counter-clockwise; one direction: by the angle of

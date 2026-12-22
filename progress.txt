@@ -1,0 +1,6 @@
+read the kernel, the sketch and the command code; chosen: kernel revolve_outline(&Outline); sketch: poly ... arc <x> <y> around <x> <y>
+kernel: revolve_outline built, 7 tests pass, OCC agrees on 14 sample bodies (fixed: STEP seam for a band of a lemon torus)
+program: poly with arcs, regions with arcs, revolve of arcs and circles: builds; next: six examples
+arc tests pass (6 app, 2 regions, 7 kernel); docs, changelog, help written; next: rebuild, examples again, whole suites
+app suite: 319 pass, 0 fail; kernel suite running
+kernel suite: all pass; finished

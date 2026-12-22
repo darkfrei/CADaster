@@ -92,7 +92,7 @@ pub use refusal::Refusal;
 pub use step_many::write_step;
 pub use step_read::{parse_step, read_step, StepModel, StepRefusal, StepSolid};
 pub use step_read::{read_step_tree, StepNode, StepPart, StepTree};
-pub use revolve::revolve;
+pub use revolve::{revolve, revolve_outline};
 pub use spline::{Meet, SplineCurve};
 pub use spline_surface::SplineSurface;
 pub use taper::tapered;

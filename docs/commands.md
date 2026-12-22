@@ -89,6 +89,7 @@ Example (run) of `plane`: `plane origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 
 | `rect x <x> y <y> width <w> height <h>` | the same by the corner and the size (width and height may be negative) |
 | `poly points <x> <y> <x> <y> ...` | a closed outline through these points |
 | `poly point <x> <y> point <x> <y> ...` | the same, one `point` per corner |
+| `poly points <x> <y> ... arc <x> <y> around <x> <y> [left\|right] points ...` | an outline with ARCS: `arc` goes on from the last point to the new one, on the circle `around` the centre. `left`: the arc turns left (counter-clockwise), `right`: clockwise; left out: the shorter way (half a circle needs the word). Arcs and points may alternate; an arc that ends in the first point closes the outline. See "Arcs" |
 | `ngon [at <x> <y>] [sides <n>] across <mm> [turn <deg>]` | a regular polygon; `ngon at 0 0 sides 6 across 30 turn 30` is a hexagon 30 across flats. Left out: at 0 0, sides 6, turn 0 |
 | `circle [at <x> <y>] radius <mm>` | a circle; at 0 0 when left out |
 | `circle [at <x> <y>] diameter <mm>` | the same by the diameter |
@@ -117,6 +118,10 @@ Example (run) of `plane`: `plane origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 
 
 In the window: the Auxiliary button of the Sketch tab (key `keys.auxiliary`, X): with lines or circles selected (click; Shift+click adds or takes out) it makes them auxiliary, or real again when all of them are already auxiliary; with nothing selected it switches the drawing mode (the button is lit while the mode is on).
 
+**Arcs.** An arc is a side of a `poly` outline like a line: it has a number among the lines (`moveline`, `aux line`), the window writes its radius (`R2`), and `revolve`, `extrude`, `make`, `sheet.plate` and the regions take the outline. It is kept as its two ends and its ANGLE: when a changed size moves an end, the arc keeps the angle and its radius follows; `len` on an arc is refused. Both ends must be equally far from the centre (to 2e-6 mm: write six decimals or more), else the command is refused and says both distances. The log always holds `left` or `right`. An arc has no command of its own because only a closed outline uses it: `chain` and `line` stay straight. The other way to arcs, whole circles cut by lines, is under "Regions".
+
+Example (run) of arcs: `part name Slot; poly points 0 0 20 0 arc 20 10 around 20 5 left points 0 10 arc 0 0 around 0 5 left; extrude height 3; len line 0 length 30`
+
 An outline inside a larger one becomes a hole when extruded. A sketch made with `on` follows that sketch when its height changes; its origin and axes are those of sketch n. On the `bottom` of a body the second sketch number runs the other way: a hole 10 mm from the near edge is `circle at 10 -10 radius 3`.
 
 Example (run) of `aux`: `part name A; rect from 0 0 to 40 20; line from 0 0 to 40 20 aux; circle at 20 10 radius 4 aux; aux line 2; aux line 2 off; aux at 0 0 dir 1 1; aux helper 0 off; extrude height 10; list`
@@ -130,7 +135,7 @@ Example (run) of `sketch`, `eye`: `part name A; rect from 0 0 to 40 40; extrude 
 | Form | What it does |
 |---|---|
 | `extrude [height <mm>] [add\|cut] [angle <deg>] [twist <deg>]` | pulls the open sketch straight (the default height of the settings when left out); for the first sketch of a part a height below 0 goes to the other side. `add` or `cut` for a sketch on a face: add material or cut that deep. `angle`: a draft angle, the walls lean inward. `twist`: first sketch only, the outline turns evenly by that angle while it is pulled (a helical gear); not together with `angle` |
-| `revolve` | first sketch only: the closed outline of lines is turned a full turn around the vertical line x = 0 of the sketch |
+| `revolve` | first sketch only: the closed outline is turned a full turn around the vertical line x = 0 of the sketch. A line gives a flat face, a cylinder or a cone, an arc a torus, or a piece of a ball when its centre lies on that line; a circle beside the line gives a ring |
 | `helix pitch <mm> turns <n>` | first sketch only: the closed outline, to the right of the line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch |
 | `chamfer [angle <deg>]` | sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts) |
 
@@ -145,6 +150,10 @@ Example (run) of `extrude` with `twist`: `part name A; rect from -10 -10 to 10 1
 Example (run) of a negative height: `part name A; rect from 0 0 to 20 20; extrude height -10`
 
 Example (run) of `revolve`: `part name A; poly points 5 0 8 0 8 3 5 3; revolve`
+
+Example (run) of `revolve` with an arc (a button with a rounded edge): `part name Button; poly points 0 0 5 0 5 4 arc 3 6 around 3 4 points 0 6; revolve`
+
+Refused by `revolve`, in words: an outline or an arc that reaches over the line x = 0 (the round face would cut itself); an outline that touches that line other than with one straight side on it; an arc that runs out along it.
 
 Example (run) of `helix`: `part name A; poly points 5 0 6 0 6 1 5 1; helix pitch 3 turns 4`
 
@@ -161,13 +170,13 @@ The real lines and circles of the open sketch cut the plane into REGIONS (the fa
 | `extrude ... regions at <x> <y> [at <x> <y> ...]` | the same, each region named by a point inside it. THIS is what the log keeps: a command with ids is written with the inner points of those regions. On replay the region under the point is taken; a point in no region is refused (`no closed region at 500 500 (any more)`) |
 | `make ... regions <ids>` | a new part of every separate piece of these regions (one sketch only) |
 | `sheet.plate ... regions <ids>` | a flat sheet of these regions (one piece) |
-| `revolve regions <ids>` | turns this region (lines only) |
+| `revolve regions <ids>` | turns this region (lines and arcs) |
 
 Without the word every tool works as before: every closed outline, an outline inside another is a hole. The window writes `regions ...` only when the choice made with the mouse differs from that.
 
 Region ids (only for reading and typing; the log keeps points): a region keeps the id of the region before a change that had the same lines and circles around its outside (when several had, the one whose old inner point lies in it); a region without such a match that lies over one old region that lost its match takes that id, several such regions (it was cut) take its id with sub-numbers from left to right: `3.1`, `3.2`; any other region gets the next new number. Numbers are never given twice. An id of a region that was cut names all its pieces (`regions 3` = `3.1` and `3.2`). A body made of regions follows them through later changes of the sketch by these ids; a change that takes such a region away is refused.
 
-What works with arcs in the boundary (lens, crescent, slot, a rectangle with a bite): `extrude` (also `twist`, also add and cut on a face), `make`, `sheet.plate` without flanges. Refused in words: a draft `angle` on a region with arcs (the kernel has no leaning arc walls), `revolve` of a region with arcs (the kernel turns lines only), a region with a hole on a face (add/cut), flanges on a plate with arcs. The first body of a part is one piece: regions that do not touch along a line are refused there (use `make`).
+What works with arcs in the boundary (lens, crescent, slot, a rectangle with a bite): `extrude` (also `twist`, also add and cut on a face), `make`, `revolve`, `sheet.plate` without flanges. Refused in words: a draft `angle` on a region with arcs (the kernel has no leaning arc walls), a region with a hole on a face (add/cut), flanges on a plate with arcs. The first body of a part is one piece: regions that do not touch along a line are refused there (use `make`).
 
 Example (run): `rect from 0 0 to 100 60; circle at 50 30 radius 10; regions; extrude height 10 regions 2` (the disc only; the log keeps `extrude height 10 regions at 50 30.0025`)
 

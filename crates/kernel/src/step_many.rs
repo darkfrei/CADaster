@@ -93,6 +93,34 @@ impl Body {
         Some((k, from, tip, std::array::from_fn(|i| origin[i] + major * x[i]), round.map(|c| s * c)))
     }
 
+    // a band of a lemon between two rims, no tip in it: without a seam other readers take the
+    // rest of the torus for it. The seam runs from the first vertex of the outer loop to that
+    // of the inner one, when both lie at one angle about the axis: (from, to, its centre and
+    // axis). None: no such face, or no such seam
+    pub(crate) fn band_seam(&self, f: &Face) -> Option<(VertexId, VertexId, Vec3, Vec3)> {
+        let Surface::Torus { origin, axis, major, .. } = &f.surface else { return None };
+        let [other] = &f.inner[..] else { return None };
+        let turns = [&f.outer, other].map(|l| self.torus_turns(l, &f.surface).unwrap_or([0, 0]));
+        if *major >= 0.0 || turns[0][0].abs() != 1 || turns[0][0] + turns[1][0] != 0 || turns[0][1] != 0 || turns[1][1] != 0 {
+            return None;
+        }
+        let first = |l: &Loop| l.first().map(|&(e, r)| self.edge_ends(e, r).0);
+        let (a, b) = (first(&f.outer)?, first(other)?);
+        let out = |v: VertexId| -> Vec3 {
+            let d = sub3(self.pos(v), *origin);
+            let h = dot3(d, *axis);
+            crate::sphere_torus::unit(std::array::from_fn(|i| d[i] - h * axis[i]))
+        };
+        let (x, y) = (out(a), out(b));
+        if !(dot3(sub3(x, y), sub3(x, y)) < 1e-24) {
+            return None;
+        }
+        let c = std::array::from_fn(|i| origin[i] + major * x[i]);
+        // less than half a turn: a lemon is narrower than its tube
+        let round = cross3(sub3(self.pos(a), c), sub3(self.pos(b), c));
+        (dot3(round, round) > 0.0).then(|| (a, b, c, crate::sphere_torus::unit(round)))
+    }
+
     // the entities of one solid; returns the number of its solid entity
     fn step_solid(&self, w: &mut Writer, name: &str) -> usize {
         let vpts: Vec<usize> = self.vertices.iter().map(|&p| w.point(p)).collect();

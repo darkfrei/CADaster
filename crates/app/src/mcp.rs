@@ -394,6 +394,7 @@ Topics for cad_help: sketch, extrude, tree, place, sheet, direct, holes, marks, 
 # sketch
 rect from <x> <y> to <x> <y>           a rectangle (closed outline) by two opposite corners; or rect x <x> y <y> width <w> height <h>
 poly points <x> <y> <x> <y> ...        a closed outline through these points
+poly points <x> <y> ... arc <x> <y> around <x> <y> [left|right] points <x> <y> ...   the same with ARCS: arc goes on from the last point to the new one, around is its centre (both ends equally far from it: write six decimals or more); left = counter-clockwise, right = clockwise, left out: the shorter way (half a circle needs the word); an arc back to the first point closes the outline. Example, a button with a rounded edge: poly points 0 0 5 0 5 4 arc 3 6 around 3 4 points 0 6 / revolve
 ngon [at <x> <y>] [sides <n>] across <mm> [turn <deg>]   a regular polygon: ngon at 0 0 sides 6 across 30 turn 30 is a hexagon 30 across flats (at 0 0, sides 6, turn 0 when left out)
 circle [at <x> <y>] radius <mm>      a circle (diameter <mm> instead of radius also works; at 0 0 when left out)
 chain points <x> <y> <x> <y> ...      an OPEN chain of lines: the profile of a bent sheet
@@ -413,7 +414,7 @@ extrude [height <mm>] [add|cut] [angle <deg>] [twist <deg>]   pull the open sket
 
 
 helix pitch <mm> turns <n>           first sketch only: the closed outline of lines, to the right of the vertical line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch
-revolve                               first sketch only: the closed outline of lines is turned a full turn around the vertical line x = 0 of the sketch
+revolve [regions <ids>]               first sketch only: the closed outline (or the regions named) is turned a full turn around the vertical line x = 0 of the sketch: x is the radius, y the height. Lines give flat faces, cylinders, cones; an arc gives a torus, or a piece of a ball when its centre lies on x = 0; a circle beside that line gives a ring. The outline may touch x = 0 only with one straight side
 chamfer [angle <deg>]                 sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts)
 
 # tree

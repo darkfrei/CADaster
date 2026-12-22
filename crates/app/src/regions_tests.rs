@@ -321,3 +321,54 @@ fn random_arrangements() {
     }
     assert_eq!(checked, 300);
 }
+
+#[test]
+fn sides_that_are_arcs() {
+    // a slot: two lines and two half circles; the rest of the circles is not there
+    let half = |i: usize, a: [f64; 2], b: [f64; 2]| (i, Piece::bulged(a, b, 1.0));
+    let l: Vec<L> = vec![(0, [0.0, 0.0], [20.0, 0.0]), (2, [20.0, 10.0], [0.0, 10.0])];
+    let arcs = [half(1, [20.0, 0.0], [20.0, 10.0]), half(3, [0.0, 10.0], [0.0, 0.0])];
+    let slot = 200.0 + 25.0 * PI;
+    let a = arrange_arcs(&l, &[], &arcs);
+    same(areas(&a), vec![slot]);
+    assert_eq!(a.regions[0].key, (0..4).map(Src::Line).collect::<Vec<_>>());
+    // a line where only the missing half of a circle would be: it cuts the slot in two there
+    let mut m = l.clone();
+    m.push((4, [16.0, -5.0], [16.0, 15.0]));
+    let a = arrange_arcs(&m, &[], &arcs);
+    same(areas(&a), vec![160.0 + 12.5 * PI, 40.0 + 12.5 * PI]);
+    // a line through the arc itself, and the whole circle on top of it
+    let mut m = l.clone();
+    m.push((4, [15.0, 5.0], [30.0, 5.0]));
+    m.push((5, [15.0, 5.0], [15.0, -5.0]));
+    let a = arrange_arcs(&m, &[], &arcs);
+    same(areas(&a), vec![25.0 + 6.25 * PI, slot - 25.0 - 6.25 * PI]);
+    let a = arrange_arcs(&l, &[(0, [20.0, 5.0], 5.0)], &arcs);
+    same(areas(&a), vec![200.0 - 12.5 * PI + 12.5 * PI, 25.0 * PI]);
+    // an arc given twice, once the other way round, is one
+    let twice = [arcs[0], arcs[1], (7, Piece::bulged([20.0, 10.0], [20.0, 0.0], -1.0))];
+    same(areas(&arrange_arcs(&l, &[], &twice)), vec![slot]);
+    // two arcs that cross once: only where both are there
+    let (p, q) = (Piece::bulged([-10.0, 0.0], [10.0, 0.0], 1.0), Piece::bulged([0.0, 0.0], [20.0, 0.0], -1.0));
+    let a = arrange_arcs(&[], &[], &[(0, p), (1, q)]);
+    assert!(a.regions.is_empty() && a.unused.len() == 2);
+}
+
+#[test]
+fn a_bulge_gives_the_arc_through_both_ends() {
+    for k in 1..60 {
+        let sweep = k as f64 * 0.104;
+        for s in [1.0, -1.0] {
+            let (a, b) = ([3.0, -7.0], [11.0, 2.5]);
+            let Piece::Arc { c, r, ccw, sweep: got, .. } = Piece::bulged(a, b, s * (sweep / 4.0).tan()) else { panic!() };
+            assert!(((a[0] - c[0]).hypot(a[1] - c[1]) - r).abs() < 1e-12 * r && ((b[0] - c[0]).hypot(b[1] - c[1]) - r).abs() < 1e-12 * r);
+            assert!(ccw == (s > 0.0) && (got - sweep).abs() < 1e-12);
+            // the turn from a to b, counter-clockwise, is the sweep (or what is left of a circle)
+            let (d, e) = ([a[0] - c[0], a[1] - c[1]], [b[0] - c[0], b[1] - c[1]]);
+            let turn = (d[0] * e[1] - d[1] * e[0]).atan2(d[0] * e[0] + d[1] * e[1]).rem_euclid(2.0 * PI);
+            let want = if s > 0.0 { sweep } else { 2.0 * PI - sweep };
+            assert!((turn - want).abs() < 1e-9, "{sweep} {s}: {turn}");
+        }
+    }
+    assert_eq!(Piece::bulged([0.0, 0.0], [1.0, 0.0], 0.0), Piece::Seg([0.0, 0.0], [1.0, 0.0]));
+}

@@ -173,9 +173,11 @@ mod tests {
         assert!(near(vol(&a), 5.0 * (PI * r * r - lens)));
         let a = app(&format!("{circles}; extrude height 5 regions 2 angle 5"));
         assert!(a.note.contains("draft angle on an outline with arcs"), "{}", a.note);
-        // revolve: a region of lines works, one with arcs is refused
+        // revolve: a region of lines, and one with arcs (half a disc cut off a disc beside the axis)
         let a = app("rect from 10 0 to 20 10; chain points 15 -5 15 15; revolve regions 1.2");
         assert!(near(vol(&a), 2.0 * PI * 17.5 * 50.0), "{}", vol(&a));
+        let a = app("circle at 10 0 radius 3; chain points 10 -5 10 5; revolve regions 1.2");
+        assert!(near(vol(&a), 2.0 * PI * (10.0 + 4.0 / PI) * 4.5 * PI), "{} {}", vol(&a), a.note);
     }
 
     #[test]

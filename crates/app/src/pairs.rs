@@ -263,7 +263,7 @@ fn rect(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("rect", pos))
 }
 
-const POLY: Form = Form { cmd: "poly", example: "poly points 0 0 10 0 10 5   or   poly point 0 0 point 10 0 point 10 5", names: &[("points", REST), ("point", 2), ("aux", 0), ("centre", 0)], repeat: &["point", "points"], text: NO };
+const POLY: Form = Form { cmd: "poly", example: "poly points 0 0 10 0 10 5   or   poly point 0 0 point 10 0 point 10 5   or with an arc   poly points 0 0 10 0 10 3 arc 8 5 around 8 3 points 0 5", names: &[("points", REST), ("point", 2), ("arc", 2), ("around", 2), ("left", 0), ("right", 0), ("aux", 0), ("centre", 0)], repeat: &["point", "points", "arc", "around", "left", "right"], text: NO };
 const CHAIN: Form = Form { cmd: "chain", example: "chain points 0 0 0 20 30 20   or   chain point 0 0 point 0 20 point 30 20", names: &[("points", REST), ("point", 2), ("aux", 0), ("centre", 0)], repeat: &["point", "points"], text: NO };
 
 /// `aux` after a drawing command: the thing it draws is auxiliary. Written into the canonical
@@ -298,9 +298,89 @@ fn line(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("line", pos))
 }
 
+/// how far the two ends of an arc may differ in their distance from its centre (mm): numbers
+/// written with six decimals pass, a wrong centre does not
+const ARC_FIT: f64 = 2e-6;
+
+/// `poly` with arcs: `arc <x> <y> around <x> <y> [left|right]` goes on from the last point to
+/// the new one on a circle around the centre. The text for the sketch is x y bulge of every
+/// corner (doc.rs, "polyarc")
+fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
+    let mut o = Out::new();
+    // corner, and the bulge of the side that starts there
+    let mut at: Vec<([f64; 2], f64)> = vec![];
+    let mut i = 0;
+    while i < p.items.len() {
+        let (name, v) = &p.items[i];
+        i += 1;
+        match *name {
+            "point" | "points" => {
+                if v.len() % 2 == 1 {
+                    return Err(refuse(f, "the points do not come as pairs x y"));
+                }
+                at.extend(v.chunks(2).map(|c| ([value(&c[0]), value(&c[1])], 0.0)));
+                match o.items.last_mut() {
+                    Some(("points", all)) => all.extend(v.iter().cloned()),
+                    _ => o.put("points", v.clone()),
+                }
+            }
+            "arc" => {
+                let Some(&(a, _)) = at.last() else { return Err(refuse(f, "an arc goes on from a point: write points <x> <y> before the first arc")) };
+                let Some(("around", w)) = p.items.get(i).map(|x| (x.0, &x.1)) else { return Err(refuse(f, "after arc <x> <y> (where it ends) comes around <x> <y> (its centre)")) };
+                i += 1;
+                let (b, c) = ([value(&v[0]), value(&v[1])], [value(&w[0]), value(&w[1])]);
+                let (d, e) = ([a[0] - c[0], a[1] - c[1]], [b[0] - c[0], b[1] - c[1]]);
+                let (r0, r1) = (d[0].hypot(d[1]), e[0].hypot(e[1]));
+                let said = format!("the arc from {} {} to {} {} around {} {}", a[0], a[1], b[0], b[1], c[0], c[1]);
+                if (r0 - r1).abs() > ARC_FIT {
+                    return Err(format!("poly: {said} fits no circle: its start is {} mm from the centre, its end {} mm (write the numbers with six decimals or more)", num_text(r0), num_text(r1)));
+                }
+                if r0 <= ARC_FIT || (a[0] - b[0]).hypot(a[1] - b[1]) <= ARC_FIT {
+                    return Err(format!("poly: {said} has no size (a whole circle is circle at <x> <y> radius <mm>)"));
+                }
+                // counter-clockwise from the start to the end, in (0, 2 pi)
+                let turn = (d[0] * e[1] - d[1] * e[0]).atan2(d[0] * e[0] + d[1] * e[1]).rem_euclid(std::f64::consts::TAU);
+                let half = (turn - std::f64::consts::PI).abs() <= 1e-6;
+                let side = match p.items.get(i).map(|x| x.0) {
+                    Some(s @ ("left" | "right")) => {
+                        i += 1;
+                        s
+                    }
+                    _ if half => return Err(format!("poly: {said} is half a circle: say on which side it goes: left (it turns left, counter-clockwise) or right")),
+                    _ if turn < std::f64::consts::PI => "left",
+                    _ => "right",
+                };
+                let sweep = if side == "left" { turn } else { turn - std::f64::consts::TAU };
+                // half a circle exactly when it is one (the quarter turn has the tangent 1)
+                let bulge = if half { sweep.signum() } else { (sweep / 4.0).tan() };
+                at.last_mut().unwrap().1 = bulge;
+                at.push((b, 0.0));
+                o.put("arc", v.clone());
+                o.put("around", w.clone());
+                o.put(if side == "left" { "left" } else { "right" }, vec![]);
+            }
+            "aux" | "centre" => {}
+            other => return Err(refuse(f, &format!("{other} belongs behind an arc: arc <x> <y> around <x> <y> {}", if other == "around" { "[left|right]" } else { other }))),
+        }
+    }
+    // the last arc may end where the outline starts: it is the side that closes it
+    if at.len() > 2 && (0..2).all(|k| (at[0].0[k] - at[at.len() - 1].0[k]).abs() <= 1e-9) && at[at.len() - 2].1 != 0.0 {
+        at.pop();
+    }
+    if at.len() < 2 {
+        return Err(refuse(f, "an outline needs more than one point"));
+    }
+    let all: Vec<String> = at.iter().map(|(q, b)| format!("{} {} {}", num_text(q[0]), num_text(q[1]), num_text(*b))).collect();
+    let pos = format!("polyarc {}{}", all.join(" "), aux_flag(p, &mut o)?);
+    Ok(o.finish("poly", pos))
+}
+
 fn points(cmd: &'static str, args: &[String]) -> Result<Norm, String> {
     let f = if cmd == "poly" { &POLY } else { &CHAIN };
     let p = parse(f, args)?;
+    if ["arc", "around", "left", "right"].iter().any(|n| p.has(n)) {
+        return poly_arcs(f, &p);
+    }
     let all: Vec<String> = p.items.iter().flat_map(|i| i.1.iter().cloned()).collect();
     if all.is_empty() || all.len() % 2 == 1 {
         return Err(refuse(f, "the points are missing or do not come as pairs x y"));

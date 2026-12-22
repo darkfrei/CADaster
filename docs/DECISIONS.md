@@ -1,0 +1,121 @@
+# Decisions of the owner
+
+Every line is a decision taken by the owner of the project (darkfrei), in his own
+messages. The code is written by AI workers to these decisions; this file records what a
+person decided. Started on 2026-12-22 and filled backwards from the owner's messages, the
+specifications and the history of the repository; from now on a line is added with every
+decision.
+
+The version is the first one the decision shipped in; `planned` = decided, not built yet.
+Earlier lines carry the nearest version I could tie them to.
+
+## Foundations
+
+| version | decision |
+|---|---|
+| 0.0.5 | A light CAD: fast, small, modular. |
+| 0.0.5 | An own geometry kernel, written clean room: the needed functions are listed, a worker writes a new file from the specification, both are compared. No foreign kernel code. |
+| 0.0.5 | The kernel interface only grows; what exists is not changed. |
+| 0.0.5 | STEP is the native exchange format. |
+| 0.0.5 | The program is delivered ready to run under one fixed name (`cadaster.exe`), unpacked; finished things are delivered, not tools to make them. |
+| 0.0.5 | Every version is committed to the public repository; the owner comments on the last version while the next is made. |
+| 0.0.5 | Results of research are verified and annotated before use; the experience of existing CAD programs is used instead of inventing anew. |
+| 0.0.19 | The program can be driven from outside (MCP), so that a language model can work in it. |
+| 0.0.26 | Y is up; the floor is the plane XZ. |
+| 0.0.47 | The owner's own STEP and STL files are the test set, from the smallest to the largest. |
+
+## Commands and identity
+
+| version | decision |
+|---|---|
+| 0.0.35 | A command is: first word the operation, then name-value pairs. |
+| 0.0.35 | The command `sheet` alone does nothing; a command of an add-on carries the name of the add-on. |
+| 0.0.38 | ACTIVE and SELECTED are two different things: the active part receives new geometry, the selected rows are what commands act on. |
+| 0.0.38 | Things are addressed by ids, not by names; every element gets an id. |
+| 0.0.37 | A part may lie in any pose; tools must work on it there. |
+| planned | A part is not stored as lines of text but as higher-level elements; the lines are only the construction. |
+| planned | Parameters live inside the part (and travel in STEP): a part = a shape + changes + data about it. |
+| planned | Chamfers and rounds are parametric: a chamfer is measured from the (imagined) edge it was put on, a round stays tangent to the faces it joins. |
+| planned | A torus written as two half-surfaces is one surface for the user. |
+
+## Elements, numbers, colours
+
+| version | decision |
+|---|---|
+| 0.0.48 | A bend is an element of the part with its own parameters; its number matters for the workshop: bends have a priority (1, 2, ...). |
+| 0.0.48 | A colour belongs to a part, an element or a face by its id; deleting something never shifts the colours of the rest. |
+| planned | Clearing the history does not change the geometry in the file, and the parametric elements stay as easy to edit (bend angle, round radius, hole diameter). |
+| planned | On a clash of element numbers a free number is taken; numbers set free are used again; with mirrored elements the direction does not matter. |
+| planned | A third number: a random mark; a derived element (mirror, copy) gets the mark changed in a few random bits, checked for uniqueness, so related elements have similar marks. Copying a part keeps the marks, so drawings keep their links. |
+
+## Interface
+
+| version | decision |
+|---|---|
+| 0.0.24 | Light theme. |
+| 0.0.28 | A settings window. |
+| 0.0.30 | The ribbon is described in a settings file. |
+| 0.0.33 | Lists in panels: two lists, not one; tabs in lists (past values differ per tool, standard values are shared, by frequency of use, custom); a list constructor; tables with several rows; several tables. |
+| 0.0.34 | Several sides at once with Shift; a level for flanges. |
+| 0.0.40 | Icons for every tree row and ribbon button. |
+| 0.0.41 | Tints and a gradient in the interface; auxiliary and centre lines in sketches. |
+| 0.0.43 | One user may have several preferred sets of tools (ribbon sets). |
+| 0.0.43 | Three levels of settings: the user, his preferences of the day, the team. What the team agreed is the same for all. |
+| 0.0.43 | Meaning of the tool groups: Draw makes geometry on the active sketch; Modify 2D changes it; Model acts with 2D geometry on the active (or selected) 3D geometry; Modify 3D edits selected faces; Engineering puts parametric modifiers that stay easy to edit. |
+| 0.0.44 | Icons are vector and coloured, as large as the place allows; smaller paddings of text. A button has parameters: label on/off, height one third or full. A corner on a tool opens a menu with the same tool with other inputs or similar tools. |
+| 0.0.48 | What can live in data files does, so that a change needs no rebuild of the program. |
+| planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
+| planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |
+| planned | A second window with a console, opened by a button; MCP is shown in the console. |
+| planned | What does not move is not redrawn. |
+| planned | Locale files that can be added later (as in Factorio); command words are not locale. |
+| planned | The manual is called GUIDE (shipped 0.0.44). |
+
+## Sheet metal
+
+| version | decision |
+|---|---|
+| 0.0.14 | Sheet metal is the first add-on. |
+| 0.0.27 | Flanges on single sides; gap 0.2 between neighbours (example 2000 x 400); partial rims; the shortest or longest rim wins by rule. |
+| 0.0.31 | Slits beside a short rim with widths from the standard; a box from a block. |
+| 0.0.32 | L and Z flange tools; numbers can be typed. |
+| 0.0.33 | The sheet settings file lives in the folder of the add-on. |
+| 0.0.48 | A smooth unfold animation, 1.2 s, a setting, can be switched off. It is only a skin on bones: exact are the two end states, flat and folded. |
+| 0.0.48 | Without a graphics card only the wireframe moves; with one, the normal coloured view. |
+| planned | A hole stays exact in the flat pattern and is shown with splines in the folded model; when it becomes possible both are exact. |
+
+## Add-ons and standard parts
+
+| version | decision |
+|---|---|
+| 0.0.44 | The sheet tab comes from an optional add-on; with the add-on off it is absent. |
+| 0.0.48 | Add-ons are on by default; every combination of add-ons on and off is tested. |
+| 0.0.48 | Standard parts are many library add-ons (not everyone needs bearings or pneumatic cylinders). |
+| planned | A project holds finished 3D models; the library is needed only when a part is generated. Reuse is by instances. |
+| planned | A list of numbers; each number is one execution of a part: standard, size, material, coating, strength, accuracy and so on. Hence: instances and executions. |
+| planned | Replacement of standard parts by others: one, several, all, all except. |
+| planned | Standard parts exist only as instances; a special command makes an editable copy. |
+| planned | A hash of parts to find exact copies, so that instances are possible more often. For the owner's own parts the program offers, it does not link by itself. |
+| planned | Every part and every assembly has its own coordinate system; assemblies can be instances or copies too. |
+| planned | A part says where its front, its top and optionally its right is, and where its zero point is. L, B, H follow: L along X, H along Y. |
+| planned | Two coordinate systems: the true one that never changes, and the working one that the program works with as the only one. |
+| planned | In which coordinates files are exported is a setting. |
+
+## How the work is done
+
+| version | decision |
+|---|---|
+| 0.0.20 | Work is given to sub-agents in parallel; the strongest model only where needed, simpler ones for simple work and search. |
+| 0.0.44 | A changelog in English and Russian. |
+| 0.0.45 | Reference pictures of other programs are never published. |
+| 0.0.47 | The STEP reader grows in stages with a report after each: planes; + cylinder; + cone; + ellipse edges; + spline edges; + sphere and torus; + spline surfaces. |
+| 0.0.48 | One build instead of many. |
+| 0.0.48 | Sub-agents get narrow tasks, not the whole project; after a task each is asked what would have made it easier. |
+| planned | Every operation that takes more than a second is investigated: something silly is being done there. |
+| planned | A hierarchy of functions: atomic ones at the bottom may be added but not changed; the callers of a function are listed in its comment (generated by a script). |
+
+## Licence
+
+| version | decision |
+|---|---|
+| 0.0.50 | Up to version 0.0.99 the project is open source (MIT or Apache 2.0). From 0.0.100 the source stays open, private use stays free, commercial use needs a paid licence from the owner; forks stay open and keep the owner's fee. The text is published with 0.0.50. |

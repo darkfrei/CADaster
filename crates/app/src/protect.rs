@@ -64,7 +64,7 @@ impl Project {
                 Some("sketch") if is(1, "add") || is(1, "cut") => active(),
                 Some("extrude" | "revolve" | "helix" | "sheet" | "chamfer") => self.pull_locked(),
                 // a tag of the active part, its negative body, a line or a step of its history
-                Some("thread" | "hole" | "history" | "edit" | "flange" | "sheet.flange") => active(),
+                Some("thread" | "hole" | "fillet" | "history" | "edit" | "flange" | "sheet.flange") => active(),
                 _ => None,
             };
             if let Some(e) = why {

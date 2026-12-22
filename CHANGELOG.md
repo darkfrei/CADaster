@@ -2,6 +2,19 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.58 - 2026-12-23
+
+### Added
+- Fillets: `fillet radius <mm>` rounds edges of the active part: straight edges between flat faces, and full circles between a flat face and a cylinder. The edges are named by number (`edge 7`), by their two faces (`between 1 top 1 side 0`) or by a point (`near 20 0 20`).
+- A fillet is a step of the part: `fillet change step <n>` gives it another radius or other edges, `fillet remove step <n>` takes it away. The steps after it are made again; when one of them does not fit any more, nothing is changed and the message names it.
+- `edges` lists the edges of the active part: number, length, the two faces, outer or inner, ends.
+- Button Fillet in the tab Model: a panel with the radius and the edges to tick; the ticked ones are shown in the view. A click on an edge in the view ticks it too.
+- When a radius is too large, the message gives one that works.
+- Example `examples/filleted-block.txt`.
+
+### Changed
+- When a cut by another part is refused at a fillet, the message says why and what to try.
+
 ## 0.0.57 - 2026-12-22
 
 ### Added

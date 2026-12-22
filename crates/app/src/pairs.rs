@@ -680,6 +680,105 @@ fn chamfer(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("chamfer", format!("chamfer {a}")))
 }
 
+/// the edges of a fillet; the words after `between` are read by fillet.rs (FaceWord)
+const FILLET: Form = Form {
+    cmd: "fillet",
+    example: "fillet radius 3 edge 7 edge 2   or   fillet radius 3 between 1 top 1 side 0   or   fillet radius 3 near 20 0 20   or   fillet change step 2 radius 4   or   fillet remove step 2   (the word edges lists the edges of the part)",
+    names: &[("radius", 1), ("edge", REST), ("between", REST), ("near", 3), ("change", 0), ("remove", 0), ("step", 1)],
+    repeat: &["edge", "between", "near"],
+    text: &["between"],
+};
+const EDGES: Form = Form { cmd: "edges", example: "edges   or   edges near 20 0 20   or   edges step 3   (the edges of the active part; near: the 10 nearest to a point; step: of the body before that step)", names: &[("near", 3), ("step", 1)], repeat: NO, text: NO };
+
+pub(crate) enum FilletDo {
+    Add,
+    /// the number of a step, from 1
+    Change(usize),
+    Remove(usize),
+}
+
+pub(crate) struct FilletAsk {
+    pub what: FilletDo,
+    pub radius: Option<f64>,
+    pub picks: Vec<crate::fillet::Pick>,
+}
+
+pub(crate) struct EdgesAsk {
+    pub near: Option<[f64; 3]>,
+    pub step: Option<usize>,
+}
+
+fn whole(f: &Form, name: &str, v: &str) -> Result<usize, String> {
+    v.parse::<usize>().map_err(|_| refuse(f, &format!("{name} needs a whole number, not {v}")))
+}
+
+/// what a fillet command asks for
+pub(crate) fn fillet_ask(args: &[String]) -> Result<FilletAsk, String> {
+    use crate::fillet::{FaceWord, Pick};
+    let f = &FILLET;
+    let p = parse(f, args)?;
+    let mut picks = vec![];
+    for (name, v) in &p.items {
+        match *name {
+            "edge" => {
+                for e in v {
+                    picks.push(Pick::Edge(whole(f, "edge", e)? as u32, None));
+                }
+            }
+            "near" => picks.push(Pick::Near([value(&v[0]), value(&v[1]), value(&v[2])])),
+            "between" => picks.push(Pick::Between(FaceWord::two(v).map_err(|e| refuse(f, &e))?)),
+            _ => {}
+        }
+    }
+    only_one(f, &p, "change", "remove")?;
+    let step = p.one("step").map(|s| whole(f, "step", s)).transpose()?;
+    let radius = p.one("radius").map(value);
+    let what = match (p.has("change"), p.has("remove"), step) {
+        (false, false, None) => FilletDo::Add,
+        (false, false, Some(_)) => return Err(refuse(f, "step goes with change or remove")),
+        (_, _, None) => return Err(refuse(f, "step is missing: the number of the fillet in the history of the part")),
+        (true, _, Some(n)) => FilletDo::Change(n),
+        (_, true, Some(n)) => FilletDo::Remove(n),
+    };
+    match what {
+        FilletDo::Add if radius.is_none() => return Err(refuse(f, "radius is missing")),
+        FilletDo::Add if picks.is_empty() => return Err(refuse(f, "which edges: edge <id>, between <face> <face> or near <x> <y> <z>")),
+        FilletDo::Change(_) if radius.is_none() && picks.is_empty() => return Err(refuse(f, "change needs a radius or edges")),
+        FilletDo::Remove(_) if radius.is_some() || !picks.is_empty() => return Err(refuse(f, "remove takes only the step")),
+        _ => {}
+    }
+    Ok(FilletAsk { what, radius, picks })
+}
+
+pub(crate) fn edges_ask(args: &[String]) -> Result<EdgesAsk, String> {
+    let p = parse(&EDGES, args)?;
+    Ok(EdgesAsk { near: p.get("near").map(|v| [value(&v[0]), value(&v[1]), value(&v[2])]), step: p.one("step").map(|s| whole(&EDGES, "step", s)).transpose()? })
+}
+
+fn fillet(args: &[String]) -> Result<Norm, String> {
+    fillet_ask(args)?;
+    let mut o = Out::new();
+    // change and remove read best in front: fillet change step 2 radius 4
+    let mut items = parse(&FILLET, args)?.items;
+    items.sort_by_key(|i| match i.0 {
+        "change" | "remove" => 0,
+        "step" => 1,
+        "radius" => 2,
+        _ => 3,
+    });
+    for (n, v) in items {
+        o.put(n, v);
+    }
+    let n = o.finish("fillet", String::new());
+    Ok(Norm { pos: n.canon.clone(), ..n })
+}
+
+fn edges(args: &[String]) -> Result<Norm, String> {
+    edges_ask(args)?;
+    let line = std::iter::once("edges").chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
+    Ok(Norm { canon: line.clone(), pos: line, defaults: vec![] })
+}
+
 const MAKE: Form = Form { cmd: "make", example: "make height 12 angle 5 sketches \"S1\" \"S2\"   (the default height of the settings and the active sketch when left out)", names: &[("height", 1), ("angle", 1), ("regions", REST), ("region", REST), ("sketches", REST)], repeat: NO, text: &["sketches", "regions", "region"] };
 
 fn make(args: &[String], c: &Ctx) -> Result<Norm, String> {
@@ -1482,7 +1581,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         }
         return two(name, args, c).map(Some);
     }
-    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "make" | "hole" | "place" | "turn");
+    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
     if !known {
         return Ok(None);
     }
@@ -1509,6 +1608,8 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "chamfer" => chamfer(args),
         "make" => make(args, c),
         "hole" => hole(args),
+        "fillet" => fillet(args),
+        "edges" => edges(args),
         "place" => place(args, c),
         _ => turn(args, c),
     };

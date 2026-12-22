@@ -176,7 +176,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     with_menu(o, vec![ui_line("Extrude", "model.extrude"), line("Draft 5 deg", "model.extrude_angle", "extrude angle 5", "extrude angle 5"), line("Twist 30 deg", "model.extrude_twist", "extrude twist 30", "extrude twist 30")]);
     ui(o, t, "Make", "model.revolve", Large);
     ui(o, t, "Edges", "model.chamfer", Row);
-    soon(o, t, "Edges", "Blend", "model.edge_fillet", "round an edge", Row);
+    ui_as(o, t, "Edges", "model.fillet", "Blend", Row);
     soon(o, t, "Edges", "Taper", "model.extrude_angle", "tilt faces by an angle", Row);
     soon(o, t, "More", "Shell", "model.shell", "hollow a body to a wall thickness", Row);
     soon(o, t, "More", "Pattern", "model.pattern_row", "copies of a feature in a row or a circle", Row);

@@ -187,6 +187,8 @@ pub struct App {
     pub(crate) flange: Option<crate::addons::sheet::panel::Flanging>,
     /// Sheet > From block: the faces of a block are being picked (addons/sheet/boxpanel.rs)
     pub(crate) boxing: Option<crate::addons::sheet::boxpanel::Boxing>,
+    /// the panel of the Fillet button (fillet_panel.rs)
+    pub(crate) rounding: Option<crate::fillet_panel::Filleting>,
     /// the unfolding animation and the rows shown flat (addons/sheet/unfold_play.rs)
     pub(crate) unfold: crate::addons::sheet::unfold_play::Play,
     /// the material the sheet panel works with
@@ -283,6 +285,7 @@ impl App {
             project_name: None,
             flange: None,
             boxing: None,
+            rounding: None,
             unfold: Default::default(),
             pui: Default::default(),
             sheet_material: String::new(),
@@ -657,6 +660,10 @@ impl App {
         crate::addons::sheet::unfold_play::after(self, cmd, ok, &names);
         self.record(&format!("  command: {cmd}"));
         if ok {
+            // the edges in an open fillet panel belong to the body before this command
+            if !matches!(cmd.split_whitespace().next(), Some("edges" | "list" | "regions")) {
+                self.rounding = None;
+            }
             self.keep();
         }
         ok
@@ -775,7 +782,7 @@ impl App {
         (self.section, self.section_by, self.section_side) = (false, None, None);
         crate::addons::sheet::unfold_play::clear(self);
         self.up_from_settings();
-        self.pull = None;
+        (self.pull, self.rounding) = (None, None);
         self.forget();
         self.mode = Mode::Sketch;
         self.tool(Tool::Rect);
@@ -1159,8 +1166,8 @@ impl App {
                     let d = (a[0] + t * dx - sx).hypot(a[1] + t * dy - sy);
                     if d < best.0 {
                         // a part of a STEP file has many edges: one that lies behind a face
-                        // does not take the mouse from that face
-                        if p.read.is_some() && self.pick_front(a[0] + t * dx, a[1] + t * dy).is_some_and(|f| f.0 > a[2] + t * (b[2] - a[2]) + 2.0) {
+                        // does not take the mouse from that face (nor while edges are ticked)
+                        if (p.read.is_some() || self.rounding.is_some()) && self.pick_front(a[0] + t * dx, a[1] + t * dy).is_some_and(|f| f.0 > a[2] + t * (b[2] - a[2]) + 2.0) {
                             continue;
                         }
                         best = (d, Some((i, e)));
@@ -1402,6 +1409,10 @@ impl App {
             if let Some(d) = self.carried() {
                 self.note = format!("moving by {} {} mm; release to drop", short(d[0]), short(d[1]));
             }
+            return true;
+        }
+        if self.drag == Drag::None && self.fillet_spot(sx, sy).is_some() {
+            (self.hover, self.hover_edge, self.hover_sel) = (None, None, Sel::None);
             return true;
         }
         if self.flange.is_some() && self.drag == Drag::None && self.flange_moved(sx, sy) {
@@ -1850,6 +1861,15 @@ impl App {
             self.pull_end(false);
         }
         let node = self.project.owner(node);
+        if let Kind::Part(d) = &self.project.nodes[node].kind {
+            if d.fillet_of(number).is_some() {
+                if self.run(&format!("activate row {}", self.project.name_of(node))) {
+                    self.picked = Some(node);
+                    self.fillet_open(Some(number));
+                }
+                return;
+            }
+        }
         if !self.run(&format!("activate row {}", self.project.name_of(node))) || !self.run(&format!("edit sketch {number}")) {
             return;
         }
@@ -2431,6 +2451,10 @@ impl App {
             self.click = None;
             return;
         }
+        if button == "left" && self.fillet_press(sx, sy) {
+            self.click = None;
+            return;
+        }
         if button == "left" && self.box_press(sx, sy) {
             self.click = None;
             return;
@@ -2614,6 +2638,9 @@ impl App {
             return;
         }
         if self.strip_wheel(notches) {
+            return;
+        }
+        if self.fillet_wheel(notches) {
             return;
         }
         if self.box_wheel(notches) {
@@ -2806,6 +2833,9 @@ impl App {
                 '\n' | '\x1b' => {}
                 _ => self.naming = Some((node, name)),
             }
+            return;
+        }
+        if self.fillet_key(c) {
             return;
         }
         if self.box_key(c) {

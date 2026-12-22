@@ -210,9 +210,9 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     // Engineering: parametric modifiers
     let g = "Engineering";
     let blend = ic("eng.blend", "model.edge_fillet");
-    soon(o, t, g, "Blend", blend, "round an edge, always tangent to the faces it sits between", Row);
+    ui_icon(o, t, g, "model.fillet", "Blend", blend, Row);
     main(o);
-    with_menu(o, vec![soon_line("One radius", blend, "an edge rounded with one radius"), soon_line("Changing radius", blend, "an edge rounded with a radius that changes along it"), soon_line("Between two faces", blend, "a rounding between two faces")]);
+    with_menu(o, vec![ui_line("One radius", "model.fillet"), soon_line("Changing radius", blend, "an edge rounded with a radius that changes along it"), soon_line("Between two faces", blend, "a rounding between two faces")]);
     let chamfer = ic("eng.chamfer", "model.chamfer");
     ui_icon(o, t, g, "model.chamfer", "Chamfer", chamfer, Row);
     main(o);

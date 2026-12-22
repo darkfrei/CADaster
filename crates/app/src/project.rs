@@ -1069,7 +1069,7 @@ impl Project {
             None => canon,
         };
         // asking for the list changes nothing: it is not written down
-        if !matches!(cmd.trim(), "list" | "regions") {
+        if !matches!(cmd.trim(), "list" | "regions") && cmd.split_whitespace().next() != Some("edges") {
             self.log.push(canon);
         }
         Ok(match defaults.is_empty() {
@@ -1715,6 +1715,11 @@ impl Project {
             Some("regions") => match &self.nodes.get(self.at()).map(|n| &n.kind) {
                 Some(Kind::Part(d)) => Ok(d.regions_list()),
                 _ => Err(String::from("regions: there is no sketch (draw one first)")),
+            },
+            // the edges of the active part: a question, nothing changes
+            Some("edges") => match self.has_part() {
+                true => self.part_doc().edges_list(cmd_given.trim().strip_prefix("edges").unwrap_or("")),
+                false => Err(String::from("edges: there is no part (draw a sketch and pull it)")),
             },
             Some("flat") => {
                 let i = self.row(&w, 1)?;

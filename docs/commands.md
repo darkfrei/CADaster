@@ -175,6 +175,47 @@ Example (run) of `helix`: `part name A; poly points 5 0 6 0 6 1 5 1; helix pitch
 
 Example (run) of `chamfer`: `part name A; rect from 0 0 to 40 40; extrude height 10; sketch cut on 1 face top; circle at 20 20 radius 18; chamfer angle 30`
 
+## Fillets (since 0.0.58)
+
+A fillet rounds edges of the ACTIVE part. It is a step of the part with numbers of its own: which edges, and the radius. The body under it stays what it was; the fillet can be changed or taken away later, and the steps after it are made again.
+
+| Form | What it does |
+|---|---|
+| `fillet radius <mm> edge <id> [<id> ...] [edge <id> ...]` | rounds these edges with one radius. An outer edge loses material, an inner one gains it |
+| `fillet radius <mm> between <face> <face>` | every edge between the two faces. A face is `<step> top`, `<step> floor` (of a cut), `<step> bottom`, `<step> side <line>` (the wall over that line of the sketch of the step), `<step> circle <circle>` (the round wall over that circle), or `face <id>` as `edges` shows it. Steps count from 1 and are 1 when left out, lines and circles from 0 |
+| `fillet radius <mm> near <x> <y> <z>` | the nearest edge that can take a fillet, to a point in the coordinates of the part (as `edges` shows them). The answer says when the point is not on the edge |
+| `fillet change step <n> [radius <mm>] [edge ...\|between ...\|near ...]` | another radius or other edges for the fillet of step n. Numbers of edges are those of the body before that step (`edges step <n>`) |
+| `fillet remove step <n>` | takes the fillet away. The step keeps its place and the other steps their numbers; `fillet change step <n> radius <mm>` puts it back |
+| `edges [near <x> <y> <z>] [step <n>]` | the edges of the active part: number, kind, length, the two faces, outer or inner, ends. `near`: the 10 nearest to a point. `step`: of the body before that step. A question: not written into the project |
+
+The three ways can be mixed in one line. `edge`, `between` and `near` may stand several times.
+
+What takes a fillet: a straight edge between two flat faces, and a full circle between a flat face and a cylinder (the rim of a boss, the mouth of a hole). Not yet: corners where filleted edges meet (one call refuses edges that share an end, and an edge that runs into a fillet is refused later, too), cones, open arcs.
+
+Which name to take: `edge` is for the moment and for a program that has just read `edges`; `between` is the one that lives longest, it is looked up anew every time the part is made; `near` is for a person with coordinates at hand and is settled once. When an earlier step changes, an `edge` or `near` fillet stays on its edge as long as the part has the same edges in the same order, or the edge has not moved. Else the change is refused and says which step stands in the way. It is never laid on another edge in silence.
+
+A fillet never spoils what it lies on: the part is always made from its steps (a part read from STEP: from the copy of its file), so a removed fillet gives the very same body as before, with the same numbers of faces and edges, and a changed radius the same as a fresh fillet. Later steps (a hole, another fillet) stay.
+
+A step after the fillet that stood on the face, sketch or edge a change takes away is not repaired: the change is refused, nothing is changed, and the message names the step. Edges made by OTHER parts (`cut`, `fuse`, the holes of bolts) are not listed and take no fillet: those come after all steps of the part. A cut made with a sketch on a face is a step, its edges can be rounded.
+
+What works on a part with fillets (each tried; a refusal changes nothing and says why):
+
+| Command | On a part with fillets |
+|---|---|
+| `sketch add`, `sketch cut` on a flat face, `extrude` | works while the outline stays on the flat rest of the face; an outline that reaches over the round face is refused |
+| `cut`, `fuse`, `common` with another part | work, also across the round face of a straight edge. Refused where a flat face of the other part lies in the plane of a face beside the fillet or exactly 2 radii under it (the kernel counts a fillet as its whole circle: move it by 0.01 mm), and across the round face of a filleted rim or hole mouth |
+| holes of bolts, `hole` | work through flat faces, also beside or behind a fillet. A hole that meets the round face is not cut, the list says NOT cut |
+| `fasteners.thread` | works |
+| another `fillet` | works on edges that do not run into a fillet |
+| `chamfer` (round) | refused after a fillet: make the chamfer first |
+| `copy`, `instance`, `mirror`, `place`, `turn`, sections, STEP, STL | work |
+
+Speed: straight edges cost almost nothing. Many round rims on one part are slow for now: 10 rims take several seconds, 20 close to a minute, again each time an earlier step changes and when the project is opened.
+
+Example (run): `rect from 0 0 to 40 30; extrude height 20; edges; fillet radius 5 between 1 top 1 side 0; fillet change step 2 radius 4; fillet remove step 2`
+
+Example (run) of a rim: `rect from 0 0 to 40 30; extrude height 20; sketch add on 1 face top; circle at 20 15 radius 8; extrude height 10; fillet radius 2 between 2 top 2 circle 0`
+
 ## Regions (what a tool takes)
 
 The real lines and circles of the open sketch cut the plane into REGIONS (the faces of their arrangement): each region is a closed area with its outer boundary and its holes; the boundaries are lines and pieces of circles. Lines that cross are cut there; ends nearer than 1e-6 mm (more for sketches over 1 m) are one point; a tangent is a touch, not a crossing; a line of no length and a line given twice count once; loose ends and lines that bound nothing are left out (the listing names them). Helper lines (`aux`) never bound a region.
@@ -289,7 +330,7 @@ A part made by a library command says what it is. A PROTECTED part (bolts, nuts,
 
 | Refused on a protected part | Allowed |
 |---|---|
-| `sketch add`, `sketch cut` on its face; a pull that changes it (`extrude`, `revolve`, `helix`, `chamfer`, `sheet.plate`, `sheet.profile`); `edit sketch`, `history` | `place`, `turn`, `lay`, `move`, `fix`, `join`, `mark` |
+| `sketch add`, `sketch cut` on its face; `fillet`; a pull that changes it (`extrude`, `revolve`, `helix`, `chamfer`, `sheet.plate`, `sheet.profile`); `edit sketch`, `history` | `place`, `turn`, `lay`, `move`, `fix`, `join`, `mark` |
 | `cut`, `fuse`, `common` with it as the row that is changed | being the tool: `cut row Plate by "Bolt M8x30.1"` |
 | `mirror plane`; `hole`; `fasteners.thread`; `sheet.flange` | `mirror off`, `combine off` (they take back a change an old project holds) |
 | `material` (it belongs to what was bought) | `color`, `fasteners.threadform` (only the printed thread) |

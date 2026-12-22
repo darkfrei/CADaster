@@ -1,7 +1,22 @@
-CADaster 0.0.57   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.58   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.58: fillets (rounded edges)
+  Fillet  Model tab, beside Chamfer. The panel lists the edges of the active part that can be
+          rounded: number, length, the two faces. Tick them, or click the edges in the view; the
+          ticked ones are drawn over the picture. Type the radius, Enter. An outer edge loses
+          material, an inner one gains it.
+  Later   A fillet is a step of the part: right click the part, "Change step 2 (fillet ...)"
+          opens the same panel with its numbers. Removing it: fillet remove step 2 (the step
+          keeps its place, fillet change step 2 radius 4 puts it back).
+  As text edges (the list), fillet radius 5 edge 7, fillet radius 5 between 1 top 1 side 0 (the
+          faces by the step that made them), fillet radius 5 near 20 0 20 (the nearest edge).
+  Limits  Straight edges between flat faces, and full circles between a flat face and a cylinder
+          (the rim of a boss, the mouth of a hole). Corners where rounded edges meet come later.
+          Edges made by another part (Cut, Fuse, a bolt) are not in the list. The panel does not
+          show the rounded body before Enter; Undo takes it back.
 
 New in 0.0.57: a library of ball bearings
   Bearings  Structure > Bearings (set direct: Applications > Bearings) opens a panel: series (60,

@@ -405,6 +405,7 @@ impl Unfolder {
             What::Bend(_) => [0.0; 3],
         };
         let picture = Part {
+            rounds: vec![],
             seams: Default::default(),
             folds: Default::default(),
             points: vec![],

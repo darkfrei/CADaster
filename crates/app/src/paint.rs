@@ -756,7 +756,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         };
         c.text(left, top, &text, words);
         // the answer of the program; it ends before a panel that is open at the right
-        let room = self.size.0 as isize - left - if self.pull.is_some() || self.move_open() || self.fast.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
+        let room = self.size.0 as isize - left - if self.pull.is_some() || self.rounding.is_some() || self.move_open() || self.fast.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
         let shown: String = self.note.chars().take((room.max(0) as usize) / CHAR_W).collect();
         match &self.asking {
             Some((what, typed)) => self.asking_paint(c, left, top + 18, room, what, typed),
@@ -1078,6 +1078,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.pulling(&mut c);
         self.flange_paint(&mut c);
         self.box_paint(&mut c);
+        self.fillet_paint(&mut c);
         self.fast_panel_paint(&mut c);
         self.move_panel_paint(&mut c);
         self.preview(&mut c);

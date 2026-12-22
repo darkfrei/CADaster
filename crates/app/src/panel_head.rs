@@ -180,6 +180,9 @@ impl App {
         if self.boxing.as_ref().is_some_and(|b| b.base.is_some()) {
             return Some((String::from("From block"), "sheet.box"));
         }
+        if self.rounding.is_some() {
+            return Some((String::from("Fillet"), "fillet"));
+        }
         if let Some(p) = self.pull {
             return Some(match p.how {
                 How::Pull if self.pull_free => (String::from("Extrude (new parts)"), "make"),

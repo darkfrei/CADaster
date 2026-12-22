@@ -373,7 +373,7 @@ impl Reply {
 
 pub const TOOLS: &str = r#"[
 {"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part name Plate\nrect from 0 0 to 60 40\nextrude height 10"}},"required":["commands"]}},
-{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, direct, holes, marks, files, standard, thread, bearings, pins): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
+{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, fillet, tree, place, sheet, direct, holes, marks, files, standard, thread, bearings, pins): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their history; which part is active, which rows are selected and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm). Without a name: all parts.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part; leave out for all parts"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
@@ -390,7 +390,7 @@ One sketch is OPEN: drawing commands go into it (none is open: drawing starts a 
 One part is ACTIVE: the commands that change a part go to it. A PULL (extrude, make, revolve, helix, chamfer, sheet.plate, sheet.profile) turns the open sketch into a part or changes one: 1. a sketch made on a face of a part (sketch add|cut ...) changes THAT part; 2. else, when the active part is still empty (made with part), the body goes into it; 3. else a NEW part is made (a straight extrude: one for every separate outline). That part is the active one then. The sketch stays, shown; the part keeps a frozen copy: editing, moving or deleting the sketch later never changes the part.
 Typical: part name Plate / rect from 0 0 to 60 40 / circle at 30 20 radius 5 / extrude height 10 / sketch cut on 1 face top / circle at 10 10 radius 3 / extrude height 4 cut
 HOW A COMMAND IS WRITTEN: the first word is the operation, everything after it is NAME VALUE pairs in any order (name=value also works): extrude height 250 angle 5 is extrude angle 5 height 250. EVERY name is optional: what is left out takes the standard value for that case, and the answer says which (by default: ...). Only the points of a drawing have no default. Bare numbers (rect 0 0 10 10) are refused and the refusal shows the new form. Commands of an add-on carry its name: sheet.plate, fasteners.bolt; the bare name (sheet, fasteners, pins) lists them. Check with cad_state and cad_measure. A command that fails changes nothing and says why.
-Topics for cad_help: sketch, extrude, tree, place, sheet, direct, holes, marks, files; of the libraries of standard parts: standard, thread, bearings, pins.
+Topics for cad_help: sketch, extrude, fillet, tree, place, sheet, direct, holes, marks, files; of the libraries of standard parts: standard, thread, bearings, pins.
 
 # sketch
 rect from <x> <y> to <x> <y>           a rectangle (closed outline) by two opposite corners; or rect x <x> y <y> width <w> height <h>
@@ -420,6 +420,13 @@ helix pitch <mm> turns <n>           a sketch that lies on no face: the closed o
 revolve [regions <ids>]               a sketch that lies on no face: the closed outline (or the regions named) is turned a full turn around the vertical line x = 0 of the sketch: x is the radius, y the height. Lines give flat faces, cylinders, cones; an arc gives a torus, or a piece of a ball when its centre lies on x = 0; a circle beside that line gives a ring. The outline may touch x = 0 only with one straight side
 chamfer [angle <deg>]                 sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts)
 
+# fillet
+fillet radius <mm> edge <id> [<id> ...]   rounds edges of the ACTIVE part; it is a step of the part. Straight edges between flat faces, full circles between a flat face and a cylinder; not edges that meet in a corner (one step or two)
+fillet radius <mm> between <face> <face>   every edge between two faces; a face: <step> top | <step> bottom | <step> floor | <step> side <line> | <step> circle <circle> | face <id> (steps from 1, lines and circles of the sketch from 0): fillet radius 3 between 1 top 1 side 0. The name that lives longest when earlier steps change
+fillet radius <mm> near <x> <y> <z>   the nearest edge to a point in the coordinates of the part
+fillet change step <n> [radius <mm>] [edge ... | between ... | near ...]   other numbers for a fillet; fillet remove step <n> takes it away (the step keeps its place, change puts it back). Later steps are made again; when one does not fit any more the change is refused
+edges [near <x> <y> <z>] [step <n>]   the edges of the active part: number, kind, length, the two faces, outer or inner, ends (near: the 10 nearest; step: of the body before that step). Not logged. Edges made by other parts (cut, fuse, bolts) are not listed and take no fillet
+
 # tree
 part [name <text>]                    a new EMPTY part, the active one: the next body pulled from a sketch goes into it (a pull makes a part by itself, too)
 assembly [name <text>]                a new assembly; new parts go into it
@@ -434,7 +441,7 @@ mirror plane xy|xz|yz [row <row>]     the part becomes its mirror image in that 
 lay plane xy|xz|yz [row <row>]        puts a sketch (or a part) onto that plane of the world      up axis y|z   which axis points up
 list                                  the tree as text
 section [row <sketch>] on|off|flip    the picture shows the bodies cut open by the plane of a sketch (the open one when left out); flip: the other half. Not logged, not undone. Sketches are hidden by bodies in the picture: this, or set sketch.through on, shows those inside. set section.side towards_viewer|normal|against: the half a new section takes away
-Active and selected are two different things: the ACTIVE part is the one that commands on a part change (fasteners.thread, hole, sheet.flange, edit ...; drawing and pulls take the OPEN sketch); the SELECTED rows are what the commands on existing rows (hide, show, rename, delete, copy, instance, move, cut, fuse, common, combine, mirror, lay, material, color, fasteners.standard, fasteners.threadform, fix, join, place, turn, sheet.flat, sheet.box, step, stl) act on when no row is named. With nothing selected they refuse.
+Active and selected are two different things: the ACTIVE part is the one that commands on a part change (fasteners.thread, hole, fillet, sheet.flange, edit ...; drawing and pulls take the OPEN sketch); the SELECTED rows are what the commands on existing rows (hide, show, rename, delete, copy, instance, move, cut, fuse, common, combine, mirror, lay, material, color, fasteners.standard, fasteners.threadform, fix, join, place, turn, sheet.flat, sheet.box, step, stl) act on when no row is named. With nothing selected they refuse.
 
 # place
 place [row <row> ...] [dx <mm>] [dy <mm>] [dz <mm>]   move rows by a step in space (the selected rows when row is left out; at least one of dx, dy, dz)
@@ -492,7 +499,7 @@ fn help(app: &App, topic: &str) -> String {
         }
     }
     if out.is_empty() {
-        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, tree, place, sheet, direct, holes, marks, files, standard, thread, bearings, pins");
+        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, fillet, tree, place, sheet, direct, holes, marks, files, standard, thread, bearings, pins");
     }
     out
 }

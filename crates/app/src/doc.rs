@@ -14,6 +14,8 @@ use crate::regions::Piece;
 use cadaster_sketch::{Rule, Sketch, Status};
 #[path = "doc_regions.rs"]
 mod doc_regions;
+#[path = "doc_fillet.rs"]
+mod doc_fillet;
 pub(crate) use doc_regions::{read_take as read_region_take, sketch_commands as region_sketch};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -151,6 +153,9 @@ struct Step {
     freedom: usize,
     /// the regions of the sketch, their ids and the ones it is made of (doc_regions.rs)
     regions: doc_regions::SketchRegions,
+    /// the step is a fillet on edges of the body the steps before it make (doc_fillet.rs): it has
+    /// no sketch, its height stays None
+    fillet: Option<doc_fillet::FilletStep>,
 }
 
 /// the hidden negative body of a part: a round hole along the axis of the part, with what
@@ -296,7 +301,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default() }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -614,6 +619,7 @@ impl Doc {
     /// the sketches of the part in order, each as a short line; and which one is open
     pub fn sketches(&self) -> (Vec<String>, usize) {
         let line = |s: &Step| match (s.how, s.height) {
+            _ if s.fillet.is_some() => s.fillet.as_ref().map(|f| f.words()).unwrap_or_default(),
             (_, None) => String::from("not made into a body yet"),
             (How::Turn, _) if s.screw[1] != 0.0 => format!("helix, pitch {} mm, {} turns", short(s.screw[0]), short(s.screw[1])),
             (How::Turn, _) => String::from("revolve"),
@@ -1481,7 +1487,12 @@ impl Doc {
 
     // the body from all steps that are pulled
     fn shapes(&self) -> Vec<Shape> {
-        self.steps.iter().enumerate().filter_map(|(k, s)| s.height.map(|h| Shape { outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
+        self.shapes_to(self.steps.len())
+    }
+
+    // the same from the first `count` steps
+    fn shapes_to(&self, count: usize) -> Vec<Shape> {
+        self.steps.iter().enumerate().take(count).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -1525,6 +1536,12 @@ impl Doc {
         REBUILDS.with(|n| n.set(n.get() + 1));
         self.built_as = None;
         self.make_body()?;
+        // a fillet keeps what its edges are: later it is laid on the same ones or refused
+        for r in self.part.iter().flat_map(|p| &p.rounds) {
+            if let Some(f) = &mut self.steps[r.step].fillet {
+                f.picks = r.picks.clone();
+            }
+        }
         self.built_as = Some(self.name.clone());
         Ok(())
     }
@@ -1791,7 +1808,7 @@ impl Doc {
             return Ok(String::from("undone"));
         }
         // a read part has no first sketch: what draws in one or makes a body of one is refused
-        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit") {
+        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit" | "fillet") {
             return Err(self.no_sketch(name));
         }
         if self.read.is_some() && *name == "edit" && w.get(1) == Some(&"1") {
@@ -1808,6 +1825,9 @@ impl Doc {
                 if self.print.is_some() && volume(&before) != volume(self) {
                     self.print = None;
                 }
+                // a warning about a fillet is said when it comes, not with every later line
+                let known = before.fillet_care();
+                let m = self.fillet_care().into_iter().filter(|w| !known.contains(w)).fold(m, |m, w| format!("{m}; {w}"));
                 self.history.push(canon);
                 Ok(match defaults.is_empty() {
                     true => m,
@@ -2187,9 +2207,13 @@ impl Doc {
             }
             "edit" => {
                 let n = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|n| *n >= 1 && *n <= self.steps.len()).ok_or(format!("edit needs the number of a sketch, 1 to {}", self.steps.len()))?;
+                if self.steps[n - 1].fillet.is_some() {
+                    return Err(format!("step {n} is a fillet: its numbers are changed with fillet change step {n} radius <mm> (or edge <id> ...), fillet remove step {n} takes it away"));
+                }
                 self.at = n - 1;
                 Ok(format!("step {n} of the history is chosen: with no sketch open a pull changes its numbers"))
             }
+            "fillet" => self.fillet_words(args),
             "clear" => {
                 let old = self.step().clone();
                 *self.step_mut() = Step::new(old.frame, &old.plane, old.op);

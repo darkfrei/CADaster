@@ -588,6 +588,7 @@ fn part_of(body: &Body, made: Result<Mesh, &'static str>, near: f64, frame: &Fra
         base: WORLD,
         flat: None,
         read: Some(Arc::new(read)),
+        rounds: vec![],
     };
     part.stand_on(frame);
     part
@@ -684,15 +685,7 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
         p.stand_on(frame);
         return Ok(p);
     }
-    let mut body = read.part.body.clone();
-    for s in shapes {
-        if s.outlines.is_empty() {
-            return Err(String::from("nothing to extrude: draw a closed outline first"));
-        }
-        for o in &s.outlines {
-            body = changed(&body, frame, s, o, quality)?;
-        }
-    }
+    let (mut body, rounds) = raw(read, frame, shapes, quality)?;
     if let Some((at, normal)) = mirror {
         body = body.mirrored(at, normal).map_err(|e| format!("this body cannot be mirrored: {}", crate::model::why(e)))?;
     }
@@ -711,8 +704,28 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
     if let (false, Some(why), None) = (shapes.is_empty(), p.read.as_ref().and_then(|r| r.boxed.clone()), read.ready.read.as_ref().and_then(|r| r.boxed.as_ref())) {
         return Err(format!("refused: the changed body cannot be drawn: {why}"));
     }
-    (p.holes, p.not_cut) = (holes, not_cut);
+    (p.holes, p.not_cut, p.rounds) = (holes, not_cut, rounds);
     Ok(p)
+}
+
+/// the body of the file with the steps of its history on it, and what the fillets became: before
+/// the mirror and before what other parts do to it (as model::raw)
+pub(crate) fn raw(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]) -> Result<(Body, Vec<crate::fillet::Round>), String> {
+    let mut body = read.part.body.clone();
+    let mut rounds = vec![];
+    for s in shapes {
+        if let Some(r) = &s.round {
+            rounds.push(crate::fillet::lay(&mut body, frame, r, s.step).map_err(|e| format!("fillet (step {}): {e}", s.step + 1))?);
+            continue;
+        }
+        if s.outlines.is_empty() {
+            return Err(String::from("nothing to extrude: draw a closed outline first"));
+        }
+        for o in &s.outlines {
+            body = changed(&body, frame, s, o, quality)?;
+        }
+    }
+    Ok((body, rounds))
 }
 
 /// a body made with a tool or a base that came from a file

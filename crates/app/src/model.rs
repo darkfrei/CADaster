@@ -78,6 +78,8 @@ pub struct Part {
     pub flat: Option<Flat>,
     /// the body came out of a STEP file (or was cut by one that did): what is known of its faces
     pub read: Option<std::sync::Arc<crate::stepin::Read>>,
+    /// what the fillet steps became, in order (fillet.rs)
+    pub rounds: Vec<crate::fillet::Round>,
 }
 
 pub fn area(o: &Outline) -> f64 {
@@ -386,6 +388,10 @@ fn bent_profile(p: &[[f64; 2]], sh: Sheet) -> Result<(kernel::Outline, f64, Vec<
 }
 
 pub struct Shape {
+    /// the number of the step (from 0) it is made of
+    pub step: usize,
+    /// a fillet on edges of the body so far; all fields below stand empty then
+    pub round: Option<crate::fillet::Rounding>,
     pub outlines: Vec<Outline>,
     pub height: f64,
     pub frame: Frame,
@@ -406,7 +412,7 @@ pub struct Shape {
 }
 
 // the body of a turned shape has its Z along the axis of the turn (the V of the sketch)
-fn base_frame(s: &Shape) -> Frame {
+pub(crate) fn base_frame(s: &Shape) -> Frame {
     let f = s.frame;
     match s.how {
         How::Turn => Frame { o: f.o, u: f.u, v: [-f.n[0], -f.n[1], -f.n[2]], n: f.v },
@@ -805,13 +811,18 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
             _ => kernel::Combine::Common,
         };
         let made = kernel::combine(body, tool, op).map_err(|e| {
-            String::from(match e {
+            let round = match e {
+                kernel::Refusal::Unsupported | kernel::Refusal::Touching => crate::fillet::hint(body, tool),
+                _ => "",
+            };
+            let words = match e {
                 kernel::Refusal::Unsupported => "the two bodies cannot be combined in this position yet (two cylinders that cross, a cone cut at a slant, a thread)",
                 kernel::Refusal::Empty => "nothing would be left of the part",
                 kernel::Refusal::Pieces => "the part would fall into separate pieces",
                 kernel::Refusal::Touching => "the bodies only touch, or meet too closely to decide: move one a little",
                 _ => "the kernel refused to combine the bodies",
-            })
+            };
+            format!("{words}{round}")
         });
         let made = match read {
             Some(quality) => made.and_then(|b| crate::stepin::combined_well(body, tool, *how, &b, quality).map(|_| b)),
@@ -847,11 +858,32 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
     Cut { holes, not_cut, changed }
 }
 
-pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
+/// the body its own steps make, in the coordinates of the plane it is built on, that plane, and
+/// what the fillets became: before the mirror and before what other parts do to it. The numbers of
+/// edges in the commands belong to this body
+pub(crate) fn raw(shapes: &[Shape]) -> Result<(kernel::Body, Frame, Vec<crate::fillet::Round>), String> {
     let first = shapes.first().ok_or("nothing to build")?;
-    let frame = &base_frame(first);
+    let frame = base_frame(first);
     let mut body = base_body(first)?;
+    let mut rounds: Vec<crate::fillet::Round> = vec![];
     for s in &shapes[1..] {
+        if let Some(r) = &s.round {
+            rounds.push(crate::fillet::lay(&mut body, &frame, r, s.step).map_err(|e| format!("fillet (step {}): {e}", s.step + 1))?);
+            continue;
+        }
+        // on a body with fillets the person must know which step does not stand any more
+        next_body(&mut body, first, &frame, s).map_err(|e| match rounds.is_empty() {
+            true => e,
+            false if s.how == How::Chamfer => format!("{e} (step {} of the part): the round chamfer does not work on a part with fillets yet: make it first and the fillets after it", s.step + 1),
+            false => format!("{e} (step {} of the part)", s.step + 1),
+        })?;
+    }
+    Ok((body, frame, rounds))
+}
+
+// one more sketch pulled onto or into the body
+fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape) -> Result<(), String> {
+    {
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
         }
@@ -872,17 +904,24 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
             let face = body.face_at(on).ok_or("the outline does not lie on a flat face of this part")?;
             match (s.how, s.cut) {
                 (How::Chamfer, _) => match &outline {
-                    kernel::Outline::Circle { center, radius } => cone::round_chamfer(&mut body, face, *center, radius * 2.0, s.angle),
+                    kernel::Outline::Circle { center, radius } => cone::round_chamfer(body, face, *center, radius * 2.0, s.angle),
                     _ => return Err(String::from("the round chamfer is made from a circle on the face")),
                 },
                 (_, true) if s.angle == 0.0 => body.pocket(face, &outline, s.height),
                 (_, false) if s.angle == 0.0 => body.boss(face, &outline, s.height),
-                (_, true) => cone::pocket_tapered(&mut body, face, &outline, s.height, s.angle),
-                (_, false) => cone::boss_tapered(&mut body, face, &outline, s.height, s.angle),
+                (_, true) => cone::pocket_tapered(body, face, &outline, s.height, s.angle),
+                (_, false) => cone::boss_tapered(body, face, &outline, s.height, s.angle),
             }
             .map_err(|e| if s.angle != 0.0 { arc_draft(o, e) } else { why(e) })?;
         }
     }
+    Ok(())
+}
+
+pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
+    let first = shapes.first().ok_or("nothing to build")?;
+    let (mut body, frame, rounds) = raw(shapes)?;
+    let frame = &frame;
     // the mirror image of the body in a plane given in its own coordinates
     if let Some((at, normal)) = mirror {
         body = body.mirrored(at, normal).map_err(|e| match e {
@@ -896,7 +935,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
     // measure do not know
     if let (true, Some(uncertainty)) = (made.changed, tools.iter().filter_map(|t| t.2).reduce(f64::max)) {
         let mut p = crate::stepin::foreign(&body, frame, quality, uncertainty);
-        (p.holes, p.not_cut) = (holes, not_cut);
+        (p.holes, p.not_cut, p.rounds) = (holes, not_cut, rounds);
         return Ok(p);
     }
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
@@ -934,6 +973,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
             _ => None,
         },
         read: None,
+        rounds,
     })
 }
 
@@ -1049,6 +1089,7 @@ impl Part {
             base: self.base,
             flat: None,
             read: self.read.clone(),
+            rounds: vec![],
         };
         let tol = 1e-4 * self.reach.max(1.0);
         // where a point lies for a zone: along the axis and away from it

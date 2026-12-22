@@ -106,6 +106,10 @@ pub(crate) fn register(r: &mut Registry) {
         .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Chamfer))
         .usable(crate::ribbon_more::has_part)
         .cones());
+    r.add(Action::new("model.fillet", "Fillet", "model.edge_fillet", crate::fillet_panel::KEY,
+        "round edges of the active part: tick them in the panel (or click them), type the radius; the fillet is a step of the part and can be changed or taken away later")
+        .lit(|a: &App| a.rounding.is_some())
+        .usable(crate::ribbon_more::has_part));
     r.add(Action::new("combine.fuse", "Fuse", "combine.fuse", 'F',
         "select two parts: the first gets the second fused on (flat faces, and cylinders and cones in the usual positions)")
         .usable(crate::ribbon_more::two_parts));
@@ -222,6 +226,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("Model", "Model", "model.extrude");
     r.place("Model", "Model", "model.revolve");
     r.place("Model", "Model", "model.chamfer");
+    r.place("Model", "Model", "model.fillet");
     r.place("Model", "Combine", "combine.fuse");
     r.place("Model", "Combine", "combine.cut");
     r.place("Model", "Combine", "combine.common");

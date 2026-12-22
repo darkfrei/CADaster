@@ -32,3 +32,11 @@ resets; all on a page of the settings window with sliders.
 LATER (asked the same day, not now): a SECOND WINDOW opened by a button that holds a console:
 the command line with its history and answers, where commands such as `icons reload` are
 typed, so the main window does not need them on screen.
+
+## Console window and MCP (owner's decision, 2026-12-22; to build LATER)
+MCP is shown IN THE CONSOLE, as one stream with the person's own commands: every line marked
+by who sent it (person, MCP client, macro), with its answer or refusal, and a filter by
+sender. The MCP server runs inside the open window (the helper works on the model the person
+sees; every action can be undone); a small mark in the main window shows whether a client is
+connected and its last command; a switch closes MCP or makes every change of the model wait
+for the person's yes (proposed default). Running without a window (`--mcp`) stays.

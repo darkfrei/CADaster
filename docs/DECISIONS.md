@@ -66,7 +66,9 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.48 | What can live in data files does, so that a change needs no rebuild of the program. |
 | planned | A choice between two reasonable behaviours is the user's: a parameter in the panel of the tool, with a default. Every tool panel has its own settings window, where parameters that are rarely changed can be hidden. |
 | planned | A sketch is its plane; no separate plane rows. The ribbon always offers three base sketches at the origin (XY, XZ, YZ); every way to give a plane (through an axis in two variants, on a face, point and direction, three points) makes a sketch. A sketch stays a row of the tree after a body was made from it, can be hidden, moved into a part or assembly, or deleted; the part made from it does not change. |
-| planned | A row always gets a dot and a number by default (`Wall hook.1`); a setting gives the old way (number only on a clash). |
+| planned | Assembly, part and sketch are called objects and are independent: a part knows its sketches only as construction history; each is moved or deleted on its own; nothing is hidden until the user hides it; a sketch moved into a part or assembly lies in a folder Sketches there (the folder or each sketch can be hidden). The basis of non-parametric modeling; priority one. Old projects need not stay readable. |
+| planned | A copy takes the next free number (`Leg.1` -> `Leg.2`); the second number belongs to instances (`Leg.1.1`). |
+| 0.0.51 | A row always gets a dot and a number by default (`Wall hook.1`); a setting gives the old way (number only on a clash). |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |
 | planned | A second window with a console, opened by a button; MCP is shown in the console. |

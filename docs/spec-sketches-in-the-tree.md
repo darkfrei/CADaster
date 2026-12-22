@@ -30,12 +30,18 @@ not be hidden, because it was no row of the tree). Not built yet. Replaces the r
 - Old projects and the examples (drawn into `Part.1`) must still open: their inner
   sketches become rows inside their part.
 
-## Open (proposal first)
+## Decided later the same day (owner)
 
-1. After a body was made: the sketch stays shown until the user hides it / it is hidden
-   by itself. A setting either way.
-2. A later change of the sketch: does not touch the part (the part is changed through its
-   elements) / the part follows while the sketch exists.
+- The three are called OBJECTS: assembly, part, sketch. They are independent. A part does
+  not know the sketches that made it, except as its construction history.
+- Any of them is moved or deleted independently. Nothing is hidden until the user hides it.
+- A sketch can be moved into a part or an assembly; a folder "Sketches" appears there. The
+  whole folder can be hidden, or each sketch separately.
+- This is the basis of non-parametric modeling. Priority number one.
+- Old projects do not matter: no compatibility is kept.
+
+So a later change of a sketch never touches the part, and a sketch stays shown after a
+body was made from it.
 
 ## Ways to make a sketch: have / to build
 

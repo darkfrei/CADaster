@@ -7,7 +7,11 @@ not be hidden, because it was no row of the tree). Not built yet. Replaces the r
 ## Decided
 
 1. A sketch IS its plane. There are no separate plane rows ("Plane XY" goes away).
-2. The root always holds three base sketches at the origin: XY, XZ, YZ.
+2. The RIBBON always offers the three base sketches at the origin: XY, XZ, YZ (corrected by
+   the owner: in the ribbon, not as standing rows of the tree; a row appears when one is made).
+   Every other way to give a plane makes a sketch too, and that plane IS the sketch:
+   through an axis (two variants, square to each other), on a face, by a point and a
+   direction, by three points.
 3. A sketch is a row of the tree and stays one after a body was made from it. It has the
    eye like every row, can be moved into a part or an assembly, and can be deleted.
 4. The part made from a sketch does not change when the sketch is moved or deleted.
@@ -32,4 +36,13 @@ not be hidden, because it was no row of the tree). Not built yet. Replaces the r
    by itself. A setting either way.
 2. A later change of the sketch: does not touch the part (the part is changed through its
    elements) / the part follows while the sketch exists.
-3. The three base sketches: always there, also when empty / appear when first drawn into.
+
+## Ways to make a sketch: have / to build
+
+| way | today |
+|---|---|
+| XY, XZ, YZ at the origin | Sketch > New (a list); to become three buttons |
+| on the selected flat face | have |
+| through the axis of a cylinder | have, one variant; the second, square to it, to build |
+| point and direction (the normal) | command form exists (`sketch add origin ... normal ...`); no button |
+| three points | to build |

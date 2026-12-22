@@ -510,3 +510,31 @@ measured), BadArc, NotClosed, NotFinite, TooFewPoints. Bodies with arcs pass `ch
 exact measure before they are returned. STEP: a band of a lemon is written with a seam between its
 rims (OpenCascade takes the rest of the torus otherwise); the reader joins it away again.
 Tests: tests/revolve_arcs.rs (7, and a dump for a judge).
+
+## Fillets (2026-12-22)
+
+`fillet_edges(&Body, &[EdgeId], radius) -> Result<Filleted, Refusal>` (src/fillet.rs, what must be
+free in src/fillet_clear.rs), `edge_faces(&Body, EdgeId)`: the two faces of an edge, outer or inner,
+the angle through the material. Method: docs/spec-fillets.md, stages 1 and 2.
+- Straight edge between two flat faces, 1 to 179 degrees: a cylinder face. Each end runs into one flat
+  face at a vertex of three edges, slanted by any angle down to 3 degrees against the edge; the end face
+  gets an `Arc` or an `EllipseArc`.
+- Full circle between a flat face and a cylinder square to it (rim, foot, mouth, floor): a torus face.
+- Changed in place, no boolean (a tool body would only touch both faces: `Touching`). Old faces,
+  edges and vertices keep their ids; new ones stand at the end. The edge itself becomes the touch line
+  in one of its faces. `Filleted::faces` has the fillet faces in the order of the edges. The body
+  no longer takes `through_hole` (its cap pairs are dropped); use `drill`, `bore` or a cut.
+- Warnings: `FaceUsedUp`: the ball rolls over the far edge of a four-sided face; that face id now names
+  the fillet, which ends in a sharp edge in the face behind. `FlatEnd`: at an inside corner the
+  fillet stops flat, in the plane of the end face (the corner itself is stage 3).
+- Refused: NotPositive (below 0.001), NotFinite, NoSuchEdge, EdgeRepeated, EdgesShareVertex, EdgeKind,
+  EdgeAngle, EdgeEndCurved, EdgeEndCrowded, EdgeEndSlanted, RadiusTooLarge, NeighbourTooShort,
+  FilletBlocked (another face in the room of the fillet); Unsupported when the body cannot be measured
+  or meshed.
+- Before it is returned the body passes `check`, its volume must have changed by exactly the rooms of
+  the fillets (closed formula, 1e-9 of the body), and its mesh must close at two chords.
+- After a fillet: another fillet, `drill`, cuts and fuses with boxes and cylinders work, across the round
+  face too. A torus face itself cannot be cut yet. Known limit of the booleans: a flat face or an
+  edge of the tool that would touch the WHOLE cylinder of a fillet (also where the face is not, for
+  example a pocket floor exactly 2 r under the top) is refused as Touching.
+Tests: tests/fillet.rs (13; FL57_DUMP=1 writes the bodies to /tmp/fl57/*.step).

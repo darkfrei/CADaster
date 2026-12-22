@@ -38,6 +38,31 @@ pub enum Refusal {
     BadProfile,
     // returned by Body::check when the model is not a closed manifold
     BrokenModel,
+    // fillets: the body has no edge with this id
+    NoSuchEdge,
+    // the same edge is named twice in one call
+    EdgeRepeated,
+    // two of the named edges end in the same vertex (corners are a later stage)
+    EdgesShareVertex,
+    // neither a straight edge between two flat faces nor a full circle between a flat face and
+    // a cylinder that stands square on it
+    EdgeKind,
+    // the two faces of the edge meet at less than 1 degree, or lie within 1 degree of one plane
+    EdgeAngle,
+    // the edge runs into a face that is not flat
+    EdgeEndCurved,
+    // the end vertex of the edge does not join exactly three edges and three faces
+    EdgeEndCrowded,
+    // the face at the end of the edge lies nearly along the edge (within 3 degrees)
+    EdgeEndSlanted,
+    // the touch line of the ball leaves one of the two faces of the edge, or comes nearer than
+    // 0.001 mm to another edge of it
+    RadiusTooLarge,
+    // an edge beside the end of the filleted edge is shorter than the fillet needs there
+    NeighbourTooShort,
+    // something else of the body stands in the room between the edge and the fillet, or two
+    // fillets of one call meet
+    FilletBlocked,
 }
 
 impl fmt::Display for Refusal {

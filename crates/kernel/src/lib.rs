@@ -14,6 +14,8 @@ mod chamfer;
 mod drill;
 mod fastener;
 mod feature;
+mod fillet;
+mod fillet_clear;
 mod folded;
 mod folded_build;
 mod folded_clash;
@@ -76,6 +78,7 @@ mod tray_edge;
 mod validate;
 
 pub use boolean::{combine, Combine};
+pub use fillet::{edge_faces, fillet_edges, EdgeFaces, FilletWarning, Filleted};
 pub use folded::{develop, folded, Blank, Flange};
 pub use folded_clash::{folded_clashes, Clash, SheetPart};
 pub use local::{became, change, Became, Change, Source, Stop};

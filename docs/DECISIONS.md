@@ -84,6 +84,8 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.56 | The view turns with the middle button and moves with the right one; a setting. |
 | planned | An article number can be given freely to the parts that the firm already has in its ERP (a text field on executions, parts and assemblies; the list is the team's). |
 | in work | Fillets first, the simple way: both faces of the edge are offset by the radius, the meet of the two offsets is the axis of the fillet, followed while both faces exist (farther with a warning). The rolling ball later. See docs/spec-fillets.md. |
+| planned | The fillet tool holds a list, each row a radius and its edges: several radii in one call, also on edges that meet in one vertex (10, 20, 30); tested at different angles. After the running fillet work. |
+| in work | Fillets for any pair of surfaces (cones, tori, ellipses, splines), in a file of its own. |
 | later | Chamfers and fillets are additional PARAMETRIC changes of a part: they lie on top of the body with their own numbers (which edges, size or radius), can be changed or removed afterwards, and the body under them stays as it was. Not now. |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |

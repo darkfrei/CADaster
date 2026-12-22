@@ -35,3 +35,12 @@ offsets is the path of the ball's centre (in general a curve without a closed fo
 fillet face is what the ball sweeps between the two touch curves. Where the result has a
 closed form (cylinder, torus) that form is used; elsewhere the path and the fillet face are
 splines within a stated tolerance. File: crates/kernel/src/fillet_general.rs.
+
+## Several radii in one tool (owner, 2026-12-22)
+The fillet tool holds a LIST; each row is a radius and a list of edges. One call may so give
+edge A 10 mm, edge B 20 mm, edge C 30 mm, also when the three meet in one vertex. To be tested
+at different angles between the edges (not only the square corner of a box), outer and inner
+mixed. Command form: `fillet radius 10 edge 3 edge 5 radius 20 edge 7 radius 30 edge 8`
+(each `radius` opens a row). Kernel: `fillet_rows(&Body, &[(radius, Vec<EdgeId>)])`.
+The corner where edges of different radii meet is the hard part: the ball changes size, so the
+corner patch is not a piece of one sphere. To do after the running fillet work is merged.

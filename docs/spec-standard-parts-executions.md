@@ -80,24 +80,52 @@ The instance becomes an ordinary part with its own geometry. It leaves the execu
 and the table of standard parts, and keeps a note "made from DIN 933 M8x30". The way back
 is `replace`.
 
-## Hash of parts: exact copies
+## Hash of parts and assemblies: exact copies
 
-A hash alone is never the proof. Reasons: the numbers are floating point; the same part
-may lie in another pose; a mirrored part has the same volume and area.
+Owner: a part has its own coordinate system, so does every assembly; assemblies can be
+instances or copies too.
 
-1. Sure and cheap: same origin. Same STEP file (already a hash in `imports\`), a copy
-   that was not changed since, the same generation words.
-2. Fingerprint of the shape, independent of the pose: counts of faces by kind, volume,
-   area, the three sorted sizes of the tight box, sorted radii, rounded to a fixed grid.
-   It only finds candidates.
-3. Proof: find the pose that lays one on the other and compare face by face within the
-   kernel's tolerance. Only this makes two parts "the same". A mirror image is reported as
-   a mirror, not as a copy.
+The hash is taken in the part's OWN coordinates: the faces in a fixed order, the numbers
+rounded to a fixed grid (1e-6 mm). The place in an assembly is not part of it. So a copy,
+an instance, a generated part and a STEP part used twice all match, and a mirrored part
+does not (its numbers differ). The hash is the proof; no laying of one part on another.
+A value on the edge of a grid cell may round two ways: then a copy is missed, never a
+wrong match.
 
-Standard parts: made instances automatically (they cannot be edited, so nothing can go
-wrong later). The user's own parts: the program only offers ("4 exact copies found: make
-instances?"), because an instance follows every change of its part, and two parts that are
-equal today by chance would silently change together tomorrow.
+Hash of an assembly: the sorted list of (hash of the child, place of the child in the
+assembly's own coordinates). Equal sub-assemblies are found the same way, at any depth.
+
+Not found: equal parts whose own coordinate systems stand differently (drawn apart, or a
+STEP writer that baked the place into the coordinates). See the next section.
+
+Standard parts become instances automatically (they cannot be edited). The user's own
+parts and assemblies: the program only offers ("4 exact copies found: make instances?"),
+because an instance follows every change of its original. Decided by the owner.
+
+To build: an assembly as instance and as copy (today only a part can be either).
+
+## Moving the part's own coordinate system
+
+Owner: the own coordinate system can be moved, so that orthogonal geometry stands along
+the axes, and the symmetry plane of a symmetric part lies in XY.
+
+    frame row <part> origin <point> | axis <x|y|z> along <edge|face normal> | plane xy on <face>
+    frame auto row <part>        axes along the directions that carry the most flat-face area
+    frame symmetry row <part>    the symmetry plane into XY
+
+- The part does not move in any assembly: the place of every instance is corrected by the
+  opposite step. Sketches, elements and planes of the part are rewritten into the new
+  system; ids and marks stay, so drawings keep their links.
+- It is a step of the part like any other (logged, undone).
+- Symmetry is tested exactly: mirror the body in the candidate plane and compare the
+  hashes. Candidates: planes through the centre of mass with the normal of a flat face or
+  an axis of a round one. Several symmetry planes: the user picks, the program proposes
+  the one with the largest section.
+- The hash changes with the system. All instances share it, so they stay equal; a copy in
+  another project no longer matches until it gets the same system. `frame auto` gives the
+  same system for the same shape in most cases, so running it on both makes parts with
+  differently standing systems findable. It is not sure for shapes with equal directions
+  (a cube has 24 equally good systems).
 
 ## What it changes in the program
 

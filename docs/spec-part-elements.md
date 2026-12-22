@@ -46,3 +46,19 @@ radius, a hole's diameter.
   constructed elements are edited the same way.
 - Belongs into docs/spec-part-file.md section 3 when it is rewritten; needs the kernel's
   history record (which faces an operation made, changed, removed). NOT built.
+
+## 4. Ids when two parts become one (owner's question, 2026-12-22; proposal, not decided)
+Renumbering on a merge is avoided by a two-level id: (BIRTH PART, number). Every part ever
+made has its own unique mark that is never used again (also across files: a random mark, not
+a counter of the project), and every element, face, edge and vertex gets a number counted
+inside the part it was BORN in. When parts A and B are fused into C, nothing is renumbered:
+(A,17) and (B,17) stay what they were, and what is made later in C is (C,n). The level does
+not grow with further merges, because it names where a thing was born, not the path it took.
+Colours, sizes, element records and anything else that points at an id stay valid.
+- Shown to the person as the short number; the part's mark is shown only where two numbers
+  would otherwise be the same.
+- Two faces that melt into one in the merge (lying in one plane): the new face carries BOTH
+  ids (a set), so whatever pointed at either still finds it. A face cut in two: both pieces
+  carry the one id plus a piece number. (As in docs/research-entity-ids.md.)
+- An instance does not copy ids: it is the same part seen at another place; an id in an
+  assembly is (instance path, birth part, number).

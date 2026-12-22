@@ -145,6 +145,9 @@ Rules:
   rewritten, the hash stays.
 - The log keeps the numbers as typed. `orient` is itself a step of the log, so a replay
   meets every line with the same working system it was typed in.
+- Export (owner: it is a setting): `export.coordinates = working | true`, default
+  working. One setting for STEP, STL and DXF. `true` gives a read part back in the
+  coordinates of the file it came from.
 - Two parts with the same hash and different `orient` are still exact copies; made
   instances they share one `orient` (the offer says which one wins).
 

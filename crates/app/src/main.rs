@@ -355,6 +355,16 @@ fn take_update(args: &[String]) -> bool {
     if exe == new || !new.exists() {
         return false;
     }
+    // an update file that is OLDER than the program that runs is a left-over (the program
+    // file itself was replaced meanwhile): it is removed, never taken, so that a start
+    // cannot go back to an older version
+    let time = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    if let (Some(mine), Some(theirs)) = (time(&exe), time(&new)) {
+        if theirs <= mine {
+            let _ = std::fs::remove_file(&new);
+            return false;
+        }
+    }
     if std::fs::rename(&exe, &old).is_err() {
         return false;
     }

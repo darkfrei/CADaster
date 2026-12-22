@@ -72,6 +72,8 @@ Earlier lines carry the nearest version I could tie them to.
 | planned | A sketch is hidden by bodies like anything else in space; to see inside, a sketch is the section plane (context menu: section here, flip). What the default is belongs to the settings; so does whether the other part of a cut, fuse or common stays shown. |
 | planned | Standard parts have a colour of their own and their own icon in the tree, and are protected from editing. A copy is an ordinary part: it changes colour and loses the library mark. |
 | planned | Profiles are standard too, but they may be sawn and cut in any way; their colour differs a little from the colour of bolts. |
+| planned | Sheet-metal parts get a mark (icon) of their own in the tree as well. |
+| planned | Bolts, washers and the other fasteners get the same hierarchy as the profiles: type, norm, size, each level can be switched off, with materials. |
 | planned | Structural profiles are ONE library, the add-on `profiles`: types of profiles, below them the norms, below them the sizes; any level can be switched off. Materials belong to it: availability is set per size and material (the plain steel channel 100 available, the stainless A2 one not). A user can add a group and a profile of his own; a maker of profiles can add his profiles in a library of his own. |
 | 0.0.51 | A row always gets a dot and a number by default (`Wall hook.1`); a setting gives the old way (number only on a clash). |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |

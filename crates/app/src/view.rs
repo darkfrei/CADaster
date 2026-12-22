@@ -136,11 +136,46 @@ pub struct Look {
     pub lift: f64,
 }
 
+/// a thing that lies on a plane (a sketch): how the depth changes per pixel to the right and
+/// down on that plane, so that a wide line or a text has the depth of the plane at every pixel
+#[derive(Clone, Copy)]
+pub struct Slope {
+    dx: f64,
+    dy: f64,
+    /// so many pixels nearer than the plane (section.rs says why)
+    step: f64,
+    /// the point a text or a box belongs to
+    pub at: [f64; 3],
+}
+
+impl Slope {
+    /// n: the normal of the plane on the screen (right, up, towards the person)
+    pub fn new(n: [f64; 3], step: f64) -> Slope {
+        // a plane seen nearly from its edge has no use for this: beyond STEEP the slope is
+        // brought down again, to 0 at the edge
+        const STEEP: f64 = 6.0;
+        let side = n[0].hypot(n[1]);
+        let m = side / n[2].abs().max(1e-12);
+        let k = if m > STEEP { STEEP * STEEP / m } else { m };
+        let (x, y) = if side < 1e-12 { (0.0, 0.0) } else { (n[0] / side * k * n[2].signum(), n[1] / side * k * n[2].signum()) };
+        Slope { dx: -x, dy: y, step, at: [0.0; 3] }
+    }
+
+    fn depth(&self, from: [f64; 3], x: f64, y: f64) -> f64 {
+        from[2] + (x - from[0]) * self.dx + (y - from[1]) * self.dy + self.step
+    }
+}
+
 /// what a frame shows. six numbers per corner: x y in pixels, depth in pixels (larger is
-/// nearer), red green blue 0..1. solid is drawn with depth, over on top of it in order
+/// nearer), red green blue 0..1. solid: the faces, drawn with depth; lines: hidden by the faces
+/// but not by each other (the later one wins, so a sketch line on an edge of a body is seen);
+/// over: on top of all, in order
 pub struct Canvas {
     pub solid: Vec<f32>,
+    pub lines: Vec<f32>,
     pub over: Vec<f32>,
+    /// what is drawn now lies on a plane and is hidden by the faces (lines, not over)
+    pub on: Option<Slope>,
     /// a sheet part that the video card itself unfolds (gpu_bones.rs); never set for the
     /// processor painter
     pub moving: Option<Moving>,
@@ -171,10 +206,11 @@ fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
 
 impl Canvas {
     pub fn new(w: usize, h: usize, look: Look) -> Canvas {
-        Canvas { solid: vec![], over: vec![], moving: None, w, h, look }
+        Canvas { solid: vec![], lines: vec![], over: vec![], on: None, moving: None, w, h, look }
     }
 
-    /// lift: how far in front of the body the line is drawn; None draws over everything
+    /// lift: how far in front of the body the line is drawn; None draws over everything, or on
+    /// the plane `on` when that is set
     pub fn line(&mut self, a: [f64; 3], b: [f64; 3], color: u32, lift: Option<f64>, thick: bool) {
         let far = 4.0 * (self.w + self.h) as f64;
         if [a[0], a[1], b[0], b[1]].iter().any(|v| !v.is_finite() || v.abs() > far) {
@@ -187,13 +223,18 @@ impl Canvas {
         // half a pixel longer at both ends, so joined lines leave no gap
         let (ex, ey) = (dx / l * 0.5, dy / l * 0.5);
         let z = lift.unwrap_or(0.0);
-        let q = [
+        let mut q = [
             [a[0] - ex + nx, a[1] - ey + ny, a[2] + z],
             [a[0] - ex - nx, a[1] - ey - ny, a[2] + z],
             [b[0] + ex - nx, b[1] + ey - ny, b[2] + z],
             [b[0] + ex + nx, b[1] + ey + ny, b[2] + z],
         ];
-        let list = if lift.is_some() { &mut self.solid } else { &mut self.over };
+        if let (Some(s), None) = (&self.on, lift) {
+            for (p, from) in q.iter_mut().zip([a, a, b, b]) {
+                p[2] = s.depth(from, p[0], p[1]);
+            }
+        }
+        let list = if lift.is_some() || self.on.is_some() { &mut self.lines } else { &mut self.over };
         for i in [0, 1, 2, 0, 2, 3] {
             corner(list, q[i], color);
         }
@@ -211,9 +252,10 @@ impl Canvas {
     }
 
     pub fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, color: u32) {
-        let q = [[x, y, 0.0], [x, y + h, 0.0], [x + w, y + h, 0.0], [x + w, y, 0.0]];
+        let q = [[x, y], [x, y + h], [x + w, y + h], [x + w, y]].map(|p| [p[0], p[1], self.on.map_or(0.0, |s| s.depth(s.at, p[0], p[1]))]);
+        let list = if self.on.is_some() { &mut self.lines } else { &mut self.over };
         for i in [0, 1, 2, 0, 2, 3] {
-            corner(&mut self.over, q[i], color);
+            corner(list, q[i], color);
         }
     }
 
@@ -296,6 +338,8 @@ impl Canvas {
     pub fn axes(&mut self, view: &View, len: f64, colors: [u32; 3]) {
         let (w, h) = (self.w, self.h);
         let o = view.at(&[0.0, 0.0, 0.0], w, h);
+        // in front of every body, but under the sketch lines that come after them
+        let was = self.on.replace(Slope { dx: 0.0, dy: 0.0, step: 50_000.0, at: [0.0; 3] });
         for (i, name) in ["X", "Y", "Z"].iter().enumerate() {
             let mut end = [0.0; 3];
             end[i] = len;
@@ -307,6 +351,7 @@ impl Canvas {
             let (lx, ly) = if l > 12.0 { (e[0] + dx / l * 12.0 - 4.0, e[1] + dy / l * 12.0 - 8.0) } else { (e[0] + 8.0, e[1] - 20.0) };
             self.text(lx as isize, ly as isize, name, colors[i]);
         }
+        self.on = was;
     }
 }
 

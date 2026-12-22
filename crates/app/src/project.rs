@@ -146,6 +146,23 @@ fn natural(name: &str) -> Vec<(u8, u64, String)> {
     out
 }
 
+/// the last word of a line of the log: the other part of a cut, fuse, common or sheet.box is
+/// hidden (setting model.keep_tool off when the line was given)
+pub(crate) const HIDE_TOOL: &str = "hide_tool";
+
+// a command that leaves another part behind, and does change something
+fn hides(cmd: &str) -> bool {
+    matches!(cmd.split_whitespace().next(), Some("cut" | "fuse" | "common" | "sheet.box")) && !crate::pairs::has_word(cmd, "propose")
+}
+
+// the line without the word hide_tool, and whether it was there
+fn hide_word(cmd: &str) -> (String, bool) {
+    if !hides(cmd) || !crate::pairs::has_word(cmd, HIDE_TOOL) {
+        return (cmd.to_string(), false);
+    }
+    (crate::pairs::tokens(cmd).into_iter().filter(|w| w != HIDE_TOOL).collect::<Vec<_>>().join(" "), true)
+}
+
 // the number at the end of a label; a longer run of digits, or one that begins with 0, is text
 fn small_number(s: &str) -> Option<u32> {
     if s.is_empty() || s.len() > 6 || s.starts_with('0') || !s.chars().all(|c| c.is_ascii_digit()) {
@@ -202,6 +219,11 @@ pub struct Project {
     /// Base.1), false = only when the name is taken. Read for a line that is given NOW; a line
     /// that is run again (a file, undo) says itself what its row is called, see `given`
     pub number_names: bool,
+    /// setting model.keep_tool off: a new cut, fuse, common or sheet.box hides the other part.
+    /// The log says it with the word hide_tool, so a line run again does not ask the setting
+    pub hide_tools: bool,
+    /// the running line has that word
+    pub hiding: bool,
     /// the line that is being run is a new one and names are numbered (run sets it)
     numbering: bool,
     /// the label the running line gave to its row, when the log has to write it out
@@ -228,7 +250,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { number_names: true, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { number_names: true, hide_tools: false, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -944,9 +966,11 @@ impl Project {
                 cmd
             }
         };
+        let (cmd, mut hide) = hide_word(cmd);
+        let cmd = cmd.as_str();
         // the pair form with every value written out is what the log keeps
         let ctx = self.pair_ctx();
-        let (canon, defaults) = match crate::pairs::normalize(cmd, &ctx)? {
+        let (canon, mut defaults) = match crate::pairs::normalize(cmd, &ctx)? {
             Some(n) => (n.canon, [n.defaults, line.1].concat()),
             None => (cmd.trim().to_string(), vec![]),
         };
@@ -955,6 +979,19 @@ impl Project {
             Err(_) if self.replaying && !self.missing.is_empty() => canon,
             other => other?,
         };
+        // what the parts of a copied assembly become is written out; what cannot be is refused here,
+        // before anything is copied
+        let canon = match self.copy_form(&canon) {
+            Err(_) if self.replaying && !self.missing.is_empty() => canon,
+            other => {
+                let (canon, filled) = other?;
+                defaults.extend(filled.map(String::from));
+                canon
+            }
+        };
+        // whether the other part is hidden is settled now, not when the line is run again
+        hide |= self.hide_tools && !self.replaying && hides(&canon);
+        let canon = if hide { format!("{canon} {HIDE_TOOL}") } else { canon };
         // a line of a file is run again: its names are what the file says, not what the setting
         // is today
         self.numbering = self.number_names && !self.replaying;
@@ -1175,7 +1212,10 @@ impl Project {
     }
 
     fn apply(&mut self, cmd: &str) -> Result<String, String> {
-        let done = self.apply_line(cmd);
+        let (line, hide) = hide_word(cmd);
+        let was = std::mem::replace(&mut self.hiding, hide);
+        let done = self.apply_line(&line);
+        self.hiding = was;
         if done.is_ok() {
             self.number_parts();
         }
@@ -1580,35 +1620,22 @@ impl Project {
             Some("copy") | Some("instance") => {
                 let i = self.row(&w, 1)?;
                 let src = self.owner(i);
-                let (parent, shift, turn) = (self.nodes[i].parent, self.nodes[i].shift, self.nodes[i].turn);
-                let Kind::Part(d) = &self.nodes[src].kind else {
-                    return Err(String::from("only a part, a sketch or an instance can be copied for now (not an assembly)"));
-                };
-                let linked = w[0] == "instance" || (w[0] == "copy" && src != i);
-                if d.free && linked {
-                    return Err(format!("{} is a sketch: it has no instances, copy it", self.nodes[src].name));
+                if w[0] == "copy" && src == i {
+                    let ask = crate::pairs::copy_ask(&canon_given).ok_or("copy row \"<row>\"")?;
+                    return self.copy(i, &ask);
                 }
-                let (base, sketch) = (self.nodes[src].name.clone(), d.free);
-                // a copy is an object of its own: the next free number of that name (Part.1 gives
-                // Part.2). The second number belongs to instances: Part.1.1, Part.1.2
-                let copy = d.clone();
+                let (parent, shift, turn) = (self.nodes[i].parent, self.nodes[i].shift, self.nodes[i].turn);
+                let base = self.nodes[src].name.clone();
+                if self.is_sketch(src) {
+                    return Err(format!("{base} is a sketch: it has no instances, copy it"));
+                }
+                if matches!(self.nodes[src].kind, Kind::Assembly) {
+                    return Err(format!("{base} is an assembly: only a part has instances for now. The nearest thing: copy row \"{base}\" parts instances (a new assembly in which every part is an instance: a change of a part shows in both, a row that is added to one later does not)"));
+                }
                 let (plain, under) = self.split(src);
-                let (kind, name) = match linked {
-                    true => (Kind::Instance(src), self.numbered(&plain, &under)),
-                    false => {
-                        let mut copy = copy;
-                        copy.name = self.numbered(&plain, &[]);
-                        // a copy is a new part
-                        copy.tint = None;
-                        let name = copy.name.clone();
-                        (Kind::Part(copy), name)
-                    }
-                };
-                self.nodes.push(Node { name: name.clone(), parent, kind, shown: true, shift, turn, fixed: None, joined: vec![], folder: true });
-                Ok(match linked {
-                    true => format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"),
-                    false => format!("{name} is a {} of its own, it lies on {base} until it is moved", if sketch { "sketch" } else { "part" }),
-                })
+                let name = self.numbered(&plain, &under);
+                self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Instance(src), shown: true, shift, turn, fixed: None, joined: vec![], folder: true });
+                Ok(format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"))
             }
             Some(kind @ ("material" | "color" | "standard" | "threadform")) => {
                 // a property of a part: the row named (the active part by default); the part
@@ -1741,7 +1768,11 @@ impl Project {
                     },
                     _ => String::new(),
                 };
-                Ok(format!("{name} is {} {tool}: {said}; {tool} stays a part and stays shown (hide row \"{tool}\" hides it): move or change it and {name} follows", match kind {
+                if self.hiding {
+                    self.nodes[j].shown = false;
+                }
+                let seen = if self.hiding { format!("is hidden (show row \"{tool}\" shows it)") } else { format!("stays shown (hide row \"{tool}\" hides it)") };
+                Ok(format!("{name} is {} {tool}: {said}; {tool} stays a part and {seen}: move or change it and {name} follows", match kind {
                     "cut" => "cut by",
                     "fuse" => "fused with",
                     _ => "what it has in common with",
@@ -1841,11 +1872,14 @@ impl Project {
                         up = self.nodes[u].parent;
                     }
                 }
-                // a sketch stays where it is in space; from now on it moves with what holds it
-                let world = self.pose_of(i);
+                // the row, and with it all that lies in it, stays where it is in space: only its
+                // own place changes, to that of what holds it now. From now on it moves with that.
+                // (nothing is computed when old and new stand alike: no digit is lost)
+                let (world, was) = (self.pose_of(i), self.above(i));
                 self.nodes[i].parent = to;
-                if sketch {
-                    (self.nodes[i].turn, self.nodes[i].shift) = seen_from(&self.above(i), &world);
+                let above = self.above(i);
+                if above != was {
+                    (self.nodes[i].turn, self.nodes[i].shift) = seen_from(&above, &world);
                 }
                 Ok(format!("{} moved to {}", self.nodes[i].name, to.map_or("the project", |t| self.nodes[t].name.as_str())))
             }
@@ -1950,6 +1984,186 @@ impl Project {
             }
         }
         name
+    }
+
+    /// the row lies in this one, however deep
+    fn lies_in(&self, i: usize, top: usize) -> bool {
+        self.nodes[i].parent.is_some_and(|p| p == top || self.lies_in(p, top))
+    }
+
+    /// a line `copy ...` with the way the parts of an assembly are copied written out, and what was
+    /// filled in; every other line as it is. Refused: a row after `own` that is not in it
+    fn copy_form(&self, canon: &str) -> Result<(String, Option<&'static str>), String> {
+        let same = Ok((canon.to_string(), None));
+        let Some(ask) = crate::pairs::copy_ask(canon) else { return same };
+        // (a row that is not there: the command itself says so)
+        let Ok(rows) = ask.rows.iter().map(|r| self.find(r)).collect::<Result<Vec<_>, _>>() else { return same };
+        let tops: Vec<usize> = rows.iter().copied().filter(|&i| matches!(self.nodes[i].kind, Kind::Assembly)).collect();
+        let names = |v: &[usize]| v.iter().map(|&i| self.name_of(i)).collect::<Vec<_>>().join(" ");
+        if tops.is_empty() {
+            return match ask.parts.is_some() || !ask.own.is_empty() {
+                true => Err(format!("copy: {} is not an assembly: {} says how the parts of an assembly are copied (a copy of a part is always a part of its own; the same part once more: instance row {})", names(&rows), if ask.parts.is_some() { "parts" } else { "own" }, names(&rows))),
+                false => same,
+            };
+        }
+        let own = ask.own.iter().map(|r| self.find(r).map_err(|e| format!("copy: own: {e}"))).collect::<Result<Vec<_>, _>>()?;
+        for &r in &own {
+            if !tops.iter().any(|&t| self.lies_in(r, t)) {
+                return Err(format!("copy: own {}: that row does not lie in {}. Nothing was copied", self.name_of(r), names(&tops)));
+            }
+            if self.is_sketch(r) {
+                return Err(format!("copy: own {}: that is a sketch, own takes parts and assemblies. The sketches come along with the word sketches", self.name_of(r)));
+            }
+        }
+        let mut line = format!("copy row {} parts {}", names(&rows), ask.parts.as_deref().unwrap_or("instances"));
+        if !own.is_empty() {
+            line += &format!(" own {}", names(&own));
+        }
+        if ask.sketches {
+            line += " sketches";
+        }
+        Ok((line, ask.parts.is_none().then_some("parts instances")))
+    }
+
+    // a copy of a part, a sketch, or an assembly with all that lies in it. It stands exactly where
+    // the first stands, and is the last row of the project after that.
+    // A PART is an own copy; its sketches come along only when the line says `sketches`.
+    // An ASSEMBLY keeps its tree. Its parts become instances of the parts they were copied from, or
+    // own copies (all with `parts copies`, else the rows after `own`; an assembly there means
+    // everything in it). An instance stays an instance: of the copy of its part where both were
+    // copied by such a wide word, else of the part it had. An instance named after `own` itself
+    // becomes a part of its own. Sketches come along with `sketches`; those in a part only when
+    // that part is an own copy (an instance holds none).
+    fn copy(&mut self, top: usize, ask: &crate::pairs::CopyAsk) -> Result<String, String> {
+        enum As {
+            Assembly,
+            /// an own copy of the part or sketch of this row
+            Own(usize),
+            Instance(usize),
+            /// an instance of the copy of this row
+            OfCopy(usize),
+        }
+        let own = ask.own.iter().map(|r| self.find(r)).collect::<Result<Vec<_>, _>>()?;
+        // copied whole: by `parts copies`, or because it lies in an assembly after `own`
+        let deep = |c: usize| ask.parts.as_deref() == Some("copies") || own.iter().any(|&o| self.lies_in(c, o));
+        let copied = |c: usize| c == top || (self.lies_in(c, top) && (deep(c) || own.contains(&c)));
+        let (mut rows, mut last, mut left) = (vec![], vec![], 0);
+        for c in std::iter::once(top).chain((0..self.nodes.len()).filter(|&c| self.lies_in(c, top))) {
+            let way = match self.nodes[c].kind {
+                Kind::Assembly => As::Assembly,
+                Kind::Part(_) if self.is_sketch(c) && c != top => {
+                    let with = self.nodes[c].parent.is_some_and(|p| matches!(self.nodes[p].kind, Kind::Assembly) || copied(p));
+                    if !(ask.sketches && with) {
+                        left += 1;
+                        continue;
+                    }
+                    As::Own(c)
+                }
+                Kind::Part(_) if copied(c) => As::Own(c),
+                Kind::Part(_) => As::Instance(c),
+                Kind::Instance(s) if own.contains(&c) => As::Own(s),
+                Kind::Instance(s) if deep(c) && copied(s) => As::OfCopy(s),
+                Kind::Instance(s) => As::Instance(s),
+            };
+            // (the name of an instance needs the name of its part)
+            if matches!(way, As::OfCopy(_)) { last.push((c, way)) } else { rows.push((c, way)) }
+        }
+        rows.append(&mut last);
+        // the new rows; what they say of other rows is set right below
+        let first = self.nodes.len();
+        let mut new = std::collections::HashMap::new();
+        let mut count = [0; 4];
+        for (c, way) in rows {
+            let of = match way {
+                As::Own(s) | As::Instance(s) => s,
+                As::OfCopy(s) => new[&s],
+                As::Assembly => c,
+            };
+            let (plain, under) = self.split(of);
+            let name = self.numbered(&plain, if matches!(way, As::Instance(_) | As::OfCopy(_)) { &under } else { &[] });
+            let kind = match (&way, &self.nodes[of].kind) {
+                (As::Own(_), Kind::Part(d)) => {
+                    let mut d = d.clone();
+                    // a copy is a new part
+                    (d.name, d.tint) = (name.clone(), None);
+                    count[if d.free { 3 } else { 0 }] += 1;
+                    Kind::Part(d)
+                }
+                (As::Assembly, _) => {
+                    count[2] += 1;
+                    Kind::Assembly
+                }
+                _ => {
+                    count[1] += 1;
+                    Kind::Instance(of)
+                }
+            };
+            let n = &self.nodes[c];
+            // the rows in it keep their eyes; the copy itself is shown
+            let (shown, folder) = (n.shown || c == top, n.folder || matches!(kind, Kind::Instance(_)) || !ask.sketches);
+            let node = Node { name, parent: n.parent, kind, shown, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: n.joined.clone(), folder };
+            new.insert(c, self.nodes.len());
+            self.nodes.push(node);
+        }
+        // the name of a row that was copied with it, as the copies call it
+        let names: std::collections::HashMap<String, (String, bool)> = new.iter().map(|(&c, &k)| (self.nodes[c].name.clone(), (self.nodes[k].name.clone(), matches!(self.nodes[k].kind, Kind::Part(_))))).collect();
+        let sketch = self.is_sketch(top);
+        for (&c, &k) in &new {
+            let n = &mut self.nodes[k];
+            if c != top {
+                n.parent = n.parent.map(|p| new[&p]);
+            }
+            // marks: a tie to a row that came along goes to its copy; a tie to a row outside (and
+            // every tie of the copy itself) is left, so that the copy can be moved
+            n.fixed = n.fixed.take().filter(|_| c != top).and_then(|(row, mark, flip)| Some((names.get(&row)?.0.clone(), mark, flip)));
+            n.joined = match c != top && n.joined.first().is_some_and(|j| names.contains_key(&j.1)) {
+                true => n.joined.drain(..).filter_map(|(own, row, mark)| Some((own, names.get(&row)?.0.clone(), mark))).collect(),
+                false => vec![],
+            };
+            if let Kind::Part(d) = &mut n.kind {
+                for (_, tool) in &mut d.combined {
+                    if let Some((name, _)) = names.get(tool) {
+                        *tool = name.clone();
+                    }
+                }
+                // a sketch on a face pulls into the copy of that part; its copy is an instance: into
+                // no part. A sketch copied by itself stays with the part
+                if let Some((name, part)) = d.face.as_ref().filter(|_| !sketch).and_then(|f| names.get(&f.part)) {
+                    match (*part, &mut d.face) {
+                        (true, Some(f)) => f.part = name.clone(),
+                        _ => d.face = None,
+                    }
+                }
+            }
+        }
+        // the copy itself goes to the end: it is the newest row
+        let (name, base) = (self.nodes[first].name.clone(), self.nodes[top].name.clone());
+        self.nodes[first..].rotate_left(1);
+        let end = self.nodes.len() - 1;
+        let moved = |k: usize| if k < first { k } else if k == first { end } else { k - 1 };
+        for n in &mut self.nodes[first..] {
+            n.parent = n.parent.map(moved);
+            if let Kind::Instance(s) = &mut n.kind {
+                *s = moved(*s);
+            }
+        }
+        let many = |n: usize, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });
+        let sketches = |n: usize| many(n, "sketch", "sketches");
+        let note = match (left, ask.sketches) {
+            (0, _) => String::new(),
+            (n, false) => format!("; {} in it not copied (the word sketches copies them)", sketches(n)),
+            (n, true) => format!("; {} not copied: they lie in parts that are instances here", sketches(n)),
+        };
+        Ok(match self.nodes[end].kind {
+            Kind::Assembly => {
+                let what: Vec<String> = [(count[1], "instance", "instances"), (count[0], "own part", "own parts"), (count[2] - 1, "assembly", "assemblies"), (count[3], "sketch", "sketches")].iter().filter(|x| x.0 > 0).map(|&(n, one, more)| many(n, one, more)).collect();
+                format!("{name} is a copy of the assembly {base}, it lies on it until it is moved; in it: {}{note}", if what.is_empty() { String::from("nothing") } else { what.join(", ") })
+            }
+            _ => {
+                let with = if count[3] > 0 && !sketch { format!(", with {}", sketches(count[3])) } else { String::new() };
+                format!("{name} is a {} of its own{with}, it lies on {base} until it is moved{note}", if sketch { "sketch" } else { "part" })
+            }
+        })
     }
 
     // the name of a flat pattern: that of Leg.2 is "Leg flat.2" when it is free, else the next

@@ -99,6 +99,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         "New sketch on XY" => ("Sketch XY", "a new sketch on the plane XY at the origin"),
         "New sketch on XZ" => ("Sketch XZ", "a new sketch on the plane XZ at the origin"),
         "New sketch on YZ" => ("Sketch YZ", "a new sketch on the plane YZ at the origin"),
+        "Section here" => ("Section here", "show the bodies cut open by the plane of this sketch (only the picture; the bodies stay whole)"),
+        "Section off" => ("Section off", "show the bodies whole again"),
+        "Flip section" => ("Flip section", "take away the other half instead; it stays that half when the view turns"),
         "Open (draw in it)" => ("Open", "draw in this sketch and change its lines; parts made of it stay as they are"),
         "Move out (to the project)" => ("Move out", "out of the part or the assembly; it stays where it is in space"),
         "Copy (a sketch of its own)" => ("Copy", "a copy that is a sketch of its own"),
@@ -110,6 +113,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         "Flat pattern (a new part beside it)" => ("Flat", "the flat pattern of this bent sheet as a new part beside it"),
         "Move" => ("Move", "arrows and balls to move and turn the selected rows; or type the way"),
         "Copy (a part of its own)" => ("Copy", "a copy that is a part of its own: later changes do not reach it"),
+        "Copy (with its sketches)" => ("Copy + sketches", "a copy that is a part of its own, with copies of the sketches that lie in it"),
+        "Copy (instances)" => ("Copy (instances)", "a new assembly with the same tree; its parts are instances: a change of a part shows in both"),
+        "Copy (own parts)" => ("Copy (own parts)", "a new assembly with the same tree; its parts are own copies: later changes do not reach them"),
         "Instance (the same part once more)" => ("Instance", "the same part once more at another place: a change shows in all of them"),
         "Activate this part" | "Activate (make it the active part)" | "Activate its part" => ("Activate", "the tools that change a part work on this one; the open sketch is closed"),
         "Hide this part" | "Hide" => ("Hide", "do not draw it (the eye at the left of its row does the same)"),
@@ -218,16 +224,21 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
 
     fn label(&self, c: &mut Canvas, at: [f64; 2], text: &str, color: u32) {
         let q = self.px(at);
+        if let Some(s) = &mut c.on {
+            s.at = q;
+        }
         c.text(q[0] as isize - (text.len() * CHAR_W / 2) as isize, q[1] as isize - 8, text, color);
     }
 
     // a square piece of a plane: its border and its name; grid: the lines inside too.
-    // in the 3d mode the bodies hide what lies behind them
+    // the bodies hide it like the sketch (section.rs)
     // a piece of a plane: its border, the grid when asked, its name in the lower left corner
     fn plane(&self, c: &mut Canvas, f: &Frame, b: [f64; 4], name: &str, grid: bool) {
         let (w, h) = self.size;
         let at = |x: f64, y: f64| self.view.at(&f.at(x, y, 0.0), w, h);
-        let lift = if self.mode == Mode::Model { Some(0.0) } else { None };
+        c.on = self.slope(f);
+        // seen through the bodies: as a sketch, or in the 3d mode behind them
+        let lift = if self.mode == Mode::Model && c.on.is_none() { Some(0.0) } else { None };
         if grid && self.grid {
             let step = if self.mode == Mode::Model { 10.0 } else { (self.step() * 10.0).max(10.0) };
             // the lines of the grid go through the origin of the sketch
@@ -247,7 +258,11 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             c.line(corners[i], corners[(i + 1) % 4], self.col("plane"), lift, false);
         }
         let q = corners[0];
+        if let Some(s) = &mut c.on {
+            s.at = q;
+        }
         c.text(q[0] as isize + 4, q[1] as isize - 18, &if grid { format!("{name}  {} x {} mm", short(b[2] - b[0]), short(b[3] - b[1])) } else { name.to_string() }, self.col("text_dim"));
+        c.on = None;
     }
 
     fn sketch(&self, c: &mut Canvas) {
@@ -529,14 +544,14 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let y_of = |n: usize| bar + 8.0 + n as f64 * row_h - slide_y;
         let bottom = self.size.1 as f64;
         // a row is drawn when it lies under the ribbon; its text is cut at the edges of the tree
-        let put = |c: &mut Canvas, x: isize, y: f64, text: &str, color, bold: bool| {
+        let write = |c: &mut Canvas, right: f64, x: isize, y: f64, text: &str, color, bold: bool| {
             if y < bar || y >= bottom {
                 return;
             }
             let x = x - slide_x as isize;
             let skip = if x < 4 { ((4 - x) as usize).div_ceil(CHAR_W) } else { 0 };
             let start = x + (skip * CHAR_W) as isize;
-            let room = ((tree as isize - 6 - start).max(0) as usize) / CHAR_W;
+            let room = ((right as isize - start).max(0) as usize) / CHAR_W;
             if skip < text.len() {
                 let shown = &text[skip..text.len().min(skip + room)];
                 match bold {
@@ -545,6 +560,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
             }
         };
+        let put = |c: &mut Canvas, x: isize, y: f64, text: &str, color, bold: bool| write(c, tree - 6.0, x, y, text, color, bold);
         put(c, 10, y_of(0), if self.project.home.is_none() { "Project  <- new" } else { "Project" }, words, false);
         for (n, (depth, i, sketch)) in self.rows().into_iter().enumerate() {
             let node = &self.project.nodes[i];
@@ -567,6 +583,15 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             if let Some((_, typed)) = naming {
                 name = format!("{typed}_");
                 numbers.clear();
+            }
+            // the section switch at the right edge of a sketch: a long name ends before it, in two
+            // dots, and its number stays (slid to the left the tree shows the whole name)
+            let right = if self.project.is_sketch(i) { tree - 28.0 } else { tree - 6.0 };
+            if self.project.is_sketch(i) && naming.is_none() && slide_x == 0.0 {
+                let room = ((right - 28.0 - (depth + 1) as f64 * indent).max(0.0) as usize / CHAR_W).saturating_sub(ROW_MARK.len() + numbers.len());
+                if name.chars().count() > room {
+                    name = format!("{}..", name.chars().take(room.saturating_sub(2)).collect::<String>());
+                }
             }
             // the active part, and the open sketch: what is drawn goes into it
             let (part, open) = (i == self.project.part, i == self.project.open);
@@ -607,7 +632,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             if seen && matches!(&node.kind, Kind::Part(d) if d.free) {
                 // a sketch has a section switch at the right edge
-                let lit = open && self.section;
+                let lit = self.section_node() == Some(i);
                 c.rect(tree - 24.0, y + 1.0, 18.0, row_h - 4.0, if lit { hi } else { self.col("button") });
                 icons::draw_small(c, "section", tree - 23.0, y + 1.0, if lit { 0xffffff } else { self.col("icon") });
             }
@@ -625,10 +650,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
             }
             // the active part is bold
-            put(c, x, y, &text, if grabbed { self.col("preview") } else { color }, active);
+            write(c, right, x, y, &text, if grabbed { self.col("preview") } else { color }, active);
             if !numbers.is_empty() && !grabbed && self.project.visible(i) {
                 let at = x + ((ROW_MARK.len() + name.chars().count()) * CHAR_W) as isize;
-                put(c, at, y, &numbers, self.col("text_dim"), false);
+                write(c, right, at, y, &numbers, self.col("text_dim"), false);
             }
         }
         if let Some((node, _, true)) = self.grab {
@@ -910,7 +935,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             match self.section {
                 true => {
-                    // cut open by the plane of the open sketch; the cut is drawn as lines
+                    // cut open by the plane of a sketch; the cut is drawn as lines
                     let (o, towards) = self.section_plane();
                     let (cut, lines) = p.cut_by(o, towards);
                     c.part(&cut, &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
@@ -976,23 +1001,26 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             if !d.free || Some(i) == open || !self.project.visible(i) || d.line_count() + d.circle_count() > 0 {
                 continue;
             }
-            let (f, (t, s)) = (d.frame(), self.project.pose_of(i));
-            let turned = |v: [f64; 3]| crate::project::apply(&t, v);
-            let o = turned(f.o);
-            let f = crate::model::Frame { o: [0, 1, 2].map(|k| o[k] + s[k]), u: turned(f.u), v: turned(f.v), n: turned(f.n) };
-            self.plane(&mut c, &f, [-below, -below, above, above], &node.name, false)
+            self.plane(&mut c, &self.frame_of(i), [-below, -below, above, above], &node.name, false)
         }
         // the other sketches lie among the bodies as thin lines (the open one is
         // drawn thick by itself): a click on one opens it
         let (w, h) = self.size;
+        let mut of = None;
         for (i, a, b) in self.sketch_lines() {
             if i != self.project.open {
-                c.line(self.view.at(&a, w, h), self.view.at(&b, w, h), self.col("sketch"), Some(self.set.n("model.edge_lift_pixels") * 2.0), false);
+                if of != Some(i) {
+                    (c.on, of) = (self.slope(&self.frame_of(i)), Some(i));
+                }
+                c.line(self.view.at(&a, w, h), self.view.at(&b, w, h), self.col("sketch"), None, false);
             }
         }
+        c.on = None;
         c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);
+        c.on = self.slope(&self.sketch_frame());
         self.sketch(&mut c);
         self.regions_paint(&mut c);
+        c.on = None;
         self.pointing(&mut c);
         self.moving(&mut c);
         self.pulling(&mut c);

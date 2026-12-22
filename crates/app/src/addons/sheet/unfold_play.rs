@@ -619,7 +619,7 @@ fn bench(app: &mut App, n: usize) -> Result<(), String> {
         let ms = [t1 - t0, t2 - t1, t3 - t2].map(|d| d.as_secs_f64() * 1e3);
         (0..3).for_each(|k| sum[k] += ms[k]);
         most = most.max(ms.iter().sum());
-        size = [p.map_or(0, |p| p.triangles.len()), (c.solid.len() + c.over.len()) / 18];
+        size = [p.map_or(0, |p| p.triangles.len()), (c.solid.len() + c.lines.len() + c.over.len()) / 18];
     }
     finish(app);
     let s = sum.map(|x| x / n as f64);

@@ -1,7 +1,20 @@
-CADaster 0.0.52   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.53   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.53: moving keeps the place, copies of assemblies
+  Move    Whatever you drag onto an assembly, or out of one, stays where it is in space: a
+          part, an instance, an assembly with all that lies in it, a sketch. Also when the
+          assembly was moved or turned. From then on it moves with what holds it.
+  Copy    Of a part: its sketches are copied only when you ask ("Copy + sketches" in the right
+          click menu). Of an assembly: a new one with the same tree, in the right click menu
+          and in the ribbon set direct (Structure > Copy):
+            instances   a change of a part shows in both
+            own parts   later changes of the first do not reach the copy
+          Or name the few that shall be own copies, the others are instances then:
+            copy row Leg sketches     copy row Frame parts copies
+            copy row Frame own "Leg" "Rail"
 
 New in 0.0.52: three kinds of objects: assembly, part, sketch
   Objects They are independent: each is moved, hidden and deleted by itself. Nothing is
@@ -26,6 +39,24 @@ New in 0.0.52: three kinds of objects: assembly, part, sketch
   Numbers A copy of Leg.1 is Leg.2 (the next free number); the instances of Leg.1 are Leg.1.1,
           Leg.1.2: the second number belongs to instances.
   Projects from before 0.0.52 do not open. Save part files of before do.
+
+Sketches behind bodies, and the section (0.0.53):
+  Hidden  A sketch is hidden by the bodies in front of it, like anything else in space: its
+          lines, points, sizes and grid. A line on a face is seen, one inside is not. What the
+          mouse does (the line being drawn, the snap mark, what is lit) stays on top.
+          The old way, drawn on top of the bodies: set sketch.through on.
+  Section Right click a sketch, in the tree or on one of its lines: "Section here" shows the
+          bodies cut open by its plane, "Section off" ends it, "Flip section" takes away the
+          other half; that half then stays when you turn the view, so you can look into it. The
+          switch at the right edge of the row does the same, F3 does it with the open sketch. The
+          sketch need not be open. One section at a time; only the picture is cut.
+            section row Sketch.1 on     section flip     section off
+  Settings (File > Settings, or a command):
+          set sketch.through off|on     hidden by bodies, or drawn on top of them
+          set section.side towards_viewer|normal|against     the half a new section takes away:
+            the one nearer to you, the one the normal of the sketch points to, the other one
+          set model.keep_tool on|off    after Cut, Fuse, Common and the sheet box the other
+            part stays shown, or is hidden (a project that is there does not change)
 
 Table lists:
   A page of a list can be a TABLE: a header line with the column names (it stays when the
@@ -958,6 +989,7 @@ New in 0.0.19
           settings-interface.lua starts without it.
 
 New in 0.0.18: section
+  (Any sketch can be the plane since 0.0.53, see the top of this guide.)
   Section (F3; ribbon: Inspect in 3D, View in the sketch): the bodies are
           shown cut open by the plane of the open sketch; the half towards
           you is taken away, the cut is drawn as yellow lines. Only the

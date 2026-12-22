@@ -323,7 +323,7 @@ fn the_processor_draws_only_the_edges_while_it_moves() {
     let edges = |a: &App| picture(a, row).unwrap().edges.len();
     script(&mut a, &["anim", "at", "0.5"]).unwrap();
     // the two ends are filled as every body, between them there are two triangles per edge line
-    let full = |c: &Canvas| c.solid.len() / 18;
+    let full = |c: &Canvas| (c.solid.len() + c.lines.len()) / 18;
     // flat, the ends of the walls that the folded tray does not show are drawn as well
     assert!(full(&last) >= full(&first));
     // between the ends the triangles are gone: only lines are left of the sheet

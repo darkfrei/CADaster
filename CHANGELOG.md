@@ -2,6 +2,25 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.53 - 2026-12-22
+
+### Added
+- `copy row <part> sketches`: the sketches in the folder of the part are copied with it, as sketches of their own. Without the word they are not copied, as before; the answer says how many there are. The right click menu of a part with sketches has a line for it.
+- An assembly can be copied: `copy row "Frame"` makes a new assembly with the same tree (`Frame.1` gives `Frame.2`) that lies on the first until it is moved. `parts instances` (the default): its parts are instances of the same parts. `parts copies`: its parts are own copies. `own "Leg" "Rail"`: these rows are own copies, all others instances. `sketches` copies the sketches too. In the right click menu and in the ribbon set direct (Structure > Copy): the first two ways; the list is a command only.
+- Any sketch can be the plane of the section, not only the open one: right click the sketch (its row, or one of its lines in the view), "Section here" and "Flip section". Commands `section [row <sketch>] on|off|switch|flip`. The switch at the right edge of the row and F3 do the same; the switch does not open the sketch any more. A section is a matter of the view: not logged, not undone.
+- Setting `section.side` (`towards_viewer`, `normal`, `against`): the half a new section takes away.
+- Setting `sketch.through` (`off`, `on`): `on` draws sketches on top of the bodies.
+- Setting `model.keep_tool` (`on`, `off`): `off` hides the other part after `cut`, `fuse`, `common` and `sheet.box`. The log line then ends in `hide_tool`, so a project does not depend on the setting.
+
+### Changed
+- `move` never moves anything in space: a part, an instance or an assembly with all that lies in it stays where it is when it goes into an assembly that was moved or turned, or out of one. Before, only sketches did that and the others jumped.
+- `instance` of an assembly is still refused; the refusal names `copy row <assembly> parts instances` as the nearest thing.
+- A sketch is hidden by the bodies in front of it: lines, points, sizes, grid. A line on a face is seen. Marks of the mouse and the thing being drawn stay on top.
+- A sketch line that a body hides is not taken by a click, and in a section the half that is taken away is not taken either.
+
+### Fixed
+- A long sketch name ran into the section switch at the right edge of the tree.
+
 ## 0.0.52 - 2026-12-22
 
 ### Added

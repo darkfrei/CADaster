@@ -1,6 +1,6 @@
 [package]
 name = "cadaster"
-version = "0.0.52"
+version = "0.0.53"
 edition = "2021"
 description = "CADaster: a light CAD. step 2: sketches drawn with the mouse, sizes, extrude, STEP"
 license = "MIT OR Apache-2.0"

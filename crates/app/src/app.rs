@@ -133,8 +133,12 @@ pub struct App {
     /// the selected node (clicked in the tree or in the picture); not the same as the
     /// active part, which is the one that is being edited
     pub(crate) picked: Option<usize>,
-    /// the bodies are shown cut open by the plane of the open sketch
+    /// the bodies are shown cut open by the plane of a sketch
     pub(crate) section: bool,
+    /// the sketch the section goes by (row and name; None: the plane XY), and the side of its
+    /// normal that is taken away (1, -1; None: always the one towards the viewer): section.rs
+    pub(crate) section_by: Option<(usize, String)>,
+    pub(crate) section_side: Option<f64>,
     /// the line or circle of the open sketch under the mouse
     pub(crate) hover_sel: Sel,
     /// all rows that are selected (Ctrl+click adds one); picked is the last of them
@@ -240,6 +244,8 @@ impl App {
             middle: None,
             picked: None,
             section: false,
+            section_by: None,
+            section_side: None,
             hover_sel: Sel::None,
             picks: vec![],
             move_axis: None,
@@ -587,7 +593,9 @@ impl App {
             return ok;
         }
         let names = crate::addons::sheet::unfold_play::before(self);
+        let rows = self.project.nodes.len();
         let ok = self.run_quiet(cmd);
+        self.section_follow(rows);
         crate::addons::sheet::unfold_play::after(self, cmd, ok, &names);
         self.record(&format!("  command: {cmd}"));
         if ok {
@@ -696,6 +704,7 @@ impl App {
         let mut fresh = Project::new();
         (fresh.height, fresh.quality, fresh.detail) = (self.project.height, self.project.quality, self.project.detail);
         self.project = fresh;
+        (self.section, self.section_by, self.section_side) = (false, None, None);
         crate::addons::sheet::unfold_play::clear(self);
         self.up_from_settings();
         self.pull = None;
@@ -808,6 +817,7 @@ impl App {
             (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
         }
         self.project.number_names = self.set.s("names.number") != "on_clash";
+        self.project.hide_tools = self.set.s("model.keep_tool") == "off";
         match self.project.run(&full) {
             Ok(m) => {
                 self.note = match window_defaults.is_empty() {
@@ -969,7 +979,7 @@ impl App {
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
             let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
             let d = (a[0] + dx * t - sx).hypot(a[1] + dy * t - sy);
-            if d < best.0 {
+            if d < best.0 && !self.covered(a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t) {
                 best = (d, Some(i));
             }
         }
@@ -988,7 +998,7 @@ impl App {
                 let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
                 let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
                 let d = (a[0] + t * dx - sx).hypot(a[1] + t * dy - sy);
-                if d < best.0 {
+                if d < best.0 && !self.covered(a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t) {
                     best = (d, Sel::Line(i));
                 }
             }
@@ -997,7 +1007,10 @@ impl App {
         for i in 0..self.sketch_doc().circle_count() {
             let (c, r) = self.sketch_doc().circle(i);
             let d = (dist(m, c) - r).abs() * self.view.scale(self.size.0, self.size.1);
-            if d < best.0 {
+            // the point of the circle nearest to the mouse
+            let k = r / dist(m, c).max(1e-9);
+            let q = self.px([c[0] + (m[0] - c[0]) * k, c[1] + (m[1] - c[1]) * k]);
+            if d < best.0 && !self.covered(q[0], q[1], q[2]) {
                 best = (d, Sel::Circle(i));
             }
         }
@@ -1014,7 +1027,7 @@ impl App {
     }
 
     // the same with its depth on the screen
-    fn pick_front(&self, sx: f64, sy: f64) -> Option<(f64, usize, usize)> {
+    pub(crate) fn pick_front(&self, sx: f64, sy: f64) -> Option<(f64, usize, usize)> {
         let (w, h) = self.size;
         let mut best: Option<(f64, usize, usize)> = None;
         for (i, node) in self.project.nodes.iter().enumerate() {
@@ -1036,7 +1049,7 @@ impl App {
                     continue;
                 }
                 let z = u * a[2] + v * b[2] + (1.0 - u - v) * c[2];
-                if best.is_none_or(|k| z > k.0) {
+                if best.is_none_or(|k| z > k.0) && !self.cut_away(sx, sy, z) {
                     best = Some((z, i, flat.as_ref().map_or(n, |f| f.1[n] as usize)));
                 }
             }
@@ -1108,15 +1121,6 @@ impl App {
         Some((made, d.threads().into_iter().find(|t| (t.sketch, t.circle) == made)))
     }
 
-    /// the plane that cuts the picture when the section is on: the plane of the open sketch,
-    /// with the normal turned to the one who looks (that side is taken away)
-    pub(crate) fn section_plane(&self) -> ([f64; 3], [f64; 3]) {
-        let f = self.sketch_frame();
-        let eye = self.view.turn[2];
-        let side = if f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] < 0.0 { -1.0 } else { 1.0 };
-        (f.o, f.n.map(|x| x * side))
-    }
-
     /// what a sketch can snap to on the bodies: where their edges go through the plane of
     /// the open sketch, as points of that sketch
     pub(crate) fn body_points(&self) -> Vec<[f64; 2]> {
@@ -1162,7 +1166,7 @@ impl App {
         let nums: Vec<String> = [o, u, a, n].iter().flatten().map(|v| format!("{v}")).collect();
         if self.run(&format!("sketch {} name Axis sketch", crate::pairs::frame_text(&nums))) {
             self.sketch_begun(Tool::Line);
-            self.section = true;
+            self.section_start(None);
             self.note = String::from("section through the axis: the cut bodies show their outline; the mouse snaps to its corners. The axis is the vertical line through the origin: Revolve turns around it");
         }
     }
@@ -1256,8 +1260,8 @@ impl App {
     }
 
     // a copy or an instance of a row; it is selected and the move arrows come up
-    fn duplicate(&mut self, node: usize, word: &str) {
-        if self.run(&format!("{word} row {}", self.project.name_of(node))) {
+    fn duplicate(&mut self, node: usize, word: &str, more: &str) {
+        if self.run(format!("{word} row {} {more}", self.project.name_of(node)).trim_end()) {
             let new = self.project.nodes.len() - 1;
             self.forget();
             (self.picked, self.picks) = (Some(new), vec![new]);
@@ -1508,6 +1512,13 @@ impl App {
                     None => {}
                 }
             } else if (self.mode == Mode::Model || self.tool == Tool::Select) && !self.in_panel(sx, sy) {
+                // a line of a sketch under the mouse: the menu of its row
+                if let Some(node) = self.sketch_under(sx, sy) {
+                    self.choose(Some(node), false);
+                    self.face = None;
+                    self.menu = Some((On::Node(node), at.0, at.1));
+                    return;
+                }
                 self.mode = Mode::Model;
                 self.select_at(sx, sy, false);
                 if let Some((node, tri)) = self.face {
@@ -1739,6 +1750,9 @@ impl App {
                 if n.parent.is_some() {
                     v.insert(2, String::from("Move out (to the project)"));
                 }
+                // the section by this sketch: a switch, and its other half
+                let at = v.iter().position(|m| m == "Move").unwrap_or(1);
+                v.splice(at..at, own(&[if self.section_node() == Some(node) { "Section off" } else { "Section here" }, "Flip section"]));
                 v
             }
             Kind::Part(_) => {
@@ -1750,11 +1764,15 @@ impl App {
                     v.push(String::from("Flange on a side"));
                 }
                 v.extend(own(&["Activate (make it the active part)", "Move", "Copy (a part of its own)", "Instance (the same part once more)", "Rename", eye, "Save STEP", if self.project.sketches_in(node).is_empty() { "Delete" } else { "Delete (with the sketches in it)" }]));
+                if !self.project.sketches_in(node).is_empty() {
+                    let at = v.iter().position(|l| l == "Copy (a part of its own)").map_or(v.len(), |k| k + 1);
+                    v.insert(at, String::from("Copy (with its sketches)"));
+                }
                 v.retain(|l| crate::addons::menu_on(self, l));
                 v
             }
             Kind::Instance(_) => own(&["Activate its part", "Move", "Instance (the same part once more)", "Rename", eye, "Delete"]),
-            Kind::Assembly => own(&["New part here", "New assembly here", "Move", "Rename", eye, "Save STEP", "Delete (with all in it)"]),
+            Kind::Assembly => own(&["New part here", "New assembly here", "Move", "Copy (instances)", "Copy (own parts)", "Rename", eye, "Save STEP", "Delete (with all in it)"]),
         }
     }
 
@@ -1835,11 +1853,18 @@ impl App {
                 }
             }
             ("Section and sketch through the axis", _) => self.section_on_axis(),
+            ("Section here" | "Section off" | "Flip section", Some(n)) => {
+                let word = if what == "Flip section" { "flip" } else { "switch" };
+                self.run(&format!("section row {} {word}", self.project.name_of(n)));
+            }
             (crate::addons::fasteners::TAG, _) => self.thread_tag(true),
             (crate::addons::fasteners::UNTAG, _) => self.thread_tag(false),
-            ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "sheet.flat"),
-            ("Copy (a part of its own)" | "Copy (a sketch of its own)", Some(n)) => self.duplicate(n, "copy"),
-            ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance"),
+            ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "sheet.flat", ""),
+            ("Copy (a part of its own)" | "Copy (a sketch of its own)", Some(n)) => self.duplicate(n, "copy", ""),
+            ("Copy (with its sketches)", Some(n)) => self.duplicate(n, "copy", "sketches"),
+            ("Copy (instances)", Some(n)) => self.duplicate(n, "copy", "parts instances"),
+            ("Copy (own parts)", Some(n)) => self.duplicate(n, "copy", "parts copies"),
+            ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance", ""),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {
                 self.run(&format!("hide row {}", self.project.name_of(n)));
@@ -2374,14 +2399,8 @@ impl App {
                     return;
                 }
                 if !sketch && self.project.is_sketch(node) && sx >= self.tree_w() - 26.0 {
-                    // section by this sketch: it becomes the open one
-                    if node == self.project.open && self.section {
-                        self.section = false;
-                        self.note = String::from("section off");
-                    } else if self.run(&format!("activate row {name}")) {
-                        self.section = true;
-                        self.note = format!("section by {}: the bodies are shown cut open by its plane (only the picture)", self.doc().name);
-                    }
+                    // section by this sketch, on or off (it need not be the open one)
+                    self.run(&format!("section row {name} switch"));
                     self.click = None;
                     return;
                 }
@@ -2971,8 +2990,7 @@ impl App {
                 self.view.look_at(&f);
             }
             '!' => {
-                self.section = !self.section;
-                self.note = String::from(if self.section { "section on: the bodies are shown cut open by the plane of the open sketch (only the picture)" } else { "section off" });
+                self.run("section switch");
             }
             'h' | 'x' => {
                 self.view_before = Some(self.view.clone());
@@ -3182,7 +3200,7 @@ impl App {
                 }
                 // a setting of an add-on that is off, or one that has a new name
                 "set" if w.len() >= 2 && crate::addons::refused_setting(self, w[1]).is_some() => self.note = crate::addons::refused_setting(self, w[1]).unwrap_or_default(),
-                "set" if w.len() == 3 && !w[1].starts_with("addons.") && w[1] != "view.seams" && w[1] != "names.number" => self.set.put_quiet(w[1], w[2]),
+                "set" if w.len() == 3 && !w[1].starts_with("addons.") && w[1] != "view.seams" && w[1] != "names.number" && !crate::section::SWITCHES.contains(&w[1]) => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
                     let file = crate::pairs::file_of(cmd)?;
                     let text = crate::stepasm::write(&self.project, &self.lib, None, "Project", &self.export_turn())?;

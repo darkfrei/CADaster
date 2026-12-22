@@ -160,7 +160,7 @@ pub(crate) fn register(r: &mut Registry) {
         "delete the row that was clicked last (Undo brings it back)")
         .usable(crate::ribbon_more::picked));
     r.add(Action::new("rows.copy", "Copy", icon_or("struct.copy", "model.copy"), '\u{e030}',
-        "a copy of the selected rows: a part of its own, no tie to the first (command copy)")
+        "a copy of the selected rows: a part of its own, no tie to the first; of an assembly: its tree with instances of its parts (command copy)")
         .usable(crate::ribbon_more::selected));
     r.add(Action::new("rows.instance", "Instance", "model.instance", '\u{e031}',
         "the selected part once more: it follows every change of the part (command instance)")

@@ -240,7 +240,7 @@ pub(crate) fn structure(o: &mut Vec<Entry>) {
     run(o, t, g, "New Assembly", ic("new.assembly", "tree.assembly"), ASSEMBLY, "macro new-assembly", Large);
     let copy = ic("struct.copy", "model.copy");
     ui_icon(o, t, g, "rows.copy", "Copy", copy, Row);
-    with_menu(o, vec![ui_line("Copy", "rows.copy"), ui_line("Copy as instance", "rows.instance"), soon_line("Copies in a row", ic("struct.copy", "model.pattern_row"), "copies of the selected rows in a row"), soon_line("Copies in a ring", ic("struct.copy", "model.pattern_circle"), "copies of the selected rows round an axis")]);
+    with_menu(o, vec![ui_line("Copy", "rows.copy"), ui_line("Copy as instance", "rows.instance"), line("Copy assembly (instances)", copy, "the selected assembly once more: the same tree, its parts are instances of the same parts (copy parts instances)", "copy parts instances"), line("Copy assembly (own parts)", copy, "the selected assembly once more: the same tree, its parts are own copies (copy parts copies)", "copy parts copies"), soon_line("Copies in a row", ic("struct.copy", "model.pattern_row"), "copies of the selected rows in a row"), soon_line("Copies in a ring", ic("struct.copy", "model.pattern_circle"), "copies of the selected rows round an axis")]);
     soon(o, t, g, "Share", ic("struct.share", "model.instance"), "the selected rows become instances of one geometry", Row);
     soon(o, t, g, "Unshare", ic("struct.unshare", "model.copy"), "an instance gets a geometry of its own", Row);
     ui_icon(o, t, g, "combine.mirror", "Mirror", ic("struct.mirror", "combine.mirror"), Row);

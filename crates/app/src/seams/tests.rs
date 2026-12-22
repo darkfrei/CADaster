@@ -145,12 +145,12 @@ fn a_whole_ball_and_ring_from_a_step_file() {
         assert!(!a.seams_on());
         a.moved(at[0], at[1]);
         assert!(a.hover_edge.is_none(), "{name}: a hidden seam is lit");
-        let lines_hidden = a.frame().solid.len();
+        let lines_hidden = a.frame().lines.len();
         assert!(a.part_of(node).unwrap().crossings([0.0; 3], [1.0, 0.0, 0.0], false).is_empty());
         assert!(a.run("set view.seams on"));
         a.moved(at[0] + 1.0, at[1]);
         a.moved(at[0], at[1]);
-        assert!(a.frame().solid.len() > lines_hidden, "{name}: a shown seam is drawn");
+        assert!(a.frame().lines.len() > lines_hidden, "{name}: a shown seam is drawn");
         assert!(!a.part_of(node).unwrap().crossings([0.0; 3], [1.0, 0.0, 0.0], true).is_empty());
         let _ = std::fs::remove_file(&file);
         // the front of a ring or ball may hide the seam from the mouse: turn until one is met

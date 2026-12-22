@@ -835,6 +835,39 @@ pub(crate) fn rows_sel(f: &Form, p: &Pairs, c: &Ctx, o: &mut Out, list: bool, on
     Ok(rows)
 }
 
+/// the rows after `own`, each in quotes: several quoted names, or the words of one name
+fn copied_apart(p: &Pairs) -> Vec<String> {
+    p.items
+        .iter()
+        .filter(|i| i.0 == "own")
+        .flat_map(|(_, v)| match v.len() > 1 && v.iter().any(|w| w.starts_with('"')) {
+            true => v.iter().map(|w| quote(std::slice::from_ref(w))).collect(),
+            false => vec![quote(v)],
+        })
+        .collect()
+}
+
+/// what a line `copy ...` asks for (all names without quotes)
+pub(crate) struct CopyAsk {
+    pub rows: Vec<String>,
+    /// instances or copies: what the parts of a copied assembly are; None: not said
+    pub parts: Option<String>,
+    /// the rows in it that are own copies while the others are instances
+    pub own: Vec<String>,
+    pub sketches: bool,
+}
+
+/// a line `copy ...` in canonical form; None: another command
+pub(crate) fn copy_ask(canon: &str) -> Option<CopyAsk> {
+    let t = tokens(canon);
+    if t.first()? != "copy" {
+        return None;
+    }
+    let p = parse(&FORM_COPY, &t[1..]).ok()?;
+    let bare = |v: String| v.trim_matches('"').to_string();
+    Some(CopyAsk { rows: p.items.iter().filter(|i| i.0 == "row").flat_map(|i| i.1.iter().cloned().map(bare)).collect(), parts: p.one("parts").map(str::to_string), own: copied_apart(&p).into_iter().map(bare).collect(), sketches: p.has("sketches") })
+}
+
 /// the first row only (cut, fuse, common: the row that is changed)
 fn row_first(f: &Form, p: &Pairs, c: &Ctx, o: &mut Out) -> Result<String, String> {
     if p.has("row") {
@@ -938,7 +971,7 @@ const FORM_DELETE: Form = Form { cmd: "delete", example: "delete row \"Part.1\" 
 const FORM_HIDE: Form = Form { cmd: "hide", example: "hide row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_SHOW: Form = Form { cmd: "show", example: "show row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_MOVE: Form = Form { cmd: "move", example: "move row \"Leg\" to \"Frame\"   or   move row \"Leg\" to root   (a sketch goes into a part too; the selected rows when row is left out)", names: &[("row", REST), ("to", REST)], repeat: &["row"], text: TEXT_ROW };
-const FORM_COPY: Form = Form { cmd: "copy", example: "copy row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
+const FORM_COPY: Form = Form { cmd: "copy", example: "copy row \"Leg\" sketches   or   copy row \"Frame\" parts instances own \"Leg\" \"Rail\"   (the selected rows when row is left out; sketches: the sketches that lie in it are copied too; for an assembly parts instances|copies says what its parts become, instances when left out, and own names the rows in it that become own copies all the same)", names: &[("row", REST), ("parts", 1), ("own", REST), ("sketches", 0)], repeat: &["row", "own"], text: &["row", "parts", "own"] };
 const FORM_INSTANCE: Form = Form { cmd: "instance", example: "instance row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_CUT: Form = Form { cmd: "cut", example: "cut row Block by Pin   (the first selected row when row is left out)", names: &[("row", REST), ("by", REST)], repeat: NO, text: TEXT_ROW };
 const FORM_FUSE: Form = Form { cmd: "fuse", example: "fuse row Plate with Tool   (the selected rows when row is left out)", names: &[("row", REST), ("with", REST)], repeat: NO, text: TEXT_ROW };
@@ -1077,7 +1110,27 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
             let r = rows_sel(f, &p, c, &mut o, false, false)?.remove(0);
             Ok(o.finish(cmd, format!("delete {r}")))
         }
-        "hide" | "show" | "copy" | "instance" | "combine" => {
+        "copy" => {
+            let r = rows_sel(f, &p, c, &mut o, false, false)?.remove(0);
+            if let Some(v) = p.one("parts") {
+                if !matches!(v, "instances" | "copies") {
+                    return Err(refuse(f, &format!("parts is instances or copies, not {v}")));
+                }
+                if v == "copies" && p.has("own") {
+                    return Err(refuse(f, "own names the rows that are own copies while the others are instances: with parts copies all of them are own copies already"));
+                }
+                o.put("parts", vec![v.to_string()]);
+            }
+            let own = copied_apart(&p);
+            if !own.is_empty() {
+                o.put("own", own);
+            }
+            if p.has("sketches") {
+                o.put("sketches", vec![]);
+            }
+            Ok(o.finish(cmd, format!("copy {r}")))
+        }
+        "hide" | "show" | "instance" | "combine" => {
             let r = rows_sel(f, &p, c, &mut o, false, false)?.remove(0);
             Ok(o.finish(cmd, if cmd == "combine" { format!("combine {r} off") } else { format!("{cmd} {r}") }))
         }

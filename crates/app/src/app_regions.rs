@@ -72,6 +72,11 @@ impl App {
             let lit = hover.as_deref() == Some(id.as_str());
             let walks = d.region_walks(&id);
             let Some(outer) = walks.first() else { continue };
+            // the one under the mouse is a mark of the mouse: on top of everything
+            let plane = c.on;
+            if lit {
+                c.on = None;
+            }
             let color = if lit { self.col("hover_face") } else { self.col("preview") };
             if on || lit {
                 let refs: Vec<&[Piece]> = walks.iter().map(|x| x.as_slice()).collect();
@@ -101,7 +106,11 @@ impl App {
             }
             let q = self.px(d.region_inside(&id));
             let mark = if on { format!("{id}*") } else { id.clone() };
+            if let Some(s) = &mut c.on {
+                s.at = q;
+            }
             c.text(q[0] as isize - (mark.len() * crate::view::CHAR_W / 2) as isize, q[1] as isize - 8, &mark, if on || lit { color } else { self.col("text_dim") });
+            c.on = plane;
         }
     }
 }

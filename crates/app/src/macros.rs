@@ -38,6 +38,13 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         // set names.number always|on_clash: how a given name is numbered (kept with the
         // settings, not logged: the log holds the names themselves)
         "set" if rest.split_whitespace().next() == Some("names.number") => Some(names_word(app, rest.trim_start().trim_start_matches("names.number"))),
+        // section [row <sketch>] on|off|switch|flip: the bodies are shown cut (section.rs)
+        "section" => Some(app.section_command(rest.trim())),
+        // set sketch.through|section.side|model.keep_tool <value> (section.rs)
+        "set" if rest.split_whitespace().next().is_some_and(|k| crate::section::SWITCHES.contains(&k)) => {
+            let (key, value) = rest.trim().split_once(char::is_whitespace).unwrap_or((rest.trim(), ""));
+            Some(app.switch_setting(key, value.trim()))
+        }
         // table <name> ...: the tables of the lists (tables.rs)
         "table" => Some(crate::tables::command(app, rest.trim())),
         // set addons.<name> on|off: an add-on is switched (interface, not logged)

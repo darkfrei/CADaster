@@ -48,6 +48,9 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.thin_line_pixels", "1.5", "width of edges, axes, grid and preview lines"),
     ("sketch.aux_pattern", "6 4", "auxiliary (construction) lines, circles and the endless helper lines: dash, gap, dash, gap ... in screen pixels (an even count of numbers). Short dashes; the same at every zoom and on a black-and-white print"),
     ("sketch.centre_pattern", "12 3 2 3", "centre lines (aux line N centre): long dash, gap, dot, gap in screen pixels (ISO 128 line type 04.1)"),
+    ("sketch.through", "off", "off: a sketch is hidden by the bodies in front of it, like anything else in space (a line on a face is seen); on: sketches are drawn on top of the bodies (set sketch.through on|off)"),
+    ("section.side", "towards_viewer", "the half a new section takes away: towards_viewer = the one nearer to you, also when the view turns; normal = the one the normal of the sketch points to; against = the other one. Flip section changes it for that section only (set section.side towards_viewer|normal|against)"),
+    ("model.keep_tool", "on", "on: after cut, fuse, common and sheet.box the other part stays shown; off: it is hidden, the line in the project then ends in hide_tool (set model.keep_tool on|off)"),
     ("model.default_height_mm", "40", ""),
     ("names.number", "always", "a name you give to a row (part name, rename, assembly name ...): always = it always gets a number (\"Base\" makes Base.1, the next one Base.2); on_clash = a number only when the name is taken. Rows that are there keep their names (set names.number always|on_clash)"),
     ("model.up_axis", "y", "which axis of the world points up in a NEW project: y (the floor is the plane XZ) or z (the floor is the plane XY)"),
@@ -196,7 +199,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.sketch_on_face", "O", "a new part sketched on the selected flat face"),
     ("keys.view_front", "F", "look straight at the sketch plane of the active part"),
     ("keys.view_corner", "H", ""),
-    ("keys.section", "F3", "show the bodies cut open by the plane of the open sketch"),
+    ("keys.section", "F3", "show the bodies cut open by the plane of the open sketch, and whole again (command section switch)"),
     ("keys.view_fit", "Home", "show the whole active part"),
 ];
 

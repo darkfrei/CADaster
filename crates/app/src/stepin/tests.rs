@@ -596,7 +596,7 @@ fn a_body_without_triangles_is_a_dashed_box_with_its_reason() {
     let a = app();
     let mut c = crate::view::Canvas::new(1000, 700, a.look_for_sheet());
     c.part(&p, &a.view, 0xffffff, 0, &[], None, false);
-    assert!(c.solid.len() > 12 * 36 * 1 && c.solid.len() % 36 == 0, "{}", c.solid.len());
+    assert!(c.lines.len() > 12 * 36 * 1 && c.lines.len() % 36 == 0, "{}", c.lines.len());
 }
 
 #[test]

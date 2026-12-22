@@ -721,8 +721,12 @@ pub fn run(p: &mut Project, w: &[&str]) -> Result<String, String> {
     let node = Node { name: name.clone(), parent: n.parent, kind: Kind::Part(Box::new(doc)), shown: true, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: vec![], folder: true };
     p.nodes.push(node);
     p.part = p.nodes.len() - 1;
+    if p.hiding {
+        p.nodes[row].shown = false;
+    }
+    let seen = if p.hiding { format!("is hidden: show row \"{name_block}\" shows it") } else { format!("is shown: hide row \"{name_block}\" hides it") };
     Ok(format!(
-        "new part {name}: a sheet-metal box of {name_block} at its place ({name_block} stays as it is and is shown: hide row \"{name_block}\" hides it); volume {volume:.3} mm3; its box in the coordinates of the block {} x {} x {} mm, off the box of the block by at most {off:.2e} mm; {flat}\n{}",
+        "new part {name}: a sheet-metal box of {name_block} at its place ({name_block} stays as it is and {seen}); volume {volume:.3} mm3; its box in the coordinates of the block {} x {} x {} mm, off the box of the block by at most {off:.2e} mm; {flat}\n{}",
         short(bhi[0] - blo[0]),
         short(bhi[1] - blo[1]),
         short(bhi[2] - blo[2]),

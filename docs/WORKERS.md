@@ -383,3 +383,14 @@ line; only the pinned button lists in ribbon/sets_tests.rs want its button.
 - A brief that says "keep today's rule" names the rule in full, with what is ACTIVE and
   OPEN afterwards. "Nothing is hidden" must say whether it covers the other part of a
   cut or fuse. Say which ribbon tab has no spare width before asking for new buttons.
+- Buttons differ per ribbon set (Copy exists only in `direct`): a brief names the set.
+  Rows are also referred to by `{last}` in macros and by name in fix/join/cut: a brief
+  that adds rows says so. Give stored reference volumes for the examples
+  (/tmp or tools/) instead of having every worker rerun the old binary.
+- Source sites cannot be read directly from the sandbox, only through a reader that
+  paraphrases: tables then have to be retyped. For table work ask the owner for the
+  catalogue files first. Do not change a design while a worker types data: a message
+  cancels its calls in flight; collect the changes and send them once.
+- A brief for work on the picture starts with a 10-line map: the painter's lists (faces
+  write depth; `Canvas.lines` is tested against them; `over` stays on top), where a
+  command enters, where a setting is checked, how a flag gets into the log line.

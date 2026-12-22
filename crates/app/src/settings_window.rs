@@ -342,6 +342,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         }
         "view.theme" => one_of(&["dark", "light"]),
         "view.seams" => one_of(&["on", "off"]),
+        "sketch.through" | "model.keep_tool" => one_of(&["on", "off"]),
+        "section.side" => one_of(&["towards_viewer", "normal", "against"]),
         "names.number" => one_of(&["always", "on_clash"]),
         k if k.starts_with("addons.") => one_of(&["on", "off"]),
         "model.up_axis" => one_of(&["y", "z"]),

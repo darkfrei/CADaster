@@ -1,6 +1,6 @@
 // paints a canvas with the video card (wgpu: DirectX 12 or Vulkan on Windows). the canvas is
 // already in window pixels, so the card only fills triangles: first the body with depth,
-// then lines and text on top. Gpu::new gives None when no card can be used
+// then the lines that bodies hide (depth is read, not written), then text on top. Gpu::new gives None when no card can be used
 use crate::view::Canvas;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
@@ -44,6 +44,7 @@ pub struct Gpu {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     solid: wgpu::RenderPipeline,
+    lines: wgpu::RenderPipeline,
     over: wgpu::RenderPipeline,
     back: wgpu::RenderPipeline,
     /// the texture of the gradient as a bind group, and what it was made for
@@ -55,7 +56,7 @@ pub struct Gpu {
     samples: u32,
 }
 
-fn pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::TextureFormat, depth: bool, samples: u32) -> wgpu::RenderPipeline {
+fn pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::TextureFormat, test: bool, write: bool, samples: u32) -> wgpu::RenderPipeline {
     let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: None,
@@ -75,8 +76,8 @@ fn pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::Te
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH,
-            depth_write_enabled: Some(depth),
-            depth_compare: Some(if depth { wgpu::CompareFunction::Less } else { wgpu::CompareFunction::Always }),
+            depth_write_enabled: Some(write),
+            depth_compare: Some(if test { wgpu::CompareFunction::Less } else { wgpu::CompareFunction::Always }),
             stencil: Default::default(),
             bias: Default::default(),
         }),
@@ -145,11 +146,12 @@ impl Gpu {
         let format = config.format;
         surface.configure(&device, &config);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
-        let solid = pipeline(&device, &shader, format, true, samples);
-        let over = pipeline(&device, &shader, format, false, samples);
+        let solid = pipeline(&device, &shader, format, true, true, samples);
+        let lines = pipeline(&device, &shader, format, true, false, samples);
+        let over = pipeline(&device, &shader, format, false, false, samples);
         let back = back_pipeline(&device, format, samples);
         let name = format!("{} ({:?})", info.name, info.backend);
-        Some(Gpu { name, surface, device, queue, config, solid, over, back, gradient: None, targets: None, bones: None, samples })
+        Some(Gpu { name, surface, device, queue, config, solid, lines, over, back, gradient: None, targets: None, bones: None, samples })
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -242,7 +244,7 @@ impl Gpu {
         let Some((color, depth)) = &self.targets else { return false };
         let view = frame.texture.create_view(&Default::default());
         let (w, h) = (c.w as f32, c.h as f32);
-        let lists = [to_card(&c.solid, w, h), to_card(&c.over, w, h)];
+        let lists = [to_card(&c.solid, w, h), to_card(&c.lines, w, h), to_card(&c.over, w, h)];
         let buffers: Vec<wgpu::Buffer> = lists
             .iter()
             .map(|l| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(l), usage: wgpu::BufferUsages::VERTEX }))
@@ -275,7 +277,7 @@ impl Gpu {
                 pass.set_bind_group(0, group, &[]);
                 pass.draw(0..3, 0..1);
             }
-            for (i, p) in [&self.solid, &self.over].into_iter().enumerate() {
+            for (i, p) in [&self.solid, &self.lines, &self.over].into_iter().enumerate() {
                 let n = (lists[i].len() / 6) as u32;
                 if n > 0 {
                     pass.set_pipeline(p);

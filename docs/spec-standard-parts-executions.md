@@ -104,12 +104,12 @@ because an instance follows every change of its original. Decided by the owner.
 
 To build: an assembly as instance and as copy (today only a part can be either).
 
-## Front, top, right of a part
+## Front, top, right and zero point of a part
 
 Owner (replaces the earlier idea of automatic axes and symmetry planes): the part itself
 says where its front is, where its top is, and optionally where its right is.
 
-    orient row <part> front <face|edge|axis> top <face|edge|axis> [right <...>]
+    orient row <part> front <face|edge|axis> top <face|edge|axis> [right <...>] [zero <point>]
 
 - Any two of the three are enough; the third follows. A given third that contradicts the
   other two is refused (it would be a mirrored system).
@@ -119,7 +119,11 @@ says where its front is, where its top is, and optionally where its right is.
   Y, B along Z. They go into the tables (blank size, cutting list).
 - The views of a drawing (front, top, right ...) and `view front` on a part come from
   these marks, with no further question.
-- Not set: the axes of the part's own system are used as they are.
+- Zero point (owner): a vertex, the centre of a circle or of a face, the middle of an
+  edge, a corner or the centre of the box. Used for: the point by which the part is put
+  into an assembly, the zero of the flat pattern and of exported files (DXF, STEP, STL),
+  the base of ordinate dimensions on a drawing.
+- Not set: the axes and the origin of the part's own system are used as they are.
 
 Open (proposal first): the marks are stored as three directions in the part and its
 coordinates are NOT rewritten. Then nothing moves in the assemblies, sketches stay, and

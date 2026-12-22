@@ -1,0 +1,611 @@
+// B-spline surfaces (plain and rational), stage 7 of the STEP reader. The surface is kept exactly as
+// the file writes it. Points and derivatives follow from the textbook basis recursion (Cox - de Boor);
+// the foot of a point (the parameters of the nearest surface point) from Newton steps on the condition
+// that the difference is square to both tangents.
+
+use crate::geom::{cross3, dot3, sub3};
+use crate::model::Vec3;
+
+/// a B-spline surface: `points[i * nv + j]` is the control point i along u, j along v; knots and
+/// multiplicities as in `SplineCurve`, one set each way; `weights` (all > 0, in the order of the
+/// points) make it rational. Its normal is dS/du x dS/dv.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplineSurface {
+    pub degree: [usize; 2],
+    /// number of control points along v
+    pub nv: usize,
+    pub points: Vec<Vec3>,
+    pub weights: Option<Vec<f64>>,
+    pub knots: [Vec<f64>; 2],
+    pub mults: [Vec<usize>; 2],
+    /// the file's closed flags (kept for writing back)
+    pub closed: [bool; 2],
+}
+
+impl SplineSurface {
+    /// why the numbers do not make a surface, if they do not
+    pub fn fault(&self) -> Option<&'static str> {
+        if self.nv == 0 || self.points.is_empty() || self.points.len() % self.nv != 0 {
+            return Some("has rows of control points of different lengths");
+        }
+        let n = [self.points.len() / self.nv, self.nv];
+        for k in 0..2 {
+            // one way is a curve: the same rules hold
+            let c = crate::spline::SplineCurve {
+                degree: self.degree[k],
+                points: vec![[0.0; 3]; n[k]],
+                weights: None,
+                knots: self.knots[k].clone(),
+                mults: self.mults[k].clone(),
+                closed: false,
+            };
+            if let Some(t) = c.fault() {
+                return Some(t);
+            }
+        }
+        if self.degree.iter().any(|d| *d > MAX) {
+            return Some("has a degree over 12");
+        }
+        if let Some(w) = &self.weights {
+            if w.len() != self.points.len() || w.iter().any(|x| !(*x > 0.0 && x.is_finite())) {
+                return Some("has weights that are not all positive");
+            }
+        }
+        if self.points.iter().flatten().any(|x| !x.is_finite()) {
+            return Some("has a control point that is not a number");
+        }
+        if self.points.iter().all(|p| *p == self.points[0]) {
+            return Some("has all its control points at one place");
+        }
+        None
+    }
+
+    /// the surface with every control point moved by `f` (a rigid motion or a mirror)
+    pub(crate) fn mapped(&self, f: &dyn Fn(Vec3) -> Vec3) -> SplineSurface {
+        SplineSurface { points: self.points.iter().map(|p| f(*p)).collect(), ..self.clone() }
+    }
+
+    /// the point at (u, v)
+    pub fn point(&self, u: f64, v: f64) -> Vec3 {
+        Patch::new(self).at([u, v]).p
+    }
+
+    /// the parameters of the surface point nearest to `p` and its distance
+    pub fn nearest(&self, p: Vec3) -> ([f64; 2], f64) {
+        Patch::new(self).nearest(p)
+    }
+}
+
+const MAX: usize = 12;
+
+/// point and derivatives at one place
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Jet {
+    pub p: Vec3,
+    pub u: Vec3,
+    pub v: Vec3,
+    pub uu: Vec3,
+    pub uv: Vec3,
+    pub vv: Vec3,
+}
+
+impl Jet {
+    /// dS/du x dS/dv
+    pub fn cross(&self) -> Vec3 {
+        cross3(self.u, self.v)
+    }
+}
+
+/// a surface ready for many evaluations
+pub(crate) struct Patch<'a> {
+    pub s: &'a SplineSurface,
+    flat: [Vec<f64>; 2],
+    n: [usize; 2],
+    /// the parameter range: [low, high] of u and of v
+    pub lo: [f64; 2],
+    pub hi: [f64; 2],
+    /// a typical length of dS/du and dS/dv times the range: the size of the patch each way
+    pub size: [f64; 2],
+    // starting places for `nearest`: parameters and points, `step` of them to one side
+    grid: Vec<([f64; 2], Vec3)>,
+}
+
+// values, first and second derivatives of the degree + 1 basis functions at t, and the index of the
+// first one
+fn basis(flat: &[f64], p: usize, n: usize, t: f64) -> (usize, [[f64; MAX + 1]; 3]) {
+    let t = if t.is_finite() { t } else { flat[p] };
+    let mut k = (flat[p..=n].partition_point(|x| *x <= t) + p).saturating_sub(1).clamp(p, n - 1);
+    while k > p && flat[k] == flat[k + 1] {
+        k -= 1;
+    }
+    // rows of degree p, p - 1, p - 2
+    let mut rows = [[0.0; MAX + 1]; 3];
+    let mut b = [0.0; MAX + 1];
+    b[0] = 1.0;
+    if p < 3 {
+        rows[p] = b;
+    }
+    for d in 1..=p {
+        let mut saved = 0.0;
+        for r in 0..d {
+            let (hi, lo) = (flat[k + r + 1], flat[k + 1 + r - d]);
+            let q = b[r] / (hi - lo);
+            b[r] = saved + (hi - t) * q;
+            saved = (t - lo) * q;
+        }
+        b[d] = saved;
+        if p - d < 3 {
+            rows[p - d] = b;
+        }
+    }
+    // the derivative of the functions of degree d from those of degree d - 1:
+    // N'_(i,d) = d (N_(i,d-1) / (u_(i+d) - u_i) - N_(i+1,d-1) / (u_(i+d+1) - u_(i+1)))
+    let lift = |low: &[f64; MAX + 1], d: usize| -> [f64; MAX + 1] {
+        let mut out = [0.0; MAX + 1];
+        for (r, o) in out.iter_mut().enumerate().take(d + 1) {
+            let i = k - d + r;
+            let left = if r > 0 { low[r - 1] / (flat[i + d] - flat[i]) } else { 0.0 };
+            let right = if r < d { low[r] / (flat[i + d + 1] - flat[i + 1]) } else { 0.0 };
+            *o = d as f64 * (left - right);
+        }
+        out
+    };
+    let one = lift(&rows[1], p);
+    let two = if p >= 2 { lift(&lift(&rows[2], p - 1), p) } else { [0.0; MAX + 1] };
+    (k - p, [rows[0], one, two])
+}
+
+/// a surface with parameter `o` at one place: control points (homogeneous) of S and its derivative by `o`
+/// along the other parameter
+pub(crate) struct Line<'a> {
+    patch: &'a Patch<'a>,
+    o: usize,
+    c: Vec<[[f64; 4]; 2]>,
+}
+
+impl Line<'_> {
+    /// S, dS/du, dS/dv where the other parameter is t
+    pub fn at(&self, t: f64) -> [Vec3; 3] {
+        let (p, k) = (self.patch, 1 - self.o);
+        let (first, b) = basis(&p.flat[k], p.s.degree[k], p.n[k], t.clamp(p.lo[k], p.hi[k]));
+        // S, its derivative by `o`, that along the line; homogeneous
+        let mut a = [[0.0; 4]; 3];
+        for j in 0..=p.s.degree[k] {
+            let c = &self.c[first + j];
+            for x in 0..4 {
+                a[0][x] += b[0][j] * c[0][x];
+                a[1][x] += b[0][j] * c[1][x];
+                a[2][x] += b[1][j] * c[0][x];
+            }
+        }
+        let w = if p.s.weights.is_some() { a[0][3] } else { 1.0 };
+        let s: Vec3 = std::array::from_fn(|x| a[0][x] / w);
+        let d = |k: usize| -> Vec3 {
+            if p.s.weights.is_some() {
+                std::array::from_fn(|x| (a[k][x] - a[k][3] * s[x]) / w)
+            } else {
+                [a[k][0], a[k][1], a[k][2]]
+            }
+        };
+        if self.o == 0 {
+            [s, d(1), d(2)]
+        } else {
+            [s, d(2), d(1)]
+        }
+    }
+}
+
+fn len(v: Vec3) -> f64 {
+    dot3(v, v).sqrt()
+}
+
+impl<'a> Patch<'a> {
+    pub fn new(s: &'a SplineSurface) -> Patch<'a> {
+        let n = [s.points.len() / s.nv, s.nv];
+        let flat = [0, 1].map(|k| s.knots[k].iter().zip(&s.mults[k]).flat_map(|(x, &m)| std::iter::repeat(*x).take(m)).collect::<Vec<f64>>());
+        let lo = [0, 1].map(|k| flat[k][s.degree[k]]);
+        let hi = [0, 1].map(|k| flat[k][n[k]]);
+        let mut out = Patch { s, flat, n, lo, hi, size: [0.0; 2], grid: Vec::new() };
+        let mut sum = [0.0; 2];
+        for i in 0..5 {
+            for j in 0..5 {
+                let q = out.at([0, 1].map(|k| lo[k] + (hi[k] - lo[k]) * ([i, j][k] as f64 + 0.5) / 5.0));
+                sum[0] += len(q.u) / 25.0 * (hi[0] - lo[0]);
+                sum[1] += len(q.v) / 25.0 * (hi[1] - lo[1]);
+            }
+        }
+        out.size = sum;
+        out
+    }
+
+    /// point and derivatives at (u, v), brought into the range
+    pub fn at(&self, q: [f64; 2]) -> Jet {
+        let (pu, pv) = (self.s.degree[0], self.s.degree[1]);
+        let (iu, bu) = basis(&self.flat[0], pu, self.n[0], q[0].clamp(self.lo[0], self.hi[0]));
+        let (iv, bv) = basis(&self.flat[1], pv, self.n[1], q[1].clamp(self.lo[1], self.hi[1]));
+        // homogeneous sums: S, Su, Sv, Suu, Suv, Svv
+        let mut a = [[0.0; 4]; 6];
+        for i in 0..=pu {
+            // along v first
+            let mut row = [[0.0; 4]; 3];
+            for j in 0..=pv {
+                let k = (iu + i) * self.s.nv + iv + j;
+                let (p, w) = (self.s.points[k], self.s.weights.as_ref().map_or(1.0, |w| w[k]));
+                for d in 0..3 {
+                    let c = bv[d][j] * w;
+                    row[d][0] += c * p[0];
+                    row[d][1] += c * p[1];
+                    row[d][2] += c * p[2];
+                    row[d][3] += c;
+                }
+            }
+            for c in 0..4 {
+                a[0][c] += bu[0][i] * row[0][c];
+                a[1][c] += bu[1][i] * row[0][c];
+                a[2][c] += bu[0][i] * row[1][c];
+                a[3][c] += bu[2][i] * row[0][c];
+                a[4][c] += bu[1][i] * row[1][c];
+                a[5][c] += bu[0][i] * row[2][c];
+            }
+        }
+        let x = |k: usize| -> Vec3 { [a[k][0], a[k][1], a[k][2]] };
+        if self.s.weights.is_none() {
+            return Jet { p: x(0), u: x(1), v: x(2), uu: x(3), uv: x(4), vv: x(5) };
+        }
+        // S = A / w and the product rule
+        let w = a[0][3];
+        let p: Vec3 = std::array::from_fn(|c| a[0][c] / w);
+        let u: Vec3 = std::array::from_fn(|c| (a[1][c] - a[1][3] * p[c]) / w);
+        let v: Vec3 = std::array::from_fn(|c| (a[2][c] - a[2][3] * p[c]) / w);
+        Jet {
+            p,
+            u,
+            v,
+            uu: std::array::from_fn(|c| (a[3][c] - 2.0 * a[1][3] * u[c] - a[3][3] * p[c]) / w),
+            uv: std::array::from_fn(|c| (a[4][c] - a[1][3] * v[c] - a[2][3] * u[c] - a[4][3] * p[c]) / w),
+            vv: std::array::from_fn(|c| (a[5][c] - 2.0 * a[2][3] * v[c] - a[5][3] * p[c]) / w),
+        }
+    }
+
+    /// the curve on which parameter `o` stands at x, for many places along it
+    pub fn line(&self, o: usize, x: f64) -> Line<'_> {
+        let p = self.s.degree[o];
+        let (at, b) = basis(&self.flat[o], p, self.n[o], x.clamp(self.lo[o], self.hi[o]));
+        // from one point to the next along `o`, and along the line
+        let (step, next) = if o == 0 { (self.s.nv, 1) } else { (1, self.s.nv) };
+        let mut c = vec![[[0.0; 4]; 2]; self.n[1 - o]];
+        for i in 0..=p {
+            for (j, c) in c.iter_mut().enumerate() {
+                let k = (at + i) * step + j * next;
+                let (p, w) = (self.s.points[k], self.s.weights.as_ref().map_or(1.0, |w| w[k]));
+                for d in 0..2 {
+                    let b = b[d][i] * w;
+                    for x in 0..3 {
+                        c[d][x] += b * p[x];
+                    }
+                    c[d][3] += b;
+                }
+            }
+        }
+        Line { patch: self, o, c }
+    }
+
+    /// the parameters where polynomial pieces join, between a and b (both included), along k
+    pub fn cuts(&self, k: usize, a: f64, b: f64) -> Vec<f64> {
+        let mut out = vec![a];
+        out.extend(self.s.knots[k].iter().copied().filter(|x| *x > a.min(b) && *x < a.max(b)));
+        if a > b {
+            out[1..].reverse();
+        }
+        out.push(b);
+        out
+    }
+
+    /// parameters for a dense look: every piece between two knots in `n` steps
+    pub fn lines(&self, k: usize, n: usize) -> Vec<f64> {
+        let mut out = vec![self.lo[k]];
+        for w in self.cuts(k, self.lo[k], self.hi[k]).windows(2) {
+            out.extend((1..=n).map(|i| w[0] + (w[1] - w[0]) * i as f64 / n as f64));
+        }
+        out
+    }
+
+    /// Newton steps from `q` to the foot of `p` inside the range: the parameters, the surface there and
+    /// the distance. `fix`: this parameter stays as it is
+    pub fn foot(&self, p: Vec3, q: [f64; 2], fix: Option<usize>) -> ([f64; 2], Jet, f64) {
+        let mut q = [0, 1].map(|k| q[k].clamp(self.lo[k], self.hi[k]));
+        let mut j = self.at(q);
+        let mut best = dot3(sub3(j.p, p), sub3(j.p, p));
+        for _ in 0..40 {
+            let r = sub3(j.p, p);
+            let g = [dot3(r, j.u), dot3(r, j.v)];
+            // a side of the range the point lies beyond: stay on it
+            let held = [0, 1].map(|k| fix == Some(k) || (q[k] <= self.lo[k] && g[k] > 0.0) || (q[k] >= self.hi[k] && g[k] < 0.0));
+            let (uu, vv) = (dot3(j.u, j.u), dot3(j.v, j.v));
+            let (mut a, mut b, mut c) = (uu + dot3(r, j.uu), dot3(j.u, j.v) + dot3(r, j.uv), vv + dot3(r, j.vv));
+            // far from the surface the full matrix may point the wrong way
+            if !(a > 0.0 && c > 0.0 && a * c > b * b) {
+                (a, b, c) = (uu, dot3(j.u, j.v), vv);
+            }
+            // where a tangent vanishes (a side drawn together) that parameter stands still
+            let least = 1e-24 * ((self.size[0] / (self.hi[0] - self.lo[0])).powi(2) + (self.size[1] / (self.hi[1] - self.lo[1])).powi(2)) + 1e-300;
+            let step = match (held[0] || a <= least, held[1] || c <= least) {
+                (true, true) => [0.0, 0.0],
+                (true, false) => [0.0, -g[1] / c],
+                (false, true) => [-g[0] / a, 0.0],
+                (false, false) => {
+                    let det = a * c - b * b;
+                    if det > 1e-14 * a * c {
+                        [(b * g[1] - c * g[0]) / det, (b * g[0] - a * g[1]) / det]
+                    } else {
+                        [-g[0] / a / 2.0, -g[1] / c / 2.0]
+                    }
+                }
+            };
+            if !(step[0].is_finite() && step[1].is_finite()) {
+                return (q, j, best.sqrt());
+            }
+            // shorter steps until the distance does not grow
+            let mut k = 1.0;
+            let done;
+            loop {
+                let t = [0, 1].map(|i| (q[i] + k * step[i]).clamp(self.lo[i], self.hi[i]));
+                let moved = [0, 1].map(|i| (t[i] - q[i]).abs() / (self.hi[i] - self.lo[i]));
+                if moved[0].max(moved[1]) < 1e-15 {
+                    done = true;
+                    break;
+                }
+                let n = self.at(t);
+                let d = dot3(sub3(n.p, p), sub3(n.p, p));
+                if d <= best {
+                    let small = moved[0] * self.size[0] + moved[1] * self.size[1] < 1e-13 * (self.size[0] + self.size[1]);
+                    q = t;
+                    j = n;
+                    done = small || (best - d <= 1e-30 && moved[0].max(moved[1]) < 1e-9);
+                    best = d;
+                    break;
+                }
+                // at the level of rounding: the steps have settled
+                if moved[0].max(moved[1]) < 1e-9 || d - best <= 1e-14 * best {
+                    done = true;
+                    break;
+                }
+                k /= 2.0;
+                if k < 1e-18 {
+                    done = true;
+                    break;
+                }
+            }
+            if done {
+                return (q, j, best.sqrt());
+            }
+        }
+        (q, j, best.sqrt())
+    }
+
+    /// the place of p in the plane that touches the surface at its foot q, in the measure of the parameters:
+    /// q itself inside the range, a little outside for a point beyond an end
+    pub fn beside(&self, p: Vec3, q: [f64; 2]) -> [f64; 2] {
+        if (0..2).all(|k| q[k] > self.lo[k] && q[k] < self.hi[k]) {
+            return q;
+        }
+        let j = self.at(q);
+        let d = sub3(p, j.p);
+        let (a, b, c) = (dot3(j.u, j.u), dot3(j.u, j.v), dot3(j.v, j.v));
+        let part = [0, 1].map(|k| (self.size[k] / (self.hi[k] - self.lo[k])).powi(2));
+        let det = a * c - b * b;
+        // beside a point drawn together there is no such plane
+        if a < 1e-6 * part[0] || c < 1e-6 * part[1] || det < 1e-6 * a * c {
+            return q;
+        }
+        let (x, y) = (dot3(j.u, d), dot3(j.v, d));
+        let s = [(c * x - b * y) / det, (a * y - b * x) / det];
+        // (only a little: the plane is not the surface)
+        [0, 1].map(|k| {
+            let most = 0.01 * (self.hi[k] - self.lo[k]);
+            q[k] + s[k].clamp(-most, most)
+        })
+    }
+
+    /// how the foot (q, j) of a point p moves when p moves by dp: the change of the parameters. `fix` as in
+    /// `foot`; a parameter held at its end or without a tangent stands still
+    pub fn drift(&self, p: Vec3, dp: Vec3, q: [f64; 2], j: &Jet, fix: Option<usize>) -> [f64; 2] {
+        let r = sub3(j.p, p);
+        let g = [dot3(r, j.u), dot3(r, j.v)];
+        let (a, b, c) = (dot3(j.u, j.u) + dot3(r, j.uu), dot3(j.u, j.v) + dot3(r, j.uv), dot3(j.v, j.v) + dot3(r, j.vv));
+        let part = [0, 1].map(|k| self.size[k] / (self.hi[k] - self.lo[k]));
+        let held = [0, 1].map(|k| {
+            // at an end with the point clearly beyond it
+            let beyond = 1e-9 * part[k] * self.size[k].max(1e-3);
+            fix == Some(k) || (q[k] <= self.lo[k] && g[k] > beyond) || (q[k] >= self.hi[k] && g[k] < -beyond)
+        });
+        let (x, y) = (dot3(j.u, dp), dot3(j.v, dp));
+        let least = [1e-20 * part[0] * part[0], 1e-20 * part[1] * part[1]];
+        match (held[0] || a <= least[0], held[1] || c <= least[1]) {
+            (true, true) => [0.0, 0.0],
+            (true, false) => [0.0, y / c],
+            (false, true) => [x / a, 0.0],
+            (false, false) => {
+                let det = a * c - b * b;
+                if det > 1e-14 * a * c {
+                    [(c * x - b * y) / det, (a * y - b * x) / det]
+                } else {
+                    [0.0, 0.0]
+                }
+            }
+        }
+    }
+
+    // starting places over the whole patch
+    fn seed(&mut self) {
+        if self.grid.is_empty() {
+            let per = [0, 1].map(|k| if self.s.knots[k].len() > 40 { 2 } else { (self.s.degree[k] + 1).max(3) });
+            let (us, vs) = (self.lines(0, per[0]), self.lines(1, per[1]));
+            self.grid = us.iter().flat_map(|u| vs.iter().map(|v| [*u, *v])).map(|q| (q, self.at(q).p)).collect();
+        }
+    }
+
+    /// a patch that will be asked for `feet`
+    pub fn seeded(s: &'a SplineSurface) -> Patch<'a> {
+        let mut p = Patch::new(s);
+        p.seed();
+        p
+    }
+
+    /// every place of the surface within `tol` of `p` (nearest first; two on a seam), or, when there is
+    /// none, the nearest place found
+    pub fn feet(&self, p: Vec3, tol: f64) -> Vec<([f64; 2], f64)> {
+        let mut near: Vec<(f64, [f64; 2])> = self.grid.iter().map(|(q, s)| (dot3(sub3(*s, p), sub3(*s, p)), *q)).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut out: Vec<([f64; 2], f64)> = Vec::new();
+        let apart = |a: [f64; 2], b: [f64; 2]| (0..2).any(|k| (a[k] - b[k]).abs() > 1e-3 * (self.hi[k] - self.lo[k]));
+        // neighbours on the grid lead to one foot: only starts away from the feet found are tried
+        let mut tried: Vec<[f64; 2]> = Vec::new();
+        for (_, q) in near.into_iter().take(400) {
+            if tried.len() >= 12 || tried.iter().any(|t| (0..2).all(|k| (t[k] - q[k]).abs() < 0.15 * (self.hi[k] - self.lo[k]))) {
+                continue;
+            }
+            tried.push(q);
+            let (f, _, d) = self.foot(p, q, None);
+            if out.iter().all(|o| apart(o.0, f)) {
+                out.push((f, d));
+            }
+        }
+        // none within reach: the nearest places of all, however close together
+        if out.iter().all(|x| x.1 > tol) {
+            let mut near: Vec<(f64, [f64; 2])> = self.grid.iter().map(|(q, s)| (dot3(sub3(*s, p), sub3(*s, p)), *q)).collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, q) in near.into_iter().take(40) {
+                let (f, _, d) = self.foot(p, q, None);
+                out.push((f, d));
+                if d <= tol {
+                    break;
+                }
+            }
+        }
+        out.sort_by(|a, b| a.1.total_cmp(&b.1));
+        if out.first().is_some_and(|x| x.1 <= tol) {
+            out.retain(|x| x.1 <= tol);
+        } else {
+            out.truncate(1);
+        }
+        out
+    }
+
+    pub fn nearest(&mut self, p: Vec3) -> ([f64; 2], f64) {
+        self.seed();
+        self.feet(p, 0.0).first().copied().unwrap_or((self.lo, f64::INFINITY))
+    }
+
+    /// the unit normal dS/du x dS/dv at q; where it vanishes (a side drawn together) that of a place a
+    /// little nearer to the middle
+    pub fn normal(&self, q: [f64; 2]) -> Vec3 {
+        let mut q = q;
+        for k in [0.0, 1e-6, 1e-4, 1e-2] {
+            q = [0, 1].map(|i| q[i] + k * ((self.lo[i] + self.hi[i]) / 2.0 - q[i]));
+            let n = self.at(q).cross();
+            let l = len(n);
+            if l > 1e-9 * self.unit_area() {
+                return [n[0] / l, n[1] / l, n[2] / l];
+            }
+        }
+        [0.0, 0.0, 1.0]
+    }
+
+    /// a typical size of |dS/du x dS/dv|
+    pub fn unit_area(&self) -> f64 {
+        self.size[0] * self.size[1] / ((self.hi[0] - self.lo[0]) * (self.hi[1] - self.lo[1]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // a quarter of a cylinder of radius 2 (rational, 2 x 1), 3 high
+    fn quarter() -> SplineSurface {
+        let c = std::f64::consts::FRAC_1_SQRT_2;
+        let plan = [[2.0, 0.0], [2.0, 2.0], [0.0, 2.0]];
+        SplineSurface {
+            degree: [2, 1],
+            nv: 2,
+            points: plan.iter().flat_map(|p| [[p[0], p[1], 0.0], [p[0], p[1], 3.0]]).collect(),
+            weights: Some(vec![1.0, 1.0, c, c, 1.0, 1.0]),
+            knots: [vec![0.0, 1.0], vec![0.0, 1.0]],
+            mults: [vec![3, 3], vec![2, 2]],
+            closed: [false; 2],
+        }
+    }
+
+    // a wavy plain surface with inner knots, 3 x 2
+    pub(super) fn wavy() -> SplineSurface {
+        let (nu, nv) = (7, 5);
+        let points = (0..nu * nv).map(|k| {
+            let (i, j) = ((k / nv) as f64, (k % nv) as f64);
+            [i * 2.0, j * 3.0 + 0.2 * i, (i * 1.3).sin() + 0.5 * (j * 1.7).cos()]
+        });
+        SplineSurface {
+            degree: [3, 2],
+            nv,
+            points: points.collect(),
+            weights: None,
+            knots: [vec![0.0, 1.0, 1.5, 4.0, 5.0], vec![-1.0, 0.0, 2.0, 3.0]],
+            mults: [vec![4, 1, 1, 1, 4], vec![3, 1, 1, 3]],
+            closed: [false; 2],
+        }
+    }
+
+    #[test]
+    fn a_rational_quarter_keeps_its_radius_and_its_derivatives() {
+        for s in [quarter(), wavy(), SplineSurface { weights: Some((0..35).map(|k| 1.0 + 0.3 * (k as f64).sin()).collect()), ..wavy() }] {
+            assert_eq!(s.fault(), None);
+            let p = Patch::new(&s);
+            for k in 0..60 {
+                let q = [0, 1].map(|i| p.lo[i] + (p.hi[i] - p.lo[i]) * (0.01 + 0.98 * ((k * (7 + 6 * i)) % 60) as f64 / 60.0));
+                let j = p.at(q);
+                if s.degree == [2, 1] {
+                    assert!((j.p[0].hypot(j.p[1]) - 2.0).abs() < 1e-14);
+                }
+                let h = 1e-5;
+                let d = |a: [f64; 2], b: [f64; 2], f: &dyn Fn(&Jet) -> Vec3| -> Vec3 {
+                    let (x, y) = (f(&p.at(b)), f(&p.at(a)));
+                    std::array::from_fn(|i| (x[i] - y[i]) / (2.0 * h))
+                };
+                let (u0, u1, v0, v1) = ([q[0] - h, q[1]], [q[0] + h, q[1]], [q[0], q[1] - h], [q[0], q[1] + h]);
+                // second derivatives jump at a knot of low multiplicity only in their slope
+                for (a, b, tol) in [
+                    (d(u0, u1, &|j| j.p), j.u, 1e-7),
+                    (d(v0, v1, &|j| j.p), j.v, 1e-7),
+                    (d(u0, u1, &|j| j.u), j.uu, 1e-4),
+                    (d(v0, v1, &|j| j.u), j.uv, 1e-4),
+                ] {
+                    assert!((0..3).all(|i| (a[i] - b[i]).abs() < tol), "{:?} {:?} {:?}", q, a, b);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_foot_of_a_moved_point_is_where_it_came_from() {
+        for s in [quarter(), wavy()] {
+            let mut p = Patch::new(&s);
+            for k in 0..200 {
+                let q = [0, 1].map(|i| p.lo[i] + (p.hi[i] - p.lo[i]) * ((k * (37 + 24 * i) + 11 * i) % 201) as f64 / 200.0);
+                let (j, n) = (p.at(q), p.normal(q));
+                let x: Vec3 = std::array::from_fn(|i| j.p[i] + 0.03 * n[i]);
+                let (f, d) = p.nearest(x);
+                assert!((d - 0.03).abs() < 1e-12, "{:?} -> {:?}: {}", q, f, d);
+                assert!((0..2).all(|i| (f[i] - q[i]).abs() < 1e-7), "{:?} -> {:?}", q, f);
+            }
+        }
+    }
+
+    #[test]
+    fn broken_numbers_are_told() {
+        let w = wavy();
+        assert!(SplineSurface { nv: 4, ..w.clone() }.fault().is_some());
+        assert!(SplineSurface { degree: [2, 2], ..w.clone() }.fault().is_some());
+        assert!(SplineSurface { weights: Some(vec![0.0; 35]), ..w.clone() }.fault().is_some());
+        assert!(SplineSurface { knots: [vec![0.0, 1.0, 1.0, 4.0, 5.0], w.knots[1].clone()], ..w }.fault().is_some());
+    }
+}

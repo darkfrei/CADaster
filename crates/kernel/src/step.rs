@@ -315,6 +315,10 @@ impl Body {
                 let pl = w.placement(o, *axis, perpendicular(*axis));
                 w.add(&format!("CONICAL_SURFACE('',#{},{},{})", pl, real(*radius), real(*half_angle)))
             }
+            Surface::Spline(s) => {
+                let text = crate::step_spline::surface_text(s, &mut |p| w.point(p), &reals);
+                w.add(&text)
+            }
             Surface::Sphere { origin, axis, radius } => {
                 let o = w.point(*origin);
                 let pl = w.placement(o, *axis, perpendicular(*axis));

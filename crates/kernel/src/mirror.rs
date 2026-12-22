@@ -85,6 +85,7 @@ impl Body {
                                 *origin = m.point(*origin);
                                 *d = m.dir(*d);
                             }
+                            Surface::Spline(s) => *s = std::sync::Arc::new(s.mapped(&|p| m.point(p))),
                             Surface::Screw { .. } => {}
                         }
                         s
@@ -134,6 +135,7 @@ impl Body {
                 Surface::Cone { origin, axis, radius, half_angle } => {
                     Surface::Cone { origin: m.point(*origin), axis: m.dir(*axis), radius: *radius, half_angle: *half_angle }
                 }
+                Surface::Spline(s) => Surface::Spline(std::sync::Arc::new(s.mapped(&|p| m.point(p)))),
                 Surface::Sphere { origin, axis, radius } => Surface::Sphere { origin: m.point(*origin), axis: m.dir(*axis), radius: *radius },
                 Surface::Torus { origin, axis, major, minor } => {
                     Surface::Torus { origin: m.point(*origin), axis: m.dir(*axis), major: *major, minor: *minor }
@@ -174,7 +176,9 @@ impl Body {
                 }
             };
             let flip = |l: &Loop| -> Loop { l.iter().rev().map(|&(e, r)| (e, !r)).collect() };
-            b.faces.push(Face { surface, outward: f.outward, outer: flip(&f.outer), inner: f.inner.iter().map(flip).collect() });
+            // dS/du x dS/dv of a mirrored spline surface points the other way
+            let outward = f.outward != matches!(surface, Surface::Spline(_));
+            b.faces.push(Face { surface, outward, outer: flip(&f.outer), inner: f.inner.iter().map(flip).collect() });
         }
         // a cylinder wall between two closed rims keeps its upper rim (larger axis coordinate)
         // as `outer`; a mirror in a plane across the axis turns the order over

@@ -100,7 +100,7 @@ impl Chart {
                 Chart::Cone { apex, x, y, z, sin_a: half_angle.sin(), cos_a: half_angle.cos(), phi0: 0.0, band: None }
             }
             // mesh_curved.rs makes their charts
-            Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Screw { .. } => return None,
+            Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_) | Surface::Screw { .. } => return None,
         })
     }
 
@@ -141,7 +141,7 @@ impl Chart {
 
     /// is this point the tip of a cone (its angle means nothing)
     pub fn at_tip(&self, prm: [f64; 2], scale: f64) -> bool {
-        matches!(self, Chart::Cone { .. }) && prm[1] <= 1e-12 * scale.max(1.0)
+        matches!(self, Chart::Cone { .. }) && prm[1] <= (1e-12 * scale).max(1e-6)
     }
 
     pub fn flat(&self, prm: [f64; 2]) -> [f64; 2] {
@@ -217,17 +217,8 @@ impl Chart {
     pub fn turn(&self, a: [f64; 2], b: [f64; 2]) -> f64 {
         match *self {
             Chart::Plane { .. } => 0.0,
-            // the angle between the normals
-            Chart::Sphere { .. } | Chart::Torus { .. } => {
-                let (p, q) = (self.point(a), self.point(b));
-                // the normal of a tip says nothing
-                if self.tip_near(p) || self.tip_near(q) {
-                    return 0.0;
-                }
-                let (n, m) = (self.normal(p), self.normal(q));
-                let c = cross3(n, m);
-                dot3(c, c).sqrt().atan2(dot3(n, m))
-            }
+            // their normals are compared instead
+            Chart::Sphere { .. } | Chart::Torus { .. } => 0.0,
             Chart::Cylinder { r, .. } => (a[0] - b[0]).abs() / r,
             Chart::Cone { band: Some((rho, _)), .. } => (a[0] - b[0]).abs() / rho,
             Chart::Cone { sin_a, .. } => {
@@ -307,5 +298,53 @@ impl Chart {
         let Chart::Torus { o, x, y, minor, .. } = *self else { return false };
         let d = sub3(p, o);
         dot3(d, x).hypot(dot3(d, y)) <= 1e-6 * minor
+    }
+}
+
+/// what `fill_flat` asks of a face laid flat; `Chart` for the plain surfaces, `mesh_spline::Net` for
+/// spline surfaces
+pub(crate) trait Laid {
+    /// the point of the surface at a flat position
+    fn point(&self, f: [f64; 2]) -> Vec3;
+    /// the distance from the surface of a point that belongs to about the flat position `near`; need not
+    /// be exact when it is under `limit`
+    fn gap(&self, p: Vec3, near: [f64; 2], limit: f64) -> f64;
+    /// the turn about the axis between two flat positions (surfaces that do not stretch)
+    fn turn(&self, a: [f64; 2], b: [f64; 2]) -> f64;
+    /// the normal at a flat position (surfaces that stretch); None at a tip, where there is none
+    fn view(&self, f: [f64; 2]) -> Option<Vec3>;
+    /// the surface's own normal (not asked when `faces_up`)
+    fn normal(&self, p: Vec3) -> Vec3;
+    fn is_plane(&self) -> bool;
+    fn stretched(&self) -> bool;
+    /// does a triangle that runs counter-clockwise in the flat face along the surface's normal
+    fn faces_up(&self) -> bool;
+}
+
+impl Laid for Chart {
+    fn point(&self, f: [f64; 2]) -> Vec3 {
+        Chart::point(self, f)
+    }
+    fn gap(&self, p: Vec3, _: [f64; 2], _: f64) -> f64 {
+        Chart::gap(self, p)
+    }
+    fn turn(&self, a: [f64; 2], b: [f64; 2]) -> f64 {
+        Chart::turn(self, a, b)
+    }
+    fn view(&self, f: [f64; 2]) -> Option<Vec3> {
+        let p = Chart::point(self, f);
+        (!self.tip_near(p)).then(|| Chart::normal(self, p))
+    }
+    fn normal(&self, p: Vec3) -> Vec3 {
+        Chart::normal(self, p)
+    }
+    fn is_plane(&self) -> bool {
+        matches!(self, Chart::Plane { .. })
+    }
+    fn stretched(&self) -> bool {
+        matches!(self, Chart::Torus { .. } | Chart::Sphere { .. })
+    }
+    fn faces_up(&self) -> bool {
+        false
     }
 }

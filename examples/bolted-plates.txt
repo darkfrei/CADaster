@@ -3,8 +3,8 @@
 clear
 rect from -40 -25 to 40 25
 extrude height 8
-rename row "Part.1" to Lower plate
-part name Upper plate
+rename row "Part.1" to "Lower plate"
+part name "Upper plate"
 rect from -40 -25 to 40 25
 extrude height 6
 place dx 0 dy 0 dz 8 row "Upper plate"

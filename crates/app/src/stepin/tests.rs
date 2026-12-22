@@ -661,7 +661,7 @@ fn the_corpus_opens() {
         if !ok {
             // refused in one line that says something, and the project is as it was
             let clean = a.project.nodes.len() == 2 && a.project.recipe().is_empty() && !a.note.contains('\n') && a.note.contains("is not opened: ");
-            if class <= 5 || !clean {
+            if class <= 6 || !clean {
                 bad.push(format!("{name} (class {class}): {}", a.note));
             } else {
                 per[class][2] += 1;
@@ -699,7 +699,9 @@ fn the_corpus_opens() {
             wrong(String::from("not all of it is drawn"));
         }
         // written and read back
-        let sum = |t: &kernel::StepTree| -> Option<f64> { t.flatten().iter().map(|u| t.parts[u.0].body.volume_checked().ok()).sum() };
+        // the checked value where the body has one; else the measured one (free-form faces whose
+        // closing is wider than the checked limit): written and read back it must still be the same
+        let sum = |t: &kernel::StepTree| -> Option<f64> { t.flatten().iter().map(|u| { let b = &t.parts[u.0].body; b.volume_checked().ok().or_else(|| b.volume_measured().ok().map(|m| m.value)) }).sum() };
         match crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).map(|t| kernel::read_step_tree(t.as_bytes())) {
             Ok(Ok(back)) => match (sum(&tree), sum(&back)) {
                 (Some(x), Some(y)) => {
@@ -726,7 +728,10 @@ fn the_corpus_opens() {
                 faces.push((*f, t));
             }
         }
-        for &(_, t) in faces.iter().step_by((faces.len() / 6).max(1)).take(7) {
+        // a body whose volume has no checked value (free-form faces) gets no cut tries: the
+        // program refuses every change there, which the refusal tests cover
+        let tries = if first.solid.volume_checked().is_ok() { 7 } else { 0 };
+        for &(_, t) in faces.iter().step_by((faces.len() / 6).max(1)).take(tries) {
             let f = first.face_plane(t).unwrap();
             let nums: Vec<String> = [f.o, f.u, f.v, f.n].iter().flatten().map(|v| format!("{v}")).collect();
             for (word, h) in [("cut", 0.3), ("add", 0.4)] {
@@ -772,4 +777,68 @@ fn the_corpus_opens() {
     println!("slowest: {} {:.0} ms; largest that opens: {} KB, {}; worst volume after writing and reading: {:.1e} ({})", slowest.1, slowest.0, largest.0 / 1000, largest.1, worst.0, worst.1);
     bad.iter().for_each(|b| println!("BAD {b}"));
     assert!(bad.is_empty(), "{} problems", bad.len());
+}
+
+// ---------------------------------------------------------------- the face map of a changed body
+
+#[test]
+fn the_face_map_is_the_one_of_comparing_all_triangles() {
+    let path = |p: &[[f64; 2]]| kernel::Outline::Path(p.to_vec());
+    let rect = |x: f64, y: f64, w: f64, h: f64| path(&[[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+    let round = |x: f64, y: f64, radius: f64| kernel::Outline::Circle { center: [x, y], radius };
+    let at = |b: &Body, x: f64, y: f64, z: f64| b.face_at([x, y, z]).unwrap();
+    let mut pairs: Vec<(&str, Body, Body)> = vec![];
+    // a box with holes: one more hole, a pocket
+    let holes: Vec<_> = (0..12).map(|i| round(8.0 + 12.0 * (i % 6) as f64, 10.0 + 20.0 * (i / 6) as f64, 3.0)).collect();
+    let was = kernel::prism(&rect(0.0, 0.0, 80.0, 40.0), &holes, 10.0).unwrap();
+    let mut now = was.clone();
+    now.drill([14.0, 20.0, 0.0], [0.0, 0.0, 1.0], 2.0, -1.0, 11.0).unwrap();
+    now.pocket(at(&now, 74.0, 20.0, 10.0), &rect(72.0, 17.0, 5.0, 5.0), 4.0).unwrap();
+    pairs.push(("box", was, now));
+    // a cylinder with a pocket in its end and a hole along it
+    let was = kernel::prism(&round(3.0, -7.0, 20.0), &[], 30.0).unwrap();
+    let mut now = was.clone();
+    now.pocket(at(&now, 3.0, -7.0, 30.0), &rect(0.0, -10.0, 6.0, 6.0), 12.0).unwrap();
+    pairs.push(("cylinder", was, now));
+    // several faces on the same planes: six bosses of the same height, one is cut in, and a new
+    // one that stands level with them
+    let mut was = kernel::prism(&rect(0.0, 0.0, 70.0, 30.0), &[], 5.0).unwrap();
+    for i in 0..6 {
+        was.boss(at(&was, 69.0, 29.0, 5.0), &rect(2.0 + 11.0 * i as f64, 2.0, 7.0, 7.0), 6.0).unwrap();
+    }
+    let mut now = was.clone();
+    now.pocket(at(&now, 5.0, 5.0, 11.0), &rect(4.0, 4.0, 2.0, 2.0), 3.0).unwrap();
+    now.boss(at(&now, 69.0, 29.0, 5.0), &rect(20.0, 15.0, 9.0, 9.0), 6.0).unwrap();
+    pairs.push(("bosses", was, now));
+    // many triangles: 40 holes
+    let holes: Vec<_> = (0..40).map(|i| round(6.0 + 10.0 * (i % 10) as f64, 6.0 + 10.0 * (i / 10) as f64, 3.5)).collect();
+    let was = kernel::prism(&rect(0.0, 0.0, 102.0, 60.0), &holes, 7.0).unwrap();
+    let mut now = was.clone();
+    now.pocket(at(&now, 50.0, 50.0, 7.0), &round(50.0, 50.0, 5.0), 3.0).unwrap();
+    pairs.push(("many", was, now));
+
+    let mut most = 0;
+    for (name, was, now) in &pairs {
+        let from_file = [0.0004, 0.005];
+        let mesh = |b: &Body| b.mesh_checked_rel(chord_of(b, from_file), kernel::MESH_REL).unwrap();
+        let (old, new) = (mesh(was), mesh(now));
+        most = most.max(old.triangles.len());
+        let usual = 2.0 * chord_of(now, from_file);
+        // the distance the program takes, and ones where many triangles are near or none is
+        for near in [usual, 0.0, 1e-9, 0.3, 5.0, 200.0] {
+            let map = traced(was, &old, now, &new, near);
+            assert_eq!(map, traced_all_pairs(was, &old, now, &new, near), "{name}, near {near}");
+            if near == usual {
+                assert!(map.iter().filter(|f| f.is_some()).count() >= was.faces.len(), "{name}: {map:?}");
+                assert!(map.iter().any(|f| f.is_none()), "{name}: {map:?}");
+            }
+        }
+        // the other way round, and the body with itself
+        assert_eq!(traced(now, &new, was, &old, usual), traced_all_pairs(now, &new, was, &old, usual), "{name}, back");
+        assert_eq!(traced(was, &old, was, &old, usual), (0..was.faces.len()).map(Some).collect::<Vec<_>>(), "{name}, itself");
+        // no triangles
+        let none = Mesh::default();
+        assert_eq!(traced(was, &none, now, &new, usual), traced_all_pairs(was, &none, now, &new, usual), "{name}, none");
+    }
+    assert!(most >= 2000, "the largest body has only {most} triangles");
 }

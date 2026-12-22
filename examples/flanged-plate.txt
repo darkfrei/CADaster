@@ -5,7 +5,7 @@ up axis y
 lay plane xz row "Part.1"
 rect from 0 -200 to 2000 200
 sheet.plate thickness 4 radius 10 k 0.33
-rename row "Part.1" to Trough
+rename row "Part.1" to "Trough"
 sheet.flange side 3 angle 60 height 250 rim 50
 sheet.flange side 0 angle 70 height 250 rim 50
 sheet.flange side 2 angle 90 height 250

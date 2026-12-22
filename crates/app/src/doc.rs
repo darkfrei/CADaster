@@ -249,6 +249,15 @@ pub struct Doc {
     before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2])>,
     /// the flanges and their gap the first sketch had before a flange preview changed them
     before_flanges: Option<(Vec<crate::addons::sheet::flange::Ask>, f64)>,
+    /// the name the body was last made under; None: the last try to make it failed, so the
+    /// body that is kept may be an older one
+    built_as: Option<String>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// how often a body was made in this test
+    static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn nums(w: &[&str]) -> Result<Vec<f64>, String> {
@@ -523,7 +532,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, made_from: None, negative: None, material: None, color: None, tint: None, direct: false, free: false, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, made_from: None, negative: None, material: None, color: None, tint: None, direct: false, free: false, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -1356,7 +1365,25 @@ impl Doc {
         }
     }
 
+    // after a command that changed only the open sketch. `used`: the sketch is part of the body
+    // (it is pulled, turned, a sheet ...; see shapes()). A sketch without a height gives the
+    // body nothing and no other sketch lies on it (face() has none for it), so the body stays as
+    // it is, unless the last try to make it failed or it still carries an old name in its STEP text
+    fn sketch_changed(&mut self, used: bool) -> Result<(), String> {
+        let current = self.built_as.as_ref().is_some_and(|n| self.read.is_some() || *n == self.name);
+        if used || !current { self.rebuild() } else { Ok(()) }
+    }
+
     fn rebuild(&mut self) -> Result<(), String> {
+        #[cfg(test)]
+        REBUILDS.with(|n| n.set(n.get() + 1));
+        self.built_as = None;
+        self.make_body()?;
+        self.built_as = Some(self.name.clone());
+        Ok(())
+    }
+
+    fn make_body(&mut self) -> Result<(), String> {
         if let Some(why) = self.aux_problem() {
             return Err(why);
         }
@@ -2028,7 +2055,7 @@ impl Doc {
                 self.step_mut().on = old.on;
                 // the counters of the ids go on: a number is never given twice
                 self.step_mut().regions = old.regions.cleared();
-                self.rebuild()?;
+                self.sketch_changed(old.height.is_some())?;
                 Ok(String::from("empty sketch"))
             }
             "sketch" => {
@@ -2072,7 +2099,7 @@ impl Doc {
                 };
                 let said = self.step_mut().set_aux(&name[3..], &args[..args.len() - 1].join(" "), state)?;
                 if self.steps.iter().any(|s| s.height.is_some()) {
-                    self.rebuild()?;
+                    self.sketch_changed(self.step().height.is_some())?;
                     return Ok(format!("{said}; {}", self.about()));
                 }
                 Ok(said)
@@ -2102,11 +2129,119 @@ impl Doc {
                 self.step_mut().next_aux = 0;
                 let said = said?;
                 if self.steps.iter().any(|s| s.height.is_some()) {
-                    self.rebuild()?;
+                    self.sketch_changed(self.step().height.is_some())?;
                     return Ok(format!("{said}; {}", self.about()));
                 }
                 Ok(said)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(d: &mut Doc, lines: &[&str]) {
+        lines.iter().for_each(|l| {
+            d.run(l).unwrap_or_else(|e| panic!("{l}: {e}"));
+        });
+    }
+
+    /// how often the lines made the body again
+    fn rebuilds(d: &mut Doc, lines: &[&str]) -> usize {
+        let before = REBUILDS.with(|n| n.get());
+        run(d, lines);
+        REBUILDS.with(|n| n.get()) - before
+    }
+
+    /// everything of the body
+    fn body(d: &Doc) -> String {
+        let p = d.part.as_ref().unwrap();
+        format!("{:?} {:?} {:?} {:?} {:?} {}", p.volume, p.solid, p.points, p.triangles, p.edges, p.step)
+    }
+
+    /// the body is the one its steps make now
+    fn is_current(d: &Doc) {
+        let mut again = d.clone();
+        again.rebuild().unwrap();
+        assert_eq!(body(d), body(&again));
+    }
+
+    const TOP: &str = "sketch add origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1";
+    const DRAWN: [&str; 8] = ["rect from 5 5 to 12 12", "circle at 20 10 radius 3", "line from 0 0 to 5 1", "aux line 4", "aux line 4 off", "dia circle 0 diameter 8", "clear", "circle at 30 10 radius 4"];
+
+    fn plate() -> Doc {
+        let mut d = Doc::new("plate", model::WORLD, "Plane XY");
+        run(&mut d, &["rect from 0 0 to 40 20", "extrude height 10"]);
+        d
+    }
+
+    #[test]
+    fn drawing_in_a_sketch_no_step_uses_does_not_make_the_body_again() {
+        // on a fixed plane, and on a face of the first sketch
+        for start in [TOP, "sketch add on 1 face top"] {
+            let mut d = plate();
+            let before = body(&d);
+            assert_eq!(rebuilds(&mut d, &[start]), 0);
+            assert_eq!(rebuilds(&mut d, &DRAWN), 0);
+            assert_eq!(body(&d), before);
+            is_current(&d);
+            // and the drawn circle is there when it is pulled
+            assert_eq!(rebuilds(&mut d, &["extrude height 5 add"]), 1);
+            let want = 8000.0 + std::f64::consts::PI * 16.0 * 5.0;
+            assert!((d.part.as_ref().unwrap().volume - want).abs() < 1e-6);
+            // from now on it is used
+            assert_eq!(rebuilds(&mut d, &["dia circle 0 diameter 6"]), 1);
+            is_current(&d);
+        }
+    }
+
+    #[test]
+    fn a_changed_sketch_that_a_step_uses_changes_the_body() {
+        let vol = |d: &Doc| d.part.as_ref().unwrap().volume;
+        let pi = std::f64::consts::PI;
+        // extrude, with an unused sketch behind it: edit goes back to the used one
+        let mut d = plate();
+        run(&mut d, &[TOP, "circle at 20 10 radius 3", "edit sketch 1"]);
+        assert_eq!(rebuilds(&mut d, &["circle at 10 10 radius 2"]), 1);
+        assert!((vol(&d) - (8000.0 - pi * 40.0)).abs() < 1e-6, "{}", vol(&d));
+        is_current(&d);
+        // a cut on the face of a pulled sketch, whose sketches are then both changed
+        let mut d = plate();
+        run(&mut d, &["sketch cut on 1 face top", "circle at 20 10 radius 3", "extrude height 4 cut", "dia circle 0 diameter 8"]);
+        assert!((vol(&d) - (8000.0 - pi * 64.0)).abs() < 1e-6, "{}", vol(&d));
+        is_current(&d);
+        run(&mut d, &["edit sketch 1", "circle at 5 5 radius 1"]);
+        assert!((vol(&d) - (8000.0 - pi * 74.0)).abs() < 1e-6, "{}", vol(&d));
+        is_current(&d);
+        // chosen regions
+        let mut d = Doc::new("two", model::WORLD, "Plane XY");
+        run(&mut d, &["rect from 0 0 to 10 10", "circle at 30 5 radius 4", "extrude height 2 regions at 5 5"]);
+        assert!((vol(&d) - 200.0).abs() < 1e-6);
+        run(&mut d, &["circle at 5 5 radius 1"]);
+        is_current(&d);
+        // turned, and a flat sheet
+        for make in ["revolve", "sheet.plate thickness 2 radius 3 k 0.4"] {
+            let mut d = Doc::new("other", model::WORLD, "Plane XY");
+            run(&mut d, &["rect from 20 0 to 60 30", make]);
+            let was = vol(&d);
+            assert_eq!(rebuilds(&mut d, &["len line 0 length 50"]), 1, "{make}");
+            assert!((vol(&d) - was).abs() > 100.0, "{make}: {} of {was}", vol(&d));
+            is_current(&d);
+        }
+    }
+
+    #[test]
+    fn a_body_that_is_not_current_is_made_again_by_the_next_line() {
+        // the STEP text of the body holds the name of the part
+        let mut d = plate();
+        run(&mut d, &[TOP]);
+        d.name = String::from("renamed");
+        assert_eq!(rebuilds(&mut d, &["circle at 20 10 radius 3", "circle at 30 10 radius 3"]), 1);
+        is_current(&d);
+        // the last try failed
+        d.built_as = None;
+        assert_eq!(rebuilds(&mut d, &["circle at 10 10 radius 3"]), 1);
     }
 }

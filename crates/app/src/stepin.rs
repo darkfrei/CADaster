@@ -393,6 +393,59 @@ fn off_triangle(p: V3, [a, b, c]: [V3; 3]) -> f64 {
     side(a, b).min(side(b, c)).min(side(c, a))
 }
 
+/// the triangles of one face by the cubes of space their boxes reach (with `near` around them),
+/// so that a point is compared only with the triangles that can be near it
+struct Grid {
+    lo: V3,
+    size: f64,
+    cells: HashMap<[i64; 3], Vec<u32>>,
+    /// triangles over very many cubes: they are always asked
+    wide: Vec<u32>,
+}
+
+impl Grid {
+    fn new(l: &[[V3; 3]], near: f64) -> Grid {
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for p in l.iter().flatten() {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let long = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
+        let size = (long / (l.len() as f64).sqrt().max(1.0)).max(2.0 * near).max(1e-9);
+        // a hair more than `near`: the rounding of off_triangle must not decide who is asked
+        let far = (0..3).map(|k| lo[k].abs().max(hi[k].abs())).fold(0.0, f64::max);
+        let room = near * (1.0 + 1e-6) + 1e-9 * (1.0 + far);
+        let mut g = Grid { lo, size, cells: HashMap::new(), wide: vec![] };
+        for (i, t) in l.iter().enumerate() {
+            let a = g.cell([0, 1, 2].map(|k| t.iter().map(|p| p[k]).fold(f64::MAX, f64::min) - room));
+            let b = g.cell([0, 1, 2].map(|k| t.iter().map(|p| p[k]).fold(f64::MIN, f64::max) + room));
+            if (0..3).map(|k| (b[k] - a[k] + 1) as f64).product::<f64>() > 512.0 {
+                g.wide.push(i as u32);
+                continue;
+            }
+            for x in a[0]..=b[0] {
+                for y in a[1]..=b[1] {
+                    for z in a[2]..=b[2] {
+                        g.cells.entry([x, y, z]).or_default().push(i as u32);
+                    }
+                }
+            }
+        }
+        g
+    }
+
+    fn cell(&self, p: V3) -> [i64; 3] {
+        [0, 1, 2].map(|k| ((p[k] - self.lo[k]) / self.size).floor() as i64)
+    }
+
+    /// does one of the triangles (the list the grid was made of) lie this near to the point
+    fn holds(&self, l: &[[V3; 3]], p: V3, near: f64) -> bool {
+        self.cells.get(&self.cell(p)).into_iter().flatten().chain(&self.wide).any(|i| off_triangle(p, l[*i as usize]) <= near * near)
+    }
+}
+
 // For every face of a changed body the face of the file it is a piece of: among the faces of
 // the file on the same surface, the one whose triangles hold most of the new face (by area);
 // none when the new face lies on none of them (the floor of a pocket that happens to be level
@@ -400,6 +453,40 @@ fn off_triangle(p: V3, [a, b, c]: [V3; 3]) -> f64 {
 // without them a surface must have one face only. This is the one place to take a face map of
 // the kernel, once it gives one.
 fn traced(was: &Body, old: &Mesh, now: &Body, new: &Mesh, near: f64) -> Vec<Option<usize>> {
+    let mut on: HashMap<String, Vec<usize>> = HashMap::new();
+    for i in 0..was.faces.len() {
+        on.entry(surface_text(was, i)).or_default().push(i);
+    }
+    let mut old_of = vec![vec![]; was.faces.len()];
+    for (t, f) in old.triangles.iter().zip(&old.face_of) {
+        old_of[*f as usize].push(t.map(|i| old.points[i as usize]));
+    }
+    let same: Vec<Option<&Vec<usize>>> = (0..now.faces.len()).map(|i| on.get(&surface_text(now, i))).collect();
+    let mut grids: Vec<Option<Grid>> = old_of.iter().map(|_| None).collect();
+    let mut held: Vec<HashMap<usize, f64>> = vec![HashMap::new(); now.faces.len()];
+    for (t, f) in new.triangles.iter().zip(&new.face_of) {
+        let f = *f as usize;
+        let Some(candidates) = same[f] else { continue };
+        let p = t.map(|i| new.points[i as usize]);
+        let middle = [0, 1, 2].map(|k| (p[0][k] + p[1][k] + p[2][k]) / 3.0);
+        let (u, v) = ([0, 1, 2].map(|k| p[1][k] - p[0][k]), [0, 1, 2].map(|k| p[2][k] - p[0][k]));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        if let Some(of) = candidates.iter().find(|c| grids[**c].get_or_insert_with(|| Grid::new(&old_of[**c], near)).holds(&old_of[**c], middle, near)) {
+            *held[f].entry(*of).or_insert(0.0) += dot(n, n).sqrt();
+        }
+    }
+    (0..now.faces.len())
+        .map(|i| match same[i] {
+            // a body without triangles
+            Some(c) if old.triangles.is_empty() || new.triangles.is_empty() => (c.len() == 1).then(|| c[0]),
+            _ => held[i].iter().max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))).map(|m| *m.0),
+        })
+        .collect()
+}
+
+/// the same by comparing every triangle with every other: what `traced` must give
+#[cfg(test)]
+fn traced_all_pairs(was: &Body, old: &Mesh, now: &Body, new: &Mesh, near: f64) -> Vec<Option<usize>> {
     let mut on: HashMap<String, Vec<usize>> = HashMap::new();
     for i in 0..was.faces.len() {
         on.entry(surface_text(was, i)).or_default().push(i);
@@ -537,6 +624,7 @@ fn surface_words(s: &Surface) -> String {
         Surface::Plane { .. } => String::from("flat"),
         Surface::Cylinder { radius, .. } => format!("cylinder r {}", short(*radius)),
         Surface::Cone { half_angle, .. } => format!("cone {} deg", short(half_angle.to_degrees() * 2.0)),
+        Surface::Spline { .. } => String::from("free-form"),
         // a kind this file does not know: its name in the kernel ("Torus { .. }")
         other => format!("{other:?}").split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("curved").to_lowercase(),
     }

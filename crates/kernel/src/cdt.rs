@@ -8,30 +8,56 @@ const NONE: usize = usize::MAX;
 
 pub(crate) type P2 = [f64; 2];
 
-fn orient_raw(a: P2, b: P2, c: P2) -> f64 {
-    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+// the sign (and about the size) of the orientation of three points, right for any three: the plain formula
+// when it is clear of its rounding error, else the exact sum of the six products. So a point on an edge is
+// on it for both triangles, and points a hair off a line are on the right side of it
+fn orient(a: P2, b: P2, c: P2) -> f64 {
+    let (l, r) = ((b[0] - a[0]) * (c[1] - a[1]), (b[1] - a[1]) * (c[0] - a[0]));
+    let d = l - r;
+    // three subtractions, a product and a difference: under 4 units of rounding of l and r
+    if d.abs() > 4.5e-16 * (l.abs() + r.abs()) {
+        return d;
+    }
+    exact_orient(a, b, c)
 }
 
-// the orientation of three points, computed in one fixed order of the points (sorted) and
-// signed by the permutation: so the same three points always give the same answer, whichever
-// triangle asks (a point on an edge is then on it for both triangles)
-fn orient(a: P2, b: P2, c: P2) -> f64 {
-    let lt = |p: P2, q: P2| p[0] < q[0] || (p[0] == q[0] && p[1] < q[1]);
-    let (mut x, mut y, mut z) = (a, b, c);
-    let mut sign = 1.0;
-    if lt(y, x) {
-        std::mem::swap(&mut x, &mut y);
-        sign = -sign;
-    }
-    if lt(z, y) {
-        std::mem::swap(&mut y, &mut z);
-        sign = -sign;
-        if lt(y, x) {
-            std::mem::swap(&mut x, &mut y);
-            sign = -sign;
+// a x b + b x c + c x a: every product and sum without rounding, as a list of numbers that do not overlap
+fn exact_orient(a: P2, b: P2, c: P2) -> f64 {
+    let two_sum = |x: f64, y: f64| {
+        let s = x + y;
+        let v = s - x;
+        (s, (x - (s - v)) + (y - v))
+    };
+    let mut list: [f64; 12] = [0.0; 12];
+    let mut n = 0;
+    for (x, y) in [(a[0], b[1]), (-a[1], b[0]), (b[0], c[1]), (-b[1], c[0]), (c[0], a[1]), (-c[1], a[0])] {
+        let p = x * y;
+        // the product's rounding error, exactly
+        let e = x.mul_add(y, -p);
+        for t in [e, p] {
+            let mut q = t;
+            let mut m = 0;
+            for k in 0..n {
+                let (s, r) = two_sum(q, list[k]);
+                if r != 0.0 {
+                    list[m] = r;
+                    m += 1;
+                }
+                q = s;
+            }
+            if q != 0.0 {
+                list[m] = q;
+                m += 1;
+            }
+            n = m;
         }
     }
-    sign * orient_raw(x, y, z)
+    // the last and largest one has the sign of the sum
+    if n == 0 {
+        0.0
+    } else {
+        list[n - 1]
+    }
 }
 
 // > 0 when d lies inside the circle through a, b, c (counter-clockwise)
@@ -42,7 +68,14 @@ fn incircle(a: P2, b: P2, c: P2, d: P2) -> f64 {
     let ad = adx * adx + ady * ady;
     let bd = bdx * bdx + bdy * bdy;
     let cd = cdx * cdx + cdy * cdy;
-    adx * (bdy * cd - bd * cdy) - ady * (bdx * cd - bd * cdx) + ad * (bdx * cdy - bdy * cdx)
+    let d = adx * (bdy * cd - bd * cdy) - ady * (bdx * cd - bd * cdx) + ad * (bdx * cdy - bdy * cdx);
+    // four points on one circle but for rounding: neither diagonal is better, none is flipped
+    let size = adx.abs() * ((bdy * cd).abs() + (bd * cdy).abs()) + ady.abs() * ((bdx * cd).abs() + (bd * cdx).abs()) + ad * ((bdx * cdy).abs() + (bdy * cdx).abs());
+    if d.abs() <= 1e-14 * size {
+        0.0
+    } else {
+        d
+    }
 }
 
 pub(crate) struct Cdt {
@@ -56,6 +89,8 @@ pub(crate) struct Cdt {
     /// the triangle lies in the region (after `classify`)
     pub inside: Vec<bool>,
     last: usize,
+    // a triangle at every point
+    of: Vec<usize>,
     // the three corners of the big starting triangle are points 0, 1, 2
 }
 
@@ -65,7 +100,7 @@ impl Cdt {
         let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
         let d = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1e-9) * 50.0;
         let pts = vec![[c[0] - 2.0 * d, c[1] - d], [c[0] + 2.0 * d, c[1] - d], [c[0], c[1] + 2.0 * d]];
-        Cdt { pts, tri: vec![[0, 1, 2]], nbr: vec![[NONE; 3]], cons: vec![[false; 3]], inside: vec![false], last: 0 }
+        Cdt { pts, tri: vec![[0, 1, 2]], nbr: vec![[NONE; 3]], cons: vec![[false; 3]], inside: vec![false], last: 0, of: vec![0; 3] }
     }
 
     fn p(&self, i: usize) -> P2 {
@@ -84,8 +119,19 @@ impl Cdt {
         }
     }
 
+    fn lay(&mut self, t: usize, v: [usize; 3]) {
+        self.tri[t] = v;
+        for k in v {
+            if self.of.len() <= k {
+                self.of.resize(k + 1, t);
+            }
+            self.of[k] = t;
+        }
+    }
+
     fn push(&mut self, v: [usize; 3], n: [usize; 3], c: [bool; 3]) -> usize {
         self.tri.push(v);
+        self.lay(self.tri.len() - 1, v);
         self.nbr.push(n);
         self.cons.push(c);
         self.inside.push(false);
@@ -96,6 +142,22 @@ impl Cdt {
     // opposite vertex i
     fn locate(&mut self, q: P2) -> Option<(usize, Option<usize>)> {
         let mut t = self.last.min(self.tri.len() - 1);
+        // the walk starts at the nearest of a few triangles spread over the list
+        let n = self.tri.len();
+        if n > 200 {
+            let far = |t: usize| {
+                let p = self.p(self.tri[t][0]);
+                (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)
+            };
+            let mut best = far(t);
+            let k = (n as f64).cbrt() as usize * 2;
+            for i in 0..k {
+                let s = i * n / k + (i * 7919 + n) % (n / k);
+                if s < n && far(s) < best {
+                    (best, t) = (far(s), s);
+                }
+            }
+        }
         for _ in 0..(4 * self.tri.len() + 64) {
             let v = self.tri[t];
             let mut moved = false;
@@ -159,7 +221,7 @@ impl Cdt {
         let t1 = self.push([b, c, p], [NONE, t, na], [false, false, ca]);
         let t2 = self.push([c, a, p], [t, t1, nb], [false, false, cb]);
         self.nbr[t1][0] = t2;
-        self.tri[t] = [a, b, p];
+        self.lay(t, [a, b, p]);
         self.nbr[t] = [t1, t2, nc];
         self.cons[t] = [false, false, cc];
         self.inside[t1] = inside;
@@ -183,7 +245,7 @@ impl Cdt {
         if u == NONE {
             // on the outer hull: only two triangles
             let t1 = self.push([a, p, y], [NONE, n_ya, t], [false, c_ya, false]);
-            self.tri[t] = [a, x, p];
+            self.lay(t, [a, x, p]);
             self.nbr[t] = [NONE, t1, n_ax];
             self.cons[t] = [false, false, c_ax];
             self.inside[t1] = tin;
@@ -202,12 +264,12 @@ impl Cdt {
         // t0 = [a, x, p], t1 = [a, p, y], u0 = [b, y, p], u1 = [b, p, x]
         let t1 = self.push([a, p, y], [NONE; 3], [false; 3]);
         let u1 = self.push([b, p, x], [NONE; 3], [false; 3]);
-        self.tri[t] = [a, x, p];
+        self.lay(t, [a, x, p]);
         self.nbr[t] = [u1, t1, n_ax];
         self.cons[t] = [false, false, c_ax];
         self.nbr[t1] = [u, n_ya, t];
         self.cons[t1] = [false, c_ya, false];
-        self.tri[u] = [b, y, p];
+        self.lay(u, [b, y, p]);
         self.nbr[u] = [t1, u1, n_by];
         self.cons[u] = [false, false, c_by];
         self.nbr[u1] = [t, n_xb, u];
@@ -240,10 +302,10 @@ impl Cdt {
         let (nb, cb) = (self.nbr[t][(i + 2) % 3], self.cons[t][(i + 2) % 3]);
         let (nc, cc) = (self.nbr[u][(j + 1) % 3], self.cons[u][(j + 1) % 3]);
         let (nd, cd) = (self.nbr[u][(j + 2) % 3], self.cons[u][(j + 2) % 3]);
-        self.tri[t] = [p, x, q];
+        self.lay(t, [p, x, q]);
         self.nbr[t] = [nc, u, nb];
         self.cons[t] = [cc, false, cb];
-        self.tri[u] = [p, q, y];
+        self.lay(u, [p, q, y]);
         self.nbr[u] = [nd, na, t];
         self.cons[u] = [cd, ca, false];
         self.set_nbr(nc, u, t);
@@ -268,7 +330,10 @@ impl Cdt {
             let (x, y) = (v[(i + 1) % 3], v[(i + 2) % 3]);
             let w = self.tri[u];
             let Some(j) = (0..3).find(|&k| w[k] != x && w[k] != y) else { continue };
-            if incircle(self.p(v[0]), self.p(v[1]), self.p(v[2]), self.p(w[j])) > 0.0 {
+            // only where the two new triangles are proper ones: rounding in `incircle` must not turn one over
+            let (p, q) = (self.p(v[i]), self.p(w[j]));
+            let proper = orient(p, self.p(x), q) > 0.0 && orient(p, q, self.p(y)) > 0.0;
+            if proper && incircle(self.p(v[0]), self.p(v[1]), self.p(v[2]), self.p(w[j])) > 0.0 {
                 if let Some((t2, u2)) = self.flip(t, i) {
                     stack.push((t2, 0));
                     stack.push((u2, 0));
@@ -279,6 +344,27 @@ impl Cdt {
 
     // the triangle and slot of the edge a-b, if it exists
     fn find_edge(&self, a: usize, b: usize) -> Option<(usize, usize)> {
+        // round the point a from one of its triangles
+        let slot = |t: usize| self.tri[t].iter().position(|&x| x == a);
+        let start = self.of[a];
+        if slot(start).is_some() {
+            let mut t = start;
+            for _ in 0..self.tri.len() {
+                let Some(k) = slot(t) else { break };
+                if self.tri[t][(k + 1) % 3] == b {
+                    return Some((t, (k + 2) % 3));
+                }
+                // across the side from a to the third corner
+                t = self.nbr[t][(k + 1) % 3];
+                if t == start {
+                    return None;
+                }
+                if t == NONE {
+                    break;
+                }
+            }
+        }
+        // a point of the outer hull: every triangle
         for (t, v) in self.tri.iter().enumerate() {
             for i in 0..3 {
                 if v[(i + 1) % 3] == a && v[(i + 2) % 3] == b {
@@ -380,7 +466,7 @@ impl Cdt {
         let mut own: std::collections::HashMap<(usize, usize), (usize, usize)> = std::collections::HashMap::new();
         for (k, tri) in made.iter().enumerate() {
             let t = slots[k];
-            self.tri[t] = *tri;
+            self.lay(t, *tri);
             self.nbr[t] = [NONE; 3];
             self.cons[t] = [false; 3];
             for i in 0..3 {
@@ -545,6 +631,29 @@ mod tests {
             self.0 ^= self.0 << 17;
             (self.0 >> 11) as f64 / (1u64 << 53) as f64
         }
+    }
+
+    #[test]
+    fn the_side_of_a_line_is_right_for_points_a_hair_off_it() {
+        let next = |x: f64, k: i64| f64::from_bits((x.to_bits() as i64 + k) as u64);
+        for i in 0..50 {
+            let (a, b) = ([0.1 + i as f64, 1000.3], [7.7 + i as f64, 1000.3 + 7.6 * 0.5]);
+            // the middle in whole numbers of 2^-60 decides
+            for k in -5i64..=5 {
+                let c = [(a[0] + b[0]) / 2.0, next((a[1] + b[1]) / 2.0, k)];
+                let big = |x: f64| (x * 2f64.powi(42)) as i128;
+                let (p, q, r) = ([big(a[0]), big(a[1])], [big(b[0]), big(b[1])], [big(c[0]), big(c[1])]);
+                let want = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+                // (the numbers here are whole multiples of 2^-42 or finer ones, left out then)
+                if [a[0], b[0], c[0], a[1], b[1], c[1]].iter().all(|x| (x * 2f64.powi(42)).fract() == 0.0) {
+                    assert_eq!(orient(a, b, c).partial_cmp(&0.0), want.partial_cmp(&0), "{:?} {:?} {:?}", a, b, c);
+                }
+                assert_eq!(orient(a, b, c) > 0.0, orient(b, c, a) > 0.0);
+                assert_eq!(orient(a, b, c) > 0.0, orient(b, a, c) < 0.0);
+            }
+        }
+        assert_eq!(orient([0.0, 0.0], [1e-9, 1e-9], [1e9, 1e9]), 0.0);
+        assert!(orient([0.0, 0.0], [1e-9, 1e-9], [1e9, next(1e9, 1)]) > 0.0);
     }
 
     #[test]

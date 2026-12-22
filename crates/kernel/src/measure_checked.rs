@@ -13,8 +13,17 @@ fn unit(v: Vec3) -> Vec3 {
     [v[0] / l, v[1] / l, v[2] / l]
 }
 
+// the value alone, when its error estimate is small enough to leave it out
+fn sharp(m: Measured) -> Result<f64, Refusal> {
+    if m.error <= 1e-9 * m.value.abs() {
+        Ok(m.value)
+    } else {
+        Err(Refusal::Unsupported)
+    }
+}
+
 fn settled(m: Measured) -> Result<Measured, Refusal> {
-    if m.value.is_finite() && m.error <= 1e-9 * m.value.abs() {
+    if m.value.is_finite() && m.error.is_finite() {
         Ok(m)
     } else {
         Err(Refusal::Unsupported)
@@ -53,20 +62,21 @@ impl Body {
     /// neither round its axis nor round its tube: these are integrated numerically, and the body is refused when the error estimate is over
     /// 1e-9 of the volume. `volume_measured` tells the estimate.
     pub fn volume_checked(&self) -> Result<f64, Refusal> {
-        self.volume_measured().map(|m| m.value)
+        self.volume_measured().and_then(sharp)
     }
 
     /// the area (mm^2), exact or refused as for `volume_checked`
     pub fn area_checked(&self) -> Result<f64, Refusal> {
-        self.area_measured().map(|m| m.value)
+        self.area_measured().and_then(sharp)
     }
 
-    /// the volume with its error estimate; refused as `volume_checked`
+    /// the volume with its error estimate, however large that is; refused only when a face is of a form
+    /// the measure does not know (`volume_checked` also refuses an error over 1e-9 of the value)
     pub fn volume_measured(&self) -> Result<Measured, Refusal> {
         let c = self.middle();
         let mut m = Measured { value: 0.0, error: 0.0, closing: 0.0 };
         for f in &self.faces {
-            let t = self.face_terms(f, c).ok_or(Refusal::Unsupported)?;
+            let t = self.face_terms(f, c, false).ok_or(Refusal::Unsupported)?;
             m.value += t.flux / 3.0;
             m.error += t.flux_err / 3.0;
         }
@@ -75,12 +85,12 @@ impl Body {
         settled(m)
     }
 
-    /// the area with its error estimate; refused as `volume_checked`
+    /// the area with its error estimate, as `volume_measured`
     pub fn area_measured(&self) -> Result<Measured, Refusal> {
         let c = self.middle();
         let mut m = Measured { value: 0.0, error: 0.0, closing: self.slits(c).0 };
         for f in &self.faces {
-            let t = self.face_terms(f, c).ok_or(Refusal::Unsupported)?;
+            let t = self.face_terms(f, c, true).ok_or(Refusal::Unsupported)?;
             m.value += t.area;
             m.error += t.area_err;
         }
@@ -89,12 +99,17 @@ impl Body {
 
     /// (flux of the position through the face, area) for any face the measure knows
     pub(crate) fn face_terms_checked(&self, f: &Face) -> Option<(f64, f64)> {
-        self.face_terms(f, [0.0; 3]).map(|t| (t.flux, t.area))
+        self.face_terms(f, [0.0; 3], true).map(|t| (t.flux, t.area))
+    }
+
+    /// the flux alone (the area of a spline face costs more than the flux)
+    pub(crate) fn face_flux_checked(&self, f: &Face) -> Option<f64> {
+        self.face_terms(f, [0.0; 3], false).map(|t| t.flux)
     }
 
     // the point the volume is measured from: near the body, so that far coordinates cost no
     // digits (a screw face is tied to the origin)
-    fn middle(&self) -> Vec3 {
+    pub(crate) fn middle(&self) -> Vec3 {
         if self.vertices.is_empty() || self.has_screw() {
             return [0.0; 3];
         }
@@ -110,6 +125,14 @@ impl Body {
         let (mut area, mut reach) = (0.0, 0.0f64);
         for f in &self.faces {
             if matches!(f.surface, Surface::Screw { .. }) {
+                continue;
+            }
+            // a spline face: the distances found when its edges are followed
+            if let Surface::Spline(s) = &f.surface {
+                let Ok(t) = self.trimmed(f, s, crate::spline_face::FAR) else { continue };
+                let (a, r) = t.slits(c);
+                area += a;
+                reach = reach.max(r);
                 continue;
             }
             for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
@@ -135,7 +158,14 @@ impl Body {
         (area, reach)
     }
 
-    fn face_terms(&self, f: &Face, c: Vec3) -> Option<Terms> {
+    // `area`: false when only the flux is asked for (then a spline face gives the area 0)
+    fn face_terms(&self, f: &Face, c: Vec3, area: bool) -> Option<Terms> {
+        if let Surface::Spline(s) = &f.surface {
+            let t = self.trimmed(f, s, crate::spline_face::FAR).ok()?;
+            let t = t.terms(c, f.outward, area);
+            let good = t.flux.is_finite() && t.area.is_finite() && (!area || t.area > 0.0);
+            return good.then_some(Terms { flux: t.flux, area: t.area, flux_err: t.flux_err, area_err: t.area_err });
+        }
         // the integration error of the vector area (half of that of p x dp)
         let mut va_err = 0.0;
         for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
@@ -181,6 +211,8 @@ impl Body {
                 let (flux, area, flux_err, area_err) = self.curved_terms(f, c, va_err)?;
                 Terms { flux, area, flux_err, area_err }
             }
+            // measured above
+            Surface::Spline(_) => return None,
             Surface::Screw { gen, angle, rise } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
                 Terms {
@@ -223,7 +255,24 @@ impl Body {
                         let d = sub3(self.pos(to), self.pos(from));
                         let off = dot3(cross3(d, z), cross3(d, z)).sqrt();
                         if off > 1e-9 * dot3(d, d).sqrt().max(1.0) {
-                            return None;
+                            // not quite along the axis (within a file's uncertainty): as it runs
+                            if off > crate::spline_face::FAR {
+                                return None;
+                            }
+                            let k = self.edge_curve(e)?;
+                            let ([i], e1) = crate::spline::integrate(
+                                &k.cuts,
+                                &k.at,
+                                &|p, dp| {
+                                    let v = sub3(p, o);
+                                    let h = dot3(v, z);
+                                    let w: Vec3 = std::array::from_fn(|i| v[i] - h * z[i]);
+                                    [-h * dot3(cross3(w, dp), z) / dot3(w, w)]
+                                },
+                                1e-15 * dot3(sub3(self.pos(from), o), sub3(self.pos(from), o)).sqrt(),
+                            );
+                            s += if rev { -i } else { i };
+                            err += e1;
                         }
                         continue;
                     }

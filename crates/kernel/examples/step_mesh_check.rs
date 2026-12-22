@@ -36,6 +36,12 @@ fn stats(m: &Mesh) -> (bool, f64, f64, f64) {
     (closed, vol, worst, p99)
 }
 
+// processor time of this thread in ms (Linux; else 0)
+fn cpu() -> f64 {
+    let own = std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|t| t.split(' ').next().and_then(|x| x.parse::<f64>().ok()));
+    own.unwrap_or(0.0) * 1e-6
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let bytes = std::fs::read(&a[1]).expect("read");
@@ -58,22 +64,24 @@ fn main() {
     if std::env::var_os("WORST").is_some() {
         worst_triangle(&t, chord);
     }
+    // spline faces are dear: a smaller step from chord to chord
+    let step = if t.parts.iter().flat_map(|p| &p.body.faces).any(|f| matches!(f.surface, cadaster_kernel::Surface::Spline(_))) { 3.0 } else { 10.0f64 };
     let mut out = format!("{{\"chord\":{:e},\"exact\":{:e}", chord, exact);
     for (name, new) in [("new", true), ("old", false)] {
         let mut closed = true;
         let mut refused = 0;
         let mut rel = Vec::new();
         let (mut tris, mut worst, mut p99) = (0usize, 0.0f64, 0.0f64);
-        let t0 = std::time::Instant::now();
+        let t0 = cpu();
         let mut ms = 0.0;
-        for (k, c) in [chord, chord / 10.0, chord / 100.0].iter().enumerate() {
+        for (k, c) in [chord, chord / step, chord / step / step].iter().enumerate() {
             if k > 0 && !new {
                 break;
             }
             let mut v = 0.0;
             for p in &t.parts {
                 let m = if new {
-                    match p.body.mesh_checked_rel(*c, relf / 10f64.powi(k as i32)) {
+                    match p.body.mesh_checked_rel(*c, relf / step.powi(k as i32)) {
                         Ok(m) => m,
                         Err(_) => {
                             refused += 1;
@@ -93,7 +101,7 @@ fn main() {
                 v += vol;
             }
             if k == 0 {
-                ms = t0.elapsed().as_secs_f64() * 1000.0;
+                ms = cpu() - t0;
             }
             rel.push((v - exact) / exact);
         }
@@ -109,6 +117,21 @@ fn main() {
             n = name
         ));
     }
+    // the lighter mesh for a moving picture
+    let t0 = cpu();
+    let (mut tris, mut closed, mut v) = (0, true, 0.0);
+    for p in &t.parts {
+        match p.body.mesh_checked_coarse(chord, relf, cadaster_kernel::MESH_BULGE_COARSE) {
+            Ok(m) => {
+                let s = stats(&m);
+                tris += m.triangles.len();
+                closed &= s.0;
+                v += s.1;
+            }
+            Err(_) => closed = false,
+        }
+    }
+    out.push_str(&format!(",\"coarse_closed\":{},\"coarse_tris\":{},\"coarse_rel\":{:e},\"coarse_ms\":{:.1}", closed, tris, (v - exact) / exact, cpu() - t0));
     out.push('}');
     println!("{}", out);
 }

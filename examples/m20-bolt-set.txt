@@ -18,21 +18,21 @@ chamfer angle 45
 # the thread is a tag on the shank (sketch 2, its circle 0): M20 x 2.5, 46 long
 edit sketch 2
 fasteners.thread circle 0 diameter 20 pitch 2.5 length 46
-rename row "Part.1" to Bolt M20x60
-assembly name M20 set
+rename row "Part.1" to "Bolt M20x60"
+assembly name "M20 set"
 move row "Bolt M20x60" to "M20 set"
 plane origin 0 0 12.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name Under head
-part name Washer 1
+part name "Washer 1"
 circle at 0 0 radius 18.5
 circle at 0 0 radius 10.5
 extrude height 3
 plane origin 0 0 15.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name On washer 1
-part name Washer 2
+part name "Washer 2"
 circle at 0 0 radius 18.5
 circle at 0 0 radius 10.5
 extrude height 3
 plane origin 0 0 18.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name On washer 2
-part name Nut M20
+part name "Nut M20"
 ngon at 0 0 sides 6 across 30 turn 30
 circle at 0 0 radius 10
 extrude height 18

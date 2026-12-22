@@ -5,6 +5,7 @@
 
 use crate::boolean_pool::{add3, frame, len3, scale3, seg_dist, unit3, Loc, Pool, BAND, SNAP, V3};
 use crate::geom::{cross3, dot3, sub3};
+use crate::local_curve::Free;
 use crate::model::Surface;
 use crate::refusal::Refusal;
 use std::cell::RefCell;
@@ -23,6 +24,8 @@ pub enum Curve {
     Line { p: V3, d: V3 },
     /// c + ex cos t + ey sin t, ex and ey square to each other (a circle when equally long)
     Conic { c: V3, ex: V3, ey: V3 },
+    /// a hyperbola, a parabola or a spline (only made by local.rs)
+    Free(Rc<Free>),
 }
 
 impl Curve {
@@ -33,6 +36,7 @@ impl Curve {
                 let (s, k) = t.sin_cos();
                 std::array::from_fn(|i| c[i] + ex[i] * k + ey[i] * s)
             }
+            Curve::Free(f) => f.eval(t).0,
         }
     }
     pub fn deriv(&self, t: f64) -> V3 {
@@ -42,6 +46,7 @@ impl Curve {
                 let (s, k) = t.sin_cos();
                 std::array::from_fn(|i| ey[i] * k - ex[i] * s)
             }
+            Curve::Free(f) => f.eval(t).1,
         }
     }
     /// the parameter of a point of the curve (conic: in [0, 2 pi))
@@ -52,15 +57,32 @@ impl Curve {
                 let q = sub3(p, *c);
                 (dot3(q, *ey) / dot3(*ey, *ey)).atan2(dot3(q, *ex) / dot3(*ex, *ex)).rem_euclid(TAU)
             }
+            Curve::Free(f) => f.param(p),
         }
     }
     pub fn closed(&self) -> bool {
-        matches!(self, Curve::Conic { .. })
+        self.period().is_some()
+    }
+    /// after which length the parameter of a closed curve starts again
+    pub fn period(&self) -> Option<f64> {
+        match self {
+            Curve::Line { .. } => None,
+            Curve::Conic { .. } => Some(TAU),
+            Curve::Free(f) => f.period,
+        }
+    }
+    /// how far the parameter t lies beyond t0 along the curve
+    pub fn beyond(&self, t: f64, t0: f64) -> f64 {
+        match self.period() {
+            None => t - t0,
+            Some(p) => (t - t0).rem_euclid(p),
+        }
     }
     pub fn amax(&self) -> f64 {
         match self {
             Curve::Line { .. } => 0.0,
             Curve::Conic { ex, ey, .. } => len3(*ex).max(len3(*ey)),
+            Curve::Free(_) => 0.0,
         }
     }
     /// unit normal of the plane of a conic
@@ -68,12 +90,13 @@ impl Curve {
         match self {
             Curve::Conic { ex, ey, .. } => unit3(cross3(*ex, *ey)).unwrap_or([0.0, 0.0, 1.0]),
             Curve::Line { d, .. } => *d,
+            Curve::Free(f) => f.normal().and_then(unit3).unwrap_or([0.0, 0.0, 1.0]),
         }
     }
     pub fn is_circle(&self) -> bool {
         match self {
             Curve::Conic { ex, ey, .. } => (len3(*ex) - len3(*ey)).abs() <= 1e-9 * len3(*ex).max(1.0),
-            Curve::Line { .. } => false,
+            Curve::Line { .. } | Curve::Free(_) => false,
         }
     }
 }
@@ -95,15 +118,40 @@ pub struct Geo {
     pub pool: Pool,
     pub curves: Vec<Curve>,
     cache: RefCell<HashMap<Seg, Rc<Vec<V3>>>>,
+    boxes: RefCell<HashMap<Seg, (V3, V3)>>,
+    /// how far a point may lie off a curve it belongs to (a file's own looseness)
+    pub tol: f64,
+    // parameters of vertices on free curves, and of the points of their polylines
+    pins: RefCell<HashMap<(u32, u32), f64>>,
+    steps: RefCell<HashMap<Seg, Rc<Vec<f64>>>>,
 }
 
 impl Geo {
     pub fn new() -> Geo {
-        Geo { pool: Pool::new(), curves: Vec::new(), cache: RefCell::new(HashMap::new()) }
+        Geo { pool: Pool::new(), curves: Vec::new(), cache: RefCell::new(HashMap::new()), boxes: RefCell::default(), tol: 1e-6, pins: RefCell::default(), steps: RefCell::default() }
     }
 
     pub fn p(&self, v: u32) -> V3 {
         self.pool.pts[v as usize]
+    }
+
+    /// says where vertex `v` lies on the free curve `k`
+    pub fn pin(&self, k: u32, v: u32, t: f64) {
+        self.pins.borrow_mut().insert((k, v), t);
+    }
+
+    /// the parameter of vertex `v` on curve `k`
+    pub fn param_of(&self, k: u32, v: u32) -> f64 {
+        let c = &self.curves[k as usize];
+        if !matches!(c, Curve::Free(_)) {
+            return c.param(self.p(v));
+        }
+        if let Some(t) = self.pins.borrow().get(&(k, v)) {
+            return *t;
+        }
+        let t = c.param(self.p(v));
+        self.pin(k, v, t);
+        t
     }
 
     /// the id of a curve equal to `c` (within 1e-7), and whether `c` runs the other way
@@ -137,6 +185,11 @@ impl Geo {
                     let _ = (y1, y2);
                     return (k as u32, dot3(n1, n2) < 0.0);
                 }
+                (Curve::Free(f), Curve::Free(g)) => {
+                    if let Some(flip) = f.same(g) {
+                        return (k as u32, flip);
+                    }
+                }
                 _ => {}
             }
         }
@@ -147,8 +200,7 @@ impl Geo {
     /// a line segment between two vertices on curve `k` (normalised so that a is before b);
     /// true when the two were swapped
     pub fn line_seg(&self, k: u32, va: u32, vb: u32) -> (Seg, bool) {
-        let c = &self.curves[k as usize];
-        if c.param(self.p(va)) <= c.param(self.p(vb)) {
+        if self.param_of(k, va) <= self.param_of(k, vb) {
             (Seg { curve: k, a: va, b: vb }, false)
         } else {
             (Seg { curve: k, a: vb, b: va }, true)
@@ -157,8 +209,15 @@ impl Geo {
 
     pub fn range(&self, s: Seg) -> (f64, f64) {
         let c = &self.curves[s.curve as usize];
-        let t0 = c.param(self.p(s.a));
+        let t0 = self.param_of(s.curve, s.a);
         match c {
+            Curve::Free(f) => {
+                let t1 = self.param_of(s.curve, s.b);
+                match f.period {
+                    Some(p) if s.a == s.b || t1 <= t0 => (t0, t1 + p),
+                    _ => (t0, t1),
+                }
+            }
             Curve::Line { .. } => (t0, c.param(self.p(s.b))),
             Curve::Conic { .. } => {
                 if s.a == s.b {
@@ -192,6 +251,14 @@ impl Geo {
         let c = &self.curves[s.curve as usize];
         let v = match c {
             Curve::Line { .. } => vec![self.p(s.a), self.p(s.b)],
+            Curve::Free(f) => {
+                let ts = self.steps_of(s, f);
+                let mut v: Vec<V3> = ts.iter().map(|t| f.eval(*t).0).collect();
+                let n = v.len();
+                v[0] = self.p(s.a);
+                v[n - 1] = self.p(s.b);
+                v
+            }
             Curve::Conic { .. } => {
                 let (t0, t1) = self.range(s);
                 let sw = t1 - t0;
@@ -212,6 +279,17 @@ impl Geo {
         rc
     }
 
+    // the parameters of the polyline of a piece of a free curve
+    fn steps_of(&self, s: Seg, f: &Free) -> Rc<Vec<f64>> {
+        if let Some(t) = self.steps.borrow().get(&s) {
+            return t.clone();
+        }
+        let (t0, t1) = self.range(s);
+        let v = Rc::new(f.steps(t0, t1, SAG));
+        self.steps.borrow_mut().insert(s, v.clone());
+        v
+    }
+
     pub fn tan_start(&self, s: Seg) -> V3 {
         let (t0, _) = self.range(s);
         self.curves[s.curve as usize].deriv(t0)
@@ -227,6 +305,27 @@ impl Geo {
         let c = &self.curves[s.curve as usize];
         match c {
             Curve::Line { .. } => seg_dist(q, self.p(s.a), self.p(s.b)).0,
+            Curve::Free(f) => {
+                let ts = self.steps_of(s, f);
+                let poly = self.poly(s);
+                let near = poly.windows(2).enumerate().map(|(i, w)| (i, seg_dist(q, w[0], w[1]).0)).min_by(|a, b| a.1.total_cmp(&b.1));
+                let Some((i, far)) = near else { return f64::MAX };
+                let ends = len3(sub3(self.p(s.a), q)).min(len3(sub3(self.p(s.b), q)));
+                if far > 100.0 * SAG {
+                    return far.min(ends);
+                }
+                let d = |t: f64| len3(sub3(f.eval(t).0, q));
+                let (mut lo, mut hi) = (ts[i.saturating_sub(1)], ts[(i + 2).min(ts.len() - 1)]);
+                for _ in 0..60 {
+                    let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+                    if d(m1) < d(m2) {
+                        hi = m2;
+                    } else {
+                        lo = m1;
+                    }
+                }
+                d(0.5 * (lo + hi)).min(ends)
+            }
             Curve::Conic { .. } => {
                 let (t0, t1) = self.range(s);
                 let sw = t1 - t0;
@@ -257,6 +356,15 @@ impl Geo {
 
     /// box of the segment (from its polyline, a hair larger)
     pub fn bbox(&self, s: Seg) -> (V3, V3) {
+        if let Some(b) = self.boxes.borrow().get(&s) {
+            return *b;
+        }
+        let b = self.bbox_new(s);
+        self.boxes.borrow_mut().insert(s, b);
+        b
+    }
+
+    fn bbox_new(&self, s: Seg) -> (V3, V3) {
         let mut lo = [f64::MAX; 3];
         let mut hi = [f64::MIN; 3];
         for p in self.poly(s).iter() {
@@ -321,7 +429,7 @@ impl Surf {
                 let (u0, v0) = frame(a);
                 Ok(Surf { kind: Kind::Cone, o: apex, a, r: *radius, th, eps, u0, v0, src: s.clone() })
             }
-            Surface::Screw { .. } | Surface::Sphere { .. } | Surface::Torus { .. } => Err(Refusal::Unsupported),
+            Surface::Screw { .. } | Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_) => Err(Refusal::Unsupported),
         }
     }
 
@@ -406,6 +514,19 @@ impl Surf {
         }
     }
 
+    /// the unit normal of the body at a point of the surface
+    pub fn normal_at(&self, p: V3) -> V3 {
+        if self.kind == Kind::Plane {
+            return self.a;
+        }
+        let q = sub3(p, self.o);
+        let z = dot3(q, self.a);
+        let perp: V3 = std::array::from_fn(|i| q[i] - z * self.a[i]);
+        let l = len3(perp).max(1e-300);
+        let k = if self.kind == Kind::Cone { 1.0 / (1.0 + self.th * self.th).sqrt() } else { 1.0 };
+        std::array::from_fn(|i| self.eps * k * (perp[i] / l - self.th * self.a[i]))
+    }
+
     /// the image in the chart of a tangent vector at a point of the surface
     pub fn dir(&self, p: V3, t: V3) -> [f64; 2] {
         match self.kind {
@@ -478,6 +599,8 @@ impl Surf {
 pub struct Poly {
     pub pts: Vec<[f64; 2]>,
     pub nu: i32,
+    // the box outside which the loop adds nothing to `winding`: x from, to, y from, to
+    pub span: [f64; 4],
 }
 
 impl Poly {
@@ -490,6 +613,15 @@ impl Poly {
         }
         0.5 * s
     }
+}
+
+// a hair larger than the points; a loop round the axis counts for all that lies below it
+fn span_of(pts: &[[f64; 2]], nu: i32) -> [f64; 4] {
+    let mut b = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
+    for p in pts {
+        b = [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])];
+    }
+    [b[0] - 1e-6, b[1] + 1e-6, if nu == 0 { b[2] - 1e-6 } else { f64::NEG_INFINITY }, b[3] + 1e-6]
 }
 
 /// the unwrapped chart polyline of a loop of directed segments
@@ -521,7 +653,8 @@ pub fn loop_poly(geo: &Geo, surf: &Surf, l: &[Use]) -> Poly {
         let close = f[0] + per * ((last[0] - f[0]) / per).round();
         nu = ((close - f[0]) / per).round() as i32;
     }
-    Poly { pts, nu }
+    let span = span_of(&pts, nu);
+    Poly { pts, nu, span }
 }
 
 /// the winding-like count of the upward ray from q against the loops, all translates of the
@@ -534,6 +667,10 @@ pub fn winding(polys: &[&Poly], period: Option<f64>, q: [f64; 2]) -> i32 {
     for pl in polys {
         let n = pl.pts.len();
         if n < 2 {
+            continue;
+        }
+        // above the loop, or beside it, nothing is crossed; below a closed loop the crossings cancel
+        if q[1] < pl.span[2] || q[1] > pl.span[3] || (period.is_none() && (q[0] < pl.span[0] || q[0] > pl.span[1])) {
             continue;
         }
         let shift = pl.nu as f64 * period.unwrap_or(0.0);
@@ -577,6 +714,12 @@ pub struct RFace {
     pub polys: Vec<Poly>,
     pub lo: V3,
     pub hi: V3,
+    /// a cone face that ends in its tip (only made by local.rs)
+    pub tip: bool,
+    /// cusps of the outline are allowed (only set by local.rs)
+    pub eased: bool,
+    /// how far the file's edges lie off this face (0: exact)
+    pub loose: f64,
 }
 
 impl RFace {
@@ -593,7 +736,7 @@ impl RFace {
                 }
             }
         }
-        RFace { surf, loops, polys, lo, hi }
+        RFace { surf, loops, polys, lo, hi, tip: false, eased: false, loose: 0.0 }
     }
 
     pub fn segs(&self) -> impl Iterator<Item = Seg> + '_ {
@@ -612,7 +755,7 @@ impl RFace {
         }
         for &(s, _) in self.loops.iter().flatten() {
             let (a, b) = geo.bbox(s);
-            if (0..3).any(|k| p[k] < a[k] - AMB || p[k] > b[k] + AMB) {
+            if (0..3).any(|k| p[k] < a[k] - AMB - self.loose || p[k] > b[k] + AMB + self.loose) {
                 continue;
             }
             let d = geo.dist(s, p);
@@ -620,7 +763,7 @@ impl RFace {
                 return Ok(Loc::On);
             }
             let line = matches!(geo.curves[s.curve as usize], Curve::Line { .. });
-            if d <= BAND || (!line && d <= AMB) {
+            if d <= BAND || (!line && d <= AMB) || (self.loose > 0.0 && d <= 2.0 * self.loose) {
                 return Err(Refusal::Touching);
             }
         }

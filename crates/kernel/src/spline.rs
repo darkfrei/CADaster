@@ -63,7 +63,7 @@ impl SplineCurve {
         None
     }
 
-    fn flat_knots(&self) -> Vec<f64> {
+    pub(crate) fn flat_knots(&self) -> Vec<f64> {
         self.knots.iter().zip(self.mults.iter()).flat_map(|(k, &m)| std::iter::repeat(*k).take(m)).collect()
     }
 
@@ -89,7 +89,13 @@ impl SplineCurve {
         self.eval(&self.flat_knots(), t)
     }
 
-    fn eval(&self, u: &[f64], t: f64) -> (Vec3, Vec3) {
+    /// the curve ready for many points: point and derivative at a parameter
+    pub(crate) fn ready(&self) -> impl Fn(f64) -> (Vec3, Vec3) + '_ {
+        let u = self.flat_knots();
+        move |t| self.eval(&u, t)
+    }
+
+    pub(crate) fn eval(&self, u: &[f64], t: f64) -> (Vec3, Vec3) {
         let (p, n) = (self.degree, self.points.len());
         let t = t.clamp(u[p], u[n]);
         // the piece holding t (the last one for the end of the range)
@@ -99,12 +105,13 @@ impl SplineCurve {
             k -= 1;
         }
         // the basis functions of degree p - 1, then of degree p
-        let mut b = vec![0.0; p + 1];
-        let mut low = vec![0.0; p + 1];
+        // (a curve of a file has a degree of 25 at most)
+        let mut b = [0.0; 27];
+        let mut low = [0.0; 27];
         b[0] = 1.0;
         for d in 1..=p {
             if d == p {
-                low.copy_from_slice(&b);
+                low = b;
             }
             let mut saved = 0.0;
             for r in 0..d {
@@ -142,7 +149,9 @@ impl SplineCurve {
     pub(crate) fn steps(&self, t0: f64, t1: f64, n: usize) -> Vec<f64> {
         let (lo, hi) = (t0.min(t1), t0.max(t1));
         let mut cuts = vec![lo];
-        cuts.extend(self.knots.iter().copied().filter(|k| *k > lo && *k < hi));
+        // (not a knot beside an end: a piece of no length)
+        let hair = 1e-10 * (hi - lo);
+        cuts.extend(self.knots.iter().copied().filter(|k| *k > lo + hair && *k < hi - hair));
         cuts.push(hi);
         let mut out = vec![lo];
         for w in cuts.windows(2) {
@@ -164,8 +173,9 @@ impl SplineCurve {
     /// the parameter of the curve point nearest to `p` and its distance
     pub fn nearest(&self, p: Vec3) -> (f64, f64) {
         let (a, b) = self.domain();
+        let at = self.ready();
         let d2 = |t: f64| {
-            let d = sub3(self.point(t), p);
+            let d = sub3(at(t).0, p);
             dot3(d, d)
         };
         let ts = self.steps(a, b, self.dense());
@@ -214,6 +224,8 @@ impl SplineCurve {
     /// sample parameters from t0 to t1 so that the polyline stays within `chord` of the curve
     pub(crate) fn polyline(&self, t0: f64, t1: f64, chord: f64) -> Vec<f64> {
         let mut out = vec![t0];
+        let at = self.ready();
+        let point = |t: f64| at(t).0;
         let far = |a: Vec3, b: Vec3, p: Vec3| -> f64 {
             let (d, v) = (sub3(b, a), sub3(p, a));
             let l2 = dot3(d, d);
@@ -224,8 +236,8 @@ impl SplineCurve {
         for c in self.steps(t0, t1, 1).windows(2) {
             let mut todo = vec![(c[0], c[1], 0)];
             while let Some((a, b, depth)) = todo.pop() {
-                let (pa, pb) = (self.point(a), self.point(b));
-                let off = [0.25, 0.5, 0.75].iter().map(|k| far(pa, pb, self.point(a + (b - a) * k))).fold(0.0, f64::max);
+                let (pa, pb) = (point(a), point(b));
+                let off = [0.25, 0.5, 0.75].iter().map(|k| far(pa, pb, point(a + (b - a) * k))).fold(0.0, f64::max);
                 if off <= chord || depth >= 16 {
                     out.push(b);
                 } else {
@@ -244,6 +256,17 @@ impl SplineCurve {
 /// `SplineCurve::integral`. `floor`: a difference this small ends the halving too (the level of
 /// rounding where the integral itself may be nothing); it is still counted as error
 pub(crate) fn integrate<const N: usize>(cuts: &[f64], at: &dyn Fn(f64) -> (Vec3, Vec3), f: &dyn Fn(Vec3, Vec3) -> [f64; N], floor: f64) -> ([f64; N], f64) {
+    integrate_to(cuts, at, f, &[floor; N], 14)
+}
+
+/// as `integrate`, with a floor for every component and the largest number of halvings
+pub(crate) fn integrate_to<const N: usize>(
+    cuts: &[f64],
+    at: &dyn Fn(f64) -> (Vec3, Vec3),
+    f: &dyn Fn(Vec3, Vec3) -> [f64; N],
+    floor: &[f64; N],
+    most: u32,
+) -> ([f64; N], f64) {
     let rule = gauss12();
     let panel = |a: f64, b: f64| -> ([f64; N], f64) {
         let (mut s, mut size) = ([0.0; N], 0.0);
@@ -259,12 +282,13 @@ pub(crate) fn integrate<const N: usize>(cuts: &[f64], at: &dyn Fn(f64) -> (Vec3,
     };
     let (mut sum, mut err) = ([0.0; N], 0.0);
     for c in cuts.windows(2) {
-        let mut todo = vec![(c[0], c[1], panel(c[0], c[1]).0, 0)];
+        let mut todo = vec![(c[0], c[1], panel(c[0], c[1]).0, 0u32)];
         while let Some((a, b, whole, depth)) = todo.pop() {
             let m = (a + b) / 2.0;
             let ((l, sl), (r, sr)) = (panel(a, m), panel(m, b));
             let diff = (0..N).map(|i| (l[i] + r[i] - whole[i]).abs()).fold(0.0, f64::max);
-            if diff <= (1e-13 * (sl + sr)).max(floor) || depth >= 14 {
+            let fine = (0..N).all(|i| (l[i] + r[i] - whole[i]).abs() <= (1e-13 * (sl + sr)).max(floor[i]));
+            if fine || depth >= most {
                 for i in 0..N {
                     sum[i] += l[i] + r[i];
                 }
@@ -280,8 +304,13 @@ pub(crate) fn integrate<const N: usize>(cuts: &[f64], at: &dyn Fn(f64) -> (Vec3,
 
 // nodes and weights of the 12-point Gauss-Legendre rule, from the Legendre recursion
 fn gauss12() -> [(f64, f64); 12] {
-    let n = 12;
-    std::array::from_fn(|i| {
+    let g = gauss(12);
+    std::array::from_fn(|i| g[i])
+}
+
+/// nodes in (-1, 1) and weights of the n-point Gauss-Legendre rule
+pub(crate) fn gauss(n: usize) -> Vec<(f64, f64)> {
+    (0..n).map(|i| {
         let mut x = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
         let mut dp = 1.0;
         for _ in 0..50 {
@@ -299,11 +328,11 @@ fn gauss12() -> [(f64, f64); 12] {
             }
         }
         (x, 2.0 / ((1.0 - x * x) * dp * dp))
-    })
+    }).collect()
 }
 
 // signed distance from a plane, cylinder, cone, sphere or torus and its gradient; None for other surfaces
-fn level(s: &Surface, p: Vec3) -> Option<(f64, Vec3)> {
+pub(crate) fn level(s: &Surface, p: Vec3) -> Option<(f64, Vec3)> {
     let round = |o: Vec3, z: Vec3| -> Option<(f64, f64, Vec3)> {
         let d = sub3(p, o);
         let h = dot3(d, z);
@@ -324,18 +353,60 @@ fn level(s: &Surface, p: Vec3) -> Option<(f64, Vec3)> {
             (l > 0.0).then(|| (l - radius, std::array::from_fn(|i| d[i] / l)))
         }
         Surface::Torus { origin, axis, major, minor } => crate::sphere_torus::torus_level(*origin, *axis, *major, *minor, p),
-        Surface::Screw { .. } => None,
+        // through `Ready`, which keeps the prepared surface
+        Surface::Spline(_) | Surface::Screw { .. } => None,
     }
 }
+
+// a surface ready to tell many distances: a spline surface with the place of the last foot
+enum Side<'a> {
+    Plain(&'a Surface),
+    Patch(Box<crate::spline_surface::Patch<'a>>, std::cell::Cell<Option<[f64; 2]>>),
+}
+
+impl Side<'_> {
+    fn of(s: &Surface) -> Side<'_> {
+        match s {
+            Surface::Spline(s) => Side::Patch(Box::new(crate::spline_surface::Patch::seeded(s)), std::cell::Cell::new(None)),
+            s => Side::Plain(s),
+        }
+    }
+    fn level(&self, p: Vec3) -> Option<(f64, Vec3)> {
+        match self {
+            Side::Plain(s) => level(s, p),
+            Side::Patch(s, last) => {
+                let start = last.get().or_else(|| s.feet(p, 0.0).first().map(|x| x.0))?;
+                let (q, j, _) = s.foot(p, start, None);
+                last.set(Some(q));
+                let n = s.normal(q);
+                Some((dot3(sub3(p, j.p), n), n))
+            }
+        }
+    }
+}
+
+/// both surfaces of a `Meet`, ready for many points along one edge
+pub(crate) struct Ready<'a>(Side<'a>, Side<'a>);
 
 impl Meet {
     /// the point of the true curve near `p` (Newton steps square to the curve); None where the
     /// two surfaces touch without crossing or the steps do not settle
     pub fn point_near(&self, p: Vec3) -> Option<Vec3> {
+        self.ready().near(p)
+    }
+
+    pub(crate) fn ready(&self) -> Ready<'_> {
+        Ready(Side::of(&self.a), Side::of(&self.b))
+    }
+}
+
+impl Ready<'_> {
+    /// `Meet::point_near` for points in order along an edge
+    pub fn near(&self, p: Vec3) -> Option<Vec3> {
         let mut q = p;
         let size = p.iter().fold(1.0f64, |m, x| m.max(x.abs()));
         for _ in 0..30 {
-            let ((fa, na), (fb, nb)) = (level(&self.a, q)?, level(&self.b, q)?);
+            let ((fa, na), (fb, nb)) = (self.0.level(q)?, self.1.level(q)?);
             if fa.abs().max(fb.abs()) <= 1e-14 * size {
                 return Some(q);
             }
@@ -348,7 +419,7 @@ impl Meet {
             let (la, lb) = ((fa - c * fb) / det, (fb - c * fa) / det);
             q = std::array::from_fn(|i| q[i] - la * na[i] - lb * nb[i]);
         }
-        let (fa, fb) = (level(&self.a, q)?.0, level(&self.b, q)?.0);
+        let (fa, fb) = (self.0.level(q)?.0, self.1.level(q)?.0);
         (fa.abs().max(fb.abs()) <= 1e-12 * size).then_some(q)
     }
 }

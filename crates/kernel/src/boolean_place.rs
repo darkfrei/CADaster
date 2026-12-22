@@ -63,6 +63,7 @@ impl Body {
                                     *origin = pt(*origin);
                                     *d = dr(*d);
                                 }
+                                Surface::Spline(s) => *s = std::sync::Arc::new(s.mapped(&pt)),
                                 Surface::Screw { .. } => {}
                             }
                         }
@@ -99,6 +100,7 @@ impl Body {
                     *o = pt(*o);
                     *axis = dr(*axis);
                 }
+                Surface::Spline(s) => *s = std::sync::Arc::new(s.mapped(&pt)),
                 Surface::Screw { gen, .. } => match gen {
                     Generator::Line { from, to } => {
                         *from = pt(*from);

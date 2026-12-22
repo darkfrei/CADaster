@@ -81,6 +81,9 @@ pub enum Surface {
     /// (inner part of the torus of radius -major). A whole torus is held with both seams (the
     /// outer loop walks each there and back), a whole apple or lemon with one, tip to tip.
     Torus { origin: Vec3, axis: Vec3, major: f64, minor: f64 },
+    /// a B-spline surface (STEP reading, stage 7), kept as the file writes it; normal dS/du x
+    /// dS/dv. A closed one keeps its seam.
+    Spline(std::sync::Arc<crate::spline_surface::SplineSurface>),
     /// the screw surface of a generator curve: at parameter s in [0, 1] the generator is
     /// turned by `angle` s around the Z axis and moved by `rise` s along it:
     /// `S(u, s) = rot(angle s) g(u) + (0, 0, rise s)`, u in [0, 1] along the generator. The
@@ -197,9 +200,9 @@ impl Body {
             || self.edges.iter().any(|e| matches!(e, Edge::Helix { .. }))
     }
 
-    /// does the body have a face on a sphere or a torus
+    /// does the body have a face on a sphere, a torus or a spline surface
     pub(crate) fn has_curved(&self) -> bool {
-        self.faces.iter().any(|f| matches!(f.surface, Surface::Sphere { .. } | Surface::Torus { .. }))
+        self.faces.iter().any(|f| matches!(f.surface, Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_)))
     }
 
     /// two circles (z0 below, z1 above) joined by one cylinder face. `hole` tells the wall

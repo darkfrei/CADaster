@@ -46,7 +46,7 @@ fn middle(v: impl Iterator<Item = f64>) -> (f64, f64) {
 
 impl Body {
     /// a face on a sphere or a torus; `f.outward`, `edges`, `points`, `tris` as for the others
-    pub(crate) fn mesh_face_curved(&self, f: &Face, chord: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+    pub(crate) fn mesh_face_curved(&self, f: &Face, chord: f64, scale: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
         let loops: Vec<Vec<u32>> = std::iter::once(&f.outer).chain(f.inner.iter()).map(|l| self.loop_points(l, edges)).collect();
         if loops.iter().any(|l| l.len() < 2) {
             bad!();
@@ -63,7 +63,7 @@ impl Body {
                     if dot3(mid, mid).sqrt() > 1e-6 * radius {
                         bad!();
                     }
-                    return self.two_halves(f, (*origin, unit(sub3(b, a)), 0.0, *radius), &chain, chord, points, tris);
+                    return self.two_halves(f, (*origin, unit(sub3(b, a)), 0.0, *radius), &chain, chord, scale, points, tris);
                 }
                 let dir = |p: Vec3| unit(sub3(p, *origin));
                 let on: Vec<Vec<Vec3>> = loops.iter().map(|l| l.iter().map(|&i| dir(points[i as usize])).collect()).collect();
@@ -112,7 +112,7 @@ impl Body {
                                 free.push((points.len() as u32 - 1, at));
                             }
                         }
-                        return self.fill_flat(f, &chart, &loops, &flat, &free, chord, points, tris);
+                        return self.fill_flat(f, &chart, &loops, &flat, &free, chord, scale, points, tris);
                     }
                 }
                 bad!()
@@ -122,7 +122,7 @@ impl Body {
                 let tips = tip_angle(*major, *minor);
                 if tips.is_some() && self.only_seams(f) {
                     let Some(chain) = slit(&loops[0]).filter(|_| loops.len() == 1) else { bad!() };
-                    return self.two_halves(f, geo, &chain, chord, points, tris);
+                    return self.two_halves(f, geo, &chain, chord, scale, points, tris);
                 }
                 let base = Chart::torus(geo, TorusFlat::Net { a: 1.0, b: 1.0 });
                 // the loops in (u, v), carried on without jumps, their turns, and the tips met
@@ -173,7 +173,7 @@ impl Body {
                             points.push(std::array::from_fn(|i| origin[i] + h * geo.1[i]));
                             free.push((points.len() as u32 - 1, [0.0; 2]));
                         }
-                        return self.fill_flat(f, &chart, &loops, &flat, &free, chord, points, tris);
+                        return self.fill_flat(f, &chart, &loops, &flat, &free, chord, scale, points, tris);
                     }
                 }
                 let chart = match wound.as_slice() {
@@ -249,7 +249,7 @@ impl Body {
                     _ => bad!(),
                 };
                 let flat: Vec<Vec<P2>> = lift.iter().map(|l| l.iter().map(|p| chart.flat(*p)).collect()).collect();
-                self.fill_flat(f, &chart, &loops, &flat, &[], chord, points, tris)
+                self.fill_flat(f, &chart, &loops, &flat, &[], chord, scale, points, tris)
             }
             _ => bad!(),
         }
@@ -257,7 +257,7 @@ impl Body {
 
     // a whole sphere (major 0), apple or lemon whose only edge is the seam `chain` from tip to tip
     #[allow(clippy::too_many_arguments)]
-    fn two_halves(&self, f: &Face, geo: (Vec3, Vec3, f64, f64), chain: &[u32], chord: f64, points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+    fn two_halves(&self, f: &Face, geo: (Vec3, Vec3, f64, f64), chain: &[u32], chord: f64, scale: f64, points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
         let Some(v) = tip_angle(geo.2, geo.3) else { bad!() };
         let of = |top: bool| Chart::torus(geo, TorusFlat::Tip { v, top });
         let prm: Vec<P2> = chain.iter().map(|&i| of(true).param(points[i as usize])).collect();
@@ -289,7 +289,7 @@ impl Body {
             poly.extend(along[1..along.len() - 1].iter().rev().copied());
             let ids = vec![poly.iter().map(|p| p.0).collect::<Vec<u32>>()];
             let flat = vec![poly.iter().map(|p| p.1).collect::<Vec<P2>>()];
-            self.fill_flat(f, &chart, &ids, &flat, &[], chord, points, tris)?;
+            self.fill_flat(f, &chart, &ids, &flat, &[], chord, scale, points, tris)?;
         }
         Ok(())
     }

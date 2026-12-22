@@ -30,8 +30,16 @@ impl Body {
         self.feature(face, outline, depth, draft_deg, false)
     }
 
-    // every refusal is decided before the first push
+    // the direct code first; what it refuses for the form of the part goes to the local boolean
     fn feature(&mut self, face: FaceId, o: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
+        match self.feature_direct(face, o, len, draft_deg, add) {
+            Err(r @ (Refusal::Unsupported | Refusal::TooDeep)) => self.feature_local(face, o, len, draft_deg, add).map_err(|_| r),
+            r => r,
+        }
+    }
+
+    // every refusal is decided before the first push
+    fn feature_direct(&mut self, face: FaceId, o: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
         let f = self.faces.get(face.0 as usize).ok_or(Refusal::NoSuchFace)?;
         // a hole or boss on a screw body would cut the twisting walls somewhere in the middle
         if self.has_screw() {
@@ -106,7 +114,7 @@ impl Body {
         let leaning = self.faces.iter().any(|f| match &f.surface {
             Surface::Plane { normal, .. } => normal[2].abs() > 1e-12 && (normal[2].abs() - 1.0).abs() > 1e-12,
             Surface::Cylinder { axis, .. } => axis[0] != 0.0 || axis[1] != 0.0,
-            Surface::Cone { .. } | Surface::Screw { .. } | Surface::Sphere { .. } | Surface::Torus { .. } => true,
+            Surface::Cone { .. } | Surface::Screw { .. } | Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_) => true,
         });
         if leaning || self.check_outline(face, wide).is_err() {
             return Err(Refusal::Unsupported);

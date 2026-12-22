@@ -357,3 +357,19 @@ line; only the pinned button lists in ribbon/sets_tests.rs want its button.
   that were wrong by up to the difference of the two numbers.
 - gpu.rs CAN run in the cloud: `VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run -a -s "-screen 0 1200x800x24" ...`
   (software Vulkan); `import -window root f.png` inside takes the picture. gpu_bones.rs draws the unfolding part.
+
+## Lessons from the speed review (2026-12-22)
+
+- A brief for a measuring task names the LAST run and says how its numbers were taken
+  (wall or processor time, loaded machine or quiet). Numbers from an older run cost a re-run.
+- Give a script that shows the slow case, not a guess where the slowness is. No example
+  cuts a read part or cuts many pins; such scripts belong into `examples/`.
+- Say which binaries exist. The work binary (`crates/app/target/work/cadaster`) is only
+  there after a work build; a scratch copy of the tree needs `art/` beside `crates/`.
+- Every test run of a worker gets a time limit from the start (`timeout 600 ...`), so
+  nothing has to be found and stopped afterwards.
+- Prototypes are collected and built in one rebuild, not one rebuild each.
+- A research brief lists the notes we already have on the topic (`docs/research-*.md`), the
+  sites known to be unreadable from here (SolidWorks help), and the 5 to 10 kernel functions
+  to start from. An example in the brief is checked for making sense first (a 6 mm hole
+  does not fit in a 4.4 mm bend zone).

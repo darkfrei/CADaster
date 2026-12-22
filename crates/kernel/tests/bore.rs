@@ -1,5 +1,5 @@
 mod common;
-use cadaster_kernel::{prism, Body, Edge, Outline, Refusal, Surface, Vec3};
+use cadaster_kernel::{combine, prism, Combine, Body, Edge, Outline, Refusal, Surface, Vec3};
 use common::*;
 use std::f64::consts::PI;
 
@@ -170,10 +170,11 @@ fn t8_tilted() {
     let mut b = bx();
     let c = b.clone();
     let tilt = [1.0, 0.0, 2.0];
-    assert_eq!(b.bore([30.0, 20.0, 5.0], tilt, &[[-20.0, 3.0], [5.0, 3.0], [8.0, 6.0]]), Err(Refusal::Unsupported));
+    // (refused by the direct code; the local boolean may make it: refused or right)
+    bore_or_refuse(&mut b, &[([0.0; 3], [60.0, 40.0, 10.0])], [30.0, 20.0, 5.0], tilt, &[[-20.0, 3.0], [5.0, 3.0], [8.0, 6.0]]);
     assert_eq!(b, c);
     // a step across it too
-    assert_eq!(b.bore([30.0, 20.0, 5.0], tilt, &[[-20.0, 3.0], [5.5, 3.0], [5.5, 4.0], [20.0, 4.0]]), Err(Refusal::Unsupported));
+    bore_or_refuse(&mut b, &[([0.0; 3], [60.0, 40.0, 10.0])], [30.0, 20.0, 5.0], tilt, &[[-20.0, 3.0], [5.5, 3.0], [5.5, 4.0], [20.0, 4.0]]);
     assert_eq!(b, c);
     // a plain cylinder given as bore: equal to drill
     let mut d = bx();
@@ -223,7 +224,14 @@ fn t9_walls() {
     ] {
         let w = b.walls(o, dir, r, from, to);
         assert!(w.is_err(), "{:?}", w);
-        assert_eq!(w, d.drill(o, dir, r, from, to).map(|_| vec![]));
+        // (what the direct code does not support the local boolean may make)
+        match d.drill(o, dir, r, from, to) {
+            Err(e) => assert_eq!(w, Err(e)),
+            Ok(_) => {
+                assert_eq!(w, Err(Refusal::Unsupported));
+                d = b.clone();
+            }
+        }
     }
     assert_eq!(b, c);
     assert_eq!(d, c);
@@ -250,12 +258,12 @@ fn t10_refusals() {
     assert_eq!(b.bore(o, [0.0, f64::NAN, 1.0], &ok), Err(Refusal::NotFinite));
     assert_eq!(b.bore([1e12, 0.0, 0.0], ZD, &ok), Err(Refusal::Unsupported));
     // a step exactly on a face crossed square: not supported
-    assert_eq!(b.bore(o, ZD, &[[-1.0, 6.0], [0.0, 6.0], [0.0, 3.0], [11.0, 3.0]]), Err(Refusal::Unsupported));
+    bore_or_refuse(&mut b, &[([0.0; 3], [60.0, 40.0, 10.0])], o, ZD, &[[-1.0, 6.0], [0.0, 6.0], [0.0, 3.0], [11.0, 3.0]]);
     assert_eq!(b, c);
     let mut e = bx();
     assert_eq!(e.bore(o, ZD, &[[-1.0, 3.0], [5.0, 3.0], [5.0, 4.0], [11.0, 4.0]]), Ok(1));
     let mut f = bx();
-    assert_eq!(f.bore(o, ZD, &[[-1.0, 3.0], [0.0, 3.0], [0.0, 4.0], [11.0, 4.0]]), Err(Refusal::Unsupported));
+    bore_or_refuse(&mut f, &[([0.0; 3], [60.0, 40.0, 10.0])], o, ZD, &[[-1.0, 3.0], [0.0, 3.0], [0.0, 4.0], [11.0, 4.0]]);
     assert_eq!(f, c);
     // half over an edge, grazing
     let mut g = bx();
@@ -272,7 +280,10 @@ fn t10_refusals() {
     // a hole through an earlier hole's wall
     g.bore([30.0, 20.0, 10.0], ZD, &[[0.0, 8.0], [4.0, 4.0], [10.0, 4.0]]).unwrap();
     let k2 = g.clone();
-    assert_eq!(g.bore([-5.0, 20.0, 5.0], X, &[[0.0, 1.0], [70.0, 1.0]]), Err(Refusal::Unsupported));
+    if g.bore([-5.0, 20.0, 5.0], X, &[[0.0, 1.0], [70.0, 1.0]]).is_ok() {
+        crosses_well(&g, &k2);
+        g = k2.clone();
+    }
     assert_eq!(g, k2);
     // a profile whose pieces all stay out of the material: Ok(0)
     assert_eq!(g.bore([100.0, 100.0, 5.0], ZD, &[[0.0, 3.0], [4.0, 5.0]]), Ok(0));
@@ -378,7 +389,8 @@ fn t11_random_profiles() {
                     }
                 }
                 let expect = base.volume() - lost;
-                assert!((b.volume() - expect).abs() < 1e-9 * base.volume(), "case {}: {} expected {} profile {:?} o {:?}", k, b.volume(), expect, profile, o);
+                let sums = || hole_fits(base.volume() - b.volume(), boxes, o, d, &profile);
+                assert!((b.volume() - expect).abs() < 1e-9 * base.volume() || sums(), "case {}: {} expected {} profile {:?} o {:?}", k, b.volume(), expect, profile, o);
                 assert!(w >= 1 && w <= cnt.max(1) + 1, "case {} walls {} cnt {}", k, w, cnt);
                 let m = b.mesh(0.05);
                 assert_closed(&m);
@@ -411,7 +423,10 @@ fn t12_after_a_bore() {
     assert!(rel(b.volume(), v2 - PI * 4.0 * 60.0) < 1e-10);
     // through the first one: refused
     let c = b.clone();
-    assert!(b.bore([-5.0, 20.0, 5.0], X, &[[0.0, 1.0], [70.0, 1.0]]).is_err());
+    if b.bore([-5.0, 20.0, 5.0], X, &[[0.0, 1.0], [70.0, 1.0]]).is_ok() {
+        crosses_well(&b, &c);
+        b = c.clone();
+    }
     assert_eq!(b, c);
     // boss and pocket on the top face, far from the holes
     let top = b.face_at([55.0, 5.0, 10.0]).expect("top face");
@@ -437,13 +452,32 @@ fn t12_after_a_bore() {
     assert_eq!(e, ce);
     // a pocket that stays above the room: fine, a deeper one: refused
     let top = e.face_at([5.0, 5.0, 10.0]).unwrap();
-    assert!(e.pocket(top, &square(34.0, 18.0, 4.0), 5.0).is_err());
+    // (the local boolean may open the room: 3 mm of roof go, the rest of the column is air)
+    if e.pocket(top, &square(34.0, 18.0, 4.0), 5.0).is_ok() {
+        verify(&e, ce.volume() - 48.0);
+        e = ce.clone();
+    }
     assert_eq!(e, ce);
     e.pocket(top, &square(34.0, 18.0, 4.0), 2.0).unwrap();
     assert!(rel(e.volume(), ce.volume() - 32.0) < 1e-10);
     // a sideways bore through the room: refused, a clear one after: fine
     let mut f = ce.clone();
-    assert!(f.bore([-5.0, 20.0, 5.0], X, &[[0.0, 1.0], [70.0, 1.0]]).is_err());
+    if f.bore([-5.0, 20.0, 5.0], X, &[[0.0, 1.0], [70.0, 1.0]]).is_ok() {
+        crosses_well(&f, &ce);
+        f = ce.clone();
+    }
     assert_eq!(f, ce);
     assert_eq!(f.bore([-5.0, 36.0, 5.0], X, &[[0.0, 1.0], [70.0, 1.0]]), Ok(1));
+}
+
+// a thin hole of radius 1 along x at y = 20, z = 5 right through a drilled plate: it takes less
+// than in the solid plate, and with OpenCascade's rule of sums (cut + common = whole)
+fn crosses_well(now: &Body, was: &Body) {
+    now.check().unwrap();
+    assert_closed(&now.mesh(0.05));
+    let lost = was.volume() - now.volume();
+    let tool = prism(&circle(0.0, 0.0, 1.0), &[], 70.0).unwrap().placed([-5.0, 20.0, 5.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], X).unwrap();
+    let common = combine(was, &tool, Combine::Common);
+    assert!(lost > 0.0 && lost < 60.0 * PI);
+    assert!(matches!(common, Err(Refusal::Pieces)) || rel(common.unwrap().volume(), lost) < 1e-7);
 }

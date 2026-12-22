@@ -8,7 +8,7 @@ use crate::boolean_pool::{add3, len3, scale3, unit3, Loc, BAND, SNAP, V3};
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
-use crate::round_arr::{arrange, faces_of_cycles, split_segs};
+use crate::round_arr::{arrange, faces_of_cycles, faces_of_cycles_tip, split_segs};
 use crate::round_geo::*;
 use crate::round_pair::{clip_same, relation, section, Rel};
 use std::collections::{HashMap, HashSet};
@@ -216,16 +216,16 @@ fn classify(geo: &Geo, sample: V3, co: &[(usize, bool)], other: &[RFace]) -> Res
     Ok(if inside(geo, other, sample)? { Class::In } else { Class::Out })
 }
 
-struct OutFace {
-    surf: Surf,
-    loops: Vec<Vec<Use>>,
+pub(crate) struct OutFace {
+    pub surf: Surf,
+    pub loops: Vec<Vec<Use>>,
 }
 
-fn reverse_loop(l: &[Use]) -> Vec<Use> {
+pub(crate) fn reverse_loop(l: &[Use]) -> Vec<Use> {
     l.iter().rev().map(|&(s, b)| (s, !b)).collect()
 }
 
-fn same_surf(a: &Surf, b: &Surf) -> bool {
+pub(crate) fn same_surf(a: &Surf, b: &Surf) -> bool {
     if a.kind != b.kind {
         return false;
     }
@@ -247,7 +247,7 @@ fn same_surf(a: &Surf, b: &Surf) -> bool {
     }
 }
 
-fn pairing_ok(faces: &[OutFace]) -> bool {
+pub(crate) fn pairing_ok(faces: &[OutFace]) -> bool {
     let mut cnt: HashMap<Use, u32> = HashMap::new();
     for f in faces {
         for l in &f.loops {
@@ -268,7 +268,7 @@ fn start_of(u: Use) -> u32 {
 }
 
 /// faces of one surface that share segments become one face
-fn merge_same(geo: &Geo, faces: Vec<OutFace>) -> Result<Vec<OutFace>, Refusal> {
+pub(crate) fn merge_same(geo: &Geo, faces: Vec<OutFace>, tip: bool) -> Result<Vec<OutFace>, Refusal> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, f) in faces.iter().enumerate() {
         match groups.iter_mut().find(|g| same_surf(&faces[g[0]].surf, &f.surf)) {
@@ -316,15 +316,16 @@ fn merge_same(geo: &Geo, faces: Vec<OutFace>) -> Result<Vec<OutFace>, Refusal> {
             }
             cycles.push(c);
         }
-        for loops in faces_of_cycles(geo, &surf, cycles)? {
+        for loops in faces_of_cycles_tip(geo, &surf, cycles, tip)? {
             out.push(OutFace { surf: surf.clone(), loops });
         }
     }
     Ok(out)
 }
 
-/// a vertex with just two segments of one curve in a row: they become one segment
-fn merge_through(geo: &Geo, faces: &mut [OutFace]) {
+/// a vertex with just two segments of one curve in a row: they become one segment (not at the
+/// vertices of `keep`)
+pub(crate) fn merge_through(geo: &Geo, faces: &mut [OutFace], keep: &HashSet<u32>) {
     for _round in 0..10_000 {
         let mut inc: HashMap<u32, Vec<Seg>> = HashMap::new();
         for f in faces.iter() {
@@ -342,7 +343,7 @@ fn merge_through(geo: &Geo, faces: &mut [OutFace]) {
         let mut target: Option<(Seg, Seg, Seg)> = None;
         for v in keys {
             let l = &inc[&v];
-            if l.len() != 2 || l[0].curve != l[1].curve {
+            if l.len() != 2 || l[0].curve != l[1].curve || keep.contains(&v) {
                 continue;
             }
             let (x, y) = (l[0], l[1]);
@@ -356,6 +357,10 @@ fn merge_through(geo: &Geo, faces: &mut [OutFace]) {
             if first.a == first.b || second.a == second.b {
                 continue;
             }
+            // the joint of a closed spline stays
+            if matches!(&geo.curves[first.curve as usize], Curve::Free(f) if f.period.is_some() && len3(sub3(f.eval(f.t0).0, geo.p(v))) < 1e-6) {
+                continue;
+            }
             let merged = Seg { curve: first.curve, a: first.a, b: second.b };
             // two arcs of one conic that together go once round must not be merged into a
             // different thing than a full conic; a line stays a line
@@ -363,7 +368,6 @@ fn merge_through(geo: &Geo, faces: &mut [OutFace]) {
             break;
         }
         let Some((first, second, merged)) = target else { return };
-        let _ = geo;
         for f in faces.iter_mut() {
             for l in f.loops.iter_mut() {
                 loop {
@@ -398,7 +402,7 @@ fn merge_through(geo: &Geo, faces: &mut [OutFace]) {
 }
 
 // a closed ellipse whose vertex is not at the end of its major axis becomes two arcs
-fn split_ellipses(geo: &mut Geo, faces: &mut [OutFace]) -> Result<(), Refusal> {
+pub(crate) fn split_ellipses(geo: &mut Geo, faces: &mut [OutFace]) -> Result<(), Refusal> {
     let mut todo: Vec<Seg> = Vec::new();
     for f in faces.iter() {
         for &(s, _) in f.loops.iter().flatten() {
@@ -457,6 +461,8 @@ fn build_body(geo: &Geo, faces: &[OutFace]) -> Result<Body, Refusal> {
                         let (va, vb) = (vid(&mut b, s.a), vid(&mut b, s.b));
                         let e = match &geo.curves[s.curve as usize] {
                             Curve::Line { .. } => Edge::Line { from: va, to: vb },
+                            // never made by this pipeline
+                            Curve::Free(_) => return Err(Refusal::Unsupported),
                             Curve::Conic { c, ex, ey } => {
                                 let n = unit3(cross3(*ex, *ey)).ok_or(Refusal::Unsupported)?;
                                 let circle = geo.curves[s.curve as usize].is_circle();
@@ -520,8 +526,20 @@ fn bbox_of(faces: &[RFace]) -> (V3, V3) {
     (lo, hi)
 }
 
-/// a.cut(b), common or fuse of two bodies with planes, cylinders and cones
+/// a.cut(b), common or fuse; what the round pipeline refuses goes to the local boolean
 pub fn combine_round(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
+    match combine_known(a, b, how) {
+        Err(r @ (Refusal::Unsupported | Refusal::Touching)) => match crate::local::change(a, b, how) {
+            Ok(c) => Ok(c.body),
+            Err(s) if matches!(s.refusal, Refusal::Pieces | Refusal::Empty) => Err(s.refusal),
+            Err(_) => Err(r),
+        },
+        r => r,
+    }
+}
+
+/// a.cut(b), common or fuse of two bodies with planes, cylinders and cones
+fn combine_known(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
     let mut geo = Geo::new();
     let fa = load(&mut geo, a)?;
     let fb = load(&mut geo, b)?;
@@ -602,8 +620,8 @@ pub fn combine_round(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> 
     if !pairing_ok(&chosen) {
         return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
     }
-    let mut faces = merge_same(&geo, chosen)?;
-    merge_through(&geo, &mut faces);
+    let mut faces = merge_same(&geo, chosen, false)?;
+    merge_through(&geo, &mut faces, &HashSet::new());
     split_ellipses(&mut geo, &mut faces)?;
     if !pairing_ok(&faces) {
         return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
@@ -661,7 +679,7 @@ pub fn combine_round(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> 
     let _ = (checked, BAND);
     // a body whose faces cannot be meshed into a closed surface is not handed out
     for tol in [0.05, 0.004] {
-        if !mesh_closed(&body, tol) {
+        if !mesh_closed(&body, tol) && !body.mesh_checked(tol).is_ok_and(|m| crate::clear::closed(&m)) {
             return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
         }
     }

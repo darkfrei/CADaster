@@ -67,7 +67,7 @@ struct Station {
 }
 
 // the checked and tidied profile: no steps at the ends, no equal-radius splits, no tiny pieces
-fn normalize(profile: &[[f64; 2]]) -> Result<Vec<[f64; 2]>, Refusal> {
+pub(crate) fn normalize(profile: &[[f64; 2]]) -> Result<Vec<[f64; 2]>, Refusal> {
     let mut out: Vec<[f64; 2]> = Vec::with_capacity(profile.len());
     for &p in profile {
         let mut p = p;
@@ -122,6 +122,44 @@ impl Body {
     /// step there is Unsupported. Elsewhere as `drill`: clear of every other face and edge,
     /// measured piece by piece with the larger radius of the piece.
     pub fn bore(&mut self, origin: Vec3, dir: Vec3, profile: &[[f64; 2]]) -> Result<usize, Refusal> {
+        // the direct code first; what it refuses goes to the local boolean
+        match self.bore_direct(origin, dir, profile) {
+            Err(r @ (Refusal::Unsupported | Refusal::TooCloseToEdge | Refusal::NotInsideFace)) => {
+                let Ok(pts) = normalize(profile) else { return Err(r) };
+                // too near an edge where the hole begins is a mistake of the caller; further on
+                // it may meet what it meets
+                if r != Refusal::Unsupported && !self.begins_well(origin, dir, &pts) {
+                    return Err(r);
+                }
+                self.bore_local(origin, dir, &pts).map_err(|_| r)
+            }
+            r => r,
+        }
+    }
+
+    // does the hole go into the body through the inside of one flat face, clear of its edges
+    fn begins_well(&self, origin: Vec3, dir: Vec3, pts: &[[f64; 2]]) -> bool {
+        let Ok(m) = self.sure_mesh(CHORD) else { return false };
+        let big = dir.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+        let d = unit3(scale3(dir, 1.0 / big));
+        let r = pts.iter().fold(0.0f64, |m, p| m.max(p[1]));
+        let first = m
+            .triangles
+            .iter()
+            .zip(&m.face_of)
+            .filter_map(|(t, f)| crate::drill::ray_tri(origin, d, &t.map(|i| m.points[i as usize])).map(|t| (t, *f as usize)))
+            .filter(|h| h.0 >= pts[0][0] - TOL && h.0 <= pts[pts.len() - 1][0])
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, f)) = first else { return false };
+        let f = &self.faces[f];
+        matches!(&f.surface, Surface::Plane { normal, .. } if dot3(*normal, d) < 0.0)
+            && std::iter::once(&f.outer).chain(f.inner.iter()).flatten().all(|&(e, _)| {
+                let l = &m.edges[e.0 as usize];
+                l.windows(2).all(|w| seg_axis_dist(m.points[w[0] as usize], m.points[w[1] as usize], origin, d, -LIMIT, LIMIT) > r + MARGIN_FACTOR * CHORD)
+            })
+    }
+
+    fn bore_direct(&mut self, origin: Vec3, dir: Vec3, profile: &[[f64; 2]]) -> Result<usize, Refusal> {
         let plan = self.plan(origin, dir, profile)?;
         if plan.walls.is_empty() {
             return Ok(0);

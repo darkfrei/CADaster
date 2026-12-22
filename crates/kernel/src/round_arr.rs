@@ -17,6 +17,12 @@ pub struct Piece {
 
 /// every segment cut at the pool vertices that lie on it
 pub fn split_segs(geo: &Geo, segs: &[Seg]) -> Result<Vec<Seg>, Refusal> {
+    split_segs_at(geo, segs, None)
+}
+
+/// as `split_segs`, only at the vertices of `at` (a pool also holds points that were looked at
+/// and not used)
+pub fn split_segs_at(geo: &Geo, segs: &[Seg], at: Option<&HashSet<u32>>) -> Result<Vec<Seg>, Refusal> {
     let mut out: HashSet<Seg> = HashSet::new();
     for &s in segs {
         let (lo, hi) = geo.bbox(s);
@@ -25,7 +31,7 @@ pub fn split_segs(geo: &Geo, segs: &[Seg]) -> Result<Vec<Seg>, Refusal> {
         let mut on: Vec<(f64, u32)> = Vec::new();
         for (i, &p) in geo.pool.pts.iter().enumerate() {
             let i = i as u32;
-            if i == s.a || i == s.b {
+            if i == s.a || i == s.b || at.is_some_and(|l| !l.contains(&i)) {
                 continue;
             }
             if (0..3).any(|k| p[k] < lo[k] - BAND || p[k] > hi[k] + BAND) {
@@ -33,11 +39,8 @@ pub fn split_segs(geo: &Geo, segs: &[Seg]) -> Result<Vec<Seg>, Refusal> {
             }
             let d = geo.dist(s, p);
             if d <= SNAP {
-                let t = cv.param(p);
-                let rel = match cv {
-                    Curve::Line { .. } => t - t0,
-                    Curve::Conic { .. } => (t - t0).rem_euclid(std::f64::consts::TAU),
-                };
+                let t = geo.param_of(s.curve, i);
+                let rel = cv.beyond(t, t0);
                 on.push((rel, i));
             } else if d <= BAND {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
@@ -138,6 +141,26 @@ const CLEAR: f64 = 2e-4;
 
 /// a point inside the region bounded by the loops, far from all of them
 pub fn interior_sample(polys: &[&Poly], period: Option<f64>) -> Option<[f64; 2]> {
+    interior_sample_over(polys, period, None)
+}
+
+/// as `interior_sample`; `floor`: the height at which a region without a lower loop ends (the
+/// tip of a cone)
+pub fn interior_sample_over(polys: &[&Poly], period: Option<f64>, floor: Option<f64>) -> Option<[f64; 2]> {
+    if polys.iter().map(|p| p.pts.len()).sum::<usize>() > 400 {
+        // looked for on thinned loops, then held to the full ones by the same two conditions
+        let thin = |p: &&Poly| Poly { pts: p.pts.iter().step_by((p.pts.len() / 48).max(1)).copied().collect(), nu: p.nu, span: p.span };
+        let thin: Vec<Poly> = polys.iter().map(thin).collect();
+        if let Some(q) = interior_sample_full(&thin.iter().collect::<Vec<_>>(), period, floor) {
+            if winding(polys, period, q) == 1 && chart_clearance(polys, period, q) >= CLEAR {
+                return Some(q);
+            }
+        }
+    }
+    interior_sample_full(polys, period, floor)
+}
+
+fn interior_sample_full(polys: &[&Poly], period: Option<f64>, floor: Option<f64>) -> Option<[f64; 2]> {
     let mut xs: Vec<f64> = polys.iter().flat_map(|p| p.pts.iter().map(|q| q[0])).collect();
     if xs.is_empty() {
         return None;
@@ -155,6 +178,7 @@ pub fn interior_sample(polys: &[&Poly], period: Option<f64>) -> Option<[f64; 2]>
     let mut cands: Vec<(f64, [f64; 2])> = Vec::new();
     for xq in cols {
         let mut ys = crossings_at(polys, period, xq);
+        ys.extend(floor);
         ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
         for w in ys.windows(2) {
             let gap = w[1] - w[0];
@@ -258,6 +282,11 @@ fn order_wrapping(cycs: &[Cyc], groups: &[Vec<usize>], period: Option<f64>) -> V
 /// loops in groups: cycles of a face of one surface, all boundaries of material (final faces).
 /// Returns one entry per face: its loops, outer first.
 pub fn faces_of_cycles(geo: &Geo, surf: &Surf, cycles: Vec<Vec<Use>>) -> Result<Vec<Vec<Vec<Use>>>, Refusal> {
+    faces_of_cycles_tip(geo, surf, cycles, false)
+}
+
+/// as `faces_of_cycles`; `tip`: on a cone, the lowest loop may close a face that ends in the tip
+pub fn faces_of_cycles_tip(geo: &Geo, surf: &Surf, cycles: Vec<Vec<Use>>, tip: bool) -> Result<Vec<Vec<Vec<Use>>>, Refusal> {
     let period = surf.period();
     let cycs: Vec<Cyc> = cycles.into_iter().map(|c| make_cyc(geo, surf, c)).collect();
     let mut regions: Vec<Region> = Vec::new();
@@ -280,7 +309,10 @@ pub fn faces_of_cycles(geo: &Geo, surf: &Surf, cycles: Vec<Vec<Use>>) -> Result<
     }
     if !wrapping.is_empty() {
         let groups: Vec<Vec<usize>> = wrapping.iter().map(|&i| vec![i]).collect();
-        let order = order_wrapping(&cycs, &groups, period);
+        let mut order = order_wrapping(&cycs, &groups, period);
+        if tip && order.len() % 2 == 1 && cycs[order[0]].poly.nu == -1 {
+            regions.push(Region { outers: vec![order.remove(0)], holes: vec![], area: f64::MAX, comp: None });
+        }
         if order.len() % 2 != 0 {
             return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
         }
@@ -359,7 +391,8 @@ pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal
             if la < 1e-12 || lb < 1e-12 {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
-            if cross2(da, db).abs() < 1e-7 * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0 {
+            // (with two segments only, a cusp of the outline: no order to decide)
+            if (n > 2 || !f.eased) && cross2(da, db).abs() < 1e-7 * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0 {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
         }
@@ -454,6 +487,10 @@ pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal
         let groups: Vec<Vec<usize>> = keys.iter().map(|k| wrap_by_comp[k].clone()).collect();
         let order = order_wrapping(&cycs, &groups, period);
         let mut i = 0;
+        if f.tip && cycs[order[0]].poly.nu == -1 {
+            regions.push(Region { outers: vec![order[0]], holes: vec![], area: f64::MAX, comp: None });
+            i = 1;
+        }
         while i + 1 < order.len() {
             if cycs[order[i]].poly.nu == 1 && cycs[order[i + 1]].poly.nu == -1 {
                 regions.push(Region { outers: vec![order[i], order[i + 1]], holes: vec![], area: f64::MAX, comp: None });
@@ -467,7 +504,8 @@ pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal
     let mut out = Vec::new();
     for r in &regions {
         let outer_polys = region_polys(&cycs, r, true);
-        let Some(q) = interior_sample(&outer_polys, period) else { return Err(crate::refusal::trace(Refusal::Touching, file!(), line!())) };
+        let floor = (f.tip && r.outers.len() == 1 && cycs[r.outers[0]].poly.nu != 0).then_some(0.0);
+        let Some(q) = interior_sample_over(&outer_polys, period, floor) else { return Err(crate::refusal::trace(Refusal::Touching, file!(), line!())) };
         let sample = surf.unchart(q);
         match f.locate(geo, sample)? {
             Loc::In => {}

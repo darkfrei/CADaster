@@ -11,7 +11,7 @@ sheet.box part "Part.1" base bottom thickness 4 radius 10 k 0.33
 # an L-shaped block, turned and moved in space: the sheet stands where the block stands.
 # Faces are named as the block was made, so the turn changes nothing in the command. A
 # lid is made for rectangular outlines only: the top of the L stays open.
-part name L
+part name "L"
 poly points 0 0 600 0 600 200 200 200 200 500 0 500
 extrude height 300
 turn row L axis x angle 30

@@ -55,11 +55,13 @@ impl Body {
         turn.abs() > std::f64::consts::PI
     }
 
-    // the tip of a cone face that ends in it and has holes besides its rim: other readers
+    // the tip of a cone face that ends in it and has holes besides its rim, or a rim of several
+    // edges: other readers
     // need it named there
     pub(crate) fn holed_tip(&self, f: &Face) -> Option<Vec3> {
         let Surface::Cone { origin, axis, radius, half_angle } = &f.surface else { return None };
-        if f.inner.is_empty() || std::iter::once(&f.outer).chain(f.inner.iter()).filter(|l| self.winds(l, *origin, *axis)).count() != 1 {
+        // (a rim of one closed edge is read rightly without it)
+        if (f.inner.is_empty() && f.outer.len() == 1) || std::iter::once(&f.outer).chain(f.inner.iter()).filter(|l| self.winds(l, *origin, *axis)).count() != 1 {
             return None;
         }
         Some(crate::measure::cone_apex(*origin, *axis, *radius, *half_angle))

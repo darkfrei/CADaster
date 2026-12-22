@@ -148,7 +148,7 @@ fn seg_seg_dist3(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> f64 {
 }
 
 // distance of a point from a triangle
-fn point_tri_dist(p: Vec3, t: &[Vec3; 3]) -> f64 {
+pub(crate) fn point_tri_dist(p: Vec3, t: &[Vec3; 3]) -> f64 {
     let (a, b, c) = (t[0], t[1], t[2]);
     let (ab, ac, ap) = (sub3(b, a), sub3(c, a), sub3(p, a));
     let (d1, d2) = (dot3(ab, ap), dot3(ac, ap));
@@ -204,7 +204,7 @@ fn seg_hits_tri(p: Vec3, q: Vec3, t: &[Vec3; 3]) -> bool {
 }
 
 // parameter s of the hit of the line p + s dir with the triangle (Moller-Trumbore)
-fn ray_tri(p: Vec3, dir: Vec3, t: &[Vec3; 3]) -> Option<f64> {
+pub(crate) fn ray_tri(p: Vec3, dir: Vec3, t: &[Vec3; 3]) -> Option<f64> {
     let (e1, e2) = (sub3(t[1], t[0]), sub3(t[2], t[0]));
     let h = cross3(dir, e2);
     let a = dot3(e1, h);

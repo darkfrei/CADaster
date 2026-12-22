@@ -5,7 +5,7 @@
 // and the new points are put back on the surface.
 
 use crate::cdt::{Cdt, P2};
-use crate::chart::Chart;
+use crate::chart::{Chart, Laid};
 use crate::geom::{cross3, dot3, sub3};
 use crate::mesh::Mesh;
 use crate::model::*;
@@ -87,9 +87,177 @@ fn shifted(l: &[Corner], k: i64) -> Vec<Corner> {
     l.iter().map(|c| Corner { prm: [c.prm[0] + k as f64 * TAU, c.prm[1]], id: c.id }).collect()
 }
 
+// the polygons with every corner (but the point of a cusp) moved out of the face by `part` of the way to
+// its nearer neighbour
+fn opened(flat: &[Vec<P2>], part: f64) -> Vec<Vec<P2>> {
+    let sum: f64 = flat.iter().map(|p| crate::spline_face::shoelace(p)).sum();
+    flat.iter()
+        .map(|l| {
+            let n = l.len();
+            (0..n)
+                .map(|k| {
+                    let (a, b, c) = (l[(k + n - 1) % n], l[k], l[(k + 1) % n]);
+                    let (d, e, g) = ([c[0] - a[0], c[1] - a[1]], (b[0] - a[0]).hypot(b[1] - a[1]), (c[0] - b[0]).hypot(c[1] - b[1]));
+                    let l = d[0].hypot(d[1]);
+                    if l < 0.2 * (e + g) || l == 0.0 {
+                        return b;
+                    }
+                    let h = part * e.min(g) * sum.signum() / l;
+                    [b[0] + h * d[1], b[1] - h * d[0]]
+                })
+                .collect()
+        })
+        .collect()
+}
+
+// polygons whose sides cross or lie on each other within a few steps: the points between are taken out
+// (the side that remains joins the points before and after) and given back as polygons of their own
+#[allow(clippy::type_complexity)]
+fn snipped(ids: &[Vec<u32>], flat: &[Vec<P2>]) -> (Vec<Vec<u32>>, Vec<Vec<P2>>, Vec<Vec<u32>>) {
+    let mut knots = Vec::new();
+    let (mut out_ids, mut out_flat) = (Vec::new(), Vec::new());
+    for (l, q) in ids.iter().zip(flat) {
+        // one corner per mesh point in a row
+        let mut p: Vec<(u32, P2)> = Vec::with_capacity(l.len());
+        for (i, q) in l.iter().zip(q) {
+            if p.last().map_or(true, |x| x.0 != *i) {
+                p.push((*i, *q));
+            }
+        }
+        while p.len() > 3 && p[0].0 == p[p.len() - 1].0 {
+            p.pop();
+        }
+        for _ in 0..12 {
+            let n = p.len();
+            if n < 8 {
+                break;
+            }
+            let at = |i: usize| p[i % n].1;
+            // does the side behind i + k meet the side behind i
+            let meets = |i: usize, k: usize| {
+                let (a, b, c, d) = (at(i), at(i + 1), at(i + k), at(i + k + 1));
+                if k == 1 {
+                    // turning back on itself
+                    let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - b[0], d[1] - b[1]]);
+                    let (x, y) = (u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
+                    return y < 0.0 && x.abs() < 1e-6 * y.abs();
+                }
+                crate::geom::seg_seg_dist(a, b, c, d) == 0.0
+            };
+            let Some((i, k)) = (1..=(n / 4).clamp(2, 24)).find_map(|k| (0..n).find(|&i| meets(i, k)).map(|i| (i, k))) else { break };
+            // the points i + 1 .. i + k go
+            knots.push((i..=i + k + 1).map(|j| p[j % n].0).collect());
+            p.rotate_left((i + 1) % n);
+            p.drain(..k);
+        }
+        out_ids.push(p.iter().map(|x| x.0).collect());
+        out_flat.push(p.iter().map(|x| x.1).collect());
+    }
+    (out_ids, out_flat, knots)
+}
+
+/// the polygon through these mesh points filled with triangles between its own corners, of the smallest
+/// total area (tried from the shortest pieces up); None when it is long or uses a point twice
+pub(crate) fn least_area(ids: &[u32], points: &[Vec3]) -> Option<Vec<[u32; 3]>> {
+    let n = ids.len();
+    let mut once = ids.to_vec();
+    once.sort_unstable();
+    once.dedup();
+    if !(3..=800).contains(&n) || once.len() != n {
+        return None;
+    }
+    let p: Vec<Vec3> = ids.iter().map(|&i| points[i as usize]).collect();
+    let area = |i: usize, j: usize, k: usize| {
+        let c = cross3(sub3(p[j], p[i]), sub3(p[k], p[i]));
+        dot3(c, c).sqrt()
+    };
+    // cost[i][j]: the piece of the polygon from i to j closed by the straight line back
+    let mut cost = vec![vec![0.0f64; n]; n];
+    let mut via = vec![vec![0usize; n]; n];
+    for w in 2..n {
+        for i in 0..n - w {
+            let j = i + w;
+            let (c, k) = (i + 1..j).map(|k| (cost[i][k] + cost[k][j] + area(i, k, j), k)).min_by(|a, b| a.0.total_cmp(&b.0))?;
+            (cost[i][j], via[i][j]) = (c, k);
+        }
+    }
+    let mut out = Vec::new();
+    let mut todo = vec![(0, n - 1)];
+    while let Some((i, j)) = todo.pop() {
+        if j >= i + 2 {
+            let k = via[i][j];
+            // the loop runs with the material on its left seen from outside: so does the triangle
+            out.push([ids[i], ids[k], ids[j]]);
+            todo.extend([(i, k), (k, j)]);
+        }
+    }
+    Some(out)
+}
+
+// the triangles `fill` of the small polygon `ids` with a point of its own in the middle of every inner
+// side: the face beside it may join the same two boundary points, and a side must not be used four times
+fn own_diagonals(ids: &[u32], fill: &[[u32; 3]], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) {
+    let n = ids.len();
+    let outer = |a: u32, b: u32| (0..n).any(|i| (ids[i], ids[(i + 1) % n]) == (a, b) || (ids[i], ids[(i + 1) % n]) == (b, a));
+    let mut middle: HashMap<(u32, u32), u32> = HashMap::new();
+    for t in fill {
+        let mut ring = Vec::with_capacity(6);
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            ring.push(a);
+            if !outer(a, b) {
+                ring.push(*middle.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                    let (p, q) = (points[a as usize], points[b as usize]);
+                    points.push(std::array::from_fn(|i| (p[i] + q[i]) / 2.0));
+                    points.len() as u32 - 1
+                }));
+            }
+        }
+        let c = points.len() as u32;
+        let [p, q, r] = t.map(|i| points[i as usize]);
+        points.push(std::array::from_fn(|i| (p[i] + q[i] + r[i]) / 3.0));
+        tris.extend((0..ring.len()).map(|i| [ring[i], ring[(i + 1) % ring.len()], c]));
+    }
+}
+
+impl Mesh {
+    /// is every side of a triangle used once by it and once, the other way, by another
+    pub fn is_closed(&self) -> bool {
+        let mut sides: Vec<(u32, u32)> = self.triangles.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).collect();
+        sides.sort_unstable();
+        !sides.is_empty() && sides.windows(2).all(|w| w[0] != w[1]) && sides.iter().all(|s| sides.binary_search(&(s.1, s.0)).is_ok())
+    }
+}
+
+// two triangles with the same corners, one the back of the other, are nothing: both go (they come from the
+// triangles beside a side drawn together to a point)
+fn drop_doubles(tris: &mut Vec<[u32; 3]>) {
+    let key = |t: &[u32; 3]| {
+        let mut k = *t;
+        k.sort_unstable();
+        k
+    };
+    let mut seen: HashMap<[u32; 3], Vec<usize>> = HashMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        seen.entry(key(t)).or_default().push(i);
+    }
+    let mut gone = vec![false; tris.len()];
+    for v in seen.values().filter(|v| v.len() == 2) {
+        (gone[v[0]], gone[v[1]]) = (true, true);
+    }
+    let mut i = 0;
+    tris.retain(|_| {
+        i += 1;
+        !gone[i - 1]
+    });
+}
+
 /// the default for `mesh_checked_rel`: the largest value at which every file of the owner's
 /// corpus up to stage 5 has a mesh volume within 0.2 % of the exact one at the app's chord
 pub const MESH_REL: f64 = 0.0015;
+
+/// a value for `mesh_checked_coarse`: a tube or ball then has about 14 pieces round
+pub const MESH_BULGE_COARSE: f64 = 0.025;
 
 // how far the volume of a mesh of `mesh_checked_rel` may be from the exact one
 const MESH_VOLUME: f64 = 0.002;
@@ -114,9 +282,9 @@ impl Body {
     pub fn mesh_checked_rel(&self, chord: f64, rel: f64) -> Result<Mesh, Refusal> {
         let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
         let rel = if rel > 0.0 { rel } else { f64::INFINITY };
-        let m = self.mesh_with(chord, rel)?;
+        let m = self.mesh_tried(chord, rel, rel)?;
         if rel.is_finite() {
-            if let Ok(exact) = self.volume_checked() {
+            if let Some(exact) = self.volume_measured().ok().filter(|m| m.error <= 1e-4 * m.value.abs()).map(|m| m.value) {
                 let c = self.vertices.first().copied().unwrap_or([0.0; 3]);
                 let six: f64 = m.triangles.iter().map(|t| {
                     let [p, q, r] = t.map(|i| sub3(m.points[i as usize], c));
@@ -126,18 +294,36 @@ impl Body {
                 // the error falls with the chord; a mesh far off is not of that kind
                 if off > MESH_VOLUME && off < 0.1 {
                     let k = 0.75 * MESH_VOLUME / off;
-                    return self.mesh_with(k * chord, k * rel);
+                    return self.mesh_tried(k * chord, k * rel, k * rel);
                 }
             }
         }
         Ok(m)
     }
 
-    // the mesh with the chord `chord`, on round faces at most `rel` of their radius
-    fn mesh_with(&self, chord: f64, rel: f64) -> Result<Mesh, Refusal> {
+    /// a lighter mesh for a moving picture: as `mesh_checked_rel`, but on faces that are round both
+    /// ways (spheres, tori, spline surfaces) the chord follows `bulge` x their radius (`MESH_BULGE_COARSE`
+    /// is a good value), and the volume is not held to 0.2 %. Closed like the others; `face_of` and
+    /// `edges` as there.
+    pub fn mesh_checked_coarse(&self, chord: f64, rel: f64, bulge: f64) -> Result<Mesh, Refusal> {
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let some = |x: f64| if x > 0.0 { x } else { f64::INFINITY };
+        self.mesh_tried(chord, some(rel), some(bulge))
+    }
+
+    // where two loops of a face run closer together than the chord their polygons can cross: then a
+    // finer chord
+    fn mesh_tried(&self, chord: f64, rel: f64, bulge: f64) -> Result<Mesh, Refusal> {
+        self.mesh_with(chord, rel, bulge)
+            .or_else(|_| self.mesh_with(chord / 4.0, rel / 4.0, bulge / 4.0))
+    }
+
+    // the mesh with the chord `chord`, on round faces at most `rel` of their radius, on faces round
+    // both ways `bulge` of it
+    fn mesh_with(&self, chord: f64, rel: f64, bulge: f64) -> Result<Mesh, Refusal> {
         // the chord of every face
         let mut face_chord = vec![chord; self.faces.len()];
-        if rel.is_finite() {
+        if rel.is_finite() || bulge.is_finite() {
             // the smallest radius of a face about its axis, from a first sampling
             let mut probe: Vec<Vec3> = self.vertices.clone();
             let probe_edges: Vec<Vec<u32>> = (0..self.edges.len()).map(|k| self.sample_edge(EdgeId(k as u32), &self.edges[k], chord, (1, 1), &mut probe)).collect();
@@ -165,9 +351,11 @@ impl Body {
                             m
                         }
                     }
+                    Surface::Spline(s) => self.spline_radius(s),
                     _ => continue,
                 };
-                face_chord[fi] = chord.min((rel * rho).max(chord / 20.0));
+                let part = if matches!(f.surface, Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_)) { bulge } else { rel };
+                face_chord[fi] = chord.min((part * rho).max(chord / 20.0));
             }
         }
         // every edge with the finest chord of its faces
@@ -186,20 +374,37 @@ impl Body {
             m.edges.push(ids);
         }
         let edges = std::mem::take(&mut m.edges);
+        // the largest coordinate of the body (1 at least)
+        let scale = self.vertices.iter().fold(0.0f64, |m, p| m.max(p[0].abs()).max(p[1].abs()).max(p[2].abs())).max(1.0);
         for (fi, f) in self.faces.iter().enumerate() {
             let before = m.triangles.len();
-            if let Surface::Sphere { .. } | Surface::Torus { .. } = &f.surface {
-                self.mesh_face_curved(f, face_chord[fi], &edges, &mut m.points, &mut m.triangles)?;
+            let done = if let Surface::Spline(s) = &f.surface {
+                self.mesh_face_spline(f, s, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles)
+            } else if let Surface::Sphere { .. } | Surface::Torus { .. } = &f.surface {
+                self.mesh_face_curved(f, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles)
             } else {
-                self.mesh_face_any(f, face_chord[fi], &edges, &mut m.points, &mut m.triangles)?;
+                self.mesh_face_any(f, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles)
+            };
+            if done.is_err() && std::env::var_os("CADASTER_TRACE").is_some() {
+                eprintln!("face {} at chord {:e}: edges with their mesh points", fi, face_chord[fi]);
+                for &(e, rev) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
+                    let ids = &edges[e.0 as usize];
+                    eprintln!("  {:?} rev {} points {} .. {} ({}), {:.60}", e, rev, ids.get(1).unwrap_or(&0), ids[ids.len() - 1], ids.len(), format!("{:?}", self.edges[e.0 as usize]));
+                }
             }
+            done?;
             m.face_of.extend(std::iter::repeat(fi as u32).take(m.triangles.len() - before));
         }
         m.edges = edges;
+        // sides drawn together and seams of spline surfaces go through special cases: what comes out of
+        // them is looked at once more
+        if self.faces.iter().any(|f| matches!(f.surface, Surface::Spline(_))) && !m.is_closed() {
+            return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
+        }
         Ok(m)
     }
 
-    fn mesh_face_any(&self, f: &Face, chord: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+    fn mesh_face_any(&self, f: &Face, chord: f64, scale: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
         macro_rules! bad {
             () => {
                 Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()))
@@ -207,14 +412,18 @@ impl Body {
         }
         let Some(mut chart) = Chart::of(&f.surface) else { return bad!() };
         let periodic = chart.periodic();
-        let scale = self.vertices.iter().fold(0.0f64, |m, p| m.max(p[0].abs()).max(p[1].abs()).max(p[2].abs())).max(1.0);
         // the loops as corners with unwrapped angles, and their turns round the axis
         let mut loops: Vec<(Vec<Corner>, i64)> = Vec::new();
         let mut tip_id: Option<u32> = None;
         for l in std::iter::once(&f.outer).chain(f.inner.iter()) {
-            let ids = self.loop_points(l, edges);
+            let mut ids = self.loop_points(l, edges);
             if ids.len() < 2 {
                 return bad!();
+            }
+            // a loop through a cone's tip starts behind it: the angle means nothing there, and the loop goes
+            // on at any other one
+            if let Some(k) = ids.iter().position(|&i| periodic && chart.at_tip(chart.param(points[i as usize]), scale)) {
+                ids.rotate_left(k + 1);
             }
             let mut cs: Vec<Corner> = Vec::with_capacity(ids.len());
             let mut has_tip = false;
@@ -237,8 +446,9 @@ impl Body {
                 let last = cs[cs.len() - 1].prm[0];
                 let total = last + wrap(chart.param(points[ids[0] as usize])[0] - last) - first;
                 turns = (total / TAU).round() as i64;
-                if has_tip && turns != 0 {
-                    return bad!();
+                // (nor does a loop through the tip go round it)
+                if has_tip {
+                    turns = 0;
                 }
             }
             loops.push((cs, turns));
@@ -328,6 +538,14 @@ impl Body {
                     cand.push((best.0, i, best.1));
                 }
                 cand.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+                // when every shortest cut is barred: any other pairs, spread over both loops
+                let near = cand.len();
+                for i in (0..wa.len()).step_by((wa.len() / 48).max(1)) {
+                    for j in (0..wb.len()).step_by((wb.len() / 48).max(1)) {
+                        cand.push((dist(points[wa[i].id as usize], points[wb[j].id as usize]), i, j));
+                    }
+                }
+                cand[near..].sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
                 let mut chosen = None;
                 'pairs: for &(_, i, j) in cand.iter() {
                     let pa = wa[i].prm;
@@ -510,23 +728,64 @@ impl Body {
         }
         let flat: Vec<Vec<P2>> = polys.iter().map(|p| p.iter().map(|c| chart.flat(c.prm)).collect()).collect();
         let ids: Vec<Vec<u32>> = polys.iter().map(|p| p.iter().map(|c| c.id).collect()).collect();
-        self.fill_flat(f, &chart, &ids, &flat, &[], chord, points, tris)
+        self.fill_flat(f, &chart, &ids, &flat, &[], chord, scale, points, tris)
     }
 
     /// the triangles of a face laid flat: `ids` the mesh points of its closed polygons, `flat`
     /// their flat positions (a polygon may walk a slit there and back), `free` points inside
     /// that must be corners. New points go to `points`, the triangles, facing out of the body,
     /// to `tris`.
+    ///
+    /// The polygons stand for curves, so two edges of a cusp, or both sides of a sliver narrower than
+    /// the chord, can cross as polygons. Then the flat positions (not the mesh points) are moved a
+    /// little out of the face, by a part of the distance to their neighbours, until they do not.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn fill_flat(&self, f: &Face, chart: &Chart, ids: &[Vec<u32>], flat: &[Vec<P2>], free: &[(u32, P2)], chord: f64, points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+    pub(crate) fn fill_flat(&self, f: &Face, chart: &dyn Laid, ids: &[Vec<u32>], flat: &[Vec<P2>], free: &[(u32, P2)], chord: f64, scale: f64, points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+        let (np, nt) = (points.len(), tris.len());
+        let first = self.fill_once(f, chart, ids, flat, free, chord, scale, points, tris);
+        if first.is_ok() {
+            return first;
+        }
+        for part in [0.02, 0.1, 0.3] {
+            points.truncate(np);
+            tris.truncate(nt);
+            if self.fill_once(f, chart, ids, &opened(flat, part), free, chord, scale, points, tris).is_ok() {
+                return Ok(());
+            }
+        }
+        // still crossed: tangles of a few points (mostly at a corner, where an edge begins beside its
+        // vertex) are cut off and filled for themselves
+        let (ids, flat, knots) = snipped(ids, flat);
+        if !knots.is_empty() {
+            let extra: Option<Vec<Vec<[u32; 3]>>> = knots.iter().map(|l| least_area(l, points)).collect();
+            if let Some(extra) = extra {
+                for part in [0.0, 0.02, 0.1, 0.3] {
+                    points.truncate(np);
+                    tris.truncate(nt);
+                    let open = if part > 0.0 { opened(&flat, part) } else { flat.clone() };
+                    if self.fill_once(f, chart, &ids, &open, free, chord, scale, points, tris).is_ok() {
+                        for (l, t) in knots.iter().zip(&extra) {
+                            own_diagonals(l, t, points, tris);
+                        }
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        points.truncate(np);
+        tris.truncate(nt);
+        first
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fill_once(&self, f: &Face, chart: &dyn Laid, ids: &[Vec<u32>], flat: &[Vec<P2>], free: &[(u32, P2)], chord: f64, scale: f64, points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
         macro_rules! bad {
             () => {
                 Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()))
             };
         }
-        let scale = self.vertices.iter().fold(0.0f64, |m, p| m.max(p[0].abs()).max(p[1].abs()).max(p[2].abs())).max(1.0);
         // flat charts that stretch have their own lengths: no smallest triangle there
-        let stretched = matches!(chart, Chart::Torus { .. } | Chart::Sphere { .. });
+        let stretched = chart.stretched();
         let least = if stretched { 0.0 } else { 1e-18 * scale * scale };
         let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
         for q in flat.iter().flatten() {
@@ -536,42 +795,49 @@ impl Body {
         let mut cdt = Cdt::new(lo, hi);
         let mut id_of: Vec<u32> = vec![u32::MAX; 3];
         let mut at: HashMap<[u64; 2], usize> = HashMap::new();
-        let mut index: Vec<Vec<usize>> = Vec::new();
-        for (p, fl) in ids.iter().zip(flat.iter()) {
-            let mut ix = Vec::with_capacity(p.len());
-            for (c, q) in p.iter().zip(fl.iter()) {
-                let key = [(q[0] + 0.0).to_bits(), (q[1] + 0.0).to_bits()];
-                let k = match at.get(&key) {
-                    Some(&k) => {
-                        if id_of[k] != *c {
-                            return bad!();
-                        }
-                        k
-                    }
-                    None => {
-                        let Some(k) = cdt.insert(*q) else {
-                            if std::env::var_os("CADASTER_TRACE").is_some() {
-                                let same: Vec<(usize, [f64; 2])> = cdt.pts.iter().enumerate().filter(|(_, p)| (p[0] - q[0]).abs() < 1e-9 && (p[1] - q[1]).abs() < 1e-9).map(|(i, p)| (i, *p)).collect();
-                                if let Some(path) = std::env::var_os("CADASTER_DUMP_FACE") {
-                                    let text: Vec<String> = flat.iter().map(|l| format!("[{}]", l.iter().map(|q| format!("[{:?},{:?}]", q[0], q[1])).collect::<Vec<_>>().join(","))).collect();
-                                    let _ = std::fs::write(path, format!("[{}]", text.join(",")));
-                                }
-                                eprintln!("insert failed at {:?} (id {}), close points {:?}, ids {:?}", q, c, same, same.iter().map(|x| id_of.get(x.0)).collect::<Vec<_>>());
-                            }
-                            return bad!();
-                        };
-                        at.insert(key, k);
-                        if id_of.len() <= k {
-                            id_of.resize(k + 1, u32::MAX);
-                        }
-                        id_of[k] = *c;
-                        k
-                    }
-                };
-                ix.push(k);
+        // the points of one place are one point; put in a scattered order (along the loops, in the order of
+        // the loops, every new one would overturn all the triangles made so far)
+        let mut all: Vec<(P2, u32)> = Vec::new();
+        for (c, q) in ids.iter().flatten().zip(flat.iter().flatten()) {
+            let key = [(q[0] + 0.0).to_bits(), (q[1] + 0.0).to_bits()];
+            match at.get(&key) {
+                Some(&k) if all[k].1 != *c => return bad!(),
+                Some(_) => {}
+                None => {
+                    at.insert(key, all.len());
+                    all.push((*q, *c));
+                }
             }
-            index.push(ix);
         }
+        let mut place = vec![usize::MAX; all.len()];
+        // steps of a number without a common factor walk through all of them
+        let n = all.len();
+        let gcd = |mut a: usize, mut b: usize| {
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a
+        };
+        let mut stride = (n as f64 * 0.618_033_988_75) as usize + 1;
+        while gcd(stride, n) != 1 {
+            stride += 1;
+        }
+        for i in 0..n {
+            let k = i * stride % n;
+            let (q, id) = all[k];
+            let Some(p) = cdt.insert(q) else {
+                if std::env::var_os("CADASTER_TRACE").is_some() {
+                    eprintln!("insert failed at {:?} (mesh point {})", q, id);
+                }
+                return bad!();
+            };
+            place[k] = p;
+            if id_of.len() <= p {
+                id_of.resize(p + 1, u32::MAX);
+            }
+            id_of[p] = id;
+        }
+        let index: Vec<Vec<usize>> = flat.iter().map(|l| l.iter().map(|q| place[at[&[(q[0] + 0.0).to_bits(), (q[1] + 0.0).to_bits()]]]).collect()).collect();
         for &(id, q) in free {
             let Some(k) = cdt.insert(q) else { return bad!() };
             id_of.resize(k + 1, u32::MAX);
@@ -598,7 +864,17 @@ impl Body {
                             let text: Vec<String> = flat.iter().map(|l| format!("[{}]", l.iter().map(|q| format!("[{:?},{:?}]", q[0], q[1])).collect::<Vec<_>>().join(","))).collect();
                             let _ = std::fs::write(path, format!("[{}]", text.join(",")));
                         }
-                        eprintln!("constrain failed: {:?} {:?} -> {:?} {:?}, len {:e}, points on it: {:?}, surface {:?}", a, b, pa, pb, ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt(), near, f.surface);
+                        eprintln!("constrain failed: {:?} {:?} -> {:?} {:?}, len {:e}, points on it: {:?}, surface {:.60}", a, b, pa, pb, ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt(), near, format!("{:?}", f.surface));
+                    }
+                    if std::env::var_os("CADASTER_TRACE").is_some() {
+                        let id = |k: usize| id_of.get(k).copied().unwrap_or(u32::MAX);
+                        let over: Vec<[u32; 2]> = index
+                            .iter()
+                            .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
+                            .filter(|&(c, d)| ![c, d].contains(&a) && ![c, d].contains(&b) && crate::geom::seg_seg_dist(cdt.pts[a], cdt.pts[b], cdt.pts[c], cdt.pts[d]) == 0.0)
+                            .map(|(c, d)| [id(c), id(d)])
+                            .collect();
+                        eprintln!("mesh points {} {}, crossed by {:?}", id(a), id(b), over);
                     }
                     return bad!();
                 }
@@ -613,10 +889,12 @@ impl Body {
                 _ => chart.point(cdt.pts[k]),
             }
         };
-        if !matches!(chart, Chart::Plane { .. }) {
+        if !chart.is_plane() {
             let mut added = 0usize;
             // the corners a triangle had when it was found good: it is not measured again
             let mut good: Vec<[usize; 3]> = Vec::new();
+            // the surface normals at the corners, for faces that are round both ways
+            let mut views: Vec<Option<Option<Vec3>>> = Vec::new();
             loop {
                 let mut changed = false;
                 let n = cdt.tri.len();
@@ -628,34 +906,56 @@ impl Body {
                     if good.get(t) == Some(&v) {
                         continue;
                     }
+                    // two corners that are one mesh point: a side drawn together (a boundary piece)
+                    // has nothing to refine; else the two places of a seam, which must be parted
+                    let mut wrapped = false;
+                    if chart.faces_up() {
+                        let id = |k: usize| id_of.get(v[k]).copied().unwrap_or(u32::MAX);
+                        let one = (0..3).find(|&k| id(k) != u32::MAX && id(k) == id((k + 1) % 3));
+                        if let Some(k) = one {
+                            if cdt.constrained(t, (k + 2) % 3) {
+                                continue;
+                            }
+                            wrapped = true;
+                        }
+                    }
                     let p3 = [pos(&cdt, &id_of, points, v[0]), pos(&cdt, &id_of, points, v[1]), pos(&cdt, &id_of, points, v[2])];
                     let q = [cdt.pts[v[0]], cdt.pts[v[1]], cdt.pts[v[2]]];
                     // the true distance of the flat triangle from the surface, at the middles of
                     // its sides and its centroid; a side that is a boundary piece is as good as
                     // its sampling, a new point inside the face cannot better it
-                    let mut err: f64 = 0.0;
-                    for (a, b, o) in [(0usize, 1usize, 2usize), (1, 2, 0), (2, 0, 1)] {
-                        if cdt.constrained(t, o) {
-                            continue;
-                        }
-                        err = err.max(chart.gap(std::array::from_fn(|i| (p3[a][i] + p3[b][i]) / 2.0)));
-                        // two points a long way round from each other can look close
-                        if chart.turn(q[a], q[b]) > PI / 2.0 {
-                            err = f64::INFINITY;
-                        }
-                    }
-                    err = err.max(chart.gap(std::array::from_fn(|i| (p3[0][i] + p3[1][i] + p3[2][i]) / 3.0)));
-                    // corners near each other with the bulk of the surface between them (a small hole in
-                    // a ball): the middle of the flat triangle shows it
-                    if stretched {
-                        let mid = [(q[0][0] + q[1][0] + q[2][0]) / 3.0, (q[0][1] + q[1][1] + q[2][1]) / 3.0];
-                        if q.iter().any(|c| chart.turn(*c, mid) > PI / 2.0) {
-                            err = f64::INFINITY;
+                    let mut err: f64 = if wrapped { f64::INFINITY } else { 0.0 };
+                    let mid = [(q[0][0] + q[1][0] + q[2][0]) / 3.0, (q[0][1] + q[1][1] + q[2][1]) / 3.0];
+                    err = err.max(chart.gap(std::array::from_fn(|i| (p3[0][i] + p3[1][i] + p3[2][i]) / 3.0), mid, chord));
+                    let sides = [(0usize, 1usize, 2usize), (1, 2, 0), (2, 0, 1)];
+                    for (a, b, o) in sides {
+                        if err <= chord && !cdt.constrained(t, o) {
+                            err = err.max(chart.gap(std::array::from_fn(|i| (p3[a][i] + p3[b][i]) / 2.0), [(q[a][0] + q[b][0]) / 2.0, (q[a][1] + q[b][1]) / 2.0], chord));
                         }
                     }
                     // the corners may lie off the surface themselves (within the file's
                     // uncertainty): no new point can better that
-                    let own = p3.iter().map(|p| chart.gap(*p)).fold(0.0, f64::max);
+                    let own = if err > chord { p3.iter().zip(&q).map(|(p, c)| chart.gap(*p, *c, 0.0)).fold(0.0, f64::max) } else { 0.0 };
+                    if err <= chord + own {
+                        // two points a long way round from each other can look close
+                        let far = if stretched {
+                            views.resize(cdt.pts.len(), None);
+                            let n = [0, 1, 2].map(|k| *views[v[k]].get_or_insert_with(|| chart.view(q[k])));
+                            // corners near each other with the bulk of the surface between them (a small
+                            // hole in a ball): the middle of the flat triangle shows it
+                            let m = chart.view(mid);
+                            let away = |a: Option<Vec3>, b: Option<Vec3>| matches!((a, b), (Some(a), Some(b)) if dot3(a, b) < 0.0);
+                            sides.iter().any(|&(a, b, o)| !cdt.constrained(t, o) && away(n[a], n[b])) || n.iter().any(|a| away(*a, m))
+                        } else {
+                            sides.iter().any(|&(a, b, o)| !cdt.constrained(t, o) && chart.turn(q[a], q[b]) > PI / 2.0)
+                        };
+                        // (a triangle smaller than the chord is good whatever its normals do: beside a
+                        // point drawn together they turn within no distance at all)
+                        let tiny = !wrapped && sides.iter().all(|&(a, b, _)| dist(p3[a], p3[b]) <= chord);
+                        if far && !tiny {
+                            err = f64::INFINITY;
+                        }
+                    }
                     if err > chord + own && cdt.area2(t) > least {
                         if let Some(k) = cdt.insert_centroid(t) {
                             let p = chart.point(cdt.pts[k]);
@@ -696,6 +996,10 @@ impl Body {
                 return bad!();
             }
             if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
+                // a side drawn together: a triangle on it has no width, its two long sides are one
+                if chart.faces_up() && (0..3).any(|k| ids[k] == ids[(k + 1) % 3] && cdt.constrained(t, (k + 2) % 3)) {
+                    continue;
+                }
                 // a triangle that folds onto itself (both sides of a cut meet): none in a
                 // proper cut, refused rather than kept
                 return bad!();
@@ -703,8 +1007,11 @@ impl Body {
             let (a, b, c) = (points[ids[0] as usize], points[ids[1] as usize], points[ids[2] as usize]);
             let n = cross3(sub3(b, a), sub3(c, a));
             let g: Vec3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0);
-            agree += side * dot3(n, chart.normal(g));
+            agree += if chart.faces_up() { side } else { side * dot3(n, chart.normal(g)) };
             out.push(ids);
+        }
+        if chart.faces_up() {
+            drop_doubles(&mut out);
         }
         if out.is_empty() {
             return bad!();

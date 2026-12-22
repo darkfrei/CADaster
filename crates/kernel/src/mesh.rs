@@ -15,6 +15,15 @@ pub struct Mesh {
 impl Body {
     /// `chord` is the largest distance between a circle and its polygon
     pub fn mesh(&self, chord: f64) -> Mesh {
+        let m = self.mesh_known(chord);
+        // faces of a form that this mesher does not know leave the mesh open: the general one
+        if !self.has_curved() && !self.has_screw() && !crate::clear::closed(&m) {
+            return self.mesh_checked(chord).unwrap_or(m);
+        }
+        m
+    }
+
+    fn mesh_known(&self, chord: f64) -> Mesh {
         // spheres and tori: only the general mesher knows them (no triangles when it refuses)
         if self.has_curved() {
             return self.mesh_checked(chord).unwrap_or_default();
@@ -93,7 +102,7 @@ impl Body {
                 }
                 Surface::Cylinder { axis, .. } => self.mesh_cylinder(f, *axis, &m.edges, &mut m.triangles),
                 // not reached: `mesh` hands such bodies to the general mesher
-                Surface::Sphere { .. } | Surface::Torus { .. } => {}
+                Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_) => {}
                 Surface::Screw { .. } => self.mesh_screw(f, &m.edges, &mut m.points, &mut m.triangles),
                 Surface::Cone { origin, axis, radius, half_angle } => {
                     self.mesh_cone(f, (*origin, *axis, *radius, *half_angle), &m.edges, &mut m.points, &mut m.triangles)

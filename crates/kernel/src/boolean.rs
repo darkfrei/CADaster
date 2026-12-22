@@ -187,8 +187,11 @@ pub fn combine(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
         return crate::round::combine_round(a, b, how);
     }
     let mut pool = Pool::new();
-    let fa = load(a, &mut pool)?;
-    let fb = load(b, &mut pool)?;
+    let (fa, fb) = match (load(a, &mut pool), load(b, &mut pool)) {
+        // a file's face that is not flat to the last digit: the local boolean allows for it
+        (Err(Refusal::Unsupported), _) | (_, Err(Refusal::Unsupported)) => return crate::round::combine_round(a, b, how),
+        (x, y) => (x?, y?),
+    };
     let mut sa = Side { coplanar: vec![Vec::new(); fa.len()], segs: Vec::new(), faces: fa };
     let mut sb = Side { coplanar: vec![Vec::new(); fb.len()], segs: Vec::new(), faces: fb };
     for s in [&mut sa, &mut sb] {

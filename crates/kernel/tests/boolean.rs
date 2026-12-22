@@ -285,9 +285,12 @@ fn t09_not_flat() {
     let cyl = prism(&circle(0.0, 0.0, 5.0), &[], 10.0).unwrap();
     let b = prism(&circle(0.0, 0.0, 3.0), &[], 30.0).unwrap().placed([-15.0, 0.0, 5.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]).unwrap();
     for how in [Combine::Cut, Combine::Common, Combine::Fuse] {
-        assert_eq!(combine(&cyl, &b, how).err(), Some(Refusal::Unsupported));
-        assert_eq!(combine(&b, &cyl, how).err(), Some(Refusal::Unsupported));
+        // the local boolean makes them now; a body with a thread is still refused
+        let screw = helix(&[[4.0, 0.0], [6.0, 0.0], [6.0, 3.0], [4.0, 3.0]], 8.0, 1.5).unwrap();
+        assert_eq!(combine(&cyl, &screw, how).err(), Some(Refusal::Unsupported));
     }
+    sums_hold(&cyl, &b);
+    sums_hold(&b, &cyl);
 }
 
 #[test]

@@ -52,6 +52,12 @@ fn plane_range(geo: &Geo, pl: &Surf, f: &RFace) -> (f64, f64) {
                 lo -= SAG;
                 hi += SAG;
             }
+        } else if let Curve::Free(_) = &geo.curves[s.curve as usize] {
+            for p in geo.poly(s).iter() {
+                let v = pl.g(*p);
+                lo = lo.min(v - SAG);
+                hi = hi.max(v + SAG);
+            }
         }
     }
     (lo, hi)
@@ -270,6 +276,7 @@ pub fn roots(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64) -> Result<Roots, Refusal>
     let n = match c {
         Curve::Line { .. } => 64usize,
         Curve::Conic { .. } => ((sw / TAU * 720.0).ceil() as usize).clamp(48, 720),
+        Curve::Free(_) => (2 * geo.poly(s).len()).clamp(64, 2000),
     };
     let tk = |k: usize| t0 + sw * k as f64 / n as f64;
     let f: Vec<f64> = (0..=n).map(|k| g(c.at(tk(k)))).collect();
@@ -374,15 +381,15 @@ fn edge_hits(geo: &Geo, x: &RFace, y: &RFace) -> Result<Vec<Hit>, Refusal> {
     Ok(out)
 }
 
-fn on_curve(c: &Curve, p: V3) -> bool {
+fn on_curve(c: &Curve, p: V3, tol: f64) -> bool {
     match c {
         Curve::Line { p: p0, d } => {
             let off = sub3(p, *p0);
-            len3(sub3(off, scale3(*d, dot3(off, *d)))) <= 1e-6
+            len3(sub3(off, scale3(*d, dot3(off, *d)))) <= tol
         }
-        Curve::Conic { .. } => {
+        Curve::Conic { .. } | Curve::Free(_) => {
             let q = c.at(c.param(p));
-            len3(sub3(q, p)) <= 1e-6
+            len3(sub3(q, p)) <= tol
         }
     }
 }
@@ -397,6 +404,10 @@ struct Cand {
 /// lies in (or on) every face of `faces`
 fn finish(geo: &mut Geo, k: u32, mut cands: Vec<Cand>, faces: &[&RFace]) -> Result<Vec<Seg>, Refusal> {
     let closed = geo.curves[k as usize].closed();
+    // a closed spline is only written from its joint to its joint: a vertex there
+    if let (Curve::Free(f), true, false) = (&geo.curves[k as usize], closed, cands.is_empty()) {
+        cands.push(Cand { t: f.t0, p: f.eval(f.t0).0, vid: None });
+    }
     cands.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap_or(Ordering::Equal));
     let mut reps: Vec<Cand> = Vec::new();
     for c in cands {
@@ -481,7 +492,7 @@ pub fn section(geo: &mut Geo, f: &RFace, g: &RFace, curves: Vec<Curve>) -> Resul
         let cv = geo.curves[k as usize].clone();
         let mut cands: Vec<Cand> = Vec::new();
         for h in hf.iter().chain(hg.iter()) {
-            if on_curve(&cv, h.p) {
+            if on_curve(&cv, h.p, geo.tol) {
                 cands.push(Cand { t: cv.param(h.p), p: h.p, vid: h.vid });
             }
         }
@@ -562,10 +573,42 @@ pub fn clip_same(geo: &mut Geo, f: &RFace, g: &RFace) -> Result<Vec<Seg>, Refusa
             if s.curve == k {
                 continue;
             }
+            let free = |k: u32| matches!(geo.curves[k as usize], Curve::Free(_));
+            if free(s.curve) || free(k) {
+                // no function that is zero on a spline: the crossings are looked for along the
+                // spline instead; two that may meet are not decided
+                let ((al, ah), (bl, bh)) = (geo.bbox(s), geo.bbox(e));
+                if (0..3).any(|i| al[i] > bh[i] + geo.tol || bl[i] > ah[i] + geo.tol) {
+                    continue;
+                }
+                if free(k) && free(s.curve) {
+                    return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
+                }
+                if free(k) {
+                    let h = implicit_on(&g.surf, &geo.curves[s.curve as usize])?;
+                    if let Roots::Pts(ps) = roots(geo, e, &*h)? {
+                        for p in ps {
+                            if geo.dist(s, p) <= geo.tol {
+                                cands.push(Cand { t: cv.param(p), p, vid: None });
+                            }
+                        }
+                    }
+                    continue;
+                }
+                let h = implicit_on(&g.surf, &cv)?;
+                if let Roots::Pts(ps) = roots(geo, s, &*h)? {
+                    for p in ps {
+                        if geo.dist(e, p) <= geo.tol {
+                            cands.push(Cand { t: cv.param(p), p, vid: None });
+                        }
+                    }
+                }
+                continue;
+            }
             let h = implicit_on(&g.surf, &geo.curves[s.curve as usize])?;
             if let Roots::Pts(ps) = roots(geo, e, &*h)? {
                 for p in ps {
-                    if geo.dist(s, p) <= 1e-6 {
+                    if geo.dist(s, p) <= geo.tol {
                         cands.push(Cand { t: cv.param(p), p, vid: None });
                     }
                 }
@@ -584,22 +627,20 @@ fn finish_on_seg(geo: &mut Geo, e: Seg, mut cands: Vec<Cand>, g: &RFace) -> Resu
     // measure candidates along the segment from its start
     let cv = geo.curves[e.curve as usize].clone();
     let rel = |t: f64| -> f64 {
-        match cv {
-            Curve::Line { .. } => t - t0,
-            Curve::Conic { .. } => (t - t0).rem_euclid(TAU),
-        }
+        cv.beyond(t, t0)
     };
     let len = t1 - t0;
+    let turn = cv.period().unwrap_or(TAU);
     cands.retain(|c| {
         let r = rel(c.t);
-        r <= len + 1e-9 || (closed_full && r >= TAU - 1e-9) || r >= TAU - 1e-9
+        r <= len + 1e-9 || (closed_full && r >= turn - 1e-9) || r >= turn - 1e-9
     });
     for c in cands.iter_mut() {
         c.t = rel(c.t);
         if c.t > len {
             c.t = if closed_full { 0.0 } else { len.min(c.t) };
         }
-        if closed_full && c.t >= TAU - 1e-9 {
+        if closed_full && c.t >= turn - 1e-9 {
             c.t = 0.0;
         }
     }

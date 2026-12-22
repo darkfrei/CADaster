@@ -8,14 +8,15 @@ use crate::model::*;
 use crate::p21::{self, Ent, Val, P21};
 use std::collections::HashSet;
 use crate::step_build::build_solid;
+use crate::step_check::Where;
 use crate::step_place::{Graph, Xf};
 use std::fmt;
 
 /// how far the reader goes (see PASSPORT-step-read.md): 1 planes and lines, 2 cylinders
 /// and circles, 3 cones (and cone tips as vertex loops), 4 ellipses, hyperbolas, parabolas
 /// (also quadratic B-splines that are proved to be one of them), 5 B-spline edges, 6 spheres and
-/// tori.
-pub(crate) const READ_STAGE: u32 = 6;
+/// tori, 7 spline surfaces.
+pub(crate) const READ_STAGE: u32 = 7;
 
 /// why a STEP file was refused. `entity` is the #number of the entity that caused it (if one
 /// did), `kind` its entity name (or a word for a problem of the whole file), `text` a
@@ -377,7 +378,12 @@ impl<'a> Rd<'a> {
     }
 
     pub fn bad<T>(&self, id: u64, what: &str) -> Result<T, StepRefusal> {
-        let name = self.p.ents.get(&id).map(|e| e.name().to_string()).unwrap_or_default();
+        // a spline of several parts is named by those that tell what it is, not by its first
+        let telling = |e: &Ent| -> String {
+            let some: Vec<&str> = e.parts.iter().map(|p| p.0.as_str()).filter(|n| n.contains("B_SPLINE") && !matches!(*n, "B_SPLINE_CURVE" | "B_SPLINE_SURFACE")).collect();
+            if e.parts.len() > 1 && !some.is_empty() { some.join("+") } else { e.name().to_string() }
+        };
+        let name = self.p.ents.get(&id).map(telling).unwrap_or_default();
         refuse(Some(id), &name, what.to_string())
     }
 
@@ -637,8 +643,9 @@ fn load(p: &P21) -> Result<Loaded, StepRefusal> {
         let (gap, volume) = match crate::step_check::check_read(&built.body, unc) {
             Ok(x) => x,
             // an edge that is not on its face is named itself
-            Err((Some(e), t)) => return refuse(Some(built.edges[e]), "EDGE_CURVE", t),
-            Err((None, t)) => return rd.bad(sid, &t),
+            Err((Where::Edge(e), t)) => return refuse(Some(built.edges[e]), "EDGE_CURVE", t),
+            Err((Where::Face(f), t)) => return refuse(Some(built.faces[f]), "ADVANCED_FACE", t),
+            Err((Where::Solid, t)) => return rd.bad(sid, &t),
         };
         max_gap = max_gap.max(gap).max(built.gap);
         // the colour of the solid, else of its outer shell

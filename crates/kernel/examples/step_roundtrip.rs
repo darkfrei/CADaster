@@ -3,6 +3,12 @@
 //        step_roundtrip read <in.step> [out.step] -> one JSON line; writes the file when read
 use std::io::Write;
 
+// processor time of this thread in seconds (Linux; else the clock): a busy machine does not count
+fn cpu(start: std::time::Instant) -> f64 {
+    let own = std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|t| t.split(' ').next().and_then(|x| x.parse::<f64>().ok()));
+    own.map_or(start.elapsed().as_secs_f64(), |ns| ns * 1e-9)
+}
+
 fn esc(s: &str) -> String {
     s.chars()
         .map(|c| match c {
@@ -28,6 +34,7 @@ fn main() {
         }
     };
     let t0 = std::time::Instant::now();
+    let c0 = cpu(t0);
     if a[1] == "parse" {
         match cadaster_kernel::parse_step(&bytes) {
             Ok(n) => println!("{{\"ok\":true,\"entities\":{},\"sec\":{:.3}}}", n, t0.elapsed().as_secs_f64()),
@@ -43,6 +50,8 @@ fn main() {
             esc(&r.to_string())
         ),
         Ok(m) => {
+            // the reading alone, in processor time; `sec` below is with every measure this tool takes
+            let read_sec = cpu(t0) - c0;
             let faces: usize = m.solids.iter().map(|s| s.body.faces.len()).sum();
             let checks = m.solids.iter().all(|s| s.body.check().is_ok());
             if a.len() > 3 {
@@ -91,9 +100,21 @@ fn main() {
                     let kernel_volume: f64 = m.solids.iter().map(|s| s.body.volume()).sum();
                     // the checked volume of every part: refused?, against the reader's, and errors
                     let (mut refused, mut apart, mut quad, mut closing) = (0, 0.0f64, 0.0f64, 0.0f64);
+                    // the volume with the slits closed by strips, over all uses
+                    let shut: Vec<Option<cadaster_kernel::ClosedVolume>> = t.parts.iter().map(|p| p.body.volume_closed().ok()).collect();
+                    let sum = |f: &dyn Fn(&cadaster_kernel::ClosedVolume) -> f64| -> f64 { t.flatten().iter().map(|(p, _)| shut[*p].as_ref().map_or(f64::NAN, f)).sum() };
+                    let (cv, cs) = (sum(&|c| c.value), sum(&|c| c.strip_area));
+                    // the areas: largest relative error estimate, parts over the limit of 1e-9
+                    let areas: Vec<cadaster_kernel::Measured> = t.parts.iter().filter_map(|p| p.body.area_measured().ok()).collect();
+                    let worst = areas.iter().map(|m| m.error / m.value).fold(0.0, f64::max);
+                    let over = areas.iter().filter(|m| m.error > 1e-9 * m.value).count();
+                    let patches = t.parts.iter().flat_map(|p| &p.body.faces).filter(|f| matches!(f.surface, cadaster_kernel::Surface::Spline(_))).count();
+                    let area_text = format!(",\"area_err\":{:e},\"area_over\":{},\"areas\":{},\"spline_faces\":{}", worst, over, areas.len(), patches);
+                    let extra = if cv.is_finite() { format!(",\"closed_volume\":{:e},\"strip_area\":{:e}{}", cv, cs, area_text) } else { area_text };
                     for p in &t.parts {
                         match p.body.volume_measured() {
                             Ok(m) => {
+                                refused += p.body.volume_checked().is_err() as i32;
                                 apart = apart.max(((m.value - p.volume) / p.volume).abs());
                                 quad = quad.max(m.error / m.value);
                                 closing = closing.max(m.closing / m.value);
@@ -132,7 +153,7 @@ fn main() {
                     (
                         same,
                         format!(
-                            ",\"parts\":{},\"nodes\":{},\"own_volume\":{:e},\"part_colours\":{},\"face_colours\":{},\"seams_joined\":{},\"seams_kept\":{},\"kernel_volume\":{:e},\"mesh_closed\":{},\"mesh_vol_rel\":{:e},\"spline_conics\":\"{}\",\"ellipse_edges\":{},\"spline_edges\":{},\"spline_rules\":{},\"checked_refused\":{},\"checked_apart\":{:e},\"quad_err\":{:e},\"closing\":{:e},\"unused\":\"{}\"",
+                            ",\"parts\":{},\"nodes\":{},\"own_volume\":{:e},\"part_colours\":{},\"face_colours\":{},\"seams_joined\":{},\"seams_kept\":{},\"kernel_volume\":{:e},\"mesh_closed\":{},\"mesh_vol_rel\":{:e},\"spline_conics\":\"{}\",\"ellipse_edges\":{},\"spline_edges\":{},\"spline_rules\":{},\"checked_refused\":{},\"checked_apart\":{:e},\"quad_err\":{:e},\"closing\":{:e},\"unused\":\"{}\"{}",
                             t.parts.len(),
                             t.nodes.len(),
                             vol,
@@ -151,13 +172,14 @@ fn main() {
                             apart,
                             quad,
                             closing,
-                            esc(&unused.join(", "))
+                            esc(&unused.join(", ")),
+                            extra
                         ),
                     )
                 }
             };
             println!(
-                "{{\"ok\":true,\"entities\":{},\"solids\":{},\"faces\":{},\"check\":{},\"tree_ok\":{},\"uncertainty\":{:e},\"max_gap\":{:e},\"sec\":{:.3}{}}}",
+                "{{\"ok\":true,\"entities\":{},\"solids\":{},\"faces\":{},\"check\":{},\"tree_ok\":{},\"uncertainty\":{:e},\"max_gap\":{:e},\"read_sec\":{:.3},\"sec\":{:.3}{}}}",
                 m.entities,
                 m.solids.len(),
                 faces,
@@ -165,6 +187,7 @@ fn main() {
                 tree_ok,
                 m.uncertainty,
                 m.max_gap,
+                read_sec,
                 t0.elapsed().as_secs_f64(),
                 extra
             );

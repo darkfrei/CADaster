@@ -45,7 +45,7 @@ impl Body {
         match &self.faces[f.0 as usize].surface {
             Surface::Plane { origin, .. } => origin[2],
             Surface::Cylinder { origin, .. } | Surface::Cone { origin, .. } | Surface::Sphere { origin, .. } | Surface::Torus { origin, .. } => origin[2],
-            Surface::Screw { .. } => 0.0,
+            Surface::Screw { .. } | Surface::Spline(_) => 0.0,
         }
     }
 

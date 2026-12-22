@@ -13,14 +13,21 @@ fn len(v: Vec3) -> f64 {
     dot3(v, v).sqrt()
 }
 
+/// what a refusal of the check names
+pub(crate) enum Where {
+    Solid,
+    Edge(usize),
+    Face(usize),
+}
+
 /// the largest distance of a vertex from a face surface and the volume of the body, or why
 /// the body is not sound
-pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Option<usize>, String)> {
+pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Where, String)> {
     let mut gap: f64 = 0.0;
     let mut flux = vec![0.0; b.faces.len()];
     for (i, f) in b.faces.iter().enumerate() {
         let loops: Vec<&Loop> = std::iter::once(&f.outer).chain(f.inner.iter()).collect();
-        let bad = |t: String| Err((None, format!("face {} (kernel index): {}", i, t)));
+        let bad = |t: String| Err((Where::Solid, format!("face {} (kernel index): {}", i, t)));
         match &f.surface {
             Surface::Plane { origin, normal } => {
                 for l in &loops {
@@ -170,12 +177,13 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Option<usize
                         }
                         match &b.edges[e.0 as usize] {
                             Edge::Line { .. } => {
-                                // a straight edge on a cone runs through its tip
+                                // a straight edge on a cone runs towards its tip: then all of it is on
+                                // the cone (a short edge far from the tip may miss it by a lot and still be)
                                 let u = sub3(pt, ps);
-                                let w = sub3(apex, ps);
-                                let miss = len(cross3(u, w)) / len(u);
+                                let miss = (1..8).map(|k| off(std::array::from_fn(|i| ps[i] + u[i] * k as f64 / 8.0))).fold(0.0, f64::max);
+                                gap = gap.max(miss);
                                 if miss > tol {
-                                    return bad(format!("a straight edge on a cone misses its tip by {:.3e} mm", miss));
+                                    return bad(format!("a straight edge leaves its cone by {:.3e} mm, the file allows {:.1e}", miss, tol));
                                 }
                             }
                             Edge::Circle { center, axis: ea, radius: er, .. } | Edge::Arc { center, axis: ea, radius: er, .. } => {
@@ -218,7 +226,7 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Option<usize
                             gap = gap.max(d);
                             if d > tol {
                                 let t = format!("leaves the surface of face {} (kernel index) by {:.3e} mm, the file allows {:.1e}", i, d, tol);
-                                return Err((Some(e.0 as usize), t));
+                                return Err((Where::Edge(e.0 as usize), t));
                             }
                         }
                     }
@@ -227,6 +235,18 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Option<usize
                     Some(t) => flux[i] = t.0,
                     None => return bad("its loops do not bound a part of its sphere or torus, or one too thin to tell from the rest".to_string()),
                 }
+            }
+            Surface::Spline(s) => {
+                let named = |x: crate::spline_face::Fault| match x.edge {
+                    Some(e) => (Where::Edge(e.0 as usize), format!("on face {} (kernel index), a spline surface: {}", i, x.text)),
+                    None => (Where::Face(i), x.text),
+                };
+                let t = b.trimmed(f, s, tol).map_err(named)?;
+                t.check(f.outward).map_err(named)?;
+                gap = gap.max(t.widest().0);
+                flux[i] = t.terms([0.0; 3], f.outward, false).flux;
+                // its edges are on it: followed already
+                continue;
             }
             _ => return bad("a surface kind the check does not know".to_string()),
         }
@@ -238,7 +258,7 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Option<usize
                     let d = surface_gap(&f.surface, p);
                     gap = gap.max(d);
                     if d > tol {
-                        return Err((Some(e.0 as usize), format!("leaves the surface of face {} (kernel index) by {:.3e} mm, the file allows {:.1e}", i, d, tol)));
+                        return Err((Where::Edge(e.0 as usize), format!("leaves the surface of face {} (kernel index) by {:.3e} mm, the file allows {:.1e}", i, d, tol)));
                     }
                 }
             }
@@ -250,10 +270,10 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Option<usize
         let v: f64 = g.iter().map(|&i| flux[i]).sum::<f64>() / 3.0;
         let outer = g.contains(&0);
         if outer && v <= 0.0 {
-            return Err((None, format!("the outer shell encloses no positive volume ({:.6e}: faces turned inside out)", v)));
+            return Err((Where::Solid, format!("the outer shell encloses no positive volume ({:.6e}: faces turned inside out)", v)));
         }
         if !outer && v >= 0.0 {
-            return Err((None, "a second shell is not a hollow (it is a separate solid, or turned inside out)".to_string()));
+            return Err((Where::Solid, "a second shell is not a hollow (it is a separate solid, or turned inside out)".to_string()));
         }
         volume += v;
     }
@@ -301,7 +321,10 @@ pub(crate) fn conic_samples(b: &Body, e: EdgeId) -> Vec<Vec3> {
                 at(*apex, *refdir, w, focal * t * t, 2.0 * focal * t)
             }).collect()
         }
-        Edge::Spline { curve, range, .. } => curve.steps(range[0], range[1], curve.dense()).into_iter().map(|t| curve.point(t)).collect(),
+        Edge::Spline { curve, range, .. } => {
+            let at = curve.ready();
+            curve.steps(range[0], range[1], curve.dense()).into_iter().map(|t| at(t).0).collect()
+        },
         _ => Vec::new(),
     }
 }
@@ -321,8 +344,8 @@ pub(crate) fn surface_gap(s: &Surface, p: Vec3) -> f64 {
             let rho = (dot3(v, v) - h * h).max(0.0).sqrt();
             let want = radius + h * half_angle.tan();
             if want < 0.0 {
-                // the other nappe: the distance to the tip at least
-                len(v).max(-want)
+                // beyond the tip: the distance to it
+                len(sub3(p, crate::measure::cone_apex(*origin, *axis, *radius, *half_angle)))
             } else {
                 ((rho - want) * half_angle.cos()).abs()
             }
@@ -332,6 +355,7 @@ pub(crate) fn surface_gap(s: &Surface, p: Vec3) -> f64 {
         Surface::Torus { origin, axis, major, minor } => {
             crate::sphere_torus::torus_level(*origin, *axis, *major, *minor, p).map_or(*minor, |x| x.0.abs())
         }
+        Surface::Spline(s) => s.nearest(p).1,
         Surface::Screw { .. } => f64::INFINITY,
     }
 }

@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.49 - 2026-12-22
+
+### Added
+- STEP files with free-form (spline) faces open: all 171 files of the test set are read now, 85 before. A part with such faces can be shown, hidden, moved, turned, copied, coloured, measured and saved; a cut or a boss on it is refused in plain words, never guessed.
+- Cuts and bosses on read parts are done by a new local cutting in the kernel: many that were refused before are made now, checked against an independent volume.
+- `LICENSE-from-0.0.100.md`: the licence that will apply from version 0.0.100 (source stays open, private use free, commercial use paid, forks open under the same terms). Versions up to 0.0.99 stay MIT or Apache-2.0 for ever.
+- `docs/DECISIONS.md`: the owner's decisions by version.
+- Specifications and research, not built yet: standard parts as models, executions and instances; hash of parts; front, top, right and zero of a part; true and working coordinates; one bend as a map with cuts and holes in the bend zone; parameters decided in the tool panel.
+
+### Changed
+- Faster: a cut on a large read part (3.3 s -> 0.3 s on one of the test files), drawing in a sketch on a large part (3.6 s -> at once), many cuts in one plate, opening of files with many round faces.
+
+### Fixed
+- The 14th plain hole in a plate was refused ("cannot be combined in this position yet").
+- STEP writer: a cone with its tip.
+
 ## 0.0.48 - 2026-12-22
 
 ### Added

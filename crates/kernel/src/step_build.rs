@@ -173,14 +173,17 @@ fn attach_meets(body: &mut Body, tol: f64) {
         }
         if let Edge::Spline { curve, range, meet, .. } = &mut body.edges[k] {
             let rule = crate::spline::Meet { a: sa, b: sb };
+            let ready = rule.ready();
+            let at = curve.ready();
             let holds = curve.steps(range[0], range[1], curve.dense()).iter().all(|&t| {
-                let p = curve.point(t);
-                rule.point_near(p).is_some_and(|q| {
+                let p = at(t).0;
+                ready.near(p).is_some_and(|q| {
                     let d = sub3(q, p);
                     dot3(d, d).sqrt() <= tol
                 })
             });
             if holds {
+                drop(ready);
                 *meet = Some(Box::new(rule));
             }
         }
@@ -358,8 +361,9 @@ impl<'a, 'b> Build<'a, 'b> {
         // the piece between the vertices: mostly the whole curve; else the nearest parameters
         let (lo, hi) = c.domain();
         let (t0, t1) = if same { (lo, hi) } else { (hi, lo) };
+        let at = c.ready();
         let off = |t: f64, p: Vec3| {
-            let d = sub3(c.point(t), p);
+            let d = sub3(at(t).0, p);
             dot3(d, d).sqrt()
         };
         let (a, b) = (self.body.pos(v.0), self.body.pos(v.1));
@@ -372,6 +376,7 @@ impl<'a, 'b> Build<'a, 'b> {
         if ta == tb || (ta < tb) != same {
             return rd.bad(id, "does not run along its curve from its first vertex to its second");
         }
+        drop(at);
         self.gap = self.gap.max(g);
         Ok(self.body.push_edge(Edge::Spline { from: v.0, to: v.1, curve: Box::new(c), range: [ta, tb], meet: None }))
     }
@@ -416,6 +421,9 @@ impl<'a, 'b> Build<'a, 'b> {
         let bounds = rd.refs_at(id, p, 1)?;
         let surf = rd.ref_at(id, p, 2)?;
         let same = rd.bool_at(id, p, 3)?;
+        if crate::step_spline::is_spline_surface(rd.ent(surf)?) {
+            return self.spline_face(id, surf, bounds, same != flip, flip);
+        }
         let (sk, sp) = rd.simple(
             surf,
             &["PLANE", "CYLINDRICAL_SURFACE", "CONICAL_SURFACE", "SPHERICAL_SURFACE", "TOROIDAL_SURFACE", "DEGENERATE_TOROIDAL_SURFACE"],
@@ -542,6 +550,33 @@ impl<'a, 'b> Build<'a, 'b> {
             _ => self.round_loops(loops, &marked, fr.o, fr.z),
         };
         self.body.push_face(Face { surface, outward, outer, inner });
+        self.faces.push(id);
+        Ok(())
+    }
+
+    // a face on a spline surface: loops and seams as the file has them
+    fn spline_face(&mut self, id: u64, surf: u64, bounds: Vec<u64>, outward: bool, flip: bool) -> Result<(), StepRefusal> {
+        let s = crate::step_spline::spline_surface(self.rd, surf, self.mm)?;
+        let (mut loops, mut k) = (Vec::new(), None);
+        for b in bounds {
+            let (l, outer, point) = self.bound(b, flip)?;
+            match point {
+                // a side drawn together to a point may be named so; it bounds nothing
+                Some(p) if crate::step_spline::drawn_together(&s, p, self.tol) => {}
+                Some(_) => return self.rd.bad(b, "is a vertex loop on a spline surface that has no point drawn together there"),
+                None => {
+                    if outer && k.replace(loops.len()).is_some() {
+                        return self.rd.bad(id, "has more than one FACE_OUTER_BOUND");
+                    }
+                    loops.push(l);
+                }
+            }
+        }
+        if loops.is_empty() {
+            return self.rd.bad(id, "has no bound");
+        }
+        let outer = loops.remove(k.unwrap_or(0));
+        self.body.push_face(Face { surface: Surface::Spline(std::sync::Arc::new(s)), outward, outer, inner: loops });
         self.faces.push(id);
         Ok(())
     }

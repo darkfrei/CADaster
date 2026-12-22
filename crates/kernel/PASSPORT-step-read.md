@@ -1,4 +1,4 @@
-# cadaster-kernel passport: reading STEP (stages 1 to 6 of 7)
+# cadaster-kernel passport: reading STEP (stages 1 to 7 of 7)
 
 Clean room: written from the Part 21 grammar (ISO 10303-21) and the entity definitions of
 ISO 10303-42/-43 and AP214 (names, attribute order). No code of other readers. No new
@@ -27,6 +27,11 @@ dependencies. OpenCascade (python OCP) is used only to measure (tools/check_corp
   range, meet }`, `SplineCurve`, `Meet { a, b }` with `point_near`, `Measured { value, error,
   closing }`, `Body::volume_measured()`, `Body::area_measured()`.
 - Stage 6: `Surface::Sphere { origin, axis, radius }`, `Surface::Torus { origin, axis, major, minor }`.
+- Stage 7: `Surface::Spline(Arc<SplineSurface>)`, `SplineSurface` (`fault`, `point`, `nearest`),
+  `Body::volume_closed() -> ClosedVolume { value, error, strip_area, strip_width }`, `Body::seam_edges()
+  -> Vec<usize>`, `Body::mesh_checked_coarse(chord, rel, bulge)` with `MESH_BULGE_COARSE`, `Mesh::is_closed()`.
+  CHANGED: `volume_measured` / `area_measured` now give any finite value with its honest error; only
+  `volume_checked` / `area_checked` refuse an error estimate over 1e-9 of the value.
 - `write_step(&[Body], name, uncertainty) -> String`: several solids in one file (one
   ADVANCED_BREP_SHAPE_REPRESENTATION); a body with several shells is written as
   BREP_WITH_VOIDS, the shell holding face 0 being the outer one. `Body::step` is unchanged.
@@ -444,8 +449,84 @@ and on ours alike.
 Not meshed (refused): an apple or lemon face that holds both tips without being the whole sheet.
 Not verified: spheres and tori in hollows of real files; SURFACE_CURVE around their edges.
 
+## After stage 6: seams told, two volumes, a coarse mesh
+
+- `Body::seam_edges()`: the edges that one face uses twice (indices into `edges` and `Mesh::edges`), whatever
+  the surface. They are lines of the model, not of the shape; the app may leave them out of the picture.
+- Two volumes, side by side; the kernel does not say which is "the" volume. `volume_measured`: the faces
+  as given; the slits between them (edges off their surfaces, within the file's uncertainty) stay open,
+  `closing` bounds what they may cost. `volume_closed` (src/measure_closed.rs): from the foot of every
+  edge on each of its two surfaces a narrow strip goes to the edge itself, so faces and strips bound one
+  closed body, and its volume does not depend on where it is measured from. `strip_area`,
+  `strip_width` tell how much was added. No such second value for the area: the area of the strips is
+  not surface of the part (it is told apart). The MESH closes the slits a third way (its last triangles
+  slope from the edge to the surface), so it tends to a third value between or beside the two.
+- `mesh_checked_coarse(chord, rel, bulge)`: on faces that are round both ways (sphere, torus, spline surface) the
+  chord follows `bulge` x their radius instead of `rel`; the volume is not held to 0.2 %.
+
+## Stage 7: spline surfaces
+
+Model: `Surface::Spline(Arc<SplineSurface>)`, kept exactly as written (degrees, control points u outer v inner, knots,
+multiplicities, weights, closed flags; the form words are not kept). Normal dS/du x dS/dv, `outward` =
+same_sense. A mirror turns `outward` (the mirrored patch's own normal points the other way). Seams
+stay: a closed patch is held as the file has it. A VERTEX_LOOP is allowed at a side drawn together.
+
+Search (src/spline_surface.rs): point and two derivatives (Cox - de Boor), the foot of a point by Newton steps with
+the full second-order matrix, held at the ends of the range; `feet` tries starts over the whole patch
+and gives every place within reach (two on a seam).
+
+Loops in (u, v) (src/spline_face.rs): the files give edges in space; pictures on the faces (SURFACE_CURVE and so on)
+are not used. Every edge is followed from its middle to both ends, as densely as spline edges are
+checked (8 (degree + 1), at least 32 places in every piece). An edge that runs along an end of the
+range within the uncertainty is held there. On a seam the neighbours say which side is meant, and an
+edge used twice takes both. At a side drawn together to a point the way from one edge to the next
+is a straight line in (u, v).
+
+Refused, naming the face's or edge's number:
+- an edge off the surface by more than the file's uncertainty (EDGE_CURVE);
+- a patch whose control points all fall together (the surface's own number);
+- a loop that does not start on the surface where the edge before ends (a point drawn together that cannot be
+  ordered);
+- an outer loop against same_sense, an inner loop the wrong way round (ADVANCED_FACE): here one face alone tells;
+- a normal that vanishes inside the face, or that jumps to the other side between two places (a fold). A sharp
+  ridge, where it turns quickly but step by step, is taken. Sampled: 4 (2 for patches of many knots) places
+  per piece between two knots each way.
+- NOT detected: a patch that crosses itself far from its edges. Creases (knots of full multiplicity) are not
+  refused: search, measure and mesh work piece by piece and the 71 faces of the corpus that have such
+  knots pass.
+
+Measures: - closed integral of G du (or + G dv: the inner integral runs along the parameter with fewer pieces). For
+an untrimmed plain patch the volume is exact (Gauss's rule on polynomials). Trimmed edges, rational
+patches and every area: numerical, `error` tells the estimate.
+
+Mesher (src/mesh_spline.rs): triangulated in (u, v), each stretched to steps the chord allows; a place beside the
+end of the range is laid outside it (so edges beside each other keep their order); triangles on a side drawn
+together have no width and are left out; the finished mesh of a body with spline faces is checked
+(`is_closed`) and refused if it is not closed. The chord follows `rel` x the radius of curvature that 9 of
+10 places of the patch do not go under. A face that cannot be triangulated in (u, v) (a sliver, an outline that
+doubles back on itself within the uncertainty) is filled with triangles between its own corners, if
+they stay within twice the chord of the surface.
+For ALL faces: where polygons of a cusp or a sliver cross though the curves do not, the flat positions (never the
+mesh points) are moved a little out of the face and it is tried again. If that fails, tangles of up to 24
+points are cut off and filled for themselves with the triangles of smallest area, their inner sides
+with a point of their own in the middle (the face beside may join the same two points). A body that still
+fails is tried once more with a quarter of the chord (`mesh_tried`). The triangulation decides left and
+right exactly (cdt.rs), and takes its points in a scattered order (long outlines were slow).
+
+Following an edge may jump to another place of the patch only over a pole; an edge that stops fitting one
+side of a seam is refused (it went on at the other side, and volume and mesh differed).
+
+Writer: both entity forms, control points and knots unchanged.
+
+`Meet` works with spline surfaces (distance to the foot). Most blends touch their neighbours without crossing:
+no rule there.
+
+Two corrections to earlier stages: a straight edge on a cone is now judged by its distance from the cone, not by
+how far its extension misses the tip; the distance of a point beyond a cone's tip is that to the tip
+(it was that to the origin, which could blow up `closing`).
+
 ## Not covered yet
 
-Spline surfaces (7). The swapped-relationship and MAPPED_ITEM branches, unit
-conversion and the SURFACE_CURVE wrappers have no corpus file up to class 5; the first three are
-tested by hand-made texts, the last not at all. Colours per use in an assembly are not read.
+The swapped-relationship and MAPPED_ITEM branches, unit
+conversion and the SURFACE_CURVE wrappers have no corpus file up to class 5; all four are tested by
+hand-made texts (the wrappers in tests/step_read_patch.rs; the Creo files of class 6 use them too). Colours per use in an assembly are not read.

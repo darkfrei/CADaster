@@ -1,4 +1,4 @@
-CADaster 0.0.48   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.49   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -22,7 +22,7 @@ Table lists:
   The old flange-presets.lua of 0.0.34 holds the five built-in rows too: those that are still
   as built in move to Standard at the first start (the file is written again without them).
 
-    New in 0.0.48: libraries of standard parts, every add-on can be switched off completely
+    New in 0.0.49: STEP files with free-form faces open (all 171 test files), faster cuts and sketches on large parts
       Fasteners  Bolts, nuts, washers, weld studs and threads are an add-on of their own now,
                  the first of many libraries. Their commands carry its name:
                    fasteners.bolt size M8 length 30     fasteners.nut size M8

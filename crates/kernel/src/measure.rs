@@ -62,7 +62,7 @@ impl Body {
                 dot3(apex, self.face_vector_area(f)) / 3.0
             }
             // stage 6: only the checked measure knows them
-            Surface::Sphere { .. } | Surface::Torus { .. } => self.face_terms_checked(f).map_or(f64::NAN, |t| t.0 / 3.0),
+            Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_) => self.face_flux_checked(f).map_or(f64::NAN, |t| t / 3.0),
             // the flux of the position through the surface (the integral is smooth and
             // taken with Gauss-Legendre panels, exact to rounding)
             Surface::Screw { gen, angle, rise } => {
@@ -93,7 +93,7 @@ impl Body {
             // the normal has the constant component -sin(half_angle) along the axis, so the
             // area is the axis component of the vector area over that
             Surface::Cone { axis, half_angle, .. } => dot3(self.face_vector_area(f), *axis).abs() / half_angle.sin(),
-            Surface::Sphere { .. } | Surface::Torus { .. } => self.face_terms_checked(f).map_or(f64::NAN, |t| t.1),
+            Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_) => self.face_terms_checked(f).map_or(f64::NAN, |t| t.1),
             // the area element does not depend on the turn: one integral along the generator
             Surface::Screw { gen, angle, rise } => crate::screw::screw_area(gen, *angle, *rise),
         }

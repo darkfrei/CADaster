@@ -492,3 +492,7 @@ Stage 6 of the reader (2026-12-22) added two surface kinds to the model, for eve
 `Body::mesh` hands a body with such faces to the general mesher and gives an empty mesh when that
 refuses. Booleans on such bodies are refused (Unsupported); `drill` and `bore` work when the hole
 stays clear of the round faces.
+Stage 7 (2026-12-22): `Surface::Spline(Arc<SplineSurface>)`, for bodies read from files. As above: `Body::mesh` hands
+them to the general mesher, booleans are refused, `drill` and `bore` work clear of the spline faces.
+`Body::volume_closed()` stands beside `volume_measured()` (slits closed / left open), `Body::seam_edges()` gives
+the edges one face uses twice, `Body::mesh_checked_coarse()` a lighter mesh for a moving picture.

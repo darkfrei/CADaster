@@ -7,7 +7,8 @@
 # usage: check_cuts.py truth CORPUS_DIR WORK_DIR [--jobs N]     (once; kept in WORK_DIR/truth)
 #        check_cuts.py run   CORPUS_DIR WORK_DIR NAME [--jobs N] [--only FILE] [--ops REGEX]
 #        check_cuts.py table WORK_DIR NAME [NAME2]              (NAME2: before / after)
-# WORK_DIR lies outside the repository. needs: cargo build --release --example cuts_try
+# --tool PATH (or CUTS_TRY): the built example cuts_try (default target/release/examples/cuts_try).
+# WORK_DIR lies outside the repository.
 import collections, json, os, re, select, subprocess, sys, threading, queue
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -192,7 +193,7 @@ def run(corpus, work, name, jobs, only, pick):
             r = dict(f=f, op=label, route=o.split()[1], kernel=k, truth=tr.get(label, {}), part=tr.get('part', {}))
             if k.get('ok'):
                 r['judge'] = j.ask(step)
-                if verdict(r)[1] == MEASURE: r['judge']['limit'] = j.ask('mesh ' + step).get('limit')
+                if verdict(r)[1].startswith(MEASURE): r['judge']['limit'] = j.ask('mesh ' + step).get('limit')
             r['out'], r['why'] = verdict(r); mine.append(r)
             if r['out'] == 'right' and os.path.exists(step): os.remove(step)
         j.close()
@@ -215,6 +216,7 @@ def verdict(r):
         return 'refused', k['why']
     j = r.get('judge', {})
     if not good: return 'unjudged', t.get('error', 'the judge\'s own result is not valid')
+    if t['common'] == 0 and k['vol'] < k['was'] * (1 - 1e-6): return 'unjudged', 'the judge\'s own boolean cut nothing; the kernel took %.6g' % (k['was'] - k['vol'])
     if 'vol' not in j: return 'WRONG', 'the judge cannot read the result: ' + j.get('error', '?')
     if not k['check']: return 'WRONG', 'Body::check fails'
     if not j['valid']: return 'WRONG', 'not valid'
@@ -224,6 +226,13 @@ def verdict(r):
     # can differ from the original by the looseness of its faces
     v = abs(p['vol']); want = -t['common'] if t['vol'] <= p['vol'] + 1e-7 * v else t['tool'] - t['common']
     d = (j['vol'] - p['written']) - want
+    # the judge's integral over what we wrote can be off itself (hyperbola and ellipse edges): when
+    # our exact change is the judge's common volume to 1e-8, ever finer meshes decide
+    exact = k['vol'] is not None and abs((k['vol'] - k['was']) - want) <= 1e-8 * v + 1e-6 * abs(want)
+    if min(abs(j['vol'] - t['vol']), abs(d)) > 1e-6 * v and exact:
+        m = j.get('limit')
+        if m is None: return 'WRONG', MEASURE
+        if abs(m - k["vol"]) <= 5e-6 * v and abs(m - k['vol']) < abs(m - j['vol']): return 'right', 'judge integral'
     if min(abs(j['vol'] - t['vol']), abs(d)) > 1e-6 * v: return 'WRONG', 'volume off by %.3g of the part (%.3g of the change)' % (d / v, d / (want or 1e-300))
     if k['vol'] is None: return 'WRONG', 'the kernel cannot measure its result'
     e = (k['vol'] - k['was']) - want
@@ -261,6 +270,8 @@ def table(work, names):
 def main():
     a = sys.argv
     opt = lambda n, d: a[a.index(n) + 1] if n in a else d
+    global TOOL
+    TOOL = opt('--tool', TOOL)
     if a[1] == 'truth': truth(a[2], a[3], int(opt('--jobs', 1)))
     elif a[1] == 'run':
         run(a[2], a[3], a[4], int(opt('--jobs', 1)), opt('--only', None), opt('--ops', '.')); table(a[3], [a[4]])

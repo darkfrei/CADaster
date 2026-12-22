@@ -4,6 +4,8 @@
 //   cuts_try run in.step "op" out    makes one operation, prints one line of JSON, writes the
 //                                    result as STEP to `out`
 //   cuts_try part in.step out        writes the first part alone
+//   cuts_try pair a.step b.step fuse|cut 0|1 out   two parts, the second moved into the first
+//                                    (1: turned too); writes out (result) and out.b (the second)
 //   cuts_try mirror in.step out      writes it mirrored in a slanted plane
 // An operation:  label route face cut|fuse tool...      (world coordinates, mm)
 //   cyl  o(3) d(3) r h             from o along d, length h
@@ -227,7 +229,26 @@ fn run(p: &Part, op: &str) -> Result<Body, String> {
     let v3 = |k: usize| [v[k], v[k + 1], v[k + 2]];
     let say = |e: Refusal| format!("{e:?}");
     let mut body = p.body.clone();
+    // CUTS_LOCAL=1: every operation by the local boolean with a tool body, no direct code
+    let route = if std::env::var_os("CUTS_LOCAL").is_some() { "local" } else { route };
     match route {
+        "local" => {
+            let (o, d) = (v3(0), v3(3));
+            let t = match tool {
+                "cyl" => prism(&Outline::Circle { center: [0.0; 2], radius: v[6] }, &[], v[7]).map_err(say)?.placed(o, frame(d).0, frame(d).1, d),
+                "box" => prism(&Outline::Path(vec![[0.0, 0.0], [v[9], 0.0], [v[9], v[10]], [0.0, v[10]]]), &[], v[11]).map_err(say)?.placed(o, d, cross(v3(6), d), v3(6)),
+                _ => {
+                    let q = &v[7..];
+                    let mut l = vec![[0.0, q[0]]];
+                    l.extend(q.chunks(2).map(|c| [c[1], c[0]]));
+                    l.push([0.0, q[q.len() - 2]]);
+                    revolve(&l).map_err(say)?.placed(o, frame(d).0, frame(d).1, d)
+                }
+            }
+            .map_err(say)?;
+            let c = change(&body, &t, if how == "cut" { Combine::Cut } else { Combine::Fuse }).map_err(|e| if e.refusal == Refusal::Pieces { "Pieces".into() } else { format!("{:?}: {}", e.refusal, e.text) })?;
+            Ok(c.body)
+        }
         "drill" => {
             body.drill(v3(0), v3(3), v[6], 0.0, v[7]).map_err(say).and_then(|n| if n == 0 { Err("nothing cut".into()) } else { Ok(body) })
         }
@@ -280,6 +301,36 @@ fn main() {
     };
     match a[1].as_str() {
         "plan" => plan(&part).iter().for_each(|l| println!("{l}")),
+        "pair" => {
+            let other = match load(&a[3]) {
+                Ok(p) => p,
+                Err(e) => return println!("{{\"ok\":false,\"why\":\"{e}\"}}"),
+            };
+            let (x, y, z) = if a[5] == "1" {
+                let z = unit([0.3, -0.2, 0.9]);
+                let x = unit(cross([0.1, 1.0, 0.2], z));
+                (x, cross(z, x), z)
+            } else {
+                ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0])
+            };
+            // the middle of the second a third of the size of the first away from its middle
+            let mid = |p: &Part| [0, 1, 2].map(|i| 0.5 * (p.lo[i] + p.hi[i]));
+            let (m, n) = (mid(&part), mid(&other));
+            let at = [0, 1, 2].map(|i| m[i] + [0.31, 0.27, 0.33][i] * (part.hi[i] - part.lo[i]) - n[0] * x[i] - n[1] * y[i] - n[2] * z[i]);
+            let b = other.body.placed(at, x, y, z).expect("place");
+            let t = std::time::Instant::now();
+            let how = if a[4] == "fuse" { Combine::Fuse } else { Combine::Cut };
+            let r = change(&part.body, &b, how);
+            let ms = t.elapsed().as_secs_f64() * 1e3;
+            std::fs::write(format!("{}.b", a[6]), write_step(&[b], "second", other.unc)).expect("write");
+            match r {
+                Ok(c) => {
+                    std::fs::write(&a[6], write_step(&[c.body.clone()], "pair", part.unc.max(other.unc))).expect("write");
+                    println!("{{\"ok\":true,\"vol\":{:e},\"ms\":{ms:.0}}}", c.body.volume_checked().unwrap_or(f64::NAN));
+                }
+                Err(e) => println!("{{\"ok\":false,\"kind\":\"{:?}\",\"why\":\"{}\",\"ms\":{ms:.0}}}", e.refusal, e.text),
+            }
+        }
         // the mirrored part (for the judge), and whether the kernel's own mesher shows every face
         "mirror" => {
             let m = part.body.mesh(0.01);

@@ -71,7 +71,7 @@ pub(crate) struct EdgeCurve<'a> {
 }
 
 impl EdgeCurve<'_> {
-    fn ends(&self) -> (Vec3, Vec3) {
+    pub fn ends(&self) -> (Vec3, Vec3) {
         ((self.at)(self.cuts[0]).0, (self.at)(self.cuts[self.cuts.len() - 1]).0)
     }
     /// n + 1 points along each piece
@@ -104,6 +104,16 @@ pub(crate) struct TorusLoop {
     pub turns: [i64; 2],
     s: [f64; 4],
     err: f64,
+}
+
+impl TorusLoop {
+    // a short straight step in (u, v)
+    fn join(&mut self, a: [f64; 2], b: [f64; 2]) {
+        let (du, dv, m) = (b[0] - a[0], b[1] - a[1], [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
+        for (s, x) in self.s.iter_mut().zip([m[1] * du, m[1].sin() * du, (2.0 * m[1]).sin() * du, m[0] * dv]) {
+            *s += x;
+        }
+    }
 }
 
 struct Ring {
@@ -193,10 +203,11 @@ impl Body {
                 // against the curve: the parameter with its sign turned
                 let k = if range[1] > range[0] { 1.0 } else { -1.0 };
                 let cuts = curve.steps(range[0], range[1], 1).iter().map(|t| k * t).collect();
+                let at = curve.ready();
                 EdgeCurve {
                     cuts,
                     at: Box::new(move |t| {
-                        let (p, d) = curve.with_slope(k * t);
+                        let (p, d) = at(k * t);
                         (p, [k * d[0], k * d[1], k * d[2]])
                     }),
                 }
@@ -247,24 +258,37 @@ impl Body {
     /// everything but it. `va_err`: the error of the face's vector area.
     pub(crate) fn curved_terms(&self, f: &Face, c: Vec3, va_err: f64) -> Option<FaceTerms> {
         let side = if f.outward { 1.0 } else { -1.0 };
-        let (o, area, flux, area_err, flux_err) = match &f.surface {
-            Surface::Sphere { origin, radius, .. } => {
-                let (w, err) = self.solid_angle(f, *origin, *radius)?;
-                let a = radius * radius * w;
-                (*origin, a, radius * a, radius * radius * err, radius.powi(3) * err)
-            }
-            Surface::Torus { origin, axis, major, minor } => {
-                let (a, v, ea, ev) = self.torus_integrals(f, &Ring::of(*origin, *axis, *major, *minor))?;
-                (*origin, a, v, ea, ev)
-            }
-            _ => return None,
-        };
+        let (o, area, flux, area_err, flux_err) = self.curved_region(f, false)?;
         let d = sub3(o, c);
         Some((dot3(d, self.face_vector_area(f)) + side * flux, area, flux_err + len(d) * va_err, area_err))
     }
 
+    /// the flux of p - (centre) through the region a face takes of its sphere or torus, with the
+    /// side of the body, and its error. `joints`: the loops are closed by a straight piece where
+    /// one edge ends beside the start of the next
+    pub(crate) fn curved_flux(&self, f: &Face, joints: bool) -> Option<(f64, f64)> {
+        let (_, _, flux, _, err) = self.curved_region(f, joints)?;
+        Some((if f.outward { flux } else { -flux }, err))
+    }
+
+    // centre, area, flux of p - centre, errors of both
+    fn curved_region(&self, f: &Face, joints: bool) -> Option<(Vec3, f64, f64, f64, f64)> {
+        Some(match &f.surface {
+            Surface::Sphere { origin, radius, .. } => {
+                let (w, err) = self.solid_angle(f, *origin, *radius, joints)?;
+                let a = radius * radius * w;
+                (*origin, a, radius * a, radius * radius * err, radius.powi(3) * err)
+            }
+            Surface::Torus { origin, axis, major, minor } => {
+                let (a, v, ea, ev) = self.torus_integrals(f, &Ring::of(*origin, *axis, *major, *minor), joints)?;
+                (*origin, a, v, ea, ev)
+            }
+            _ => return None,
+        })
+    }
+
     // the solid angle of a sphere face seen from the centre, in (0, 4 pi], with its error
-    fn solid_angle(&self, f: &Face, o: Vec3, r: f64) -> Option<(f64, f64)> {
+    fn solid_angle(&self, f: &Face, o: Vec3, r: f64, joints: bool) -> Option<(f64, f64)> {
         if self.only_seams(f) {
             return Some((4.0 * PI, 0.0));
         }
@@ -320,6 +344,18 @@ impl Body {
             };
             sum += if rev { -s } else { s };
             err += e1;
+        }
+        if joints {
+            for l in std::iter::once(&f.outer).chain(f.inner.iter()) {
+                let ends: Vec<(Vec3, Vec3)> = l
+                    .iter()
+                    .map(|&(e, r)| self.edge_curve(e).map(|c| c.ends()).map(|(x, y)| if r { (y, x) } else { (x, y) }))
+                    .collect::<Option<_>>()?;
+                for k in 0..ends.len() {
+                    let (x, y) = (unit(sub3(ends[k].1, o)), unit(sub3(ends[(k + 1) % ends.len()].0, o)));
+                    sum += dot3(a, cross3(x, y)) / (1.0 + dot3(a, x));
+                }
+            }
         }
         if !f.outward {
             sum = -sum;
@@ -405,7 +441,7 @@ impl Body {
         Some(run)
     }
 
-    fn torus_loop(&self, l: &Loop, g: &Ring, outward: bool) -> Option<TorusLoop> {
+    fn torus_loop(&self, l: &Loop, g: &Ring, outward: bool, joints: bool) -> Option<TorusLoop> {
         let mut out = TorusLoop::default();
         let runs: Vec<Run> = l
             .iter()
@@ -421,6 +457,9 @@ impl Body {
             // whole turns that bring the start of this edge to the end of the one before
             let t = [((at[0] - r.from[0]) / TAU).round() * TAU, ((at[1] - r.from[1]) / TAU).round() * TAU];
             let (du, dv) = (r.to[0] - r.from[0], r.to[1] - r.from[1]);
+            if joints && k > 0 {
+                out.join(at, [r.from[0] + t[0], r.from[1] + t[1]]);
+            }
             out.s[0] += r.s[0] + t[1] * du;
             out.s[1] += r.s[1];
             out.s[2] += r.s[2];
@@ -457,21 +496,24 @@ impl Body {
             }
             out.turns[i] = t.round() as i64;
         }
+        if joints {
+            out.join(at, [start[0] + TAU * out.turns[0] as f64, start[1] + TAU * out.turns[1] as f64]);
+        }
         Some(out)
     }
 
     /// the turns of a loop about the axis and about the tube of a torus
     pub(crate) fn torus_turns(&self, l: &Loop, s: &Surface) -> Option<[i64; 2]> {
         let Surface::Torus { origin, axis, major, minor } = s else { return None };
-        self.torus_loop(l, &Ring::of(*origin, *axis, *major, *minor), true).map(|t| t.turns)
+        self.torus_loop(l, &Ring::of(*origin, *axis, *major, *minor), true, false).map(|t| t.turns)
     }
 
     // the integrals of f_A and f_V over the face, and their errors
-    fn torus_integrals(&self, f: &Face, g: &Ring) -> Option<(f64, f64, f64, f64)> {
+    fn torus_integrals(&self, f: &Face, g: &Ring, joints: bool) -> Option<(f64, f64, f64, f64)> {
         let (big, r) = (g.major, g.minor);
         let side = if f.outward { 1.0 } else { -1.0 };
         let loops: Vec<TorusLoop> =
-            std::iter::once(&f.outer).chain(f.inner.iter()).map(|l| self.torus_loop(l, g, f.outward)).collect::<Option<_>>()?;
+            std::iter::once(&f.outer).chain(f.inner.iter()).map(|l| self.torus_loop(l, g, f.outward, joints)).collect::<Option<_>>()?;
         let sum = |i: usize| side * loops.iter().map(|l| l.s[i]).sum::<f64>();
         let err: f64 = loops.iter().map(|l| l.err).sum();
         // from the area d of the region in (u, v) and the integrals of sin v du, sin 2v du

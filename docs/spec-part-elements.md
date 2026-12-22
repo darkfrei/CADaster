@@ -47,18 +47,20 @@ radius, a hole's diameter.
 - Belongs into docs/spec-part-file.md section 3 when it is rewritten; needs the kernel's
   history record (which faces an operation made, changed, removed). NOT built.
 
-## 4. Ids when two parts become one (owner's question, 2026-12-22; proposal, not decided)
-Renumbering on a merge is avoided by a two-level id: (BIRTH PART, number). Every part ever
-made has its own unique mark that is never used again (also across files: a random mark, not
-a counter of the project), and every element, face, edge and vertex gets a number counted
-inside the part it was BORN in. When parts A and B are fused into C, nothing is renumbered:
-(A,17) and (B,17) stay what they were, and what is made later in C is (C,n). The level does
-not grow with further merges, because it names where a thing was born, not the path it took.
-Colours, sizes, element records and anything else that points at an id stay valid.
-- Shown to the person as the short number; the part's mark is shown only where two numbers
-  would otherwise be the same.
-- Two faces that melt into one in the merge (lying in one plane): the new face carries BOTH
-  ids (a set), so whatever pointed at either still finds it. A face cut in two: both pieces
-  carry the one id plus a piece number. (As in docs/research-entity-ids.md.)
-- An instance does not copy ids: it is the same part seen at another place; an id in an
-  assembly is (instance path, birth part, number).
+## 4. Numbers of elements: the owner's rule (2026-12-22)
+The coordinator proposed a two-level id (birth part, number); the owner decided simpler:
+- A number is counted INSIDE the part. When two parts become one and a number is taken on
+  both sides, the incoming thing gets a FREE number: one that does not exist in the part now.
+  Only the clashing ones change; no multi-level numbering.
+- FREED NUMBERS ARE USED AGAIN. The owner's experience with other programs: when a mirrored
+  thing is replaced (the mirror is made anew after its source changed), the new mirrored
+  elements must take the names the old ones had, not ever new ones. So: what is rebuilt gets
+  back the numbers of what it replaces (matched by its role: the mirror image of source
+  element n keeps its number as long as source element n exists), and a brand-new element
+  takes the lowest free number.
+- The DIRECTION does not matter: mirroring left to right or right to left, or changing which
+  side is the source, gives the same numbers on both sides.
+Consequence to build with it (coordinator): a number that is used again must never inherit
+what pointed at the old thing. When an element goes away for good, the colours, sizes and
+other values tied to it go with it (or are shown as broken) at that moment; when it is only
+REBUILT, they stay, which is the point of keeping the number.

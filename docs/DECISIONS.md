@@ -69,6 +69,8 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.52 | Assembly, part and sketch are called objects and are independent: a part knows its sketches only as construction history; each is moved or deleted on its own; nothing is hidden until the user hides it; a sketch moved into a part or assembly lies in a folder Sketches there (the folder or each sketch can be hidden). The basis of non-parametric modeling; priority one. Old projects need not stay readable. |
 | 0.0.52 | A copy takes the next free number (`Leg.1` -> `Leg.2`); the second number belongs to instances (`Leg.1.1`). |
 | planned | A copy of a part copies its sketches on request. A copy of an assembly makes instances of what is in it, or copies, or copies only of what is listed. Any move of an object keeps its place in the world: its local coordinates are rewritten for the target coordinate system. |
+| planned | A sketch is hidden by bodies like anything else in space; to see inside, a sketch is the section plane (context menu: section here, flip). What the default is belongs to the settings; so does whether the other part of a cut, fuse or common stays shown. |
+| planned | Standard parts have a colour of their own and their own icon in the tree, and are protected from editing. A copy is an ordinary part: it changes colour and loses the library mark. |
 | 0.0.51 | A row always gets a dot and a number by default (`Wall hook.1`); a setting gives the old way (number only on a clash). |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |

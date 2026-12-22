@@ -76,6 +76,7 @@ Earlier lines carry the nearest version I could tie them to.
 | planned | Bolts, washers and the other fasteners get the same hierarchy as the profiles: type, norm, size, each level can be switched off, with materials. |
 | planned | Structural profiles are ONE library, the add-on `profiles`: types of profiles, below them the norms, below them the sizes; any level can be switched off. Materials belong to it: availability is set per size and material (the plain steel channel 100 available, the stainless A2 one not). A user can add a group and a profile of his own; a maker of profiles can add his profiles in a library of his own. |
 | 0.0.51 | A row always gets a dot and a number by default (`Wall hook.1`); a setting gives the old way (number only on a clash). |
+| planned | What is not known becomes a setting, and such a setting belongs to the TEAM level: different firms need different things (first cases: which materials are available by default in a library; whether an instance inside a copied assembly follows the new copy). |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |
 | planned | A second window with a console, opened by a button; MCP is shown in the console. |

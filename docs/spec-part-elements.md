@@ -15,11 +15,17 @@ stroke or in any order among themselves).
   priority. NOT built.
 
 ## 2. Colour belongs to the part
-A colour is given to the PART. Deleting a part (or any row) must not shift colours: every
-other part keeps its own colour. So colours (and materials, names, every per-part value) are
-stored by the part's id, never by its place in a list. To check and fix in the program: delete
-a row in the middle of the tree and compare every other row's colour, also after undo, after
-saving and opening, and for instances and for parts opened from STEP.
+A colour is given to the PART (and, where set, to an element or a face of it). Deleting
+something must not shift colours: not when a part is deleted from an assembly (every other
+part keeps its colour), and not when an ELEMENT of a part is deleted or changed (a hole
+removed, a bend added: every remaining face and element keeps its own colour). A part is not
+stored as lines of a list: it is stored as higher-level elements, and the lines of its
+construction are only how it was built. So a colour (and a material, a name, every such
+value) is tied to the ID of the part, element or face it was given to, never to a place in a
+list, a line of the construction or an index that moves when something before it goes.
+To check and fix in the program: delete a part in the middle of an assembly; delete or change
+an element of a part whose faces have colours (also a part opened from STEP with face
+colours); each time compare every remaining colour, also after undo and after save and open.
 
 ## 3. Clearing the history keeps the geometry and keeps the elements editable
 When the history of a part is cleared, the geometry in the file must not change, AND the

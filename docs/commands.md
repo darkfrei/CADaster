@@ -285,7 +285,7 @@ Example (run) of `thread`: `part name A; circle at 0 0 radius 10; extrude height
 
 ### Protected and stock parts (0.0.54)
 
-A part made by a library command says what it is. A PROTECTED part (bolts, nuts, washers, studs, pins; also a part marked with `fasteners.standard name`) is bought as it is: the project refuses what would change it and names the way out, `copy`. A STOCK part (a library with `kind = "stock"`: profiles, bars) is changed like any part. Sheet parts are not protected.
+A part made by a library command says what it is. A PROTECTED part (bolts, nuts, washers, studs, pins, bearings; also a part marked with `fasteners.standard name`) is bought as it is: the project refuses what would change it and names the way out, `copy`. A STOCK part (a library with `kind = "stock"`: profiles, bars) is changed like any part. Sheet parts are not protected.
 
 | Refused on a protected part | Allowed |
 |---|---|
@@ -299,6 +299,29 @@ A part made by a library command says what it is. A PROTECTED part (bolts, nuts,
 `copy` of a protected part gives an ordinary part: palette color, no mark, not counted in the tables of sizes, free to change, and drilled by negative bodies like any other (when it carries none itself). The project line then ends in `own_part`; a line of an older project lacks the word and its copy keeps the mark. This also holds for `parts copies` and `own`. `instance` keeps everything; a copy of a stock part is stock.
 
 The color: `color hex` of the part, else `color` of its library, else the settings `colors.standard_part` and `colors.stock_part`, before the color of a material. STEP files get the same.
+
+### Bearings (0.0.57)
+
+The add-on `bearings` (switch: `set addons.bearings off`). Deep groove ball bearings, single row, ISO 15 / DIN 625-1: series 60, 62 and 63, bore 10 to 100 mm, 21 sizes each.
+
+| Form | What it does |
+|---|---|
+| `bearings.ball [designation 6204] [suffix open\|2Z\|2RS] [detail full\|simple] [name <text>]` | the bearing of this designation (`designation 6204-2Z` works too). It lies on z = 0 like a nut or a washer: its axis is +Z through the origin, the width B runs from 0 up. What is left out comes from the settings `bearings.designation`, `bearings.suffix`, `bearings.detail` |
+| `bearings.ball d 20 series 62 ...` | the same by bore and series |
+| all numbers by name | `designation d outside width corner_radius ball_diameter balls`: this is how the project line keeps it, with `from 6204`; a project never needs the table |
+| `table bearings60`, `table bearings62`, `table bearings63` | the sizes with preferred and used, with `list`, `open`, `add`, `edit`, `remove` as for `fasteners` |
+
+- `suffix` changes only the look and the name: `2Z` (shields) and `2RS` (seals) put a flat ring between the rings on both sides; a shield leaves a slit at the inner ring, a seal touches it.
+- `detail full` is rings and balls, `detail simple` is one ring d, D, B with rounded corners, for big assemblies. The word is written into the project line, so a project opens the same whatever the setting says; a change of the setting counts for new bearings only.
+- ONLY d, D, B and the corner radius are from the standard. THE INSIDE IS A LIKENESS by rules of thumb, not for calculations: ball diameter Dw = 0.3 (D - d), rounded to 0.01; pitch circle P = (D + d) / 2; number of balls = the whole number below pi P / (1.55 Dw); grooves of radius 0.52 Dw that touch the ball at the deepest point; shoulders 0.3 Dw from the pitch circle. There is no cage. The volume (mass) of the full bearing follows from this likeness.
+- A bearing is ONE row, one part of several bodies (6204: 2 rings and 8 balls; `list` says `10 bodies`) and one part with several solids in STEP. It is a protected standard part. It cuts no hole. With `detail full` it cannot be the tool of `cut`, `fuse`, `common` yet and is refused; with `detail simple` it can (refused when its face lies in one plane with a face of the other part: move it a little).
+- Placing: `place`, `turn`, or on a mark of a sketch with `fix`, as a bolt.
+
+The tables: `addons/bearings/deep-groove-60.lua`, `-62`, `-63`; their headers name the sources, `sources` in a row says how many agree.
+
+Example (run): `bearings.ball designation 6204 suffix 2Z; bearings.ball d 10 series 60 detail simple name Small; place dx 60 row Small; table bearings62 list; list`
+
+Example (run) of a bearing on a mark: `part name Plate; rect from 0 0 to 60 60; mark name A at 30 30; extrude height 10; bearings.ball designation 6204; fix row "Ball bearing 6204.1" on Plate mark A`
 
 ## Combine (cut, fuse, common, mirror)
 

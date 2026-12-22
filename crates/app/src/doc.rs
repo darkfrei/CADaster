@@ -259,6 +259,9 @@ pub struct Doc {
     tools: Vec<model::Tool>,
     /// why they could not be cut, when they could not
     pub drill_problem: Option<String>,
+    /// a library part of several bodies: those beside the one its sketches make (the inner ring and
+    /// the balls of a bearing), in the coordinates that body is built in
+    pieces: std::sync::Arc<Vec<cadaster_kernel::Body>>,
     /// the body the part starts from when it was read from a STEP file: then the first sketch
     /// stays empty (it only holds the plane the part stands on) and later ones change the body
     pub(crate) read: Option<std::sync::Arc<crate::stepin::ReadPart>>,
@@ -582,7 +585,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, pieces: Default::default(), read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -1493,7 +1496,7 @@ impl Doc {
         }
         match shapes.is_empty() {
             true => Ok(None),
-            false => model::build(&shapes, &self.name, [0.0, chord.max(1e-4)], &self.drills, &self.tools, self.mirror).map(Some),
+            false => model::build_with(&shapes, &self.pieces, &self.name, [0.0, chord.max(1e-4)], &self.drills, &self.tools, self.mirror).map(Some),
         }
     }
 
@@ -1504,6 +1507,17 @@ impl Doc {
     fn sketch_changed(&mut self, used: bool) -> Result<(), String> {
         let current = self.built_as.as_ref().is_some_and(|n| self.read.is_some() || *n == self.name);
         if used || !current { self.rebuild() } else { Ok(()) }
+    }
+
+    /// the further bodies of a library part (see `pieces`)
+    pub(crate) fn set_pieces(&mut self, pieces: Vec<cadaster_kernel::Body>) -> Result<(), String> {
+        self.pieces = std::sync::Arc::new(pieces);
+        self.rebuild()
+    }
+
+    /// how many bodies the part has
+    pub(crate) fn body_count(&self) -> usize {
+        usize::from(self.part.is_some()) + self.pieces.len()
     }
 
     fn rebuild(&mut self) -> Result<(), String> {
@@ -1532,7 +1546,7 @@ impl Doc {
                 None
             }
             false => {
-                let p = model::build(&shapes, &self.name, self.quality, &self.drills, &self.tools, self.mirror)?;
+                let p = model::build_with(&shapes, &self.pieces, &self.name, self.quality, &self.drills, &self.tools, self.mirror)?;
                 self.drill_problem = p.not_cut.clone();
                 Some(p)
             }

@@ -232,6 +232,7 @@ fn part(library: &str, size: (&'static str, &str), fields: &[&'static str], p: &
         lines: once(move |v: &[f64]| made.build(v)),
         upright: matches!(p.get("upright"), Some(Value::Bool(true))),
         finish: |_, _| {},
+        bodies: None,
         says,
     };
     let button = Button { what: leak(format!("part {name}")), text: leak(text(p, "button").map_err(at)?), cmd, tail: "" };
@@ -316,8 +317,13 @@ pub(crate) fn build(folder: &str, library: &str, sizes: &str, source: &'static s
         kind,
         color,
         sizes: file,
+        series: &[],
+        choices: &[],
+        second: None,
         size_word,
         prefix,
+        size_key: "size_mm",
+        size_like: 8.0,
         size_text: leak(text(panel, "size_text")?),
         items: list(items),
         key,
@@ -325,6 +331,7 @@ pub(crate) fn build(folder: &str, library: &str, sizes: &str, source: &'static s
         hint: leak(text(panel, "hint")?),
         buttons: list(buttons),
         extra: None,
+        ok: None,
         table,
     });
     let mut edit: Vec<crate::tables::Field> = fields.iter().map(|x| field(x.0, true, x.1)).collect();

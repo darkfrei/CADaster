@@ -349,6 +349,10 @@ impl Project {
                 };
                 let Kind::Part(other) = &self.nodes[self.owner(j)].kind else { continue };
                 let Some(part) = other.part.as_ref() else { continue };
+                if other.body_count() > 1 {
+                    self.tie_trouble.push(format!("{}: {name} has {} bodies; such a part cannot be the tool yet", self.nodes[i].name, other.body_count()));
+                    continue;
+                }
                 // from the coordinates of the other body to those of this one
                 let way = then(&then(&of_frame(&part.base), &self.pose_of(j)), &inverse(&here));
                 let (m, t) = way;
@@ -869,6 +873,7 @@ impl Project {
                 Kind::Part(d) => {
                     let mut body = match (&d.part, &d.missing) {
                         (Some(p), _) if p.read.is_some() => p.about(),
+                        (Some(p), _) if d.body_count() > 1 => format!("{:.3} mm3, {} faces, {} bodies", p.volume, p.faces, d.body_count()),
                         (Some(p), _) => format!("{:.3} mm3, {} faces", p.volume, p.faces),
                         (None, Some(why)) => format!("no body: {why}"),
                         (None, None) => String::from("no body"),
@@ -1794,6 +1799,13 @@ impl Project {
                 if let Kind::Part(d) = &self.nodes[j].kind {
                     if d.combined.iter().any(|c| c.1 == name) {
                         return Err(format!("{tool} is itself combined with {name}: that would go round in a circle"));
+                    }
+                }
+                for r in [i, j] {
+                    if let Kind::Part(d) = &self.nodes[r].kind {
+                        if d.body_count() > 1 {
+                            return Err(format!("{0} has {1} bodies (a bearing with its balls): such a part cannot be combined with another one yet", self.nodes[r].name, d.body_count()));
+                        }
                     }
                 }
                 let how = match kind {

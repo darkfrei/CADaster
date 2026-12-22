@@ -937,6 +937,79 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
     })
 }
 
+/// `build` for a part of several bodies: `pieces` are those beside the one of the shapes, in its
+/// coordinates. Together they are one Part: one mesh, one volume, one STEP text with a solid for
+/// each. Holes of others and a mirror go through all of them; a tool changes none of them yet
+#[allow(clippy::too_many_arguments)]
+pub fn build_with(shapes: &[Shape], pieces: &[kernel::Body], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
+    if pieces.is_empty() {
+        return build(shapes, name, quality, drills, tools, mirror);
+    }
+    let mut p = build(shapes, name, quality, drills, &[], mirror)?;
+    let frame = p.base;
+    let mut all = vec![p.solid.clone()];
+    for b in pieces {
+        let mut b = match mirror {
+            Some((at, normal)) => b.mirrored(at, normal).map_err(why)?,
+            None => b.clone(),
+        };
+        let cut = cut_by_others(&mut b, &frame, &[], drills, None);
+        p.holes += cut.holes;
+        p.not_cut = p.not_cut.take().or(cut.not_cut);
+        all.push(b);
+    }
+    if !tools.is_empty() {
+        p.not_cut = Some(format!("a part of {} bodies cannot be combined with another part yet", all.len()));
+    }
+    // the first body of the bearings is the outer ring: the size of the whole
+    let chord = (p.reach * 2.0 * quality[0]).max(quality[1]);
+    for b in &all[1..] {
+        let mut m = b.mesh(chord);
+        m.points.iter_mut().for_each(|q| *q = frame.at(q[0], q[1], q[2]));
+        let (at, face) = (p.points.len() as u32, p.faces as u32);
+        p.normals.extend(normals(&m));
+        p.points.append(&mut m.points);
+        p.triangles.extend(m.triangles.iter().map(|t| t.map(|k| k + at)));
+        p.face_of.extend(m.face_of.iter().map(|f| f + face));
+        p.edges.extend(m.edges.iter().map(|e| e.iter().map(|k| k + at).collect()));
+        p.volume += b.volume();
+        p.faces += b.faces.len();
+        put_beside(&mut p.solid, b);
+    }
+    // the ball around everything
+    let mut far = 0.0f64;
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for q in &p.points {
+        for i in 0..3 {
+            (lo[i], hi[i]) = (lo[i].min(q[i]), hi[i].max(q[i]));
+        }
+    }
+    for i in 0..3 {
+        far += (hi[i] - lo[i]).powi(2);
+    }
+    (p.middle, p.reach) = ([0, 1, 2].map(|i| (lo[i] + hi[i]) / 2.0), far.sqrt() / 2.0);
+    p.step = kernel::write_step(&all, name, 1e-7);
+    Ok(p)
+}
+
+/// the vertices, edges and faces of a second body behind those of the first, which it does not
+/// touch: a body of several shells, for looking faces and edges up. (The kernel's own `step` and
+/// `volume` of such a body are not asked: see build_with)
+fn put_beside(a: &mut kernel::Body, b: &kernel::Body) {
+    use kernel::{Edge::*, EdgeId, VertexId};
+    let (v, e) = (a.vertices.len() as u32, a.edges.len() as u32);
+    a.vertices.extend(&b.vertices);
+    a.edges.extend(b.edges.iter().cloned().map(|mut edge| {
+        match &mut edge {
+            Circle { vertex, .. } | Ellipse { vertex, .. } => *vertex = VertexId(vertex.0 + v),
+            Line { from, to } | Hyperbola { from, to, .. } | Arc { from, to, .. } | Helix { from, to, .. } | EllipseArc { from, to, .. } | Parabola { from, to, .. } | Spline { from, to, .. } => (*from, *to) = (VertexId(from.0 + v), VertexId(to.0 + v)),
+        }
+        edge
+    }));
+    let moved = |l: &kernel::Loop| -> kernel::Loop { l.iter().map(|(k, r)| (EdgeId(k.0 + e), *r)).collect() };
+    a.faces.extend(b.faces.iter().map(|f| kernel::Face { surface: f.surface.clone(), outward: f.outward, outer: moved(&f.outer), inner: f.inner.iter().map(moved).collect() }));
+}
+
 /// a thread zone in the coordinates the part is drawn in
 pub struct Zone {
     pub start: [f64; 3],

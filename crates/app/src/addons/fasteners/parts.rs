@@ -60,6 +60,7 @@ const BOLT: Item = Item {
     },
     upright: false,
     finish: |doc, v| doc.print = Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 1, a: v[3], b: v[4], socket: [0.0; 2] }),
+    bodies: None,
     says: "its origin lies under the head, the shank runs along +Z; it carries a negative body that cuts its hole into other parts",
 };
 
@@ -95,6 +96,7 @@ const NUT: Item = Item {
     },
     upright: false,
     finish: |doc, v| doc.print = Some(Print::Nut { d: v[0], pitch: v[1], across: v[2], height: v[3] }),
+    bodies: None,
     says: "it lies on z = 0",
 };
 
@@ -120,6 +122,7 @@ const WASHER: Item = Item {
     lines: &|v| Ok(vec![format!("circle at 0 0 radius {}", v[1] / 2.0), format!("circle at 0 0 radius {}", v[0] / 2.0), format!("extrude height {}", v[2])]),
     upright: false,
     finish: |_, _| {},
+    bodies: None,
     says: "it lies on z = 0",
 };
 
@@ -160,6 +163,7 @@ const COUNTERSUNK: Item = Item {
     },
     upright: true,
     finish: |doc, v| doc.print = Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 2, a: v[3], b: v[4], socket: [v[5], v[6]] }),
+    bodies: None,
     says: "the top of its head is z = 0, the shank runs along +Z; it carries a negative body that cuts its hole and countersink into other parts",
 };
 
@@ -203,6 +207,7 @@ const CAPSCREW: Item = Item {
     },
     upright: false,
     finish: |doc, v| doc.print = Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 3, a: v[3], b: v[4], socket: [v[5], v[6]] }),
+    bodies: None,
     says: "its origin lies under the head, the shank runs along +Z; it carries a negative body that cuts its hole into other parts",
 };
 
@@ -243,5 +248,6 @@ const STUD: Item = Item {
     },
     upright: false,
     finish: |_, _| {},
+    bodies: None,
     says: "its weld face is z = 0, it stands along +Z; it cuts no hole",
 };

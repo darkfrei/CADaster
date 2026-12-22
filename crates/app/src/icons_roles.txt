@@ -643,6 +643,8 @@ std.washer.c m+ m+
 std.washer_thick m* l^ m*
 std.washer_thick.b m m l^
 std.washer_thick.c m+ m+
+std.bearing m+ l^ m#
+std.bearing.b m+ m+ l^ l^ d
 std.countersunk m+ m m l l a
 std.countersunk.b m m l
 std.countersunk.c m m m+

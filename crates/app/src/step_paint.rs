@@ -30,33 +30,38 @@ pub(crate) fn step_text(d: &Doc, lib: &Library, set: &Settings, name: &str) -> O
     Some(painted(&text, body, faces))
 }
 
-/// the text of a file with ONE solid, as the kernel writes it, with these colours added. The
+/// the text of a file with one part, as the kernel writes it, with these colours added. The
 /// ADVANCED_FACE lines of such a file stand in the order of the faces of the body.
 pub(crate) fn painted(text: &str, body: Option<u32>, faces: &[Option<u32>]) -> String {
     if body.is_none() && faces.iter().all(Option::is_none) {
         return text.to_string();
     }
-    let (mut last, mut solid, mut context) = (0, None, None);
+    let (mut last, mut solids, mut context) = (0, vec![], None);
     let mut face_ids = vec![];
     for line in text.lines() {
         let Some((n, what)) = line.strip_prefix('#').and_then(|l| l.split_once('=')) else { continue };
         let Ok(n) = n.parse::<usize>() else { continue };
         last = last.max(n);
         if what.starts_with("MANIFOLD_SOLID_BREP(") || what.starts_with("BREP_WITH_VOIDS(") {
-            solid = Some(n);
+            solids.push(n);
         } else if what.starts_with("ADVANCED_FACE(") {
             face_ids.push(n);
         } else if what.contains("GEOMETRIC_REPRESENTATION_CONTEXT(") {
             context = Some(n);
         }
     }
-    let (Some(solid), Some(context), Some(end)) = (solid, context, text.rfind("ENDSEC;")) else { return text.to_string() };
+    let (Some(&solid), Some(context), Some(end)) = (solids.first(), context, text.rfind("ENDSEC;")) else { return text.to_string() };
     let mut out = Added { next: last, lines: String::new(), styles: vec![] };
     let mut items = vec![];
     let whole = body.map(|c| {
         let style = out.style(c);
         let item = out.add(&format!("STYLED_ITEM('color',(#{style}),#{solid})"));
         items.push(item);
+        // a part of several bodies: all of them (only the first can have faces of other colours)
+        for s in &solids[1..] {
+            let more = out.add(&format!("STYLED_ITEM('color',(#{style}),#{s})"));
+            items.push(more);
+        }
         item
     });
     for (id, colour) in face_ids.iter().zip(faces) {

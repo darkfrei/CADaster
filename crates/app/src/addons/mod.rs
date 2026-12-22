@@ -7,6 +7,8 @@
 //   library.rs  what every library of standard parts shares: sizes, parts, panel, tables
 //   data.rs     a library that is only DATA: the files library.lua and its size table in the
 //               folder of the add-on, read at the start; nothing is compiled for it
+//   bearings/   rolling bearings: a library in Rust, because its parts have several bodies, its
+//               sizes lie in several tables (series) and its numbers follow from a rule
 //   pins/       the SAMPLE of such a library: parallel pins and dowels (two .lua files, no Rust)
 //
 // THE RULE: an add-on is one `Addon` below: a `static ADDON` in addons/<name>/mod.rs with an
@@ -15,6 +17,7 @@
 // off does NOT do: write files, show settings pages, tables, panels, ribbon rows or menu
 // lines, take keys or typed commands. What still works: a project that holds its commands
 // (reading and undo never come through App::run).
+pub mod bearings;
 pub mod data;
 pub mod fasteners;
 pub mod library;
@@ -144,11 +147,11 @@ impl Addon {
     };
 }
 
-/// the add-ons, in the order of their tabs: the two written in Rust, then the libraries that are
+/// the add-ons, in the order of their tabs: those written in Rust, then the libraries that are
 /// data (the built-in ones and those in the folder of the program, see data.rs). Made once, at
 /// the first use: data::read_from must be called before that
 pub(crate) static ADDONS: std::sync::LazyLock<Vec<&'static Addon>> = std::sync::LazyLock::new(|| {
-    let rust: [&'static Addon; 2] = [&sheet::ADDON, &fasteners::ADDON];
+    let rust: [&'static Addon; 3] = [&sheet::ADDON, &fasteners::ADDON, &bearings::ADDON];
     let taken: Vec<&str> = rust.iter().map(|a| a.name).collect();
     rust.iter().copied().chain(data::libraries(&taken)).collect()
 });

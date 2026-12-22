@@ -22,8 +22,13 @@ pub(crate) static LIBRARY: PartLibrary = PartLibrary {
     kind: PartKind::Protected,
     color: None,
     sizes: tables::SIZES,
+    series: &[],
+    choices: &[],
+    second: None,
     size_word: "size",
     prefix: "M",
+    size_key: "size_mm",
+    size_like: 8.0,
     size_text: "Size",
     items: parts::ITEMS,
     key: '<',
@@ -49,6 +54,7 @@ pub(crate) static LIBRARY: PartLibrary = PartLibrary {
             app.run(&format!("fasteners.threadform angle {next} row {row}"));
         },
     }),
+    ok: None,
     table: "fasteners",
 };
 

@@ -1,7 +1,20 @@
-CADaster 0.0.56   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.57   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.57: a library of ball bearings
+  Bearings  Structure > Bearings (set direct: Applications > Bearings) opens a panel: series (60,
+          62, 63), size, suffix (open, 2Z shields, 2RS seals), detail. OK or Enter makes the
+          bearing at the origin, lying on z = 0; Esc makes nothing. A click on the size opens
+          the table. As a command:
+            bearings.ball designation 6204 suffix 2Z      bearings.ball d 20 series 62
+  Numbers d, D, B and the corner radius are those of ISO 15 / DIN 625-1. The balls, their number
+          and the grooves are a LIKENESS by rules of thumb, there is no cage: do not calculate
+          with them.
+  Detail  simple makes one plain ring instead of rings and balls, for big assemblies (the
+          setting bearings.detail is what a new bearing starts with).
+  A bearing is one row in the tree, a standard part like a bolt: a copy of it may be changed.
 
 New in 0.0.56: the tool Move with a panel, fine steps, the buttons of the mouse
   Move    (W) has a panel: Along X, Y, Z in mm and Around X, Y, Z in degrees show how far the

@@ -2850,8 +2850,8 @@ impl App {
             '\x08' => {
                 self.typed.pop();
             }
-            // the panel of standard parts has nothing pending: OK closes it
-            '\n' if self.fast.is_some() && self.typed.is_empty() && self.pending.is_empty() => self.fast = None,
+            // the panel of standard parts: OK makes the part when its library says so, and closes
+            '\n' if self.fast.is_some() && self.typed.is_empty() && self.pending.is_empty() => self.fast_ok(),
             '\n' => self.enter(),
             '\x1b' => {
                 if self.fast.is_some() && self.typed.is_empty() && self.pending.is_empty() {

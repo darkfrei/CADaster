@@ -337,6 +337,11 @@ script reads the folder only when it contains the word `files`; tests see the bu
 The loop in addons/tests.rs covers a new built-in library in every combination without a new
 line; only the pinned button lists in ribbon/sets_tests.rs want its button.
 
+The bearings (addons/bearings/, 0.0.57) are in Rust: a part of several bodies (`Item::bodies`, `Doc::set_pieces`,
+`model::build_with`: one mesh, one volume, one STEP text with a solid per body; `Part.solid` holds all shells, only to
+look faces and edges up), several size tables (`PartLibrary::series`), numbers written as words (`PartLibrary::choices`),
+a second form of the command (`second`) and OK that makes the part (`ok`). Every library in Rust can use these.
+
 ## Unfolding animation, Unfold view, priority of bends (after 0.0.47)
 - addons/sheet/unfold.rs is pure geometry: the triangles of the REAL folded body are written down once as places in
   the sheet (zone, along, across, height); `pose` puts them back with the bends opened. x = 0 is the body, x = 1 the

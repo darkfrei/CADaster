@@ -172,7 +172,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.part_4", "#c8a2dc", ""),
     ("colors.part_5", "#dc9a9a", ""),
     ("colors.part_6", "#98d2d2", ""),
-    ("colors.standard_part", "#c9a43c", "parts of a library that are bought as they are (bolts, pins); a color of the part itself (color hex ...) or of its library wins"),
+    ("colors.standard_part", "#c9a43c", "parts of a library that are bought as they are (bolts, bearings, pins); a color of the part itself (color hex ...) or of its library wins"),
     ("colors.stock_part", "#b5aa8e", "parts of a library that are sawn and cut (profiles)"),
     ("mcp.port", "47800", "the window listens here (this computer only) for language models that come through cadaster --mcp; 0 = off"),
     ("keys.select", "V", "a key by its place on the keyboard: a letter, F1..F12, Tab, Space, Home, End, Delete, Insert"),

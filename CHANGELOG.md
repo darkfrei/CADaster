@@ -2,6 +2,17 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.57 - 2026-12-22
+
+### Added
+- The add-on `bearings`: deep groove ball bearings of the series 60, 62 and 63, bore 10 to 100 mm (63 sizes), by `bearings.ball designation 6204` or `bearings.ball d 20 series 62`, open, with shields (2Z) or seals (2RS). d, D, B and the corner radius are from the standard; the balls and grooves are a likeness, without a cage.
+- A panel for it with series, size, suffix and detail; OK makes the bearing.
+- Setting `bearings.detail`: `full` (rings and balls) or `simple` (one ring, for big assemblies).
+- A library part can have several bodies: one row in the tree, one part with several solids in STEP. Such a part cannot take part in `cut`, `fuse` or `common` yet.
+
+### Changed
+- The panel of a library without lengths no longer shows the line Length.
+
 ## 0.0.56 - 2026-12-22
 
 ### Added

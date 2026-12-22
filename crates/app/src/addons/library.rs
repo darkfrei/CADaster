@@ -1,4 +1,4 @@
-// what every LIBRARY OF STANDARD PARTS shares (fasteners, pins, and those to come: bearings,
+// what every LIBRARY OF STANDARD PARTS shares (fasteners, pins, bearings, and those to come:
 // steel sections ...). A library is an add-on whose parts come from a TABLE OF SIZES:
 //
 //   size table (a file of rows) -> row -> numbers of the part -> command lines -> body
@@ -45,6 +45,9 @@ pub(crate) struct Item {
     pub upright: bool,
     /// what else the part gets (the thread for printing)
     pub finish: fn(&mut Doc, &[f64]),
+    /// a part of several bodies (a bearing): those beside the one the lines make, in the
+    /// coordinates of the part. None: one body
+    pub bodies: Option<fn(&[f64]) -> Result<Vec<cadaster_kernel::Body>, String>>,
     /// where the origin lies, for the answer
     pub says: &'static str,
 }
@@ -62,6 +65,39 @@ impl Item {
         self.numbers.iter().all(|n| p.has(n))
     }
 }
+
+/// a number of the parts that is written as a WORD (suffix 2Z, detail simple): the command and
+/// the project line hold the word, the functions of the part get its place in the list, from 1.
+/// Left out, it is taken from the setting <library>.<name> and written into the command
+pub(crate) struct Choice {
+    pub name: &'static str,
+    /// its line in the panel
+    pub label: &'static str,
+    pub words: &'static [&'static str],
+    /// the names of its three boxes in the panel: the one before, the word itself, the next one
+    pub boxes: [&'static str; 3],
+}
+
+impl Choice {
+    /// the place of a word from 0, capitals or not
+    pub(crate) fn place(&self, word: &str) -> Option<usize> {
+        self.words.iter().position(|w| w.eq_ignore_ascii_case(word.trim_matches('"')))
+    }
+}
+
+/// one of several size tables of a library (a series): its name in the panel, its file, and the
+/// name of its list in the command `table`
+pub(crate) struct Series {
+    pub name: &'static str,
+    pub sizes: Kind,
+    pub table: &'static str,
+}
+
+/// a command in a second form, turned into the one with the size; None: it is not in that form
+pub(crate) type Second = fn(&crate::library::Library, &str) -> Option<Result<String, String>>;
+
+/// how many words of a command the panel can choose
+const CHOICES: usize = 4;
 
 /// a button of the panel: its place name, its text and the command it runs (the size, and the
 /// length for a part that has one, are written after the first word)
@@ -118,11 +154,20 @@ pub(crate) struct PartLibrary {
     /// what its parts are, and a colour of their own instead of that of the settings
     pub kind: PartKind,
     pub color: Option<u32>,
-    /// the file of sizes; its first field is the size
+    /// the file of sizes; its first field is the size. A library with several files lists all of
+    /// them in `series` (the first one is `sizes` too); empty: only this one
     pub sizes: Kind,
+    pub series: &'static [Series],
+    /// the numbers that are written as words
+    pub choices: &'static [Choice],
+    /// another way to name the size (d 20 series 62)
+    pub second: Option<Second>,
     /// how a command names the size: `size M8` or `diameter 6`, and the letter before the number
     pub size_word: &'static str,
     pub prefix: &'static str,
+    /// the last part of the setting with the starting size, and a size for the messages
+    pub size_key: &'static str,
+    pub size_like: f64,
     /// what the panel writes before the size
     pub size_text: &'static str,
     pub items: &'static [Item],
@@ -132,6 +177,8 @@ pub(crate) struct PartLibrary {
     pub hint: &'static str,
     pub buttons: &'static [Button],
     pub extra: Option<Extra>,
+    /// what OK in the header (and Enter) makes before the panel closes; None: it only closes
+    pub ok: Option<Button>,
     /// the name of the table in the command `table` (its list opens from the panel)
     pub table: &'static str,
 }
@@ -149,7 +196,23 @@ impl PartLibrary {
         self.items.iter().find(|i| i.form.cmd == cmd_word)
     }
     fn set_size(&self) -> String {
-        format!("{}.size_mm", self.name)
+        format!("{}.{}", self.name, self.size_key)
+    }
+    fn like(&self) -> String {
+        self.key_of(self.size_like)
+    }
+    fn choice(&self, number: &str) -> Option<&'static Choice> {
+        self.choices.iter().find(|c| c.name == number)
+    }
+    /// its files of sizes and the names of their lists
+    pub(crate) fn tables(&self) -> Vec<(Kind, &'static str)> {
+        match self.series {
+            [] => vec![(self.sizes, self.table)],
+            all => all.iter().map(|s| (s.sizes, s.table)).collect(),
+        }
+    }
+    fn table_of(&self, series: usize) -> (Kind, &'static str) {
+        self.series.get(series).map_or((self.sizes, self.table), |s| (s.sizes, s.table))
     }
     fn set_length(&self) -> String {
         format!("{}.length_mm", self.name)
@@ -180,18 +243,23 @@ fn read(l: &PartLibrary, it: &Item, args: &[String]) -> Result<Pairs, String> {
         return Err(pairs::refuse(f, &format!("write name value pairs, not the bare {}", args[0])));
     }
     let p = pairs::parse(f, args)?;
+    for c in l.choices {
+        if let Some(w) = p.one(c.name).filter(|w| c.place(w).is_none()) {
+            return Err(pairs::refuse(f, &format!("{} is {}, not {w}", c.name, c.words.join(", "))));
+        }
+    }
     if it.complete(&p) {
         return Ok(p);
     }
     let Some(s) = p.one(l.size_word) else {
         // without a size every number is needed: the first one that is missing is named
         let missing = it.numbers.iter().find(|n| !p.has(n)).unwrap_or(&"");
-        return Err(pairs::refuse(f, &format!("{missing} is missing (or give a {} of the table: {} {})", l.size_word, l.size_word, l.key_of(8.0))));
+        return Err(pairs::refuse(f, &format!("{missing} is missing (or give a {} of the table: {} {})", l.size_word, l.size_word, l.like())));
     };
     if size_number(l, s).is_none() {
-        return Err(pairs::refuse(f, &format!("{} looks like {}, not {s}", l.size_word, l.key_of(8.0))));
+        return Err(pairs::refuse(f, &format!("{} looks like {}, not {s}", l.size_word, l.like())));
     }
-    if let Some(n) = it.numbers.iter().find(|n| p.has(n) && **n != "length" && **n != l.size_word) {
+    if let Some(n) = it.numbers.iter().find(|n| p.has(n) && **n != "length" && **n != l.size_word && l.choice(n).is_none()) {
         return Err(pairs::refuse(f, &format!("with a {} the numbers come from the library: do not give {n} (or give all of them)", l.size_word)));
     }
     if it.long() && !p.has("length") {
@@ -213,7 +281,13 @@ pub(crate) fn normalize(l: &PartLibrary, word: &str, args: &[String]) -> Option<
         }
         let name = p.get("name").map(|v| v.join(" ")).unwrap_or_default();
         let numbers = match it.complete(&p) {
-            true => it.numbers.iter().map(|n| p.one(n).unwrap_or("0")).collect::<Vec<_>>().join(" "),
+            true => {
+                let number = |n: &&str| {
+                    let w = p.one(n).unwrap_or("0");
+                    l.choice(n).and_then(|c| c.place(w)).map_or(w.to_string(), |k| (k + 1).to_string())
+                };
+                it.numbers.iter().map(number).collect::<Vec<_>>().join(" ")
+            }
             // the window did not write the numbers in: the arm refuses it
             false => String::from("?"),
         };
@@ -224,11 +298,21 @@ pub(crate) fn normalize(l: &PartLibrary, word: &str, args: &[String]) -> Option<
 /// the size and the length of the settings for a command that lacks them
 pub(crate) fn window_defaults(app: &App, l: &PartLibrary, cmd: &str) -> Option<(String, Vec<String>)> {
     let it = l.item(cmd.split_whitespace().next()?)?;
+    let second = match l.second.and_then(|f| f(&app.lib, cmd)) {
+        // written_out says what is wrong with it
+        Some(Err(_)) => return None,
+        found => found.and_then(Result::ok),
+    };
+    let cmd = second.as_deref().unwrap_or(cmd);
     let given = |n: &str| pairs::has_word(cmd, n);
-    if it.numbers.iter().any(|n| *n != "length" && *n != l.size_word && given(n)) {
+    let numbers = it.numbers.iter().any(|n| *n != "length" && *n != l.size_word && l.choice(n).is_none() && given(n));
+    if numbers && l.choices.is_empty() {
         return None;
     }
-    let mut extra: Vec<(&str, String)> = vec![];
+    let mut extra: Vec<(&str, String)> = l.choices.iter().filter(|c| it.numbers.contains(&c.name) && !given(c.name)).map(|c| (c.name, app.set.s(&format!("{}.{}", l.name, c.name)).trim().to_string())).collect();
+    if numbers {
+        return Some(pairs::with_defaults(cmd, &extra));
+    }
     if !given(l.size_word) {
         extra.push((l.size_word, format!("{}{}", l.prefix, app.set.s(&l.set_size()).trim())));
     }
@@ -241,8 +325,13 @@ pub(crate) fn window_defaults(app: &App, l: &PartLibrary, cmd: &str) -> Option<(
 /// a command with a size, every number of the table row written out; None: not a part of this
 /// library, or its numbers are given
 pub(crate) fn written_out(lib: &crate::library::Library, l: &PartLibrary, cmd: &str) -> Option<Result<String, String>> {
-    let t = pairs::tokens(cmd);
-    let it = l.item(t.first()?)?;
+    let it = l.item(cmd.split_whitespace().next()?)?;
+    let second = match l.second.and_then(|f| f(lib, cmd)) {
+        Some(Err(e)) => return Some(Err(e)),
+        Some(Ok(c)) => Some(c),
+        None => None,
+    };
+    let t = pairs::tokens(second.as_deref().unwrap_or(cmd));
     let p = match read(l, it, &t[1..]) {
         Ok(p) => p,
         Err(e) => return Some(Err(e)),
@@ -254,10 +343,22 @@ pub(crate) fn written_out(lib: &crate::library::Library, l: &PartLibrary, cmd: &
         let size = p.one(l.size_word).and_then(|s| size_number(l, s)).ok_or("no size")?;
         let key = l.key_of(size);
         let same = |r: &&SizeRow| (l.size_of(r) - size).abs() < 1e-9;
-        let place = format!("addons/{}/{}", l.name, l.sizes.0.file);
-        let row = match lib.sizes(l.sizes).iter().filter(same).min_by_key(|r| r.off) {
-            Some(r) if r.off => return Err(format!("{key} is switched off in the settings (settings window, page {})", l.sizes.label())),
-            Some(r) => r,
+        let tables = l.tables();
+        let found = tables.iter().filter_map(|t| lib.sizes(t.0).iter().filter(same).min_by_key(|r| r.off).map(|r| (r, t.0))).min_by_key(|f| f.0.off);
+        let place = format!("addons/{}/{}", l.name, found.map_or(l.sizes, |f| f.1).0.file);
+        let row = match found {
+            Some((r, k)) if r.off => return Err(format!("{key} is switched off in the settings (settings window, page {})", k.label())),
+            Some((r, _)) => r,
+            None if !l.series.is_empty() => {
+                let have: Vec<String> = l.series.iter().map(|s| {
+                    let rows = lib.sizes_on(s.sizes);
+                    match (rows.first(), rows.last()) {
+                        (Some(a), Some(b)) => format!("series {}: {} to {}", s.name, l.key_of(l.size_of(a)), l.key_of(l.size_of(b))),
+                        _ => format!("series {}: no rows", s.name),
+                    }
+                }).collect();
+                return Err(format!("{key} is not in the tables of addons/{} ({}). The list: table {}", l.name, have.join(", "), l.table));
+            }
             None => {
                 let have: Vec<String> = lib.sizes_on(l.sizes).iter().map(|r| l.key_of(l.size_of(r))).collect();
                 return Err(format!("{key} is not in {place} (it has {})", have.join(", ")));
@@ -267,11 +368,16 @@ pub(crate) fn written_out(lib: &crate::library::Library, l: &PartLibrary, cmd: &
             true => p.one("length").map(pairs::value).filter(|x| *x > 0.0).ok_or_else(|| pairs::refuse(&it.form, "length is a number above 0"))?,
             false => 0.0,
         };
-        let flags: Vec<&str> = it.flags.iter().copied().filter(|f| p.has(f)).collect();
+        let mut flags: Vec<&str> = it.flags.iter().copied().filter(|f| p.has(f)).collect();
+        // the words that were chosen, in the spelling of the list
+        flags.extend(l.choices.iter().filter(|c| it.numbers.contains(&c.name)).map(|c| c.words[p.one(c.name).and_then(|w| c.place(w)).unwrap_or(0)]));
         let (v, name) = (it.from_row)(lib, row, length, &flags).map_err(|e| format!("{key}: {e} ({place})"))?;
         let mut out = it.form.cmd.to_string();
         for (n, x) in it.numbers.iter().zip(&v) {
-            out += &format!(" {n} {x}");
+            match l.choice(n).and_then(|c| c.words.get((*x as usize).wrapping_sub(1))) {
+                Some(w) => out += &format!(" {n} {w}"),
+                None => out += &format!(" {n} {x}"),
+            }
         }
         let name = p.get("name").map_or(name, |v| v.join(" "));
         let exact = if p.has("name") && p.has(pairs::EXACT) { " exact_name" } else { "" };
@@ -302,6 +408,9 @@ pub(crate) fn make(w: &[&str], height: f64, quality: [f64; 2], name: impl FnOnce
     for line in (it.lines)(&v).map_err(|e| format!("{label}: {e}"))? {
         doc.run(&line).map_err(|e| format!("{label}: {line}: {e}"))?;
     }
+    if let Some(more) = it.bodies {
+        doc.set_pieces(more(&v).map_err(|e| format!("{label}: {e}"))?).map_err(|e| format!("{label}: {e}"))?;
+    }
     (doc.standard, doc.library) = (Some(label.clone()), Some(l.name));
     doc.made_from = w.get(2).filter(|k| **k != "-").map(|k| (l.name, k.to_string()));
     (it.finish)(&mut doc, &v);
@@ -310,11 +419,13 @@ pub(crate) fn make(w: &[&str], height: f64, quality: [f64; 2], name: impl FnOnce
 
 // ---------------------------------------------------------------- the panel
 
-/// the open panel of a library: the row of its size table (among those that are on) and the
-/// length of the parts that have one
+/// the open panel of a library: the row of its size table (among those that are on), the length
+/// of the parts that have one, the series and the chosen words
 #[derive(Clone, Copy)]
 pub(crate) struct Open {
     pub lib: &'static PartLibrary,
+    pub series: usize,
+    pub choice: [usize; CHOICES],
     pub row: usize,
     pub len: f64,
 }
@@ -325,34 +436,90 @@ pub(crate) fn toggle(app: &mut App, l: &'static PartLibrary) {
         app.fast = None;
         return;
     }
-    let rows = app.lib.sizes_on(l.sizes);
-    if rows.is_empty() {
+    let wish = app.set.n(&l.set_size());
+    let tables = l.tables();
+    // the first table that has the size, else the first one that has rows
+    let at = |t: &(Kind, &str)| app.lib.sizes_on(t.0).iter().any(|r| (l.size_of(r) - wish).abs() < 1e-9);
+    let Some(series) = tables.iter().position(at).or_else(|| tables.iter().position(|t| !app.lib.sizes_on(t.0).is_empty())) else {
         app.note = format!("! {} has no rows", l.sizes.place(&app.set));
         return;
+    };
+    let row = app.lib.sizes_on(tables[series].0).iter().position(|r| l.size_of(r) >= wish - 1e-9).unwrap_or(0);
+    let mut choice = [0; CHOICES];
+    for (c, at) in l.choices.iter().zip(&mut choice) {
+        *at = c.place(app.set.s(&format!("{}.{}", l.name, c.name)).trim()).unwrap_or(0);
     }
-    let wish = app.set.n(&l.set_size());
-    let row = rows.iter().position(|r| l.size_of(r) >= wish - 1e-9).unwrap_or(0);
     app.note = l.hint.to_string();
     // its panel stands where that of the tool Move does
     if app.tool == crate::app::Tool::Move {
         app.tool(crate::app::Tool::Select);
     }
-    app.fast = Some(Open { lib: l, row, len: app.set.n(&l.set_length()) });
+    app.fast = Some(Open { lib: l, series, choice, row, len: app.set.n(&l.set_length()) });
 }
 
 const WIDTH: f64 = 252.0;
 
+/// a line of the panel over its buttons
+#[derive(Clone, Copy)]
+enum Line {
+    Series,
+    Size,
+    Length,
+    Choice(usize),
+}
+
+impl PartLibrary {
+    fn panel_lines(&self) -> Vec<Line> {
+        let mut v = vec![];
+        if !self.series.is_empty() {
+            v.push(Line::Series);
+        }
+        v.push(Line::Size);
+        if self.items.iter().any(Item::long) {
+            v.push(Line::Length);
+        }
+        v.extend((0..self.choices.len().min(CHOICES)).map(Line::Choice));
+        v
+    }
+}
+
 impl App {
+    /// OK or Enter: the part of the panel is made (when OK makes one) and the panel closes
+    pub(crate) fn fast_ok(&mut self) {
+        let Some(l) = self.fast.map(|f| f.lib) else { return };
+        if let Some(b) = &l.ok {
+            self.fast_make(b);
+            if self.note.starts_with('!') {
+                return;
+            }
+        }
+        self.fast = None;
+    }
+
+    /// the part of a button, with the size, the length and the words of the open panel
+    fn fast_make(&mut self, k: &Button) {
+        let Some(f) = self.fast else { return };
+        let l = f.lib;
+        let size = l.key_of(self.fast_size().unwrap_or(0.0));
+        let item = l.item(k.cmd);
+        let length = if item.is_some_and(Item::long) { format!(" length {}", f.len) } else { String::new() };
+        let words: String = l.choices.iter().zip(f.choice).filter(|(c, _)| item.is_some_and(|i| i.numbers.contains(&c.name))).map(|(c, k)| format!(" {} {}", c.name, c.words[k.min(c.words.len() - 1)])).collect();
+        self.run(&format!("{} {} {size}{length}{words}{}", k.cmd, l.size_word, k.tail));
+        if !self.note.starts_with('!') {
+            self.model_select();
+        }
+    }
+
     /// the size the open panel of a library has
     pub(crate) fn fast_size(&self) -> Option<f64> {
         let f = self.fast.as_ref()?;
-        self.lib.sizes_on(f.lib.sizes).get(f.row).map(|r| f.lib.size_of(r))
+        self.lib.sizes_on(f.lib.table_of(f.series).0).get(f.row).map(|r| f.lib.size_of(r))
     }
 
     /// after a change of the size table: the panel points to a row that is there
     pub(crate) fn fast_settle(&mut self) {
         if let Some(f) = self.fast {
-            self.fast = match self.lib.sizes_on(f.lib.sizes).len() {
+            self.fast = match self.lib.sizes_on(f.lib.table_of(f.series).0).len() {
                 0 => None,
                 n => Some(Open { row: f.row.min(n - 1), ..f }),
             };
@@ -361,12 +528,13 @@ impl App {
 
     /// a row of a size table was chosen in its list: the open panel takes that size
     pub(crate) fn fast_pick(&mut self, kind: &str, row: &[(String, String)]) -> bool {
-        let Some(l) = super::ADDONS.iter().filter_map(|a| a.library).find(|l| tables::find(l.table).is_some_and(|t| t.0.kind() == kind)) else { return false };
+        let of = |l: &'static PartLibrary| l.tables().iter().position(|t| tables::find(t.1).is_some_and(|t| t.0.kind() == kind)).map(|k| (l, k));
+        let Some((l, series)) = super::ADDONS.iter().filter_map(|a| a.library).find_map(of) else { return false };
         if let Some(f) = self.fast.filter(|f| f.lib.name == l.name) {
             let size = row.first().and_then(|r| size_number(l, &r.1));
-            let at = self.lib.sizes_on(l.sizes).iter().position(|r| size.is_some_and(|d| (l.size_of(r) - d).abs() < 1e-9));
+            let at = self.lib.sizes_on(l.table_of(series).0).iter().position(|r| size.is_some_and(|d| (l.size_of(r) - d).abs() < 1e-9));
             if let Some(row) = at {
-                self.fast = Some(Open { row, ..f });
+                self.fast = Some(Open { row, series, ..f });
             }
         }
         true
@@ -375,21 +543,31 @@ impl App {
     // the panel: its height, and the lines of buttons under size and length
     fn fast_height(l: &PartLibrary) -> f64 {
         let cells = l.buttons.len() + l.extra.as_ref().map_or(0, |e| e.columns);
-        96.0 + 28.0 * cells.div_ceil(3) as f64
+        40.0 + 28.0 * (l.panel_lines().len() + cells.div_ceil(3)) as f64
     }
 
     /// the buttons of the open panel: x, y, width, height, what it is
     pub(crate) fn fast_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         let Some(f) = &self.fast else { return vec![] };
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let mut v = vec![
-            (x + 96.0, y + 30.0, 26.0, 22.0, "sminus"),
-            (x + 124.0, y + 30.0, 88.0, 22.0, "size"),
-            (x + 214.0, y + 30.0, 26.0, 22.0, "splus"),
-            (x + 96.0, y + 58.0, 26.0, 22.0, "lminus"),
-            (x + 214.0, y + 58.0, 26.0, 22.0, "lplus"),
-        ];
-        let cell = |k: usize| (x + 10.0 + 78.0 * (k % 3) as f64, y + 88.0 + 28.0 * (k / 3) as f64);
+        let lines = f.lib.panel_lines();
+        let mut v = vec![];
+        for (k, line) in lines.iter().enumerate() {
+            let [less, value, more] = match line {
+                Line::Series => ["qminus", "series", "qplus"],
+                Line::Size => ["sminus", "size", "splus"],
+                Line::Length => ["lminus", "", "lplus"],
+                Line::Choice(i) => f.lib.choices[*i].boxes,
+            };
+            let ly = y + 30.0 + 28.0 * k as f64;
+            v.push((x + 96.0, ly, 26.0, 22.0, less));
+            if !value.is_empty() {
+                v.push((x + 124.0, ly, 88.0, 22.0, value));
+            }
+            v.push((x + 214.0, ly, 26.0, 22.0, more));
+        }
+        let under = y + 32.0 + 28.0 * lines.len() as f64;
+        let cell = |k: usize| (x + 10.0 + 78.0 * (k % 3) as f64, under + 28.0 * (k / 3) as f64);
         for (k, b) in f.lib.buttons.iter().enumerate() {
             let (bx, by) = cell(k);
             v.push((bx, by, 74.0, 24.0, b.what));
@@ -398,7 +576,7 @@ impl App {
             let (bx, by) = cell(f.lib.buttons.len());
             v.push((bx, by, 78.0 * e.columns as f64 - 4.0, 24.0, e.what));
         }
-        // the header: OK and Cancel close the panel (it has nothing pending), Help
+        // the header: OK makes the part when the library says so, OK and Cancel close the panel, Help
         v.into_iter().chain(Self::head_boxes(x, y, WIDTH - 2.0)).collect()
     }
 
@@ -410,24 +588,38 @@ impl App {
             let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
             return sx >= x && sx < x + WIDTH && sy >= y && sy < y + Self::fast_height(l);
         };
-        let last = self.lib.sizes_on(l.sizes).len().saturating_sub(1);
+        let last = self.lib.sizes_on(l.table_of(f.series).0).len().saturating_sub(1);
+        // a click on a chosen word takes the next one, round
+        for (i, c) in l.choices.iter().enumerate().take(CHOICES) {
+            if let Some(k) = c.boxes.iter().position(|x| *x == b.4) {
+                let (mut choice, n) = (f.choice, c.words.len());
+                choice[i] = if k == 0 { (choice[i] + n - 1) % n } else { (choice[i] + 1) % n };
+                self.fast = Some(Open { choice, ..f });
+                return true;
+            }
+        }
         match b.4 {
             // the sizes as a table list with preferred and used
-            "size" => self.open_table_list(l.table),
+            "size" => self.open_table_list(l.table_of(f.series).1),
+            "ok" => self.fast_ok(),
+            // another series: the row at the same place (the same bore, when no row is off)
+            "series" | "qplus" | "qminus" => {
+                let n = l.series.len().max(1);
+                let series = if b.4 == "qminus" { (f.series + n - 1) % n } else { (f.series + 1) % n };
+                let rows = self.lib.sizes_on(l.table_of(series).0).len();
+                if rows == 0 {
+                    self.note = format!("! {} has no rows", l.table_of(series).0.place(&self.set));
+                } else {
+                    self.fast = Some(Open { series, row: f.row.min(rows - 1), ..f });
+                }
+            }
             "help" => self.help_toggle(),
             "sminus" => self.fast = Some(Open { row: f.row.saturating_sub(1), ..f }),
             "splus" => self.fast = Some(Open { row: (f.row + 1).min(last), ..f }),
             "lminus" => self.fast = Some(Open { len: (f.len - 5.0).max(5.0), ..f }),
             "lplus" => self.fast = Some(Open { len: f.len + 5.0, ..f }),
             what => match (l.buttons.iter().find(|k| k.what == what), &l.extra) {
-                (Some(k), _) => {
-                    let size = l.key_of(self.fast_size().unwrap_or(0.0));
-                    let length = if l.item(k.cmd).is_some_and(Item::long) { format!(" length {}", f.len) } else { String::new() };
-                    self.run(&format!("{} {} {size}{length}{}", k.cmd, l.size_word, k.tail));
-                    if !self.note.starts_with('!') {
-                        self.model_select();
-                    }
-                }
+                (Some(k), _) => self.fast_make(k),
                 (None, Some(e)) if e.what == what => (e.press)(self),
                 _ => self.fast = None,
             },
@@ -448,14 +640,30 @@ impl App {
         c.rect(x - 1.0, y - 1.0, pw, ph, hi);
         c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
         self.head_paint(c, x, y, pw - 2.0, l.title);
-        c.letters(x as isize + 10, y as isize + 33, l.size_text, dim);
-        c.letters(x as isize + 10, y as isize + 61, "Length mm", dim);
-        c.letters(x as isize + 130, y as isize + 61, &short(f.len), words);
+        for (k, line) in l.panel_lines().iter().enumerate() {
+            let ly = y as isize + 33 + 28 * k as isize;
+            let text = match line {
+                Line::Series => "Series",
+                Line::Size => l.size_text,
+                Line::Length => {
+                    c.letters(x as isize + 130, ly, &short(f.len), words);
+                    "Length mm"
+                }
+                Line::Choice(i) => l.choices[*i].label,
+            };
+            c.letters(x as isize + 10, ly, text, dim);
+        }
         for (bx, by, bw, bh, what) in self.fast_boxes() {
             let label = match what {
                 "size" => format!("{}{} v", l.prefix, short(size)),
-                "sminus" | "lminus" => String::from("-"),
-                "splus" | "lplus" => String::from("+"),
+                "sminus" | "lminus" | "qminus" => String::from("-"),
+                "splus" | "lplus" | "qplus" => String::from("+"),
+                "series" => l.series.get(f.series).map_or(String::new(), |s| s.name.to_string()),
+                what if l.choices.iter().any(|c| c.boxes.contains(&what)) => l.choices.iter().zip(f.choice).find_map(|(c, at)| match c.boxes.iter().position(|b| *b == what)? {
+                    0 => Some(String::from("-")),
+                    1 => Some(c.words[at.min(c.words.len() - 1)].to_string()),
+                    _ => Some(String::from("+")),
+                }).unwrap_or_default(),
                 _ => match (l.buttons.iter().find(|k| k.what == what), &l.extra) {
                     (Some(k), _) => k.text.to_string(),
                     (None, Some(e)) if e.what == what => (e.text)(self),
@@ -535,7 +743,7 @@ impl TableImpl for SizeTable {
     }
     fn uses(&self, app: &App, d: &Doc) -> Vec<String> {
         match &d.made_from {
-            Some((owner, key)) if *owner == self.owner && super::find(owner).and_then(|a| a.library).is_some_and(|l| l.table == self.name) => vec![key.clone()],
+            Some((owner, key)) if *owner == self.owner && super::find(owner).and_then(|a| a.library).is_some_and(|l| l.tables().iter().any(|t| t.1 == self.name)) => vec![key.clone()],
             _ => (self.uses)(app, d),
         }
     }

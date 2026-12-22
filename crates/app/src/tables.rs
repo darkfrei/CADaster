@@ -348,7 +348,7 @@ pub(crate) fn line_pairs(line: &str) -> Vec<String> {
 // the text command
 
 pub(crate) const USAGE: &str = "\
-table                                     the tables of the lists (thickness, flange_presets, fasteners, threads, pins)
+table                                     the tables of the lists (thickness, flange_presets, fasteners, threads, bearings60, bearings62, bearings63, pins)
 table <name> list                         the rows: key, cells, preferred, used in this project
 table <name> fields                       the fields of a row (for add and edit)
 table <name> prefer row <key> on|off      the mark preferred of a row

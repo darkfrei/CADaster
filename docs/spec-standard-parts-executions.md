@@ -119,8 +119,10 @@ the axes, and the symmetry plane of a symmetric part lies in XY.
 - It is a step of the part like any other (logged, undone).
 - Symmetry is tested exactly: mirror the body in the candidate plane and compare the
   hashes. Candidates: planes through the centre of mass with the normal of a flat face or
-  an axis of a round one. Several symmetry planes: the user picks, the program proposes
-  the one with the largest section.
+  an axis of a round one. Several symmetry planes: the one with the SMALLEST section goes into XY (owner:
+  with the largest, every flat sheet would be turned by its mid-thickness plane, which
+  every unbent sheet has and which says nothing about its outline). The program proposes,
+  the user confirms.
 - The hash changes with the system. All instances share it, so they stay equal; a copy in
   another project no longer matches until it gets the same system. `frame auto` gives the
   same system for the same shape in most cases, so running it on both makes parts with

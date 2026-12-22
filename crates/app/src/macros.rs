@@ -35,6 +35,9 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
                 _ => "",
             }))
         }
+        // set names.number always|on_clash: how a given name is numbered (kept with the
+        // settings, not logged: the log holds the names themselves)
+        "set" if rest.split_whitespace().next() == Some("names.number") => Some(names_word(app, rest.trim_start().trim_start_matches("names.number"))),
         // table <name> ...: the tables of the lists (tables.rs)
         "table" => Some(crate::tables::command(app, rest.trim())),
         // set addons.<name> on|off: an add-on is switched (interface, not logged)
@@ -51,6 +54,16 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         // the pictures of an add-on (the unfolding of the sheet add-on)
         _ => crate::addons::interface_command(app, word, rest.trim()),
     }
+}
+
+fn names_word(app: &mut App, value: &str) -> bool {
+    let done = crate::settings_window::check_value("names.number", "always", value).and_then(|v| app.store_setting("names.number", &v).map(|_| v));
+    app.note = match &done {
+        Ok(v) if v == "always" => String::from("a name you give gets a number: \"Base\" makes Base.1 (rows that are there keep their names)"),
+        Ok(_) => String::from("a name you give stays as it is; a number is added only when it is taken (rows that are there keep their names)"),
+        Err(e) => format!("! {e}"),
+    };
+    done.is_ok()
 }
 
 fn ui(app: &mut App, id: &str) -> bool {

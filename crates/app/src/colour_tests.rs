@@ -44,18 +44,18 @@ fn deleting_a_part_leaves_every_other_part_its_colour() {
     assert_eq!(before.len(), 7, "{before:?}");
     // parts without a colour of their own differ; an instance has the colour of its part
     let of = |list: &[(String, u32)], n: &str| list.iter().find(|c| c.0 == n).unwrap_or_else(|| panic!("no {n} in {list:?}")).1;
-    assert_ne!(of(&before, "Part.1"), of(&before, "B"));
+    assert_ne!(of(&before, "Part.1"), of(&before, "B.1"));
     let same: Vec<_> = before.iter().filter(|c| c.1 == of(&before, "Part.1")).collect();
     assert_eq!(same.len(), 2, "the part and its instance: {before:?}");
 
-    ok(&mut a, &["delete row B"]);
-    assert_eq!(colours(&a), without(&before, &["B"]), "after deleting a part in the middle");
+    ok(&mut a, &["delete row B.1"]);
+    assert_eq!(colours(&a), without(&before, &["B.1"]), "after deleting a part in the middle");
     ok(&mut a, &["undo"]);
     assert_eq!(colours(&a), before, "after undo");
-    ok(&mut a, &["delete row B", "hide row C", "hide row Part.1"]);
+    ok(&mut a, &["delete row B.1", "hide row C.1", "hide row Part.1"]);
     let after = colours(&a);
-    assert_eq!(after, without(&before, &["B"]), "hidden parts keep theirs too");
-    ok(&mut a, &["show row C"]);
+    assert_eq!(after, without(&before, &["B.1"]), "hidden parts keep theirs too");
+    ok(&mut a, &["show row C.1"]);
     assert_eq!(colours(&a), after);
     // saved and opened again (the file of a project is its commands)
     let mut again = app();
@@ -64,7 +64,7 @@ fn deleting_a_part_leaves_every_other_part_its_colour() {
     // a new part takes a colour of its own, the old ones stay
     ok(&mut a, &["part name E"]);
     ok(&mut a, &block);
-    assert_eq!(without(&colours(&a), &["E"]), after);
+    assert_eq!(without(&colours(&a), &["E.1"]), after);
 }
 
 // a prism over this outline (x, y), 20 mm along z, as a part read from a STEP file, with these
@@ -173,18 +173,18 @@ fn face_colours_stay_while_other_parts_are_deleted_hidden_and_the_project_is_ope
     ok(&mut a, &["rect from 0 0 to 10 10", "extrude height 5"]);
     a.script(&format!("step.open file \"{}\" name L", file.display())).unwrap();
     ok(&mut a, &["instance row L"]);
-    let (faces, parts) = (painted_faces(&a, "L"), colours(&a));
+    let (faces, parts) = (painted_faces(&a, "L.1"), colours(&a));
     assert_eq!(faces.len(), 2, "{}", a.note);
-    ok(&mut a, &["delete row Part.1", "hide row L", "show row L"]);
-    assert_eq!(painted_faces(&a, "L"), faces);
+    ok(&mut a, &["delete row Part.1", "hide row L.1", "show row L.1"]);
+    assert_eq!(painted_faces(&a, "L.1"), faces);
     assert_eq!(colours(&a), without(&parts, &["Part.1"]));
     // a script keeps no copy of a STEP file: the store of this run is handed over
     let mut again = app();
     again.project.imports = a.project.imports.clone();
     again.load(&a.project.recipe().join("\n")).unwrap();
-    assert_eq!(painted_faces(&again, "L"), faces);
+    assert_eq!(painted_faces(&again, "L.1"), faces);
     assert_eq!(colours(&again), colours(&a));
     ok(&mut a, &["undo", "undo", "undo"]);
-    assert_eq!((painted_faces(&a, "L"), colours(&a)), (faces, parts));
+    assert_eq!((painted_faces(&a, "L.1"), colours(&a)), (faces, parts));
     let _ = std::fs::remove_file(file);
 }

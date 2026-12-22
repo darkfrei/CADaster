@@ -372,7 +372,7 @@ impl Reply {
 }
 
 pub const TOOLS: &str = r#"[
-{"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part Plate\nrect from 0 0 to 60 40\nextrude height 10"}},"required":["commands"]}},
+{"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part name Plate\nrect from 0 0 to 60 40\nextrude height 10"}},"required":["commands"]}},
 {"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, tree, place, sheet, direct, holes, marks, files, standard, thread, pins): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their sketches; which part is active, which rows are selected and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm). Without a name: all parts.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part; leave out for all parts"}}}},
@@ -384,10 +384,10 @@ pub const TOOLS: &str = r#"[
 
 pub const HELP: &str = "\
 # basics
-A project is a tree of rows: assemblies, parts, planes. Every row has a NAME that is used once; in commands a name with spaces goes in double quotes.
+A project is a tree of rows: assemblies, parts, planes. Every row has a NAME that is used once; in commands a name with spaces goes in double quotes. A name you give gets a number: part name Plate makes Plate.1, the next one Plate.2 (the answer says the name; set names.number on_clash: a number only when the name is taken; exact_name after the name: no number for this row). A name without its number (row Plate) means the only row of that name; several: refused with their list. A copy of Plate.1 is Plate.1.1.
 One part is ACTIVE: sketch and body commands go to it. A part is made of sketches in order: the first makes the body, later ones lie on a flat face and add to or cut from it.
 One sketch of the active part is OPEN: drawing commands go into it. Units: mm, degrees. Sketch coordinates are x y in the plane of the sketch.
-Typical: part Plate / rect from 0 0 to 60 40 / circle at 30 20 radius 5 / extrude height 10 / sketch cut on 1 face top / circle at 10 10 radius 3 / extrude height 4 cut
+Typical: part name Plate / rect from 0 0 to 60 40 / circle at 30 20 radius 5 / extrude height 10 / sketch cut on 1 face top / circle at 10 10 radius 3 / extrude height 4 cut
 HOW A COMMAND IS WRITTEN: the first word is the operation, everything after it is NAME VALUE pairs in any order (name=value also works): extrude height 250 angle 5 is extrude angle 5 height 250. EVERY name is optional: what is left out takes the standard value for that case, and the answer says which (by default: ...). Only the points of a drawing have no default. Bare numbers (rect 0 0 10 10) are refused and the refusal shows the new form. Commands of an add-on carry its name: sheet.plate, fasteners.bolt; the bare name (sheet, fasteners, pins) lists them. Check with cad_state and cad_measure. A command that fails changes nothing and says why.
 Topics for cad_help: sketch, extrude, tree, place, sheet, direct, holes, marks, files; of the libraries of standard parts: standard, thread, pins.
 
@@ -422,7 +422,7 @@ part [name <text>]                    a new part (it becomes active, its first s
 assembly [name <text>]                a new assembly; new parts go into it
 plane [name <text>] [origin <x> <y> <z>] [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>]   a new plane (origin 0 0 0 and the axes of the world XY when left out); new parts are sketched on it
 activate row <row>                    make a part ACTIVE (new geometry goes into it), or choose the assembly or plane for new parts; activate root: new parts go to the top level. Not the same as select\nselect row <row> [<row> ...] | select off   SELECT rows, like a click in the tree (several = Shift+click); the commands on existing rows act on them when no row is named. Not a step of the model: not logged, not undone
-rename [row <row>] to <new name>      delete [row <row>]      hide [row <row>]      show [row <row>]   (row left out: the SELECTED rows, all of them; nothing selected: refused; the active part is never the default here; rename needs exactly one row)
+rename [row <row>] to <new name>   (gets a number too: Base makes Base.1)      delete [row <row>]      hide [row <row>]      show [row <row>]   (row left out: the SELECTED rows, all of them; nothing selected: refused; the active part is never the default here; rename needs exactly one row)
 move [row <row>] to <assembly>|root   put a row into an assembly or to the top level
 copy [row <row>]                      a part of its own with the same sketches
 instance [row <row>]                  the same part once more (it follows every change of the part)
@@ -502,8 +502,12 @@ fn state(app: &App) -> String {
 }
 fn measure(app: &App, only: Option<&str>) -> Reply {
     let mut out = vec![];
+    let only = match only.map(|o| app.project.find(o)) {
+        Some(Err(e)) => return Reply::no(e),
+        found => found.and_then(Result::ok),
+    };
     for (i, n) in app.project.nodes.iter().enumerate() {
-        if only.is_some_and(|o| o != n.name) {
+        if only.is_some_and(|o| o != i) {
             continue;
         }
         let Some(p) = app.part_of(i) else { continue };
@@ -520,7 +524,7 @@ fn measure(app: &App, only: Option<&str>) -> Reply {
         ));
     }
     match (out.is_empty(), only) {
-        (true, Some(o)) => Reply::no(format!("there is no part with a body named {o}. cad_state lists the names")),
+        (true, Some(o)) => Reply::no(format!("{} has no body. cad_state lists the names", app.project.name_of(o))),
         (true, None) => Reply::ok(String::from("no part has a body yet")),
         _ => Reply::ok(out.join("\n")),
     }
@@ -585,7 +589,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
         "cad_save_step" => {
             let Some(path) = args.text("path") else { return Reply::no(String::from("cad_save_step needs path")) };
             let text = match args.text("part") {
-                Some(name) => match app.project.nodes.iter().position(|n| n.name == name).and_then(|i| app.part_of(i)) {
+                Some(name) => match app.project.find(name).ok().and_then(|i| app.part_of(i)) {
                     Some(p) => Ok(p.step_text(name).into_owned()),
                     None => Err(format!("there is no part with a body named {name}")),
                 },
@@ -599,9 +603,9 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
         "cad_save_stl" => {
             let Some(path) = args.text("path") else { return Reply::no(String::from("cad_save_stl needs path")) };
             let node = match args.text("part") {
-                Some(name) => match app.project.nodes.iter().position(|n| n.name == name) {
-                    Some(i) => Some(i),
-                    None => return Reply::no(format!("there is no row named {name}")),
+                Some(name) => match app.project.find(name) {
+                    Ok(i) => Some(i),
+                    Err(e) => return Reply::no(e),
                 },
                 None => None,
             };

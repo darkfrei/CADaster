@@ -49,6 +49,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.aux_pattern", "6 4", "auxiliary (construction) lines, circles and the endless helper lines: dash, gap, dash, gap ... in screen pixels (an even count of numbers). Short dashes; the same at every zoom and on a black-and-white print"),
     ("sketch.centre_pattern", "12 3 2 3", "centre lines (aux line N centre): long dash, gap, dot, gap in screen pixels (ISO 128 line type 04.1)"),
     ("model.default_height_mm", "40", ""),
+    ("names.number", "always", "a name you give to a row (part name, rename, assembly name ...): always = it always gets a number (\"Base\" makes Base.1, the next one Base.2); on_clash = a number only when the name is taken. Rows that are there keep their names (set names.number always|on_clash)"),
     ("model.up_axis", "y", "which axis of the world points up in a NEW project: y (the floor is the plane XZ) or z (the floor is the plane XY)"),
     ("import.ask_over_mb", "10", "a STEP file larger than this (MB) is opened in the window only after a question"),
     ("export.up_axis", "same", "STEP and STL of an assembly or the project: same = as in the project; y or z = the file is turned so that this axis points up (slicers want z)"),

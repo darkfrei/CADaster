@@ -1,4 +1,4 @@
-CADaster 0.0.50   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.51   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -707,8 +707,10 @@ New in 0.0.25: the tree, names and numbers, sketches
           "Part" and the number 3; a copy of Part.3 is Part.3.1. A name may hold
           dots, spaces, anything. The numbers are drawn dim and are given by the
           program: they run on (a number is not used twice, also after a
-          delete) and keep labels from clashing. Rename changes only the name;
-          a number is added only when another row has that name already.
+          delete) and keep labels from clashing. Since 0.0.51 a name you give
+          gets a number too: "Base" makes Base.1. In a command the number may
+          be left out while only one row has that name. For a number only
+          when the name is taken: set names.number on_clash.
           Old files that say "Part 2" still find Part.2.
   Sketch  A sketch holds only its lines: no height, no thickness. Extrude,
           Revolve, Sheet on a sketch make NEW parts and leave the sketch.

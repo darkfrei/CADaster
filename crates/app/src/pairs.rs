@@ -592,7 +592,7 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
 const PLANE: Form = Form {
     cmd: "plane",
     example: "plane name Top origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1   (origin 0 0 0 and the axes of the world when left out)",
-    names: &[("name", REST), ("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3)],
+    names: &[("name", REST), (EXACT, 0), ("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3)],
     repeat: NO,
     text: &["name"],
 };
@@ -603,6 +603,7 @@ fn plane(args: &[String]) -> Result<Norm, String> {
     let mut o = Out::new();
     if let Some(n) = p.get("name") {
         o.put("name", n.clone());
+        put_exact(&p, &mut o);
     }
     let v = frame_values(&p, &mut o);
     let name = p.get("name").map(|n| format!(" {}", n.join(" "))).unwrap_or_default();
@@ -784,10 +785,11 @@ fn quote(v: &[String]) -> String {
     format!("\"{}\"", v.iter().map(|w| w.trim_matches('"')).collect::<Vec<_>>().join(" "))
 }
 
-/// a text as the log writes it: quotes only when it has a space
+/// a text as the log writes it: quotes only when it has a space (or a =, which would be read
+/// as name=value)
 fn nice(v: &[String]) -> String {
     let t = plain(v);
-    if t.contains(' ') {
+    if t.contains([' ', '=']) {
         format!("\"{t}\"")
     } else {
         t
@@ -839,6 +841,71 @@ fn row_first(f: &Form, p: &Pairs, c: &Ctx, o: &mut Out) -> Result<String, String
     Ok(first)
 }
 
+/// the flag after the name a line gives to a row: this name and no other, whatever the setting
+/// names.number says. The log writes it, so that a line run again gives the same name
+pub(crate) const EXACT: &str = "exact_name";
+
+fn put_exact(p: &Pairs, o: &mut Out) {
+    if p.has(EXACT) {
+        o.put(EXACT, vec![]);
+    }
+}
+
+/// where the name of a new or renamed row stands in a line: the place of the word before it
+fn name_at(t: &[String]) -> Option<usize> {
+    let key = match t.first()?.as_str() {
+        "part" | "assembly" | "newsketch" | "plane" | "step.open" => "name",
+        "rename" => "to",
+        w if crate::addons::makes_row(w) => "name",
+        _ => return None,
+    };
+    t.iter().skip(1).position(|w| w == key || w.starts_with(&format!("{key}="))).map(|i| i + 1)
+}
+
+/// the words of a name: up to the next word the command knows
+fn name_end(t: &[String], at: usize) -> usize {
+    let known: &[&str] = match t[0].as_str() {
+        "plane" => &["origin", "x_axis", "y_axis", "normal", EXACT],
+        "step.open" => &["file", "as", EXACT],
+        "rename" => &["row", EXACT],
+        "part" | "assembly" | "newsketch" => &[EXACT],
+        w => return crate::addons::form_words(w).map_or(t.len(), |f| (at + 1..t.len()).find(|&i| is_name_of(f, &t[i])).unwrap_or(t.len())),
+    };
+    (at + 1..t.len()).find(|&i| known.iter().any(|k| t[i] == *k || t[i].starts_with(&format!("{k}=")))).unwrap_or(t.len())
+}
+
+/// the line as the log keeps it when the name of its row was settled: the name itself, and the
+/// word that says that it is exactly this one
+pub(crate) fn with_exact_name(canon: &str, label: &str) -> String {
+    let mut t = tokens(canon);
+    let Some(at) = name_at(&t) else { return canon.to_string() };
+    let end = name_end(&t, at);
+    let key = t[at].split('=').next().unwrap_or("name").to_string();
+    // step.open writes its name in quotes always
+    let name = if t[0] == "step.open" { format!("\"{label}\"") } else { nice(&[label.to_string()]) };
+    t.splice(at..end, [key, name]);
+    if !t.iter().any(|w| w == EXACT) {
+        t.insert(at + 2, EXACT.to_string());
+    }
+    t.join(" ")
+}
+
+/// a name with a double quote in it cannot be said in a command: refused with the right form
+pub(crate) fn quote_in_name(cmd: &str) -> Result<(), String> {
+    let t = tokens(cmd);
+    let Some(at) = name_at(&t) else { return Ok(()) };
+    let end = name_end(&t, at);
+    let (key, first) = t[at].split_once('=').map_or((t[at].as_str(), None), |(k, v)| (k, Some(v)));
+    let name = first.into_iter().chain(t[at + 1..end].iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
+    let inner = name.strip_prefix('"').and_then(|n| n.strip_suffix('"')).unwrap_or(&name);
+    if !inner.contains('"') {
+        return Ok(());
+    }
+    let plain = inner.replace('"', "");
+    let line = [t[..at].join(" "), format!("{key} \"{}\"", plain.trim()), t[end..].join(" ")].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+    Err(format!("{}: a name cannot have a double quote (\") in it; the quotes only stand around the whole name. Write: {line}", t[0]))
+}
+
 /// a word of this command that needs its value (any words)
 pub(crate) fn text_need(f: &Form, p: &Pairs, name: &'static str, what: &str, o: &mut Out) -> Result<String, String> {
     let v = p.get(name).filter(|v| !v.is_empty()).ok_or_else(|| refuse(f, &format!("{name} is missing ({what})")))?;
@@ -851,7 +918,7 @@ const ROW: &[(&str, usize)] = &[("row", REST)];
 const TEXT_ROW: &[&str] = &["row", "axis", "to", "by", "with", "on", "mark", "to_mark", "name", "plane", "file", "holes", "sinks", "hex"];
 
 const FORM_PICK: Form = Form { cmd: "activate", example: "activate row \"Part.1\"   or   activate root   (makes a part the one that is worked on: not the same as select)", names: &[("row", REST), ("root", 0)], repeat: NO, text: TEXT_ROW };
-const FORM_RENAME: Form = Form { cmd: "rename", example: "rename row \"Part.1\" to \"Base\"   (the selected rows when row is left out)", names: &[("row", REST), ("to", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_RENAME: Form = Form { cmd: "rename", example: "rename row \"Part.1\" to \"Base\"   (the selected rows when row is left out)", names: &[("row", REST), ("to", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
 const FORM_DELETE: Form = Form { cmd: "delete", example: "delete row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_HIDE: Form = Form { cmd: "hide", example: "hide row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_SHOW: Form = Form { cmd: "show", example: "show row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
@@ -873,9 +940,9 @@ const FORM_SELECT: Form = Form { cmd: "select", example: "select row \"A\" \"B\"
 const FORM_EDIT: Form = Form { cmd: "edit", example: "edit sketch 2   (the number of a sketch of the active part, from 1)", names: &[("sketch", 1)], repeat: NO, text: TEXT_ROW };
 const FORM_EYE: Form = Form { cmd: "eye", example: "eye sketch 1 off   or   eye sketch 1 on", names: &[("sketch", 1), ("on", 0), ("off", 0)], repeat: NO, text: TEXT_ROW };
 const FORM_CLEAR: Form = Form { cmd: "clear", example: "clear   (it has no names: it empties the open sketch)", names: &[], repeat: NO, text: NO };
-const FORM_PART: Form = Form { cmd: "part", example: "part name Plate   (Part.<n> when left out)", names: &[("name", REST)], repeat: NO, text: TEXT_ROW };
-const FORM_ASSEMBLY: Form = Form { cmd: "assembly", example: "assembly name Frame   (Assembly.<n> when left out)", names: &[("name", REST)], repeat: NO, text: TEXT_ROW };
-const FORM_NEWSKETCH: Form = Form { cmd: "newsketch", example: "newsketch name Base   (Sketch.<n> when left out)", names: &[("name", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_PART: Form = Form { cmd: "part", example: "part name Plate   (Part.<n> when left out)", names: &[("name", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
+const FORM_ASSEMBLY: Form = Form { cmd: "assembly", example: "assembly name Frame   (Assembly.<n> when left out)", names: &[("name", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
+const FORM_NEWSKETCH: Form = Form { cmd: "newsketch", example: "newsketch name Base   (Sketch.<n> when left out)", names: &[("name", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
 const FORM_DETAIL: Form = Form { cmd: "detail", example: "detail holes off sinks off chamfer 0.5   (any of the three, in any order; none: only says the state)", names: &[("holes", 1), ("sinks", 1), ("chamfer", 1)], repeat: NO, text: TEXT_ROW };
 const FORM_STEP: Form = Form { cmd: "step", example: "step file a.step row \"Part.1\"   (the selected row when row is left out)", names: &[("file", REST), ("row", REST)], repeat: NO, text: TEXT_ROW };
 const FORM_STEPALL: Form = Form { cmd: "stepall", example: "stepall file all.step   (the whole project)", names: &[("file", REST)], repeat: NO, text: TEXT_ROW };
@@ -1003,6 +1070,7 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
         "rename" => {
             let r = rows_sel(f, &p, c, &mut o, false, true)?.remove(0);
             let to = text_need(f, &p, "to", "the new name", &mut o)?;
+            put_exact(&p, &mut o);
             Ok(o.finish(cmd, format!("rename {r} {to}")))
         }
         "move" => {
@@ -1118,6 +1186,7 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
                 Some(v) => {
                     let n = plain(v);
                     o.put("name", vec![nice(v)]);
+                    put_exact(&p, &mut o);
                     format!("{cmd} {n}")
                 }
                 None => cmd.to_string(),
@@ -1127,7 +1196,7 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
     }
 }
 
-const FORM_STEP_OPEN: Form = Form { cmd: "step.open", example: "step.open file \"C:\\parts\\holder.step\"   or   step.open file holder.step as assembly name Holder   (as: part when the file holds one solid, else assembly; name: the name of the file, when left out)", names: &[("file", REST), ("as", 1), ("name", REST)], repeat: NO, text: &["file", "as", "name"] };
+const FORM_STEP_OPEN: Form = Form { cmd: "step.open", example: "step.open file \"C:\\parts\\holder.step\"   or   step.open file holder.step as assembly name Holder   (as: part when the file holds one solid, else assembly; name: the name of the file, when left out)", names: &[("file", REST), ("as", 1), ("name", REST), (EXACT, 0)], repeat: NO, text: &["file", "as", "name"] };
 
 /// `step.open file <path> [as part|assembly] [name <row name>]`: the project writes the two
 /// that are missing into the line before the log keeps it (Project::open_line)
@@ -1151,6 +1220,7 @@ fn step_open(args: &[String]) -> Result<Norm, String> {
     let name = p.get("name").map(|v| plain(v)).unwrap_or_default();
     if !name.is_empty() {
         o.put("name", vec![format!("\"{name}\"")]);
+        put_exact(&p, &mut o);
     }
     Ok(o.finish("step.open", format!("step.open \"{file}\" \"{kind}\" \"{name}\"")))
 }
@@ -1855,13 +1925,13 @@ mod through_the_program {
     #[test]
     fn rows_parts_and_files_through_the_program() {
         let mut a = App::new(Settings::defaults());
-        a.script("size 1000 700; assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; select row Leg; copy; instance; hide; show row Leg; move row Leg to root; move row Leg to Frame; activate root; activate row Leg; select row Leg; rename to Post; rename row Leg.1 to Pin; hide row Pin; show row Pin; delete row Pin").unwrap();
+        a.script("size 1000 700; assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; select row Leg; copy; instance; hide; show row Leg.1; move row Leg.1 to root; move row Leg.1 to Frame; activate root; activate row Leg.1; select row Leg.1; rename to Post; rename row Leg.1.1 to Pin; hide row Pin; show row Pin; delete row Pin").unwrap();
         let log = a.project.recipe();
-        assert!(log.contains(&String::from("copy row \"Leg\"")) && log.contains(&String::from("hide row \"Leg\"")), "{log:?}");
-        assert!(log.contains(&String::from("rename row \"Leg\" to Post")), "{log:?}");
+        assert!(log.contains(&String::from("copy row \"Leg.1\"")) && log.contains(&String::from("hide row \"Leg.1\"")), "{log:?}");
+        assert!(log.contains(&String::from("rename row \"Leg.1\" to Post.1 exact_name")), "{log:?}");
         assert!(a.note.is_empty() || !a.note.starts_with('!'), "{}", a.note);
         // by default: the selected row, said in the answer
-        assert!(a.run("hide") && a.note.contains("(by default: the selected row \"Post\")"), "{}", a.note);
+        assert!(a.run("hide") && a.note.contains("(by default: the selected row \"Post.1\")"), "{}", a.note);
         // the old forms are refused with the new line
         assert!(!a.run("hide \"Post\"") && a.note.contains("It is: hide row \"Post\""), "{}", a.note);
         assert!(!a.run("rename Post Pillar") && a.note.contains("It is: rename row Post to Pillar"), "{}", a.note);
@@ -1876,14 +1946,14 @@ mod through_the_program {
         // marks, fix and join
         a.script("select off; fasteners.bolt size M8 length 30; fix row \"Bolt M8x30.1\" on Plate mark A; fix row \"Bolt M8x30.1\" off; delete row \"Bolt M8x30.1\"; part name Cover; rect from 0 0 to 60 40; mark name B at 45 20; extrude height 5; join row Cover mark B to Plate to_mark A; join row Cover off").unwrap();
         a.script("cut row Plate by Tool; combine row Plate; fuse row Plate with Tool; combine row Plate; common row Plate with Tool; combine row Plate").unwrap();
-        a.script("copy row Plate; mirror plane xy row Plate.1; mirror off row Plate.1; lay plane xz row Plate; lay plane xy row Plate; up axis z").unwrap();
+        a.script("copy row Plate; mirror plane xy row Plate.1.1; mirror off row Plate.1.1; delete row Plate.1.1; lay plane xz row Plate; lay plane xy row Plate; up axis z").unwrap();
         a.script("material name \"Steel S235\" row Plate; color hex #c04020 row Plate; color off row Plate; material off row Plate; fasteners.standard name Washer row Plate; fasteners.standard off row Plate").unwrap();
         assert!(a.run("material name \"Steel S235\" row Plate"), "{}", a.note);
-        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate" && d.material.as_deref() == Some("Steel S235"))));
+        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate.1" && d.material.as_deref() == Some("Steel S235"))));
         // a property of another row than the active part
         assert!(a.run("activate row Tool") && a.run("color hex #112233 row Plate"), "{}", a.note);
-        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate" && d.color == Some(0x112233))));
-        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Tool" && d.color.is_none())));
+        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate.1" && d.color == Some(0x112233))));
+        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Tool.1" && d.color.is_none())));
         // sketches
         a.script("activate row Plate; edit sketch 1; eye sketch 1 off; eye sketch 1 on; fasteners.threadform angle 90 row Plate").unwrap();
         let (log, said) = (a.project.recipe(), a.note.clone());
@@ -1918,7 +1988,7 @@ mod through_the_program {
         a
     }
     fn shown(a: &App, name: &str) -> bool {
-        a.project.nodes.iter().find(|n| n.name == name).unwrap().shown
+        a.project.nodes[a.project.find(name).unwrap()].shown
     }
 
     #[test]
@@ -1929,9 +1999,9 @@ mod through_the_program {
         assert!(shown(&a, "B") && shown(&a, "A"));
         // two rows selected: hide hides both, one undo shows both
         assert!(a.run("select row \"A\" \"B\"") && a.note.contains("selected 2 rows"), "{}", a.note);
-        assert!(a.run("hide") && a.note.contains("(by default: the selected rows \"A\", \"B\")"), "{}", a.note);
+        assert!(a.run("hide") && a.note.contains("(by default: the selected rows \"A.1\", \"B.1\")"), "{}", a.note);
         assert!(!shown(&a, "A") && !shown(&a, "B"));
-        assert_eq!(a.project.recipe().last().unwrap(), "hide row \"A\" \"B\"");
+        assert_eq!(a.project.recipe().last().unwrap(), "hide row \"A.1\" \"B.1\"");
         assert!(a.run("undo"), "{}", a.note);
         assert!(shown(&a, "A") && shown(&a, "B"), "one undo brings both back");
         // a named row wins over the selection
@@ -1948,15 +2018,15 @@ mod through_the_program {
     fn delete_takes_the_selected_rows_and_undo_brings_them_back() {
         let mut a = two_parts();
         assert!(!a.run("delete") && a.note.contains("nothing is selected"), "{}", a.note);
-        assert_eq!(a.project.nodes.iter().filter(|n| matches!(n.kind, crate::project::Kind::Part(_))).count(), 3, "Part.1, A, B");
-        assert!(a.run("select row A") && a.run("delete") && a.note.contains("A deleted"), "{}", a.note);
-        assert!(a.project.nodes.iter().all(|n| n.name != "A"));
-        assert!(a.run("undo") && a.project.nodes.iter().any(|n| n.name == "A"), "{}", a.note);
+        assert_eq!(a.project.nodes.iter().filter(|n| matches!(n.kind, crate::project::Kind::Part(_))).count(), 3, "Part.1, A.1, B.1");
+        assert!(a.run("select row A") && a.run("delete") && a.note.contains("A.1 deleted"), "{}", a.note);
+        assert!(a.project.nodes.iter().all(|n| n.name != "A.1"));
+        assert!(a.run("undo") && a.project.nodes.iter().any(|n| n.name == "A.1"), "{}", a.note);
         // two at once, one undo
         assert!(a.run("select row \"A\" \"B\"") && a.run("delete"), "{}", a.note);
-        assert!(a.project.nodes.iter().all(|n| n.name != "A" && n.name != "B"));
+        assert!(a.project.nodes.iter().all(|n| n.name != "A.1" && n.name != "B.1"));
         assert!(a.run("undo"), "{}", a.note);
-        assert!(a.project.nodes.iter().any(|n| n.name == "A") && a.project.nodes.iter().any(|n| n.name == "B"));
+        assert!(a.project.nodes.iter().any(|n| n.name == "A.1") && a.project.nodes.iter().any(|n| n.name == "B.1"));
     }
 
     #[test]
@@ -1964,20 +2034,20 @@ mod through_the_program {
         let mut a = two_parts();
         // B is active; A is selected
         assert!(a.run("select row A"));
-        let before = a.project.nodes.iter().find(|n| n.name == "A").map(|n| match &n.kind {
+        let before = a.project.nodes.iter().find(|n| n.name == "A.1").map(|n| match &n.kind {
             crate::project::Kind::Part(d) => d.part.as_ref().unwrap().volume,
             _ => 0.0,
         });
         a.script("sketch on 1; rect from 21 1 to 22 2; extrude height 3").unwrap();
-        let vol = |name: &str| a.project.nodes.iter().find(|n| n.name == name).map(|n| match &n.kind { crate::project::Kind::Part(d) => d.part.as_ref().unwrap().volume, _ => 0.0 }).unwrap();
+        let vol = |name: &str| match &a.project.nodes[a.project.find(name).unwrap()].kind { crate::project::Kind::Part(d) => d.part.as_ref().unwrap().volume, _ => 0.0 };
         assert!((vol("A") - before.unwrap()).abs() < 1e-9, "A is only selected: untouched");
         assert!(vol("B") > 500.0 + 1.0, "B is active: it got the new pull, {}", vol("B"));
         // activate and select are two words
-        assert!(a.run("activate row A") && a.doc().name == "A");
-        assert!(a.selected_labels() == vec![String::from("A")]);
-        assert!(a.run("select row B") && a.doc().name == "A" && a.selected_labels() == vec![String::from("B")], "select does not change the active part");
+        assert!(a.run("activate row A") && a.doc().name == "A.1");
+        assert!(a.selected_labels() == vec![String::from("A.1")]);
+        assert!(a.run("select row B") && a.doc().name == "A.1" && a.selected_labels() == vec![String::from("B.1")], "select does not change the active part");
         // mirror: the selected row, not the active one
-        assert!(a.run("mirror plane yz") && a.note.contains("selected row \"B\""), "{}", a.note);
+        assert!(a.run("mirror plane yz") && a.note.contains("selected row \"B.1\""), "{}", a.note);
     }
 
     #[test]

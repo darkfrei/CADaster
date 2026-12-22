@@ -2,6 +2,20 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.51 - 2026-12-22
+
+### Added
+- Setting `names.number` (`always` or `on_clash`) and the command `set names.number always|on_clash`: whether a name you give to a row always gets a number.
+- The number of a row may be left out in a command: `row "Spring"` is `Spring.1` when it is the only row of that name. Several: the command is refused and lists them.
+- The word `exact_name` after a name: this row gets exactly this name (`part name Base exact_name`). The project file uses it, so a project gives the same names on every computer.
+
+### Changed
+- New names get a number by default: `part name "Wall hook"` makes `Wall hook.1`, the next one `Wall hook.2`; `rename row "Part.1" to "Base"` gives `Base.1`. A name that ends in a number already (`Bracket.7`) stays as it is. The old behaviour (a number only when the name is taken) comes back with `set names.number on_clash`. Names in existing projects do not change.
+- Because of this a copy of a part you named is called `Leg.1.1`, not `Leg.1`: scripts that name a copy need the longer name.
+
+### Fixed
+- A double quote inside a name was dropped without a word (`rename row "Part.1" to say "hi"`). It is refused now, with the right form.
+
 ## 0.0.50 - 2026-12-22
 
 ### Added

@@ -181,8 +181,8 @@ fn names(a: &App) -> Vec<String> {
 }
 
 fn doc<'a>(a: &'a App, name: &str) -> &'a crate::doc::Doc {
-    match a.project.nodes.iter().find(|n| n.name == name).map(|n| &n.kind) {
-        Some(Kind::Part(d)) => d,
+    match a.project.find(name).map(|i| &a.project.nodes[i].kind) {
+        Ok(Kind::Part(d)) => d,
         _ => panic!("no part {name}"),
     }
 }
@@ -210,21 +210,21 @@ fn a_cube_opens_as_one_part_with_its_colours_ids_and_measures() {
     let mut a = app();
     assert!(a.run(&file(&d, "my cube.step", &text)), "{}", a.note);
     assert!(a.note.contains("1 part, 6 faces; volume 1000.000 mm3, area 600.000 mm2"), "{}", a.note);
-    assert_eq!(names(&a), ["Plane XY", "my cube", "Part.1"]);
+    assert_eq!(names(&a), ["Plane XY", "my cube.1", "Part.1"]);
     let b = body(&a, "my cube");
     assert!(near(b.volume, 1000.0) && b.triangles.len() == 12 && b.edges.len() == 12);
     assert_eq!(doc(&a, "my cube").sketches().0, ["STEP: my cube.step, 6 faces"]);
     assert_eq!(doc(&a, "my cube").history(), ["STEP: my cube.step, 6 faces"]);
     // the colours: the solid, and its top face
     let i = a.project.part;
-    assert_eq!(a.project.nodes[i].name, "my cube");
+    assert_eq!(a.project.nodes[i].name, "my cube.1");
     assert_eq!(a.color_of(i), 0x336699);
     let read = b.read.as_ref().unwrap();
     assert_eq!(read.paint, [None, Some(0xff0000), None, None, None, None]);
     assert_eq!(face_words(b, 1).unwrap(), format!("face #{red} (flat)"));
     // the log names the copy, not the file
     let line = a.project.recipe().last().unwrap().clone();
-    assert_eq!(line, format!("step.open file \"imports/{:016x}-my cube.step\" as part name \"my cube\"", checksum(text.as_bytes())));
+    assert_eq!(line, format!("step.open file \"imports/{:016x}-my cube.step\" as part name \"my cube.1\" exact_name", checksum(text.as_bytes())));
     // the drawn picture holds the red of the face, and a colour of the person wins over it
     let red_in = |a: &App| a.frame().solid.chunks(6).any(|c| c[3] > 0.3 && c[4] == 0.0 && c[5] == 0.0);
     assert!(red_in(&a));
@@ -243,7 +243,7 @@ fn undo_takes_the_import_back_and_the_same_file_opens_twice() {
     {
         let mut all = names(&a);
         all.sort();
-        assert_eq!(all, ["Part.1", "Plane XY", "cube", "cube.1"]);
+        assert_eq!(all, ["Part.1", "Plane XY", "cube.1", "cube.2"]);
     }
     assert!(a.run("undo") && a.run("undo"));
     assert_eq!(state(&a), before);
@@ -255,7 +255,7 @@ fn an_assembly_keeps_its_tree_and_shares_its_parts() {
     let mut a = app();
     assert!(a.run(&file(&d, "rig.stp", &rig_text())), "{}", a.note);
     assert!(a.note.contains("3 parts used 4 times, 18 faces, 6 rows"), "{}", a.note);
-    assert_eq!(names(&a), ["Plane XY", "Part.1", "rig", "  Fusse", "  Fusse.1", "  pair", "    left", "    right"]);
+    assert_eq!(names(&a), ["Plane XY", "Part.1", "rig.1", "  Fusse", "  Fusse.1", "  pair", "    left", "    right"]);
     let at = |n: &str| a.project.nodes.iter().position(|x| x.name == n).unwrap();
     assert!(matches!(a.project.nodes[at("Fusse.1")].kind, Kind::Instance(s) if s == at("Fusse")));
     let span = |n: &str| {
@@ -274,7 +274,7 @@ fn an_assembly_keeps_its_tree_and_shares_its_parts() {
     let cmd = file(&d, "again.step", &text);
     assert!(!a.run(&format!("{cmd} as part")) && a.note.contains("holds 3 solids: it opens as an assembly"), "{}", a.note);
     assert!(a.run(&format!("{cmd} name \"Second rig\"")), "{}", a.note);
-    assert!(names(&a).contains(&String::from("Second rig")));
+    assert!(names(&a).contains(&String::from("Second rig.1")));
 }
 
 #[test]
@@ -288,9 +288,9 @@ fn several_solids_without_a_structure_and_a_single_one_as_an_assembly() {
     t.product("two", r);
     let mut a = app();
     assert!(a.run(&file(&d, "two.step", &t.done())), "{}", a.note);
-    assert_eq!(names(&a), ["Plane XY", "Part.1", "two", "  Part", "  Part.2"]);
+    assert_eq!(names(&a), ["Plane XY", "Part.1", "two.1", "  Part", "  Part.2"]);
     assert!(a.run(&format!("{} as assembly name One", file(&d, "cube.step", &cube_text().0))), "{}", a.note);
-    assert_eq!(names(&a)[1..3], ["One", "  Body"]);
+    assert_eq!(names(&a)[1..3], ["One.1", "  Body"]);
 }
 
 // ---------------------------------------------------------------- the copy
@@ -313,7 +313,7 @@ fn a_project_uses_its_own_copy_and_a_missing_one_stops_only_that_step() {
     (p.imports.dir, p.imports.write) = (Some(d.clone()), true);
     p.run(&cmd).unwrap();
     p.run("copy row plate").unwrap();
-    p.run("place row plate.1 dx 100").unwrap();
+    p.run("place row plate.1.1 dx 100").unwrap();
     p.run("part name Mine").unwrap();
     p.run("rect from 0 0 to 5 5").unwrap();
     p.run("extrude height 5").unwrap();
@@ -336,7 +336,7 @@ fn a_project_uses_its_own_copy_and_a_missing_one_stops_only_that_step() {
         let mut q = open(&log);
         let list = q.list();
         assert!(list.contains(if bad.is_some() { "was changed since it was opened" } else { "is missing" }), "{list}");
-        assert!(list.contains("\"Mine\": part, 125.000 mm3") && list.contains("\"plate\": part, no body"), "{list}");
+        assert!(list.contains("\"Mine.1\": part, 125.000 mm3") && list.contains("\"plate.1\": part, no body"), "{list}");
         assert!(q.trouble().iter().any(|t| t.contains("put the file back")), "{:?}", q.trouble());
         assert_eq!(q.recipe().join("\n"), log);
         // undo works with the copy gone, and a typed command does not hide its failure
@@ -412,23 +412,23 @@ fn the_row_commands_work_on_a_read_part() {
     let mut a = app();
     let v = 60.0 * 40.0 * 10.0 - std::f64::consts::PI * 25.0 * 10.0;
     assert!(a.run(&file(&d, "plate.step", &plate_text())), "{}", a.note);
-    for cmd in ["select row plate", "hide", "show", "rename to Plate", "copy", "instance", "place dx 100 row Plate.1", "turn axis x angle 90 row Plate.1", "lay plane xz row Plate.1", "mirror plane yz row Plate.1", "color hex #c04020 row Plate.1", "assembly name Box", "move row Plate.1 to Box", "delete row Plate.2"] {
+    for cmd in ["select row plate", "hide", "show", "rename to Plate", "copy", "instance", "place dx 100 row Plate.1.1", "turn axis x angle 90 row Plate.1.1", "lay plane xz row Plate.1.1", "mirror plane yz row Plate.1.1", "color hex #c04020 row Plate.1.1", "assembly name Box", "move row Plate.1.1 to Box", "delete row Plate.1.2"] {
         assert!(a.run(cmd), "{cmd}: {}", a.note);
     }
     let v_of = |a: &App, n: &str| body(a, n).volume;
-    assert!((v_of(&a, "Plate") - v).abs() < 1e-6 && (v_of(&a, "Plate.1") - v).abs() < 1e-6);
+    assert!((v_of(&a, "Plate.1") - v).abs() < 1e-6 && (v_of(&a, "Plate.1.1") - v).abs() < 1e-6);
     // a mirrored part keeps the numbers of its faces and their form
-    let (was, now) = (body(&a, "Plate"), body(&a, "Plate.1"));
+    let (was, now) = (body(&a, "Plate.1"), body(&a, "Plate.1.1"));
     for i in 0..was.faces {
         assert_eq!(face_words(was, i), face_words(now, i));
         assert!(face_words(was, i).unwrap().contains('#'));
     }
     // step of one part alone: the exact body, under the name of the row
     let to = d.join("one.step");
-    a.script(&format!("step file {} row Plate; stl file {} row Plate", to.display(), d.join("one.stl").display())).unwrap();
+    a.script(&format!("step file {} row Plate.1; stl file {} row Plate.1", to.display(), d.join("one.stl").display())).unwrap();
     let back = kernel::read_step(&std::fs::read(&to).unwrap()).unwrap();
     assert!((back.solids[0].body.volume_checked().unwrap() - v).abs() < 1e-9 * v);
-    assert!(String::from_utf8(std::fs::read(&to).unwrap()).unwrap().contains("PRODUCT('Plate'"));
+    assert!(String::from_utf8(std::fs::read(&to).unwrap()).unwrap().contains("PRODUCT('Plate.1'"));
     assert!(std::fs::metadata(d.join("one.stl")).unwrap().len() > 84 + 50 * 12);
     // the whole project: both, the mirrored one too
     let text = crate::stepasm::write(&a.project, &a.lib, None, "all", &ID).unwrap();
@@ -439,7 +439,7 @@ fn the_row_commands_work_on_a_read_part() {
     for _ in 0..13 {
         assert!(a.run("undo"), "{}", a.note);
     }
-    assert_eq!(names(&a), ["Plane XY", "Part.1", "plate"]);
+    assert_eq!(names(&a), ["Plane XY", "Part.1", "plate.1"]);
 }
 
 #[test]
@@ -531,7 +531,7 @@ fn a_bolt_drills_a_read_part_only_where_the_way_is_clear() {
     assert!(a.run("place dx 14 dy 8 row \"Bolt M6x30.1\""));
     let p = body(&a, "plate");
     assert!(p.holes == 0 && p.not_cut.as_ref().unwrap().contains("round face or an edge") && (p.volume - v).abs() < 1e-6);
-    assert!(a.note.contains("! plate: "), "{}", a.note);
+    assert!(a.note.contains("! plate.1: "), "{}", a.note);
 }
 
 // ---------------------------------------------------------------- the window
@@ -547,10 +547,10 @@ fn faces_and_edges_light_up_and_are_named_and_measured() {
     let at = |a: &App, p: V3| a.view.at(&p, a.size.0, a.size.1);
     let q = at(&a, [5.0, 5.0, 10.0]);
     a.moved(q[0], q[1]);
-    assert_eq!(a.step_words().unwrap(), format!("face #{red} (flat) of cube"));
+    assert_eq!(a.step_words().unwrap(), format!("face #{red} (flat) of cube.1"));
     a.press(q[0], q[1], "left");
     a.release("left");
-    assert!(a.note.contains(&format!("selected: face #{red} (flat) of cube; volume 1000.000 mm3, area 600.000 mm2")), "{}", a.note);
+    assert!(a.note.contains(&format!("selected: face #{red} (flat) of cube.1; volume 1000.000 mm3, area 600.000 mm2")), "{}", a.note);
     // an edge at the back does not take the mouse from the face in front of it
     a.key('h');
     let q = at(&a, [0.0, 2.0, 0.0]);
@@ -561,7 +561,7 @@ fn faces_and_edges_light_up_and_are_named_and_measured() {
     let q = at(&a, [10.0, 5.0, 10.0]);
     a.moved(q[0], q[1]);
     let words = a.step_words().unwrap();
-    assert!(words.starts_with("edge #") && words.ends_with("(line), 10 mm of cube"), "{words}");
+    assert!(words.starts_with("edge #") && words.ends_with("(line), 10 mm of cube.1"), "{words}");
     a.key('m');
     a.press(q[0], q[1], "left");
     a.release("left");

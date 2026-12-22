@@ -242,7 +242,8 @@ pub(crate) fn written_out(lib: &crate::library::Library, l: &PartLibrary, cmd: &
             out += &format!(" {n} {x}");
         }
         let name = p.get("name").map_or(name, |v| v.join(" "));
-        Ok(format!("{out} from {key} name {name}"))
+        let exact = if p.has("name") && p.has(pairs::EXACT) { " exact_name" } else { "" };
+        Ok(format!("{out} from {key} name {name}{exact}"))
     })())
 }
 

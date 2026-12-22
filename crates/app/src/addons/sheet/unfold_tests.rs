@@ -20,7 +20,7 @@ fn example(name: &str) -> String {
 }
 
 fn row(a: &App, name: &str) -> usize {
-    a.project.nodes.iter().position(|n| n.name == name).unwrap_or_else(|| panic!("no row {name}"))
+    a.project.find(name).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn doc(a: &App, i: usize) -> &crate::doc::Doc {
@@ -147,13 +147,13 @@ fn both_ends_are_the_real_bodies_plates_with_flanges() {
     let mut a = app(&example("box-from-block"));
     let names: Vec<String> = (0..a.project.nodes.len()).filter(|i| matches!(&a.project.nodes[*i].kind, Kind::Part(d) if d.bent_sheet().is_some())).map(|i| a.project.nodes[i].name.clone()).collect();
     assert_eq!(names.len(), 3, "{names:?}");
-    for n in names.iter().filter(|n| *n != "L sheet") {
+    for n in names.iter().filter(|n| *n != "L.1 sheet") {
         exact(&mut a, n);
     }
     // the L-shaped box has no flat pattern: its walls would lie on each other. The picture of
     // it says so
-    assert!(!a.run("sheet.flat row \"L sheet\"") && a.note.contains("lie on each other"));
-    assert!(a.run("sheet.unfold_view on row \"L sheet\"") && a.note.contains("lie on each other"), "{}", a.note);
+    assert!(!a.run("sheet.flat row \"L.1 sheet\"") && a.note.contains("lie on each other"));
+    assert!(a.run("sheet.unfold_view on row \"L.1 sheet\"") && a.note.contains("lie on each other"), "{}", a.note);
     // the sheet on the other side of its plane, and an obtuse angle
     exact(&mut app("rect from 0 0 to 100 60; sheet.plate thickness 2 radius 3 k 0.4 flip; sheet.flange side 1 angle 120 height 30"), "Part.1");
 }

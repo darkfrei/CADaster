@@ -12,7 +12,11 @@
 - Одна деталь АКТИВНА: команды эскиза и тела идут в неё. Деталь состоит из эскизов по порядку: первый делает тело, следующие лежат на плоской грани и добавляют материал или вырезают.
 - Один эскиз активной детали ОТКРЫТ: команды рисования идут в него. Единицы: мм и градусы. Координаты эскиза — `x y` в плоскости эскиза.
 - Новый проект содержит пустую `Part.1`. Она остаётся в дереве, пока вы её не удалите. Рисование в проекте без детали создаёт строку-эскиз.
-- Имя и номер строки — разные вещи. `Part.3` — это имя `Part` и номер 3; копия этой детали — `Part.3.1`. Переименование меняет только имя. Стандартная деталь получает номер сразу: `bolt size M8 length 30` создаёт `Bolt M8x30.1`; копия детали `Leg` называется `Leg.1` (а не `Leg copy`). Точные имена смотрите командой `list`.
+- Имя и номер строки — разные вещи. `Part.3` — это имя `Part` и номер 3; копия этой детали — `Part.3.1`. Стандартная деталь получает номер сразу: `bolt size M8 length 30` создаёт `Bolt M8x30.1`; копия детали `Leg.1` называется `Leg.1.1` (а не `Leg copy`). Точные имена смотрите командой `list`.
+- Имя, которое даёте вы (`part name`, `assembly name`, `newsketch name`, `plane name`, `rename ... to`, `step.open ... name`, `name` стандартной детали), тоже получает номер (с версии 0.0.51): `part name "Wall hook"` создаёт `Wall hook.1`, следующая — `Wall hook.2`. Имя, которое уже кончается точкой и числом (`Bracket.7`), остаётся как есть, если оно свободно; если занято, к нему добавляется ещё один номер (`Bracket.7.1`). Это решает настройка `names.number`: `always` (по умолчанию) или `on_clash`: имя остаётся как дано, номер добавляется, только если оно занято. Команда: `set names.number on_clash`. Строки внутри открытой сборки STEP, кроме первой, сохраняют имена из файла.
+- Номер в команде можно не писать: `row "Wall hook"` — это `Wall hook.1`, если больше ни одна строка не называется `Wall hook.<номер>`. Если таких несколько (копия `Wall hook.1.1` тоже считается), команда отклоняется и перечисляет их.
+- Журнал хранит имя, которое строка получила: `part name "Wall hook.1" exact_name`. Слово `exact_name` значит: именно это имя, что бы ни говорила настройка; поэтому проект даёт те же имена на любом компьютере. В проекте до 0.0.51 такого слова нет, и его имена тоже остаются прежними. Набранное вручную, оно даёт одной строке имя без номера: `part name Base exact_name`.
+- В имени не может быть двойной кавычки: `rename row "Part.1" to say "hi"` отклоняется, и отказ показывает правильную запись.
 - Типичное начало (выполнено): `part name Plate; rect from 0 0 to 60 40; circle at 30 20 radius 5; extrude height 10; sketch cut on 1 face top; circle at 10 10 radius 3; extrude height 4 cut`
 
 ## Как пишется команда
@@ -58,7 +62,7 @@
 | `activate row <row>` | делает деталь АКТИВНОЙ (новая геометрия идёт в неё) или выбирает сборку или плоскость для новых деталей |
 | `activate root` | новые детали идут на верхний уровень (`root` — флаг) |
 | `select row <row> [<row> ...]` | ВЫДЕЛЯЕТ строки, как клик в дереве (несколько: имя каждой в кавычках); `select off` снимает выделение. Не шаг модели: не пишется в журнал, не отменяется. Команды над существующими строками действуют на выделение |
-| `rename [row <row>] to <new name>` | меняет имя (номер добавляется, только если у другой строки уже такое имя); у `to` нет значения по умолчанию |
+| `rename [row <row>] to <new name>` | меняет имя (номер добавляется, см. `names.number` выше); у `to` нет значения по умолчанию |
 | `delete row <row>` | удаляет строку (экземпляры удалённой детали уходят вместе с ней); строку надо назвать |
 | `hide [row <row>]` / `show [row <row>]` | прячет или показывает строку |
 | `move [row <row>] to <assembly>` / `move [row <row>] to root` | кладёт строку в сборку или на верхний уровень; у `to` нет значения по умолчанию |
@@ -69,7 +73,7 @@
 
 Новая копия или экземпляр лежит точно на оригинале, пока его не переместят (`place`).
 
-Пример (выполнен): `assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; copy row Leg; instance row Leg; place dx 20 dy 0 dz 0 row Leg.1; turn row Leg.1 axis z angle 90 center 0 0 0; hide row Leg; show row Leg; move row Leg to root; move row Leg to Frame; activate root; activate row Leg; select row Leg; rename to Post; delete row Post; list`
+Пример (выполнен): `assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; copy row Leg; instance row Leg.1; place dx 20 dy 0 dz 0 row Leg.1.1; turn row Leg.1.1 axis z angle 90 center 0 0 0; hide row Leg.1; show row Leg.1; move row Leg.1 to root; move row Leg.1 to Frame; activate root; activate row Leg.1; select row Leg.1; rename to Post; delete row Post; list`
 
 Пример (выполнен) для `select` и строк по умолчанию: `part name A; rect from 0 0 to 10 10; extrude height 5; part name B; rect from 20 0 to 30 10; extrude height 5; select row "A" "B"; hide; show; select row A; copy; select off; hide row B; show row B`
 
@@ -252,7 +256,7 @@
 
 Пример (выполнен) с круглым инструментом: `part name Pin; circle at 20 20 radius 5; extrude height 30; part name Block; rect from 0 0 to 40 40; extrude height 10; cut row Block by Pin`
 
-Пример (выполнен) для `mirror`: `part name A; rect from 0 0 to 30 20; extrude height 10; copy row A; mirror plane xy row A.1; mirror off row A.1`
+Пример (выполнен) для `mirror`: `part name A; rect from 0 0 to 30 20; extrude height 10; copy row A; mirror plane xy row A.1.1; mirror off row A.1.1`
 
 ## Материалы и цвет
 

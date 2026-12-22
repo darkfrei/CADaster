@@ -4,3 +4,10 @@ program: poly with arcs, regions with arcs, revolve of arcs and circles: builds;
 arc tests pass (6 app, 2 regions, 7 kernel); docs, changelog, help written; next: rebuild, examples again, whole suites
 app suite: 319 pass, 0 fail; kernel suite running
 kernel suite: all pass; finished
+read the naming, log and replay code; chosen: the log line of a given name keeps the final name and the word exact_name; old lines have no such word and keep the old rule
+code written, cargo check clean; next: new tests, survey of the old ones
+new tests pass (9); survey of the old: 21 fail on names, updating them
+old tests updated; next: examples, docs
+examples: 26 of 26 the same solids, volumes and areas; next: docs
+docs, changelog, help written; next: whole suite
+finished: app suite 328 pass, 2 ignored; examples 26 of 26 same

@@ -191,7 +191,7 @@ fn part(library: &str, size: (&'static str, &str), fields: &[&'static str], p: &
     if !numbers.contains(&first) {
         return Err(at(format!("numbers must hold the size ({first})")));
     }
-    if let Some(n) = numbers.iter().find(|n| matches!(**n, "name" | "from") || (**n != "length" && !fields.contains(*n))) {
+    if let Some(n) = numbers.iter().find(|n| matches!(**n, "name" | "from" | crate::pairs::EXACT) || (**n != "length" && !fields.contains(*n))) {
         return Err(at(format!("the number {n} is no field of the table of sizes")));
     }
     let template = |s: &str| Template::read(s, &numbers);
@@ -211,7 +211,7 @@ fn part(library: &str, size: (&'static str, &str), fields: &[&'static str], p: &
     if !numbers.contains(&size_word) {
         names.insert(0, (size_word, 1));
     }
-    names.extend([("from", 1), ("name", REST)]);
+    names.extend([("from", 1), ("name", REST), (crate::pairs::EXACT, 0)]);
     let example = format!("{cmd} {size_word} {prefix}6{}", if long { " length 20" } else { "" });
     let keys = made.numbers;
     let item = Item {

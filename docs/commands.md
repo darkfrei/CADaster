@@ -10,7 +10,11 @@ Every example below was run with the release binary (`cadaster --run "..."` in a
 - One part is ACTIVE: sketch and body commands go to it. A part is made of sketches in order: the first makes the body, later ones lie on a flat face and add to or cut from it.
 - One sketch of the active part is OPEN: drawing commands go into it. Units: mm and degrees. Sketch coordinates are `x y` in the plane of the sketch.
 - A new project holds an empty `Part.1`. It stays in the tree until you delete it. Drawing into a project with no part makes a sketch row.
-- The name and the number of a row are two things. `Part.3` is the name `Part` and the number 3; a copy of it is `Part.3.1`. Rename changes only the name. A standard part gets a number at once: `bolt size M8 length 30` makes `Bolt M8x30.1`; a copy of `Leg` is `Leg.1` (the name of a copy is not `Leg copy`). Use `list` to see the exact names.
+- The name and the number of a row are two things. `Part.3` is the name `Part` and the number 3; a copy of it is `Part.3.1`. A standard part gets a number at once: `bolt size M8 length 30` makes `Bolt M8x30.1`; a copy of `Leg.1` is `Leg.1.1` (the name of a copy is not `Leg copy`). Use `list` to see the exact names.
+- A name you give (`part name`, `assembly name`, `newsketch name`, `plane name`, `rename ... to`, `step.open ... name`, the `name` of a standard part) also gets a number (since 0.0.51): `part name "Wall hook"` makes `Wall hook.1`, the next one is `Wall hook.2`. A name that ends in a dot and a number (`Bracket.7`) stays as it is when it is free; when it is taken it gets a number below that one (`Bracket.7.1`). The setting `names.number` decides: `always` (default), or `on_clash`: the name stays as you gave it and a number is added only when it is taken. Command: `set names.number on_clash`. The rows below the first one of an opened STEP assembly keep the names of the file.
+- The number may be left out in a command: `row "Wall hook"` is `Wall hook.1` when no other row is called `Wall hook.<number>`. When several are (a copy `Wall hook.1.1` counts too), the command is refused and lists them.
+- The log keeps the name a row got: `part name "Wall hook.1" exact_name`. The word `exact_name` means: this name and no other, whatever the setting says; so a project gives the same names on every computer. A project from before 0.0.51 has no such word and keeps its names too. Typed, it gives one row a name without a number: `part name Base exact_name`.
+- A name cannot have a double quote in it: `rename row "Part.1" to say "hi"` is refused and the refusal shows the right form.
 - A typical start (run): `part name Plate; rect from 0 0 to 60 40; circle at 30 20 radius 5; extrude height 10; sketch cut on 1 face top; circle at 10 10 radius 3; extrude height 4 cut`
 
 ## How a command is written
@@ -64,7 +68,7 @@ Example (run): `part name A; rect from 0 0 to 10 10; extrude height 5; list; det
 | `activate row <row>` | makes a part ACTIVE (new geometry goes into it), or chooses the assembly or plane for new parts |
 | `activate root` | new parts go to the top level (`root` is a flag) |
 | `select row <row> [<row> ...]` | SELECTS rows, as a click in the tree does (several: quote each name); `select off` empties the selection. Not a step of the model: not logged, not undone. The commands on existing rows act on the selection |
-| `rename [row <row>] to <new name>` | changes the name (a number is added only when another row has that name); `to` has no default |
+| `rename [row <row>] to <new name>` | changes the name (a number is added, see `names.number` above); `to` has no default |
 | `delete row <row>` | deletes the row (instances of a deleted part go with it); the row must be named |
 | `hide [row <row>]` / `show [row <row>]` | hides or shows a row |
 | `move [row <row>] to <assembly>` / `move [row <row>] to root` | puts a row into an assembly or to the top level; `to` has no default |
@@ -75,7 +79,7 @@ Example (run): `part name A; rect from 0 0 to 10 10; extrude height 5; list; det
 
 A new copy or instance lies exactly on the original until it is placed.
 
-Example (run): `assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; copy row Leg; instance row Leg; place dx 20 dy 0 dz 0 row Leg.1; turn row Leg.1 axis z angle 90 center 0 0 0; hide row Leg; show row Leg; move row Leg to root; move row Leg to Frame; activate root; activate row Leg; select row Leg; rename to Post; delete row Post; list`
+Example (run): `assembly name Frame; part name Leg; rect from 0 0 to 10 10; extrude height 50; copy row Leg; instance row Leg.1; place dx 20 dy 0 dz 0 row Leg.1.1; turn row Leg.1.1 axis z angle 90 center 0 0 0; hide row Leg.1; show row Leg.1; move row Leg.1 to root; move row Leg.1 to Frame; activate root; activate row Leg.1; select row Leg.1; rename to Post; delete row Post; list`
 
 Example (run) of `select` and of the default rows: `part name A; rect from 0 0 to 10 10; extrude height 5; part name B; rect from 20 0 to 30 10; extrude height 5; select row "A" "B"; hide; show; select row A; copy; select off; hide row B; show row B`
 
@@ -284,7 +288,7 @@ Example (run): `part name Plate; rect from 0 0 to 60 40; extrude height 10; part
 
 Example (run) with a round tool: `part name Pin; circle at 20 20 radius 5; extrude height 30; part name Block; rect from 0 0 to 40 40; extrude height 10; cut row Block by Pin`
 
-Example (run) of `mirror`: `part name A; rect from 0 0 to 30 20; extrude height 10; copy row A; mirror plane xy row A.1; mirror off row A.1`
+Example (run) of `mirror`: `part name A; rect from 0 0 to 30 20; extrude height 10; copy row A; mirror plane xy row A.1.1; mirror off row A.1.1`
 
 ## Materials and colour
 
@@ -399,6 +403,7 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `sheet.unfold_animation` | on | off: the end state appears at once, no moving picture is made |
 | `sheet.unfold_seconds` | 1.2 | time of one way, 0.1 to 10 s; Bend Anim takes 2.25 times this |
 | `sheet.unfold_order` | together | one_by_one: by priority, equal numbers together |
+| `set names.number always\|on_clash` | how a name you give is numbered: `always` (default) or only when it is taken (setting `names.number`; kept with the interface settings, never in the project log; rows that are there keep their names) | `set names.number on_clash` |
 | `set view.seams on\|off\|switch` | shows or hides the seam edges of round faces (setting `view.seams`, default `off`; kept with the interface settings, never in the project log; since 0.0.48). Hidden seam edges are not drawn, lit, picked or snapped to | `set view.seams on` |
 | `icons reload` | reads `icons\icons-set.txt` and `icons\icons-roles.txt` again, so an edited drawing is seen at once; says how many lines were skipped. Needs a run that uses files (in a script: after `files`) | `icons reload` |
 | `set addons.<name> on\|off` | switches an add-on (since 0.0.44; today one: `sheet`). Off: no tab, button or corner-menu line of it in any set; its commands typed or clicked (`sheet.plate`, `ui sheet.flat`, the old words `tray`, `box`, `flat`, `clashes`, `flange`) are refused with `! the add-on sheet (sheet metal) is off; switch it on with: set addons.sheet on ...`. Reading a project file is not refused: a project with sheet commands still opens. A `--run` script types its commands, so its `sheet.*` lines are refused while the add-on is off | `set addons.sheet off` |

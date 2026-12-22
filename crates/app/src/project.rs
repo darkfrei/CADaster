@@ -95,6 +95,24 @@ fn natural(name: &str) -> Vec<(u8, u64, String)> {
     out
 }
 
+// the number at the end of a label; a longer run of digits, or one that begins with 0, is text
+fn small_number(s: &str) -> Option<u32> {
+    if s.is_empty() || s.len() > 6 || s.starts_with('0') || !s.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+// a label as its name and the numbers at its end: Wall hook.1.2 is (Wall hook, [1, 2])
+fn parted(label: &str) -> (String, Vec<u32>) {
+    let (mut name, mut nums) = (label, vec![]);
+    while let Some((front, n)) = name.rsplit_once('.').filter(|p| !p.0.is_empty()).and_then(|(front, n)| Some((front, small_number(n)?))) {
+        nums.insert(0, n);
+        name = front;
+    }
+    (name.to_string(), nums)
+}
+
 /// no row: the project has no part to work on, or no plane
 pub const NONE: usize = usize::MAX;
 
@@ -125,6 +143,14 @@ pub struct Project {
     counts: std::collections::HashMap<String, u32>,
     /// how many palette numbers were given out to parts (Doc::tint); not used twice
     tints: usize,
+    /// setting names.number: true = a name the person gives always gets a number ("Base" makes
+    /// Base.1), false = only when the name is taken. Read for a line that is given NOW; a line
+    /// that is run again (a file, undo) says itself what its row is called, see `given`
+    pub number_names: bool,
+    /// the line that is being run is a new one and names are numbered (run sets it)
+    numbering: bool,
+    /// the label the running line gave to its row, when the log has to write it out
+    pinned: Option<String>,
     /// what is wrong with rows fixed to marks or joined by them
     tie_trouble: Vec<String>,
     /// the labels of the selected rows (set by whoever selects: the window, `select`); the
@@ -149,7 +175,7 @@ impl Project {
     pub fn new() -> Project {
         let plane = Node { name: String::from("Plane XY"), parent: None, kind: Kind::Plane(WORLD), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
         let part = Node { name: String::from("Part.1"), parent: None, kind: Kind::Part(Box::new(Doc::new("Part.1", WORLD, "Plane XY"))), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] };
-        let mut p = Project { tints: 0, nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] };
+        let mut p = Project { number_names: true, numbering: false, pinned: None, tints: 0, nodes: vec![plane, part], part: 1, home: None, plane: 0, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "Plane XY")), up: 'z', names: [(String::from("Part.1"), (String::from("Part"), vec![1]))].into_iter().collect(), counts: [(String::from("Part\u{1}"), 1)].into_iter().collect(), log: vec![], placed: vec![None, None] };
         p.number_parts();
         p
     }
@@ -468,10 +494,22 @@ impl Project {
         }
     }
 
-    // a row from its label, or from its number in the tree
+    // a row from its label, from its name without the number, or from its number in the tree.
+    // This is the one place where a name in a command becomes a row
     pub(crate) fn find(&self, word: &str) -> Result<usize, String> {
         if let Some(i) = self.nodes.iter().position(|n| n.name == word) {
             return Ok(i);
+        }
+        // the number left out: "Spring" is Spring.1 when no other row is called Spring.<number>.
+        // A label that was given out once (Spring.1, deleted since) never means another row
+        let gone = word.rsplit_once('.').and_then(|(front, n)| Some((front, small_number(n)?))).is_some_and(|(front, n)| self.counts.iter().any(|(k, last)| *last >= n && k.replacen('\u{1}', "", 1) == front));
+        if !gone {
+            let named: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.nodes[i].name.strip_prefix(word).is_some_and(|r| r.starts_with('.') && r[1..].split('.').all(|n| small_number(n).is_some()))).collect();
+            match named[..] {
+                [] => {}
+                [i] => return Ok(i),
+                _ => return Err(format!("{} rows are called {word}: {}. Write the name with its number", named.len(), named.iter().map(|&i| self.name_of(i)).collect::<Vec<_>>().join(", "))),
+            }
         }
         // files from before 0.0.25 wrote the number after a space: "Part 2" is Part.2 now
         if let Some((name, n)) = word.rsplit_once(' ').filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())) {
@@ -530,8 +568,43 @@ impl Project {
         }
     }
 
-    // a label for a name the person gave: the name as it is; when a row has it already, a
-    // number is added (names never clash)
+    /// the label for the name a person gave to a row. `exact` (the line says exact_name, every
+    /// line of the log does that was run with names.number = always): this label and no other.
+    /// Else, in a new line with names.number = always: the name and its next number; a name
+    /// that ends in a number already (Bracket.7) stays as it is when it is free, and gets a
+    /// number below that one when it is taken (Bracket.7.1). Else the rule of on_clash (`fresh`),
+    /// which is also how the lines of older files are read. `now`: the label the row has (rename)
+    fn given(&mut self, wish: &str, exact: bool, now: Option<&str>) -> String {
+        let wish = Self::clean(wish);
+        if !exact && !self.numbering {
+            return self.fresh(&wish);
+        }
+        let numbered = wish.rsplit_once('.').is_some_and(|(front, n)| !front.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        let label = match now {
+            // Base.1 renamed to Base: it is called that already
+            Some(now) if !exact && !numbered && now.rsplit_once('.').is_some_and(|(front, n)| front == wish && small_number(n).is_some()) => now.to_string(),
+            _ if (exact || numbered) && !self.taken(&wish) => wish.clone(),
+            _ => {
+                let (name, under) = parted(&wish);
+                self.numbered(&name, &under)
+            }
+        };
+        // the same bookkeeping whether the number was found now or is read from the log
+        let (name, nums) = parted(&label);
+        if let Some((last, under)) = nums.split_last() {
+            let key = format!("{name}\u{1}{}", under.iter().map(|n| format!(".{n}")).collect::<String>());
+            let count = self.counts.entry(key).or_insert(0);
+            *count = (*count).max(*last);
+        }
+        self.names.insert(label.clone(), (name, nums));
+        if !exact || label != wish {
+            self.pinned = Some(label.clone());
+        }
+        label
+    }
+
+    // a label for a name of the program or of a file, or for a given name with names.number =
+    // on_clash: the name as it is; when a row has it already, a number is added (names never clash)
     pub(crate) fn fresh(&mut self, wish: &str) -> String {
         let wish = Self::clean(wish);
         if self.taken(&wish) {
@@ -675,7 +748,7 @@ impl Project {
             let Some(gone) = gone else { return Err(String::from("nothing to undo")) };
             let mut fresh = Project::new();
             (fresh.height, fresh.quality, fresh.detail) = (self.height, self.quality, self.detail);
-            (fresh.imports, fresh.replaying) = (self.imports.clone(), true);
+            (fresh.imports, fresh.replaying, fresh.number_names) = (self.imports.clone(), true, self.number_names);
             for c in &log {
                 let done = fresh.apply(c);
                 fresh.again(done)?;
@@ -685,6 +758,9 @@ impl Project {
             fresh.settle();
             *self = fresh;
             return Ok(format!("undone: {}", gone.split_whitespace().next().unwrap_or("")));
+        }
+        if !self.replaying {
+            crate::pairs::quote_in_name(cmd)?;
         }
         let line;
         let cmd = match cmd.split_whitespace().next() {
@@ -708,10 +784,20 @@ impl Project {
             Err(_) if self.replaying && !self.missing.is_empty() => canon,
             other => other?,
         };
+        // a line of a file is run again: its names are what the file says, not what the setting
+        // is today
+        self.numbering = self.number_names && !self.replaying;
+        self.pinned = None;
         let said = self.apply(&canon);
+        self.numbering = false;
         let said = self.again(said);
         self.settle();
         let said = said?;
+        // the log keeps the name the row got
+        let canon = match self.pinned.take() {
+            Some(label) => crate::pairs::with_exact_name(&canon, &label),
+            None => canon,
+        };
         // asking for the list changes nothing: it is not written down
         if !matches!(cmd.trim(), "list" | "regions") {
             self.log.push(canon);
@@ -768,17 +854,18 @@ impl Project {
             }
             false => crate::stepin::ascii(name),
         };
-        Ok((format!("step.open file \"{}\" as {kind} name \"{name}\"", import.stored), said))
+        let exact = if crate::pairs::has_word(&norm.canon, crate::pairs::EXACT) { " exact_name" } else { "" };
+        Ok((format!("step.open file \"{}\" as {kind} name \"{name}\"{exact}", import.stored), said))
     }
 
     // the rows a STEP file becomes; nothing is changed when it cannot be read
-    fn open_step(&mut self, file: &str, kind: &str, name: &str) -> Result<String, String> {
+    fn open_step(&mut self, file: &str, kind: &str, name: &str, exact: bool) -> Result<String, String> {
         let home = self.home;
         let node = |name: String, parent, kind, turn, shift| Node { name, parent, kind, shown: true, shift, turn, fixed: None, joined: vec![] };
         let import = match self.imports.take(file, self.quality) {
             Ok(i) => i,
             Err(e) if self.replaying => {
-                let name = self.fresh(name);
+                let name = self.given(name, exact, None);
                 let mut d = Doc::new(&name, WORLD, "Plane XY");
                 d.missing = Some(e.clone());
                 self.missing.push(format!("{name}: {e}"));
@@ -798,7 +885,11 @@ impl Project {
         // a solid used several times: the first use is the part, the others are its instances
         let mut first: Vec<Option<usize>> = vec![None; docs.len()];
         for (k, r) in rows.iter().enumerate() {
-            let name = self.fresh(&r.name);
+            // the first row has the name of the line; the rows below keep the names of the file
+            let name = match k {
+                0 => self.given(&r.name, exact, None),
+                _ => self.fresh(&r.name),
+            };
             let kind = match r.part {
                 None => Kind::Assembly,
                 Some(p) => match (first[p], docs[p].take()) {
@@ -921,7 +1012,21 @@ impl Project {
         let lines = crate::pairs::split_rows(cmd);
         if lines.len() > 1 {
             let (mut said, word) = (vec![], cmd.split_whitespace().next().unwrap_or(""));
+            // which rows are meant is settled before the first of them changes
+            let mut meant = vec![];
             for l in &lines {
+                let row = crate::pairs::word_value(l, "row").unwrap_or_default();
+                meant.push(match self.find(row.trim_matches('"')) {
+                    Ok(i) => Some(self.nodes[i].name.clone()),
+                    Err(e) if e.contains("there is no row named") => None,
+                    Err(e) => return Err(e),
+                });
+            }
+            for (l, label) in lines.iter().zip(&meant) {
+                // it went with the one before it: its name must not reach another row now
+                if word == "delete" && label.as_ref().is_some_and(|n| !self.taken(n)) {
+                    continue;
+                }
                 match self.apply(l) {
                     Ok(m) => said.push(m),
                     // a row that went with the one before it (an assembly and a part in it)
@@ -961,6 +1066,8 @@ impl Project {
         }
         let w: Vec<&str> = words.iter().map(String::as_str).collect();
         let given: Option<String> = w.get(1..).filter(|r| !r.is_empty()).map(|r| r.join(" "));
+        // the line says: this name and no other
+        let exact = crate::pairs::has_word(&canon_given, crate::pairs::EXACT);
         let place = match self.home {
             Some(h) => format!("in {}", self.nodes[h].name),
             None => String::from("at the root"),
@@ -1042,7 +1149,7 @@ impl Project {
             Some(kind @ ("part" | "newsketch")) => {
                 let word = if kind == "part" { "Part" } else { "Sketch" };
                 let name = match given {
-                    Some(g) => self.fresh(&g),
+                    Some(g) => self.given(&g, exact, None),
                     None => self.numbered(word, &[]),
                 };
                 // no plane left: the world plane comes back
@@ -1071,7 +1178,7 @@ impl Project {
                 // the name of the standard itself is numbered like every name the program
                 // gives: Bolt M8x30.1, Bolt M8x30.2
                 let (doc, says) = crate::addons::library::make(&w[1..], self.height, self.quality, |label, wish| match wish {
-                    Some(n) => self.fresh(&n),
+                    Some(n) => self.given(&n, exact, None),
                     None => self.numbered(label, &[]),
                 })?;
                 let name = doc.name.clone();
@@ -1086,7 +1193,7 @@ impl Project {
                     return Err(String::from("plane needs 12 numbers: origin, U, V, N"));
                 }
                 let name = match w.get(13..).filter(|r| !r.is_empty()) {
-                    Some(r) => self.fresh(&r.join(" ")),
+                    Some(r) => self.given(&r.join(" "), exact, None),
                     None => self.numbered("Plane", &[]),
                 };
                 let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
@@ -1185,7 +1292,7 @@ impl Project {
             }
             Some("assembly") => {
                 let name = match given {
-                    Some(g) => self.fresh(&g),
+                    Some(g) => self.given(&g, exact, None),
                     None => self.numbered("Assembly", &[]),
                 };
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![] });
@@ -1220,12 +1327,10 @@ impl Project {
             }
             Some("rename") => {
                 let i = self.row(&w, 1)?;
-                let name: String = w.get(2..).filter(|r| !r.is_empty()).map(|r| r.join(" ")).ok_or("rename: the new name is missing")?.chars().filter(|c| *c != '"').collect();
-                // the name is what was typed; a number is added only when another row has
-                // that label already
+                let name: String = w.get(2..).filter(|r| !r.is_empty()).map(|r| r.join(" ")).ok_or("rename: the new name is missing")?;
                 let old_label = std::mem::take(&mut self.nodes[i].name);
                 self.names.remove(&old_label);
-                let name = self.fresh(&name);
+                let name = self.given(&name, exact, Some(&old_label));
                 self.nodes[i].name = old_label;
                 if let Kind::Part(d) = &mut self.nodes[i].kind {
                     d.name = name.clone();
@@ -1316,7 +1421,7 @@ impl Project {
                 }
             }
             Some("step.open") => match &w[1..] {
-                [file, kind, name] => self.open_step(file, kind, name),
+                [file, kind, name] => self.open_step(file, kind, name, exact),
                 _ => Err(String::from("step.open file \"<path>\"")),
             },
             Some("list") => Ok(self.list()),

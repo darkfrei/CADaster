@@ -397,6 +397,15 @@ pub(crate) fn window_defaults(app: &App, cmd: &str) -> (String, Vec<String>) {
     ADDONS.iter().find_map(of).unwrap_or((cmd.to_string(), vec![]))
 }
 
+/// the form of a command that makes a standard part: the line gives a name to a row
+pub(crate) fn form_words(cmd: &str) -> Option<&'static Form> {
+    ADDONS.iter().filter_map(|a| a.library).find_map(|l| library::form_of(l, cmd))
+}
+
+pub(crate) fn makes_row(cmd: &str) -> bool {
+    form_words(cmd).is_some()
+}
+
 /// a standard part named by its size, with every number of the size table written out, as the
 /// project keeps it; None: not such a command
 pub(crate) fn written_out(lib: &crate::library::Library, cmd: &str) -> Option<Result<String, String>> {

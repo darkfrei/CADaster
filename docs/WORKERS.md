@@ -377,3 +377,6 @@ line; only the pinned button lists in ribbon/sets_tests.rs want its button.
   since 0.0.50 a side of `poly` may be an arc (`Step` in doc.rs, `arrange` in regions.rs).
 - A target for a comparison with an owner's file is "1e-9, or the file's own gap": some
   files have slits of their own (cover-ikea: 1.3e-6 mm).
+- A change of a DEFAULT needs the whole suite twice: once to find what breaks, once at the
+  end. A brief for it lists the callers of the functions to change and says what happens
+  to names that come from copies and from imported files.

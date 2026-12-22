@@ -4,7 +4,7 @@ use super::tables::pitch_of;
 use crate::addons::library::{Item, Made};
 use crate::doc::{short, Print};
 use crate::library::SizeRow;
-use crate::pairs::{Form, NO, REST};
+use crate::pairs::{Form, EXACT, NO, REST};
 
 const TEXT: &[&str] = &["size", "from", "name"];
 
@@ -29,7 +29,7 @@ const BOLT: Item = Item {
     form: Form {
         cmd: "fasteners.bolt",
         example: "fasteners.bolt size M8 length 30 name Mybolt   or   fasteners.bolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9   (size and length of the settings when left out)",
-        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("across_flats", 1), ("head_height", 1), ("hole", 1), ("from", 1), ("name", REST)],
+        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("across_flats", 1), ("head_height", 1), ("hole", 1), ("from", 1), ("name", REST), (EXACT, 0)],
         repeat: NO,
         text: TEXT,
     },
@@ -67,7 +67,7 @@ const NUT: Item = Item {
     form: Form {
         cmd: "fasteners.nut",
         example: "fasteners.nut size M8 name Mynut   or   fasteners.nut diameter 8 pitch 1.25 across_flats 13 height 6.8   (size of the settings when left out)",
-        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("across_flats", 1), ("height", 1), ("from", 1), ("name", REST)],
+        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("across_flats", 1), ("height", 1), ("from", 1), ("name", REST), (EXACT, 0)],
         repeat: NO,
         text: TEXT,
     },
@@ -102,7 +102,7 @@ const WASHER: Item = Item {
     form: Form {
         cmd: "fasteners.washer",
         example: "fasteners.washer size M8   or   fasteners.washer size M8 thick   or   fasteners.washer inside 8.4 outside 16 thickness 1.6",
-        names: &[("size", 1), ("inside", 1), ("outside", 1), ("thickness", 1), ("thick", 0), ("from", 1), ("name", REST)],
+        names: &[("size", 1), ("inside", 1), ("outside", 1), ("thickness", 1), ("thick", 0), ("from", 1), ("name", REST), (EXACT, 0)],
         repeat: NO,
         text: TEXT,
     },
@@ -130,7 +130,7 @@ const COUNTERSUNK: Item = Item {
         example: "fasteners.countersunk size M6 length 20   or   all the numbers by name (diameter, pitch, length, head_diameter, head_angle, ...)",
         names: &[
             ("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("head_diameter", 1), ("head_angle", 1), ("socket_across_flats", 1), ("socket_depth", 1), ("hole", 1),
-            ("countersink_diameter", 1), ("from", 1), ("name", REST),
+            ("countersink_diameter", 1), ("from", 1), ("name", REST), (EXACT, 0),
         ],
         repeat: NO,
         text: TEXT,
@@ -170,7 +170,7 @@ const CAPSCREW: Item = Item {
         example: "fasteners.capscrew size M6 length 16   or   all the numbers by name (diameter, pitch, length, head_diameter, ...)",
         names: &[
             ("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("head_diameter", 1), ("head_height", 1), ("socket_across_flats", 1), ("socket_depth", 1), ("hole", 1),
-            ("counterbore_diameter", 1), ("counterbore_depth", 1), ("from", 1), ("name", REST),
+            ("counterbore_diameter", 1), ("counterbore_depth", 1), ("from", 1), ("name", REST), (EXACT, 0),
         ],
         repeat: NO,
         text: TEXT,
@@ -211,7 +211,7 @@ const STUD: Item = Item {
     form: Form {
         cmd: "fasteners.stud",
         example: "fasteners.stud size M12 length 30   or   fasteners.stud size M6 length 20 pt",
-        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("collar_diameter", 1), ("collar_height", 1), ("thread_from", 1), ("pt", 0), ("from", 1), ("name", REST)],
+        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("collar_diameter", 1), ("collar_height", 1), ("thread_from", 1), ("pt", 0), ("from", 1), ("name", REST), (EXACT, 0)],
         repeat: NO,
         text: TEXT,
     },

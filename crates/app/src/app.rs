@@ -800,6 +800,7 @@ impl App {
             // the copies of the files lie beside the program; a script without `files` writes none
             (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
         }
+        self.project.number_names = self.set.s("names.number") != "on_clash";
         match self.project.run(&full) {
             Ok(m) => {
                 self.note = match window_defaults.is_empty() {
@@ -2694,7 +2695,11 @@ impl App {
         if let Some((node, name)) = self.naming.take() {
             match c {
                 '\n' if !name.trim().is_empty() => {
-                    self.run(&format!("rename row {} to {}", self.project.name_of(node), name.trim()));
+                    // in quotes, so that every word of it is part of the name; a quote in it is
+                    // left for the command to refuse
+                    let name = name.trim();
+                    let name = if name.contains('"') { name.to_string() } else { format!("\"{name}\"") };
+                    self.run(&format!("rename row {} to {name}", self.project.name_of(node)));
                 }
                 '\x08' => self.naming = Some((node, name[..name.len().saturating_sub(1)].to_string())),
                 '\n' | '\x1b' => {}
@@ -3177,7 +3182,7 @@ impl App {
                 }
                 // a setting of an add-on that is off, or one that has a new name
                 "set" if w.len() >= 2 && crate::addons::refused_setting(self, w[1]).is_some() => self.note = crate::addons::refused_setting(self, w[1]).unwrap_or_default(),
-                "set" if w.len() == 3 && !w[1].starts_with("addons.") && w[1] != "view.seams" => self.set.put_quiet(w[1], w[2]),
+                "set" if w.len() == 3 && !w[1].starts_with("addons.") && w[1] != "view.seams" && w[1] != "names.number" => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
                     let file = crate::pairs::file_of(cmd)?;
                     let text = crate::stepasm::write(&self.project, &self.lib, None, "Project", &self.export_turn())?;

@@ -26,3 +26,12 @@ filleted edges meet.
 4. App: picking edges of a body, the command `fillet radius <mm> edge ...`, the panel,
    the fillet as a step that can be changed or removed.
 5. Chamfers by the same road (an offset along each face, a flat face between the two lines).
+
+## The general fillet (owner, 2026-12-22, later the same day)
+"Try to apply this to any surface at all, so that a meeting of cones, tori, ellipses or even
+splines works. A file of its own may be given to it."
+The same method for every pair of faces: offset both surfaces by the radius, the meet of the
+offsets is the path of the ball's centre (in general a curve without a closed form), the
+fillet face is what the ball sweeps between the two touch curves. Where the result has a
+closed form (cylinder, torus) that form is used; elsewhere the path and the fillet face are
+splines within a stated tolerance. File: crates/kernel/src/fillet_general.rs.

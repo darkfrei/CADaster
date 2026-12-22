@@ -54,3 +54,15 @@ mixed. Command form: `fillet radius 10 edge 3 edge 5 radius 20 edge 7 radius 30 
 (each `radius` opens a row). Kernel: `fillet_rows(&Body, &[(radius, Vec<EdgeId>)])`.
 The corner where edges of different radii meet is the hard part: the ball changes size, so the
 corner patch is not a piece of one sphere. To do after the running fillet work is merged.
+
+## Editing and removing (owner, 2026-12-22)
+"We must edit or even remove fillets: they must not spoil the geometry they are based on, or
+they must be able to restore it."
+- Remove: the part is exactly the body before the fillet (volume, counts and ids of faces
+  and edges).
+- Change of radius: equal to a fresh fillet of the new radius on the body before.
+- For every kind of part, also one without a history that can be rebuilt (read from STEP,
+  after a boolean): then the fillet step keeps what it needs to restore.
+- Steps made after the fillet are replayed on the restored body; a later step that named a
+  face or edge made by the fillet is reported by name, never dropped silently.
+This is why the kernel edits in place and keeps the old ids.

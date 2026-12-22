@@ -5,7 +5,7 @@
 # heights of its 6 faces (2 flat, 2 cylinders, 1 cone, 1 torus).
 # Checked in OpenCascade against the file: 6 faces both, same sizes, volume and area equal
 # to 5e-14 (130.889477 mm3, 150.132001 mm2). The file stands on Z, this part on Y (up).
-sketch xy name "Display button outline"
+sketch xy
 poly points 0 3.7 3.25 3.7 3.25 5.9 3 5.9 arc 2.5 6.4 around 3 6.4 points 2.5 8.5 0 9.4099255856655
 revolve
 rename row "Part.1" to "Display button"

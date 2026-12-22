@@ -70,6 +70,8 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.52 | A copy takes the next free number (`Leg.1` -> `Leg.2`); the second number belongs to instances (`Leg.1.1`). |
 | 0.0.53 | A copy of a part copies its sketches on request. A copy of an assembly makes instances of what is in it, or copies, or copies only of what is listed. Any move of an object keeps its place in the world: its local coordinates are rewritten for the target coordinate system. |
 | 0.0.53 | A sketch is hidden by bodies like anything else in space; to see inside, a sketch is the section plane (context menu: section here, flip). What the default is belongs to the settings; so does whether the other part of a cut, fuse or common stays shown. |
+| 0.0.53 | A sketch is a working tool, not a named thing: it is called Sketch.1 and may serve a whole session, moved and redrawn; examples do not give sketches names. |
+| planned | The look of a selection: a green outline and a slightly green fill at 10 %. |
 | planned | Standard parts have a colour of their own and their own icon in the tree, and are protected from editing. A copy is an ordinary part: it changes colour and loses the library mark. |
 | planned | Profiles are standard too, but they may be sawn and cut in any way; their colour differs a little from the colour of bolts. |
 | planned | Sheet-metal parts get a mark (icon) of their own in the tree as well. |

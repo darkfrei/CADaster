@@ -22,17 +22,17 @@ rename row "Part.1" to "Bolt M20x60"
 assembly name "M20 set"
 move row "Bolt M20x60" to "M20 set"
 part name "Washer 1"
-sketch origin 0 0 12.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name Under head
+sketch origin 0 0 12.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1
 circle at 0 0 radius 18.5
 circle at 0 0 radius 10.5
 extrude height 3
 part name "Washer 2"
-sketch origin 0 0 15.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name On washer 1
+sketch origin 0 0 15.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1
 circle at 0 0 radius 18.5
 circle at 0 0 radius 10.5
 extrude height 3
 part name "Nut M20"
-sketch origin 0 0 18.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name On washer 2
+sketch origin 0 0 18.5 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1
 ngon at 0 0 sides 6 across 30 turn 30
 circle at 0 0 radius 10
 extrude height 18

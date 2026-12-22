@@ -3,7 +3,7 @@
 # of 800: 50 mm free on the left, 100 mm free on the right. The back wall is shorter than
 # its side: 100 mm from the left corner, 200 mm from the right one.
 up axis y
-sketch xz name Floor
+sketch xz
 rect from 0 -200 to 800 200
 sheet.plate thickness 4 radius 10 k 0.33
 sheet.flange side 0 angle 90 height 250 rim 50 inset 50 100

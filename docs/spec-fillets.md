@@ -36,7 +36,17 @@ fillet face is what the ball sweeps between the two touch curves. Where the resu
 closed form (cylinder, torus) that form is used; elsewhere the path and the fillet face are
 splines within a stated tolerance. File: crates/kernel/src/fillet_general.rs.
 
-## Several radii in one tool (owner, 2026-12-22)
+## Two tools (owner, 2026-12-22, his correction)
+"I think these will be different tools: a radius on edges, and many radii on edges; slightly
+different." So:
+- `Fillet`: ONE radius and a list of edges. The simple, everyday tool; its panel is a number
+  and the edges. Command `fillet radius <mm> edge ...`.
+- `Fillet rows` (working name; the owner names it): a LIST of rows, each a radius and its
+  edges, made for edges of different radii that meet. Its panel is a table. Command
+  `fillet.rows radius 10 edge 3 edge 5 radius 20 edge 7 radius 30 edge 8`.
+They are two commands and two steps in a part's history; the kernel may serve both by one function.
+
+## Several radii at once (the second tool)
 The fillet tool holds a LIST; each row is a radius and a list of edges. One call may so give
 edge A 10 mm, edge B 20 mm, edge C 30 mm, also when the three meet in one vertex. To be tested
 at different angles between the edges (not only the square corner of a box), outer and inner

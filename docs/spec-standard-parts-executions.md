@@ -44,8 +44,21 @@ or a drawing know that M8x30 in two projects is one item. The random mark of
 `spec-part-elements.md` stays for the user's own parts and elements, where no such content
 exists.
 
-Open: where a team keeps its article numbers (a shared file read by every project is the
-"team" level of `spec-levels-and-tool-groups.md`).
+### Article numbers (owner, 2026-12-22)
+
+The article number is a free text field, given by hand to what the firm already has in its
+ERP; nothing is numbered by the program. It can stand on an execution of a library part
+(bolt, profile with material) and on any own part or assembly.
+
+- The list "execution key or part mark -> article number" is kept on the TEAM level (one
+  shared file), so that every project of the firm shows the same number; a project file
+  carries the numbers it uses, so that it still reads without the shared file.
+- Shown in the tables (a column), in the panel of the part, and written into STEP as the
+  product id when set (to check: how other programs read it).
+- The same number on two different things: a warning that names both, not a refusal
+  (a setting of the team may make it a refusal).
+- Later: reading a list exported from the ERP (a CSV with number and designation) and
+  matching it to the executions by norm, size and material.
 
 ## Generation
 

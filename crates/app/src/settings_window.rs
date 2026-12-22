@@ -345,6 +345,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "sketch.through" | "model.keep_tool" => one_of(&["on", "off"]),
         "section.side" => one_of(&["towards_viewer", "normal", "against"]),
         "names.number" => one_of(&["always", "on_clash"]),
+        "files.dialog" => one_of(&["system", "typed"]),
         k if k.starts_with("addons.") => one_of(&["on", "off"]),
         "model.up_axis" => one_of(&["y", "z"]),
         "export.up_axis" => one_of(&["same", "y", "z"]),

@@ -198,7 +198,13 @@ fn run_macro(app: &mut App, name: &str, depth: usize) -> bool {
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line.as_str(), ""));
         let ok = match word {
             "macro" => run_macro(app, rest.trim(), depth + 1),
-            _ => app.run(&line),
+            // a macro runs on without the person: no window of the system opens for its lines
+            _ => {
+                let windows = std::mem::take(&mut app.file_windows);
+                let ok = app.run(&line);
+                app.file_windows = windows;
+                ok
+            }
         };
         if !ok {
             app.note = format!("! macro {name}: line {} ({line}) refused: {}", n + 1, app.note.trim_start_matches("! "));

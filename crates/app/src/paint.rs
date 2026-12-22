@@ -755,7 +755,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // the answer of the program; it ends before a panel that is open at the right
         let room = self.size.0 as isize - left - if self.pull.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
         let shown: String = self.note.chars().take((room.max(0) as usize) / CHAR_W).collect();
-        c.text(left, top + 18, &shown, if self.note.starts_with('!') { self.col("warning") } else { words });
+        match &self.asking {
+            Some((what, typed)) => self.asking_paint(c, left, top + 18, room, what, typed),
+            None => c.text(left, top + 18, &shown, if self.note.starts_with('!') { self.col("warning") } else { words }),
+        }
         let hint = match (sketch, self.tool, self.sel) {
             (true, Tool::Line, _) => "click points; click the first point or press Enter to close the outline",
             (true, Tool::Rect, _) => "click two opposite corners",

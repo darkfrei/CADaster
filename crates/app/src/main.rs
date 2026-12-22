@@ -19,6 +19,8 @@ mod look;
 mod tint;
 mod doc;
 mod dropdown;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod filedialog;
 mod addons;
 mod gpu;
 mod gpu_bones;
@@ -91,6 +93,8 @@ struct Win {
     app: App,
     /// when and where the left button went down last, to tell a double click
     last_click: Option<(std::time::Instant, f64, f64)>,
+    /// a mouse button is down: a file window waits until it is up
+    held: bool,
     window: Option<Arc<Window>>,
     gpu: Option<gpu::Gpu>,
     soft: Option<Soft>,
@@ -169,7 +173,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.54").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.55").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -187,6 +191,7 @@ impl ApplicationHandler for Win {
     // while an animation plays the window draws again by a timer; else it sleeps until
     // something happens
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.file_window();
         let (draw, next) = addons::sheet::unfold_play::wake(&mut self.app, std::time::Instant::now());
         if draw {
             self.redraw();
@@ -210,6 +215,33 @@ impl ApplicationHandler for Win {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+        // only what the person does in this window may open a file window
+        self.app.file_windows = cfg!(windows);
+        self.event(el, ev);
+        self.app.file_windows = false;
+    }
+}
+
+impl Win {
+    // the file window a button asked for (filedialog.rs). It opens here, after the event and its
+    // picture, with the mouse button up. The call comes back when it is closed: until then the
+    // window of the program is disabled and draws nothing new (Windows keeps the last picture);
+    // winit puts the events that come in by then in a queue and gives them afterwards
+    #[cfg(windows)]
+    fn file_window(&mut self) {
+        if self.held {
+            return;
+        }
+        let Some(what) = self.app.file_window.take() else { return };
+        let owner = self.window.as_ref().map_or(std::ptr::null_mut(), |w| filedialog::win::owner(w));
+        filedialog::ask(&mut self.app, what, &mut |a| filedialog::win::pick(owner, a));
+        self.redraw();
+    }
+
+    #[cfg(not(windows))]
+    fn file_window(&mut self) {}
+
+    fn event(&mut self, el: &ActiveEventLoop, ev: WindowEvent) {
         match ev {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::RedrawRequested => self.paint(),
@@ -226,6 +258,7 @@ impl ApplicationHandler for Win {
                 self.redraw();
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                self.held = state == ElementState::Pressed;
                 let Some(name) = button_name(button) else { return };
                 let (x, y) = self.app.mouse_at();
                 match state {
@@ -431,7 +464,7 @@ fn main() {
         app.note = if app.note.is_empty() { text } else { format!("{} | {text}", app.note) };
     }
     let port = app.set.n("mcp.port") as u16;
-    let mut win = Win { app, last_click: None, window: None, gpu: None, soft: None, asked: None };
+    let mut win = Win { app, last_click: None, held: false, window: None, gpu: None, soft: None, asked: None };
     if let Ok(el) = EventLoop::new() {
         // language models reach this window through the local port (see mcp.rs)
         if port > 0 {

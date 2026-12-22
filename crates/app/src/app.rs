@@ -9,6 +9,7 @@ mod app_panels;
 mod app_step;
 use crate::doc::{short, Doc, Make, Op};
 pub(crate) use crate::dropdown::Popup;
+use crate::filedialog::What;
 use crate::library::{self, Library};
 use crate::model::{Frame, How, Sheet, WORLD};
 use crate::project::{self, Kind, Project};
@@ -174,6 +175,13 @@ pub struct App {
     pub(crate) pull_rows: Vec<String>,
     /// a text is being typed for something (the name of a file): what for, and the text
     pub(crate) asking: Option<(&'static str, String)>,
+    /// a click or a key of the person is being worked on, in a window on a system that has file
+    /// windows (filedialog.rs): only then one may open
+    pub(crate) file_windows: bool,
+    /// the file window that opens when this event is over
+    pub(crate) file_window: Option<crate::filedialog::What>,
+    /// the name the project was saved under or opened from in this run
+    pub(crate) project_name: Option<String>,
     /// the sides of a flat sheet are being picked for flanges (addons/sheet/panel.rs)
     pub(crate) flange: Option<crate::addons::sheet::panel::Flanging>,
     /// Sheet > From block: the faces of a block are being picked (addons/sheet/boxpanel.rs)
@@ -204,6 +212,11 @@ pub struct App {
     pub(crate) ribbon: crate::ribbon::State,
     /// what the tool panels share: header, help, field, table lists (panel_head.rs)
     pub(crate) pui: crate::panel_head::PanelUi,
+}
+
+/// the name of a row as the name of a file: letters a-z, digits, - and _
+pub(crate) fn plain_file_name(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
 }
 
 pub(crate) fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -266,6 +279,9 @@ impl App {
             pull_free: false,
             pull_rows: vec![],
             asking: None,
+            file_windows: false,
+            file_window: None,
+            project_name: None,
             flange: None,
             boxing: None,
             unfold: Default::default(),
@@ -377,38 +393,9 @@ impl App {
             }
             "open" => {
                 let (folder, name) = item.split_once(": ").unwrap_or(("projects", item));
-                match std::fs::read_to_string(crate::places::named(&self.folder(), folder).join(name)) {
-                    Ok(text) => {
-                        self.new_project();
-                        let read = self.load(&text);
-                        self.keep();
-                        self.note = match read {
-                            Ok(n) => format!("{name} opened: {n} commands; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster"),
-                            Err(e) => format!("! {name}: {e}"),
-                        };
-                    }
-                    Err(e) => self.note = format!("! {name}: {e}"),
-                }
+                self.open_project_file(&crate::places::named(&self.folder(), folder).join(name), name);
             }
-            "insert" => match std::fs::read_to_string(crate::places::parts(&self.folder()).join(item)) {
-                Ok(text) => {
-                    let name = item.trim_end_matches(".cadaster-part");
-                    if self.run(&format!("part name {name}")) {
-                        // the part is made from its history: no sketch objects come with it
-                        let lines: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| format!("history {l}")).collect();
-                        // a file that is read, not typed: an add-on that is off does not matter
-                        let bad = lines.iter().find(|l| !self.run_quiet(l)).cloned();
-                        self.keep();
-                        self.mode = Mode::Model;
-                        self.tool(Tool::Select);
-                        self.note = match bad {
-                            Some(l) => format!("! {item}: stopped at \"{l}\": {}", self.note.trim_start_matches("! ")),
-                            None => format!("{item} inserted as a new part: {} lines of its history", lines.len()),
-                        };
-                    }
-                }
-                Err(e) => self.note = format!("! {item}: {e}"),
-            },
+            "insert" => self.insert_part_file(&crate::places::parts(&self.folder()).join(item), item),
             "step_open" => self.step_chosen(item),
             "step_big" => self.step_answer(item),
             "sketch" => self.new_sketch(item),
@@ -463,6 +450,47 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// a project file or an example becomes the working project
+    pub(crate) fn open_project_file(&mut self, path: &std::path::Path, name: &str) {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                self.new_project();
+                let read = self.load(&text);
+                self.keep();
+                self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+                self.note = match read {
+                    Ok(n) => format!("{name} opened: {n} commands; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster"),
+                    Err(e) => format!("! {name}: {e}"),
+                };
+            }
+            Err(e) => self.note = format!("! {name}: {e}"),
+        }
+    }
+
+    /// a saved part comes in as a new part
+    pub(crate) fn insert_part_file(&mut self, path: &std::path::Path, item: &str) {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                // in quotes (the name may have blanks), in letters a command can hold
+                let name = crate::stepin::ascii(item.trim_end_matches(".cadaster-part"));
+                if self.run(&format!("part name \"{name}\"")) {
+                    // the part is made from its history: no sketch objects come with it
+                    let lines: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| format!("history {l}")).collect();
+                    // a file that is read, not typed: an add-on that is off does not matter
+                    let bad = lines.iter().find(|l| !self.run_quiet(l)).cloned();
+                    self.keep();
+                    self.mode = Mode::Model;
+                    self.tool(Tool::Select);
+                    self.note = match bad {
+                        Some(l) => format!("! {item}: stopped at \"{l}\": {}", self.note.trim_start_matches("! ")),
+                        None => format!("{item} inserted as a new part: {} lines of its history", lines.len()),
+                    };
+                }
+            }
+            Err(e) => self.note = format!("! {item}: {e}"),
         }
     }
 
@@ -675,16 +703,25 @@ impl App {
             self.run(&cmd);
             return;
         }
-        let (folder, ending, text) = match what {
-            "save" => ("projects", ".cadaster", self.project_text()),
-            _ => ("parts", ".cadaster-part", format!("# CADaster part {}: the commands that make it\n{}\n", self.part_doc().name, self.part_doc().history().join("\n"))),
-        };
+        let (folder, ending) = if what == "save" { ("projects", ".cadaster") } else { ("parts", ".cadaster-part") };
         let dir = crate::places::named(&self.folder(), folder);
-        let file = format!("{}{ending}", name.trim_end_matches(ending));
-        self.note = match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&file), text)) {
-            Ok(()) => format!("saved {} (File > {} brings it back)", dir.join(&file).display(), if what == "save" { "Open" } else { "Insert part" }),
+        let _ = std::fs::create_dir_all(&dir);
+        self.write_native(what, &dir.join(format!("{}{ending}", name.trim_end_matches(ending))));
+    }
+
+    /// writes the project ("save") or the active part in the format of the program
+    pub(crate) fn write_native(&mut self, what: &str, path: &std::path::Path) {
+        let text = match what {
+            "save" => self.project_text(),
+            _ => format!("# CADaster part {}: the commands that make it\n{}\n", self.part_doc().name, self.part_doc().history().join("\n")),
+        };
+        self.note = match std::fs::write(path, text) {
+            Ok(()) => format!("saved {} (File > {} brings it back)", path.display(), if what == "save" { "Open" } else { "Insert part" }),
             Err(e) => format!("! not saved: {e}"),
         };
+        if what == "save" && !self.note.starts_with('!') {
+            self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+        }
     }
 
     /// a project nothing was done in yet takes the up axis of the settings
@@ -707,6 +744,7 @@ impl App {
         let mut fresh = Project::new();
         (fresh.height, fresh.quality, fresh.detail) = (self.project.height, self.project.quality, self.project.detail);
         self.project = fresh;
+        self.project_name = None;
         (self.section, self.section_by, self.section_side) = (false, None, None);
         crate::addons::sheet::unfold_play::clear(self);
         self.up_from_settings();
@@ -1645,7 +1683,7 @@ impl App {
     }
 
     pub fn typing_name(&self) -> bool {
-        self.naming.is_some() || self.swin.typing() || self.pui.editor.is_some()
+        self.naming.is_some() || self.asking.is_some() || self.swin.typing() || self.pui.editor.is_some()
     }
 
     /// letters for a name (ascii only: the built-in font has no other letters yet)
@@ -1865,7 +1903,11 @@ impl App {
             ("Round chamfer on this face (cone)", _) => self.chamfer_on_face(),
             ("New part on this face (sketch)", _) => self.sketch_on_face(),
             ("Delete" | "Delete (with all in it)" | "Delete (with the sketches in it)" | "Delete this part", Some(n)) => self.delete(n),
-            ("Save STEP of the whole project (one file)", _) => self.save_all(None),
+            ("Save STEP of the whole project (one file)", _) => {
+                if !self.wants_file(What::SaveStep(None)) {
+                    self.save_all(None);
+                }
+            }
             ("Move", Some(n)) => {
                 if !self.picks.contains(&n) {
                     self.picks = vec![n];
@@ -2892,6 +2934,9 @@ impl App {
             'o' => self.sketch_on_face(),
             'k' => self.new_project(),
             // File: open a project, save it under a name, save and insert single parts
+            '[' if self.wants_file(What::Open) => {}
+            '\u{e038}' if self.wants_file(What::OpenStep) => {}
+            '}' if self.wants_file(What::Insert) => {}
             '[' => {
                 let mut items = self.files_in("projects", &[".cadaster"]);
                 items.extend(self.files_in("examples", &[".txt"]).into_iter().map(|e| format!("examples: {e}")));
@@ -2908,6 +2953,8 @@ impl App {
             }
             '{' if self.part_doc().read.is_some() => self.note = String::from("! a part read from a STEP file is saved with Save STEP; Save part writes the commands of a part, and this one is not made of commands"),
             '{' if !self.project.has_part() => self.note = String::from("! no part is active: there is nothing to save"),
+            ']' if self.wants_file(What::SaveProject) => {}
+            '{' if self.wants_file(What::SavePart) => {}
             ']' | '{' => {
                 self.asking = Some((if c == ']' { "save" } else { "part" }, String::new()));
                 self.note = format!("type a name for the {} and press Enter (it goes into the folder {} beside the program)", if c == ']' { "project" } else { "active part (the lines of its history)" }, if c == ']' { "projects" } else { "parts" });
@@ -2995,6 +3042,7 @@ impl App {
             }
             '$' => {
                 match self.picked.or(Some(self.project.part)).filter(|n| *n < self.project.nodes.len()) {
+                    Some(node) if self.wants_file(What::SaveStl(Some(node))) => {}
                     Some(node) => {
                         self.save_stl(Some(node), None);
                     }
@@ -3077,7 +3125,7 @@ impl App {
             let _ = std::fs::create_dir_all(crate::places::exports(&dir));
         }
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
-        let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+        let file = plain_file_name(&name);
         let to = path.map_or(crate::places::export_file(&dir, &format!("{file}.stl")), std::path::PathBuf::from);
         let made = crate::stl::write(&self.project, node, &self.stl_options()).and_then(|(bytes, n, real)| std::fs::write(&to, bytes).map(|_| (n, real)).map_err(|e| e.to_string()));
         self.note = match &made {
@@ -3091,21 +3139,38 @@ impl App {
         let dir = self.folder();
         let _ = std::fs::create_dir_all(crate::places::exports(&dir));
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
-        let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+        let file = plain_file_name(&name);
         self.note = match crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()).and_then(|text| std::fs::write(crate::places::export_file(&dir, &format!("{file}.step")), text).map_err(|e| e.to_string())) {
             Ok(()) => format!("saved {file}.step in {}: one file, every part at its place", crate::places::exports(&dir).display()),
             Err(e) => format!("! not saved: {e}"),
         };
     }
 
+    /// one STEP file where the person wants it: a part alone, an assembly or the whole project
+    pub(crate) fn save_step_to(&mut self, node: Option<usize>, path: &std::path::Path) {
+        let node = node.map(|n| self.project.owner(n));
+        let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
+        let text = match node.map(|n| &self.project.nodes[n].kind) {
+            Some(Kind::Part(d)) => crate::step_paint::step_text(d, &self.lib, &self.set, &d.name).ok_or(String::from("no body here yet (Extrude first)")),
+            _ => crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()),
+        };
+        self.note = match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
+            Ok(()) => format!("saved {}", path.display()),
+            Err(e) => format!("! not saved: {e}"),
+        };
+    }
+
     fn save(&mut self, node: usize) {
+        if self.wants_file(What::SaveStep(Some(node))) {
+            return;
+        }
         if matches!(self.project.nodes[node].kind, Kind::Assembly) {
             return self.save_all(Some(node));
         }
         let node = self.project.owner(node);
         let dir = self.folder();
         let _ = std::fs::create_dir_all(crate::places::exports(&dir));
-        let clean = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect::<String>();
+        let clean = plain_file_name;
         let front = match self.project.nodes[node].kind {
             Kind::Assembly => format!("{}-", clean(&self.project.nodes[node].name)),
             _ => String::new(),

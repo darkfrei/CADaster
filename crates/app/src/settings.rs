@@ -54,6 +54,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.keep_tool", "on", "on: after cut, fuse, common and sheet.box the other part stays shown; off: it is hidden, the line in the project then ends in hide_tool (set model.keep_tool on|off)"),
     ("model.default_height_mm", "40", ""),
     ("names.number", "always", "a name you give to a row (part name, rename, assembly name ...): always = it always gets a number (\"Base\" makes Base.1, the next one Base.2); on_clash = a number only when the name is taken. Rows that are there keep their names (set names.number always|on_clash)"),
+    ("files.dialog", if cfg!(windows) { "system" } else { "typed" }, "how Open, Save as, Save part, Insert, Open STEP, Save STEP and Save STL ask for a file: system = the ordinary file window of Windows; typed = the way of the program itself (a typed name, a list of files, the folder exports). Only Windows has system; scripts, macros and MCP never open a window (set files.dialog system|typed)"),
     ("model.up_axis", "y", "which axis of the world points up in a NEW project: y (the floor is the plane XZ) or z (the floor is the plane XY)"),
     ("import.ask_over_mb", "10", "a STEP file larger than this (MB) is opened in the window only after a question"),
     ("export.up_axis", "same", "STEP and STL of an assembly or the project: same = as in the project; y or z = the file is turned so that this axis points up (slicers want z)"),

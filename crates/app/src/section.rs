@@ -14,7 +14,7 @@ use crate::project::{self, Kind};
 use crate::view::Slope;
 
 /// the settings of this file and `model.keep_tool`: `set <key> <value>` checks and keeps them
-pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool"];
+pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog"];
 
 /// a sketch line is drawn this much nearer than the plane of its sketch: 0.02 mm, but at least
 /// 0.05 pixels (the depth buffer of the card and its places of 1/256 pixel are not finer). So a
@@ -161,6 +161,8 @@ impl App {
                 "against" => "the normal of the sketch points away from",
                 _ => "towards you",
             }),
+            (Ok(v), "files.dialog") if v == "system" => String::from(if cfg!(windows) { "Open, Insert and the Save buttons open the file window of Windows" } else { "files.dialog is system, but only the program on Windows has such a window: names are typed here" }),
+            (Ok(_), "files.dialog") => String::from("names of files are typed in the window of the program, files are chosen from its lists"),
             (Ok(v), _) if v == "off" => String::from("after cut, fuse, common and sheet.box the other part is hidden (show row brings it back)"),
             (Ok(_), _) => String::from("after cut, fuse, common and sheet.box the other part stays shown"),
         };

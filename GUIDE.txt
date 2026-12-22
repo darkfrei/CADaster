@@ -1,4 +1,4 @@
-CADaster 0.0.54   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.55   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -860,6 +860,18 @@ New in 0.0.24: the way of working changed (direct modeling)
   File tab: New project, Open (projects and examples), Save as, Save part,
           Insert, Save STEP, Save STL, Theme (light or dark; the light theme
           replaces every color you have not changed yourself).
+          On Windows (since 0.0.55) Open, Open STEP, Insert and the four Save
+          buttons open the ordinary file window of Windows. It starts in the
+          folder of that kind of file (projects, parts, exports, import-step),
+          with a name that fits; any other folder will do as well. The
+          examples are in the folder examples, one up. Cancel changes nothing.
+          Save STEP writes only the file you name there, without a .txt.
+          While that window is open the program waits: nothing else moves,
+          and a language model (MCP) gets its answer when it is closed.
+          The way of before (type a name, choose from a list, exports without
+          a question): set files.dialog typed. Back: set files.dialog system.
+          On other systems, in scripts and in macros it is always that way.
+          The name is typed in a framed field above the view.
   Context menu: short words; what a row does stands beside it.
   New settings are now written into existing settings files at the start.
   Not there yet: a sketch through three points; one sketch

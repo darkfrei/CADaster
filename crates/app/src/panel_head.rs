@@ -144,6 +144,31 @@ impl App {
         c.rect(x + 2.0, y + 2.0, w - 4.0, h - 4.0, self.set.color("colors.text_box"));
     }
 
+    /// the line in which a text is typed for something (the name of a file): what it is, the
+    /// framed field with the text and the cursor, and what the keys do. In place of the message
+    pub(crate) fn asking_paint(&self, c: &mut Canvas, x: isize, y: isize, room: isize, what: &str, typed: &str) {
+        let (label, hint) = match what {
+            "save" => ("Name of the project:", "Enter saves to projects\\, Esc cancels"),
+            "part" => ("Name of the part:", "Enter saves to parts\\, Esc cancels"),
+            "flange_preset" => ("Name of the preset:", "Enter saves it, Esc cancels"),
+            _ => ("Flange:", "side angle height [rim]: 3 60 250 50, or 3 off; Enter bends, Esc cancels"),
+        };
+        let fits = |s: &str, w: f64| s.chars().take((w.max(0.0) / CHAR_W as f64) as usize).collect::<String>();
+        c.text(x, y, &fits(label, room as f64), self.col("text"));
+        let (fx, fy) = (x as f64 + (label.len() * CHAR_W) as f64 + 10.0, y as f64 - 3.0);
+        let end = (x + room) as f64;
+        let w = (end - fx).clamp(0.0, 300.0);
+        if w < 40.0 {
+            return;
+        }
+        self.field_mark(c, fx, fy, w, 22.0);
+        // the end of a long text is seen, with the cursor
+        let line = format!("{typed}_");
+        let most = ((w - 12.0) as usize) / CHAR_W;
+        c.letters(fx as isize + 6, y, &line[line.len().saturating_sub(most)..], self.col("text"));
+        c.text((fx + w) as isize + 10, y, &fits(hint, end - fx - w - 10.0), self.col("text_dim"));
+    }
+
     /// the tool panel that is open: its name and its command (for the help)
     pub(crate) fn panel_now(&self) -> Option<(String, &'static str)> {
         if self.pui.editor.is_some() || self.pui.list.as_ref().is_some_and(|l| self.popup.as_ref().is_some_and(|p| p.kind == l.kind)) {

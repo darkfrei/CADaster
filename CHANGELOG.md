@@ -2,6 +2,19 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.55 - 2026-12-22
+
+### Added
+- On Windows, Save as, Save part, Save STEP and Save STL open the ordinary "Save as" window, and Open, Open STEP and Insert the ordinary "Open" window. A name and a folder are suggested; any folder will do. The window asks before a file is replaced; Cancel changes nothing.
+- Setting `files.dialog` (`system`, the default on Windows, or `typed`, the default elsewhere) and the command `set files.dialog system|typed`: `typed` is the way of before. Scripts, macros and MCP never open a window.
+
+### Changed
+- When the program itself asks for a name, the text is typed in a framed field with a cursor, and the line says what Enter and Esc do.
+- Save STEP through the window of Windows writes only the file you name; the text file with the commands is written beside it only the way of before.
+
+### Fixed
+- A name typed for Save as, Save part or a flange preset did not arrive: in the window the letters and digits were lost, only scripts could type it.
+
 ## 0.0.54 - 2026-12-22
 
 ### Changed

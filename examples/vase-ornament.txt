@@ -1,7 +1,7 @@
 # What can be put on a vase today: 6 drain holes in its floor (an array of a negative body), a string of beads up a spiral
 # ridge (an array along the edge) repeated on all 6 ridges (an array of that array), and 6 pins on the tips of the rim (an array
 # around the axis). Beads and pins are parts of their own that stand on the vase; the holes are cut into it.
-# What does NOT work yet: cutting into the free-form wall itself. negative row "Bead" of "Ornament vase" is refused and says so.
+# Cutting into the free-form wall itself works since 0.0.71: see vase-with-holes.txt.
 # Try afterwards:
 #   vase.change row "Ornament vase" twist 45      (the beads follow the ridges, the holes stay)
 #   array row String count 12                     (more beads on every ridge)

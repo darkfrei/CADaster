@@ -947,6 +947,7 @@ impl App {
         self.project.hide_tools = self.set.s("model.keep_tool") == "off";
         self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
+        self.project.follow = self.set.s("negative.follow") != "off";
         match self.project.run(&full) {
             Ok(m) => {
                 self.note = match window_defaults.is_empty() {
@@ -3038,7 +3039,7 @@ impl App {
                 match self.picked.or(Some(self.project.part)).filter(|n| *n < self.project.nodes.len()) {
                     Some(node) if self.wants_file(What::SaveStl(Some(node))) => {}
                     Some(node) => {
-                        self.save_stl(Some(node), None);
+                        self.save_stl(Some(node), None, false);
                     }
                     None => self.note = String::from("! there is nothing to save"),
                 }
@@ -3113,7 +3114,8 @@ impl App {
 
     /// writes an STL: the row alone, or with None the whole project; next to the program
     /// or to the path given
-    pub(crate) fn save_stl(&mut self, node: Option<usize>, path: Option<&str>) -> bool {
+    pub(crate) fn save_stl(&mut self, node: Option<usize>, path: Option<&str>, anyway: bool) -> bool {
+        let Some(warning) = self.may_export(node, anyway) else { return false };
         let dir = self.folder();
         if path.is_none() {
             let _ = std::fs::create_dir_all(crate::places::exports(&dir));
@@ -3126,16 +3128,32 @@ impl App {
             Ok((n, real)) => format!("saved {}: {n} triangles{}", to.display(), if *real > 0 { format!(", {real} with a real thread") } else { String::new() }),
             Err(e) => format!("! not saved: {e}"),
         };
+        if made.is_ok() {
+            self.note += &warning;
+        }
         made.is_ok()
     }
 
+    // what is said beside a file that is written with a part that is not cut as it should be; None: it is not written, the note
+    // says why
+    fn may_export(&mut self, node: Option<usize>, anyway: bool) -> Option<String> {
+        match self.export_gate(node, anyway) {
+            Ok(w) => Some(w.map_or(String::new(), |w| format!("   ! {w}"))),
+            Err(e) => {
+                self.note = format!("! not saved: {e}");
+                None
+            }
+        }
+    }
+
     fn save_all(&mut self, node: Option<usize>) {
+        let Some(warning) = self.may_export(node, false) else { return };
         let dir = self.folder();
         let _ = std::fs::create_dir_all(crate::places::exports(&dir));
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
         let file = plain_file_name(&name);
         self.note = match crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()).and_then(|text| std::fs::write(crate::places::export_file(&dir, &format!("{file}.step")), text).map_err(|e| e.to_string())) {
-            Ok(()) => format!("saved {file}.step in {}: one file, every part at its place", crate::places::exports(&dir).display()),
+            Ok(()) => format!("saved {file}.step in {}: one file, every part at its place{warning}", crate::places::exports(&dir).display()),
             Err(e) => format!("! not saved: {e}"),
         };
     }
@@ -3143,13 +3161,14 @@ impl App {
     /// one STEP file where the person wants it: a part alone, an assembly or the whole project
     pub(crate) fn save_step_to(&mut self, node: Option<usize>, path: &std::path::Path) {
         let node = node.map(|n| self.project.owner(n));
+        let Some(warning) = self.may_export(node, false) else { return };
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
         let text = match node.map(|n| &self.project.nodes[n].kind) {
             Some(Kind::Part(d)) => crate::step_paint::step_text(d, &self.lib, &self.set, &d.name).ok_or(String::from("no body here yet (Extrude first)")),
             _ => crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()),
         };
         self.note = match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
-            Ok(()) => format!("saved {}", path.display()),
+            Ok(()) => format!("saved {}{warning}", path.display()),
             Err(e) => format!("! not saved: {e}"),
         };
     }
@@ -3162,6 +3181,7 @@ impl App {
             return self.save_all(Some(node));
         }
         let node = self.project.owner(node);
+        let Some(warning) = self.may_export(Some(node), false) else { return };
         let dir = self.folder();
         let _ = std::fs::create_dir_all(crate::places::exports(&dir));
         let clean = plain_file_name;
@@ -3184,11 +3204,12 @@ impl App {
             }
             made.push(format!("{name}.step"));
         }
+        let warning = if made.is_empty() { String::new() } else { warning };
         self.note = match (made.is_empty(), skipped) {
             (true, _) => String::from("! nothing to save: no body here yet (Extrude first)"),
             (false, 0) => format!("saved {} in {}", made.join(", "), crate::places::exports(&dir).display()),
             (false, n) => format!("saved {} in {}; {n} without a body skipped", made.join(", "), crate::places::exports(&dir).display()),
-        };
+        } + &warning;
     }
 
     /// commands split by ';': those of the project, and for tests: size w h, click x y,
@@ -3294,12 +3315,16 @@ impl App {
                 "set" if w.len() == 3 && !w[1].starts_with("addons.") && w[1] != "view.seams" && w[1] != "names.number" && !crate::section::SWITCHES.contains(&w[1]) => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
                     let file = crate::pairs::file_of(cmd)?;
+                    if let Some(w) = self.export_gate(None, crate::pairs::has_word(cmd, "anyway"))? {
+                        self.note = format!("saved {file}   ! {w}");
+                        println!("{cmd} -> {}", self.note);
+                    }
                     let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn())?;
                     std::fs::write(file, text).map_err(|e| e.to_string())?;
                 }
                 "stlall" => {
                     let file = crate::pairs::file_of(cmd)?;
-                    if !self.save_stl(None, Some(&file)) {
+                    if !self.save_stl(None, Some(&file), crate::pairs::has_word(cmd, "anyway")) {
                         return Err(self.note.clone());
                     }
                 }
@@ -3307,12 +3332,17 @@ impl App {
                 "stl" | "step" => {
                     let (file, row) = crate::pairs::file_and_row(cmd, &self.selected_labels())?;
                     let node = self.project.find(&row)?;
+                    let anyway = crate::pairs::has_word(cmd, "anyway");
                     if w[0] == "stl" {
-                        if !self.save_stl(Some(node), Some(&file)) {
+                        if !self.save_stl(Some(node), Some(&file), anyway) {
                             return Err(self.note.clone());
                         }
                     } else {
                         let node = self.project.owner(node);
+                        if let Some(w) = self.export_gate(Some(node), anyway)? {
+                            self.note = format!("saved {file}   ! {w}");
+                            println!("{cmd} -> {}", self.note);
+                        }
                         let body = match &self.project.nodes[node].kind {
                             Kind::Part(d) => Some(d),
                             _ => None,

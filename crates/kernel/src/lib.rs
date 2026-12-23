@@ -125,7 +125,7 @@ mod chamfer_edges;
 pub use chamfer_edges::{chamfer, chamfer_sized, chamfer_with, ChamferMade, ChamferSize};
 mod boolean_any;
 mod boolean_any_trim;
-pub use boolean_any::{combine_any, cut_many};
+pub use boolean_any::{combine_any, cut_many, placed_any, separate, stacked};
 
 /// The first versions of what looks only at the neighbourhood now (docs/research-speed.md, `Look`): they look at the whole body at every step. Kept
 /// as the reference that the tests compare the fast ones with; not for use

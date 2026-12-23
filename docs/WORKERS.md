@@ -463,3 +463,15 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - The brief gives: a FROZEN binary with its version (/home/claude/work/frozen/<version>/cadaster; never the one in target/, it
   is rebuilt during work), what the binary can NOT do yet although the sources can, the owner's printer / motor / wanted
   numbers when the task needs them. A wrong statement in the brief cost every one of the 8 workers time.
+
+## Combining bodies in the program (0.0.71)
+- crates/app/src/combining.rs says in which order the ways of the kernel are tried (`combined` for bodies, `drilled_any` for the holes
+  of fasteners) and what a result must pass. `model::cut_by_others` is the only caller. Where a tool comes near a free-form wall: the general way FIRST, because the
+  older one (`round::combine_round` -> `local::change`) needs half a minute on a ribbed vase to refuse.
+- `Part.undrilled` is the body before the holes of fasteners: `hand_tools` hands THAT to another part as its tool (of fuse and common; the tool of a cut is never drilled, `Project::cutters`), when that part is drilled
+  itself (P - (T - D) - D = P - T - D, without faces that lie on each other). `Part.tools_failed`: a cut by a body failed.
+- A problem of a part lives in `Doc::drill_problem` (several are joined by " | "); `combining::new_problems` tells which a line brought.
+  What cannot even be handed over (`Doc::tools_lost`) is part of it: `list` says NOT cut and `App::export_gate` warns or refuses (export.failed_cut).
+- `Project::carry` (repeats.rs) moves negative bodies after their part; it compares places with `stood` (written by `settle`). Whoever puts
+  ALL rows back at once must call `note_stood` before `settle` (`set_poses`, `put_back` do).
+- `Project.ways`: a tool whose place in the part changed by less than 1e-10 keeps its old place, so the part is not cut again.

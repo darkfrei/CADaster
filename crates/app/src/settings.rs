@@ -56,11 +56,13 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("section.side", "towards_viewer", "the half a new section takes away: towards_viewer = the one nearer to you, also when the view turns; normal = the one the normal of the sketch points to; against = the other one. Flip section changes it for that section only (set section.side towards_viewer|normal|against)"),
     ("model.keep_tool", "on", "on: after cut, fuse, common and sheet.box the other part stays shown; off: it is hidden, the line in the project then ends in hide_tool (set model.keep_tool on|off)"),
     ("model.delete_repeated", "refuse", "deleting the row an array repeats (or the part an array hangs on): refuse = nothing is deleted, the answer says what to do; apart = the array is taken apart first, its other members stay as rows of their own; the line in the project then ends in apart (set model.delete_repeated refuse|apart)"),
+    ("negative.follow", "on", "on: a part that is moved or turned takes its negative bodies (the holes made with negative) along, as rows of their own that keep their place in it; the line in the project then ends in with_negatives; off: they stay where they are, and what they cut changes (set negative.follow on|off)"),
     ("model.default_height_mm", "40", ""),
     ("names.number", "always", "a name you give to a row (part name, rename, assembly name ...): always = it always gets a number (\"Base\" makes Base.1, the next one Base.2); on_clash = a number only when the name is taken. Rows that are there keep their names (set names.number always|on_clash)"),
     ("files.dialog", if cfg!(windows) { "system" } else { "typed" }, "how Open, Save as, Save part, Insert, Open STEP, Save STEP and Save STL ask for a file: system = the ordinary file window of Windows; typed = the way of the program itself (a typed name, a list of files, the folder exports). Only Windows has system; scripts, macros and MCP never open a window (set files.dialog system|typed)"),
     ("model.up_axis", "y", "which axis of the world points up in a NEW project: y (the floor is the plane XZ) or z (the floor is the plane XY)"),
     ("import.ask_over_mb", "10", "a STEP file larger than this (MB) is opened in the window only after a question"),
+    ("export.failed_cut", "warn", "STEP and STL of a part with a cut or a hole that could not be made (the list says NOT cut): warn = the file is written, and the answer and the status line name the part and what is wrong with it; refuse = no file is written, and the word anyway at the end of the line writes it nevertheless (set export.failed_cut warn|refuse)"),
     ("export.up_axis", "same", "STEP and STL of an assembly or the project: same = as in the project; y or z = the file is turned so that this axis points up (slicers want z)"),
     ("model.height_step_mm", "1", "the + and - of the extrude panel change the height by this"),
     ("model.angle_step_deg", "5", "the + and - of the extrude panel change the angle by this"),
@@ -315,7 +317,7 @@ const LIGHT: &[(&str, &str)] = &[
 ];
 
 const MODELING: &[&str] = &[
-    "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
+    "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "negative.follow", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];

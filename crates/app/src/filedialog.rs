@@ -146,7 +146,7 @@ impl App {
             What::SaveStep(n) => self.save_step_to(n, path),
             What::SaveStl(n) => match path.to_str() {
                 Some(p) => {
-                    self.save_stl(n, Some(p));
+                    self.save_stl(n, Some(p), false);
                 }
                 None => self.note = String::from("! not saved: the name of the file is not valid text"),
             },

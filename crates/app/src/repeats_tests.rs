@@ -131,7 +131,7 @@ fn the_source_and_the_row_of_the_array_change_all_cuts() {
     // the row itself is moved
     ok(&mut a, "place row Array.1 dy 5");
     near(volume(&a, "Plate.1"), holes(6.0));
-    ok(&mut a, "place row Array.1 dy 200");
+    assert!(a.run("place row Array.1 dy 200") && a.note.contains("! Plate.1: Pin.1 cuts nothing out of it"), "{}", a.note);
     near(volume(&a, "Plate.1"), holes(0.0));
     ok(&mut a, "undo");
     // hidden things still cut (that is how the cut is seen)
@@ -416,12 +416,26 @@ fn what_is_refused_changes_nothing() {
 }
 
 #[test]
-fn a_twisted_wall_refuses_the_cut_and_says_that_the_places_are_fine() {
-    let mut a = app("part name Vase; ngon at 0 0 sides 6 across 60; extrude height 60 twist 60; sketch xy; rect from -2 -2 to 2 2; extrude height 8; place row Part.1 dx 26 dz 20; rename row Part.1 to Tool");
+fn an_array_cuts_a_twisted_wall() {
+    let mut a = app("part name Vase; ngon at 0 0 sides 6 across 60; extrude height 60 twist 60; sketch xy; rect from -2 -2 to 2 2; extrude height 8; place row Part.1 dx 29 dz 20; rename row Part.1 to Tool");
     ok(&mut a, "array row Tool helix count 5 step 72 rise 4");
-    let had = members(&a, "Array.1").len();
-    refused(&mut a, "negative row Array.1 of Vase", "the places are fine");
-    assert_eq!(had, 4);
+    assert_eq!(members(&a, "Array.1").len(), 4);
+    ok(&mut a, "negative row Array.1 of Vase");
+    // what the boxes (x 27 to 31, y -2 to 2, 8 high) hold of the hexagon, which turns 1 degree for every mm: counted on a grid
+    let (n, mut held) = (120, 0);
+    for k in 0..5 {
+        for (i, j, l) in (0..n * n * n).map(|c| (c % n, c / n % n, c / n / n)) {
+            let at = |c: i32| (f64::from(c) + 0.5) / f64::from(n);
+            let (x, y, z) = (27.0 + 4.0 * at(i), -2.0 + 4.0 * at(j), 20.0 + 4.0 * f64::from(k) + 8.0 * at(l));
+            let turn = (72.0 * f64::from(k) - z).to_radians() + y.atan2(x);
+            // the corners lie at 0, 60 ... degrees, the sides 30 mm from the axis
+            held += i32::from((0..6).all(|s| x.hypot(y) * (turn - (30.0 + 60.0 * f64::from(s)).to_radians()).cos() < 30.0));
+        }
+    }
+    let gone = f64::from(held) * 4.0 * 4.0 * 8.0 / f64::from(n * n * n);
+    let whole = 60.0 * 60.0 * 3f64.sqrt() / 2.0 * 60.0;
+    let v = volume(&a, "Vase.1");
+    assert!((whole - v - gone).abs() < 1.0 && gone > 300.0, "{whole} - {v} is not {gone}");
 }
 
 // ---------------------------------------------------------------- holes made of numbers
@@ -635,8 +649,8 @@ fn along_the_ridge_of_a_twisted_prism() {
         let l = climb.iter().map(|v| v * v).sum::<f64>().sqrt();
         same(x.map(|v| v * x[2].signum()), climb.map(|v| v / l), 1e-9);
     }
-    // the bodies stand on the wall; cutting it is not there yet
-    refused(&mut a, "negative row Array.1 of Vase", "the places are fine");
+    // the bodies stand on the wall with their first face on the ridge itself, an edge through an edge: refused, with the reason
+    refused(&mut a, "negative row Array.1 of Vase", "a face goes through a corner, or two edges meet");
     ok(&mut a, "array row Array.1 count 40 from 0.1 to 0.9");
     assert_eq!(members(&a, "Array.1").len(), 39);
     opens_again(&a);

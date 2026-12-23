@@ -2,6 +2,27 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.71 - 2026-12-23
+
+### Added
+- Cuts through any wall: `cut`, `fuse`, `common`, `negative`, arrays of negative bodies and the holes of bolts and pins ask the general boolean of the kernel when the older one refuses. A hole through the wall of a vase (`negative hole diameter 5 depth 12 at 48 0 50 normal 1 0 0 of Vase`), its array round the vase, a hole through a twisted body, cylinders that cross.
+- `fuse` joins two bodies that stand on each other with one whole flat face of the same outline: the two halves of an arrow gear.
+- Moved twisted bodies can be the tool of `cut`, `fuse` and `common`.
+- A part that is moved or turned takes its negative bodies along (setting `negative.follow`, on). The line in the project then ends in `with_negatives`; older projects open as they were.
+- STEP and STL of a part with a cut or a hole that could not be made: the answer and the status line name the part. Setting `export.failed_cut`: `warn` (default, the file is written) or `refuse`; then the word `anyway` at the end of the line writes the file nevertheless (MCP: `anyway`).
+- Example `vase-with-holes`.
+
+### Changed
+- **BREAKING:** a `cut` that reaches nothing and a `fuse` with a body that lies wholly inside are refused; before they said "is cut" and changed nothing. Lines like that in older projects still open.
+- **BREAKING:** a body that is the tool of a `cut` is not drilled by bolts and pins any more (a negative body never was); `list` says so.
+- A refusal of a cut names what stopped it. Several problems of one part are all listed, not only the last one.
+
+### Fixed
+- A pin across a split left a peg on one half instead of a hole. The part gets the hole itself, the tool of the cut has none.
+- The hole of a negative body was gone when its part was moved.
+- `common` gave the whole volume of a part when the other body could not be moved into place.
+- A part whose tool was deleted, was moved away so that it does not touch it any more, or is itself not cut as it should be, says NOT cut in `list`.
+
 ## 0.0.70 - 2026-12-23
 
 ### Added

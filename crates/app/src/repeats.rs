@@ -470,6 +470,19 @@ impl Project {
         v
     }
 
+    /// the rows of the bodies that are the tool of a `cut` or a `negative`: fasteners never drill them (the owner's rule,
+    /// 0.0.71); the part they cut gets the holes
+    pub(super) fn cutters(&self) -> Vec<usize> {
+        let mut v = self.negatives();
+        v.extend(self.nodes.iter().filter_map(|n| match &n.kind {
+            Kind::Part(d) => Some(&d.combined),
+            _ => None,
+        }).flatten().filter(|c| c.0 == 'c').filter_map(|c| self.at_label(&c.1)).map(|i| self.owner(i)));
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
     pub fn array_of(&self, i: usize) -> Option<&Array> {
         match &self.nodes.get(i)?.kind {
             Kind::Array(a) => Some(a),
@@ -783,12 +796,91 @@ impl Project {
         Ok(())
     }
 
+    /// writes down where the parts with negative bodies, and these bodies, stand now
+    pub(super) fn note_stood(&mut self) {
+        let mut at = HashMap::new();
+        for i in 0..self.nodes.len() {
+            let Kind::Part(d) = &self.nodes[i].kind else { continue };
+            for t in d.combined.iter().filter(|c| c.0 == 'n').filter_map(|c| self.at_label(&c.1)) {
+                at.insert(self.nodes[i].name.clone(), self.pose_of(i));
+                at.insert(self.nodes[t].name.clone(), self.pose_of(t));
+            }
+        }
+        self.stood = at;
+    }
+
+    /// the negative bodies go where their part went, by whatever it was moved (place, turn, the mouse, a mark it is tied to).
+    /// One that was moved itself stays where it was put, and so does one that cuts another part too, which did not
+    /// move the same way: that is said (`left`). An array goes as a whole. Answers whether something was carried
+    pub(super) fn carry(&mut self) -> bool {
+        let close = |a: &Pose, b: &Pose, d: f64| a.1.iter().zip(&b.1).chain(a.0.iter().flatten().zip(b.0.iter().flatten())).all(|(x, y)| (x - y).abs() < d);
+        let mut any = false;
+        // a negative body may have negative bodies itself
+        for _ in 0..4 {
+            // every body with the parts it is taken from
+            let mut of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+            for i in 0..self.nodes.len() {
+                let Kind::Part(d) = &self.nodes[i].kind else { continue };
+                for t in d.combined.iter().filter(|c| c.0 == 'n').filter_map(|c| self.at_label(&c.1)) {
+                    of.entry(t).or_default().push(i);
+                }
+            }
+            let mut goes = vec![];
+            for (t, parts) in of {
+                let still = |p: &Project, r: usize| p.stood.get(&p.nodes[r].name).map(|was| close(was, &p.pose_of(r), 1e-9));
+                if still(self, t) != Some(true) || !parts.iter().any(|&i| still(self, i) == Some(false)) {
+                    continue;
+                }
+                let ways: Vec<Pose> = parts.iter().filter_map(|&i| {
+                    let (was, now) = (self.stood.get(&self.nodes[i].name)?, self.pose_of(i));
+                    Some(if was.0 == now.0 { (ID, sub(now.1, was.1)) } else { after(&now, &inverse(was)) })
+                }).collect();
+                let mut top = t;
+                while let Some(a) = self.source_of(top) {
+                    top = a;
+                }
+                let tied = self.nodes[top].fixed.is_some() || !self.nodes[top].joined.is_empty() || matches!(self.array_of(top).map(|a| &a.way), Some(Way::Along { .. }));
+                if tied || !ways.iter().all(|w| close(w, &ways[0], 1e-6)) {
+                    let others: Vec<String> = parts.iter().map(|&i| self.nodes[i].name.clone()).collect();
+                    let text = format!("the negative body {} stays where it is: {}", self.nodes[t].name, if tied { String::from("it is tied to another row") } else { format!("it cuts {}, and they did not move together (a copy of it for each part would follow)", others.join(" and ")) });
+                    if !self.left.contains(&text) {
+                        self.left.push(text);
+                    }
+                    continue;
+                }
+                goes.push((top, ways[0]));
+            }
+            goes.dedup_by_key(|g| g.0);
+            if goes.is_empty() {
+                break;
+            }
+            for (r, way) in goes {
+                let above = self.above(r);
+                if way.0 == ID {
+                    let step = apply(&back(&above.0), way.1);
+                    self.nodes[r].shift = on(self.nodes[r].shift, step, 1.0);
+                } else {
+                    let now = after(&way, &self.pose_of(r));
+                    (self.nodes[r].turn, self.nodes[r].shift) = seen_from(&above, &now);
+                }
+                let name = self.nodes[r].name.clone();
+                if !self.carried.contains(&name) {
+                    self.carried.push(name);
+                }
+                any = true;
+            }
+        }
+        any
+    }
+
     fn was(&self) -> Was {
         (self.nodes.clone(), self.part, self.open, self.home, self.tints, self.names.clone(), self.counts.clone())
     }
 
     fn put_back(&mut self, was: Was) {
         (self.nodes, self.part, self.open, self.home, self.tints, self.names, self.counts) = was;
+        // (everything is put back at once: nothing is carried along)
+        self.note_stood();
         self.settle();
     }
 
@@ -821,7 +913,9 @@ impl Project {
         }
         for i in 0..self.nodes.len() {
             let Kind::Part(d) = &self.nodes[i].kind else { continue };
-            let new = d.drill_problem.as_ref().filter(|e| before.get(&self.nodes[i].name) != Some(e));
+            let new = crate::combining::new_problems(&before.get(&self.nodes[i].name).cloned(), &d.drill_problem);
+            // (a tool that does not reach the part is looked for below, by its number, once the row is known)
+            let new = if label.is_empty() || self.replaying { crate::combining::but_idle(new) } else { new };
             // the tools of this part that lie in the row, and their members
             let top = self.at_label(label);
             let inside = |r: usize| top == Some(r) || top.is_some_and(|t| self.lies_in(r, t));
@@ -837,19 +931,30 @@ impl Project {
                     let Some((tool, _)) = self.tool_body(r, i, &frame) else { continue };
                     let core = core_of(&tool).map_or(tool.clone(), |c| c.body);
                     let who = self.member_of(r).map_or(self.name_of(r), |m| format!("member {} ({})", m.1, self.nodes[r].name));
-                    match kernel::combine(&bare, &core, kernel::Combine::Common) {
-                        Err(kernel::Refusal::Empty) => return Some(format!("{who} would cut nothing out of {}: it does not reach it. Nothing is changed; other numbers, or skip it", self.nodes[i].name)),
-                        Err(_) => refused.push(who),
-                        Ok(_) => {}
+                    let older = match crate::combining::free_form(&bare) || crate::combining::free_form(&core) {
+                        true => Err(kernel::Refusal::Unsupported),
+                        false => kernel::combine(&bare, &core, kernel::Combine::Common),
+                    };
+                    let nothing = match older {
+                        Err(kernel::Refusal::Empty) => true,
+                        Ok(_) => false,
+                        // (walls the older boolean does not know: do the two share room at all?)
+                        Err(_) => {
+                            let apart = crate::combining::meet(&bare, &core) == Some(false);
+                            if !apart {
+                                refused.push(who.clone());
+                            }
+                            apart
+                        }
+                    };
+                    if nothing {
+                        return Some(format!("{who} would cut nothing out of {}: it does not reach it. Nothing is changed; other numbers, or skip it", self.nodes[i].name));
                     }
                 }
             }
             if let Some(e) = new {
                 let who = if refused.is_empty() { String::new() } else { format!("{}: ", refused.iter().take(4).cloned().collect::<Vec<_>>().join(", ")) };
-                return Some(match free_walls(d) {
-                    true => format!("{who}the places are fine, but {} has twisted or free-form walls, and cutting such a wall is not there yet ({e}). Nothing is changed. Without the cut (negative row <tool> off) the members can stand there as bodies", self.nodes[i].name),
-                    false => format!("{who}the cut of {} is refused: {e}. Nothing is changed", self.nodes[i].name),
-                });
+                return Some(format!("{who}the cut of {} is refused: {e}. Nothing is changed", self.nodes[i].name));
             }
         }
         None
@@ -862,13 +967,8 @@ impl Project {
         let of = |f: &Frame| -> Pose { ([[f.u[0], f.v[0], f.n[0]], [f.u[1], f.v[1], f.n[1]], [f.u[2], f.v[2], f.n[2]]], f.o) };
         let here = after(&self.pose_of(i), &of(frame));
         let (m, t) = after(&inverse(&here), &after(&self.pose_of(r), &of(&part.base)));
-        Some((part.solid.placed(t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]).ok()?, part.read.as_ref().map(|r| r.uncertainty)))
+        Some((kernel::placed_any(&part.solid, t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]).ok()?, part.read.as_ref().map(|r| r.uncertainty)))
     }
-}
-
-// the part has walls the booleans cannot cut yet
-fn free_walls(d: &Doc) -> bool {
-    d.bare_body().is_ok_and(|(b, _)| b.faces.iter().any(|f| matches!(f.surface, Surface::Screw { .. } | Surface::Spline(_))))
 }
 
 // ---------------------------------------------------------------- many tools as one, and holes with a rounded mouth

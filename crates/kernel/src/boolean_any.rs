@@ -777,6 +777,140 @@ pub fn cut_many(a: &Body, tools: &[Body]) -> Result<Change, Stop> {
     Ok(now)
 }
 
+/// `Body::placed` for every body: one with twisted walls, which `placed` can only turn about Z and lift, goes to any other
+/// place with those walls as splines (within `Body::spline_error`). x, y, z as there.
+pub fn placed_any(b: &Body, origin: Vec3, x: Vec3, y: Vec3, z: Vec3) -> Result<Body, Refusal> {
+    match b.placed(origin, x, y, z) {
+        Err(Refusal::Unsupported) if b.has_screw() => without_screws(b).placed(origin, x, y, z),
+        r => r,
+    }
+}
+
+/// The separate solids of a body that holds several which do not touch; the body itself when it is one solid. (A body with
+/// a hollow in it stays whole: which solid a hollow belongs to is not asked.)
+pub fn separate(b: &Body) -> Vec<Body> {
+    let groups = b.shell_groups();
+    let flux = |g: &Vec<usize>| g.iter().map(|&i| b.face_flux_at(i, b.middle()).map_or(f64::NAN, |f| f.0)).sum::<f64>();
+    if groups.len() < 2 || !groups.iter().all(|g| flux(g) > 0.0) {
+        return vec![b.clone()];
+    }
+    groups.iter().map(|g| only(b, g)).collect()
+}
+
+// a body of these faces of b alone
+fn only(b: &Body, faces: &[usize]) -> Body {
+    let mut out = Body::empty();
+    let (mut vs, mut es): (HashMap<u32, VertexId>, HashMap<u32, EdgeId>) = Default::default();
+    for &i in faces {
+        let f = &b.faces[i];
+        let mut moved = |l: &Loop| -> Loop {
+            l.iter().map(|&(e, r)| {
+                let to = *es.entry(e.0).or_insert_with(|| {
+                    let (p, q) = b.edge_ends(e, false);
+                    let [p, q] = [p, q].map(|v| *vs.entry(v.0).or_insert_with(|| out.push_vertex(b.pos(v))));
+                    out.push_edge(with_ends(b.edges[e.0 as usize].clone(), p, q))
+                });
+                (to, r)
+            }).collect()
+        };
+        let (outer, inner) = (moved(&f.outer), f.inner.iter().map(&mut moved).collect());
+        out.push_face(Face { surface: f.surface.clone(), outward: f.outward, outer, inner });
+    }
+    out
+}
+
+/// Fuses two bodies that stand on each other with one whole flat face each: the two faces have the same outline (and the
+/// same holes in it), and the bodies lie on the two sides of that plane. Then nothing has to be cut: the two faces go and
+/// the bodies share the edges there (the two halves of an arrow gear). Any other faces may be of any kind. Refused
+/// (`Unsupported`) when the bodies do not stand like that: `combine_any` is for all the rest.
+pub fn stacked(a: &Body, b: &Body) -> Result<Body, Stop> {
+    // how far things that are the same may be apart (mm): more than the splines of twisted walls are off
+    const SAME: f64 = 1e-6;
+    let (a, b) = (without_screws(a), without_screws(b));
+    let near = |p: Vec3, q: Vec3| len3(sub3(p, q)) < SAME;
+    let uses = |f: &Face| -> Vec<EdgeId> { std::iter::once(&f.outer).chain(&f.inner).flatten().map(|u| u.0).collect() };
+    let line = |x: &Body, e: EdgeId| x.edge_curve(e).map(|c| c.samples(4)).unwrap_or_default();
+    // the edge of a that an edge of b lies on, and whether it runs the other way
+    let twin = |e: EdgeId, of: &[EdgeId]| -> Option<(EdgeId, bool)> {
+        let p = line(&b, e);
+        of.iter().find_map(|&g| {
+            // two whole circles may begin in different points
+            if let (Edge::Circle { center, axis, radius, .. }, Edge::Circle { center: c, axis: x, radius: r, .. }) = (&b.edges[e.0 as usize], &a.edges[g.0 as usize]) {
+                return (near(*center, *c) && (radius - r).abs() < SAME && dot3(*axis, *x).abs() > 1.0 - 1e-12).then_some((g, dot3(*axis, *x) < 0.0));
+            }
+            let q = line(&a, g);
+            if p.is_empty() || p.len() != q.len() {
+                return None;
+            }
+            let along = p.iter().zip(&q).all(|(x, y)| near(*x, *y));
+            let back = p.iter().zip(q.iter().rev()).all(|(x, y)| near(*x, *y));
+            (along || back).then_some((g, !along))
+        })
+    };
+    let mut found = None;
+    for (i, f) in a.faces.iter().enumerate() {
+        let Surface::Plane { origin, normal } = f.surface else { continue };
+        for (j, g) in b.faces.iter().enumerate() {
+            let Surface::Plane { origin: o, normal: n } = g.surface else { continue };
+            if dot3(normal, n) > -1.0 + 1e-12 || dot3(sub3(o, origin), normal).abs() > SAME {
+                continue;
+            }
+            let (ea, eb) = (uses(f), uses(g));
+            let pairs: Option<Vec<(EdgeId, (EdgeId, bool))>> = eb.iter().map(|&e| Some((e, twin(e, &ea)?))).collect();
+            if let Some(p) = pairs.filter(|_| ea.len() == eb.len()) {
+                found = Some((i, j, origin, normal, p));
+            }
+        }
+    }
+    let (i, j, origin, normal, pairs) = found.ok_or_else(|| cannot("the bodies do not stand on each other with a whole face each"))?;
+    // the two sides of the plane
+    for (x, side) in [(&a, 1.0), (&b, -1.0)] {
+        let m = x.mesh_checked(0.02).map_err(|_| cannot("a face of a body cannot be meshed"))?;
+        if m.points.iter().any(|p| side * dot3(sub3(*p, origin), normal) > SAME) {
+            return Err(touching("the bodies share a face, and one reaches past it into the other"));
+        }
+        if x.faces.iter().enumerate().any(|(k, f)| k != [i, j][usize::from(side < 0.0)] && matches!(f.surface, Surface::Plane { origin: o, normal: n } if dot3(n, normal).abs() > 1.0 - 1e-9 && dot3(sub3(o, origin), normal).abs() <= SAME)) {
+            return Err(touching("the bodies share more than one face"));
+        }
+    }
+    let edges: HashMap<u32, (EdgeId, bool)> = pairs.iter().map(|p| (p.0 .0, p.1)).collect();
+    let mut points: HashMap<u32, VertexId> = HashMap::new();
+    for (e, (g, back)) in &pairs {
+        let (p, q) = (b.edge_ends(*e, false), a.edge_ends(*g, *back));
+        // (the start of a circle that no other edge ends in may go to the start of the other circle)
+        let free = matches!(b.edges[e.0 as usize], Edge::Circle { .. }) && (0..b.edges.len() as u32).filter(|k| *k != e.0).all(|k| { let (x, y) = b.edge_ends(EdgeId(k), false); x != p.0 && y != p.0 });
+        for (v, w) in [(p.0, q.0), (p.1, q.1)] {
+            if points.insert(v.0, w).is_some_and(|was| was != w) || !(free || near(b.pos(v), a.pos(w))) {
+                return Err(touching("the edges of the shared face do not meet in the same corners"));
+            }
+        }
+    }
+    let mut out = a.clone();
+    let vs: Vec<VertexId> = (0..b.vertices.len() as u32).map(|v| points.get(&v).copied().unwrap_or_else(|| out.push_vertex(b.pos(VertexId(v))))).collect();
+    let es: Vec<(EdgeId, bool)> = (0..b.edges.len() as u32).map(|e| edges.get(&e).copied().unwrap_or_else(|| {
+        let (p, q) = b.edge_ends(EdgeId(e), false);
+        (out.push_edge(with_ends(b.edges[e as usize].clone(), vs[p.0 as usize], vs[q.0 as usize])), false)
+    })).collect();
+    let moved = |l: &Loop| -> Loop { l.iter().map(|&(e, r)| { let (g, back) = es[e.0 as usize]; (g, r != back) }).collect() };
+    let more: Vec<Face> = b.faces.iter().enumerate().filter(|(k, _)| *k != j).map(|(_, f)| Face { surface: f.surface.clone(), outward: f.outward, outer: moved(&f.outer), inner: f.inner.iter().map(moved).collect() }).collect();
+    out.faces.remove(i);
+    out.faces.extend(more);
+    // the corners of the face of b are not used any more: only what the faces use stays
+    let out = only(&out, &(0..out.faces.len()).collect::<Vec<_>>());
+    // the proof: it closes, and holds the two volumes
+    out.check().map_err(|r| stop(r, "the faces of the two bodies together do not close"))?;
+    let of = |x: &Body| x.volume_measured().map(|m| m.value).map_err(|_| cannot("a face cannot be measured"));
+    let (v, sum) = (of(&out)?, of(&a)? + of(&b)?);
+    if (v - sum).abs() > 1e-8 * sum {
+        return Err(unproven(format!("it holds {v:.6} and not {sum:.6}")));
+    }
+    let m = out.mesh_checked(0.05).map_err(|_| cannot("the result cannot be meshed"))?;
+    if !closed(&m) {
+        return Err(unproven("its mesh is open".into()));
+    }
+    Ok(out)
+}
+
 fn cut_batch(now: &mut Change, tools: &[Body], of: &[usize], first: &[Vec<u32>; 3]) -> Result<(), Stop> {
     let mut all = Body::empty();
     let mut ranges = Vec::new();

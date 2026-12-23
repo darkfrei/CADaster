@@ -14,7 +14,7 @@ use crate::project::{self, Kind};
 use crate::view::Slope;
 
 /// the settings of this file and `model.keep_tool`: `set <key> <value>` checks and keeps them
-pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated"];
+pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated", "negative.follow", "export.failed_cut"];
 
 /// a sketch line is drawn this much nearer than the plane of its sketch: 0.02 mm, but at least
 /// 0.05 pixels (the depth buffer of the card and its places of 1/256 pixel are not finer). So a
@@ -167,6 +167,8 @@ impl App {
                 "apart" => "deleting what an array repeats takes the array apart: the other members stay as rows of their own",
                 _ => "what an array repeats is not deleted while the array is there",
             }),
+            (Ok(v), "negative.follow") => String::from(if v == "on" { "a part that is moved or turned takes its negative bodies along" } else { "negative bodies stay where they are when their part is moved" }),
+            (Ok(v), "export.failed_cut") => String::from(if v == "warn" { "a part with a cut that could not be made is written, and the answer says so" } else { "a part with a cut that could not be made is not written (the word anyway at the end of the line writes it)" }),
             (Ok(v), _) if v == "off" => String::from("after cut, fuse, common and sheet.box the other part is hidden (show row brings it back)"),
             (Ok(_), _) => String::from("after cut, fuse, common and sheet.box the other part stays shown"),
         };

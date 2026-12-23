@@ -266,6 +266,10 @@ pub struct Doc {
     pub combined: Vec<(char, String)>,
     /// their bodies, in the coordinates this body is built in
     tools: Vec<model::Tool>,
+    /// for each of them the name of its part
+    tool_names: Vec<String>,
+    /// which of them could not be had, and why (the part is gone, it has several bodies ...)
+    tools_lost: Option<String>,
     /// why they could not be cut, when they could not
     pub drill_problem: Option<String>,
     /// a library part of several bodies: those beside the one its sketches make (the inner ring and
@@ -596,7 +600,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -1601,7 +1605,7 @@ impl Doc {
         let shapes = self.shapes();
         if let Some(r) = &self.read {
             let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, self.quality, &self.drills, &self.tools, self.mirror)?;
-            self.drill_problem = p.not_cut.clone();
+            self.drill_problem = crate::combining::problems(&self.tools_lost, &self.tool_names, &p);
             self.part = Some(p);
             return Ok(());
         }
@@ -1612,7 +1616,7 @@ impl Doc {
             }
             false => {
                 let p = model::build_with(&shapes, &self.pieces, &self.name, self.quality, &self.drills, &self.tools, self.mirror)?;
-                self.drill_problem = p.not_cut.clone();
+                self.drill_problem = crate::combining::problems(&self.tools_lost, &self.tool_names, &p);
                 Some(p)
             }
         };
@@ -1756,11 +1760,12 @@ impl Doc {
         Some(model::Drill { o: f.o, dir, profile, chamfer: detail.chamfer })
     }
 
-    /// the negative bodies of other parts that reach this one; the body is made again
-    /// when they changed
-    pub fn set_tools(&mut self, tools: Vec<model::Tool>) {
-        if tools != self.tools {
-            self.tools = tools;
+    /// the bodies of the parts that change this one, and which of them could not be had (`lost`); the body is made
+    /// again when they changed
+    pub fn set_tools(&mut self, tools: Vec<model::Tool>, names: Vec<String>, lost: Option<String>) {
+        self.tool_names = names;
+        if tools != self.tools || lost != self.tools_lost {
+            (self.tools, self.tools_lost) = (tools, lost);
             let _ = self.rebuild();
         }
     }

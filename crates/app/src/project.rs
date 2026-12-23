@@ -167,6 +167,18 @@ fn hide_word(cmd: &str) -> (String, bool) {
     (crate::pairs::tokens(cmd).into_iter().filter(|w| w != HIDE_TOOL).collect::<Vec<_>>().join(" "), true)
 }
 
+/// the last word of a line of the log that moved a part: its negative bodies went with it (setting negative.follow on when
+/// the line was given)
+pub(crate) const FOLLOWED: &str = "with_negatives";
+
+// the line without the word with_negatives at its end, and whether it was there
+fn follow_word(cmd: &str) -> (&str, bool) {
+    match cmd.trim_end().strip_suffix(FOLLOWED).and_then(|l| l.strip_suffix(' ')) {
+        Some(l) if l.contains(' ') && !l.ends_with(" name") => (l, true),
+        _ => (cmd, false),
+    }
+}
+
 // the number at the end of a label; a longer run of digits, or one that begins with 0, is text
 fn small_number(s: &str) -> Option<u32> {
     if s.is_empty() || s.len() > 6 || s.starts_with('0') || !s.chars().all(|c| c.is_ascii_digit()) {
@@ -244,6 +256,20 @@ pub struct Project {
     /// setting sketch.inner_outlines = holes: an outline inside a picked one is a hole in it, when the line does not
     /// say (`inner holes|ignore`; the log always says)
     pub inner_holes: bool,
+    /// setting negative.follow: the negative bodies of a part go where the part goes (repeats.rs, carry). The log says it with
+    /// the word with_negatives, so a line run again does not ask the setting
+    pub follow: bool,
+    /// the running line has that word
+    following: bool,
+    /// where the parts with negative bodies, and these bodies, stood when the bodies were made last
+    stood: std::collections::HashMap<String, Pose>,
+    /// the negative bodies that went with their part since the line began, and those that stay because they cut another
+    /// part as well
+    carried: Vec<String>,
+    left: Vec<String>,
+    /// how a tool stands in the coordinates of the part it changes, as it was used last: the same but for the last digits is
+    /// the same, so that a part moved with its tools is not made again
+    ways: std::collections::HashMap<(String, String), Pose>,
     /// the line that is being run is a new one and names are numbered (run sets it)
     numbering: bool,
     /// the label the running line gave to its row, when the log has to write it out
@@ -275,7 +301,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { number_names: true, hide_tools: false, take_apart: false, inner_holes: true, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { number_names: true, hide_tools: false, take_apart: false, inner_holes: true, hiding: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -338,6 +364,12 @@ impl Project {
     pub fn settle(&mut self) {
         self.hold_ties();
         self.place_members();
+        if (self.follow && !self.replaying || self.following) && self.carry() {
+            // what is tied to a body that went along
+            self.hold_ties();
+            self.place_members();
+        }
+        self.note_stood();
         // twice: a part may be changed by a part that is itself changed by a third
         self.hand_tools();
         self.hand_tools();
@@ -369,7 +401,7 @@ impl Project {
     // moved into the coordinates its own body is built in
     fn hand_tools(&mut self) {
         // a point p of a body goes to m * p + t
-        type Move = (Turn, [f64; 3]);
+        type Move = Pose;
         let then = |a: &Move, b: &Move| -> Move {
             let t = apply(&b.0, a.1);
             (mul(&b.0, &a.0), [t[0] + b.1[0], t[1] + b.1[1], t[2] + b.1[2]])
@@ -380,22 +412,27 @@ impl Project {
             (m, [-t[0], -t[1], -t[2]])
         };
         let of_frame = |f: &Frame| -> Move { ([[f.u[0], f.v[0], f.n[0]], [f.u[1], f.v[1], f.n[1]], [f.u[2], f.v[2], f.n[2]]], f.o) };
+        let negatives = self.cutters();
         for i in 0..self.nodes.len() {
             let Kind::Part(d) = &self.nodes[i].kind else { continue };
             if d.combined.is_empty() {
                 if let Kind::Part(d) = &mut self.nodes[i].kind {
-                    d.set_tools(vec![]);
+                    d.set_tools(vec![], vec![], None);
                 }
                 continue;
             }
             let Some(mine) = d.base() else { continue };
             let here = then(&of_frame(&mine), &self.pose_of(i));
-            let mut tools = vec![];
+            // is this part drilled by the fasteners it meets (cut_negatives)? Then its tools come without the holes of the
+            // fasteners: a pin across a split would else leave a peg, the hole of the tool, on the part. The part gets
+            // every such hole itself
+            let drilled = !crate::addons::library::protected(d) && d.negative.is_none() && !negatives.contains(&i);
+            let (mut tools, mut names, mut lost, mut ways) = (vec![], vec![], vec![], vec![]);
             for (how, name) in &d.combined {
                 // (a negative body cuts like any other tool)
                 let how = &if *how == 'n' { 'c' } else { *how };
                 let Some(tool) = self.nodes.iter().position(|n| n.name == *name) else {
-                    self.tie_trouble.push(format!("{}: the part {name} it is combined with is gone", self.nodes[i].name));
+                    lost.push(format!("the part {name} it is combined with is gone"));
                     continue;
                 };
                 // the tool, and the members of the arrays that repeat it (repeats.rs)
@@ -405,21 +442,31 @@ impl Project {
                     let Kind::Part(other) = &self.nodes[self.owner(j)].kind else { continue };
                     let Some(part) = other.part.as_ref() else { continue };
                     if other.body_count() > 1 {
-                        self.tie_trouble.push(format!("{}: {name} has {} bodies; such a part cannot be the tool yet", self.nodes[i].name, other.body_count()));
+                        lost.push(format!("{name} has {} bodies; such a part cannot be the tool yet", other.body_count()));
                         continue;
                     }
                     // from the coordinates of the other body to those of this one
                     let way = then(&then(&of_frame(&part.base), &self.pose_of(j)), &inverse(&here));
+                    if part.tools_failed {
+                        lost.push(format!("{} is itself not cut as it should be", self.nodes[j].name));
+                    }
+                    let key = (self.nodes[i].name.clone(), self.nodes[j].name.clone());
+                    let near = |a: &Move| a.1.iter().zip(&way.1).chain(a.0.iter().flatten().zip(way.0.iter().flatten())).all(|(x, y)| (x - y).abs() < 1e-10);
+                    let way = self.ways.get(&key).copied().filter(near).unwrap_or(way);
+                    ways.push((key, way));
                     let (m, t) = way;
-                    match part.solid.placed(t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]) {
+                    let solid = part.undrilled.as_deref().filter(|_| drilled && matches!(self.nodes[j].kind, Kind::Part(_))).unwrap_or(&part.solid);
+                    match cadaster_kernel::placed_any(solid, t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]) {
                         Ok(b) => bodies.push((*how, b, part.read.as_ref().map(|r| r.uncertainty))),
-                        Err(_) => self.tie_trouble.push(format!("{}: the body of {name} cannot be moved into place for combining", self.nodes[i].name)),
+                        Err(_) => lost.push(format!("the body of {name} cannot be moved into place for combining")),
                     }
                 }
                 tools.extend(repeats::together(*how, bodies));
+                names.resize(tools.len(), name.clone());
             }
+            self.ways.extend(ways);
             if let Kind::Part(d) = &mut self.nodes[i].kind {
-                d.set_tools(tools);
+                d.set_tools(tools, names, (!lost.is_empty()).then(|| lost.join(" | ")));
             }
         }
     }
@@ -517,7 +564,7 @@ impl Project {
             let o = apply(&t, n.o);
             all.push((i, crate::model::Drill { o: [o[0] + s[0], o[1] + s[1], o[2] + s[2]], dir: apply(&t, n.dir), ..n }));
         }
-        let negatives = self.negatives();
+        let negatives = self.cutters();
         for i in 0..self.nodes.len() {
             let Kind::Part(d) = &self.nodes[i].kind else { continue };
             let free = !crate::addons::library::protected(d) && d.negative.is_none() && !negatives.contains(&i);
@@ -589,6 +636,8 @@ impl Project {
     pub fn set_poses(&mut self, poses: &[Pose]) {
         if poses.len() == self.nodes.len() {
             self.nodes.iter_mut().zip(poses).for_each(|(n, p)| (n.turn, n.shift) = *p);
+            // (all rows are put back at once: nothing is carried along)
+            self.note_stood();
         }
     }
 
@@ -921,6 +970,7 @@ impl Project {
     // the tree as text, a line per row
     pub fn list(&self) -> String {
         let mut out = vec![];
+        let cutters = self.cutters();
         for (depth, i, folder) in self.tree() {
             let n = &self.nodes[i];
             if folder {
@@ -944,6 +994,9 @@ impl Project {
                     }
                     if let Some(e) = &d.drill_problem {
                         body += &format!(", NOT cut: {e}");
+                    }
+                    if !matches!(&n.kind, Kind::Part(d) if crate::addons::library::protected(d)) && cutters.contains(&i) {
+                        body += ", a cutting tool: not drilled by fasteners";
                     }
                     for (how, tool) in &d.combined {
                         body += &format!("; {} \"{tool}\"", match how {
@@ -1060,7 +1113,7 @@ impl Project {
                 let done = fresh.apply(c);
                 fresh.again(done).map_err(|e| format!("undo: the project cannot be made again without its last line: \"{c}\": {e}. Nothing is changed"))?;
             }
-            fresh.replaying = self.replaying;
+            (fresh.replaying, fresh.follow) = (self.replaying, self.follow);
             fresh.log = log;
             fresh.settle();
             *self = fresh;
@@ -1083,6 +1136,7 @@ impl Project {
                 cmd
             }
         };
+        let (cmd, follows) = follow_word(cmd);
         let (cmd, mut hide) = hide_word(cmd);
         let cmd = cmd.as_str();
         // the pair form with every value written out is what the log keeps
@@ -1129,6 +1183,8 @@ impl Project {
         self.pinned = None;
         // a line that fails uses up no number: it is not in the log, a replay does not know it
         let was = (self.names.clone(), self.counts.clone());
+        (self.carried, self.left) = (vec![], vec![]);
+        let was_following = std::mem::replace(&mut self.following, follows);
         let said = self.apply(&canon);
         if said.is_err() {
             (self.names, self.counts) = was;
@@ -1137,7 +1193,15 @@ impl Project {
         let said = self.again(said);
         self.settle();
         self.face_borders();
-        let said = said?;
+        self.following = was_following;
+        let mut said = said?;
+        let canon = if follows || !self.carried.is_empty() { format!("{canon} {FOLLOWED}") } else { canon };
+        if !self.carried.is_empty() {
+            said += &format!("; with {}: {}", if self.carried.len() == 1 { "its negative body" } else { "the negative bodies" }, self.carried.join(", "));
+        }
+        for l in &self.left {
+            said += &format!("; note: {l}");
+        }
         // the log keeps the name the row got
         let canon = match self.pinned.take() {
             Some(label) => crate::pairs::with_exact_name(&canon, &label),
@@ -1365,10 +1429,24 @@ impl Project {
     }
 
     fn apply(&mut self, cmd: &str) -> Result<String, String> {
-        let (line, hide) = hide_word(cmd);
+        // (undo runs the lines of the log here, and makes no bodies between them: a line that carried negative bodies along needs
+        // the places before it and after it)
+        let (line, follows) = follow_word(cmd);
+        let was_following = self.following;
+        if follows {
+            self.settle();
+            self.following = true;
+        }
+        let (line, hide) = hide_word(line);
         let was = std::mem::replace(&mut self.hiding, hide);
         let done = self.apply_line(&line);
         self.hiding = was;
+        if follows {
+            self.settle();
+            self.following = was_following;
+        } else if self.replaying && !self.following {
+            self.stood.clear();
+        }
         if done.is_ok() {
             self.number_parts();
             self.sync_arrays();
@@ -1979,26 +2057,40 @@ impl Project {
                     "fuse" => 'f',
                     _ => 'm',
                 };
+                // (undo runs the lines without making the bodies between them)
+                if self.replaying {
+                    self.settle();
+                }
+                let state = |p: &Project| match &p.nodes[i].kind {
+                    Kind::Part(d) => (d.drill_problem.clone(), d.part.as_ref().map(|p| (p.volume, p.faces))),
+                    _ => (None, None),
+                };
+                let before = state(self);
                 if let Kind::Part(d) = &mut self.nodes[i].kind {
                     d.combined.push((how, tool.clone()));
                 }
                 self.settle();
-                let said = match &self.nodes[i].kind {
-                    Kind::Part(d) => match (&d.drill_problem, d.part.as_ref()) {
-                        (Some(e), _) => {
-                            let e = e.clone();
-                            // what cannot be done is taken back
-                            if let Kind::Part(d) = &mut self.nodes[i].kind {
-                                d.combined.pop();
-                            }
-                            self.settle();
-                            return Err(e);
-                        }
-                        (None, Some(p)) => format!("{:.3} mm3, {} faces", p.volume, p.faces),
-                        _ => String::new(),
-                    },
-                    _ => String::new(),
+                let now = state(self);
+                let same = matches!((before.1, now.1), (Some(a), Some(b)) if a.1 == b.1 && (a.0 - b.0).abs() <= 1e-9 * a.0.abs());
+                // (a file from before 0.0.71 may hold a cut or fuse that did nothing: the line is kept there, and the list says it)
+                let wrong = match (crate::combining::but_idle(crate::combining::new_problems(&before.0, &now.0)), kind) {
+                    (Some(e), _) => Some(e),
+                    (None, "cut") if same && !self.replaying => Some(format!("nothing is cut: there is no material of {name} where {tool} stands. {name} stays as it is")),
+                    (None, "fuse") if same && !self.replaying => Some(format!("nothing is joined: {tool} lies wholly inside {name}, which stays as it is")),
+                    _ => None,
                 };
+                if let Some(e) = wrong {
+                    // what cannot be done is taken back
+                    if let Kind::Part(d) = &mut self.nodes[i].kind {
+                        d.combined.pop();
+                    }
+                    self.settle();
+                    return Err(e);
+                }
+                let mut said = now.1.map_or(String::new(), |(v, f)| format!("{v:.3} mm3, {f} faces"));
+                if kind == "common" && same {
+                    said += &format!(" (the whole of it: {name} lies inside {tool})");
+                }
                 if self.hiding {
                     self.nodes[j].shown = false;
                 }

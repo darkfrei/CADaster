@@ -529,7 +529,7 @@ fn cut_and_fuse_with_a_read_part_check_or_leave_everything() {
 }
 
 #[test]
-fn a_bolt_drills_a_read_part_only_where_the_way_is_clear() {
+fn a_bolt_drills_a_read_part_also_over_another_hole() {
     let d = folder("bolt");
     let mut a = app();
     let v = 60.0 * 40.0 * 10.0 - std::f64::consts::PI * 25.0 * 10.0;
@@ -540,11 +540,15 @@ fn a_bolt_drills_a_read_part_only_where_the_way_is_clear() {
     let r = doc(&a, "Bolt M6x30.1").negative.unwrap().dia / 2.0;
     assert_eq!((p.holes, p.not_cut.clone()), (1, None));
     assert!((p.volume - (v - std::f64::consts::PI * r * r * 10.0)).abs() < 1e-6);
-    // over the wall of the hole of the plate: not cut, and said
+    // over the wall of the hole of the plate: the two holes run into each other (0.0.71)
     assert!(a.run("place dx 14 dy 8 row \"Bolt M6x30.1\""));
     let p = body(&a, "plate");
-    assert!(p.holes == 0 && p.not_cut.as_ref().unwrap().contains("round face or an edge") && (p.volume - v).abs() < 1e-6);
-    assert!(a.note.contains("! plate.1: "), "{}", a.note);
+    // the lens two circles share: 5 mm (the hole at 30 20) and r, 4 mm apart
+    let (big, off) = (5.0f64, 4.0f64);
+    let (u, w) = ((off * off + r * r - big * big) / (2.0 * off), (off * off + big * big - r * r) / (2.0 * off));
+    let lens = r * r * (u / r).acos() - u * (r * r - u * u).sqrt() + big * big * (w / big).acos() - w * (big * big - w * w).sqrt();
+    assert_eq!((p.holes, p.not_cut.clone()), (1, None), "{}", a.note);
+    assert!((p.volume - (v - (std::f64::consts::PI * r * r - lens) * 10.0)).abs() < 1e-5, "{}", p.volume);
 }
 
 // ---------------------------------------------------------------- the window

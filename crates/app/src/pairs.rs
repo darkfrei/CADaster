@@ -1186,10 +1186,10 @@ const FORM_PART: Form = Form { cmd: "part", example: "part name Plate   (Part.<n
 const FORM_ASSEMBLY: Form = Form { cmd: "assembly", example: "assembly name Frame   (Assembly.<n> when left out)", names: &[("name", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
 const FORM_NEWSKETCH: Form = Form { cmd: "newsketch", example: "newsketch name Base   (the same as sketch xy; Sketch.<n> when left out)", names: &[("name", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
 const FORM_DETAIL: Form = Form { cmd: "detail", example: "detail holes off sinks off chamfer 0.5   (any of the three, in any order; none: only says the state)", names: &[("holes", 1), ("sinks", 1), ("chamfer", 1)], repeat: NO, text: TEXT_ROW };
-const FORM_STEP: Form = Form { cmd: "step", example: "step file a.step row \"Part.1\"   (the selected row when row is left out)", names: &[("file", REST), ("row", REST)], repeat: NO, text: TEXT_ROW };
-const FORM_STEPALL: Form = Form { cmd: "stepall", example: "stepall file all.step   (the whole project)", names: &[("file", REST)], repeat: NO, text: TEXT_ROW };
-const FORM_STL: Form = Form { cmd: "stl", example: "stl file a.stl row \"Part.1\"   (the selected row when row is left out)", names: &[("file", REST), ("row", REST)], repeat: NO, text: TEXT_ROW };
-const FORM_STLALL: Form = Form { cmd: "stlall", example: "stlall file all.stl   (the whole project)", names: &[("file", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_STEP: Form = Form { cmd: "step", example: "step file a.step row \"Part.1\"   (the selected row when row is left out)", names: &[("file", REST), ("anyway", 0), ("row", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_STEPALL: Form = Form { cmd: "stepall", example: "stepall file all.step   (the whole project)", names: &[("file", REST), ("anyway", 0)], repeat: NO, text: TEXT_ROW };
+const FORM_STL: Form = Form { cmd: "stl", example: "stl file a.stl row \"Part.1\"   (the selected row when row is left out)", names: &[("file", REST), ("anyway", 0), ("row", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_STLALL: Form = Form { cmd: "stlall", example: "stlall file all.stl   (the whole project)", names: &[("file", REST), ("anyway", 0)], repeat: NO, text: TEXT_ROW };
 
 /// the words of round two
 const ROUND_TWO: &[&str] = &["activate", "rename", "delete", "hide", "show", "move", "copy", "instance", "cut", "fuse", "common", "combine", "mirror", "lay", "up", "fix", "join", "material", "color", "edit", "eye", "clear", "part", "assembly", "newsketch"];

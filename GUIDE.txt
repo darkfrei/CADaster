@@ -1,7 +1,29 @@
-CADaster 0.0.70   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.71   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.71: cuts through any wall, and no wrong part without a word
+  Any wall  cut, fuse, common, negative bodies, their arrays and the holes of bolts and pins go
+          through round, twisted and free-form walls now:
+          negative hole diameter 5 depth 12 at 48 0 50 normal 1 0 0 of Vase
+          (at: a point outside in front of the wall, normal: the way out of the hole.) A cut in a
+          vase takes some seconds each time the part is made anew.
+  Halves  Two twisted bodies that stand on each other with the same outline are joined into one
+          by fuse: an arrow gear from two halves. A hole for the shaft goes through afterwards.
+  Holes follow  A part that is moved or turned takes its negative bodies along. One hole that
+          cuts two parts (a copied plate) stays when only one of them moves; the answer and the
+          list say so (NOT cut). Setting
+          negative.follow (on, off).
+  Pins    A pin across a split leaves a hole (it left a peg). A body that cuts another one (cut,
+          negative) is a tool and is never drilled by bolts and pins; the list says so. Two halves
+          that both need the hole: cut each of them with a tool of its own.
+  Refused  A cut that reaches nothing, and a fuse with a body that lies wholly inside, are refused
+          and change nothing. common of a body that could not be moved does its work now.
+  Export  A part with a cut that could not be made (the list says NOT cut) is written to STEP or
+          STL with a warning that names it. Setting export.failed_cut refuse: no file is written
+          then, and   stl file half.stl row House anyway   writes it nevertheless.
+  Example: vase-with-holes.txt.
 
 New in 0.0.70: take an outline whole, a run of lines, or the rest of a face
   Outline Extrude is open: click a LINE of an outline and all of it is taken, as it was drawn,
@@ -34,8 +56,9 @@ New in 0.0.69: vases
           measure lean says the largest lean and where it is, for any part.
   Print   Save the STL of the vase alone (select it, File > Save STL): it stands upright there. In
           the STL of the whole project it stands as in the project.
-  Limits  Holes in the floor, bodies on the rim and on the ridges work; cutting through the wall
-          comes later and is refused for now. A fillet on rim or foot may take a minute.
+  Limits  Holes in the floor and through the wall (since 0.0.71), bodies on the rim and on the
+          ridges work. A hole that only grazes a wall, or runs through a corner of it, is refused:
+          move it a little. A fillet on rim or foot may take a minute.
   Examples: vase-six-lobes.txt, vase-star-turn-back.txt, vase-ribs.txt, vase-ornament.txt.
 
 New in 0.0.68: arrays and negative bodies
@@ -53,7 +76,7 @@ New in 0.0.68: arrays and negative bodies
           the mouth; without it: the last mark of the open sketch.
   Edge    array row Peg along edge 12 of Vase count 20 sets members along an edge, square to the
           wall, also up the spiral edge of a twisted pull (the word edges lists the edges). Bodies
-          can stand on a twisted wall; cutting it comes later and is refused for now.
+          can stand on a twisted wall and, since 0.0.71, cut it.
   Delete  Deleting the array leaves the first one. What an array repeats is not deleted (setting
           model.delete_repeated: apart takes the array apart instead).
   Examples: flange-with-bolt-circle.txt, ornament-plate.txt (an ornament changed by one number).

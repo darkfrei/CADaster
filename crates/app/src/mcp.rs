@@ -378,8 +378,8 @@ pub const TOOLS: &str = r#"[
 {"name":"cad_measure","description":"Measures; nothing is changed. Without of: exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm), of one part or of all. With of: the words after the command measure. of angle ...: angle edge 8 (between the two faces of an edge: through the material and from outside), angle face 1 top face 1 side 0 (two flat faces), angle edge 8 edge 5 or edge 8 face 3 (lines and planes), angle face 3 of a cone alone (half and full angle) or two round faces (their axes), angle line 0 line 1 (lines of the open sketch), angle point 0 0 0 point 10 0 0 point 10 5 0 (the middle one is the vertex). of distance edge 8 face 3: from the middle of an edge (the center of a circle) square to a flat face. of edgefaces: a sheet part, every edge face with its angle to the main surface, and those that are not exactly 90. Behind each thing the row in quotes when it is not the active part: face 3 \"Plate.2\". cad_help measure tells more.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part for volume, faces and box; leave out for all parts"},"of":{"type":"string","description":"What to measure instead, for example: angle edge 8, or: distance edge 8 face 3, or: edgefaces"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
 {"name":"cad_undo","description":"Takes back the last command of the project (any kind: a sketch line, an extrude, a new part, a delete). Can be called several times.","inputSchema":{"type":"object","properties":{"times":{"type":"number"}}}},
-{"name":"cad_save_step","description":"Writes a STEP file. With part: that part alone, in its own coordinates. Without: the whole project as one assembly file with every part at its place.","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .step"},"part":{"type":"string"}},"required":["path"]}},
-{"name":"cad_save_stl","description":"Writes a binary STL file for 3D printing. With part: that part alone, in its own coordinates. Without: the whole project, every part at its place. Threaded standard parts (bolt, nut, countersunk, capscrew) are written with their real thread (thread angle per part: command fasteners.threadform).","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .stl"},"part":{"type":"string"}},"required":["path"]}}
+{"name":"cad_save_step","description":"Writes a STEP file. With part: that part alone, in its own coordinates. Without: the whole project as one assembly file with every part at its place.","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .step"},"part":{"type":"string"},"anyway":{"type":"boolean","description":"Write it although a cut or a hole of a part in it could not be made (needed only when the setting export.failed_cut is refuse)"}},"required":["path"]}},
+{"name":"cad_save_stl","description":"Writes a binary STL file for 3D printing. With part: that part alone, in its own coordinates. Without: the whole project, every part at its place. Threaded standard parts (bolt, nut, countersunk, capscrew) are written with their real thread (thread angle per part: command fasteners.threadform).","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .stl"},"part":{"type":"string"},"anyway":{"type":"boolean","description":"Write it although a cut or a hole of a part in it could not be made (needed only when the setting export.failed_cut is refuse)"}},"required":["path"]}}
 ]"#;
 
 pub const HELP: &str = "\
@@ -647,6 +647,11 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
         }
         "cad_save_step" => {
             let Some(path) = args.text("path") else { return Reply::no(String::from("cad_save_step needs path")) };
+            let node = args.text("part").and_then(|n| app.project.find(n).ok());
+            let warning = match app.export_gate(node, args.get("anyway") == Some(&J::Bool(true))) {
+                Ok(w) => w.map_or(String::new(), |w| format!("   ! {w}")),
+                Err(e) => return Reply::no(e),
+            };
             let text = match args.text("part") {
                 Some(name) => match app.project.find(name).ok().and_then(|i| app.part_of(i)) {
                     Some(p) => Ok(p.step_text(name).into_owned()),
@@ -655,7 +660,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                 None => crate::stepasm::write(&app.project, &app.lib, &app.set, None, "Project", &app.export_turn()),
             };
             match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
-                Ok(()) => Reply::ok(format!("written: {path}")),
+                Ok(()) => Reply::ok(format!("written: {path}{warning}")),
                 Err(e) => Reply::no(e),
             }
         }
@@ -668,7 +673,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                 },
                 None => None,
             };
-            match app.save_stl(node, Some(path)) {
+            match app.save_stl(node, Some(path), args.get("anyway") == Some(&J::Bool(true))) {
                 true => Reply::ok(app.note.clone()),
                 false => Reply::no(app.note.clone()),
             }

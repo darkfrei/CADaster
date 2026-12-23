@@ -582,6 +582,9 @@ fn part_of(body: &Body, made: Result<Mesh, &'static str>, near: f64, frame: &Fra
         faces: body.faces.len(),
         holes: 0,
         not_cut: None,
+        tools_failed: false,
+        idle: vec![],
+        undrilled: None,
         middle,
         reach: (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f64>().sqrt() / 2.0,
         step: String::new(),
@@ -703,7 +706,7 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
     if let Some((at, normal)) = mirror {
         body = body.mirrored(at, normal).map_err(|e| format!("this body cannot be mirrored: {}", crate::model::why(e)))?;
     }
-    let made = crate::model::cut_by_others(&mut body, frame, tools, drills, Some(quality));
+    let made = crate::model::cut_by_others(&mut body, frame, tools, drills, true, quality, true);
     let (holes, not_cut) = (made.holes, made.not_cut);
     let same = shapes.is_empty() && !made.changed;
     // the faces of a changed body are compared with the body of the file, mirrored when the
@@ -713,12 +716,16 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
         _ => None,
     };
     let was = mirrored.as_ref().unwrap_or(&read.part.body);
-    let old = (!same).then(|| was.mesh_checked_rel(chord_of(was, quality), kernel::MESH_REL).unwrap_or_default());
-    let mut p = finish(&body, frame, quality, Some((&read.part, old.as_ref().map(|m| (was, m)))), read.uncertainty);
+    // (a body the program made itself, a vase, has no numbers and no colours of a file: nothing to compare)
+    let traces = !read.part.faces.is_empty() || !read.part.face_colours.is_empty();
+    let old = (!same && traces).then(|| was.mesh_checked_rel(chord_of(was, quality), kernel::MESH_REL).unwrap_or_default());
+    let file = (same || traces).then(|| (&read.part, old.as_ref().map(|m| (was, m))));
+    let mut p = finish(&body, frame, quality, file, read.uncertainty);
     if let (false, Some(why), None) = (shapes.is_empty(), p.read.as_ref().and_then(|r| r.boxed.clone()), read.ready.read.as_ref().and_then(|r| r.boxed.as_ref())) {
         return Err(format!("refused: the changed body cannot be drawn: {why}"));
     }
     (p.holes, p.not_cut, p.rounds) = (holes, not_cut, rounds);
+    (p.tools_failed, p.undrilled, p.idle) = (made.tools_failed, made.whole, made.idle);
     Ok(p)
 }
 

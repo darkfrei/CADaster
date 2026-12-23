@@ -68,6 +68,13 @@ pub struct Part {
     pub holes: usize,
     /// why a negative body could not be cut, when one could not
     pub not_cut: Option<String>,
+    /// a cut, fuse or common with another part is among what could not be done
+    pub tools_failed: bool,
+    /// the tools (their numbers in the list) that were to cut it and do not reach it at all
+    pub idle: Vec<usize>,
+    /// the body before the holes of the fasteners were cut (in the coordinates of `solid`), when there are any: as the tool of
+    /// another part it goes without them, that part gets the same holes itself
+    pub undrilled: Option<std::sync::Arc<kernel::Body>>,
     /// the middle of the body and how far it reaches from there
     pub middle: [f64; 3],
     pub reach: f64,
@@ -823,48 +830,38 @@ pub struct Cut {
     /// the last thing that could not be done, and why
     pub not_cut: Option<String>,
     pub changed: bool,
+    /// the general way made it (combining.rs): free-form faces came in
+    pub general: bool,
+    /// the body before the holes of the fasteners, when there are any
+    pub whole: Option<std::sync::Arc<kernel::Body>>,
+    /// a cut, fuse or common with another part could not be made
+    pub tools_failed: bool,
+    /// the tools (their numbers in the list) that do not reach the body at all
+    pub idle: Vec<usize>,
 }
 
 /// cuts out, fuses on or crosses the bodies of other parts, then cuts the holes of the
-/// fasteners. What cannot be done is left out and said. `read`: a body of a STEP file takes part
-/// (with the quality its triangles are made in): then every result is checked before it is taken
-pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Tool], drills: &[Drill], read: Option<[f64; 2]>) -> Cut {
-    let mut not_cut = None;
-    let mut changed = false;
-    for (how, tool, _) in tools {
-        let op = match how {
-            'c' => kernel::Combine::Cut,
-            'f' => kernel::Combine::Fuse,
-            _ => kernel::Combine::Common,
-        };
-        let made = kernel::combine(body, tool, op).map_err(|e| {
-            let round = match e {
-                kernel::Refusal::Unsupported | kernel::Refusal::Touching => crate::fillet::hint(body, tool),
-                _ => "",
-            };
-            let words = match e {
-                kernel::Refusal::Unsupported => "the two bodies cannot be combined in this position yet (two cylinders that cross, a cone cut at a slant, a thread)",
-                kernel::Refusal::Empty => "nothing would be left of the part",
-                kernel::Refusal::Pieces => "the part would fall into separate pieces",
-                kernel::Refusal::Touching => "the bodies only touch, or meet too closely to decide: move one a little",
-                _ => "the kernel refused to combine the bodies",
-            };
-            format!("{words}{round}")
-        });
-        // a hole with a rounded mouth: the hole, then the rounding
-        let made = match made {
-            Err(e) if *how == 'c' && read.is_none() => crate::project::cut_rounded(body, tool, kernel::GENERAL_TOLERANCE).unwrap_or(Err(e)),
-            other => other,
-        };
-        let made = match read {
-            Some(quality) => made.and_then(|b| crate::stepin::combined_well(body, tool, *how, &b, quality).map(|_| b)),
-            None => made,
-        };
-        match made {
-            Ok(b) => (*body, changed) = (b, true),
-            Err(e) => not_cut = Some(e),
+/// fasteners. What cannot be done is left out and said. `read`: a body of a STEP file takes part:
+/// then every result is checked before it is taken. `quality` is that of the triangles; `general`: what the
+/// older ways refuse goes to the general one (combining.rs)
+pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Tool], drills: &[Drill], read: bool, quality: [f64; 2], general: bool) -> Cut {
+    use crate::combining;
+    let (mut not_cut, mut changed, mut any, mut idle) = (None, false, false, vec![]);
+    let bare = tools.iter().any(|t| t.0 == 'c').then(|| body.clone());
+    for (k, (how, tool, _)) in tools.iter().enumerate() {
+        match combining::combined(body, tool, *how, read || any, quality, general) {
+            Ok((b, g)) => {
+                // (one that took nothing because another one took it all before still reaches the part)
+                if *how == 'c' && combining::same_size(body, &b) && bare.as_ref().and_then(|b| combining::meet(b, tool)) == Some(false) {
+                    idle.push(k);
+                }
+                (*body, changed, any) = (b, true, any || g);
+            }
+            Err(e) => not_cut = combining::both(not_cut, Some(e)),
         }
     }
+    let tools_failed = not_cut.is_some();
+    let whole = (!drills.is_empty()).then(|| std::sync::Arc::new(body.clone()));
     // the round negative bodies of other parts (bolts): each cuts its hole
     let mut holes = 0;
     for d in drills {
@@ -875,19 +872,34 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
         let turned = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
         let (o, dir) = (to(d.o), turned(d.dir));
         // one hole that cannot be cut does not stop the others
-        let made = match read {
-            None => drill(body, o, dir, &d.profile, d.chamfer),
-            Some(quality) => crate::stepin::drilled(body, o, dir, d, quality),
+        let mut tried = body.clone();
+        let made = match read || any || combining::free_form(body) {
+            false => drill(&mut tried, o, dir, &d.profile, d.chamfer),
+            true => crate::stepin::drilled(&mut tried, o, dir, d, quality),
         };
+        let made = match made {
+            Err(e) if general && !e.contains("closed hollow") => match combining::drilled_any(body, o, dir, d, quality) {
+                Ok((b, n)) => {
+                    (tried, any) = (b, any || n > 0);
+                    Ok(n)
+                }
+                Err(s) if s.text.contains("closed hollow") => Err(s.text),
+                Err(s) => Err(format!("{e} ({})", s.text)),
+            },
+            other => other,
+        };
+        if made.is_ok() {
+            *body = tried;
+        }
         match made {
             Ok(n) => {
                 holes += n;
                 changed |= n > 0;
             }
-            Err(e) => not_cut = Some(e),
+            Err(e) => not_cut = combining::both(not_cut, Some(e)),
         }
     }
-    Cut { holes, not_cut, changed }
+    Cut { holes, not_cut, changed, general: any, whole, tools_failed, idle }
 }
 
 /// the body its own steps make, in the coordinates of the plane it is built on, that plane, and
@@ -1011,6 +1023,12 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape) -
 }
 
 pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
+    build_as(shapes, name, quality, drills, tools, mirror, true)
+}
+
+// `general`: what the older booleans refuse goes to the general one. Not for the bodies of a part of several bodies: they are
+// put together with the older mesh and measure
+fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>, general: bool) -> Result<Part, String> {
     let first = shapes.first().ok_or("nothing to build")?;
     let (mut body, frame, rounds) = raw(shapes)?;
     let frame = &frame;
@@ -1021,13 +1039,20 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
             e => why(e),
         })?;
     }
-    let made = cut_by_others(&mut body, frame, tools, drills, tools.iter().any(|t| t.2.is_some()).then_some(quality));
+    let made = cut_by_others(&mut body, frame, tools, drills, tools.iter().any(|t| t.2.is_some()), quality, general);
     let (holes, not_cut) = (made.holes, made.not_cut);
+    let flat = match (first.how, &first.profile, first.sheet) {
+        (How::Sheet, Some(p), Some(sh)) if first.screw[0] == 0.0 => bent_profile(p, sh).ok().map(|(_, width, bends)| Flat { sheet: sh, width, length: first.height, bends }),
+        _ => None,
+    };
     // a body of a STEP file cut into or joined onto this one brings faces the old mesh and
     // measure do not know
-    if let (true, Some(uncertainty)) = (made.changed, tools.iter().filter_map(|t| t.2).reduce(f64::max)) {
+    // (so does the general way)
+    let foreign = tools.iter().filter_map(|t| t.2).chain(made.general.then_some(crate::combining::MEETS)).reduce(f64::max);
+    if let (true, Some(uncertainty)) = (made.changed, foreign) {
         let mut p = crate::stepin::foreign(&body, frame, quality, uncertainty);
-        (p.holes, p.not_cut, p.rounds) = (holes, not_cut, rounds);
+        (p.holes, p.not_cut, p.rounds, p.flat) = (holes, not_cut, rounds, flat);
+        (p.tools_failed, p.undrilled, p.idle) = (made.tools_failed, made.whole, made.idle);
         return Ok(p);
     }
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
@@ -1056,15 +1081,15 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
         faces: body.faces.len(),
         holes,
         not_cut,
+        tools_failed: made.tools_failed,
+        idle: made.idle,
+        undrilled: made.whole,
         middle: frame.at(m[0], m[1], m[2]),
         reach,
         step: body.step(name),
         solid: body,
         base: *frame,
-        flat: match (first.how, &first.profile, first.sheet) {
-            (How::Sheet, Some(p), Some(sh)) if first.screw[0] == 0.0 => bent_profile(p, sh).ok().map(|(_, width, bends)| Flat { sheet: sh, width, length: first.height, bends }),
-            _ => None,
-        },
+        flat,
         read: None,
         rounds,
     })
@@ -1078,7 +1103,7 @@ pub fn build_with(shapes: &[Shape], pieces: &[kernel::Body], name: &str, quality
     if pieces.is_empty() {
         return build(shapes, name, quality, drills, tools, mirror);
     }
-    let mut p = build(shapes, name, quality, drills, &[], mirror)?;
+    let mut p = build_as(shapes, name, quality, drills, &[], mirror, false)?;
     let frame = p.base;
     let mut all = vec![p.solid.clone()];
     for b in pieces {
@@ -1086,13 +1111,14 @@ pub fn build_with(shapes: &[Shape], pieces: &[kernel::Body], name: &str, quality
             Some((at, normal)) => b.mirrored(at, normal).map_err(why)?,
             None => b.clone(),
         };
-        let cut = cut_by_others(&mut b, &frame, &[], drills, None);
+        let cut = cut_by_others(&mut b, &frame, &[], drills, false, quality, false);
         p.holes += cut.holes;
         p.not_cut = p.not_cut.take().or(cut.not_cut);
         all.push(b);
     }
     if !tools.is_empty() {
         p.not_cut = Some(format!("a part of {} bodies cannot be combined with another part yet", all.len()));
+        p.tools_failed = true;
     }
     // the first body of the bearings is the outer ring: the size of the whole
     let chord = (p.reach * 2.0 * quality[0]).max(quality[1]);
@@ -1176,6 +1202,9 @@ impl Part {
             faces: self.faces,
             holes: self.holes,
             not_cut: self.not_cut.clone(),
+            tools_failed: self.tools_failed,
+            idle: vec![],
+            undrilled: None,
             middle: self.middle,
             reach: self.reach,
             step: String::new(),

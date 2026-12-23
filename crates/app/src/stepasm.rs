@@ -19,7 +19,7 @@ struct Out {
     ctx: [usize; 4],
     /// for every part row that is in the file: its product definition, its representation
     /// and the placement inside that representation the part is measured from
-    parts: Vec<(usize, Made)>,
+    parts: Vec<((usize, usize), Made)>,
     /// rows that are not written: the tools (setting export.tools)
     without: Vec<usize>,
 }
@@ -132,20 +132,20 @@ fn assembly(out: &mut Out, p: &Project, lib: &Library, set: &Settings, node: Opt
     for c in rows {
         let made = match &p.nodes[c].kind {
             Kind::Assembly | Kind::Array(_) => assembly(out, p, lib, set, Some(c), &p.nodes[c].name, &crate::project::ID)?,
-            Kind::Part(_) | Kind::Instance(_) => {
-                let src = p.owner(c);
-                match out.parts.iter().find(|x| x.0 == src) {
+            // one product per PART: instances use it again, another part on the same body is a product of its own
+            // (the execution written into its name: docs/spec-standard-parts-executions.md, to come)
+            Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_) => {
+                let src = p.leader(c);
+                let key = p.item_of(c).map_or((1, src), |x| (0, x.number));
+                match out.parts.iter().find(|x| x.0 == key) {
                     Some(x) => Some(x.1),
-                    None => match &p.nodes[src].kind {
-                        Kind::Part(d) => match crate::step_paint::step_text(d, lib, set, &p.nodes[src].name) {
-                            Some(text) => {
-                                let made = part(out, &text, &p.nodes[src].name)?;
-                                out.parts.push((src, made));
-                                Some(made)
-                            }
-                            None => None,
-                        },
-                        _ => None,
+                    None => match crate::step_paint::step_text(p, src, lib, set, &p.nodes[src].name) {
+                        Some(text) => {
+                            let made = part(out, &text, &p.nodes[src].name)?;
+                            out.parts.push((key, made));
+                            Some(made)
+                        }
+                        None => None,
                     },
                 }
             }

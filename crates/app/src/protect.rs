@@ -1,6 +1,7 @@
 // PROTECTED parts: a part of a library that is bought as it is (a bolt, a pin; or a part marked
 // with fasteners.standard) is not changed by any command. It is placed, turned, hidden, coloured,
-// renamed, copied, exported and used as a tool like every part. The way out is a copy: that is an
+// renamed, copied, exported and used as a tool like every part; its material, strength and coating belong to the PART, not to
+// the model: another one is another part on the same model (parts.rs), nothing of the shape changes. The way out is a copy: that is an
 // ordinary part (Project::copy). Stock (profiles) and sheet parts are not protected.
 //
 // The one place: Project::run asks `guard` before a line is carried out (so a line with several
@@ -56,7 +57,6 @@ impl Project {
                     Some(row) => named(Some(row.clone())),
                     None => active(),
                 },
-                Some("material") => named(pairs::word_value(&line, "row")).map(|e| format!("the material belongs to what was bought: {e}")),
                 // the mark of a library part stays; one that was set by hand may be taken off
                 Some("standard") => {
                     let row = pairs::word_value(&line, "row").and_then(|r| self.find(r.trim_matches('"')).ok());

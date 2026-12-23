@@ -70,11 +70,12 @@ pub(crate) static ADDON: Addon = Addon {
     settings: &[
         ("fasteners.size_mm", "8", "the thread size the panel of standard parts starts with; also the size of a command that names none"),
         ("fasteners.length_mm", "30", "the length of bolts, screws and studs it starts with"),
+        ("fasteners.execution", "", "the execution of a part whose command (or button) names none: strength 8.8 coating zinc. Empty: nothing is said, the parts list shows the part without a material. A part whose norm has no such execution gets none"),
         ("windows.thread", "", ""),
         ("windows.fastener", "", ""),
     ],
     settings_page: Some("Fasteners"),
-    files: &[tables::THREADS, tables::SIZES],
+    files: &[tables::THREADS, tables::SIZES, tables::OFFER_BOLT, tables::OFFER_NUT, tables::OFFER_WASHER, tables::OFFER_THICK, tables::OFFER_COUNTERSUNK, tables::OFFER_CAPSCREW, tables::OFFER_STUD],
     // up to 0.0.47 the two tables lay in library\
     old_files: |base| ["fasteners-metric.lua", "thread-metric.lua"].iter().map(|n| (format!("library/{n}"), crate::places::addon_dir(base, "fasteners").join(n))).collect(),
     old_settings: &[("standard.size_mm", "fasteners.size_mm"), ("standard.bolt_length_mm", "fasteners.length_mm")],

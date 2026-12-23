@@ -132,6 +132,9 @@ impl Project {
             "newsketch" => "sketch",
             // (on edges it changes the active part, as a fillet does)
             "chamfer" => "fillet",
+            // (other words of a part, another part in its place: the row itself stays)
+            "part" if canon.starts_with("part set ") => "material",
+            "replace" => "material",
             "sheet.flange" | "sheet.clashes" | "step.open" | "library.part" => word,
             // a new row like a part of a library
             "vase.make" | "gears.make" => "library.part",

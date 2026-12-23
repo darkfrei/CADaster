@@ -35,6 +35,8 @@ pub enum Kind {
     Part(Box<Doc>),
     /// the part of another row once more; it has only a place of its own
     Instance(usize),
+    /// a part of its own (`Node::item`) whose body lies in another row, always a Kind::Part (parts.rs)
+    Sharer(usize),
     /// a row repeated in many places: it holds that row and the members (repeats.rs)
     Array(Box<Array>),
 }
@@ -61,6 +63,8 @@ pub struct Node {
     pub joined: Vec<(String, String, String)>,
     /// the eye of its folder "Sketches": false hides all sketches that lie in this row
     pub folder: bool,
+    /// the number of its part (`Project::items`, parts.rs); 0: none (an assembly, a sketch, an instance: that has the part of its row)
+    pub item: usize,
 }
 
 /// where a row stands: a point p of it lies at turn * p + shift
@@ -207,9 +211,19 @@ pub(crate) use held::REFUSED;
 mod repeats;
 pub(crate) use repeats::{cut_rounded, line as repeats_line};
 pub use repeats::{Array, Way};
+#[path = "parts.rs"]
+mod parts;
+pub(crate) use parts::{line as parts_line, replaced_by};
+pub use parts::{Item, Words};
 
 pub struct Project {
     pub nodes: Vec<Node>,
+    /// the PARTS: one entry per line of the parts list, by number (parts.rs); the bodies lie in the rows
+    pub items: Vec<Item>,
+    /// g/cm3 of the materials of the library (the program sets it before every line; not a part of the model)
+    pub densities: Vec<(String, f64)>,
+    /// setting parts.on_one = split: `material` and `color` given now to some instances of a part give them a part of their own
+    pub split_one: bool,
     /// the ACTIVE part (never a sketch): the commands that change a part act on it
     pub part: usize,
     /// the OPEN sketch: what is drawn goes into it, a pull takes it. NONE: no sketch is open,
@@ -307,7 +321,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { number_names: true, hide_tools: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -327,16 +341,17 @@ impl Project {
     pub fn inner(&self) -> String {
         let rows: Vec<String> = self.nodes.iter().map(|n| {
             let doc = match &n.kind {
-                Kind::Part(d) => format!("{} {:?} {:?} {:?} {:?} {:?}", d.name, d.history(), d.combined, d.mirror, d.tint, d.color),
+                Kind::Part(d) => format!("{} {:?} {:?} {:?} {:?} {:?} {:?}", d.name, d.history(), d.combined, d.mirror, d.tint, d.body, d.model),
                 Kind::Assembly => String::from("assembly"),
                 Kind::Instance(s) => format!("instance {s}"),
+                Kind::Sharer(s) => format!("sharer {s}"),
                 Kind::Array(a) => format!("{a:?}"),
             };
-            format!("{} {:?} {} {} {:?} {:?} {:?} {:?} {doc}", n.name, n.parent, n.shown, n.folder, n.shift, n.turn, n.fixed, n.joined)
+            format!("{} {:?} {} {} {} {:?} {:?} {:?} {:?} {doc}", n.name, n.parent, n.item, n.shown, n.folder, n.shift, n.turn, n.fixed, n.joined)
         }).collect();
         let mut names: Vec<String> = self.names.iter().map(|x| format!("{x:?}")).chain(self.counts.iter().map(|x| format!("{x:?}"))).collect();
         names.sort();
-        format!("{}\npart {} open {} home {:?} up {} tints {}\n{}", rows.join("\n"), self.part, self.open, self.home, self.up, self.tints, names.join("\n"))
+        format!("{}\n{:?}\npart {} open {} home {:?} up {} tints {}\n{}", rows.join("\n"), self.items, self.part, self.open, self.home, self.up, self.tints, names.join("\n"))
     }
 
     /// where a row stands in space: a point p of it lies at turn * p + shift (its own
@@ -357,10 +372,14 @@ impl Project {
         self.nodes[i].parent.map_or((ID, [0.0; 3]), |p| self.pose_of(p))
     }
 
-    /// the row that holds the sketches: for an instance its part, else the row itself
+    /// the row that holds the body and the sketches: for an instance its part, else the row itself
     pub fn owner(&self, i: usize) -> usize {
         match self.nodes[i].kind {
-            Kind::Instance(s) => s,
+            Kind::Sharer(s) => s,
+            Kind::Instance(s) => match self.nodes[s].kind {
+                Kind::Sharer(h) => h,
+                _ => s,
+            },
             _ => i,
         }
     }
@@ -564,7 +583,7 @@ impl Project {
         let mut all: Vec<(usize, crate::model::Drill)> = vec![];
         for i in 0..self.nodes.len() {
             let Kind::Part(d) = &self.nodes[self.owner(i)].kind else { continue };
-            if !matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_)) {
+            if !matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) {
                 continue;
             }
             let Some(n) = d.negative_body(self.detail) else { continue };
@@ -683,10 +702,7 @@ impl Project {
 
     /// what is worked on: the open sketch, else the active part
     pub fn doc(&self) -> &Doc {
-        match self.nodes.get(self.at()).map(|n| &n.kind) {
-            Some(Kind::Part(d)) => d,
-            _ => &self.blank,
-        }
+        self.nodes.get(self.at()).and_then(|_| self.doc_at(self.at())).unwrap_or(&self.blank)
     }
 
     /// the open sketch; with none open an empty one
@@ -696,6 +712,7 @@ impl Project {
 
     pub fn doc_mut(&mut self) -> &mut Doc {
         let at = self.at();
+        let at = if at < self.nodes.len() { self.owner(at) } else { at };
         match self.nodes.get_mut(at).map(|n| &mut n.kind) {
             Some(Kind::Part(d)) => d,
             _ => &mut self.blank,
@@ -704,14 +721,12 @@ impl Project {
 
     /// the active part, whether a sketch is open or not
     pub fn part_doc(&self) -> &Doc {
-        match self.nodes.get(self.part).map(|n| &n.kind) {
-            Some(Kind::Part(d)) => d,
-            _ => &self.blank,
-        }
+        self.nodes.get(self.part).and_then(|_| self.doc_at(self.part)).unwrap_or(&self.blank)
     }
 
     pub fn part_doc_mut(&mut self) -> &mut Doc {
-        match self.nodes.get_mut(self.part).map(|n| &mut n.kind) {
+        let at = if self.part < self.nodes.len() { self.owner(self.part) } else { self.part };
+        match self.nodes.get_mut(at).map(|n| &mut n.kind) {
             Some(Kind::Part(d)) => d,
             _ => &mut self.blank,
         }
@@ -719,7 +734,7 @@ impl Project {
 
     /// false: no part is active (the project has none)
     pub fn has_part(&self) -> bool {
-        matches!(self.nodes.get(self.part).map(|n| &n.kind), Some(Kind::Part(_)))
+        matches!(self.nodes.get(self.part).map(|n| &n.kind), Some(Kind::Part(_) | Kind::Sharer(_)))
     }
 
     /// a sketch is open
@@ -842,7 +857,7 @@ impl Project {
     /// the parts that lie in a node at any depth (a part gives itself)
     pub fn parts_in(&self, i: usize) -> Vec<usize> {
         match self.nodes[i].kind {
-            Kind::Part(_) => vec![i],
+            Kind::Part(_) | Kind::Sharer(_) => vec![i],
             _ => (0..self.nodes.len()).filter(|&c| self.nodes[c].parent == Some(i)).flat_map(|c| self.parts_in(c)).collect(),
         }
     }
@@ -989,7 +1004,8 @@ impl Project {
                 Kind::Assembly => String::from("assembly"),
                 Kind::Instance(s) => format!("instance of \"{}\"", self.nodes[*s].name),
                 Kind::Array(a) => format!("array of \"{}\": {}{}", a.source, a.words(), if a.members() < a.places() { format!("; {} stand", a.members()) } else { String::new() }),
-                Kind::Part(d) => {
+                Kind::Part(_) | Kind::Sharer(_) => {
+                    let d = self.doc_at(i).unwrap_or(&self.blank);
                     let mut body = match (&d.part, &d.missing) {
                         (Some(p), _) if p.read.is_some() => p.about(),
                         (Some(p), _) if d.body_count() > 1 => format!("{:.3} mm3, {} faces, {} bodies", p.volume, p.faces, d.body_count()),
@@ -1003,7 +1019,7 @@ impl Project {
                     if let Some(e) = &d.drill_problem {
                         body += &format!(", NOT cut: {e}");
                     }
-                    if !matches!(&n.kind, Kind::Part(d) if crate::addons::library::protected(d)) && cutters.contains(&i) {
+                    if !crate::addons::library::protected(d) && cutters.contains(&i) {
                         body += ", a cutting tool: not drilled by fasteners";
                     }
                     for (how, tool) in &d.combined {
@@ -1014,11 +1030,9 @@ impl Project {
                             _ => "common with",
                         });
                     }
-                    if let Some(m) = &d.material {
-                        body += &format!("; material: {m}");
-                    }
-                    if let Some(c) = d.color {
-                        body += &format!("; color #{c:06x}");
+                    body += &self.item_words(i);
+                    if let Kind::Sharer(h) = n.kind {
+                        body += &format!("; the model of \"{}\"", self.nodes[h].name);
                     }
                     if let Some(s) = &d.standard {
                         body += &format!("; {}: {s}", if crate::addons::library::protected(d) { "standard" } else { "stock" });
@@ -1113,6 +1127,7 @@ impl Project {
             let mut fresh = Project::new();
             (fresh.height, fresh.quality, fresh.detail, fresh.fillet_tolerance) = (self.height, self.quality, self.detail, self.fillet_tolerance);
             (fresh.imports, fresh.replaying, fresh.number_names) = (self.imports.clone(), true, self.number_names);
+            (fresh.densities, fresh.split_one) = (self.densities.clone(), self.split_one);
             for c in &log {
                 if held::is_mark(c) {
                     fresh.run_mark(c);
@@ -1176,6 +1191,11 @@ impl Project {
                 defaults.extend(filled.map(String::from));
                 canon
             }
+        };
+        // some instances of a part only: they get a part of their own (parts.rs)
+        let canon = match self.part_form(&canon) {
+            Err(_) if self.replaying && !self.missing.is_empty() => canon,
+            other => other?.0,
         };
         // a protected standard part is not changed. A line of a file is run again: what was
         // possible when it was given stays as it is
@@ -1278,7 +1298,7 @@ impl Project {
     // the rows a STEP file becomes; nothing is changed when it cannot be read
     fn open_step(&mut self, file: &str, kind: &str, name: &str, exact: bool) -> Result<String, String> {
         let home = self.home;
-        let node = |name: String, parent, kind, turn, shift| Node { name, parent, kind, shown: true, shift, turn, fixed: None, joined: vec![], folder: true };
+        let node = |name: String, parent, kind, turn, shift| Node { name, parent, kind, shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 };
         let import = match self.imports.take(file, self.quality) {
             Ok(i) => i,
             Err(e) if self.replaying => {
@@ -1345,6 +1365,8 @@ impl Project {
                 gone[c] |= matches!(self.nodes[c].kind, Kind::Instance(s) if gone[s]);
             }
         }
+        // a body that other rows still need goes to one of them
+        self.hand_over_gone(&gone)?;
         let name = self.nodes[i].name.clone();
         // the new number of every row that stays
         let mut to = vec![usize::MAX; self.nodes.len()];
@@ -1361,7 +1383,7 @@ impl Project {
         for (c, mut n) in old.into_iter().enumerate() {
             if !gone[c] {
                 n.parent = n.parent.map(|p| to[p]);
-                if let Kind::Instance(s) = &mut n.kind {
+                if let Kind::Instance(s) | Kind::Sharer(s) = &mut n.kind {
                     *s = to[*s];
                 }
                 // a sketch on a face of a part that is gone keeps its place and is free of it
@@ -1376,7 +1398,7 @@ impl Project {
         self.part = match gone.get(part).copied().unwrap_or(true) {
             false => to[part],
             // the last part that is left, or none: the scene may be empty
-            true => (0..self.nodes.len()).rev().find(|&i| matches!(self.nodes[i].kind, Kind::Part(_)) && !self.is_sketch(i)).unwrap_or(NONE),
+            true => (0..self.nodes.len()).rev().find(|&i| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Sharer(_)) && !self.is_sketch(i)).map_or(NONE, |i| self.workable(i)),
         };
         Ok(format!("{name} deleted"))
     }
@@ -1459,6 +1481,7 @@ impl Project {
             self.number_parts();
             self.sync_arrays();
         }
+        self.sync_items();
         done
     }
 
@@ -1479,7 +1502,7 @@ impl Project {
                 });
             }
             // a later row may refuse: then the first ones are as they were
-            let was = (self.nodes.clone(), self.part, self.open, self.home, self.tints, self.names.clone(), self.counts.clone());
+            let was = (self.nodes.clone(), self.part, self.open, self.home, self.tints, self.names.clone(), self.counts.clone(), self.items.clone());
             for (l, label) in lines.iter().zip(&meant) {
                 // it went with the one before it: its name must not reach another row now
                 if word == "delete" && label.as_ref().is_some_and(|n| !self.taken(n)) {
@@ -1490,7 +1513,7 @@ impl Project {
                     // a row that went with the one before it (an assembly and a part in it)
                     Err(e) if word == "delete" && e.contains("there is no row named") => {}
                     Err(e) => {
-                        (self.nodes, self.part, self.open, self.home, self.tints, self.names, self.counts) = was;
+                        (self.nodes, self.part, self.open, self.home, self.tints, self.names, self.counts, self.items) = was;
                         self.pinned = None;
                         return Err(e);
                     }
@@ -1529,6 +1552,7 @@ impl Project {
         let w: Vec<&str> = words.iter().map(String::as_str).collect();
         // what an array places is not moved by itself
         self.member_words(&w)?;
+        self.loosen(&w, &canon_given);
         let given: Option<String> = w.get(1..).filter(|r| !r.is_empty()).map(|r| r.join(" "));
         // the line says: this name and no other
         let exact = crate::pairs::has_word(&canon_given, crate::pairs::EXACT);
@@ -1674,10 +1698,13 @@ impl Project {
                     }
                 };
                 (doc.default_height, doc.quality, doc.free) = (self.height, self.quality, true);
-                self.nodes.push(Node { name, parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true });
+                self.nodes.push(Node { name, parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 });
                 self.open = self.nodes.len() - 1;
                 Ok(said)
             }
+            // other words for a part, another part in the place of one (parts.rs)
+            Some("part") if canon_given.starts_with("part set ") => self.part_set(&canon_given),
+            Some("replace") => self.replace_run(&canon_given),
             // an empty part; it is the active one, and the next body goes into it
             Some("part") => {
                 let name = match given {
@@ -1686,7 +1713,7 @@ impl Project {
                 };
                 let mut doc = Doc::new(&name, WORLD, "XY");
                 (doc.default_height, doc.quality) = (self.height, self.quality);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
                 (self.part, self.open) = (self.nodes.len() - 1, NONE);
                 Ok(format!("new part {name} {place}, empty: the next body pulled from a sketch goes into it"))
             }
@@ -1695,27 +1722,20 @@ impl Project {
             Some("library.part") => {
                 // the name of the standard itself is numbered like every name the program
                 // gives: Bolt M8x30.1, Bolt M8x30.2
-                let (doc, says) = crate::addons::library::make(&w[1..], self.height, self.quality, |label, wish| match wish {
-                    Some(n) => self.given(&n, exact, None),
-                    None => self.numbered(label, &[]),
-                })?;
-                let name = doc.name.clone();
-                let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
-                let what = if crate::addons::library::protected(&doc) { "standard" } else { "stock" };
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
-                (self.part, self.open) = (self.nodes.len() - 1, NONE);
-                Ok(format!("new {what} part {name} {place}: {volume:.3} mm3; {says}"))
+                self.library_part(&w[1..], &canon_given, exact, &place)
             }
             // a bar of a standard profile with its section written out (addons/profiles/bar.rs)
             Some("profiles.bar") => {
-                let (doc, says) = crate::addons::profiles::bar::make(&w[1..], self.height, self.quality, |label, wish| match wish {
+                let (doc, material, says) = crate::addons::profiles::bar::make(&w[1..], self.height, self.quality, |label, wish| match wish {
                     Some(n) => self.given(&n, exact, None),
                     None => self.numbered(label, &[]),
                 })?;
                 let name = doc.name.clone();
                 let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
                 (self.part, self.open) = (self.nodes.len() - 1, NONE);
+                let article = self.part_doc().bar.as_ref().map(|b| b.article.clone()).filter(|a| !a.is_empty());
+                self.give_words(self.part, Words { material, article, ..Words::default() });
                 Ok(format!("new stock part {name} {place}: {volume:.3} mm3; {says}"))
             }
             // a vase: an ordinary part that keeps the numbers it was made from (addons/vase/mod.rs)
@@ -1874,7 +1894,7 @@ impl Project {
                     Some(g) => self.given(&g, exact, None),
                     None => self.numbered("Assembly", &[]),
                 };
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
                 self.home = Some(self.nodes.len() - 1);
                 Ok(format!("new assembly {name} {place}; new parts go into it"))
             }
@@ -1902,9 +1922,14 @@ impl Project {
                         let line = format!("activate row \"{}\"", a.source);
                         self.apply_line(&line)
                     }
-                    Kind::Instance(s) => {
+                    Kind::Instance(_) | Kind::Sharer(_) => {
+                        let s = self.workable(i);
                         (self.part, self.open) = (s, NONE);
-                        Ok(format!("working on {}, the part of the instance {name}", self.nodes[s].name))
+                        Ok(match (s == i, self.nodes[i].kind.clone()) {
+                            (true, _) => format!("working on {name}"),
+                            (_, Kind::Sharer(_)) => format!("working on {}, which carries the model of {name}: a change of it changes every part on that model", self.nodes[s].name),
+                            _ => format!("working on {}, the part of the instance {name}", self.nodes[s].name),
+                        })
                     }
                 }
             }
@@ -1961,7 +1986,7 @@ impl Project {
             }
             Some("copy") | Some("instance") => {
                 let i = self.row(&w, 1)?;
-                let src = self.owner(i);
+                let src = self.leader(i);
                 if w[0] == "copy" && src == i {
                     let ask = crate::pairs::copy_ask(&canon_given).ok_or("copy row \"<row>\"")?;
                     return self.copy(i, &ask);
@@ -1979,7 +2004,7 @@ impl Project {
                 }
                 let (plain, under) = self.split(src);
                 let name = self.numbered(&plain, &under);
-                self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Instance(src), shown: true, shift, turn, fixed: None, joined: vec![], folder: true });
+                self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Instance(src), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 });
                 Ok(format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"))
             }
             Some(kind @ ("material" | "color" | "standard" | "threadform")) => {
@@ -1988,6 +2013,9 @@ impl Project {
                 let row = crate::pairs::word_value(&canon_given, "row").ok_or("there is no part: make one first (part)")?;
                 let i = self.owner(self.find(row.trim_matches('"'))?);
                 let line = crate::pairs::without_row(&canon_given);
+                if matches!(kind, "material" | "color") {
+                    return self.words_of_row(kind, &canon_given);
+                }
                 match &mut self.nodes[i].kind {
                     Kind::Part(d) => d.run(&line),
                     _ => Err(format!("{kind}: {} is not a part", self.nodes[i].name)),
@@ -2041,7 +2069,7 @@ impl Project {
                     let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
                     let shift = [mid[0] + reach + 10.0 - lo[0], mid[1] - size[1] / 2.0, mid[2]];
                     let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
-                    self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true });
+                    self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
                     if matches!(&self.nodes[src].kind, Kind::Part(d) if d.has_flanges()) {
                         return Ok(format!("{name}: the flat blank, {:.3} x {:.3} mm, {} corners in its outline, {} bend lines, {:.3} mm3; order of bending {}", size[0], size[1], outline.len(), lines.len(), volume, match &self.nodes[src].kind {
                             Kind::Part(d) => crate::addons::sheet::flange::order_words(d.flanges_kept().0),
@@ -2065,7 +2093,7 @@ impl Project {
                 doc.run(&format!("sheet.plate thickness {} radius {} k {}", f.sheet.t, f.sheet.r, f.sheet.k))?;
                 let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
                 let shift = [mid[0] + reach + 10.0, mid[1] - f.length / 2.0, mid[2]];
-                self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true });
+                self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
                 let lines: Vec<String> = f.bends.iter().map(|(at, deg)| format!("{:.2} ({:.0} deg)", at, deg)).collect();
                 Ok(format!(
                     "{name}: {:.2} x {:.2} mm, {} thick; bend lines at {}. It is a part of its own: it does not follow later changes of the bent part",
@@ -2080,21 +2108,22 @@ impl Project {
             // part where that one stands; the other part stays as it is
             Some(kind @ ("cut" | "fuse" | "common")) => {
                 let (i, j) = (self.row(&w, 1)?, self.row(&w, 3)?);
-                let (i, j) = (self.owner(i), self.owner(j));
-                if [i, j].into_iter().any(|r| !matches!(self.nodes[r].kind, Kind::Part(_)) || self.is_sketch(r)) {
+                // (a tool that shares its body cuts where it stands itself)
+                let (i, j) = (self.owner(i), self.leader(j));
+                if [i, j].into_iter().any(|r| self.doc_at(r).is_none() || self.is_sketch(r)) {
                     return Err(format!("{kind} needs two parts: {kind} row \"Part\" {} \"Tool\"", if kind == "cut" { "by" } else { "with" }));
                 }
-                if i == j {
+                if i == self.owner(j) {
                     return Err(String::from("a part cannot be combined with itself"));
                 }
                 let (name, tool) = (self.nodes[i].name.clone(), self.nodes[j].name.clone());
-                if let Kind::Part(d) = &self.nodes[j].kind {
+                if let Some(d) = self.doc_at(j) {
                     if d.combined.iter().any(|c| c.1 == name) {
                         return Err(format!("{tool} is itself combined with {name}: that would go round in a circle"));
                     }
                 }
                 for r in [i, j] {
-                    if let Kind::Part(d) = &self.nodes[r].kind {
+                    if let Some(d) = self.doc_at(r) {
                         if d.body_count() > 1 {
                             return Err(format!("{0} has {1} bodies (a bearing with its balls): such a part cannot be combined with another one yet", self.nodes[r].name, d.body_count()));
                         }
@@ -2234,7 +2263,7 @@ impl Project {
                     match (sketch, matches!(self.nodes[t].kind, Kind::Assembly)) {
                         (_, true) => {}
                         (true, _) if part => {}
-                        (true, _) => return Err(format!("a sketch goes into a part, an assembly or the project, not into {}{}", self.nodes[t].name, if matches!(self.nodes[t].kind, Kind::Instance(_)) { " (an instance: move it into its part)" } else { "" })),
+                        (true, _) => return Err(format!("a sketch goes into a part, an assembly or the project, not into {}{}", self.nodes[t].name, if matches!(self.nodes[t].kind, Kind::Instance(_) | Kind::Sharer(_)) { " (an instance: move it into its part)" } else { "" })),
                         _ => return Err(String::from("only an assembly (or the project) can hold parts and assemblies; a part holds sketches only")),
                     }
                     // an assembly cannot go into itself or into what lies in it
@@ -2264,6 +2293,9 @@ impl Project {
                     return Err(String::from("history: there is no part"));
                 }
                 let line = cmd_given.trim().strip_prefix("history").unwrap_or("").trim();
+                if let Some(done) = self.history_words(line) {
+                    return done;
+                }
                 self.part_doc_mut().run(line)
             }
             // drawing goes into the open sketch; with none open it starts one on XY at the root
@@ -2381,7 +2413,7 @@ impl Project {
             None => {
                 let above = self.home.map_or((ID, [0.0; 3]), |h| self.pose_of(h));
                 let (turn, shift) = seen_from(&above, &world);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 });
                 self.part = self.nodes.len() - 1;
             }
         }
@@ -2401,7 +2433,7 @@ impl Project {
         let Ok(rows) = ask.rows.iter().map(|r| self.find(r)).collect::<Result<Vec<_>, _>>() else { return Ok((canon.to_string(), None)) };
         // a copy of a protected standard part is an ordinary part: the line says so, so that the
         // copies of an older file stay what they were
-        let locked = |i: usize| matches!(&self.nodes[i].kind, Kind::Part(d) if crate::addons::library::protected(d));
+        let locked = |i: usize| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Sharer(_)) && self.doc_at(i).is_some_and(crate::addons::library::protected);
         let word = |line: String, free: bool| if free && !self.replaying && !ask.released { format!("{line} {}", crate::pairs::OWN_PART) } else { line };
         let tops: Vec<usize> = rows.iter().copied().filter(|&i| matches!(self.nodes[i].kind, Kind::Assembly)).collect();
         let names = |v: &[usize]| v.iter().map(|&i| self.name_of(i)).collect::<Vec<_>>().join(" ");
@@ -2460,7 +2492,7 @@ impl Project {
         // copied whole: by `parts copies`, or because it lies in an assembly after `own`
         // (a copied array has a source of its own; a protected standard part stays what it is: an instance)
         let whole = matches!(self.nodes[top].kind, Kind::Array(_)) && ask.parts.is_none();
-        let bought = |c: usize| matches!(&self.nodes[c].kind, Kind::Part(d) if crate::addons::library::protected(d));
+        let bought = |c: usize| matches!(self.nodes[c].kind, Kind::Part(_) | Kind::Sharer(_)) && self.doc_at(c).is_some_and(crate::addons::library::protected);
         let deep = |c: usize| ask.parts.as_deref() == Some("copies") || own.iter().any(|&o| self.lies_in(c, o)) || (whole && !bought(c));
         let copied = |c: usize| c == top || (self.lies_in(c, top) && (deep(c) || own.contains(&c)));
         let (mut rows, mut last, mut left) = (vec![], vec![], 0);
@@ -2479,8 +2511,8 @@ impl Project {
                     }
                     As::Own(c)
                 }
-                Kind::Part(_) if copied(c) => As::Own(c),
-                Kind::Part(_) => As::Instance(c),
+                Kind::Part(_) | Kind::Sharer(_) if copied(c) => As::Own(c),
+                Kind::Part(_) | Kind::Sharer(_) => As::Instance(c),
                 Kind::Instance(s) if own.contains(&c) => As::Own(s),
                 Kind::Instance(s) if deep(c) && copied(s) => As::OfCopy(s),
                 Kind::Instance(s) => As::Instance(s),
@@ -2495,6 +2527,8 @@ impl Project {
         let mut count = [0; 4];
         // copies of standard parts that are ordinary parts now
         let mut free = 0;
+        // parts of the person that share a body share the copy of it too: the row of the body, and that of its copy
+        let mut bodies: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
         for (c, way) in rows {
             let of = match way {
                 As::Own(s) | As::Instance(s) => s,
@@ -2503,11 +2537,26 @@ impl Project {
             };
             let (plain, under) = self.split(of);
             let name = self.numbered(&plain, if matches!(way, As::Instance(_) | As::OfCopy(_)) { &under } else { &[] });
-            let kind = match (&way, &self.nodes[of].kind) {
-                (As::Own(_), Kind::Part(d)) => {
-                    let mut d = d.clone();
+            let holder = self.owner(of);
+            let words = self.words_of(of);
+            let kind = match (&way, self.doc_at(of)) {
+                // (a line of before 0.0.54: the copy of a bolt is the same bolt)
+                (As::Own(_), Some(d)) if d.model.is_some() && !ask.released => {
+                    count[0] += 1;
+                    self.tints += 1;
+                    Kind::Sharer(holder)
+                }
+                (As::Own(_), Some(_)) if bodies.contains_key(&holder) => {
+                    count[0] += 1;
+                    Kind::Sharer(bodies[&holder])
+                }
+                (As::Own(_), Some(d)) => {
+                    let mut d = Box::new(d.clone());
+                    if d.model.is_none() && !d.free {
+                        bodies.insert(holder, self.nodes.len());
+                    }
                     // a copy is a new part
-                    (d.name, d.tint) = (name.clone(), None);
+                    (d.name, d.tint, d.body) = (name.clone(), None, None);
                     if ask.released && crate::addons::library::protected(&d) {
                         d.release();
                         free += 1;
@@ -2515,11 +2564,13 @@ impl Project {
                     count[if d.free { 3 } else { 0 }] += 1;
                     Kind::Part(d)
                 }
-                (As::Assembly, Kind::Array(a)) => Kind::Array(a.clone()),
-                (As::Assembly, _) => {
-                    count[2] += 1;
-                    Kind::Assembly
-                }
+                (As::Assembly, _) => match &self.nodes[of].kind {
+                    Kind::Array(a) => Kind::Array(a.clone()),
+                    _ => {
+                        count[2] += 1;
+                        Kind::Assembly
+                    }
+                },
                 _ => {
                     count[1] += 1;
                     Kind::Instance(of)
@@ -2527,10 +2578,14 @@ impl Project {
             };
             let n = &self.nodes[c];
             // the rows in it keep their eyes; the copy itself is shown
-            let (shown, folder) = (n.shown || c == top, n.folder || matches!(kind, Kind::Instance(_)) || !ask.sketches);
-            let node = Node { name, parent: n.parent, kind, shown, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: n.joined.clone(), folder };
+            let (shown, folder) = (n.shown || c == top, n.folder || matches!(kind, Kind::Instance(_) | Kind::Sharer(_)) || !ask.sketches);
+            let own = matches!(kind, Kind::Part(_) | Kind::Sharer(_)) && !matches!(&kind, Kind::Part(d) if d.free);
+            let node = Node { name, parent: n.parent, kind, shown, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: n.joined.clone(), folder, item: 0 };
             new.insert(c, self.nodes.len());
             self.nodes.push(node);
+            if own {
+                self.give_words(self.nodes.len() - 1, words);
+            }
         }
         // the name of a row that was copied with it, as the copies call it
         let names: std::collections::HashMap<String, (String, bool)> = new.iter().map(|(&c, &k)| (self.nodes[c].name.clone(), (self.nodes[k].name.clone(), matches!(self.nodes[k].kind, Kind::Part(_))))).collect();
@@ -2573,7 +2628,7 @@ impl Project {
         let moved = |k: usize| if k < first { k } else if k == first { end } else { k - 1 };
         for n in &mut self.nodes[first..] {
             n.parent = n.parent.map(moved);
-            if let Kind::Instance(s) = &mut n.kind {
+            if let Kind::Instance(s) | Kind::Sharer(s) = &mut n.kind {
                 *s = moved(*s);
             }
         }
@@ -2628,24 +2683,26 @@ impl Project {
     /// what is worked out from the rest (`placed`) or belongs to the program (settings, the selection)
     pub(crate) fn put_state(&self, w: &mut crate::inner::Out) {
         use crate::inner::Inner;
-        w.mark(const { crate::inner::mark_of("Project 1") });
+        w.mark(const { crate::inner::mark_of("Project 2") });
         (self.log.len(), self.up, self.tints).put(w);
         self.nodes.put(w);
         (self.part, self.open, self.home).put(w);
         (self.missing.clone(), self.waiting).put(w);
         self.names.put(w);
         self.counts.put(w);
+        self.items.put(w);
     }
 
     /// takes the place of an EMPTY project: the rows and bodies of `r`, and the log they belong to. An error: nothing changed
     pub(crate) fn take_state(&mut self, r: &mut crate::inner::In, log: Vec<String>) -> Result<(), String> {
         use crate::inner::Inner;
-        r.mark(const { crate::inner::mark_of("Project 1") }, "Project")?;
+        r.mark(const { crate::inner::mark_of("Project 2") }, "Project")?;
         let (count, up, tints) = <(usize, char, usize)>::take(r)?;
         let nodes = Vec::<Node>::take(r)?;
         let (part, open, home) = <(usize, usize, Option<usize>)>::take(r)?;
         let (missing, waiting) = <(Vec<String>, usize)>::take(r)?;
         let (names, counts) = (Inner::take(r)?, Inner::take(r)?);
+        let items = Vec::<Item>::take(r)?;
         if r.left() > 0 {
             return Err(String::from("there is more in it than this program knows"));
         }
@@ -2667,7 +2724,8 @@ impl Project {
         };
         let sound = |k: &Kind| match k {
             Kind::Part(d) => d.sound(),
-            Kind::Instance(s) => matches!(nodes.get(*s).map(|x| &x.kind), Some(Kind::Part(_))),
+            Kind::Instance(s) => matches!(nodes.get(*s).map(|x| &x.kind), Some(Kind::Part(_) | Kind::Sharer(_))),
+            Kind::Sharer(s) => matches!(nodes.get(*s).map(|x| &x.kind), Some(Kind::Part(_))),
             _ => true,
         };
         if nodes.iter().any(|x| matches!(&x.kind, Kind::Part(d) if d.gear_without_blank())) {
@@ -2678,6 +2736,8 @@ impl Project {
         }
         (self.up, self.tints, self.nodes, self.part, self.open, self.home) = (up, tints, nodes, part, open, home);
         (self.missing, self.waiting, self.names, self.counts, self.log) = (missing, waiting, names, counts, log);
+        self.items = items;
+        self.sync_items();
         // where the parts with negative bodies stand now is what the next move is compared with (repeats.rs, carry)
         self.note_stood();
         self.settle();

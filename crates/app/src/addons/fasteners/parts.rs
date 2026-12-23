@@ -1,12 +1,12 @@
 // the parts of the fasteners library: the forms of their commands, how the row of a size gives
 // their numbers, and the command lines that build their bodies.
-use super::tables::pitch_of;
-use crate::addons::library::{Item, Made};
+use super::tables::{self as t, pitch_of};
+use crate::addons::library::{Item, Made, Norma};
 use crate::doc::{short, Print};
 use crate::library::SizeRow;
 use crate::pairs::{Form, EXACT, NO, REST};
 
-const TEXT: &[&str] = &["size", "from", "name"];
+const TEXT: &[&str] = &["size", "norm", "strength", "material", "coating", "from", "name"];
 
 /// the numbers of a part this size may lack
 fn need(r: &SizeRow, keys: &[&str], what: &str) -> Result<Vec<f64>, String> {
@@ -24,12 +24,16 @@ fn line(s: &str) -> String {
 
 pub(crate) const ITEMS: &[Item] = &[BOLT, NUT, WASHER, COUNTERSUNK, CAPSCREW, STUD];
 
+const fn norm(name: &'static str, flag: &'static str, offers: crate::library_edit::Kind) -> Norma {
+    Norma { name, flag, offers }
+}
+
 // the origin lies under the head, the shank runs along +Z
 const BOLT: Item = Item {
     form: Form {
         cmd: "fasteners.bolt",
         example: "fasteners.bolt size M8 length 30 name Mybolt   or   fasteners.bolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9   (size and length of the settings when left out)",
-        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("across_flats", 1), ("head_height", 1), ("hole", 1), ("from", 1), ("name", REST), (EXACT, 0)],
+        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("across_flats", 1), ("head_height", 1), ("hole", 1), ("norm", REST), ("strength", REST), ("material", REST), ("coating", REST), ("density", 1), ("from", 1), ("name", REST), (EXACT, 0)],
         repeat: NO,
         text: TEXT,
     },
@@ -62,13 +66,14 @@ const BOLT: Item = Item {
     finish: |doc, v| doc.print = Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 1, a: v[3], b: v[4], socket: [0.0; 2] }),
     bodies: None,
     says: "its origin lies under the head, the shank runs along +Z; it carries a negative body that cuts its hole into other parts",
+    norms: &[norm("ISO 4017", "", t::OFFER_BOLT)],
 };
 
 const NUT: Item = Item {
     form: Form {
         cmd: "fasteners.nut",
         example: "fasteners.nut size M8 name Mynut   or   fasteners.nut diameter 8 pitch 1.25 across_flats 13 height 6.8   (size of the settings when left out)",
-        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("across_flats", 1), ("height", 1), ("from", 1), ("name", REST), (EXACT, 0)],
+        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("across_flats", 1), ("height", 1), ("norm", REST), ("strength", REST), ("material", REST), ("coating", REST), ("density", 1), ("from", 1), ("name", REST), (EXACT, 0)],
         repeat: NO,
         text: TEXT,
     },
@@ -98,13 +103,14 @@ const NUT: Item = Item {
     finish: |doc, v| doc.print = Some(Print::Nut { d: v[0], pitch: v[1], across: v[2], height: v[3] }),
     bodies: None,
     says: "it lies on z = 0",
+    norms: &[norm("ISO 4032", "", t::OFFER_NUT)],
 };
 
 const WASHER: Item = Item {
     form: Form {
         cmd: "fasteners.washer",
         example: "fasteners.washer size M8   or   fasteners.washer size M8 thick   or   fasteners.washer inside 8.4 outside 16 thickness 1.6",
-        names: &[("size", 1), ("inside", 1), ("outside", 1), ("thickness", 1), ("thick", 0), ("from", 1), ("name", REST), (EXACT, 0)],
+        names: &[("size", 1), ("inside", 1), ("outside", 1), ("thickness", 1), ("thick", 0), ("norm", REST), ("strength", REST), ("material", REST), ("coating", REST), ("density", 1), ("from", 1), ("name", REST), (EXACT, 0)],
         repeat: NO,
         text: TEXT,
     },
@@ -124,6 +130,7 @@ const WASHER: Item = Item {
     finish: |_, _| {},
     bodies: None,
     says: "it lies on z = 0",
+    norms: &[norm("ISO 7089", "", t::OFFER_WASHER), norm("DIN 7349", "thick", t::OFFER_THICK)],
 };
 
 // a turned body: the top of the head is z = 0, the cone and the shank run along +Z
@@ -133,7 +140,7 @@ const COUNTERSUNK: Item = Item {
         example: "fasteners.countersunk size M6 length 20   or   all the numbers by name (diameter, pitch, length, head_diameter, head_angle, ...)",
         names: &[
             ("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("head_diameter", 1), ("head_angle", 1), ("socket_across_flats", 1), ("socket_depth", 1), ("hole", 1),
-            ("countersink_diameter", 1), ("from", 1), ("name", REST), (EXACT, 0),
+            ("countersink_diameter", 1), ("norm", REST), ("strength", REST), ("material", REST), ("coating", REST), ("density", 1), ("from", 1), ("name", REST), (EXACT, 0),
         ],
         repeat: NO,
         text: TEXT,
@@ -165,6 +172,7 @@ const COUNTERSUNK: Item = Item {
     finish: |doc, v| doc.print = Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 2, a: v[3], b: v[4], socket: [v[5], v[6]] }),
     bodies: None,
     says: "the top of its head is z = 0, the shank runs along +Z; it carries a negative body that cuts its hole and countersink into other parts",
+    norms: &[norm("ISO 10642", "", t::OFFER_COUNTERSUNK)],
 };
 
 // the origin lies under the head
@@ -174,7 +182,7 @@ const CAPSCREW: Item = Item {
         example: "fasteners.capscrew size M6 length 16   or   all the numbers by name (diameter, pitch, length, head_diameter, ...)",
         names: &[
             ("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("head_diameter", 1), ("head_height", 1), ("socket_across_flats", 1), ("socket_depth", 1), ("hole", 1),
-            ("counterbore_diameter", 1), ("counterbore_depth", 1), ("from", 1), ("name", REST), (EXACT, 0),
+            ("counterbore_diameter", 1), ("counterbore_depth", 1), ("norm", REST), ("strength", REST), ("material", REST), ("coating", REST), ("density", 1), ("from", 1), ("name", REST), (EXACT, 0),
         ],
         repeat: NO,
         text: TEXT,
@@ -209,6 +217,7 @@ const CAPSCREW: Item = Item {
     finish: |doc, v| doc.print = Some(Print::Screw { d: v[0], pitch: v[1], length: v[2], head: 3, a: v[3], b: v[4], socket: [v[5], v[6]] }),
     bodies: None,
     says: "its origin lies under the head, the shank runs along +Z; it carries a negative body that cuts its hole into other parts",
+    norms: &[norm("ISO 4762", "", t::OFFER_CAPSCREW)],
 };
 
 // the weld face is z = 0: the stud stands on the sheet it is welded to
@@ -216,7 +225,7 @@ const STUD: Item = Item {
     form: Form {
         cmd: "fasteners.stud",
         example: "fasteners.stud size M12 length 30   or   fasteners.stud size M6 length 20 pt",
-        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("collar_diameter", 1), ("collar_height", 1), ("thread_from", 1), ("pt", 0), ("from", 1), ("name", REST), (EXACT, 0)],
+        names: &[("size", 1), ("diameter", 1), ("pitch", 1), ("length", 1), ("collar_diameter", 1), ("collar_height", 1), ("thread_from", 1), ("pt", 0), ("norm", REST), ("strength", REST), ("material", REST), ("coating", REST), ("density", 1), ("from", 1), ("name", REST), (EXACT, 0)],
         repeat: NO,
         text: TEXT,
     },
@@ -250,4 +259,5 @@ const STUD: Item = Item {
     finish: |_, _| {},
     bodies: None,
     says: "its weld face is z = 0, it stands along +Z; it cuts no hole",
+    norms: &[norm("ISO 13918", "", t::OFFER_STUD)],
 };

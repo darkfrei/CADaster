@@ -81,6 +81,8 @@ pub(crate) enum On {
     Node(usize),
     /// a face of a body: the node of its part and one of its triangles
     Face(usize, usize),
+    /// a folder of equal parts, or a body: all its rows
+    Rows(crate::tree_view::Line),
 }
 
 /// the narrowest tree: the eye, the picture of a row and the first letters of its name
@@ -161,6 +163,8 @@ pub struct App {
     pub(crate) tree_drag: Option<f64>,
     /// how far the tree is slid: to the left and up, in pixels
     pub(crate) tree_scroll: (f64, f64),
+    /// the lines of the tree the person folded (false) or unfolded (true), by tree_view.rs fold_key
+    pub(crate) tree_open: std::collections::HashMap<String, bool>,
     /// the view was fitted to the window once (an empty project is fitted when the window
     /// first gets its size)
     fitted: bool,
@@ -269,6 +273,7 @@ impl App {
             mv: Default::default(),
             tree_drag: None,
             tree_scroll: (0.0, 0.0),
+            tree_open: Default::default(),
             fitted: false,
             popup: None,
             ribbon_menu: vec![],
@@ -342,17 +347,27 @@ impl App {
     /// it was read from, else the colour of the palette that belongs to the part (an instance
     /// is the same part, so the same colour). Never by the place in a list
     pub(crate) fn color_of(&self, node: usize) -> u32 {
-        match &self.project.nodes[self.project.owner(node)].kind {
-            Kind::Part(d) => d.color.or_else(|| crate::addons::library::colour_of(d, &self.set)).or_else(|| d.material.as_ref().and_then(|m| self.lib.material(m)).map(|m| m.color)).or_else(|| d.read.as_ref().and_then(|r| r.colour())).unwrap_or_else(|| self.set.part_color(d.tint.unwrap_or(0))),
-            _ => self.set.part_color(0),
-        }
+        crate::step_paint::body_colour(&self.project, node, &self.lib, &self.set).unwrap_or_else(|| {
+            let palette = self.set.part_color(self.project.doc_at(node).and_then(|d| d.tint).unwrap_or(0));
+            crate::step_paint::shaded(palette, if self.set.s("parts.shades").trim() == "off" { 0 } else { self.project.shade_of(node) })
+        })
+    }
+
+    // the project knows the density of every material of the library: `list` and `parts` say the mass
+    fn tell_densities(&mut self) {
+        self.project.densities = self.lib.materials.iter().chain(&self.lib.materials_off).map(|m| (m.name.clone(), m.density)).collect();
+    }
+
+    /// the words (material, colour ...) of the active part
+    fn part_words(&self) -> crate::project::Words {
+        if self.project.has_part() { self.project.words_of(self.project.part) } else { Default::default() }
     }
 
     /// the mass of a part in grams, when it has a material and a body
     pub(crate) fn mass_of(&self, node: usize) -> Option<(f64, String)> {
-        let Kind::Part(d) = &self.project.nodes[self.project.owner(node)].kind else { return None };
-        let m = self.lib.material(d.material.as_ref()?)?;
-        Some((d.part.as_ref()?.volume / 1000.0 * m.density, m.name.clone())).filter(|g| g.0.is_finite())
+        let words = self.project.words_of(node);
+        let density = words.density.or_else(|| self.lib.material(words.material.as_ref()?).map(|m| m.density))?;
+        Some((self.project.doc_at(node)?.part.as_ref()?.volume / 1000.0 * density, words.text())).filter(|g| g.0.is_finite())
     }
 
     // the files of a folder beside the program with one of these endings, by name
@@ -413,10 +428,11 @@ impl App {
                     let rows: Vec<usize> = if self.picks.is_empty() { self.picked.into_iter().chain(Some(self.project.part)).take(1).collect() } else { self.picks.clone() };
                     let word = if item == "(no material)" { "off" } else { item };
                     let count = self.project.nodes.len();
-                    for i in rows.into_iter().filter(|i| *i < count) {
-                        let i = self.project.owner(i);
-                        let row = self.project.name_of(i);
-                        self.run(&if word == "off" { format!("material off row {row}") } else { format!("material name {word} row {row}") });
+                    // one line for all: the rows that are named together stay one part
+                    let row: Vec<String> = rows.into_iter().filter(|i| *i < count).map(|i| self.project.name_of(i)).collect();
+                    if !row.is_empty() {
+                        let row = row.join(" ");
+                        self.run(&if word == "off" { format!("material off row {row}") } else { format!("material name \"{word}\" row {row}") });
                     }
                 }
             }
@@ -788,7 +804,7 @@ impl App {
             self.save_project_to(path);
             return;
         }
-        let text = format!("# CADaster part {}: the commands that make it\n{}\n", self.part_doc().name, self.part_doc().history().join("\n"));
+        let text = format!("# CADaster part {}: the commands that make it\n{}\n", self.part_doc().name, self.project.part_lines(self.project.part).join("\n"));
         self.note = match crate::keeping::write(path, text) {
             Ok(()) => format!("saved {} (File > Insert part brings it back)", path.display()),
             Err(e) => format!("! not saved: {e}"),
@@ -827,6 +843,7 @@ impl App {
         let mut fresh = Project::new();
         (fresh.height, fresh.quality, fresh.detail, fresh.fillet_tolerance) = (self.project.height, self.project.quality, self.project.detail, self.project.fillet_tolerance);
         self.project = fresh;
+        self.tell_densities();
         self.project_name = None;
         (self.section, self.section_by, self.section_side) = (false, None, None);
         crate::addons::sheet::unfold_play::clear(self);
@@ -929,6 +946,28 @@ impl App {
                 }
             };
         }
+        // `parts`: the parts list, a question
+        if w.first() == Some(&"parts") {
+            self.tell_densities();
+            let shown = match w.get(1).copied() {
+                Some("shown") => true,
+                Some("all") => false,
+                None => self.set.s("parts.count") == "shown",
+                Some(x) => {
+                    self.note = format!("! parts: all (hidden ones too) or shown, not {x}");
+                    return false;
+                }
+            };
+            self.note = self.project.parts_text(shown);
+            return true;
+        }
+        // `replace .. with <a part of a library>`: that command is filled in like one that stands alone
+        let whole = cmd;
+        let (front, cmd) = match crate::project::replaced_by(cmd) {
+            Some((front, made)) => (Some(front), self.long_as_before(whole, made)),
+            None => (None, cmd.to_string()),
+        };
+        let cmd = cmd.as_str();
         // values only the window knows are written into the command: the size and the length of
         // a standard part (settings), thickness, radius and k of a sheet (settings and sheet table)
         let (mut cmd_filled, mut window_defaults) = crate::addons::window_defaults(self, cmd);
@@ -955,6 +994,7 @@ impl App {
             }
             None => cmd.to_string(),
         };
+        let full = front.map_or(full.clone(), |f| format!("{f} {full}"));
         let opens = w.first() == Some(&"step.open");
         let count = self.project.nodes.len();
         if opens {
@@ -962,6 +1002,8 @@ impl App {
             (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
         }
         self.project.number_names = self.set.s("names.number") != "on_clash";
+        self.project.split_one = self.set.s("parts.on_one") != "all";
+        self.tell_densities();
         self.project.hide_tools = self.set.s("model.keep_tool") == "off";
         self.project.over_edge = self.set.s("sketch.over_edge") != "refuse";
         self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
@@ -1601,6 +1643,10 @@ impl App {
             }
             let at = (sx.min(self.size.0 as f64 - self.set.n("layout.menu_width")), sy);
             if sx < self.tree_w() && sy >= self.bar_h() {
+                if let Some(on) = self.tree_menu(sy) {
+                    self.menu = Some((on, at.0, at.1));
+                    return;
+                }
                 match self.tree_row(sy) {
                     Some(None) => self.menu = Some((On::Root, at.0, at.1)),
                     Some(Some(node)) => {
@@ -1635,6 +1681,11 @@ impl App {
         if let Some((node, _, dragged)) = grab {
             if dragged {
                 match self.tree_row(self.mouse.1).filter(|_| self.mouse.0 < self.tree_w()) {
+                    // (a folder of instances is a view: nothing is moved into it)
+                    Some(Some(_)) if self.tree_at(self.mouse.1).is_some_and(|l| matches!(l.what, crate::tree_view::What::Folder(_) | crate::tree_view::What::Body)) => {
+                        self.note = String::from("! this folder only shows equal parts together: nothing is moved into it");
+                        false
+                    }
                     Some(None) => self.run(&format!("move row {} to root", self.project.name_of(node))),
                     Some(Some(to)) if to != node => self.run(&format!("move row {} to {}", self.project.name_of(node), self.project.name_of(to))),
                     _ => false,
@@ -1688,12 +1739,15 @@ impl App {
             if let Some(Some(node)) = self.tree_row(sy) {
                 // a sketch: it is opened; a part: it is the active one; anything else: as its first
                 // menu line
-                if self.tree_at(sy).is_some_and(|r| r.2) {
-                    return;
+                match self.tree_at(sy) {
+                    // a folder: folded or unfolded
+                    Some(l) if matches!(l.what, crate::tree_view::What::Folder(_)) => return self.fold(&l),
+                    Some(l) if l.what != crate::tree_view::What::Row => return,
+                    _ => {}
                 }
                 match self.project.nodes[node].kind {
                     Kind::Part(_) if self.project.is_sketch(node) => self.open_sketch(node),
-                    Kind::Part(_) => self.menu_do(On::Node(node), "Activate (make it the active part)"),
+                    Kind::Part(_) | Kind::Sharer(_) => self.menu_do(On::Node(node), "Activate (make it the active part)"),
                     _ => {
                         if let Some(first) = self.menu_items(On::Node(node)).first().cloned() {
                             self.menu_do(On::Node(node), &first);
@@ -1760,7 +1814,7 @@ impl App {
         let rows = self.rows();
         let step = self.row_h() * self.set.n("layout.tree_wheel_rows");
         if self.shift {
-            let longest = rows.iter().map(|r| self.project.nodes[r.1].name.len() + 40 + r.0 * 2).max().unwrap_or(0) as f64 * crate::view::CHAR_W as f64;
+            let longest = rows.iter().map(|r| self.project.nodes[r.row].name.len() + 40 + r.depth * 2).max().unwrap_or(0) as f64 * crate::view::CHAR_W as f64;
             self.tree_scroll.0 = (self.tree_scroll.0 - steps * step).clamp(0.0, (longest - self.tree_w() / 2.0).max(0.0));
         } else {
             let all = (rows.len() + 2) as f64 * self.row_h();
@@ -1770,7 +1824,7 @@ impl App {
 
     // slides the tree so that the row of this node is seen
     fn show_in_tree(&mut self, node: usize) {
-        let Some(n) = self.rows().iter().position(|r| r.1 == node && !r.2) else { return };
+        let Some(n) = self.line_of(node) else { return };
         let (y, room) = ((n + 1) as f64 * self.row_h(), self.size.1 as f64 - self.bar_h() - 2.0 * self.row_h());
         if y < self.tree_scroll.1 {
             self.tree_scroll.1 = y;
@@ -1779,13 +1833,7 @@ impl App {
         }
     }
 
-    /// the rows of the tree under "Project": (depth, node, false) for a node and (depth, node,
-    /// true) for the folder "Sketches" of a part or an assembly
-    pub(crate) fn rows(&self) -> Vec<(usize, usize, bool)> {
-        self.project.tree()
-    }
-
-    fn tree_at(&self, sy: f64) -> Option<(usize, usize, bool)> {
+    pub(crate) fn tree_at(&self, sy: f64) -> Option<crate::tree_view::Line> {
         let row = ((sy - self.bar_h() - 8.0 + self.tree_scroll.1) / self.row_h()).floor();
         if row < 1.0 {
             return None;
@@ -1803,13 +1851,13 @@ impl App {
         if row == 0.0 {
             return Some(None);
         }
-        self.tree_at(sy).map(|r| Some(r.1))
+        self.tree_at(sy).map(|r| Some(r.row))
     }
 
     pub(crate) fn menu_items(&self, on: On) -> Vec<String> {
         let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
         // how a part was made comes first: "Change step 2 (extrude 60 add)"
-        let steps = |node: usize| match &self.project.nodes[node].kind {
+        let steps = |node: usize| match &self.project.nodes[if matches!(self.project.nodes[node].kind, Kind::Sharer(_)) { self.project.owner(node) } else { node }].kind {
             Kind::Part(d) if crate::addons::library::protected(d) => vec![],
             Kind::Part(d) if d.vase.is_some() => std::iter::once(String::from(crate::addons::vase::CHANGE)).chain(d.sketches().0.iter().enumerate().skip(1).map(|(i, s)| format!("Change step {} ({s})", i + 1))).collect(),
             Kind::Part(d) if d.gear.is_some() => std::iter::once(String::from(crate::addons::gears::CHANGE)).chain(d.sketches().0.iter().enumerate().skip(1).map(|(i, s)| format!("Change step {} ({s})", i + 1))).collect(),
@@ -1817,6 +1865,7 @@ impl App {
             _ => vec![],
         };
         let node = match on {
+            On::Rows(l) => return self.line_menu(&l),
             On::Root => return own(&["New sketch on XY", "New sketch on XZ", "New sketch on YZ", "New part", "New assembly", "Save STEP of the whole project (one file)"]),
             On::Face(node, tri) => {
                 let mut v = steps(node);
@@ -1857,7 +1906,7 @@ impl App {
                 v.splice(at..at, own(&[if self.section_node() == Some(node) { "Section off" } else { "Section here" }, "Flip section"]));
                 v
             }
-            Kind::Part(_) => {
+            Kind::Part(_) | Kind::Sharer(_) => {
                 let mut v = steps(node);
                 if self.part_of(node).is_some_and(|p| p.flat.is_some()) {
                     v.push(String::from("Flat pattern (a new part beside it)"));
@@ -1924,8 +1973,12 @@ impl App {
     }
 
     pub(crate) fn menu_do(&mut self, on: On, what: &str) {
+        if let On::Rows(l) = on {
+            self.record(&format!("  menu: {what}"));
+            return self.line_menu_do(&l, what);
+        }
         let node = match on {
-            On::Root => None,
+            On::Root | On::Rows(_) => None,
             On::Node(n) | On::Face(n, _) => Some(n),
         };
         let pick = node.map_or(String::from("activate root"), |n| format!("activate row {}", self.project.name_of(n)));
@@ -2004,6 +2057,21 @@ impl App {
         }
     }
 
+    // a bolt in the place of another one is as long, when the line does not say how long
+    fn long_as_before(&self, whole: &str, made: String) -> String {
+        let long = |cmd: &str| crate::addons::form_words(cmd.split_whitespace().next().unwrap_or("")).is_some_and(|f| f.names.iter().any(|n| n.0 == "length"));
+        if !long(&made) || crate::pairs::has_word(&made, "length") {
+            return made;
+        }
+        let named = crate::pairs::word_value(whole, "row").and_then(|r| self.project.find(r.trim_matches('"')).ok()).or(self.picked).filter(|i| *i < self.project.nodes.len());
+        let length = named.and_then(|i| {
+            let model = self.project.doc_at(i)?.model.clone()?;
+            let mut w = model.split(' ');
+            crate::addons::library::number_of(w.next()?, "length", &w.collect::<Vec<_>>()).map(str::to_string)
+        });
+        length.map_or(made.clone(), |l| format!("{made} length {l}"))
+    }
+
     // forgets everything that points at rows of the tree (their numbers have changed)
     pub(crate) fn forget(&mut self) {
         self.picks.clear();
@@ -2075,7 +2143,7 @@ impl App {
         self.run_drop();
         self.pui.take_top = 0;
         if how == How::Sheet && self.sheet_material.is_empty() {
-            self.sheet_material = self.part_doc().material.clone().unwrap_or(self.lib.material.clone());
+            self.sheet_material = self.part_words().material.unwrap_or(self.lib.material.clone());
         }
         let d = self.doc();
         // the sketch was made by this same tool before: start from what it has
@@ -2253,7 +2321,7 @@ impl App {
                     self.face = None;
                 }
                 // a sheet is of the material that was chosen in its panel
-                if p.how == How::Sheet && !self.note.starts_with('!') && self.lib.material(&self.sheet_material).is_some() && self.part_doc().material.as_deref() != Some(self.sheet_material.as_str()) {
+                if p.how == How::Sheet && !self.note.starts_with('!') && self.lib.material(&self.sheet_material).is_some() && self.part_words().material.as_deref() != Some(self.sheet_material.as_str()) {
                     let said = self.note.clone();
                     self.run(&format!("material name {} row {}", self.sheet_material, self.project.name_of(self.project.part)));
                     self.note = format!("{said}; {}", self.sheet_material);
@@ -2525,7 +2593,10 @@ impl App {
         if sx < self.tree_w() {
             // the eye at the left shows or hides a row with one click; a sketch row has
             // a section switch at its right
-            if let (Some((_, node, sketch)), "left") = (self.tree_at(sy), button) {
+            if self.tree_press(sx, sy, button) {
+                return;
+            }
+            if let (Some((node, sketch)), "left") = (self.tree_at(sy).map(|l| (l.row, l.what == crate::tree_view::What::Sketches)), button) {
                 let name = self.project.name_of(node);
                 if sx < 26.0 {
                     self.run(&match sketch {
@@ -2648,7 +2719,7 @@ impl App {
     }
 
     fn close(&mut self) {
-        let cmd = self.pending.iter().fold(String::from("poly"), |s, p| format!("{s} {} {}", p[0], p[1]));
+        let cmd = self.pending.iter().fold(String::from("poly points"), |s, p| format!("{s} {} {}", p[0], p[1]));
         self.pending.clear();
         self.run(&cmd);
     }
@@ -2885,7 +2956,7 @@ impl App {
                     self.typed.clear();
                 } else if self.tool == Tool::Line && self.pending.len() >= 2 {
                     // the chain of lines ends here and stays open: the profile of a bent sheet
-                    let cmd = self.pending.iter().fold(String::from("chain"), |s, p| format!("{s} {} {}", p[0], p[1]));
+                    let cmd = self.pending.iter().fold(String::from("chain points"), |s, p| format!("{s} {} {}", p[0], p[1]));
                     self.pending.clear();
                     self.run(&cmd);
                 } else if self.tool != Tool::Select {
@@ -3182,11 +3253,11 @@ impl App {
 
     /// one STEP file where the person wants it: a part alone, an assembly or the whole project
     pub(crate) fn save_step_to(&mut self, node: Option<usize>, path: &std::path::Path) {
-        let node = node.map(|n| self.project.owner(n));
+        let node = node.map(|n| self.project.leader(n));
         let Some(warning) = self.may_export(node, false) else { return };
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
-        let text = match node.map(|n| &self.project.nodes[n].kind) {
-            Some(Kind::Part(d)) => crate::step_paint::step_text(d, &self.lib, &self.set, &d.name).ok_or(String::from("no body here yet (Extrude first)")),
+        let text = match node {
+            Some(n) if self.project.doc_at(n).is_some() => crate::step_paint::step_text(&self.project, n, &self.lib, &self.set, &name).ok_or(String::from("no body here yet (Extrude first)")),
             _ => crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()),
         };
         self.note = match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
@@ -3202,7 +3273,7 @@ impl App {
         if matches!(self.project.nodes[node].kind, Kind::Assembly | Kind::Array(_)) {
             return self.save_all(Some(node));
         }
-        let node = self.project.owner(node);
+        let node = self.project.leader(node);
         let Some(warning) = self.may_export(Some(node), false) else { return };
         let dir = self.folder();
         let _ = std::fs::create_dir_all(crate::places::exports(&dir));
@@ -3213,13 +3284,13 @@ impl App {
         };
         let (mut made, mut skipped) = (vec![], 0);
         for i in self.project.parts_in(node) {
-            let Kind::Part(d) = &self.project.nodes[i].kind else { continue };
-            let Some(text) = crate::step_paint::step_text(d, &self.lib, &self.set, &d.name) else {
+            let called = self.project.nodes[i].name.clone();
+            let Some(text) = crate::step_paint::step_text(&self.project, i, &self.lib, &self.set, &called) else {
                 skipped += 1;
                 continue;
             };
-            let name = format!("{front}{}", clean(&d.name));
-            let done = std::fs::write(crate::places::export_file(&dir, &format!("{name}.step")), text.as_bytes()).and_then(|_| std::fs::write(crate::places::export_file(&dir, &format!("{name}.txt")), d.history().join("\n")));
+            let name = format!("{front}{}", clean(&called));
+            let done = std::fs::write(crate::places::export_file(&dir, &format!("{name}.step")), text.as_bytes()).and_then(|_| std::fs::write(crate::places::export_file(&dir, &format!("{name}.txt")), self.project.part_lines(i).join("\n")));
             if let Err(e) = done {
                 self.note = format!("! not saved: {e}");
                 return;
@@ -3364,16 +3435,12 @@ impl App {
                             return Err(self.note.clone());
                         }
                     } else {
-                        let node = self.project.owner(node);
+                        let node = self.project.leader(node);
                         if let Some(w) = self.export_gate(Some(node), anyway)? {
                             self.note = format!("saved {file}   ! {w}");
                             println!("{cmd} -> {}", self.note);
                         }
-                        let body = match &self.project.nodes[node].kind {
-                            Kind::Part(d) => Some(d),
-                            _ => None,
-                        };
-                        let text = body.and_then(|d| crate::step_paint::step_text(d, &self.lib, &self.set, &self.project.nodes[node].name)).ok_or("step: the row has no body")?;
+                        let text = crate::step_paint::step_text(&self.project, node, &self.lib, &self.set, &self.project.nodes[node].name).ok_or("step: the row has no body")?;
                         std::fs::write(file, text).map_err(|e| e.to_string())?;
                     }
                 }

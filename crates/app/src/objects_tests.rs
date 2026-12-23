@@ -1,6 +1,7 @@
 // the three kinds of objects: assembly, part, sketch. They are independent: a pull takes a frozen
 // copy of a sketch, nothing is hidden by the program, a sketch can be moved into a part or an
 // assembly (docs/spec-sketches-in-the-tree.md)
+use crate::tree_view::What;
 use crate::app::App;
 use crate::project::{Kind, NONE};
 use crate::settings::Settings;
@@ -35,7 +36,7 @@ fn near(x: f64, y: f64) -> bool {
 
 /// the tree as the window lists it: the depth and the name, a folder as "Sketches"
 fn tree(a: &App) -> Vec<String> {
-    a.rows().iter().map(|(d, i, folder)| format!("{}{}", "  ".repeat(*d), if *folder { "Sketches" } else { &a.project.nodes[*i].name })).collect()
+    a.rows().iter().map(|l| format!("{}{}", "  ".repeat(l.depth), match l.what { What::Sketches => String::from("Sketches"), What::Row => a.project.nodes[l.row].name.clone(), _ => a.line_text(l) })).collect()
 }
 
 /// a point of a sketch in space: the end of its first line
@@ -152,7 +153,7 @@ fn which_part_a_pull_goes_into() {
     // the empty active part takes the body, with what was said of it before
     let mut a = app("part name Leg; color hex #ff0000 row Leg; rect from 0 0 to 10 10; extrude height 5");
     assert_eq!(tree(&a), ["Sketch.1", "Leg.1"]);
-    assert_eq!(a.part_doc().color, Some(0xff0000));
+    assert_eq!(a.project.words_of(a.project.part).color, Some(0xff0000));
     // it has one now: the next pull of the open sketch is a part of its own, and the active one
     ok(&mut a, &["extrude height 8"]);
     assert!(near(volume(&a, "Leg"), 500.0) && near(volume(&a, "Part"), 800.0));

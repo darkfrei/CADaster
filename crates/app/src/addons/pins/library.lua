@@ -16,6 +16,9 @@
                           <name>; the first field is the size
     size_word, prefix     how a command names the size: diameter 6, or size M8 (prefix "M")
     size, length          the starting values of the settings <name>.size_mm, <name>.length_mm
+    norm, offers          the norm of its parts, and the file in the same folder with the
+                          executions it offers (strength, material, coating, density: see
+                          iso-2338.lua); both left out: any words are taken as they are given
     panel                 title, size_text (before the size) and hint (the note when it opens)
     fields                the fields of a row of the table: name and what it means
     parts                 one table per part:
@@ -42,6 +45,8 @@ prefix = ""
 size = 6
 length = 20
 kind = "protected"
+norm = "ISO 2338"
+offers = "iso-2338.lua"
 panel = {
   title = "Pins", size_text = "Diameter", icon = "std.stud.b",
   hint = "pins: choose diameter and length, then Pin or Dowel (a dowel cuts its own hole); the new part stands at the origin: place it with Move",

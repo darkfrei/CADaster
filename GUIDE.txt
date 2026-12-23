@@ -1,7 +1,51 @@
-CADaster 0.0.75   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.76   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.76: body, part and instance; the parts list; folders in the tree
+  Three levels, kept apart.
+    Body      the shape. One model for all bolts M8x30 of one norm, however many there are.
+    Part      what is bought or made: a body with a material, a strength, a coating and an article
+              number. One line of the parts list.
+    Instance  one place where the part stands: a row of the tree.
+  Bolts   fasteners.bolt size M8 length 30 strength 8.8 coating zinc
+          fasteners.bolt size M8 length 30 strength A2-70
+          One model, two parts. What is left out is taken from the first row of the norm that fits:
+          strength 8.8 alone gives steel, zinc plated. With no strength, material or coating nothing
+          is said. The usual one for your firm: settings, page Fasteners, fasteners.execution.
+  Offers  Which executions (strength, material, coating) a norm offers stands in one file per norm, for
+          every size alike: addons\fasteners\iso-4017.lua, iso-4032.lua, iso-7089.lua, din-7349.lua,
+          iso-10642.lua, iso-4762.lua, iso-13918.lua, addons\pins\iso-2338.lua,
+          addons\bearings\din-625.lua. Switch off what your firm does not buy: the settings window has a
+          page for each. The rows are the usual ones, entered from memory: check them.
+  List    parts           every part: how many, material, mass of one and of all, article number (or "not
+                          entered"), its model, its key. parts shown leaves hidden rows out.
+          The key comes from the content: the same bolt has the same key in every project.
+          A body that only cuts another one or is fused into it is no line of the list.
+  Change  part set row "Bolt M8x30.2" strength 10.9          this one only: a part of its own, same model
+          part set part 1 article 4711                       every instance of part 1
+          part set row "Cover.1" all coating off
+          Own parts too: the material given to one instance (also with the button Material) makes it a
+          part of its own with the same model. Change the model and all of them change.
+          Setting parts.on_one = all: the material goes to every instance, as before.
+          Parts on one model that would have the same color are drawn darker and lighter by turns
+          (parts.shades = off: not).
+  Replace replace row "Bolt M8x30.1" with fasteners.bolt size M10 strength 8.8
+          replace part 1 with part 3                         every instance of part 1
+          replace part 1 except "Bolt M8x30.4" with part 3   all but one
+          They stay where they are. Another size is another model and makes the holes anew; another
+          strength touches no shape. A length left out is that of the bolt that goes.
+  Tree    Equal parts lie together in a folder: "Bolt M8x30  200 x  8.8, steel, zinc plated". The body
+          lies inside its part, one level deeper. An array is one row in that folder. The + and - at
+          the right edge unfold and fold; a click on the folder selects all, its eye hides all, a right
+          click has the rest. A folder is only a view: nothing is moved into it.
+          tree.group = part, body (everything on one model) or off; tree.fold_from (10): folders with
+          that many rows start folded; tree.bodies = off leaves the bodies out.
+  Old projects open as they were; equal bolts share one model now.
+  Not yet the parts panel (these are typed commands), an assembly as one part in several materials, the
+          bend radius and the flat pattern per material, the name of the execution in STEP files.
+  Example: cover-three-materials.cdf (one welded cover in aluminium, steel and stainless).
 
 New in 0.0.75: a step does what it says, or it is refused
   Pull    A cut that takes nothing away, or an add that adds nothing, is refused and nothing changes;

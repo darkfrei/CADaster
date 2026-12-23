@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.76 - 2026-12-23
+
+### Added
+- Body, part and instance are kept apart, for own parts too. A part is a body with its material, density, strength, coating, article number and colour. Bolts, nuts, washers, studs, pins and bearings with the same numbers share one body: a second M8x30 is not built again.
+- `strength`, `material`, `coating` on the commands of the libraries: `fasteners.bolt size M8 length 30 strength 8.8 coating zinc`. One file per norm lists the executions it offers (`addons/fasteners/iso-4017.lua` ...); rows are switched off in the settings window. Settings `fasteners.execution`, `pins.execution`, `bearings.execution` for commands that name none. A library that is data names its file with `norm` and `offers`.
+- `parts`: the parts list with count, mass, article number and a key that is the same in every project.
+- `part set row <rows> material|density|strength|coating|article|color <value>`, `part set part <n> ...`: on some instances only they get a part of their own on the same model.
+- `replace row <rows> with <part <n> or a library command>`, `replace part <n> [except <rows>] with ...`: the rows stay where they are; another size makes the holes anew.
+- Folders in the tree: the instances of one part (setting `tree.group`: `part`, `body`, `off`) lie together and fold; an array is one row in them; the body lies inside its part. Settings `tree.fold_from`, `tree.bodies`.
+- `list` shows part, strength, coating, article number and mass of a row.
+- Settings `parts.on_one`, `parts.count`, `parts.shades`.
+- Example `cover-three-materials`: one welded cover in aluminium, steel and stainless.
+
+### Changed
+- **BREAKING:** `material` and `color` given to some instances of a part give them a part of their own; before, every instance changed (setting `parts.on_one` = `all` keeps that). Lines in older projects mean what they meant.
+- A standard part may get another material: it is another part on the same model.
+- Two parts on one model that would look alike are drawn, and written into STEP, in shades of their colour.
+- STEP of an assembly holds one product per part: equal bolts are one product used several times.
+- `.cdg` files of 0.0.73 are built from their formula once.
+
 ## 0.0.75 - 2026-12-23
 
 ### Added

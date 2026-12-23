@@ -97,7 +97,7 @@ impl TableImpl for Thickness {
     /// a part whose first step is a sheet uses the row of its thickness, when it has no
     /// material of its own or the one the rows belong to
     fn uses(&self, app: &App, d: &crate::doc::Doc) -> Vec<String> {
-        let mine = d.material.as_ref().is_none_or(|m| *m == Self::material(app));
+        let mine = app.project.words_on(d).any(|w| w.material.as_ref().is_none_or(|m| *m == Self::material(app)));
         d.sheet_kept().filter(|_| mine).map(|t| vec![short(t)]).unwrap_or_default()
     }
     fn fields(&self) -> Vec<Field> {

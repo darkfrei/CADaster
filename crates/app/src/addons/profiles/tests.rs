@@ -309,7 +309,7 @@ fn the_folder_of_a_maker_joins_the_tree() {
     OTHER.set(Some(t));
     let mut a = app("profiles.bar size \"Sample 24 light\" length 100; profiles.bar size \"Half round 20\" length 50 origin box_corner");
     assert!((volume(&a, "Sample 24 light x 100.1") / 100.0 - 319.67).abs() < 0.1, "{}", volume(&a, "Sample 24 light x 100.1"));
-    assert_eq!(doc(&a, "Sample 24 light x 100.1").material.as_deref(), Some("Aluminium EN AW-6060"));
+    assert_eq!(a.project.words_of(a.project.find("Sample 24 light x 100.1").unwrap()).material.as_deref(), Some("Aluminium EN AW-6060"));
     assert_eq!(doc(&a, "Half round 20 x 50.1").bar.as_ref().unwrap().article, "HR-20");
     assert!(a.run("profiles.list type slot") && a.note.contains("Sample 24 | Slot profiles, slot 5, module 24 (series)"), "{}", a.note);
     // every size of it is valid

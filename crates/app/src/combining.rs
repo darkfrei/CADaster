@@ -393,7 +393,7 @@ impl Project {
     pub(crate) fn tool_rows(&self) -> Vec<usize> {
         let negatives = self.negatives();
         let cutting = |i: usize| match &self.nodes[self.owner(i)].kind {
-            Kind::Part(d) => d.material.is_none() && !d.on_file() && !crate::addons::library::protected(d) && d.combined.is_empty() && d.part.as_ref().is_none_or(|p| p.holes == 0),
+            Kind::Part(d) => self.words_of(self.owner(i)).material.is_none() && !d.on_file() && !crate::addons::library::protected(d) && d.combined.is_empty() && d.part.as_ref().is_none_or(|p| p.holes == 0),
             _ => false,
         };
         let cuts: Vec<usize> = self.nodes.iter().filter_map(|n| n.kind.part()).flat_map(|d| &d.combined).filter(|c| c.0 == 'c').filter_map(|c| self.at_label(&c.1)).filter(|i| cutting(*i)).collect();
@@ -426,7 +426,7 @@ impl Project {
     /// of the parts an export of this row (None: the whole project) would write: those with a cut, a fuse or a hole that
     /// could not be made, and why
     pub(crate) fn failed_cuts(&self, node: Option<usize>, without: &[usize]) -> Vec<(String, String)> {
-        let part = |i: usize| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_));
+        let part = |i: usize| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_));
         let rows: Vec<usize> = match node {
             Some(n) if part(n) => vec![n],
             Some(n) => self.parts_in(n).into_iter().filter(|i| self.visible(*i) && !without.contains(i)).collect(),

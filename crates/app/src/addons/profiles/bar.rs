@@ -225,7 +225,7 @@ fn fill(app: &App, p: &pairs::Pairs) -> Result<Full, String> {
 
 /// the part a complete command describes. `w`: the length, type, norm, size, material, origin,
 /// article, name, and the lines that draw the section
-pub(crate) fn make(w: &[&str], height: f64, quality: [f64; 2], name: impl FnOnce(&str, Option<String>) -> String) -> Result<(Doc, String), String> {
+pub(crate) fn make(w: &[&str], height: f64, quality: [f64; 2], name: impl FnOnce(&str, Option<String>) -> String) -> Result<(Doc, Option<String>, String), String> {
     let [len, _, norm, size, mat, from, article, wish, lines @ ..] = w else { return Err(pairs::refuse(&FORM, "something is missing")) };
     let len: f64 = len.parse().map_err(|_| pairs::refuse(&FORM, "length is missing"))?;
     if lines.is_empty() || size.is_empty() {
@@ -242,7 +242,7 @@ pub(crate) fn make(w: &[&str], height: f64, quality: [f64; 2], name: impl FnOnce
     }
     doc.run(&format!("extrude height {len}")).map_err(|e| format!("{label}: {e}"))?;
     let m = tree().mat(mat).map_or((mat.to_string(), mat.to_string()), |m| (m.name.clone(), m.material.clone()));
-    doc.material = Some(m.1.clone()).filter(|m| !m.is_empty());
+    let material = Some(m.1.clone()).filter(|m| !m.is_empty());
     (doc.standard, doc.library) = (Some(format!("{size} x {} mm, {}{}", short(len), m.0, if norm.is_empty() { String::new() } else { format!(", {norm}") })), Some("profiles"));
     doc.bar = Some(Bar { norm: norm.to_string(), size: size.to_string(), material: m, article: article.to_string() });
     let says = format!("it stands on z = 0 along +Z, the origin is {}", match *from {
@@ -250,7 +250,7 @@ pub(crate) fn make(w: &[&str], height: f64, quality: [f64; 2], name: impl FnOnce
         "box_centre" => "the middle of the box around the section",
         _ => "the centroid of the section",
     });
-    Ok((doc, says))
+    Ok((doc, material, says))
 }
 
 /// how long the bar is now: its box along its own axis. (A mitre cut counts to its tip; a piece

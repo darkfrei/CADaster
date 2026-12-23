@@ -8,6 +8,8 @@ use crate::library_edit::Kind;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SizeRow {
     pub nums: std::collections::HashMap<String, f64>,
+    /// its texts (a row of a file of executions: strength, material, coating)
+    pub texts: std::collections::HashMap<String, String>,
     /// switched off in the file (off = true)
     pub off: bool,
 }
@@ -34,12 +36,48 @@ pub(crate) fn read_sizes(kind: Kind, text: &str) -> Result<(Vec<SizeRow>, Option
             continue;
         }
         let nums = row.named.iter().filter_map(|(k, v)| if let crate::luaml::Value::Num(x) = v { Some((k.clone(), *x)) } else { None }).collect();
-        out.push(SizeRow { nums, off: is_off(row) });
+        out.push(SizeRow { nums, texts: Default::default(), off: is_off(row) });
     }
     if let (true, Some(f)) = (kind.0.sorted, kind.fields().first()) {
         out.sort_by(|a: &SizeRow, b: &SizeRow| a.n(f.name).total_cmp(&b.n(f.name)));
     }
     Ok((out, trouble))
+}
+
+/// the rows of a file whose fields are texts and numbers (executions), in the order of the file
+pub(crate) fn read_words(kind: Kind, text: &str) -> Result<(Vec<SizeRow>, Option<String>), String> {
+    use crate::luaml::Value;
+    let root = crate::luaml::read(text)?;
+    let rows = root.table(kind.table()).ok_or(format!("the table {} = {{ ... }} is missing", kind.table()))?;
+    let (mut out, mut trouble) = (vec![], None);
+    for (n, v) in rows.list.iter().enumerate() {
+        let Value::Table(row) = v else { continue };
+        let good = |f: &crate::library_edit::Field| match f.kind {
+            crate::library_edit::FieldKind::Text => match row.get(f.name) {
+                None => !f.required,
+                // (a project line holds the text: plain letters, no quotes)
+                Some(Value::Str(t)) => !(f.required && t.trim().is_empty()) && t.chars().all(|c| (' '..='~').contains(&c) && c != '"' && c != ';'),
+                _ => false,
+            },
+            _ => row.num(f.name).map_or(!f.required, |x| x.is_finite() && x > 0.0),
+        };
+        if let Some(f) = kind.fields().iter().find(|f| !good(f)) {
+            trouble = Some(format!("row {}: {} is missing or is not what it should be (the row is left out)", n + 1, f.name));
+            continue;
+        }
+        let nums = row.named.iter().filter_map(|(k, v)| if let Value::Num(x) = v { Some((k.clone(), *x)) } else { None }).collect();
+        let texts = row.named.iter().filter_map(|(k, v)| if let Value::Str(x) = v { Some((k.clone(), x.trim().to_string())) } else { None }).collect();
+        out.push(SizeRow { nums, texts, off: is_off(row) });
+    }
+    Ok((out, trouble))
+}
+
+/// the rows of a file of an add-on, sizes or executions
+pub(crate) fn read_rows(kind: Kind, text: &str) -> Result<(Vec<SizeRow>, Option<String>), String> {
+    match kind.fields().iter().any(|f| f.kind == crate::library_edit::FieldKind::Text) {
+        true => read_words(kind, text),
+        false => read_sizes(kind, text),
+    }
 }
 
 /// one thickness of sheet
@@ -242,7 +280,7 @@ impl Library {
     // a size table of an add-on from a text; when it cannot be read the built-in rows stay
     pub(crate) fn take_sizes(&mut self, kind: Kind, text: &str) {
         let file = kind.0.file;
-        match read_sizes(kind, text) {
+        match read_rows(kind, text) {
             Ok((rows, trouble)) if !rows.is_empty() => {
                 self.sizes.retain(|s| s.0 != kind);
                 self.sizes.push((kind, rows));
@@ -281,7 +319,7 @@ impl Library {
     }
 
     pub(crate) fn read(text: &str) -> Library {
-        let sizes = crate::addons::size_files().into_iter().map(|k| (k, read_sizes(k, k.builtin()).map(|r| r.0).unwrap_or_default())).collect();
+        let sizes = crate::addons::size_files().into_iter().map(|k| (k, read_rows(k, k.builtin()).map(|r| r.0).unwrap_or_default())).collect();
         let mut lib = Library { material: String::from("Sheet"), sheet: vec![], sizes, materials: read_materials(MATERIAL_FILE).unwrap_or_default(), materials_off: vec![], sheet_off: vec![], problem: None };
         let root = match crate::luaml::read(text) {
             Ok(root) => root,

@@ -183,6 +183,7 @@ fn a_project_with_bearings_opens_the_same() {
     }
     // on the mark of the sketch, with its axis along the normal: as a bolt
     let row = a.project.find("Ball bearing 6204-2Z.1").unwrap();
+    let d = part(&a, "Ball bearing 6204-2Z.1");
     assert_eq!(a.project.nodes[row].shift, [30.0, 20.0, 0.0]);
     let text = a.project_text();
     let mut b = app();
@@ -201,7 +202,7 @@ fn a_bearing_is_protected_and_its_copy_is_not() {
     let mut a = app();
     assert!(a.run("bearings.ball designation 6204"));
     let n = log(&a).len();
-    for l in ["sketch cut on 1 face top", "edit sketch 1", "mirror plane xy row \"Ball bearing 6204.1\"", "material name \"Steel S235\" row \"Ball bearing 6204.1\"", "hole diameter 5 from 0 to 10"] {
+    for l in ["sketch cut on 1 face top", "edit sketch 1", "mirror plane xy row \"Ball bearing 6204.1\"", "hole diameter 5 from 0 to 10"] {
         assert!(!a.run(l) && a.note.contains("is a standard part and is not changed"), "{l}: {}", a.note);
     }
     assert_eq!(log(&a).len(), n);
@@ -253,8 +254,9 @@ fn a_full_bearing_goes_into_step_as_one_part_of_several_solids() {
     let mut a = app();
     a.script("part name Shaft; circle at 0 0 radius 10; extrude height 30").unwrap();
     assert!(a.run("bearings.ball designation 6204 suffix 2Z") && a.run("place dz 5 row \"Ball bearing 6204-2Z.1\""), "{}", a.note);
+    let row = a.project.find("Ball bearing 6204-2Z.1").unwrap();
     let d = part(&a, "Ball bearing 6204-2Z.1");
-    let text = crate::step_paint::step_text(d, &a.lib, &a.set, "Ball bearing 6204-2Z.1").unwrap();
+    let text = crate::step_paint::step_text(&a.project, row, &a.lib, &a.set, "Ball bearing 6204-2Z.1").unwrap();
     let back = cadaster_kernel::read_step(text.as_bytes()).unwrap();
     assert_eq!(back.solids.len(), 2 + 8 + 2);
     let v: f64 = back.solids.iter().map(|s| s.body.volume_checked().unwrap()).sum();

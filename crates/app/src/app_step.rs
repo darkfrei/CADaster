@@ -128,7 +128,7 @@ impl App {
     /// volume and area of a row that was read, for the status line
     pub(crate) fn step_measures(&self, node: usize) -> Option<String> {
         match self.project.nodes[node].kind {
-            Kind::Part(_) | Kind::Instance(_) => Some(self.part_of(node)?.read.as_ref()?.measures()),
+            Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_) => Some(self.part_of(node)?.read.as_ref()?.measures()),
             _ => None,
         }
     }
@@ -152,5 +152,24 @@ mod open_any_tests {
         app.open_any(&g);
         assert!(app.note.starts_with("! picture.png is not a project"), "{}", app.note);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod line_tool_tests {
+    use crate::app::App;
+
+    // the Line tool wrote "poly 0 0 10 0 ..." and "chain ..." without the word points, which the commands refuse since the
+    // name-value form: no free outline could be drawn in the window (found by two workers who clicked through it, 0.0.74)
+    #[test]
+    fn the_line_tool_closes_an_outline_and_ends_an_open_chain() {
+        let mut a = App::new(crate::settings::Settings::defaults());
+        a.script("size 1000 700; key l; click 500 300; click 600 300; click 600 400; key enter").unwrap();
+        let log = a.project.recipe().join("\n");
+        assert!(log.contains("poly points "), "closed by Enter: {log}\n{}", a.note);
+        assert!(!a.note.starts_with('!'), "{}", a.note);
+        let mut b = App::new(crate::settings::Settings::defaults());
+        b.script("size 1000 700; key l; click 500 300; click 600 300; click 600 400; click 500 300").unwrap();
+        assert!(b.project.recipe().join("\n").contains("poly points "), "closed on its first point: {}", b.note);
     }
 }

@@ -66,7 +66,7 @@ pub(crate) fn pieces(app: &App) -> Vec<Piece> {
     for i in 0..app.project.nodes.len() {
         let Kind::Part(d) = &app.project.nodes[app.project.owner(i)].kind else { continue };
         let (Some(b), Some(length)) = (&d.bar, length_now(d)) else { continue };
-        let material = match d.material.as_deref() {
+        let material = match app.project.words_of(i).material.as_deref() {
             Some(m) if m == b.material.1 => b.material.0.clone(),
             Some(m) => tree().mat(m).map_or(m.to_string(), |x| x.name.clone()),
             None => String::from("-"),

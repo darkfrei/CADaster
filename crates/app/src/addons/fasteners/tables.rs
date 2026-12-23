@@ -159,6 +159,17 @@ pub(crate) const THREADS: Kind = Kind(&FileTable {
     ..SIZE_FILE
 });
 
+// ---- the executions each norm offers, a file per norm (addons/library.rs `Norma`)
+
+const OFFERS: FileTable = FileTable { owner: Some("fasteners"), ..library::OFFER_FILE };
+pub(crate) const OFFER_BOLT: Kind = Kind(&FileTable { label: "Bolts ISO 4017", table: "iso4017", file: "iso-4017.lua", builtin: include_str!("iso-4017.lua"), ..OFFERS });
+pub(crate) const OFFER_NUT: Kind = Kind(&FileTable { label: "Nuts ISO 4032", table: "iso4032", file: "iso-4032.lua", builtin: include_str!("iso-4032.lua"), ..OFFERS });
+pub(crate) const OFFER_WASHER: Kind = Kind(&FileTable { label: "Washers ISO 7089", table: "iso7089", file: "iso-7089.lua", builtin: include_str!("iso-7089.lua"), ..OFFERS });
+pub(crate) const OFFER_THICK: Kind = Kind(&FileTable { label: "Washers DIN 7349", table: "din7349", file: "din-7349.lua", builtin: include_str!("din-7349.lua"), ..OFFERS });
+pub(crate) const OFFER_COUNTERSUNK: Kind = Kind(&FileTable { label: "Screws ISO 10642", table: "iso10642", file: "iso-10642.lua", builtin: include_str!("iso-10642.lua"), ..OFFERS });
+pub(crate) const OFFER_CAPSCREW: Kind = Kind(&FileTable { label: "Screws ISO 4762", table: "iso4762", file: "iso-4762.lua", builtin: include_str!("iso-4762.lua"), ..OFFERS });
+pub(crate) const OFFER_STUD: Kind = Kind(&FileTable { label: "Studs ISO 13918", table: "iso13918", file: "iso-13918.lua", builtin: include_str!("iso-13918.lua"), ..OFFERS });
+
 /// the pitch of a thread size, or why there is none
 pub(crate) fn pitch_of(lib: &Library, d: f64) -> Result<f64, String> {
     let same = |r: &&crate::library::SizeRow| (r.n("diameter") - d).abs() < 1e-9;

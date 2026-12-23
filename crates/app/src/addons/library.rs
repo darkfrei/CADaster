@@ -51,7 +51,46 @@ pub(crate) struct Item {
     pub bodies: Option<fn(&[f64]) -> Result<Vec<cadaster_kernel::Body>, String>>,
     /// where the origin lies, for the answer
     pub says: &'static str,
+    /// the norms it follows and the executions (strength, material, coating) each of them offers; the first is that of a
+    /// command without a flag. Empty: nothing is known, every word is taken as it is given
+    pub norms: &'static [Norma],
 }
+
+/// a norm of a part of a library, with its file of executions
+#[derive(Clone, Copy)]
+pub(crate) struct Norma {
+    pub name: &'static str,
+    /// the flag of the command that chooses it (thick); empty: without a flag
+    pub flag: &'static str,
+    /// one row per execution that can be had: rows are switched off in the settings, like sizes
+    pub offers: Kind,
+}
+
+/// the words of an execution in a command, in the order of the log; the forms of all parts have them
+pub(crate) const EXECUTION: [&str; 4] = ["strength", "material", "coating", "density"];
+
+/// the fields of a row of a file of executions
+pub(crate) const OFFER_FIELDS: &[crate::library_edit::Field] = &[
+    crate::library_edit::f("strength", false, crate::library_edit::FieldKind::Text, "strength class or hardness, as it is called when ordering: 8.8, A2-70, 200 HV"),
+    crate::library_edit::f("material", true, crate::library_edit::FieldKind::Text, "steel, stainless ..."),
+    crate::library_edit::f("coating", false, crate::library_edit::FieldKind::Text, "plain, zinc, hot-dip ..."),
+    crate::library_edit::f("density", true, crate::library_edit::FieldKind::Num, "g/cm3"),
+];
+
+/// the file holds executions (texts), not sizes
+pub(crate) fn is_offers(k: &Kind) -> bool {
+    k.0.owner.is_some() && k.fields().iter().any(|f| f.kind == crate::library_edit::FieldKind::Text)
+}
+
+/// the start of the description of a file of executions (`..OFFER_FILE`)
+pub(crate) const OFFER_FILE: FileTable = FileTable {
+    fields: OFFER_FIELDS,
+    sorted: false,
+    identity: &|r| ["strength", "material", "coating"].iter().filter_map(|n| r.text(n)).collect::<Vec<_>>().join(" "),
+    line: &|r| format!("{:<10} {:<22} {:<14} {:>5}", r.text("strength").unwrap_or("-"), r.text("material").unwrap_or("-"), r.text("coating").unwrap_or("-"), crate::library_edit::cell(r, "density")),
+    head: "   strength   material               coating        g/cm3",
+    ..SIZE_FILE
+};
 
 impl Item {
     /// the word after the dot
@@ -276,7 +315,10 @@ pub(crate) fn normalize(l: &PartLibrary, word: &str, args: &[String]) -> Option<
         let mut o = Out::new();
         // the canonical order is that of the form
         for (n, _) in it.form.names {
-            if let Some(v) = p.get(n) {
+            if let Some(v) = p.get(n).filter(|_| *n == "norm" || EXECUTION[..3].contains(n)) {
+                // (texts with spaces: one word of the line)
+                o.put(n, vec![format!("\"{}\"", v.iter().map(|w| w.trim_matches('"')).collect::<Vec<_>>().join(" "))]);
+            } else if let Some(v) = p.get(n) {
                 o.put(n, v.clone());
             }
         }
@@ -314,6 +356,9 @@ pub(crate) fn window_defaults(app: &App, l: &PartLibrary, cmd: &str) -> Option<(
     if numbers {
         return Some(pairs::with_defaults(cmd, &extra));
     }
+    if !EXECUTION.iter().any(|n| given(n)) {
+        extra.extend(usual(app, l, it, cmd));
+    }
     if !given(l.size_word) {
         extra.push((l.size_word, format!("{}{}", l.prefix, app.set.s(&l.set_size()).trim())));
     }
@@ -321,6 +366,21 @@ pub(crate) fn window_defaults(app: &App, l: &PartLibrary, cmd: &str) -> Option<(
         extra.push(("length", app.set.s(&l.set_length()).trim().to_string()));
     }
     Some(pairs::with_defaults(cmd, &extra))
+}
+
+/// the execution of the setting <library>.execution, when the norm of the part has it
+fn usual(app: &App, l: &PartLibrary, it: &Item, cmd: &str) -> Vec<(&'static str, String)> {
+    let text = app.set.s(&format!("{}.execution", l.name)).trim().to_string();
+    if text.is_empty() {
+        return vec![];
+    }
+    let t = pairs::tokens(&text);
+    let Ok(p) = pairs::parse(&it.form, &t) else { return vec![] };
+    let flags: Vec<&str> = it.flags.iter().copied().filter(|f| pairs::has_word(cmd, f)).collect();
+    match execution(&app.lib, it, &p, &flags) {
+        Ok(_) => EXECUTION.iter().filter_map(|n| Some((*n, format!("\"{}\"", p.get(n)?.join(" ").replace('"', ""))))).map(|(n, v)| (n, if n == "density" { v.replace('"', "") } else { v })).collect(),
+        Err(_) => vec![],
+    }
 }
 
 /// a command with a size, every number of the table row written out; None: not a part of this
@@ -380,10 +440,98 @@ pub(crate) fn written_out(lib: &crate::library::Library, l: &PartLibrary, cmd: &
                 None => out += &format!(" {n} {x}"),
             }
         }
+        let (words, _) = execution(lib, it, &p, &flags)?;
+        out += &words;
         let name = p.get("name").map_or(name, |v| v.join(" "));
         let exact = if p.has("name") && p.has(pairs::EXACT) { " exact_name" } else { "" };
         Ok(format!("{out} from {key} name {name}{exact}"))
     })())
+}
+
+/// the words of an execution a command gives, completed from the file of its norm: ` strength "8.8" material "steel" ...`.
+/// None given: nothing is said (the setting <library>.execution may name one). A row that is switched off, or none: refused
+fn execution(lib: &crate::library::Library, it: &Item, p: &Pairs, flags: &[&str]) -> Result<(String, Option<Norma>), String> {
+    let norm = it.norms.iter().find(|n| !n.flag.is_empty() && flags.contains(&n.flag)).or(it.norms.iter().find(|n| n.flag.is_empty())).copied();
+    let plain = |v: &str| v.trim_matches('"').trim().to_string();
+    let given: Vec<(&str, String)> = EXECUTION.iter().filter_map(|n| Some((*n, plain(&p.get(n)?.join(" "))))).collect();
+    let mut out = String::new();
+    // (only what the numbers of the part cannot tell again is written out)
+    if let Some(n) = norm.filter(|n| !n.flag.is_empty()) {
+        out += &format!(" norm \"{}\"", n.name);
+    }
+    if given.is_empty() {
+        return Ok((out, norm));
+    }
+    let put = |out: &mut String, n: &str, v: &str| *out += &if n == "density" { format!(" {n} {v}") } else { format!(" {n} \"{v}\"") };
+    let rows = norm.map_or(&[][..], |n| lib.sizes(n.offers));
+    let (Some(norm), false) = (norm, rows.is_empty()) else {
+        given.iter().for_each(|(n, v)| put(&mut out, n, v));
+        return Ok((out, norm));
+    };
+    let cell = |r: &SizeRow, n: &str| r.texts.get(n).cloned().unwrap_or_default();
+    // (zinc finds "zinc plated", 8.8 only 8.8)
+    let near = |have: &str, want: &str, n: &str| have.eq_ignore_ascii_case(want) || (n != "strength" && have.to_lowercase().starts_with(&format!("{} ", want.to_lowercase())));
+    let fits = |r: &&SizeRow| given.iter().filter(|g| g.0 != "density").all(|(n, v)| near(&cell(r, n), v, n));
+    let words = |r: &SizeRow| ["strength", "material", "coating"].iter().map(|n| cell(r, n)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+    let place = format!("addons/{}/{}", norm.offers.0.owner.unwrap_or(""), norm.offers.0.file);
+    let asked = given.iter().map(|g| format!("{} {}", g.0, g.1)).collect::<Vec<_>>().join(", ");
+    let row = match (rows.iter().filter(|r| !r.off).find(fits), rows.iter().find(fits)) {
+        (Some(r), _) => r,
+        (None, Some(r)) => return Err(format!("{}: {} is switched off in the settings (settings window, page {})", norm.name, words(r), norm.offers.label())),
+        _ => return Err(format!("{}: no execution with {asked} in {place}. It has: {}", norm.name, rows.iter().filter(|r| !r.off).map(words).collect::<Vec<_>>().join("; "))),
+    };
+    for n in ["strength", "material", "coating"] {
+        let v = cell(row, n);
+        if !v.is_empty() {
+            put(&mut out, n, &v);
+        }
+    }
+    let density = given.iter().find(|g| g.0 == "density").map_or(format!("{}", row.n("density")), |g| g.1.clone());
+    put(&mut out, "density", &density);
+    Ok((out, Some(norm)))
+}
+
+/// what a library.part line says without building it: the project looks whether the model is there already
+pub(crate) struct Said {
+    /// what the part is (Bolt M8x30), and the name that was wished for the row
+    pub label: String,
+    pub wish: Option<String>,
+    /// the command with every number: the same text is the same body
+    pub model: String,
+    pub norm: String,
+    pub made_from: Option<(&'static str, String)>,
+    pub says: &'static str,
+    /// a bought part: rows of the same model share one body. Stock is sawn piece by piece: each has its own
+    pub shared: bool,
+}
+
+/// a number of a model (`Said::model` without its command) by its name
+pub(crate) fn number_of<'a>(cmd: &str, name: &str, numbers: &[&'a str]) -> Option<&'a str> {
+    let it = super::ADDONS.iter().filter_map(|a| a.library).find_map(|l| l.item(cmd))?;
+    numbers.get(it.numbers.iter().position(|n| *n == name)?).copied()
+}
+
+/// `w`: library, part, the table row or -, the numbers, the name (as `make` reads them)
+pub(crate) fn read_line(w: &[&str]) -> Result<Said, String> {
+    let gone = || format!("no part {} of the library {}", w.get(1).unwrap_or(&""), w.first().unwrap_or(&""));
+    let l = w.first().and_then(|n| super::find(n)).and_then(|a| a.library).ok_or_else(gone)?;
+    let it = l.items.iter().find(|i| w.get(1) == Some(&i.word())).ok_or_else(gone)?;
+    let count = it.numbers.len();
+    let v: Vec<f64> = w.iter().skip(3).take(count).filter_map(|s| s.replace(',', ".").parse().ok()).filter(|x: &f64| x.is_finite() && *x > 0.0).collect();
+    if v.len() != count {
+        return Err(format!("{} needs a {} of the size table or all its numbers, each above 0: {}. Example: {}", it.form.cmd, l.size_word, it.numbers.join(", "), it.form.example));
+    }
+    let label = (it.label)(&v);
+    let wish = w.get(3 + count..).filter(|r| !r.is_empty()).map(|r| r.join(" ")).filter(|n| *n != label);
+    Ok(Said {
+        model: v.iter().fold(it.form.cmd.to_string(), |s, x| format!("{s} {x}")),
+        norm: it.norms.iter().find(|n| n.flag.is_empty()).map_or(String::new(), |n| n.name.to_string()),
+        made_from: w.get(2).filter(|k| **k != "-").map(|k| (l.name, k.to_string())),
+        says: it.says,
+        shared: l.kind == PartKind::Protected,
+        label,
+        wish,
+    })
 }
 
 /// the part a library.part line describes: its sketches and body, and where its origin lies.

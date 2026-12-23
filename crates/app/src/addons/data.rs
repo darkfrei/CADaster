@@ -26,6 +26,9 @@ use std::sync::{Mutex, OnceLock};
 /// the libraries that come with the program: name, library.lua, the table of sizes
 const BUILT_IN: &[(&str, &str, &str)] = &[("pins", include_str!("pins/library.lua"), include_str!("pins/pins-parallel.lua"))];
 
+/// their files of executions: name of the library, file, text
+const BUILT_IN_OFFERS: &[(&str, &str, &str)] = &[("pins", "iso-2338.lua", include_str!("pins/iso-2338.lua"))];
+
 const FILE: &str = "library.lua";
 
 /// the folder of the program; not set: only the built-in libraries (tests, scripts without files)
@@ -192,7 +195,7 @@ impl Part {
 }
 
 // `size`: the word that names the size and the letter before its number (size M8, diameter 6)
-fn part(library: &str, size: (&'static str, &str), fields: &[&'static str], p: &Table) -> Result<(Item, Button, String, String), String> {
+fn part(library: &str, size: (&'static str, &str), fields: &[&'static str], norms: &'static [library::Norma], p: &Table) -> Result<(Item, Button, String, String), String> {
     let name = word(text(p, "word")?)?;
     let ((size_word, prefix), first) = (size, fields[0]);
     let at = |e: String| format!("part {name}: {e}");
@@ -200,7 +203,7 @@ fn part(library: &str, size: (&'static str, &str), fields: &[&'static str], p: &
     if !numbers.contains(&first) {
         return Err(at(format!("numbers must hold the size ({first})")));
     }
-    if let Some(n) = numbers.iter().find(|n| matches!(**n, "name" | "from" | crate::pairs::EXACT) || (**n != "length" && !fields.contains(*n))) {
+    if let Some(n) = numbers.iter().find(|n| matches!(**n, "name" | "from" | "norm" | crate::pairs::EXACT) || library::EXECUTION.contains(*n) || (**n != "length" && !fields.contains(*n))) {
         return Err(at(format!("the number {n} is no field of the table of sizes")));
     }
     let template = |s: &str| Template::read(s, &numbers);
@@ -220,11 +223,11 @@ fn part(library: &str, size: (&'static str, &str), fields: &[&'static str], p: &
     if !numbers.contains(&size_word) {
         names.insert(0, (size_word, 1));
     }
-    names.extend([("from", 1), ("name", REST), (crate::pairs::EXACT, 0)]);
+    names.extend([("norm", REST), ("strength", REST), ("material", REST), ("coating", REST), ("density", 1), ("from", 1), ("name", REST), (crate::pairs::EXACT, 0)]);
     let example = format!("{cmd} {size_word} {prefix}6{}", if long { " length 20" } else { "" });
     let keys = made.numbers;
     let item = Item {
-        form: Form { cmd, example: leak(format!("{example}   (the other numbers come from the table {library}; or give all of them)")), names: list(names), repeat: NO, text: list(if prefix.is_empty() { vec!["from", "name"] } else { vec![size_word, "from", "name"] }) },
+        form: Form { cmd, example: leak(format!("{example}   (the other numbers come from the table {library}; or give all of them)")), names: list(names), repeat: NO, text: list([&["norm", "strength", "material", "coating", "from", "name"][..], if prefix.is_empty() { &[] } else { list(vec![size_word]) }].concat()) },
         numbers: keys,
         flags: &[],
         from_row: once(move |_: &crate::library::Library, r: &crate::library::SizeRow, len: f64, _: &[&str]| {
@@ -243,6 +246,7 @@ fn part(library: &str, size: (&'static str, &str), fields: &[&'static str], p: &
         finish: |_, _| {},
         bodies: None,
         says,
+        norms,
     };
     let button = Button { what: leak(format!("part {name}")), text: leak(text(p, "button").map_err(at)?), cmd, tail: "" };
     Ok((item, button, format!("{cmd:<14} {about}:  {example}"), format!("{cmd} [{size_word} {prefix}6]{} [name <text>]   {about}; {says}", if long { " [length 20]" } else { "" })))
@@ -306,10 +310,27 @@ pub(crate) fn build(folder: &str, library: &str, sizes: &str, source: &'static s
         return Err(format!("{} has no rows{}", file.0.file, trouble.map(|t| format!(" ({t})")).unwrap_or_default()));
     }
 
+    // the norm its parts follow, and the file of the executions it offers
+    let norms: &'static [library::Norma] = match (t.get("norm"), t.get("offers")) {
+        (None, None) => &[],
+        _ => {
+            let (norm, of) = (leak(text(&t, "norm")?), leak(text(&t, "offers")?));
+            if !of.ends_with(".lua") || of == FILE || of == file.0.file || of.contains(['/', '\\', ':']) {
+                return Err(format!("offers: \"{of}\" is not the name of a file of executions in this folder"));
+            }
+            let own = || BASE.get().and_then(|b| std::fs::read_to_string(b.join("addons").join(name).join(of)).ok());
+            let words = BUILT_IN_OFFERS.iter().find(|b| b.0 == name && b.1 == of).map(|b| b.2.to_string()).or_else(own).ok_or(format!("its file of executions {of} is not there"))?;
+            let table = leak(crate::luaml::read(&words)?.named.iter().find(|x| matches!(x.1, Value::Table(_))).map(|x| x.0.clone()).ok_or(format!("{of} holds no table"))?);
+            let kind = Kind(once(FileTable { label: leak(format!("{} {norm}", text(panel, "title")?)), table, file: of, owner: Some(name), builtin: leak(words), ..library::OFFER_FILE }));
+            crate::library::read_words(kind, kind.builtin()).map_err(|e| format!("{of}: {e}"))?;
+            list(vec![library::Norma { name: norm, flag: "", offers: kind }])
+        }
+    };
+
     // the parts
     let (mut items, mut buttons, mut operations, mut help) = (vec![], vec![], String::new(), format!("# {name}\n"));
     for p in rows(&t, "parts")? {
-        let (i, b, o, h) = part(name, (size_word, prefix), &columns, p)?;
+        let (i, b, o, h) = part(name, (size_word, prefix), &columns, norms, p)?;
         if items.iter().any(|x: &Item| x.form.cmd == i.form.cmd) {
             return Err(format!("the part {} is there twice", i.form.cmd));
         }
@@ -382,10 +403,11 @@ pub(crate) fn build(folder: &str, library: &str, sizes: &str, source: &'static s
         settings: list(vec![
             (leak(format!("{name}.size_mm")), leak(format!("{size}")), "the size the panel starts with; also that of a command that names none"),
             (leak(format!("{name}.length_mm")), leak(format!("{length}")), "the length it starts with"),
+            (leak(format!("{name}.execution")), "", "the execution of a part whose command names none: strength .. material .. coating ..; empty: nothing is said"),
             (leak(format!("windows.{name}")), "", ""),
         ]),
         settings_page: Some(library.title),
-        files: list(vec![file]),
+        files: list(std::iter::once(file).chain(norms.iter().map(|n| n.offers)).collect()),
         tables: list(vec![sizes_list as &dyn TableImpl]),
         operations,
         help: leak(help),

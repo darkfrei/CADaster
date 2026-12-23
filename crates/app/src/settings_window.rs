@@ -36,10 +36,19 @@ pub(crate) enum Page {
 pub(crate) fn pages(app: &App) -> Vec<Page> {
     let on = || crate::addons::all_on(app);
     let mut v = vec![Page::Table(Kind::Materials)];
-    v.extend(on().flat_map(|a| a.files.iter().map(|k| Page::Table(*k))));
+    // (the files of executions, one per norm, stand at the end: they are many)
+    let offers = crate::addons::library::is_offers;
+    v.extend(on().flat_map(|a| a.files.iter().filter(|k| !offers(k)).map(|k| Page::Table(*k))));
     v.extend([Page::Program, Page::Ribbon, Page::Look, Page::Addons]);
     v.extend(on().filter(|a| a.settings_page.is_some()).map(|a| Page::Addon(a.name)));
+    v.extend(on().flat_map(|a| a.files.iter().filter(|k| offers(k)).map(|k| Page::Table(*k))));
     v
+}
+
+/// how many names of pages fit under each other, and the first one that is seen (the wheel over the list slides it)
+fn pages_seen(app: &App, g: &Geo) -> (usize, usize) {
+    let fit = (((g.h - TITLE - 12.0) / (g.row + 6.0)).floor().max(1.0)) as usize;
+    (fit, app.swin.first_page.min(pages(app).len().saturating_sub(fit)))
 }
 
 #[derive(Clone, PartialEq)]
@@ -91,6 +100,8 @@ pub struct SWin {
     drag: u8,
     pub(crate) page: Page,
     top: usize,
+    /// the first page of the list at the left that is seen
+    first_page: usize,
     msg: String,
     lines: Vec<Line>,
     /// the setting that is being typed: its key and the text so far
@@ -115,6 +126,7 @@ impl Default for SWin {
             drag: 0,
             page: Page::Table(Kind::Materials),
             top: 0,
+            first_page: 0,
             msg: String::new(),
             lines: vec![],
             edit: None,
@@ -652,6 +664,13 @@ pub fn text(app: &mut App, s: &str) {
 }
 
 pub fn wheel(app: &mut App, notches: f64) {
+    let g = geo(app, &app.swin);
+    if app.mouse.0 >= g.x && app.mouse.0 < g.x + g.pane && app.mouse.1 >= g.y + TITLE && app.mouse.1 < g.y + g.h {
+        let (fit, first) = pages_seen(app, &g);
+        let most = pages(app).len().saturating_sub(fit);
+        app.swin.first_page = (first as f64 - notches * 3.0).clamp(0.0, most as f64) as usize;
+        return;
+    }
     if app.swin.page == Page::Ribbon {
         return ribbon_page::wheel(app, notches);
     }
@@ -745,7 +764,8 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
     // the pages
     if sx < g.x + g.pane {
         let n = ((sy - (g.y + TITLE + 8.0)) / (g.row + 6.0)).floor();
-        let chosen = if n >= 0.0 { pages(app).get(n as usize).copied() } else { None };
+        let (fit, first) = pages_seen(app, &g);
+        let chosen = if n >= 0.0 && (n as usize) < fit { pages(app).get(first + n as usize).copied() } else { None };
         if let Some(page) = chosen.filter(|p| *p != app.swin.page) {
             app.swin.page = page;
             app.swin.top = 0;
@@ -848,7 +868,12 @@ pub fn paint(app: &App, c: &mut Canvas) {
     c.rect(cb.0, cb.1, cb.2, cb.3, if inside(mx, my, cb) { hi } else { button });
     c.letters(cb.0 as isize + 8, cb.1 as isize + 1, "Close", text);
     c.rect(g.x, g.y + TITLE, g.pane, g.h - TITLE, strip);
-    for (n, p) in pages(app).into_iter().enumerate() {
+    let (fit, first) = pages_seen(app, &g);
+    let all = pages(app);
+    if all.len() > first + fit {
+        c.letters((g.x + g.pane - 60.0) as isize, (g.y + 3.0 + g.h - 18.0) as isize, "more v", dim);
+    }
+    for (n, p) in all.into_iter().skip(first).take(fit).enumerate() {
         let y = g.y + TITLE + 8.0 + n as f64 * (g.row + 6.0);
         if p == s.page {
             c.rect(g.x + 4.0, y - 2.0, g.pane - 8.0, g.row + 4.0, hi);

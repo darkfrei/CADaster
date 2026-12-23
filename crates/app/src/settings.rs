@@ -81,6 +81,12 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),
     ("model.chord_min_mm", "0.005", ""),
     ("model.edge_lift_pixels", "1.5", "edges are drawn this much in front of their faces"),
+    ("parts.on_one", "split", "material and color given to some instances of a part: split = these get a part of their own on the same model, the others stay what they are; all = every instance of the part changes. (part set row .. all changes all in any case)"),
+    ("parts.count", "all", "the parts list (the command parts) counts: all = every row, hidden ones too; shown = only what is shown. Bodies that only work on another part (the tool of a cut, a fuse, a negative body) are never counted"),
+    ("parts.shades", "on", "on: parts on the same model that would have the same color (a bolt 8.8 and one of A2-70) are drawn darker and lighter by turns; off: all in the color of their library or material"),
+    ("tree.group", "part", "the tree lays equal rows together in folders that fold: part = the instances of one part (same model, material, strength, coating ...); body = everything on one model; off = no folders, every row by itself"),
+    ("tree.fold_from", "10", "a folder of the tree with this many rows or more starts folded"),
+    ("tree.bodies", "on", "on: the body lies inside its part in the tree, one level deeper (a part that stands once: click the + at the right); off: it is not shown"),
     ("light.from_left", "0.40", "where the light comes from, seen on the screen"),
     ("light.from_above", "0.55", ""),
     ("light.from_viewer", "0.73", ""),
@@ -322,7 +328,7 @@ const LIGHT: &[(&str, &str)] = &[
 ];
 
 const MODELING: &[&str] = &[
-    "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
+    "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];

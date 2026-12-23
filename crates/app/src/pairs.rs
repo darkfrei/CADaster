@@ -1716,6 +1716,10 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if name == "newsketch" && args.first().is_none_or(|a| a == "name" || a.starts_with("name=")) {
         return sketch(&[&[String::from("xy")], args].concat()).map(Some);
     }
+    // what a part is beside its shape, and another part in its place (parts.rs)
+    if name == "replace" || (name == "part" && args.first().is_some_and(|a| a == "set")) {
+        return crate::project::parts_line(if name == "part" { "part set" } else { "replace" }, &args[usize::from(name == "part")..], c).map(Some);
+    }
     if ROUND_TWO.contains(&name.as_str()) {
         // `move <x> <y>` with two bare numbers is the mouse of the script, never a command here
         if name == "move" && args.len() == 2 && args.iter().all(|a| is_number(a)) {
@@ -2298,11 +2302,11 @@ mod through_the_program {
         a.script("copy row Plate; mirror plane xy row Plate.2; mirror off row Plate.2; delete row Plate.2; lay plane xz row Plate; lay plane xy row Plate; up axis z").unwrap();
         a.script("material name \"Steel S235\" row Plate; color hex #c04020 row Plate; color off row Plate; material off row Plate; fasteners.standard name Washer row Plate; fasteners.standard off row Plate").unwrap();
         assert!(a.run("material name \"Steel S235\" row Plate"), "{}", a.note);
-        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate.1" && d.material.as_deref() == Some("Steel S235"))));
+        assert_eq!(a.project.words_of(a.project.find("Plate.1").unwrap()).material.as_deref(), Some("Steel S235"));
         // a property of another row than the active part
         assert!(a.run("activate row Tool") && a.run("color hex #112233 row Plate"), "{}", a.note);
-        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Plate.1" && d.color == Some(0x112233))));
-        assert!(a.project.nodes.iter().any(|n| matches!(&n.kind, crate::project::Kind::Part(d) if d.name == "Tool.1" && d.color.is_none())));
+        assert_eq!(a.project.words_of(a.project.find("Plate.1").unwrap()).color, Some(0x112233));
+        assert!(a.project.words_of(a.project.find("Tool.1").unwrap()).color.is_none());
         // sketches
         a.script("activate row Plate; edit sketch 1; move row Sketch.1 to Plate; eye sketches off row Plate; eye sketches on row Plate; fasteners.threadform angle 90 row Plate").unwrap();
         let (log, said) = (a.project.recipe(), a.note.clone());

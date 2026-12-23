@@ -215,7 +215,7 @@ fn the_menu_the_switch_in_the_tree_and_the_key_do_the_same() {
     assert!(!a.section);
     // the switch at the right edge of the row of a sketch that is not open
     ok(&mut a, &["activate row Part.1"]);
-    let n = a.rows().iter().position(|r| r.1 == row(&a, "In")).unwrap();
+    let n = a.rows().iter().position(|r| r.row == row(&a, "In")).unwrap();
     let y = a.bar_h() + 8.0 + (n as f64 + 1.5) * a.row_h();
     let x = a.tree_w() - 12.0;
     a.script(&format!("click {x} {y}")).unwrap();

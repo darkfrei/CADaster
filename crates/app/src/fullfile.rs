@@ -358,7 +358,7 @@ impl App {
     /// the bodies that are shown, seen as the view is turned now and filling a square of this many pixels, on one
     /// colour: rows of red green blue. None: nothing is shown, or no picture is wanted
     pub(crate) fn bodies_picture(&self, size: usize) -> Option<(usize, usize, Vec<u8>)> {
-        let shown: Vec<usize> = (0..self.project.nodes.len()).filter(|i| matches!(self.project.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_)) && self.project.visible(*i) && self.part_of(*i).is_some()).collect();
+        let shown: Vec<usize> = (0..self.project.nodes.len()).filter(|i| matches!(self.project.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) && self.project.visible(*i) && self.part_of(*i).is_some()).collect();
         if size == 0 || shown.is_empty() {
             return None;
         }
@@ -379,7 +379,8 @@ impl App {
         let mut c = crate::view::Canvas::new(big, big, look);
         for i in shown {
             let Some(p) = self.part_of(i) else { continue };
-            let own = matches!(&self.project.nodes[self.project.owner(i)].kind, Kind::Part(d) if d.color.is_none() && d.material.is_none());
+            let words = self.project.words_of(i);
+            let own = words.color.is_none() && words.material.is_none();
             c.part(p, &view, self.color_of(i), self.col("edge"), &[], own.then_some(1.0), false);
         }
         let mut px = vec![0u32; big * big];

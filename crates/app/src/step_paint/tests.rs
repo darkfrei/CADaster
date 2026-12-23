@@ -33,8 +33,7 @@ fn a_colour_of_the_person_is_in_the_file_of_a_part_and_of_the_project() {
     a.script("size 1000 700; rect from 0 0 to 20 10; extrude height 5").unwrap();
     let name = a.project.name_of(a.project.part);
     assert!(a.run(&format!("color hex #336699 row \"{name}\"")), "{}", a.note);
-    let crate::project::Kind::Part(d) = &a.project.nodes[a.project.owner(a.project.part)].kind else { panic!("a part") };
-    for text in [step_text(d, &a.lib, &a.set, "one").unwrap(), crate::stepasm::write(&a.project, &a.lib, &a.set, None, "Project", &a.export_turn()).unwrap()] {
+    for text in [step_text(&a.project, a.project.part, &a.lib, &a.set, "one").unwrap(), crate::stepasm::write(&a.project, &a.lib, &a.set, None, "Project", &a.export_turn()).unwrap()] {
         let tree = kernel::read_step_tree(text.as_bytes()).expect("the file reads");
         assert!(close(tree.parts[0].colour.expect("a colour"), 0x336699));
     }

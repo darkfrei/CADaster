@@ -238,10 +238,13 @@ pub struct Doc {
     /// sketch through its origin: diameter, from, to (mm along the normal). It is cut out
     /// of the other parts of the project
     pub negative: Option<Negative>,
-    /// the material of the part (a name of the library) and a color of its own that wins
-    /// over the color of the material
-    pub material: Option<String>,
-    pub color: Option<u32>,
+    /// the number of this BODY in the project (parts.rs); None: not given yet, or a sketch. Material, colour, strength,
+    /// coating and article number belong to the PART (`Project::items`), not to the body
+    pub body: Option<usize>,
+    /// the model of a library this body is: its command with every number. Rows of the same model share one body; and the
+    /// norm it follows
+    pub model: Option<String>,
+    pub norm: Option<String>,
     /// the number of the palette colour of a part without a colour of its own: given once,
     /// when the part is made (Project), so deleting another part never changes it
     pub tint: Option<usize>,
@@ -608,7 +611,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, body: None, model: None, norm: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -1247,7 +1250,7 @@ impl Doc {
 
     /// what was said of a part while it was empty (material, colour ...) goes on
     pub fn take_words(&mut self, old: &Doc) {
-        (self.tint, self.material, self.color, self.standard) = (old.tint, old.material.clone(), old.color, old.standard.clone());
+        (self.tint, self.body, self.standard) = (old.tint, old.body, old.standard.clone());
         (self.negative, self.thread_angle) = (old.negative, old.thread_angle);
         self.history.splice(0..0, old.history.iter().cloned());
     }
@@ -1255,6 +1258,7 @@ impl Doc {
     /// the part is no part of a standard any more: an ordinary one, with the same body
     pub fn release(&mut self) {
         (self.standard, self.library, self.made_from, self.bar) = (None, None, None, None);
+        (self.model, self.norm) = (None, None);
     }
 
     /// the body is the one its own steps make: no other part or mirror changed it
@@ -2165,24 +2169,6 @@ impl Doc {
                     Sink::Step { dia, depth } => format!(", with a counterbore D{} x {}", short(dia), short(depth)),
                 }))
             }
-            "material" => {
-                // material <name of the library> | material off
-                self.material = (args != ["off"] && !args.is_empty()).then(|| args.join(" "));
-                Ok(match &self.material {
-                    Some(m) => format!("material: {m}"),
-                    None => String::from("no material"),
-                })
-            }
-            "color" => {
-                // color #rrggbb | color off: a color of its own for this part
-                if args == ["off"] {
-                    self.color = None;
-                    return Ok(String::from(if self.standard.is_some() { "the part takes the color of the parts of its library again" } else { "the part takes the color of its material again" }));
-                }
-                let c = args.first().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().filter(|_| c.trim_start_matches('#').len() == 6)).ok_or("color needs #rrggbb (for example color hex #c04020) or off")?;
-                self.color = Some(c);
-                Ok(format!("color #{c:06x} (it wins over the color of the material)"))
-            }
             // flange <side> <angle> height <mm> | length <mm> [rim <mm>]   bends one side of
             // the flat sheet up; flange <side> off; sheet.flange gap <mm>
             "flange" | "sheet.flange" => {
@@ -2418,7 +2404,7 @@ impl Doc {
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
 inner_fields!(OnFace { part, op, on });
 inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; next_aux });
-inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, material, color, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges });
+inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges });
 
 impl Doc {
     /// a part that was read from a file: do its numbers name only what is there (else drawing it would stop the program)

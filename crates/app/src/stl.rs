@@ -65,11 +65,11 @@ fn soup(d: &Doc, o: &Options) -> Result<(Soup, bool), String> {
 pub fn write(project: &Project, node: Option<usize>, o: &Options) -> Result<(Vec<u8>, usize, usize), String> {
     let mut tris: Vec<[[f64; 3]; 3]> = vec![];
     let mut real = 0;
-    let alone = node.filter(|n| matches!(project.nodes[*n].kind, Kind::Part(_) | Kind::Instance(_)));
+    let alone = node.filter(|n| matches!(project.nodes[*n].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)));
     let rows: Vec<usize> = match (alone, node) {
         (Some(n), _) => vec![n],
         (None, Some(n)) => project.parts_in(n).into_iter().filter(|i| project.visible(*i) && !o.without.contains(i)).collect(),
-        (None, None) => (0..project.nodes.len()).filter(|i| matches!(project.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_)) && project.visible(*i) && !o.without.contains(i)).collect(),
+        (None, None) => (0..project.nodes.len()).filter(|i| matches!(project.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) && project.visible(*i) && !o.without.contains(i)).collect(),
     };
     for i in rows {
         let Kind::Part(d) = &project.nodes[project.owner(i)].kind else { continue };

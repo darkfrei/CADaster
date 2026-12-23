@@ -445,7 +445,7 @@ pub fn check_added(kind: Kind, before: &str, after: &str) -> Result<(), String> 
     let count = |t: &str| -> Result<(usize, Option<String>), String> {
         match kind.0.count {
             Some(own) => own(t),
-            None => crate::library::read_sizes(kind, t).map(|r| (r.0.len(), r.1)),
+            None => crate::library::read_rows(kind, t).map(|r| (r.0.len(), r.1)),
         }
     };
     let (a, b) = (count(before)?, count(after)?);
@@ -472,7 +472,9 @@ mod tests {
     fn reads_every_builtin_table() {
         for k in Kind::all() {
             let r = rows(k, &builtin(k)).unwrap_or_else(|e| panic!("{k:?}: {e}"));
-            assert!(r.len() >= 10, "{k:?}");
+            // (the executions of a norm are few: an own file per norm)
+            let least = if crate::addons::library::is_offers(&k) { 2 } else { 10 };
+            assert!(r.len() >= least, "{k:?}");
             assert!(r.iter().all(|x| !x.off && !x.added));
         }
     }

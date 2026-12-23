@@ -166,7 +166,7 @@ fn a_change_keeps_the_place_the_name_and_the_steps_on_top() {
     }
     assert_eq!(last(&a), "vase.change row \"Tall\" height 120 twist 30");
     let i = a.project.find("Tall.1").unwrap();
-    assert_eq!((a.project.nodes[i].shift, part(&a, "Tall.1").color), ([100.0, 0.0, 0.0], Some(0x3366aa)));
+    assert_eq!((a.project.nodes[i].shift, a.project.words_of(i).color), ([100.0, 0.0, 0.0], Some(0x3366aa)));
     let k = kept_at(&a.project, i).unwrap().clone();
     assert_eq!((k.radius.clone(), k.twist.clone()), (vec![[0.0, 20.0], [60.0, 30.0], [120.0, 24.0]], vec![[0.0, 0.0], [120.0, 30.0]]));
     // the pocket went up with the top

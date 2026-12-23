@@ -448,11 +448,11 @@ impl<'a> Rail<'a> {
 // ---------------------------------------------------------------- the rows of an array
 
 fn node(name: String, parent: Option<usize>, kind: Kind, pose: Pose) -> Node {
-    Node { name, parent, kind, shown: true, shift: pose.1, turn: pose.0, fixed: None, joined: vec![], folder: true }
+    Node { name, parent, kind, shown: true, shift: pose.1, turn: pose.0, fixed: None, joined: vec![], folder: true, item: 0 }
 }
 
 /// everything a refused line has to put back
-type Was = (Vec<Node>, usize, usize, Option<usize>, usize, HashMap<String, (String, Vec<u32>)>, HashMap<String, u32>);
+type Was = (Vec<Node>, usize, usize, Option<usize>, usize, HashMap<String, (String, Vec<u32>)>, HashMap<String, u32>, Vec<Item>);
 
 /// the part is cut by it: `cut` (c) or `negative` (n)
 fn takes(how: char) -> bool {
@@ -576,9 +576,9 @@ impl Project {
                 let mut twin: HashMap<usize, usize> = HashMap::new();
                 for &r in &rows {
                     let parent = if r == src { i } else { twin[&self.nodes[r].parent.unwrap_or(i)] };
-                    let of = self.owner(r);
+                    let of = self.leader(r);
                     let kind = match self.nodes[r].kind {
-                        Kind::Part(_) | Kind::Instance(_) => Kind::Instance(of),
+                        Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_) => Kind::Instance(of),
                         _ => Kind::Assembly,
                     };
                     let key = (k, self.nodes[r].name.clone());
@@ -882,11 +882,11 @@ impl Project {
     }
 
     fn was(&self) -> Was {
-        (self.nodes.clone(), self.part, self.open, self.home, self.tints, self.names.clone(), self.counts.clone())
+        (self.nodes.clone(), self.part, self.open, self.home, self.tints, self.names.clone(), self.counts.clone(), self.items.clone())
     }
 
     fn put_back(&mut self, was: Was) {
-        (self.nodes, self.part, self.open, self.home, self.tints, self.names, self.counts) = was;
+        (self.nodes, self.part, self.open, self.home, self.tints, self.names, self.counts, self.items) = was;
         // (everything is put back at once: nothing is carried along)
         self.note_stood();
         self.settle();
@@ -905,6 +905,7 @@ impl Project {
     fn proved(&mut self, was: Was, before: &HashMap<String, String>, label: &str) -> Result<(), String> {
         self.number_parts();
         self.sync_arrays();
+        self.sync_items();
         self.settle();
         match self.fault(before, label) {
             Some(e) => {
@@ -1612,7 +1613,7 @@ impl Project {
     }
 
     // a row gets another label, and whatever names it says the new one
-    fn relabel(&mut self, i: usize, new: String) {
+    pub(super) fn relabel(&mut self, i: usize, new: String) {
         let old = std::mem::replace(&mut self.nodes[i].name, new.clone());
         if let Kind::Part(d) = &mut self.nodes[i].kind {
             d.name = new.clone();
@@ -1651,15 +1652,16 @@ impl Project {
             // the copy of each part of the source, in this member
             let mut own: HashMap<usize, (usize, String)> = HashMap::new();
             for &(r, of) in &rows {
-                let Kind::Part(d) = &self.nodes[of].kind else { continue };
-                if crate::addons::library::protected(d) {
+                if !matches!(self.nodes[of].kind, Kind::Part(_) | Kind::Sharer(_)) {
                     continue;
                 }
-                let mut d = d.clone();
+                let Some(d) = self.doc_at(of).filter(|d| !crate::addons::library::protected(d)) else { continue };
+                let (mut d, words) = (d.clone(), self.words_of(of));
                 let (plain, _) = self.split(of);
                 let name = self.numbered(&plain, &[]);
-                (d.name, d.tint) = (name.clone(), None);
-                self.nodes[r].kind = Kind::Part(d);
+                (d.name, d.tint, d.body) = (name.clone(), None, None);
+                self.nodes[r].kind = Kind::Part(Box::new(d));
+                self.give_words(r, words);
                 self.relabel(r, name.clone());
                 own.insert(of, (r, name));
             }

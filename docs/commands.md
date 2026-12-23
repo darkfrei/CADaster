@@ -431,7 +431,7 @@ A part made by a library command says what it is. A PROTECTED part (bolts, nuts,
 | `sketch add`, `sketch cut` on its face; `fillet`; a pull that changes it (`extrude`, `revolve`, `helix`, `conecut`, `sheet.plate`, `sheet.profile`); `edit sketch`, `history` | `place`, `turn`, `lay`, `move`, `fix`, `join`, `mark` |
 | `cut`, `fuse`, `common` with it as the row that is changed | being the tool: `cut row Plate by "Bolt M8x30.1"` |
 | `mirror plane`; `hole`; `fasteners.thread`; `sheet.flange` | `mirror off`, `combine off` (they take back a change an old project holds) |
-| `material` (it belongs to what was bought) | `color`, `fasteners.threadform` (only the printed thread) |
+| | `material`, `color`, `part set`, `replace` (since 0.0.75: they change the part, not its model), `fasteners.threadform` (only the printed thread; that bolt gets a body of its own) |
 | `fasteners.standard` on a library part | `fasteners.standard off` on a part marked by hand |
 | | `rename`, `hide`, `show`, `select`, `copy`, `instance`, `delete`, `step`, `stl` |
 
@@ -618,6 +618,39 @@ A gear is an ordinary part that keeps its numbers, like a vase: it is made anew 
 Examples: `gear-pair.cdf`, `gear-herringbone.cdf`, `gear-ring.cdf`.
 
 Example (run): `gears.make teeth 24 module 2 width 10 bore 8 helix 20; sketch cut on 1 face top; circle at 14 0 radius 3; extrude height 4; gears.change row "Gear.1" teeth 30; gears.change row "Gear.1" teeth off; gears.change row "Gear.1" teeth on; gears.list; gears.pair teeth 18 60 module 1 width 6 inner`
+
+## Body, part, instance: the parts list (0.0.75)
+
+A BODY is the shape, a PART is what is bought or made (a body, its material, density, strength, coating, article number, colour), an INSTANCE is a row of the tree. Rows of a library with the same numbers share one body; rows with the same body and the same words are one part. The words belong to the part, whatever row they are given to.
+
+| Form | What it does |
+|---|---|
+| `parts [all\|shown]` | the parts list, a line per part: number, count, designation, norm, words, mass of one and of all, article number or `not entered`, model, key, rows. `shown`: hidden rows are not counted (setting `parts.count`). A question: not logged. Tools of other parts (the body of a cut, a fuse, a common, a negative) are left out; a bolt never is |
+| `fasteners.<part>`, `pins.<part>`, `bearings.ball` `... [strength <s>] [material <m>] [coating <c>] [density <g/cm3>]` | the execution. It is looked up in the file of the norm (`addons/fasteners/iso-4017.lua` ...): the first row that is on and fits gives the words left out; `zinc` finds `zinc plated`. No such row: refused with the list; switched off: refused. None of the words: nothing is said (setting `<library>.execution`). With all numbers typed the words are taken as they are |
+| `part set [row <rows>] <word> <value\|off> ...` | other words for the part of these rows (the selected ones when `row` is left out): `material`, `density`, `strength`, `coating`, `article`, `color`. When the part stands elsewhere too, the named rows get a part of their own on the same body, and the answer says so. An array gives its first one, a single member of an array is refused |
+| `part set row <row> all ...`, `part set part <n> ...` | every instance of that part. The log names a row, never the number: numbers are given anew |
+| `replace [row <rows>] [all] [except <rows>] with part <n>` | the rows become that part; they stay where they are |
+| `replace ... with row <name>` | the same, the part named by one of its rows (the form of the log) |
+| `replace ... with fasteners.bolt size M10 ...` | a part of a library, made when it is not there. Another size: another body, the holes are made anew, a row named after its part is called after the new one. The same model: no geometry is touched. `length` left out: that of the row it replaces |
+| `replace part <n> [except <rows>] with ...` | every instance of a part, or all but some |
+
+`material` and `color` (below) given to SOME instances of a part are written as `part set row ...` into the log and split them off (setting `parts.on_one` = `split`; `all`: every instance changes, as before 0.0.75). In an older project the line means what it meant: the row and its instances.
+
+The key: 16 hex digits (FNV-1a) of norm, model with all numbers, material, strength, coating; of an own part its shape (corners rounded to 1e-6 mm, faces, volume) instead of norm and model. Article number and colour are not in it. Two own parts with one key are exact copies: `parts` says so and links nothing.
+
+When the row that carries a body is deleted or replaced, the body goes to the next row that shares it. Not when that body is cut by, fused or crossed with other parts where it stands: then the line is refused and says how to go on.
+
+| Setting | Start | |
+|---|---|---|
+| `parts.on_one` | split | `split` or `all` |
+| `parts.count` | all | `all` or `shown` |
+| `parts.shades` | on | parts on one model that would look alike are drawn darker and lighter by turns; STEP gets the same colours |
+| `tree.group` | part | folders of the tree by `part`, by `body`, or `off` |
+| `tree.fold_from` | 10 | a folder with this many rows or more starts folded |
+| `tree.bodies` | on | the body lies inside its part in the tree |
+| `fasteners.execution`, `pins.execution`, `bearings.execution` | empty | the execution of a command or button that names none: `strength 8.8 coating zinc` |
+
+Example (run): `rect from 0 0 to 60 40; extrude height 10; fasteners.bolt size M8 length 30 strength 8.8; place dx 20 dy 20 dz 10 row "Bolt M8x30.1"; fasteners.bolt size M8 length 30 strength A2-70; place dx 40 dy 20 dz 10 row "Bolt M8x30.2"; parts; part set row "Bolt M8x30.2" article 4711; replace row "Bolt M8x30.1" with part 3; replace row "Bolt M8x30.1" with fasteners.bolt size M10 length 30 strength 8.8; parts`
 
 ## Materials and colour
 

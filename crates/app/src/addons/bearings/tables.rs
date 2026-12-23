@@ -30,6 +30,9 @@ pub(crate) const DEEP_60: Kind = Kind(&FileTable { label: "Bearings 60", table: 
 pub(crate) const DEEP_62: Kind = Kind(&FileTable { label: "Bearings 62", table: "bearings62", file: "deep-groove-62.lua", builtin: include_str!("deep-groove-62.lua"), ..DEEP });
 pub(crate) const DEEP_63: Kind = Kind(&FileTable { label: "Bearings 63", table: "bearings63", file: "deep-groove-63.lua", builtin: include_str!("deep-groove-63.lua"), ..DEEP });
 
+/// the materials a bearing is offered in (addons/library.rs `Norma`)
+pub(crate) const OFFERS: Kind = Kind(&FileTable { label: "Bearings DIN 625", table: "din625", file: "din-625.lua", owner: Some("bearings"), builtin: include_str!("din-625.lua"), ..library::OFFER_FILE });
+
 const COLUMNS: [Field; 6] = [
     field("designation", true, "the basic designation, 6204"),
     field("d", true, "mm, the bore"),

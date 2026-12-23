@@ -559,6 +559,9 @@ make [height <mm>] [angle <deg>] [outline <n> ..] [sketches \"<sketch>\" ...]   
 cut [row <part>] by <tool>           the tool part is cut out of the part where it stands; fuse [row <part>] with <tool> joins it on; common [row <part>] with <tool> keeps what both hold. The tool stays a part and stays shown (hide row <tool> to see the cut; after set model.keep_tool off it is hidden and the log line ends in hide_tool): move it and the part follows. combine [row <part>] takes all of it back. Bodies with flat faces only for now
 material name <name> [row <row>] | material off   the material of the part (the selected rows when row is left out; a name of library/materials.lua): color and mass
 color hex #rrggbb [row <row>] | color off   a color of its own for the part (wins over the material; standard parts have the color of the setting colors.standard_part)
+parts [all|shown]   the parts list: per part its count, name, norm, strength, material, coating, mass, article number (or: not entered), its model and its key; nothing is changed. A PART is a body with these words, an INSTANCE a row of the tree; equal rows are one part
+part set [row <rows>] [all] material|density|strength|coating|article|color <value or off> ...   other words for the part of these rows. When the part stands elsewhere too, they get a part of their own on the same model; all, or part <n> in place of row: every instance
+replace [row <rows>] [except <rows>] with part <n> | row <name> | fasteners.bolt size M10 length 40 ...   another part in their place (replace part <n> ...: every instance); they stay where they are, another size makes the holes anew
 
 # holes
 What cuts holes into other parts: a hidden negative body. Bolts, screws and dowels of the libraries of standard parts carry one; hole gives one to any part.

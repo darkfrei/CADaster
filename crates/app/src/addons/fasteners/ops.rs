@@ -26,10 +26,11 @@ A bolt carries a hidden NEGATIVE BODY: a cylinder as wide as the clearance hole 
 fasteners.countersunk [size M6] [length 20] [name <text>]   a countersunk screw with a hexagon socket: the top of its head is z = 0; it cuts its hole and its countersink
 fasteners.capscrew [size M6] [length 16] [name <text>]   a socket head cap screw: origin under the head; its negative body has a counterbore, cut where the head is sunk into material
 fasteners.stud [size M12] [length 30] [pt] [name <text>]   a weld stud: its weld face is z = 0, it stands along +Z; no hole; pt: the tip ignition type (M3 to M8)
+[strength 8.8] [material steel] [coating zinc] on each of them: which execution; the first one of the norm that fits gives what is left out. The lists: addons/fasteners/iso-4017.lua (one file per norm; rows are switched off in the settings). The same size in another execution is another part on the same model (parts, part set, replace)
 fasteners.threadform [angle <deg>] [row <row>]   the threaded standard part is printed (STL) with this angle between the flanks: 60 metric (the default), 90 prints without supports
 fasteners.standard name <text> [row <row>] | fasteners.standard off   marks the part (the selected rows when row is left out) as a standard part (it is then not cut by negative bodies and not changed by commands until the mark is off)
 
-Standard parts are PROTECTED: what would change their body or material is refused (sketch add|cut on a face, pulls, edit, cut|fuse|common with it as the row, mirror, hole, thread, material). They are placed, hidden, coloured, copied, exported and used as a tool like any part. To change one: copy row \"Bolt M8x30.1\" gives a part of your own; instance gives the same standard part once more. Parts of a library with kind = stock (profiles) are cut like any part.
+Standard parts are PROTECTED: what would change their body is refused (sketch add|cut on a face, pulls, edit, cut|fuse|common with it as the row, mirror, hole, thread). They are placed, hidden, coloured, copied, exported and used as a tool like any part. To change one: copy row \"Bolt M8x30.1\" gives a part of your own; instance gives the same standard part once more. Parts of a library with kind = stock (profiles) are cut like any part.
 
 # thread
 fasteners.thread [circle <n>] diameter <mm> pitch <mm> [length <mm>]   a thread TAG on the cylinder or hole made by a circle of the open sketch (circle 0 when left out; diameter 20 pitch 2.5 is M20). The body stays smooth; the tag is a note that is shown and listed.

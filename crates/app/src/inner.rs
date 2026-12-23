@@ -523,8 +523,8 @@ mod of_program {
     inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance });
     inner_fields!(Read { faces, edges, paint, volume, area, boxed, uncertainty });
     inner_enum!(Way { 0 Line { by, whole, second }, 1 Around { axis, at, angle, step }, 2 Helix { axis, at, step, rise }, 3 Along { part, edge, edges, from, to, normal, face } });
-    inner_enum!(Kind { 0 Assembly, 1 Part(d), 2 Instance(n), 3 Array(a) });
-    inner_fields!(Node { name, parent, kind, shown, shift, turn, fixed, joined, folder });
+    inner_enum!(Kind { 0 Assembly, 1 Part(d), 2 Instance(n), 3 Array(a), 4 Sharer(n) });
+    inner_fields!(Node { name, parent, kind, shown, shift, turn, fixed, joined, folder, item });
 }
 
 /// the name a STEP text of ours gives its body

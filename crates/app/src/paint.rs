@@ -1,4 +1,5 @@
 // the state of app.rs as a picture: the bodies, the planes, the sketch, the ribbon, the tree
+use crate::tree_view::What;
 use crate::app::{dist, App, Mode, Sel, Tool};
 use crate::doc::short;
 use crate::icons;
@@ -51,7 +52,7 @@ pub(crate) fn tree_icon(kind: &Kind, name: &str) -> &'static str {
     match kind {
         Kind::Assembly => "tree.assembly",
         Kind::Array(_) => "tree.array",
-        Kind::Instance(_) => TREE_INSTANCE,
+        Kind::Instance(_) | Kind::Sharer(_) => TREE_INSTANCE,
         Kind::Part(d) if d.free => "tree.sketch_free",
         Kind::Part(d) if d.standard.is_some() => if crate::addons::library::protected(d) { "tree.part_standard" } else { "tree.part_stock" },
         Kind::Part(d) if d.starts_as_sheet() && name.contains(" flat") => "tree.flat_blank",
@@ -64,9 +65,10 @@ pub(crate) fn tree_icon(kind: &Kind, name: &str) -> &'static str {
 /// instance shows the picture of its part (of an ordinary part: the picture of its own)
 pub(crate) fn row_icon(p: &crate::project::Project, i: usize) -> (&'static str, bool) {
     let of = &p.nodes[p.owner(i)];
+    let again = matches!(p.nodes[i].kind, Kind::Instance(_));
     match tree_icon(&of.kind, &of.name) {
-        "tree.part" if p.owner(i) != i => (TREE_INSTANCE, false),
-        icon => (icon, p.owner(i) != i),
+        "tree.part" if again => (TREE_INSTANCE, false),
+        icon => (icon, again),
     }
 }
 
@@ -594,10 +596,38 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         };
         let put = |c: &mut Canvas, x: isize, y: f64, text: &str, color, bold: bool| write(c, tree - 6.0, x, y, text, color, bold);
         put(c, 10, y_of(0), if self.project.home.is_none() { "Project  <- new" } else { "Project" }, words, false);
-        for (n, (depth, i, sketch)) in self.rows().into_iter().enumerate() {
+        for (n, l) in self.rows().into_iter().enumerate() {
+            let (depth, i) = (l.depth, l.row);
             let node = &self.project.nodes[i];
             let y = y_of(n + 1);
-            if sketch {
+            let fold = |c: &mut Canvas| {
+                if y >= bar && y < bottom && self.foldable(&l) {
+                    c.letters(tree as isize - 18, y as isize + 1, if self.is_unfolded(&l) { "-" } else { "+" }, self.col("text_dim"));
+                }
+            };
+            if matches!(l.what, What::Folder(_) | What::Body) {
+                // equal parts laid together, and the body of a part: views, no rows (tree_view.rs)
+                let rows = self.rows_of_line(&l);
+                let on = rows.iter().any(|&r| self.project.visible(r));
+                let x = (28.0 + (depth + 1) as f64 * indent) as isize;
+                if y >= bar && y < bottom {
+                    if matches!(l.what, What::Folder(_)) && rows.iter().all(|r| self.picks.contains(r) || self.picked == Some(*r)) {
+                        c.rect(4.0, y, tree - 9.0, row_h - 2.0, hi);
+                        c.rect(5.0, y + 1.0, tree - 11.0, row_h - 4.0, self.col("button"));
+                    }
+                    self.eye(c, 10.0, y + row_h / 2.0 - 1.0, on);
+                }
+                let color = match l.what {
+                    _ if !on => "text_hidden",
+                    What::Body => "text_dim",
+                    _ => "text",
+                };
+                write(c, tree - 22.0, x - 12, y, &self.line_text(&l), self.col(color), false);
+                fold(c);
+                continue;
+            }
+            fold(c);
+            if l.what == What::Sketches {
                 // the folder "Sketches" of a part or an assembly: its eye hides or shows them all
                 let on = node.folder && self.project.visible(i);
                 let x = (28.0 + (depth + 1) as f64 * indent) as isize;
@@ -618,7 +648,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             // the section switch at the right edge of a sketch: a long name ends before it, in two
             // dots, and its number stays (slid to the left the tree shows the whole name)
-            let right = if self.project.is_sketch(i) { tree - 28.0 } else { tree - 6.0 };
+            let right = if self.project.is_sketch(i) { tree - 28.0 } else if y >= bar && y < bottom && self.foldable(&l) { tree - 22.0 } else { tree - 6.0 };
             if self.project.is_sketch(i) && naming.is_none() && slide_x == 0.0 {
                 let room = ((right - 28.0 - (depth + 1) as f64 * indent).max(0.0) as usize / CHAR_W).saturating_sub(ROW_MARK.len() + numbers.len());
                 if name.chars().count() > room {
@@ -630,7 +660,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let active = part || open;
             let (mut text, mut color) = match &node.kind {
                 Kind::Assembly => (format!("{ROW_MARK}{name}{numbers}{}", if self.project.home == Some(i) { "  <- new" } else { "" }), words),
-                Kind::Part(_) => {
+                Kind::Part(_) | Kind::Sharer(_) => {
                     let tail = if part { "  active" } else if open { "  open" } else { "" };
                     (format!("{ROW_MARK}{name}{numbers}{tail}"), words)
                 }
@@ -643,7 +673,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 color = self.col("text_hidden");
             }
             // the color of the part as a small square before its name
-            if matches!(node.kind, Kind::Part(_) | Kind::Instance(_)) && y >= bar && y < bottom && self.part_of(i).is_some() {
+            if matches!(node.kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) && y >= bar && y < bottom && self.part_of(i).is_some() {
                 let sx = 28.0 + (depth + 1) as f64 * indent - slide_x - 12.0;
                 if sx > 24.0 {
                     c.rect(sx, y + 4.0, 8.0, row_h - 10.0, self.color_of(i));
@@ -751,7 +781,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             false if self.doc().free => format!("sketch on {}", self.doc().plane()),
             false => format!("height {} mm", short(self.doc().height())),
         };
-        let part = if self.project.has_part() { self.part_doc().name.as_str() } else { "none" };
+        let part = if self.project.has_part() { self.project.nodes[self.project.part].name.as_str() } else { "none" };
         // cuts of the active sheet part that are not square
         let slanted = self.slanted_words().filter(|_| !sketch).map_or(String::new(), |s| format!("  |  {s}"));
         let text = match self.project.sketch_open() {
@@ -941,7 +971,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let sketch = self.mode == Mode::Sketch;
         // the bodies: the active part in its color, the others darker; all dark under a sketch
         for (i, node) in self.project.nodes.iter().enumerate() {
-            if !matches!(node.kind, Kind::Part(_) | Kind::Instance(_)) {
+            if !matches!(node.kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) {
                 continue;
             }
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
@@ -966,7 +996,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             c.lean = crate::addons::vase::tint_of(self, i, dark);
             let p = unfolding.as_deref().unwrap_or(p);
             // the colours of single faces from a STEP file, unless the person gave the part one
-            let paint = matches!(&self.project.nodes[self.project.owner(i)].kind, Kind::Part(d) if d.color.is_none() && d.material.is_none()).then_some(dark);
+            let paint = Some(self.project.words_of(i)).is_some_and(|w| w.color.is_none() && w.material.is_none()).then_some(dark);
             // thread tags: the threaded length of the cylinder or hole and its lead-in chamfer
             // take the thread color; the rest of the cylinder keeps the color of the part
             let tags = match &self.project.nodes[self.project.owner(i)].kind {

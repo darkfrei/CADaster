@@ -1,6 +1,6 @@
 # Standard parts: models, executions, instances
 
-Owner's decisions of 2026-12-22. Not built yet. Replaces the part of
+Owner's decisions of 2026-12-22. Built in 0.0.75: the three levels, the key, article numbers in the project, replacement, one file of executions per norm (docs/MAP-tree-rows.md). Not built: the shared team list of article numbers, the clash check after a replacement, `standard.release`, `orient`, the offer to link exact copies. Replaces the part of
 `spec-locale-and-standard-parts.md` that says a library part is rebuilt from the library
 when a project opens.
 

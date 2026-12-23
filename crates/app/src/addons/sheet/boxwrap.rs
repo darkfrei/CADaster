@@ -718,7 +718,7 @@ pub fn run(p: &mut Project, w: &[&str]) -> Result<String, String> {
     let name = p.fresh(&format!("{name_block} sheet"));
     doc.name = name.clone();
     let n = &p.nodes[row];
-    let node = Node { name: name.clone(), parent: n.parent, kind: Kind::Part(Box::new(doc)), shown: true, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: vec![], folder: true };
+    let node = Node { name: name.clone(), parent: n.parent, kind: Kind::Part(Box::new(doc)), shown: true, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: vec![], folder: true, item: 0 };
     p.nodes.push(node);
     p.part = p.nodes.len() - 1;
     if p.hiding {

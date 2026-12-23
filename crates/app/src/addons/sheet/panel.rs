@@ -379,7 +379,7 @@ impl App {
         let n = plate.base.len();
         let mut out = vec![];
         for node in 0..self.project.nodes.len() {
-            if self.project.owner(node) != part || !self.project.visible(node) || !matches!(self.project.nodes[node].kind, Kind::Part(_) | Kind::Instance(_)) {
+            if self.project.owner(node) != part || !self.project.visible(node) || !matches!(self.project.nodes[node].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) {
                 continue;
             }
             let (turn, shift) = self.project.pose_of(node);

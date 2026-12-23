@@ -508,3 +508,11 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
   cannot hold must make `Doc::sound` false, so the file is built from its formula instead of opening half.
 - Versions: a worker writes "## 0.0.N" for the number he was given; the number is fixed at the merge, in the order of
   arrival. Rename his headings then.
+
+## Body, part, instance (0.0.75)
+- parts.rs holds the three levels, tree_view.rs what the tree shows; docs/MAP-tree-rows.md says how to read a row (`owner`, `leader`,
+  `doc_at`, `words_of`) and where the next steps attach.
+- Material and colour are no fields of the Doc any more: `project.words_of(row)`. A new word of a part = a field of `Words`, its line in
+  `Words::put`, `lines`, `item_words`, the list `WORDS`, `FORM_SET`, and the `inner_fields!` line.
+- `App::rows` gives `tree_view::Line`, not tuples; a click test counts folder and body lines (`App::line_of(row)`).
+- A file of executions = one `FileTable` with `..library::OFFER_FILE`, named in the item's `norms` and in the add-on's `files`.

@@ -1,6 +1,6 @@
 # CADaster
 
-A light CAD for direct modeling. Version 0.0.75. Early: it works, and it is far from finished.
+A light CAD for direct modeling. Version 0.0.76. Early: it works, and it is far from finished.
 
 - **Direct modeling.** Draw a sketch, pull it into a body, push and pull faces, cut one body by another. No long feature tree to repair.
 - **Its own geometry kernel**, written clean-room in Rust, with no dependencies. Bodies are exact: planes, cylinders, cones, spheres, tori, screw surfaces and splines, not only triangles.
@@ -118,15 +118,15 @@ cargo zigbuild --release --target x86_64-pc-windows-gnu
 
 ## State of the project
 
-Early. Version 0.0.75. It is checked by 629 tests of the program and the tests of the kernel; the examples are compared by volume with OpenCascade after every change. Eighteen of the owner's own simplest STEP models were rebuilt by commands: 16 fully.
+Early. Version 0.0.76. It is checked by 642 tests of the program and the tests of the kernel; the examples are compared by volume with OpenCascade after every change. Eighteen of the owner's own simplest STEP models were rebuilt by commands: 16 fully.
 
 What is not there yet, honestly:
 
-- **The window does not reach everything.** Of 111 commands 59 are fully in the window, 33 partly, 17 only as a typed command. The Line tool cannot close a free outline; no typed sizes while drawing; holes, arrays and negative bodies have no proper controls yet.
+- **The window does not reach everything.** Of 111 commands 59 are fully in the window, 33 partly, 17 only as a typed command. No typed sizes while drawing; holes, arrays and negative bodies have no proper controls yet.
 - **Booleans** refuse bodies that only touch or lie flush against each other (in work), and results in several pieces.
 - **No named parameters and formulas**, no symmetric pull, no sweep along a path, no revolve that cuts into an existing part.
 - **No drawings.** No clash check between parts.
-- **Body, part and instance are not kept apart yet** (in work): no executions of a standard part (strength, material, coating), no parts list.
+- **Body, part and instance** are kept apart since 0.0.76 (one model, several parts by strength, material, coating; the parts list `parts`; `replace`); still missing: the bolted joint as one object, automatic bolt length, executions written into STEP, welded assemblies in several materials.
 - **Threads** are a mark on a smooth cylinder in the model and in STEP; real threads only in the STL of standard parts.
 - **Tables** of materials, sheets, threads and standard parts are typed in by hand and compared with supplier catalogues, not with the standards themselves: check before you rely on them.
 - **Never run by the authors on a real Windows screen with a real mouse**: it is built and tested without a window, by commands and pictures.

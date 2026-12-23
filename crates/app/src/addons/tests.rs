@@ -111,9 +111,12 @@ fn tabs_and_rows(app: &App, mask: usize, set: &str, at: &str) {
 // the settings window, the tables, the help topics, the right-click menus
 fn windows(app: &mut App, mask: usize, at: &str) {
     let mut want = vec!["Materials"];
-    ADDONS.iter().filter(|a| on(mask, a.name)).for_each(|a| want.extend(a.files.iter().map(|k| k.label())));
+    let files = |offers: bool| ADDONS.iter().filter(move |a| on(mask, a.name)).flat_map(|a| a.files.iter()).filter(move |k| super::library::is_offers(k) == offers).map(|k| k.label());
+    want.extend(files(false));
     want.extend(["Program", "Ribbon", "Look", "Add-ons"]);
     want.extend(ADDONS.iter().filter(|a| on(mask, a.name)).filter_map(|a| a.settings_page));
+    // (the executions, a file per norm, stand at the end)
+    want.extend(files(true));
     let shown = pages(app);
     assert_eq!(shown.iter().map(|p| page_name(*p)).collect::<Vec<_>>(), want, "{at}");
     crate::settings_window::open(app);

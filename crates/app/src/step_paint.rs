@@ -1,8 +1,8 @@
 // COLOURS in an exported STEP file. The kernel writes the shapes; this adds the presentation
 // entities of ISO 10303-46 to its text: a STYLED_ITEM with a COLOUR_RGB for the solid and one
 // for every face that has a colour of its own, the chain the kernel's reader reads back.
-use crate::doc::Doc;
 use crate::library::Library;
+use crate::project::Project;
 use crate::settings::Settings;
 use std::fmt::Write;
 
@@ -10,23 +10,41 @@ use std::fmt::Write;
 /// else the file's; a part of a library: the colour of such parts; None: a colour of the palette,
 /// which is not written) and those of single
 /// faces, which count only while the person gave the part neither a colour nor a material
-fn colours<'a>(d: &'a Doc, lib: &Library, set: &Settings) -> (Option<u32>, &'a [Option<u32>]) {
-    let body = d
-        .color
-        .or_else(|| crate::addons::library::colour_of(d, set))
-        .or_else(|| d.material.as_ref().and_then(|m| lib.material(m)).map(|m| m.color))
-        .or_else(|| d.read.as_ref().and_then(|r| r.colour()));
-    let faces = match (d.color, &d.material, d.part.as_ref().and_then(|p| p.read.as_ref())) {
+fn colours<'a>(p: &'a Project, row: usize, lib: &Library, set: &Settings) -> (Option<u32>, &'a [Option<u32>]) {
+    let Some(d) = p.doc_at(row) else { return (None, &[]) };
+    let words = p.words_of(row);
+    let body = body_colour(p, row, lib, set);
+    let faces = match (words.color, &words.material, d.part.as_ref().and_then(|p| p.read.as_ref())) {
         (None, None, Some(r)) => r.paint.as_slice(),
         _ => &[],
     };
     (body, faces)
 }
 
-/// the STEP text of the body of a part under this name, with its colours; None: no body
-pub(crate) fn step_text(d: &Doc, lib: &Library, set: &Settings, name: &str) -> Option<String> {
-    let text = d.part.as_ref()?.step_text(name);
-    let (body, faces) = colours(d, lib, set);
+/// the colour of the part of a row: its own, else that of its library, its material or its file; None: one of the palette.
+/// Parts on one body that would look alike (a bolt 8.8 and one of A2-70) are lighter or darker by turns (setting
+/// parts.shades)
+pub(crate) fn body_colour(p: &Project, row: usize, lib: &Library, set: &Settings) -> Option<u32> {
+    let (d, words) = (p.doc_at(row)?, p.words_of(row));
+    let of_material = || words.material.as_ref().and_then(|m| lib.material(m)).map(|m| m.color);
+    let plain = words.color.or_else(|| crate::addons::library::colour_of(d, set)).or_else(of_material).or_else(|| d.read.as_ref().and_then(|r| r.colour()))?;
+    Some(shaded(plain, if set.s("parts.shades").trim() == "off" { 0 } else { p.shade_of(row) }))
+}
+
+/// the n-th shade of a colour: 0 itself, then darker, lighter, darker still ...
+pub(crate) fn shaded(c: u32, n: usize) -> u32 {
+    if n == 0 {
+        return c;
+    }
+    let k = (0.22 * n.div_ceil(2) as f64).min(0.66);
+    let goal = if n % 2 == 1 { 0.0 } else { 255.0 };
+    [16, 8, 0].iter().fold(0, |out, s| out | ((((c >> s) & 255) as f64 * (1.0 - k) + goal * k).round() as u32) << s)
+}
+
+/// the STEP text of the body of the part of a row under this name, with its colours; None: no body
+pub(crate) fn step_text(p: &Project, row: usize, lib: &Library, set: &Settings, name: &str) -> Option<String> {
+    let text = p.doc_at(row)?.part.as_ref()?.step_text(name);
+    let (body, faces) = colours(p, row, lib, set);
     Some(painted(&text, body, faces))
 }
 

@@ -79,9 +79,9 @@ fn the_colour_of_a_part_says_what_it_is() {
     assert_eq!([of(&a, "Bolt M8x30.1"), of(&a, "Bolt M8x30.1.1"), of(&a, "Pin 6x20.1"), of(&a, "Square 20x100.1")], [bought, bought, bought, stock]);
     assert_eq!(of(&a, "Block.1"), a.set.part_color(0));
     // the own colour wins, and a material does not hide what a stock part is
-    all(&mut a, "color hex #123456 row \"Bolt M8x30.1\"; material name Steel S235 row \"Square 20x100.1\"");
+    all(&mut a, "color hex #123456 row \"Bolt M8x30.1\" \"Bolt M8x30.1.1\"; material name Steel S235 row \"Square 20x100.1\"");
     assert_eq!((of(&a, "Bolt M8x30.1.1"), of(&a, "Square 20x100.1")), (0x123456, stock));
-    all(&mut a, "color off row \"Bolt M8x30.1\"");
+    all(&mut a, "color off row \"Bolt M8x30.1\" \"Bolt M8x30.1.1\"");
     assert_eq!(of(&a, "Bolt M8x30.1"), bought);
     // the STEP file has the colours that are drawn, and none for a colour of the palette
     let text = crate::stepasm::write(&a.project, &a.lib, &a.set, None, "all", &a.export_turn()).unwrap();
@@ -167,7 +167,6 @@ fn what_would_change_a_standard_part_is_refused_and_names_the_way_out() {
         "fasteners.thread circle 0 off",
         "fasteners.standard off row \"Bolt M8x30.1\"",
         "fasteners.standard name Mine row \"Bolt M8x30.1\"",
-        "material name Steel S235 row \"Bolt M8x30.1\"",
         "history circle at 0 0 radius 1",
         "edit sketch 1",
     ] {
@@ -175,7 +174,7 @@ fn what_would_change_a_standard_part_is_refused_and_names_the_way_out() {
         assert!(a.note.contains("Bolt M8x30.1 is a standard part and is not changed; make a copy (copy row \"Bolt M8x30.1\")"), "{line}: {}", a.note);
     }
     // several rows: the ordinary one is not changed either
-    assert!(!a.run("material name Steel S235 row Block.1 \"Bolt M8x30.1\""));
+    assert!(!a.run("mirror plane xy row Block.1 \"Bolt M8x30.1\""));
     assert_eq!((volume(&a, "Bolt M8x30.1"), a.project.list(), a.project.recipe().len()), (was, list, log));
     // the panels do not open
     a.script("key E").unwrap();
@@ -214,11 +213,13 @@ fn a_file_of_an_older_version_with_a_changed_bolt_opens_as_it_was() {
     lines.extend(["hole off", "copy row \"Bolt M8x30.1\"", "mirror plane xy row \"Bolt M8x30.1\"", "material name Steel S235 row \"Bolt M8x30.1\""].map(String::from));
     a = app("");
     a.load(&lines.join("\n")).unwrap();
-    assert!(doc(&a, "Bolt M8x30.1").negative.is_none() && doc(&a, "Bolt M8x30.1").material.is_some(), "{}", a.note);
+    assert!(doc(&a, "Bolt M8x30.1").negative.is_none() && a.project.words_of(a.project.find("Bolt M8x30.1").unwrap()).material.is_some(), "{}", a.note);
     assert!(doc(&a, "Bolt M8x30.2").standard.is_some(), "the old line copied the mark too");
     // undo runs the lines again; what was done can be taken back
     all(&mut a, "mirror off row \"Bolt M8x30.1\"; undo");
-    assert!(!a.run("material off row \"Bolt M8x30.1\""), "{}", a.note);
+    // the material belongs to the part, not to the protected model (0.0.75): it may change
+    assert!(a.run("material off row \"Bolt M8x30.1\""), "{}", a.note);
+    assert!(!a.run("mirror plane xy row \"Bolt M8x30.2\""), "{}", a.note);
 }
 
 #[test]

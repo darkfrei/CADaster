@@ -38,10 +38,10 @@ const BALL: Item = Item {
         example: "bearings.ball designation 6204 suffix 2Z   or   bearings.ball d 20 series 62   (the other numbers come from the tables bearings60, bearings62, bearings63; or give all of them)",
         names: &[
             ("designation", 1), ("d", 1), ("series", 1), ("outside", 1), ("width", 1), ("corner_radius", 1), ("ball_diameter", 1), ("balls", 1), ("suffix", 1), ("detail", 1),
-            ("from", 1), ("name", REST), (EXACT, 0),
+            ("norm", REST), ("strength", REST), ("material", REST), ("coating", REST), ("density", 1), ("from", 1), ("name", REST), (EXACT, 0),
         ],
         repeat: NO,
-        text: &["designation", "series", "suffix", "detail", "from", "name"],
+        text: &["designation", "series", "suffix", "detail", "norm", "strength", "material", "coating", "from", "name"],
     },
     numbers: &["designation", "d", "outside", "width", "corner_radius", "ball_diameter", "balls", "suffix", "detail"],
     flags: &[],
@@ -59,6 +59,7 @@ const BALL: Item = Item {
     finish: |_, _| {},
     bodies: Some(|v| Bearing::read(v)?.bodies()),
     says: "it lies on z = 0, its axis is +Z through the origin; it cuts no hole",
+    norms: &[crate::addons::library::Norma { name: "DIN 625-1", flag: "", offers: super::tables::OFFERS }],
 };
 
 /// ball diameter (to 0.01 mm) and number of balls: rules of thumb

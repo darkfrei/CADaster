@@ -455,3 +455,11 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - Group functions by meaning into one file. Add a new atomic function to the file where its meaning lives; do not open a new file for every task.
 - Do not edit an atomic function that is in use: add a new one beside it (the kernel's append-only rule, for the whole program).
 - Aim at files of 1000 to 2000 lines: say in the report which files you touched are outside that and how they should be split or joined by meaning.
+
+## Research workers: what the experiment of 2026-12-23 showed (8 runs, one per cell: an observation, not statistics)
+- Overview checked by program runs: ONE Sonnet at effort xhigh (about a quarter of the cost of Opus high, same finds as the others).
+- Finding wrong results: ONE Opus at effort high with the task "build a real model to the end".
+- Sonnet at max: cost like Opus high, twice the time, less new. Low effort (either model): an overview without checks.
+- The brief gives: a FROZEN binary with its version (/home/claude/work/frozen/<version>/cadaster; never the one in target/, it
+  is rebuilt during work), what the binary can NOT do yet although the sources can, the owner's printer / motor / wanted
+  numbers when the task needs them. A wrong statement in the brief cost every one of the 8 workers time.

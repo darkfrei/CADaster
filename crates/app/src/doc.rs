@@ -16,7 +16,7 @@ use cadaster_sketch::{Rule, Sketch, Status};
 mod doc_regions;
 #[path = "doc_fillet.rs"]
 mod doc_fillet;
-pub(crate) use doc_regions::{read_take as read_region_take, sketch_commands as region_sketch};
+pub(crate) use doc_regions::{read_takes, sketch_commands as region_sketch, takes_in, Name, Pick, TAKES};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Op {
@@ -731,7 +731,12 @@ impl Doc {
             Outline::Circle(_, other) => *other > r + 1e-9,
             Outline::Path(_) | Outline::Bent(_) => true,
         });
-        let hole = s.op == Op::Cut || (s.op == Op::New && larger);
+        // (regions around the circle: a cut leaves a pin there, added material a hole)
+        let hole = match (s.op, s.circle_taken(circle)) {
+            (Op::Cut, Some(taken)) => taken,
+            (Op::Add, Some(taken)) => !taken,
+            _ => s.op == Op::Cut || (s.op == Op::New && larger),
+        };
         Some((f.at(c[0], c[1], 0.0), f.n.map(|x| x * way.signum()), way.abs(), r, hole))
     }
 
@@ -773,7 +778,7 @@ impl Doc {
                 let Some((o, axis, len, radius, inside)) = self.round(k, circle) else { continue };
                 // a bolt is threaded from its free end, a hole from its opening
                 let length = length.unwrap_or(len).min(len);
-                let (start, axis) = match inside && self.steps[k].op == Op::Cut {
+                let (start, axis) = match self.steps[k].op == Op::Cut {
                     true => (o, axis),
                     false => ([0, 1, 2].map(|i| o[i] + axis[i] * len), axis.map(|x| -x)),
                 };
@@ -1160,6 +1165,8 @@ impl Doc {
         };
         let mut d = Doc::new(name, self.frame(), &on);
         d.face = Some(OnFace { part: part.to_string(), op: s.op, on: s.on });
+        // the border of that face bounds regions of the sketch
+        let _ = d.set_border(s.regions.border.clone());
         d
     }
 
@@ -1529,7 +1536,7 @@ impl Doc {
 
     // the same from the first `count` steps
     fn shapes_to(&self, count: usize) -> Vec<Shape> {
-        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || self.vase.is_none()).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
+        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || self.vase.is_none()).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), outlines: s.outlines(), pieces: s.face_pieces(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -1572,6 +1579,7 @@ impl Doc {
         #[cfg(test)]
         REBUILDS.with(|n| n.set(n.get() + 1));
         self.built_as = None;
+        self.borders_after()?;
         self.make_body()?;
         // a fillet keeps what its edges are: later it is laid on the same ones or refused
         for r in self.part.iter().flat_map(|p| &p.rounds) {
@@ -1865,8 +1873,8 @@ impl Doc {
             return Err(format!("edit: the first line of this part is not a sketch ({})", self.sketches().0[0]));
         }
         let before = self.clone();
-        // regions named by ids are kept as points inside them (doc_regions.rs)
-        let canon = self.regions_at_form(&canon)?;
+        // regions named by ids are kept as points inside them, outlines by a line of them (doc_regions.rs)
+        let canon = self.takes_form(&canon, true)?.0;
         match self.apply(name, &w[1..]) {
             Ok(m) => {
                 // a threaded part whose body was changed is no fastener for the STL file any more:
@@ -1911,10 +1919,10 @@ impl Doc {
                     } else if args[i] == "twist" {
                         twist = *nums(&args[(i + 1).min(args.len())..(i + 2).min(args.len())])?.first().ok_or("twist needs degrees")?;
                         i += 2;
-                    } else if args[i] == "regions" {
-                        let (t, n) = doc_regions::read_take(&args[i + 1..])?;
+                    } else if TAKES.contains(&args[i]) {
+                        let (t, n) = read_takes(&args[i..])?;
                         take = Some(t);
-                        i += 1 + n;
+                        i += n;
                     } else {
                         op = Some(Op::read(args[i]).ok_or(format!("extrude: new, add, cut, angle <degrees> or twist <degrees>, not {}", args[i]))?);
                         i += 1;
@@ -1955,10 +1963,10 @@ impl Doc {
                 while i < args.len() {
                     match args[i] {
                         "flip" => i += 1,
-                        "regions" => {
-                            let (t, n) = doc_regions::read_take(&args[i + 1..])?;
+                        word if TAKES.contains(&word) => {
+                            let (t, n) = read_takes(&args[i..])?;
                             sheet_take = Some(t);
-                            i += 1 + n;
+                            i += n;
                             continue;
                         }
                         "plate" | "profile" => {
@@ -2078,11 +2086,11 @@ impl Doc {
                 }
                 let take = match args {
                     [] => None,
-                    ["regions", rest @ ..] => match doc_regions::read_take(rest)? {
-                        (t, n) if n == rest.len() => Some(t),
-                        _ => return Err(String::from("revolve: nothing, or regions <ids> / regions at <x> <y> (revolve regions 2)")),
+                    [word, ..] if TAKES.contains(word) => match read_takes(args)? {
+                        (t, n) if n == args.len() => Some(t),
+                        _ => return Err(String::from("revolve: nothing, or what it takes: regions <ids>, regions at <x> <y>, outline <n>, run <lines> (revolve regions 2)")),
                     },
-                    _ => return Err(String::from("revolve: nothing, or regions <ids> / regions at <x> <y> (revolve regions 2)")),
+                    _ => return Err(String::from("revolve: nothing, or what it takes: regions <ids>, regions at <x> <y>, outline <n>, run <lines> (revolve regions 2)")),
                 };
                 let s = self.step_mut();
                 (s.height, s.op, s.how, s.angle, s.screw) = (Some(0.0), Op::New, How::Turn, 0.0, [0.0; 2]);
@@ -2298,6 +2306,8 @@ impl Doc {
                     let frame = self.face(k - 1, role).ok_or(format!("sketch {k} has no such flat face"))?;
                     let mut step = Step::new(frame, "a face", op);
                     step.on = Some((k - 1, role));
+                    step.regions.border = Some(self.border_in(&frame));
+                    step.refresh_regions()?;
                     self.steps.push(step);
                     self.at = self.steps.len() - 1;
                     return Ok(format!("new sketch on the {} of sketch {k}: it will {said} material and follows that sketch", role.word(self.steps[k - 1].op)));
@@ -2307,7 +2317,10 @@ impl Doc {
                     return Err(String::from("sketch needs on <number> top|floor|bottom, or 12 numbers: origin, U, V, N"));
                 }
                 let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
-                self.steps.push(Step::new(frame, "a face", op));
+                let mut step = Step::new(frame, "a face", op);
+                step.regions.border = Some(self.border_in(&frame));
+                step.refresh_regions()?;
+                self.steps.push(step);
                 self.at = self.steps.len() - 1;
                 Ok(format!("new sketch on a face: it will {said} material"))
             }

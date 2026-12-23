@@ -26,6 +26,20 @@ impl App {
         }
     }
 
+    /// a file dropped on the window or on the program itself: a project or an example (.cadaster, .txt) becomes the
+    /// working project, a STEP file is read; anything else is refused by step_path with its words
+    pub fn open_any(&mut self, path: &Path) {
+        let name = crate::stepin::ascii(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        let low = name.to_lowercase();
+        if low.ends_with(".cadaster") || low.ends_with(".txt") {
+            self.open_project_file(path, &name);
+        } else if KINDS.iter().any(|k| low.ends_with(k)) {
+            self.step_path(path);
+        } else {
+            self.note = format!("! {name} is not a project (.cadaster), an example (.txt) or a STEP file (.step, .stp)");
+        }
+    }
+
     /// opens a file the person chose; a large one only after a question (setting
     /// import.ask_over_mb). A command that is typed, a script and a language model are not asked
     pub fn step_path(&mut self, path: &Path) {
@@ -117,5 +131,26 @@ impl App {
             Kind::Part(_) | Kind::Instance(_) => Some(self.part_of(node)?.read.as_ref()?.measures()),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod open_any_tests {
+    use crate::app::App;
+
+    #[test]
+    fn a_dropped_example_is_opened_and_a_strange_file_is_refused() {
+        let dir = std::env::temp_dir().join(format!("cadaster-open-any-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("two.txt");
+        std::fs::write(&f, "# a box\nrect from 0 0 to 10 10\nextrude height 5\n").unwrap();
+        let mut app = App::new(crate::settings::Settings::defaults());
+        app.open_any(&f);
+        assert!(app.note.contains("two.txt opened: 2 commands"), "{}", app.note);
+        let g = dir.join("picture.png");
+        std::fs::write(&g, "x").unwrap();
+        app.open_any(&g);
+        assert!(app.note.starts_with("! picture.png is not a project"), "{}", app.note);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

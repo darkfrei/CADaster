@@ -22,6 +22,8 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 pub enum Src {
     Line(usize),
     Circle(usize),
+    /// a piece of the border of the face the sketch lies on (arrange_on_face)
+    Face(usize),
 }
 
 impl Src {
@@ -29,6 +31,7 @@ impl Src {
         match self {
             Src::Line(i) => format!("line {i}"),
             Src::Circle(i) => format!("circle {i}"),
+            Src::Face(_) => String::from("the border of the face"),
         }
     }
 }
@@ -1005,5 +1008,380 @@ impl Ids {
         }
         let pre = format!("{id}.");
         (0..self.ids.len()).filter(|&i| self.ids[i].starts_with(&pre)).collect()
+    }
+}
+
+// ------------------------------------------------------------------------ on a face
+
+/// the numbers the border of a face gets while it is cut together with the drawing
+const BORDER: usize = 1 << 40;
+
+impl Arrangement {
+    /// only these regions stay; what the others covered counts as outside
+    pub fn keep(&mut self, stays: &[bool]) {
+        let mut to = vec![None; self.regions.len()];
+        let mut n = 0;
+        for i in 0..to.len() {
+            if stays[i] {
+                to[i] = Some(n);
+                n += 1;
+            }
+        }
+        let mut i = 0;
+        self.regions.retain(|_| {
+            i += 1;
+            stays[i - 1]
+        });
+        for f in self.face.iter_mut() {
+            *f = f.and_then(|r| to[r]);
+        }
+    }
+
+    /// does the boundary of region i meet one of these walks (a border): runs along it, ends on it or touches it
+    pub fn meets(&self, i: usize, walks: &[Vec<Piece>]) -> bool {
+        let r = &self.regions[i];
+        r.outer.iter().chain(r.holes.iter().flatten()).any(|&h| {
+            let p = self.pts[self.tail(h)];
+            walks.iter().flatten().any(|b| b.dist(p) <= self.eps)
+        })
+    }
+}
+
+/// is q in the material the border walks of faces enclose (their holes are walks too)
+pub fn in_border(border: &[Vec<Piece>], q: [f64; 2]) -> bool {
+    border.iter().filter(|w| winding(w, q) != 0).count() % 2 == 1
+}
+
+/// the arrangement of a sketch that lies on a face: the border of the face (closed walks: its outside and
+/// its holes) cuts the plane like the lines of the drawing. Answers per region whether it is a piece of the
+/// REST: of the face, but in no closed cell of the drawing. What is neither drawn nor of the face is no region.
+#[allow(clippy::type_complexity)]
+pub fn arrange_on_face(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f64; 2], f64)], arcs: &[(usize, Piece)], border: &[Vec<Piece>]) -> (Arrangement, Vec<bool>) {
+    let drawn = arrange_arcs(lines, circles, arcs);
+    if border.is_empty() {
+        let n = drawn.regions.len();
+        return (drawn, vec![false; n]);
+    }
+    let (mut l, mut c, mut a) = (lines.to_vec(), circles.to_vec(), arcs.to_vec());
+    for (k, p) in border.iter().flatten().enumerate() {
+        match *p {
+            Piece::Seg(x, y) => l.push((BORDER + k, x, y)),
+            Piece::Arc { c: m, r, sweep, .. } if sweep >= TAU - 1e-9 => c.push((BORDER + k, m, r)),
+            arc => a.push((BORDER + k, arc)),
+        }
+    }
+    let mut out = arrange_arcs(&l, &c, &a);
+    let named = |s: &mut Src| {
+        if let Src::Line(i) | Src::Circle(i) = *s {
+            if i >= BORDER {
+                *s = Src::Face(i - BORDER);
+            }
+        }
+    };
+    out.edges.iter_mut().flat_map(|e| e.srcs.iter_mut()).for_each(named);
+    for r in &mut out.regions {
+        r.key.iter_mut().for_each(named);
+        r.key.sort();
+    }
+    for list in [&mut out.unused, &mut out.zero] {
+        list.iter_mut().for_each(named);
+        list.retain(|s| !matches!(s, Src::Face(_)));
+    }
+    let cell: Vec<bool> = out.regions.iter().map(|r| drawn.region_at(r.inside).is_some()).collect();
+    let stays: Vec<bool> = out.regions.iter().zip(&cell).map(|(r, c)| *c || in_border(border, r.inside)).collect();
+    out.keep(&stays);
+    let rest = cell.iter().zip(&stays).filter(|(_, s)| **s).map(|(c, _)| !c).collect();
+    (out, rest)
+}
+
+/// the id of the rest of the face; in several pieces: rest.1, rest.2 from left to right
+pub const REST: &str = "rest";
+
+impl Ids {
+    /// `update` for a sketch on a face: the pieces of the rest are called `rest`, all other regions keep the
+    /// rule of `update` as if the rest was not there (a drawing has the same numbers on a face and beside it)
+    pub fn update_on_face(&mut self, arr: Arrangement, rest: &[bool]) {
+        let old: Vec<bool> = self.ids.iter().map(|x| !x.starts_with(REST)).collect();
+        self.arr.keep(&old);
+        self.ids.retain(|x| !x.starts_with(REST));
+        let mut cells = arr.clone();
+        cells.keep(&rest.iter().map(|r| !r).collect::<Vec<_>>());
+        self.update(cells);
+        let mut order: Vec<usize> = (0..rest.len()).filter(|&i| rest[i]).collect();
+        order.sort_by(|&a, &b| {
+            let (p, q) = (arr.regions[a].inside, arr.regions[b].inside);
+            p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1]))
+        });
+        let mut cell = std::mem::take(&mut self.ids).into_iter();
+        self.ids = (0..rest.len())
+            .map(|i| match order.iter().position(|&x| x == i) {
+                Some(_) if order.len() == 1 => String::from(REST),
+                Some(k) => format!("{REST}.{}", k + 1),
+                None => cell.next().unwrap_or_default(),
+            })
+            .collect();
+        self.arr = arr;
+    }
+}
+
+// ------------------------------------------------------------------------ runs
+
+/// the lines of a sketch (arcs are lines too) as a net: its corners are the END POINTS of the lines, ends nearer than
+/// eps are one corner. Where two lines only cross there is no corner. A line drawn twice counts once.
+pub struct Net {
+    /// number of the line, its two corners, the piece from the first to the second
+    lines: Vec<(usize, [usize; 2], Piece)>,
+    /// the numbers of lines drawn over another one, and that one
+    twins: Vec<(usize, usize)>,
+    corners: Vec<[f64; 2]>,
+}
+
+/// lines that follow each other from corner to corner; `closed`: the last one ends where the first began
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    /// the numbers of the lines in their order
+    pub lines: Vec<usize>,
+    /// the corners it goes through: one more than lines while it is open, as many when it is closed
+    corners: Vec<usize>,
+    pub closed: bool,
+}
+
+fn listed(v: &[usize]) -> String {
+    v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ")
+}
+
+impl Net {
+    /// real lines (number, from, to) and arcs (number, piece)
+    pub fn new(lines: &[(usize, [f64; 2], [f64; 2])], arcs: &[(usize, Piece)]) -> Net {
+        let all: Vec<(usize, Piece)> = lines.iter().map(|&(i, a, b)| (i, Piece::Seg(a, b))).chain(arcs.iter().copied()).collect();
+        let far = all.iter().flat_map(|p| p.1.bbox()).fold(1.0f64, |m, x| m.max(x.abs()));
+        let eps = 1e-6 * (far / 1000.0).max(1.0);
+        let mut net = Net { lines: vec![], twins: vec![], corners: vec![] };
+        for (i, p) in all {
+            if dist(p.start(), p.end()) <= eps {
+                continue;
+            }
+            let ends = [p.start(), p.end()].map(|q| net.corners.iter().position(|c| dist(*c, q) <= eps).unwrap_or_else(|| {
+                net.corners.push(q);
+                net.corners.len() - 1
+            }));
+            let same = |l: &&(usize, [usize; 2], Piece)| (l.1 == ends || l.1 == [ends[1], ends[0]]) && dist(l.2.middle(), p.middle()) <= eps;
+            match net.lines.iter().find(same) {
+                Some(l) => net.twins.push((i, l.0)),
+                None => net.lines.push((i, ends, p)),
+            }
+        }
+        net.lines.sort_by_key(|l| l.0);
+        net
+    }
+
+    /// the number a line goes by here (the first one drawn in its place); None: no such line
+    pub fn known(&self, line: usize) -> Option<usize> {
+        let i = self.twins.iter().find(|t| t.0 == line).map_or(line, |t| t.1);
+        self.lines.iter().any(|l| l.0 == i).then_some(i)
+    }
+
+    fn ends(&self, line: usize) -> [usize; 2] {
+        self.lines.iter().find(|l| l.0 == line).map_or([usize::MAX; 2], |l| l.1)
+    }
+
+    fn place(&self, corner: usize) -> String {
+        self.corners.get(corner).map_or(String::new(), |c| format!("{:.3} {:.3}", c[0], c[1]))
+    }
+
+    /// the other corner of a line
+    fn over(&self, line: usize, from: usize) -> usize {
+        let e = self.ends(line);
+        if e[0] == from { e[1] } else { e[0] }
+    }
+
+    fn leaving(&self, corner: usize, run: &Run) -> Vec<usize> {
+        self.lines.iter().filter(|l| l.1.contains(&corner) && !run.lines.contains(&l.0)).map(|l| l.0).collect()
+    }
+
+    /// the lines that can come next: those at the head (where it goes on), then those at its beginning
+    pub fn ways(&self, run: &Run) -> Vec<usize> {
+        let (Some(&tail), Some(&head), false) = (run.corners.first(), run.corners.last(), run.closed) else { return vec![] };
+        let mut v = self.leaving(head, run);
+        // (a line may lead from one end to the other: it is one way)
+        v.extend(self.leaving(tail, run).into_iter().filter(|l| !self.ends(*l).contains(&head)));
+        v
+    }
+
+    /// one line more, at the head or at the beginning
+    fn push(&self, run: &mut Run, line: usize, head: bool) -> Result<(), String> {
+        let (at, other) = if head { (run.corners[run.corners.len() - 1], run.corners[0]) } else { (run.corners[0], run.corners[run.corners.len() - 1]) };
+        let to = self.over(line, at);
+        if to != other && run.corners.contains(&to) {
+            return Err(format!("a run may not cross itself: with line {line} it would come back to the corner {} it went through before", self.place(to)));
+        }
+        run.closed = to == other;
+        match (head, run.closed) {
+            (true, true) => run.lines.push(line),
+            (true, false) => {
+                run.lines.push(line);
+                run.corners.push(to);
+            }
+            // (closed from its beginning: the line stands first, and so does the corner it comes from)
+            (false, true) => {
+                run.lines.insert(0, line);
+                run.corners.pop();
+                run.corners.insert(0, to);
+            }
+            (false, false) => {
+                run.lines.insert(0, line);
+                run.corners.insert(0, to);
+            }
+        }
+        Ok(())
+    }
+
+    /// as far as there is only one way, at both of its ends
+    fn along(&self, run: &mut Run) {
+        for head in [true, false] {
+            while !run.closed {
+                let at = if head { run.corners[run.corners.len() - 1] } else { run.corners[0] };
+                let [one] = self.leaving(at, run)[..] else { break };
+                if self.push(run, one, head).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// a run from this line, taken along as far as the way is plain
+    pub fn start(&self, line: usize) -> Option<Run> {
+        let line = self.known(line)?;
+        let mut run = Run { lines: vec![line], corners: self.ends(line).to_vec(), closed: false };
+        self.along(&mut run);
+        Some(run)
+    }
+
+    /// the run goes on with this line and as far as the way is plain after it
+    pub fn go_on(&self, run: &Run, line: usize) -> Result<Run, String> {
+        let ways = self.ways(run);
+        let Some(line) = self.known(line).filter(|l| ways.contains(l)) else {
+            return Err(match ways.is_empty() {
+                true => String::from("no line goes on from the ends of the run (Backspace takes its last piece back)"),
+                false => format!("line {line} does not go on from an end of the run: lines {} do", listed(&ways)),
+            });
+        };
+        let mut next = run.clone();
+        let head = self.ends(line).contains(&run.corners[run.corners.len() - 1]);
+        self.push(&mut next, line, head)?;
+        self.along(&mut next);
+        Ok(next)
+    }
+
+    /// closes the run when exactly one of the ways leads back without a further choice
+    pub fn close(&self, run: &Run) -> Result<Run, String> {
+        if run.closed {
+            return Ok(run.clone());
+        }
+        let mut found: Vec<Run> = vec![];
+        for way in self.ways(run) {
+            if let Ok(r) = self.go_on(run, way) {
+                let same = |x: &Run| x.lines.len() == r.lines.len() && x.lines.iter().all(|l| r.lines.contains(l));
+                if r.closed && !found.iter().any(same) {
+                    found.push(r);
+                }
+            }
+        }
+        match found.len() {
+            1 => Ok(found.remove(0)),
+            0 => Err(format!("the run cannot close yet{}", self.goes_on(run))),
+            n => Err(format!("{n} ways lead back to its beginning: click the line it takes{}", self.goes_on(run))),
+        }
+    }
+
+    /// where an open run stands, in words
+    pub fn goes_on(&self, run: &Run) -> String {
+        match self.ways(run)[..] {
+            [] => format!(": it ends at {} and at {}, where no other line begins (lines that only cross there do not count)", self.place(run.corners[0]), self.place(run.corners[run.corners.len() - 1])),
+            ref w => format!(": it goes on with line {}", listed(w).replace(", ", " or ")),
+        }
+    }
+
+    /// the closed run a command names: the lines in their order; where there is only one way the lines between
+    /// may be left out, also those that close it
+    pub fn read(&self, names: &[usize]) -> Result<Run, String> {
+        let mut lines = vec![];
+        for &n in names {
+            lines.push(self.known(n).ok_or(format!("run: there is no real line {n} in this sketch (`regions` lists the outlines with their lines)"))?);
+        }
+        let &first = lines.first().ok_or("run needs the numbers of lines in their order: run 0 5 6")?;
+        let ends = self.ends(first);
+        // the first line is walked one way or the other; what gets further says why it stopped
+        let mut stopped = (0, String::new());
+        for corners in [ends.to_vec(), vec![ends[1], ends[0]]] {
+            let mut run = Run { lines: vec![first], corners, closed: false };
+            let mut far = 1;
+            let done = (|| {
+                for &next in &lines[1..] {
+                    loop {
+                        if run.lines.contains(&next) {
+                            return Err(format!("run: line {next} comes twice, or in another order than the lines follow each other"));
+                        }
+                        if run.closed {
+                            return Err(format!("run: it is closed before line {next}"));
+                        }
+                        let ways = self.leaving(run.corners[run.corners.len() - 1], &run);
+                        match ways[..] {
+                            _ if ways.contains(&next) => {
+                                self.push(&mut run, next, true).map_err(|e| format!("run: {e}"))?;
+                                break;
+                            }
+                            [one] => self.push(&mut run, one, true).map_err(|e| format!("run: {e}"))?,
+                            [] => return Err(format!("run: it ends at {} before line {next}: no line begins there", self.place(run.corners[run.corners.len() - 1]))),
+                            _ => return Err(format!("run: at {} it can go on with line {}, but line {next} does not begin there", self.place(run.corners[run.corners.len() - 1]), listed(&ways).replace(", ", " or "))),
+                        }
+                    }
+                    far += 1;
+                }
+                self.along(&mut run);
+                match run.closed {
+                    true => Ok(()),
+                    false => Err(format!("run: it does not close{}", self.goes_on(&run))),
+                }
+            })();
+            match done {
+                Ok(()) => return Ok(run),
+                Err(e) if far > stopped.0 => stopped = (far, e),
+                Err(_) => {}
+            }
+        }
+        Err(stopped.1)
+    }
+
+    /// the lines of a run (open or closed) as pieces, one after the other
+    pub fn walk(&self, run: &Run) -> Vec<Piece> {
+        let mut out = vec![];
+        for (k, &line) in run.lines.iter().enumerate() {
+            let Some(l) = self.lines.iter().find(|l| l.0 == line) else { continue };
+            out.push(match (l.1[0] == run.corners[k], l.2) {
+                (true, p) => p,
+                (_, Piece::Seg(a, b)) => Piece::Seg(b, a),
+                (_, Piece::Arc { from, to, c, r, ccw, sweep }) => Piece::Arc { from: to, to: from, c, r, ccw: !ccw, sweep },
+            });
+        }
+        out
+    }
+
+    /// a closed run must bound ONE area: why it does not
+    pub fn simple(&self, run: &Run) -> Result<(), String> {
+        let walk = self.walk(run);
+        let (mut l, mut a) = (vec![], vec![]);
+        for (k, p) in walk.iter().enumerate() {
+            match *p {
+                Piece::Seg(x, y) => l.push((k, x, y)),
+                arc => a.push((k, arc)),
+            }
+        }
+        let arr = arrange_arcs(&l, &[], &a);
+        if arr.edges.len() == walk.len() && arr.regions.len() == 1 {
+            return Ok(());
+        }
+        let spot = arr.pts.iter().find(|p| walk.iter().filter(|w| w.dist(**p) <= arr.eps).count() > 2 || !walk.iter().any(|w| dist(w.start(), **p) <= arr.eps));
+        Err(format!("the run crosses or touches itself{}: it bounds more than one area, take them one by one (cells)", spot.map_or(String::new(), |p| format!(" at {:.3} {:.3}", p[0], p[1]))))
     }
 }

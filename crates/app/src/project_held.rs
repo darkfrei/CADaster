@@ -381,12 +381,12 @@ impl Project {
             }
             "make" if s.canon.contains(" sketches ") => {
                 let named = crate::pairs::tokens(s.canon.split_once(" sketches ").map_or("", |x| x.1)).len();
-                let whole = named == s.rows.len() && !crate::pairs::has_word(&s.canon, "regions");
+                let whole = named == s.rows.len() && crate::doc::takes_in(&s.canon.split(' ').collect::<Vec<_>>()).is_none();
                 let count = s.rows.iter().map(|&r| islands(self, r)).sum::<Option<usize>>().filter(|_| whole);
                 self.lose_bodies(&mut then, count);
             }
             w if w == "make" || (PULL.contains(&w) && (self.sketch_open() || self.held.open.is_some())) => {
-                let regions = crate::pairs::has_word(&s.canon, "regions");
+                let regions = crate::doc::takes_in(&s.canon.split(' ').collect::<Vec<_>>()).is_some();
                 let words = crate::pairs::tokens(&s.canon).len();
                 // a plain pull makes a part of every outline, every other one part (Project::pull)
                 let each = w == "make" || (w == "extrude" && (words == 3 || (words == 5 && crate::pairs::has_word(&s.canon, "angle"))));

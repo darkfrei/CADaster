@@ -619,7 +619,7 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
 
 // ---------------------------------------------------------------- bodies
 
-const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   (the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("regions", REST), ("region", REST)], repeat: NO, text: &["regions", "region"] };
+const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   (the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
 
 /// `regions 1,3` or `region 2`: the regions of the sketch a tool takes (doc_regions.rs);
 /// written as `regions <ids>` in the log and in the positional text
@@ -630,13 +630,44 @@ pub(crate) fn regions_word(f: &Form, p: &Pairs, o: &mut Out, pos: &mut String) -
         (None, None) => return Ok(()),
     };
     let w: Vec<&str> = v.iter().map(String::as_str).collect();
-    match crate::doc::read_region_take(&w) {
-        Ok((_, n)) if n == w.len() => {}
+    match crate::doc::read_takes(&[&["regions"][..], &w[..]].concat()) {
+        Ok((_, n)) if n == w.len() + 1 => {}
         Ok(_) => return Err(refuse(f, "regions takes ids joined by commas (regions 1,3) or a point in each region (regions at 12.5 30 at 60 30)")),
         Err(e) => return Err(refuse(f, &e)),
     }
     o.put("regions", v.clone());
     *pos += &format!(" regions {}", v.join(" "));
+    Ok(())
+}
+
+/// the names whose values say what a tool takes from a sketch, and those that may come several times
+pub(crate) const TAKEN: &[&str] = &["regions", "region", "outline", "hole", "run", "inner"];
+pub(crate) const TAKEN_OFTEN: &[&str] = &["outline", "hole", "run"];
+
+/// everything that says what a tool takes from the sketch: cells (regions_word), whole outlines, runs, holes in them
+/// (doc_regions.rs read_takes); in this order in the log and in the positional text
+pub(crate) fn take_words(f: &Form, p: &Pairs, o: &mut Out, pos: &mut String) -> Result<(), String> {
+    regions_word(f, p, o, pos)?;
+    let mut all: Vec<String> = vec![];
+    for name in ["outline", "run", "hole", "inner"] {
+        for (n, v) in p.items.iter().filter(|i| i.0 == name) {
+            o.put(n, v.clone());
+            all.push(n.to_string());
+            all.extend(v.iter().cloned());
+        }
+    }
+    if all.is_empty() {
+        return Ok(());
+    }
+    // the cells are read already: one of them stands in here for all, so that `hole` alone is refused
+    let cells: &[&str] = if p.has("regions") || p.has("region") { &["regions", "1"] } else { &[] };
+    let w: Vec<&str> = cells.iter().copied().chain(all.iter().map(String::as_str)).collect();
+    match crate::doc::read_takes(&w) {
+        Ok((_, n)) if n == w.len() => {}
+        Ok((_, n)) => return Err(refuse(f, &format!("{} does not belong there: outline takes a number (or line <n>, circle <n>), run the numbers of lines", w[n]))),
+        Err(e) => return Err(refuse(f, &e)),
+    }
+    *pos += &format!(" {}", all.join(" "));
     Ok(())
 }
 
@@ -660,7 +691,7 @@ fn extrude(args: &[String], c: &Ctx) -> Result<Norm, String> {
             pos += &format!(" {n} {v}");
         }
     }
-    regions_word(f, &p, &mut o, &mut pos)?;
+    take_words(f, &p, &mut o, &mut pos)?;
     Ok(o.finish("extrude", pos))
 }
 
@@ -837,7 +868,7 @@ fn edges(args: &[String]) -> Result<Norm, String> {
     Ok(Norm { canon: line.clone(), pos: line, defaults: vec![] })
 }
 
-const MAKE: Form = Form { cmd: "make", example: "make height 12 angle 5 sketches \"S1\" \"S2\"   (the default height of the settings and the active sketch when left out)", names: &[("height", 1), ("angle", 1), ("regions", REST), ("region", REST), ("sketches", REST)], repeat: NO, text: &["sketches", "regions", "region"] };
+const MAKE: Form = Form { cmd: "make", example: "make height 12 angle 5 sketches \"S1\" \"S2\"   (the default height of the settings and the active sketch when left out)", names: &[("height", 1), ("angle", 1), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1), ("sketches", REST)], repeat: TAKEN_OFTEN, text: &["sketches", "regions", "region", "outline", "hole", "run", "inner"] };
 
 fn make(args: &[String], c: &Ctx) -> Result<Norm, String> {
     let f = &MAKE;
@@ -849,7 +880,7 @@ fn make(args: &[String], c: &Ctx) -> Result<Norm, String> {
         o.put("angle", vec![a.to_string()]);
         pos += &format!(" angle {a}");
     }
-    regions_word(f, &p, &mut o, &mut pos)?;
+    take_words(f, &p, &mut o, &mut pos)?;
     if let Some(s) = p.get("sketches") {
         o.put("sketches", s.clone());
         pos += &format!(" {}", s.join(" "));

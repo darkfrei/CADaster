@@ -281,28 +281,52 @@ The numbers of faces and edges are those of the body as it is shown. `edges` giv
 
 Example (run): `rect from 0 0 to 40 30; extrude height 20; measure angle edge 8; measure angle face 1 top face 1 side 0; measure edgefaces thickness 20; measure distance edge 8 face 1 side 1; measure off`
 
-## Regions (what a tool takes)
+## Regions (what a pull takes: cells, whole outlines, runs)
 
-The real lines and circles of the open sketch cut the plane into REGIONS (the faces of their arrangement): each region is a closed area with its outer boundary and its holes; the boundaries are lines and pieces of circles. Lines that cross are cut there; ends nearer than 1e-6 mm (more for sketches over 1 m) are one point; a tangent is a touch, not a crossing; a line of no length and a line given twice count once; loose ends and lines that bound nothing are left out (the listing names them). Helper lines (`aux`) never bound a region.
+`extrude`, `make`, `revolve` and `sheet.plate` take every closed outline of the sketch when nothing is said; an outline inside another is a hole. Since 0.0.42 cells can be chosen, since 0.0.70 also whole outlines and runs of lines. There are three ways to say what is taken; they can stand in one line and are then joined:
+
+1. **Cells** (`regions 1,3`). All real lines and circles cut the plane, as if every crossing was a corner. Good for a piece that lies BETWEEN outlines.
+2. **Outlines, whole, as they were drawn** (`outline 1`). What crosses them does not matter. Good for a sketch that holds the contours of several parts.
+3. **Runs** (`run 0 5 6`). A closed way along lines that share END POINTS, also through several drawn outlines. Where two lines only cross, a run goes straight on: a crossing is no corner.
 
 | Form | What it does |
 |---|---|
-| `regions` | lists the regions of the open sketch: id, a point inside it, area, the lines and circles of its outer boundary, holes, whether it has arcs, which ones the old rule takes. A question: not a step of the log |
-| `extrude ... regions <ids>` / `region <id>` | pulls only these regions, each as it is (its holes stay holes); regions that share a line melt into one piece. `regions 1,3` |
-| `extrude ... regions at <x> <y> [at <x> <y> ...]` | the same, each region named by a point inside it. THIS is what the log keeps: a command with ids is written with the inner points of those regions. On replay the region under the point is taken; a point in no region is refused (`no closed region at 500 500 (any more)`) |
-| `make ... regions <ids>` | a new part of every separate piece of these regions (one sketch only) |
-| `sheet.plate ... regions <ids>` | a flat sheet of these regions (one piece) |
-| `revolve regions <ids>` | turns this region (lines and arcs) |
+| `regions` | the list, in two parts: the outlines as they were drawn (number, lines, closed or not, area) and the cells (id, a point inside, area, the lines and circles around it, holes, which ones are taken when nothing is said). A question: not a step of the log |
+| `extrude ... regions <ids>` / `region <id>` | only these cells (their holes stay holes); cells that share a line melt into one piece. `regions 1,3` |
+| `extrude ... regions at <x> <y> [at <x> <y> ...]` | the same, each cell named by a point inside it. This is what the log keeps. On replay the cell under the point is taken; a point in none is refused (`no closed region at 500 500 (any more)`) |
+| `extrude ... outline <n>` | outline n of the list, whole. `outline 1 outline 2` or `outline 1,2`: both, joined to one body (their overlap counts once). Also `outline line 4` (the outline line 4 belongs to) and `outline circle 0`: this is what the log keeps |
+| `extrude ... run <line> <line> ...` | the closed way along these lines, in their order. Where there is only one way the lines between may be left out, also those that close it: `run 0` is a whole rectangle when nothing else begins at its corners. The log keeps all lines of the run |
+| `... hole <n>` | takes outline n away from the outlines and runs, also when it crosses them. `hole line 4`, `hole circle 0` |
+| `... inner holes\|ignore` | an outline that lies wholly inside a picked outline or run (it touches it nowhere) is a hole in it: `holes`; or only those named after `hole` are: `ignore`. Left out: the setting `sketch.inner_outlines` (default `holes`). The log always says it |
+| `make ... regions\|outline\|run ...` | a part of every outline and every run named, and of every separate piece of the cells (one sketch only): `make height 10 outline 1 outline 2` gives two parts, the overlap is in both |
+| `sheet.plate ... regions\|outline\|run ...` | a flat sheet of it (one piece) |
+| `revolve regions\|outline\|run ...` | turns it (one outline without holes) |
 
-Without the word every tool works as before: every closed outline, an outline inside another is a hole. The window writes `regions ...` only when the choice made with the mouse differs from that.
+`helix`, `conecut` and `sheet.profile` take no such words. The window writes them only when the choice differs from what is taken anyway.
 
-Region ids (only for reading and typing; the log keeps points): a region keeps the id of the region before a change that had the same lines and circles around its outside (when several had, the one whose old inner point lies in it); a region without such a match that lies over one old region that lost its match takes that id, several such regions (it was cut) take its id with sub-numbers from left to right: `3.1`, `3.2`; any other region gets the next new number. Numbers are never given twice. An id of a region that was cut names all its pieces (`regions 3` = `3.1` and `3.2`). A body made of regions follows them through later changes of the sketch by these ids; a change that takes such a region away is refused.
+**What the log keeps, and why.** An outline is kept by its first line (or its circle) and a run by the numbers of its lines, not by points: a number is given once, in the order of drawing, and stays when a line is moved or gets another length; a point on a line is off it after the smallest change. Cells have no such numbers, so they are kept by a point inside. A part keeps a frozen copy of what it was made from: a later change of the sketch does not change it.
 
-What works with arcs in the boundary (lens, crescent, slot, a rectangle with a bite): `extrude` (also `twist`, also add and cut on a face), `make`, `revolve`, `sheet.plate` without flanges. Refused in words: a draft `angle` on a region with arcs (the kernel has no leaning arc walls), a region with a hole on a face (add/cut), flanges on a plate with arcs. The first body of a part is one piece: regions that do not touch along a line are refused there (use `make`).
+**The rest of the face.** For a sketch on a face of a part the border of that face (its outside and its holes) bounds cells too. What lies on the face but in no closed cell of the drawing is the cell `rest` (in several pieces `rest.1`, `rest.2`, from left to right): "everything except the circles". `extrude height 3 cut regions rest` cuts away all around the outlines, `add` builds it up. The holes of the face are no cells. A drawn outline that reaches over the edge of the face is cut there: the part on the face is a cell of its own; whole (`outline 1`) it cuts a notch. The border is read again when the part changes, also when an earlier step of its history is edited after the pull. It bounds nothing when it has an edge that is no line or circle, or more than 400 edges; the list says so.
+
+**A cut that leans around an outline.** `angle` makes the taken region narrower on its way from the sketch, so an outline that is a HOLE in it gets wider: `extrude height 3 angle 60 cut regions rest` around a circle leaves a cone, as `conecut angle 30` does (30 degrees to the face are 60 to the pull). Only walls over drawn lines lean, those on the border of the face stand upright. When the cone reaches the border before the height, the height does not matter; else a step is left. Refused in words: a wall partly on the border and partly on the drawing, and a circle that touches the border.
+
+**With the mouse** (Extrude or Sheet is open): the region under the mouse lights up, a click takes it or drops it. A click on a LINE takes more: a run starts there and goes along by itself, at both ends, as long as there is only one way. At a corner where several lines go on they light up with their numbers, and the next click says which one it is. When the run closes it is taken (as the outline, when it was drawn with just these lines). Backspace takes the last piece back, Esc drops the run and leaves the panel open. Enter or a click on the first line closes it when only one of the ways leads back. A click on a circle takes its outline. A run may not cross itself, neither at a corner it went through nor where two of its lines cross: refused with the place. The first outline or run starts a choice of its own (nothing else is taken); the panel lists outlines, runs and cells with their areas, a click on a row sets or takes its tick, the wheel scrolls a long list.
+
+Exactness: ends nearer than 1e-6 mm (more for sketches over 1 m) are one point; a tangent is a touch, not a crossing; a line of no length and a line given twice count once; loose ends and lines that bound nothing are left out (the listing names them). Helper lines (`aux`) never bound a region. Circles and arcs stay exact.
+
+Region ids (only for reading and typing): a cell keeps the id of the one before a change that had the same lines and circles around its outside (when several had, the one whose old inner point lies in it); a cell without such a match that lies over one old cell that lost its match takes that id, several such cells (it was cut) take its id with sub-numbers from left to right: `3.1`, `3.2`; any other cell gets the next new number. Numbers are never given twice. An id of a cell that was cut names all its pieces (`regions 3` = `3.1` and `3.2`). A body made of cells follows them through later changes of its own sketch by these ids; a change that takes such a cell away is refused.
+
+What works with arcs in the boundary (lens, crescent, slot, a rectangle with a bite): `extrude` (also `twist`, also add and cut on a face), `make`, `revolve`, `sheet.plate` without flanges. Refused in words: a draft `angle` on an outline with arcs (the kernel has no leaning arc walls; whole circles lean), flanges on a plate with arcs. The first body of a part is one piece: regions that do not touch along a line are refused there (use `make`).
 
 Example (run): `rect from 0 0 to 100 60; circle at 50 30 radius 10; regions; extrude height 10 regions 2` (the disc only; the log keeps `extrude height 10 regions at 50 30.0025`)
 
 Example (run): `circle at 0 0 radius 10; circle at 10 0 radius 10; regions; extrude height 5 regions 1.2` (the lens)
+
+Example (run): `rect from 0 0 to 40 30; rect from 20 10 to 70 50; regions; make height 10 outline 1 outline 2` (two crossing contours, one part of each: 12000 and 20000 mm3; `examples/two-plates-from-one-sketch.txt`)
+
+Example (run): `rect from 0 0 to 40 30; chain points 40 0 70 0 70 30 40 30; extrude height 1 run 0 4` (a rectangle and a bracket that share two corners: the run goes round both, 2100 mm2)
+
+Example (run): `circle at 0 0 radius 20; extrude height 9; sketch cut on 1; circle at 0 0 radius 18; extrude height 3 cut regions rest` (a shaft with a step)
 
 ## Direct modeling (make)
 
@@ -660,6 +684,7 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `section [row <sketch>] on\|off\|switch\|flip` | shows the bodies cut open by the plane of any sketch (since 0.0.53; `row` left out: the open sketch, without one the plane XY; for `off` and `flip` the section that is on). `flip` takes away the other half, which then stays the same half when the view turns. One section at a time. The cut face is closed (since 0.0.54; color `colors.section_face`). Only the picture: not logged, not undone; `section` alone says what is on. F3 is `section switch` | `section row Sketch.1 on` |
 | `set sketch.through off\|on` | `off` (default): a sketch is hidden by the bodies in front of it; `on`: drawn on top of them (since 0.0.53) | `set sketch.through on` |
 | `set section.side towards_viewer\|normal\|against` | the half a new section takes away: the one nearer to you (default; it follows the view), the one the normal of the sketch points to, or the other one | `set section.side normal` |
+| `set sketch.inner_outlines holes\|ignore` | an outline inside a picked one (`outline 1`, `run ...`) is a hole in it (default), or only those named after `hole` are. The log line says `inner holes` or `inner ignore` | `set sketch.inner_outlines ignore` |
 | `set model.delete_repeated refuse\|apart` | deleting what an array repeats (or the part an array hangs on): `refuse` (default) or `apart`: the array is taken apart first. The log line then ends in the word `apart` | `set model.delete_repeated apart` |
 | `set model.keep_tool on\|off` | `on` (default): after `cut`, `fuse`, `common` and `sheet.box` the other part stays shown; `off`: it is hidden. The log line then ends in the word `hide_tool`, so a project gives the same picture whatever the setting is | `set model.keep_tool off` |
 | `set files.dialog system\|typed` | how Open, Open STEP, Insert, Save as, Save part, Save STEP and Save STL ask for a file: `system` (default on Windows) = the file window of Windows; `typed` (default elsewhere) = a typed name, a list of files, the folder exports. Scripts, macros and MCP never open a window. Kept with the interface settings, never in the project log (since 0.0.55) | `set files.dialog typed` |

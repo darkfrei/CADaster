@@ -1,7 +1,21 @@
-CADaster 0.0.69   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.70   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.70: take an outline whole, a run of lines, or the rest of a face
+  Outline Extrude is open: click a LINE of an outline and all of it is taken, as it was drawn,
+          also when other outlines cross it. The panel lists outlines, runs and cells with a tick
+          each. As text: extrude height 10 outline 1; make height 10 outline 1 outline 2 makes a
+          part of each; hole 3 takes an outline away. regions lists the numbers.
+  Run     Where several lines go on from a corner they light up: click the one the run goes on
+          with. Closed, it is taken. Backspace takes the last piece back, Esc drops the run, Enter
+          closes it when only one way leads back. A crossing without a common end point is no
+          corner. As text: extrude height 10 run 0 5 6
+  Rest    A sketch on a face: what lies around the outlines is a region as well, called rest:
+          extrude height 3 cut regions rest. With angle 60 it leaves a cone around a circle (a
+          bolt head), like Cone cut with 30.
+  Inside  An outline inside a picked one is a hole (setting sketch.inner_outlines: ignore = not).
 
 New in 0.0.69: vases
   Vase    Structure > Vase (set direct: Applications > Vases) opens a panel. Section: lobes, star,
@@ -572,8 +586,7 @@ New in 0.0.42: regions - choose what a tool takes
              little; a region that is cut in two becomes 3.1 and 3.2; numbers are never
              given twice. A change that takes away a region a body is made of is refused.
   Arcs       Regions bounded by pieces of circles are pulled exactly (lens, crescent, slot).
-             Not yet: a draft angle on such a region, revolve of a region with arcs, a
-             region with a hole on a face (add/cut), flanges on a plate with arcs.
+             Not yet: a draft angle on such a region, flanges on a plate with arcs.
 
 New in 0.0.41: the LOOK of the program (File > Settings > Look)
   Tint     view.tint_hue (0..360 degrees, starts at 218 = the blue-grey it has always had) and

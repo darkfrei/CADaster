@@ -241,6 +241,9 @@ pub struct Project {
     /// setting model.delete_repeated = apart: deleting what an array repeats takes the array apart. The log says it
     /// with the word `apart` after delete
     pub take_apart: bool,
+    /// setting sketch.inner_outlines = holes: an outline inside a picked one is a hole in it, when the line does not
+    /// say (`inner holes|ignore`; the log always says)
+    pub inner_holes: bool,
     /// the line that is being run is a new one and names are numbered (run sets it)
     numbering: bool,
     /// the label the running line gave to its row, when the log has to write it out
@@ -272,7 +275,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { number_names: true, hide_tools: false, take_apart: false, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { number_names: true, hide_tools: false, take_apart: false, inner_holes: true, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -1094,9 +1097,13 @@ impl Project {
             defaults.extend(said);
             line
         };
-        let canon = match self.regions_at_form(&canon) {
+        let canon = match self.takes_form(&canon) {
             Err(_) if self.replaying && !self.missing.is_empty() => canon,
-            other => other?,
+            other => {
+                let (canon, said) = other?;
+                defaults.extend(said);
+                canon
+            }
         };
         // what the parts of a copied assembly become is written out; what cannot be is refused here,
         // before anything is copied
@@ -1129,6 +1136,7 @@ impl Project {
         self.numbering = false;
         let said = self.again(said);
         self.settle();
+        self.face_borders();
         let said = said?;
         // the log keeps the name the row got
         let canon = match self.pinned.take() {
@@ -1301,19 +1309,40 @@ impl Project {
         Ok(format!("{name} deleted"))
     }
 
-    /// `regions <ids>` in a command as `regions at x y ...`: the sketch is the active one, or
-    /// for make the sketch named after `sketches`
-    fn regions_at_form(&self, canon: &str) -> Result<String, String> {
-        if !matches!(canon.split(' ').next(), Some("extrude" | "make" | "revolve" | "sheet.plate")) || !canon.split(' ').any(|w| w == "regions") {
-            return Ok(canon.to_string());
+    /// what a pull takes (`regions <ids>`, `outline 1`, `run 0 5`) as the log keeps it, and what was filled in: the
+    /// sketch is the active one, or for make the sketch named after `sketches` (Doc::takes_form)
+    fn takes_form(&self, canon: &str) -> Result<(String, Option<String>), String> {
+        if crate::doc::takes_in(&canon.split(' ').collect::<Vec<_>>()).is_none() {
+            return Ok((canon.to_string(), None));
         }
         let row = match canon.split_once(" sketches ") {
             Some((_, rest)) => self.find(crate::pairs::tokens(rest).first().map(|t| t.trim_matches('"')).unwrap_or(""))?,
             None => self.at(),
         };
         match self.nodes.get(row).map(|n| &n.kind) {
-            Some(Kind::Part(d)) => d.regions_at_form(canon),
-            _ => Ok(canon.to_string()),
+            Some(Kind::Part(d)) => d.takes_form(canon, self.inner_holes),
+            _ => Ok((canon.to_string(), None)),
+        }
+    }
+
+    /// the border of the face the open sketch lies on, read again when the part has another body than before
+    /// (Doc::border_in). Not while a pull is only shown: the part has one step more then
+    fn face_borders(&mut self) {
+        let s = self.open;
+        let (true, Some(t), None) = (self.sketch_open(), self.tied(s), self.trial) else { return };
+        let (Kind::Part(sk), Kind::Part(part)) = (&self.nodes[s].kind, &self.nodes[t].kind) else { return };
+        let frame = frame_for(&self.pose_of(t), &self.pose_of(s), sk.frame());
+        let was = sk.border();
+        // (a sketch that was moved off its face has no border there any more: the place is a part of the mark)
+        let mut mark = part.body_mark();
+        mark.0 ^= frame.o.iter().chain(&frame.n).fold(0u64, |h, x| h.rotate_left(7) ^ x.to_bits());
+        if was.is_some_and(|b| b.of == mark) {
+            return;
+        }
+        let mut b = part.border_in(&frame);
+        b.of = mark;
+        if let Kind::Part(sk) = &mut self.nodes[s].kind {
+            let _ = sk.set_border(Some(b));
         }
     }
 
@@ -1433,19 +1462,19 @@ impl Project {
                     angle = w.get(3).and_then(|s| s.replace(',', ".").parse().ok()).ok_or("angle needs degrees")?;
                     at = 4;
                 }
-                // regions <ids>: only these regions of the sketch (one sketch only)
+                // regions <ids>, outline <n>, run <lines>: only these of the sketch (one sketch only)
                 let mut take = None;
-                if w.get(at) == Some(&"regions") {
-                    let (t, n) = crate::doc::read_region_take(&w[at + 1..])?;
+                if w.get(at).is_some_and(|x| crate::doc::TAKES.contains(x)) {
+                    let (t, n) = crate::doc::read_takes(&w[at..])?;
                     take = Some(t);
-                    at += 1 + n;
+                    at += n;
                 }
                 let mut rows = vec![];
                 for word in &w[at.min(w.len())..] {
                     rows.push(self.owner(self.find(word)?));
                 }
                 if take.is_some() && rows.len() > 1 {
-                    return Err(String::from("make: regions are numbered in each sketch of their own: name one sketch with regions, not several"));
+                    return Err(String::from("make: regions, outlines and lines are numbered in each sketch of their own: name one sketch with them, not several"));
                 }
                 if rows.is_empty() {
                     if !self.sketch_open() {
@@ -1467,7 +1496,7 @@ impl Project {
                         _ => return Err(format!("{} is not a sketch", self.nodes[row].name)),
                     };
                     let islands = match &take {
-                        Some(t) => sk.region_pieces(t)?,
+                        Some(t) => sk.take_pieces(t)?,
                         None => sk.islands(),
                     };
                     if islands.is_empty() {
@@ -1845,7 +1874,7 @@ impl Project {
             Some("list") => Ok(self.list()),
             // the regions of the open sketch of the active part: a question, nothing changes
             Some("regions") => match &self.nodes.get(self.at()).map(|n| &n.kind) {
-                Some(Kind::Part(d)) => Ok(d.regions_list()),
+                Some(Kind::Part(d)) => Ok(d.takes_list()),
                 _ => Err(String::from("regions: there is no sketch (draw one first)")),
             },
             // the edges of the active part: a question, nothing changes

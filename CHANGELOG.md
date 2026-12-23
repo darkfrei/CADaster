@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.70 - 2026-12-23
+
+### Added
+- Outlines are picked whole, as they were drawn, whatever crosses them: `extrude height 10 outline 1`, several joined (`outline 1 outline 2`), and `make height 10 outline 1 outline 2` makes a part of each. `hole 3` takes an outline away; outlines inside a picked one are holes, or not (`inner holes|ignore`, setting `sketch.inner_outlines`).
+- Runs: a closed way along lines that share end points, also through several drawn outlines (`run 0 5 6`). A place where two lines only cross is no corner. With the mouse: click a line, at a corner with several ways click the one it goes on with; Backspace, Esc, Enter.
+- The rest of a face: for a sketch on a face the border of the face bounds a region too, `extrude height 3 cut regions rest` cuts away everything except the outlines drawn.
+- With `angle` such a cut leaves a cone around a circle: `extrude height 3 angle 60 cut regions rest` gives the same body as `conecut angle 30`, on a shaft and on a hexagon head.
+- The panels Extrude and Sheet list outlines, runs and cells with their areas and a tick each.
+- Regions with a hole, and regions at the edge of a face, can be added and cut on a face (refused before).
+- An example: `two-plates-from-one-sketch`.
+
+### Changed
+- `regions` lists the outlines as drawn first, then the cells.
+- The refusal of several outlines that cross says how to take one of them.
+- A project (.cadaster) or an example (.txt) dropped on the window, or on cadaster.exe itself, opens and is built; before, only STEP files were taken on the window and a file dropped on the program was ignored.
+
 ## 0.0.69 - 2026-12-23
 
 ### Added

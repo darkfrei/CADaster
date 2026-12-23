@@ -3,16 +3,42 @@
 // ones are hatched and the preview body follows. The first click starts an explicit choice;
 // before it the regions the old rule takes are shown as taken. The command that is written
 // carries `regions ...` only when the choice differs from that rule (Doc::region_words).
+// A click on a LINE takes more than a cell: a run of lines that follow each other from end point to end
+// point. It goes along by itself while there is one way only; at a corner with several ways the lines that
+// can come next light up and the next click says which one it is. Closed, it is taken whole: as the outline
+// that was drawn with these lines, or as a run. Lines that only cross have no corner there (regions.rs, Net).
+// The panel of the pull lists all of it with ticks: outlines, runs, cells.
 // A child module of app.rs: it uses the panel functions of the App.
 use super::*;
+use crate::doc::{Name, Pick};
+use crate::regions::Run;
 use crate::regions::Piece;
 use crate::view::Canvas;
+
+/// a run that is being picked: the line it began with, and how it was after every click
+pub(crate) struct OpenRun {
+    first: usize,
+    states: Vec<Run>,
+}
+
+/// a row of the list in the panel: what a tick there takes
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) enum TakeRow {
+    /// number in the list of the outlines, what the log calls it, area
+    Outline(usize, Name, f64),
+    Run(Vec<usize>),
+    /// a cell and its area
+    Cell(String, f64),
+}
+
+const TAKE_ROW: f64 = 20.0;
 
 impl App {
     /// a tool that takes regions is open
     pub(crate) fn region_tool(&self) -> bool {
         match self.pull() {
-            Some(p) if p.how == How::Pull => self.pull_rows.is_empty() && !self.doc().has_profile(),
+            // (open chains of lines may bound cells and runs together)
+            Some(p) if p.how == How::Pull => self.pull_rows.is_empty() && (!self.doc().has_profile() || !self.doc().region_ids().is_empty()),
             Some(p) if p.how == How::Sheet => !self.doc().has_profile(),
             _ => false,
         }
@@ -23,8 +49,11 @@ impl App {
         if !self.region_tool() || self.project.at() >= self.project.nodes.len() {
             return false;
         }
-        let id = if self.in_panel(sx, sy) { None } else { self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) };
-        self.project.doc_mut().set_region_hover(id)
+        // a line under the mouse first: a click there takes the line, not the cell
+        let line = if self.in_panel(sx, sy) || crate::panels::over(self, sx, sy) { None } else { self.line_under(sx, sy).map(|l| if let Sel::Line(i) = l { i } else { usize::MAX }) };
+        let other = std::mem::replace(&mut self.pui.line, line) != line;
+        let id = if self.in_panel(sx, sy) || line.is_some() || self.pui.run.is_some() { None } else { self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) };
+        self.project.doc_mut().set_region_hover(id) || other
     }
 
     /// a click on a region takes it or drops it; true: the click was used
@@ -32,27 +61,350 @@ impl App {
         if !self.region_tool() || self.in_panel(sx, sy) {
             return false;
         }
-        let Some(id) = self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) else { return false };
-        let mut taken = self.doc().taken_region_ids();
-        match taken.iter().position(|t| *t == id) {
-            Some(k) => {
-                taken.remove(k);
-            }
-            None => taken.push(id.clone()),
+        if self.run_press(sx, sy) {
+            return true;
         }
-        let check = self.doc().check_regions(&taken);
-        let _ = self.project.doc_mut().preview_regions(Some(taken.clone()));
+        let Some(id) = self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) else { return false };
+        self.take_cell(&id);
+        true
+    }
+
+    /// takes a cell or drops it. A cell that an outline or a run covers is dropped by taking the others of
+    /// that outline as cells
+    fn take_cell(&mut self, id: &str) {
+        let (whole, own) = (self.doc().whole_picks(), self.doc().chosen_cells());
+        let mut taken = self.doc().taken_region_ids();
+        match (own, taken.iter().position(|t| t == id)) {
+            (Some(mut own), Some(_)) if own.iter().any(|t| t == id) && !whole.is_empty() => {
+                own.retain(|t| t != id);
+                self.take_all(whole, own);
+            }
+            (_, Some(k)) => {
+                taken.remove(k);
+                self.take_all(vec![], taken);
+            }
+            (own, None) => {
+                let mut own = own.unwrap_or(taken);
+                own.push(id.to_string());
+                self.take_all(whole, own);
+            }
+        }
+    }
+
+    /// takes an outline or a run whole, or drops it. The first one starts a choice of its own: nothing else is taken
+    fn take_whole(&mut self, pick: Pick) {
+        if let Err(e) = self.doc().check_pick(&pick) {
+            self.note = format!("! {e}");
+            return;
+        }
+        let mut whole = self.doc().whole_picks();
+        // (a run is the same one wherever it was begun)
+        let sorted = |l: &[usize]| {
+            let mut v = l.to_vec();
+            v.sort();
+            v
+        };
+        let same = |p: &Pick| match (p, &pick) {
+            (Pick::Run(a), Pick::Run(b)) => sorted(a) == sorted(b),
+            _ => *p == pick,
+        };
+        match whole.iter().position(same) {
+            Some(k) => {
+                whole.remove(k);
+            }
+            None => whole.push(pick),
+        }
+        let own = self.doc().chosen_cells().unwrap_or_default();
+        self.take_all(whole, own);
+    }
+
+    // the choice is this now: the preview body follows, the note says what is taken
+    fn take_all(&mut self, whole: Vec<Pick>, cells: Vec<String>) {
+        let inner = self.set.s("sketch.inner_outlines") != "ignore";
+        let taken = {
+            let d = self.project.doc_mut();
+            d.choose(whole, cells, inner);
+            d.taken_region_ids()
+        };
+        // (parts of their own may be several pieces)
+        let check = if self.pull_free { Ok(()) } else { self.doc().check_regions(&taken) };
         if let Some(p) = self.pull() {
             // the preview body follows; at height 0 there is no body yet
             self.pull_try(p);
         }
-        let list = if taken.is_empty() { String::from("none") } else { taken.join(", ") };
+        let mut list: Vec<String> = self.take_rows().iter().filter(|r| !matches!(r, TakeRow::Cell(..)) && self.take_on(r)).map(|r| self.take_name(r)).collect();
+        list.extend(match self.doc().whole_picks().is_empty() {
+            true => taken,
+            false => self.doc().chosen_cells().unwrap_or_default(),
+        });
+        let list = if list.is_empty() { String::from("none") } else { list.join(", ") };
         self.note = match check {
-            Ok(()) if !self.note.starts_with('!') => format!("regions taken: {list} (a click on a region takes or drops it); {}", self.note),
+            Ok(()) if !self.note.starts_with('!') => format!("regions taken: {list} (a click on a region takes or drops it, one on a line its outline); {}", self.note),
             Ok(()) => format!("regions taken: {list}; {}", self.note),
             Err(e) => format!("! regions taken: {list}: {e}"),
         };
+    }
+
+    // ---- runs of lines
+
+    /// the real line or circle of the open sketch under the mouse, also one a preview body covers; while a run is
+    /// open the lines it can go on with come first
+    fn line_under(&self, sx: f64, sy: f64) -> Option<Sel> {
+        let (d, reach) = (self.doc(), self.set.n("sketch.pick_pixels"));
+        let far = |pts: &[[f64; 2]]| {
+            pts.windows(2).fold(f64::MAX, |m, w| {
+                let (a, b) = (self.px(w[0]), self.px(w[1]));
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+                m.min((a[0] + t * dx - sx).hypot(a[1] + t * dy - sy))
+            })
+        };
+        let ways = self.run_ways();
+        let mut best: Option<(bool, f64, Sel)> = None;
+        let mut take = |other: bool, far: f64, s: Sel| {
+            if far <= reach && best.is_none_or(|b| (other, far) < (b.0, b.1)) {
+                best = Some((other, far, s));
+            }
+        };
+        for i in (0..d.line_count()).filter(|&i| d.line_state(i) == 0) {
+            take(!ways.contains(&i), far(&d.line_points(i)), Sel::Line(i));
+        }
+        for i in (0..d.circle_count()).filter(|&i| d.circle_state(i) == 0) {
+            let (c, r) = d.circle(i);
+            let round = Piece::Arc { from: [c[0] + r, c[1]], to: [c[0] + r, c[1]], c, r, ccw: true, sweep: std::f64::consts::TAU };
+            take(true, far(&round.points(0.05)), Sel::Circle(i));
+        }
+        best.map(|b| b.2)
+    }
+
+    /// the lines the open run can go on with
+    fn run_ways(&self) -> Vec<usize> {
+        self.pui.run.as_ref().and_then(|r| r.states.last()).map_or(vec![], |r| self.doc().net().ways(r))
+    }
+
+    // a click on a line begins a run or says where the open one goes on; on a circle: its outline
+    fn run_press(&mut self, sx: f64, sy: f64) -> bool {
+        let hit = self.line_under(sx, sy);
+        let net = self.doc().net();
+        let last = self.pui.run.as_ref().and_then(|r| r.states.last().cloned());
+        match (hit, last) {
+            (None, None) => return false,
+            (None, Some(run)) => self.note = format!("the run waits{} (Backspace takes its last piece back, Esc drops it)", net.goes_on(&run)),
+            (Some(Sel::Circle(i)), _) => {
+                self.run_drop();
+                self.take_whole(Pick::Outline(Name::Circle(i)));
+            }
+            (Some(Sel::Line(i)), None) => {
+                if let Some(run) = net.start(i) {
+                    self.pui.run = Some(OpenRun { first: net.known(i).unwrap_or(i), states: vec![] });
+                    self.run_now(run);
+                }
+            }
+            (Some(Sel::Line(i)), Some(run)) => {
+                if self.pui.run.as_ref().is_some_and(|r| Some(r.first) == net.known(i)) {
+                    self.run_close();
+                    return true;
+                }
+                match net.go_on(&run, i) {
+                    Ok(next) => self.run_now(next),
+                    Err(e) => self.note = format!("! {e}"),
+                }
+            }
+            (Some(Sel::None), _) => return false,
+        }
         true
+    }
+
+    // the run is this now; closed, it is taken
+    fn run_now(&mut self, run: Run) {
+        let net = self.doc().net();
+        if !run.closed {
+            self.note = format!("run of lines {}{}; click the line it goes on with (Backspace: one piece back, Esc: drop it)", run.lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(", "), net.goes_on(&run));
+            if let Some(r) = &mut self.pui.run {
+                r.states.push(run);
+            }
+            return;
+        }
+        if let Err(e) = net.simple(&run) {
+            self.note = format!("! {e}");
+            // a run that was closed by its first click is over
+            if self.pui.run.as_ref().is_some_and(|r| r.states.is_empty()) {
+                self.run_drop();
+            }
+            return;
+        }
+        self.run_drop();
+        let pick = self.doc().pick_of(&run.lines);
+        self.take_whole(pick);
+    }
+
+    /// Enter, or a click on its first line: the run closes when only one way leads back
+    pub(crate) fn run_close(&mut self) {
+        let Some(run) = self.pui.run.as_ref().and_then(|r| r.states.last().cloned()) else { return };
+        match self.doc().net().close(&run) {
+            Ok(run) => self.run_now(run),
+            Err(e) => self.note = format!("! {e}"),
+        }
+    }
+
+    /// Backspace: the last piece of the run goes
+    pub(crate) fn run_back(&mut self) {
+        let Some(r) = &mut self.pui.run else { return };
+        r.states.pop();
+        match r.states.pop() {
+            Some(run) => self.run_now(run),
+            None => {
+                self.run_drop();
+                self.note = String::from("the run is gone; click a line to begin another one");
+            }
+        }
+    }
+
+    pub(crate) fn run_drop(&mut self) {
+        (self.pui.run, self.pui.line) = (None, None);
+    }
+
+    // ---- the list in the panel
+
+    /// what the open sketch offers: its outlines as drawn, the runs picked, its cells
+    pub(crate) fn take_rows(&self) -> Vec<TakeRow> {
+        if !self.region_tool() || self.project.at() >= self.project.nodes.len() {
+            return vec![];
+        }
+        let d = self.doc();
+        let mut v: Vec<TakeRow> = d.drawn_outlines().into_iter().map(|(k, n, a)| TakeRow::Outline(k, n, a)).collect();
+        v.extend(d.whole_picks().into_iter().filter_map(|p| if let Pick::Run(l) = p { Some(TakeRow::Run(l)) } else { None }));
+        let mut ids = d.region_ids();
+        // (the rest of a face stands last)
+        ids.sort_by_key(|s| s.split('.').map(|n| n.parse::<u64>().unwrap_or(u64::MAX)).collect::<Vec<_>>());
+        v.extend(ids.into_iter().map(|id| {
+            let a = d.cell_area(&id);
+            TakeRow::Cell(id, a)
+        }));
+        v
+    }
+
+    /// is there a tick at this row
+    pub(crate) fn take_on(&self, r: &TakeRow) -> bool {
+        match r {
+            TakeRow::Outline(_, n, _) => self.doc().whole_picks().contains(&Pick::Outline(*n)),
+            TakeRow::Run(_) => true,
+            TakeRow::Cell(id, _) => self.doc().taken_region_ids().contains(id),
+        }
+    }
+
+    fn take_name(&self, r: &TakeRow) -> String {
+        match r {
+            TakeRow::Outline(k, _, _) => format!("outline {k}"),
+            TakeRow::Run(l) => format!("run {}", l.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(" ")),
+            TakeRow::Cell(id, _) if id.starts_with(crate::regions::REST) => format!("{id} of the face"),
+            TakeRow::Cell(id, _) => format!("cell {id}"),
+        }
+    }
+
+    // the rows that are shown: the first one, how many, and where the first one stands
+    fn take_place(&self, n: usize) -> (usize, usize, f64) {
+        let y = self.bar_h() + 10.0 + Self::PULL_PANEL.1 + 20.0;
+        let fit = (((self.size.1 as f64 - y - 40.0) / TAKE_ROW).floor().max(1.0) as usize).min(n);
+        (self.pui.take_top.min(n - fit), fit, y)
+    }
+
+    /// how much the list makes the panel taller
+    pub(crate) fn take_tall(&self) -> f64 {
+        match self.take_rows().len() {
+            0 => 0.0,
+            n => 24.0 + self.take_place(n).1 as f64 * TAKE_ROW,
+        }
+    }
+
+    pub(crate) fn take_wheel(&mut self, notches: f64) -> bool {
+        let n = self.take_rows().len();
+        if n == 0 || !crate::panels::over(self, self.mouse.0, self.mouse.1) {
+            return false;
+        }
+        let (top, fit, _) = self.take_place(n);
+        self.pui.take_top = (top as f64 - notches).clamp(0.0, (n - fit) as f64) as usize;
+        true
+    }
+
+    /// a click on a row of the list sets or takes its tick
+    pub(crate) fn take_press(&mut self, sx: f64, sy: f64) -> bool {
+        let rows = self.take_rows();
+        let x = self.size.0 as f64 - 262.0;
+        if rows.is_empty() || sx < x || sx > x + Self::PULL_PANEL.0 {
+            return false;
+        }
+        let (top, fit, y) = self.take_place(rows.len());
+        if sy < y || sy >= y + fit as f64 * TAKE_ROW {
+            return false;
+        }
+        self.run_drop();
+        match rows[top + ((sy - y) / TAKE_ROW) as usize].clone() {
+            TakeRow::Outline(_, n, _) => self.take_whole(Pick::Outline(n)),
+            TakeRow::Run(l) => self.take_whole(Pick::Run(l)),
+            TakeRow::Cell(id, _) => self.take_cell(&id),
+        }
+        true
+    }
+
+    /// the list under the numbers of the panel
+    pub(crate) fn take_paint(&self, c: &mut Canvas) {
+        let rows = self.take_rows();
+        if rows.is_empty() {
+            return;
+        }
+        let (words, dim, button, hi) = (self.col("text"), self.col("text_dim"), self.col("button"), self.col("highlight"));
+        let (top, fit, y) = self.take_place(rows.len());
+        let (x, head) = (self.size.0 as f64 - 262.0, y - 20.0);
+        c.rect(x - 1.0, head - 2.0, Self::PULL_PANEL.0, 24.0 + fit as f64 * TAKE_ROW, hi);
+        c.rect(x, head - 2.0, Self::PULL_PANEL.0 - 2.0, 23.0 + fit as f64 * TAKE_ROW, self.col("panel"));
+        let more = if fit < rows.len() { format!(" {}-{} of {}", top + 1, top + fit, rows.len()) } else { String::new() };
+        c.letters(x as isize + 10, head as isize, &format!("taken:{more}"), dim);
+        for (k, r) in rows[top..top + fit].iter().enumerate() {
+            let at = y + k as f64 * TAKE_ROW;
+            let on = self.take_on(r);
+            c.rect(x + 10.0, at + 2.0, 14.0, 14.0, if on { hi } else { button });
+            if on {
+                c.letters(x as isize + 13, at as isize + 1, "x", words);
+            }
+            let area = match r {
+                TakeRow::Outline(_, _, a) | TakeRow::Cell(_, a) => format!("{a:.1}"),
+                TakeRow::Run(_) => String::new(),
+            };
+            let room = (212 / crate::view::CHAR_W).saturating_sub(area.len() + 1);
+            let name: String = self.take_name(r).chars().take(room).collect();
+            c.letters(x as isize + 32, at as isize + 1, &name, if on { words } else { dim });
+            c.letters(x as isize + 242 - (area.len() * crate::view::CHAR_W) as isize, at as isize + 1, &area, dim);
+        }
+    }
+
+    // outlines and runs taken whole as thick lines, the open run, and the lines it can go on with
+    fn run_paint(&self, c: &mut Canvas) {
+        let d = self.doc();
+        let plane = c.on;
+        c.on = None;
+        let draw = |c: &mut Canvas, p: &[Piece], color: u32| {
+            for w in p.iter().flat_map(|p| p.points(0.05).windows(2).map(|w| [w[0], w[1]]).collect::<Vec<_>>()) {
+                c.line(self.px(w[0]), self.px(w[1]), color, None, true);
+            }
+        };
+        for p in d.whole_picks() {
+            draw(c, &d.pick_walk(&p).unwrap_or_default(), self.col("preview"));
+        }
+        let line = |i: usize| d.line_points(i).windows(2).map(|w| Piece::Seg(w[0], w[1])).collect::<Vec<_>>();
+        if let Some(run) = self.pui.run.as_ref().and_then(|r| r.states.last()) {
+            draw(c, &d.net().walk(run), self.col("selected"));
+            for i in self.run_ways() {
+                draw(c, &line(i), self.col("hover_face"));
+                let q = self.px(d.line_middle(i));
+                let mark = format!("line {i}?");
+                c.text(q[0] as isize - (mark.len() * crate::view::CHAR_W / 2) as isize, q[1] as isize - 8, &mark, self.col("hover_face"));
+            }
+        }
+        if let Some(i) = self.pui.line.filter(|i| *i < d.line_count()) {
+            draw(c, &line(i), self.col("hover_edge"));
+        }
+        c.on = plane;
     }
 
     /// the regions of the open sketch while such a tool is open: taken ones hatched, the
@@ -113,12 +465,15 @@ impl App {
             c.text(q[0] as isize - (mark.len() * crate::view::CHAR_W / 2) as isize, q[1] as isize - 8, &mark, if on || lit { color } else { self.col("text_dim") });
             c.on = plane;
         }
+        self.run_paint(c);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{TakeRow, TAKE_ROW};
     use crate::app::App;
+    use crate::doc::{Name, Pick};
     use crate::settings::Settings;
     use std::f64::consts::PI;
 
@@ -283,6 +638,328 @@ mod tests {
         click_region(&mut a, "2");
         a.pull_end(false);
         assert_eq!(a.doc().taken_region_ids(), vec!["1"]);
+    }
+
+    const SHAFT: &str = "circle at 0 0 radius 20; extrude height 9; sketch cut on 1; circle at 0 0 radius 18";
+    const PLATE: &str = "rect from 0 0 to 40 30; circle at 8 8 radius 3; extrude height 9; sketch cut on 1; circle at 25 15 radius 5; circle at 33 25 radius 2";
+    const CROSS: &str = "rect from 0 0 to 40 30; rect from 20 10 to 70 50";
+
+    fn vols(a: &App) -> Vec<f64> {
+        a.project.nodes.iter().filter_map(|n| match &n.kind {
+            crate::project::Kind::Part(d) => d.part.as_ref().map(|p| p.volume),
+            _ => None,
+        }).collect()
+    }
+
+    // the log alone gives the same bodies
+    fn replays(a: &App) {
+        let b = app(&a.project.recipe().join("; "));
+        assert!(!vols(a).is_empty());
+        assert_eq!(vols(a), vols(&b), "{:?} {}", a.project.recipe(), b.note);
+        // and so does the project file, saved and opened
+        let mut c = App::new(Settings::defaults());
+        c.load(&a.project_text()).unwrap();
+        assert_eq!(vols(a), vols(&c), "{:?}", a.project.recipe());
+    }
+
+    #[test]
+    fn the_rest_of_a_face() {
+        // a round face: the ring around the circle
+        for (take, op, want) in [("rest", "cut", PI * (400.0 * 6.0 + 324.0 * 3.0)), ("at 19 0", "cut", PI * (400.0 * 6.0 + 324.0 * 3.0)), ("rest", "add", PI * (400.0 * 9.0 + 76.0 * 3.0)), ("1", "cut", PI * (400.0 * 9.0 - 324.0 * 3.0))] {
+            let a = app(&format!("{SHAFT}; extrude height 3 {op} regions {take}"));
+            assert!((vol(&a) - want).abs() < 1e-8, "{take} {op}: {} != {want} {}", vol(&a), a.note);
+            replays(&a);
+        }
+        let a = app(&format!("{SHAFT}; regions"));
+        assert!(a.note.contains("rest: at") && a.note.contains("area 238.761 mm2, bounded by the border of the face, 1 hole"), "{}", a.note);
+        // a rectangle face with a hole and two circles: everything except the circles
+        let face = 1200.0 - 9.0 * PI;
+        let a = app(&format!("{PLATE}; extrude height 3 cut regions rest"));
+        assert!((vol(&a) - (face * 6.0 + 29.0 * PI * 3.0)).abs() < 1e-8, "{} {}", vol(&a), a.note);
+        replays(&a);
+        // the hole of the face is no region; the ids of the drawing are those it has beside a face
+        let a = app(&format!("{PLATE}; regions"));
+        let mut ids = a.doc().region_ids();
+        ids.sort();
+        assert_eq!(ids, ["1", "2", "rest"]);
+        assert!(a.doc().region_at([8.0, 8.0]).is_none());
+        // a line across the face gives two halves; one of them is cut away
+        let a = app("rect from 0 0 to 40 30; extrude height 9; sketch cut on 1; line from 10 -5 to 10 35; extrude height 4 cut regions rest.1");
+        assert!((vol(&a) - (40.0 * 30.0 * 9.0 - 10.0 * 30.0 * 4.0)).abs() < 1e-8, "{} {}", vol(&a), a.note);
+        // a circle over the edge of the face: its part on the face is a cell, whole it makes the same notch
+        for take in ["regions at 38 15", "outline 1"] {
+            let a = app(&format!("rect from 0 0 to 40 30; extrude height 9; sketch cut on 1; circle at 40 15 radius 5; extrude height 3 cut {take}"));
+            assert!((vol(&a) - (1200.0 * 9.0 - 12.5 * PI * 3.0)).abs() < 1e-8, "{take} {} {}", vol(&a), a.note);
+        }
+        // a ring in the middle of a face (refused before 0.0.70)
+        let a = app("rect from 0 0 to 40 30; extrude height 9; sketch cut on 1; circle at 20 15 radius 8; circle at 20 15 radius 4; extrude height 3 cut");
+        let b = app("rect from 0 0 to 40 30; extrude height 9; sketch cut on 1; circle at 20 15 radius 8; circle at 20 15 radius 4; extrude height 3 cut regions 1");
+        assert!((vol(&b) - (10800.0 - 48.0 * PI * 3.0)).abs() < 1e-8, "{} {} / {}", vol(&b), b.note, a.note);
+    }
+
+    #[test]
+    fn the_rest_follows_the_part() {
+        // the part gets a hole after the sketch was made: the rest has it too
+        let a = app("rect from 0 0 to 40 30; extrude height 9; sketch cut on 1 name A; circle at 25 15 radius 5; sketch cut on 1 name B; circle at 8 8 radius 3; extrude height 9 cut; activate row A; extrude height 3 cut regions rest");
+        let want = (1200.0 - 9.0 * PI) * 6.0 + 25.0 * PI * 3.0;
+        // (a pocket as deep as the body is refused by the old road: then the face has no hole)
+        let whole = 1200.0 * 6.0 + 25.0 * PI * 3.0;
+        assert!((vol(&a) - want).abs() < 1e-8 || (vol(&a) - whole).abs() < 1e-8, "{} {}", vol(&a), a.note);
+        let a = app("rect from 0 0 to 40 30; extrude height 9; sketch cut on 1 name A; circle at 25 15 radius 5; sketch cut on 1 name B; circle at 8 8 radius 3; extrude height 2 cut; activate row A; extrude height 3 cut regions rest");
+        // the bottom of that pocket stays: 2 mm deep, the rest goes 3 mm deep around it
+        assert!((vol(&a) - (1200.0 * 6.0 + 25.0 * PI * 3.0 + 9.0 * PI * 1.0)).abs() < 1e-8, "{} {}", vol(&a), a.note);
+        replays(&a);
+    }
+
+    #[test]
+    fn the_rest_follows_an_earlier_step() {
+        // the first sketch of the part changes: the rest of its face is the rest of the new face
+        let mut d = crate::doc::Doc::new("p", crate::model::WORLD, "XY");
+        for l in ["rect from 0 0 to 40 30", "extrude height 9", "sketch cut on 1 face top", "circle at 25 15 radius 5", "extrude height 3 cut regions rest", "edit sketch 1"] {
+            d.run(l).unwrap();
+        }
+        let volume = |d: &crate::doc::Doc| d.part.as_ref().unwrap().volume;
+        assert!((volume(&d) - (1200.0 * 6.0 + 75.0 * PI)).abs() < 1e-8);
+        d.run("len line 0 length 50").unwrap();
+        let area = cadaster_kernel::Body::volume(&d.part.as_ref().unwrap().solid);
+        assert!((area - (1500.0 * 6.0 + 75.0 * PI)).abs() < 1e-6, "{area}");
+        d.run("circle at 8 8 radius 3").unwrap();
+        assert!((volume(&d) - ((1500.0 - 9.0 * PI) * 6.0 + 75.0 * PI)).abs() < 1e-6, "{}", volume(&d));
+        d.run("undo").unwrap();
+        assert!((volume(&d) - area).abs() < 1e-8);
+    }
+
+    #[test]
+    fn the_cone_cut_as_an_extrude() {
+        // the cone cut of 30 degrees to the face is a cut of the rest that leans 60 degrees from the pull
+        let r = 15.0 / (PI / 6.0).cos();
+        let hex: String = (0..6).map(|k| PI / 3.0 * k as f64).map(|t| format!(" {} {}", r * t.cos(), r * t.sin())).collect();
+        for (body, d) in [(String::from("circle at 0 0 radius 20; extrude height 12"), 18.0), (format!("poly points{hex}; extrude height 12"), 14.25)] {
+            let at = format!("{body}; sketch cut on 1; circle at 0 0 radius {d}");
+            let (a, b) = (app(&format!("{at}; conecut angle 30")), app(&format!("{at}; extrude height 3 angle 60 cut regions rest")));
+            let (p, q) = (a.part_doc().part.as_ref().unwrap(), b.part_doc().part.as_ref().unwrap());
+            println!("conecut {:.12} extrude {:.12} faces {} {} {}", p.volume, q.volume, p.faces, q.faces, b.note);
+            assert!((p.volume - q.volume).abs() < 1e-9, "{} {} {}", p.volume, q.volume, b.note);
+            assert_eq!(p.faces, q.faces);
+            // exact curves: circles, lines, hyperbolas, no spline
+            let splines = |x: &crate::model::Part| x.solid.edges.iter().filter(|e| matches!(e, cadaster_kernel::Edge::Spline { .. })).count();
+            assert_eq!((splines(p), splines(q)), (0, 0));
+            replays(&b);
+        }
+        // a cone that does not reach the border leaves a step: the ring less the cone
+        let a = app(&format!("{SHAFT}; extrude height 1 angle 45 cut regions rest"));
+        let cone = PI / 3.0 * (18.0 * 18.0 + 18.0 * 19.0 + 19.0 * 19.0);
+        assert!((vol(&a) - (PI * 400.0 * 8.0 + cone)).abs() < 1e-8, "{} {}", vol(&a), a.note);
+        // a wall that is half border, half drawn cannot lean
+        let a = app("rect from 0 0 to 40 30; extrude height 9; sketch cut on 1; line from 10 -5 to 10 35; extrude height 4 angle 5 cut regions rest.1");
+        assert!(a.note.contains("partly along the border"), "{}", a.note);
+    }
+
+    #[test]
+    fn outlines_as_they_were_drawn() {
+        for (take, want) in [("outline 1", 1200.0), ("outline 2", 2000.0), ("outline 1 outline 2", 2800.0), ("outline 1,2", 2800.0), ("outline 1 hole 2", 800.0), ("outline line 5", 2000.0), ("run 0", 1200.0), ("run 6 4", 2000.0), ("regions 1.1 outline 2", 2800.0)] {
+            let a = app(&format!("{CROSS}; extrude height 10 {take}"));
+            assert!((vol(&a) - want * 10.0).abs() < 1e-8, "{take}: {} {}", vol(&a), a.note);
+            replays(&a);
+        }
+        // the log names them by a line, and says what outlines inside are
+        let a = app(&format!("{CROSS}; extrude height 10 outline 2"));
+        assert_eq!(a.project.recipe().last().unwrap(), "extrude height 10 outline line 4 inner holes");
+        // one part each, the overlap in both
+        let a = app(&format!("{CROSS}; make height 10 outline 1 outline 2"));
+        assert_eq!(vols(&a).iter().map(|v| v.round()).collect::<Vec<_>>(), [12000.0, 20000.0], "{}", a.note);
+        replays(&a);
+        // the sketch changes afterwards: the parts do not
+        let mut a = a;
+        let was = vols(&a);
+        a.script("rect from 5 5 to 10 10; len line 0 length 55").unwrap();
+        assert!(!a.note.starts_with('!'), "{}", a.note);
+        assert_eq!(vols(&a), was);
+        // the cells are there as before, and the list has both
+        let a = app(&format!("{CROSS}; regions"));
+        for part in ["2 outlines as drawn", "outline 1: lines 0, 1, 2, 3, closed, area 1200 mm2", "outline 2: lines 4, 5, 6, 7, closed, area 2000 mm2", "cells", "area 800 mm2", "area 400 mm2", "area 1600 mm2"] {
+            assert!(a.note.contains(part), "{part}: {}", a.note);
+        }
+        // holes: an outline inside is one, unless the line or the setting says otherwise
+        let ring = "rect from 0 0 to 40 30; circle at 20 15 radius 5; rect from 100 0 to 110 10";
+        for (more, want) in [("outline 1", 1200.0 - 25.0 * PI), ("outline 1 inner ignore", 1200.0), ("outline 1 inner ignore hole 2", 1200.0 - 25.0 * PI), ("outline 1 outline 2", 1200.0), ("outline circle 0", 25.0 * PI)] {
+            let a = app(&format!("{ring}; extrude height 1 {more}"));
+            assert!((vol(&a) - want).abs() < 1e-8, "{more}: {} {}", vol(&a), a.note);
+        }
+        let mut a = App::new(Settings::defaults());
+        a.set.put_quiet("sketch.inner_outlines", "ignore");
+        a.script(&format!("{ring}; extrude height 1 outline 1")).unwrap();
+        assert!((vol(&a) - 1200.0).abs() < 1e-8 && a.note.contains("inner ignore"), "{}", a.note);
+        replays(&a);
+        // refused with words
+        for (line, why) in [("outline 9", "there is no outline 9"), ("outline 1 outline 3", "2 separate pieces"), ("hole 1", "name one"), ("outline 1 hole 1", "cannot be a hole in itself"), ("run", "needs a value"), ("outline 1 inner maybe", "inner is holes"), ("run 77", "no real line 77")] {
+            let a = app(&format!("{ring}; extrude height 1 {line}"));
+            assert!(a.note.starts_with('!') && a.note.contains(why), "{line}: {}", a.note);
+        }
+        // the other pulls
+        let a = app(&format!("{CROSS}; sheet.plate thickness 2 radius 2 k 0.33 outline 2"));
+        assert!((vol(&a) - 4000.0).abs() < 1e-8, "{}", a.note);
+        let a = app("rect from 5 0 to 15 10; rect from 10 5 to 20 15; revolve outline 2");
+        assert!((vol(&a) - 2.0 * PI * 15.0 * 100.0).abs() < 1e-6, "{}", a.note);
+        replays(&a);
+        let a = app(&format!("rect from -10 -10 to 90 60; extrude height 9; sketch cut on 1; {CROSS}; extrude height 3 cut outline 2"));
+        assert!((vol(&a) - (7000.0 * 9.0 - 6000.0)).abs() < 1e-8, "{}", a.note);
+        // the history of a part: a line drawn over the outline later changes nothing
+        let mut d = crate::doc::Doc::new("p", crate::model::WORLD, "XY");
+        for l in ["rect from 0 0 to 40 30", "extrude height 10 outline 1", "rect from 20 10 to 70 50", "line from 5 -5 to 5 50"] {
+            d.run(l).unwrap();
+        }
+        assert!((d.part.as_ref().unwrap().volume - 12000.0).abs() < 1e-8);
+    }
+
+    #[test]
+    fn outlines_that_share_a_corner_and_runs() {
+        // a bow tie of two triangles, a figure eight of two squares: each whole
+        for (two, areas) in [("poly points 0 0 -10 -5 -10 5; poly points 0 0 12 -5 12 5", [50.0, 60.0]), ("rect from 0 0 to 10 10; rect from 10 10 to 22 22", [100.0, 144.0])] {
+            for k in 0..2 {
+                let a = app(&format!("{two}; extrude height 2 outline {}", k + 1));
+                assert!((vol(&a) - 2.0 * areas[k]).abs() < 1e-8, "{two} {k} {}", a.note);
+            }
+            let a = app(&format!("{two}; make height 2 outline 1 outline 2"));
+            assert!(vols(&a).iter().zip(areas).all(|(v, w)| (v - 2.0 * w).abs() < 1e-8), "{}", a.note);
+        }
+        // a rectangle with a bracket on its right side, ends on its corners
+        let net = "rect from 0 0 to 40 30; chain points 40 0 70 0 70 30 40 30";
+        for (run, want) in [("run 0 4", 2100.0), ("run 1 4", 900.0), ("run 0 1", 1200.0), ("run 3 0 4 5 6 2", 2100.0), ("run 5 1", 900.0)] {
+            let a = app(&format!("{net}; extrude height 1 {run}"));
+            assert!((vol(&a) - want).abs() < 1e-8, "{run}: {} {}", vol(&a), a.note);
+            replays(&a);
+        }
+        for (run, why) in [("run 0", "it goes on with line"), ("run 0 5", "but line 5 does not begin there"), ("run 0 0", "comes twice")] {
+            let a = app(&format!("{net}; extrude height 1 {run}"));
+            assert!(a.note.starts_with('!') && a.note.contains(why), "{run}: {}", a.note);
+        }
+        // over itself: refused
+        let a = app("poly points 0 0 10 10 10 0 0 10; extrude height 1 run 0");
+        assert!(a.note.contains("crosses or touches itself at 5.000 5.000"), "{}", a.note);
+    }
+
+    #[test]
+    fn the_rest_of_a_face_of_a_read_part() {
+        let a = app("rect from 0 0 to 40 30; circle at 8 8 radius 3; extrude height 9");
+        let dir = std::env::temp_dir().join("cadaster-rest-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("plate.step");
+        std::fs::write(&file, a.part_doc().part.as_ref().unwrap().step_text("plate").as_bytes()).unwrap();
+        let mut a = app(&format!("step.open file \"{}\"", file.display()));
+        a.script("sketch cut origin 0 0 9 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1; circle at 25 15 radius 5; extrude height 3 cut regions rest").unwrap();
+        let want = (1200.0 - 9.0 * PI) * 6.0 + 25.0 * PI * 3.0;
+        assert!((vol(&a) - want).abs() < 1e-6, "{} != {want} {} {:?}", vol(&a), a.note, a.project.recipe());
+        let _ = std::fs::remove_file(&file);
+    }
+
+    // a click on the middle of a line of the open sketch, a bit off its middle
+    fn click_line(a: &mut App, i: usize, t: f64) {
+        let (p, q) = a.doc().line(i);
+        let s = a.px([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+        a.script(&format!("click {} {}", s[0], s[1])).unwrap();
+    }
+
+    fn done(a: &mut App, h: f64) -> String {
+        assert!(a.pull_set(h, crate::doc::Op::New));
+        a.pull_end(true);
+        a.project.recipe().last().unwrap().clone()
+    }
+
+    #[test]
+    fn a_run_by_clicks() {
+        let net = "rect from 0 0 to 40 30; chain points 40 0 70 0 70 30 40 30; key e";
+        let mut a = app(net);
+        // the left side: along the plain way to both corners where a third line begins
+        click_line(&mut a, 3, 0.4);
+        assert_eq!(a.pui.run.as_ref().unwrap().states.last().unwrap().lines, [2, 3, 0], "{}", a.note);
+        let mut ways = a.run_ways();
+        ways.sort();
+        ways.dedup();
+        assert_eq!(ways, [1, 4, 6]);
+        // a line that is no way: said, nothing changes
+        click_line(&mut a, 5, 0.4);
+        assert!(a.note.contains("line 5 does not go on"), "{}", a.note);
+        // the bracket: it closes round the whole
+        click_line(&mut a, 4, 0.5);
+        assert!(a.pui.run.is_none() && a.note.contains("run "), "{}", a.note);
+        assert!(done(&mut a, 10.0).starts_with("make height 10 run "));
+        assert!((vol(&a) - 21000.0).abs() < 1e-8, "{}", a.note);
+        // the shared side instead: this is the rectangle as it was drawn
+        let mut a = app(net);
+        click_line(&mut a, 3, 0.4);
+        click_line(&mut a, 1, 0.4);
+        assert_eq!(done(&mut a, 10.0), "make height 10 outline line 0 inner holes");
+        // Backspace: piece by piece; Esc drops the run and leaves the panel open; Enter closes when one way is left
+        let steps = "rect from 0 0 to 40 30; line from 0 0 to 40 30; chain points 40 0 70 0 70 30; line from 70 30 to 40 30; line from 70 0 to 90 0; key e";
+        let mut a = app(steps);
+        click_line(&mut a, 3, 0.4);
+        let first = a.pui.run.as_ref().unwrap().states.last().unwrap().clone();
+        assert_eq!(first.lines, [2, 3], "{}", a.note);
+        click_line(&mut a, 0, 0.6);
+        assert_eq!(a.pui.run.as_ref().unwrap().states.len(), 2);
+        a.script("key back").unwrap();
+        assert_eq!(a.pui.run.as_ref().unwrap().states, [first]);
+        a.script("key back").unwrap();
+        assert!(a.pui.run.is_none() && a.pull().is_some());
+        click_line(&mut a, 3, 0.4);
+        a.script("key esc").unwrap();
+        assert!(a.pui.run.is_none() && a.pull().is_some());
+        // Enter: only the diagonal leads straight back (the others end at a corner with a new choice): a triangle
+        click_line(&mut a, 3, 0.4);
+        a.script("key enter").unwrap();
+        assert!(a.pui.run.is_none() && a.pull().is_some(), "{}", a.note);
+        assert_eq!(a.doc().whole_picks(), [Pick::Run(vec![2, 3, 4])]);
+        // the same run once more drops it, wherever it begins
+        click_line(&mut a, 2, 0.4);
+        a.script("key enter").unwrap();
+        assert!(a.doc().whole_picks().is_empty(), "{}", a.note);
+        click_line(&mut a, 3, 0.4);
+        click_line(&mut a, 0, 0.6);
+        a.script("key enter").unwrap();
+        assert!(a.pui.run.is_none(), "{}", a.note);
+        assert_eq!(a.doc().whole_picks(), [Pick::Outline(Name::Line(0))], "{}", a.note);
+        // straight over a crossing: one click takes the whole rectangle
+        let mut a = app(&format!("{CROSS}; key e"));
+        click_line(&mut a, 0, 0.3);
+        assert_eq!(a.doc().whole_picks(), [Pick::Outline(Name::Line(0))]);
+        click_line(&mut a, 6, 0.3);
+        assert_eq!(done(&mut a, 10.0), "make height 10 outline line 0 outline line 4 inner holes");
+        assert_eq!(vols(&a).len(), 2);
+        // a circle by its line; a second click drops it
+        let mut a = app("rect from 0 0 to 100 60; circle at 50 30 radius 10; key e");
+        let q = a.px([60.0, 30.0]);
+        a.script(&format!("click {} {}", q[0], q[1])).unwrap();
+        assert_eq!(a.doc().taken_region_ids(), ["2"]);
+        a.script(&format!("click {} {}", q[0], q[1])).unwrap();
+        assert!(a.doc().taken_region_ids().is_empty());
+    }
+
+    #[test]
+    fn the_list_of_the_panel() {
+        let mut a = app(&format!("{CROSS}; key e"));
+        let rows = a.take_rows();
+        assert_eq!(rows.len(), 5, "{rows:?}");
+        let tick = |a: &mut App, k: usize| {
+            let (_, _, y) = a.take_place(a.take_rows().len());
+            let (x, y) = (a.size.0 as f64 - 262.0 + 16.0, y + (k as f64 + 0.5) * TAKE_ROW);
+            a.script(&format!("click {x} {y}")).unwrap();
+        };
+        tick(&mut a, 1);
+        assert_eq!(a.doc().whole_picks(), [Pick::Outline(Name::Line(4))]);
+        let on: Vec<bool> = a.take_rows().iter().map(|r| a.take_on(r)).collect();
+        assert_eq!(on.iter().filter(|x| **x).count(), 3, "outline 2 and its two cells");
+        assert_eq!(done(&mut a, 10.0), "make height 10 outline line 4 inner holes");
+        // on a face: the rest by its tick, then the cone by the angle
+        let mut a = app(&format!("{SHAFT}; key e"));
+        let k = a.take_rows().iter().position(|r| matches!(r, TakeRow::Cell(id, _) if id == "rest")).unwrap();
+        tick(&mut a, 0);
+        tick(&mut a, 0);
+        tick(&mut a, k);
+        assert_eq!(a.doc().taken_region_ids(), ["rest"]);
+        a.script("key -; key 3; key enter").unwrap();
+        assert!((vol(&a) - PI * (400.0 * 6.0 + 324.0 * 3.0)).abs() < 1e-8, "{} {}", vol(&a), a.note);
+        assert!(a.project.recipe().last().unwrap().starts_with("extrude height 3 cut regions at "));
     }
 
     /// pictures for the docs: CADASTER_SHOTS=<folder> cargo test --release regions_pictures

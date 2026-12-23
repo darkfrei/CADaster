@@ -192,7 +192,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.69").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.70").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -270,9 +270,9 @@ impl Win {
                 }
                 self.redraw();
             }
-            // a STEP file dragged onto the window opens
+            // a project, an example or a STEP file dragged onto the window opens
             WindowEvent::DroppedFile(path) => {
-                self.app.step_path(&path);
+                self.app.open_any(&path);
                 self.app.record("file dropped");
                 self.redraw();
             }
@@ -451,7 +451,9 @@ fn main() {
     }
     // the project file next to the program: read now, written after every command, so the
     // program opens as it was closed. With --open nothing is read or kept.
-    if a.len() < 2 {
+    // a file dropped on the program (or opened with it) comes as the only word
+    let dropped = (a.len() == 2 && !a[1].starts_with("--")).then(|| std::path::PathBuf::from(&a[1]));
+    if a.len() < 2 || dropped.is_some() {
         let home = places::project_file(&dir);
         // what the files said at the start stays in the status line after the project is read
         let said = std::mem::take(&mut app.note);
@@ -465,6 +467,10 @@ fn main() {
             app.up_from_settings();
         }
         app.record("project file read");
+    }
+    if let Some(p) = &dropped {
+        app.open_any(p);
+        app.record("file given at the start");
     }
     // --open file: the commands of a text file are run, then the window shows the result
     if a.len() > 2 && a[1] == "--open" {

@@ -413,11 +413,16 @@ The origin and axes of a sketch made with \"on\" are those of the outline of ste
 
 # extrude
 extrude [height <mm>] [add|cut] [angle <deg>] [twist <deg>]   pull the open sketch straight (the default height of the settings when left out); for a sketch that lies on no face a height below 0 goes to the other side; add|cut for a sketch on a face; angle: a draft, the walls lean inward; twist: not on a face, the outline turns evenly while it is pulled (a helical gear), not together with angle
+WHAT a pull takes from the sketch (extrude, make, revolve, sheet.plate; the word regions alone lists the numbers): nothing said = every closed outline, inner ones are holes; or, also together:
+  outline <n>          one outline WHOLE as it was drawn, whatever crosses it: extrude height 10 outline 1; outline 1 outline 2 = both as one body; make height 10 outline 1 outline 2 = a part of each
+  run <line> <line> .. a closed way along lines that share end points, in their order (where there is one way only the lines between may be left out): extrude height 10 run 0 5
+  regions <ids>        cells, as all lines cut the plane: regions 1,3 or regions at <x> <y>. On a face also rest = the face without the outlines drawn: extrude height 3 cut regions rest; with angle 60 it leaves a cone around a circle
+  hole <n>             takes an outline away from outlines and runs; inner holes|ignore: is an outline inside a picked one a hole (yes when left out)
 
 
 
 helix pitch <mm> turns <n>           a sketch that lies on no face: the closed outline of lines, to the right of the vertical line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch
-revolve [regions <ids>]               a sketch that lies on no face: the closed outline (or the regions named) is turned a full turn around the vertical line x = 0 of the sketch: x is the radius, y the height. Lines give flat faces, cylinders, cones; an arc gives a torus, or a piece of a ball when its centre lies on x = 0; a circle beside that line gives a ring. The outline may touch x = 0 only with one straight side
+revolve [regions|outline|run ..]           a sketch that lies on no face: the closed outline (or the regions named) is turned a full turn around the vertical line x = 0 of the sketch: x is the radius, y the height. Lines give flat faces, cylinders, cones; an arc gives a torus, or a piece of a ball when its centre lies on x = 0; a circle beside that line gives a ring. The outline may touch x = 0 only with one straight side
 conecut [angle <deg>]                 a sketch on a face with ONE circle; everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads, nuts, shaft ends). A chamfer on edges is another thing: topic chamfer
 
 # fillet
@@ -477,7 +482,7 @@ sheet.tray width <mm> depth <mm> [thickness <mm> radius <mm> k <k>] [bend <angle
 
 # direct
 Rows are named name.n1.n2: the name and the numbers are kept apart, the program gives the numbers (Part.1, Part.2; a copy of Part.1 is the next free one, Part.3; an instance of Part.1 is Part.1.1); use the label in quotes: \"Part.2\". Sketches stand first in the tree; a sketch never becomes a body.
-make [height <mm>] [angle <deg>] [sketches \"<sketch>\" ...]   DIRECT modeling: every separate outline of the open sketch (or of the sketches named) becomes a part of its own, pulled to the height (default height of the settings; below 0: the other side); holes inside an outline stay holes. The sketch stays and is free of the parts
+make [height <mm>] [angle <deg>] [outline <n> ..] [sketches \"<sketch>\" ...]   DIRECT modeling: every separate outline of the open sketch (or of the sketches named) becomes a part of its own, pulled to the height (default height of the settings; below 0: the other side); holes inside an outline stay holes. The sketch stays and is free of the parts
 cut [row <part>] by <tool>           the tool part is cut out of the part where it stands; fuse [row <part>] with <tool> joins it on; common [row <part>] with <tool> keeps what both hold. The tool stays a part and stays shown (hide row <tool> to see the cut; after set model.keep_tool off it is hidden and the log line ends in hide_tool): move it and the part follows. combine [row <part>] takes all of it back. Bodies with flat faces only for now
 material name <name> [row <row>] | material off   the material of the part (the selected rows when row is left out; a name of library/materials.lua): color and mass
 color hex #rrggbb [row <row>] | color off   a color of its own for the part (wins over the material; standard parts have the color of the setting colors.standard_part)

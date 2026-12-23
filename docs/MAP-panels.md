@@ -30,6 +30,10 @@ and width (`panels::corner`, `panels::WIDE`); draw the header with `head_paint`,
   library needs no `PANEL`; numbers typed beside it belong to the sketch (`busy`). In Profiles typed digits are the length,
   but not while an outline is drawn (`busy` too); `addons/profiles/panel.rs` is the pattern for an add-on.
 
+## The list of what a pull takes
+Under the numbers of Extrude and Sheet (`app_regions.rs`: `take_rows`, `take_press`, `take_paint`): outlines as drawn, runs,
+cells, each with a tick. The choice itself lies in the sketch (`doc_regions.rs`, `Doc::choose`), the open run in `App::pui`.
+
 ## To test it without a window
 `cadaster --run "size 1300 800; rect from 0 0 to 40 30; extrude height 20; ui model.fillet; click 1080 205; key 3; key enter; log; shot f.ppm"`
 (`key tab`, `key esc`, `key f1`, `key u+e007`; `type` writes a NAME, digits go in with `key`.) `panels_tests.rs` takes the panels from

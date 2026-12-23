@@ -144,7 +144,7 @@ impl Doc {
 
     /// the body the first `steps` steps make, before the mirror and before what other parts do
     /// to it: the one the numbers of edges belong to
-    fn own_body(&self, steps: usize) -> Result<(cadaster_kernel::Body, Frame, Vec<fillet::Round>), String> {
+    pub(super) fn own_body(&self, steps: usize) -> Result<(cadaster_kernel::Body, Frame, Vec<fillet::Round>), String> {
         let shapes = self.shapes_to(steps);
         let made = match &self.read {
             Some(r) => crate::stepin::raw(r, &self.steps[0].frame, &shapes, self.quality).map(|(b, rounds)| (b, self.steps[0].frame, rounds))?,

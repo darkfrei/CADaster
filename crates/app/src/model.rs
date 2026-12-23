@@ -398,6 +398,8 @@ pub struct Shape {
     /// the same for a chamfer on edges
     pub bevel: Option<crate::fillet::Bevel>,
     pub outlines: Vec<Outline>,
+    /// a pull on a face whose region has holes or lies at the border of the face: `outlines` as pieces (else empty)
+    pub pieces: Vec<FacePiece>,
     pub height: f64,
     pub frame: Frame,
     /// false: adds material (the first shape makes the body); true: cuts into it
@@ -414,6 +416,22 @@ pub struct Shape {
     /// ends keep from each other
     pub flanges: Vec<crate::addons::sheet::flange::Ask>,
     pub gap: f64,
+}
+
+/// where the wall over an outline of a region stands: on what is drawn, on the border of the face (then nothing is
+/// beside it and it never leans), or partly on both
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Wall {
+    Drawn,
+    Border,
+    Both,
+}
+
+/// a region of a sketch on a face as one piece: its outside and its holes
+#[derive(Clone, Debug)]
+pub struct FacePiece {
+    pub outer: (Outline, Wall),
+    pub holes: Vec<(Outline, Wall)>,
 }
 
 // the body of a turned shape has its Z along the axis of the turn (the V of the sketch)
@@ -625,7 +643,11 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
     let mut order: Vec<usize> = (0..outlines.len()).collect();
     order.sort_by(|a, b| area(&outlines[*b]).total_cmp(&area(&outlines[*a])));
     let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&outlines[i])).collect();
-    kernel::prism(&convert(&outlines[order[0]]), &holes, height).map_err(why)
+    kernel::prism(&convert(&outlines[order[0]]), &holes, height).map_err(|e| match holes.is_empty() {
+        true => why(e),
+        // several outlines that are no outside with holes: the ways to say which are meant
+        false => format!("{} (several outlines: take one whole, extrude ... outline 1, or cells, extrude ... regions 1; regions lists both)", why(e)),
+    })
 }
 
 /// a round negative body in the coordinates of the part it cuts: the profile [t, r] (t mm
@@ -895,6 +917,56 @@ pub(crate) fn raw(shapes: &[Shape]) -> Result<(kernel::Body, Frame, Vec<crate::f
     Ok((body, frame, rounds))
 }
 
+/// the material a region of a sketch on a face adds or takes, as a body of its own in the coordinates of `frame`
+/// (parallel to the sketch). With a draft angle the walls over what is drawn lean, so that the region gets narrower on its
+/// way from the sketch: a hole in it gets wider (a cone around a circle); walls on the border of the face stand upright
+pub(crate) fn piece_body(p: &FacePiece, s: &Shape, frame: &Frame) -> Result<kernel::Body, String> {
+    if s.angle != 0.0 && std::iter::once(&p.outer).chain(&p.holes).any(|w| w.1 == Wall::Both) {
+        return Err(String::from("refused: a wall of this region runs partly along the border of the face and partly along the drawing; with a draft angle only one of them could lean. Pull it without an angle, or pick a region whose outlines are drawn or border, each as a whole"));
+    }
+    let (outer, on) = into_base(&p.outer.0, &s.frame, frame);
+    let inside = |o: &Outline| into_base(o, &s.frame, frame).0;
+    let leans = |w: Wall| s.angle != 0.0 && w == Wall::Drawn;
+    let upright: Vec<kernel::Outline> = p.holes.iter().filter(|h| !leans(h.1)).map(|h| inside(&h.0)).collect();
+    let mut b = match leans(p.outer.1) {
+        false => kernel::prism(&outer, &upright, s.height).map_err(|e| match e {
+            kernel::Refusal::SelfCrossing => String::from("refused: this region touches itself: an outline touches the border of the face, or two outlines touch in a point. Make it a little smaller or larger"),
+            e => why(e),
+        })?,
+        true => {
+            let mut b = cone::tapered(&outer, s.height, s.angle).map_err(|e| arc_draft(&p.outer.0, e))?;
+            for h in &upright {
+                b = pull_piece(&b, &kernel::prism(h, &[], s.height).map_err(why)?, true)?;
+            }
+            b
+        }
+    };
+    for (o, _) in p.holes.iter().filter(|h| leans(h.1)) {
+        let wide = cone::tapered(&inside(o), s.height, -s.angle).map_err(|e| arc_draft(o, e))?;
+        b = pull_piece(&b, &wide, true)?;
+    }
+    // built upward from 0; a cut goes into the face, added material out of it
+    let up = (dot(s.frame.n, frame.n) > 0.0) != s.cut;
+    if !up {
+        b = b.mirrored([0.0; 3], [0.0, 0.0, 1.0]).map_err(why)?;
+    }
+    b.placed([0.0, 0.0, on[2]], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]).map_err(why)
+}
+
+/// a piece cut out of a body or joined to it: the boolean for flat, round and conical faces, and where it refuses
+/// the general one for any face
+pub(crate) fn pull_piece(body: &kernel::Body, piece: &kernel::Body, cut: bool) -> Result<kernel::Body, String> {
+    let how = if cut { kernel::Combine::Cut } else { kernel::Combine::Fuse };
+    kernel::combine(body, piece, how).or_else(|_| {
+        kernel::combine_any(body, piece, how).map(|c| c.body).map_err(|e| match e.refusal {
+            kernel::Refusal::Empty => String::from("refused: nothing would be left of the part"),
+            kernel::Refusal::Pieces => String::from("refused: the part would fall into separate pieces"),
+            kernel::Refusal::Touching => format!("refused: the region only touches the part somewhere, or a wall runs exactly along another one: move or size it a little ({})", e.text),
+            _ => format!("refused: {}", e.text),
+        })
+    })
+}
+
 // one more sketch pulled onto or into the body
 fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape) -> Result<(), String> {
     {
@@ -912,6 +984,12 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape) -
         }
         if s.how == How::Sheet {
             return Err(String::from("a sheet is the first body of a part for now"));
+        }
+        if s.how == How::Pull && !s.pieces.is_empty() {
+            for p in &s.pieces {
+                *body = pull_piece(body, &piece_body(p, s, frame)?, s.cut)?;
+            }
+            return Ok(());
         }
         for o in &s.outlines {
             let (outline, on) = into_base(o, &s.frame, frame);

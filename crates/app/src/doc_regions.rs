@@ -16,14 +16,67 @@ pub(crate) struct SketchRegions {
     pub hover: Option<String>,
     /// the choice made with the mouse while a tool is open (ids); every preview takes it
     chosen: Option<Vec<String>>,
+    /// outlines and runs chosen with the mouse, beside the cells of `chosen`
+    whole: Vec<Pick>,
+    /// for these: outlines inside are no holes (the setting sketch.inner_outlines = ignore)
+    flat: bool,
+    /// what `take` was named by, when outlines or runs are in it: `take` is found anew from it after a change
+    made_of: Option<Wish>,
+    /// the sketch lies on a face: its border, in the coordinates of the sketch
+    pub border: Option<Border>,
 }
+
+/// the border of the flat faces of a body that lie in the plane of a sketch
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Border {
+    /// closed walks: the outside and the holes of every such face
+    pub walks: Vec<Vec<Piece>>,
+    /// why it bounds nothing, when it cannot
+    pub why: Option<String>,
+    /// the body it was read from: volume, faces, steps of the part
+    pub of: (u64, usize, usize),
+}
+
+/// one thing a pull takes
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pick {
+    /// the cell with this id, or the one that holds this point
+    Id(String),
+    At([f64; 2]),
+    /// an outline as it was drawn, whole
+    Outline(Name),
+    /// a closed way through lines that share end points
+    Run(Vec<usize>),
+}
+
+/// an outline: by its number in the list (from 1), or by a line or circle it is made of (what the log keeps)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Name {
+    Number(usize),
+    Line(usize),
+    Circle(usize),
+}
+
+/// what a pull takes when outlines or runs are named
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Wish {
+    pub picks: Vec<Pick>,
+    /// outlines taken away from them
+    pub holes: Vec<Name>,
+    /// outlines that lie inside a picked one are holes in it (true when not said)
+    pub inner: Option<bool>,
+}
+
+/// the choice of the mouse as it goes from the sketch to the part a preview is shown on
+#[derive(Clone, Default, Debug)]
+pub struct Choice(Option<Vec<String>>, Vec<Pick>, bool);
 
 impl SketchRegions {
     /// an empty sketch, but the counters of the ids go on
     pub fn cleared(&self) -> SketchRegions {
         let mut ids = self.ids.clone();
         ids.update(regions::Arrangement::default());
-        SketchRegions { ids, ..Default::default() }
+        SketchRegions { ids, border: self.border.clone(), ..Default::default() }
     }
 }
 
@@ -33,12 +86,14 @@ impl SketchRegions {
 pub(crate) enum TakeIn {
     Ids(Vec<String>),
     At(Vec<[f64; 2]>),
+    /// outlines and runs, maybe cells beside them
+    Whole(Wish),
 }
 
 /// "1,3" or "1.2,4" as a list of ids
 pub(crate) fn read_ids(s: &str) -> Result<Vec<String>, String> {
     let v: Vec<String> = s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
-    let good = |x: &String| x.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let good = |x: &String| x.strip_prefix(regions::REST).map_or(x.as_str(), |n| if n.is_empty() { "1" } else { n.trim_start_matches('.') }).split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     if v.is_empty() || !v.iter().all(good) {
         return Err(format!("regions needs ids joined by commas (regions 1,3) or a point in each region (regions at 12.5 30 at 60 30), not {s:?}; `regions` alone lists them"));
     }
@@ -61,6 +116,82 @@ pub(crate) fn read_take(w: &[&str]) -> Result<(TakeIn, usize), String> {
         i += 3;
     }
     Ok((TakeIn::At(pts), i))
+}
+
+/// the words that say what a pull takes from the sketch
+pub(crate) const TAKES: [&str; 5] = ["regions", "outline", "hole", "run", "inner"];
+
+/// all of these words as they stand in a line, `regions 1,3 outline 2 hole 3 run 0 5 inner holes`: what they name
+/// and how many words that took. Cells alone read as `read_take` reads them
+pub(crate) fn read_takes(w: &[&str]) -> Result<(TakeIn, usize), String> {
+    if w.first() == Some(&"regions") {
+        let (t, n) = read_take(&w[1..])?;
+        if w.get(n + 1).is_none_or(|x| !TAKES.contains(x)) {
+            return Ok((t, n + 1));
+        }
+    }
+    let mut wish = Wish::default();
+    let mut i = 0;
+    while let Some(word) = w.get(i).filter(|x| TAKES.contains(x)) {
+        i += 1;
+        // the numbers after the word: 3 or 3,4 or 3 4
+        let numbers = |from: usize| {
+            let mut v = vec![];
+            let mut k = from;
+            while let Some(n) = w.get(k).and_then(|x| x.split(',').filter(|p| !p.is_empty()).map(|p| p.parse::<usize>().ok()).collect::<Option<Vec<_>>>()).filter(|n| !n.is_empty()) {
+                v.extend(n);
+                k += 1;
+            }
+            (v, k)
+        };
+        match *word {
+            "regions" => {
+                let (t, n) = read_take(&w[i..])?;
+                match t {
+                    TakeIn::Ids(v) => wish.picks.extend(v.into_iter().map(Pick::Id)),
+                    TakeIn::At(v) => wish.picks.extend(v.into_iter().map(Pick::At)),
+                    TakeIn::Whole(_) => {}
+                }
+                i += n;
+            }
+            "inner" => {
+                wish.inner = Some(match w.get(i) {
+                    Some(&"holes") => true,
+                    Some(&"ignore") => false,
+                    _ => return Err(String::from("inner is holes (an outline inside a picked one is a hole in it) or ignore (only the outlines named after hole are)")),
+                });
+                i += 1;
+            }
+            "run" => {
+                let (v, k) = numbers(i);
+                if v.is_empty() {
+                    return Err(String::from("run needs the numbers of lines in their order (run 0 5 6); where there is only one way the lines between may be left out"));
+                }
+                wish.picks.push(Pick::Run(v));
+                i = k;
+            }
+            word => {
+                let kind = w.get(i).copied().filter(|x| ["line", "circle"].contains(x));
+                let (v, k) = numbers(i + kind.is_some() as usize);
+                if v.is_empty() {
+                    return Err(format!("{word} needs the number of an outline as `regions` lists it ({word} 1), or a line or circle of it ({word} line 4, {word} circle 0)"));
+                }
+                for n in v {
+                    let name = match kind {
+                        Some("line") => Name::Line(n),
+                        Some(_) => Name::Circle(n),
+                        None => Name::Number(n),
+                    };
+                    if word == "hole" { wish.holes.push(name) } else { wish.picks.push(Pick::Outline(name)) }
+                }
+                i = k;
+            }
+        }
+    }
+    if wish.picks.is_empty() {
+        return Err(String::from("hole and inner say what is taken away from an outline or a run: name one (outline 1 hole 2)"));
+    }
+    Ok((TakeIn::Whole(wish), i))
 }
 
 /// a coordinate as the log writes it
@@ -106,6 +237,9 @@ fn names(srcs: &[Src]) -> String {
     if !circles.is_empty() {
         out.push(format!("circle{} {}", if circles.len() == 1 { "" } else { "s" }, circles.join(", ")));
     }
+    if srcs.iter().any(|s| matches!(s, Src::Face(_))) {
+        out.push(String::from("the border of the face"));
+    }
     out.join(" and ")
 }
 
@@ -137,7 +271,12 @@ impl Step {
             let ids = &self.regions.ids;
             pts.iter().map(|p| (*p, ids.arr.region_at(*p).map(|i| ids.ids[i].clone()))).collect()
         });
-        self.regions.ids.update(regions::arrange_arcs(&l, &c, &a));
+        let border = self.regions.border.as_ref().map_or(&[][..], |b| &b.walks[..]);
+        let (arr, rest) = regions::arrange_on_face(&l, &c, &a, border);
+        self.regions.ids.update_on_face(arr, &rest);
+        if self.regions.made_of.is_some() {
+            return self.follow_wish(before.unwrap_or_default());
+        }
         let Some(before) = before else { return Ok(()) };
         let ids = &self.regions.ids;
         let mut now: Vec<usize> = vec![];
@@ -188,6 +327,7 @@ impl Step {
     /// the points of the regions a command names
     fn points_of(&self, t: &TakeIn) -> Result<Vec<[f64; 2]>, String> {
         let idx = match t {
+            TakeIn::Whole(w) => self.wish_cells(w)?,
             TakeIn::Ids(v) => self.region_indices(v)?,
             TakeIn::At(p) => self.indices_at(p)?,
         };
@@ -239,9 +379,6 @@ impl Step {
         if first && islands.len() > 1 {
             return Err(format!("{word}: the regions {ids} make {} separate pieces, but a part is one body; take regions that touch along a line, or make a part of each (make regions ...)", islands.len()));
         }
-        if !first && islands.iter().any(|i| !i.1.is_empty()) {
-            return Err(format!("{word}: on a face a region with a hole cannot be added or cut yet; take the ring around the hole as pieces, or the hole as a region of its own"));
-        }
         Ok(())
     }
 }
@@ -259,16 +396,12 @@ impl Doc {
                 Some(pts)
             }
         };
-        self.step_mut().regions.take = pts;
-        Ok(())
-    }
-
-    /// a preview with the regions of these ids (None: the old rule); ended by a command or
-    /// cancel_preview. The choice may be one the tool refuses (check_regions says why): the
-    /// person may be on the way to a good one
-    pub fn preview_regions(&mut self, take: Option<Vec<String>>) -> Result<(), String> {
-        self.step_mut().regions.chosen = take;
-        self.apply_chosen_regions();
+        let r = &mut self.step_mut().regions;
+        r.take = pts;
+        r.made_of = match take {
+            Some(TakeIn::Whole(w)) => Some(w),
+            _ => None,
+        };
         Ok(())
     }
 
@@ -276,8 +409,10 @@ impl Doc {
     pub(super) fn apply_chosen_regions(&mut self) {
         let s = self.step();
         let Some(c) = s.regions.chosen.clone() else { return };
-        let pts = s.points_of(&TakeIn::Ids(c)).unwrap_or_default();
+        let mut pts = s.points_of(&TakeIn::Ids(c)).unwrap_or_default();
+        pts.extend(s.points_of(&TakeIn::Whole(s.chosen_wish(s.regions.whole.clone()))).unwrap_or_default());
         let r = &mut self.step_mut().regions;
+        // (what names the regions of the step stays: a preview changes no line of the sketch)
         if r.saved.is_none() {
             r.saved = Some(r.take.clone());
         }
@@ -285,18 +420,21 @@ impl Doc {
     }
 
     /// the choice made with the mouse, for the part a preview is shown on (Project::preview)
-    pub fn region_choice(&self) -> Option<Vec<String>> {
-        self.step().regions.chosen.clone()
+    pub fn region_choice(&self) -> Choice {
+        let r = &self.step().regions;
+        Choice(r.chosen.clone(), r.whole.clone(), r.flat)
     }
 
-    pub fn set_region_choice(&mut self, choice: Option<Vec<String>>) {
-        self.step_mut().regions.chosen = choice;
+    pub fn set_region_choice(&mut self, choice: Choice) {
+        let r = &mut self.step_mut().regions;
+        (r.chosen, r.whole, r.flat) = (choice.0, choice.1, choice.2);
     }
 
     /// the tool is closed: the choice of the mouse is forgotten
     pub fn end_region_choice(&mut self) {
         let r = &mut self.step_mut().regions;
         r.chosen = None;
+        r.whole.clear();
         r.hover = None;
     }
 
@@ -332,7 +470,13 @@ impl Doc {
     fn taken_now(&self) -> Vec<usize> {
         let s = self.step();
         match (&s.regions.chosen, &s.regions.take) {
-            (Some(c), _) => s.region_indices(c).unwrap_or_default(),
+            (Some(c), _) => {
+                let mut v = s.region_indices(c).unwrap_or_default();
+                v.extend(s.wish_cells(&s.chosen_wish(s.regions.whole.clone())).unwrap_or_default());
+                v.sort();
+                v.dedup();
+                v
+            }
             (None, Some(t)) => s.indices_at(t).unwrap_or_default(),
             (None, None) => s.default_regions(),
         }
@@ -349,6 +493,9 @@ impl Doc {
         let s = self.step();
         if s.regions.chosen.is_none() && s.regions.take.is_none() {
             return String::new();
+        }
+        if !s.regions.whole.is_empty() {
+            return self.whole_words();
         }
         let (mut a, mut b) = (self.taken_now(), s.default_regions());
         a.sort();
@@ -501,3 +648,451 @@ fn walk_of(o: &Outline) -> Vec<Piece> {
     }
 }
 
+// ------------------------------------------------------------------------ outlines and runs, whole
+
+impl Step {
+    /// what an outline is made of, by its place in the drawing: its lines, or its circle
+    fn outline_named(&self, k: usize) -> Option<Name> {
+        match self.closed.get(k)? {
+            Closed::Path(p) | Closed::Open(p) => self.lines_of(p).first().map(|l| Name::Line(*l)),
+            Closed::Circle(i) => Some(Name::Circle(*i)),
+        }
+    }
+
+    /// the place in the drawing of the outline a name means; it must be closed and real
+    fn outline_place(&self, n: &Name) -> Result<usize, String> {
+        let k = match *n {
+            Name::Number(n) => n.checked_sub(1).filter(|k| *k < self.closed.len()).ok_or(match self.closed.len() {
+                0 => format!("there is no outline {n}: the sketch is empty"),
+                m => format!("there is no outline {n}: they are 1 to {m} (`regions` lists them)"),
+            })?,
+            Name::Line(l) => self.closed.iter().position(|c| matches!(c, Closed::Path(p) | Closed::Open(p) if self.lines_of(p).contains(&l))).ok_or(format!("there is no line {l} in this sketch"))?,
+            Name::Circle(c) => self.closed.iter().position(|x| matches!(x, Closed::Circle(i) if *i == c)).ok_or(format!("there is no circle {c} in this sketch"))?,
+        };
+        if matches!(self.closed[k], Closed::Open(_)) {
+            return Err(format!("outline {} is an open chain of lines: it bounds nothing by itself (run takes a closed way through lines of several outlines)", k + 1));
+        }
+        match self.outline_walk(k) {
+            Some(_) => Ok(k),
+            None => Err(format!("outline {} has an auxiliary or centre line: it is no outline (aux line N off makes it real again)", k + 1)),
+        }
+    }
+
+    /// the outline drawn at this place as a closed walk; None: open or auxiliary
+    fn outline_walk(&self, k: usize) -> Option<Vec<Piece>> {
+        match self.closed.get(k)? {
+            Closed::Path(p) => {
+                let l = self.lines_of(p);
+                (!l.iter().any(|&l| self.aux_lines[l] != 0)).then(|| l.iter().map(|&l| self.side(l)).collect())
+            }
+            Closed::Circle(i) => (self.aux_circles[*i] == 0).then(|| {
+                let (c, r) = self.circle(*i);
+                walk_of(&Outline::Circle(c, r))
+            }),
+            Closed::Open(_) => None,
+        }
+    }
+
+    fn net(&self) -> regions::Net {
+        let (l, _, a) = self.region_input();
+        regions::Net::new(&l, &a)
+    }
+
+    /// does the outline at place k lie wholly inside this walk, touching it nowhere
+    fn lies_inside(&self, k: usize, walk: &[Piece]) -> bool {
+        let Some(own) = self.outline_walk(k) else { return false };
+        let arr = &self.regions.ids.arr;
+        let mut on = arr.pts.iter().filter(|p| own.iter().any(|w| w.dist(**p) <= arr.eps)).peekable();
+        on.peek().is_some() && on.all(|p| regions::winding(walk, *p) != 0 && walk.iter().all(|w| w.dist(*p) > arr.eps))
+    }
+
+    /// the cells a closed walk encloses, less the holes; `own`: the outline it is (never its own hole)
+    fn walk_cells(&self, walk: &[Piece], own: Option<usize>, w: &Wish) -> Result<Vec<usize>, String> {
+        let mut holes = vec![];
+        for h in &w.holes {
+            let k = self.outline_place(h)?;
+            if own == Some(k) {
+                return Err(format!("outline {} cannot be a hole in itself", k + 1));
+            }
+            holes.push(k);
+        }
+        if w.inner != Some(false) {
+            holes.extend((0..self.closed.len()).filter(|&k| own != Some(k) && self.lies_inside(k, walk)));
+        }
+        let holes: Vec<Vec<Piece>> = holes.into_iter().filter_map(|k| self.outline_walk(k)).collect();
+        let arr = &self.regions.ids.arr;
+        let v: Vec<usize> = (0..arr.regions.len()).filter(|&i| regions::winding(walk, arr.regions[i].inside) != 0 && holes.iter().all(|h| regions::winding(h, arr.regions[i].inside) == 0)).collect();
+        match v.is_empty() {
+            true => Err(String::from("nothing is left of it: its holes take all")),
+            false => Ok(v),
+        }
+    }
+
+    /// the cells one pick stands for
+    fn pick_cells(&self, p: &Pick, w: &Wish) -> Result<Vec<usize>, String> {
+        match p {
+            Pick::Id(id) => self.region_indices(std::slice::from_ref(id)),
+            Pick::At(q) => self.indices_at(std::slice::from_ref(q)),
+            Pick::Outline(n) => {
+                let k = self.outline_place(n)?;
+                self.walk_cells(&self.outline_walk(k).unwrap_or_default(), Some(k), w).map_err(|e| format!("outline {}: {e}", k + 1))
+            }
+            Pick::Run(names) => {
+                let net = self.net();
+                let run = net.read(names)?;
+                net.simple(&run)?;
+                self.walk_cells(&net.walk(&run), None, w).map_err(|e| format!("run {names:?}: {e}"))
+            }
+        }
+    }
+
+    /// things chosen with the mouse as a wish
+    fn chosen_wish(&self, picks: Vec<Pick>) -> Wish {
+        Wish { picks, holes: vec![], inner: Some(!self.regions.flat) }
+    }
+
+    /// the cells of everything a wish names
+    fn wish_cells(&self, w: &Wish) -> Result<Vec<usize>, String> {
+        let mut out = vec![];
+        for p in &w.picks {
+            out.extend(self.pick_cells(p, w)?);
+        }
+        out.sort();
+        out.dedup();
+        Ok(out)
+    }
+
+    /// after a change of the sketch: outlines and runs are what their lines enclose now, cells follow
+    /// their ids (`before`: the points taken, and the id each had)
+    fn follow_wish(&mut self, before: Vec<([f64; 2], Option<String>)>) -> Result<(), String> {
+        let Some(mut w) = self.regions.made_of.take() else { return Ok(()) };
+        for p in &mut w.picks {
+            if let Pick::At(q) = p {
+                // the point the wish names is the inner point of a cell taken
+                let id = before.iter().min_by(|a, b| (a.0[0] - q[0]).hypot(a.0[1] - q[1]).total_cmp(&(b.0[0] - q[0]).hypot(b.0[1] - q[1]))).and_then(|b| b.1.clone());
+                if let Some(&i) = id.map(|id| self.regions.ids.find(&id)).unwrap_or_default().first() {
+                    *q = self.regions.ids.arr.regions[i].inside;
+                }
+            }
+        }
+        let idx = self.wish_cells(&w).map_err(|e| format!("refused: this change takes away what the body is made of ({e})"))?;
+        self.regions.take = Some(idx.iter().map(|&i| self.regions.ids.arr.regions[i].inside).collect());
+        self.regions.made_of = Some(w);
+        Ok(())
+    }
+
+    /// the words the log keeps: cells by a point inside, outlines by their first line or their circle, runs by all
+    /// their lines, and what happens to outlines inside
+    fn wish_words(&self, w: &Wish) -> Result<String, String> {
+        self.wish_cells(w)?;
+        let named = |n: &Name| -> Result<String, String> {
+            Ok(match self.outline_named(self.outline_place(n)?) {
+                Some(Name::Circle(i)) => format!("circle {i}"),
+                Some(Name::Line(i)) => format!("line {i}"),
+                _ => String::new(),
+            })
+        };
+        let cells: Vec<Pick> = w.picks.iter().filter(|p| matches!(p, Pick::Id(_) | Pick::At(_))).cloned().collect();
+        let mut out = vec![];
+        if !cells.is_empty() {
+            let idx = self.wish_cells(&Wish { picks: cells, ..Default::default() })?;
+            out.push(format!("regions {}", at_words(&idx.iter().map(|&i| self.regions.ids.arr.regions[i].inside).collect::<Vec<_>>())));
+        }
+        for p in &w.picks {
+            match p {
+                Pick::Outline(n) => out.push(format!("outline {}", named(n)?)),
+                Pick::Run(l) => out.push(format!("run {}", self.net().read(l)?.lines.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(" "))),
+                _ => {}
+            }
+        }
+        for h in &w.holes {
+            out.push(format!("hole {}", named(h)?));
+        }
+        out.push(String::from(if w.inner == Some(false) { "inner ignore" } else { "inner holes" }));
+        Ok(out.join(" "))
+    }
+
+    /// the regions taken as pieces of a pull on a face, with which of their walls lie on its border. Empty: only
+    /// cells without holes that keep clear of the border (every one is a boss or a pocket of its own)
+    pub(super) fn face_pieces(&self) -> Vec<model::FacePiece> {
+        let (Some(take), true) = (&self.regions.take, self.op != Op::New && self.how == How::Pull) else { return vec![] };
+        let (idx, arr) = (self.indices_at(take).unwrap_or_default(), &self.regions.ids.arr);
+        let border = self.regions.border.as_ref().map_or(&[][..], |b| &b.walks[..]);
+        let islands = arr.union(&idx);
+        if islands.iter().all(|i| i.1.is_empty()) && !idx.iter().any(|&i| arr.meets(i, border)) {
+            return vec![];
+        }
+        let on = |p: &Piece| [p.start(), p.middle(), p.end()].iter().all(|q| border.iter().flatten().any(|b| b.dist(*q) <= 10.0 * arr.eps));
+        let wall = |w: &Vec<Piece>| {
+            let n = w.iter().filter(|p| on(p)).count();
+            (outline_of(w), if n == 0 { model::Wall::Drawn } else if n == w.len() { model::Wall::Border } else { model::Wall::Both })
+        };
+        islands.iter().map(|(o, h)| model::FacePiece { outer: wall(o), holes: h.iter().map(wall).collect() }).collect()
+    }
+
+    /// is this circle the inside of what is taken: Some(false) when the taken region lies around it
+    pub(super) fn circle_taken(&self, circle: usize) -> Option<bool> {
+        let take = self.regions.take.as_ref()?;
+        let (c, r) = self.circle(circle);
+        let round = |o: &Outline| matches!(o, Outline::Circle(d, q) if (d[0] - c[0]).hypot(d[1] - c[1]) <= 1e-6 && (q - r).abs() <= 1e-6);
+        let islands = self.region_islands(take).ok()?;
+        islands.iter().find_map(|(o, h)| if round(o) { Some(true) } else { h.iter().any(round).then_some(false) })
+    }
+}
+
+/// the border of the flat faces of `body` that lie in the plane `f` and look the way its normal does, as closed walks
+/// in the x y of `f`; `base`: the plane the body is built on
+pub(crate) fn face_border(body: &cadaster_kernel::Body, base: &Frame, f: &Frame) -> Result<Vec<Vec<Piece>>, String> {
+    use cadaster_kernel::{Edge, Surface};
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let turned = |v: [f64; 3]| [0, 1, 2].map(|i| base.u[i] * v[0] + base.v[i] * v[1] + base.n[i] * v[2]);
+    let flat = |p: [f64; 3]| {
+        let q = base.at(p[0], p[1], p[2]);
+        let d = [0, 1, 2].map(|i| q[i] - f.o[i]);
+        [dot(d, f.u), dot(d, f.v)]
+    };
+    let mut out = vec![];
+    for face in &body.faces {
+        let Surface::Plane { origin, normal } = &face.surface else { continue };
+        let at = base.at(origin[0], origin[1], origin[2]);
+        if dot(turned(*normal), f.n) < 1.0 - 1e-9 || dot([0, 1, 2].map(|i| at[i] - f.o[i]), f.n).abs() > 1e-5 {
+            continue;
+        }
+        for l in std::iter::once(&face.outer).chain(&face.inner) {
+            let mut walk = vec![];
+            for &(e, back) in l {
+                let (a, b) = body.edge_ends(e, back);
+                let (a, b) = (flat(body.vertices[a.0 as usize]), flat(body.vertices[b.0 as usize]));
+                walk.push(match &body.edges[e.0 as usize] {
+                    Edge::Line { .. } => Piece::Seg(a, b),
+                    Edge::Circle { center, radius, .. } => Piece::Arc { from: a, to: a, c: flat(*center), r: *radius, ccw: true, sweep: std::f64::consts::TAU },
+                    Edge::Arc { center, axis, radius, .. } => {
+                        let (c, ccw) = (flat(*center), (dot(turned(*axis), f.n) > 0.0) != back);
+                        let ang = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
+                        let sweep = if ccw { ang(b) - ang(a) } else { ang(a) - ang(b) }.rem_euclid(std::f64::consts::TAU);
+                        Piece::Arc { from: a, to: b, c, r: *radius, ccw, sweep }
+                    }
+                    _ => return Err(String::from("an edge of it is a curve other than a line or a circle")),
+                });
+            }
+            if !walk.is_empty() {
+                out.push(walk);
+            }
+        }
+    }
+    match out.iter().map(|w| w.len()).sum::<usize>() {
+        n if n > BORDER_MOST => Err(format!("it has {n} edges, more than {BORDER_MOST}")),
+        _ => Ok(out),
+    }
+}
+
+/// a border with more edges is not cut with the drawing (every line drawn would take seconds)
+const BORDER_MOST: usize = 400;
+
+impl Doc {
+    /// the border of the faces of this part in a plane (in the coordinates of the part), and the body it was read from
+    pub(crate) fn border_in(&self, f: &Frame) -> Border {
+        let of = self.body_mark();
+        match self.bare_body().and_then(|(b, base)| face_border(&b, &base, f)) {
+            Ok(walks) => Border { walks, why: None, of },
+            Err(e) => Border { walks: vec![], why: Some(e), of },
+        }
+    }
+
+    /// an earlier step was changed: the steps after it that are made of regions of a face get the border that face has now
+    /// (their cells follow their ids: `rest` is the rest of the new face)
+    pub(super) fn borders_after(&mut self) -> Result<(), String> {
+        for k in self.at + 1..self.steps.len() {
+            let r = &self.steps[k].regions;
+            if r.take.is_none() || r.border.is_none() || self.steps[k].height.is_none() {
+                continue;
+            }
+            let frame = self.frame_of(k);
+            let (body, base, _) = self.own_body(k)?;
+            let walks = face_border(&body, &base, &frame).map_err(|e| format!("step {}: the face under it: {e}", k + 1))?;
+            let s = &mut self.steps[k];
+            if let Some(b) = &mut s.regions.border {
+                b.walks = walks;
+            }
+            s.refresh_regions()?;
+        }
+        Ok(())
+    }
+
+    /// what tells the body of now from the one before a change
+    pub(crate) fn body_mark(&self) -> (u64, usize, usize) {
+        self.part.as_ref().map_or((0, 0, 0), |p| (p.volume.to_bits(), p.faces, self.steps.len()))
+    }
+
+    pub(crate) fn border(&self) -> Option<&Border> {
+        self.step().regions.border.as_ref()
+    }
+
+    /// the face under the open sketch has this border now
+    pub(crate) fn set_border(&mut self, b: Option<Border>) -> Result<(), String> {
+        let s = self.step_mut();
+        s.regions.border = b;
+        s.refresh_regions()
+    }
+
+    /// a command that names cells, outlines or runs as the log keeps it, and what was filled in. `inner`: what outlines
+    /// inside a picked one are when the line does not say (the setting sketch.inner_outlines)
+    pub fn takes_form(&self, cmd: &str, inner: bool) -> Result<(String, Option<String>), String> {
+        let t: Vec<&str> = cmd.split(' ').collect();
+        let Some((from, to)) = takes_in(&t) else { return Ok((cmd.to_string(), None)) };
+        if !t[from..to].iter().any(|w| TAKES[1..].contains(w)) {
+            return self.regions_at_form(cmd).map(|c| (c, None));
+        }
+        let (TakeIn::Whole(mut wish), n) = read_takes(&t[from..to])? else { return Ok((cmd.to_string(), None)) };
+        let said = wish.inner.is_none().then(|| format!("inner {}", if inner { "holes" } else { "ignore" }));
+        wish.inner.get_or_insert(inner);
+        let mut out: Vec<String> = t[..from].iter().map(|x| x.to_string()).collect();
+        out.push(self.step().wish_words(&wish)?);
+        out.extend(t[from + n..].iter().map(|x| x.to_string()));
+        Ok((out.join(" "), said))
+    }
+
+    /// what a command names, each thing by itself: every outline and every run, and the cells as far as they touch
+    /// (for make: a part of each)
+    pub(crate) fn take_pieces(&self, take: &TakeIn) -> Result<Vec<(Outline, Vec<Outline>)>, String> {
+        let TakeIn::Whole(w) = take else { return self.region_pieces(take) };
+        let (s, mut out) = (self.step(), vec![]);
+        let cells: Vec<Pick> = w.picks.iter().filter(|p| matches!(p, Pick::Id(_) | Pick::At(_))).cloned().collect();
+        let mut sets = vec![];
+        if !cells.is_empty() {
+            sets.push(s.wish_cells(&Wish { picks: cells, ..Default::default() })?);
+        }
+        for p in w.picks.iter().filter(|p| matches!(p, Pick::Outline(_) | Pick::Run(_))) {
+            sets.push(s.pick_cells(p, w)?);
+        }
+        for v in sets {
+            out.extend(s.regions.ids.arr.union(&v).iter().map(|(o, h)| (outline_of(o), h.iter().map(|x| outline_of(x)).collect())));
+        }
+        Ok(out)
+    }
+
+    // ---- the choice of the window
+
+    pub(crate) fn net(&self) -> regions::Net {
+        self.step().net()
+    }
+
+    /// a closed run as a pick: the outline that was drawn with just these lines, else the run
+    pub(crate) fn pick_of(&self, lines: &[usize]) -> Pick {
+        let s = self.step();
+        let net = s.net();
+        let mut own: Vec<usize> = lines.to_vec();
+        own.sort();
+        let same = |c: &Closed| matches!(c, Closed::Path(p) if {
+            let mut l: Vec<usize> = s.lines_of(p).iter().filter_map(|&l| net.known(l)).collect();
+            l.sort();
+            l == own
+        });
+        match s.closed.iter().position(same).and_then(|k| s.outline_named(k)) {
+            Some(n) => Pick::Outline(n),
+            None => Pick::Run(lines.to_vec()),
+        }
+    }
+
+    /// may this be picked (the plain words when not)
+    pub(crate) fn check_pick(&self, p: &Pick) -> Result<(), String> {
+        self.step().pick_cells(p, &self.step().chosen_wish(vec![])).map(|_| ())
+    }
+
+    /// the outlines and runs chosen
+    pub(crate) fn whole_picks(&self) -> Vec<Pick> {
+        self.step().regions.whole.clone()
+    }
+
+    /// chosen from now on: these outlines and runs, and these cells beside them; `inner`: outlines inside are holes
+    pub(crate) fn choose(&mut self, whole: Vec<Pick>, cells: Vec<String>, inner: bool) {
+        let r = &mut self.step_mut().regions;
+        (r.whole, r.chosen, r.flat) = (whole, Some(cells), !inner);
+        self.apply_chosen_regions();
+    }
+
+    /// the cells chosen by themselves (not those only an outline or a run covers); None: nothing was chosen yet
+    pub(crate) fn chosen_cells(&self) -> Option<Vec<String>> {
+        self.step().regions.chosen.clone()
+    }
+
+    /// the words of a choice with outlines or runs in it
+    fn whole_words(&self) -> String {
+        let s = self.step();
+        let mut picks: Vec<Pick> = s.regions.chosen.iter().flatten().cloned().map(Pick::Id).collect();
+        picks.extend(s.regions.whole.iter().cloned());
+        s.wish_words(&s.chosen_wish(picks)).map_or(String::new(), |w| format!(" {w}"))
+    }
+
+    /// how many parts `make` makes of the choice
+    pub(crate) fn choice_count(&self) -> Option<usize> {
+        let s = self.step();
+        let cells = s.regions.chosen.as_ref()?;
+        let picks: Vec<Pick> = cells.iter().cloned().map(Pick::Id).chain(s.regions.whole.iter().cloned()).collect();
+        if picks.is_empty() {
+            return Some(0);
+        }
+        Some(self.take_pieces(&TakeIn::Whole(s.chosen_wish(picks))).map_or(0, |v| v.len()))
+    }
+
+    /// the walk of a pick, for drawing (None: cells)
+    pub(crate) fn pick_walk(&self, p: &Pick) -> Option<Vec<Piece>> {
+        let s = self.step();
+        match p {
+            Pick::Outline(n) => s.outline_walk(s.outline_place(n).ok()?),
+            Pick::Run(l) => {
+                let net = s.net();
+                net.read(l).ok().map(|r| net.walk(&r))
+            }
+            _ => None,
+        }
+    }
+
+    /// the closed real outlines as they were drawn: number in the list, name, area
+    pub(crate) fn drawn_outlines(&self) -> Vec<(usize, Name, f64)> {
+        let s = self.step();
+        (0..s.closed.len()).filter_map(|k| Some((k + 1, s.outline_named(k)?, regions::walk_area(&s.outline_walk(k)?).abs()))).collect()
+    }
+
+    /// the area of a cell
+    pub(crate) fn cell_area(&self, id: &str) -> f64 {
+        let r = &self.step().regions.ids;
+        r.ids.iter().position(|x| x == id).map_or(0.0, |i| r.arr.regions[i].area)
+    }
+
+    /// `regions`: first the outlines as they were drawn, then the cells
+    pub fn takes_list(&self) -> String {
+        let s = self.step();
+        let mut out = vec![];
+        if !s.closed.is_empty() {
+            out.push(format!("{} outline{} as drawn (whole: outline 1):", s.closed.len(), if s.closed.len() == 1 { "" } else { "s" }));
+        }
+        for (k, c) in s.closed.iter().enumerate() {
+            let what = match c {
+                Closed::Path(p) | Closed::Open(p) => names(&s.lines_of(p).into_iter().map(Src::Line).collect::<Vec<_>>()),
+                Closed::Circle(i) => format!("circle {i}"),
+            };
+            out.push(format!("  outline {}: {what}, {}", k + 1, match (c, s.outline_walk(k)) {
+                (Closed::Open(_), _) => String::from("not closed"),
+                (_, None) => String::from("auxiliary: no outline"),
+                (_, Some(w)) => format!("closed, area {} mm2", short(regions::walk_area(&w).abs())),
+            }));
+        }
+        out.push(format!("cells, as all lines cut the plane: {}", self.regions_list()));
+        if let Some(why) = self.border().and_then(|b| b.why.as_ref()) {
+            out.push(format!("the border of the face bounds no cell: {why}"));
+        }
+        out.join("\n")
+    }
+}
+
+/// from where to where the words about what is taken stand in a line that has them (extrude, make, revolve,
+/// sheet.plate); a name of a sketch after `sketches` is no such word
+pub(crate) fn takes_in(t: &[&str]) -> Option<(usize, usize)> {
+    if !matches!(t.first().copied(), Some("extrude" | "make" | "revolve" | "sheet.plate")) {
+        return None;
+    }
+    let end = t.iter().position(|w| *w == "sketches").unwrap_or(t.len());
+    let from = t[..end].iter().position(|w| TAKES.contains(w))?;
+    Some((from, end))
+}

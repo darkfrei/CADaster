@@ -3,6 +3,7 @@
 // script can do the same: `click x y`, `key l`, `shot file.ppm`
 #[path = "app_regions.rs"]
 mod app_regions;
+pub(crate) use app_regions::OpenRun;
 #[path = "app_panels.rs"]
 pub(crate) mod app_panels;
 #[path = "app_step.rs"]
@@ -944,6 +945,7 @@ impl App {
         }
         self.project.number_names = self.set.s("names.number") != "on_clash";
         self.project.hide_tools = self.set.s("model.keep_tool") == "off";
+        self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
         match self.project.run(&full) {
             Ok(m) => {
@@ -2048,6 +2050,8 @@ impl App {
             self.pull_rows.clear();
         }
         self.project.doc_mut().end_region_choice();
+        self.run_drop();
+        self.pui.take_top = 0;
         if how == How::Sheet && self.sheet_material.is_empty() {
             self.sheet_material = self.part_doc().material.clone().unwrap_or(self.lib.material.clone());
         }
@@ -2140,7 +2144,7 @@ impl App {
             // the number show the height, the parts appear when it is accepted
             // the body is shown while pulling (as one preview inside the sketch; accepting
             // takes it away again and makes the parts)
-            let n = self.doc().islands().len();
+            let n = self.doc().choice_count().unwrap_or_else(|| self.doc().islands().len());
             self.project.cancel_preview();
             if want.h != 0.0 {
                 let _ = self.project.preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
@@ -2194,11 +2198,16 @@ impl App {
         // the regions chosen with the mouse, when they differ from the old rule
         let rg = if self.region_tool() { self.doc().region_words() } else { String::new() };
         self.panel.shut();
+        self.run_drop();
         let before = self.project.nodes.len();
         match accept {
             true => {
                 let angle = if p.angle == 0.0 { String::new() } else { format!(" angle {}", p.angle) };
                 self.project.doc_mut().end_region_choice();
+                // parts of their own are made beside the sketch: the body shown in it goes
+                if self.pull_free {
+                    self.project.cancel_preview();
+                }
                 self.run(&match p.how {
                     // the first body keeps the side in its height; on a face the word says it
                     How::Pull if self.pull_first() && p.screw[0] != 0.0 => format!("extrude height {} twist {}{rg}", p.h, p.screw[0]),

@@ -373,3 +373,79 @@ fn a_bulge_gives_the_arc_through_both_ends() {
     }
     assert_eq!(Piece::bulged([0.0, 0.0], [1.0, 0.0], 0.0), Piece::Seg([0.0, 0.0], [1.0, 0.0]));
 }
+
+// ------------------------------------------------------------------------ on a face, runs
+
+fn square(x: f64, y: f64, a: f64) -> Vec<Piece> {
+    let p = [[x, y], [x + a, y], [x + a, y + a], [x, y + a]];
+    (0..4).map(|i| Piece::Seg(p[i], p[(i + 1) % 4])).collect()
+}
+
+fn round(x: f64, y: f64, r: f64) -> Vec<Piece> {
+    vec![Piece::Arc { from: [x + r, y], to: [x + r, y], c: [x, y], r, ccw: true, sweep: 2.0 * PI }]
+}
+
+#[test]
+fn the_border_of_a_face_bounds_the_rest() {
+    // a square face with a round hole, two circles drawn on it: one in it, one over its right edge
+    let border = [square(0.0, 0.0, 20.0), round(4.0, 4.0, 2.0)];
+    let circles = [(0, [10.0, 12.0], 3.0), (1, [20.0, 10.0], 2.0)];
+    let (arr, rest) = arrange_on_face(&[], &circles, &[], &border);
+    // the hole of the face is no region
+    assert_eq!((arr.regions.len(), rest.iter().filter(|r| **r).count()), (4, 1));
+    let r = rest.iter().position(|r| *r).unwrap();
+    assert!(near(arr.regions[r].area, 400.0 - 4.0 * PI - 9.0 * PI - 2.0 * PI), "{}", arr.regions[r].area);
+    assert!(arr.region_at([4.0, 4.0]).is_none() && arr.region_at([30.0, 30.0]).is_none());
+    assert!(arr.meets(r, &border) && !arr.meets(arr.region_at([10.0, 12.0]).unwrap(), &border));
+    // the ids of the drawing are those it has beside a face; the rest is called rest
+    let mut ids = Ids::default();
+    ids.update_on_face(arr, &rest);
+    let mut names = ids.ids.clone();
+    names.sort();
+    assert_eq!(names, ["1", "2", "3", "rest"]);
+    assert_eq!(ids.find("rest"), [r]);
+    // the face changes: the drawn cells keep their numbers, the rest falls into two pieces
+    let inner = ids.ids[ids.arr.region_at([10.0, 12.0]).unwrap()].clone();
+    let (arr, rest) = arrange_on_face(&[(0, [0.0, 8.0], [20.0, 8.0])], &circles[..1], &[], &border);
+    ids.update_on_face(arr, &rest);
+    assert_eq!(ids.ids[ids.arr.region_at([10.0, 12.0]).unwrap()], inner);
+    assert_eq!(ids.find("rest").len(), 2);
+}
+
+#[test]
+fn runs_turn_only_at_shared_ends() {
+    // two squares that cross: no junction, each line runs round its own square
+    let mut lines: Vec<(usize, [f64; 2], [f64; 2])> = vec![];
+    for w in [square(0.0, 0.0, 10.0), square(5.0, 5.0, 10.0)] {
+        for p in w {
+            lines.push((lines.len(), p.start(), p.end()));
+        }
+    }
+    let net = Net::new(&lines, &[]);
+    let run = net.start(6).unwrap();
+    assert!(run.closed && net.simple(&run).is_ok());
+    assert!(near(walk_area(&net.walk(&run)).abs(), 100.0));
+    // a line drawn twice is one line; an arc over a side is another way
+    let mut lines = lines[..4].to_vec();
+    lines.push((9, lines[1].2, lines[1].1));
+    let net = Net::new(&lines, &[(12, Piece::bulged([10.0, 0.0], [10.0, 10.0], 1.0))]);
+    assert_eq!((net.known(9), net.known(7)), (Some(1), None));
+    let run = net.start(0).unwrap();
+    assert!(!run.closed);
+    assert_eq!(net.ways(&run), [1, 12]);
+    let half = 12.5 * PI;
+    for (way, want) in [(9, 100.0), (12, 100.0 + half)] {
+        let r = net.go_on(&run, way).unwrap();
+        assert!(r.closed && near(walk_area(&net.walk(&r)).abs(), want), "{way}");
+    }
+    // both ways lead back: it does not close by itself; two lines may bound a run
+    assert!(net.close(&run).unwrap_err().contains("2 ways"));
+    assert!(near(walk_area(&net.walk(&net.read(&[12, 1]).unwrap())).abs(), half));
+    // back to a corner it went through: refused
+    let lasso = [(0, [0.0, 0.0], [5.0, 0.0]), (1, [5.0, 0.0], [9.0, 3.0]), (2, [9.0, 3.0], [9.0, -3.0]), (3, [9.0, -3.0], [5.0, 0.0])];
+    let net = Net::new(&lasso, &[]);
+    let run = net.start(0).unwrap();
+    assert!(net.go_on(&run, 1).is_ok_and(|r| !r.closed && r.lines == [0, 1, 2]));
+    let stuck = net.go_on(&run, 1).unwrap();
+    assert!(net.go_on(&stuck, 3).unwrap_err().contains("may not cross itself"));
+}

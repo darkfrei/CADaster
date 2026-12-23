@@ -739,6 +739,12 @@ pub(crate) fn raw(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f6
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
         }
+        if !s.pieces.is_empty() {
+            for p in &s.pieces {
+                body = changed_by_region(&body, frame, s, p, quality)?;
+            }
+            continue;
+        }
         for o in &s.outlines {
             body = changed(&body, frame, s, o, quality)?;
         }
@@ -830,6 +836,18 @@ fn changed(body: &Body, frame: &Frame, s: &Shape, o: &Outline, quality: [f64; 2]
     let b = if turn { moved(&b, &on, frame)? } else { b };
     let want = (s.angle == 0.0).then(|| crate::model::area(o) * s.height * if s.cut { -1.0 } else { 1.0 });
     sound(body, &b, want)?;
+    Ok(b)
+}
+
+// a region with holes, or at the border of its face, added to a body of a file or cut out of it: the tool stands on the
+// plane of the sketch, wherever that looks, and the result is checked like any body combined of two
+fn changed_by_region(body: &Body, frame: &Frame, s: &Shape, p: &crate::model::FacePiece, quality: [f64; 2]) -> Result<Body, String> {
+    if s.how != How::Pull {
+        return Err(String::from("on a part read from a STEP file a sketch can only be pulled straight"));
+    }
+    let tool = moved(&crate::model::piece_body(p, s, &s.frame)?, &s.frame, frame)?;
+    let b = crate::model::pull_piece(body, &tool, s.cut)?;
+    combined_well(body, &tool, if s.cut { 'c' } else { 'f' }, &b, quality)?;
     Ok(b)
 }
 

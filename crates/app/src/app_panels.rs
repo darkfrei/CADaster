@@ -44,13 +44,23 @@ pub(crate) static PANEL: Panel = Panel {
             How::Sheet => (String::from("Sheet"), "sheet.plate"),
         })
     },
-    tall: |_| Some(App::PULL_PANEL.1),
-    accept: App::pull_enter,
+    tall: |app| Some(App::PULL_PANEL.1 + app.take_tall()),
+    // a run that is still open is closed first (Enter, OK, the middle click)
+    accept: |app| {
+        if app.pui.run.is_some() {
+            app.run_close();
+        } else {
+            app.pull_enter();
+        }
+    },
     cancel: App::pull_cancel,
     leave: App::pull_cancel,
     key: App::pull_key,
     press: |app, sx, sy| {
-        let used = app.pull_press(sx, sy);
+        // (the list under the numbers first: pull_press takes every other click on the panel)
+        // (while a run of lines is picked the lines come before the arrow that lies over them)
+        let run = app.pui.run.is_some() && !panels::over(app, sx, sy);
+        let used = app.take_press(sx, sy) || run && app.region_press(sx, sy) || app.pull_press(sx, sy);
         if used {
             app.pull_raw = None;
         }
@@ -69,7 +79,11 @@ pub(crate) static PANEL: Panel = Panel {
         }
         false
     },
-    paint: App::pulling,
+    wheel: |app, notches| app.take_wheel(notches),
+    paint: |app, c| {
+        app.pulling(c);
+        app.take_paint(c);
+    },
     ..Panel::NONE
 };
 
@@ -95,6 +109,12 @@ impl App {
         match c {
             '0'..='9' | '.' => self.typed.push(c),
             '-' if self.typed.is_empty() => self.typed.push(c),
+            // a run of lines that is being picked: its last piece goes, Esc drops all of it
+            '\x08' if self.typed.is_empty() && self.pui.run.is_some() => self.run_back(),
+            '\x1b' if self.pui.run.is_some() => {
+                self.run_drop();
+                self.note = String::from("the run is dropped; click a line to begin another one");
+            }
             '\x08' => {
                 self.typed.pop();
             }

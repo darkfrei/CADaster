@@ -24,6 +24,11 @@ pub(crate) struct PanelUi {
     /// the field of the extrude / sheet panel that takes typed numbers (None: the first one
     /// of the tool, as before)
     pub pull_field: Option<usize>,
+    /// a run of lines that is being picked while a pull is open, and the line under the mouse (app_regions.rs)
+    pub run: Option<crate::app::OpenRun>,
+    pub line: Option<usize>,
+    /// the first row shown of the list of what is taken
+    pub take_top: usize,
     /// the open table list (its popup kind and table) and the selected row
     pub list: Option<crate::table_list::ListUi>,
     pub editor: Option<crate::table_list::Editor>,

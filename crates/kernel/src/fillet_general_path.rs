@@ -203,6 +203,34 @@ fn arc_over_chord(a: f64) -> f64 {
     }
 }
 
+/// `Pair::meet` for any two carriers
+pub(crate) fn meet(on: [&Carrier; 2], r: f64, x: Vec3, t: Vec3, d: f64) -> Option<(Vec3, [Vec3; 2])> {
+    let size = x.iter().fold(r.max(1.0), |m, v| m.max(v.abs()));
+    let mut q = x;
+    let mut best: Option<(f64, Vec3, [Vec3; 2])> = None;
+    for _ in 0..40 {
+        let ((l0, n0), (l1, n1)) = (on[0].level(q)?, on[1].level(q)?);
+        let h = dot3(sub3(q, x), t);
+        let off = (l0 - d).abs().max((l1 - d).abs()).max(h.abs());
+        let better = best.map_or(true, |b| off < 0.5 * b.0);
+        if better || best.is_some_and(|b| off < b.0) {
+            best = Some((off, q, [n0, n1]));
+        }
+        if off <= 1e-14 * size || (!better && best.is_some_and(|b| b.0 <= 1e-11 * size)) {
+            break;
+        }
+        let step = solve3([n0, n1, t], [d - l0, d - l1, -h])?;
+        // far from the goal: no longer steps than the ball
+        let long = len3(step);
+        let k = if long > r { r / long } else { 1.0 };
+        q = add3(q, scale3(step, k));
+        if !q.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+    }
+    best.filter(|b| b.0 <= 1e-11 * size).map(|b| (b.1, b.2))
+}
+
 impl<'a> Pair<'a> {
     pub fn d(&self) -> f64 {
         if self.convex {
@@ -216,30 +244,7 @@ impl<'a> Pair<'a> {
     /// steps from x, with both normals. Accuracy: both distances within 1e-13 of the size of the
     /// coordinates (1e-11 where a spline foot is not sharper)
     pub fn meet(&self, x: Vec3, t: Vec3, d: f64) -> Option<(Vec3, [Vec3; 2])> {
-        let size = x.iter().fold(self.r.max(1.0), |m, v| m.max(v.abs()));
-        let mut q = x;
-        let mut best: Option<(f64, Vec3, [Vec3; 2])> = None;
-        for _ in 0..40 {
-            let ((l0, n0), (l1, n1)) = (self.on[0].level(q)?, self.on[1].level(q)?);
-            let h = dot3(sub3(q, x), t);
-            let off = (l0 - d).abs().max((l1 - d).abs()).max(h.abs());
-            let better = best.map_or(true, |b| off < 0.5 * b.0);
-            if better || best.is_some_and(|b| off < b.0) {
-                best = Some((off, q, [n0, n1]));
-            }
-            if off <= 1e-14 * size || (!better && best.is_some_and(|b| b.0 <= 1e-11 * size)) {
-                break;
-            }
-            let step = solve3([n0, n1, t], [d - l0, d - l1, -h])?;
-            // far from the goal: no longer steps than the ball
-            let long = len3(step);
-            let k = if long > self.r { self.r / long } else { 1.0 };
-            q = add3(q, scale3(step, k));
-            if !q.iter().all(|v| v.is_finite()) {
-                return None;
-            }
-        }
-        best.filter(|b| b.0 <= 1e-11 * size).map(|b| (b.1, b.2))
+        meet([&self.on[0], &self.on[1]], self.r, x, t, d)
     }
 
     /// the ball whose centre lies in the plane through x square to t
@@ -284,7 +289,7 @@ impl<'a> Pair<'a> {
     }
 
     // is the ball at this place one that a fillet can be made of
-    fn sound(&self, c: &Cut) -> Result<(), Refusal> {
+    pub fn sound(&self, c: &Cut) -> Result<(), Refusal> {
         for k in 0..2 {
             if self.on[k].stretch(c.p[k], self.d()) < FOLD {
                 return Err(trace(Refusal::FilletFolds, file!(), line!()));
@@ -360,24 +365,71 @@ impl<'a> Pair<'a> {
 
     /// the whole path. `p`, `t`: a point of the edge and its direction; `length` of the edge. Open: `past`
     /// tells whether the section there lies wholly beyond the end (false: at the start of the edge)
+    #[cfg(test)]
     pub fn path(self, p: Vec3, t: Vec3, length: f64, closed: bool, past: &dyn Fn(&Pair, &Cut, bool) -> Result<bool, Refusal>) -> Result<Path<'a>, Refusal> {
         let start = self.blow_up(p, t).ok_or_else(|| trace(Refusal::RadiusTooLarge, file!(), line!()))?;
-        self.sound(&start)?;
-        let most = length / if self.on.iter().any(|c| c.is_spline()) { 64.0 } else { 16.0 };
+        let most = self.stride(length);
+        self.path_from(&start, length, most, closed, past)
+    }
+
+    /// the longest step to follow an edge of this length with
+    pub fn stride(&self, length: f64) -> f64 {
+        length / if self.on.iter().any(|c| c.is_spline()) { 64.0 } else { 16.0 }
+    }
+
+    /// the whole path from a ball that is known; `most`: the longest step
+    pub fn path_from(self, start: &Cut, length: f64, most: f64, closed: bool, past: &dyn Fn(&Pair, &Cut, bool) -> Result<bool, Refusal>) -> Result<Path<'a>, Refusal> {
+        self.sound(start)?;
         let longest = 8.0 * length + 40.0 * self.r;
         let first = Node { s: 0.0, c: start.c, t: start.t };
         let mut nodes = vec![first];
         if closed {
-            nodes.extend(self.follow(&start, false, true, most, longest, &|_| Ok(false))?);
+            nodes.extend(self.follow(start, false, true, most, longest, &|_| Ok(false))?);
         } else {
-            let on = self.follow(&start, false, false, most, longest, &|c| past(&self, c, true))?;
-            let back = self.follow(&start, true, false, most, longest, &|c| past(&self, c, false))?;
+            let on = self.follow(start, false, false, most, longest, &|c| past(&self, c, true))?;
+            let back = self.follow(start, true, false, most, longest, &|c| past(&self, c, false))?;
             let l = back.last().map_or(0.0, |n| n.s);
             nodes = back.iter().rev().map(|n| Node { s: l - n.s, ..*n }).collect();
             nodes.push(Node { s: l, ..first });
             nodes.extend(on.iter().map(|n| Node { s: l + n.s, ..*n }));
         }
         Ok(Path { pair: self, nodes, closed })
+    }
+}
+
+impl Path<'_> {
+    /// an open path cut off at a ball that is a place of it, near its end (`last`) or its start
+    pub fn cut_off(&mut self, at: &Cut, last: bool) -> Result<(), Refusal> {
+        let none = || trace(Refusal::RadiusTooLarge, file!(), line!());
+        let n = &mut self.nodes;
+        // the walk goes one step over the ball: that node is replaced. One close before it goes, too
+        let step = |a: &Node| len3(sub3(a.c, at.c)) * arc_over_chord(angle(a.t, at.t));
+        if last {
+            n.pop();
+            let wide = n.windows(2).last().map_or(0.0, |w| w[1].s - w[0].s);
+            if n.len() > 3 && n.last().is_some_and(|a| step(a) < 0.2 * wide) {
+                n.pop();
+            }
+            let a = *n.last().ok_or_else(none)?;
+            if dot3(sub3(at.c, a.c), at.t) <= 0.0 {
+                return Err(none());
+            }
+            n.push(Node { s: a.s + step(&a), c: at.c, t: at.t });
+        } else {
+            n.remove(0);
+            let wide = n.get(1).map_or(0.0, |b| b.s - n[0].s);
+            if n.len() > 3 && n.first().is_some_and(|a| step(a) < 0.2 * wide) {
+                n.remove(0);
+            }
+            let a = *n.first().ok_or_else(none)?;
+            if dot3(sub3(a.c, at.c), at.t) <= 0.0 {
+                return Err(none());
+            }
+            let by = step(&a) - a.s;
+            n.iter_mut().for_each(|x| x.s += by);
+            n.insert(0, Node { s: 0.0, c: at.c, t: at.t });
+        }
+        Ok(())
     }
 }
 

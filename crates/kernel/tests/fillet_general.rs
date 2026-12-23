@@ -239,10 +239,16 @@ fn several_edges_at_once_and_what_is_refused() {
         let want = if upright { Refusal::EdgeSmooth } else { Refusal::EdgeRunsOn };
         assert_eq!(no(&b, &[i], 1.0), Some(want), "{e:?}");
     }
-    // the edges of a box on the flat of a pin: their ends at the round wall of a half pin
+    // the upper edge of the flat of a pin: both its ends lie in the round wall
     let b = cut_disc(10.0, 6.0, 30.0);
     let line = edge(&b, "line of the top", |e| matches!(e, Edge::Line { from, to } if b.vertices[from.0 as usize][2] > 1.0 && b.vertices[to.0 as usize][2] > 1.0));
-    assert_eq!(no(&b, &[line], 1.0), Some(Refusal::EdgeEndCurved));
+    let (_, fit) = good(&b, line, 1.0, "flat_top_edge");
+    // height of the nook at the depth x under the flat times the chord of the pin there; x = 1 - cos t
+    let want: f64 = (0..100_000).map(|i| {
+        let t = PI / 2.0 * (f64::from(i) + 0.5) / 1e5;
+        (1.0 - t.sin()) * 2.0 * (100.0 - (5.0 + t.cos()).powi(2)).sqrt() * t.sin()
+    }).sum::<f64>() * PI / 2.0 / 1e5;
+    assert!(rel(-fit.grown, want) < 1e-8, "{} {want}", fit.grown);
     let up = edge(&b, "upright edge", |e| matches!(e, Edge::Line { from, to } if (b.vertices[from.0 as usize][2] - b.vertices[to.0 as usize][2]).abs() > 1.0));
     assert_eq!(no(&b, &[line, up], 1.0), Some(Refusal::EdgesShareVertex));
     assert_eq!(no(&b, &[up], 9.0), Some(Refusal::RadiusTooLarge));

@@ -42,14 +42,15 @@ pub enum Refusal {
     NoSuchEdge,
     // the same edge is named twice in one call
     EdgeRepeated,
-    // two of the named edges end in the same vertex (corners are a later stage)
+    // two of the named edges end in the same vertex, and they are not one smooth chain (corners are a later stage)
     EdgesShareVertex,
     // the faces meet in a corner, but the edge is neither straight between two flat faces nor a
     // full circle between two faces of revolution about its axis
     EdgeKind,
     // the two faces of the edge meet at less than 1 degree, or lie within 1 degree of one plane
     EdgeAngle,
-    // the edge runs into a face that is not flat
+    // the edge runs into a face that is not flat (`fillet_edges`), or into a screw face or a round one that is too
+    // small for the fillet to end in (`fillet`)
     EdgeEndCurved,
     // the end vertex of the edge does not join exactly three edges and three faces
     EdgeEndCrowded,
@@ -68,8 +69,9 @@ pub enum Refusal {
     // the edge, or one beside its end, lies off its faces by more than a fillet can follow (as
     // files with a rough precision write them)
     EdgeLoose,
-    // general fillet: the edge runs on smoothly into the next one at its end (an arc into its
-    // tangent line): only the whole chain of edges could be rounded, not this one alone
+    // general fillet: the edge runs on smoothly into the next one at its end (an arc into its tangent line): only the
+    // whole chain can be rounded. From `fillet`, which takes the chain by itself: the chain has a small corner (0.1 to 3
+    // degrees) in one of its faces there, which no smooth fillet can follow
     EdgeRunsOn,
     // general fillet: the ball is larger than a hollow of one of the faces (its offset folds)
     FilletFolds,

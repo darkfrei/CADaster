@@ -8,12 +8,14 @@
 use crate::boolean_pool::{add3, len3, scale3};
 use crate::drill::{point_tri_dist, seg_tri_dist};
 use crate::fillet_clear::{chain, rooms_free, Room, GAP};
-use crate::fillet_general_path::{Cut, Pair, Path};
+use crate::fillet_general_path::{meet, Carrier, Cut, Pair, Path};
 use crate::geom::{dot3, sub3};
 use crate::mesh::Mesh;
 use crate::model::*;
 use crate::refusal::{trace, Refusal};
+use crate::sphere_torus::EdgeCurve;
 use crate::spline::gauss;
+use std::rc::Rc;
 
 /// pieces of a face's line in a ring of the skin (the arc has twice as many)
 const PARTS: usize = 5;
@@ -28,13 +30,48 @@ pub(crate) struct Section {
     pub full: f64,
 }
 
-/// a flat end: the plane (point, outward normal) and the length of the path from which on (or up to
-/// which) the whole section is inside
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Stop {
-    pub o: Vec3,
-    pub n: Vec3,
+/// the face through which a fillet runs out
+#[derive(Clone)]
+pub(crate) enum Wall<'a> {
+    /// a plane: point and normal, turned so that the edge runs through it along n
+    Flat { o: Vec3, n: Vec3 },
+    /// any other surface; `sign`: 1 where the edge leaves the material through it, -1 where it comes down on it
+    Round { on: Rc<Carrier<'a>>, sign: f64 },
+}
+
+impl Wall<'_> {
+    /// how far a point is beyond the wall (before it: below 0), and the direction square to it, as the edge runs
+    pub fn level(&self, p: Vec3) -> Result<(f64, Vec3), Refusal> {
+        match self {
+            Wall::Flat { o, n } => Ok((dot3(sub3(p, *o), *n), *n)),
+            Wall::Round { on, sign } => on.level(p).map(|(d, n)| (sign * d, scale3(n, *sign))).ok_or_else(|| trace(Refusal::EdgeEndCurved, file!(), line!())),
+        }
+    }
+
+    pub fn off(&self, p: Vec3) -> Result<f64, Refusal> {
+        self.level(p).map(|x| x.0)
+    }
+}
+
+/// an end: the wall, and the length of the path from which on (or up to which) the whole section is inside.
+/// `square`: the wall is the plane of the section at `clear` itself (the fillet goes on in the next one)
+pub(crate) struct Stop<'a> {
+    pub wall: Wall<'a>,
     pub clear: f64,
+    pub square: bool,
+    pub lean: Option<Lean<'a>>,
+}
+
+/// A joint in which the edge between the two faces of one side leans against the section: the last sections
+/// before the joint have their foot on the one face and their corner already on the next one
+pub(crate) struct Lean<'a> {
+    pub side: usize,
+    /// the next face, and the edge between the two, from the foot of the ball in the joint to the old corner
+    pub next: Carrier<'a>,
+    pub edge: EdgeCurve<'a>,
+    pub span: [f64; 2],
+    /// the length of the path at which the section goes through the old corner
+    pub from: f64,
 }
 
 impl Section {
@@ -67,13 +104,16 @@ impl Section {
 
     /// the distance from the centre to face `k` along `dir`
     fn ray(&self, pair: &Pair, k: usize, dir: Vec3, angle: f64) -> Result<f64, Refusal> {
+        self.ray_to(&pair.on[k], pair.r, dir, angle)
+    }
+
+    fn ray_to(&self, on: &Carrier, r: f64, dir: Vec3, angle: f64) -> Result<f64, Refusal> {
         let far = len3(sub3(self.e, self.cut.c));
-        let r = pair.r;
         // as if the face were flat between foot and edge
         let mut q = (r / angle.cos().max(0.05)).min(far);
         let mut last = f64::INFINITY;
         for _ in 0..40 {
-            let (l, n) = pair.on[k].level(add3(self.cut.c, scale3(dir, q))).ok_or_else(|| trace(Refusal::FilletPath, file!(), line!()))?;
+            let (l, n) = on.level(add3(self.cut.c, scale3(dir, q))).ok_or_else(|| trace(Refusal::FilletPath, file!(), line!()))?;
             let slope = dot3(n, dir);
             if l.abs() <= 1e-13 * (1.0 + len3(self.cut.c)) || (l.abs() < 1e-10 * r && l.abs() >= 0.5 * last) {
                 return if q >= r * (1.0 - 1e-9) && q <= 4.0 * far { Ok(q.max(r)) } else { Err(trace(Refusal::FilletPath, file!(), line!())) };
@@ -103,7 +143,7 @@ impl Section {
 
     /// the point at the part `x` of side `k` (see `turn`) and the part `y` of the way from the ball to the
     /// face; with it the change of the angle, way, distance
-    fn place(&self, pair: &Pair, k: usize, x: f64, y: f64) -> Result<(Vec3, f64, f64, f64), Refusal> {
+    pub fn place(&self, pair: &Pair, k: usize, x: f64, y: f64) -> Result<(Vec3, f64, f64, f64), Refusal> {
         let r = pair.r;
         let (t, span) = self.turn(k, x);
         let dir = self.dir(t);
@@ -129,10 +169,52 @@ impl Section {
                 sum += w / 2.0 * span * (q * q / 2.0 - bent * q * q * q / 3.0);
             }
         }
-        // less the sector of the ball
+        Ok(sum - self.sector(r, curl))
+    }
+
+    // the sector of the ball
+    fn sector(&self, r: f64, curl: Vec3) -> f64 {
         let (sin, cos) = self.full.sin_cos();
         let mean: Vec3 = std::array::from_fn(|i| sin * self.cut.a[0][i] + (1.0 - cos) * self.b[i]);
-        Ok(sum - r * r / 2.0 * self.full + r * r * r / 3.0 * dot3(mean, curl))
+        r * r / 2.0 * self.full - r * r * r / 3.0 * dot3(mean, curl)
+    }
+
+    /// as `area`, for a section between the old corner and a leaning joint: one side goes over from its face to the
+    /// next one where the edge between them meets the section
+    fn area_over(&self, path: &Path, curl: Vec3, rule: &[(f64, f64)], lean: &Lean) -> Result<f64, Refusal> {
+        let lost = || trace(Refusal::FilletPath, file!(), line!());
+        let (pair, r, k) = (&path.pair, path.pair.r, lean.side);
+        let angle = |p: Vec3| { let v = sub3(p, self.cut.c); dot3(v, self.b).atan2(dot3(v, self.cut.a[0])) };
+        let off = |z: f64| -> Result<f64, Refusal> { Ok(dot3(sub3((lean.edge.at)(z).0, self.cut.c), self.cut.t)) };
+        // (at the ends of the stretch a rounding may put the place just beyond)
+        let (f0, f1) = (off(lean.span[0])?, off(lean.span[1])?);
+        let z = if f0 * f1 > 0.0 { lean.span[usize::from(f1.abs() < f0.abs())] } else { root(&off, lean.span[0], lean.span[1])? };
+        let over = angle((lean.edge.at)(z).0);
+        let on = if k == 0 { [&lean.next, &pair.on[1]] } else { [&pair.on[0], &lean.next] };
+        let corner = angle(meet(on, r, self.e, self.cut.t, 0.0).ok_or_else(lost)?.0);
+        // from the foot of side `s` between two angles counted from that foot
+        let piece = |s: usize, on: &Carrier, a: f64, b: f64| -> Result<f64, Refusal> {
+            if b > 1.55 || a < -1e-9 {
+                return Err(lost());
+            }
+            let (ta, tb) = (a.tan(), b.tan());
+            let mut sum = 0.0;
+            for (x, w) in rule {
+                let y = ta + (tb - ta) * (x + 1.0) / 2.0;
+                let t = y.atan();
+                let dir = self.dir(if s == 0 { t } else { self.full - t });
+                let q = self.ray_to(on, r, dir, t)?;
+                let bent = dot3(dir, curl);
+                if q * bent > 0.99 {
+                    return Err(trace(Refusal::FilletFolds, file!(), line!()));
+                }
+                sum += w / 2.0 * (tb - ta) / (1.0 + y * y) * (q * q / 2.0 - bent * q * q * q / 3.0);
+            }
+            Ok(sum)
+        };
+        let from = |s: usize, t: f64| if s == 0 { t } else { self.full - t };
+        let sum = piece(k, &pair.on[k], 0.0, from(k, over))? + piece(k, &lean.next, from(k, over), from(k, corner))? + piece(1 - k, &pair.on[1 - k], 0.0, from(1 - k, corner))?;
+        Ok(sum - self.sector(r, curl))
     }
 
     /// a chain of points round the section: the edge point, along the first face, the arc, along the second
@@ -143,7 +225,7 @@ impl Section {
             out.push(self.place(pair, 0, i as f64 / m as f64, 1.0)?.0);
         }
         out.extend((0..=2 * m).map(|i| add3(self.cut.c, scale3(self.dir(self.full * i as f64 / (2 * m) as f64), pair.r))));
-        for i in 1..m {
+        for i in (1..m).rev() {
             out.push(self.place(pair, 1, i as f64 / m as f64, 1.0)?.0);
         }
         Ok(out)
@@ -152,13 +234,18 @@ impl Section {
 
 /// the volume of the room (above 0) and an error estimate: the difference between two rules. Between
 /// the ends whole sections are summed; at a slanted end every line of the room is followed to the plane.
-pub(crate) fn volume(path: &Path, ends: Option<[Stop; 2]>) -> Result<(f64, f64), Refusal> {
+pub(crate) fn volume(path: &Path, ends: Option<&[Stop; 2]>) -> Result<(f64, f64), Refusal> {
     let section = |s: f64| -> Result<Section, Refusal> { Section::of(path, path.at(s)?) };
     let (lo, hi) = ends.map_or((0.0, path.length()), |e| (e[0].clear, e[1].clear));
     // the pieces: from node to node of the path, as its cubics are smooth only between them
     let mut cuts = vec![lo];
     cuts.extend(path.nodes.iter().map(|n| n.s).filter(|s| *s > lo && *s < hi));
+    // (between an old corner and a leaning joint the sections are of another kind)
+    let lean = |k: usize| ends.and_then(|e| e[k].lean.as_ref());
+    let kind = |s: f64| lean(0).filter(|l| s < l.from).or(lean(1).filter(|l| s > l.from));
+    cuts.extend((0..2).filter_map(lean).map(|l| l.from).filter(|s| *s > lo && *s < hi));
     cuts.push(hi);
+    cuts.sort_by(f64::total_cmp);
     let whole = |order: usize, over: usize| -> Result<f64, Refusal> {
         let (along, over) = (gauss(order), gauss(over));
         let mut sum = 0.0;
@@ -167,16 +254,31 @@ pub(crate) fn volume(path: &Path, ends: Option<[Stop; 2]>) -> Result<(f64, f64),
             for (x, w) in &along {
                 let s = c[0] + h * (x + 1.0) / 2.0;
                 let (curl, speed) = path.curl(s)?;
-                sum += w * h / 2.0 * speed * section(s)?.area(path, curl, &over)?;
+                let sec = section(s)?;
+                sum += w * h / 2.0 * speed * match kind(s) {
+                    None => sec.area(path, curl, &over)?,
+                    Some(l) => sec.area_over(path, curl, &over, l)?,
+                };
             }
         }
         Ok(sum)
     };
-    let mut one = whole(4, 12)?;
-    let mut err = (whole(3, 12)? - one).abs() + (whole(2, 8)? - whole(2, 12)?).abs();
+    // (at a sharp edge the lines along a round face are long: finer rules across)
+    let (mut over, mut part) = (12, 8);
+    let mut across = (whole(2, part)? - whole(2, over)?).abs();
+    let size = whole(2, over)?;
+    while across > 1e-8 * size && over < 48 {
+        (over, part) = (2 * over, over);
+        across = (whole(2, part)? - whole(2, over)?).abs();
+    }
+    let mut one = whole(4, over)?;
+    let mut err = (whole(3, over)? - one).abs() + across;
     let Some(ends) = ends else { return Ok((one, err)) };
     for (i, end) in ends.iter().enumerate() {
         // where a line of the room goes through the plane, from the clear section outwards
+        if end.square {
+            continue;
+        }
         let rim = if i == 0 { 0.0 } else { path.length() };
         let tail = |order: usize| -> Result<f64, Refusal> {
             let rule = gauss(order);
@@ -185,7 +287,7 @@ pub(crate) fn volume(path: &Path, ends: Option<[Stop; 2]>) -> Result<(f64, f64),
                 for (x, wx) in &rule {
                     for (y, wy) in &rule {
                         let (x, y) = ((x + 1.0) / 2.0, (y + 1.0) / 2.0);
-                        let off = |s: f64| -> Result<f64, Refusal> { Ok(dot3(sub3(section(s)?.place(&path.pair, k, x, y)?.0, end.o), end.n)) };
+                        let off = |s: f64| -> Result<f64, Refusal> { end.wall.off(section(s)?.place(&path.pair, k, x, y)?.0) };
                         let s = root(&off, end.clear, rim)?;
                         for (z, wz) in &rule {
                             let at = end.clear + (s - end.clear) * (z + 1.0) / 2.0;
@@ -202,7 +304,11 @@ pub(crate) fn volume(path: &Path, ends: Option<[Stop; 2]>) -> Result<(f64, f64),
         if (rim - end.clear).abs() < 1e-9 * path.pair.r {
             continue;
         }
-        let (a, b) = (tail(7)?, tail(10)?);
+        let (mut a, mut b) = (tail(7)?, tail(10)?);
+        if (a - b).abs() > 1e-8 * one && matches!(end.wall, Wall::Round { .. }) {
+            // (a round wall: the lengths of the lines are no polynomial)
+            (a, b) = (b, tail(16)?);
+        }
         one += b;
         err += (a - b).abs();
     }
@@ -257,7 +363,7 @@ pub(crate) struct Skin {
     pub centres: Vec<Vec3>,
 }
 
-pub(crate) fn skin(path: &Path, ends: Option<[Stop; 2]>, span: [f64; 2], beside: Vec<FaceId>) -> Result<Skin, Refusal> {
+pub(crate) fn skin(path: &Path, ends: Option<&[Stop; 2]>, span: [f64; 2], beside: Vec<FaceId>) -> Result<Skin, Refusal> {
     // sections from the places where the edge itself ends; a slanted end is drawn into its plane
     let m = path.nodes.len().clamp(24, 96);
     let steps = if path.closed { m } else { m + 1 };
@@ -273,9 +379,19 @@ pub(crate) fn skin(path: &Path, ends: Option<[Stop; 2]>, span: [f64; 2], beside:
         // (the outermost points pushed along the path into the plane; the rest of the room is beyond
         // no face but the end face, which is looked at on its own)
         for (ring, i) in [(0usize, 0usize), (steps - 1, 1)] {
+            if e[i].square {
+                continue;
+            }
             let t = path.at(span[i])?.t;
             for p in rings[ring].iter_mut() {
-                *p = sub3(*p, scale3(t, dot3(sub3(*p, e[i].o), e[i].n) / dot3(t, e[i].n)));
+                for _ in 0..if matches!(e[i].wall, Wall::Flat { .. }) { 1 } else { 8 } {
+                    let (off, n) = e[i].wall.level(*p)?;
+                    let lean = dot3(t, n);
+                    if lean.abs() < 0.02 {
+                        return Err(trace(Refusal::EdgeEndSlanted, file!(), line!()));
+                    }
+                    *p = sub3(*p, scale3(t, off / lean));
+                }
             }
         }
     }
@@ -301,8 +417,8 @@ pub(crate) fn skin(path: &Path, ends: Option<[Stop; 2]>, span: [f64; 2], beside:
 }
 
 /// is the room free: no other edge of the two faces in it, no other face, and the ball nowhere through one
-/// of its two faces. `skip`: edges that may touch it (the edge itself and those beside its ends)
-pub(crate) fn free(body: &Body, mesh: &Mesh, chord: f64, sk: &Skin, faces: [FaceId; 2], r: f64, skip: &[EdgeId]) -> Result<(), Refusal> {
+/// of its two faces or of those `near_by` (the faces of the next fillets of a chain). `skip`: edges that may touch it (the edge itself and those beside its ends)
+pub(crate) fn free(body: &Body, mesh: &Mesh, chord: f64, sk: &Skin, faces: [FaceId; 2], near_by: &[FaceId], r: f64, skip: &[EdgeId]) -> Result<(), Refusal> {
     let tris: Vec<([Vec3; 3], Vec3, Vec3)> = boxes(&sk.room.skin, None);
     let lo: Vec3 = std::array::from_fn(|k| tris.iter().map(|t| t.1[k]).fold(f64::MAX, f64::min));
     let hi: Vec3 = std::array::from_fn(|k| tris.iter().map(|t| t.2[k]).fold(f64::MIN, f64::max));
@@ -321,8 +437,10 @@ pub(crate) fn free(body: &Body, mesh: &Mesh, chord: f64, sk: &Skin, faces: [Face
                 }
             }
         }
-        let near = r - 3.0 * chord - 1e-6;
-        let own = boxes(mesh, Some(f));
+    }
+    let near = r - 3.0 * chord - 1e-6;
+    for f in faces.iter().chain(near_by) {
+        let own = boxes(mesh, Some(*f));
         for c in &sk.centres {
             if own.iter().any(|t| (0..3).all(|k| c[k] + near > t.1[k] && c[k] - near < t.2[k]) && point_tri_dist(*c, &t.0) < near) {
                 return Err(trace(Refusal::RadiusTooLarge, file!(), line!()));
@@ -334,6 +452,67 @@ pub(crate) fn free(body: &Body, mesh: &Mesh, chord: f64, sk: &Skin, faces: [Face
     }
     Ok(())
 }
+
+/// do two rooms of one chain keep clear of each other
+pub(crate) fn apart(a: &Skin, b: &Skin) -> bool {
+    let (s, t) = (boxes(&a.room.skin, None), boxes(&b.room.skin, None));
+    let whole = |x: &[Boxed]| -> (Vec3, Vec3) { (std::array::from_fn(|k| x.iter().map(|t| t.1[k]).fold(f64::MAX, f64::min)), std::array::from_fn(|k| x.iter().map(|t| t.2[k]).fold(f64::MIN, f64::max))) };
+    let m = GAP + a.off + b.off;
+    let clear = |x: &(Vec3, Vec3), y: &(Vec3, Vec3)| (0..3).any(|k| x.0[k] > y.1[k] + m || y.0[k] > x.1[k] + m);
+    let (ba, bb) = (whole(&s), whole(&t));
+    if clear(&ba, &bb) {
+        return true;
+    }
+    let s: Vec<_> = s.into_iter().filter(|x| !clear(&(x.1, x.2), &bb)).collect();
+    let t: Vec<_> = t.into_iter().filter(|x| !clear(&(x.1, x.2), &ba)).collect();
+    let touch = |x: &Boxed, y: &Boxed| (0..3).any(|k| seg_tri_dist(x.0[k], x.0[(k + 1) % 3], &y.0) <= m || seg_tri_dist(y.0[k], y.0[(k + 1) % 3], &x.0) <= m);
+    let ok = s.iter().all(|x| t.iter().all(|y| clear(&(x.1, x.2), &(y.1, y.2)) || !touch(x, y)));
+    if !ok && std::env::var_os("CADASTER_TRACE").is_some() {
+        eprintln!("rooms of one chain meet: off {} {} boxes {ba:?} {bb:?}", a.off, b.off);
+    }
+    ok
+}
+
+/// the piece of a round wall that the room of a fillet meets is free of the other edges of that face
+pub(crate) fn wall_free(body: &Body, face: FaceId, path: &Path, end: &Stop, last: bool, skip: &[EdgeId]) -> Result<(), Refusal> {
+    const N: usize = 8;
+    let rim = if last { path.length() } else { 0.0 };
+    let mut grid: Vec<Vec<Vec3>> = Vec::new();
+    for k in 0..2 {
+        for i in usize::from(k == 1)..=N {
+            // (from the first foot over the edge to the second one; not at the feet, where the way is 0)
+            let x = i as f64 / N as f64;
+            let line = (0..=N / 2).map(|j| {
+                let y = 2.0 * j as f64 / N as f64;
+                let at = |s: f64| -> Result<Vec3, Refusal> { Ok(Section::of(path, path.at(s)?)?.place(&path.pair, k, x, y)?.0) };
+                at(root(&|s| end.wall.off(at(s)?), end.clear, rim)?)
+            });
+            grid.push(line.collect::<Result<_, _>>()?);
+        }
+    }
+    let mut tris: Vec<[Vec3; 3]> = Vec::new();
+    let mut off = 0.0f64;
+    for w in grid.windows(2) {
+        for j in 0..N / 2 {
+            let (a, b, c, d) = (w[0][j], w[1][j], w[1][j + 1], w[0][j + 1]);
+            for (x, y) in [(a, c), (b, d), (a, b), (c, d), (a, d), (b, c)] {
+                off = off.max(end.wall.off(std::array::from_fn(|i| (x[i] + y[i]) / 2.0))?.abs());
+            }
+            tris.extend([[a, b, c], [a, c, d]]);
+        }
+    }
+    let f = &body.faces[face.0 as usize];
+    for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)) {
+        let (pts, bulge) = chain(body, e).ok_or(Refusal::Unsupported)?;
+        let m = GAP + bulge + 2.0 * off;
+        if pts.windows(2).any(|w| tris.iter().any(|t| seg_tri_dist(w[0], w[1], t) <= m)) {
+            return Err(trace(Refusal::FilletBlocked, file!(), line!()));
+        }
+    }
+    Ok(())
+}
+
+type Boxed = ([Vec3; 3], Vec3, Vec3);
 
 fn boxes(m: &Mesh, of: Option<FaceId>) -> Vec<([Vec3; 3], Vec3, Vec3)> {
     m.triangles

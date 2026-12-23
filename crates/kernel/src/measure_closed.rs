@@ -57,6 +57,24 @@ impl Body {
         }
     }
 
+    /// as `volume_change`, with the slits closed: the change and its error
+    pub(crate) fn closed_change(&self, old: &Body, c: Vec3) -> Result<(f64, f64), Refusal> {
+        let [new_faces, old_faces] = self.changed_faces(old);
+        let (mut value, mut error) = (0.0, 0.0);
+        for (body, part, sign) in [(self, new_faces, 1.0), (old, old_faces, -1.0)] {
+            for f in part {
+                let (v, e, ..) = body.closed_part(f, c).ok_or(Refusal::Unsupported)?;
+                value += sign * v / 3.0;
+                error += e / 3.0;
+            }
+        }
+        if value.is_finite() && error.is_finite() {
+            Ok((value, error))
+        } else {
+            Err(Refusal::Unsupported)
+        }
+    }
+
     fn closed_part(&self, f: &Face, c: Vec3) -> Option<Part> {
         let (o, mut flux, mut err) = match &f.surface {
             Surface::Plane { origin, .. } | Surface::Cylinder { origin, .. } => (*origin, 0.0, 0.0),

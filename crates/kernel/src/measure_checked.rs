@@ -119,11 +119,47 @@ impl Body {
         })
     }
 
+    /// the faces of this body and of `old`, from which it was made by changing some faces in place, that are not the same in
+    /// both with all their edges
+    pub(crate) fn changed_faces<'a>(&'a self, old: &'a Body) -> [Vec<&'a Face>; 2] {
+        let same = |i: usize| {
+            let (Some(f), Some(g)) = (self.faces.get(i), old.faces.get(i)) else { return false };
+            f == g
+                && std::iter::once(&f.outer).chain(f.inner.iter()).flatten().all(|&(e, _)| {
+                    let ((a, b), k) = (self.edge_ends(e, false), e.0 as usize);
+                    self.edges[k] == old.edges[k] && self.pos(a) == old.pos(a) && self.pos(b) == old.pos(b)
+                })
+        };
+        [self, old].map(|b| b.faces.iter().enumerate().filter(|(i, _)| !same(*i)).map(|x| x.1).collect())
+    }
+
+    /// by how much the volume of this body differs from that of `old`: only the changed faces are measured, the others
+    /// cancel, and their errors and slits with them. (`closing` counts the slits of the changed faces of both bodies.) `c`: a
+    /// point near the change, from which the slits seem small
+    pub(crate) fn volume_change(&self, old: &Body, c: Vec3) -> Result<Measured, Refusal> {
+        let [new_faces, old_faces] = self.changed_faces(old);
+        let mut m = Measured { value: 0.0, error: 0.0, closing: 0.0 };
+        for (body, part, sign) in [(self, new_faces, 1.0), (old, old_faces, -1.0)] {
+            for f in &part {
+                let t = body.face_terms(f, c, false).ok_or(Refusal::Unsupported)?;
+                m.value += sign * t.flux / 3.0;
+                m.error += t.flux_err / 3.0;
+            }
+            let (slits, reach) = body.slits_of(&part, c);
+            m.closing += slits * reach / 3.0;
+        }
+        settled(m)
+    }
+
     // the area of the slits between the faces (first order) and the reach of the body from c
     fn slits(&self, c: Vec3) -> (f64, f64) {
+        self.slits_of(&self.faces.iter().collect::<Vec<_>>(), c)
+    }
+
+    fn slits_of(&self, faces: &[&Face], c: Vec3) -> (f64, f64) {
         let far = |p: Vec3| dot3(sub3(p, c), sub3(p, c)).sqrt();
         let (mut area, mut reach) = (0.0, 0.0f64);
-        for f in &self.faces {
+        for f in faces.iter().copied() {
             if matches!(f.surface, Surface::Screw { .. }) {
                 continue;
             }

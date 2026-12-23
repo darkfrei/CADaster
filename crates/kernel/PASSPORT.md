@@ -511,6 +511,21 @@ exact measure before they are returned. STEP: a band of a lemon is written with 
 rims (OpenCascade takes the rest of the torus otherwise); the reader joins it away again.
 Tests: tests/revolve_arcs.rs (7, and a dump for a judge).
 
+## Fillets: the entry point (2026-12-23)
+`fillet(&Body, &[EdgeId], radius, tolerance) -> Result<Filleted, Refusal>` (src/fillet_all.rs): any mix of edges, exact where
+`fillet_edges` takes them, else `fillet_edges_general`; an edge that runs on smoothly into others is rounded with its whole
+chain. Use this one. `fillet_with(.., chain: bool) -> Result<FilletMade, FilletRefusal>`: also `edges` (those given, then
+those taken along; `filleted.faces[i]` belongs to `edges[i]`), `fits`, and in a refusal the edge it was found at. chain =
+false: a chain must be named as a whole. `tangent_chain(&Body, EdgeId)`: the edges that go together (for showing them).
+`edge_faces_any(&Body, EdgeId)`: `edge_faces` for every edge that `fillet` can work on.
+- Ids: old ones all stay, new ones behind them. A rounded edge becomes the touch curve in its first face (closed: in the flat one if
+  only one is flat; chain: all on one side). Same body whichever edge of a chain is named. Rules in full:
+  docs/research-fillet-general.md, 11.1. `FaceUsedUp` is the one exception, as before.
+- Chains (src/fillet_chain.rs): links and knots. Ends of open edges may lie in round faces. Edges that meet in a corner:
+  still EdgesShareVertex (plan: the same note, 11.4). Two calls do some of it: first the upright edge, then the rim over it.
+- Tests: tests/fillet_chain.rs (closed forms; FK61_DUMP=1 writes the bodies to /tmp/fk61/*.step), the ladder with
+  FILLET_LADDER_ALL=1 (docs/fillet-ladder.md, second part), FILLET_ONE=<file>:<solid>:<edge> tells all about one edge.
+
 ## Fillets (2026-12-22)
 
 `fillet_edges(&Body, &[EdgeId], radius) -> Result<Filleted, Refusal>` (src/fillet.rs, what must be
@@ -550,10 +565,6 @@ the angle through the material. Method: docs/spec-fillets.md, stages 1 and 2.
 Tests: tests/fillet.rs (15; FL57_DUMP=1 writes the bodies to /tmp/fl57/*.step), fillet_turned.rs (5, circles
 between coaxial faces against Pappus), fillet_mixed.rs (4), fillet_touch.rs (ignored, long: 9000 booleans
 on a grid against an integral), fillet_ladder.rs (FILLET_LADDER=<file>: counts, with the ranked real gaps).
-  face too. A torus face itself cannot be cut yet. Known limit of the booleans: a flat face or an
-  edge of the tool that would touch the WHOLE cylinder of a fillet (also where the face is not, for
-  example a pocket floor exactly 2 r under the top) is refused as Touching.
-Tests: tests/fillet.rs (13; FL57_DUMP=1 writes the bodies to /tmp/fl57/*.step).
 
 ## The general fillet (2026-12-23)
 `fillet_edges_general(&Body, &[EdgeId], radius, tolerance) -> Result<Filleted, Refusal>` and
@@ -563,11 +574,12 @@ refusals: docs/research-fillet-general.md. In short:
 - The ball's centre is followed step by step where the two offset faces meet. The fillet is a `Cylinder` or a `Torus`
   where the path is a line or a coaxial circle (exact), else one rational `Surface::Spline`: across exact arcs, along the
   path degree 5, within `tolerance` of the true face (default GENERAL_TOLERANCE = 1e-6 mm, measured).
-- Edges: closed ones, or open ones whose ends run into one flat face at a vertex of three edges (also a floor).
+- Edges: closed ones (also with seams that end in them), or open ones whose ends run into one face, flat or round, at a vertex of
+  three edges (also a floor), and whole chains (`round_chain`, src/fillet_general_lay.rs lays them into the body).
   Several edges of one call must not share a vertex; they are made one after the other.
-- The body is edited in place, the old ids stay; the edge itself becomes the touch curve in its first face.
+- The body is edited in place, the old ids stay; which face keeps the edge: see the entry point.
 - Proof of every result: `check`, geometric check (gap allowed: that of the old body or 20 x tolerance), nothing in the
-  room, change of volume = room integrated from the true surfaces, two closed meshes. No proof, no body.
+  room, change of volume (`volume_change`: the changed faces only) = room integrated from the true surfaces, two closed meshes. No proof, no body.
 - Refused with own kinds: EdgeSmooth, EdgeRunsOn (a chain is needed), EdgeEndCrowded, EdgeEndCurved, EdgeEndSlanted,
   EdgeAngle, EdgeTurns, EdgeLoose, FilletFolds, FilletPath, FilletTolerance, FilletUnproven, and those of `fillet_edges`.
 - Speed: 0.1 to 0.5 s for an edge with splines, 1 to 2 s on a spline face, 10 ms for a cylinder or a torus.

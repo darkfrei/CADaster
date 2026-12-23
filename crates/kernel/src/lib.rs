@@ -104,10 +104,15 @@ pub use tray::tray;
 pub use twist::{helix, twisted};
 
 mod fillet_general;
+mod fillet_all;
+mod fillet_chain;
 mod fillet_general_fit;
+mod fillet_general_lay;
 mod fillet_general_path;
 mod fillet_general_room;
-pub use fillet_general::{fillet_edges_general, fillet_edges_general_fit, FilletFit, GENERAL_TOLERANCE};
+pub use fillet_all::{fillet, fillet_with, FilletMade, FilletRefusal};
+pub use fillet_chain::tangent_chain;
+pub use fillet_general::{edge_faces_any, fillet_edges_general, fillet_edges_general_fit, FilletFit, GENERAL_TOLERANCE};
 #[cfg(test)]
 mod fillet_general_bodies;
 #[cfg(test)]

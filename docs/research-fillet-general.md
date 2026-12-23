@@ -1,4 +1,4 @@
-# The general fillet: design note (2026-12-22, src/fillet_general*.rs)
+# The general fillet: design note (2026-12-22, round 3: 2026-12-23; src/fillet_general*.rs, fillet_chain.rs, fillet_all.rs)
 
 Task: round the edge between ANY two surfaces with a ball of radius r. Method: docs/spec-fillets.md
 (offset both faces by r, their meet is the path of the ball's centre, the ball sweeps the new face).
@@ -59,11 +59,16 @@ body. A STEP file with the body must state at least that uncertainty.
 
 ## 5. Ends
 Closed edge: no ends; the face has a seam (one arc) as every closed spline face of this kernel.
-Open edge: each end runs into one flat face at a vertex of three edges. The path runs on beyond it, and the
-end face gets the section of the swept surface with its plane as a new edge (an arc when square, a line of
-the spline otherwise). The two edges beside the end are cut back (their curve stays, the vertex moves).
+Open edge: each end runs into one face, flat or round (round 3), at a vertex of three edges. The path runs on
+beyond it, and the end face gets its meet with the swept surface as a new edge (an arc when square to a flat face, an
+arc of an ellipse for a cylinder at a slant, else a spline of degree 5 within the tolerance of both surfaces). The two edges beside the end are cut back (their curve stays, the vertex moves).
 The end face may look either way: the end of the part (it loses the piece of the section) or a floor on which
 the edge comes down (it gains it: the same edges in the same order, only the sign of the plane is turned).
+A round end face is asked for its signed distance and normal only, as every other face (section 1), so a cylinder, cone,
+sphere, torus or spline face are one case. The steps of the path are then at most a quarter of its smallest radius of
+curvature (else a small hole is stepped over). A fillet wider than the wall is deep never gets its whole section
+behind it: EdgeEndCurved or EdgeEndSlanted. Where the outline of the end face turns away from the fillet it grows along its
+own curve (a line, a conic; warning FlatEnd); a spline ends at its vertex (NeighbourTooShort).
 
 ## 6. Proof
 The room between old edge and fillet is integrated on its own, from the true surfaces, in the
@@ -74,6 +79,10 @@ the error of the integral + 1e-6 of the room + (measured error of the fit) x (ar
   in the tangent of the angle from the foot, the sector of the ball taken off in closed form. Before (even
   steps, angle itself) it was 4e-6 wrong at an edge of 12 degrees, with an error estimate that did not
   see it: found by the closed form of section 7. Now 1e-12.
+- The change of volume is the sum over the CHANGED faces of both bodies, measured from a point near the fillet (a slit counts with its
+  distance from that point); the others cancel, with their errors and
+  slits (round 3; before, the error of a spline face far away could hide the room).
+- Across, the rule is made finer (12, 24, 48 places) until it settles: at a sharp edge on a round face 12 were not enough.
 - Slits: read bodies have edges that lie off their faces (1e-3 mm is common). `volume_measured` leaves the
   slits open, and its own bound for them was larger than many a fillet. If the plain volumes do not
   agree already, `volume_closed` of both bodies is compared: the slits are closed there, and an edge off its
@@ -98,10 +107,10 @@ Closed forms, none of which knows the path or the splines:
 | EdgeSmooth | the faces run into each other without a corner; the seam of a closed face |
 | EdgeAngle | smooth at some place only (under 1 degree), or the corner dies out at the end |
 | EdgeTurns | outer edge here, inner edge there |
-| EdgeRunsOn | the edge runs on smoothly into the next one (arc into its tangent line): needs a chain |
-| EdgeEndCrowded | more or fewer than three edges at the end; a seam ends in the closed edge |
-| EdgeEndCurved | the end face is not flat |
-| EdgeEndSlanted | the path runs along the end face (under 3 degrees) |
+| EdgeRunsOn | the edge runs on smoothly into the next one, and the chain is not named (`fillet_edges_general`, or `chain` = false), or cannot be followed: the faces of one side meet in a corner of 0.1 to 3 degrees there, their feet lie farther apart than the tolerance, or the joint leans over a whole link |
+| EdgeEndCrowded | more or fewer than three edges at the end; in a joint: an edge that does not lie between the faces of the two links |
+| EdgeEndCurved | the end face is a screw face, or a round one too small for the fillet to end in |
+| EdgeEndSlanted | the path runs along the end face (under 3 degrees), also where only the ball does so |
 | EdgeLoose | slits along the edge too wide to prove the volume |
 | FilletFolds | the ball is larger than a hollow of a face: the offset folds, sections of the room cross |
 | FilletPath | the path stops, or the feet come together or stand opposite each other |
@@ -109,7 +118,7 @@ Closed forms, none of which knows the path or the splines:
 | NeighbourTooShort | an edge beside the end is used up |
 | FilletTolerance | more than 400 pieces |
 | FilletBlocked | another face stands in the room |
-| FilletUnproven | made, but a proof did not hold: a fault of the code or of the file, to be looked at |
+| FilletUnproven | made, but a proof did not hold: a fault of the code or of the file, to be looked at. Known: a knife edge (under about 20 degrees) on a hollow or bulging face, where the centre does not see the whole room |
 
 ## 9. What the kernel's splines could not carry
 One surface with a break inside in its direction is fine, but a fillet whose path has corners (a face with a kink)
@@ -117,20 +126,89 @@ needs several faces; not done. A path over a spline face of degree 3 is smooth o
 that face, so pieces are many (140 to 270 instead of 30 to 90) and the order of the fit is lost there; the breaks could
 be put on the knots. Rational curves are not used for the touch curves: they are plain splines of degree 5.
 
-## 10. Several radii in one corner (note for the second tool)
-Three edges with radii 10, 20, 30 in one vertex. What this method has already: for every edge
-the path as a function of its length, both touch curves, sections at any place, ends cut by any plane.
-What it would need:
-- One ball touches all three faces only when it touches them all: with three radii there are three different centres
-  near the vertex (offset point of the three planes for each r). Each fillet must stop at its own section
-  before it runs into a touch line of another one. For flat faces with angles a_ij between the edges the setback along edge i
-  is where its two touch lines meet those of the neighbours: closed form in the plane of each face.
-- The hole left has three arcs (or six sides with setbacks). Two forms of patch: (a) the bigger radii run
-  through and the smallest rolls along the bigger fillet: that IS this module with a cylinder as one of the faces (the edge between
-  a finished fillet and the third face); it needs ends at curved faces and chains, no new surface. All
-  exact offsets, provable by the same room integral. Order: the largest radius first (a ball of 20 rolling over a
-  finished fillet of 10 would be larger than its hollow: the offset folds). (b) a ball of changing radius
-  r(s): path of points with distances r(s) from both faces, sections no longer square to the path but on cones; new
-  fit and new room integral; and a blend patch that is only tangent within a tolerance.
-- (a) first. Mixed outer and inner edges in one vertex: (a) works where the radius of the running fillet goes round the
-  outside of the other; where all three are mixed the smallest ball may not reach the vertex: refuse.
+## 10. Several radii in one corner (first note; put right in section 11)
+The older idea was: the bigger radii run through, the smallest rolls along the finished fillet, "no new surface". That is only
+half true. After the largest fillet (R1, along edge 1) has run out through the end face, the outline of that face is
+edge 2, the arc of the fillet, edge 3, and these three run into each other WITHOUT a corner, at any angles between the
+faces. So edges 2 and 3 and the arc are one chain, and a chain has one radius. Exact and possible today: (R, r, r)
+with r < R. Not possible with a ball of one size: three different radii.
+
+## 11. Round 3: one entry point, chains, corners
+
+### 11.1 Entry point and ids (src/fillet_all.rs)
+`fillet(body, edges, radius, tolerance)`; `fillet_with(.., chain)` tells also which edges were taken, what was measured, and at
+which edge a refusal was found (`FilletRefusal { why, edge }`). Order of work: the edges that stand alone go to the exact
+function together; if that refuses, those it takes one by one go there together and the rest to the general one, one after
+the other, each proved against the body before it.
+Ids, the same in both functions:
+- Every old face, edge and vertex keeps its id; new ones stand behind them. (One exception, exact function only, told by the
+  warning FaceUsedUp: the old id of a used up face then names the fillet.)
+- A rounded edge becomes the touch curve in one of its two faces, its vertices the ends of that curve. Which face: for an open edge
+  its first one (it walks the edge forward). For a closed edge the flat one if only one is flat, else the first. For a
+  chain one SIDE of it: that of the first face of its edge with the lowest number; for a closed chain the flat side if only one
+  is. It does not matter which edge of the chain was named, nor in which order: the result is the same body.
+- New, in this order: the vertices of the other touch curve; its edges (they run the same way as the edges they come from); the edges
+  across (ends, joints, seam); the fillet faces, one for each edge.
+- Before round 3 the general function kept a closed edge always in its first face; the exact one in the flat one. Now alike:
+  tests/fillet_chain.rs compares both number for number (18 edges).
+
+### 11.2 Chains (src/fillet_chain.rs, `tangent_chain`)
+An edge belongs to the chain when it goes on from the last one without a corner (0.2 degrees), has a real corner between its own
+faces, and on each side either the face goes on or two faces join in ONE edge that ends in the vertex.
+- The joint. Where a face goes over into the next one along a crossing edge, the ball stands with its foot ON that edge. One unknown: the
+  place on the edge; from it go up the normal by r, and ask that the distance from the face opposite is r. If
+  both sides change, both must give the same ball (else EdgeEndCrowded: a third piece would lie between, with the old face on one
+  side and the new one on the other; not done). If neither changes (a circle in pieces): the ball blown up from the vertex.
+- Each link is an open path cut off exactly at its two joint balls; the section of the ball there is one arc for both faces.
+- Each link has its own ball in the joint, reckoned with its own faces; both feet lie on the crossing edge. Where the old faces are smooth
+  there the two balls are one. In files whose faces meet at a hundredth of a degree they stand r x that angle apart (allowed: twice
+  the gap the body has, 4e-5 mm for a clean one; more: EdgeRunsOn). With ONE ball for both, one foot fell beside the end of
+  its face by 5e-5 mm, and the measure of the body was wrong by 3 % of the room: found by the proof, checked by the outside judge.
+- The proof is one for the whole chain: rooms of all links added up against the change of the body. Rooms of links that do not follow
+  each other must keep clear; the ball of a link must not reach into the faces of the next ones.
+- LEANING joints. The section of the ball at the joint holds the foot, but not always the old vertex: a round corner under a slanted
+  roof. Between the section through the vertex and the joint a section has its foot on one wall and its corner on the
+  next. The room there is integrated in three parts (wall, next wall, roof) with the break where the crossing edge goes
+  through the section. Without it the volume was wrong by more than the proof allows (it did refuse). Not done: a joint that leans into the slanted end of a
+  very short link (FilletUnproven).
+Closed forms used (r the radius, k = 1 - pi / 4, room = what is taken or added):
+  straight pieces at a square corner: k r^2 x length; a whole turn of corners of radius c, by Pappus:
+  2 pi [r^2 (c -+ r/2) - pi r^2 / 4 (c -+ (r - 4 r / 3 pi))], - where the room lies inside the circle (rim of a boss, floor of a pocket),
+  + outside (mouth of a pocket, foot of a boss). Slot, rounded rectangle, pocket, boss, open chains, S bend: right to 1e-8 mm3
+  or better. A circle in 2, 3, 4 pieces, with one wall or a wall for each: the whole circle to 1e-9. Leaning: a slanted pin
+  in pieces against the same pin whole: 4e-6 of 84 (the tolerance of the splines).
+
+### 11.3 Ends in round faces
+Tested on a straight edge that ends at a hole, a boss, a groove, a cone, a leaning pin, an older fillet, and one that comes
+down on the cone of a pocket: against the integral of the nook r - sqrt(r^2 - (r - x)^2) times the length of the edge at the depth
+x: right to 1e-7 of the room or better (what the comparison itself is good for).
+
+### 11.4 Corners: what to build, in this order
+Terms: edges e1, e2, e3 in one vertex between faces F (e1, e2), G1 (e1, e3), G2 (e2, e3).
+1. THE ODD ONE OUT, equal or different radii. Two outer edges and one inner one (or two inner, one outer): round the odd edge first; it runs out
+   through the face opposite and leaves an arc there; the other two and that arc are one chain. The arc bends the other way, no
+   ball is too large for it, so ALL radii may even be equal. Works today in two calls (test `odd_one_out_then_the_chain`,
+   closed form); to do: let one call order the edges so.
+2. (R, r, r), all of one kind, r < R: the same with the largest first. Works today in two calls (`rim_over_a_fillet`). To do: the order.
+3. THREE EQUAL, all of one kind: one ball touches all three faces (Newton on three distances). It is the joint of all
+   three fillets: each path is cut off at it with a square end (as at a joint). New: a station of three links; a sphere face with
+   three arcs; the old vertex goes to the touch point in the face of the lowest edge's first side, two new ones. The room of the corner
+   is seen whole from the centre: the integral of (q^3 - r^3) / 3 over the solid angle between the three arcs, over the three
+   faces; closed form for a box corner: r^3 (1 - pi / 6). Any angles, also curved faces.
+4. TWO OF THREE, equal radii, the third edge stays sharp: the two swept faces meet in a mitre that runs from the
+   point where their touch lines cross (in F) to the third edge. In a square corner, or whenever both reach e3 at the same height, it
+   is a plane curve: each ends at the plane between them (an end wall that both share). Otherwise the higher one must
+   run on through e3 into the other face: refuse at first.
+5. DIFFERENT RADII on e2 and e3 (10, 20, 30): the largest first, then a ball that CHANGES its size along the arc of the first fillet,
+   from r2 to r3. New mathematics, and all of it: the path of points at distance r(s) from both faces; the sections lie on
+   the characteristic circle, moved from the centre by -r r' and with the radius r sqrt(1 - r'^2), not in the plane square to the path; the
+   room integral in those sections; a law r(s) with r' = 0 at both ends (so that the faces on both sides are met smoothly),
+   for example r2 + (r3 - r2)(3 x^2 - 2 x^3) (smooth in the tangent; the curvature jumps as at every fillet anyway). The fit (rational quadratic
+   across, degree 5 along) stays as it is. Then the table of rows is: sort by radius, largest first; each next edge takes the arcs
+   that lie on its chain; where two rows meet over an arc the arc gets the law.
+To refuse, by name: more than three edges in the vertex; an arc of the first fillet shorter than about 2 |r2 - r3| (r' would come near 1:
+no canal any more); r2 >= R1 with all of one kind (the offset of the first fillet folds; the order prevents it unless two are
+equal: case 3 or 4); a radius that uses up an edge between two corners; a third edge that is smooth.
+
+### 11.5 The ladders after round 3
+See docs/fillet-ladder.md, second part.

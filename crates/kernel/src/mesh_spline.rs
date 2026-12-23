@@ -5,8 +5,10 @@
 use crate::cdt::P2;
 use crate::chart::Laid;
 use crate::geom::{dot3, sub3};
+use crate::mesh_any::Fill;
 use crate::model::*;
 use crate::refusal::Refusal;
+use crate::spline_face::Trimmed;
 use crate::spline_surface::{Patch, SplineSurface};
 
 /// a spline surface laid flat: (a u, b v)
@@ -23,12 +25,12 @@ impl Net<'_> {
 
 impl Laid for Net<'_> {
     fn point(&self, f: P2) -> Vec3 {
-        self.patch.at(self.back(f)).p
+        self.patch.spot(self.back(f))
     }
     fn gap(&self, p: Vec3, near: P2, limit: f64) -> f64 {
         // the part of the difference along the normal: right when the place is; else its true foot
         let q = self.back(near);
-        let j = self.patch.at(q);
+        let j = self.patch.first(q);
         let (n, d) = (j.cross(), sub3(p, j.p));
         let l = dot3(n, n).sqrt();
         if l > 1e-9 * self.patch.unit_area() && dot3(d, n).abs() <= limit * l {
@@ -64,7 +66,7 @@ impl SplineSurface {
         for i in 0..9 {
             for j in 0..9 {
                 let q = [0, 1].map(|k| patch.lo[k] + (patch.hi[k] - patch.lo[k]) * ([i, j][k] as f64 + 0.5) / 9.0);
-                let (e, n) = (patch.at(q), patch.normal(q));
+                let (e, n) = (patch.jet(q), patch.normal(q));
                 for (list, (d, dd)) in k.iter_mut().zip([(e.u, e.uu), (e.v, e.vv)]) {
                     let l = dot3(d, d);
                     if l > 0.0 {
@@ -88,7 +90,8 @@ impl Body {
         1.0 / k[0].max(k[1])
     }
 
-    pub(crate) fn mesh_face_spline(&self, f: &Face, s: &SplineSurface, chord: f64, scale: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn mesh_face_spline(&self, f: &Face, s: &SplineSurface, chord: f64, scale: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>, how: Fill, seen: &dyn Fn(&Trimmed)) -> Result<(), Refusal> {
         macro_rules! bad {
             () => {
                 return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()))
@@ -96,6 +99,7 @@ impl Body {
         }
         // (the reader has checked the edges against the file's own uncertainty)
         let Ok(t) = self.trimmed(f, s, crate::spline_face::FAR) else { bad!() };
+        seen(&t);
         let (bend, unit) = s.bends(&t.patch);
         let a = [0, 1].map(|k| {
             let range = (t.patch.hi[k] - t.patch.lo[k]).max(1e-300);
@@ -142,8 +146,8 @@ impl Body {
             flat.push(lf);
         }
         let net = Net { patch: Patch::new(s), a };
-        let mut done = self.fill_flat(f, &net, &ids, &flat, &[], chord, scale, points, tris);
-        if done.is_err() && ids.len() == 1 {
+        let mut done = self.fill_flat(f, &net, &ids, &flat, &[], chord, scale, points, tris, how);
+        if done.is_err() && how == Fill::Fine && ids.len() == 1 {
             // a sliver, or an outline that doubles back on itself within the file's uncertainty: no order in
             // (u, v) to go by
             let wide = t.widest().0;
@@ -173,7 +177,7 @@ fn zipped(ids: &[u32], points: &[Vec3], patch: &Patch, most: f64) -> Option<Vec<
     let out = crate::mesh_any::least_area(&l, points)?;
     let near = |t: &[u32; 3]| {
         let mid: Vec3 = std::array::from_fn(|c| t.iter().map(|&i| points[i as usize][c]).sum::<f64>() / 3.0);
-        patch.feet(mid, 0.0).first().is_some_and(|x| x.1 <= most)
+        patch.feet_soon(mid, 0.0).first().is_some_and(|x| x.1 <= most)
     };
     out.iter().all(near).then_some(out)
 }

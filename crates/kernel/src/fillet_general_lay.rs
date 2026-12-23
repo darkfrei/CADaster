@@ -2,13 +2,14 @@
 // 5, 6 and 11): the form of every face, its edges, the faces beside it, and the proof of the whole.
 
 use crate::boolean_pool::{add3, len3, scale3, unit3};
-use crate::fillet::{FilletWarning, Filleted};
-use crate::fillet_chain::{Chain, Link};
-use crate::fillet_clear::{free_on_plane, GAP};
+use crate::clear::part_closes;
+use crate::fillet::{bulk, FilletWarning, Filleted, Look};
+use crate::fillet_chain::{Around, Chain, Link};
+use crate::fillet_clear::{free_on_plane, free_on_plane_near, Fine, GAP};
 use crate::fillet_general::{clock, FilletFit};
 use crate::fillet_general_fit::{canal, curve, sites, Canal, ALONG};
 use crate::fillet_general_path::{Carrier, Cut, Path};
-use crate::fillet_general_room::{apart, free, root, skin, volume, wall_free, Section, Stop, Wall};
+use crate::fillet_general_room::{apart, free, free_near, root, skin, volume, wall_free, Section, Stop, Wall};
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::{trace, Refusal};
@@ -346,8 +347,8 @@ impl Seg<'_> {
                         return Ok(tip.p[usize::from(x >= 1.0)]);
                     }
                     let u = place(x);
-                    let v = root(&|v| wall.off(patch.at([u, v]).p), st.clear, rim)?;
-                    Ok(patch.at([u, v]).p)
+                    let v = root(&|v| wall.off(patch.spot([u, v])), st.clear, rim)?;
+                    Ok(patch.spot([u, v]))
                 };
                 let off = |p: Vec3, x: f64| -> Result<f64, Refusal> {
                     let start = [place(x), (tip.v[0] + tip.v[1]) / 2.0];
@@ -401,6 +402,11 @@ fn gap_to(s: &Surface, p: Vec3) -> f64 {
     }
 }
 
+/// `gap_to` for a face of a mapped body, whose map keeps the seeds of its surface
+fn gap_in(at: &Around, f: FaceId, p: Vec3) -> f64 {
+    at.carrier(f).and_then(|c| c.level(p)).map_or(f64::INFINITY, |x| x.0.abs())
+}
+
 /// a place between two links, or an end of the chain: the old vertex (it goes to the left touch curve), the
 /// new one on the right, where they are, the edge across the fillet, and the old edges that are cut there
 struct Station {
@@ -415,7 +421,9 @@ struct Station {
 /// changes the body: in every link the edge itself becomes the touch curve in its left face. New are, in this
 /// order: the right vertex of every station; the right touch curve of every link; the edge across at every
 /// station; the faces
-pub(crate) fn lay(out: &mut Filleted, old: &Body, chain: &Chain, segs: Vec<Seg>, ends: Option<[End; 2]>, r: f64, tol: f64) -> Result<Vec<FilletFit>, (Refusal, EdgeId)> {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn lay(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, segs: Vec<Seg>, ends: Option<[End; 2]>, r: f64, tol: f64) -> Result<Vec<FilletFit>, (Refusal, EdgeId)> {
+    let old = at.body;
     let mut time = std::time::Instant::now();
     let n = segs.len();
     let first = chain.links[0].e;
@@ -427,16 +435,22 @@ pub(crate) fn lay(out: &mut Filleted, old: &Body, chain: &Chain, segs: Vec<Seg>,
         shapes.push(shape);
     }
     clock(&mut time, "fit");
-    let (old_gap, _) = crate::step_check::check_read(old, crate::spline_face::FAR).map_err(|x| {
+    let old_gap = match look {
+        Look::Whole => crate::step_check::check_read(old, crate::spline_face::FAR).map(|x| x.0),
+        // of the faces that the fillet lies on and ends in: what the others are like is no matter of the fillet
+        Look::Near => crate::step_check::check_faces(old, &faces_of(chain, ends.as_ref()), crate::spline_face::FAR),
+    }
+    .map_err(|x| {
         if std::env::var_os("CADASTER_TRACE").is_some() {
             eprintln!("old body: {}", x.1);
         }
         (trace(Refusal::Unsupported, file!(), line!()), first)
     })?;
+    let old_gap = at.gap(old_gap);
     clock(&mut time, "old check");
-    let slack = 2.0 * old_gap + 10.0 * tol + 1e-7;
+    let slack = at.slack(2.0 * old_gap + 10.0 * tol + 1e-7);
     // (in a joint each link goes half the way to the other)
-    let apart_by = 2.0 * old_gap.max(20.0 * tol).max(1e-7);
+    let apart_by = at.slack(2.0 * old_gap.max(20.0 * tol).max(1e-7));
     let round = chain.closed && n == 1;
     let b = &mut out.body;
     let count = if chain.closed { n } else { n + 1 };
@@ -455,10 +469,10 @@ pub(crate) fn lay(out: &mut Filleted, old: &Body, chain: &Chain, segs: Vec<Seg>,
         let p = match (before, after) {
             (Some(x), Some(y)) => {
                 split = len3(sub3(x[0], y[0])).max(len3(sub3(x[1], y[1])));
-                if split > apart_by {
+                if apart_by.over(split) {
                     // the faces do not go over into each other as closely as a fillet needs
                     if std::env::var_os("CADASTER_TRACE").is_some() {
-                        eprintln!("joint {j}: feet {x:?} and {y:?}, allowed {apart_by:e}");
+                        eprintln!("joint {j}: feet {x:?} and {y:?}, allowed {:e}", apart_by.by);
                     }
                     return Err((trace(Refusal::EdgeRunsOn, file!(), line!()), here));
                 }
@@ -497,7 +511,7 @@ pub(crate) fn lay(out: &mut Filleted, old: &Body, chain: &Chain, segs: Vec<Seg>,
             if long - *used < GAP || (!line && run < GAP) {
                 return Err(short(line!()));
             }
-            if off > slack {
+            if slack.over(off) {
                 return Err(short(line!()));
             }
             if let Some(face) = ends.as_ref().filter(|_| run < 0.0).map(|e| e[usize::from(j > 0)].face) {
@@ -551,7 +565,7 @@ pub(crate) fn lay(out: &mut Filleted, old: &Body, chain: &Chain, segs: Vec<Seg>,
                 let patch = Patch::new(&c.surface);
                 let cut = s.path.at(l / 2.0).map_err(no)?;
                 let q = [0.5, l / 2.0];
-                let away = dot3(patch.normal(q), sub3(patch.at(q).p, cut.c)) > 0.0;
+                let away = dot3(patch.normal(q), sub3(patch.spot(q), cut.c)) > 0.0;
                 (Surface::Spline(std::sync::Arc::new(c.surface.clone())), away == convex)
             }
         };
@@ -577,20 +591,29 @@ pub(crate) fn lay(out: &mut Filleted, old: &Body, chain: &Chain, segs: Vec<Seg>,
         for (i, end) in ends.iter().enumerate() {
             let k = i * (n - 1);
             let st = &stations[i * n];
-            end_free(old, b, end, st, across[i * n], &segs[k], i == 1).map_err(|x| (x, segs[k].link.e))?;
+            end_free(look, old, b, end, st, across[i * n], &segs[k], i == 1).map_err(|x| (x, segs[k].link.e))?;
         }
     }
     b.caps.clear();
     out.faces.extend(&made);
     out.warnings.extend(warnings);
-    prove(old, &out.body, chain, &segs, &shapes, ends.as_ref(), &stations, &made, old_gap, tol)
+    prove(look, at, &out.body, chain, &segs, &shapes, ends.as_ref(), &stations, &made, old_gap, tol)
+}
+
+/// the faces that a chain lies on and ends in
+pub(crate) fn faces_of(chain: &Chain, ends: Option<&[End; 2]>) -> Vec<FaceId> {
+    let mut f: Vec<FaceId> = chain.links.iter().flat_map(|l| l.faces).chain(ends.into_iter().flatten().map(|e| e.face)).collect();
+    f.sort();
+    f.dedup();
+    f
 }
 
 // the piece of the end face between its old outline and the new edge is free
-fn end_free(old: &Body, b: &Body, end: &End, st: &Station, arc: EdgeId, seg: &Seg, last: bool) -> Result<(), Refusal> {
+#[allow(clippy::too_many_arguments)]
+fn end_free(look: Look, old: &Body, b: &Body, end: &End, st: &Station, arc: EdgeId, seg: &Seg, last: bool) -> Result<(), Refusal> {
     let Wall::Flat { n, .. } = &end.wall else {
         let stop = &seg.stops.as_ref().ok_or(Refusal::BrokenModel)?[usize::from(last)];
-        return wall_free(old, end.face, &seg.path, stop, last, &[end.side[0], end.side[1], seg.link.e]);
+        return wall_free(look, old, end.face, &seg.path, stop, last, &[end.side[0], end.side[1], seg.link.e]);
     };
     let piece = |b: &Body, e: EdgeId, back: bool| -> Result<Vec<Vec3>, Refusal> {
         let mut p = b.edge_curve(e).ok_or(Refusal::Unsupported)?.samples(24);
@@ -627,7 +650,8 @@ fn end_free(old: &Body, b: &Body, end: &End, st: &Station, arc: EdgeId, seg: &Se
     rest.reverse();
     rest.pop();
     poly.extend(rest);
-    if !free_on_plane(old, end.face, *n, &poly, &end.side) {
+    let free = if look == Look::Whole { free_on_plane } else { free_on_plane_near };
+    if !free(old, end.face, *n, &poly, &end.side) {
         return Err(trace(Refusal::FilletBlocked, file!(), line!()));
     }
     Ok(())
@@ -635,7 +659,8 @@ fn end_free(old: &Body, b: &Body, end: &End, st: &Station, arc: EdgeId, seg: &Se
 
 // nothing in the way, a body that holds together, the volume changed by the rooms, closed meshes
 #[allow(clippy::too_many_arguments)]
-fn prove(old: &Body, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], ends: Option<&[End; 2]>, stations: &[Station], made: &[FaceId], old_gap: f64, tol: f64) -> Result<Vec<FilletFit>, (Refusal, EdgeId)> {
+fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], ends: Option<&[End; 2]>, stations: &[Station], made: &[FaceId], old_gap: f64, tol: f64) -> Result<Vec<FilletFit>, (Refusal, EdgeId)> {
+    let old = at_old.body;
     let n = segs.len();
     let first = chain.links[0].e;
     let r = segs[0].path.pair.r;
@@ -649,7 +674,11 @@ fn prove(old: &Body, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], 
     let mut time = std::time::Instant::now();
     // the rooms
     let chord = (5e-4 * r).clamp(1e-4, 5e-3);
-    let mesh = old.mesh_checked(chord).map_err(whole)?;
+    let mesh = if look == Look::Whole { Some(old.mesh_checked(chord).map_err(whole)?) } else { None };
+    let fine = Fine::new(at_old, &[chord]);
+    if look == Look::Near && !crate::clear::splines_mesh(old, chord) {
+        return Err(whole(trace(Refusal::Unsupported, file!(), line!())));
+    }
     clock(&mut time, "old mesh");
     let mut fits = Vec::new();
     let mut skins = Vec::new();
@@ -681,7 +710,11 @@ fn prove(old: &Body, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], 
         }
         let span = s.stops.as_ref().map_or([0.0, s.path.length()], |x| [x[0].clear, x[1].clear]);
         let sk = skin(&s.path, s.stops.as_ref(), span, touching).map_err(at)?;
-        free(old, &mesh, chord, &sk, s.link.faces, &near_by, r, &skip).map_err(at)?;
+        match &mesh {
+            Some(mesh) => free(old, mesh, chord, &sk, s.link.faces, &near_by, r, &skip),
+            None => free_near(&fine, chord, &sk, s.link.faces, &near_by, r, &skip, old_gap <= chord),
+        }
+        .map_err(at)?;
         if skins.iter().enumerate().any(|(j, o)| !beside(n, chain.closed, i, j) && !apart(o, &sk)) {
             return Err(at(trace(Refusal::RadiusTooLarge, file!(), line!())));
         }
@@ -692,15 +725,22 @@ fn prove(old: &Body, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], 
         clock(&mut time, "room volume");
         fits.push(FilletFit { error, kink: kink.to_degrees(), pieces, grown: if s.path.pair.convex { -v } else { v }, volume_gap: 0.0 });
     }
-    // the body
-    new.check().map_err(|_| no("check", line!()))?;
+    // the body. (Near: a face that is the same in both bodies, with its edges and their ends, is as good in the new one
+    // as it was in the old one; `check_quick` sees that all close.)
+    look.check(new).map_err(|_| no("check", line!()))?;
+    let changed = if look == Look::Near { new.changed_ids(old) } else { Default::default() };
     // (no better than the old body was: a file may write a circle that is not quite a section of its cylinder)
     let mut loose = old_gap.max(20.0 * tol).max(1e-7) * 1.01;
-    while loose < 2e-3 && crate::step_check::check_read(old, loose).is_err() {
+    let holds = |b: &Body, faces: &[FaceId], loose: f64| match look {
+        Look::Whole => crate::step_check::check_read(b, loose).map(|x| x.0),
+        Look::Near => crate::step_check::check_faces(b, faces, loose),
+    };
+    while loose < 2e-3 && holds(old, &changed[1], loose).is_err() {
         loose *= 2.0;
     }
-    crate::step_check::check_read(new, loose).map_err(|x| no(&x.1, line!()))?;
-    for face in made {
+    holds(new, &changed[0], loose).map_err(|x| { at_old.slack(0.0).over(loose); no(&x.1, line!()) })?;
+    // (the check of single faces has asked this already)
+    for face in made.iter().filter(|_| look == Look::Whole) {
         let f = &new.faces[face.0 as usize];
         if let Surface::Spline(s) = &f.surface {
             let t = new.trimmed(f, s, loose).map_err(|x| no(&x.text, line!()))?;
@@ -717,7 +757,8 @@ fn prove(old: &Body, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], 
     let near = stations.iter().fold([0.0; 3], |m, s| add3(m, scale3(add3(s.p[0], s.p[1]), 0.5 / stations.len() as f64)));
     // (a screw face can only be measured from the origin)
     let near = if old.has_screw() { [0.0; 3] } else { near };
-    let plain = new.volume_change(old, near).map_err(whole)?;
+    // (the volume of a body is the sum over its faces: those that did not change cancel)
+    let plain = if look == Look::Whole { new.volume_change(old, near) } else { new.volume_change_of(old, &changed, near) }.map_err(whole)?;
     let (mut change, mut err, mut slack) = (plain.value, plain.error, plain.closing);
     if (change - grown).abs() <= room_err + 1e-6 * room + err {
         // (the slits did not show at all)
@@ -726,15 +767,27 @@ fn prove(old: &Body, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], 
     let tight = slack <= 1e-5 * room;
     clock(&mut time, "plain measures");
     if !tight {
-        (change, err) = new.closed_change(old, near).map_err(whole)?;
+        (change, err) = if look == Look::Whole { new.closed_change(old, near) } else { new.closed_change_of(old, &changed, near) }.map_err(whole)?;
         slack = 0.0;
     }
-    for b in [old, new].into_iter().filter(|_| !tight) {
+    let now = std::cell::OnceCell::new();
+    for (b, k) in [(old, 1), (new, 0)].into_iter().filter(|_| !tight) {
+        // (these edges changed, so the faces that use them did)
+        let some: Vec<&Face> = if look == Look::Whole { b.faces.iter().collect() } else { changed[k].iter().map(|f| &b.faces[f.0 as usize]).collect() };
         for e in &cut {
             let ps = b.edge_curve(*e).ok_or((Refusal::EdgeKind, *e))?.samples(16);
             let long: f64 = ps.windows(2).map(|w| len3(sub3(w[1], w[0]))).sum();
-            let of = b.faces.iter().filter(|f| std::iter::once(&f.outer).chain(f.inner.iter()).flatten().any(|u| u.0 == *e));
-            let g = of.flat_map(|f| ps.iter().map(|p| gap_to(&f.surface, *p))).fold(0.0, f64::max);
+            let of = some.iter().filter(|f| std::iter::once(&f.outer).chain(f.inner.iter()).flatten().any(|u| u.0 == *e));
+            // (near: the seeds of a spline surface are worked out once, not for every point)
+            let gap = |f: &Face, p: Vec3| match (look, &f.surface) {
+                (Look::Near, Surface::Spline(_)) => {
+                    let i = (0..b.faces.len()).find(|i| std::ptr::eq(&b.faces[*i], f)).map(|i| FaceId(i as u32));
+                    let own = |i| if std::ptr::eq(b, old) { gap_in(at_old, i, p) } else { gap_in(now.get_or_init(|| Around::new(new)), i, p) };
+                    i.map_or(f64::INFINITY, own)
+                }
+                _ => gap_to(&f.surface, p),
+            };
+            let g = of.flat_map(|f| ps.iter().map(|p| gap(f, *p)).collect::<Vec<_>>()).fold(0.0, f64::max);
             slack += 10.0 * g * g * long;
         }
     }
@@ -746,8 +799,7 @@ fn prove(old: &Body, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], 
         fitted += fit.error * new.face_terms_checked(&new.faces[face.0 as usize]).ok_or((Refusal::Unsupported, first))?.1;
     }
     // (the rounding of the measure goes with the size of the whole body)
-    let size: f64 = (0..3).map(|k| old.vertices.iter().map(|p| p[k]).fold(f64::MIN, f64::max) - old.vertices.iter().map(|p| p[k]).fold(f64::MAX, f64::min) + 1.0).product();
-    let allowed = room_err + 1e-6 * room + 1e-12 * size + err + slack + fitted;
+    let allowed = room_err + 1e-6 * room + 1e-12 * bulk(old) + err + slack + fitted;
     let gap = change - grown;
     let told = || format!("volume: change {change} room {grown} gap {gap:.3e} allowed {allowed:.3e} (room {room_err:.1e} measure {err:.1e} slits {slack:.1e} fit {fitted:.1e})");
     if slack > 0.01 * room {
@@ -764,7 +816,15 @@ fn prove(old: &Body, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], 
         return Err(no(&told(), line!()));
     }
     clock(&mut time, "body volumes");
-    for chord in [0.05, 0.004f64.max(1e-3 * r)] {
+    // (near: an edge is cut into the same pieces for both its faces, so the triangles of a face that did not change are those of the
+    // mesh of the old body, and only the changed ones must be seen to close with them)
+    let chords = [0.05, 0.004f64.max(1e-3 * r)];
+    if look == Look::Near {
+        if chords.iter().any(|c| !part_closes(now.get_or_init(|| Around::new(new)), &changed[0], *c)) {
+            return Err(no("mesh open", line!()));
+        }
+    }
+    for chord in chords.into_iter().filter(|_| look == Look::Whole) {
         let m = new.mesh_checked(chord).map_err(|_| no("mesh", line!()))?;
         if !crate::clear::closed(&m) {
             return Err(no("mesh open", line!()));
@@ -797,6 +857,9 @@ pub(crate) mod shared {
     }
     pub(crate) fn gap_to(s: &Surface, p: Vec3) -> f64 {
         super::gap_to(s, p)
+    }
+    pub(crate) fn gap_in(at: &Around, f: FaceId, p: Vec3) -> f64 {
+        super::gap_in(at, f, p)
     }
     pub(crate) fn beside(n: usize, closed: bool, i: usize, j: usize) -> bool {
         super::beside(n, closed, i, j)

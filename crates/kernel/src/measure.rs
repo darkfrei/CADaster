@@ -313,6 +313,44 @@ impl Body {
         Ok(())
     }
 
+    /// `check` for bodies with many faces: the same question and the same answer, the shells counted with lists in place of
+    /// hash maps
+    pub fn check_quick(&self) -> Result<(), Refusal> {
+        let (mut uses, mut faces) = (vec![[0u32; 2]; self.edges.len()], vec![[u32::MAX; 2]; self.edges.len()]);
+        let mut chi = self.vertices.len() as i64 - self.edges.len() as i64;
+        for (i, f) in self.faces.iter().enumerate() {
+            for l in std::iter::once(&f.outer).chain(f.inner.iter()) {
+                self.check_loop(l, &mut uses)?;
+                l.iter().for_each(|&(e, r)| faces[e.0 as usize][usize::from(r)] = i as u32);
+            }
+            chi += 1 - f.inner.len() as i64;
+        }
+        if uses.iter().any(|u| *u != [1, 1]) || self.faces.is_empty() || chi % 2 != 0 {
+            return Err(Refusal::BrokenModel);
+        }
+        // shells: faces joined over their edges
+        let mut parent: Vec<u32> = (0..self.faces.len() as u32).collect();
+        let root = |p: &mut Vec<u32>, mut x: u32| {
+            while p[x as usize] != x {
+                p[x as usize] = p[p[x as usize] as usize];
+                x = p[x as usize];
+            }
+            x
+        };
+        let mut shells = self.faces.len() as i64;
+        for [f, g] in faces {
+            let (a, b) = (root(&mut parent, f), root(&mut parent, g));
+            if a != b {
+                parent[a as usize] = b;
+                shells -= 1;
+            }
+        }
+        if chi > 2 * shells {
+            return Err(Refusal::BrokenModel);
+        }
+        Ok(())
+    }
+
     fn check_loop(&self, l: &Loop, uses: &mut [[u32; 2]]) -> Result<(), Refusal> {
         if l.is_empty() {
             return Err(Refusal::BrokenModel);

@@ -348,3 +348,33 @@ impl Laid for Chart {
         false
     }
 }
+
+/// a face laid flat that is to be filled from its outline alone, as if it were flat: `is_plane` ends the filling there
+pub(crate) struct Outlined<'a>(pub &'a dyn Laid);
+
+impl Laid for Outlined<'_> {
+    fn point(&self, f: [f64; 2]) -> Vec3 {
+        self.0.point(f)
+    }
+    fn gap(&self, p: Vec3, near: [f64; 2], limit: f64) -> f64 {
+        self.0.gap(p, near, limit)
+    }
+    fn turn(&self, a: [f64; 2], b: [f64; 2]) -> f64 {
+        self.0.turn(a, b)
+    }
+    fn view(&self, f: [f64; 2]) -> Option<Vec3> {
+        self.0.view(f)
+    }
+    fn normal(&self, p: Vec3) -> Vec3 {
+        self.0.normal(p)
+    }
+    fn is_plane(&self) -> bool {
+        true
+    }
+    fn stretched(&self) -> bool {
+        self.0.stretched()
+    }
+    fn faces_up(&self) -> bool {
+        self.0.faces_up()
+    }
+}

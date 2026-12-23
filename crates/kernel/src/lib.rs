@@ -10,6 +10,7 @@ mod boolean_clip;
 mod boolean_place;
 mod boolean_pool;
 mod bore;
+mod boxes;
 mod chamfer;
 mod drill;
 mod fastener;
@@ -112,14 +113,45 @@ mod fillet_general_lay;
 mod fillet_general_path;
 mod fillet_general_room;
 pub use fillet_all::{fillet, fillet_with, FilletMade, FilletRefusal};
-pub use fillet_chain::tangent_chain;
-pub use fillet_general::{edge_faces_any, fillet_edges_general, fillet_edges_general_fit, FilletFit, GENERAL_TOLERANCE};
+pub use fillet_chain::{tangent_chain, tangent_chains, Chains};
+pub use fillet_general::{edge_faces_all, edge_faces_any, fillet_edges_general, fillet_edges_general_fit, FilletFit, GENERAL_TOLERANCE};
 #[cfg(test)]
 mod fillet_general_bodies;
 #[cfg(test)]
 mod fillet_general_tests;
+#[cfg(test)]
+mod near_tests;
 mod chamfer_edges;
 pub use chamfer_edges::{chamfer, chamfer_sized, chamfer_with, ChamferMade, ChamferSize};
 mod boolean_any;
 mod boolean_any_trim;
 pub use boolean_any::{combine_any, cut_many};
+
+/// The first versions of what looks only at the neighbourhood now (docs/research-speed.md, `Look`): they look at the whole body at every step. Kept
+/// as the reference that the tests compare the fast ones with; not for use
+#[doc(hidden)]
+pub mod whole {
+    use crate::{boolean, chamfer_edges, fillet, fillet_all, local, Body, Change, ChamferMade, ChamferSize, Combine, EdgeId, FaceId, FilletMade, FilletRefusal, Filleted, Outline, Refusal, Stop, Vec3};
+    pub fn bore(body: &mut Body, origin: Vec3, dir: Vec3, profile: &[[f64; 2]]) -> Result<usize, Refusal> {
+        body.bore_by(fillet::Look::Whole, origin, dir, profile)
+    }
+    /// boss (`add`) or pocket, with a draft
+    pub fn feature(body: &mut Body, face: FaceId, outline: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
+        body.feature(fillet::Look::Whole, face, outline, len, draft_deg, add)
+    }
+    pub fn combine(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
+        boolean::combine_by(fillet::Look::Whole, a, b, how)
+    }
+    pub fn change(a: &Body, b: &Body, how: Combine) -> Result<Change, Stop> {
+        local::change_by(fillet::Look::Whole, a, b, how)
+    }
+    pub fn fillet_edges(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refusal> {
+        fillet::fillet_edges_by(fillet::Look::Whole, body, edges, radius)
+    }
+    pub fn fillet_with(body: &Body, edges: &[EdgeId], radius: f64, tolerance: f64, chain: bool) -> Result<FilletMade, FilletRefusal> {
+        fillet_all::fillet_with_by(fillet::Look::Whole, body, edges, radius, tolerance, chain)
+    }
+    pub fn chamfer_sized(body: &Body, edges: &[EdgeId], size: ChamferSize, chain: bool, tolerance: f64) -> Result<ChamferMade, FilletRefusal> {
+        chamfer_edges::chamfer_sized_by(fillet::Look::Whole, body, edges, size, chain, tolerance)
+    }
+}

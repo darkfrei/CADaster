@@ -164,7 +164,7 @@ impl Body {
         let points: Vec<Vec3> = ts.iter().map(|t| (curve.at)(*t).0).collect();
         // start where the edge is not at a corner
         let m = points.len() / 2;
-        let starts = patch.feet(points[m], tol);
+        let starts = patch.feet_soon(points[m], tol);
         let mut out: Vec<Side<'a>> = Vec::new();
         let mut worst = f64::INFINITY;
         let nearest = starts.first().map_or(0.0, |x| x.1);
@@ -175,7 +175,7 @@ impl Body {
             }
             let Some(uv) = trace(patch, &points, m, q, tol, None, &mut worst) else { continue };
             // along an end of the range: held there, when it is as near to it as to the surface
-            let gap = |uv: &[P2]| uv.iter().zip(&points).map(|(q, p)| len(sub3(patch.at(*q).p, *p))).fold(0.0, f64::max);
+            let gap = |uv: &[P2]| uv.iter().zip(&points).map(|(q, p)| len(sub3(patch.spot(*q), *p))).fold(0.0, f64::max);
             let mut gap0 = gap(&uv);
             let mut uv = uv;
             let mut fix = None;
@@ -214,7 +214,7 @@ fn trace(patch: &Patch, points: &[Vec3], m: usize, q: P2, tol: f64, fix: Option<
     for back in [false, true] {
         let way: Vec<usize> = if back { (0..m).rev().collect() } else { (m + 1..points.len()).collect() };
         let (mut one, mut two) = (q, q);
-        let mut wide = len(sub3(patch.at(q).p, points[m]));
+        let mut wide = len(sub3(patch.spot(q), points[m]));
         for i in way {
             // straight on from the last two places, else from the last one, else from anywhere
             let ahead = [0, 1].map(|k| 2.0 * one[k] - two[k]);
@@ -226,11 +226,11 @@ fn trace(patch: &Patch, points: &[Vec3], m: usize, q: P2, tol: f64, fix: Option<
                     (f, d) = (g, e);
                 }
                 if d > 2.0 * wide + 1e-7 {
-                    if let Some(x) = patch.feet(points[i], 0.0).into_iter().next() {
+                    if let Some(x) = patch.feet_soon(points[i], 0.0).into_iter().next() {
                         // another place only when it is clearly the right one, and when the surface between
                         // the two stays beside the edge (over a pole). Else the edge would go on at the other
                         // side of a seam
-                        let near = |t: f64| len(sub3(patch.at([0, 1].map(|k| one[k] + t * (x.0[k] - one[k]))).p, points[i]));
+                        let near = |t: f64| len(sub3(patch.spot([0, 1].map(|k| one[k] + t * (x.0[k] - one[k]))), points[i]));
                         let back_to = if back { i + 1 } else { i - 1 };
                         let most = 2.0 * len(sub3(points[i], points[back_to])) + 2.0 * tol;
                         if x.1 < 0.5 * d && [0.25, 0.5, 0.75].into_iter().all(|t| near(t) <= most) {
@@ -308,8 +308,8 @@ fn choose<'a>(patch: &Patch, mut ways: Vec<Vec<Side<'a>>>, tol: f64, outward: bo
     for i in 0..n {
         let (a, b) = (out[i].ends().1, out[(i + 1) % n].ends().0);
         if step(patch, a, b) > 1e-3 {
-            let p = patch.at(a).p;
-            let wide = [0.25, 0.5, 0.75, 1.0].iter().map(|t| len(sub3(patch.at([0, 1].map(|k| a[k] + t * (b[k] - a[k]))).p, p))).fold(0.0, f64::max);
+            let p = patch.spot(a);
+            let wide = [0.25, 0.5, 0.75, 1.0].iter().map(|t| len(sub3(patch.spot([0, 1].map(|k| a[k] + t * (b[k] - a[k]))), p))).fold(0.0, f64::max);
             // both ends and the way between them within the uncertainty of one point
             let loose = 2.0 * tol;
             if wide > loose {
@@ -364,7 +364,7 @@ impl Trimmed<'_> {
                     last[j] = None;
                     continue;
                 }
-                let jet = p.at(q);
+                let jet = p.first(q);
                 let n = jet.cross();
                 let l = len(n);
                 if !(l > 1e-9 * len(jet.u) * len(jet.v)) || l < 1e-10 * p.unit_area() {
@@ -425,7 +425,7 @@ impl Trimmed<'_> {
                 for i in 0..parts {
                     let mid = w[0] + (i as f64 + 0.5) * h;
                     for (x, g) in &rule {
-                        let f = flat(line.at(mid + h / 2.0 * x));
+                        let f = flat(line.quick(mid + h / 2.0 * x));
                         s[0] += g * h / 2.0 * f[0];
                         s[1] += g * h / 2.0 * f[1];
                     }

@@ -178,7 +178,7 @@ fn miss(path: &Path, patch: &Patch, v: f64) -> Result<(f64, f64), Refusal> {
     let (mut far, mut kink) = (0.0f64, 0.0f64);
     let r = path.pair.r;
     for u in [0.0, 0.25, 0.5, 0.75, 1.0] {
-        let j = patch.at([u, v]);
+        let j = patch.first([u, v]);
         let cut = path.beside(j.p, v)?;
         far = far.max((len3(sub3(j.p, cut.c)) - r).abs());
         if u == 0.0 || u == 1.0 {

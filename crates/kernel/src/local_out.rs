@@ -3,9 +3,12 @@
 
 use crate::boolean::Combine;
 use crate::boolean_pool::{len3, V3};
-use crate::clear::{closed, mesh_volume};
+use crate::clear::{closed, mesh_volume, part_closed};
+use crate::fillet::{bulk, Look};
+use crate::fillet_chain::Around;
+use crate::fillet_clear::{point_in_body, Fine};
 use crate::geom::{cross3, dot3, sub3};
-use crate::local::{stop, why, Change, Side, Source, Stop};
+use crate::local::{beams, in_beams, stop, why, Change, Side, Source, Stop};
 use crate::mesh::Mesh;
 use crate::mesh_any::MESH_REL;
 use crate::model::*;
@@ -51,6 +54,15 @@ fn merge(geo: &Geo, mut items: Vec<Item>) -> Result<Vec<Item>, Stop> {
         }
         return Ok(items);
     }
+}
+
+/// `merge` where most faces went through whole: these are set aside, as `merge` passes them over. The order of all faces is made
+/// after it by body and face number, in which the pieces of one face keep the order that they have here
+fn merge_touched(geo: &Geo, items: Vec<Item>) -> Result<Vec<Item>, Stop> {
+    let (touched, whole): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|i| i.surf.is_some());
+    let mut out = merge(geo, touched)?;
+    out.extend(whole);
+    Ok(out)
 }
 
 // the vertices that stay even where only two edges of one curve meet: those of the part, and
@@ -184,11 +196,11 @@ fn set_ends(e: &mut Edge, a: VertexId, b: VertexId) {
     }
 }
 
-pub(crate) fn finish(geo: &Geo, sides: &[Side; 2], items: Vec<Item>, how: Combine, chord: f64) -> Result<Change, Stop> {
+pub(crate) fn finish(look: Look, geo: &Geo, sides: &[Side; 2], items: Vec<Item>, how: Combine, chord: f64) -> Result<Change, Stop> {
     if items.is_empty() {
         return Err(stop(Refusal::Empty, "nothing is left"));
     }
-    let mut items = merge(geo, items)?;
+    let mut items = if look == Look::Whole { merge(geo, items)? } else { merge_touched(geo, items)? };
     // edges that were split where nothing meets them any more
     let mut cut: Vec<OutFace> = items.iter().filter_map(|i| i.surf.clone().map(|surf| OutFace { surf, loops: i.loops.clone() })).collect();
     merge_through(geo, &mut cut, &kept_vertices(sides));
@@ -289,7 +301,12 @@ pub(crate) fn finish(geo: &Geo, sides: &[Side; 2], items: Vec<Item>, how: Combin
         body.faces.push(Face { surface, outward, outer, inner: loops });
     }
     let sources = origins(&table, &items, &faces, &edges, &verts);
-    sound(&body, sides, how, chord)?;
+    if look == Look::Whole {
+        sound(&body, sides, how, chord)?;
+    } else {
+        let new: Vec<FaceId> = items.iter().zip(0..).filter(|(i, _)| i.who == 1 || i.surf.is_some()).map(|x| FaceId(x.1)).collect();
+        sound_near(&body, sides, &new, how, chord)?;
+    }
     Ok(Change { body, faces: sources.0, edges: sources.1, vertices: sources.2 })
 }
 
@@ -380,6 +397,189 @@ fn fans(b: &Body) -> bool {
         }
         group.iter().all(|&g| g == 0)
     })
+}
+
+// `fans` round the vertices of some faces: elsewhere the corners are those of the body before
+fn fans_at(at: &Around, faces: &[FaceId]) -> bool {
+    let b = at.body;
+    let loops = |f: FaceId| { let f = &b.faces[f.0 as usize]; std::iter::once(&f.outer).chain(f.inner.iter()) };
+    let mut of: HashMap<VertexId, Vec<[(u32, bool); 2]>> = HashMap::new();
+    for &(e, r) in faces.iter().flat_map(|f| loops(*f)).flatten() {
+        of.entry(b.edge_ends(e, r).1).or_default();
+    }
+    let mut near: Vec<FaceId> = of.keys().flat_map(|v| at.at[v.0 as usize].iter()).flat_map(|e| at.uses[e.0 as usize]).flatten().collect();
+    near.sort();
+    near.dedup();
+    for l in near.iter().flat_map(|f| loops(*f)) {
+        for (i, &(e, r)) in l.iter().enumerate() {
+            let (e2, r2) = l[(i + 1) % l.len()];
+            if let Some(c) = of.get_mut(&b.edge_ends(e, r).1) {
+                c.push([(e.0, r), (e2.0, !r2)]);
+            }
+        }
+    }
+    of.values().all(|c| {
+        // from the first corner to all that hang together with it
+        let mut seen = vec![false; c.len()];
+        let mut wait = vec![0];
+        seen[0] = true;
+        while let Some(i) = wait.pop() {
+            for j in 0..c.len() {
+                if !seen[j] && c[i].iter().any(|x| c[j].contains(x)) {
+                    seen[j] = true;
+                    wait.push(j);
+                }
+            }
+        }
+        seen.iter().all(|x| *x)
+    })
+}
+
+// how many skins the faces of a body make
+fn skins(at: &Around) -> usize {
+    let mut up: Vec<u32> = (0..at.body.faces.len() as u32).collect();
+    fn top(up: &mut [u32], mut x: u32) -> u32 {
+        while up[x as usize] != x {
+            up[x as usize] = up[up[x as usize] as usize];
+            x = up[x as usize];
+        }
+        x
+    }
+    let mut n = up.len();
+    for u in &at.uses {
+        if let [Some(f), Some(g)] = u {
+            let (f, g) = (top(&mut up, f.0), top(&mut up, g.0));
+            if f != g {
+                up[f as usize] = g;
+                n -= 1;
+            }
+        }
+    }
+    n
+}
+
+/// `sound` for a body of which only the faces `new` were made or altered; the others are those of the part, with all their edges. What it
+/// asks, and why that is enough where the part was sound:
+/// - every edge of the whole body is used once each way (`check_quick`), and round the vertices of the new faces these make
+///   one fan;
+/// - the mesh of the new faces closes, among themselves and along the border to the others, whose triangles are those of the
+///   part (`part_closed`);
+/// - every new face has the flux that its own triangles have, as far as these may lie off it. (`sound` compares the sums over all faces, to one
+///   in a hundred; the other faces have the same terms in both sums as before);
+/// - one skin: it is the right way round when a place just under one of its faces is inside, and one just over it is not. More
+///   skins: their volumes, as there;
+/// - the lines through the place of the cut (`lines_agree`): every triangle that such a line can meet is there.
+fn sound_near(b: &Body, sides: &[Side; 2], new: &[FaceId], how: Combine, chord: f64) -> Result<(), Stop> {
+    let odd = |t: &str| stop(Refusal::Touching, format!("the result does not close ({t}): the bodies meet too closely"));
+    let margin = 4.0 * chord + 1e-5;
+    b.check_quick().map_err(|_| odd("edges"))?;
+    let at = Around::new(b);
+    if !fans_at(&at, new) {
+        return Err(odd("a point joins two parts"));
+    }
+    let beams = beams([&sides[0].all, &sides[1].all], how, margin);
+    let mut part = in_beams(&at, &beams, margin);
+    part.extend(new);
+    part.sort();
+    part.dedup();
+    let mesh = |f: &[FaceId]| b.mesh_part_rel(&at, chord, MESH_REL, f);
+    let m = mesh(&part).map_err(|_| stop(Refusal::Unsupported, "the result cannot be meshed"))?;
+    let fine = Fine::new(&at, &[chord, chord / 4.0]);
+    let ask = |p: V3| point_in_body(&fine, p);
+    if skins(&at) == 1 {
+        if !right_way_round(&Side::part(&at, m.clone(), &ask), new, &part, margin)? {
+            return Err(odd("inside out"));
+        }
+    } else {
+        solid(b)?;
+    }
+    // the new faces: their terms by the closed forms and by their triangles
+    let c = sides[1].all;
+    let c: V3 = std::array::from_fn(|k| (c.0[k] + c.1[k]) / 2.0);
+    let mut flux = vec![(0.0, 0.0); b.faces.len()];
+    for (t, f) in m.triangles.iter().zip(&m.face_of) {
+        let [p, q, r] = t.map(|i| sub3(m.points[i as usize], c));
+        let x = &mut flux[*f as usize];
+        *x = (x.0 + dot3(p, cross3(q, r)) / 2.0, x.1 + len3(cross3(sub3(q, p), sub3(r, p))) / 2.0);
+    }
+    let mut error = 0.0;
+    for f in new {
+        let face = &b.faces[f.0 as usize];
+        let (exact, e) = b.face_flux_from(face, c).ok_or_else(|| stop(Refusal::Unsupported, "the result cannot be measured"))?;
+        error += e / 3.0;
+        // a strip along the bent edges, and a layer over the whole face
+        let (slits, _) = b.slits_of(&[face], c);
+        let (mut long, mut reach) = (0.0, 0.0f64);
+        for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten() {
+            let l = &m.edges[e.0 as usize];
+            reach = l.iter().map(|i| len3(sub3(m.points[*i as usize], c))).fold(reach, f64::max);
+            if l.len() > 2 {
+                long += l.windows(2).map(|w| len3(sub3(m.points[w[1] as usize], m.points[w[0] as usize]))).sum::<f64>();
+            }
+        }
+        let (own, area) = flux[f.0 as usize];
+        if !((exact - own).abs() <= margin * (3.0 * area + reach * long) + 2.0 * slits * reach + 1e-6) {
+            return Err(odd("mesh"));
+        }
+    }
+    // (and the whole body, as in `sound`: the numbers of a body that cannot be measured to 1e-9 are not given out)
+    if !(error <= 1e-9 * bulk(b)) || b.volume_checked().is_err() {
+        return Err(stop(Refusal::Unsupported, "the result cannot be measured"));
+    }
+    if !crate::clear::splines_mesh(b, chord) {
+        return Err(stop(Refusal::Unsupported, "the result cannot be meshed"));
+    }
+    if !part_closed(&at, &m, &part, &mesh) {
+        return Err(odd("mesh"));
+    }
+    if !lines_agree(sides, &m, how, chord) {
+        return Err(odd("along lines"));
+    }
+    Ok(())
+}
+
+/// Is a body with one closed skin the right way round? A place just under one of its faces that is clear of the skin lies inside, one just
+/// over it outside: as the skin is one and every edge of it is used once each way, one such place tells it for all faces. Where none is found, its volume
+fn right_way_round(s: &Side, new: &[FaceId], part: &[FaceId], margin: f64) -> Result<bool, Stop> {
+    let mut tried = 0;
+    for f in new.iter().chain(part) {
+        for (p, n) in s.points_of(f.0 as usize).into_iter().zip(s.ways_of(f.0 as usize)).take(6) {
+            let [under, over]: [V3; 2] = [-2.0, 2.0].map(|k| std::array::from_fn(|i| p[i] + k * margin * n[i]));
+            tried += 1;
+            if tried > 200 {
+                break;
+            }
+            if s.surely_clear_of(under, margin) && s.surely_clear_of(over, margin) {
+                match (s.inside(under)?, s.inside(over)?) {
+                    (true, false) => return Ok(true),
+                    (false, true) => return Ok(false),
+                    _ => {}
+                }
+            }
+        }
+    }
+    solid(s.body).map(|_| true)
+}
+
+// one skin with a volume above 0, and more than nothing in all
+fn solid(b: &Body) -> Result<(), Stop> {
+    let mut solids = 0;
+    let mut sum = 0.0f64;
+    for g in b.shell_groups() {
+        let mut v = 0.0;
+        for i in g {
+            v += b.face_terms_checked(&b.faces[i]).ok_or_else(|| stop(Refusal::Unsupported, "the result cannot be measured"))?.0 / 3.0;
+        }
+        solids += (v > 0.0) as u32;
+        sum += v;
+    }
+    if solids == 0 || !(sum > 0.0) {
+        return Err(stop(Refusal::Touching, "the result does not close (inside out): the bodies meet too closely"));
+    }
+    if solids > 1 {
+        return Err(stop(Refusal::Pieces, "the result falls into separate pieces"));
+    }
+    Ok(())
 }
 
 // everything a result must pass

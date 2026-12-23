@@ -5,8 +5,9 @@
 // and the new points are put back on the surface.
 
 use crate::cdt::{Cdt, P2};
-use crate::chart::{Chart, Laid};
+use crate::chart::{Chart, Laid, Outlined};
 use crate::geom::{cross3, dot3, sub3};
+use crate::measure_checked::{Measured, Notes};
 use crate::mesh::Mesh;
 use crate::model::*;
 use crate::refusal::Refusal;
@@ -262,6 +263,18 @@ pub const MESH_BULGE_COARSE: f64 = 0.025;
 // how far the volume of a mesh of `mesh_checked_rel` may be from the exact one
 const MESH_VOLUME: f64 = 0.002;
 
+/// how a face laid flat is filled
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fill {
+    /// with points inside, until every triangle is within the chord of the surface
+    Fine,
+    /// from its outline alone, to see whether it closes. The points that are put inside afterwards divide triangles and turn over
+    /// sides that are no part of the outline, and every side made then ends in a new point: so where this closes, the fine one does,
+    /// and it has no side between two points of the outline that is not here, too. That holds where every mesh point has one place;
+    /// an outline with a point at two places (a seam, a side drawn together) is refused
+    Outline,
+}
+
 impl Body {
     /// a closed triangle mesh of the body with any faces on planes, cylinders, cones, spheres and
     /// tori (the faces read from STEP files too); `chord` is the largest distance between the mesh and
@@ -282,9 +295,23 @@ impl Body {
     pub fn mesh_checked_rel(&self, chord: f64, rel: f64) -> Result<Mesh, Refusal> {
         let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
         let rel = if rel > 0.0 { rel } else { f64::INFINITY };
-        let m = self.mesh_tried(chord, rel, rel)?;
+        self.mesh_noted(chord, rel, &if rel.is_finite() { Notes::new(self, false) } else { Notes::none() })
+    }
+
+    /// `mesh_checked_rel` with `volume_measured` and `area_measured`: the same mesh and the same numbers, but the edges of a spline face
+    /// are followed on its surface once for all three, not seven times (that costs more than all the rest). For a body that was just read
+    pub fn mesh_and_measures(&self, chord: f64, rel: f64) -> Result<(Mesh, Result<Measured, Refusal>, Result<Measured, Refusal>), Refusal> {
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let rel = if rel > 0.0 { rel } else { f64::INFINITY };
+        let notes = Notes::new(self, true);
+        let m = self.mesh_noted(chord, rel, &notes)?;
+        Ok((m, self.volume_noted(&notes), self.area_noted(&notes)))
+    }
+
+    fn mesh_noted(&self, chord: f64, rel: f64, notes: &Notes) -> Result<Mesh, Refusal> {
+        let m = self.mesh_tried(chord, rel, rel, notes)?;
         if rel.is_finite() {
-            if let Some(exact) = self.volume_measured().ok().filter(|m| m.error <= 1e-4 * m.value.abs()).map(|m| m.value) {
+            if let Some(exact) = self.volume_noted(notes).ok().filter(|m| m.error <= 1e-4 * m.value.abs()).map(|m| m.value) {
                 let c = self.vertices.first().copied().unwrap_or([0.0; 3]);
                 let six: f64 = m.triangles.iter().map(|t| {
                     let [p, q, r] = t.map(|i| sub3(m.points[i as usize], c));
@@ -294,7 +321,7 @@ impl Body {
                 // the error falls with the chord; a mesh far off is not of that kind
                 if off > MESH_VOLUME && off < 0.1 {
                     let k = 0.75 * MESH_VOLUME / off;
-                    return self.mesh_tried(k * chord, k * rel, k * rel);
+                    return self.mesh_tried(k * chord, k * rel, k * rel, notes);
                 }
             }
         }
@@ -308,19 +335,19 @@ impl Body {
     pub fn mesh_checked_coarse(&self, chord: f64, rel: f64, bulge: f64) -> Result<Mesh, Refusal> {
         let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
         let some = |x: f64| if x > 0.0 { x } else { f64::INFINITY };
-        self.mesh_tried(chord, some(rel), some(bulge))
+        self.mesh_tried(chord, some(rel), some(bulge), &Notes::none())
     }
 
     // where two loops of a face run closer together than the chord their polygons can cross: then a
     // finer chord
-    fn mesh_tried(&self, chord: f64, rel: f64, bulge: f64) -> Result<Mesh, Refusal> {
-        self.mesh_with(chord, rel, bulge)
-            .or_else(|_| self.mesh_with(chord / 4.0, rel / 4.0, bulge / 4.0))
+    fn mesh_tried(&self, chord: f64, rel: f64, bulge: f64, notes: &Notes) -> Result<Mesh, Refusal> {
+        self.mesh_with(chord, rel, bulge, notes)
+            .or_else(|_| self.mesh_with(chord / 4.0, rel / 4.0, bulge / 4.0, notes))
     }
 
     // the mesh with the chord `chord`, on round faces at most `rel` of their radius, on faces round
     // both ways `bulge` of it
-    fn mesh_with(&self, chord: f64, rel: f64, bulge: f64) -> Result<Mesh, Refusal> {
+    fn mesh_with(&self, chord: f64, rel: f64, bulge: f64, notes: &Notes) -> Result<Mesh, Refusal> {
         // the chord of every face
         let mut face_chord = vec![chord; self.faces.len()];
         if rel.is_finite() || bulge.is_finite() {
@@ -379,11 +406,11 @@ impl Body {
         for (fi, f) in self.faces.iter().enumerate() {
             let before = m.triangles.len();
             let done = if let Surface::Spline(s) = &f.surface {
-                self.mesh_face_spline(f, s, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles)
+                self.mesh_face_spline(f, s, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles, Fill::Fine, &|t| notes.take(fi, f, t))
             } else if let Surface::Sphere { .. } | Surface::Torus { .. } = &f.surface {
-                self.mesh_face_curved(f, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles)
+                self.mesh_face_curved(f, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles, Fill::Fine)
             } else {
-                self.mesh_face_any(f, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles)
+                self.mesh_face_any(f, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles, Fill::Fine)
             };
             if done.is_err() && std::env::var_os("CADASTER_TRACE").is_some() {
                 eprintln!("face {} at chord {:e}: edges with their mesh points", fi, face_chord[fi]);
@@ -404,7 +431,170 @@ impl Body {
         Ok(m)
     }
 
-    fn mesh_face_any(&self, f: &Face, chord: f64, scale: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+    /// the triangles of some faces alone, the same ones in the same order as `mesh_checked(chord)` gives these faces in the
+    /// mesh of the whole body (only the numbers of the points differ): an edge is cut into the same pieces whoever asks, and
+    /// a face is filled from the pieces of its edges and its surface alone. Refused where one of these faces cannot be
+    /// meshed; what the others do is not asked. `edges`: those of the faces, the others are empty
+    pub(crate) fn mesh_part(&self, chord: f64, faces: &[FaceId]) -> Result<Mesh, Refusal> {
+        self.mesh_part_once(chord, faces, Fill::Fine).or_else(|_| self.mesh_part_once(chord / 4.0, faces, Fill::Fine))
+    }
+
+    /// `mesh_part` as `mesh_checked_rel` would mesh these faces before it looks at the volume of the whole: round faces, and the edges of round
+    /// faces, with a chord of `rel` of their radius where that is finer
+    pub(crate) fn mesh_part_rel(&self, at: &crate::fillet_chain::Around, chord: f64, rel: f64, faces: &[FaceId]) -> Result<Mesh, Refusal> {
+        let once = |chord: f64, rel: f64| {
+            let own = std::cell::RefCell::new(vec![f64::NAN; self.faces.len()]);
+            let of = |f: FaceId| {
+                let known = own.borrow()[f.0 as usize];
+                if known.is_nan() { let c = self.chord_of(&self.faces[f.0 as usize], chord, rel); own.borrow_mut()[f.0 as usize] = c; c } else { known }
+            };
+            // (an edge has the finest chord of its faces, also of the one that is not asked for)
+            let along = |e: EdgeId| at.uses[e.0 as usize].iter().flatten().map(|f| of(*f)).fold(chord, f64::min);
+            self.mesh_part_by(&along, &of, faces, Fill::Fine)
+        };
+        once(chord, rel).or_else(|_| once(chord / 4.0, rel / 4.0))
+    }
+
+    /// the chord that `mesh_with(chord, rel, rel)` gives a face
+    fn chord_of(&self, f: &Face, chord: f64, rel: f64) -> f64 {
+        let rho = match &f.surface {
+            Surface::Cylinder { radius, .. } | Surface::Sphere { radius, .. } | Surface::Torus { minor: radius, .. } => *radius,
+            Surface::Cone { origin, axis, .. } => {
+                let (mut least, mut most) = (f64::INFINITY, 0.0f64);
+                for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
+                    // (the numbers of the points on the edge, behind the vertices, are not asked for)
+                    let (from, to) = self.edge_ends(e, false);
+                    let mut points = Vec::new();
+                    self.sample_edge(e, &self.edges[e.0 as usize], chord, (1, 1), &mut points);
+                    for p in points.iter().copied().chain([self.pos(from), self.pos(to)]) {
+                        let d = sub3(p, *origin);
+                        let h = dot3(d, *axis);
+                        let r = (dot3(d, d) - h * h).max(0.0).sqrt();
+                        (least, most) = (least.min(r), most.max(r));
+                    }
+                }
+                // a face that ends in its tip: its rim decides
+                if f.inner.is_empty() && f.outer.len() == 1 && matches!(self.edges[f.outer[0].0 .0 as usize], Edge::Circle { .. }) { most } else { least }
+            }
+            Surface::Spline(s) => self.spline_radius(s),
+            _ => return chord,
+        };
+        chord.min((rel * rho).max(chord / 20.0))
+    }
+
+    /// The mesh of a body that was made of `old` by a change in place (a fillet, a chamfer, a hole, a pocket: what stays keeps its number, what
+    /// is new stands behind), out of the mesh of `old`: the faces that did not change keep their triangles, only the others are
+    /// filled anew, up to the same pieces of the edges between the two. So a fillet on a body of ten thousand faces is drawn as fast as on one of ten.
+    /// `chord` and `rel` as for `mesh_checked_rel` (`rel` infinite: `mesh_checked`), whose result this gives where most faces changed, where `mesh` is not
+    /// a mesh of `old`, or where the new part does not close. Only the hold of the volume at 0.2 % is that of the old mesh, not looked at again
+    pub fn mesh_again(&self, old: &Body, mesh: &Mesh, chord: f64, rel: f64) -> Result<Mesh, Refusal> {
+        let whole = || self.mesh_checked_rel(chord, rel);
+        let [now, _] = self.changed_ids(old);
+        let fits = mesh.edges.len() == old.edges.len() && mesh.points.starts_with(&old.vertices) && self.vertices.len() >= old.vertices.len();
+        if 2 * now.len() > self.faces.len() || !fits || self.has_screw() {
+            return whole();
+        }
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let mut stays = vec![true; self.faces.len()];
+        now.iter().for_each(|f| stays[f.0 as usize] = false);
+        // the points that stay: the vertices under their numbers, the others in the order in which they are met
+        let mut points = self.vertices.clone();
+        let mut put: Vec<u32> = (0..mesh.points.len() as u32).map(|i| if (i as usize) < old.vertices.len() { i } else { u32::MAX }).collect();
+        let mut take = |i: u32| {
+            let at = &mut put[i as usize];
+            if *at == u32::MAX {
+                *at = points.len() as u32;
+                points.push(mesh.points[i as usize]);
+            }
+            *at
+        };
+        let mut edges = vec![Vec::new(); self.edges.len()];
+        for (f, _) in self.faces.iter().zip(&stays).filter(|x| *x.1) {
+            for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
+                if edges[e.0 as usize].is_empty() {
+                    edges[e.0 as usize] = mesh.edges[e.0 as usize].iter().map(|i| take(*i)).collect();
+                }
+            }
+        }
+        let mut kept: Vec<([u32; 3], u32)> = Vec::with_capacity(mesh.triangles.len());
+        for (t, f) in mesh.triangles.iter().zip(&mesh.face_of).filter(|(_, f)| stays.get(**f as usize) == Some(&true)) {
+            kept.push((t.map(&mut take), *f));
+        }
+        // the changed faces between them
+        let at = crate::fillet_chain::Around::new(self);
+        let rel = if rel > 0.0 { rel } else { f64::INFINITY };
+        let over = |f: FaceId| if rel.is_finite() { self.chord_of(&self.faces[f.0 as usize], chord, rel) } else { chord };
+        let along = |e: EdgeId| at.uses[e.0 as usize].iter().flatten().map(|f| over(*f)).fold(chord, f64::min);
+        let start = self.edges_onto(Mesh { points, edges, ..Mesh::default() }, &along, &now);
+        let Ok(new) = self.fill_part(start, &over, &now, Fill::Fine) else { return whole() };
+        let closes = now.is_empty() || crate::clear::part_closed(&at, &new, &now, &|_| Err(Refusal::Unsupported));
+        let mut all: Vec<([u32; 3], u32)> = new.triangles.iter().copied().zip(new.face_of.iter().copied()).chain(kept).collect();
+        all.sort_by_key(|x| x.1);
+        let m = Mesh { triangles: all.iter().map(|x| x.0).collect(), face_of: all.iter().map(|x| x.1).collect(), ..new };
+        // (where a face beyond the border may share a side with the new part, the whole mesh tells)
+        if closes || crate::clear::closed(&m) { Ok(m) } else { whole() }
+    }
+
+    /// the edges of some faces cut into pieces as in a mesh, without triangles; the lists of the other edges are empty
+    pub(crate) fn mesh_edges(&self, chord: f64, faces: &[FaceId]) -> Mesh {
+        self.edges_by(&|_| chord, faces)
+    }
+
+    fn edges_by(&self, along: &dyn Fn(EdgeId) -> f64, faces: &[FaceId]) -> Mesh {
+        self.edges_onto(Mesh { points: self.vertices.clone(), edges: vec![Vec::new(); self.edges.len()], ..Mesh::default() }, along, faces)
+    }
+
+    // the edges of the faces that `m` does not have yet
+    fn edges_onto(&self, mut m: Mesh, along: &dyn Fn(EdgeId) -> f64, faces: &[FaceId]) -> Mesh {
+        for &(e, _) in faces.iter().map(|f| &self.faces[f.0 as usize]).flat_map(|f| std::iter::once(&f.outer).chain(f.inner.iter()).flatten()) {
+            let k = e.0 as usize;
+            if m.edges[k].is_empty() {
+                m.edges[k] = self.sample_edge(e, &self.edges[k], along(e), (1, 1), &mut m.points);
+            }
+        }
+        m
+    }
+
+    /// `mesh_part` at this chord only; with `Fill::Outline` the faces are filled so where that says something
+    pub(crate) fn mesh_part_once(&self, chord: f64, faces: &[FaceId], how: Fill) -> Result<Mesh, Refusal> {
+        self.mesh_part_by(&|_| chord, &|_| chord, faces, how)
+    }
+
+    // with a chord for every edge and for every face
+    fn mesh_part_by(&self, along: &dyn Fn(EdgeId) -> f64, over: &dyn Fn(FaceId) -> f64, faces: &[FaceId], how: Fill) -> Result<Mesh, Refusal> {
+        self.fill_part(self.edges_by(along, faces), over, faces, how)
+    }
+
+    // the faces filled between the edges that `m` has
+    fn fill_part(&self, mut m: Mesh, over: &dyn Fn(FaceId) -> f64, faces: &[FaceId], how: Fill) -> Result<Mesh, Refusal> {
+        let part = || faces.iter().map(|f| (f.0, &self.faces[f.0 as usize]));
+        let edges = std::mem::take(&mut m.edges);
+        let scale = self.vertices.iter().fold(0.0f64, |m, p| m.max(p[0].abs()).max(p[1].abs()).max(p[2].abs())).max(1.0);
+        for (i, f) in part() {
+            let chord = over(FaceId(i));
+            let fill = |m: &mut Mesh, how: Fill| match &f.surface {
+                Surface::Spline(s) => self.mesh_face_spline(f, s, chord, scale, &edges, &mut m.points, &mut m.triangles, how, &|_| {}),
+                Surface::Sphere { .. } | Surface::Torus { .. } => self.mesh_face_curved(f, chord, scale, &edges, &mut m.points, &mut m.triangles, how),
+                _ => self.mesh_face_any(f, chord, scale, &edges, &mut m.points, &mut m.triangles, how),
+            };
+            let (np, nt) = (m.points.len(), m.triangles.len());
+            if how == Fill::Fine || fill(&mut m, Fill::Outline).is_err() {
+                m.points.truncate(np);
+                m.triangles.truncate(nt);
+                fill(&mut m, Fill::Fine)?;
+            }
+            m.face_of.resize(m.triangles.len(), i);
+        }
+        m.edges = edges;
+        // (the special cases of spline faces are looked at once more, as in the whole mesh)
+        if part().any(|(_, f)| matches!(f.surface, Surface::Spline(_))) && !crate::clear::closed_inside(self, &m, faces) {
+            return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
+        }
+        Ok(m)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mesh_face_any(&self, f: &Face, chord: f64, scale: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>, how: Fill) -> Result<(), Refusal> {
         macro_rules! bad {
             () => {
                 Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()))
@@ -728,7 +918,7 @@ impl Body {
         }
         let flat: Vec<Vec<P2>> = polys.iter().map(|p| p.iter().map(|c| chart.flat(c.prm)).collect()).collect();
         let ids: Vec<Vec<u32>> = polys.iter().map(|p| p.iter().map(|c| c.id).collect()).collect();
-        self.fill_flat(f, &chart, &ids, &flat, &[], chord, scale, points, tris)
+        self.fill_flat(f, &chart, &ids, &flat, &[], chord, scale, points, tris, how)
     }
 
     /// the triangles of a face laid flat: `ids` the mesh points of its closed polygons, `flat`
@@ -740,7 +930,15 @@ impl Body {
     /// the chord, can cross as polygons. Then the flat positions (not the mesh points) are moved a
     /// little out of the face, by a part of the distance to their neighbours, until they do not.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn fill_flat(&self, f: &Face, chart: &dyn Laid, ids: &[Vec<u32>], flat: &[Vec<P2>], free: &[(u32, P2)], chord: f64, scale: f64, points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>) -> Result<(), Refusal> {
+    pub(crate) fn fill_flat(&self, f: &Face, chart: &dyn Laid, ids: &[Vec<u32>], flat: &[Vec<P2>], free: &[(u32, P2)], chord: f64, scale: f64, points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>, how: Fill) -> Result<(), Refusal> {
+        let outlined = Outlined(chart);
+        let chart = if how == Fill::Fine { chart } else { &outlined };
+        if how == Fill::Outline {
+            let mut place: HashMap<u32, P2> = HashMap::new();
+            if ids.iter().flatten().zip(flat.iter().flatten()).any(|(i, q)| place.insert(*i, *q).is_some_and(|p| p != *q)) {
+                return Err(Refusal::Unsupported);
+            }
+        }
         let (np, nt) = (points.len(), tris.len());
         let first = self.fill_once(f, chart, ids, flat, free, chord, scale, points, tris);
         if first.is_ok() {

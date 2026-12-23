@@ -4,7 +4,8 @@
 use crate::boolean::Combine;
 use crate::drill::{add3, scale3, square_to, unit3};
 use crate::geom::cross3;
-use crate::local::{change, Change, Source};
+use crate::fillet::Look;
+use crate::local::{change_by, Change, Source};
 use crate::model::*;
 use crate::outline::{Outline, Side};
 use crate::prism::prism;
@@ -36,7 +37,7 @@ fn turned(o: &Outline) -> Outline {
 impl Body {
     /// `boss` / `pocket` by the local boolean. The far end is face 0 of the tool: it must be
     /// there in the result (a pocket has a floor, a boss a cap)
-    pub(crate) fn feature_local(&mut self, face: FaceId, o: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
+    pub(crate) fn feature_local(&mut self, look: Look, face: FaceId, o: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
         let f = self.faces.get(face.0 as usize).ok_or(Refusal::NoSuchFace)?;
         let (z0, s) = flat_of(f).ok_or(Refusal::Unsupported)?;
         check_path(o)?;
@@ -52,14 +53,14 @@ impl Body {
         } else {
             tapered(&turned(o), len, draft_deg)?.placed([0.0, 0.0, z0], x, [0.0, -1.0, 0.0], [0.0, 0.0, -1.0])?
         };
-        let c = change(self, &tool, if add { Combine::Fuse } else { Combine::Cut }).map_err(|s| s.refusal)?;
+        let c = change_by(look, self, &tool, if add { Combine::Fuse } else { Combine::Cut }).map_err(|s| s.refusal)?;
         let far = c.faces.iter().position(|s| *s == Source::Tool(0)).ok_or(if add { Refusal::Unsupported } else { Refusal::TooDeep })?;
         *self = c.body;
         Ok(FaceId(far as u32))
     }
 
     /// `bore` by the local boolean; `pts`: the tidied profile. Answers the number of walls.
-    pub(crate) fn bore_local(&mut self, origin: Vec3, dir: Vec3, pts: &[[f64; 2]]) -> Result<usize, Refusal> {
+    pub(crate) fn bore_local(&mut self, look: Look, origin: Vec3, dir: Vec3, pts: &[[f64; 2]]) -> Result<usize, Refusal> {
         let big = dir.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         let z = unit3(scale3(dir, 1.0 / big));
         let x = square_to(z);
@@ -80,7 +81,7 @@ impl Body {
             }
         };
         let tool = tool.placed(add3(origin, scale3(z, t0)), x, y, z)?;
-        let c = change(self, &tool, Combine::Cut).map_err(|s| s.refusal)?;
+        let c = change_by(look, self, &tool, Combine::Cut).map_err(|s| s.refusal)?;
         // a room without an opening is not a hole
         if c.body.shell_groups().len() > self.shell_groups().len() {
             return Err(Refusal::Unsupported);

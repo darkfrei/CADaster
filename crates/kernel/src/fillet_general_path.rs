@@ -9,8 +9,9 @@ use crate::boolean_pool::{add3, len3, scale3, unit3};
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::{trace, Refusal};
-use crate::spline_surface::Patch;
+use crate::spline_surface::{Patch, SplineSurface};
 use std::cell::Cell;
+use std::rc::Rc;
 
 /// a direction or a normal may turn by this much (radians) in one step
 const TURN: f64 = 0.06;
@@ -37,32 +38,48 @@ pub(crate) struct Carrier<'a> {
     surface: &'a Surface,
     // +1: the body's normal is that of the surface
     side: f64,
-    patch: Option<Box<Patch<'a>>>,
+    patch: Option<Rc<Patch<'a>>>,
     // a spline surface that comes back to its start: along u, along v
     round: [bool; 2],
     last: Cell<Option<[f64; 2]>>,
 }
 
+/// a spline surface ready for a carrier: its seeds are worked out once for all that ask (`Around::held`)
+#[derive(Clone)]
+pub(crate) struct Held<'a> {
+    pub patch: Rc<Patch<'a>>,
+    round: [bool; 2],
+}
+
+impl<'a> Held<'a> {
+    pub fn new(s: &'a SplineSurface) -> Held<'a> {
+        let mut round = [false; 2];
+        let p = Patch::seeded(s);
+        for (k, r) in round.iter_mut().enumerate() {
+            *r = (0..9).all(|i| {
+                let x = p.lo[1 - k] + (p.hi[1 - k] - p.lo[1 - k]) * i as f64 / 8.0;
+                let at = |y: f64| p.spot(if k == 0 { [y, x] } else { [x, y] });
+                len3(sub3(at(p.lo[k]), at(p.hi[k]))) < 1e-6
+            });
+        }
+        Held { patch: Rc::new(p), round }
+    }
+}
+
 impl<'a> Carrier<'a> {
     /// None for a screw surface
     pub fn new(surface: &'a Surface, outward: bool) -> Option<Carrier<'a>> {
-        let mut round = [false; 2];
-        let patch = match surface {
-            Surface::Screw { .. } => return None,
-            Surface::Spline(s) => {
-                let p = Patch::seeded(s);
-                for (k, r) in round.iter_mut().enumerate() {
-                    *r = (0..9).all(|i| {
-                        let x = p.lo[1 - k] + (p.hi[1 - k] - p.lo[1 - k]) * i as f64 / 8.0;
-                        let at = |y: f64| p.at(if k == 0 { [y, x] } else { [x, y] }).p;
-                        len3(sub3(at(p.lo[k]), at(p.hi[k]))) < 1e-6
-                    });
-                }
-                Some(Box::new(p))
-            }
-            _ => None,
-        };
-        Some(Carrier { surface, side: if outward { 1.0 } else { -1.0 }, patch, round, last: Cell::new(None) })
+        Carrier::with(surface, outward, if let Surface::Spline(s) = surface { Some(Held::new(s)) } else { None })
+    }
+
+    /// `new` with the spline surface ready. (Every carrier starts its search anew: what it finds does not depend on what was asked
+    /// of others.)
+    pub fn with(surface: &'a Surface, outward: bool, held: Option<Held<'a>>) -> Option<Carrier<'a>> {
+        if let Surface::Screw { .. } = surface {
+            return None;
+        }
+        let round = held.as_ref().map_or([false; 2], |h| h.round);
+        Some(Carrier { surface, side: if outward { 1.0 } else { -1.0 }, patch: held.map(|h| h.patch), round, last: Cell::new(None) })
     }
 
     pub fn is_spline(&self) -> bool {
@@ -76,7 +93,7 @@ impl<'a> Carrier<'a> {
     pub fn level(&self, p: Vec3) -> Option<(f64, Vec3)> {
         let (d, n) = match (&self.patch, self.surface) {
             (Some(patch), _) => {
-                let start = self.last.get().or_else(|| patch.feet(p, 0.0).first().map(|x| x.0))?;
+                let start = self.last.get().or_else(|| patch.feet_soon(p, 0.0).first().map(|x| x.0))?;
                 let (mut q, mut j, mut far) = patch.foot(p, start, None);
                 // over the seam of a closed surface
                 for k in 0..2 {

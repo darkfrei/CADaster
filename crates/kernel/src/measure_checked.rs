@@ -6,6 +6,9 @@
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
+use crate::spline_face::Trimmed;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 fn unit(v: Vec3) -> Vec3 {
@@ -46,11 +49,55 @@ pub struct Measured {
 }
 
 // one face: flux of (p - c) through it, area, integration error of the flux and of the area
+#[derive(Clone, Copy)]
 struct Terms {
     flux: f64,
     area: f64,
     flux_err: f64,
     area_err: f64,
+}
+
+fn spline_terms(t: &Trimmed, f: &Face, c: Vec3, area: bool) -> Option<Terms> {
+    let t = t.terms(c, f.outward, area);
+    let good = t.flux.is_finite() && t.area.is_finite() && (!area || t.area > 0.0);
+    good.then_some(Terms { flux: t.flux, area: t.area, flux_err: t.flux_err, area_err: t.area_err })
+}
+
+/// what the measures ask of a spline face
+#[derive(Clone, Copy)]
+struct Note {
+    volume: Option<Terms>,
+    area: Option<Terms>,
+    slits: (f64, f64),
+}
+
+/// The measures of the spline faces of a body, noted while their edges are followed on the surface, which costs more than the
+/// integrals after it: the mesher leaves them here for the volume (`Body::mesh_and_measures`). They belong to one state of one body
+pub(crate) struct Notes {
+    /// the point the volume is measured from
+    c: Vec3,
+    /// is the area asked for
+    area: bool,
+    /// is anything asked for
+    on: bool,
+    /// by the number of the face; None: its edges cannot be followed
+    of: RefCell<HashMap<usize, Option<Note>>>,
+}
+
+impl Notes {
+    pub fn new(b: &Body, area: bool) -> Notes {
+        Notes { c: b.middle(), area, on: true, of: Default::default() }
+    }
+    pub fn none() -> Notes {
+        Notes { c: [0.0; 3], area: false, on: false, of: Default::default() }
+    }
+    /// face i of the body with its edges on its surface
+    pub fn take(&self, i: usize, f: &Face, t: &Trimmed) {
+        if self.on && !self.of.borrow().contains_key(&i) {
+            let n = Note { volume: spline_terms(t, f, self.c, false), area: if self.area { spline_terms(t, f, self.c, true) } else { None }, slits: t.slits(self.c) };
+            self.of.borrow_mut().insert(i, Some(n));
+        }
+    }
 }
 
 impl Body {
@@ -73,6 +120,63 @@ impl Body {
     /// the volume with its error estimate, however large that is; refused only when a face is of a form
     /// the measure does not know (`volume_checked` also refuses an error over 1e-9 of the value)
     pub fn volume_measured(&self) -> Result<Measured, Refusal> {
+        self.volume_noted(&Notes::new(self, false))
+    }
+
+    /// `volume_measured` with what is known of the spline faces; what is not there is worked out and kept
+    pub(crate) fn volume_noted(&self, notes: &Notes) -> Result<Measured, Refusal> {
+        let mut m = Measured { value: 0.0, error: 0.0, closing: 0.0 };
+        for (i, f) in self.faces.iter().enumerate() {
+            let t = if matches!(f.surface, Surface::Spline(_)) { self.note(notes, i).and_then(|n| n.volume) } else { self.face_terms(f, notes.c, false) }.ok_or(Refusal::Unsupported)?;
+            m.value += t.flux / 3.0;
+            m.error += t.flux_err / 3.0;
+        }
+        let (slits, reach) = self.slits_noted(notes);
+        m.closing = slits * reach / 3.0;
+        settled(m)
+    }
+
+    /// `area_measured` so
+    pub(crate) fn area_noted(&self, notes: &Notes) -> Result<Measured, Refusal> {
+        let mut m = Measured { value: 0.0, error: 0.0, closing: self.slits_noted(notes).0 };
+        for (i, f) in self.faces.iter().enumerate() {
+            let t = if matches!(f.surface, Surface::Spline(_)) { self.note(notes, i).and_then(|n| n.area) } else { self.face_terms(f, notes.c, true) }.ok_or(Refusal::Unsupported)?;
+            m.value += t.area;
+            m.error += t.area_err;
+        }
+        settled(m)
+    }
+
+    fn slits_noted(&self, notes: &Notes) -> (f64, f64) {
+        let mut out = (0.0, 0.0f64);
+        for (i, f) in self.faces.iter().enumerate() {
+            if let Surface::Spline(_) = &f.surface {
+                if let Some(n) = self.note(notes, i) {
+                    out = (out.0 + n.slits.0, out.1.max(n.slits.1));
+                }
+            } else {
+                self.slits_into(f, notes.c, &mut out);
+            }
+        }
+        out
+    }
+
+    // the note of a spline face
+    fn note(&self, notes: &Notes, i: usize) -> Option<Note> {
+        if !notes.of.borrow().contains_key(&i) {
+            let f = &self.faces[i];
+            let Surface::Spline(s) = &f.surface else { return None };
+            match self.trimmed(f, s, crate::spline_face::FAR) {
+                Ok(t) => notes.take(i, f, &t),
+                Err(_) => { notes.of.borrow_mut().insert(i, None); }
+            }
+        }
+        notes.of.borrow().get(&i).copied().flatten()
+    }
+
+    /// the first version of `volume_measured`, which follows the edges of every spline face twice
+    #[cfg(test)]
+    pub(crate) fn volume_by_faces(&self) -> Result<Measured, Refusal> {
         let c = self.middle();
         let mut m = Measured { value: 0.0, error: 0.0, closing: 0.0 };
         for f in &self.faces {
@@ -87,6 +191,12 @@ impl Body {
 
     /// the area with its error estimate, as `volume_measured`
     pub fn area_measured(&self) -> Result<Measured, Refusal> {
+        self.area_noted(&Notes::new(self, true))
+    }
+
+    /// the first version of `area_measured`
+    #[cfg(test)]
+    pub(crate) fn area_by_faces(&self) -> Result<Measured, Refusal> {
         let c = self.middle();
         let mut m = Measured { value: 0.0, error: 0.0, closing: self.slits(c).0 };
         for f in &self.faces {
@@ -98,13 +208,18 @@ impl Body {
     }
 
     /// the flux of p - c through face i and the error of its integration
-    pub(crate) fn face_flux_from(&self, i: usize, c: Vec3) -> Option<(f64, f64)> {
+    pub(crate) fn face_flux_at(&self, i: usize, c: Vec3) -> Option<(f64, f64)> {
         self.face_terms(&self.faces[i], c, false).map(|t| (t.flux, t.flux_err))
     }
 
     /// (flux of the position through the face, area) for any face the measure knows
     pub(crate) fn face_terms_checked(&self, f: &Face) -> Option<(f64, f64)> {
         self.face_terms(f, [0.0; 3], true).map(|t| (t.flux, t.area))
+    }
+
+    /// the flux of p - c through the face, and its integration error
+    pub(crate) fn face_flux_from(&self, f: &Face, c: Vec3) -> Option<(f64, f64)> {
+        self.face_terms(f, c, false).map(|t| (t.flux, t.flux_err))
     }
 
     /// the flux alone (the area of a spline face costs more than the flux)
@@ -156,56 +271,101 @@ impl Body {
         settled(m)
     }
 
+    /// `changed_faces` by their numbers: those of this body, those of `old`
+    pub(crate) fn changed_ids(&self, old: &Body) -> [Vec<FaceId>; 2] {
+        let same_surface = |a: &Surface, b: &Surface| match (a, b) {
+            // (one surface held by both: no need to compare its points)
+            (Surface::Spline(s), Surface::Spline(t)) => std::sync::Arc::ptr_eq(s, t) || s == t,
+            _ => a == b,
+        };
+        let still = |a: &[Vec3], b: &[Vec3], v: VertexId| a[v.0 as usize] == b[v.0 as usize];
+        let same = |i: usize| {
+            let (Some(f), Some(g)) = (self.faces.get(i), old.faces.get(i)) else { return false };
+            f.outward == g.outward && f.outer == g.outer && f.inner == g.inner && same_surface(&f.surface, &g.surface)
+                && std::iter::once(&f.outer).chain(f.inner.iter()).flatten().all(|&(e, _)| {
+                    let ((a, z), k) = (self.edge_ends(e, false), e.0 as usize);
+                    self.edges[k] == old.edges[k] && still(&self.vertices, &old.vertices, a) && still(&self.vertices, &old.vertices, z)
+                })
+        };
+        let changed: Vec<usize> = (0..self.faces.len().max(old.faces.len())).filter(|i| !same(*i)).collect();
+        [self, old].map(|b| changed.iter().filter(|i| **i < b.faces.len()).map(|i| FaceId(*i as u32)).collect())
+    }
+
+    /// `volume_change` when the changed faces are known (`changed_ids`)
+    pub(crate) fn volume_change_of(&self, old: &Body, [now, was]: &[Vec<FaceId>; 2], c: Vec3) -> Result<Measured, Refusal> {
+        let mut m = Measured { value: 0.0, error: 0.0, closing: 0.0 };
+        for (body, ids, sign) in [(self, now, 1.0), (old, was, -1.0)] {
+            // (a spline face is followed once for both)
+            let notes = Notes { c, area: false, on: true, of: Default::default() };
+            let mut slits = (0.0, 0.0f64);
+            for id in ids {
+                let f = &body.faces[id.0 as usize];
+                let spline = matches!(f.surface, Surface::Spline(_));
+                let note = if spline { body.note(&notes, id.0 as usize) } else { None };
+                let t = if spline { note.and_then(|n| n.volume) } else { body.face_terms(f, c, false) }.ok_or(Refusal::Unsupported)?;
+                m.value += sign * t.flux / 3.0;
+                m.error += t.flux_err / 3.0;
+                match note {
+                    Some(n) => slits = (slits.0 + n.slits.0, slits.1.max(n.slits.1)),
+                    None => body.slits_into(f, c, &mut slits),
+                }
+            }
+            m.closing += slits.0 * slits.1 / 3.0;
+        }
+        settled(m)
+    }
+
     // the area of the slits between the faces (first order) and the reach of the body from c
+    #[cfg(test)]
     fn slits(&self, c: Vec3) -> (f64, f64) {
         self.slits_of(&self.faces.iter().collect::<Vec<_>>(), c)
     }
 
-    fn slits_of(&self, faces: &[&Face], c: Vec3) -> (f64, f64) {
+    pub(crate) fn slits_of(&self, faces: &[&Face], c: Vec3) -> (f64, f64) {
+        let mut out = (0.0, 0.0f64);
+        faces.iter().for_each(|f| self.slits_into(f, c, &mut out));
+        out
+    }
+
+    // those of one face, added to `area` and `reach`
+    fn slits_into(&self, f: &Face, c: Vec3, (area, reach): &mut (f64, f64)) {
         let far = |p: Vec3| dot3(sub3(p, c), sub3(p, c)).sqrt();
-        let (mut area, mut reach) = (0.0, 0.0f64);
-        for f in faces.iter().copied() {
-            if matches!(f.surface, Surface::Screw { .. }) {
-                continue;
-            }
-            // a spline face: the distances found when its edges are followed
-            if let Surface::Spline(s) = &f.surface {
-                let Ok(t) = self.trimmed(f, s, crate::spline_face::FAR) else { continue };
-                let (a, r) = t.slits(c);
-                area += a;
-                reach = reach.max(r);
-                continue;
-            }
-            for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
-                let (a, b) = self.edge_ends(e, false);
-                let mut ps = crate::step_check::conic_samples(self, e);
-                if ps.is_empty() {
-                    ps = vec![self.pos(a), self.pos(b)];
-                    // a circle on a sphere or a torus can leave it between its ends
-                    if matches!(f.surface, Surface::Sphere { .. } | Surface::Torus { .. }) {
-                        ps = self.edge_curve(e).map_or(ps, |c| c.samples(4));
-                    }
-                }
-                let gap = ps.iter().map(|p| crate::step_check::surface_gap(&f.surface, *p)).fold(0.0, f64::max);
-                let length: f64 = match &self.edges[e.0 as usize] {
-                    Edge::Circle { radius, .. } => TAU * radius,
-                    Edge::Arc { radius, .. } => radius * self.arc_sweep(e),
-                    _ => ps.windows(2).map(|w| dot3(sub3(w[1], w[0]), sub3(w[1], w[0])).sqrt()).sum(),
-                };
-                reach = ps.iter().map(|p| far(*p)).fold(reach, f64::max);
-                area += gap * length;
-            }
+        if matches!(f.surface, Surface::Screw { .. }) {
+            return;
         }
-        (area, reach)
+        // a spline face: the distances found when its edges are followed
+        if let Surface::Spline(s) = &f.surface {
+            let Ok(t) = self.trimmed(f, s, crate::spline_face::FAR) else { return };
+            let (a, r) = t.slits(c);
+            *area += a;
+            *reach = reach.max(r);
+            return;
+        }
+        for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
+            let (a, b) = self.edge_ends(e, false);
+            let mut ps = crate::step_check::conic_samples(self, e);
+            if ps.is_empty() {
+                ps = vec![self.pos(a), self.pos(b)];
+                // a circle on a sphere or a torus can leave it between its ends
+                if matches!(f.surface, Surface::Sphere { .. } | Surface::Torus { .. }) {
+                    ps = self.edge_curve(e).map_or(ps, |c| c.samples(4));
+                }
+            }
+            let gap = ps.iter().map(|p| crate::step_check::surface_gap(&f.surface, *p)).fold(0.0, f64::max);
+            let length: f64 = match &self.edges[e.0 as usize] {
+                Edge::Circle { radius, .. } => TAU * radius,
+                Edge::Arc { radius, .. } => radius * self.arc_sweep(e),
+                _ => ps.windows(2).map(|w| dot3(sub3(w[1], w[0]), sub3(w[1], w[0])).sqrt()).sum(),
+            };
+            *reach = ps.iter().map(|p| far(*p)).fold(*reach, f64::max);
+            *area += gap * length;
+        }
     }
 
     // `area`: false when only the flux is asked for (then a spline face gives the area 0)
     fn face_terms(&self, f: &Face, c: Vec3, area: bool) -> Option<Terms> {
         if let Surface::Spline(s) = &f.surface {
-            let t = self.trimmed(f, s, crate::spline_face::FAR).ok()?;
-            let t = t.terms(c, f.outward, area);
-            let good = t.flux.is_finite() && t.area.is_finite() && (!area || t.area > 0.0);
-            return good.then_some(Terms { flux: t.flux, area: t.area, flux_err: t.flux_err, area_err: t.area_err });
+            return spline_terms(&self.trimmed(f, s, crate::spline_face::FAR).ok()?, f, c, area);
         }
         // the integration error of the vector area (half of that of p x dp)
         let mut va_err = 0.0;

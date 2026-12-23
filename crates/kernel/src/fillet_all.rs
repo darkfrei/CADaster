@@ -2,7 +2,7 @@
 // the edges it runs on into. What the exact function (fillet.rs) takes goes there, the rest to the
 // general one (fillet_general.rs).
 
-use crate::fillet::{fillet_edges, Filleted};
+use crate::fillet::{fillet_checked, fillet_edges_by, Filleted, Look};
 use crate::fillet_chain::{Around, Chain};
 use crate::fillet_clear::GAP;
 use crate::fillet_general::{round_chain, FilletFit};
@@ -59,6 +59,10 @@ pub fn fillet(body: &Body, edges: &[EdgeId], radius: f64, tolerance: f64) -> Res
 /// as `fillet`, telling which edges were rounded, or which edge it failed at. `chain`: take the edges along that
 /// the given ones run on into; false: a chain must be named as a whole (else EdgeRunsOn)
 pub fn fillet_with(body: &Body, edges: &[EdgeId], radius: f64, tolerance: f64, chain: bool) -> Result<FilletMade, FilletRefusal> {
+    fillet_with_by(Look::Near, body, edges, radius, tolerance, chain)
+}
+
+pub(crate) fn fillet_with_by(look: Look, body: &Body, edges: &[EdgeId], radius: f64, tolerance: f64, chain: bool) -> Result<FilletMade, FilletRefusal> {
     let all = |why: Refusal| FilletRefusal { why, edge: None };
     let one = |(why, e): (Refusal, EdgeId)| FilletRefusal { why, edge: Some(e) };
     if !radius.is_finite() || !tolerance.is_finite() || body.vertices.iter().flatten().any(|v| !v.is_finite()) {
@@ -67,7 +71,7 @@ pub fn fillet_with(body: &Body, edges: &[EdgeId], radius: f64, tolerance: f64, c
     if radius < GAP || tolerance <= 0.0 {
         return Err(all(Refusal::NotPositive));
     }
-    body.check().map_err(all)?;
+    look.check(body).map_err(all)?;
     let mut named = HashSet::new();
     for &e in edges {
         if e.0 as usize >= body.edges.len() {
@@ -86,7 +90,7 @@ pub fn fillet_with(body: &Body, edges: &[EdgeId], radius: f64, tolerance: f64, c
             continue;
         }
         if let [Some(f), Some(g)] = around.uses[e.0 as usize] {
-            if f == g || crate::fillet_clear::smooth(body, e, f, g) {
+            if f == g || around.smooth(e, [f, g]) {
                 return Err(one((Refusal::EdgeSmooth, e)));
             }
         }
@@ -108,33 +112,48 @@ pub fn fillet_with(body: &Body, edges: &[EdgeId], radius: f64, tolerance: f64, c
     // the edges alone all at once by the exact function; where it refuses, those it does take
     let lone: Vec<EdgeId> = edges.iter().copied().filter(|e| chains.iter().any(|c| c.links.len() == 1 && c.links[0].e == *e)).collect();
     // several at once; when they do not go together: the first that does not go with those before it
+    // (the body is checked and mapped already)
+    let exactly = |list: &[EdgeId]| match look {
+        Look::Whole => fillet_edges_by(look, body, list, radius),
+        Look::Near => fillet_checked(look, &around, list, radius),
+    };
     let together = |list: &[EdgeId]| -> Result<Filleted, FilletRefusal> {
-        fillet_edges(body, list, radius).map_err(|why| {
-            let bad = (2..list.len()).find_map(|k| fillet_edges(body, &list[..k], radius).err().map(|why| (why, list[k - 1])));
+        exactly(list).map_err(|why| {
+            let bad = (2..list.len()).find_map(|k| exactly(&list[..k]).err().map(|why| (why, list[k - 1])));
             one(bad.unwrap_or((why, list[list.len() - 1])))
         })
     };
     let mut exact = Vec::new();
-    let mut done = Filleted { body: body.clone(), faces: Vec::new(), warnings: Vec::new() };
-    if let Ok(f) = fillet_edges(body, &lone, radius) {
-        (exact, done) = (lone, f);
-    } else {
-        for &e in &lone {
-            match fillet_edges(body, &[e], radius) {
-                Ok(_) => exact.push(e),
-                Err(why) if general_may(why, body.edge_ends(e, false)) => {}
-                Err(why) => return Err(one((why, e))),
+    let mut done: Option<Filleted> = None;
+    match if lone.is_empty() { Err(Refusal::EdgeKind) } else { exactly(&lone) } {
+        Ok(f) => (exact, done) = (lone, Some(f)),
+        Err(first) => {
+            for &e in &lone {
+                // (one edge alone was asked just now)
+                match if lone.len() == 1 { Err(first) } else { exactly(&[e]) } {
+                    Ok(_) => exact.push(e),
+                    Err(why) if general_may(why, body.edge_ends(e, false)) => {}
+                    Err(why) => return Err(one((why, e))),
+                }
+            }
+            if !exact.is_empty() {
+                done = Some(together(&exact)?);
             }
         }
-        if !exact.is_empty() {
-            done = together(&exact)?;
-        }
     }
+    let same = done.is_none();
+    let mut done = done.unwrap_or_else(|| Filleted { body: body.clone(), faces: Vec::new(), warnings: Vec::new() });
     // the others one after the other, each proved against the body before it
     let mut order = exact.clone();
     let mut fits: Vec<Option<FilletFit>> = vec![None; exact.len()];
-    for c in chains.iter().filter(|c| c.links.len() > 1 || !exact.contains(&c.links[0].e)) {
-        fits.extend(round_chain(&mut done, c, radius, tolerance).map_err(one)?.into_iter().map(Some));
+    for (i, c) in chains.iter().filter(|c| c.links.len() > 1 || !exact.contains(&c.links[0].e)).enumerate() {
+        let made = if same && i == 0 {
+            round_chain(look, &mut done, &around, c, radius, tolerance)
+        } else {
+            let old = done.body.clone();
+            round_chain(look, &mut done, &Around::new(&old), c, radius, tolerance)
+        };
+        fits.extend(made.map_err(one)?.into_iter().map(Some));
         order.extend(c.links.iter().map(|l| l.e));
     }
     // in the order of the edges given, the others behind them

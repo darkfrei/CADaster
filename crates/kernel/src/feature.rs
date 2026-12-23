@@ -1,6 +1,7 @@
 // boss and pocket: a vertical extrusion standing on, or sunk into, a flat face
 
 use crate::bent;
+use crate::fillet::Look;
 use crate::geom::*;
 use crate::model::*;
 use crate::outline::Outline;
@@ -12,34 +13,34 @@ use crate::validate::{check_path, finite, positive};
 impl Body {
     /// adds material: the outline standing on `face`, pulled `height` along its outward normal
     pub fn boss(&mut self, face: FaceId, outline: &Outline, height: f64) -> Result<FaceId, Refusal> {
-        self.feature(face, outline, height, 0.0, true)
+        self.feature(Look::Near, face, outline, height, 0.0, true)
     }
 
     /// removes material: the outline sunk `depth` into the body from `face`
     pub fn pocket(&mut self, face: FaceId, outline: &Outline, depth: f64) -> Result<FaceId, Refusal> {
-        self.feature(face, outline, depth, 0.0, false)
+        self.feature(Look::Near, face, outline, depth, 0.0, false)
     }
 
     /// boss with leaning walls: positive draft narrows towards the cap
     pub fn boss_tapered(&mut self, face: FaceId, outline: &Outline, height: f64, draft_deg: f64) -> Result<FaceId, Refusal> {
-        self.feature(face, outline, height, draft_deg, true)
+        self.feature(Look::Near, face, outline, height, draft_deg, true)
     }
 
     /// pocket with leaning walls: positive draft narrows towards the floor
     pub fn pocket_tapered(&mut self, face: FaceId, outline: &Outline, depth: f64, draft_deg: f64) -> Result<FaceId, Refusal> {
-        self.feature(face, outline, depth, draft_deg, false)
+        self.feature(Look::Near, face, outline, depth, draft_deg, false)
     }
 
     // the direct code first; what it refuses for the form of the part goes to the local boolean
-    fn feature(&mut self, face: FaceId, o: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
-        match self.feature_direct(face, o, len, draft_deg, add) {
-            Err(r @ (Refusal::Unsupported | Refusal::TooDeep)) => self.feature_local(face, o, len, draft_deg, add).map_err(|_| r),
+    pub(crate) fn feature(&mut self, look: Look, face: FaceId, o: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
+        match self.feature_direct(look, face, o, len, draft_deg, add) {
+            Err(r @ (Refusal::Unsupported | Refusal::TooDeep)) => self.feature_local(look, face, o, len, draft_deg, add).map_err(|_| r),
             r => r,
         }
     }
 
     // every refusal is decided before the first push
-    fn feature_direct(&mut self, face: FaceId, o: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
+    fn feature_direct(&mut self, look: Look, face: FaceId, o: &Outline, len: f64, draft_deg: f64, add: bool) -> Result<FaceId, Refusal> {
         let f = self.faces.get(face.0 as usize).ok_or(Refusal::NoSuchFace)?;
         // a hole or boss on a screw body would cut the twisting walls somewhere in the middle
         if self.has_screw() {
@@ -86,7 +87,7 @@ impl Body {
         let z1 = if add { z0 + s * len } else { z0 - s * len };
         let wide = if delta < 0.0 { &far } else { o };
         let doubt = !self.upright() || (add && self.room_ahead(z0, s, wide).map_or(false, |room| len >= room - TOL));
-        if doubt && !self.column_free(face.0 as usize, wide, z0, z1)? {
+        if doubt && !(if look == Look::Whole { self.column_free(face.0 as usize, wide, z0, z1) } else { self.column_free_near(face.0 as usize, wide, z0, z1) })? {
             return Err(Refusal::Unsupported);
         }
         Ok(match (o, &far) {

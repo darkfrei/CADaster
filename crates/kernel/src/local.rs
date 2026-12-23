@@ -4,10 +4,17 @@
 // touched must be planes, cylinders or cones; their edges may be of any kind. The tools of the
 // round boolean do the geometry (round_geo, round_pair, round_arr); local_out.rs puts the
 // result together and tests it.
+//
+// Two ways to look (`Look`): the first version meshes, measures and tests both bodies and the result as a whole; the other one
+// only the faces that the place of the cut, or a line through it that the tests ask about, can meet (docs/research-speed.md).
 
 use crate::boolean::Combine;
 use crate::boolean_pool::{add3, len3, scale3, unit3, Loc, V3};
+use crate::boxes::{apart, join, Box3, NOWHERE};
 use crate::drill::{point_in_mesh, point_tri_dist, seg_tri_dist};
+use crate::fillet::Look;
+use crate::fillet_chain::Around;
+use crate::fillet_clear::{point_in_body, Fine};
 use crate::geom::{cross3, dot3, sub3};
 use crate::local_curve::{free_of, Form, Free};
 use crate::local_out::{finish, Item};
@@ -118,11 +125,15 @@ pub(crate) fn why(r: Refusal) -> Stop {
 /// are touched must be planes, cylinders or cones (else refused by name). The faces of `a` come
 /// first, in their old order, then what `b` made.
 pub fn change(a: &Body, b: &Body, how: Combine) -> Result<Change, Stop> {
+    change_by(Look::Near, a, b, how)
+}
+
+pub(crate) fn change_by(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Change, Stop> {
     for x in [a, b] {
         if x.vertices.iter().flatten().any(|v| !v.is_finite()) {
             return Err(why(Refusal::NotFinite));
         }
-        x.check().map_err(why)?;
+        look.check(x).map_err(why)?;
         if x.has_screw() {
             return Err(stop(Refusal::Unsupported, "a body with a thread or a twist cannot be cut yet"));
         }
@@ -147,8 +158,8 @@ pub fn change(a: &Body, b: &Body, how: Combine) -> Result<Change, Stop> {
         };
     }
     let chord = (0.0004 * sa.max(sb)).min(0.002 * sa.min(sb)).clamp(5e-4, 0.05);
-    match attempt(a, b, how, chord) {
-        Err((_, true)) => attempt(a, b, how, chord / 8.0).map_err(|e| e.0),
+    match attempt(look, a, b, how, chord) {
+        Err((_, true)) => attempt(look, a, b, how, chord / 8.0).map_err(|e| e.0),
         r => r.map_err(|e| e.0),
     }
 }
@@ -201,11 +212,59 @@ pub(crate) struct Side<'a> {
     pub vmap: HashMap<u32, u32>,
     /// the segment of an edge of a touched face, and whether the edge runs against it
     pub edge_of: HashMap<u32, (Seg, bool)>,
+    /// where only the faces near the cut are meshed: tells whether a point that is clear of the skin is inside
+    ask: Option<&'a dyn Fn(V3) -> Result<bool, Refusal>>,
+}
+
+/// Where a face can matter to the cut: three beams through the place where the bodies meet (for `Fuse`: through the whole tool),
+/// one along each axis, wide enough for all the lines of `lines_agree` and for `margin` on every side. Every question of `attempt` and of the tests
+/// is asked at a point of a face of one body that lies within the margin of the box of the other one, or on one of those
+/// lines; and a face whose box is apart from the beams is farther than the margin from all of these
+pub(crate) fn beams(all: [&Box3; 2], how: Combine, margin: f64) -> [Box3; 3] {
+    let (lo, hi) = if how == Combine::Fuse { *all[1] } else { (std::array::from_fn(|k| all[0].0[k].max(all[1].0[k])), std::array::from_fn(|k| all[0].1[k].min(all[1].1[k]))) };
+    let far = join(all[0], all[1]);
+    std::array::from_fn(|axis| {
+        // (the lines lean by less than 0.014 against the axis)
+        let lean = 0.014 * (far.1[axis] - far.0[axis]) + 2.0 * margin;
+        (std::array::from_fn(|k| if k == axis { far.0[k] } else { lo[k].min(hi[k]) - lean }), std::array::from_fn(|k| if k == axis { far.1[k] } else { hi[k].max(lo[k]) + lean }))
+    })
+}
+
+/// the faces that come near one of the beams
+pub(crate) fn in_beams(at: &Around, beams: &[Box3; 3], margin: f64) -> Vec<FaceId> {
+    (0..at.boxes().len()).filter(|f| beams.iter().any(|b| !apart(b, &at.boxes()[*f], margin))).map(|f| FaceId(f as u32)).collect()
 }
 
 impl<'a> Side<'a> {
     fn new(body: &'a Body, chord: f64) -> Result<Side<'a>, Stop> {
         let mesh = body.mesh_checked_rel(chord, MESH_REL).map_err(|_| stop(Refusal::Unsupported, "a face of the body cannot be meshed"))?;
+        Ok(Side::with(body, mesh))
+    }
+
+    /// `new` with only the faces in the beams meshed
+    fn near(at: &Around<'a>, chord: f64, beams: &[Box3; 3], margin: f64, ask: &'a dyn Fn(V3) -> Result<bool, Refusal>) -> Result<Side<'a>, Stop> {
+        let some = in_beams(at, beams, margin);
+        let mesh = at.body.mesh_part_rel(at, chord, MESH_REL, &some).map_err(|_| stop(Refusal::Unsupported, "a face of the body cannot be meshed"))?;
+        Ok(Side::part(at, mesh, ask))
+    }
+
+    /// a body of which `mesh` has some faces, and of the others the boxes of boxes.rs, which hold them
+    pub fn part(at: &Around<'a>, mesh: Mesh, ask: &'a dyn Fn(V3) -> Result<bool, Refusal>) -> Side<'a> {
+        let mut s = Side::with(at.body, mesh);
+        for (f, b) in at.boxes().iter().enumerate().filter(|(f, _)| s.tris[*f].is_empty()) {
+            (s.lo[f], s.hi[f]) = *b;
+        }
+        s.all = at.boxes().iter().fold(NOWHERE, |a, b| join(&a, b));
+        s.ask = Some(ask);
+        s
+    }
+
+    /// `clear_of`, where a face that is not meshed counts as near when its box is
+    pub fn surely_clear_of(&self, p: V3, m: f64) -> bool {
+        self.clear_of(p, m) && (0..self.tris.len()).all(|f| !self.tris[f].is_empty() || (0..3).any(|k| p[k] < self.lo[f][k] - m || p[k] > self.hi[f][k] + m))
+    }
+
+    fn with(body: &'a Body, mesh: Mesh) -> Side<'a> {
         let n = body.faces.len();
         let mut s = Side {
             body,
@@ -219,6 +278,7 @@ impl<'a> Side<'a> {
             cuts: vec![Vec::new(); n],
             vmap: HashMap::new(),
             edge_of: HashMap::new(),
+            ask: None,
             mesh,
         };
         for (t, &f) in s.mesh.face_of.iter().enumerate() {
@@ -233,7 +293,7 @@ impl<'a> Side<'a> {
                 }
             }
         }
-        Ok(s)
+        s
     }
 
     pub fn tri(&self, t: u32) -> [V3; 3] {
@@ -261,8 +321,31 @@ impl<'a> Side<'a> {
         (0..3).all(|k| p[k] >= self.all.0[k] && p[k] <= self.all.1[k]) && point_in_mesh(&self.mesh, p)
     }
 
+    /// `holds`; where only a part of the body is meshed, by the faces that the rays meet
+    pub fn inside(&self, p: V3) -> Result<bool, Stop> {
+        match self.ask {
+            None => Ok(self.holds(p)),
+            Some(ask) => Ok((0..3).all(|k| p[k] >= self.all.0[k] && p[k] <= self.all.1[k]) && ask(p).map_err(|_| stop(Refusal::Unsupported, "a face of the body cannot be meshed"))?),
+        }
+    }
+
+    /// the directions out of the material at the places of `points_of`
+    pub fn ways_of(&self, f: usize) -> Vec<V3> {
+        let mut l: Vec<(f64, V3)> = self.tris[f]
+            .iter()
+            .map(|&t| {
+                let [a, b, c] = self.tri(t);
+                let n = cross3(sub3(b, a), sub3(c, a));
+                (len3(n), unit3(n).unwrap_or([0.0; 3]))
+            })
+            .collect();
+        l.sort_by(|a, b| b.0.total_cmp(&a.0));
+        l.truncate(60);
+        l.into_iter().map(|x| x.1).collect()
+    }
+
     // some points of a face, the middle of its largest triangle first
-    fn points_of(&self, f: usize) -> Vec<V3> {
+    pub fn points_of(&self, f: usize) -> Vec<V3> {
         let mut l: Vec<(f64, V3)> = self.tris[f]
             .iter()
             .map(|&t| {
@@ -556,7 +639,7 @@ fn place_whole(geo: &Geo, own: &Side, i: usize, other: &Side, margin: f64) -> Re
             }
         }
         if other.clear_of(p, margin) {
-            return Ok(if other.holds(p) { Class::In } else { Class::Out });
+            return Ok(if other.inside(p)? { Class::In } else { Class::Out });
         }
     }
     Err(why(trace(Refusal::Touching, file!(), line!())))
@@ -604,7 +687,7 @@ fn place_piece(geo: &Geo, own: &Side, i: usize, loops: &[Vec<Use>], sample: V3, 
         }
     }
     if other.clear_of(sample, margin) {
-        let c = if other.holds(sample) { Class::In } else { Class::Out };
+        let c = if other.inside(sample)? { Class::In } else { Class::Out };
         if vote.is_some_and(|v| v != c) {
             return Err(why(trace(Refusal::Touching, file!(), line!())));
         }
@@ -614,11 +697,37 @@ fn place_piece(geo: &Geo, own: &Side, i: usize, loops: &[Vec<Use>], sample: V3, 
 }
 
 // true with the refusal: a finer mesh may tell more
-fn attempt(a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, (Stop, bool)> {
+fn attempt(look: Look, a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, (Stop, bool)> {
     let hard = |s: Stop| (s, false);
-    let mut sides = [Side::new(a, chord).map_err(hard)?, Side::new(b, chord).map_err(hard)?];
     let margin = 4.0 * chord + 1e-5;
-    // the pairs that may meet
+    let maps = [Around::new(a), Around::new(b)];
+    let fine = [Fine::new(&maps[0], &[chord, chord / 4.0]), Fine::new(&maps[1], &[chord, chord / 4.0])];
+    let (ask_a, ask_b) = (|p: V3| point_in_body(&fine[0], p), |p: V3| point_in_body(&fine[1], p));
+    let mut sides = match look {
+        Look::Whole => [Side::new(a, chord).map_err(hard)?, Side::new(b, chord).map_err(hard)?],
+        Look::Near => {
+            let all = [0, 1].map(|k| maps[k].boxes().iter().fold(NOWHERE, |a, b| join(&a, b)));
+            let beams = beams([&all[0], &all[1]], how, margin);
+            [Side::near(&maps[0], chord, &beams, margin, &ask_a).map_err(hard)?, Side::near(&maps[1], chord, &beams, margin, &ask_b).map_err(hard)?]
+        }
+    };
+    // The pairs that may meet. In which order curves are met, and so where the loops of the cut faces begin, hangs on this list, and the mesh
+    // of the whole body may be finer than these parts of it (its volume is held to 0.2 %): where a finer mesh could tell
+    // otherwise of a pair, the first version decides
+    if look == Look::Near {
+        let bent = |b: &Body, f: usize| {
+            let f = &b.faces[f];
+            !matches!(f.surface, Surface::Plane { .. }) || std::iter::once(&f.outer).chain(f.inner.iter()).flatten().any(|u| !matches!(b.edges[u.0 .0 as usize], Edge::Line { .. }))
+        };
+        for i in 0..a.faces.len() {
+            for j in 0..b.faces.len() {
+                let at = |m: f64| close(&sides[0], i, &sides[1], j, m);
+                if at(margin + 2.0 * chord) && (bent(a, i) || bent(b, j)) && !at(margin - 2.0 * chord) {
+                    return attempt(Look::Whole, a, b, how, chord);
+                }
+            }
+        }
+    }
     let mut pairs = Vec::new();
     for i in 0..a.faces.len() {
         for j in 0..b.faces.len() {
@@ -708,5 +817,5 @@ fn attempt(a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, (Stop
             }
         }
     }
-    finish(&geo, &sides, items, how, chord).map_err(hard)
+    finish(look, &geo, &sides, items, how, chord).map_err(hard)
 }

@@ -75,6 +75,19 @@ impl Body {
         }
     }
 
+    /// `closed_change` when the changed faces are known (`changed_ids`)
+    pub(crate) fn closed_change_of(&self, old: &Body, [now, was]: &[Vec<FaceId>; 2], c: Vec3) -> Result<(f64, f64), Refusal> {
+        let (mut value, mut error) = (0.0, 0.0);
+        for (body, ids, sign) in [(self, now, 1.0), (old, was, -1.0)] {
+            for f in ids {
+                let (v, e, ..) = body.closed_part(&body.faces[f.0 as usize], c).ok_or(Refusal::Unsupported)?;
+                value += sign * v / 3.0;
+                error += e / 3.0;
+            }
+        }
+        if value.is_finite() && error.is_finite() { Ok((value, error)) } else { Err(Refusal::Unsupported) }
+    }
+
     fn closed_part(&self, f: &Face, c: Vec3) -> Option<Part> {
         let (o, mut flux, mut err) = match &f.surface {
             Surface::Plane { origin, .. } | Surface::Cylinder { origin, .. } => (*origin, 0.0, 0.0),

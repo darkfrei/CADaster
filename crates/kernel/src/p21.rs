@@ -4,6 +4,7 @@
 // never a panic.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher, RandomState};
 
 /// one parameter value of an entity
 #[derive(Clone, Debug, PartialEq)]
@@ -47,11 +48,44 @@ impl Ent {
     }
 }
 
+/// hashes the numbers of entities: one multiplication by an odd number drawn anew for every map (the standard hash costs more than
+/// the look into the map, and a file asks for its entities a million times)
+#[derive(Clone, Debug)]
+pub(crate) struct Numbers(u64);
+
+impl Default for Numbers {
+    fn default() -> Self {
+        Numbers(RandomState::new().hash_one(1u8) | 1)
+    }
+}
+
+impl BuildHasher for Numbers {
+    type Hasher = Mixed;
+    fn build_hasher(&self) -> Mixed {
+        Mixed(self.0, 0)
+    }
+}
+
+pub(crate) struct Mixed(u64, u64);
+
+impl Hasher for Mixed {
+    fn finish(&self) -> u64 {
+        self.1
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|b| self.write_u64(u64::from(*b)));
+    }
+    fn write_u64(&mut self, x: u64) {
+        let y = (self.1 ^ x).wrapping_mul(self.0);
+        self.1 = y ^ (y >> 32);
+    }
+}
+
 /// the whole file: header entities and every data entity by its number
 #[derive(Clone, Debug, Default)]
 pub(crate) struct P21 {
     pub header: Vec<(String, Vec<Val>)>,
-    pub ents: HashMap<u64, Ent>,
+    pub ents: HashMap<u64, Ent, Numbers>,
     /// the instance numbers in the order of the file
     pub order: Vec<u64>,
 }
@@ -140,6 +174,21 @@ impl<'a> Lexer<'a> {
         Ok(out)
     }
 
+    /// `name`, faster: a name without a line break inside is taken as it stands
+    fn word(&mut self) -> Result<String, ParseError> {
+        self.skip()?;
+        let rest = &self.s[self.i..];
+        let bang = usize::from(rest.first() == Some(&b'!'));
+        let n = bang + rest[bang..].iter().take_while(|c| is_name_char(**c)).count();
+        match (rest.get(n), std::str::from_utf8(&rest[..n])) {
+            (Some(c), Ok(t)) if *c >= b' ' && n > bang => {
+                self.i += n;
+                Ok(t.to_string())
+            }
+            _ => self.name(),
+        }
+    }
+
     // an unsigned integer after '#'
     fn number_id(&mut self) -> Result<u64, ParseError> {
         let mut v: u64 = 0;
@@ -162,6 +211,21 @@ impl<'a> Lexer<'a> {
             return self.err("expected an instance number after '#'");
         }
         Ok(v)
+    }
+
+    /// `number`, faster: a number without a line break inside is read where it stands ("1." and "1.E-07" are numbers for Rust, too)
+    fn figure(&mut self) -> Result<Val, ParseError> {
+        let rest = &self.s[self.i..];
+        let n = rest.iter().take_while(|c| matches!(c, b'0'..=b'9' | b'+' | b'-' | b'.' | b'E' | b'e')).count();
+        if let (Some(b' '..), Ok(t)) = (rest.get(n), std::str::from_utf8(&rest[..n])) {
+            let real = t.bytes().any(|c| matches!(c, b'.' | b'E' | b'e'));
+            let known = if real { t.parse::<f64>().ok().filter(|v| v.is_finite()).map(Val::Real) } else { t.parse::<i64>().ok().map(Val::Int) };
+            if let Some(v) = known {
+                self.i += n;
+                return Ok(v);
+            }
+        }
+        self.number()
     }
 
     fn number(&mut self) -> Result<Val, ParseError> {
@@ -292,9 +356,9 @@ impl<'a> Lexer<'a> {
                 Ok(Val::Enum(t))
             }
             Some(b'(') => Ok(Val::List(self.list(depth + 1)?)),
-            Some(c) if c.is_ascii_digit() || c == b'+' || c == b'-' => self.number(),
+            Some(c) if c.is_ascii_digit() || c == b'+' || c == b'-' => self.figure(),
             Some(c) if c.is_ascii_alphabetic() || c == b'!' => {
-                let n = self.name()?;
+                let n = self.word()?;
                 if self.peek()? != Some(b'(') {
                     return self.err("a typed value needs '('");
                 }
@@ -331,7 +395,7 @@ impl<'a> Lexer<'a> {
 
     // NAME(params)
     fn record(&mut self) -> Result<(String, Vec<Val>), ParseError> {
-        let n = self.name()?;
+        let n = self.word()?;
         let p = self.list(0)?;
         Ok((n, p))
     }
@@ -509,4 +573,42 @@ pub(crate) fn dangling(p: &P21) -> Option<(u64, u64)> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_and_numbers_are_read_as_letter_by_letter() {
+        let mut k = 3u64;
+        let mut below = move |n: usize| {
+            k = k.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (k >> 33) as usize % n
+        };
+        let (mut good, mut bad) = (0, 0);
+        for round in 0..200_000 {
+            // letters that make numbers (names), with a line break now and then, and something behind them
+            let letters: &[u8] = if round % 2 == 0 { b"0123456789012345678.+-Ee.\n" } else { b"ABCXYZ_019-!abz\n" };
+            let mut t: Vec<u8> = (0..below(14)).map(|_| letters[below(letters.len())]).collect();
+            if round % 8 == 0 {
+                t = format!("{:.*E}", below(17), (below(2_000_000) as f64 - 1e6) * 10f64.powi(below(30) as i32 - 15)).into_bytes();
+            }
+            t.extend(b",) (;\n"[below(6)..].iter());
+            let read = |quick: bool| {
+                let mut l = Lexer { s: &t, i: 0 };
+                let r = match (round % 2 == 0, quick) {
+                    (true, true) => l.figure().map(|v| if let Val::Real(x) = v { format!("real {:x}", x.to_bits()) } else { format!("{v:?}") }),
+                    (true, false) => l.number().map(|v| if let Val::Real(x) = v { format!("real {:x}", x.to_bits()) } else { format!("{v:?}") }),
+                    (false, true) => l.word(),
+                    (false, false) => l.name(),
+                };
+                (r.map_err(|e| (e.at, e.text)), l.i)
+            };
+            let (a, b) = (read(true), read(false));
+            assert_eq!(a, b, "{:?}", String::from_utf8_lossy(&t));
+            if a.0.is_ok() { good += 1 } else { bad += 1 }
+        }
+        assert!(good > 50_000 && bad > 1000, "{good} {bad}");
+    }
 }

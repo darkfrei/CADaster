@@ -4,6 +4,7 @@
 // surfaces, where a cycle may wind once round the axis), a sample point inside every region.
 
 use crate::boolean_pool::{len3, seg_dist, Loc, BAND, SNAP, V3};
+use crate::boxes::Tree;
 use crate::geom::sub3;
 use crate::refusal::Refusal;
 use crate::round_geo::*;
@@ -53,6 +54,28 @@ pub fn split_segs_at(geo: &Geo, segs: &[Seg], at: Option<&HashSet<u32>>) -> Resu
             prev = v;
         }
         out.insert(Seg { curve: s.curve, a: prev, b: s.b });
+    }
+    let mut v: Vec<Seg> = out.into_iter().collect();
+    v.sort();
+    Ok(v)
+}
+
+/// `split_segs` by a tree over the vertices of the pool: only those are asked that lie in the box of the segment
+pub(crate) fn split_segs_near(geo: &Geo, pool: &Tree, segs: &[Seg]) -> Result<Vec<Seg>, Refusal> {
+    let mut out: HashSet<Seg> = HashSet::new();
+    for &s in segs {
+        let mut near: Vec<u32> = Vec::new();
+        pool.any(&geo.bbox(s), 2.0 * BAND, |i| {
+            near.push(i as u32);
+            false
+        });
+        near.retain(|i| *i != s.a && *i != s.b);
+        if near.is_empty() {
+            out.insert(s);
+        } else {
+            // (at the vertices near by alone it does what it does at all)
+            out.extend(split_segs_at(geo, &[s], Some(&near.into_iter().collect()))?);
+        }
     }
     let mut v: Vec<Seg> = out.into_iter().collect();
     v.sort();
@@ -200,6 +223,35 @@ fn interior_sample_full(polys: &[&Poly], period: Option<f64>, floor: Option<f64>
         }
     }
     best.filter(|b| b.0 >= CLEAR).map(|b| b.1)
+}
+
+/// does `interior_sample` find a point? It looks for the best of 24 places, here the first good one of the same places ends the search, and
+/// only as many are tested for lying inside as that takes
+pub(crate) fn has_sample(polys: &[&Poly], period: Option<f64>) -> bool {
+    // (long loops are looked at with fewer points there, which is faster still)
+    if polys.iter().map(|p| p.pts.len()).sum::<usize>() > 400 {
+        return interior_sample(polys, period).is_some();
+    }
+    let mut xs: Vec<f64> = polys.iter().flat_map(|p| p.pts.iter().map(|q| q[0])).collect();
+    if xs.is_empty() {
+        return false;
+    }
+    xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    let wraps = polys.iter().any(|p| p.nu != 0);
+    let (x0, x1) = if wraps { (xs[0], xs[0] + period.unwrap_or(0.0)) } else { (xs[0], xs[xs.len() - 1]) };
+    let mut cols: Vec<f64> = (0..32).map(|k| x0 + (x1 - x0) * (k as f64 + 0.5) / 32.0).collect();
+    xs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    if xs.len() <= 64 {
+        cols.extend(xs.windows(2).map(|w| 0.5 * (w[0] + w[1])));
+    }
+    let mut cands: Vec<(f64, [f64; 2])> = Vec::new();
+    for xq in cols {
+        let mut ys = crossings_at(polys, period, xq);
+        ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+        cands.extend(ys.windows(2).filter(|w| w[1] - w[0] > 2.0 * CLEAR).map(|w| (w[1] - w[0], [xq, 0.5 * (w[0] + w[1])])));
+    }
+    cands.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
+    cands.into_iter().filter(|c| winding(polys, period, c.1) == 1).take(24).any(|c| chart_clearance(polys, period, c.1) >= CLEAR)
 }
 
 // a point of a loop that is not at the x of a vertex of another loop with the same sampling
@@ -555,4 +607,46 @@ pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal
     }
     let _ = (len3, sub3);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sample_is_there_when_the_search_for_the_best_one_finds_one() {
+        let mut k = 11u64;
+        let mut draw = move || {
+            k = k.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (k >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let poly = |pts: Vec<[f64; 2]>| {
+            let side = |f: fn(f64, f64) -> f64, i: usize, from: f64| pts.iter().map(|p| p[i]).fold(from, f);
+            let span = [side(f64::min, 0, f64::MAX), side(f64::max, 0, f64::MIN), side(f64::min, 1, f64::MAX), side(f64::max, 1, f64::MIN)];
+            Poly { pts, nu: 0, span }
+        };
+        let (mut yes, mut no) = (0, 0);
+        for round in 0..1500 {
+            // a star, pressed flat to as little as nothing, with a hole that leaves a ring of any width; now and then of many points
+            let n = if round % 40 == 0 { 450 } else { 3 + (draw() * 30.0) as usize };
+            let flat = [1.0, 1e-2, 1e-3, 1e-4, 3e-5][(draw() * 5.0) as usize];
+            let way: Vec<f64> = (0..n).map(|_| 0.4 + draw()).collect();
+            let ring = |scale: f64, back: bool| {
+                let mut p: Vec<[f64; 2]> = (0..n).map(|i| { let a = i as f64 / n as f64 * std::f64::consts::TAU; [scale * way[i] * a.cos(), flat * scale * way[i] * a.sin()] }).collect();
+                if back {
+                    p.reverse();
+                }
+                p
+            };
+            let mut polys = vec![poly(ring(1.0, false))];
+            if draw() < 0.5 {
+                polys.push(poly(ring([0.5, 0.99, 0.9999][(draw() * 3.0) as usize], true)));
+            }
+            let polys: Vec<&Poly> = polys.iter().collect();
+            let want = interior_sample(&polys, None).is_some();
+            assert_eq!(has_sample(&polys, None), want, "round {round}: {n} points, pressed to {flat}");
+            if want { yes += 1 } else { no += 1 }
+        }
+        assert!(yes > 100 && no > 100, "{yes} {no}");
+    }
 }

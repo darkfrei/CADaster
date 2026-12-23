@@ -13,8 +13,10 @@
 // from one end face to the other.
 
 use crate::boolean_pool::{add3, len3, scale3, unit3};
-use crate::fillet_clear::{chain, free_on_plane, rooms_free, smooth, Room, GAP};
+use crate::fillet_chain::{Around, Spread};
+use crate::fillet_clear::{chain, free_on_plane, free_on_plane_near, rooms_free, rooms_free_near, smooth, Fine, Room, GAP};
 use crate::fillet_ring::{ring_of, Ring};
+use crate::clear::part_closes;
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::{trace, Refusal};
@@ -27,6 +29,24 @@ pub(crate) const MIN_ANGLE: f64 = PI / 180.0;
 pub(crate) const SMOOTH: f64 = PI / 1800.0;
 /// sine of the smallest angle between the edge and its end face (3 degrees)
 const MIN_END: f64 = 0.0523;
+
+/// Where a fillet or a chamfer looks: at the whole body, as the first version did, or only at what the change touches and what is
+/// near it (docs/research-speed.md). Both give the same answers; the first is kept as the reference that the tests compare
+/// the second with (`whole` in lib.rs)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Look {
+    Whole,
+    Near,
+}
+
+impl Look {
+    pub fn check(self, b: &Body) -> Result<(), Refusal> {
+        match self {
+            Look::Whole => b.check(),
+            Look::Near => b.check_quick(),
+        }
+    }
+}
 
 /// a body with fillets
 #[derive(Clone, Debug, PartialEq)]
@@ -69,7 +89,7 @@ pub struct EdgeFaces {
 pub fn edge_faces(body: &Body, edge: EdgeId) -> Result<EdgeFaces, Refusal> {
     let uses = uses_of(body)?;
     let [Some(f), Some(g)] = *uses.get(edge.0 as usize).ok_or(Refusal::NoSuchEdge)? else { return Err(Refusal::BrokenModel) };
-    let (convex, between) = match lay_of(body, edge, f, g)? {
+    let (convex, between) = match lay_of(body, edge, f, g, None)? {
         Lay::Line(s) => (s.convex, s.phi),
         Lay::Ring(s) => (s.convex, s.phi),
     };
@@ -85,18 +105,28 @@ pub fn edge_faces(body: &Body, edge: EdgeId) -> Result<EdgeFaces, Refusal> {
 /// must run into one flat face at a vertex of three edges, at any angle over 3 degrees. The named
 /// edges must not share a vertex. An error names the first reason found, the body is untouched.
 pub fn fillet_edges(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refusal> {
+    fillet_edges_by(Look::Near, body, edges, radius)
+}
+
+pub(crate) fn fillet_edges_by(look: Look, body: &Body, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refusal> {
     if !radius.is_finite() || body.vertices.iter().flatten().any(|v| !v.is_finite()) {
         return Err(Refusal::NotFinite);
     }
     if radius < GAP {
         return Err(Refusal::NotPositive);
     }
-    body.check()?;
-    // the body is sound, so from here on that is never the reason
-    lay_all(body, edges, radius).map_err(|r| if r == Refusal::BrokenModel { trace(Refusal::Unsupported, file!(), line!()) } else { r })
+    look.check(body)?;
+    fillet_checked(look, &Around::new(body), edges, radius)
 }
 
-fn lay_all(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refusal> {
+/// `fillet_edges` on a body that has passed its check, with finite numbers
+pub(crate) fn fillet_checked(look: Look, at: &Around, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refusal> {
+    // the body is sound, so from here on that is never the reason
+    lay_all(look, at, edges, radius).map_err(|r| if r == Refusal::BrokenModel { trace(Refusal::Unsupported, file!(), line!()) } else { r })
+}
+
+fn lay_all(look: Look, at: &Around, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refusal> {
+    let body = at.body;
     let mut named = HashSet::new();
     let mut ends = HashSet::new();
     for &e in edges {
@@ -107,10 +137,9 @@ fn lay_all(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refus
             return Err(Refusal::EdgeRepeated);
         }
     }
-    let uses = uses_of(body)?;
     for &e in edges {
-        let [Some(f), Some(g)] = uses[e.0 as usize] else { return Err(Refusal::BrokenModel) };
-        lay_of(body, e, f, g)?;
+        let [Some(f), Some(g)] = at.uses[e.0 as usize] else { return Err(Refusal::BrokenModel) };
+        lay_of(body, e, f, g, Some(at).filter(|_| look == Look::Near))?;
     }
     for &e in edges {
         let (a, b) = body.edge_ends(e, false);
@@ -127,10 +156,23 @@ fn lay_all(body: &Body, edges: &[EdgeId], radius: f64) -> Result<Filleted, Refus
     let chord = (5e-4 * radius).clamp(1e-4, 5e-3);
     let mut rooms = Vec::new();
     let mut grown = 0.0;
-    for &e in edges {
-        let step = round_one(&mut out, e, radius, chord)?;
+    for (i, &e) in edges.iter().enumerate() {
+        // (as long as nothing has changed the map of the old body will do)
+        let step = round_one(look, &mut out, e, radius, chord, Some(at).filter(|_| i == 0 && look == Look::Near))?;
         rooms.push(step.room);
         grown += step.grown;
+    }
+    if look == Look::Near {
+        if body.has_screw() {
+            // (no mesh to look for obstacles in)
+            return Err(trace(Refusal::Unsupported, file!(), line!()));
+        }
+        if !rooms_free_near(&Fine::new(at, &[chord, 0.02, 0.05]), 0.0, &rooms)? {
+            return Err(Refusal::FilletBlocked);
+        }
+        let ends = edges.iter().flat_map(|e| { let (a, b) = body.edge_ends(*e, false); [body.pos(a), body.pos(b)] });
+        proven_near(at, &out.body, grown, scale3(ends.fold([0.0; 3], add3), 0.5 / edges.len() as f64))?;
+        return Ok(out);
     }
     // a body read from a rough file may only close at a coarser chord: then the rooms are held
     // that much farther off
@@ -160,22 +202,58 @@ fn proven(old: &Body, new: &Body, grown: f64) -> Result<(), Refusal> {
     }
 }
 
+/// `proven`, asked of what changed. The old body was sound; the faces that are not the same in both bodies, with all their edges
+/// and vertices, are found by comparing all of them. Then:
+/// - `check_quick` looks at every edge of the new body: the faces close.
+/// - The volume of a body is the sum over its faces, so the change is the sum over the changed ones; the unchanged ones
+///   cancel to the last digit. It is measured from `near`, a place at the change.
+/// - The mesh: an edge is cut once for both its faces, so the triangles of an unchanged face are the same in the mesh of
+///   both bodies, and the mesh of the new one closes where the old one did if it closes round the changed faces (`part_closes`).
+fn proven_near(old: &Around, new: &Body, grown: f64, near: Vec3) -> Result<(), Refusal> {
+    new.check_quick()?;
+    let changed = new.changed_ids(old.body);
+    let m = new.volume_change_of(old.body, &changed, near)?;
+    // (the rounding of the measure goes with the size of the whole body)
+    let loose = 1e-12 * bulk(old.body) + 1e-7 * grown.abs() + m.error + (2.0 * m.closing).min(0.01 * grown.abs());
+    if (m.value - grown).abs() > loose {
+        return Err(trace(Refusal::Unsupported, file!(), line!()));
+    }
+    let now = Around::new(new);
+    let closes = |chord: f64| part_closes(&now, &changed[0], chord);
+    let closed = |chord: f64| part_closes(old, &changed[1], chord);
+    // (what the old body could not do at this chord is not asked of the new one)
+    let (rough, fine) = (closes(0.05), closes(0.004));
+    if (rough || fine) && (rough || !closed(0.05)) && (fine || !closed(0.004)) {
+        Ok(())
+    } else {
+        Err(trace(Refusal::Unsupported, file!(), line!()))
+    }
+}
+
+/// the volume of the box round the vertices, a millimetre added on every side
+pub(crate) fn bulk(b: &Body) -> f64 {
+    let all = crate::boxes::box_of(&b.vertices);
+    (0..3).map(|k| all.1[k] - all.0[k] + 1.0).product()
+}
+
 struct Step {
     room: Room,
     // volume added (taken away: below 0)
     grown: f64,
 }
 
-fn round_one(out: &mut Filleted, e: EdgeId, r: f64, chord: f64) -> Result<Step, Refusal> {
-    let uses = uses_of(&out.body)?;
-    let [Some(f), Some(g)] = uses[e.0 as usize] else { return Err(Refusal::BrokenModel) };
-    match lay_of(&out.body, e, f, g)? {
-        Lay::Ring(ring) => ring.round(out, e, r, chord).map(|(room, grown)| Step { room, grown }),
+// `at`: the map of the body when it is still the old one (else it is looked through)
+fn round_one(look: Look, out: &mut Filleted, e: EdgeId, r: f64, chord: f64, at: Option<&Around>) -> Result<Step, Refusal> {
+    let own = if at.is_none() { uses_of(&out.body)? } else { Uses::new() };
+    let web = Web { look, uses: at.map_or(&own, |a| &a.uses), at: at.map(|a| &a.at) };
+    let [Some(f), Some(g)] = web.uses[e.0 as usize] else { return Err(Refusal::BrokenModel) };
+    match lay_of(&out.body, e, f, g, at)? {
+        Lay::Ring(ring) => ring.round(look, out, e, r, chord, web.at).map(|(room, grown)| Step { room, grown }),
         Lay::Line(_) => {
-            let plan = match straight(&out.body, &uses, e, [f, g], r) {
+            let plan = match straight(&out.body, &web, e, [f, g], r) {
                 // the face that keeps its touch line comes first; the other one may be used up
-                Err(first @ (Refusal::RadiusTooLarge | Refusal::NeighbourTooShort)) => used_up(&out.body, &uses, e, [f, g], false, r)
-                    .or_else(|_| used_up(&out.body, &uses, e, [g, f], true, r))
+                Err(first @ (Refusal::RadiusTooLarge | Refusal::NeighbourTooShort)) => used_up(&out.body, &web, e, [f, g], false, r)
+                    .or_else(|_| used_up(&out.body, &web, e, [g, f], true, r))
                     .map_err(|_| first)?,
                 p => p?,
             };
@@ -188,6 +266,22 @@ fn round_one(out: &mut Filleted, e: EdgeId, r: f64, chord: f64) -> Result<Step, 
 }
 
 type Uses = Vec<[Option<FaceId>; 2]>;
+
+/// the faces of every edge, and the edges of every vertex where they are known
+struct Web<'a> {
+    look: Look,
+    uses: &'a Uses,
+    at: Option<&'a Spread>,
+}
+
+impl Web<'_> {
+    fn free(&self, b: &Body, f: FaceId, n: Vec3, poly: &[Vec3], skip: &[EdgeId]) -> bool {
+        match self.look {
+            Look::Whole => free_on_plane(b, f, n, poly, skip),
+            Look::Near => free_on_plane_near(b, f, n, poly, skip),
+        }
+    }
+}
 
 // for every edge the face that walks it forward and the one that walks it backward
 fn uses_of(b: &Body) -> Result<Uses, Refusal> {
@@ -219,9 +313,11 @@ struct Bend {
     phi: f64,
 }
 
-fn lay_of(b: &Body, e: EdgeId, f: FaceId, g: FaceId) -> Result<Lay, Refusal> {
+// `at`: the map of this body, if there is one
+fn lay_of(b: &Body, e: EdgeId, f: FaceId, g: FaceId, at: Option<&Around>) -> Result<Lay, Refusal> {
     // the faces run into each other smoothly (or it is a seam): nothing to round
-    let other = || if smooth(b, e, f, g) { Refusal::EdgeSmooth } else { Refusal::EdgeKind };
+    let is_smooth = || at.map_or_else(|| smooth(b, e, f, g), |a| a.smooth(e, [f, g]));
+    let other = || if is_smooth() { Refusal::EdgeSmooth } else { Refusal::EdgeKind };
     if f == g {
         return Err(other());
     }
@@ -309,27 +405,30 @@ fn other_end(b: &Body, e: EdgeId, v: VertexId) -> Option<VertexId> {
     }
 }
 
-fn faces_at(uses: &Uses, e: EdgeId) -> [Option<FaceId>; 2] {
-    uses[e.0 as usize]
+fn faces_at(web: &Web, e: EdgeId) -> [Option<FaceId>; 2] {
+    web.uses[e.0 as usize]
 }
 
 // the third face and the two other edges at a vertex of the edge `e` between the faces f
-fn end_at(b: &Body, uses: &Uses, e: EdgeId, v: VertexId, f: [FaceId; 2]) -> Result<End, Refusal> {
+fn end_at(b: &Body, web: &Web, e: EdgeId, v: VertexId, f: [FaceId; 2]) -> Result<End, Refusal> {
     let mut count = 0;
     let mut side = [None; 2];
     let mut third: Vec<FaceId> = Vec::new();
-    for k in 0..b.edges.len() {
-        let k = EdgeId(k as u32);
+    let mut look = |k: EdgeId| {
         let (x, y) = b.edge_ends(k, false);
         count += (x == v) as u32 + (y == v) as u32;
         if (x == v || y == v) && k != e {
-            for g in faces_at(uses, k).into_iter().flatten() {
+            for g in faces_at(web, k).into_iter().flatten() {
                 match f.iter().position(|q| *q == g) {
                     Some(i) => side[i] = Some(k),
                     None => third.push(g),
                 }
             }
         }
+    };
+    match web.at {
+        Some(at) => at[v.0 as usize].iter().for_each(|k| look(*k)),
+        None => (0..b.edges.len()).for_each(|k| look(EdgeId(k as u32))),
     }
     let ([Some(s1), Some(s2)], 3, [t1, t2]) = (side, count, third.as_slice()) else { return Err(Refusal::EdgeEndCrowded) };
     if t1 != t2 || s1 == s2 {
@@ -343,15 +442,15 @@ fn end_at(b: &Body, uses: &Uses, e: EdgeId, v: VertexId, f: [FaceId; 2]) -> Resu
 }
 
 // the common start of both plans: the section with the touch points in both faces
-fn lay_ball(b: &Body, uses: &Uses, e: EdgeId, faces: [FaceId; 2], back: bool, r: f64) -> Result<Plan, Refusal> {
+fn lay_ball(b: &Body, web: &Web, e: EdgeId, faces: [FaceId; 2], back: bool, r: f64) -> Result<Plan, Refusal> {
     let [forward, backward] = if back { [faces[1], faces[0]] } else { faces };
-    let Lay::Line(bend) = lay_of(b, e, forward, backward)? else { return Err(Refusal::EdgeKind) };
+    let Lay::Line(bend) = lay_of(b, e, forward, backward, None)? else { return Err(Refusal::EdgeKind) };
     let (va, vb) = b.edge_ends(e, back);
     let (n1, n2) = match (plane_of(b, faces[0]), plane_of(b, faces[1])) {
         (Some(x), Some(y)) => (x.1, y.1),
         _ => return Err(Refusal::EdgeKind),
     };
-    let ends = [end_at(b, uses, e, va, faces)?, end_at(b, uses, e, vb, faces)?];
+    let ends = [end_at(b, web, e, va, faces)?, end_at(b, web, e, vb, faces)?];
     let convex = bend.convex;
     let sign = if convex { 1.0 } else { -1.0 };
     // along the edge as the first face walks it, square to both normals
@@ -407,13 +506,13 @@ impl Plan {
         dot3(sub3(self.lift(q, 1), self.lift(q, 0)), self.d)
     }
     // are the end faces free where the section meets them
-    fn ends_free(&self, b: &Body) -> Result<(), Refusal> {
+    fn ends_free(&self, b: &Body, web: &Web) -> Result<(), Refusal> {
         for k in 0..2 {
             let end = &self.ends[k];
             let poly: Vec<Vec3> = self.section(64).into_iter().map(|q| self.lift(q, k)).collect();
             let mut skip = end.side.to_vec();
             skip.extend(self.far.as_ref().map(|f| f.side[k]));
-            if !free_on_plane(b, end.face, end.normal, &poly, &skip) {
+            if !web.free(b, end.face, end.normal, &poly, &skip) {
                 return Err(Refusal::FilletBlocked);
             }
         }
@@ -488,7 +587,7 @@ fn crosses_face(b: &Body, f: FaceId, n: Vec3, u: Vec3, v: Vec3) -> bool {
 }
 
 // the strip that the fillet takes of (or lays on) one of the two faces is free
-fn side_free(b: &Body, e: EdgeId, plan: &mut Plan, s: usize) -> Result<(), Refusal> {
+fn side_free(b: &Body, web: &Web, e: EdgeId, plan: &mut Plan, s: usize) -> Result<(), Refusal> {
     let touch = plan.arc(if s == 0 { 0.0 } else { plan.turn });
     let strip = plan.strip(plan.p, touch);
     let (_, n) = plane_of(b, plan.faces[s]).ok_or(Refusal::EdgeKind)?;
@@ -510,18 +609,18 @@ fn side_free(b: &Body, e: EdgeId, plan: &mut Plan, s: usize) -> Result<(), Refus
     if plan.long(touch) < GAP {
         return Err(Refusal::RadiusTooLarge);
     }
-    if !free_on_plane(b, plan.faces[s], n, &strip, &[e, plan.ends[0].side[s], plan.ends[1].side[s]]) {
+    if !web.free(b, plan.faces[s], n, &strip, &[e, plan.ends[0].side[s], plan.ends[1].side[s]]) {
         return Err(Refusal::RadiusTooLarge);
     }
     Ok(())
 }
 
 // both touch lines on their faces
-fn straight(b: &Body, uses: &Uses, e: EdgeId, faces: [FaceId; 2], r: f64) -> Result<Plan, Refusal> {
-    let mut plan = lay_ball(b, uses, e, faces, false, r)?;
-    side_free(b, e, &mut plan, 0)?;
-    side_free(b, e, &mut plan, 1)?;
-    plan.ends_free(b)?;
+fn straight(b: &Body, web: &Web, e: EdgeId, faces: [FaceId; 2], r: f64) -> Result<Plan, Refusal> {
+    let mut plan = lay_ball(b, web, e, faces, false, r)?;
+    side_free(b, web, e, &mut plan, 0)?;
+    side_free(b, web, e, &mut plan, 1)?;
+    plan.ends_free(b, web)?;
     Ok(plan)
 }
 
@@ -529,9 +628,9 @@ fn straight(b: &Body, uses: &Uses, e: EdgeId, faces: [FaceId; 2], r: f64) -> Res
 // between the edge and a parallel far edge: it rolls over that edge and the fillet runs on to the
 // face behind it. The body keeps its make-up: the second face becomes the round one, its two short
 // sides become arcs, the far edge moves in the face behind it.
-fn used_up(b: &Body, uses: &Uses, e: EdgeId, faces: [FaceId; 2], back: bool, r: f64) -> Result<Plan, Refusal> {
+fn used_up(b: &Body, web: &Web, e: EdgeId, faces: [FaceId; 2], back: bool, r: f64) -> Result<Plan, Refusal> {
     let no = || Refusal::RadiusTooLarge;
-    let mut plan = lay_ball(b, uses, e, faces, back, r)?;
+    let mut plan = lay_ball(b, web, e, faces, back, r)?;
     let gone = &b.faces[faces[1].0 as usize];
     let sides = [plan.ends[0].side[1], plan.ends[1].side[1]];
     if gone.outer.len() != 4 || !gone.inner.is_empty() {
@@ -543,11 +642,11 @@ fn used_up(b: &Body, uses: &Uses, e: EdgeId, faces: [FaceId; 2], back: bool, r: 
     if line_ends(b, h).is_none() || len3(cross3(run, plan.d)) > 1e-9 {
         return Err(no());
     }
-    let behind = faces_at(uses, h).into_iter().flatten().find(|f| *f != faces[1]).ok_or_else(no)?;
+    let behind = faces_at(web, h).into_iter().flatten().find(|f| *f != faces[1]).ok_or_else(no)?;
     let (o, n) = plane_of(b, behind).ok_or_else(no)?;
     let mut far = Far { face: behind, v, side: sides, h: sub3(b.pos(v[0]), scale3(plan.d, dot3(sub3(b.pos(v[0]), plan.p), plan.d))) };
     for k in 0..2 {
-        let end = end_at(b, uses, h, v[k], [faces[1], behind]).map_err(|_| no())?;
+        let end = end_at(b, web, h, v[k], [faces[1], behind]).map_err(|_| no())?;
         if end.face != plan.ends[k].face || end.side[0] != sides[k] {
             return Err(no());
         }
@@ -572,7 +671,7 @@ fn used_up(b: &Body, uses: &Uses, e: EdgeId, faces: [FaceId; 2], back: bool, r: 
     if *t < slack || *t > plan.turn - slack {
         return Err(no());
     }
-    side_free(b, e, &mut plan, 0)?;
+    side_free(b, web, e, &mut plan, 0)?;
     plan.turn = *t;
     let mark = plan.arc(*t);
     if plan.long(mark) < GAP {
@@ -584,11 +683,11 @@ fn used_up(b: &Body, uses: &Uses, e: EdgeId, faces: [FaceId; 2], back: bool, r: 
             return Err(no());
         }
     }
-    if !free_on_plane(b, behind, n, &plan.strip(far.h, mark), &[h, far.side[0], far.side[1]]) {
+    if !web.free(b, behind, n, &plan.strip(far.h, mark), &[h, far.side[0], far.side[1]]) {
         return Err(no());
     }
     plan.far = Some(far);
-    plan.ends_free(b)?;
+    plan.ends_free(b, web)?;
     Ok(plan)
 }
 

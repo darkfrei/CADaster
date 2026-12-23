@@ -86,13 +86,77 @@ impl SplineCurve {
 
     /// the point and the derivative at `t`
     pub fn with_slope(&self, t: f64) -> (Vec3, Vec3) {
-        self.eval(&self.flat_knots(), t)
+        self.quick(&self.flat_knots(), t)
     }
 
     /// the curve ready for many points: point and derivative at a parameter
     pub(crate) fn ready(&self) -> impl Fn(f64) -> (Vec3, Vec3) + '_ {
         let u = self.flat_knots();
-        move |t| self.eval(&u, t)
+        move |t| self.quick(&u, t)
+    }
+
+    /// `eval`, faster: the same numbers to the last bit
+    pub(crate) fn quick(&self, u: &[f64], t: f64) -> (Vec3, Vec3) {
+        match self.degree {
+            1 => self.quick_of::<2>(u, t),
+            2 => self.quick_of::<3>(u, t),
+            3 => self.quick_of::<4>(u, t),
+            4 => self.quick_of::<5>(u, t),
+            5 => self.quick_of::<6>(u, t),
+            6 => self.quick_of::<7>(u, t),
+            7 => self.quick_of::<8>(u, t),
+            _ => self.eval(u, t),
+        }
+    }
+
+    // `eval` for the degree N - 1, N known to the compiler; the quotients of the last step are those that the derivative is made of
+    // (spline_surface.rs, `basis_of`)
+    fn quick_of<const N: usize>(&self, u: &[f64], t: f64) -> (Vec3, Vec3) {
+        let (p, n) = (N - 1, self.points.len());
+        let t = t.clamp(u[p], u[n]);
+        let mut k = u[p..=n].partition_point(|x| *x <= t) + p - 1;
+        k = k.min(n - 1);
+        while k > p && u[k] == u[k + 1] {
+            k -= 1;
+        }
+        let w = &u[k + 1 - p..k + 1 + p];
+        let (mut b, mut q) = ([0.0; N], [0.0; N]);
+        b[0] = 1.0;
+        for d in 1..=p {
+            let mut saved = 0.0;
+            for r in 0..d {
+                let (hi, lo) = (w[r + p], w[r + p - d]);
+                q[r] = b[r] / (hi - lo);
+                b[r] = saved + (hi - t) * q[r];
+                saved = (t - lo) * q[r];
+            }
+            b[d] = saved;
+        }
+        let db: [f64; N] = std::array::from_fn(|r| p as f64 * (if r > 0 { q[r - 1] } else { 0.0 } - if r < p { q[r] } else { 0.0 }));
+        let points: &[Vec3] = &self.points[k - p..k + 1];
+        let Some(weights) = &self.weights else {
+            let (mut a, mut da) = ([0.0; 3], [0.0; 3]);
+            for r in 0..N {
+                for c in 0..3 {
+                    a[c] += b[r] * points[r][c];
+                    da[c] += db[r] * points[r][c];
+                }
+            }
+            return (a, da);
+        };
+        let weights = &weights[k - p..k + 1];
+        let (mut a, mut da) = ([0.0; 4], [0.0; 4]);
+        for r in 0..N {
+            let (x, y) = (b[r] * weights[r], db[r] * weights[r]);
+            for c in 0..3 {
+                a[c] += x * points[r][c];
+                da[c] += y * points[r][c];
+            }
+            a[3] += x;
+            da[3] += y;
+        }
+        let q: Vec3 = std::array::from_fn(|c| a[c] / a[3]);
+        (q, std::array::from_fn(|c| (da[c] - da[3] * q[c]) / a[3]))
     }
 
     pub(crate) fn eval(&self, u: &[f64], t: f64) -> (Vec3, Vec3) {
@@ -201,7 +265,7 @@ impl SplineCurve {
     /// are exact, so plain splines give the closed-form value of p x dp.
     pub(crate) fn integral<const N: usize>(&self, t0: f64, t1: f64, f: &dyn Fn(Vec3, Vec3) -> [f64; N], floor: f64) -> ([f64; N], f64) {
         let u = self.flat_knots();
-        let (mut sum, err) = integrate(&self.steps(t0.min(t1), t0.max(t1), 1), &|t| self.eval(&u, t), f, floor);
+        let (mut sum, err) = integrate(&self.steps(t0.min(t1), t0.max(t1), 1), &|t| self.quick(&u, t), f, floor);
         if t0 > t1 {
             sum.iter_mut().for_each(|x| *x = -*x);
         }
@@ -267,7 +331,8 @@ pub(crate) fn integrate_to<const N: usize>(
     floor: &[f64; N],
     most: u32,
 ) -> ([f64; N], f64) {
-    let rule = gauss12();
+    static RULE: std::sync::OnceLock<[(f64, f64); 12]> = std::sync::OnceLock::new();
+    let rule = *RULE.get_or_init(gauss12);
     let panel = |a: f64, b: f64| -> ([f64; N], f64) {
         let (mut s, mut size) = ([0.0; N], 0.0);
         for (x, w) in rule {
@@ -375,7 +440,7 @@ impl Side<'_> {
         match self {
             Side::Plain(s) => level(s, p),
             Side::Patch(s, last) => {
-                let start = last.get().or_else(|| s.feet(p, 0.0).first().map(|x| x.0))?;
+                let start = last.get().or_else(|| s.feet_soon(p, 0.0).first().map(|x| x.0))?;
                 let (q, j, _) = s.foot(p, start, None);
                 last.set(Some(q));
                 let n = s.normal(q);
@@ -466,6 +531,43 @@ mod tests {
             knots: (0..=pieces).map(|k| k as f64).collect(),
             mults,
             closed: pieces == 4,
+        }
+    }
+
+    #[test]
+    fn the_fast_curve_is_the_first_one_to_the_last_bit() {
+        let mut k = 7u64;
+        let mut draw = move || {
+            k = k.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (k >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for round in 0..600 {
+            let p = 1 + round % 9;
+            let pieces = 1 + (draw() * 6.0) as usize;
+            let mut t = draw() - 0.5;
+            let (mut knots, mut mults) = (vec![t], vec![p + 1]);
+            for i in 0..pieces {
+                t += if draw() < 0.2 { 1e-6 } else { draw() + 0.01 };
+                knots.push(t);
+                mults.push(if i + 1 == pieces { p + 1 } else { 1 + (draw() * p as f64) as usize });
+            }
+            let n = mults.iter().sum::<usize>() - p - 1;
+            let points = (0..n).map(|_| std::array::from_fn(|_| (90.0 * draw() - 40.0) * if draw() < 0.1 { 0.0 } else { 1.0 })).collect();
+            let weights = (round % 2 == 0).then(|| (0..n).map(|_| 0.2 + draw()).collect());
+            let c = SplineCurve { degree: p, points, weights, knots, mults, closed: false };
+            assert_eq!(c.fault(), None);
+            let (u, (a, b)) = (c.flat_knots(), c.domain());
+            for _ in 0..60 {
+                let t = match (draw() * 6.0) as usize {
+                    0 => a,
+                    1 => b,
+                    2 => c.knots[(draw() * c.knots.len() as f64) as usize],
+                    3 => a + (b - a) * (3.0 * draw() - 1.0),
+                    _ => a + (b - a) * draw(),
+                };
+                let bits = |(x, y): (Vec3, Vec3)| (x.map(f64::to_bits), y.map(f64::to_bits));
+                assert_eq!(bits(c.eval(&u, t)), bits(c.quick(&u, t)), "degree {p} at {t}");
+            }
         }
     }
 

@@ -8,6 +8,7 @@ use crate::boolean_arr::{arrange, cross_points, norm, split_all, Piece};
 use crate::boolean_asm::{build_body, drop_straight, merge_coplanar, pairing_ok, shell_volume, shells_of, RFace};
 use crate::boolean_clip::{clip_edge, clip_two, relation, Rel};
 use crate::boolean_pool::*;
+use crate::fillet::Look;
 use crate::geom::{cross3, dot3};
 use crate::model::*;
 use crate::refusal::Refusal;
@@ -182,14 +183,18 @@ fn arrange_side(pool: &Pool, s: &Side) -> Result<Vec<Vec<Piece>>, Refusal> {
 /// a.cut(b): a without b; common: what both hold; fuse: both together. Both bodies are in the
 /// same coordinates. The result is ONE connected solid (it may have hollows).
 pub fn combine(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
+    combine_by(Look::Near, a, b, how)
+}
+
+pub(crate) fn combine_by(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
     // block 11: a body with a round face or edge goes through the round pipeline
     if crate::round::needs_round(a) || crate::round::needs_round(b) {
-        return crate::round::combine_round(a, b, how);
+        return crate::round::combine_round(look, a, b, how);
     }
     let mut pool = Pool::new();
     let (fa, fb) = match (load(a, &mut pool), load(b, &mut pool)) {
         // a file's face that is not flat to the last digit: the local boolean allows for it
-        (Err(Refusal::Unsupported), _) | (_, Err(Refusal::Unsupported)) => return crate::round::combine_round(a, b, how),
+        (Err(Refusal::Unsupported), _) | (_, Err(Refusal::Unsupported)) => return crate::round::combine_round(look, a, b, how),
         (x, y) => (x?, y?),
     };
     let mut sa = Side { coplanar: vec![Vec::new(); fa.len()], segs: Vec::new(), faces: fa };

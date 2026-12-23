@@ -195,7 +195,7 @@ pub(crate) fn point_tri_dist(p: Vec3, t: &[Vec3; 3]) -> f64 {
 }
 
 // does the segment p-q cross the triangle
-fn seg_hits_tri(p: Vec3, q: Vec3, t: &[Vec3; 3]) -> bool {
+pub(crate) fn seg_hits_tri(p: Vec3, q: Vec3, t: &[Vec3; 3]) -> bool {
     let dir = sub3(q, p);
     match ray_tri(p, dir, t) {
         Some(s) => (0.0..=1.0).contains(&s),
@@ -255,6 +255,16 @@ pub(crate) fn point_in_mesh(m: &Mesh, p: Vec3) -> bool {
         }
     }
     votes >= 2
+}
+
+/// the three rays of `point_in_mesh`
+pub(crate) const RAYS: [Vec3; 3] = [[0.5773, 0.3011, 0.7581], [-0.2897, 0.8134, -0.5051], [0.1279, -0.6613, -0.7385]];
+
+/// how often a ray goes through triangles `t` that lie in a tree: only those are asked whose boxes it meets
+pub(crate) fn hits_in_tree(tree: &crate::boxes::Tree, t: impl Fn(usize) -> [Vec3; 3], p: Vec3, d: Vec3) -> usize {
+    let mut hits = 0;
+    tree.along(p, d, |i| hits += usize::from(ray_tri(p, d, &t(i)).is_some_and(|s| s > 0.0)));
+    hits
 }
 
 impl Body {

@@ -7,7 +7,9 @@
 
 use crate::boolean_pool::{add3, len3, scale3};
 use crate::drill::{point_tri_dist, seg_tri_dist};
-use crate::fillet_clear::{chain, rooms_free, Room, GAP};
+use crate::boxes::{self, edge_box};
+use crate::fillet::Look;
+use crate::fillet_clear::{bulge, chain, edges_clear, rooms_free, rooms_free_near, Fine, Flock, Room, GAP};
 use crate::fillet_general_path::{meet, Carrier, Cut, Pair, Path};
 use crate::geom::{dot3, sub3};
 use crate::mesh::Mesh;
@@ -15,6 +17,8 @@ use crate::model::*;
 use crate::refusal::{trace, Refusal};
 use crate::sphere_torus::EdgeCurve;
 use crate::spline::gauss;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// pieces of a face's line in a ring of the skin (the arc has twice as many)
@@ -246,21 +250,35 @@ pub(crate) fn volume(path: &Path, ends: Option<&[Stop; 2]>) -> Result<(f64, f64)
     cuts.extend((0..2).filter_map(lean).map(|l| l.from).filter(|s| *s > lo && *s < hi));
     cuts.push(hi);
     cuts.sort_by(f64::total_cmp);
+    // (the rules across are asked for several times with the same sections: these, and the sums, are worked out once)
+    let sums: RefCell<HashMap<(usize, usize), f64>> = Default::default();
+    let sections: RefCell<HashMap<usize, Vec<(Vec3, f64, Section)>>> = Default::default();
     let whole = |order: usize, over: usize| -> Result<f64, Refusal> {
+        if let Some(sum) = sums.borrow().get(&(order, over)) {
+            return Ok(*sum);
+        }
+        let key = (order, over);
         let (along, over) = (gauss(order), gauss(over));
-        let mut sum = 0.0;
+        let mut held = sections.borrow_mut();
+        let known = held.entry(order).or_default();
+        let (mut sum, mut i) = (0.0, 0);
         for c in cuts.windows(2) {
             let h = c[1] - c[0];
             for (x, w) in &along {
                 let s = c[0] + h * (x + 1.0) / 2.0;
-                let (curl, speed) = path.curl(s)?;
-                let sec = section(s)?;
+                if known.len() == i {
+                    let (curl, speed) = path.curl(s)?;
+                    known.push((curl, speed, section(s)?));
+                }
+                let (curl, speed, sec) = &known[i];
+                i += 1;
                 sum += w * h / 2.0 * speed * match kind(s) {
-                    None => sec.area(path, curl, &over)?,
-                    Some(l) => sec.area_over(path, curl, &over, l)?,
+                    None => sec.area(path, *curl, &over)?,
+                    Some(l) => sec.area_over(path, *curl, &over, l)?,
                 };
             }
         }
+        sums.borrow_mut().insert(key, sum);
         Ok(sum)
     };
     // (at a sharp edge the lines along a round face are long: finer rules across)
@@ -453,6 +471,52 @@ pub(crate) fn free(body: &Body, mesh: &Mesh, chord: f64, sk: &Skin, faces: [Face
     Ok(())
 }
 
+/// The question of `free`, asked only of what is near (as `rooms_free_near`): of the edges of the two faces those whose box
+/// comes near the room, and meshes of single faces in place of one of the whole body. `centres` against the face `f` itself:
+/// the ball's centre has the distance r from the surface under a plane, a cylinder, a cone, a ball or a ring (that is how it was found, and
+/// for these forms it is the distance from the whole surface), and the triangles lie within a chord of the surface; `tight`: the
+/// edges, too. So the ball cannot reach through these. A spline surface that surely stays clear of the ball by a chord more
+/// (`Cover`) cannot let it through either. The others are meshed and asked
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn free_near(fine: &Fine, chord: f64, sk: &Skin, faces: [FaceId; 2], near_by: &[FaceId], r: f64, skip: &[EdgeId], tight: bool) -> Result<(), Refusal> {
+    let body = fine.at.body;
+    let skin = Flock::new(&sk.room.skin);
+    for f in faces {
+        let face = &body.faces[f.0 as usize];
+        for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)) {
+            let of = edge_box(body, e);
+            if boxes::apart(&of, &skin.all(), 1.01 * GAP + bulge(body, e, &of) + sk.off) {
+                continue;
+            }
+            let (pts, off) = chain(body, e).ok_or(Refusal::Unsupported)?;
+            if pts.windows(2).any(|w| skin.meets_line(w[0], w[1], GAP + off + sk.off)) {
+                return Err(trace(Refusal::RadiusTooLarge, file!(), line!()));
+            }
+        }
+    }
+    let near = r - 3.0 * chord - 1e-6;
+    for f in faces.iter().chain(near_by).filter(|_| near > 0.0) {
+        let face = &body.faces[f.0 as usize];
+        if tight && !matches!(face.surface, Surface::Spline(_) | Surface::Screw { .. }) {
+            let on = fine.at.carrier(*f).ok_or(Refusal::EdgeKind)?;
+            if sk.centres.iter().all(|c| on.level(*c).is_some_and(|l| l.0.abs() >= near + 2.0 * chord)) {
+                continue;
+            }
+        }
+        if tight && fine.cover(*f).is_some_and(|s| sk.centres.iter().all(|c| s.clear_of_ball(*c, near + 2.0 * chord))) {
+            continue;
+        }
+        let (own, _) = fine.face(*f)?;
+        if sk.centres.iter().any(|c| own.nearer(*c, near)) {
+            return Err(trace(Refusal::RadiusTooLarge, file!(), line!()));
+        }
+    }
+    if !rooms_free_near(fine, chord.max(sk.off / 2.0), std::slice::from_ref(&sk.room))? {
+        return Err(trace(Refusal::FilletBlocked, file!(), line!()));
+    }
+    Ok(())
+}
+
 /// do two rooms of one chain keep clear of each other
 pub(crate) fn apart(a: &Skin, b: &Skin) -> bool {
     let (s, t) = (boxes(&a.room.skin, None), boxes(&b.room.skin, None));
@@ -474,7 +538,7 @@ pub(crate) fn apart(a: &Skin, b: &Skin) -> bool {
 }
 
 /// the piece of a round wall that the room of a fillet meets is free of the other edges of that face
-pub(crate) fn wall_free(body: &Body, face: FaceId, path: &Path, end: &Stop, last: bool, skip: &[EdgeId]) -> Result<(), Refusal> {
+pub(crate) fn wall_free(look: Look, body: &Body, face: FaceId, path: &Path, end: &Stop, last: bool, skip: &[EdgeId]) -> Result<(), Refusal> {
     const N: usize = 8;
     let rim = if last { path.length() } else { 0.0 };
     let mut grid: Vec<Vec<Vec3>> = Vec::new();
@@ -500,6 +564,9 @@ pub(crate) fn wall_free(body: &Body, face: FaceId, path: &Path, end: &Stop, last
             }
             tris.extend([[a, b, c], [a, c, d]]);
         }
+    }
+    if look == Look::Near {
+        return if edges_clear(body, face, &tris, 2.0 * off, skip)? { Ok(()) } else { Err(trace(Refusal::FilletBlocked, file!(), line!())) };
     }
     let f = &body.faces[face.0 as usize];
     for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)) {

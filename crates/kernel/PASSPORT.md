@@ -668,3 +668,20 @@ cylinders, cones, spheres, tori, splines, twisted walls. `Change` and `Stop` are
   of face 0 as a hollow: hence Pieces.
 - Tests: tests/boolean_any.rs. BK68_DUMP=1 writes the bodies to /tmp/bk68/*.step. Long: `ladder`, `mixed`, `speed` (-- --ignored;
   BK68_WHY=1 tells every refusal, BK68_ONLY=<name>, BK68_TRY=<n>). CADASTER_TIMES=1 prints the stages.
+## Speed: what is local (2026-12-23)
+An operation looks only at what it touches and at what is near it; measurements, proofs, list for the app: docs/research-speed.md.
+- Functions: boxes that surely hold an edge or a face, and a tree over them (src/boxes.rs); `Around` (src/fillet_chain.rs), the map of one body (edge to
+  faces, vertex to edges, boxes, spline seeds), made once per operation. It BORROWS the body, so it cannot go stale: the fields of `Body` are
+  public, an index kept inside could. `Fine` (src/fillet_clear.rs) meshes a face when it is asked for.
+- `Look::Near` (what every public function does) and `Look::Whole` (the first version, kept as the reference: `whole::` in lib.rs, hidden from the
+  documentation; tests/speed.rs and src/near_tests.rs compare the two). Do not remove `Whole`: some near versions hand over to it.
+- Proofs are of the change, on top of what held before: every edge of the new body is used once each way (`check_quick`, the whole body); the mesh of
+  the CHANGED faces closes among themselves and against the pieces of their border edges, and an edge is cut once for both its faces, so the
+  other triangles are the old ones; volume is a sum over faces, the unchanged ones cancel; a face whose box is apart from a room cannot reach it.
+- A fault far away: spline faces with more than four edges are still asked whether they can be meshed (`splines_mesh`), a cut still measures the whole result, as
+  the first versions refused such bodies. Not asked any more: far faces of other kinds (no such fault in any file we have).
+- How loosely a file is made (`old_gap`) counts for the whole body in the first version: `loosely` asks the near faces first and the
+  whole body only where that decides.
+- To the last bit the same, about three times faster: `Patch::jet`, `first`, `spot` (for `at`), `SplineCurve::quick` (for `eval`), `Patch::feet_soon` (for `feet`).
+- For the app: `tangent_chains`, `edge_faces_all`, `Body::mesh_and_measures`, `Body::mesh_again`, `check_quick`.
+- Tests: tests/speed.rs (harness: KERNEL_SPEED=<file>; both versions on STEP files: KERNEL_SAME=<file>), src/near_tests.rs.

@@ -1171,7 +1171,7 @@ fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[std::ops::R
     let part = |b: &Body, l: &mut dyn Iterator<Item = usize>, c: Vec3| -> Result<(f64, f64), Stop> {
         let mut s = (0.0, 0.0);
         for i in l {
-            let (f, e) = b.face_flux_from(i, c).ok_or_else(|| cannot("a face cannot be measured"))?;
+            let (f, e) = b.face_flux_at(i, c).ok_or_else(|| cannot("a face cannot be measured"))?;
             s = (s.0 + f / 3.0, s.1 + e / 3.0);
         }
         Ok(s)

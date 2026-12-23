@@ -7,8 +7,10 @@
 // is the centre of the ball; turned about the axis it runs on a circle, so the ball sweeps a torus.
 
 use crate::boolean_pool::{len3, scale3, unit3};
-use crate::fillet::{Filleted, MIN_ANGLE, SMOOTH};
-use crate::fillet_clear::{chain, Room, GAP};
+use crate::boxes::{edge_box, Box3};
+use crate::fillet::{Filleted, Look, MIN_ANGLE, SMOOTH};
+use crate::fillet_chain::Spread;
+use crate::fillet_clear::{bulge, chain, Room, GAP};
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
@@ -54,6 +56,23 @@ impl Side {
                 r * (turn * cross(a, b).atan2(dot(a, b))).rem_euclid(TAU)
             }
         }
+    }
+    /// a distance that `along` surely gives, or more, for every point in a box (below 0: not known). Told for a flat face,
+    /// which runs away from the axis or towards it
+    fn surely(&self, ring: &Ring, of: &Box3) -> f64 {
+        if self.round.is_some() || self.t[1] != 0.0 {
+            return -1.0;
+        }
+        // from the centre of the circle to the nearest and to the farthest corner of the box
+        let (mut least, mut most, mut high) = (0.0, 0.0, 0.0);
+        for k in 0..3 {
+            let (lo, hi) = (of.0[k] - ring.center[k], of.1[k] - ring.center[k]);
+            least += (lo.max(-hi).max(0.0)).powi(2);
+            most += lo.abs().max(hi.abs()).powi(2);
+            high += lo.abs().max(hi.abs()) * ring.n[k].abs();
+        }
+        // (the distance from the axis: a little less than that from the centre, as far as the box leaves the plane)
+        if self.t[0] > 0.0 { (f64::max(0.0, least - high * high)).sqrt() - self.p[0] } else { self.p[0] - f64::sqrt(most) }
     }
     /// the point of the picture nearest to the centre of a ball beside it
     fn touch(&self, c: P2) -> P2 {
@@ -257,14 +276,15 @@ impl Ring {
         (fits && ahead).then_some((c, touch))
     }
 
-    /// rounds the edge; gives the room and the volume added (taken away: below 0)
-    pub fn round(&self, out: &mut Filleted, e: EdgeId, r: f64, chord: f64) -> Result<(Room, f64), Refusal> {
+    /// rounds the edge; gives the room and the volume added (taken away: below 0). `at`: the edges of every vertex, where
+    /// they are known
+    pub fn round(&self, look: Look, out: &mut Filleted, e: EdgeId, r: f64, chord: f64, at: Option<&Spread>) -> Result<(Room, f64), Refusal> {
         let b = &mut out.body;
         let users = (0..b.edges.len()).filter(|&k| {
             let (x, y) = b.edge_ends(EdgeId(k as u32), false);
             x == self.vertex || y == self.vertex
         });
-        if users.count() != 1 {
+        if at.map_or_else(|| users.count(), |at| at[self.vertex.0 as usize].len()) != 1 {
             return Err(Refusal::EdgeEndCrowded);
         }
         let (c, touch) = self.ball(r).ok_or(Refusal::RadiusTooLarge)?;
@@ -273,6 +293,13 @@ impl Ring {
             let need = s.along(*t) + GAP;
             let face = &b.faces[s.face.0 as usize];
             for u in std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| u.0 != e) {
+                if look == Look::Near {
+                    // (an edge that is not cut into points: surely far enough)
+                    let of = edge_box(b, u.0);
+                    if s.surely(self, &of) > need + bulge(b, u.0, &of) {
+                        continue;
+                    }
+                }
                 let (mut pts, off) = chain(b, u.0).ok_or(Refusal::Unsupported)?;
                 // where a straight piece passes the axis it comes nearest to it
                 let extra: Vec<Vec3> = pts.windows(2).filter_map(|w| self.nearest(w[0], w[1])).collect();

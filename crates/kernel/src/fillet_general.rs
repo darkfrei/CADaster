@@ -7,7 +7,7 @@
 // from all that (fillet_general_room.rs) and must agree.
 
 use crate::boolean_pool::{add3, len3, scale3, unit3};
-use crate::fillet::{EdgeFaces, Filleted};
+use crate::fillet::{EdgeFaces, Filleted, Look};
 use crate::fillet_chain::{leaves, Around, Chain, Knot, NEARLY};
 use crate::fillet_clear::GAP;
 use crate::fillet_general_lay::{lay, End, Seg};
@@ -83,8 +83,10 @@ pub fn fillet_edges_general_fit(body: &Body, edges: &[EdgeId], radius: f64, tole
     let mut fits = Vec::new();
     for &e in edges {
         // one after the other: each is proved against the body before it
-        let chain = Chain::alone(&Around::new(&out.body), e).map_err(|x| x.0)?;
-        fits.extend(round_chain(&mut out, &chain, radius, tolerance).map_err(|x| x.0)?);
+        let old = out.body.clone();
+        let at = Around::new(&old);
+        let chain = Chain::alone(&at, e).map_err(|x| x.0)?;
+        fits.extend(round_chain(Look::Near, &mut out, &at, &chain, radius, tolerance).map_err(|x| x.0)?);
     }
     if !edges.is_empty() {
         out.body.caps.clear();
@@ -130,7 +132,7 @@ fn end_at<'a>(at: &Around<'a>, e: EdgeId, v: VertexId, f: [FaceId; 2], on: &[Car
     let (n, round) = match &face.surface {
         Surface::Plane { normal, .. } => (unit3(*normal).ok_or(Refusal::BrokenModel)?, None),
         s => {
-            let c = Carrier::new(s, face.outward).ok_or_else(|| trace(Refusal::EdgeEndCurved, file!(), line!()))?;
+            let c = Carrier::with(s, face.outward, at.held(*t1)).ok_or_else(|| trace(Refusal::EdgeEndCurved, file!(), line!()))?;
             let (_, n) = c.level(b.pos(v)).ok_or_else(|| trace(Refusal::EdgeEndCurved, file!(), line!()))?;
             (n, Some(c))
         }
@@ -189,11 +191,23 @@ pub fn edge_faces_any(body: &Body, edge: EdgeId) -> Result<EdgeFaces, Refusal> {
     if edge.0 as usize >= body.edges.len() {
         return Err(Refusal::NoSuchEdge);
     }
-    let link = Around::new(body).link(edge, false).ok_or(Refusal::BrokenModel)?;
+    faces_in(&Around::new(body), edge)
+}
+
+/// `edge_faces_any` for every edge of a body in one pass: the body is mapped once, and a spline surface made ready once for all its
+/// edges. Plain data: worth keeping with a body as long as that does not change
+pub fn edge_faces_all(body: &Body) -> Vec<Result<EdgeFaces, Refusal>> {
+    let at = Around::new(body);
+    (0..body.edges.len() as u32).map(|e| faces_in(&at, EdgeId(e))).collect()
+}
+
+fn faces_in(at: &Around, edge: EdgeId) -> Result<EdgeFaces, Refusal> {
+    let body = at.body;
+    let link = at.link(edge, false).ok_or(Refusal::BrokenModel)?;
     if link.faces[0] == link.faces[1] {
         return Err(Refusal::EdgeSmooth);
     }
-    let on = link.faces.map(|i| Carrier::new(&body.faces[i.0 as usize].surface, body.faces[i.0 as usize].outward));
+    let on = link.faces.map(|i| at.carrier(i));
     let [Some(on0), Some(on1)] = on else { return Err(Refusal::EdgeKind) };
     let on = [on0, on1];
     let convex = outer_edge(body, edge, false, &on)?;
@@ -283,11 +297,14 @@ enum Goal<'e, 'a> {
     Joint(Ball),
 }
 
-/// rounds a chain with one ball. An error names the edge of the chain that it was found at
-pub(crate) fn round_chain(out: &mut Filleted, chain: &Chain, r: f64, tolerance: f64) -> Result<Vec<FilletFit>, (Refusal, EdgeId)> {
+/// rounds a chain with one ball. `at`: the body in `out` as it is now, a copy that stays. An error names the edge of the chain that it was found at
+pub(crate) fn round_chain(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, r: f64, tolerance: f64) -> Result<Vec<FilletFit>, (Refusal, EdgeId)> {
+    crate::fillet_chain::loosely(look, out, at, chain.links[0].e, |out| round_chain_once(look, out, at, chain, r, tolerance))
+}
+
+fn round_chain_once(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, r: f64, tolerance: f64) -> Result<Vec<FilletFit>, (Refusal, EdgeId)> {
     let tol = tolerance.min(1e-3 * r);
-    let old = out.body.clone();
-    let at = Around::new(&old);
+    let old = at.body;
     let n = chain.links.len();
     let mut pairs = Vec::new();
     for l in &chain.links {
@@ -296,10 +313,10 @@ pub(crate) fn round_chain(out: &mut Filleted, chain: &Chain, r: f64, tolerance: 
             // the seam of a closed face
             return Err(no(Refusal::EdgeSmooth));
         }
-        let on = l.faces.map(|i| Carrier::new(&old.faces[i.0 as usize].surface, old.faces[i.0 as usize].outward));
+        let on = l.faces.map(|i| at.carrier(i));
         let [Some(on0), Some(on1)] = on else { return Err(no(Refusal::EdgeKind)) };
         let on = [on0, on1];
-        let convex = outer_edge(&old, l.e, l.back, &on).map_err(no)?;
+        let convex = outer_edge(old, l.e, l.back, &on).map_err(no)?;
         pairs.push(Pair { on, r, convex });
     }
     if let Some(i) = (1..n).find(|&i| pairs[i].convex != pairs[0].convex) {
@@ -308,16 +325,16 @@ pub(crate) fn round_chain(out: &mut Filleted, chain: &Chain, r: f64, tolerance: 
     let ends = if chain.closed {
         None
     } else {
-        let end = |i: usize, k: usize| end_at(&at, chain.links[i].e, chain.vertex(&old, k), chain.links[i].faces, &pairs[i].on).map_err(|x| (x, chain.links[i].e));
+        let end = |i: usize, k: usize| end_at(at, chain.links[i].e, chain.vertex(old, k), chain.links[i].faces, &pairs[i].on).map_err(|x| (x, chain.links[i].e));
         Some([end(0, 0)?, end(n - 1, n)?])
     };
     // the balls in the joints (a closed edge alone: where the seams of its faces end)
     let mut balls = Vec::new();
     for (i, k) in chain.knots.iter().enumerate() {
         let l = &chain.links[i];
-        let own = leaves(&old, l.e, k.v).ok_or((Refusal::EdgeKind, l.e))?;
-        let t = if n == 1 { place(&old, l.e, l.back, true).map_err(|x| (x, l.e))?.1 } else { scale3(own, -1.0) };
-        balls.push(joint(&old, k, &pairs[i], &pairs[(i + 1) % n], t).map_err(|x| (x, l.e))?);
+        let own = leaves(old, l.e, k.v).ok_or((Refusal::EdgeKind, l.e))?;
+        let t = if n == 1 { place(old, l.e, l.back, true).map_err(|x| (x, l.e))?.1 } else { scale3(own, -1.0) };
+        balls.push(joint(old, k, &pairs[i], &pairs[(i + 1) % n], t).map_err(|x| (x, l.e))?);
     }
     let mut segs = Vec::new();
     for (i, pair) in pairs.into_iter().enumerate() {
@@ -327,14 +344,15 @@ pub(crate) fn round_chain(out: &mut Filleted, chain: &Chain, r: f64, tolerance: 
             Some(e) => Some([if i == 0 { Goal::Out(&e[0]) } else { Goal::Joint(balls[i - 1][1]) }, if i == n - 1 { Goal::Out(&e[1]) } else { Goal::Joint(balls[i][0]) }]),
             None => Some([Goal::Joint(balls[(i + n - 1) % n][1]), Goal::Joint(balls[i][0])]),
         };
-        let (path, stops) = follow(&old, chain, i, pair, goals, balls.first().map(|x| &x[0])).map_err(|x| (x, l.e))?;
+        let (path, stops) = follow(at, chain, i, pair, goals, balls.first().map(|x| &x[0])).map_err(|x| (x, l.e))?;
         segs.push(Seg { link: l, path, stops });
     }
-    lay(out, &old, chain, segs, ends, r, tol)
+    lay(look, out, at, chain, segs, ends, r, tol)
 }
 
 // the path of the ball along one link, from goal to goal (None: round, back to its start)
-fn follow<'a>(b: &'a Body, chain: &Chain, i: usize, pair: Pair<'a>, goals: Option<[Goal<'_, 'a>; 2]>, ball: Option<&Ball>) -> Result<(Path<'a>, Option<[Stop<'a>; 2]>), Refusal> {
+fn follow<'a>(at: &Around<'a>, chain: &Chain, i: usize, pair: Pair<'a>, goals: Option<[Goal<'_, 'a>; 2]>, ball: Option<&Ball>) -> Result<(Path<'a>, Option<[Stop<'a>; 2]>), Refusal> {
+    let b = at.body;
     let mut time = std::time::Instant::now();
     let l = chain.links[i];
     let r = pair.r;
@@ -423,7 +441,7 @@ fn follow<'a>(b: &'a Body, chain: &Chain, i: usize, pair: Pair<'a>, goals: Optio
     let mut stops = Vec::new();
     for (k, g) in goals.iter().enumerate() {
         stops.push(match g {
-            Goal::Joint(q) => Stop { wall: Wall::Flat { o: q.c, n: scale3(q.t, if k == 0 { -1.0 } else { 1.0 }) }, clear: if k == 0 { 0.0 } else { path.length() }, square: true, lean: lean(b, chain, i, &path, k == 1, q)? },
+            Goal::Joint(q) => Stop { wall: Wall::Flat { o: q.c, n: scale3(q.t, if k == 0 { -1.0 } else { 1.0 }) }, clear: if k == 0 { 0.0 } else { path.length() }, square: true, lean: lean(at, chain, i, &path, k == 1, q)? },
             Goal::Out(end) => stop(&path, end, k == 1)?,
         });
     }
@@ -438,7 +456,8 @@ fn follow<'a>(b: &'a Body, chain: &Chain, i: usize, pair: Pair<'a>, goals: Optio
 
 // a joint in which the edge between the two faces of one side does not lie in the section: the stretch of the path
 // before the joint whose sections go over that edge. None: it lies in it, or on the other side of the joint
-fn lean<'a>(b: &'a Body, chain: &Chain, i: usize, path: &Path, last: bool, ball: &Ball) -> Result<Option<Lean<'a>>, Refusal> {
+fn lean<'a>(at: &Around<'a>, chain: &Chain, i: usize, path: &Path, last: bool, ball: &Ball) -> Result<Option<Lean<'a>>, Refusal> {
+    let b = at.body;
     let n = chain.links.len();
     let knot = &chain.knots[if last { i } else { (i + n - 1) % n }];
     let next = &chain.links[if last { (i + 1) % n } else { (i + n - 1) % n }];
@@ -478,8 +497,7 @@ fn lean<'a>(b: &'a Body, chain: &Chain, i: usize, path: &Path, last: bool, ball:
     // (on_edge gives the parameter of the spline itself, the curve runs with it or against it)
     let t = if edge.cuts[0] <= t && t <= edge.cuts[edge.cuts.len() - 1] { t } else { -t };
     let corner = if b.edge_ends(x, false).0 == knot.v { edge.cuts[0] } else { edge.cuts[edge.cuts.len() - 1] };
-    let f = &b.faces[next.faces[side].0 as usize];
-    let next = Carrier::new(&f.surface, f.outward).ok_or(Refusal::EdgeKind)?;
+    let next = at.carrier(next.faces[side]).ok_or(Refusal::EdgeKind)?;
     Ok(Some(Lean { side, next, edge, span: [t, corner], from: s }))
 }
 

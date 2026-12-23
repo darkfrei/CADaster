@@ -5,6 +5,7 @@
 
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::Vec3;
+use std::cell::Cell;
 
 /// a B-spline surface: `points[i * nv + j]` is the control point i along u, j along v; knots and
 /// multiplicities as in `SplineCurve`, one set each way; `weights` (all > 0, in the order of the
@@ -67,7 +68,7 @@ impl SplineSurface {
 
     /// the point at (u, v)
     pub fn point(&self, u: f64, v: f64) -> Vec3 {
-        Patch::new(self).at([u, v]).p
+        Patch::new(self).spot([u, v])
     }
 
     /// the parameters of the surface point nearest to `p` and its distance
@@ -108,6 +109,8 @@ pub(crate) struct Patch<'a> {
     pub size: [f64; 2],
     // starting places for `nearest`: parameters and points, `step` of them to one side
     grid: Vec<([f64; 2], Vec3)>,
+    // the pieces between knots that were asked for last: the next question is mostly in the same ones
+    last: [Cell<usize>; 2],
 }
 
 // values, first and second derivatives of the degree + 1 basis functions at t, and the index of the
@@ -155,6 +158,65 @@ fn basis(flat: &[f64], p: usize, n: usize, t: f64) -> (usize, [[f64; MAX + 1]; 3
     (k - p, [rows[0], one, two])
 }
 
+/// the degree up to which `basis_of` is made
+const QUICK: usize = 5;
+
+/// `basis` for the degree N - 1, N known to the compiler, up to the derivative ORDER: the same steps in the same order, so the same
+/// numbers to the last bit; but what `basis` divides several times is divided once. (The quotients of the last step are those that the
+/// first derivative is made of, those of the step before the ones of the second.) `last`: the piece the last question was in
+#[inline]
+fn basis_of<const N: usize, const ORDER: usize>(flat: &[f64], n: usize, t: f64, last: &Cell<usize>, out: &mut [[f64; QUICK + 1]; 3]) -> usize {
+    let p = N - 1;
+    let t = if t.is_finite() { t } else { flat[p] };
+    let mut k = last.get();
+    if !(k >= p && k < n && flat[k] <= t && t < flat[k + 1]) {
+        k = (flat[p..=n].partition_point(|x| *x <= t) + p).saturating_sub(1).clamp(p, n - 1);
+        while k > p && flat[k] == flat[k + 1] {
+            k -= 1;
+        }
+        last.set(k);
+    }
+    // the knots round this piece: w[i] = flat[k + 1 - p + i]
+    let w = &flat[k + 1 - p..k + 1 + p];
+    let mut b = [0.0; N];
+    b[0] = 1.0;
+    let (mut q, mut before) = ([0.0; N], [0.0; N]);
+    for d in 1..=p {
+        before = q;
+        let mut saved = 0.0;
+        for r in 0..d {
+            let (hi, lo) = (w[r + p], w[r + p - d]);
+            q[r] = b[r] / (hi - lo);
+            b[r] = saved + (hi - t) * q[r];
+            saved = (t - lo) * q[r];
+        }
+        b[d] = saved;
+    }
+    out[0][..N].copy_from_slice(&b);
+    if ORDER > 0 {
+        for r in 0..N {
+            let (left, right) = (if r > 0 { q[r - 1] } else { 0.0 }, if r < p { q[r] } else { 0.0 });
+            out[1][r] = p as f64 * (left - right);
+        }
+    }
+    if ORDER > 1 {
+        if p < 2 {
+            out[2] = [0.0; QUICK + 1];
+        } else {
+            let mut c = [0.0; N];
+            for r in 0..p {
+                let (left, right) = (if r > 0 { before[r - 1] } else { 0.0 }, if r + 1 < p { before[r] } else { 0.0 });
+                c[r] = (p - 1) as f64 * (left - right) / (w[r + p] - w[r]);
+            }
+            for r in 0..N {
+                let (left, right) = (if r > 0 { c[r - 1] } else { 0.0 }, if r < p { c[r] } else { 0.0 });
+                out[2][r] = p as f64 * (left - right);
+            }
+        }
+    }
+    k - p
+}
+
 /// a surface with parameter `o` at one place: control points (homogeneous) of S and its derivative by `o`
 /// along the other parameter
 pub(crate) struct Line<'a> {
@@ -164,6 +226,34 @@ pub(crate) struct Line<'a> {
 }
 
 impl Line<'_> {
+    /// `at`, faster: the same numbers to the last bit
+    pub fn quick(&self, t: f64) -> [Vec3; 3] {
+        let (p, k) = (self.patch, 1 - self.o);
+        let mut b = [[0.0; QUICK + 1]; 3];
+        let Some(first) = p.bases::<1>(k, t, &mut b) else { return self.at(t) };
+        let mut a = [[0.0; 4]; 3];
+        for (j, c) in self.c[first..=first + p.s.degree[k]].iter().enumerate() {
+            for x in 0..4 {
+                a[0][x] += b[0][j] * c[0][x];
+                a[1][x] += b[0][j] * c[1][x];
+                a[2][x] += b[1][j] * c[0][x];
+            }
+        }
+        let [s, d1, d2]: [Vec3; 3] = if p.s.weights.is_some() {
+            let w = a[0][3];
+            let s: Vec3 = std::array::from_fn(|x| a[0][x] / w);
+            let d = |k: usize| std::array::from_fn(|x| (a[k][x] - a[k][3] * s[x]) / w);
+            [s, d(1), d(2)]
+        } else {
+            [0, 1, 2].map(|k| [a[k][0], a[k][1], a[k][2]])
+        };
+        if self.o == 0 {
+            [s, d1, d2]
+        } else {
+            [s, d2, d1]
+        }
+    }
+
     /// S, dS/du, dS/dv where the other parameter is t
     pub fn at(&self, t: f64) -> [Vec3; 3] {
         let (p, k) = (self.patch, 1 - self.o);
@@ -205,11 +295,11 @@ impl<'a> Patch<'a> {
         let flat = [0, 1].map(|k| s.knots[k].iter().zip(&s.mults[k]).flat_map(|(x, &m)| std::iter::repeat(*x).take(m)).collect::<Vec<f64>>());
         let lo = [0, 1].map(|k| flat[k][s.degree[k]]);
         let hi = [0, 1].map(|k| flat[k][n[k]]);
-        let mut out = Patch { s, flat, n, lo, hi, size: [0.0; 2], grid: Vec::new() };
+        let mut out = Patch { s, flat, n, lo, hi, size: [0.0; 2], grid: Vec::new(), last: Default::default() };
         let mut sum = [0.0; 2];
         for i in 0..5 {
             for j in 0..5 {
-                let q = out.at([0, 1].map(|k| lo[k] + (hi[k] - lo[k]) * ([i, j][k] as f64 + 0.5) / 5.0));
+                let q = out.jet([0, 1].map(|k| lo[k] + (hi[k] - lo[k]) * ([i, j][k] as f64 + 0.5) / 5.0));
                 sum[0] += len(q.u) / 25.0 * (hi[0] - lo[0]);
                 sum[1] += len(q.v) / 25.0 * (hi[1] - lo[1]);
             }
@@ -267,6 +357,118 @@ impl<'a> Patch<'a> {
         }
     }
 
+    /// `at`, faster: the same numbers to the last bit
+    pub fn jet(&self, q: [f64; 2]) -> Jet {
+        self.sums::<2>(q)
+    }
+
+    /// the point of `at` alone
+    pub fn spot(&self, q: [f64; 2]) -> Vec3 {
+        self.sums::<0>(q).p
+    }
+
+    /// the basis functions of both parameters up to the derivative ORDER, and the places of the first ones; None: a degree that `basis_of` is
+    /// not made for
+    #[inline]
+    fn bases<const ORDER: usize>(&self, k: usize, t: f64, out: &mut [[f64; QUICK + 1]; 3]) -> Option<usize> {
+        let (flat, n, t, last) = (&self.flat[k][..], self.n[k], t.clamp(self.lo[k], self.hi[k]), &self.last[k]);
+        Some(match self.s.degree[k] {
+            1 => basis_of::<2, ORDER>(flat, n, t, last, out),
+            2 => basis_of::<3, ORDER>(flat, n, t, last, out),
+            3 => basis_of::<4, ORDER>(flat, n, t, last, out),
+            4 => basis_of::<5, ORDER>(flat, n, t, last, out),
+            5 => basis_of::<6, ORDER>(flat, n, t, last, out),
+            _ => return None,
+        })
+    }
+
+    // the sums of `at` up to the derivatives ORDER (what is left out stands at 0)
+    fn sums<const ORDER: usize>(&self, q: [f64; 2]) -> Jet {
+        let (mut bu, mut bv) = ([[0.0; QUICK + 1]; 3], [[0.0; QUICK + 1]; 3]);
+        let (Some(iu), Some(iv)) = (self.bases::<ORDER>(0, q[0], &mut bu), self.bases::<ORDER>(1, q[1], &mut bv)) else { return self.at(q) };
+        match self.s.degree[1] {
+            1 => self.sums_of::<2, ORDER>(iu, iv, &bu, &bv),
+            2 => self.sums_of::<3, ORDER>(iu, iv, &bu, &bv),
+            3 => self.sums_of::<4, ORDER>(iu, iv, &bu, &bv),
+            4 => self.sums_of::<5, ORDER>(iu, iv, &bu, &bv),
+            _ => self.sums_of::<6, ORDER>(iu, iv, &bu, &bv),
+        }
+    }
+
+    // N: the functions of v
+    #[inline]
+    fn sums_of<const N: usize, const ORDER: usize>(&self, iu: usize, iv: usize, bu: &[[f64; QUICK + 1]; 3], bv: &[[f64; QUICK + 1]; 3]) -> Jet {
+        // S; Su, Sv; Suu, Suv, Svv
+        let mut a = [[0.0; 4]; 6];
+        for i in 0..=self.s.degree[0] {
+            let first = (iu + i) * self.s.nv + iv;
+            let line: &[Vec3] = &self.s.points[first..first + N];
+            let mut row = [[0.0; 4]; 3];
+            match &self.s.weights {
+                None => {
+                    for d in 0..=ORDER {
+                        for j in 0..N {
+                            for x in 0..3 {
+                                row[d][x] += bv[d][j] * line[j][x];
+                            }
+                        }
+                    }
+                }
+                Some(w) => {
+                    let w = &w[first..first + N];
+                    for d in 0..=ORDER {
+                        for j in 0..N {
+                            let c = bv[d][j] * w[j];
+                            for x in 0..3 {
+                                row[d][x] += c * line[j][x];
+                            }
+                            row[d][3] += c;
+                        }
+                    }
+                }
+            }
+            for c in 0..4 {
+                a[0][c] += bu[0][i] * row[0][c];
+                if ORDER > 0 {
+                    a[1][c] += bu[1][i] * row[0][c];
+                    a[2][c] += bu[0][i] * row[1][c];
+                }
+                if ORDER > 1 {
+                    a[3][c] += bu[2][i] * row[0][c];
+                    a[4][c] += bu[1][i] * row[1][c];
+                    a[5][c] += bu[0][i] * row[2][c];
+                }
+            }
+        }
+        let x = |k: usize| -> Vec3 { [a[k][0], a[k][1], a[k][2]] };
+        if self.s.weights.is_none() {
+            return Jet { p: x(0), u: x(1), v: x(2), uu: x(3), uv: x(4), vv: x(5) };
+        }
+        let w = a[0][3];
+        let p: Vec3 = std::array::from_fn(|c| a[0][c] / w);
+        if ORDER == 0 {
+            return Jet { p, u: x(1), v: x(1), uu: x(1), uv: x(1), vv: x(1) };
+        }
+        let u: Vec3 = std::array::from_fn(|c| (a[1][c] - a[1][3] * p[c]) / w);
+        let v: Vec3 = std::array::from_fn(|c| (a[2][c] - a[2][3] * p[c]) / w);
+        if ORDER == 1 {
+            return Jet { p, u, v, uu: x(3), uv: x(3), vv: x(3) };
+        }
+        Jet {
+            p,
+            u,
+            v,
+            uu: std::array::from_fn(|c| (a[3][c] - 2.0 * a[1][3] * u[c] - a[3][3] * p[c]) / w),
+            uv: std::array::from_fn(|c| (a[4][c] - a[1][3] * v[c] - a[2][3] * u[c] - a[4][3] * p[c]) / w),
+            vv: std::array::from_fn(|c| (a[5][c] - 2.0 * a[2][3] * v[c] - a[5][3] * p[c]) / w),
+        }
+    }
+
+    /// the point and the first derivatives of `at` (the second ones are 0)
+    pub fn first(&self, q: [f64; 2]) -> Jet {
+        self.sums::<1>(q)
+    }
+
     /// the curve on which parameter `o` stands at x, for many places along it
     pub fn line(&self, o: usize, x: f64) -> Line<'_> {
         let p = self.s.degree[o];
@@ -314,7 +516,7 @@ impl<'a> Patch<'a> {
     /// the distance. `fix`: this parameter stays as it is
     pub fn foot(&self, p: Vec3, q: [f64; 2], fix: Option<usize>) -> ([f64; 2], Jet, f64) {
         let mut q = [0, 1].map(|k| q[k].clamp(self.lo[k], self.hi[k]));
-        let mut j = self.at(q);
+        let mut j = self.jet(q);
         let mut best = dot3(sub3(j.p, p), sub3(j.p, p));
         for _ in 0..40 {
             let r = sub3(j.p, p);
@@ -355,7 +557,7 @@ impl<'a> Patch<'a> {
                     done = true;
                     break;
                 }
-                let n = self.at(t);
+                let n = self.jet(t);
                 let d = dot3(sub3(n.p, p), sub3(n.p, p));
                 if d <= best {
                     let small = moved[0] * self.size[0] + moved[1] * self.size[1] < 1e-13 * (self.size[0] + self.size[1]);
@@ -389,7 +591,7 @@ impl<'a> Patch<'a> {
         if (0..2).all(|k| q[k] > self.lo[k] && q[k] < self.hi[k]) {
             return q;
         }
-        let j = self.at(q);
+        let j = self.first(q);
         let d = sub3(p, j.p);
         let (a, b, c) = (dot3(j.u, j.u), dot3(j.u, j.v), dot3(j.v, j.v));
         let part = [0, 1].map(|k| (self.size[k] / (self.hi[k] - self.lo[k])).powi(2));
@@ -441,7 +643,7 @@ impl<'a> Patch<'a> {
         if self.grid.is_empty() {
             let per = [0, 1].map(|k| if self.s.knots[k].len() > 40 { 2 } else { (self.s.degree[k] + 1).max(3) });
             let (us, vs) = (self.lines(0, per[0]), self.lines(1, per[1]));
-            self.grid = us.iter().flat_map(|u| vs.iter().map(|v| [*u, *v])).map(|q| (q, self.at(q).p)).collect();
+            self.grid = us.iter().flat_map(|u| vs.iter().map(|v| [*u, *v])).map(|q| (q, self.spot(q))).collect();
         }
     }
 
@@ -453,7 +655,8 @@ impl<'a> Patch<'a> {
     }
 
     /// every place of the surface within `tol` of `p` (nearest first; two on a seam), or, when there is
-    /// none, the nearest place found
+    /// none, the nearest place found (the first version of `feet_soon`, which the tests compare it with)
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn feet(&self, p: Vec3, tol: f64) -> Vec<([f64; 2], f64)> {
         let mut near: Vec<(f64, [f64; 2])> = self.grid.iter().map(|(q, s)| (dot3(sub3(*s, p), sub3(*s, p)), *q)).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -492,9 +695,54 @@ impl<'a> Patch<'a> {
         out
     }
 
+    /// `feet`, faster: the same places to the last bit. Of the grid, which may hold ten thousand places, only the 400 nearest ones that
+    /// `feet` looks at are put in order (equal distances in the order of the grid, as there)
+    pub fn feet_soon(&self, p: Vec3, tol: f64) -> Vec<([f64; 2], f64)> {
+        let mut near: Vec<(f64, u32)> = self.grid.iter().zip(0..).map(|((_, s), i)| (dot3(sub3(*s, p), sub3(*s, p)), i)).collect();
+        let by = |a: &(f64, u32), b: &(f64, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+        if near.len() > 400 {
+            near.select_nth_unstable_by(399, by);
+            near.truncate(400);
+        }
+        near.sort_unstable_by(by);
+        let start = |x: &(f64, u32)| self.grid[x.1 as usize].0;
+        let mut out: Vec<([f64; 2], f64)> = Vec::new();
+        let apart = |a: [f64; 2], b: [f64; 2]| (0..2).any(|k| (a[k] - b[k]).abs() > 1e-3 * (self.hi[k] - self.lo[k]));
+        let mut tried: Vec<[f64; 2]> = Vec::new();
+        for q in near.iter().map(start) {
+            if tried.len() >= 12 {
+                break;
+            }
+            if tried.iter().any(|t| (0..2).all(|k| (t[k] - q[k]).abs() < 0.15 * (self.hi[k] - self.lo[k]))) {
+                continue;
+            }
+            tried.push(q);
+            let (f, _, d) = self.foot(p, q, None);
+            if out.iter().all(|o| apart(o.0, f)) {
+                out.push((f, d));
+            }
+        }
+        if out.iter().all(|x| x.1 > tol) {
+            for q in near.iter().take(40).map(start) {
+                let (f, _, d) = self.foot(p, q, None);
+                out.push((f, d));
+                if d <= tol {
+                    break;
+                }
+            }
+        }
+        out.sort_by(|a, b| a.1.total_cmp(&b.1));
+        if out.first().is_some_and(|x| x.1 <= tol) {
+            out.retain(|x| x.1 <= tol);
+        } else {
+            out.truncate(1);
+        }
+        out
+    }
+
     pub fn nearest(&mut self, p: Vec3) -> ([f64; 2], f64) {
         self.seed();
-        self.feet(p, 0.0).first().copied().unwrap_or((self.lo, f64::INFINITY))
+        self.feet_soon(p, 0.0).first().copied().unwrap_or((self.lo, f64::INFINITY))
     }
 
     /// the unit normal dS/du x dS/dv at q; where it vanishes (a side drawn together) that of a place a
@@ -503,7 +751,7 @@ impl<'a> Patch<'a> {
         let mut q = q;
         for k in [0.0, 1e-6, 1e-4, 1e-2] {
             q = [0, 1].map(|i| q[i] + k * ((self.lo[i] + self.hi[i]) / 2.0 - q[i]));
-            let n = self.at(q).cross();
+            let n = self.first(q).cross();
             let l = len(n);
             if l > 1e-9 * self.unit_area() {
                 return [n[0] / l, n[1] / l, n[2] / l];
@@ -555,6 +803,57 @@ mod tests {
         }
     }
 
+    // numbers from 0 to 1 in a fixed order
+    fn draw(k: &mut u64) -> f64 {
+        *k = k.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (*k >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    #[test]
+    fn the_fast_sums_are_those_of_the_first_version_to_the_last_bit() {
+        let mut k = 69;
+        for round in 0..400 {
+            let degree = [1 + round % 7, 1 + round / 7 % 7];
+            // knots of any multiplicity, wide and narrow pieces
+            let way = |k: &mut u64, p: usize| {
+                let pieces = 1 + (draw(k) * 6.0) as usize;
+                let mut t = draw(k) - 0.5;
+                let (mut knots, mut mults) = (vec![t], vec![p + 1]);
+                for i in 0..pieces {
+                    t += if draw(k) < 0.2 { 1e-6 } else { draw(k) + 0.01 };
+                    knots.push(t);
+                    mults.push(if i + 1 == pieces { p + 1 } else { 1 + (draw(k) * p as f64) as usize });
+                }
+                let n = mults.iter().sum::<usize>() - p - 1;
+                (knots, mults, n)
+            };
+            let ((ku, mu, nu), (kv, mv, nv)) = (way(&mut k, degree[0]), way(&mut k, degree[1]));
+            let points = (0..nu * nv).map(|_| std::array::from_fn(|_| (100.0 * draw(&mut k) - 50.0) * if draw(&mut k) < 0.1 { 0.0 } else { 1.0 })).collect();
+            let weights = (round % 3 == 0).then(|| (0..nu * nv).map(|_| 0.2 + draw(&mut k)).collect());
+            let s = SplineSurface { degree, nv, points, weights, knots: [ku, kv], mults: [mu, mv], closed: [false; 2] };
+            assert_eq!(s.fault(), None);
+            let p = Patch::new(&s);
+            for i in 0..60 {
+                let q = [0, 1].map(|o| match (draw(&mut k) * 8.0) as usize {
+                    0 => p.lo[o],
+                    1 => p.hi[o],
+                    2 => s.knots[o][(draw(&mut k) * s.knots[o].len() as f64) as usize],
+                    3 => p.lo[o] + (p.hi[o] - p.lo[o]) * (3.0 * draw(&mut k) - 1.0),
+                    _ => p.lo[o] + (p.hi[o] - p.lo[o]) * draw(&mut k),
+                });
+                let bits = |v: Vec3| v.map(f64::to_bits);
+                let (a, b, c, d) = (p.at(q), p.jet(q), p.first(q), p.spot(q));
+                for (x, y) in [(a.p, b.p), (a.u, b.u), (a.v, b.v), (a.uu, b.uu), (a.uv, b.uv), (a.vv, b.vv), (a.p, c.p), (a.u, c.u), (a.v, c.v), (a.p, d)] {
+                    assert_eq!(bits(x), bits(y), "degree {degree:?} place {i} {q:?}: {x:?} {y:?}");
+                }
+                for o in 0..2 {
+                    let l = p.line(o, q[o]);
+                    assert_eq!(l.at(q[1 - o]).map(bits), l.quick(q[1 - o]).map(bits));
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_rational_quarter_keeps_its_radius_and_its_derivatives() {
         for s in [quarter(), wavy(), SplineSurface { weights: Some((0..35).map(|k| 1.0 + 0.3 * (k as f64).sin()).collect()), ..wavy() }] {
@@ -596,6 +895,32 @@ mod tests {
                 let (f, d) = p.nearest(x);
                 assert!((d - 0.03).abs() < 1e-12, "{:?} -> {:?}: {}", q, f, d);
                 assert!((0..2).all(|i| (f[i] - q[i]).abs() < 1e-7), "{:?} -> {:?}", q, f);
+            }
+        }
+    }
+
+    #[test]
+    fn the_nearest_places_are_found_as_by_sorting_the_whole_grid() {
+        let mut k = 5;
+        // (many knots: a grid of some thousand places; a closed one: equal distances)
+        let wide = |n: usize| {
+            let way = |n: usize| (0..=n - 3).map(|i| i as f64).collect::<Vec<f64>>();
+            let mults = |n: usize| (0..=n - 3).map(|i| if i == 0 || i == n - 3 { 4 } else { 1 }).collect::<Vec<usize>>();
+            let points = (0..n * n).map(|k| [(k / n) as f64, (k % n) as f64, ((k / n) as f64 * 0.7).sin() * ((k % n) as f64 * 0.9).cos()]).collect();
+            SplineSurface { degree: [3, 3], nv: n, points, weights: None, knots: [way(n), way(n)], mults: [mults(n), mults(n)], closed: [false; 2] }
+        };
+        for s in [quarter(), wavy(), wide(14)] {
+            let p = Patch::seeded(&s);
+            let (lo, hi) = s.points.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| (std::array::from_fn(|i| p[i].min(l[i])), std::array::from_fn(|i| p[i].max(h[i]))));
+            for i in 0..60 {
+                let mut x: Vec3 = std::array::from_fn(|i| lo[i] - 0.5 + (hi[i] - lo[i] + 1.0) * draw(&mut k));
+                if i % 3 == 0 {
+                    x = p.grid[(draw(&mut k) * p.grid.len() as f64) as usize].1;
+                }
+                for tol in [0.0, 1e-6, 0.3, 5.0] {
+                    let (a, b) = (p.feet(x, tol), p.feet_soon(x, tol));
+                    assert_eq!(format!("{a:?}"), format!("{b:?}"), "{x:?} {tol}");
+                }
             }
         }
     }

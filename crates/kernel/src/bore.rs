@@ -1,10 +1,14 @@
 // bore and walls: a round hole whose radius follows a profile along its axis (PASSPORT.md, block 7).
 // `drill` is a bore with the profile [from, r] [to, r].
 
+use crate::boxes::{apart, Box3};
 use crate::drill::{
     add3, norm3, perp3, point_in_mesh, scale3, seg_axis_dist, seg_tri_dist, square_to, unit3, CHORD, LIMIT, MARGIN_FACTOR,
     PARALLEL, SQUARE,
 };
+use crate::fillet::{bulk, Look};
+use crate::fillet_chain::Around;
+use crate::fillet_clear::{point_in_body, Fine};
 use crate::geom::{cross3, dot3, sub3, TOL};
 use crate::model::*;
 use crate::refusal::Refusal;
@@ -122,34 +126,45 @@ impl Body {
     /// step there is Unsupported. Elsewhere as `drill`: clear of every other face and edge,
     /// measured piece by piece with the larger radius of the piece.
     pub fn bore(&mut self, origin: Vec3, dir: Vec3, profile: &[[f64; 2]]) -> Result<usize, Refusal> {
+        self.bore_by(Look::Near, origin, dir, profile)
+    }
+
+    pub(crate) fn bore_by(&mut self, look: Look, origin: Vec3, dir: Vec3, profile: &[[f64; 2]]) -> Result<usize, Refusal> {
         // the direct code first; what it refuses goes to the local boolean
-        match self.bore_direct(origin, dir, profile) {
+        match self.bore_direct(look, origin, dir, profile) {
             Err(r @ (Refusal::Unsupported | Refusal::TooCloseToEdge | Refusal::NotInsideFace)) => {
                 let Ok(pts) = normalize(profile) else { return Err(r) };
                 // too near an edge where the hole begins is a mistake of the caller; further on
                 // it may meet what it meets
-                if r != Refusal::Unsupported && !self.begins_well(origin, dir, &pts) {
+                if r != Refusal::Unsupported && !self.begins_well(look, origin, dir, &pts) {
                     return Err(r);
                 }
-                self.bore_local(origin, dir, &pts).map_err(|_| r)
+                self.bore_local(look, origin, dir, &pts).map_err(|_| r)
             }
             r => r,
         }
     }
 
     // does the hole go into the body through the inside of one flat face, clear of its edges
-    fn begins_well(&self, origin: Vec3, dir: Vec3, pts: &[[f64; 2]]) -> bool {
-        let Ok(m) = self.sure_mesh(CHORD) else { return false };
+    fn begins_well(&self, look: Look, origin: Vec3, dir: Vec3, pts: &[[f64; 2]]) -> bool {
         let big = dir.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         let d = unit3(scale3(dir, 1.0 / big));
         let r = pts.iter().fold(0.0f64, |m, p| m.max(p[1]));
-        let first = m
-            .triangles
-            .iter()
-            .zip(&m.face_of)
-            .filter_map(|(t, f)| crate::drill::ray_tri(origin, d, &t.map(|i| m.points[i as usize])).map(|t| (t, *f as usize)))
-            .filter(|h| h.0 >= pts[0][0] - TOL && h.0 <= pts[pts.len() - 1][0])
-            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let (from, to) = (pts[0][0] - TOL, pts[pts.len() - 1][0]);
+        let hit = |t: &[Vec3; 3], f: usize| crate::drill::ray_tri(origin, d, t).filter(|t| *t >= from && *t <= to).map(|t| (t, f));
+        let first = |hits: &mut dyn Iterator<Item = (f64, usize)>| hits.min_by(|a, b| a.0.total_cmp(&b.0));
+        let (first, m) = if look == Look::Whole || self.has_screw() {
+            let Ok(m) = self.sure_mesh(CHORD) else { return false };
+            (first(&mut m.triangles.iter().zip(&m.face_of).filter_map(|(t, f)| hit(&t.map(|i| m.points[i as usize]), *f as usize))), m)
+        } else {
+            // the faces that the stretch of the axis may meet, and then the edges of the first one
+            let way = crate::boxes::box_of(&[from, to].map(|t| add3(origin, scale3(d, t))));
+            let map = Around::new(self);
+            let some: Vec<FaceId> = (0..self.faces.len()).filter(|f| !apart(&map.boxes()[*f], &way, TOL)).map(|f| FaceId(f as u32)).collect();
+            let Ok(m) = self.mesh_part(CHORD, &some) else { return self.begins_well(Look::Whole, origin, dir, pts) };
+            let first = first(&mut m.triangles.iter().zip(&m.face_of).filter_map(|(t, f)| hit(&t.map(|i| m.points[i as usize]), *f as usize)));
+            (first, m)
+        };
         let Some((_, f)) = first else { return false };
         let f = &self.faces[f];
         matches!(&f.surface, Surface::Plane { normal, .. } if dot3(*normal, d) < 0.0)
@@ -159,15 +174,15 @@ impl Body {
             })
     }
 
-    fn bore_direct(&mut self, origin: Vec3, dir: Vec3, profile: &[[f64; 2]]) -> Result<usize, Refusal> {
-        let plan = self.plan(origin, dir, profile)?;
+    fn bore_direct(&mut self, look: Look, origin: Vec3, dir: Vec3, profile: &[[f64; 2]]) -> Result<usize, Refusal> {
+        let plan = self.plan(look, origin, dir, profile)?;
         if plan.walls.is_empty() {
             return Ok(0);
         }
         let d = plan.d;
         let at = |t: f64| add3(origin, scale3(d, t));
         let mut work = self.clone();
-        let before = self.volume();
+        let before = if look == Look::Whole { self.volume() } else { 0.0 };
         let mut lost = 0.0;
         let e1 = square_to(d);
         for &(s, e) in &plan.walls {
@@ -280,6 +295,17 @@ impl Body {
                 }
             }
         }
+        if look == Look::Near {
+            // the volume of a body is the sum over its faces: only the crossed ones, which got a loop more, and the new ones make a
+            // difference, and it is measured from the hole. Every edge is looked at by the check
+            let changed = work.changed_ids(self);
+            let m = work.volume_change_of(self, &changed, at(0.5 * (plan.pts[0][0] + plan.pts[plan.pts.len() - 1][0])))?;
+            if work.check_quick().is_err() || (m.value + lost).abs() > 1e-9 * lost.max(1.0) + 1e-10 * bulk(self) + m.error {
+                return Err(Refusal::Unsupported);
+            }
+            *self = work;
+            return Ok(plan.walls.len());
+        }
         let after = work.volume();
         let expect = before - lost;
         if work.check().is_err() || !after.is_finite() || (after - expect).abs() > 1e-9 * before.abs().max(1.0) {
@@ -295,7 +321,7 @@ impl Body {
     /// refusals as `drill`; the body is never changed.
     pub fn walls(&self, origin: Vec3, dir: Vec3, radius: f64, from: f64, to: f64) -> Result<Vec<[f64; 2]>, Refusal> {
         Self::drill_args(origin, dir, radius, from, to)?;
-        let plan = self.plan(origin, dir, &[[from, radius], [to, radius]])?;
+        let plan = self.plan(Look::Near, origin, dir, &[[from, radius], [to, radius]])?;
         Ok(plan.walls.iter().map(|&(s, e)| [Self::end_at(&plan, s).0, Self::end_at(&plan, e).0]).collect())
     }
 
@@ -367,7 +393,7 @@ impl Body {
     }
 
     // all checks; what is cut and where, without building anything
-    fn plan(&self, origin: Vec3, dir: Vec3, profile: &[[f64; 2]]) -> Result<Plan, Refusal> {
+    fn plan(&self, look: Look, origin: Vec3, dir: Vec3, profile: &[[f64; 2]]) -> Result<Plan, Refusal> {
         if !origin.iter().chain(dir.iter()).chain(profile.iter().flatten()).all(|v| v.is_finite()) {
             return Err(Refusal::NotFinite);
         }
@@ -397,8 +423,10 @@ impl Body {
             }
             pts[pts.len() - 1][1]
         };
-        let m = self.sure_mesh(CHORD)?;
-        if m.triangles.is_empty() {
+        // (a screw face is known to the older mesher only)
+        let look = if self.has_screw() { Look::Whole } else { look };
+        let whole = if look == Look::Whole { Some(self.sure_mesh(CHORD)?) } else { None };
+        if whole.as_ref().is_some_and(|m| m.triangles.is_empty()) {
             // a body the mesher cannot take cannot be told clear of the hole
             return Err(Refusal::Unsupported);
         }
@@ -417,11 +445,32 @@ impl Body {
                 (a, b, reach, lo, hi)
             })
             .collect();
-        for (k, t) in m.triangles.iter().enumerate() {
-            if matches!(self.faces[m.face_of[k] as usize].surface, Surface::Plane { .. }) {
-                continue;
+        // Near: a face whose box is apart from all these boxes has no triangle and no edge in reach, and no point of the
+        // axis or of the cut in it: every question below is asked of points in these boxes
+        let map = Around::new(self);
+        let fine = Fine::new(&map, &[CHORD]);
+        let near: Vec<bool> = match look {
+            Look::Whole => vec![true; self.faces.len()],
+            Look::Near => map.boxes().iter().map(|b: &Box3| caps.iter().any(|c| !apart(b, &(c.3, c.4), TOL))).collect(),
+        };
+        let some: Vec<FaceId> = (0..near.len()).filter(|f| near[*f]).map(|f| FaceId(f as u32)).collect();
+        let round: Vec<FaceId> = some.iter().copied().filter(|f| !matches!(self.faces[f.0 as usize].surface, Surface::Plane { .. })).collect();
+        let mut tris: Vec<[Vec3; 3]> = Vec::new();
+        let m = match whole {
+            Some(m) => {
+                tris.extend(m.triangles.iter().zip(&m.face_of).filter(|(_, f)| !matches!(self.faces[**f as usize].surface, Surface::Plane { .. })).map(|(t, _)| t.map(|i| m.points[i as usize])));
+                m
             }
-            let tri = [m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize]];
+            None => {
+                for f in &round {
+                    // (what the general mesher cannot do alone the older one, which the first version begins with, may do)
+                    let Ok(m) = fine.face(*f) else { return self.plan(Look::Whole, origin, dir, profile) };
+                    tris.extend(m.0.triangles());
+                }
+                self.mesh_edges(CHORD, &some)
+            }
+        };
+        for tri in tris {
             for &(a, b, reach, qlo, qhi) in &caps {
                 let off = (0..3).any(|i| {
                     let (tl_, th) = (tri[0][i].min(tri[1][i]).min(tri[2][i]), tri[0][i].max(tri[1][i]).max(tri[2][i]));
@@ -474,7 +523,7 @@ impl Body {
 
         // 3. flat faces: where is the cylinder inside a face?
         let mut crossings: Vec<Crossing> = Vec::new();
-        for (fi, f) in self.faces.iter().enumerate() {
+        for (fi, f) in self.faces.iter().enumerate().filter(|(i, _)| near[*i]) {
             let Some((p, n)) = plane_of(f) else { continue };
             let c = dot3(n, d);
             if c.abs() < PARALLEL {
@@ -568,7 +617,8 @@ impl Body {
         let mut inside = match crossings.first() {
             Some(c) => c.exit,
             None => {
-                if point_in_mesh(&m, at(0.5 * (tf + tl))) {
+                let p = at(0.5 * (tf + tl));
+                if if look == Look::Whole { point_in_mesh(&m, p) } else if let Ok(is) = point_in_body(&fine, p) { is } else { return self.plan(Look::Whole, origin, dir, profile) } {
                     // inside material from end to end, no face crossed: a closed cavity
                     return Err(Refusal::Unsupported);
                 }

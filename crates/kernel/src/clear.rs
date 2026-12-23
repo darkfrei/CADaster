@@ -4,8 +4,10 @@
 // parabolas, splines. Here is what the features ask on such bodies.
 
 use crate::arcs::{prim_gap, Prim};
+use crate::fillet_chain::Around;
 use crate::geom::*;
 use crate::mesh::Mesh;
+use crate::mesh_any::Fill;
 use crate::model::*;
 use crate::outline::Outline;
 use crate::refusal::Refusal;
@@ -98,17 +100,41 @@ impl Body {
     /// what their mesh may be off.
     pub(crate) fn column_free(&self, skip: usize, o: &Outline, z0: f64, z1: f64) -> Result<bool, Refusal> {
         let m = self.sure_mesh(CHORD)?;
+        let tris = m.triangles.iter().map(|t| t.map(|i| m.points[i as usize]));
+        Ok(self.misses_column(tris.zip(m.face_of.iter().copied()), skip, o, z0, z1))
+    }
+
+    /// `column_free`, with only the faces meshed that come near the box of the column: the others are farther from it than the
+    /// margin of the test. (With a screw face, which is known to the older mesher alone, as there)
+    pub(crate) fn column_free_near(&self, skip: usize, o: &Outline, z0: f64, z1: f64) -> Result<bool, Refusal> {
+        if self.has_screw() {
+            return self.column_free(skip, o, z0, z1);
+        }
+        let b = o.bbox();
+        let column = ([b[0], b[1], z0.min(z1)], [b[2], b[3], z0.max(z1)]);
+        let boxes = crate::boxes::face_boxes(self);
+        let near: Vec<FaceId> = (0..boxes.len()).filter(|f| *f != skip && !crate::boxes::apart(&boxes[*f], &column, 3.0 * CHORD)).map(|f| FaceId(f as u32)).collect();
+        if near.is_empty() {
+            return Ok(true);
+        }
+        let Ok(m) = self.mesh_part(CHORD, &near) else { return self.column_free(skip, o, z0, z1) };
+        let tris = m.triangles.iter().map(|t| t.map(|i| m.points[i as usize]));
+        Ok(self.misses_column(tris.zip(m.face_of.iter().copied()), skip, o, z0, z1))
+    }
+
+    // no triangle, each with its face, comes into the column
+    fn misses_column(&self, tris: impl Iterator<Item = ([Vec3; 3], u32)>, skip: usize, o: &Outline, z0: f64, z1: f64) -> bool {
         let s = if z1 > z0 { 1.0 } else { -1.0 };
         // heights along the column: from just off the first plane to just past the last
         let (h0, h1) = (TOL, s * (z1 - z0) + TOL);
         let prims = o.prims();
         let b = o.bbox();
-        for (t, &fi) in m.triangles.iter().zip(&m.face_of) {
+        for (t, fi) in tris {
             if fi as usize == skip {
                 continue;
             }
             let margin = if matches!(self.faces[fi as usize].surface, Surface::Plane { .. }) { TOL } else { 2.0 * CHORD };
-            let p = t.map(|i| m.points[i as usize]).map(|p| [p[0], p[1], s * (p[2] - z0)]);
+            let p = t.map(|p| [p[0], p[1], s * (p[2] - z0)]);
             let off = (0..2).any(|i| p.iter().all(|q| q[i] < b[i] - margin) || p.iter().all(|q| q[i] > b[i + 2] + margin));
             if off || p.iter().all(|q| q[2] < h0) || p.iter().all(|q| q[2] > h1) {
                 continue;
@@ -124,10 +150,10 @@ impl Body {
                 || point_in_poly(&flat, o.rep())
                 || (0..n).any(|i| prims.iter().any(|q| prim_gap(&Prim::Seg(flat[i], flat[(i + 1) % n]), q) <= margin));
             if hit {
-                return Ok(false);
+                return false;
             }
         }
-        Ok(true)
+        true
     }
 }
 
@@ -157,6 +183,123 @@ pub(crate) fn closed(m: &Mesh) -> bool {
         }
     }
     !dir.is_empty() && dir.iter().all(|(&(a, b), &c)| c == 1 && dir.get(&(b, a)) == Some(&1))
+}
+
+/// Is the mesh of some faces alone (`Body::mesh_part`) closed but for its border? As `closed`, where the faces beyond the
+/// border are given to walk their side of it: every edge that only one of these faces uses is used by one other face the
+/// other way (that is `Body::check`), and the mesh of that face has the same pieces of the edge, each once, as an edge is
+/// cut once for both its faces. So with `check` this says: the mesh of the whole body is closed as far as it has sides of
+/// these faces, but for a side that such a face and one beyond the border both have inside (`Body::sharers` finds those).
+/// For all faces of a body it is `closed`
+pub(crate) fn closed_inside(b: &Body, m: &Mesh, faces: &[FaceId]) -> bool {
+    let key = |a: u32, z: u32| u64::from(a) << 32 | u64::from(z);
+    let mut sides: Vec<u64> = m.triangles.iter().flat_map(|t| [key(t[0], t[1]), key(t[1], t[2]), key(t[2], t[0])]).collect();
+    if sides.is_empty() {
+        return false;
+    }
+    let mut used = vec![0u8; b.edges.len()];
+    for f in faces.iter().map(|f| &b.faces[f.0 as usize]) {
+        std::iter::once(&f.outer).chain(f.inner.iter()).flatten().for_each(|&(e, back)| used[e.0 as usize] |= 1 << u8::from(back));
+    }
+    for (p, u) in m.edges.iter().zip(&used) {
+        match u {
+            // walked forward here, so backward beyond the border
+            1 => sides.extend(p.windows(2).map(|w| key(w[1], w[0]))),
+            2 => sides.extend(p.windows(2).map(|w| key(w[0], w[1]))),
+            _ => {}
+        }
+    }
+    sides.sort_unstable();
+    let mut back: Vec<u64> = sides.iter().map(|s| s.rotate_left(32)).collect();
+    back.sort_unstable();
+    sides.windows(2).all(|w| w[0] != w[1]) && sides == back
+}
+
+/// The faces outside of `faces` that have both ends of a side which lies INSIDE a triangulated face of the part on their own
+/// edges. Only such a face can have the same side inside, so that the two together use it twice each way; every other one
+/// shares nothing with the part but the pieces of common edges. `m`: the mesh of the part
+fn sharers(at: &Around, m: &Mesh, faces: &[FaceId]) -> Vec<FaceId> {
+    let b = at.body;
+    // the edge that a point of the mesh was made for (none: a vertex, or a point inside a face)
+    let first = b.vertices.len();
+    let mut on = vec![u32::MAX; m.points.len() - first];
+    for (e, p) in m.edges.iter().enumerate().filter(|(_, p)| p.len() > 2) {
+        p[1..p.len() - 1].iter().for_each(|i| on[*i as usize - first] = e as u32);
+    }
+    let edge_of = |i: u32| (i as usize).checked_sub(first).map(|k| on[k]);
+    let users = |i: u32| -> Vec<FaceId> {
+        match edge_of(i) {
+            Some(e) => at.uses[e as usize].into_iter().flatten().collect(),
+            None => at.at[i as usize].iter().flat_map(|e| at.uses[e.0 as usize]).flatten().collect(),
+        }
+    };
+    // a piece of an edge: its two points follow each other on it
+    let piece = |a: u32, z: u32| {
+        let ends = |e: u32, i: u32, v: u32| { let p = &m.edges[e as usize]; (p[0] == v && p[1] == i) || (p[p.len() - 1] == v && p[p.len() - 2] == i) };
+        match (edge_of(a), edge_of(z)) {
+            (Some(e), Some(f)) => e == f && a.abs_diff(z) == 1,
+            (Some(e), None) => ends(e, a, z),
+            (None, Some(e)) => ends(e, z, a),
+            (None, None) => at.at[a as usize].iter().any(|e| { let p = &m.edges[e.0 as usize]; p.len() == 2 && (p[0] == z || p[1] == z) }),
+        }
+    };
+    let mut out: Vec<FaceId> = Vec::new();
+    for t in &m.triangles {
+        for (a, z) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            // (a side inside is walked both ways: once is enough)
+            if a > z || edge_of(a) == Some(u32::MAX) || edge_of(z) == Some(u32::MAX) || piece(a, z) {
+                continue;
+            }
+            let far = users(z);
+            out.extend(users(a).into_iter().filter(|f| far.contains(f) && !faces.contains(f)));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Would the mesh of the whole body at this chord close, as far as these faces have a part in it? Asked of the faces that a
+/// change made or altered, with the faces that could spoil it (`sharers`); the rest of the mesh is, triangle by triangle, that of the
+/// body before. As there: where a face cannot be meshed (or, in a body with spline faces, the mesh does not close), a quarter of the chord
+pub(crate) fn part_closes(at: &Around, faces: &[FaceId], chord: f64) -> bool {
+    let b = at.body;
+    let close = |c: f64, how: Fill| -> Option<bool> {
+        let m = b.mesh_part_once(c, faces, how).ok()?;
+        let more = sharers(at, &m, faces);
+        if more.is_empty() {
+            return Some(closed_inside(b, &m, faces));
+        }
+        let mut all = [faces, &more].concat();
+        all.sort();
+        Some(closed_inside(b, &b.mesh_part_once(c, &all, how).ok()?, &all))
+    };
+    // (from the outlines alone first: where that closes the filled faces do, see `Fill`)
+    if close(chord, Fill::Outline) == Some(true) {
+        return true;
+    }
+    let again = |c: Option<bool>| c.is_none() || (c == Some(false) && b.faces.iter().any(|f| matches!(f.surface, Surface::Spline(_))));
+    let first = close(chord, Fill::Fine);
+    if again(first) { close(chord / 4.0, Fill::Fine) == Some(true) } else { first == Some(true) }
+}
+
+/// The first versions mesh the whole body and refuse where any face, however far, cannot be meshed. In all the files we have it is only
+/// ever a spline face with a long outline that cannot (one of some 300 bodies has such a face, for a chord under 1e-3): these are asked here, by their outlines
+/// alone, so that a body that was refused still is. Patches with four edges or fewer in one loop are taken for good
+pub(crate) fn splines_mesh(b: &Body, chord: f64) -> bool {
+    let some: Vec<FaceId> = (0..b.faces.len()).filter(|i| { let f = &b.faces[*i]; matches!(f.surface, Surface::Spline(_)) && (f.outer.len() > 4 || !f.inner.is_empty()) }).map(|i| FaceId(i as u32)).collect();
+    some.is_empty() || [chord, chord / 4.0].into_iter().any(|c| b.mesh_part_once(c, &some, Fill::Outline).is_ok())
+}
+
+/// `part_closes` for a mesh of the faces that is there; `mesh`: makes one of other faces
+pub(crate) fn part_closed(at: &Around, m: &Mesh, faces: &[FaceId], mesh: &dyn Fn(&[FaceId]) -> Result<Mesh, Refusal>) -> bool {
+    let more = sharers(at, m, faces);
+    if more.is_empty() {
+        return closed_inside(at.body, m, faces);
+    }
+    let mut all = [faces, &more].concat();
+    all.sort();
+    mesh(&all).is_ok_and(|m| closed_inside(at.body, &m, &all))
 }
 
 pub(crate) fn mesh_volume(m: &Mesh) -> f64 {

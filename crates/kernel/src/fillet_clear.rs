@@ -3,10 +3,16 @@
 // Everything is conservative: a curve or a round face counts as a little thicker than it is.
 
 use crate::boolean_pool::{frame, len3};
-use crate::drill::{point_in_mesh, seg_tri_dist};
+use crate::boxes::{apart, box_of, edge_box, Box3, Cover, Tree, LOOSE};
+use crate::drill::{hits_in_tree, point_in_mesh, seg_hits_tri, seg_tri_dist, RAYS};
+use crate::fillet_chain::Around;
 use crate::geom::{dot3, point_in_poly, seg_seg_dist};
 use crate::mesh::Mesh;
 use crate::model::*;
+use crate::refusal::{trace, Refusal};
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
 
 /// what is nearer than this (mm) counts as touching
 pub const GAP: f64 = 1e-3;
@@ -48,6 +54,46 @@ pub(crate) fn free_on_plane(b: &Body, f: FaceId, n: Vec3, poly: &[Vec3], skip: &
     })
 }
 
+/// at most as far as `chain` may find the curve of an edge off its points
+pub(crate) fn bulge(b: &Body, e: EdgeId, of: &Box3) -> f64 {
+    match &b.edges[e.0 as usize] {
+        Edge::Line { .. } => 0.0,
+        // (256 pieces of a quarter turn: 2e-5 of the radius)
+        Edge::Circle { radius, .. } | Edge::Arc { radius, .. } => 1e-4 * radius,
+        Edge::Ellipse { major, .. } | Edge::EllipseArc { major, .. } => 1e-4 * len3(*major),
+        _ => len3(crate::geom::sub3(of.1, of.0)),
+    }
+}
+
+/// `free_on_plane` for a face with many edges: an edge whose box is apart from that of the polygon by more than that test
+/// asks for is free of it, and is not cut into points
+pub(crate) fn free_on_plane_near(b: &Body, f: FaceId, n: Vec3, poly: &[Vec3], skip: &[EdgeId]) -> bool {
+    let (face, own) = (&b.faces[f.0 as usize], box_of(poly));
+    let mut skip = skip.to_vec();
+    for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten() {
+        let of = edge_box(b, e);
+        if apart(&of, &own, 1.01 * GAP + bulge(b, e, &of)) {
+            skip.push(e);
+        }
+    }
+    free_on_plane(b, f, n, poly, &skip)
+}
+
+/// Does every edge of a face, but for those of `skip`, stay farther from some triangles than GAP, its own bulge and `more`? The first version
+/// (at the end of `wall_free`) measures from each of the 256 pieces of each edge to each triangle; here a tree finds the triangles near a piece, and
+/// only the cheap half of that measure, whether the piece goes through the triangle, is asked of all pairs: for a piece in the plane of the
+/// triangle its answer hangs on the rounding and may be yes from afar, and then the first version refuses, too
+pub(crate) fn edges_clear(b: &Body, f: FaceId, tris: &[Tri], more: f64, skip: &[EdgeId]) -> Result<bool, Refusal> {
+    let (face, flock) = (&b.faces[f.0 as usize], Flock::of(tris));
+    for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)) {
+        let (pts, off) = chain(b, e).ok_or(Refusal::Unsupported)?;
+        if pts.windows(2).any(|w| flock.meets_line(w[0], w[1], GAP + off + more) || tris.iter().any(|t| seg_hits_tri(w[0], w[1], t))) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// the room that a fillet fills or empties, as a closed skin of triangles that holds it, with the
 /// faces of the body that bound it
 pub(crate) struct Room {
@@ -55,6 +101,9 @@ pub(crate) struct Room {
     /// how far the room may reach out of the skin (0 but for a room that goes round)
     pub slack: f64,
     pub beside: Vec<FaceId>,
+    /// no point inside the skin is farther from it than this: a point between two rings lies as far from the line that
+    /// joins two corners of them as the points it is mixed from lie from these corners, and that is at most across one ring
+    pub wide: f64,
 }
 
 impl Room {
@@ -80,7 +129,8 @@ impl Room {
             }
         }
         let skin = Mesh { points: rings.concat(), face_of: vec![0; t.len()], triangles: t, edges: Vec::new() };
-        Room { skin, slack: 0.0, beside }
+        let across = |r: &Vec<Vec3>| { let b = box_of(r); len3(crate::geom::sub3(b.1, b.0)) };
+        Room { skin, slack: 0.0, beside, wide: rings.iter().map(across).fold(0.0, f64::max) }
     }
 }
 
@@ -141,6 +191,154 @@ pub(crate) fn rooms_free(body: &Body, mesh: &Mesh, chord: f64, rooms: &[Room]) -
     })
 }
 
+/// triangles, and a tree over them for many questions
+pub(crate) struct Flock {
+    tris: Vec<(Tri, Vec3, Vec3)>,
+    tree: OnceCell<Tree>,
+}
+
+impl Flock {
+    pub fn new(m: &Mesh) -> Flock {
+        Flock { tris: tris(m), tree: OnceCell::new() }
+    }
+    pub fn of(t: &[Tri]) -> Flock {
+        Flock { tris: t.iter().map(|t| { let b = box_of(t); (*t, b.0, b.1) }).collect(), tree: OnceCell::new() }
+    }
+    fn tree(&self) -> &Tree {
+        self.tree.get_or_init(|| Tree::new(self.tris.iter().map(|t| (t.1, t.2)).collect()))
+    }
+    /// is the point inside (of a closed skin)
+    fn holds(&self, p: Vec3) -> bool {
+        RAYS.iter().filter(|d| self.hits(p, **d) % 2 == 1).count() >= 2
+    }
+    /// how often a ray goes through them
+    fn hits(&self, p: Vec3, d: Vec3) -> usize {
+        hits_in_tree(self.tree(), |i| self.tris[i].0, p, d)
+    }
+    pub fn triangles(&self) -> impl Iterator<Item = &Tri> {
+        self.tris.iter().map(|t| &t.0)
+    }
+    /// does one of them come within m of the triangle
+    fn meets(&self, t: &(Tri, Vec3, Vec3), m: f64) -> bool {
+        self.tree().any(&(t.1, t.2), m, |i| near(&self.tris[i], t, m))
+    }
+    /// does one of them come within m of the segment
+    pub fn meets_line(&self, a: Vec3, b: Vec3, m: f64) -> bool {
+        self.tree().any(&box_of(&[a, b]), m, |i| seg_tri_dist(a, b, &self.tris[i].0) <= m)
+    }
+    /// is one of them nearer than r to the point
+    pub fn nearer(&self, p: Vec3, r: f64) -> bool {
+        self.tree().any(&(p, p), r, |i| crate::drill::point_tri_dist(p, &self.tris[i].0) < r)
+    }
+    pub fn all(&self) -> Box3 {
+        self.tree().all()
+    }
+}
+
+/// a face with its triangles, and the chord they were made with
+type Meshed = Option<(Rc<Flock>, f64)>;
+
+/// the fine meshes of single faces of a body, each made when it is asked for
+pub(crate) struct Fine<'m, 'a> {
+    pub at: &'m Around<'a>,
+    /// the chords to try, the finest first
+    chords: Vec<f64>,
+    held: RefCell<HashMap<FaceId, Meshed>>,
+    covers: RefCell<HashMap<FaceId, Rc<Cover<'a>>>>,
+}
+
+impl<'m, 'a> Fine<'m, 'a> {
+    pub fn new(at: &'m Around<'a>, chords: &[f64]) -> Fine<'m, 'a> {
+        Fine { at, chords: chords.to_vec(), held: Default::default(), covers: Default::default() }
+    }
+    /// the surface of a spline face covered by hulls (None: a face of another form)
+    pub fn cover(&self, f: FaceId) -> Option<Rc<Cover<'a>>> {
+        let Surface::Spline(s) = &self.at.body.faces[f.0 as usize].surface else { return None };
+        Some(self.covers.borrow_mut().entry(f).or_insert_with(|| Rc::new(Cover::new(s))).clone())
+    }
+    pub fn face(&self, f: FaceId) -> Result<(Rc<Flock>, f64), Refusal> {
+        let make = || self.chords.iter().find_map(|c| self.at.body.mesh_part(*c, &[f]).ok().map(|m| (Rc::new(Flock::new(&m)), *c)));
+        self.held.borrow_mut().entry(f).or_insert_with(make).clone().ok_or_else(|| trace(Refusal::Unsupported, file!(), line!()))
+    }
+}
+
+/// `point_in_mesh` for the mesh of the whole body, where only the faces are meshed whose boxes the three rays meet
+pub(crate) fn point_in_body(fine: &Fine, p: Vec3) -> Result<bool, Refusal> {
+    let around = Tree::new(fine.at.boxes().to_vec());
+    let mut votes = 0;
+    for d in RAYS {
+        let mut met = Vec::new();
+        around.along(p, d, |f| met.push(FaceId(f as u32)));
+        votes += met.into_iter().try_fold(0, |n, f| fine.face(f).map(|m| n + m.0.hits(p, d)))? % 2;
+    }
+    Ok(votes >= 2)
+}
+
+/// The question of `rooms_free`, asked only of what is near: the faces are found by their boxes (boxes.rs), and only those that
+/// come near a room, or may lie inside it, are meshed. A face left out has its box farther from every triangle of the
+/// skin than the test asks for and than the room is wide: no triangle of it touches the skin, and none lies within. A spline face is
+/// not meshed where its whole surface surely stays clear of the skin by as much as its triangles may lie off it and more, and one
+/// of its vertices is outside: then the face is, too.
+/// `rough`: the faces count as at least this rough (else as rough as they are meshed)
+pub(crate) fn rooms_free_near(fine: &Fine, rough: f64, rooms: &[Room]) -> Result<bool, Refusal> {
+    let body = fine.at.body;
+    let worst = fine.chords.iter().fold(rough, |m, c| m.max(*c));
+    let bounds: Vec<Box3> = rooms.iter().map(|r| box_of(&r.skin.points)).collect();
+    let mut skins: Vec<Option<Flock>> = rooms.iter().map(|_| None).collect();
+    let boxes = fine.at.boxes();
+    for (i, r) in rooms.iter().enumerate() {
+        let m = r.slack + GAP + 2.0 * worst;
+        for f in (0..boxes.len()).filter(|f| !apart(&boxes[*f], &bounds[i], m)).map(|f| FaceId(f as u32)).filter(|f| !r.beside.contains(f)) {
+            let skin = skins[i].get_or_insert_with(|| Flock::new(&r.skin));
+            if !skin.tree().any(&boxes[f.0 as usize], m + r.wide, |_| true) {
+                continue;
+            }
+            let corner = body.faces[f.0 as usize].outer.first().map(|u| body.pos(body.edge_ends(u.0, false).0));
+            if let (Some(cover), Some(p)) = (fine.cover(f), corner) {
+                if !skin.holds(p) && cover.clear_of(&bounds[i], m + worst + LOOSE, |p, d| skin.nearer(p, d)) {
+                    continue;
+                }
+            }
+            let (own, chord) = fine.face(f)?;
+            let face = &body.faces[f.0 as usize];
+            let flat = matches!(face.surface, Surface::Plane { .. }) && std::iter::once(&face.outer).chain(face.inner.iter()).flatten().all(|u| matches!(body.edges[u.0 .0 as usize], Edge::Line { .. }));
+            let m = r.slack + if flat { GAP } else { GAP + 2.0 * chord.max(rough) };
+            let mut first = true;
+            for t in own.tris.iter().filter(|t| !apart(&(t.1, t.2), &bounds[i], m)) {
+                // a face that crosses no triangle of the skin may still lie wholly inside: one point tells
+                if (std::mem::take(&mut first) && skin.holds(t.0[0])) || skin.meets(t, m) {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    // the rooms among each other: only those whose boxes meet
+    let around = Tree::new(bounds.clone());
+    for i in 0..rooms.len() {
+        let mut others = Vec::new();
+        around.any(&bounds[i], GAP + rooms[i].slack + rooms.iter().fold(0.0, |m, r| f64::max(m, r.slack)), |j| {
+            if j < i {
+                others.push(j);
+            }
+            false
+        });
+        for j in others {
+            let m = GAP + rooms[i].slack + rooms[j].slack;
+            if apart(&bounds[i], &bounds[j], m) {
+                continue;
+            }
+            for k in [i, j] {
+                skins[k].get_or_insert_with(|| Flock::new(&rooms[k].skin));
+            }
+            let (Some(a), Some(b)) = (&skins[i], &skins[j]) else { continue };
+            if a.holds(rooms[j].skin.points[0]) || b.holds(rooms[i].skin.points[0]) || b.tris.iter().any(|t| !apart(&(t.1, t.2), &bounds[i], m) && a.meets(t, m)) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 // the outward normals of a face at some points of it (None: a form without one)
 fn normals(b: &Body, f: FaceId, points: &[Vec3]) -> Option<Vec<Vec3>> {
     let face = &b.faces[f.0 as usize];
@@ -153,6 +351,26 @@ fn normals(b: &Body, f: FaceId, points: &[Vec3]) -> Option<Vec<Vec3>> {
     };
     let sign = if face.outward { 1.0 } else { -1.0 };
     Some(n.into_iter().map(|n| n.map(|x| sign * x)).collect())
+}
+
+/// `smooth`, with the spline surfaces that the map of the body holds ready
+pub(crate) fn smooth_in(at: &Around, e: EdgeId, f: FaceId, g: FaceId) -> bool {
+    let Some(c) = at.body.edge_curve(e) else { return false };
+    let mut p = c.samples(4);
+    // (a seam may end in a tip or a pole, where there is no normal)
+    if p.len() > 4 {
+        p.pop();
+        p.remove(0);
+    }
+    let normals = |f: FaceId| match at.held(f) {
+        Some(h) => {
+            let sign = if at.body.faces[f.0 as usize].outward { 1.0 } else { -1.0 };
+            Some(p.iter().map(|p| h.patch.normal(h.patch.feet_soon(*p, 0.0).first().map_or(h.patch.lo, |x| x.0)).map(|x| sign * x)).collect())
+        }
+        None => normals(at.body, f, &p),
+    };
+    let (Some(m), Some(n)) = (normals(f), normals(g)) else { return false };
+    m.iter().zip(&n).all(|(m, n)| len3(crate::geom::cross3(*m, *n)).atan2(dot3(*m, *n)) < crate::fillet::SMOOTH)
 }
 
 /// do two faces run into each other along the whole edge, without a corner?

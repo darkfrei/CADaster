@@ -56,7 +56,7 @@ impl Free {
             Form::Parabola { c, x, y, f } => {
                 (std::array::from_fn(|i| c[i] + f * t * t * x[i] + 2.0 * f * t * y[i]), std::array::from_fn(|i| 2.0 * f * (t * x[i] + y[i])))
             }
-            Form::Spline { curve, .. } => curve.eval(&self.knots, self.wrap(t)),
+            Form::Spline { curve, .. } => curve.quick(&self.knots, self.wrap(t)),
         }
     }
 

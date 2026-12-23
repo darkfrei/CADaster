@@ -5,12 +5,16 @@
 
 use crate::boolean::Combine;
 use crate::boolean_pool::{add3, len3, scale3, unit3, Loc, BAND, SNAP, V3};
+use crate::boxes::{apart, join, Box3, Tree, NOWHERE};
+use crate::fillet::Look;
+use crate::fillet_chain::Around;
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
-use crate::round_arr::{arrange, faces_of_cycles, faces_of_cycles_tip, split_segs};
+use crate::round_arr::{arrange, faces_of_cycles, faces_of_cycles_tip, has_sample, split_segs, split_segs_near, Piece};
 use crate::round_geo::*;
 use crate::round_pair::{clip_same, relation, section, Rel};
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 /// does a body need the round pipeline (a face that is not a plane, or an edge that is not
@@ -203,6 +207,63 @@ fn inside(geo: &Geo, faces: &[RFace], p: V3) -> Result<bool, Refusal> {
         return Ok(count % 2 == 1);
     }
     Err(crate::refusal::trace(Refusal::Touching, file!(), line!()))
+}
+
+/// `inside` for faces with a tree over their boxes (each wider by 1e-3 than the face): a face that the ray does not meet there does nothing
+/// in `inside` either
+fn inside_by<'f>(geo: &Geo, face: &dyn Fn(usize) -> &'f RFace, tree: &Tree, p: V3) -> Result<bool, Refusal> {
+    'dir: for raw in DIRS.iter() {
+        let Some(dir) = unit3(*raw) else { continue };
+        let mut met = Vec::new();
+        tree.along(p, dir, |i| met.push(i));
+        let mut count = 0u32;
+        for f in met.into_iter().map(face) {
+            let Some((ts, disc)) = f.surf.ray(p, dir) else {
+                if f.surf.g(p).abs() <= 1e-5 && f.in_box(p, 1e-4) {
+                    continue 'dir;
+                }
+                continue;
+            };
+            let grazing = f.surf.kind != Kind::Plane && disc.abs() < 1e-9;
+            for t in ts.into_iter().filter(|t| *t >= -1e-6) {
+                let h = add3(p, scale3(dir, t.max(0.0)));
+                if !f.in_box(h, 1e-6) {
+                    continue;
+                }
+                match f.locate(geo, h) {
+                    Err(_) | Ok(Loc::On) => continue 'dir,
+                    Ok(Loc::Out) => {}
+                    Ok(Loc::In) if t <= 1e-6 || grazing => continue 'dir,
+                    Ok(Loc::In) => count += 1,
+                }
+            }
+        }
+        return Ok(count % 2 == 1);
+    }
+    Err(crate::refusal::trace(Refusal::Touching, file!(), line!()))
+}
+
+fn tree_of(boxes: impl Iterator<Item = Box3>) -> Tree {
+    Tree::new(boxes.map(|(l, h)| (l.map(|x| x - 1e-3), h.map(|x| x + 1e-3))).collect())
+}
+
+fn box_of_loops(geo: &Geo, loops: &[Vec<Use>]) -> Box3 {
+    loops.iter().flatten().map(|u| geo.bbox(u.0)).fold(NOWHERE, |a, b| join(&a, &b))
+}
+
+/// a face whose mesh closes at any chord: a flat one with straight edges, and with round holes (their polygons lie in the holes);
+/// a band of a cylinder or a cone between two circles, or a patch of it between two lines and two arcs
+fn plain(b: &Body, f: &Face) -> bool {
+    let line = |e: &EdgeId| matches!(b.edges[e.0 as usize], Edge::Line { .. });
+    let circle = |l: &Loop| l.len() == 1 && matches!(b.edges[l[0].0 .0 as usize], Edge::Circle { .. });
+    match f.surface {
+        Surface::Plane { .. } => f.outer.iter().all(|u| line(&u.0)) && f.inner.iter().all(|l| circle(l) || l.iter().all(|u| line(&u.0))),
+        Surface::Cylinder { .. } | Surface::Cone { .. } if f.inner.is_empty() => {
+            f.outer.len() == 4 && (0..4).all(|i| if line(&f.outer[0].0) == (i % 2 == 0) { line(&f.outer[i].0) } else { matches!(b.edges[f.outer[i].0 .0 as usize], Edge::Arc { .. }) })
+        }
+        Surface::Cylinder { .. } | Surface::Cone { .. } => circle(&f.outer) && f.inner.len() == 1 && circle(&f.inner[0]),
+        _ => false,
+    }
 }
 
 fn classify(geo: &Geo, sample: V3, co: &[(usize, bool)], other: &[RFace]) -> Result<Class, Refusal> {
@@ -527,9 +588,9 @@ fn bbox_of(faces: &[RFace]) -> (V3, V3) {
 }
 
 /// a.cut(b), common or fuse; what the round pipeline refuses goes to the local boolean
-pub fn combine_round(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
-    match combine_known(a, b, how) {
-        Err(r @ (Refusal::Unsupported | Refusal::Touching)) => match crate::local::change(a, b, how) {
+pub fn combine_round(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
+    match combine_known(look, a, b, how) {
+        Err(r @ (Refusal::Unsupported | Refusal::Touching)) => match crate::local::change_by(look, a, b, how) {
             Ok(c) => Ok(c.body),
             Err(s) if matches!(s.refusal, Refusal::Pieces | Refusal::Empty) => Err(s.refusal),
             Err(_) => Err(r),
@@ -539,7 +600,12 @@ pub fn combine_round(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> 
 }
 
 /// a.cut(b), common or fuse of two bodies with planes, cylinders and cones
-fn combine_known(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
+///
+/// `Look::Near`: a face of one body whose box is apart from the box of the other one is not cut: it stays outside as it is, and only
+/// has to have a place inside (`has_sample`), as before. The points of the test at the end are told inside or outside by the faces that a
+/// ray can meet. Meshed at the end are the faces that are not faces of `a` or `b` as they were, and of the others those that are not
+/// `plain`; a mesh that does not close so is looked at as a whole
+fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
     let mut geo = Geo::new();
     let fa = load(&mut geo, a)?;
     let fb = load(&mut geo, b)?;
@@ -570,26 +636,53 @@ fn combine_known(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
             }
         }
     }
-    let mut pieces_a = Vec::new();
-    for (i, f) in fa.iter().enumerate() {
-        let mut l = sa[i].clone();
+    // (trees and maps pay from some hundred faces on; below, the first version is the faster one)
+    let near = look == Look::Near && fa.len() + fb.len() > 200;
+    let all = [bbox_of(&fa), bbox_of(&fb)];
+    let pool = Tree::new(if near { geo.pool.pts.iter().map(|p| (*p, *p)).collect() } else { Vec::new() });
+    // the pieces of a face, and whether it is one that the other body does not come near
+    let cut = |f: &RFace, l: &[Seg], other: &Box3| -> Result<(Vec<Piece>, bool), Refusal> {
+        let mut l = l.to_vec();
         l.sort();
         l.dedup();
-        let l = split_segs(&geo, &l)?;
-        pieces_a.push(arrange(&geo, f, &l)?);
-    }
-    let mut pieces_b = Vec::new();
-    for (j, f) in fb.iter().enumerate() {
-        let mut l = sb[j].clone();
-        l.sort();
-        l.dedup();
-        let l = split_segs(&geo, &l)?;
-        pieces_b.push(arrange(&geo, f, &l)?);
-    }
+        if !near {
+            return Ok((arrange(&geo, f, &split_segs(&geo, &l)?)?, false));
+        }
+        let own = l.len();
+        let same = l.clone();
+        let l = split_segs_near(&geo, &pool, &l)?;
+        if apart(&(f.lo, f.hi), other, 1e-2) && l.len() == own && l == same {
+            if !has_sample(&f.polys.iter().collect::<Vec<_>>(), f.surf.period()) {
+                return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
+            }
+            return Ok((vec![Piece { loops: f.loops.clone(), sample: [f64::NAN; 3] }], true));
+        }
+        Ok((arrange(&geo, f, &l)?, false))
+    };
+    let pieces_a: Vec<(Vec<Piece>, bool)> = fa.iter().zip(&sa).map(|(f, l)| cut(f, l, &all[1])).collect::<Result<_, _>>()?;
+    let pieces_b: Vec<(Vec<Piece>, bool)> = fb.iter().zip(&sb).map(|(f, l)| cut(f, l, &all[0])).collect::<Result<_, _>>()?;
+    let trees = [&fa, &fb].map(|f| tree_of(if near { f.iter().map(|f| (f.lo, f.hi)).collect::<Vec<_>>() } else { Vec::new() }.into_iter()));
+    let classify = |sample: V3, far: bool, co: &[(usize, bool)], other: usize| -> Result<Class, Refusal> {
+        let faces = [&fa, &fb][other];
+        if !near {
+            return classify(&geo, sample, co, faces);
+        }
+        if far {
+            return Ok(Class::Out);
+        }
+        for &(g, same) in co {
+            match faces[g].locate(&geo, sample)? {
+                Loc::In => return Ok(if same { Class::OnSame } else { Class::OnOpp }),
+                Loc::On => return Err(crate::refusal::trace(Refusal::Touching, file!(), line!())),
+                Loc::Out => {}
+            }
+        }
+        Ok(if inside_by(&geo, &|i| &faces[i], &trees[other], sample)? { Class::In } else { Class::Out })
+    };
     let mut chosen: Vec<OutFace> = Vec::new();
-    for (i, ps) in pieces_a.iter().enumerate() {
+    for (i, (ps, far)) in pieces_a.iter().enumerate() {
         for p in ps {
-            let c = classify(&geo, p.sample, &co_a[i], &fb)?;
+            let c = classify(p.sample, *far, &co_a[i], 1)?;
             let keep = match how {
                 Combine::Cut => c == Class::Out || c == Class::OnOpp,
                 Combine::Common => c == Class::In || c == Class::OnSame,
@@ -600,9 +693,9 @@ fn combine_known(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
             }
         }
     }
-    for (j, ps) in pieces_b.iter().enumerate() {
+    for (j, (ps, far)) in pieces_b.iter().enumerate() {
         for p in ps {
-            let c = classify(&geo, p.sample, &co_b[j], &fa)?;
+            let c = classify(p.sample, *far, &co_b[j], 0)?;
             match (how, c) {
                 (Combine::Cut, Class::In) => {
                     chosen.push(OutFace { surf: fb[j].surf.flipped(), loops: p.loops.iter().map(|l| reverse_loop(l)).collect() });
@@ -627,7 +720,7 @@ fn combine_known(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
         return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
     }
     let body = build_body(&geo, &faces)?;
-    body.check().map_err(|_| Refusal::Touching)?;
+    look.check(&body).map_err(|_| Refusal::Touching)?;
     // shells: one outer shell with positive volume; hollows have negative volume
     let groups = body.shell_groups();
     let vols: Vec<f64> = groups.iter().map(|g| g.iter().map(|&i| body.face_volume(&body.faces[i])).sum()).collect();
@@ -650,9 +743,11 @@ fn combine_known(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
         return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
     }
     // an independent check: points of space are in the result exactly when the operation says
-    let rf: Vec<RFace> = faces.iter().map(|f| RFace::new(&geo, f.surf.clone(), f.loops.clone())).collect();
-    let (la, ha) = bbox_of(&fa);
-    let (lb, hb) = bbox_of(&fb);
+    let rf: Vec<OnceCell<RFace>> = faces.iter().map(|_| OnceCell::new()).collect();
+    let made = |i: usize| rf[i].get_or_init(|| RFace::new(&geo, faces[i].surf.clone(), faces[i].loops.clone()));
+    let whole: Vec<RFace> = if near { Vec::new() } else { (0..faces.len()).map(|i| made(i).clone()).collect() };
+    let tree = tree_of(if near { faces.iter().map(|f| box_of_loops(&geo, &f.loops)).collect::<Vec<_>>() } else { Vec::new() }.into_iter());
+    let [(la, ha), (lb, hb)] = all;
     let lo: V3 = std::array::from_fn(|k| la[k].min(lb[k]));
     let hi: V3 = std::array::from_fn(|k| ha[k].max(hb[k]));
     let mut checked = 0;
@@ -661,11 +756,19 @@ fn combine_known(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
             let base = [2, 3, 5][k];
             lo[k] + (hi[k] - lo[k]) * halton(i, base)
         });
-        let near = fa.iter().chain(fb.iter()).any(|f| f.surf.g(p).abs() < 1e-3 && f.in_box(p, 1e-2));
-        if near {
-            continue;
-        }
-        let (Ok(ia), Ok(ib), Ok(ir)) = (inside(&geo, &fa, p), inside(&geo, &fb, p), inside(&geo, &rf, p)) else { continue };
+        let beside = |f: &RFace| f.surf.g(p).abs() < 1e-3 && f.in_box(p, 1e-2);
+        let known = if near {
+            if [&fa, &fb].into_iter().zip(&trees).any(|(f, t)| t.any(&(p, p), 1e-2, |i| beside(&f[i]))) {
+                continue;
+            }
+            [inside_by(&geo, &|i| &fa[i], &trees[0], p), inside_by(&geo, &|i| &fb[i], &trees[1], p), inside_by(&geo, &made, &tree, p)]
+        } else {
+            if fa.iter().chain(fb.iter()).any(beside) {
+                continue;
+            }
+            [inside(&geo, &fa, p), inside(&geo, &fb, p), inside(&geo, &whole, p)]
+        };
+        let [Ok(ia), Ok(ib), Ok(ir)] = known else { continue };
         let want = match how {
             Combine::Cut => ia && !ib,
             Combine::Common => ia && ib,
@@ -678,7 +781,21 @@ fn combine_known(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
     }
     let _ = (checked, BAND);
     // a body whose faces cannot be meshed into a closed surface is not handed out
+    let part: Vec<FaceId> = if near {
+        // (face k of the body is made of faces[k])
+        let old: HashSet<&Vec<Vec<Use>>> = fa.iter().chain(&fb).map(|f| &f.loops).collect();
+        (0..faces.len()).filter(|&k| !old.contains(&faces[k].loops) || !plain(&body, &body.faces[k])).map(|k| FaceId(k as u32)).collect()
+    } else {
+        Vec::new()
+    };
+    let map = Around::new(&body);
+    // (where the cut faces have most of the edges, as a plate with many holes has, the whole body is as fast)
+    let sides = |f: &Face| f.outer.len() + f.inner.iter().map(|l| l.len()).sum::<usize>();
+    let near = near && 5 * part.iter().map(|f| sides(&body.faces[f.0 as usize])).sum::<usize>() < body.faces.iter().map(sides).sum::<usize>();
     for tol in [0.05, 0.004] {
+        if near && (part.is_empty() || crate::clear::part_closes(&map, &part, tol)) {
+            continue;
+        }
         if !mesh_closed(&body, tol) && !body.mesh_checked(tol).is_ok_and(|m| crate::clear::closed(&m)) {
             return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
         }

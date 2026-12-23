@@ -67,7 +67,7 @@ impl Body {
             // taken with Gauss-Legendre panels, exact to rounding)
             Surface::Screw { gen, angle, rise } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
-                sign * crate::screw::screw_flux(gen, *angle, *rise) / 3.0
+                sign * self.screw_part(f).map_or_else(|| crate::screw::screw_flux(gen, *angle, *rise), |t| t.0) / 3.0
             }
         }
     }
@@ -95,7 +95,7 @@ impl Body {
             Surface::Cone { axis, half_angle, .. } => dot3(self.face_vector_area(f), *axis).abs() / half_angle.sin(),
             Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_) => self.face_terms_checked(f).map_or(f64::NAN, |t| t.1),
             // the area element does not depend on the turn: one integral along the generator
-            Surface::Screw { gen, angle, rise } => crate::screw::screw_area(gen, *angle, *rise),
+            Surface::Screw { gen, angle, rise } => self.screw_part(f).map_or_else(|| crate::screw::screw_area(gen, *angle, *rise), |t| t.1),
         }
     }
 

@@ -17,7 +17,7 @@ use crate::view::Canvas;
 use std::any::Any;
 
 /// every panel: ONE line here registers it. The order does not matter
-pub(crate) static PANELS: [&Panel; 10] = [
+pub(crate) static PANELS: [&Panel; 11] = [
     &crate::app::app_panels::PANEL,
     &crate::move_tool::PANEL,
     &crate::fillet_panel::PANEL,
@@ -26,6 +26,7 @@ pub(crate) static PANELS: [&Panel; 10] = [
     &crate::addons::library::PANEL,
     &crate::addons::profiles::panel::PANEL,
     &crate::addons::vase::panel::PANEL,
+    &crate::addons::gears::panel::PANEL,
     &crate::addons::sheet::panel::PANEL,
     &crate::addons::sheet::boxpanel::PANEL,
 ];

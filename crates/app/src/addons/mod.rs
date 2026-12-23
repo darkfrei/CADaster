@@ -10,6 +10,7 @@
 //               folder of the add-on, read at the start; nothing is compiled for it
 //   bearings/   rolling bearings: a library in Rust, because its parts have several bodies, its
 //               sizes lie in several tables (series) and its numbers follow from a rule
+//   gears/      gears and rings: spur, helical, herringbone; the form of the teeth stays a parameter of the part
 //   vase/       vases: a section pulled up while it turns and changes its size; the lean of walls
 //   pins/       the SAMPLE of such a library: parallel pins and dowels (two .lua files, no Rust)
 //
@@ -22,6 +23,7 @@
 pub mod bearings;
 pub mod data;
 pub mod fasteners;
+pub mod gears;
 pub mod library;
 pub mod profiles;
 pub mod sheet;
@@ -170,7 +172,7 @@ impl Addon {
 /// data (the built-in ones and those in the folder of the program, see data.rs). Made once, at
 /// the first use: data::read_from must be called before that
 pub(crate) static ADDONS: std::sync::LazyLock<Vec<&'static Addon>> = std::sync::LazyLock::new(|| {
-    let rust: [&'static Addon; 5] = [&sheet::ADDON, &fasteners::ADDON, &bearings::ADDON, &profiles::ADDON, &vase::ADDON];
+    let rust: [&'static Addon; 6] = [&sheet::ADDON, &fasteners::ADDON, &bearings::ADDON, &profiles::ADDON, &vase::ADDON, &gears::ADDON];
     let taken: Vec<&str> = rust.iter().map(|a| a.name).collect();
     rust.iter().copied().chain(data::libraries(&taken)).collect()
 });

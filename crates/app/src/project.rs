@@ -1742,6 +1742,44 @@ impl Project {
                 self.nodes[i].kind = Kind::Part(new);
                 Ok(format!("{name}{more}: {}", crate::addons::vase::says(&kept, &built)))
             }
+            // gears: ordinary parts that keep the numbers they were made from (addons/gears/mod.rs)
+            Some("gears.make" | "gears.pair") => {
+                let (made, said) = crate::addons::gears::build_line(&canon_given, self.quality)?;
+                let world = self.vase_stand(false)?.1;
+                let mut says = vec![];
+                for (kept, built, turn, x) in made {
+                    let mut doc = Doc::from_gear("Gear", kept.clone(), built.read.clone(), self.quality)?;
+                    doc.default_height = self.height;
+                    doc.name = match crate::pairs::word_value(&canon_given, "name") {
+                        Some(n) => self.given(n.trim_matches('"'), exact, None),
+                        None => self.numbered("Gear", &[]),
+                    };
+                    let (s, c) = turn.sin_cos();
+                    let to = apply(&world.0, [x, 0.0, 0.0]);
+                    let at = (mul(&world.0, &[[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]), [0, 1, 2].map(|i| to[i] + world.1[i]));
+                    let name = self.seat(None, doc, at);
+                    says.push(format!("new part {name} {place}: {}", crate::addons::gears::says(&kept, &built)));
+                }
+                self.open = NONE;
+                Ok(format!("{}{said}", says.join("; ")))
+            }
+            // gears.change "<row>": other numbers, teeth off or on; place, name, colour, material and later steps stay
+            Some("gears.change") => {
+                let i = self.owner(self.row(&w, 1)?);
+                let name = self.nodes[i].name.clone();
+                let Kind::Part(d) = &self.nodes[i].kind else { return Err(format!("{name} is no gear")) };
+                let old = d.gear.clone().ok_or(format!("{name} is no gear (gears.make makes one)"))?;
+                let (kept, built, cut) = crate::addons::gears::changed_line(&old, &canon_given, self.quality)?;
+                let mut new = d.clone();
+                let laid = new.set_gear(kept.clone(), built.read.clone());
+                if !cut && d.gear_clear() && !new.gear_clear() {
+                    return Err(crate::addons::gears::reaches(&name, &built));
+                }
+                laid.map_err(|e| format!("a later step of {name} does not fit the new gear: {e}. Nothing is changed"))?;
+                let more = if new.sketches().0.len() > 1 || !new.combined.is_empty() { " (the gear itself, before its later steps and cuts)" } else { "" };
+                self.nodes[i].kind = Kind::Part(new);
+                Ok(format!("{name}{more}: {}", crate::addons::gears::says(&kept, &built)))
+            }
             // mirror xy | xz | yz | off ["<row>"]: the part becomes its mirror image in that
             // plane of the world (copy the part first to get a left and a right one)
             Some("mirror") => {
@@ -2621,6 +2659,9 @@ impl Project {
             Kind::Instance(s) => matches!(nodes.get(*s).map(|x| &x.kind), Some(Kind::Part(_))),
             _ => true,
         };
+        if nodes.iter().any(|x| matches!(&x.kind, Kind::Part(d) if d.gear_without_blank())) {
+            return Err(String::from("a gear is in it, and the blank under its teeth is not kept in a full file"));
+        }
         if !here(part) || !here(open) || !home.is_none_or(|h| h < n) || !(0..n).all(|i| hangs(i) && sound(&nodes[i].kind)) {
             return Err(String::from("its rows do not fit together"));
         }

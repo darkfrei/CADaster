@@ -280,6 +280,8 @@ pub struct Doc {
     pub(crate) read: Option<std::sync::Arc<crate::stepin::ReadPart>>,
     /// the numbers of a vase (addons/vase): `read` is the body made from them, the first sketch only holds its height
     pub(crate) vase: Option<std::sync::Arc<crate::addons::vase::Kept>>,
+    /// the numbers of a gear (addons/gears), held like those of a vase
+    pub(crate) gear: Option<std::sync::Arc<crate::addons::gears::Kept>>,
     /// the project's copy of the STEP file cannot be read: why (the row stays, without a body)
     pub missing: Option<String>,
     /// the height and kind the last step had before a preview changed them
@@ -606,7 +608,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -636,6 +638,29 @@ impl Doc {
         self.history[0] = format!("vase.make {}", kept.ask().words());
         (self.read, self.vase) = (Some(read), Some(std::sync::Arc::new(kept)));
         self.rebuild()
+    }
+
+    /// a part whose body is a gear made from these numbers
+    pub(crate) fn from_gear(name: &str, kept: crate::addons::gears::Kept, read: std::sync::Arc<crate::stepin::ReadPart>, quality: [f64; 2]) -> Result<Doc, String> {
+        let mut d = Doc::new(name, model::WORLD, "XY");
+        d.quality = quality;
+        d.history.push(String::new());
+        d.set_gear(kept, read)?;
+        Ok(d)
+    }
+
+    /// other numbers for a gear, its teeth off or on: later steps are laid on the new body
+    pub(crate) fn set_gear(&mut self, kept: crate::addons::gears::Kept, read: std::sync::Arc<crate::stepin::ReadPart>) -> Result<(), String> {
+        self.cancel_preview();
+        (self.steps[0].height, self.steps[0].op) = (Some(kept.width), Op::New);
+        self.history[0] = kept.line();
+        (self.read, self.gear) = (Some(read), Some(std::sync::Arc::new(kept)));
+        self.rebuild()
+    }
+
+    /// nothing that was done to this gear later reaches into its teeth (a gear without teeth: true)
+    pub(crate) fn gear_clear(&self) -> bool {
+        self.read.as_ref().and_then(|r| r.gear.as_ref()).is_none_or(|g| g.all_clear(&self.steps[0].frame, &self.shapes(), &self.tools, &self.drills))
     }
 
     /// the part is a read one and no sketch on it is open: there is nothing to draw in
@@ -676,7 +701,7 @@ impl Doc {
         };
         let mut all: Vec<String> = self.steps.iter().map(|s| format!("{}{}", line(s), place(s))).collect();
         if let Some(r) = &self.read {
-            all[0] = self.vase.as_ref().map_or_else(|| r.line(), |v| v.words());
+            all[0] = self.vase.as_ref().map(|v| v.words()).or(self.gear.as_ref().map(|g| g.words())).unwrap_or_else(|| r.line());
         }
         (all, self.at)
     }
@@ -1546,7 +1571,7 @@ impl Doc {
 
     // the same from the first `count` steps
     fn shapes_to(&self, count: usize) -> Vec<Shape> {
-        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || self.vase.is_none()).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), outlines: s.outlines(), pieces: s.face_pieces(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
+        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || (self.vase.is_none() && self.gear.is_none())).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), outlines: s.outlines(), pieces: s.face_pieces(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -1911,6 +1936,9 @@ impl Doc {
     }
 
     fn no_sketch(&self, name: &str) -> String {
+        if self.gear.is_some() {
+            return format!("{name} needs a sketch, and no sketch of {0} is open (it is a gear: gears.change row \"{0}\" ... changes its numbers): sketch on its flat faces (sketch cut on 1 face top)", self.name);
+        }
         if self.vase.is_some() {
             return format!("{name} needs a sketch, and no sketch of {0} is open (it is a vase: vase.change row \"{0}\" ... changes its numbers): sketch on its flat top or foot (sketch cut on 1 face top)", self.name);
         }
@@ -2390,10 +2418,15 @@ impl Doc {
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
 inner_fields!(OnFace { part, op, on });
 inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; next_aux });
-inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, material, color, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, missing, built_as ; before_preview, before_flanges });
+inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, material, color, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges });
 
 impl Doc {
     /// a part that was read from a file: do its numbers name only what is there (else drawing it would stop the program)
+    /// a gear whose blank is not there (it came out of a full file, which does not hold it)
+    pub(crate) fn gear_without_blank(&self) -> bool {
+        self.gear.is_some() && !self.read.as_ref().is_some_and(|r| r.gear.is_some())
+    }
+
     pub(crate) fn sound(&self) -> bool {
         let step = |s: &Step| {
             let (xy, radii, _) = s.sk.numbers();
@@ -2409,7 +2442,9 @@ impl Doc {
                 && [s.aux_circles.len(), s.dia_rule.len()] == [c; 2]
                 && s.threads.iter().all(|t| t.0 < c)
         };
-        self.at < self.steps.len() && self.steps.iter().all(step) && self.part.iter().flat_map(|p| &p.rounds).all(|r| r.step < self.steps.len())
+        // (a gear needs the blank under its teeth, which a full file does not hold: such a file is built from its formula)
+        let gear = !self.gear_without_blank();
+        gear && self.at < self.steps.len() && self.steps.iter().all(step) && self.part.iter().flat_map(|p| &p.rounds).all(|r| r.step < self.steps.len())
     }
 }
 

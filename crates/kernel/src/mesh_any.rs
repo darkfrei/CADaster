@@ -594,7 +594,7 @@ impl Body {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn mesh_face_any(&self, f: &Face, chord: f64, scale: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>, how: Fill) -> Result<(), Refusal> {
+    pub(crate) fn mesh_face_any(&self, f: &Face, chord: f64, scale: f64, edges: &[Vec<u32>], points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>, how: Fill) -> Result<(), Refusal> {
         macro_rules! bad {
             () => {
                 Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()))

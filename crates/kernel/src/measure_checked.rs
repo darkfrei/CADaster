@@ -414,6 +414,10 @@ impl Body {
             }
             // measured above
             Surface::Spline(_) => return None,
+            Surface::Screw { .. } if self.screw_part(f).is_some() => {
+                let (flux, area) = self.screw_part(f)?;
+                Terms { flux: if f.outward { flux } else { -flux }, area, flux_err: 1e-12 * flux.abs(), area_err: 1e-12 * area }
+            }
             Surface::Screw { gen, angle, rise } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
                 Terms {

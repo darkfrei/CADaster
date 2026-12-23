@@ -134,7 +134,9 @@ impl Project {
             "chamfer" => "fillet",
             "sheet.flange" | "sheet.clashes" | "step.open" | "library.part" => word,
             // a new row like a part of a library
-            "vase.make" => "library.part",
+            "vase.make" | "gears.make" => "library.part",
+            // two new rows, the second is the active part
+            "gears.pair" => "box",
             // a word of an add-on that changes the active part (fasteners.thread)
             w if known => w,
             // (an old word of a library of standard parts: bolt, nut ...)
@@ -214,7 +216,7 @@ impl Project {
             }
             "make" if !s.rows.is_empty() => count().or_else(body),
             "tray" => count().or_else(body),
-            "step.open" | "cut" | "fuse" | "common" | "combine" | "negative" | "mirror" | "lay" | "fix" | "join" | "vase.change" => None,
+            "step.open" | "cut" | "fuse" | "common" | "combine" | "negative" | "mirror" | "lay" | "fix" | "join" | "vase.change" | "gears.change" => None,
             w if DRAW.contains(&w) => open().or_else(|| if self.sketch_open() { None } else { count() }),
             w if REDRAW.contains(&w) => open(),
             "mark" if self.sketch_open() || h.open.is_some() => open(),
@@ -436,7 +438,7 @@ impl Project {
                 self.held.part = Lost::Full;
                 then.part_off = true;
             }
-            "cut" | "fuse" | "common" | "combine" | "mirror" | "lay" | "vase.change" => {
+            "cut" | "fuse" | "common" | "combine" | "mirror" | "lay" | "vase.change" | "gears.change" => {
                 // the row itself is there only when it is the one named first
                 let label = crate::pairs::word_value(&s.canon, "row").map(|r| r.trim_matches('"').to_string()).unwrap_or_default();
                 if let Some(i) = first.filter(|_| self.find(&label).is_ok()) {

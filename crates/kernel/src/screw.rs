@@ -84,7 +84,7 @@ pub(crate) fn helix_at(p0: Vec3, angle: f64, rise: f64, s: f64) -> Vec3 {
 }
 
 // the vector S_u x S_s of the surface, rotated back to s = 0 (its length is the area element)
-fn normal_element(gen: &Generator, angle: f64, rise: f64, u: f64) -> Vec3 {
+pub(crate) fn normal_element(gen: &Generator, angle: f64, rise: f64, u: f64) -> Vec3 {
     let g = gen.at(u);
     let d = gen.d(u);
     [d[1] * rise - d[2] * angle * g[0], -d[2] * angle * g[1] - d[0] * rise, angle * (g[0] * d[0] + g[1] * d[1])]

@@ -484,3 +484,17 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
   part of the model must be added in both; `every_example_comes_back_from_both_kinds` finds it only when `Project::inner` shows it.
 - Between two builds with the same version number a .cdg made by the older kernel still opens with its old bodies: raise the version.
 - Examples are read in two ways: typed (`--run`, `--open`) and as a project. A line must mean the same in both: write the form of the log.
+
+## Merging several workers at once (2026-12-23, four merges in one evening)
+- The base snapshot must be the tree the worker's copy was MADE FROM. A newer snapshot as base turns his untouched files
+  into "changes back to the old state". Before merge3: `diff -rq <base>/crates/app/src <copy>/crates/app/src | wc -l` over
+  the candidates; the right base differs only where the worker worked.
+- merge3 never deletes: a file the worker removed or renamed stays. List them (in base, not in the copy) and remove them by
+  hand; carry over what main changed in them since.
+- pub(crate) functions are not protected by "API append-only": two workers gave one name to two functions
+  (`face_flux_from`), another changed the arguments of `mesh_face_*` and `cut_by_others`. The compiler finds it; expect it.
+- A new field of Doc, Step, Part, ReadPart must be named in its `inner_fields!` line (kept, or after `;` as not kept), a
+  new field of Project in put_state / take_state or be worked out again there (`note_stood`). What a full file (.cdg)
+  cannot hold must make `Doc::sound` false, so the file is built from its formula instead of opening half.
+- Versions: a worker writes "## 0.0.N" for the number he was given; the number is fixed at the merge, in the order of
+  arrival. Rename his headings then.

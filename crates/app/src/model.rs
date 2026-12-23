@@ -397,6 +397,7 @@ fn bent_profile(p: &[[f64; 2]], sh: Sheet) -> Result<(kernel::Outline, f64, Vec<
     Ok((kernel::Outline::Bent { start: p[0], sides }, at, marks))
 }
 
+#[derive(Clone)]
 pub struct Shape {
     /// the number of the step (from 0) it is made of
     pub step: usize,

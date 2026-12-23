@@ -81,6 +81,12 @@ fn every_example_comes_back_from_both_kinds() {
         save(&mut a, &cdg);
         let (b, built, slow) = open(&cdf);
         let (mut c, none, fast) = open(&cdg);
+        // a gear keeps the blank under its teeth in memory only: such a file is built from its formula, and says so
+        if name.starts_with("gear-") {
+            assert!(c.note.contains("built anew from the formula in it") && c.note.contains("a gear"), "{name}: {}", c.note);
+            assert_eq!(state(&c), state(&a), "{name}: .cdg built from its formula");
+            continue;
+        }
         assert!(c.note.contains("commands; it is the working project now"), "{name}: {}", c.note);
         assert_eq!(none, 0, "{name}: opening the .cdg made bodies");
         assert!(built > 0, "{name}");
@@ -510,4 +516,19 @@ fn a_negative_body_follows_its_part_after_a_full_file_is_opened() {
     assert!(b.note.contains("with its negative body"), "{}", b.note);
     assert!(a.run("place row Part.1 dx 50"), "{}", a.note);
     assert_eq!(state(&b), state(&a), "the same after the same command, opened or not");
+}
+
+// a gear keeps the blank under its teeth only in memory: a full file with a gear is built from its formula, says so, and
+// the gear can be changed afterwards as before
+#[test]
+fn a_full_file_with_a_gear_is_built_from_its_formula() {
+    let dir = Dir::new("gear");
+    let mut a = app("gears.make teeth 12 module 2 width 8 bore 6");
+    save(&mut a, &dir.at("g.cdg"));
+    let (mut b, _, _) = open(&dir.at("g.cdg"));
+    assert!(b.note.contains("built anew from the formula") && b.note.contains("a gear is in it"), "{}", b.note);
+    assert_eq!(b.project.list(), a.project.list());
+    assert!(b.run("gears.change row \"Gear.1\" teeth 14"), "{}", b.note);
+    assert!(a.run("gears.change row \"Gear.1\" teeth 14"), "{}", a.note);
+    assert_eq!(b.project.list(), a.project.list());
 }

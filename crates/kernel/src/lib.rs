@@ -155,3 +155,5 @@ pub mod whole {
         chamfer_edges::chamfer_sized_by(fillet::Look::Whole, body, edges, size, chain, tolerance)
     }
 }
+mod teeth;
+pub use teeth::{axes_apart, largest_shift, mesh_with_screws, round_wall, running, toothed, with_teeth, EndCut, Flank, Running, Teeth, TeethFault, Toothed};

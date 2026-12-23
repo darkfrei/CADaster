@@ -747,7 +747,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             _ if self.project.at() >= self.project.nodes.len() => String::from("nothing yet: draw, the sketch lies on XY"),
             true if self.project.sketch_open() => format!("sketch on {}, free moves: {}", self.doc().plane(), self.doc().freedom()),
             true => String::from("no sketch is open: drawing starts one on XY"),
-            false if self.doc().on_file() => String::from(if self.doc().missing.is_some() { "its STEP file is missing" } else if self.doc().vase.is_some() { "a vase" } else { "read from a STEP file" }),
+            false if self.doc().on_file() => String::from(if self.doc().missing.is_some() { "its STEP file is missing" } else if self.doc().vase.is_some() { "a vase" } else if self.doc().gear.is_some() { "a gear" } else { "read from a STEP file" }),
             false if self.doc().free => format!("sketch on {}", self.doc().plane()),
             false => format!("height {} mm", short(self.doc().height())),
         };
@@ -961,7 +961,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 continue;
             }
             // (a vase whose numbers are being changed: the new one)
-            let unfolding = crate::addons::sheet::unfold_play::picture(self, i).or_else(|| crate::addons::vase::panel::picture(self, i));
+            let unfolding = crate::addons::sheet::unfold_play::picture(self, i).or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i));
             c.lean = crate::addons::vase::tint_of(self, i, dark);
             let p = unfolding.as_deref().unwrap_or(p);
             // the colours of single faces from a STEP file, unless the person gave the part one

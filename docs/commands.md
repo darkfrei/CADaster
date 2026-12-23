@@ -568,6 +568,53 @@ Examples: `vase-six-lobes.cdf`, `vase-star-turn-back.cdf`, `vase-ribs.cdf`, `vas
 
 Example (run): `vase.make section lobes 6 depth 8 height 60 radius_at 0 20 25 30 60 22 twist 40; vase.change row "Vase.1" wall 1.2 floor 2; measure lean; view.lean on; vase.list; view.lean off`
 
+## Gears (the add-on `gears`: gears.make, gears.pair, gears.change, gears.list; since 0.0.73)
+
+A gear is an ordinary part that keeps its numbers, like a vase: it is made anew from them, and its teeth are one of these numbers. It stands on z = 0, its axis is +Z through the origin, a tooth points to +X. The outline is computed from the tool that would cut it (a toothed bar with round corners that rolls on the pitch circle), with the hollow foot of small gears; no cutting in small steps.
+
+| Form | What it does |
+|---|---|
+| `gears.make teeth <n> module <mm> width <mm>` | a gear. The pitch circle (on it two gears roll on each other) has the diameter module x teeth |
+| `... profile involute [angle <deg>]` | the usual teeth; `angle`: how much the sides of the tool lean (20) |
+| `... profile cycloid [roll <modules>]` | teeth as in clocks; `roll`: radius of the rolling circle (3). Gears of a pair need the same |
+| `... shift <modules>` | the tool stands this much further out (involute only): stronger feet for few teeth |
+| `... helix <deg> [herringbone]` | slanted teeth, + like a right-hand screw; `herringbone`: two halves with opposite slant (25 degrees when none is said). Module, angle and heights are then meant square to the tooth: the pitch circle grows by 1 / cos(helix) |
+| `... inner [rim <mm>]` | a ring with teeth inside; `rim`: material behind their feet |
+| `... bore <mm>` | diameter of the hole in the middle |
+| `... backlash <mm>` | the play between two gears made with it, along the pitch circle: each has teeth thinner by half of it |
+| `... endchamfer <mm> [endangle <deg>]` | a cone takes the corners of the teeth off at both ends: so much at the tip, at this angle to the end face. `endchamfer 0`: none |
+| `... addendum <m> dedendum <m> round <m>` | height of the teeth above and below the pitch circle and the round corner of the tool, in modules |
+| `... tolerance <mm>` | the largest distance of the arcs from the true curve |
+| `... name <text>` | its name; `Gear` when left out |
+| `gears.pair teeth <n1> <n2> ...` | two gears that run in each other: the first at the origin, the second beside it on X with a gap where the first has a tooth. `shift`, `bore`, `addendum` take one or two numbers. `inner`: the second is a ring around the first. They are free of each other afterwards. One undo takes both back |
+| `gears.change [row <gear>] ...` | the same words (not `inner`). What is not named stays; so do place, name, colour, material and later steps |
+| `gears.change ... teeth off` / `teeth on` | the blank (a disc of the tip diameter; of a ring: with a hole of the tip diameter), and the teeth again. A number of teeth brings them back too |
+| `gears.change ... misfit refuse\|resize\|cut` | what happens when bore or later holes and the teeth are in each other's way; else the setting `gears.misfit` decides |
+| `gears.list [row <gear>]` | the numbers, with the line that makes the gear (not logged) |
+
+**The pair is checked** before it is made: turned through one tooth pitch in `gears.mesh_positions` positions. The answer names the smallest gap, and how many teeth are in contact on average (involute). Teeth that would foul are refused. Without `addendum` the teeth of a ring get lower by themselves when full ones would come too near to the feet of the wheel.
+
+**What it takes afterwards.** Everything that stays inside the feet of the teeth (of a ring: outside) is done to the plain blank under them: pockets, hubs, fillets in the bore, holes of other parts, also with slanted teeth. What reaches into straight teeth goes as far as the kernel can; into slanted teeth it is refused.
+
+**What is refused:** pointed teeth; feet hollowed out too far (`gears.undercut_most_percent`); teeth of a ring that reach inside the base circle (where the involute ends); a rolling circle that does not fit; a bore that leaves too little material (`gears.wall_least_modules`; `gears.misfit` resize makes it smaller, cut leaves it; one that would cut the gear apart is always refused); an end chamfer larger than the teeth. The answer says what to change. Teeth on a cone (bevel gears) and worms do not exist yet.
+
+**Bore, holes and teeth in each other's way** (`gears.misfit`): `refuse` (start): nothing is changed; `resize`: the bore gets the largest size that fits (a hole made later is never resized, that is refused); `cut`: a thin wall is taken as it is, later holes may cut into the teeth. The panel asks and keeps the answer as the setting.
+
+| Setting | Start | |
+|---|---|---|
+| `gears.teeth`, `gears.module_mm`, `gears.width_mm`, `gears.profile` | 20, 2, 10, involute | what a command takes that does not say it; the panel starts with them too |
+| `gears.angle_deg`, `gears.roll_modules`, `gears.helix_deg` | 20, 3, 25 | pressure angle; rolling circle; slant of a herringbone gear |
+| `gears.backlash_mm`, `gears.rim_modules` | 0.1, 2.5 | |
+| `gears.addendum_modules`, `gears.dedendum_modules`, `gears.round_modules` | 1, 1.25, 0.38 | |
+| `gears.endchamfer_modules`, `gears.endangle_deg` | 0.25, 45 | never more than a fifth of the width by itself; 0: none |
+| `gears.tolerance_mm` | 0.001 | |
+| `gears.undercut_most_percent`, `gears.tip_least_modules`, `gears.wall_least_modules` | 30, 0.04, 1 | limits: necks thinner by this much, tips narrower than this, less than this under the teeth |
+| `gears.misfit`, `gears.mesh_positions` | refuse, 24 | |
+
+Examples: `gear-pair.cdf`, `gear-herringbone.cdf`, `gear-ring.cdf`.
+
+Example (run): `gears.make teeth 24 module 2 width 10 bore 8 helix 20; sketch cut on 1 face top; circle at 14 0 radius 3; extrude height 4; gears.change row "Gear.1" teeth 30; gears.change row "Gear.1" teeth off; gears.change row "Gear.1" teeth on; gears.list; gears.pair teeth 18 60 module 1 width 6 inner`
+
 ## Materials and colour
 
 | Form | What it does |

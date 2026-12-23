@@ -2,6 +2,17 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.73 - 2026-12-23
+
+### Added
+- Gears, a new add-on: `gears.make teeth 24 module 2 width 10 bore 8`; straight, helical (`helix 20`) and herringbone teeth, rings with teeth inside (`inner`), involute or cycloid teeth.
+- The tooth form stays a number of the part: `gears.change row "Gear.1" teeth 30`, `... profile cycloid`, `... teeth off` (the plain blank), `... teeth on`, or right click > Change gear. A bore, hubs, pockets and holes made later stay.
+- `gears.pair teeth 20 35 module 2` makes two gears at the right distance, tooth in gap, after turning them through one tooth pitch: teeth that would foul are refused. The answer names the smallest gap.
+- `backlash`, `shift`, and a chamfer on the ends of the teeth by a cone (`endchamfer 0.5 endangle 45`, 0 = none).
+- The setting `gears.misfit` (refuse, resize, cut) for a bore or later holes and teeth in each other's way; the panel asks and keeps the answer.
+- The panel Gear (tab Structure) with a preview; a settings page Gears.
+- Three examples: `gear-pair`, `gear-herringbone`, `gear-ring`.
+
 ## 0.0.72 - 2026-12-23
 
 ### Added

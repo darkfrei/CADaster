@@ -1,7 +1,39 @@
-CADaster 0.0.72   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.73   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.73: gears
+  Gear    Structure > Gear (set direct: Applications > Gears) opens a panel: teeth, module, width ...
+          Type a number, Enter: the gear is shown. Enter once more makes it, Esc makes nothing.
+          Module = size of the teeth. The pitch circle, on which two gears roll on each other without
+          slipping, has the diameter module x teeth. Two gears fit when module and tooth form are
+          the same; their axes then stand module x (teeth + teeth) / 2 apart.
+  Pair    Type the teeth of a second gear into Partner: both are made, at the right distance and with
+          the teeth in the gaps. Before that the program turns them through one tooth pitch and
+          refuses teeth that would foul. "outer teeth" switches to a ring with teeth inside.
+  Form    Involute teeth (the usual ones: a thread unwound from a circle draws them) allow a small
+          error of the distance. Cycloid teeth (clocks; a point of a rolling circle draws them) do not.
+  Slant   Helix: the teeth climb like a screw, by so many degrees; they run quieter and push along the
+          axis. Herringbone: two halves with opposite slant, nothing pushes.
+  Change  Right click the gear: "Change gear". The tooth form is a number of the part, like a fillet:
+          other teeth, another form, "teeth off" leaves the plain blank, "teeth on" brings them back.
+          A bore, a hub, pockets, holes made later stay. When the new teeth and a bore are in each
+          other's way, the panel asks: resize, cut, or refuse, and keeps the answer (gears.misfit).
+  Ends    End chamfer: a cone takes the corners of the teeth off at both ends, as on a bolt head.
+          0: none. The angle is the setting gears.endangle_deg (45).
+  Play    Backlash is the play between the teeth of two gears; 0.1 mm when you say nothing. Printed
+          gears may want more.
+  Few teeth   Under about 14 the tool hollows out the feet of the teeth (undercut); the answer says by how
+          much and which shift (the tool set further out) ends it. Far too few is refused.
+  As text gears.make teeth 24 module 2 width 10 bore 8 helix 20
+          gears.make teeth 40 module 2 width 10 inner rim 6
+          gears.pair teeth 20 35 module 2 width 10 backlash 0.1
+          gears.change row "Gear.1" teeth 30            gears.change row "Gear.1" teeth off
+          gears.list
+  Limits  Into slanted teeth nothing can be cut yet (a keyway through them, a fillet on them); what
+          stays inside their feet works. The settings are on the page Gears.
+  Examples: gear-pair.cdf, gear-herringbone.cdf, gear-ring.cdf.
 
 New in 0.0.72: two kinds of project files, and opening them by a double click
   .cdf    The formula: the commands that make the project, as readable text (what .cadaster and the

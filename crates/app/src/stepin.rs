@@ -46,6 +46,8 @@ pub struct ReadPart {
     quality: [f64; 2],
     /// the part as it is drawn when nothing was changed, on the plane XY
     ready: Part,
+    /// a gear: the blank under its teeth, on which later steps are done (addons/gears)
+    pub(crate) gear: Option<Arc<crate::addons::gears::body::Core>>,
 }
 
 /// what a part whose body came out of a file (or was cut by such a body) carries besides
@@ -180,7 +182,7 @@ impl Import {
             .drain(..)
             .map(|part| {
                 let ready = finish(&part.body, &WORLD, quality, Some((&part, None)), uncertainty);
-                Arc::new(ReadPart { file: file.to_string(), part, uncertainty, quality, ready })
+                Arc::new(ReadPart { file: file.to_string(), part, uncertainty, quality, ready, gear: None })
             })
             .collect();
         Ok(Import { file: file.to_string(), stored: stored.to_string(), parts, nodes: tree.nodes, roots: tree.roots, uses, ms: [read, start.elapsed().as_secs_f64() * 1e3] })
@@ -521,7 +523,8 @@ fn traced_all_pairs(was: &Body, old: &Mesh, now: &Body, new: &Mesh, near: f64) -
 /// came from, and whether it is still that solid as it was (its faces in the same order)
 fn finish(body: &Body, frame: &Frame, quality: [f64; 2], file: Option<Source>, uncertainty: f64) -> Part {
     let chord = chord_of(body, quality);
-    let made = body.mesh_checked_rel(chord, kernel::MESH_REL);
+    // (a gear with slanted teeth has screw walls; for every other body this is mesh_checked_rel)
+    let made = kernel::mesh_with_screws(body, chord, kernel::MESH_REL);
     part_of(body, made.map_err(plain_refusal), 2.0 * chord, frame, file, uncertainty)
 }
 
@@ -672,7 +675,14 @@ impl ReadPart {
     pub(crate) fn made(name: &str, body: Body, volume: f64, uncertainty: f64, quality: [f64; 2]) -> Arc<ReadPart> {
         let ready = finish(&body, &WORLD, quality, None, uncertainty);
         let part = StepPart { body, brep: 0, name: name.to_string(), faces: vec![], edges: vec![], vertices: vec![], seams: vec![], colour: None, face_colours: vec![], volume, angle_unit: None, spline_conics: vec![] };
-        Arc::new(ReadPart { file: name.to_string(), part, uncertainty, quality, ready })
+        Arc::new(ReadPart { file: name.to_string(), part, uncertainty, quality, ready, gear: None })
+    }
+
+    /// the same for a gear with its teeth, and the blank under them
+    pub(crate) fn made_gear(name: &str, body: Body, volume: f64, uncertainty: f64, quality: [f64; 2], core: crate::addons::gears::body::Core) -> Arc<ReadPart> {
+        let made = ReadPart::made(name, body, volume, uncertainty, quality);
+        // (just made: nobody else holds it)
+        Arc::new(ReadPart { gear: Some(Arc::new(core)), ..Arc::try_unwrap(made).unwrap_or_else(|_| unreachable!("just made")) })
     }
 
     /// the part as it is drawn when nothing was changed, on the plane XY
@@ -701,6 +711,9 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
         let mut p = read.ready.clone();
         p.stand_on(frame);
         return Ok(p);
+    }
+    if let Some(g) = &read.gear {
+        return g.build(read, frame, shapes, quality, drills, tools, mirror);
     }
     let (mut body, rounds) = raw(read, frame, shapes, quality)?;
     if let Some((at, normal)) = mirror {
@@ -732,7 +745,15 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
 /// the body of the file with the steps of its history on it, and what the fillets became: before
 /// the mirror and before what other parts do to it (as model::raw)
 pub(crate) fn raw(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]) -> Result<(Body, Vec<crate::fillet::Round>), String> {
-    let mut body = read.part.body.clone();
+    match &read.gear {
+        Some(g) => g.lay(&read.part.body, frame, shapes, quality).map(|l| (l.0, l.2)),
+        None => raw_plain(&read.part.body, frame, shapes, quality),
+    }
+}
+
+/// the steps laid on this body
+pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f64; 2]) -> Result<(Body, Vec<crate::fillet::Round>), String> {
+    let mut body = on.clone();
     let mut rounds = vec![];
     for s in shapes {
         if let Some(r) = &s.round {
@@ -920,7 +941,7 @@ pub fn drilled(body: &mut Body, o: V3, dir: V3, d: &Drill, quality: [f64; 2]) ->
 }
 
 /// an outline as a polygon that holds it
-fn polygon(o: &Outline) -> Vec<[f64; 2]> {
+pub(crate) fn polygon(o: &Outline) -> Vec<[f64; 2]> {
     use crate::regions::Piece;
     let round = |c: [f64; 2], r: f64, from: f64, sweep: f64| {
         let n = ((sweep.abs() / std::f64::consts::TAU * 96.0).ceil() as usize).max(2);
@@ -1002,7 +1023,8 @@ pub fn hole_is_clear(b: &Body, o: V3, dir: V3, r: f64, from: f64, to: f64, quali
 }
 
 
-inner_fields!(ReadPart { file, part, uncertainty, quality, ready });
+// (the blank of a gear is not kept: a full file with a gear is built from its formula, Doc::sound)
+inner_fields!(ReadPart { file, part, uncertainty, quality, ready ; gear });
 
 #[cfg(test)]
 mod tests;

@@ -100,6 +100,7 @@ Earlier lines carry the nearest version I could tie them to.
 | planned | NEGATIVE bodies (a body that takes material away from the part it lies in and stays an object that can be edited, moved, hidden) and ARRAYS (a body repeated along a line, around an axis, along a helix; the count and steps are numbers that can be changed). Wanted for vases: an ornament that is added and edited quickly. |
 | rule | When the lead asks the owner to choose and offers a variant of his own: the choice goes into the settings and the lead's variant is the default. |
 | in work | Booleans that cut twisted and free-form walls (the owner: "such mathematics is incredibly useful"). A negative body may be made of a hole and its fillet as one tool; arrays of it around an axis and along a curve of a body (the spiral ridge of a vase). |
+| in work | Speed: the slowest operations are made fast, fillets on large models first. The owner's principle: an operation on an edge need not look at the whole geometry; it takes in, step by step, only the topology that the new geometry will touch. |
 | later | Chamfers and fillets are additional PARAMETRIC changes of a part: they lie on top of the body with their own numbers (which edges, size or radius), can be changed or removed afterwards, and the body under them stays as it was. Not now. |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |

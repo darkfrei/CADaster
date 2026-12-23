@@ -494,3 +494,18 @@ impl Path<'_> {
         Ok((curl, run))
     }
 }
+
+/// for the chamfers (chamfer_edges.rs), which follow the edge itself in place of a ball
+pub(crate) mod shared {
+    use super::*;
+    pub(crate) fn angle(a: Vec3, b: Vec3) -> f64 {
+        super::angle(a, b)
+    }
+    pub(crate) fn arc_over_chord(a: f64) -> f64 {
+        super::arc_over_chord(a)
+    }
+    /// the place on the cubic between two nodes, and the direction there
+    pub(crate) fn guess(path: &Path, s: f64) -> (Vec3, Vec3) {
+        path.guess(s)
+    }
+}

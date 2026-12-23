@@ -779,3 +779,26 @@ fn prove(old: &Body, new: &Body, chain: &Chain, segs: &[Seg], shapes: &[Shape], 
 fn beside(n: usize, closed: bool, i: usize, j: usize) -> bool {
     i.abs_diff(j) == 1 || (closed && i.abs_diff(j) == n - 1)
 }
+
+/// for the chamfers (chamfer_edges.rs), which are laid into the body in the same way
+pub(crate) mod shared {
+    use super::*;
+    pub(crate) fn moved(edge: &mut Edge, old: VertexId, new: VertexId, t: f64) {
+        super::moved(edge, old, new, t)
+    }
+    pub(crate) fn insert_use(f: &mut Face, after: EdgeId, next: EdgeId, new: (EdgeId, bool)) -> Result<(), Refusal> {
+        super::insert_use(f, after, next, new)
+    }
+    pub(crate) fn fitted_end(from: VertexId, to: VertexId, at: &dyn Fn(f64) -> Result<Vec3, Refusal>, off: &dyn Fn(Vec3, f64) -> Result<f64, Refusal>, tol: f64) -> Result<Edge, Refusal> {
+        super::fitted_end(from, to, at, off, tol)
+    }
+    pub(crate) fn turned(e: Edge) -> Edge {
+        super::turned(e)
+    }
+    pub(crate) fn gap_to(s: &Surface, p: Vec3) -> f64 {
+        super::gap_to(s, p)
+    }
+    pub(crate) fn beside(n: usize, closed: bool, i: usize, j: usize) -> bool {
+        super::beside(n, closed, i, j)
+    }
+}

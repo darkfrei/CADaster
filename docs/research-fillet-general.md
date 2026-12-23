@@ -212,3 +212,62 @@ equal: case 3 or 4); a radius that uses up an edge between two corners; a third 
 
 ### 11.5 The ladders after round 3
 See docs/fillet-ladder.md, second part.
+
+## 12. Chamfers by the same road (2026-12-23, src/chamfer_edges.rs)
+
+### 12.1 What is measured
+A chamfer has no ball, so there is no path of a centre and no offset: the path is the edge itself, the points at the distance 0 from both
+faces (`Pair::meet` with d = 0). In the plane square to the edge a leg is measured off ALONG each face (its section curve there, by arc
+length); the chamfer is what the straight line between the ends of the legs sweeps. On flat faces, cylinders and cones about
+the edge's axis the legs are straight. On a ball or a torus the leg is an arc, longer than its chord: 1 mm on a ball of
+10 mm differs by 0.0004 mm. Two distances: each its own leg. Distance and angle: the second leg is the side of the triangle
+opposite the angle (law of sines), on round faces put right by the line that leaves the end of the first leg.
+A section curve is walked in 8 steps; in each step it counts as a piece of a circle (exact for circles).
+
+### 12.2 The face
+Legs that do not change along a straight edge: a plane. Both borders circles about one axis (that of the edge or of a face): a cone,
+a plane where both have one height, a cylinder where both have one radius. This holds for a piece of the circle too, also with ends in walls
+that do not go through the axis. Else the two borders are splines of degree 5 in the length of the edge, and the face is ruled between them: degree
+1 x 5, not rational. Its error is the larger one of the two borders: at one length of the edge a point between two points that
+are off by at most t is off by at most t.
+
+### 12.3 Joints
+In a joint both links have the same section (square to the edge through the vertex), so they share its straight line. An edge between two
+faces of one side usually lies in that plane (the upright line between a flat wall and a round one, also the ruling of a drafted corner).
+- It leans, but the faces on both sides are the SAME surface (a slanted pin in pieces; the seam of a closed face): the joint is put where the
+  end of the leg lies on that edge. Both links go on over the vertex as one curve, so nothing changes but the place of the cut.
+- It leans, and the faces differ (a slanted roof over a round corner): refused, EdgeRunsOn. The ball of a fillet touches the edge
+  between two smooth faces in one place for both; a leg is measured from the edge, and the two edges bend differently behind their
+  vertex, so the ends of the legs differ by about (bend of the edge) x (way from the vertex)^2 / 2: 0.01 mm and more. To do: a border that goes
+  over from one face to the next WITHIN a link, that is two border edges for one link on that side.
+
+### 12.4 Proof
+The room is integrated over (length of the edge, place on the leg, way from the leg to the chamfer): a volume element is stretched by
+1 - (vector from the edge point) . (bend of the edge). Only the true faces go into it, neither the form of the new face nor its splines. A
+negative piece means that a face bulges over the chamfer (FilletFolds); a stretch near 0 that the room comes to the axis about which
+the edge bends (RadiusTooLarge). Then, as for the fillet: `check`, geometric check, room free of other edges and faces, change of volume, two meshes.
+Closed forms in the tests: the prism of the triangle s^2 sin(phi) / 2; Pappus for every circle and every arc of a chain; a ball cut in half
+(triangle and piece of a disc); an end in a hole (integral of (s - y) sqrt(R^2 - y^2)); an arc that ends in a wall beside its axis.
+
+### 12.5 Ids and what differs from the fillet
+The rule of 11.1, unchanged. No FaceUsedUp: a leg as long as the face is refused, though a plate of 1 mm with a chamfer of 1 mm has a clear
+meaning (the edge of the face behind would be the border). At blunt edges a chamfer is refused earlier than a fillet of the same number: the
+touch line of a fillet lies at r tan(turn / 2) from the edge, 0.41 r at 135 degrees, the leg of a chamfer always at its full size.
+
+### 12.6 The ladder: 1 mm on every edge, one at a time (`ladder` in tests/chamfer_edges.rs)
+The bodies and edges of docs/fillet-ladder.md, part two; every body made is also written as STEP, read back, measured and meshed. WRONG 0, PANIC 0.
+| | fillet, radius 1 | chamfer, size 1 |
+|---|---|---|
+| tried | 15793 | 15841 |
+| taken | 5009 | 4078 (alone 2483, in a chain 1595; with a spline face 132) |
+| EdgeSmooth | 4635 | 4659 |
+| NeighbourTooShort | 1293 | 2144 |
+| RadiusTooLarge | 1533 | 1433 |
+| EdgeEndCrowded | 1397 | 1396 |
+| EdgeRunsOn | 398 | 1054 |
+| EdgeEndSlanted | 360 | 500 |
+| EdgeAngle, EdgeTurns | 292, 155 | 292, 155 |
+| FilletFolds, FilletPath | 551, 99 | 56, 18 |
+| EdgeLoose, FilletBlocked, FilletTolerance | 10, 8, 28 | 22, 20, 9 |
+| FilletUnproven, EdgeEndCurved | 18, 2 | 3, 2 |
+Fewer than the fillet: legs of full size at blunt edges and no FaceUsedUp (12.5), leaning joints between different faces (12.3).

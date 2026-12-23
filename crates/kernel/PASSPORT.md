@@ -585,3 +585,27 @@ refusals: docs/research-fillet-general.md. In short:
 - Speed: 0.1 to 0.5 s for an edge with splines, 1 to 2 s on a spline face, 10 ms for a cylinder or a torus.
 - Tests: tests/fillet_general.rs, src/fillet_general_tests.rs, src/fillet_general_bodies.rs. FG58_DUMP=1 writes the
   bodies to /tmp/fg58/*.step; FG58_LADDER=<file> runs over the owner's STEP files; CADASTER_TIMES=1 prints the stages.
+
+## Chamfers on edges (2026-12-23)
+`chamfer(&Body, &[EdgeId], size) -> Result<Filleted, Refusal>` and `chamfer_with(.., size, chain: bool, tolerance) -> Result<ChamferMade,
+FilletRefusal>` (src/chamfer_edges.rs; src/chamfer.rs is something else, the cone on bolt heads). `ChamferMade`: `chamfered` (body, faces,
+warnings, as `Filleted`), `edges` (those given, then those taken along; `faces[i]` belongs to `edges[i]`), `fits` (what was measured).
+`chamfer_sized(.., ChamferSize, chain, tolerance)`: `Equal(a)`, `Two(a, b)`, `Angle(a, angle)`.
+- The legs are measured ALONG each face, square to the edge (on a round face the arc, not its chord). First face = `edge_faces_any(body, edge)?
+  .faces[0]` (it walks the edge forward); a chain: that of the first edge NAMED, the others follow on that side. The angle (radians) lies between
+  the first face and the chamfer, at the end of the first leg.
+- The face: `Plane` for a straight edge whose legs do not change; `Cone` (or `Plane`, `Cylinder`) where both borders are circles about one
+  axis; these are exact. Else a ruled `Surface::Spline` (degree 1 x 5) within `tolerance` (GENERAL_TOLERANCE = 1e-6 mm, measured).
+- Ids as for `fillet`: old ones all stay. The chamfered edge becomes the border in its first face (closed: in the flat one if only one is flat;
+  chain: all on one side, that of the first face of its lowest edge). This does not depend on which leg is the longer one. New, in this order:
+  vertices of the other border, its edges, the edges across, the faces.
+- Chains: as for fillets, `chain` on in `chamfer`. The faces of a chain share a straight edge in every joint. Ends: in one flat or round
+  face at a vertex of three edges; in it lies a line, an arc, an arc of an ellipse, or a spline. `FlatEnd` as for fillets; no `FaceUsedUp`: a leg
+  that uses up a face is refused.
+- Refused with the kinds of the fillet: EdgeSmooth, EdgeKind, EdgesShareVertex, EdgeEndCrowded, EdgeEndCurved, EdgeEndSlanted, EdgeAngle (also
+  an angle with which the chamfer never comes to the second face), EdgeTurns, EdgeLoose, RadiusTooLarge and NeighbourTooShort (the size),
+  FilletBlocked, FilletFolds (a face bulges over the chamfer), FilletPath, FilletTolerance, FilletUnproven. EdgeRunsOn also where
+  the edge between two DIFFERENT faces of a chain leans against the section (a slanted roof over a round corner): a fillet can do that, a chamfer not yet.
+- Proof of every result: `check`, geometric check, room free, change of volume = room integrated from the true faces, closed meshes.
+- Tests: tests/chamfer_edges.rs (closed forms; CK63_DUMP=1 writes the bodies to /tmp/ck63/*.step). Ladder: `ladder -- --ignored` with
+  CHAMFER_LADDER_DIRS=<folder:folder> and CHAMFER_LADDER=<out file>.

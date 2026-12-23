@@ -117,3 +117,5 @@ pub use fillet_general::{edge_faces_any, fillet_edges_general, fillet_edges_gene
 mod fillet_general_bodies;
 #[cfg(test)]
 mod fillet_general_tests;
+mod chamfer_edges;
+pub use chamfer_edges::{chamfer, chamfer_sized, chamfer_with, ChamferMade, ChamferSize};

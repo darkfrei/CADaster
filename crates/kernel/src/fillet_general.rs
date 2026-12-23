@@ -553,3 +553,14 @@ fn follows(b: &Body, e: EdgeId, path: &Path, stops: Option<&[Stop; 2]>, long: f6
     }
     Ok(())
 }
+
+/// for the chamfers (chamfer_edges.rs): what an edge runs into and which way it bends are the same questions there
+pub(crate) mod shared {
+    use super::*;
+    pub(crate) fn end_at<'a>(at: &Around<'a>, e: EdgeId, v: VertexId, f: [FaceId; 2], on: &[Carrier; 2]) -> Result<End<'a>, Refusal> {
+        super::end_at(at, e, v, f, on)
+    }
+    pub(crate) fn outer_edge(b: &Body, e: EdgeId, back: bool, on: &[Carrier; 2]) -> Result<bool, Refusal> {
+        super::outer_edge(b, e, back, on)
+    }
+}

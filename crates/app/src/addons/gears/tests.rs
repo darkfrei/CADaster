@@ -319,8 +319,11 @@ fn bore_holes_and_teeth_in_each_others_way() {
     a.script("sketch cut on 1 face top; circle at 30 0 radius 4; extrude height 3").unwrap();
     // fewer teeth: the hole would lie in them
     no(&mut a, "gears.change row \"Gear.1\" teeth 34", "misfit");
-    // a sketch over the ends of teeth is more than the kernel can cut: said, nothing changed
-    no(&mut a, "gears.change row \"Gear.1\" teeth 34 misfit cut", "does not fit the new gear");
+    // a sketch over the ends of teeth cuts what lies in the material (0.0.74). The number: OpenCascade, the gear of 34 teeth
+    // written as STEP and cut there with the cylinder (23094.049 - 22957.470)
+    ok(&mut a, "gears.change row \"Gear.1\" teeth 34 misfit cut");
+    let g = part(&a, "Gear.1").gear.clone().unwrap();
+    near(build(&g, a.project.quality).unwrap().volume - volume(&a, "Gear.1"), 136.5794, 1e-3);
     // the hole of another part through the feet of straight teeth
     let mut a = app();
     ok(&mut a, "gears.make teeth 40 module 2 width 8 bore 30 endchamfer 0");

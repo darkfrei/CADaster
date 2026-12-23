@@ -295,4 +295,208 @@ fn a_cut_of_a_vase_and_of_its_array_does_no_work_twice() {
     // moving one hole follows and fills only the faces it touches, not every face at every chord
     assert!(one[..4] == [1, 1, 0, 1] && one[4] <= walls / 2 && one[5] <= walls / 2, "one hole moved: {one:?} with {walls} spline faces");
     assert!(up[4] <= walls + 4 && up[5] <= 2 * walls, "four holes moved: {up:?} with {walls} spline faces");
+
+}
+
+// ---------------------------------------------------------------- a pull does what its words say, or is refused (0.0.74)
+
+/// 20 x 15 x 60 = 18000 mm3; its top is the face from -10 0 to 10 15
+const COLUMN: &str = "sketch xy; rect from -10 0 to 10 15; extrude height 60";
+
+fn column(sketch: &str) -> App {
+    app(&format!("{COLUMN}; {sketch}"))
+}
+
+#[test]
+fn a_plane_from_a_normal_alone_is_square_to_it() {
+    // the found cases: 10 x 10 pulled 5 is 500 mm3, on the screen as in the file. (Before: the screen was skewed, corner
+    // (0, 10, 5); its volume would have been 433)
+    let mut a = app("sketch origin 0 0 5 normal 0 -0.5 0.8660254; rect from 0 0 to 10 10; extrude height 5");
+    let p = doc(&a, "Part.1").part.as_ref().unwrap();
+    let (s, c) = (0.5, 0.75f64.sqrt());
+    for want in [[0.0, 0.0, 5.0], [10.0, 0.0, 5.0], [0.0, 10.0 * c, 5.0 + 10.0 * s], [10.0, 10.0 * c - 5.0 * s, 5.0 + 10.0 * s + 5.0 * c]] {
+        assert!(p.points.iter().any(|q| (0..3).all(|k| (q[k] - want[k]).abs() < 1e-6)), "{want:?} is no corner");
+    }
+    let out = file("tilted.stl");
+    ok(&mut a, &format!("stlall file {}", out.display()));
+    near(stl_volume(&out), 500.0, 1e-3);
+    let _ = std::fs::remove_file(out);
+    // the rule, for every way to leave axes out: x cross y is the normal, all of length 1
+    let v = |s: &str| -> Vec<f64> { s.split(' ').map(|x| x.parse().unwrap()).collect() };
+    for (given, x, y, n) in [
+        ("normal 0 -1 0", "1 0 0", "0 0 1", "0 -1 0"),
+        ("normal 1 0 0", "0 1 0", "0 0 1", "1 0 0"),
+        ("normal 0 0 -2", "1 0 0", "0 -1 0", "0 0 -1"),
+        ("x_axis 0 1 0", "0 1 0", "-1 0 0", "0 0 1"),
+        ("x_axis 0 0 1", "0 0 1", "1 0 0", "0 1 0"),
+        ("y_axis 0 0 1", "-1 0 0", "0 0 1", "0 1 0"),
+        ("x_axis 0 1 0 y_axis 0 0 1", "0 1 0", "0 0 1", "1 0 0"),
+        ("y_axis 0 0 1 normal 0 -1 0", "1 0 0", "0 0 1", "0 -1 0"),
+    ] {
+        let a = app(&format!("sketch origin 1 2 3 {given}"));
+        let f = a.project.doc().frame();
+        for (got, want) in [(f.u, x), (f.v, y), (f.n, n)] {
+            assert!(got.iter().zip(v(want)).all(|(a, b)| (a - b).abs() < 1e-12), "{given}: {f:?}");
+        }
+    }
+}
+
+#[test]
+fn axes_that_are_not_square_are_refused_with_the_numbers() {
+    let mut a = app(COLUMN);
+    let said = no(&mut a, "sketch origin 0 0 5 x_axis 1 0 0 y_axis 0 1 0 normal 0 -0.5 0.8660254");
+    assert!(said.contains("y_axis 0 1 0 and normal 0 -0.5 0.8660254 are not square") && said.contains("120.000 degrees"), "{said}");
+    assert!(no(&mut a, "sketch cut origin 0 0 60 x_axis 1 0 0 y_axis 1 1 0").contains("45.000 degrees"));
+    assert!(no(&mut a, "sketch origin 0 0 0 x_axis 1 0 0 y_axis 0 -1 0 normal 0 0 1").contains("left-handed"));
+    assert!(no(&mut a, "sketch origin 0 0 0 normal 0 0 0").contains("no length"));
+    // numbers with few places are squared up
+    let b = app("sketch origin 0 0 0 x_axis 0.70711 0.70711 0 normal 0.40825 -0.40825 0.8165; rect from 0 0 to 10 10; extrude height 5");
+    let f = doc(&b, "Sketch.1").frame();
+    for (p, q, want) in [(f.u, f.v, 0.0), (f.u, f.n, 0.0), (f.v, f.n, 0.0), (f.u, f.u, 1.0), (f.v, f.v, 1.0), (f.n, f.n, 1.0)] {
+        near((0..3).map(|k| p[k] * q[k]).sum(), want, 1e-12);
+    }
+    // a file from before that holds such a plane: that line is refused with the reason, what stands before it is there
+    let old = format!("{}\nsketch origin 0 0 5 x_axis 1 0 0 y_axis 0 1 0 normal 0 -0.5 0.8660254\nrect from 0 0 to 10 10\nextrude height 5", COLUMN.replace("; ", "\n"));
+    let mut c = App::new(Settings::defaults());
+    c.read_project(&old).unwrap();
+    near(volume(&c, "Part.1"), 18000.0, 1e-9);
+    assert!(c.project.find("Part.2").is_err());
+    let refused = c.project.refused_lines();
+    assert!(refused[0].0.starts_with("sketch origin 0 0 5") && refused[0].1.contains("are not square"), "{refused:?}");
+    // the lines of a log give the same planes again
+    let text = b.project_text();
+    let mut d = App::new(Settings::defaults());
+    d.load(&text).unwrap();
+    assert_eq!((d.project_text(), d.project.inner()), (text, b.project.inner()));
+}
+
+#[test]
+fn a_pull_that_changes_nothing_is_refused() {
+    for (sketch, pull) in [
+        // beside the face, along its edge
+        ("sketch cut on 1 face top; rect from 10 0 to 20 10", "extrude height 5 cut outline 1"),
+        ("sketch cut on 1 face top; rect from 10 0 to 20 10", "extrude height 5 cut regions 1"),
+        ("sketch cut on 1 face top; rect from 10 0 to 20 10", "extrude height 5 cut"),
+        ("sketch add on 1 face top; rect from 10 0 to 20 10", "extrude height 5 add outline 1"),
+        ("sketch add on 1 face top; rect from 10 0 to 20 10", "extrude height 5 add"),
+        // clear of it
+        ("sketch cut on 1 face top; rect from 30 0 to 40 10", "extrude height 5 cut outline 1"),
+        ("sketch cut on 1 face top; rect from 30 0 to 40 10", "extrude height 5 cut"),
+        ("sketch add on 1 face top; rect from 30 0 to 40 10", "extrude height 5 add"),
+        // one of two does nothing
+        ("sketch cut on 1 face top; rect from 0 5 to 5 10; rect from 30 0 to 40 10", "extrude height 5 cut"),
+        ("sketch cut on 1 face top; rect from 0 5 to 5 10; rect from 10 0 to 20 10", "extrude height 5 cut outline 1 outline 2"),
+        ("sketch cut on 1 face top; rect from 0 5 to 5 10; rect from 10 0 to 20 10", "extrude height 5 cut regions 1,2"),
+        // the cone cut
+        ("sketch cut on 1 face top; circle at 0 7 radius 40", "conecut angle 30"),
+    ] {
+        let mut a = column(sketch);
+        let said = no(&mut a, pull);
+        near(volume(&a, "Part.1"), 18000.0, 1e-9);
+        if pull.contains("cut outline") || pull.contains("regions") {
+            assert!(said.contains("takes nothing away"), "{sketch}: {said}");
+        }
+    }
+    // material that is there already: a boss 5 high on the top, then the same place again on the old top
+    let mut a = column("sketch add on 1 face top; rect from 0 5 to 5 10; extrude height 5 add; sketch add on 1 face top; rect from 0 5 to 5 10");
+    let said = no(&mut a, "extrude height 3 add outline 1");
+    assert!(said.contains("adds nothing") || said.contains("touch"), "{said}");
+    near(volume(&a, "Part.1"), 18125.0, 1e-9);
+    // a sheet
+    let mut a = app("rect from 0 0 to 200 100; sheet.plate thickness 2; sketch cut on 1 face top; rect from 200 0 to 220 50");
+    assert!(no(&mut a, "extrude height 2 cut outline 1").contains("takes nothing away"));
+}
+
+#[test]
+fn a_file_with_a_pull_that_did_nothing_still_opens() {
+    let old = format!("{COLUMN}; sketch cut on 1 face top; rect from 10 0 to 20 10; extrude height 5 cut outline line 0 inner holes; sketch cut on 1 face top; rect from 0 5 to 5 10; extrude height 5 cut").replace("; ", "\n");
+    let mut a = App::new(Settings::defaults());
+    a.load(&old).unwrap();
+    near(volume(&a, "Part.1"), 18000.0 - 125.0, 1e-6);
+    // the old step is no news for the lines that come now, also after a full file
+    ok(&mut a, "sketch cut on 1 face top; rect from -8 5 to -3 10; extrude height 5 cut");
+    near(volume(&a, "Part.1"), 18000.0 - 250.0, 1e-6);
+    let full = file("idle.cdg");
+    ok(&mut a, &format!("save file {}", full.display()));
+    let mut b = App::new(Settings::defaults());
+    b.open_any(&full);
+    ok(&mut b, "material name Steel row Part.1; undo; color hex #c04020 row Part.1");
+    near(volume(&b, "Part.1"), 18000.0 - 250.0, 1e-6);
+    ok(&mut a, "undo");
+    near(volume(&a, "Part.1"), 18000.0 - 125.0, 1e-6);
+    let _ = std::fs::remove_file(full);
+}
+
+#[test]
+fn an_outline_over_the_edge_of_its_face_has_one_answer() {
+    // the part of a circle of radius 3 inside a line through its middle; a cone of 10 degrees narrows it to the floor
+    let r1 = 3.0 - 5.0 * 10f64.to_radians().tan();
+    let cone = PI * 5.0 / 3.0 * (9.0 + 3.0 * r1 + r1 * r1) / 2.0;
+    // the triangle 5 16, -5 16, 0 5 below y = 15
+    let triangle = 100.0 / 11.0 * 10.0 / 2.0;
+    for (draw, pull, cut, add) in [
+        ("rect from 5 5 to 20 10", "height 5", 125.0, 375.0),
+        ("rect from 0 0 to 10 10", "height 5", 500.0, 500.0),
+        ("circle at 10 5 radius 3", "height 5", PI * 4.5 * 5.0, PI * 9.0 * 5.0),
+        ("circle at 10 5 radius 3", "height 5 angle 10", cone, cone * 2.0),
+        ("poly points 5 16 -5 16 0 5", "height 58", triangle * 58.0, 55.0 * 58.0),
+    ] {
+        for (word, change) in [("cut", -cut), ("add", add)] {
+            for named in ["", " outline 1"] {
+                let mut a = column(&format!("sketch {word} on 1 face top; {draw}; extrude {pull} {word}{named}"));
+                near(volume(&a, "Part.1"), 18000.0 + change, 1e-6);
+                // the setting for those who want the old refusal; a file is not asked
+                ok(&mut a, "undo; set sketch.over_edge refuse");
+                let said = no(&mut a, &format!("extrude {pull} {word}{named}"));
+                assert!(said.contains("touches an edge of the face or reaches over it"), "{said}");
+            }
+        }
+    }
+    // the same on a body of a STEP file
+    let step = file("column.step");
+    let mut a = app(COLUMN);
+    ok(&mut a, &format!("step file {} row Part.1; new", step.display()).replace("; new", ""));
+    let mut b = app(&format!("step.open file \"{}\" name Read", step.display()));
+    ok(&mut b, "sketch cut origin 0 0 60 normal 0 0 1; rect from 5 5 to 20 10; extrude height 5 cut");
+    near(volume(&b, "Read"), 17875.0, 1e-6);
+    ok(&mut b, "undo; undo; rect from 10 0 to 20 10");
+    assert!(no(&mut b, "extrude height 5 cut").contains("takes nothing away"));
+    let _ = std::fs::remove_file(step);
+    // a plane that holds no face of the part is still refused
+    let mut a = column("sketch cut origin 0 0 30 normal 0 0 1; rect from 0 5 to 5 10");
+    assert!(no(&mut a, "extrude height 5 cut").contains("does not lie on a flat face"));
+}
+
+#[test]
+fn the_tools_are_not_exported_with_the_project() {
+    let solids = |f: &std::path::Path| std::fs::read_to_string(f).unwrap().matches("MANIFOLD_SOLID_BREP(").count();
+    let (step, stl) = (file("tools.step"), file("tools.stl"));
+    // a plate 40 x 30 x 4 with a negative hole D5, and a block cut by a bar
+    let mut a = app("rect from 0 0 to 40 30; extrude height 4; negative hole diameter 5 depth 10 at 20 15 4 normal 0 0 1 of Part.1");
+    let plate = 40.0 * 30.0 * 4.0 - PI * 6.25 * 4.0;
+    // (the body of the hole is a little longer than the hole: it goes past the face)
+    let bar = volume(&a, "Hole D5.1");
+    assert!(bar >= PI * 6.25 * 10.0);
+    let both = format!("stepall file {}; stlall file {}", step.display(), stl.display());
+    for setting in ["off", "on", "off"] {
+        ok(&mut a, &format!("set export.tools {setting}; set stl.chord_mm 0.0005; {both}"));
+        let hole = if setting == "on" { bar } else { 0.0 };
+        assert_eq!(solids(&step), if setting == "on" { 2 } else { 1 });
+        near(stl_volume(&stl), plate + hole, 0.1);
+        assert_eq!(a.note.contains("left out") && a.note.contains("Hole D5.1"), setting == "off", "{}", a.note);
+    }
+    // on purpose it is written
+    ok(&mut a, &format!("stl file {} row \"Hole D5.1\"", stl.display()));
+    near(stl_volume(&stl), bar, 0.1);
+    // the tool of a cut; with a material it is a part, and it is written
+    let mut a = app(&format!("{COLUMN}; part name Bar; sketch xy; rect from 0 0 to 5 5; extrude height 80; cut row Part.1 by Bar.1; {both}"));
+    near(stl_volume(&stl), 18000.0 - 1500.0, 1e-2);
+    assert!(a.note.contains("left out") && a.note.contains("Bar.1"), "{}", a.note);
+    ok(&mut a, &format!("material name Steel row Bar.1; {both}"));
+    near(stl_volume(&stl), 18000.0 - 1500.0 + 2000.0, 1e-2);
+    assert!(!a.note.contains("left out"), "{}", a.note);
+    // nothing but tools: said, not an empty file
+    ok(&mut a, "material off row Bar.1; hide row Part.1");
+    assert!(a.script(&format!("stepall file {}", step.display())).unwrap_err().contains("left out"));
+    let _ = (std::fs::remove_file(step), std::fs::remove_file(stl));
 }

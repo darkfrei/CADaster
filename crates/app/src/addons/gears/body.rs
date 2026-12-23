@@ -101,19 +101,20 @@ impl Core {
     }
 
     /// the later steps of the part, one after the other
-    pub(crate) fn lay(&self, whole: &Body, frame: &Frame, shapes: &[Shape], quality: [f64; 2]) -> Result<Laid, String> {
+    pub(crate) fn lay(&self, whole: &Body, frame: &Frame, shapes: &[Shape], quality: [f64; 2], notes: &mut crate::combining::Notes) -> Result<Laid, String> {
         let (mut body, mut core, mut rounds) = (whole.clone(), Some(self.body.clone()), vec![]);
         for s in shapes {
             // on the blank
             let mut why = None;
             if let Some(b) = core.as_ref().filter(|_| self.step_clear(frame, s)) {
-                match self.on_blank(b, &body, frame, s, quality) {
+                let was = notes.clone();
+                match self.on_blank(b, &body, frame, s, quality, notes) {
                     Ok((b, whole, round)) => {
                         (core, body) = (Some(b), whole);
                         rounds.extend(round);
                         continue;
                     }
-                    Err(e) => why = Some(e),
+                    Err(e) => (why, *notes) = (Some(e), was),
                 }
             }
             // into the teeth
@@ -123,14 +124,14 @@ impl Core {
                 return Err(format!("step {}: {what}. On slanted teeth only what stays {} the feet of the teeth (radius {:.3} mm) can be cut, added or rounded", s.step + 1, if self.inner() { "outside" } else { "inside" }, self.wall));
             }
             core = None;
-            let (b, r) = stepin::raw_plain(&body, frame, std::slice::from_ref(s), quality).map_err(|e| why.unwrap_or(e))?;
+            let (b, r) = stepin::raw_plain(&body, frame, std::slice::from_ref(s), quality, notes).map_err(|e| why.unwrap_or(e))?;
             body = b;
             rounds.extend(r);
         }
         Ok((body, core, rounds))
     }
 
-    fn on_blank(&self, blank: &Body, whole: &Body, frame: &Frame, s: &Shape, quality: [f64; 2]) -> Result<(Body, Body, Option<Round>), String> {
+    fn on_blank(&self, blank: &Body, whole: &Body, frame: &Frame, s: &Shape, quality: [f64; 2], notes: &mut crate::combining::Notes) -> Result<(Body, Body, Option<Round>), String> {
         let mut s = s.clone();
         // the numbers of edges belong to the whole gear: the edges they mean are found again on the blank by their place
         let named = |picks: &mut Vec<(Pick, Option<[Spot; 2]>)>| -> Result<Vec<Pick>, String> {
@@ -146,7 +147,7 @@ impl Core {
         if let Some(b) = &mut s.bevel {
             kept = named(&mut b.picks)?;
         }
-        let (made, mut rounds) = stepin::raw_plain(blank, frame, std::slice::from_ref(&s), quality)?;
+        let (made, mut rounds) = stepin::raw_plain(blank, frame, std::slice::from_ref(&s), quality, notes)?;
         let toothed = self.toothed(&made).map_err(|_| String::from("it reaches into the teeth"))?;
         let mut round = rounds.pop();
         if let Some(r) = &mut round {
@@ -167,7 +168,8 @@ impl Core {
     /// the part with everything that was done to the gear, as stepin::build makes a read one
     #[allow(clippy::too_many_arguments)]
     pub fn build(&self, read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<(V3, V3)>) -> Result<Part, String> {
-        let (mut body, core, rounds) = self.lay(&read.part.body, frame, shapes, quality)?;
+        let mut notes = crate::combining::Notes::default();
+        let (mut body, core, rounds) = self.lay(&read.part.body, frame, shapes, quality, &mut notes)?;
         let no = |e| format!("this gear cannot be mirrored: {}", crate::model::why(e));
         // the mirror image of a gear that is cut: the gear cut by the mirror images of the tools, then mirrored. So the blank serves here too
         let made = match mirror {
@@ -196,7 +198,7 @@ impl Core {
             return Err(format!("refused: the changed gear cannot be drawn: {why}"));
         }
         (p.tools_failed, p.undrilled, p.idle) = (made.tools_failed, made.whole.clone(), made.idle.clone());
-        (p.holes, p.not_cut, p.rounds) = (made.holes, made.not_cut, rounds);
+        (p.holes, p.not_cut, p.rounds, p.notes) = (made.holes, made.not_cut, rounds, notes);
         Ok(p)
     }
 

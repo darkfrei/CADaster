@@ -532,3 +532,57 @@ fn a_full_file_with_a_gear_is_built_from_its_formula() {
     assert!(a.run("gears.change row \"Gear.1\" teeth 14"), "{}", a.note);
     assert_eq!(b.project.list(), a.project.list());
 }
+
+#[test]
+fn a_path_with_blanks_works_in_every_command_with_a_file() {
+    let d = Dir::new("blanks and more");
+    let mut a = app("rect from 0 0 to 10 10; extrude height 5");
+    let p = |n: &str| d.at(n).display().to_string();
+    let files = ["a b.ppm", "a b.step", "all b.step", "a b.stl", "all b.stl", "semi;colon.step", "icons b.lua", "pro b.cdf", "full b.cdg"];
+    let words = ["shot", "step row Part.1 file", "stepall file", "stl row Part.1 file", "stlall file", "stepall file", "icons dump", "save file", "save file"];
+    for (w, f) in words.iter().zip(files) {
+        a.script(&format!("{w} \"{}\"", p(f))).unwrap();
+        assert!(d.at(f).is_file() && !a.note.starts_with('!'), "{w}: {}", a.note);
+    }
+    // nothing else was written: no file cut off at the blank
+    assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), files.len());
+    for f in ["pro b.cdf", "full b.cdg"] {
+        a.script(&format!("open file \"{}\"", p(f))).unwrap();
+        assert!(a.note.contains("opened: 2 commands"), "{}", a.note);
+    }
+    a.script(&format!("step.open file \"{}\"", p("a b.step"))).unwrap();
+    assert!(a.note.contains("1 part, 6 faces"), "{}", a.note);
+    // without quotes: refused with the line that is right, nothing written
+    let e = a.script(&format!("shot {}", p("x y.ppm"))).unwrap_err();
+    assert!(e.contains("stands in quotes"), "{e}");
+    assert!(a.script("shot").is_err() && a.script("shot \"x").is_err() && a.script("shot \"\"").is_err());
+    assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), files.len());
+    assert_eq!(crate::pairs::commands_of("a \"1;2\" b; c; d \"e; f"), ["a \"1;2\" b", " c", " d \"e", " f"]);
+}
+
+#[test]
+fn open_and_run_go_together() {
+    let w = |s: &[&str]| crate::words(std::iter::once("cadaster").chain(s.iter().copied()).map(String::from).collect());
+    let want = ["cadaster", "--run", "list", "a b.cdf"].map(String::from).to_vec();
+    assert_eq!(w(&["--open", "a b.cdf", "--run", "list"]), Ok(want.clone()));
+    assert_eq!(w(&["--run", "list", "--open", "a b.cdf"]), Ok(want));
+    assert_eq!(w(&["--run", "list"]).unwrap().len(), 3);
+    assert_eq!(w(&["--open", "x"]).unwrap()[1..], ["--open", "x"]);
+    // what other starts look like is not touched
+    for s in [&[][..], &["part.cdf"], &["--mcp"]] {
+        assert_eq!(w(s).unwrap().len(), s.len() + 1);
+    }
+    assert!(w(&["--open", "x", "list"]).is_err() && w(&["--open", "x", "--open", "y"]).is_err() && w(&["--open"]).is_err());
+    // the commands run on the file
+    let d = Dir::new("openrun");
+    std::fs::write(d.at("f 1.cdf"), "# a note\nrect from 0 0 to 10 10\nextrude height 5\n").unwrap();
+    let mut a = App::new(Settings::defaults());
+    crate::open_given(&mut a, &d.at("f 1.cdf").display().to_string(), &d.0).unwrap();
+    save(&mut a, &d.at("f.cdg"));
+    let mut b = App::new(Settings::defaults());
+    crate::open_given(&mut b, &d.at("f.cdg").display().to_string(), &d.0).unwrap();
+    for a in [&a, &b] {
+        assert_eq!(a.project.placed.iter().flatten().map(|p| p.volume).sum::<f64>(), 500.0);
+    }
+    assert!(crate::open_given(&mut a, "no such.cdf", &d.0).is_err());
+}

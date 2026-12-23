@@ -479,6 +479,7 @@ mod tests {
 
     fn app(script: &str) -> App {
         let mut a = App::new(Settings::defaults());
+        a.corner_y();
         a.script(&format!("size 1000 700; {script}")).unwrap();
         a
     }

@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.75 - 2026-12-23
+
+### Added
+- Setting `export.tools` (`off`, `on`): with `off`, the default, `stepall`, `stlall` and the export of an assembly leave out bodies that only take material away: negative bodies, and the tools of `cut` that carry no sign of a part (no material, from no library or STEP file, not cut, joined or drilled by another body). The answer names them. `step file a.step row "Hole D5.1"` writes one on purpose.
+- Setting `sketch.over_edge` (`cut`, `refuse`): what happens with an outline that touches the edge of its face or reaches over it.
+- `cadaster --open cover.cdf --run "stepall file cover.step"`: both together, in either order; the commands run on the opened file, without a window.
+
+### Changed
+- **BREAKING:** a pull on a face (`extrude ... cut` or `add`, by default, `outline`, `regions`, `run`) that changes nothing, or one of whose outlines changes nothing, is refused and the model stays as it was. Before it answered success. Lines like that in older projects still open.
+- An outline at the edge of a face has one behaviour, named or not: a cut takes what lies in the material, an add adds the whole outline. Before it was refused with two different texts, except with `outline 1`. The same on parts from STEP files and on gears.
+- **BREAKING:** `sketch origin ...` with axes that are not square to each other or to the normal, or left-handed, is refused with the numbers. A project that holds such a plane opens with that line refused.
+- `shot a b.ppm` without quotes is refused; an unknown word after `--open` or `--run` too.
+- A project with Z up starts in a corner view with Z up; `up axis` turns the corner view along.
+
+### Fixed
+- `sketch origin 0 0 0 normal 0 -1 0` made a skewed body on the screen and another one in the STEP file. Axes that are left out are worked out square to the normal.
+- `view corner` ignored the up axis of the project.
+- `shot "a b.ppm"` wrote a file `a`; quoted paths work in every command that takes a file, also with a `;` in them.
+- An edge under the mouse stayed drawn when its part was hidden.
+
 ## 0.0.74 - 2026-12-23
 
 ### Added

@@ -127,7 +127,7 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - Undo replays the log through `apply` without `settle`: `placed` is stale during a replay;
   read the pose from `d.part` and `pose_of`.
 - `step file f.step` writes ONE row alone (the one named by `row`, else the selected one; refused when none or several are selected), in the coordinates of its sketch plane;
-  `stepall` writes every row that has a body, hidden ones too (checked: a hidden part is in the file; hiding does NOT keep a part out of it).
+  `stepall` writes the rows that are shown, without the tools (setting export.tools, 0.0.74).
 - Times on this machine when others work too: release build 2-5 min, test build up to 9 min,
   app tests 3-10 min, kernel suite 8-15 min.
 - NEVER stop processes by pattern (pkill -f cargo ...): other workers run cargo too. Stop
@@ -475,6 +475,16 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - `Project::carry` (repeats.rs) moves negative bodies after their part; it compares places with `stood` (written by `settle`). Whoever puts
   ALL rows back at once must call `note_stood` before `settle` (`set_poses`, `put_back` do).
 - `Project.ways`: a tool whose place in the part changed by less than 1e-10 keeps its old place, so the part is not cut again.
+
+## A step that does nothing (0.0.74)
+- `Part.notes` (combining.rs `Notes`): `idle` = steps whose outline changed nothing, `over` = steps whose outline touches or crosses the edge of
+  its face. Written by the ways that pull on a face (model.rs `next_body`, `over_edge`; stepin.rs `raw_plain`; gears/body.rs `lay`). Building never
+  refuses for them, so old files open; `Project::did_it` compares before and after a NEW line and refuses. A new way to pull must call `Notes::look`.
+- `Project::tool_rows` says which rows only take material away; `App::left_out` gives the words. An export of several rows must use both.
+- A plane from numbers goes through `model::square_axes` (the one rule for axes left out).
+- The view of a project follows `Project.up`: `App::corner_follows` after every place that changes it. Tests that click at places of the screen in
+  a project with Z up (the default of tests) call `corner_y`, or say `up axis y`.
+- `cadaster --version` is no option: any start without `--run` makes the folders of the program beside it. Probe with `--run list`.
 
 ## Project files .cdf and .cdg (0.0.72)
 - docs/spec-file-formats.md. fullfile.rs: container, saving, opening, picture; inner.rs: memory as bytes; associate.rs: the registry.

@@ -97,6 +97,44 @@ pub(crate) fn same_size(a: &Body, b: &Body) -> bool {
     a == b || a.faces.len() == b.faces.len() && matches!((of(a), of(b)), (Ok(v), Ok(w)) if (v - w).abs() <= 1e-9 * v.abs())
 }
 
+/// what the steps of a part did while its body was made: those that changed nothing (the step, and why in words) and those
+/// whose outline touches the edge of the face it lies on or reaches over it
+#[derive(Clone, Default, Debug, PartialEq)]
+pub(crate) struct Notes {
+    pub idle: Vec<(usize, String)>,
+    pub over: Vec<usize>,
+}
+
+impl Notes {
+    /// compares the body before and after one outline of a pull, and keeps it when nothing was done
+    pub(crate) fn look(&mut self, step: usize, outline: &crate::model::Outline, cut: bool, was: &Body, now: &Body) {
+        if !same_size(was, now) {
+            return;
+        }
+        let p = crate::stepin::polygon(outline);
+        let mid = [0, 1].map(|k| (p.iter().map(|q| q[k]).fold(f64::MAX, f64::min) + p.iter().map(|q| q[k]).fold(f64::MIN, f64::max)) / 2.0);
+        let at = format!("the outline around {} {} of the sketch", crate::doc::short(mid[0]), crate::doc::short(mid[1]));
+        self.idle.push((step, match cut {
+            true => format!("the cut takes nothing away: {at} lies beside the material (or where an outline before it has cut already)"),
+            false => format!("the pull adds nothing: there is material already where {at} would add it"),
+        }));
+    }
+}
+
+/// a step that was pulled or changed now and does not do what its words say (the reason in words). `was`: the part before the
+/// line. A step of an older file that never did anything is no news. `edge`: outlines over the edge of a face are taken
+pub(crate) fn idle_now(was: Option<&crate::model::Part>, now: Option<&crate::model::Part>, edge: bool) -> Result<(), String> {
+    let Some(p) = now else { return Ok(()) };
+    let old = was.map(|w| &w.notes);
+    if let Some((k, why)) = p.notes.idle.iter().find(|i| old.is_none_or(|o| !o.idle.iter().any(|j| j.0 == i.0))) {
+        return Err(format!("refused: {why} (step {} of the part). Nothing is changed", k + 1));
+    }
+    match p.notes.over.iter().find(|k| old.is_none_or(|o| !o.over.contains(k))) {
+        Some(k) if !edge => Err(format!("refused: the outline touches an edge of the face or reaches over it (step {} of the part). Nothing is changed; set sketch.over_edge cut takes what lies in the material", k + 1)),
+        _ => Ok(()),
+    }
+}
+
 // ---------------------------------------------------------------- one body changed by another
 
 /// the body `a` changed by `tool` (c cut, f fuse, m common), and whether the general way made it. `checked`: one of them has
@@ -338,15 +376,61 @@ pub(crate) fn meet(a: &Body, b: &Body) -> Option<bool> {
 
 // ---------------------------------------------------------------- the export of a part with a cut that failed
 
+impl Kind {
+    /// the part of a row that is one
+    pub(crate) fn part(&self) -> Option<&crate::doc::Doc> {
+        match self {
+            Kind::Part(d) => Some(d),
+            _ => None,
+        }
+    }
+}
+
 impl Project {
+    /// the rows that only take material away and are nothing to make: negative bodies, and the tools of `cut` that carry no sign
+    /// of a part (no material, no library part, not opened from a STEP file or made whole by an add-on, not cut, joined or drilled by another body). With them the members of an array
+    /// of such a body
+    pub(crate) fn tool_rows(&self) -> Vec<usize> {
+        let negatives = self.negatives();
+        let cutting = |i: usize| match &self.nodes[self.owner(i)].kind {
+            Kind::Part(d) => d.material.is_none() && !d.on_file() && !crate::addons::library::protected(d) && d.combined.is_empty() && d.part.as_ref().is_none_or(|p| p.holes == 0),
+            _ => false,
+        };
+        let cuts: Vec<usize> = self.nodes.iter().filter_map(|n| n.kind.part()).flat_map(|d| &d.combined).filter(|c| c.0 == 'c').filter_map(|c| self.at_label(&c.1)).filter(|i| cutting(*i)).collect();
+        let source = |i: usize| self.member_of(i).and_then(|(a, _)| self.array_of(a)).and_then(|a| self.at_label(&a.source));
+        (0..self.nodes.len()).filter(|&i| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_)) && !self.is_sketch(i)).filter(|&i| negatives.contains(&self.owner(i)) || cuts.contains(&i) || source(i).is_some_and(|s| cuts.contains(&s))).collect()
+    }
+
+    /// did the line do what its words say to the part? Not asked while the lines of a file are run again: what an older
+    /// version took stays
+    pub(crate) fn did_it(&self, was: Option<&crate::doc::Doc>, now: &crate::doc::Doc) -> Result<(), String> {
+        match self.replaying {
+            true => Ok(()),
+            false => idle_now(was.and_then(|d| d.part.as_ref()), now.part.as_ref(), self.over_edge),
+        }
+    }
+
+    /// a line for the active part; a step that does nothing afterwards is refused and the part stays as it was
+    pub(crate) fn change_part(&mut self, cmd: &str) -> Result<String, String> {
+        let was = (!self.replaying).then(|| self.part_doc().clone());
+        let said = self.part_doc_mut().run(cmd)?;
+        if let Some(was) = was {
+            if let Err(e) = self.did_it(Some(&was), self.part_doc()) {
+                *self.part_doc_mut() = was;
+                return Err(e);
+            }
+        }
+        Ok(said)
+    }
+
     /// of the parts an export of this row (None: the whole project) would write: those with a cut, a fuse or a hole that
     /// could not be made, and why
-    pub(crate) fn failed_cuts(&self, node: Option<usize>) -> Vec<(String, String)> {
+    pub(crate) fn failed_cuts(&self, node: Option<usize>, without: &[usize]) -> Vec<(String, String)> {
         let part = |i: usize| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_));
         let rows: Vec<usize> = match node {
             Some(n) if part(n) => vec![n],
-            Some(n) => self.parts_in(n).into_iter().filter(|i| self.visible(*i)).collect(),
-            None => (0..self.nodes.len()).filter(|i| part(*i) && self.visible(*i)).collect(),
+            Some(n) => self.parts_in(n).into_iter().filter(|i| self.visible(*i) && !without.contains(i)).collect(),
+            None => (0..self.nodes.len()).filter(|i| part(*i) && self.visible(*i) && !without.contains(i)).collect(),
         };
         let mut out: Vec<(String, String)> = vec![];
         for i in rows {
@@ -363,11 +447,34 @@ impl Project {
 }
 
 impl App {
+    /// the rows that an export of the whole project or of an assembly leaves out (setting export.tools)
+    pub(crate) fn not_exported(&self) -> Vec<usize> {
+        if self.set.s("export.tools") == "on" { vec![] } else { self.project.tool_rows() }
+    }
+
+    /// the words about the shown bodies that this export leaves out; None: a part alone, or nothing is left out
+    pub(crate) fn left_out(&self, node: Option<usize>) -> Option<String> {
+        let within = |mut i: usize| loop {
+            match (node, self.project.nodes[i].parent) {
+                (None, _) => return true,
+                (Some(n), Some(p)) if p == n => return true,
+                (_, Some(p)) => i = p,
+                _ => return false,
+            }
+        };
+        if node.is_some_and(|n| matches!(self.project.nodes[n].kind, Kind::Part(_) | Kind::Instance(_))) {
+            return None;
+        }
+        let names: Vec<String> = self.not_exported().into_iter().filter(|&i| self.project.visible(i) && within(i)).map(|i| self.project.name_of(i)).collect();
+        let more = if names.len() > 6 { format!(" and {} more", names.len() - 6) } else { String::new() };
+        (!names.is_empty()).then(|| format!("left out, because they only take material away: {}{more} (set export.tools on writes them too; step file ... row <name> writes one)", names.iter().take(6).cloned().collect::<Vec<_>>().join(", ")))
+    }
+
     /// may this row be written (None: the whole project)? A part with a cut that failed is a wrong part: it is
     /// written with a warning that names it (Ok holds the words), or refused when export.failed_cut is refuse and the line does not
     /// say `anyway`
     pub(crate) fn export_gate(&self, node: Option<usize>, anyway: bool) -> Result<Option<String>, String> {
-        let failed = self.project.failed_cuts(node);
+        let failed = self.project.failed_cuts(node, &self.not_exported());
         if failed.is_empty() {
             return Ok(None);
         }

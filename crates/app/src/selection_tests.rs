@@ -472,3 +472,61 @@ fn a_tip_never_covers_the_message_lines_and_goes_with_a_click_or_a_key() {
     a.script("ui file.save_part; type x").unwrap();
     assert!(!tip(&a));
 }
+
+/// what the world axis points to on the screen: right, up, towards the person
+fn on_screen(a: &App, axis: usize) -> [f64; 3] {
+    [0, 1, 2].map(|r| a.view.turn[r][axis])
+}
+
+#[test]
+fn the_corner_view_keeps_the_up_axis() {
+    for (up, axis) in [('y', 1), ('z', 2)] {
+        let mut a = app(&format!("up axis {up}; view left; view corner"));
+        for v in ["view corner", "view front; key h", "view fit"] {
+            go(&mut a, v);
+            // the up axis goes straight up on the screen, and one sees the front, the right side and the top
+            let u = on_screen(&a, axis);
+            assert!(u[0].abs() < 1e-12 && u[1] > 0.7 && u[2] > 0.0, "{up}: {u:?}");
+            assert!(on_screen(&a, 0)[2] > 0.0, "{up}");
+            assert!(if up == 'y' { on_screen(&a, 2)[2] > 0.0 } else { on_screen(&a, 1)[2] < 0.0 }, "{up}");
+        }
+    }
+    // a changed up axis turns the corner view along, also with undo; a view the person chose stays
+    let mut a = app("view corner; up axis y");
+    assert!(on_screen(&a, 1)[1] > 0.7);
+    go(&mut a, "up axis z");
+    assert!(on_screen(&a, 2)[1] > 0.7);
+    go(&mut a, "undo");
+    assert!(on_screen(&a, 1)[1] > 0.7);
+    go(&mut a, "view top");
+    let was = a.view.turn;
+    go(&mut a, "up axis z");
+    assert_eq!(a.view.turn, was);
+}
+
+#[test]
+fn a_hidden_part_is_not_drawn() {
+    let mut a = app("rect from 0 0 to 40 30; extrude height 20; part name Other; key tab; view corner; view fit; hide row \"Sketch.1\" \"Part.1\"; select off");
+    let middle = |a: &App| {
+        let (left, top) = (a.tree_w() as usize, a.bar_h() as usize + 45);
+        picture(a).chunks(W).skip(top).take(700 - top - 70).flat_map(|r| r[left..].to_vec()).collect::<Vec<u32>>()
+    };
+    let nothing = middle(&a);
+    // selected; a section; and a click that finds nothing
+    for step in ["select row Part.1", "section on", "section off", "click 600 400"] {
+        go(&mut a, step);
+        assert!(middle(&a) == nothing, "after {step}");
+    }
+    // active
+    let view = a.view.clone();
+    go(&mut a, "activate row Part.1; select row Part.1");
+    a.view = view;
+    assert!(middle(&a) == nothing);
+    // the mouse stands on an edge of it, and it is hidden under the mouse
+    go(&mut a, "show row Part.1; select off; view fit");
+    let e = a.view.at(&[20.0, 30.0, 20.0], W, 700);
+    a.script(&format!("move {} {}", e[0], e[1])).unwrap();
+    assert!(count(&a, a.col("hover_edge")) > 100);
+    go(&mut a, "hide row Part.1");
+    assert_eq!(count(&a, a.col("hover_edge")), 0);
+}

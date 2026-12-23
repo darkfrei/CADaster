@@ -830,6 +830,27 @@ impl Step {
         islands.iter().map(|(o, h)| model::FacePiece { outer: wall(o), holes: h.iter().map(wall).collect() }).collect()
     }
 
+    /// a pull on a face that takes every outline: where the wall over each of them stands (as face_pieces says it)
+    pub(super) fn outline_walls(&self) -> Vec<model::Wall> {
+        let (None, Some(b), true) = (&self.regions.take, &self.regions.border, self.op != Op::New && self.how == How::Pull) else { return vec![] };
+        let eps = 10.0 * self.regions.ids.arr.eps;
+        let on = |p: &Piece| [p.start(), p.middle(), p.end()].iter().all(|q| b.walks.iter().flatten().any(|w| w.dist(*q) <= eps));
+        self.plain_outlines().iter().map(|o| {
+            let w = walk_of(o);
+            match w.iter().filter(|p| on(p)).count() {
+                0 => model::Wall::Drawn,
+                n if n == w.len() => model::Wall::Border,
+                _ => model::Wall::Both,
+            }
+        }).collect()
+    }
+
+    /// an outline or a run is taken whole, and a cell of it reaches the border of the face
+    pub(super) fn over_edge(&self) -> bool {
+        let (Some(w), Some(take), Some(b), true) = (&self.regions.made_of, &self.regions.take, &self.regions.border, self.op != Op::New) else { return false };
+        w.picks.iter().any(|p| matches!(p, Pick::Outline(_) | Pick::Run(_))) && self.indices_at(take).is_ok_and(|v| v.iter().any(|&i| self.regions.ids.arr.meets(i, &b.walks)))
+    }
+
     /// is this circle the inside of what is taken: Some(false) when the taken region lies around it
     pub(super) fn circle_taken(&self, circle: usize) -> Option<bool> {
         let take = self.regions.take.as_ref()?;

@@ -1,7 +1,23 @@
-CADaster 0.0.74   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.75   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.75: a step does what it says, or it is refused
+  Pull    A cut that takes nothing away, or an add that adds nothing, is refused and nothing changes;
+          with several outlines each of them must do something. Older projects open as they were.
+  Edge    An outline on a face may touch the edge of the face or reach over it: a cut takes what lies
+          in the material, an add adds the whole outline (setting sketch.over_edge: cut, refuse).
+  Planes  sketch origin 0 0 5 normal 0 -1 0   is enough: the axes left out are worked out. x is X of
+          the world laid into the plane (Y, when the normal is X), y stands square to both. Axes that
+          are given and not square are refused with the angle between them.
+  Export  Bodies that only take material away (negative bodies, tools of cut without a material) are
+          not written with the project; the answer names them. Setting export.tools on writes them,
+          step file a.step row "Hole D5.1"   writes one. Give a tool that is a part a material.
+  View    The view from the corner keeps the up axis of the project up.
+  Files   A path with blanks stands in quotes, in every command: shot "my part.ppm".
+          cadaster.exe --open a.cdf --run "stepall file a.step"   opens a file and runs commands on it,
+          without a window.
 
 New in 0.0.74: holes in a vase are fast
   Speed   A hole and an array of holes in a free-form wall are cut in about a third of the time: what was worked out for

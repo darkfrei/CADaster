@@ -259,6 +259,9 @@ pub struct Project {
     /// a handle of the tool Move is being dragged and the cuts wait for the button to be let go (setting move.cut):
     /// settle leaves every body as it was cut last and only moves it. Set and taken back by move_drag alone
     pub(crate) cuts_wait: bool,
+    /// setting sketch.over_edge = cut: an outline that touches the edge of its face or reaches over it is taken. Asked for new
+    /// lines only: a line of a file was possible when it was given
+    pub over_edge: bool,
     /// setting negative.follow: the negative bodies of a part go where the part goes (repeats.rs, carry). The log says it with
     /// the word with_negatives, so a line run again does not ask the setting
     pub follow: bool,
@@ -304,7 +307,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { number_names: true, hide_tools: false, take_apart: false, inner_holes: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { number_names: true, hide_tools: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -1743,6 +1746,7 @@ impl Project {
                 let built = crate::addons::vase::build(&kept, self.quality)?;
                 let mut new = d.clone();
                 new.set_vase(kept.clone(), built.read.clone()).map_err(|e| format!("a later step of {name} does not fit the new vase: {e}. Nothing is changed"))?;
+                self.did_it(Some(d), &new).map_err(|e| format!("a later step of {name} does not fit the new vase: {e}"))?;
                 let more = if new.sketches().0.len() > 1 || !new.combined.is_empty() { " (the vase itself, before its later steps and cuts)" } else { "" };
                 self.nodes[i].kind = Kind::Part(new);
                 Ok(format!("{name}{more}: {}", crate::addons::vase::says(&kept, &built)))
@@ -1781,6 +1785,7 @@ impl Project {
                     return Err(crate::addons::gears::reaches(&name, &built));
                 }
                 laid.map_err(|e| format!("a later step of {name} does not fit the new gear: {e}. Nothing is changed"))?;
+                self.did_it(Some(d), &new).map_err(|e| format!("a later step of {name} does not fit the new gear: {e}"))?;
                 let more = if new.sketches().0.len() > 1 || !new.combined.is_empty() { " (the gear itself, before its later steps and cuts)" } else { "" };
                 self.nodes[i].kind = Kind::Part(new);
                 Ok(format!("{name}{more}: {}", crate::addons::gears::says(&kept, &built)))
@@ -2296,7 +2301,7 @@ impl Project {
             }
             // a chamfer on edges changes the active part, whatever sketch is open
             Some("chamfer") => match self.has_part() {
-                true => self.part_doc_mut().run(cmd_given),
+                true => self.change_part(cmd_given),
                 false => Err(String::from("there is no part: chamfer needs a part (draw a sketch and pull it)")),
             },
             Some("extrude" | "revolve" | "helix" | "sheet" | "conecut") if self.sketch_open() => self.pull(&w, cmd_given),
@@ -2304,7 +2309,7 @@ impl Project {
             // everything else changes the active part (a pull with no sketch open: the numbers of
             // the step of its history that was made last, or that `edit sketch <n>` chose)
             Some(word) if !self.has_part() => Err(format!("there is no part: {word} needs a part (draw a sketch and pull it)")),
-            _ => self.part_doc_mut().run(cmd_given),
+            _ => self.change_part(cmd_given),
         }
     }
 
@@ -2320,6 +2325,7 @@ impl Project {
         if let Some(t) = self.tied(s) {
             let mut d = self.with_step(s, t)?;
             let said = d.run(cmd)?;
+            self.did_it(self.nodes[t].kind.part(), &d)?;
             self.nodes[t].kind = Kind::Part(d);
             self.part = t;
             return Ok(format!("{}: {said}; the sketch stays as it is and is free of it", self.nodes[t].name));

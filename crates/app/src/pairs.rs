@@ -542,22 +542,22 @@ const SKETCH: Form = Form {
     text: &["face", "name"],
 };
 
-fn frame_values(p: &Pairs, o: &mut Out) -> Vec<String> {
+fn frame_values(f: &Form, p: &Pairs, o: &mut Out) -> Result<Vec<String>, String> {
+    let given = |n: &str| p.get(n).map(|v| [0, 1, 2].map(|k| value(&v[k])));
+    let axes = crate::model::square_axes(given("x_axis"), given("y_axis"), given("normal")).map_err(|e| refuse(f, &e))?;
+    let origin = p.get("origin").cloned();
     let mut v = vec![];
-    for (n, d) in [("origin", "0 0 0"), ("x_axis", "1 0 0"), ("y_axis", "0 1 0"), ("normal", "0 0 1")] {
-        match p.get(n) {
-            Some(x) => {
-                o.put(n, x.clone());
-                v.extend(x.iter().cloned());
-            }
-            None => {
-                let x: Vec<String> = d.split(' ').map(String::from).collect();
-                o.fill(n, x.clone());
-                v.extend(x);
-            }
-        }
+    let all = [("origin", origin.clone().unwrap_or_else(|| vec![String::from("0"); 3])), ("x_axis", axes[0].map(num_text).to_vec()), ("y_axis", axes[1].map(num_text).to_vec()), ("normal", axes[2].map(num_text).to_vec())];
+    for (n, x) in all {
+        // (a given vector that was only written otherwise, 1.0 or 1,5, stays as it was typed)
+        let x = match p.get(n) {
+            Some(typed) if typed.iter().zip(&x).all(|(a, b)| value(a) == value(b)) => typed.clone(),
+            _ => x,
+        };
+        if p.has(n) { o.put(n, x.clone()) } else { o.fill(n, x.clone()) }
+        v.extend(x);
     }
-    v
+    Ok(v)
 }
 
 fn sketch(args: &[String]) -> Result<Norm, String> {
@@ -580,7 +580,7 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
     let tied = p.has("add") || p.has("cut") || p.has("on");
     if !tied {
         if plane {
-            let v = frame_values(&p, &mut o);
+            let v = frame_values(f, &p, &mut o)?;
             name(&mut o);
             return Ok(o.finish("sketch", format!("sketch plane {}", v.join(" "))));
         }
@@ -612,7 +612,7 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
     if !p.has("origin") {
         return Err(refuse(f, "on <step of the part> or origin is missing"));
     }
-    let v = frame_values(&p, &mut o);
+    let v = frame_values(f, &p, &mut o)?;
     name(&mut o);
     Ok(o.finish("sketch", format!("sketch {op} {}", v.join(" "))))
 }
@@ -1546,6 +1546,47 @@ pub(crate) fn file_of(cmd: &str) -> Result<String, String> {
     let p = parse(f, args)?;
     let file = p.get("file").map(|v| plain(v)).filter(|s| !s.is_empty()).ok_or_else(|| refuse(f, "file is missing: where to write"))?;
     Ok(file)
+}
+
+/// the commands of a script line: split at every `;` that does not stand in quotes (a quote that is never closed quotes nothing)
+pub(crate) fn commands_of(text: &str) -> Vec<&str> {
+    let (mut out, mut from) = (vec![], 0);
+    let mut rest = text.char_indices();
+    while let Some((i, c)) = rest.next() {
+        match c {
+            ';' => {
+                out.push(&text[from..i]);
+                from = i + 1;
+            }
+            // to the closing quote, when it stands in the same line of text
+            '"' => {
+                if let Some(end) = text[i + 1..].find(['"', '\n']).filter(|e| text[i + 1 + e..].starts_with('"')) {
+                    let to = i + 1 + end;
+                    while rest.clone().next().is_some_and(|x| x.0 <= to) {
+                        rest.next();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out.push(&text[from..]);
+    out
+}
+
+/// the one file after the first `words` words of a script line that has no names (shot a.ppm, icons dump a.lua): a path with
+/// blanks stands in double quotes
+pub(crate) fn bare_file(cmd: &str, words: usize) -> Result<String, String> {
+    let t = tokens(cmd);
+    let head = t[..words.min(t.len())].join(" ");
+    if cmd.matches('"').count() % 2 == 1 {
+        return Err(format!("{head}: the closing quote of the file is missing"));
+    }
+    match t.get(words..).unwrap_or(&[]) {
+        [one] if !one.trim_matches('"').trim().is_empty() => Ok(one.replace('"', "").trim().to_string()),
+        [] | [_] => Err(format!("{head}: which file")),
+        many => Err(format!("{head}: one file, not {}; a path with blanks stands in quotes: {head} \"{}\"", many.len(), many.join(" ").replace('"', ""))),
+    }
 }
 
 /// the command without its `row <name>` pair (for the part that is worked on already)

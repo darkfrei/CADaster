@@ -871,12 +871,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &text, self.col("hover_edge"));
         }
         if let Some((node, e)) = self.hover_edge {
-            if let Some(p) = self.part_of(node) {
+            // (the mouse stood on it when it was hidden)
+            if let Some(p) = self.part_of(node).filter(|_| self.project.visible(node)) {
                 for s in p.edges[e].windows(2) {
                     c.line(self.view.at(&p.points[s[0] as usize], w, h), self.view.at(&p.points[s[1] as usize], w, h), self.col("hover_edge"), None, true);
                 }
             }
-            if let Some(text) = self.edge_words() {
+            if let Some(text) = self.edge_words().filter(|_| self.project.visible(node)) {
                 c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &text, self.col("hover_edge"));
             }
         }

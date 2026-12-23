@@ -218,7 +218,7 @@ impl App {
 
     /// the turn of the view from one side: the rows are right, up and towards the person. The
     /// up axis of the project points up in the views from the side
-    fn direction(&self, dir: &str) -> [[f64; 3]; 3] {
+    pub(crate) fn direction(&self, dir: &str) -> [[f64; 3]; 3] {
         let neg = |v: [f64; 3]| v.map(|x| -x);
         let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
         // up and the direction from the model to a person in front of it

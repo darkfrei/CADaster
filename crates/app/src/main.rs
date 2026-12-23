@@ -3,6 +3,7 @@
 // canvas it gets back, with the video card (gpu.rs) or, when there is none, the processor.
 //   cadaster --run "rect from 0 0 to 60 40; circle at 30 20 radius 8; extrude height 10; step out.step; shot out.ppm"
 //   cadaster --open examples/m20-bolt-set.cdf   (runs the commands of the file, then shows the window)
+//   cadaster --open cover.cdf --run "stepall file cover.step"   (opens the file and runs the commands on it, no window)
 #![windows_subsystem = "windows"]
 
 #[macro_use]
@@ -201,7 +202,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.74").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.75").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -403,8 +404,55 @@ fn take_update(args: &[String]) -> bool {
     std::process::Command::new(&exe).args(&args[1..]).env("CADASTER_UPDATED", "1").spawn().is_ok()
 }
 
+/// the words of the command line. `--open file` and `--run "commands"` together, in either order: the file is opened and the
+/// commands are run on it, without a window: ["", "--run", commands, file]. A word that means nothing is an error
+fn words(a: Vec<String>) -> Result<Vec<String>, String> {
+    let (mut run, mut open, mut i) = (None, None, 1);
+    if !a.get(1).is_some_and(|w| w == "--run" || w == "--open") {
+        return Ok(a);
+    }
+    while i < a.len() {
+        let slot = match a[i].as_str() {
+            "--run" => &mut run,
+            "--open" => &mut open,
+            other => return Err(format!("{other} is not understood after {}. It is: cadaster [--open file] [--run \"commands\"]", a[i - 1])),
+        };
+        if slot.is_some() {
+            return Err(format!("{} is given twice", a[i]));
+        }
+        *slot = Some(a.get(i + 1).cloned().ok_or(format!("{} needs {} after it", a[i], if a[i] == "--run" { "the commands" } else { "a file" }))?);
+        i += 2;
+    }
+    Ok(match (run, open) {
+        (Some(r), Some(o)) => vec![a[0].clone(), String::from("--run"), r, o],
+        (Some(r), None) => vec![a[0].clone(), String::from("--run"), r],
+        (_, Some(o)) => vec![a[0].clone(), String::from("--open"), o],
+        _ => a,
+    })
+}
+
+/// opens the file of `--open`: a full file with its bodies, the commands of a text file as if they were typed
+fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), String> {
+    if fullfile::ends(file, &[".cdg"]) {
+        app.open_any(std::path::Path::new(file));
+        return if app.note.starts_with('!') { Err(app.note.trim_start_matches("! ").to_string()) } else { Ok(()) };
+    }
+    // (the examples were .txt before 0.0.72: a .bat file that names one still finds it)
+    let now = file.strip_suffix(".txt").map_or(file.to_string(), |n| format!("{n}.cdf"));
+    let text = std::fs::read_to_string(file).or_else(|_| std::fs::read_to_string(dir.join(file))).or_else(|_| std::fs::read_to_string(dir.join(&now))).map_err(|e| format!("{file}: {e}"))?;
+    let done = text.lines().filter(|l| !l.trim_start().starts_with('#')).try_for_each(|l| app.script(l));
+    app.fit();
+    done
+}
+
 fn main() {
-    let a: Vec<String> = std::env::args().collect();
+    let a = match words(std::env::args().collect()) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    };
     if !(a.len() > 2 && a[1] == "--run") && take_update(&a) {
         return;
     }
@@ -441,7 +489,8 @@ fn main() {
         return;
     }
     if a.len() > 2 && a[1] == "--run" {
-        if let Err(e) = app.script(&a[2]) {
+        let opened = a.get(3).map_or(Ok(()), |f| open_given(&mut app, f, &dir));
+        if let Err(e) = opened.and_then(|_| app.script(&a[2])) {
             eprintln!("{e}");
             std::process::exit(1);
         }
@@ -482,20 +531,9 @@ fn main() {
         app.record("file given at the start");
     }
     // --open file: the commands of a text file are run, then the window shows the result
-    if a.len() > 2 && a[1] == "--open" && fullfile::ends(&a[2], &[".cdg"]) {
-        app.open_any(std::path::Path::new(&a[2]));
-    } else if a.len() > 2 && a[1] == "--open" {
-        // (the examples were .txt before 0.0.72: a .bat file that names one still finds it)
-        let now = a[2].strip_suffix(".txt").map_or(a[2].clone(), |n| format!("{n}.cdf"));
-        match std::fs::read_to_string(&a[2]).or_else(|_| std::fs::read_to_string(dir.join(&a[2]))).or_else(|_| std::fs::read_to_string(dir.join(&now))) {
-            Ok(text) => {
-                let lines: Vec<&str> = text.lines().filter(|l| !l.trim_start().starts_with('#')).collect();
-                if let Err(e) = app.script(&lines.join(";")) {
-                    app.note = format!("! {e}");
-                }
-                app.fit();
-            }
-            Err(e) => app.note = format!("! {}: {e}", a[2]),
+    if a.len() > 2 && a[1] == "--open" {
+        if let Err(e) = open_given(&mut app, &a[2], &dir) {
+            app.note = format!("! {e}");
         }
     }
     if !moved.is_empty() {

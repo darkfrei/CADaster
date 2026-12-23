@@ -175,15 +175,20 @@ fn an_earlier_step_that_changes_takes_its_fillets_along() {
 
 #[test]
 fn later_steps_that_stand_on_what_a_fillet_made() {
-    // a pocket through the round face region is made after the fillet; a larger radius reaches it
+    // a pocket is made after the fillet; a larger radius reaches it
     let mut p = block();
     p.run("fillet radius 5 between 1 top 1 side 0").unwrap();
     for l in ["sketch cut on 1 face top", "rect from 10 7 to 30 20", "extrude height 5 cut"] {
         p.run(l).unwrap();
     }
     near(volume(&p), V - section(5.0) * 40.0 - 1300.0);
-    let e = no(&mut p, "fillet change step 2 radius 9");
-    assert!(e.contains("step 3 of the part"), "{e}");
+    // the pocket (from y = 7) reaches over the edge of the face now (y = 9): it cuts what lies in the material (0.0.74), that
+    // is its 1300 less what the round took there already: 20 x the integral of 9 - sqrt(81 - t^2) from 0 to 2
+    p.run("fillet change step 2 radius 9").unwrap();
+    let gone = 20.0 * (18.0 - (2.0 * 77f64.sqrt() + 81.0 * (2f64 / 9.0).asin()) / 2.0);
+    near(volume(&p), V - section(9.0) * 40.0 - 1300.0 + gone);
+    // a radius the block has no room for is still refused, and nothing changes
+    no(&mut p, "fillet change step 2 radius 40");
     p.run("fillet change step 2 radius 6").unwrap();
     near(volume(&p), V - section(6.0) * 40.0 - 1300.0);
     // without it the pocket still stands

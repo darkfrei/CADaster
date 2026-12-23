@@ -20,6 +20,8 @@ struct Out {
     /// for every part row that is in the file: its product definition, its representation
     /// and the placement inside that representation the part is measured from
     parts: Vec<(usize, Made)>,
+    /// rows that are not written: the tools (setting export.tools)
+    without: Vec<usize>,
 }
 
 // where a use of a part stands in its assembly: the place of the row, and for a body
@@ -126,7 +128,8 @@ fn assembly(out: &mut Out, p: &Project, lib: &Library, set: &Settings, node: Opt
     let mut uses = vec![];
     // only what is shown goes into the file: the finished thing, not the tools it was made
     // with (a hidden block, a hidden blank)
-    for c in (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node && p.nodes[*c].shown) {
+    let rows: Vec<usize> = (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node && p.nodes[*c].shown && !out.without.contains(c)).collect();
+    for c in rows {
         let made = match &p.nodes[c].kind {
             Kind::Assembly | Kind::Array(_) => assembly(out, p, lib, set, Some(c), &p.nodes[c].name, &crate::project::ID)?,
             Kind::Part(_) | Kind::Instance(_) => {
@@ -187,7 +190,7 @@ fn assembly(out: &mut Out, p: &Project, lib: &Library, set: &Settings, node: Opt
 
 /// the STEP text of an assembly row, or of the whole project (None)
 pub fn write(p: &Project, lib: &Library, set: &Settings, node: Option<usize>, name: &str, world: &Turn) -> Result<String, String> {
-    let mut out = Out { lines: vec![], next: 0, ctx: [0; 4], parts: vec![] };
+    let mut out = Out { lines: vec![], next: 0, ctx: [0; 4], parts: vec![], without: if set.s("export.tools") == "on" { vec![] } else { p.tool_rows() } };
     assembly(&mut out, p, lib, set, node, name, world)?.ok_or("nothing to save: no body here yet (Extrude first)")?;
     let head = format!(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('cadaster assembly'),'2;1');\nFILE_NAME('{}.step','2000-01-01T00:00:00',('cadaster'),(''),'cadaster','cadaster','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n",

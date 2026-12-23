@@ -212,7 +212,9 @@ fn what_cannot_be_measured_is_refused_in_words() {
 
 #[test]
 fn the_clicks_run_the_same_command() {
-    let mut a = app(&format!("{BLOCK}; key h; key x; ui inspect.angle"));
+    let mut a = app(BLOCK);
+    a.corner_y();
+    a.script("key x; ui inspect.angle").unwrap();
     assert!(a.tool == Tool::MeasureAngle);
     // an edge alone: its two faces; then a second thing; then it starts over
     let first = click(&mut a, [20.0, 0.0, 20.0]);
@@ -346,7 +348,9 @@ fn a_model_asks_with_the_tool_cad_measure() {
 
 #[test]
 fn the_distance_is_a_command_and_the_clicks_send_it() {
-    let mut a = app(&format!("{BLOCK}; circle at 0 0 radius 1; key h; key x; key m"));
+    let mut a = app(&format!("{BLOCK}; circle at 0 0 radius 1"));
+    a.corner_y();
+    a.script("key x; key m").unwrap();
     let e = edge(&a, ["1 top", "1 side 1"]);
     click(&mut a, [40.0, 15.0, 20.0]);
     let by_click = click(&mut a, [20.0, 30.0, 10.0]);

@@ -14,7 +14,7 @@ use crate::project::{self, Kind};
 use crate::view::Slope;
 
 /// the settings of this file and `model.keep_tool`: `set <key> <value>` checks and keeps them
-pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated", "negative.follow", "export.failed_cut", "move.cut"];
+pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated", "negative.follow", "export.failed_cut", "export.tools", "sketch.over_edge", "move.cut"];
 
 /// a sketch line is drawn this much nearer than the plane of its sketch: 0.02 mm, but at least
 /// 0.05 pixels (the depth buffer of the card and its places of 1/256 pixel are not finer). So a
@@ -170,6 +170,8 @@ impl App {
             (Ok(v), "negative.follow") => String::from(if v == "on" { "a part that is moved or turned takes its negative bodies along" } else { "negative bodies stay where they are when their part is moved" }),
             (Ok(v), "move.cut") => String::from(if v == "release" { "while a part is dragged nothing is cut anew: the cuts are made when the mouse lets go" } else { "cuts are made again at every step of a drag" }),
             (Ok(v), "export.failed_cut") => String::from(if v == "warn" { "a part with a cut that could not be made is written, and the answer says so" } else { "a part with a cut that could not be made is not written (the word anyway at the end of the line writes it)" }),
+            (Ok(v), "export.tools") => String::from(if v == "on" { "negative bodies and cutting tools are written with the project like parts" } else { "negative bodies and cutting tools are left out when the project is written; the answer names them" }),
+            (Ok(v), "sketch.over_edge") => String::from(if v == "cut" { "an outline over the edge of its face cuts what lies in the material" } else { "an outline that touches the edge of its face or reaches over it is refused" }),
             (Ok(v), _) if v == "off" => String::from("after cut, fuse, common and sheet.box the other part is hidden (show row brings it back)"),
             (Ok(_), _) => String::from("after cut, fuse, common and sheet.box the other part stays shown"),
         };

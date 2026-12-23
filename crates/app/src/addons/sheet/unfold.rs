@@ -420,6 +420,7 @@ impl Unfolder {
             not_cut: None,
             tools_failed: false,
             idle: vec![],
+            notes: Default::default(),
             undrilled: None,
             middle: part.middle,
             reach: part.reach,

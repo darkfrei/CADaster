@@ -233,7 +233,9 @@ impl App {
         (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
         let log = Project::log_of(text);
         let n = log.iter().filter(|l| !l.starts_with('#')).count();
+        let up = self.project.up;
         self.project.take_state(&mut In::new(state, blobs), log).map_err(|e| aside(true, format!("its bodies cannot be read: {e}")))?;
+        self.corner_follows(up);
         crate::addons::sheet::unfold_play::read_notes(self, text);
         if self.project.nodes.iter().any(|n| matches!(&n.kind, Kind::Part(d) if d.part.is_some())) {
             self.look_at_bodies();

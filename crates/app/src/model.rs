@@ -35,6 +35,61 @@ impl Frame {
     }
 }
 
+/// the numbers of a plane may be this far (a cosine) from square: what is typed has few places. They are squared up then
+const SQUARE: f64 = 1e-4;
+
+/// a plane from the vectors that are given (x axis, y axis, normal), the others worked out square to them. The rule: a normal
+/// that is left out is x cross y, with one axis alone Z of the world without its part along that axis (Y of the world where
+/// the axis is Z); an x axis that is left out is y cross normal, with the normal alone X of the world laid into the plane (Y of
+/// the world where the normal is X); a y axis that is left out is normal cross x. Lengths do not count
+pub(crate) fn square_axes(x: Option<[f64; 3]>, y: Option<[f64; 3]>, n: Option<[f64; 3]>) -> Result<[[f64; 3]; 3], String> {
+    let named = [("x_axis", x), ("y_axis", y), ("normal", n)];
+    let words = |v: [f64; 3]| format!("{} {} {}", v[0], v[1], v[2]);
+    for (name, v) in named {
+        if let Some(v) = v.filter(|v| !v.iter().all(|a| a.is_finite()) || dot(*v, *v).sqrt() < 1e-9) {
+            return Err(format!("{name} {} has no length: it gives no direction", words(v)));
+        }
+    }
+    for (i, j) in [(0, 2), (1, 2), (0, 1)] {
+        if let (Some(a), Some(b)) = (named[i].1, named[j].1) {
+            let c = dot(unit(a), unit(b));
+            if c.abs() > SQUARE {
+                return Err(format!("{} {} and {} {} are not square to each other: the angle between them is {:.3} degrees. Leave out one of them and it is worked out", named[i].0, words(a), named[j].0, words(b), c.clamp(-1.0, 1.0).acos().to_degrees()));
+            }
+        }
+    }
+    // (numbers that are square to the last digits stay as they are: a line of the log gives the same plane again)
+    let without = |v: [f64; 3], n: [f64; 3]| {
+        let k = dot(v, n);
+        if k.abs() < 1e-14 { unit_kept(v) } else { unit([0, 1, 2].map(|i| v[i] - n[i] * k)) }
+    };
+    let away = |first: [f64; 3], second: [f64; 3], from: [f64; 3]| without(if dot(first, from).abs() < 0.9999 { first } else { second }, from);
+    let (ex, ey, ez) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let n = match (n, x, y) {
+        (Some(n), ..) => unit_kept(n),
+        (None, Some(x), Some(y)) => unit(cross2(unit(x), unit(y))),
+        (None, Some(a), None) | (None, None, Some(a)) => away(ez, ey, unit(a)),
+        _ => ez,
+    };
+    let u = match (x, y) {
+        (Some(x), _) => without(unit_kept(x), n),
+        (None, Some(y)) => cross2(without(unit_kept(y), n), n),
+        _ => away(ex, ey, n),
+    };
+    let v = match y {
+        Some(y) if dot(cross2(n, u), y) < 0.0 => return Err(format!("x_axis {}, y_axis {} and normal {} are a left-handed set: the normal must be x cross y ({}); turn one of them round, or leave one out", words(u), words(y), words(n), words(cross2(u, unit(y)).map(|a| a + 0.0)))),
+        Some(y) if dot(unit_kept(y), n).abs() < 1e-14 && dot(unit_kept(y), u).abs() < 1e-14 => unit_kept(y),
+        _ => cross2(n, u),
+    };
+    // (no -0 in the log)
+    Ok([u, v, n].map(|a| a.map(|c| c + 0.0)))
+}
+
+// a vector of length 1 as it is, another one brought to that length
+fn unit_kept(v: [f64; 3]) -> [f64; 3] {
+    if (dot(v, v) - 1.0).abs() < 1e-14 { v } else { unit(v) }
+}
+
 fn unit(v: [f64; 3]) -> [f64; 3] {
     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
     [v[0] / l, v[1] / l, v[2] / l]
@@ -72,6 +127,8 @@ pub struct Part {
     pub tools_failed: bool,
     /// the tools (their numbers in the list) that were to cut it and do not reach it at all
     pub idle: Vec<usize>,
+    /// what its own steps did (combining.rs)
+    pub notes: crate::combining::Notes,
     /// the body before the holes of the fasteners were cut (in the coordinates of `solid`), when there are any: as the tool of
     /// another part it goes without them, that part gets the same holes itself
     pub undrilled: Option<std::sync::Arc<kernel::Body>>,
@@ -459,6 +516,10 @@ pub struct Shape {
     pub outlines: Vec<Outline>,
     /// a pull on a face whose region has holes or lies at the border of the face: `outlines` as pieces (else empty)
     pub pieces: Vec<FacePiece>,
+    /// a pull on a face: where the wall over each of `outlines` stands (empty: over what is drawn)
+    pub walls: Vec<Wall>,
+    /// the pieces come from an outline or a run that was named whole and reaches the edge of the face
+    pub over: bool,
     pub height: f64,
     pub frame: Frame,
     /// false: adds material (the first shape makes the body); true: cuts into it
@@ -897,19 +958,18 @@ pub struct Cut {
 /// then every result is checked before it is taken. `quality` is that of the triangles; `general`: what the
 /// older ways refuse goes to the general one (combining.rs)
 pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Tool], drills: &[Drill], read: bool, quality: [f64; 2], general: bool) -> Cut {
-    use crate::combining;
     let (mut not_cut, mut changed, mut any, mut idle) = (None, false, false, vec![]);
     let bare = tools.iter().any(|t| t.0 == 'c').then(|| body.clone());
     for (k, (how, tool, _)) in tools.iter().enumerate() {
-        match combining::combined(body, tool, *how, read || any, quality, general) {
+        match crate::combining::combined(body, tool, *how, read || any, quality, general) {
             Ok((b, g)) => {
                 // (one that took nothing because another one took it all before still reaches the part)
-                if *how == 'c' && combining::same_size(body, &b) && bare.as_ref().and_then(|b| combining::meet(b, tool)) == Some(false) {
+                if *how == 'c' && crate::combining::same_size(body, &b) && bare.as_ref().and_then(|b| crate::combining::meet(b, tool)) == Some(false) {
                     idle.push(k);
                 }
                 (*body, changed, any) = (b, true, any || g);
             }
-            Err(e) => not_cut = combining::both(not_cut, Some(e)),
+            Err(e) => not_cut = crate::combining::both(not_cut, Some(e)),
         }
     }
     let tools_failed = not_cut.is_some();
@@ -925,12 +985,12 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
         let (o, dir) = (to(d.o), turned(d.dir));
         // one hole that cannot be cut does not stop the others
         let mut tried = body.clone();
-        let made = match read || any || combining::free_form(body) {
+        let made = match read || any || crate::combining::free_form(body) {
             false => drill(&mut tried, o, dir, &d.profile, d.chamfer),
             true => crate::stepin::drilled(&mut tried, o, dir, d, quality),
         };
         let made = match made {
-            Err(e) if general && !e.contains("closed hollow") => match combining::drilled_any(body, o, dir, d, quality) {
+            Err(e) if general && !e.contains("closed hollow") => match crate::combining::drilled_any(body, o, dir, d, quality) {
                 Ok((b, n)) => {
                     (tried, any) = (b, any || n > 0);
                     Ok(n)
@@ -948,7 +1008,7 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
                 holes += n;
                 changed |= n > 0;
             }
-            Err(e) => not_cut = combining::both(not_cut, Some(e)),
+            Err(e) => not_cut = crate::combining::both(not_cut, Some(e)),
         }
     }
     Cut { holes, not_cut, changed, general: any, whole, tools_failed, idle }
@@ -958,6 +1018,11 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
 /// what the fillets became: before the mirror and before what other parts do to it. The numbers of
 /// edges in the commands belong to this body
 pub(crate) fn raw(shapes: &[Shape]) -> Result<(kernel::Body, Frame, Vec<crate::fillet::Round>), String> {
+    raw_noted(shapes, &mut crate::combining::Notes::default())
+}
+
+/// the same, and what each step did
+pub(crate) fn raw_noted(shapes: &[Shape], notes: &mut crate::combining::Notes) -> Result<(kernel::Body, Frame, Vec<crate::fillet::Round>), String> {
     let first = shapes.first().ok_or("nothing to build")?;
     let frame = base_frame(first);
     let mut body = base_body(first)?;
@@ -972,7 +1037,7 @@ pub(crate) fn raw(shapes: &[Shape]) -> Result<(kernel::Body, Frame, Vec<crate::f
             continue;
         }
         // on a body with fillets the person must know which step does not stand any more
-        next_body(&mut body, first, &frame, s).map_err(|e| match rounds.is_empty() {
+        next_body(&mut body, first, &frame, s, notes).map_err(|e| match rounds.is_empty() {
             true => e,
             false if s.how == How::Chamfer => format!("{e} (step {} of the part): the cone cut does not work on a part with fillets or chamfered edges yet: make it first and those after it", s.step + 1),
             false => format!("{e} (step {} of the part)", s.step + 1),
@@ -1031,8 +1096,28 @@ pub(crate) fn pull_piece(body: &kernel::Body, piece: &kernel::Body, cut: bool) -
     })
 }
 
+/// a flat face of the body lies in the plane of the sketch and looks the way the sketch does
+fn on_flat(body: &kernel::Body, frame: &Frame, on: &Frame) -> bool {
+    let (up, z) = (dot(on.n, frame.n), dot([0, 1, 2].map(|i| on.o[i] - frame.o[i]), frame.n));
+    body.faces.iter().any(|f| matches!(&f.surface, kernel::Surface::Plane { origin, normal } if normal[2] * up > 1.0 - 1e-9 && (origin[2] - z).abs() < 1e-5))
+}
+
+/// outline k of a pull as one piece, with its wall
+pub(crate) fn whole_piece(s: &Shape, k: usize) -> FacePiece {
+    FacePiece { outer: (s.outlines[k].clone(), s.walls.get(k).copied().unwrap_or(Wall::Drawn)), holes: vec![] }
+}
+
+// an outline that touches the edge of its face or reaches over it: what lies in the material is cut, what is added is added
+// whole. The same as when the outline is named (`cut outline 1`)
+fn over_edge(body: &kernel::Body, s: &Shape, k: usize, frame: &Frame, notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
+    let made = pull_piece(body, &piece_body(&whole_piece(s, k), s, frame)?, s.cut)?;
+    notes.look(s.step, &s.outlines[k], s.cut, body, &made);
+    notes.over.push(s.step);
+    Ok(made)
+}
+
 // one more sketch pulled onto or into the body
-fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape) -> Result<(), String> {
+fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape, notes: &mut crate::combining::Notes) -> Result<(), String> {
     {
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
@@ -1051,14 +1136,26 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape) -
         }
         if s.how == How::Pull && !s.pieces.is_empty() {
             for p in &s.pieces {
-                *body = pull_piece(body, &piece_body(p, s, frame)?, s.cut)?;
+                let made = pull_piece(body, &piece_body(p, s, frame)?, s.cut)?;
+                notes.look(s.step, &p.outer.0, s.cut, body, &made);
+                *body = made;
+            }
+            if s.over {
+                notes.over.push(s.step);
             }
             return Ok(());
         }
-        for o in &s.outlines {
+        for (k, o) in s.outlines.iter().enumerate() {
             let (outline, on) = into_base(o, &s.frame, frame);
-            let face = body.face_at(on).ok_or("the outline does not lie on a flat face of this part")?;
-            match (s.how, s.cut) {
+            let on_face = s.how == How::Pull && on_flat(body, frame, &s.frame);
+            let Some(face) = body.face_at(on) else {
+                if !on_face {
+                    return Err(String::from("the outline does not lie on a flat face of this part"));
+                }
+                *body = over_edge(body, s, k, frame, notes)?;
+                continue;
+            };
+            let made = match (s.how, s.cut) {
                 (How::Chamfer, _) => match &outline {
                     kernel::Outline::Circle { center, radius } => cone::round_chamfer(body, face, *center, radius * 2.0, s.angle),
                     _ => return Err(String::from("the cone cut is made from a circle on the face")),
@@ -1067,8 +1164,12 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape) -
                 (_, false) if s.angle == 0.0 => body.boss(face, &outline, s.height),
                 (_, true) => cone::pocket_tapered(body, face, &outline, s.height, s.angle),
                 (_, false) => cone::boss_tapered(body, face, &outline, s.height, s.angle),
+            };
+            match made {
+                Ok(_) => {}
+                Err(kernel::Refusal::TooCloseToEdge | kernel::Refusal::NotInsideFace) if on_face => *body = over_edge(body, s, k, frame, notes)?,
+                Err(e) => return Err(if s.angle != 0.0 { arc_draft(o, e) } else { why(e) }),
             }
-            .map_err(|e| if s.angle != 0.0 { arc_draft(o, e) } else { why(e) })?;
         }
     }
     Ok(())
@@ -1082,7 +1183,8 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
 // put together with the older mesh and measure
 fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>, general: bool) -> Result<Part, String> {
     let first = shapes.first().ok_or("nothing to build")?;
-    let (mut body, frame, rounds) = raw(shapes)?;
+    let mut notes = crate::combining::Notes::default();
+    let (mut body, frame, rounds) = raw_noted(shapes, &mut notes)?;
     let frame = &frame;
     // the mirror image of the body in a plane given in its own coordinates
     if let Some((at, normal)) = mirror {
@@ -1104,7 +1206,7 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
     if let (true, Some(uncertainty)) = (made.changed, foreign) {
         let mut p = crate::stepin::foreign(&body, frame, quality, uncertainty);
         (p.holes, p.not_cut, p.rounds, p.flat) = (holes, not_cut, rounds, flat);
-        (p.tools_failed, p.undrilled, p.idle) = (made.tools_failed, made.whole, made.idle);
+        (p.tools_failed, p.undrilled, p.idle, p.notes) = (made.tools_failed, made.whole, made.idle, notes);
         return Ok(p);
     }
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
@@ -1135,6 +1237,7 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
         not_cut,
         tools_failed: made.tools_failed,
         idle: made.idle,
+        notes,
         undrilled: made.whole,
         middle: frame.at(m[0], m[1], m[2]),
         reach,
@@ -1256,6 +1359,7 @@ impl Part {
             not_cut: self.not_cut.clone(),
             tools_failed: self.tools_failed,
             idle: vec![],
+            notes: Default::default(),
             undrilled: None,
             middle: self.middle,
             reach: self.reach,

@@ -15,6 +15,8 @@ pub struct Options {
     /// an assembly or the project is turned by this (to the up axis of the file); a part
     /// alone is written as it was built, lying on its own sketch plane
     pub turn: crate::project::Turn,
+    /// rows that are not written with an assembly or the project (the tools)
+    pub without: Vec<usize>,
 }
 
 /// points and triangles of one part in its own coordinates
@@ -66,8 +68,8 @@ pub fn write(project: &Project, node: Option<usize>, o: &Options) -> Result<(Vec
     let alone = node.filter(|n| matches!(project.nodes[*n].kind, Kind::Part(_) | Kind::Instance(_)));
     let rows: Vec<usize> = match (alone, node) {
         (Some(n), _) => vec![n],
-        (None, Some(n)) => project.parts_in(n).into_iter().filter(|i| project.visible(*i)).collect(),
-        (None, None) => (0..project.nodes.len()).filter(|i| matches!(project.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_)) && project.visible(*i)).collect(),
+        (None, Some(n)) => project.parts_in(n).into_iter().filter(|i| project.visible(*i) && !o.without.contains(i)).collect(),
+        (None, None) => (0..project.nodes.len()).filter(|i| matches!(project.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_)) && project.visible(*i) && !o.without.contains(i)).collect(),
     };
     for i in rows {
         let Kind::Part(d) = &project.nodes[project.owner(i)].kind else { continue };

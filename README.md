@@ -1,37 +1,59 @@
 # CADaster
 
-A light CAD for direct modeling. Version 0.0.29. Early: it works, but it is far from finished.
+A light CAD for direct modeling. Version 0.0.75. Early: it works, and it is far from finished.
 
-- Direct modeling: you draw a sketch, pull it into a body, push and pull faces, cut one body by another. There is no long feature tree to repair.
-- Its own geometry kernel, written clean-room, in Rust, with no dependencies. Bodies are exact (flat faces, cylinders, cones, helical surfaces), not only triangles.
-- Every action has a text command under it. The mouse sends the same commands that a script, a file or an AI assistant can send. The project is a plain text file: one command per line.
-- STEP and STL export. STL of screws and nuts has a real thread.
-- Sheet metal is the first add-on: bent profiles, trays folded from one sheet, flanges on single sides, flat patterns.
-- An MCP server (`cadaster --mcp`) lets an AI assistant drive the program.
+- **Direct modeling.** Draw a sketch, pull it into a body, push and pull faces, cut one body by another. No long feature tree to repair.
+- **Its own geometry kernel**, written clean-room in Rust, with no dependencies. Bodies are exact: planes, cylinders, cones, spheres, tori, screw surfaces and splines, not only triangles.
+- **Every action is a text command.** The mouse sends the same commands that a script, a file or an AI assistant sends. A project is a plain text file, one command per line.
+- **Better nothing than a wrong part.** A step that cannot do what its words say is refused, with the reason; the model stays as it was.
+- **Add-ons**: sheet metal, fasteners, pins, bearings, rolled profiles, vases, gears.
+- **Files**: its own `.cdf` (the formula: the commands) and `.cdg` (formula, bodies and a preview: opens without building); STEP in and out; STL out, screws and nuts with a real thread.
+- **MCP server** (`cadaster --mcp`): an AI assistant drives the program.
 
 Source: https://github.com/darkfrei/CADaster
+
+## What it can do today
+
+| Field | What is there |
+|---|---|
+| Sketches | lines, arcs, circles, rectangles, polygons, auxiliary lines; sizes solved; regions, whole outlines, runs of lines, "the rest of a face" |
+| Pulls | extrude (height, draft angle, twist, cut / add, through regions), revolve, helix, cone cut |
+| Edges | fillets and chamfers on any edge and on smooth chains of edges; they stay numbers of the part and can be changed or taken away |
+| Bodies | cut, fuse, common, also through free-form walls; negative bodies that go on cutting when they are moved; arrays in a line, around an axis, on a helix, along an edge |
+| Assemblies | parts, instances, copies, mirror, the Move tool, marks, fixing and joining |
+| Measuring | angles, distances, the faces of an edge, the lean of a wall |
+| Sheet metal | bent profiles, plates with flanges, trays folded from one sheet, flat patterns |
+| Standard parts | bolts, nuts, washers, pins, deep-groove ball bearings, rolled steel profiles; each cuts its own hole |
+| Vases | a section pulled up with a radius and a twist that change by height; solid for the vase mode of a slicer, or with a wall |
+| Gears | spur, helical, herringbone, internal rings; involute or cycloid; pairs at the right distance; tooth form and "teeth on / off" stay changeable |
+| Files | `.cdf`, `.cdg`, STEP in and out, STL out; opening by drop or double click |
+
+The full list with every word of every command: `docs/commands.md`. What is new in each version: `GUIDE.txt` and `CHANGELOG.md`. What the owner decided and why: `docs/DECISIONS.md`.
 
 ## Start
 
 Double click `cadaster.exe`. There is no installation. Everything the program needs or writes lies beside it:
 
 - `project.cadaster` - the working project, written after every command
-- `settings-interface.lua`, `settings-modeling.lua` - the settings (the look: `view.theme`, `view.tint_hue`, `view.tint_strength`, `view.accent`, `view.background`, `view.background_middle`, `view.background_angle`; your own looks in `settings\look-presets.lua`; File > Settings > Look)
+- `settings-interface.lua`, `settings-modeling.lua` - the settings
 - `library\` - materials, threads, fasteners (tables you can edit or switch off in File > Settings)
-- `addons\sheet\` - the sheet-metal add-on: `settings-sheet.lua` (every `sheet.*` setting), `sheet-steel.lua` (sheet thicknesses), `flange-presets.lua` (presets of the flange panel); files of 0.0.33 are moved here at the first start
+- `addons\` - the add-ons with their tables and settings
 - `projects\`, `parts\`, `examples\` - saved projects, single parts, example projects
 
 Other ways to start:
 
 ```
-cadaster.exe --open file.txt     run the commands of a text file, then show the window
-cadaster.exe --run "cmd; cmd"    run commands without a window and print the answers
-cadaster.exe --mcp               MCP server for an AI assistant
+cadaster.exe file.cdf                              open a project or an example (also: drop the file on the program or on its window)
+cadaster.exe --run "cmd; cmd"                      run commands without a window and print the answers
+cadaster.exe --open file.cdf --run "cmd; cmd"      open a file and run commands on it, without a window
+cadaster.exe --mcp                                 MCP server for an AI assistant
 ```
+
+`.cdf` and `.cdg` can be tied to the program for the current Windows user: File > Settings > Program, or `files associate on`.
 
 ## First part in two minutes
 
-Save these lines as `first.txt` beside the program and start `cadaster.exe --open first.txt`:
+Save these lines as `first.cdf` and drop the file on `cadaster.exe`:
 
 ```
 part name Plate
@@ -40,16 +62,23 @@ extrude height 10
 sketch cut on 1 face top
 circle at 10 10 radius 3
 extrude height 4 cut
-material name "Steel S235"
-bolt size M8 length 30
-place dx 30 dy 20 dz -20 row "Bolt M8x30.1"
+material row Plate name "Steel S235"
+fasteners.bolt size M8 length 30
+place row "Bolt M8x30.1" dx 30 dy 20 dz -10
 ```
 
-This makes a plate 60 x 40 x 10 mm, a blind hole of 6 mm diameter and 4 mm depth on its top, and an M8 bolt standing through the middle of the plate. The bolt cuts its own through hole into the plate. Move the bolt and the hole moves with it. Then choose File > Save STEP, or run `stepall file first.step`.
+A plate 60 x 40 x 10 mm, a blind hole of 6 mm diameter and 4 mm depth on its top, and an M8 bolt through the middle. The bolt cuts its own hole into the plate; move the bolt and the hole goes along.
 
-The same by mouse: Sketch tab > Rectangle, two clicks; Extrude (E), drag the arrow or type 10, Enter. Double click the top face to start a new sketch on it. The commands are listed in `docs/commands.md`.
+Two more, one line each:
 
-To check what a command answers without a window:
+```
+vase.make section lobes 6 radius 34 radius_at 0 34 60 46 130 26 180 36 twist 120
+gears.pair teeth 20 35 module 2 width 10 bore 8 12
+```
+
+The same by mouse: Sketch tab > Rectangle, two clicks; Extrude (E), drag the arrow or type 10, Enter. Double click the top face to start a new sketch on it.
+
+To see what a command answers without a window:
 
 ```
 cadaster.exe --run "part name A; rect from 0 0 to 10 10; extrude height 5; list"
@@ -58,15 +87,15 @@ cadaster.exe --run "part name A; rect from 0 0 to 10 10; extrude height 5; list"
 ## Repository
 
 ```
-crates/kernel   the geometry kernel: exact bodies, boolean operations, sheet metal, STEP, meshes
+crates/kernel   the geometry kernel: exact bodies, booleans, fillets, chamfers, vases, teeth, sheet metal, STEP, meshes
 crates/sketch   the 2D solver: sizes of sketches
-crates/app      the window program, the text commands, the MCP server, the add-ons (addons/sheet)
-docs            commands.md (all text commands), WORKERS.md (map of the code),
-                spec-kernel-*.md (the task texts of the kernel blocks), research-*.md (notes)
-examples        example projects as command files
-tools           small helper scripts (checking STEP files, distances)
+crates/app      the window program, the text commands, the MCP server, the add-ons (addons/*)
+docs            commands.md (all commands), DECISIONS.md (the owner's decisions), WORKERS.md (map of the code and the
+                rules of work), spec-*.md (what is to be built), research-*.md (measured notes)
+examples        example projects (.cdf)
+tools           small helper scripts (checking STEP files from outside, running all examples)
 art             icon and logo
-GUIDE.txt     what is new in every version, mouse and keys
+GUIDE.txt       what is new in every version, mouse and keys
 ```
 
 ## Build
@@ -89,17 +118,19 @@ cargo zigbuild --release --target x86_64-pc-windows-gnu
 
 ## State of the project
 
-Early. Version 0.0.29. Things that work: sketches, extrude, revolve, helix, draft and twist, direct modeling, cut / fuse / common of bodies with flat faces, cylinders and cones, mirror, planes, assemblies and instances, standard parts with holes that follow them, marks and joins, sheet metal (bent profile, tray, flanges, flat pattern, clash check), STEP and STL export, settings window, MCP server.
+Early. Version 0.0.75. It is checked by 629 tests of the program and the tests of the kernel; the examples are compared by volume with OpenCascade after every change. Eighteen of the owner's own simplest STEP models were rebuilt by commands: 16 fully.
 
-What is not there yet (taken from the notes in `GUIDE.txt`):
+What is not there yet, honestly:
 
-- Booleans refuse: two cylinders that cross, a cone cut at a slant, threads, bodies that only touch.
-- Sheet metal: one inside radius for all bends of a sheet; flanges only on straight sides of a flat plate, no holes in the plate before bending; the rim always comes back level with the plate; no corner reliefs in trays; different bends per side of a tray; the flat pattern of a bent profile loses bolt holes; no sketch on a flange.
-- Threads are a tag on a smooth cylinder in the model and in STEP; real threads are only in the STL of standard parts. No real threads cut into holes.
-- A cut right through the material by `extrude height ... cut` is refused for now.
-- A sketch by point and direction or through three points; one sketch cutting several selected parts; file dialogs of Windows.
-- The numbers in the material, sheet and thread tables are typical values typed in by hand: check them before you rely on them. The fastener table was compared with supplier catalogues, not with the standards themselves.
-- The MCP server was tested with a test client, not yet with a real assistant.
+- **The window does not reach everything.** Of 111 commands 59 are fully in the window, 33 partly, 17 only as a typed command. The Line tool cannot close a free outline; no typed sizes while drawing; holes, arrays and negative bodies have no proper controls yet.
+- **Booleans** refuse bodies that only touch or lie flush against each other (in work), and results in several pieces.
+- **No named parameters and formulas**, no symmetric pull, no sweep along a path, no revolve that cuts into an existing part.
+- **No drawings.** No clash check between parts.
+- **Body, part and instance are not kept apart yet** (in work): no executions of a standard part (strength, material, coating), no parts list.
+- **Threads** are a mark on a smooth cylinder in the model and in STEP; real threads only in the STL of standard parts.
+- **Tables** of materials, sheets, threads and standard parts are typed in by hand and compared with supplier catalogues, not with the standards themselves: check before you rely on them.
+- **Never run by the authors on a real Windows screen with a real mouse**: it is built and tested without a window, by commands and pictures.
+- The Russian GUIDE is far behind the English one.
 
 Bugs and wishes are welcome as GitHub issues.
 

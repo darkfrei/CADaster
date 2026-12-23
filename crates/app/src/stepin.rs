@@ -587,6 +587,7 @@ fn part_of(body: &Body, made: Result<Mesh, &'static str>, near: f64, frame: &Fra
         not_cut: None,
         tools_failed: false,
         idle: vec![],
+        notes: Default::default(),
         undrilled: None,
         middle,
         reach: (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f64>().sqrt() / 2.0,
@@ -715,7 +716,8 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
     if let Some(g) = &read.gear {
         return g.build(read, frame, shapes, quality, drills, tools, mirror);
     }
-    let (mut body, rounds) = raw(read, frame, shapes, quality)?;
+    let mut notes = crate::combining::Notes::default();
+    let (mut body, rounds) = raw_plain(&read.part.body, frame, shapes, quality, &mut notes)?;
     if let Some((at, normal)) = mirror {
         body = body.mirrored(at, normal).map_err(|e| format!("this body cannot be mirrored: {}", crate::model::why(e)))?;
     }
@@ -738,7 +740,7 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
         return Err(format!("refused: the changed body cannot be drawn: {why}"));
     }
     (p.holes, p.not_cut, p.rounds) = (holes, not_cut, rounds);
-    (p.tools_failed, p.undrilled, p.idle) = (made.tools_failed, made.whole, made.idle);
+    (p.tools_failed, p.undrilled, p.idle, p.notes) = (made.tools_failed, made.whole, made.idle, notes);
     Ok(p)
 }
 
@@ -746,13 +748,13 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
 /// the mirror and before what other parts do to it (as model::raw)
 pub(crate) fn raw(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]) -> Result<(Body, Vec<crate::fillet::Round>), String> {
     match &read.gear {
-        Some(g) => g.lay(&read.part.body, frame, shapes, quality).map(|l| (l.0, l.2)),
-        None => raw_plain(&read.part.body, frame, shapes, quality),
+        Some(g) => g.lay(&read.part.body, frame, shapes, quality, &mut Default::default()).map(|l| (l.0, l.2)),
+        None => raw_plain(&read.part.body, frame, shapes, quality, &mut Default::default()),
     }
 }
 
-/// the steps laid on this body
-pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f64; 2]) -> Result<(Body, Vec<crate::fillet::Round>), String> {
+/// the steps laid on this body, and what each of them did
+pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f64; 2], notes: &mut crate::combining::Notes) -> Result<(Body, Vec<crate::fillet::Round>), String> {
     let mut body = on.clone();
     let mut rounds = vec![];
     for s in shapes {
@@ -769,12 +771,26 @@ pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f6
         }
         if !s.pieces.is_empty() {
             for p in &s.pieces {
-                body = changed_by_region(&body, frame, s, p, quality)?;
+                let made = changed_by_region(&body, frame, s, p, quality)?;
+                notes.look(s.step, &p.outer.0, s.cut, &body, &made);
+                body = made;
+            }
+            if s.over {
+                notes.over.push(s.step);
             }
             continue;
         }
-        for o in &s.outlines {
-            body = changed(&body, frame, s, o, quality)?;
+        for (k, o) in s.outlines.iter().enumerate() {
+            body = match changed(&body, frame, s, o, quality) {
+                // over the edge of the face: as in model.rs
+                Err(e) if e == AT_EDGE => {
+                    let made = changed_by_region(&body, frame, s, &crate::model::whole_piece(s, k), quality)?;
+                    notes.look(s.step, o, s.cut, &body, &made);
+                    notes.over.push(s.step);
+                    made
+                }
+                other => other?,
+            };
         }
     }
     Ok((body, rounds))
@@ -784,6 +800,9 @@ pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f6
 pub fn foreign(body: &Body, frame: &Frame, quality: [f64; 2], uncertainty: f64) -> Part {
     finish(body, frame, quality, None, uncertainty)
 }
+
+/// what `changed` says of an outline at the edge of its face: it goes the way of a region then
+const AT_EDGE: &str = "refused: the outline must lie inside one flat face of the part, clear of its edges";
 
 // one outline of a sketch on a face: material added or cut. The kernel works along Z, so the body
 // is turned onto the plane of the sketch and back (not when it lies that way already)
@@ -846,7 +865,7 @@ fn changed(body: &Body, frame: &Frame, s: &Shape, o: &Outline, quality: [f64; 2]
         c.iter().all(|p| p[2].abs() < 1e-5) && holds(&c.map(|p| [p[0], p[1]]), shape[0])
     });
     if !stands || in_the_way(&edges, &local, &shape, [-1e-5, 1e-5]) {
-        return Err(String::from("refused: the outline must lie inside one flat face of the part, clear of its edges"));
+        return Err(String::from(AT_EDGE));
     }
     let slab = if s.cut { [-s.height - hair, -hair] } else { [hair, s.height + hair] };
     if in_the_way(&mesh, &local, &shape, slab) {
@@ -875,6 +894,10 @@ fn changed_by_region(body: &Body, frame: &Frame, s: &Shape, p: &crate::model::Fa
     }
     let tool = moved(&crate::model::piece_body(p, s, &s.frame)?, &s.frame, frame)?;
     let b = crate::model::pull_piece(body, &tool, s.cut)?;
+    // (nothing was done: the caller says so)
+    if crate::combining::same_size(body, &b) {
+        return Ok(b);
+    }
     combined_well(body, &tool, if s.cut { 'c' } else { 'f' }, &b, quality)?;
     Ok(b)
 }

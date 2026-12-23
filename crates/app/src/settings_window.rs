@@ -362,6 +362,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "sketch.through" | "model.keep_tool" | "negative.follow" => one_of(&["on", "off"]),
         "sketch.inner_outlines" => one_of(&["holes", "ignore"]),
         "model.delete_repeated" => one_of(&["refuse", "apart"]),
+        "export.tools" => one_of(&["off", "on"]),
+        "sketch.over_edge" => one_of(&["cut", "refuse"]),
         "export.failed_cut" => one_of(&["warn", "refuse"]),
         "move.cut" => one_of(&["release", "live"]),
         "section.side" => one_of(&["towards_viewer", "normal", "against"]),

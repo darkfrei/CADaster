@@ -172,6 +172,7 @@ fn file(dir: &std::path::Path, name: &str, text: &str) -> String {
 
 fn app() -> App {
     let mut a = App::new(Settings::defaults());
+    a.corner_y();
     a.sized(1000, 700);
     a
 }
@@ -569,7 +570,7 @@ fn faces_and_edges_light_up_and_are_named_and_measured() {
     a.release("left");
     assert!(a.note.contains(&format!("selected: face #{red} (flat) of cube.1; volume 1000.000 mm3, area 600.000 mm2")), "{}", a.note);
     // an edge at the back does not take the mouse from the face in front of it
-    a.key('h');
+    a.corner_y();
     let q = at(&a, [0.0, 2.0, 0.0]);
     a.moved(q[0], q[1]);
     assert!(a.hover_edge.is_none() && a.step_words().unwrap().starts_with("face #"), "{:?}", a.step_words());
@@ -582,7 +583,7 @@ fn faces_and_edges_light_up_and_are_named_and_measured() {
     a.key('m');
     a.press(q[0], q[1], "left");
     a.release("left");
-    a.key('h');
+    a.corner_y();
     let q = at(&a, [5.0, 10.0, 5.0]);
     a.moved(q[0], q[1]);
     a.press(q[0], q[1], "left");

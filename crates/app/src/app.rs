@@ -578,8 +578,29 @@ impl App {
     }
 
     pub(crate) fn corner(&mut self) {
-        self.view.turn = View::front().turn;
+        self.view.turn = self.direction("front");
         self.view.drag(self.set.n("view.corner_turn_degrees").to_radians(), self.set.n("view.corner_tip_degrees").to_radians());
+    }
+
+    /// the corner view with Y up, whatever axis of the project points up: the tests that click at places of the screen
+    #[cfg(test)]
+    pub(crate) fn corner_y(&mut self) {
+        let up = std::mem::replace(&mut self.project.up, 'y');
+        self.corner();
+        self.project.up = up;
+    }
+
+    /// the up axis was changed (from `was`): a view that still is the corner view of before is the one of now
+    pub(crate) fn corner_follows(&mut self, was: char) {
+        let up = std::mem::replace(&mut self.project.up, was);
+        let turn = self.view.turn;
+        self.corner();
+        let corner = (0..3).all(|r| (0..3).all(|k| (self.view.turn[r][k] - turn[r][k]).abs() < 1e-9));
+        self.project.up = up;
+        match corner {
+            true => self.corner(),
+            false => self.view.turn = turn,
+        }
     }
 
     /// the window has this size now
@@ -777,7 +798,9 @@ impl App {
     /// a project nothing was done in yet takes the up axis of the settings
     pub(crate) fn up_from_settings(&mut self) {
         if self.set.s("model.up_axis").trim().eq_ignore_ascii_case("y") && self.project.up != 'y' {
+            let was = self.project.up;
             let _ = self.project.run("up axis y");
+            self.corner_follows(was);
         }
     }
 
@@ -824,7 +847,11 @@ impl App {
     }
 
     fn run_quiet(&mut self, cmd: &str) -> bool {
+        let up = self.project.up;
         let ok = self.run_line(cmd);
+        if self.project.up != up {
+            self.corner_follows(up);
+        }
         self.move_follows_log();
         ok
     }
@@ -936,6 +963,7 @@ impl App {
         }
         self.project.number_names = self.set.s("names.number") != "on_clash";
         self.project.hide_tools = self.set.s("model.keep_tool") == "off";
+        self.project.over_edge = self.set.s("sketch.over_edge") != "refuse";
         self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
         self.project.follow = self.set.s("negative.follow") != "off";
@@ -3103,7 +3131,7 @@ impl App {
     }
 
     pub(crate) fn stl_options(&self) -> crate::stl::Options {
-        crate::stl::Options { chord: self.set.n("stl.chord_mm").max(1e-4), threads: self.set.n("stl.fastener_threads") != 0.0, clearance: self.set.n("stl.thread_clearance_mm"), turn: self.export_turn() }
+        crate::stl::Options { chord: self.set.n("stl.chord_mm").max(1e-4), threads: self.set.n("stl.fastener_threads") != 0.0, clearance: self.set.n("stl.thread_clearance_mm"), turn: self.export_turn(), without: self.not_exported() }
     }
 
     /// writes an STL: the row alone, or with None the whole project; next to the program
@@ -3132,7 +3160,7 @@ impl App {
     // says why
     fn may_export(&mut self, node: Option<usize>, anyway: bool) -> Option<String> {
         match self.export_gate(node, anyway) {
-            Ok(w) => Some(w.map_or(String::new(), |w| format!("   ! {w}"))),
+            Ok(w) => Some(self.left_out(node).map_or(String::new(), |l| format!("; {l}")) + &w.map_or(String::new(), |w| format!("   ! {w}"))),
             Err(e) => {
                 self.note = format!("! not saved: {e}");
                 None
@@ -3210,7 +3238,7 @@ impl App {
     /// drag x y x y, rdrag, mdrag, wheel n, type text, move x y,
     /// key <l|enter|tab|esc|back|...>, shot file.ppm, step file.step
     pub fn script(&mut self, text: &str) -> Result<(), String> {
-        for cmd in text.split(';').map(str::trim).filter(|c| !c.is_empty()) {
+        for cmd in crate::pairs::commands_of(text).into_iter().map(str::trim).filter(|c| !c.is_empty()) {
             let w: Vec<&str> = cmd.split_whitespace().collect();
             let n = |i: usize| w.get(i).and_then(|s| s.parse::<f64>().ok()).ok_or(format!("{cmd}: a number is missing"));
             match w[0] {
@@ -3258,13 +3286,14 @@ impl App {
                     }
                 }
                 // icons dump f.lua: every built-in picture in the format of settings\icons.lua
-                "icons" if w.get(1) == Some(&"dump") && w.len() == 3 => {
-                    let r = std::fs::write(w[2], crate::icons::dump_text());
-                    self.note = r.map_or_else(|e| format!("! {e}"), |_| format!("icons written to {}", w[2]));
+                "icons" if w.get(1) == Some(&"dump") => {
+                    let file = crate::pairs::bare_file(cmd, 2)?;
+                    let r = std::fs::write(&file, crate::icons::dump_text());
+                    self.note = r.map_or_else(|e| format!("! {e}"), |_| format!("icons written to {file}"));
                 }
                 // icons sheet <folder>: the contact sheets of all pictures (dark, light, black on white)
-                "icons" if w.get(1) == Some(&"sheet") && w.len() == 3 => {
-                    let names = crate::icons_sheet::write_all(self, w[2])?;
+                "icons" if w.get(1) == Some(&"sheet") => {
+                    let names = crate::icons_sheet::write_all(self, &crate::pairs::bare_file(cmd, 2)?)?;
                     self.note = format!("{} pages: {}", names.len(), names.join(" "));
                 }
                 // anim ...: the unfolding animation (addons/sheet/unfold_play.rs)
@@ -3291,12 +3320,13 @@ impl App {
                     self.note = self.project.recipe().join("\n");
                 }
                 "shot" => {
+                    let file = crate::pairs::bare_file(cmd, 1)?;
                     let c = self.frame();
                     let mut px = vec![0u32; c.w * c.h];
                     soft::paint(&c, &mut px);
                     let mut out = format!("P6 {} {} 255\n", c.w, c.h).into_bytes();
                     px.iter().for_each(|p| out.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
-                    std::fs::write(w.get(1).ok_or("shot: which file")?, out).map_err(|e| e.to_string())?;
+                    std::fs::write(file, out).map_err(|e| e.to_string())?;
                 }
                 // set <key> <value>: a setting for this run only (tests)
                 "set" if w.len() >= 3 && crate::look::check(w[1], "").is_some() => {
@@ -3309,12 +3339,14 @@ impl App {
                 "set" if w.len() == 3 && !w[1].starts_with("addons.") && w[1] != "view.seams" && w[1] != "names.number" && !crate::section::SWITCHES.contains(&w[1]) => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
                     let file = crate::pairs::file_of(cmd)?;
-                    if let Some(w) = self.export_gate(None, crate::pairs::has_word(cmd, "anyway"))? {
-                        self.note = format!("saved {file}   ! {w}");
+                    let failed = self.export_gate(None, crate::pairs::has_word(cmd, "anyway"))?;
+                    let left = self.left_out(None);
+                    let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn()).map_err(|e| left.as_ref().map_or(e.clone(), |l| format!("{e}; {l}")))?;
+                    std::fs::write(&file, text).map_err(|e| e.to_string())?;
+                    if failed.is_some() || left.is_some() {
+                        self.note = format!("saved {file}{}{}", left.map_or(String::new(), |l| format!("; {l}")), failed.map_or(String::new(), |w| format!("   ! {w}")));
                         println!("{cmd} -> {}", self.note);
                     }
-                    let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn())?;
-                    std::fs::write(file, text).map_err(|e| e.to_string())?;
                 }
                 "stlall" => {
                     let file = crate::pairs::file_of(cmd)?;

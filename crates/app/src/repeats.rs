@@ -461,7 +461,7 @@ fn takes(how: char) -> bool {
 
 impl Project {
     /// the rows of the bodies that only stand for the material they take away (negative): bolts do not drill them
-    pub(super) fn negatives(&self) -> Vec<usize> {
+    pub(crate) fn negatives(&self) -> Vec<usize> {
         let mut v: Vec<usize> = self.nodes.iter().filter_map(|n| match &n.kind {
             Kind::Part(d) => Some(d.combined.iter().filter(|c| c.0 == 'n').filter_map(|c| self.at_label(&c.1)).map(|i| self.owner(i)).collect::<Vec<_>>()),
             _ => None,

@@ -440,3 +440,13 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - Do not state a cause as a fact when it is the owner's guess ("the panel did not open", "the step depends on the zoom at tool start"): say "find out whether".
 - A number in the brief must be checked against the owner's wish first (6 to 8 pixels contradicted "half a degree" in his window).
 - Decide the behaviour questions in the brief (a second typed number: total or one more step; does Cancel keep commands given in between).
+
+## After 0.0.57 to 0.0.61 (bearings, fillets, profiles, safety, panel slot)
+- A worker can be stopped from outside without a report. Its progress.txt and the diff against the base snapshot are then the only hand-over: keep both for every worker, and write the brief of the successor as "take over: read the diff and progress.txt".
+- When two workers add buttons or add-ons at once, the merge conflicts are in typed lists (changelogs, GUIDE "New in", MCP topic lists, the add-on array, pinned counts in ribbon tests), not in app.rs. Expect them; resolve "both".
+- A base snapshot must be made at the same moment as the working copy. A base that is newer than the copy makes the merge take the copy's older docs.
+- A worker that builds a new shared mechanism (the panel slot) must be asked afterwards to merge what arrived meanwhile (the seventh panel): it does in 20 minutes what a cold worker needs an hour for.
+- Tell a worker which fields and functions the OTHER running workers touch; "merges clean but does not compile" is the costly case.
+- Say that automatic names (`Part.3`) are not in the log; say that `App::load` is used by many tests as a strict check.
+- The fast tier (`cargo test --profile work`, about 20 s) is for workers; the lead runs `-- --include-ignored` before a version.
+- Stale facts in briefs cost time again: "a built binary is there" was not true for a fresh copy.

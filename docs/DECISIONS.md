@@ -92,6 +92,7 @@ Earlier lines carry the nearest version I could tie them to.
 | in work | Fillets AND chamfers must work on a smooth run of straight and curved edges, not only on one edge. |
 | later | Sheet metal: the edge faces (the cut faces across the thickness) are drawn lighter than the sheet; an edge face that is not square to the main surface is drawn the redder the larger its angle off 90 degrees, and clearly so as soon as it is not exactly 90. Settings. The tolerance for 'exactly 90' is ZERO for now; it is raised only if that turns out badly. After the selection colours. |
 | in work | A tool that measures angles. |
+| planned | A sheet metal part is only CUT: material may be added only without changing the thickness (a strip added along the sheet, in its plane; never across it). The rule can be switched off in the settings of that part; the switch is reset when the part is copied (a copy is a guarded sheet part again). |
 | later | Chamfers and fillets are additional PARAMETRIC changes of a part: they lie on top of the body with their own numbers (which edges, size or radius), can be changed or removed afterwards, and the body under them stays as it was. Not now. |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |

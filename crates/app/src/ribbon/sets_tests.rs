@@ -187,14 +187,14 @@ fn the_set_default_is_the_ribbon_of_before() {
         ("Sketch", "XY | XZ | YZ | New | To XY | To YZ | To XZ | Select | Line | Rectangle | Circle | Polygon | Parallel | Square | At angle | Auxiliary | Grid | Snap | Extrude | Revolve | Look at | Section | Undo | Clear"),
         ("Model", "New | Extrude | Revolve | Chamfer | Fillet | Fuse | Cut | Common | Mirror | Mirror copy | Material | Move | Measure | Section | Undo"),
         ("Sheet", "Sheet | From block | Flange L | Flange Z | Flat | Unfold view | Bend Anim | Material | Undo"),
-        ("Structure", "Part | Assembly | Standard | Bearings | Pins | Move"),
+        ("Structure", "Part | Assembly | Standard | Bearings | Profiles | Pins | Move"),
         ("View", "At sketch | Corner | Fit | Section | Holes | Sinks | Chamfers"),
     ];
     // the core rows, the rows of the sheet-metal add-on after the tab Model, the button Standard of
     // the fasteners library where it always stood, and the buttons of the libraries bearings and pins
     let mut a = app();
     let d = a.ribbon.entries.clone();
-    assert_eq!(d.len(), 71);
+    assert_eq!(d.len(), 72);
     assert_eq!(registry().default_entries().len(), 59);
     assert!(d.iter().all(|e| e.size == Size::Large && !e.soon));
     for (tab, labels) in pinned {

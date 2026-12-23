@@ -1,7 +1,28 @@
-CADaster 0.0.59   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.60   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.60: steel profiles, and the cut list
+  Profiles Structure > New > Profiles opens a panel: type, norm, size, material, origin, length.
+          Type the length, Enter makes the bar and closes the panel; the wide button makes it and
+          keeps the panel. Command:  profiles.bar size "IPE 200" length 1500
+          1302 sizes: I beams, channels, angles, T, square, rectangular and round tubes, flat,
+          square and round bars. The same tube is in two norms (hot and cold formed): then say
+          which one, norm "EN 10219-2".
+  Bars    A bar is stock, an ordinary part: saw it, drill it, cut it. It stands on z = 0 along Z.
+          Origin: centroid (the middle of its area), box_corner or box_centre (of the box around
+          the section).
+  Cut list  profiles.cutlist, or table cutlist open: size, material, length, count, metres and
+          mass of all bars as they are now. The length is that of the box of the piece along the
+          bar: a slanted cut counts to its tip.
+  On, off profiles.switch type tee off      profiles.switch size "UPN 100" material A2 on
+          What is off is not offered, and its command says where it was switched off. At first a
+          size is on only in the material of its norm. Bars that are there stay.
+  Your own  Copy the folder examples\profiles-sample to addons\profiles-<your name>, change it,
+          start the program again. The top of its library.lua explains every word.
+          About seven in ten sizes were found in one source only: compare a size with the
+          tables of your supplier before you order.
 
 New in 0.0.58: fillets (rounded edges)
   Fillet  Model tab, beside Chamfer. The panel lists the edges of the active part that can be

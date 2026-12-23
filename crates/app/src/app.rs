@@ -160,6 +160,8 @@ pub struct App {
     fitted: bool,
     /// the panel of a library of standard parts is open (addons/library.rs)
     pub(crate) fast: Option<crate::addons::library::Open>,
+    /// the panel Profiles is open (addons/profiles/panel.rs)
+    pub(crate) bars: Option<crate::addons::profiles::panel::Open>,
     /// a list to choose from is open (files, materials, thicknesses, where a new sketch goes)
     pub(crate) popup: Option<Popup>,
     /// the lines of the corner menu of a ribbon button that is open (the list "ribbon_menu")
@@ -272,6 +274,7 @@ impl App {
             tree_scroll: (0.0, 0.0),
             fitted: false,
             fast: None,
+            bars: None,
             popup: None,
             ribbon_menu: vec![],
             tab_scroll: 0.0,
@@ -377,6 +380,7 @@ impl App {
             "look_preset" | "look_accent" => self.look_pick(kind, &row),
             // the sizes of a library of standard parts
             _ if self.fast_pick(kind, &row) => {}
+            _ if crate::addons::picked(self, kind, &row) => {}
             // a list nobody listens to: the row is only said
             _ => self.note = format!("{kind}: {}", said.join(" ")),
         }
@@ -451,7 +455,9 @@ impl App {
                     self.run(&format!("set addons.{name} {to}"));
                 }
             }
-            _ => {}
+            _ => {
+                crate::addons::picked(self, kind, &[(String::from("item"), item.to_string())]);
+            }
         }
     }
 
@@ -875,7 +881,7 @@ impl App {
         }
         // values only the window knows are written into the command: the size and the length of
         // a standard part (settings), thickness, radius and k of a sheet (settings and sheet table)
-        let (mut cmd_filled, window_defaults) = crate::addons::window_defaults(self, cmd);
+        let (mut cmd_filled, mut window_defaults) = crate::addons::window_defaults(self, cmd);
         // in the auxiliary mode a drawn thing gets the word aux (the log keeps it, so a replay
         // does not depend on the mode)
         if self.aux_mode && matches!(w.first(), Some(&"rect" | &"line" | &"poly" | &"ngon" | &"circle" | &"chain")) && !w.contains(&"aux") {
@@ -883,7 +889,15 @@ impl App {
         }
         let cmd = cmd_filled.as_str();
         // standard parts by size: the sizes of the library are written into the command
-        let full = match crate::addons::written_out(&self.lib, cmd) {
+        let mut warning = None;
+        let full = crate::addons::filled(self, cmd).map(|f| {
+            f.map(|f| {
+                window_defaults.extend(f.said);
+                warning = f.warning;
+                f.line
+            })
+        });
+        let full = match full.or_else(|| crate::addons::written_out(&self.lib, cmd)) {
             Some(Ok(full)) => full,
             Some(Err(e)) => {
                 self.note = format!("! {e}");
@@ -905,6 +919,9 @@ impl App {
                     true => m,
                     false => format!("{m} (by default: {})", window_defaults.join(", ")),
                 };
+                if let Some(t) = warning {
+                    self.note = format!("{}   ! {t}", self.note);
+                }
                 // a hole of a fastener that could not be cut is said at once
                 if let Some(t) = self.project.trouble().first() {
                     self.note = format!("{}   ! {t}", self.note);
@@ -2467,6 +2484,10 @@ impl App {
             self.click = None;
             return;
         }
+        if button == "left" && crate::addons::profiles::panel::press(self, sx, sy) {
+            self.click = None;
+            return;
+        }
         if button == "left" && self.move_press(sx, sy) {
             self.click = None;
             return;
@@ -2749,7 +2770,7 @@ impl App {
         self.tool = t;
         if t == Tool::Move {
             // its panel stands where that of the standard parts does
-            self.fast = None;
+            (self.fast, self.bars) = (None, None);
             self.mv.axis = None;
             self.move_begin();
         }
@@ -2854,6 +2875,9 @@ impl App {
         }
         self.menu = None;
         if self.move_open() && self.move_key(c) {
+            return;
+        }
+        if crate::addons::profiles::panel::key(self, c) {
             return;
         }
         if self.pull.is_some() {

@@ -102,3 +102,13 @@ pub use spline_surface::SplineSurface;
 pub use taper::tapered;
 pub use tray::tray;
 pub use twist::{helix, twisted};
+
+mod fillet_general;
+mod fillet_general_fit;
+mod fillet_general_path;
+mod fillet_general_room;
+pub use fillet_general::{fillet_edges_general, fillet_edges_general_fit, FilletFit, GENERAL_TOLERANCE};
+#[cfg(test)]
+mod fillet_general_bodies;
+#[cfg(test)]
+mod fillet_general_tests;

@@ -4,6 +4,7 @@
 //
 //   sheet/      sheet metal
 //   fasteners/  the first library of standard parts: bolts, nuts, washers, studs, threads
+//   profiles/   structural profiles as bars of any length (stock, not protected), their cut list
 //   library.rs  what every library of standard parts shares: sizes, parts, panel, tables
 //   data.rs     a library that is only DATA: the files library.lua and its size table in the
 //               folder of the add-on, read at the start; nothing is compiled for it
@@ -21,6 +22,7 @@ pub mod bearings;
 pub mod data;
 pub mod fasteners;
 pub mod library;
+pub mod profiles;
 pub mod sheet;
 
 use crate::app::App;
@@ -86,6 +88,16 @@ pub(crate) struct Addon {
     pub row_form: fn(&str) -> Option<&'static Form>,
     /// the command with the values only the window knows; None: nothing to do with it
     pub defaults: fn(&App, &str) -> Option<(String, Vec<String>)>,
+    /// the form of a command that makes a part and names it (a library has its own)
+    pub form: fn(&str) -> Option<&'static Form>,
+    /// such a command with everything its tables know written out; None: nothing to do with it
+    pub written: fn(&App, &str) -> Option<Result<profiles::bar::Full, String>>,
+    /// commands that change no project (a list, a switch): done here, not logged
+    pub interface: fn(&mut App, &str, &str) -> Option<bool>,
+    /// a line or a row of one of its lists was chosen; true: it was its list
+    pub pick: fn(&mut App, &str, &[(String, String)]) -> bool,
+    /// what the parts of an add-on without a `library` are (stock, protected)
+    pub parts: Option<library::PartKind>,
     /// a library of standard parts (library.rs)
     pub library: Option<&'static library::PartLibrary>,
     /// its lines in the right-click menus
@@ -134,6 +146,11 @@ impl Addon {
         normalize: &|w, _, _| Err(format!("{w}: this add-on has no commands")),
         row_form: |_| None,
         defaults: |_, _| None,
+        form: |_| None,
+        written: |_, _| None,
+        interface: |_, _, _| None,
+        pick: |_, _, _| false,
+        parts: None,
         library: None,
         menu: &[],
         register: &|_| {},
@@ -151,7 +168,7 @@ impl Addon {
 /// data (the built-in ones and those in the folder of the program, see data.rs). Made once, at
 /// the first use: data::read_from must be called before that
 pub(crate) static ADDONS: std::sync::LazyLock<Vec<&'static Addon>> = std::sync::LazyLock::new(|| {
-    let rust: [&'static Addon; 3] = [&sheet::ADDON, &fasteners::ADDON, &bearings::ADDON];
+    let rust: [&'static Addon; 4] = [&sheet::ADDON, &fasteners::ADDON, &bearings::ADDON, &profiles::ADDON];
     let taken: Vec<&str> = rust.iter().map(|a| a.name).collect();
     rust.iter().copied().chain(data::libraries(&taken)).collect()
 });
@@ -274,7 +291,7 @@ pub(crate) fn refused(app: &App, cmd: &str) -> Option<String> {
 
 /// commands of an add-on that only change what is seen: not logged, not undone (macros.rs)
 pub(crate) fn interface_command(app: &mut crate::app::App, word: &str, rest: &str) -> Option<bool> {
-    sheet::unfold_play::command(app, word, rest)
+    sheet::unfold_play::command(app, word, rest).or_else(|| ADDONS.iter().find_map(|a| (a.interface)(app, word, rest)))
 }
 
 /// a key char of an action of an add-on that is off (a key typed in the window)
@@ -411,7 +428,7 @@ pub(crate) fn window_defaults(app: &App, cmd: &str) -> (String, Vec<String>) {
 
 /// the form of a command that makes a standard part: the line gives a name to a row
 pub(crate) fn form_words(cmd: &str) -> Option<&'static Form> {
-    ADDONS.iter().filter_map(|a| a.library).find_map(|l| library::form_of(l, cmd))
+    ADDONS.iter().find_map(|a| a.library.and_then(|l| library::form_of(l, cmd)).or_else(|| (a.form)(cmd)))
 }
 
 pub(crate) fn makes_row(cmd: &str) -> bool {
@@ -422,6 +439,17 @@ pub(crate) fn makes_row(cmd: &str) -> bool {
 /// project keeps it; None: not such a command
 pub(crate) fn written_out(lib: &crate::library::Library, cmd: &str) -> Option<Result<String, String>> {
     ADDONS.iter().filter_map(|a| a.library).find_map(|l| library::written_out(lib, l, cmd))
+}
+
+/// the same for an add-on that asks more than its size table (what is switched on, settings);
+/// with what was filled in and a warning
+pub(crate) fn filled(app: &App, cmd: &str) -> Option<Result<profiles::bar::Full, String>> {
+    ADDONS.iter().find_map(|a| (a.written)(app, cmd))
+}
+
+/// a line or a row of a list was chosen that belongs to an add-on
+pub(crate) fn picked(app: &mut App, kind: &str, row: &[(String, String)]) -> bool {
+    ADDONS.iter().any(|a| (a.pick)(app, kind, row))
 }
 
 #[cfg(test)]

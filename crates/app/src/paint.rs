@@ -754,9 +754,11 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             true => format!("open: {} ({what})  |  active part: {part}  |  selected: {chosen}", self.doc().name),
             false => format!("active part: {part} ({what})  |  selected: {chosen}"),
         };
+        // both lines end before a panel that is open at the right
+        let room = self.size.0 as isize - left - if self.pull.is_some() || self.rounding.is_some() || self.move_open() || self.fast.is_some() || self.bars.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
+        let text: String = text.chars().take((room.max(0) as usize) / CHAR_W).collect();
         c.text(left, top, &text, words);
-        // the answer of the program; it ends before a panel that is open at the right
-        let room = self.size.0 as isize - left - if self.pull.is_some() || self.rounding.is_some() || self.move_open() || self.fast.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
+        // the answer of the program
         let shown: String = self.note.chars().take((room.max(0) as usize) / CHAR_W).collect();
         match &self.asking {
             Some((what, typed)) => self.asking_paint(c, left, top + 18, room, what, typed),
@@ -786,7 +788,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         c.text(left, self.size.1 as isize - 22, &mouse, dim);
         // (in the tool Move the panel shows it)
-        if !self.typed.is_empty() && !self.move_open() {
+        if !self.typed.is_empty() && !self.move_open() && !(self.bars.is_some() && self.pull.is_none()) {
             let what = match self.sel {
                 _ if self.tool == Tool::Angle => String::from("angle in degrees"),
                 _ if self.tool == Tool::Hex => String::from("size across the flat sides"),
@@ -1080,6 +1082,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.box_paint(&mut c);
         self.fillet_paint(&mut c);
         self.fast_panel_paint(&mut c);
+        crate::addons::profiles::panel::paint(self, &mut c);
         self.move_panel_paint(&mut c);
         self.preview(&mut c);
         self.words(&mut c);

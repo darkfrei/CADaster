@@ -132,7 +132,7 @@ pub(crate) enum PartKind {
 /// too, until the mark is taken off); None: an ordinary part
 pub(crate) fn kind_of(d: &Doc) -> Option<PartKind> {
     d.standard.as_ref()?;
-    Some(d.library.and_then(super::find).and_then(|a| a.library).map_or(PartKind::Protected, |l| l.kind))
+    Some(d.library.and_then(super::find).and_then(|a| a.library.map(|l| l.kind).or(a.parts)).unwrap_or(PartKind::Protected))
 }
 
 pub(crate) fn protected(d: &Doc) -> bool {
@@ -454,6 +454,7 @@ pub(crate) fn toggle(app: &mut App, l: &'static PartLibrary) {
     if app.tool == crate::app::Tool::Move {
         app.tool(crate::app::Tool::Select);
     }
+    app.bars = None;
     app.fast = Some(Open { lib: l, series, choice, row, len: app.set.n(&l.set_length()) });
 }
 

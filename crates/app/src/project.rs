@@ -132,7 +132,7 @@ pub fn around(axis: usize, degrees: f64) -> Turn {
 
 /// a name cut into words and numbers for sorting: letters without case, a run of digits
 /// as one number
-fn natural(name: &str) -> Vec<(u8, u64, String)> {
+pub(crate) fn natural(name: &str) -> Vec<(u8, u64, String)> {
     let mut out: Vec<(u8, u64, String)> = vec![];
     for c in name.chars() {
         let digit = c.to_digit(10);
@@ -1510,6 +1510,18 @@ impl Project {
                 self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
                 (self.part, self.open) = (self.nodes.len() - 1, NONE);
                 Ok(format!("new {what} part {name} {place}: {volume:.3} mm3; {says}"))
+            }
+            // a bar of a standard profile with its section written out (addons/profiles/bar.rs)
+            Some("profiles.bar") => {
+                let (doc, says) = crate::addons::profiles::bar::make(&w[1..], self.height, self.quality, |label, wish| match wish {
+                    Some(n) => self.given(&n, exact, None),
+                    None => self.numbered(label, &[]),
+                })?;
+                let name = doc.name.clone();
+                let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true });
+                (self.part, self.open) = (self.nodes.len() - 1, NONE);
+                Ok(format!("new stock part {name} {place}: {volume:.3} mm3; {says}"))
             }
             // mirror xy | xz | yz | off ["<row>"]: the part becomes its mirror image in that
             // plane of the world (copy the part first to get a left and a right one)

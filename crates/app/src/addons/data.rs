@@ -38,7 +38,12 @@ pub(crate) fn read_from(base: &Path) {
     let _ = BASE.set(base.to_path_buf());
 }
 
-fn problem(text: String) {
+/// the folder of the program, when this run reads files
+pub(crate) fn base() -> Option<&'static PathBuf> {
+    BASE.get()
+}
+
+pub(super) fn problem(text: String) {
     if let Ok(mut p) = PROBLEMS.lock() {
         p.push(text);
     }
@@ -46,6 +51,8 @@ fn problem(text: String) {
 
 /// what was wrong with the files of the libraries (empty: nothing)
 pub(crate) fn problems() -> String {
+    // the folders of the profiles are read now, so that a wrong one is said at the start
+    super::profiles::tree::tree();
     let list = PROBLEMS.lock().map(|p| p.join(" | ")).unwrap_or_default();
     if list.is_empty() { list } else { format!("! {list}") }
 }
@@ -75,6 +82,8 @@ pub(crate) fn libraries(taken: &[&str]) -> Vec<&'static Addon> {
     // the folders of the person's own libraries, by name
     let folders = BASE.get().and_then(|b| std::fs::read_dir(b.join("addons")).ok());
     let mut names: Vec<String> = folders.map_or(vec![], |d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).collect());
+    // (addons\profiles and addons\profiles-<name> have a format of their own: profiles/tree.rs)
+    names.retain(|n| n != "profiles" && !n.starts_with(super::profiles::tree::FOLDER));
     names.sort();
     for name in names {
         let Some(text) = read(&name, FILE).filter(|_| !BUILT_IN.iter().any(|b| b.0 == name)) else { continue };
@@ -108,7 +117,7 @@ pub(crate) fn write_missing(base: &Path, a: &Addon) {
 
 // ---------------------------------------------------------------- reading the description
 
-fn leak(s: impl Into<String>) -> &'static str {
+pub(super) fn leak(s: impl Into<String>) -> &'static str {
     Box::leak(s.into().into_boxed_str())
 }
 
@@ -121,7 +130,7 @@ fn once<T>(v: T) -> &'static T {
 }
 
 /// a text of the file: there, plain ASCII (the font has no other letters)
-fn text(t: &Table, key: &str) -> Result<String, String> {
+pub(super) fn text(t: &Table, key: &str) -> Result<String, String> {
     let s = t.text(key).ok_or(format!("{key} = \"...\" is missing"))?;
     match s.chars().all(|c| (' '..='~').contains(&c)) {
         true => Ok(s.to_string()),
@@ -129,18 +138,18 @@ fn text(t: &Table, key: &str) -> Result<String, String> {
     }
 }
 
-fn rows<'a>(t: &'a Table, key: &str) -> Result<Vec<&'a Table>, String> {
+pub(super) fn rows<'a>(t: &'a Table, key: &str) -> Result<Vec<&'a Table>, String> {
     let l = t.table(key).ok_or(format!("the table {key} = {{ ... }} is missing"))?;
     l.list.iter().map(|v| if let Value::Table(r) = v { Ok(r) } else { Err(format!("{key} holds something that is not a table")) }).collect()
 }
 
-fn texts(t: &Table, key: &str) -> Result<Vec<String>, String> {
+pub(super) fn texts(t: &Table, key: &str) -> Result<Vec<String>, String> {
     let l = t.table(key).ok_or(format!("the table {key} = {{ ... }} is missing"))?;
     l.list.iter().map(|v| if let Value::Str(s) = v { Ok(s.clone()) } else { Err(format!("{key} holds something that is not a text")) }).collect()
 }
 
 /// a name that can stand in a command: small letters, digits and _
-fn word(s: String) -> Result<String, String> {
+pub(super) fn word(s: String) -> Result<String, String> {
     match s.starts_with(|c: char| c.is_ascii_lowercase()) && s.len() <= 24 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
         true => Ok(s),
         false => Err(format!("\"{s}\" is no name: small letters, digits and _, 24 at most")),
@@ -401,10 +410,10 @@ pub(crate) fn build(folder: &str, library: &str, sizes: &str, source: &'static s
 // ---------------------------------------------------------------- formulas and templates
 
 /// a text with formulas in braces: "circle at 0 0 radius {diameter / 2}"
-struct Template(Vec<(String, Option<Expr>)>);
+pub(super) struct Template(Vec<(String, Option<Expr>)>);
 
 impl Template {
-    fn read(s: &str, names: &[&'static str]) -> Result<Template, String> {
+    pub(super) fn read(s: &str, names: &[&'static str]) -> Result<Template, String> {
         let (mut out, mut rest) = (vec![], s);
         while let Some((before, after)) = rest.split_once('{') {
             let (formula, tail) = after.split_once('}').ok_or(format!("\"{s}\": a {{ without its }}"))?;
@@ -415,13 +424,13 @@ impl Template {
         Ok(Template(out))
     }
 
-    fn fill(&self, get: &dyn Fn(&str) -> f64, show: &dyn Fn(f64) -> String) -> String {
+    pub(super) fn fill(&self, get: &dyn Fn(&str) -> f64, show: &dyn Fn(f64) -> String) -> String {
         self.0.iter().map(|(t, e)| format!("{t}{}", e.as_ref().map(|e| show(e.value(get))).unwrap_or_default())).collect()
     }
 }
 
 #[derive(Debug)]
-enum Expr {
+pub(super) enum Expr {
     Num(f64),
     Name(&'static str),
     /// + - * /, or a function of two numbers (min: m, max: M)
@@ -434,7 +443,7 @@ enum Expr {
 const DEPTH: usize = 40;
 
 impl Expr {
-    fn read(s: &str, names: &[&'static str]) -> Result<Expr, String> {
+    pub(super) fn read(s: &str, names: &[&'static str]) -> Result<Expr, String> {
         let mut r = Reader { c: s.chars().filter(|c| !c.is_whitespace()).collect(), at: 0, names };
         let e = r.sum(0).map_err(|e| format!("formula \"{}\": {e}", s.trim()))?;
         match r.c.get(r.at) {
@@ -443,7 +452,7 @@ impl Expr {
         }
     }
 
-    fn value(&self, get: &dyn Fn(&str) -> f64) -> f64 {
+    pub(super) fn value(&self, get: &dyn Fn(&str) -> f64) -> f64 {
         match self {
             Expr::Num(x) => *x,
             Expr::Name(n) => get(n),

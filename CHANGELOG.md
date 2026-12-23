@@ -2,6 +2,20 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.60 - 2026-12-23
+
+### Added
+- Add-on `profiles`: standard steel profiles as bars of any length, 1302 sizes of 19 norms: I beams (IPE, HE A, B, M), channels (UPE, UPN), angles, T sections, square, rectangular and round tubes (hot and cold formed, stainless ISO 1127), flat, square and round bars. The sections are drawn with their roundings and slopes. Command `profiles.bar size "IPE 200" length 1500`.
+- Button Profiles (Structure, New; in the set direct: Applications) with a panel: type, norm, size, material, origin, length.
+- A bar is stock: it is sawn, drilled and cut like any part, and keeps what it was made from.
+- Cut list of the project: size, norm, material, length, count, metres, mass (`profiles.cutlist`, or as a table: `table cutlist open`).
+- Every type, norm, size and material can be switched off: `profiles.switch`. At first only the material of the norm is on.
+- Own profiles and those of a maker: a folder `addons\profiles-<name>`; the sample to copy is `examples\profiles-sample`.
+- `profiles.list` gives the norms and sizes as text, for scripts and MCP.
+
+### Fixed
+- The first line above the view ran under an open panel; it ends before it now.
+
 ## 0.0.59 - 2026-12-23
 
 ### Added

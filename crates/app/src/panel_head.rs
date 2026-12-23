@@ -197,6 +197,9 @@ impl App {
         if let Some(f) = &self.fast {
             return Some((f.lib.title.to_string(), f.lib.items.first().map_or("", |i| i.form.cmd)));
         }
+        if self.bars.is_some() {
+            return Some((String::from("Profiles"), "profiles.bar"));
+        }
         if self.move_open() {
             return Some((String::from("Move"), "place"));
         }

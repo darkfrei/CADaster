@@ -1,8 +1,17 @@
 # Add-on "profiles": standard structural profiles
 
-STATE: proposal, nothing of it is built. The data lies ready: `addons/profiles/` (the built-in
-library) and `addons/profiles-sample/` (the folder to copy). Shape rules, sizes and the slot
-sample were built with 0.0.52 through throw-away libraries in today's format.
+STATE: built in 0.0.59 (`crates/app/src/addons/profiles/`); the built-in library is compiled in
+from its folder `data/`, the folder to copy is `examples/profiles-sample/`. Built otherwise than
+written below:
+- the command is `profiles.bar` (with `origin`), not `profiles.make`; the origin is the centroid
+  when nothing else is said;
+- two lists of settings, not four: `profiles.off` and `profiles.on`, materials in them with `@`;
+  the command is `profiles.switch`. The team's file is not there yet (`Switches::of` asks a list
+  of sources, it is one more);
+- the colour is `colors.stock_part` of the settings, not one of the library;
+- a folder that repeats something BUILT IN loses it, the built-in one stays.
+Not built: the page with a check box per node, `sources` shown, `version` and the direction in the
+mark of a part (the axis is Z of the part), the check of a printed mass, `profiles.check`.
 ## Files
     addons\profiles\library.lua     types, norms, shapes; materials.lua; one table per norm
     addons\profiles-<maker>\        library.lua + tables, `adds_to = "profiles"`

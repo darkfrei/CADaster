@@ -68,6 +68,20 @@ pub enum Refusal {
     // the edge, or one beside its end, lies off its faces by more than a fillet can follow (as
     // files with a rough precision write them)
     EdgeLoose,
+    // general fillet: the edge runs on smoothly into the next one at its end (an arc into its
+    // tangent line): only the whole chain of edges could be rounded, not this one alone
+    EdgeRunsOn,
+    // general fillet: the ball is larger than a hollow of one of the faces (its offset folds)
+    FilletFolds,
+    // general fillet: the path of the ball's centre stops, or its two feet come together or stand
+    // opposite each other, before the edge is done
+    FilletPath,
+    // general fillet: the edge is an outer edge at one place and an inner one at another
+    EdgeTurns,
+    // general fillet: no spline of a sensible size holds the fillet within the tolerance
+    FilletTolerance,
+    // general fillet: a fillet was made, but its proof (check, volume, mesh) did not hold
+    FilletUnproven,
 }
 
 impl fmt::Display for Refusal {

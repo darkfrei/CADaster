@@ -656,6 +656,7 @@ std.stud.b m m m m m m
 std.stud.c m+ m m
 std.threadform m+ a
 std.threadform.c m+ m a m m
+std.profile m+ l l l
 std.size_table l^ l
 std.size_table.b l+ l+ l
 std.size_table.c l l l l l+ l+

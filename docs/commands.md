@@ -487,6 +487,11 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `fasteners` | does nothing; lists the operations of the add-on |
 | `pins.pin [diameter 6] [length 20] [name <text>]` | a parallel pin with a chamfer at both ends, on z = 0 along +Z; the chamfer from `addons/pins/pins-parallel.lua`; or all numbers: `diameter length chamfer` |
 | `pins.dowel [diameter 6] [length 20] [name <text>]` | the same pin with a negative body of its own diameter: it cuts its hole into the parts it reaches |
+| `profiles.bar [type <t>] [norm <n>] size "IPE 200" [length 1500] [material S235] [origin centroid\|box_corner\|box_centre] [name <text>]` | a bar of a standard profile, standing on z = 0 along +Z. The size is enough when one norm has it, else the answer names the norms: `norm "EN 10219-2"`. Material left out: that of the norm; length and origin: the settings `profiles.length_mm`, `profiles.origin`. The project keeps the section written out (`outline "poly ..."`), so it needs no table |
+| `profiles.list [type <t>] [norm <n>]` | the norms; with `norm` its sizes with their numbers, kg/m, materials and what is off. Not logged |
+| `profiles.switch [type <t>] [norm <n>] [size <s>] [material <m>] on\|off` | switches the material when one is named, else the size, the norm, the type: `profiles.switch size "UPN 100" material A2 on`. Kept in the settings `profiles.off` and `profiles.on`; not logged |
+| `profiles.cutlist` | the bars of the project, equal ones together: size, norm, material, length, count, metres, kg, as they are now. Length: the box of the piece along the axis of the bar. As a table: `table cutlist open` |
+| `table profiles list` | the sizes of the norm the panel shows (only read; so is `table cutlist`) |
 | `sheet.unfold_view [on\|off] [row <row>]` | shows a sheet part flat or folded; without on/off it switches. Interface, not model: not logged, not undone. Row: the active part when left out (when that has no bends: the selected one) |
 | `sheet.bend_anim [row <row>]` | plays the unfolding and the folding once; nothing stays changed |
 | `anim window on\|off` | only in `--run` scripts: animations start as in a window |

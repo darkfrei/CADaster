@@ -230,6 +230,8 @@ pub struct Doc {
     /// the library of standard parts and the key of the row of its size table that gave the
     /// numbers (None: they were typed, or it is no part of a library)
     pub made_from: Option<(&'static str, String)>,
+    /// a bar of a standard profile: what it was cut from (addons/profiles/bar.rs)
+    pub bar: Option<crate::addons::profiles::bar::Bar>,
     /// the hidden negative body of the part: a cylinder around the normal of the first
     /// sketch through its origin: diameter, from, to (mm along the normal). It is cut out
     /// of the other parts of the project
@@ -590,7 +592,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, pieces: Default::default(), read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, pieces: Default::default(), read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -1180,7 +1182,7 @@ impl Doc {
 
     /// the part is no part of a standard any more: an ordinary one, with the same body
     pub fn release(&mut self) {
-        (self.standard, self.library, self.made_from) = (None, None, None);
+        (self.standard, self.library, self.made_from, self.bar) = (None, None, None, None);
     }
 
     /// the body is the one its own steps make: no other part or mirror changed it

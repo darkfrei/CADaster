@@ -401,7 +401,7 @@ impl App {
         if self.pull.is_some() {
             self.key('\x1b');
         }
-        self.fast = None;
+        (self.fast, self.bars) = (None, None);
         self.mode = Mode::Model;
         self.tool = Tool::Select;
         self.typed.clear();

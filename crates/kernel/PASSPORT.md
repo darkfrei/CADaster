@@ -550,3 +550,26 @@ the angle through the material. Method: docs/spec-fillets.md, stages 1 and 2.
 Tests: tests/fillet.rs (15; FL57_DUMP=1 writes the bodies to /tmp/fl57/*.step), fillet_turned.rs (5, circles
 between coaxial faces against Pappus), fillet_mixed.rs (4), fillet_touch.rs (ignored, long: 9000 booleans
 on a grid against an integral), fillet_ladder.rs (FILLET_LADDER=<file>: counts, with the ranked real gaps).
+  face too. A torus face itself cannot be cut yet. Known limit of the booleans: a flat face or an
+  edge of the tool that would touch the WHOLE cylinder of a fillet (also where the face is not, for
+  example a pocket floor exactly 2 r under the top) is refused as Touching.
+Tests: tests/fillet.rs (13; FL57_DUMP=1 writes the bodies to /tmp/fl57/*.step).
+
+## The general fillet (2026-12-23)
+`fillet_edges_general(&Body, &[EdgeId], radius, tolerance) -> Result<Filleted, Refusal>` and
+`fillet_edges_general_fit` (also what was measured: `FilletFit`), src/fillet_general*.rs. The edge between ANY
+two faces on planes, cylinders, cones, spheres, tori and spline surfaces, outer or inner. Method, tolerance, proof,
+refusals: docs/research-fillet-general.md. In short:
+- The ball's centre is followed step by step where the two offset faces meet. The fillet is a `Cylinder` or a `Torus`
+  where the path is a line or a coaxial circle (exact), else one rational `Surface::Spline`: across exact arcs, along the
+  path degree 5, within `tolerance` of the true face (default GENERAL_TOLERANCE = 1e-6 mm, measured).
+- Edges: closed ones, or open ones whose ends run into one flat face at a vertex of three edges (also a floor).
+  Several edges of one call must not share a vertex; they are made one after the other.
+- The body is edited in place, the old ids stay; the edge itself becomes the touch curve in its first face.
+- Proof of every result: `check`, geometric check (gap allowed: that of the old body or 20 x tolerance), nothing in the
+  room, change of volume = room integrated from the true surfaces, two closed meshes. No proof, no body.
+- Refused with own kinds: EdgeSmooth, EdgeRunsOn (a chain is needed), EdgeEndCrowded, EdgeEndCurved, EdgeEndSlanted,
+  EdgeAngle, EdgeTurns, EdgeLoose, FilletFolds, FilletPath, FilletTolerance, FilletUnproven, and those of `fillet_edges`.
+- Speed: 0.1 to 0.5 s for an edge with splines, 1 to 2 s on a spline face, 10 ms for a cylinder or a torus.
+- Tests: tests/fillet_general.rs, src/fillet_general_tests.rs, src/fillet_general_bodies.rs. FG58_DUMP=1 writes the
+  bodies to /tmp/fg58/*.step; FG58_LADDER=<file> runs over the owner's STEP files; CADASTER_TIMES=1 prints the stages.

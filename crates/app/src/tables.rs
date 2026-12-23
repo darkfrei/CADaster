@@ -86,6 +86,11 @@ pub(crate) trait TableImpl: Sync {
     fn remove(&self, app: &mut App, key: &str) -> Result<String, String>;
     /// the row the open panel has now (it is selected when the list opens)
     fn current(&self, app: &App) -> Option<String>;
+    /// a table that is only read (the cut list): no columns preferred and used, no Edit, Insert,
+    /// Delete
+    fn plain(&self) -> bool {
+        false
+    }
     /// the tab the list opens on when none was kept
     fn first_page(&self, rows: &Rows) -> usize {
         let _ = rows;
@@ -348,7 +353,7 @@ pub(crate) fn line_pairs(line: &str) -> Vec<String> {
 // the text command
 
 pub(crate) const USAGE: &str = "\
-table                                     the tables of the lists (thickness, flange_presets, fasteners, threads, bearings60, bearings62, bearings63, pins)
+table                                     the tables of the lists (thickness, flange_presets, fasteners, threads, bearings60, bearings62, bearings63, profiles, cutlist, pins)
 table <name> list                         the rows: key, cells, preferred, used in this project
 table <name> fields                       the fields of a row (for add and edit)
 table <name> prefer row <key> on|off      the mark preferred of a row
@@ -486,6 +491,11 @@ fn pairs_of(args: &[String]) -> Result<Vec<(String, String)>, String> {
 /// the rows as text for the note: key, cells, preferred, used
 pub(crate) fn list_text(app: &App, t: &dyn TableImpl) -> Result<String, String> {
     let rows = t.rows(app)?;
+    if t.plain() {
+        let mut out = vec![format!("table {} ({}): {}", t.name(), t.file(app), rows.columns.join(" | "))];
+        out.extend(rows.rows.iter().map(|r| r.cells.join(" | ")));
+        return Ok(out.join("\n"));
+    }
     let use_list = used(app, t);
     let only = crate::table_list::flag(app, "windows.only_preferred", t.name());
     let mut out = vec![format!("table {} ({}): {} | preferred | used", t.name(), t.file(app), rows.columns.join(" "))];

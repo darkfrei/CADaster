@@ -65,6 +65,10 @@ pub(crate) fn filter_words(only: bool, hidden: usize, total: usize) -> String {
 
 /// the pages of the list: the table's columns, then preferred and used; filtered
 fn pages_of(app: &App, t: &dyn TableImpl, rows: &Rows) -> Vec<(String, Table)> {
+    if t.plain() {
+        let cells = |k: usize| rows.rows.iter().filter(|r| r.page == k).map(|r| r.cells.clone()).collect();
+        return rows.pages.iter().enumerate().map(|(k, name)| (name.clone(), Table { columns: rows.columns.clone(), rows: cells(k) })).collect();
+    }
     let only = flag(app, "windows.only_preferred", t.name());
     let used = tables::used(app, t);
     let mut columns = rows.columns.clone();
@@ -113,7 +117,7 @@ impl App {
         let selected = t.current(self);
         self.pui.list = Some(ListUi { kind: t.kind(), table: t.name(), selected: selected.clone() });
         // beside the open tool panel, unless the person put the list somewhere
-        let beside = self.set.s(&format!("windows.{}", t.kind())).trim().is_empty() && (self.pull.is_some() || self.fast.is_some() || self.flange.is_some());
+        let beside = self.set.s(&format!("windows.{}", t.kind())).trim().is_empty() && (self.pull.is_some() || self.fast.is_some() || self.bars.is_some() || self.flange.is_some());
         let bar = self.bar_h();
         // room for the bars: wide enough for their buttons, rows that fit with the bars
         let (xt, xb) = self.list_extra(t.kind());
@@ -170,7 +174,8 @@ impl App {
     /// the extra height of a table list: the bar above the rows and the one under them
     pub(crate) fn list_extra(&self, kind: &str) -> (f64, f64) {
         match self.list_ui(kind) {
-            Some(_) => (self.row_h() + 8.0, 2.0 * self.row_h() + 12.0),
+            // (no bar above the rows of a table that is only read)
+            Some(l) => (if tables::find(l.table).is_some_and(|t| t.0.plain()) { 0.0 } else { self.row_h() + 8.0 }, 2.0 * self.row_h() + 12.0),
             None => (0.0, 0.0),
         }
     }
@@ -197,7 +202,7 @@ impl App {
         let all = tabs + xt + row_h + p.items.len().min(p.rows).max(1) as f64 * row_h;
         let (y0, yb) = (p.y + tabs, p.y + all);
         let r = p.x + p.w;
-        vec![
+        let v = vec![
             (p.x + 4.0, y0 + 2.0, 150.0, xt - 4.0, "only"),
             (r - 206.0, y0 + 3.0, 62.0, xt - 6.0, "edit"),
             (r - 140.0, y0 + 3.0, 62.0, xt - 6.0, "insert"),
@@ -206,7 +211,8 @@ impl App {
             (p.x + 86.0, yb + row_h + 6.0, 72.0, row_h + 2.0, "close"),
             (p.x + 164.0, yb + row_h + 6.0, 64.0, row_h + 2.0, "help"),
             (r - 52.0, yb + row_h + 6.0, 44.0, row_h + 2.0, "pin"),
-        ]
+        ];
+        v.into_iter().filter(|b| xt > 0.0 || !matches!(b.4, "only" | "edit" | "insert" | "delete")).collect()
     }
 
     /// a click on the bars of a table list. true: used (any click inside the bars)

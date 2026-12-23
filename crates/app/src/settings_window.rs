@@ -342,6 +342,9 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
                 false => Err(format!("{key}: a color looks like #a0b0c0")),
             }
         }
+        "profiles.origin" => one_of(crate::addons::profiles::section::ORIGINS),
+        // lists of paths that may be empty
+        "profiles.off" | "profiles.on" if v.is_empty() => Ok(String::new()),
         "view.theme" => one_of(&["dark", "light"]),
         "view.seams" => one_of(&["on", "off"]),
         "sketch.through" | "model.keep_tool" => one_of(&["on", "off"]),

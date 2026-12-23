@@ -110,8 +110,8 @@ pub(crate) fn write_missing(base: &Path, a: &Addon) {
     }
     let path = crate::places::addon_dir(base, a.name).join(FILE);
     let old = std::fs::read_to_string(&path);
-    if old.is_err() || old.is_ok_and(|t| crate::ribbon_builtin::judge(&t, a.source, "") == crate::ribbon_builtin::Verdict::Replace) {
-        let _ = std::fs::write(&path, crate::ribbon_builtin::marked(a.source));
+    if old.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) || old.is_ok_and(|t| crate::ribbon_builtin::judge(&t, a.source, "") == crate::ribbon_builtin::Verdict::Replace) {
+        let _ = crate::keeping::write(&path, crate::ribbon_builtin::marked(a.source));
     }
 }
 
@@ -392,7 +392,7 @@ pub(crate) fn build(folder: &str, library: &str, sizes: &str, source: &'static s
         normalize: once(move |w: &str, args: &[String], _: &crate::pairs::Ctx| library::normalize(library, w, args).unwrap_or_else(|| Err(format!("{w}: the operations of the add-on {name}:\n{operations}")))),
         library: Some(library),
         register: once(move |r: &mut crate::ribbon::Registry| {
-            r.add(Action::new(action, label, icon, key, library.hint).lit(move |a: &crate::app::App| a.fast.as_ref().is_some_and(|f| f.lib.name == name)));
+            r.add(Action::new(action, label, icon, key, library.hint).lit(move |a: &crate::app::App| a.fast().as_ref().is_some_and(|f| f.lib.name == name)));
             r.place(tab, group, action);
         }),
         // its buttons stand in tabs of the core

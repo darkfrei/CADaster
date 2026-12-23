@@ -7,7 +7,7 @@ use crate::ribbon::{Action, Entry, Registry};
 pub(crate) fn register(r: &mut Registry) {
     r.add(
         Action::new("bearings.panel", "Bearings", "std.bearing", super::LIBRARY.key, "rolling bearings from the library: deep groove ball bearings by series and size; the panel makes one with OK")
-            .lit(|a: &App| a.fast.as_ref().is_some_and(|f| f.lib.name == "bearings")),
+            .lit(|a: &App| a.fast().as_ref().is_some_and(|f| f.lib.name == "bearings")),
     );
     r.place("Structure", "New", "bearings.panel");
 }

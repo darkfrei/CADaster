@@ -267,7 +267,7 @@ fn shown_as(app: &App, row: usize) -> Option<(usize, f64, f64, bool)> {
 /// the folded body is shown: that is what they work on
 fn is_flat(app: &App, row: usize) -> bool {
     let name = app.project.nodes.get(row).map(|n| n.name.as_str());
-    app.unfold.flat.iter().any(|f| Some(f.as_str()) == name) && app.mode == Mode::Model && app.pull.is_none() && app.flange.is_none() && app.boxing.is_none()
+    app.unfold.flat.iter().any(|f| Some(f.as_str()) == name) && app.mode == Mode::Model && crate::panels::now(app).is_none_or(|p| p.stays)
 }
 
 /// is the row set to be shown flat (the lit button)

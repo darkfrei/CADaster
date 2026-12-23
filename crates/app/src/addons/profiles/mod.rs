@@ -21,7 +21,7 @@ use crate::app::App;
 use crate::pairs::{Ctx, Norm};
 use crate::ribbon::{Action, Entry, Registry, Size};
 
-const KEY: char = '\u{e060}';
+pub(super) const KEY: char = '\u{e060}';
 
 const OPERATIONS: &str = "\
 profiles.bar      a bar of a standard profile:  profiles.bar size \"IPE 200\" length 1500
@@ -71,7 +71,7 @@ pub(crate) static ADDON: Addon = Addon {
     pick: panel::pick,
     parts: Some(PartKind::Stock),
     register: &|r: &mut Registry| {
-        r.add(Action::new("profiles.panel", "Profiles", "std.profile", KEY, "a bar of a standard profile: beam, channel, angle, tube, flat, square or round bar, by norm and size, in the length you type").lit(|a: &App| a.bars.is_some()));
+        r.add(Action::new("profiles.panel", "Profiles", "std.profile", KEY, "a bar of a standard profile: beam, channel, angle, tube, flat, square or round bar, by norm and size, in the length you type").lit(|a: &App| a.bars().is_some()));
         r.place("Structure", "New", "profiles.panel");
     },
     place: &|set| match set {
@@ -79,13 +79,6 @@ pub(crate) static ADDON: Addon = Addon {
         _ => Place { tab: "Structure", after: &[] },
     },
     rows: &rows,
-    key: |app, c| {
-        if c == KEY {
-            panel::toggle(app);
-        }
-        c == KEY
-    },
-    close: |app| app.bars = None,
     sample: &["profiles.bar size \"UPN 100\" length 300"],
     ..Addon::NONE
 };

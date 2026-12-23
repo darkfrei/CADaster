@@ -202,7 +202,11 @@ pub fn save_with(base: &Path, list: &[Preset], m: &Marks) -> Result<(), String> 
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, text_with(list, m)).map_err(|e| format!("flange-presets.lua not written: {e}"))
+    // rows that could not be read are not lost with the first new preset
+    if std::fs::read_to_string(&path).is_ok_and(|t| read(&t).is_err()) {
+        crate::keeping::set_aside(&path).map_err(|e| format!("flange-presets.lua not written: {e}"))?;
+    }
+    crate::keeping::write(&path, text_with(list, m)).map_err(|e| format!("flange-presets.lua not written: {e}"))
 }
 
 #[cfg(test)]

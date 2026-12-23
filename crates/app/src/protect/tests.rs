@@ -179,7 +179,7 @@ fn what_would_change_a_standard_part_is_refused_and_names_the_way_out() {
     assert_eq!((volume(&a, "Bolt M8x30.1"), a.project.list(), a.project.recipe().len()), (was, list, log));
     // the panels do not open
     a.script("key E").unwrap();
-    assert!(a.pull.is_none() && a.note.contains("is a standard part"), "{}", a.note);
+    assert!(a.pull().is_none() && a.note.contains("is a standard part"), "{}", a.note);
     // nor does a menu offer the change of a step
     let on = crate::app::On::Node(row(&a, "Bolt M8x30.1"));
     assert!(!a.menu_items(on).iter().any(|l| l.starts_with("Change step")), "{:?}", a.menu_items(on));

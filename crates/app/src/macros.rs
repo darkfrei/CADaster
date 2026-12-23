@@ -25,6 +25,13 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         "macro" => Some(run_macro(app, rest.trim(), 0)),
         "ribbon" => Some(crate::ribbon_sets::command(app, rest.trim())),
         "view" => Some(app.view_command(rest.trim())),
+        // the lines of the project file that were refused when it was opened (keeping.rs)
+        "refused" if rest.trim().is_empty() => {
+            app.note = app.refused_list();
+            Some(true)
+        }
+        // set <key> without a value says the value (settings.rs)
+        "set" if rest.split_whitespace().count() == 1 => Some(app.setting_word(rest.trim())),
         // the drawings of the buttons are read again from their files
         "icons" if rest.trim() == "reload" => Some(crate::icons::reload(app)),
         // set view.seams on|off: kept with the settings (interface, not logged)
@@ -58,8 +65,37 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
                 }
             })
         }
+        // every other setting: the core would look for a part to set
+        "set" if crate::settings::Settings::all().any(|s| rest.split_whitespace().next() == Some(s.0)) => {
+            let key = rest.split_whitespace().next().unwrap_or("");
+            app.note = format!("! set {key} <value> is a word of scripts (--run) only; here the settings window changes it (set {key} alone says its value)");
+            Some(false)
+        }
         // the pictures of an add-on (the unfolding of the sheet add-on)
         _ => crate::addons::interface_command(app, word, rest.trim()),
+    }
+}
+
+impl App {
+    /// `set <key>`: the value of a setting now, its starting value and what it does
+    fn setting_word(&mut self, key: &str) -> bool {
+        if let Some(line) = crate::addons::refused_setting(self, key) {
+            self.note = line;
+            return false;
+        }
+        let quoted = |v: &str| if v.is_empty() { String::from("empty") } else { v.to_string() };
+        match crate::settings::Settings::all().find(|s| s.0 == key) {
+            Some((_, start, what)) => {
+                let now = self.set.s(key);
+                let start = if now == start { String::from("the starting value") } else { format!("the starting value is {}", quoted(start)) };
+                self.note = format!("{key} is {} ({start}): {what}", quoted(now));
+                true
+            }
+            None => {
+                self.note = format!("! set: there is no setting {key} (the settings window lists them all)");
+                false
+            }
+        }
     }
 }
 
@@ -222,7 +258,7 @@ pub(crate) fn write_defaults(base: &Path) {
     for (name, text) in &registry().macros {
         let path = crate::places::macro_file(base, name);
         if !path.exists() {
-            let _ = std::fs::write(path, text);
+            let _ = crate::keeping::write(path, text);
         }
     }
 }

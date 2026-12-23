@@ -255,7 +255,7 @@ fn refusals_say_what_to_change() {
     assert!(b.run("fasteners.bolt size M8 length 30"), "{}", b.note);
     assert!(!b.run("fillet radius 1 edge 0") && b.note.contains("standard part"), "{}", b.note);
     b.fillet_open(None);
-    assert!(b.rounding.is_none() && b.note.contains("standard part"), "{}", b.note);
+    assert!(b.rounding().is_none() && b.note.contains("standard part"), "{}", b.note);
 }
 
 #[test]
@@ -405,12 +405,12 @@ fn the_panel_writes_one_command() {
     let mut a = App::new(Settings::defaults());
     a.script("size 1300 800; rect from 0 0 to 40 30; extrude height 20; view corner; view fit").unwrap();
     let n = a.project.recipe().len();
-    assert!(a.run("ui model.fillet") && a.rounding.is_some(), "{}", a.note);
+    assert!(a.run("ui model.fillet") && a.rounding().is_some(), "{}", a.note);
     // Enter with nothing ticked: said, the panel stays
     a.key('\n');
-    assert!(a.note.contains("tick at least one edge") && a.rounding.is_some(), "{}", a.note);
+    assert!(a.note.contains("tick at least one edge") && a.rounding().is_some(), "{}", a.note);
     // two rows ticked with the mouse, one of them again
-    let rows = a.rounding.as_ref().unwrap().rows.len();
+    let rows = a.rounding().unwrap().rows.len();
     assert_eq!(rows, 12);
     let at = |a: &App, k: usize| (a.size.0 as f64 - 200.0, a.bar_h() + 10.0 + 82.0 + 18.0 * k as f64 + 6.0);
     for k in [0, 3, 3] {
@@ -420,18 +420,18 @@ fn the_panel_writes_one_command() {
         a.press(x, y, "left");
         a.release("left");
     }
-    let id = a.rounding.as_ref().unwrap().rows[0].id;
-    assert_eq!(a.rounding.as_ref().unwrap().on, [id]);
+    let id = a.rounding().unwrap().rows[0].id;
+    assert_eq!(a.rounding().unwrap().on, [id]);
     "3.5".chars().for_each(|c| a.key(c));
     // the ticked edge is drawn in the colour of a selection
     let with = a.frame().over.len();
     a.key('\n');
-    assert!(a.rounding.is_none(), "{}", a.note);
+    assert!(a.rounding().is_none(), "{}", a.note);
     assert!(a.frame().over.len() < with);
     assert_eq!(a.project.recipe()[n..], [format!("fillet radius 3.5 edge {id}")]);
     // the step opens in the same panel, with its numbers
     a.fillet_open(Some(2));
-    let f = a.rounding.as_ref().unwrap();
+    let f = a.rounding().unwrap();
     assert_eq!((f.typed.as_str(), f.on.as_slice(), f.rows.len()), ("3.5", &[id][..], 12));
     a.key('\x08');
     a.key('\x08');
@@ -444,14 +444,14 @@ fn the_panel_writes_one_command() {
     assert!(a.pui.help.as_ref().is_some_and(|h| h.lines.iter().any(|l| l.contains("fillet radius"))));
     a.key('\x1b');
     a.key('\x1b');
-    assert!(a.rounding.is_none() && a.mode == Mode::Model && a.project.recipe().len() == n);
+    assert!(a.rounding().is_none() && a.mode == Mode::Model && a.project.recipe().len() == n);
 }
 
 #[test]
 fn an_edge_is_ticked_with_the_mouse_in_the_view() {
     let mut a = App::new(Settings::defaults());
     a.script("size 1300 800; rect from 0 0 to 40 30; extrude height 20; place row Part.1 dx 7; turn axis z angle 20 row Part.1; view corner; view fit; ui model.fillet").unwrap();
-    let f = a.rounding.clone().unwrap();
+    let f = a.rounding().cloned().unwrap();
     let (t, s) = a.project.pose_of(f.node);
     let mut hit = 0;
     for r in &f.rows {
@@ -460,7 +460,7 @@ fn an_edge_is_ticked_with_the_mouse_in_the_view() {
         a.moved(p[0], p[1]);
         a.press(p[0], p[1], "left");
         a.release("left");
-        hit += a.rounding.as_ref().unwrap().on.contains(&r.id) as usize;
+        hit += a.rounding().unwrap().on.contains(&r.id) as usize;
     }
     // nine edges of a block are in sight; the hidden three are not taken
     assert_eq!(hit, 9);

@@ -755,7 +755,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             false => format!("active part: {part} ({what})  |  selected: {chosen}"),
         };
         // both lines end before a panel that is open at the right
-        let room = self.size.0 as isize - left - if self.pull.is_some() || self.rounding.is_some() || self.move_open() || self.fast.is_some() || self.bars.is_some() || self.flange.as_ref().is_some_and(|f| f.side.is_some()) { 270 } else { 8 };
+        let room = self.size.0 as isize - left - if crate::panels::shown(self) { 270 } else { 8 };
         let text: String = text.chars().take((room.max(0) as usize) / CHAR_W).collect();
         c.text(left, top, &text, words);
         // the answer of the program
@@ -787,8 +787,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             c.text(left, self.size.1 as isize - 60, &words, self.col("text"));
         }
         c.text(left, self.size.1 as isize - 22, &mouse, dim);
-        // (in the tool Move the panel shows it)
-        if !self.typed.is_empty() && !self.move_open() && !(self.bars.is_some() && self.pull.is_none()) {
+        // (some panels show it in their field)
+        if !self.typed.is_empty() && !crate::panels::now(self).is_some_and(|p| p.shows_typed) {
             let what = match self.sel {
                 _ if self.tool == Tool::Angle => String::from("angle in degrees"),
                 _ if self.tool == Tool::Hex => String::from("size across the flat sides"),
@@ -890,8 +890,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     }
 
     // the extrude panel and its arrow
-    fn pulling(&self, c: &mut Canvas) {
-        let Some(p) = self.pull else { return };
+    pub(crate) fn pulling(&self, c: &mut Canvas) {
+        let Some(p) = self.pull() else { return };
         let (w, h) = self.size;
         if let Some((base, dir)) = self.pull_arrow() {
             let tip3 = [0, 1, 2].map(|i| base[i] + dir[i] * p.h);
@@ -1077,13 +1077,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         c.on = None;
         self.pointing(&mut c);
         self.moving(&mut c);
-        self.pulling(&mut c);
-        self.flange_paint(&mut c);
-        self.box_paint(&mut c);
-        self.fillet_paint(&mut c);
-        self.fast_panel_paint(&mut c);
-        crate::addons::profiles::panel::paint(self, &mut c);
-        self.move_panel_paint(&mut c);
+        // the open tool panel, and what it shows in the view
+        crate::panels::paint(self, &mut c);
         self.preview(&mut c);
         self.words(&mut c);
         self.bar(&mut c);

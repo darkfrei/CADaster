@@ -48,6 +48,30 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - Hand numbers in a spec can be wrong: check them against the geometry before building on
   them, and say so in the report.
 
+## Tests: fast and all (0.0.60)
+- FAST, while working and at the end of a task (in crates/app): `cargo test --profile work`
+  450 tests, 22 s (measured on the busy machine, load 5).
+- ALL, what the lead runs before a version: `cargo test --profile work -- --include-ignored`
+  460 tests, 404 s on the busy machine (load 6); `sheet::trim case9_random` alone is 390 s of it.
+- A test that takes more than about 5 s gets `#[ignore = "slow"]`. It is not off: ALL runs it. Touched
+  the sheet add-on, the bearings, regions.rs, the add-on switches or project_held.rs? Run its slow tests
+  too: `cargo test --profile work <words of the name> -- --include-ignored`.
+- The other two ignored tests write pictures for a person to look at (dropdown.rs, sheet/panel.rs).
+- Times of all tests: `RUSTC_BOOTSTRAP=1 target/work/deps/cadaster-<hash> -Z unstable-options --report-time`
+  (the name of the binary: last line of `cargo test --profile work --no-run`).
+
+## Nothing the person made is lost (0.0.60)
+- Files of the person are written with `crate::keeping::write`, never `std::fs::write` (exports may).
+  A file that cannot be read is never written over: `keeping::set_aside` / `copy_aside`; only
+  `ErrorKind::NotFound` means "write the built-in one".
+- A project takes the place of the open one through `App::open_text`, at a start `App::open_home`.
+- A refused line changes nothing: in `Project::apply_line` change the rows after the last thing that can
+  fail. safe_tests.rs feeds wrong lines to every example: a new command gets a wrong line there.
+- project_held.rs: refused lines of a file stay in the log as `# refused: ...`. A new command that makes
+  rows, or takes the active part or the open sketch in a new way, needs its word in `waits` and `lose`
+  (a word that is not known there counts as a change of the active part).
+- `App::load` is for tests and gives an error at a refused line; the program uses `read_project`.
+
 ## Kernel: round faces (block 11) and the two triangulations
 - `combine` sends a pair with round faces to round.rs (`needs_round`); flat pairs stay on
   the old code. Old measure and mesh code knows only a few special forms of cylinder faces
@@ -228,9 +252,7 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
 - REFERENCES ARE NEVER PUBLISHED (owner's rule, 2026-12-21): screenshots, manuals or files of other programs that the owner gives as a model stay in /home/claude/work/refs/ and never enter the repository, the delivery folder or any document: not as files, not embedded, not linked. A document may describe what a reference shows in our own words.
 
 ## Tool panels and table lists (after 0.0.44)
-- Header of a tool panel: put `App::head_boxes(x, y, w)` into the panel's box list (names ok, cancel, help),
-  draw it with `head_paint`, handle "help" with `help_toggle()`. Field that takes typing: `field_mark`.
-  A new panel also needs an arm in `App::panel_now` (panel_head.rs): name and command for the help.
+- A new tool panel: docs/MAP-panels.md (one file, one line in `PANELS`, nothing in `App::key`).
 - The help box has no text of its own: lines of mcp.rs HELP and of `addons::help`, plus the refusal text of
   pairs.rs (it runs the command's parser with a word that does not exist).
 - A new table = one `impl TableImpl` (tables.rs) in CORE or in the add-on's TABLES (addons::tables). The columns

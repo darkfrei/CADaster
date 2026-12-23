@@ -12,6 +12,7 @@
 // The word `from <key>` in the written-out command names the table row the numbers came from.
 // The part keeps it (`Doc::made_from`), so the column "used" and the command `list` know the row
 // even after the table was changed. Numbers typed by hand have no `from`.
+use crate::panels::{self, Panel};
 use crate::app::App;
 use crate::doc::{short, Doc};
 use crate::library::SizeRow;
@@ -430,10 +431,36 @@ pub(crate) struct Open {
     pub len: f64,
 }
 
+/// what the slot of the tool panel (panels.rs) needs to know: one panel for all libraries
+pub(crate) static PANEL: Panel = Panel {
+    name: "library",
+    opens: |_, c| by_key(c).is_some(),
+    open: |app, c| {
+        if let Some(l) = by_key(c) {
+            toggle(app, l);
+        }
+    },
+    owner: |app| app.fast().map_or("", |f| f.lib.name),
+    stays: true,
+    busy: |app| !app.typed.is_empty() || !app.pending.is_empty(),
+    title: |app| app.fast().map(|f| (f.lib.title.to_string(), f.lib.items.first().map_or("", |i| i.form.cmd))),
+    tall: |app| app.fast().map(|f| App::fast_height(f.lib)),
+    accept: App::fast_ok,
+    cancel: |app| app.panel.shut(),
+    press: App::fast_press,
+    paint: App::fast_panel_paint,
+    ..Panel::NONE
+};
+
+/// the library whose button has this key
+fn by_key(c: char) -> Option<&'static PartLibrary> {
+    super::ADDONS.iter().filter_map(|a| a.library).find(|l| l.key == c)
+}
+
 /// the panel of a library opens, or closes when it is the one that is open
 pub(crate) fn toggle(app: &mut App, l: &'static PartLibrary) {
-    if app.fast.as_ref().is_some_and(|f| f.lib.name == l.name) {
-        app.fast = None;
+    if app.fast().as_ref().is_some_and(|f| f.lib.name == l.name) {
+        app.panel.shut();
         return;
     }
     let wish = app.set.n(&l.set_size());
@@ -445,17 +472,13 @@ pub(crate) fn toggle(app: &mut App, l: &'static PartLibrary) {
         return;
     };
     let row = app.lib.sizes_on(tables[series].0).iter().position(|r| l.size_of(r) >= wish - 1e-9).unwrap_or(0);
+    let len = app.set.n(&l.set_length());
     let mut choice = [0; CHOICES];
     for (c, at) in l.choices.iter().zip(&mut choice) {
         *at = c.place(app.set.s(&format!("{}.{}", l.name, c.name)).trim()).unwrap_or(0);
     }
     app.note = l.hint.to_string();
-    // its panel stands where that of the tool Move does
-    if app.tool == crate::app::Tool::Move {
-        app.tool(crate::app::Tool::Select);
-    }
-    app.bars = None;
-    app.fast = Some(Open { lib: l, series, choice, row, len: app.set.n(&l.set_length()) });
+    panels::open(app, &PANEL, Open { lib: l, series, choice, row, len });
 }
 
 const WIDTH: f64 = 252.0;
@@ -485,21 +508,32 @@ impl PartLibrary {
 }
 
 impl App {
+    pub(crate) fn fast(&self) -> Option<Open> {
+        self.panel.get().copied()
+    }
+
+    // the open panel has other numbers now
+    fn fast_put(&mut self, o: Open) {
+        if let Some(f) = self.panel.get_mut::<Open>() {
+            *f = o;
+        }
+    }
+
     /// OK or Enter: the part of the panel is made (when OK makes one) and the panel closes
     pub(crate) fn fast_ok(&mut self) {
-        let Some(l) = self.fast.map(|f| f.lib) else { return };
+        let Some(l) = self.fast().map(|f| f.lib) else { return };
         if let Some(b) = &l.ok {
             self.fast_make(b);
             if self.note.starts_with('!') {
                 return;
             }
         }
-        self.fast = None;
+        self.panel.shut();
     }
 
     /// the part of a button, with the size, the length and the words of the open panel
     fn fast_make(&mut self, k: &Button) {
-        let Some(f) = self.fast else { return };
+        let Some(f) = self.fast() else { return };
         let l = f.lib;
         let size = l.key_of(self.fast_size().unwrap_or(0.0));
         let item = l.item(k.cmd);
@@ -513,17 +547,17 @@ impl App {
 
     /// the size the open panel of a library has
     pub(crate) fn fast_size(&self) -> Option<f64> {
-        let f = self.fast.as_ref()?;
+        let f = self.fast()?;
         self.lib.sizes_on(f.lib.table_of(f.series).0).get(f.row).map(|r| f.lib.size_of(r))
     }
 
     /// after a change of the size table: the panel points to a row that is there
     pub(crate) fn fast_settle(&mut self) {
-        if let Some(f) = self.fast {
-            self.fast = match self.lib.sizes_on(f.lib.table_of(f.series).0).len() {
-                0 => None,
-                n => Some(Open { row: f.row.min(n - 1), ..f }),
-            };
+        if let Some(f) = self.fast() {
+            match self.lib.sizes_on(f.lib.table_of(f.series).0).len() {
+                0 => self.panel.shut(),
+                n => self.fast_put(Open { row: f.row.min(n - 1), ..f }),
+            }
         }
     }
 
@@ -531,11 +565,11 @@ impl App {
     pub(crate) fn fast_pick(&mut self, kind: &str, row: &[(String, String)]) -> bool {
         let of = |l: &'static PartLibrary| l.tables().iter().position(|t| tables::find(t.1).is_some_and(|t| t.0.kind() == kind)).map(|k| (l, k));
         let Some((l, series)) = super::ADDONS.iter().filter_map(|a| a.library).find_map(of) else { return false };
-        if let Some(f) = self.fast.filter(|f| f.lib.name == l.name) {
+        if let Some(f) = self.fast().filter(|f| f.lib.name == l.name) {
             let size = row.first().and_then(|r| size_number(l, &r.1));
             let at = self.lib.sizes_on(l.table_of(series).0).iter().position(|r| size.is_some_and(|d| (l.size_of(r) - d).abs() < 1e-9));
             if let Some(row) = at {
-                self.fast = Some(Open { row, series, ..f });
+                self.fast_put(Open { row, series, ..f });
             }
         }
         true
@@ -549,7 +583,7 @@ impl App {
 
     /// the buttons of the open panel: x, y, width, height, what it is
     pub(crate) fn fast_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
-        let Some(f) = &self.fast else { return vec![] };
+        let Some(f) = self.fast() else { return vec![] };
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
         let lines = f.lib.panel_lines();
         let mut v = vec![];
@@ -582,8 +616,8 @@ impl App {
     }
 
     /// a click on the open panel; true: it was used
-    pub(crate) fn fast_press(&mut self, sx: f64, sy: f64) -> bool {
-        let Some(f) = self.fast else { return false };
+    fn fast_press(&mut self, sx: f64, sy: f64) -> bool {
+        let Some(f) = self.fast() else { return false };
         let l = f.lib;
         let Some(b) = self.fast_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) else {
             let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
@@ -595,14 +629,13 @@ impl App {
             if let Some(k) = c.boxes.iter().position(|x| *x == b.4) {
                 let (mut choice, n) = (f.choice, c.words.len());
                 choice[i] = if k == 0 { (choice[i] + n - 1) % n } else { (choice[i] + 1) % n };
-                self.fast = Some(Open { choice, ..f });
+                self.fast_put(Open { choice, ..f });
                 return true;
             }
         }
         match b.4 {
             // the sizes as a table list with preferred and used
             "size" => self.open_table_list(l.table_of(f.series).1),
-            "ok" => self.fast_ok(),
             // another series: the row at the same place (the same bore, when no row is off)
             "series" | "qplus" | "qminus" => {
                 let n = l.series.len().max(1);
@@ -611,28 +644,24 @@ impl App {
                 if rows == 0 {
                     self.note = format!("! {} has no rows", l.table_of(series).0.place(&self.set));
                 } else {
-                    self.fast = Some(Open { series, row: f.row.min(rows - 1), ..f });
+                    self.fast_put(Open { series, row: f.row.min(rows - 1), ..f });
                 }
             }
-            "help" => self.help_toggle(),
-            "sminus" => self.fast = Some(Open { row: f.row.saturating_sub(1), ..f }),
-            "splus" => self.fast = Some(Open { row: (f.row + 1).min(last), ..f }),
-            "lminus" => self.fast = Some(Open { len: (f.len - 5.0).max(5.0), ..f }),
-            "lplus" => self.fast = Some(Open { len: f.len + 5.0, ..f }),
+            "sminus" => self.fast_put(Open { row: f.row.saturating_sub(1), ..f }),
+            "splus" => self.fast_put(Open { row: (f.row + 1).min(last), ..f }),
+            "lminus" => self.fast_put(Open { len: (f.len - 5.0).max(5.0), ..f }),
+            "lplus" => self.fast_put(Open { len: f.len + 5.0, ..f }),
             what => match (l.buttons.iter().find(|k| k.what == what), &l.extra) {
                 (Some(k), _) => self.fast_make(k),
                 (None, Some(e)) if e.what == what => (e.press)(self),
-                _ => self.fast = None,
+                _ => {}
             },
         }
         true
     }
 
-    pub(crate) fn fast_panel_paint(&self, c: &mut Canvas) {
-        let (Some(f), Some(size)) = (&self.fast, self.fast_size()) else { return };
-        if self.pull.is_some() {
-            return;
-        }
+    fn fast_panel_paint(&self, c: &mut Canvas) {
+        let (Some(f), Some(size)) = (self.fast(), self.fast_size()) else { return };
         let l = f.lib;
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         let (words, dim, hi, button) = (col("text"), col("text_dim"), col("highlight"), col("button"));
@@ -787,7 +816,7 @@ impl TableImpl for SizeTable {
 
 /// the row of the open panel of this library as the key of its table
 pub(crate) fn current(app: &App, l: &PartLibrary) -> Option<String> {
-    app.fast.as_ref().filter(|f| f.lib.name == l.name)?;
+    app.fast().as_ref().filter(|f| f.lib.name == l.name)?;
     app.fast_size().map(|d| format!("{}{}", l.prefix, short(d)))
 }
 

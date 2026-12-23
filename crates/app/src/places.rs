@@ -11,7 +11,8 @@
 //               thicknesses), flange-presets.lua; for the libraries of standard parts
 //               (addons\fasteners\, addons\pins\) their settings and tables of sizes
 //   macros\     one text file per macro
-//   work\       project.cadaster (the working project), project-old.cadaster, project-broken.cadaster
+//   work\       project.cadaster (the working project), project-old.cadaster; a project
+//               file that could not be read: project.cadaster.unreadable-1, -2 ... (keeping.rs)
 //   projects\   saved projects      parts\  saved parts      examples\  the examples
 //   logs\       cadaster-log.txt and cadaster-log-old.txt
 //   exports\    STEP and STL files the program writes without being given a path
@@ -207,7 +208,7 @@ pub fn start(base: &Path) -> Vec<String> {
         match std::fs::rename(&from, &new) {
             Ok(()) => done.push(old.to_string()),
             Err(_) => {
-                if std::fs::copy(&from, &new).is_ok() {
+                if std::fs::read(&from).and_then(|t| crate::keeping::write(&new, t)).is_ok() {
                     done.push(format!("{old} (copied, the old one stays)"));
                 }
             }

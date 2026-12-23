@@ -4,14 +4,14 @@
 // opens for a fillet that is there already (right click on the part: Change step): it lists the
 // edges of the body before that step. A click on an edge in the view ticks it too: the program
 // finds the edge under the mouse for Measure, the panel only asks it.
-use crate::app::{App, Mode, Tool};
+use crate::app::{App, Mode, Sel, Tool};
 use crate::doc::short;
 use crate::fillet::EdgeRow;
+use crate::panels::{self, Panel, WIDE};
 use crate::view::{Canvas, CHAR_W};
 
 /// the key of the button (it has no letter)
 pub(crate) const KEY: char = '\u{e007}';
-const WIDE: f64 = 252.0;
 const LINE: f64 = 18.0;
 /// where the first edge stands under the top of the panel
 const HEAD: f64 = 82.0;
@@ -35,20 +35,57 @@ pub(crate) struct Filleting {
     pub scroll: usize,
 }
 
+/// what the slot of the tool panel (panels.rs) needs to know
+pub(crate) static PANEL: Panel = Panel {
+    name: "fillet",
+    opens: |_, c| c == KEY,
+    open: |app, _| app.fillet_open(None),
+    title: |_| Some((String::from("Fillet"), "fillet")),
+    tall: |app| Some(app.fillet_size().1),
+    accept: App::fillet_ok,
+    cancel: App::fillet_cancel,
+    key: App::fillet_key,
+    press: App::fillet_press,
+    moved: |app, sx, sy| {
+        let on = panels::over(app, sx, sy);
+        if on {
+            (app.hover, app.hover_edge, app.hover_sel) = (None, None, Sel::None);
+        }
+        on
+    },
+    wheel: App::fillet_wheel,
+    paint: App::fillet_paint,
+    // the edges of the list belong to the body before this command
+    ran: |app, cmd| {
+        if !matches!(cmd.split_whitespace().next(), Some("edges" | "list" | "regions")) {
+            app.panel.shut();
+        }
+    },
+    ..Panel::NONE
+};
+
 /// what lies under a point of the panel
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Spot {
-    Head(&'static str),
     Row(usize),
+    /// the button Remove (a fillet that is there already)
+    Remove,
     Panel,
 }
 
 impl App {
+    pub(crate) fn rounding(&self) -> Option<&Filleting> {
+        self.panel.get()
+    }
+
+    fn rounding_mut(&mut self) -> Option<&mut Filleting> {
+        self.panel.get_mut()
+    }
+
     /// opens the panel for the active part; `step`: the fillet step to change (from 1)
     pub(crate) fn fillet_open(&mut self, step: Option<usize>) {
-        if self.pull.is_some() {
-            self.key('\x1b');
-        }
+        // a preview of another panel goes first: the edges are those of the written body
+        panels::leave(self);
         let node = self.project.part;
         let edges = match self.project.has_part() && self.part_doc().part.is_some() {
             true => self.project.guard("fillet radius 1 edge 0").and_then(|_| self.part_doc().edge_rows(step)),
@@ -70,13 +107,13 @@ impl App {
         let on = had.map(|h| h.1).unwrap_or_default();
         (self.mode, self.menu) = (Mode::Model, None);
         self.tool(Tool::Select);
-        self.rounding = Some(Filleting { node, step, typed: short(radius), fresh: true, rows, was: on.clone(), on, scroll: 0 });
+        panels::open(self, &PANEL, Filleting { node, step, typed: short(radius), fresh: true, rows, was: on.clone(), on, scroll: 0 });
         self.note = String::from("fillet: tick edges in the panel or click them in the view, type the radius; Enter accepts, Esc cancels");
     }
 
     /// the one command the panel stands for
     pub(crate) fn fillet_command(&self) -> Result<String, String> {
-        let f = self.rounding.as_ref().ok_or("no fillet panel is open")?;
+        let f = self.rounding().ok_or("no fillet panel is open")?;
         let radius = f.typed.replace(',', ".").parse::<f64>().ok().filter(|r| *r > 0.0).ok_or("fillet: type a radius in mm above 0")?;
         if f.on.is_empty() {
             return Err(String::from("fillet: tick at least one edge"));
@@ -91,40 +128,50 @@ impl App {
 
     fn fillet_ok(&mut self) {
         match self.fillet_command() {
+            // carried out: the panel closes (`ran`); refused: it stays, the note says what to change
             Ok(cmd) => {
-                let Some(open) = self.rounding.take() else { return };
-                // refused: the panel stays, the note says what to change
-                if !self.run(&cmd) {
-                    self.rounding = Some(open);
-                }
+                self.run(&cmd);
             }
             Err(e) => self.note = format!("! {e}"),
         }
     }
 
+    /// the button Remove: the fillet that is changed goes, by its own command
+    fn fillet_remove(&mut self) {
+        if let Some(n) = self.rounding().and_then(|f| f.step) {
+            self.run(&format!("fillet remove step {n}"));
+        }
+    }
+
     fn fillet_cancel(&mut self) {
-        self.rounding = None;
+        self.panel.shut();
         self.note = String::from("fillet: cancelled");
     }
 
     /// how many edges fit, and the height of the panel
     fn fillet_size(&self) -> (usize, f64) {
-        let n = self.rounding.as_ref().map_or(0, |f| f.rows.len());
+        let n = self.rounding().map_or(0, |f| f.rows.len());
         let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - HEAD - 8.0) / LINE).floor().max(3.0) as usize;
         let vis = n.min(room);
         (vis, HEAD + vis as f64 * LINE + 8.0)
     }
 
+    /// the button Remove: x, y, width, height
+    pub(crate) fn fillet_remove_box(x: f64, y: f64) -> (f64, f64, f64, f64) {
+        (x + 180.0, y + 56.0, 60.0, 22.0)
+    }
+
     pub(crate) fn fillet_spot(&self, sx: f64, sy: f64) -> Option<Spot> {
-        let f = self.rounding.as_ref()?;
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let (vis, h) = self.fillet_size();
-        if sx < x || sx >= x + WIDE || sy < y || sy >= y + h {
+        let f = self.rounding()?;
+        let (x, y) = panels::corner(self);
+        if !panels::over(self, sx, sy) {
             return None;
         }
-        if let Some(b) = Self::head_boxes(x, y, WIDE - 2.0).into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) {
-            return Some(Spot::Head(b.4));
+        let r = Self::fillet_remove_box(x, y);
+        if f.step.is_some() && sx >= r.0 && sx < r.0 + r.2 && sy >= r.1 && sy < r.1 + r.3 {
+            return Some(Spot::Remove);
         }
+        let vis = self.fillet_size().0;
         let k = ((sy - y - HEAD) / LINE).floor();
         Some(match k >= 0.0 && (k as usize) < vis {
             true => Spot::Row(f.scroll + k as usize),
@@ -133,7 +180,7 @@ impl App {
     }
 
     fn fillet_tick(&mut self, id: u32) {
-        let Some(f) = &mut self.rounding else { return };
+        let Some(f) = self.rounding_mut() else { return };
         match f.on.iter().position(|e| *e == id) {
             Some(i) => {
                 f.on.remove(i);
@@ -145,16 +192,11 @@ impl App {
     }
 
     /// a click: the panel, or an edge of the part in the view. true: used
-    pub(crate) fn fillet_press(&mut self, sx: f64, sy: f64) -> bool {
-        if self.rounding.is_none() {
-            return false;
-        }
+    fn fillet_press(&mut self, sx: f64, sy: f64) -> bool {
         match self.fillet_spot(sx, sy) {
-            Some(Spot::Head("ok")) => self.fillet_ok(),
-            Some(Spot::Head("help")) => self.help_toggle(),
-            Some(Spot::Head(_)) => self.fillet_cancel(),
+            Some(Spot::Remove) => self.fillet_remove(),
             Some(Spot::Row(k)) => {
-                if let Some(id) = self.rounding.as_ref().and_then(|f| f.rows.get(k)).map(|r| r.id) {
+                if let Some(id) = self.rounding().and_then(|f| f.rows.get(k)).map(|r| r.id) {
                     self.fillet_tick(id);
                 }
             }
@@ -174,7 +216,7 @@ impl App {
 
     // the edge of the list that lies under the mouse in the view (hover_edge is what Measure takes)
     fn fillet_under(&self) -> Option<u32> {
-        let (f, (node, e)) = (self.rounding.as_ref()?, self.hover_edge?);
+        let (f, (node, e)) = (self.rounding()?, self.hover_edge?);
         if node != f.node {
             return None;
         }
@@ -193,15 +235,8 @@ impl App {
     }
 
     /// a key while the panel is open. true: used
-    pub(crate) fn fillet_key(&mut self, c: char) -> bool {
-        if c == KEY {
-            match self.rounding.is_some() {
-                true => self.fillet_cancel(),
-                false => self.fillet_open(None),
-            }
-            return true;
-        }
-        let Some(f) = &mut self.rounding else { return false };
+    fn fillet_key(&mut self, c: char) -> bool {
+        let Some(f) = self.rounding_mut() else { return false };
         match c {
             '0'..='9' | '.' | ',' => {
                 if std::mem::take(&mut f.fresh) {
@@ -213,13 +248,14 @@ impl App {
                 f.fresh = false;
                 f.typed.pop();
             }
-            '\n' => self.fillet_ok(),
-            '\x1b' => self.fillet_cancel(),
             '\t' => {}
+            // the button once more
+            KEY => self.fillet_cancel(),
+            '\n' | '\x1b' => return false,
             // keys that only change the view leave the panel alone
             'x' | 'h' | 'f' | '!' | 'g' | '~' => return false,
             _ => {
-                self.rounding = None;
+                self.panel.shut();
                 return false;
             }
         }
@@ -227,20 +263,20 @@ impl App {
     }
 
     /// the wheel over the panel scrolls the edges. true: used
-    pub(crate) fn fillet_wheel(&mut self, notches: f64) -> bool {
+    fn fillet_wheel(&mut self, notches: f64) -> bool {
         if self.fillet_spot(self.mouse.0, self.mouse.1).is_none() {
             return false;
         }
         let (vis, _) = self.fillet_size();
-        if let Some(f) = &mut self.rounding {
+        if let Some(f) = self.rounding_mut() {
             f.scroll = (f.scroll as f64 - notches * 3.0).clamp(0.0, f.rows.len().saturating_sub(vis) as f64) as usize;
         }
         true
     }
 
     /// the ticked edges over the picture, and the panel
-    pub(crate) fn fillet_paint(&self, c: &mut Canvas) {
-        let Some(f) = &self.rounding else { return };
+    fn fillet_paint(&self, c: &mut Canvas) {
+        let Some(f) = self.rounding() else { return };
         let (w, h) = self.size;
         let col = |name: &str| self.set.color(&format!("colors.{name}"));
         let (t, s) = self.project.pose_of(f.node);
@@ -264,7 +300,7 @@ impl App {
             }
         }
         c.bold = 0.0;
-        let (x, y) = (w as f64 - 262.0, self.bar_h() + 10.0);
+        let (x, y) = panels::corner(self);
         let (vis, ph) = self.fillet_size();
         c.rect(x - 1.0, y - 1.0, WIDE, ph, col("highlight"));
         c.rect(x, y, WIDE - 2.0, ph - 2.0, col("panel"));
@@ -273,7 +309,12 @@ impl App {
         self.field_mark(c, x + 70.0, y + 30.0, 100.0, 22.0);
         c.letters(x as isize + 78, y as isize + 34, &format!("{}_", f.typed), col("text"));
         c.letters(x as isize + 178, y as isize + 34, "mm", col("text_dim"));
-        c.letters(x as isize + 10, y as isize + 60, &format!("{} of {} edges ticked", f.on.len(), f.rows.len()), col("text_dim"));
+        c.letters(x as isize + 10, y as isize + 60, &format!("{} of {}{} ticked", f.on.len(), f.rows.len(), if f.step.is_some() { "" } else { " edges" }), col("text_dim"));
+        if f.step.is_some() {
+            let (bx, by, bw, bh) = Self::fillet_remove_box(x, y);
+            c.rect(bx, by, bw, bh, col("button"));
+            c.letters(bx as isize + 6, by as isize + 3, "Remove", col("text"));
+        }
         let bar = f.rows.len() > vis;
         let most = ((WIDE - 34.0 - if bar { 10.0 } else { 0.0 }) as usize) / CHAR_W;
         for (i, (k, r)) in f.rows.iter().enumerate().skip(f.scroll).take(vis).enumerate() {

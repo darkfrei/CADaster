@@ -144,7 +144,7 @@ impl Store {
             let to = d.join(&stored);
             if std::fs::read(&to).map_or(true, |have| have != bytes) {
                 let _ = std::fs::create_dir_all(crate::places::imports(d));
-                std::fs::write(&to, &bytes).map_err(|e| format!("step.open: the copy {} cannot be written: {e}", to.display()))?;
+                crate::keeping::write(&to, &bytes).map_err(|e| format!("step.open: the copy {} cannot be written: {e}", to.display()))?;
             }
         }
         self.seen.insert(stored, import.clone());

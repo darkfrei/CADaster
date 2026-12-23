@@ -258,7 +258,7 @@ fn what_is_off_is_not_offered_and_refused_with_the_place() {
     let types: Vec<String> = tree().types.iter().map(|t| format!("profiles.switch type {} off", t.word)).collect();
     all(&mut a, &types.join("; "));
     a.run("ui profiles.panel");
-    assert!(a.bars.is_none() && a.note.contains("all profiles are switched off"), "{}", a.note);
+    assert!(a.bars().is_none() && a.note.contains("all profiles are switched off"), "{}", a.note);
     assert!(!a.run("table profiles list"));
 }
 
@@ -411,9 +411,9 @@ fn the_panel_lists_follow_each_other_and_ok_makes_the_bar() {
     // a new program has a drawing tool on: the keys are those of the panel all the same
     let mut a = app("ui profiles.panel");
     a.script("key 6; key 0; key enter").unwrap();
-    assert!(a.bars.is_none() && a.project.recipe()[0].contains("length 60 "), "{}", a.note);
+    assert!(a.bars().is_none() && a.project.recipe()[0].contains("length 60 "), "{}", a.note);
     all(&mut a, "undo; ui profiles.panel");
-    assert_eq!(a.bars.as_ref().map(|o| (o.norm.as_str(), o.size.as_str(), o.material.as_str())), Some(("EN 10365 IPE", "IPE 200", "S235")));
+    assert_eq!(a.bars().map(|o| (o.norm.as_str(), o.size.as_str(), o.material.as_str())), Some(("EN 10365 IPE", "IPE 200", "S235")));
     click(&mut a, "type");
     assert_eq!(a.popup.as_ref().unwrap().items.len(), 10);
     let choose = |a: &mut App, item: &str| {
@@ -423,7 +423,7 @@ fn the_panel_lists_follow_each_other_and_ok_makes_the_bar() {
         a.popup_do(kind, &item);
     };
     choose(&mut a, "Angles");
-    let o = a.bars.clone().unwrap();
+    let o = a.bars().cloned().unwrap();
     assert_eq!((o.norm.as_str(), o.size.as_str()), ("EN 10056-1 equal", "L 20x20x3"));
     click(&mut a, "norm");
     choose(&mut a, "EN 10056-1 unequal");
@@ -435,40 +435,40 @@ fn the_panel_lists_follow_each_other_and_ok_makes_the_bar() {
     let _ = a.frame();
     a.popup = None;
     assert!(a.run("table profiles apply row \"L 100x50x8\""), "{}", a.note);
-    assert_eq!(a.bars.as_ref().unwrap().size, "L 100x50x8");
+    assert_eq!(a.bars().unwrap().size, "L 100x50x8");
     // a material that was switched on is offered
     assert!(a.run("profiles.switch norm \"EN 10056-1 unequal\" material 1.4301 on"));
     click(&mut a, "material");
     assert_eq!(a.popup.as_ref().unwrap().items.len(), 2);
     choose(&mut a, "1.4301");
     click(&mut a, "plus");
-    assert_eq!(a.bars.as_ref().unwrap().length, 1100.0);
+    assert_eq!(a.bars().unwrap().length, 1100.0);
     click(&mut a, "origin");
     choose(&mut a, "box_corner");
     a.script("key 7; key 5; key 0; key 1; key back").unwrap();
     let _ = a.frame();
     // Make keeps the panel, Enter closes it
     click(&mut a, "make");
-    assert!(a.bars.is_some() && a.note.contains("L 100x50x8 x 750.1"), "{}", a.note);
+    assert!(a.bars().is_some() && a.note.contains("L 100x50x8 x 750.1"), "{}", a.note);
     a.key('\n');
-    assert!(a.bars.is_none() && a.project.nodes.len() == 2, "{}", a.note);
+    assert!(a.bars().is_none() && a.project.nodes.len() == 2, "{}", a.note);
     assert!(a.project.recipe()[1].contains("length 750 material \"1.4301\" origin \"box_corner\""));
     // a switch with the open panel, Cancel, Help, and one panel at a time
     all(&mut a, "ui profiles.panel; profiles.switch type beam off");
-    assert_eq!(a.bars.as_ref().unwrap().typ, "channel");
+    assert_eq!(a.bars().unwrap().typ, "channel");
     click(&mut a, "help");
     assert!(a.pui.help.take().is_some_and(|h| h.lines.iter().any(|l| l.contains("profiles.bar"))));
     a.key('\x1b');
-    assert!(a.bars.is_none());
+    assert!(a.bars().is_none());
     all(&mut a, "ui profiles.panel; ui fasteners.panel");
-    assert!(a.bars.is_none() && a.fast.is_some());
+    assert!(a.bars().is_none() && a.fast().is_some());
     all(&mut a, "ui profiles.panel");
-    assert!(a.bars.is_some() && a.fast.is_none());
+    assert!(a.bars().is_some() && a.fast().is_none());
     a.key('i');
-    assert!(a.bars.is_none() && a.move_open());
+    assert!(a.bars().is_none() && a.move_open());
     all(&mut a, "ui profiles.panel");
     click(&mut a, "cancel");
-    assert!(a.bars.is_none() && a.project.nodes.len() == 2);
+    assert!(a.bars().is_none() && a.project.nodes.len() == 2);
     // the cut list as a table
     assert!(a.run("table cutlist open") && a.popup.as_ref().unwrap().tables[0].rows.len() == 1, "{}", a.note);
     let _ = a.frame();
@@ -494,6 +494,6 @@ fn pictures() {
     let (x, y) = super::panel::spot(&a, "size");
     a.script(&format!("click {x} {y}; shot {out}/panel-sizes.ppm")).unwrap();
     a.script("key esc; key esc").unwrap();
-    a.bars = None;
+    a.panel.shut();
     a.script(&format!("table cutlist open; shot {out}/cutlist.ppm")).unwrap();
 }

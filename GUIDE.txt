@@ -1,4 +1,4 @@
-CADaster 0.0.60   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.61   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -191,9 +191,10 @@ Table lists:
                    fasteners.washer size M8 thick       fasteners.stud size M12 length 30
                  The old words (bolt, nut, washer, countersunk, capscrew, stud, thread,
                  threadform, standard) are refused and the answer shows the new line. A project
-                 or part file of an older version stops at its first old word and says the new
-                 form; the working project is kept as project-broken.cadaster. Replace the
-                 words in the file with any editor (put "fasteners." before them) and open it
+                 file of an older version opens as far as it can: a line with an old word
+                 stays in the file, marked "# refused: ...", and the lines built on it wait,
+                 marked too; the command refused lists them. Replace the words in the file with
+                 any editor (put "fasteners." before them, take the mark away) and open it
                  again. Ribbon rows with old words are rewritten by the program, your own
                  macros are not.
       Files      addons\fasteners\ holds the tables fasteners-metric.lua and thread-metric.lua

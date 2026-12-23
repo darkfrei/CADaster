@@ -11,7 +11,7 @@ use crate::view::Canvas;
 impl App {
     /// a tool that takes regions is open
     pub(crate) fn region_tool(&self) -> bool {
-        match self.pull {
+        match self.pull() {
             Some(p) if p.how == How::Pull => self.pull_rows.is_empty() && !self.doc().has_profile(),
             Some(p) if p.how == How::Sheet => !self.doc().has_profile(),
             _ => false,
@@ -42,7 +42,7 @@ impl App {
         }
         let check = self.doc().check_regions(&taken);
         let _ = self.project.doc_mut().preview_regions(Some(taken.clone()));
-        if let Some(p) = self.pull {
+        if let Some(p) = self.pull() {
             // the preview body follows; at height 0 there is no body yet
             self.pull_try(p);
         }
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn window_choice() {
         let mut a = app("rect from 0 0 to 100 60; circle at 50 30 radius 10; key e");
-        assert!(a.pull.is_some() && a.region_tool());
+        assert!(a.pull().is_some() && a.region_tool());
         assert_eq!(a.doc().taken_region_ids(), vec!["1"]);
         // the mouse over the disc lights it
         let q = a.px(a.doc().region_inside("2"));

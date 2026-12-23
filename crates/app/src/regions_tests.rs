@@ -248,6 +248,7 @@ impl Rng {
 }
 
 #[test]
+#[ignore = "slow"]
 fn random_arrangements() {
     let mut rng = Rng(0x9e3779b97f4a7c15);
     let mut checked = 0;

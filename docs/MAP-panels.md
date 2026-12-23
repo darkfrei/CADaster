@@ -1,0 +1,37 @@
+# Map: tool panels
+
+A tool panel is the box at the right edge with OK, Cancel, Help (Extrude, Move, Fillet, Standard parts, Profiles,
+Flange, From block). At most one is open. `crates/app/src/panels.rs` holds it and hands everything on to it.
+
+## To add a tool panel
+1. **One new file** (pattern: `fillet_panel.rs`; an add-on: a file in its folder), with
+   - a struct with the state while it is open;
+   - `pub(crate) static PANEL: Panel = Panel { name: "..", .., ..Panel::NONE };` The comments at `struct Panel`
+     say what each function is for. Usual: `opens` (its key), `open`, `title`, `tall`, `accept`, `cancel`, `key`,
+     `press`, `paint`; an add-on also `owner`;
+   - a function that opens it: first `panels::leave(self)` (another panel may show a preview), then what can
+     refuse, then `panels::open(self, &PANEL, State { .. })`;
+   - access to the state: `self.panel.get::<State>()` and `get_mut`; closing it: `self.panel.shut()`.
+2. **One line** in `PANELS` (panels.rs).
+3. **Its button**: `r.add(Action::new(id, label, icon, KEY, tip))` in `ribbon_core.rs` or in the add-on's `ribbon.rs`.
+
+Nothing in `App::key`, `press`, `moved`, `wheel`, `frame`. OK, Enter and the middle click call `accept`; Cancel and
+Esc call `cancel`; Help and F1 come from `title`; "is the mouse over it" from `tall`. All panels have the same place
+and width (`panels::corner`, `panels::WIDE`); draw the header with `head_paint`, the active field with `field_mark`.
+
+## Rules
+- `cancel` and `leave` write nothing into the log; `accept` sends ONE text command through `App::run`.
+- `leave` is called when another panel opens, at an undo and when the add-on is switched off. Without one of its
+  own the state is just dropped: a panel with a preview must take the preview back there.
+- `key`: return false for Enter and Esc unless they mean something special; false also for keys that belong to
+  the program (`x h f` change the view).
+- Exceptions: Move is a tool, its state is `App::mv` (`now` asks `move_open`). The libraries share one panel, a new
+  library needs no `PANEL`; numbers typed beside it belong to the sketch (`busy`). In Profiles typed digits are the length,
+  but not while an outline is drawn (`busy` too); `addons/profiles/panel.rs` is the pattern for an add-on.
+
+## To test it without a window
+`cadaster --run "size 1300 800; rect from 0 0 to 40 30; extrude height 20; ui model.fillet; click 1080 205; key 3; key enter; log; shot f.ppm"`
+(`key tab`, `key esc`, `key f1`, `key u+e007`; `type` writes a NAME, digits go in with `key`.) `panels_tests.rs` takes the panels from
+the registry: every ordered pair, undo, header and double click are tested for a new panel by themselves; what it
+needs to show work (a chosen side, a ticked edge) goes into `work` there. A panel that opens in none of the three
+`SCENES` needs a scene.

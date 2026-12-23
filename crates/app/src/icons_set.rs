@@ -164,7 +164,7 @@ pub(crate) fn file_text(built: &str) -> String {
 /// the text to read for one file. A missing file is written; a file as the program wrote it
 /// from an older built-in text is written again; a file the person changed is returned as it is
 fn text_of(path: &Path, built: &'static str) -> Result<String, String> {
-    let write = || std::fs::create_dir_all(path.parent().unwrap_or(path)).and_then(|_| std::fs::write(path, file_text(built))).map_err(|e| format!("not written: {e}"));
+    let write = || std::fs::create_dir_all(path.parent().unwrap_or(path)).and_then(|_| crate::keeping::write(path, file_text(built))).map_err(|e| format!("not written: {e}"));
     match std::fs::read_to_string(path) {
         Ok(text) => {
             let text = plain(&text);

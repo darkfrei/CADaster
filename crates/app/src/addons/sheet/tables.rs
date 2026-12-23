@@ -149,7 +149,7 @@ impl TableImpl for Thickness {
         Ok(format!("{key} mm deleted from {}", self.file(app)))
     }
     fn current(&self, app: &App) -> Option<String> {
-        app.pull.and_then(|p| p.sheet).map(|s| short(s.t))
+        app.pull().and_then(|p| p.sheet).map(|s| short(s.t))
     }
 }
 
@@ -193,7 +193,7 @@ fn presets_write(app: &mut App, list: &[Preset], m: &Marks) -> Result<(), String
         app.pui.memory.push((String::from("flange-presets.lua"), text));
     }
     // the open flange panel takes the new rows
-    if let Some(f) = &mut app.flange {
+    if let Some(f) = app.flange_mut() {
         f.presets = list.to_vec();
     }
     Ok(())
@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(count(&a, "3"), 1);
         // the sheet panel shows 5 mm: nothing is accepted yet
         a.script("key j; key 5; key tab").unwrap();
-        assert_eq!(a.pull.unwrap().sheet.unwrap().t, 5.0);
+        assert_eq!(a.pull().unwrap().sheet.unwrap().t, 5.0);
         assert_eq!((count(&a, "3"), count(&a, "5")), (1, 0));
         a.script("key enter").unwrap();
         // accepted: a second part; the first one stays as it is

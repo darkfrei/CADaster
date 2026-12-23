@@ -186,7 +186,7 @@ fn a_button_of_no_use_now_is_dim_and_a_click_says_why() {
     assert_eq!(pull.why, Some("no sketch is open: draw one first"));
     a.script(&format!("click {} {}", pull.x + 6.0, pull.y + 6.0)).unwrap();
     assert_eq!(a.note, "Pull: no sketch is open: draw one first");
-    assert!(a.pull.is_none());
+    assert!(a.pull().is_none());
     // the Boolean needs two parts selected
     let boolean = a.buttons().into_iter().find(|x| x.label == "Boolean").unwrap();
     assert!(boolean.why.is_some());

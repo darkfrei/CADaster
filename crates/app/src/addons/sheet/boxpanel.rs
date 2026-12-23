@@ -7,7 +7,31 @@
 
 use crate::addons::sheet::boxwrap::{self, Face, Lid};
 use crate::app::{App, Mode, Tool};
+use crate::panels::{self, Panel};
 use crate::view::CHAR_W;
+
+const KEY: char = '\u{e011}';
+
+/// what the slot of the tool panel (panels.rs) needs to know. The panel is open as long as faces
+/// can be picked; it is drawn once the base is chosen
+pub(crate) static PANEL: Panel = Panel {
+    name: "box",
+    opens: |_, c| c == KEY,
+    open: |app, _| app.box_start(),
+    owner: |_| "sheet",
+    title: |app| app.boxing().filter(|b| b.base.is_some()).map(|_| (String::from("From block"), "sheet.box")),
+    tall: |app| app.boxing().filter(|b| b.base.is_some()).map(|_| app.box_geom().0),
+    accept: App::box_ok,
+    cancel: |app| {
+        app.panel.shut();
+        app.note = String::from("from block: cancelled");
+    },
+    key: App::box_key,
+    press: App::box_press,
+    wheel: App::box_wheel,
+    paint: App::box_paint,
+    ..Panel::NONE
+};
 
 /// the state while the person picks faces
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +46,14 @@ pub struct Boxing {
 }
 
 impl App {
+    pub(crate) fn boxing(&self) -> Option<&Boxing> {
+        self.panel.get()
+    }
+
+    fn boxing_mut(&mut self) -> Option<&mut Boxing> {
+        self.panel.get_mut()
+    }
+
     /// the face of a block under the screen point: the row and the face (bottom, top, side N),
     /// found in the coordinates of the part whatever its pose
     fn box_face_at(&self, sx: f64, sy: f64) -> Option<(usize, Face)> {
@@ -37,7 +69,7 @@ impl App {
     }
 
     fn box_pick(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
-        if sy < self.bar_h() || sx < self.tree_w() || self.box_in_panel(sx, sy) {
+        if sy < self.bar_h() || sx < self.tree_w() || panels::over(self, sx, sy) {
             return None;
         }
         self.pick_body_pub(sx, sy)
@@ -45,21 +77,16 @@ impl App {
 
     /// Sheet > From block
     pub(crate) fn box_start(&mut self) {
-        if self.pull.is_some() {
-            self.key('\x1b');
-        }
-        if self.flange.is_some() {
-            self.flange_end();
-        }
+        panels::leave(self);
         self.mode = Mode::Model;
         self.tool = Tool::Select;
-        self.boxing = Some(Boxing { node: None, base: None, open: vec![], lid: Lid::Auto, scroll: 0 });
+        panels::open(self, &PANEL, Boxing { node: None, base: None, open: vec![], lid: Lid::Auto, scroll: 0 });
         self.note = String::from("from block: click the base face of a block (the plate of the sheet); Esc ends");
     }
 
     /// the proposal for the faces picked so far
     fn box_proposal(&self) -> Option<Result<(boxwrap::Input, boxwrap::Proposal), String>> {
-        let b = self.boxing.as_ref()?;
+        let b = self.boxing()?;
         let (node, base) = (b.node?, b.base?);
         let s = self.sheet_of_pub();
         Some(boxwrap::block_of(&self.project, node).and_then(|block| {
@@ -70,7 +97,7 @@ impl App {
 
     /// the one command the panel stands for
     pub(crate) fn box_command(&self) -> Option<String> {
-        let b = self.boxing.as_ref()?;
+        let b = self.boxing()?;
         let (node, base) = (b.node?, b.base?);
         let mut cmd = format!("sheet.box part {} base {}", self.project.name_of(node), base.word());
         for f in &b.open {
@@ -91,7 +118,7 @@ impl App {
             return;
         };
         if self.run(&cmd) {
-            self.boxing = None;
+            self.panel.shut();
         }
     }
 
@@ -101,7 +128,7 @@ impl App {
             Some(Ok((_, p))) if p.rect => p.sides.iter().copied().filter(|f| p.walls.iter().any(|w| w.face == *f)).collect(),
             _ => vec![],
         };
-        let Some(b) = &mut self.boxing else { return };
+        let Some(b) = self.boxing_mut() else { return };
         // a lid on a wall or split: rectangular outlines only
         let mut order = vec![Lid::Auto];
         if !walls.is_empty() {
@@ -115,22 +142,16 @@ impl App {
 
     /// a click: a face of a block, or a button of the panel. true: used
     pub(crate) fn box_press(&mut self, sx: f64, sy: f64) -> bool {
-        if self.boxing.is_none() {
+        if self.boxing().is_none() {
             return false;
         }
         if let Some(what) = self.box_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3).map(|b| b.4) {
-            match what {
-                "ok" => self.box_ok(),
-                "lid" => self.box_next_lid(),
-                "help" => self.help_toggle(),
-                _ => {
-                    self.boxing = None;
-                    self.note = String::from("from block: cancelled");
-                }
+            if what == "lid" {
+                self.box_next_lid();
             }
             return true;
         }
-        if self.box_in_panel(sx, sy) {
+        if panels::over(self, sx, sy) {
             return true;
         }
         if sy < self.bar_h() || sx < self.tree_w() {
@@ -138,7 +159,7 @@ impl App {
         }
         let Some((node, face)) = self.box_face_at(sx, sy) else { return false };
         let block = boxwrap::block_of(&self.project, node);
-        let Some(b) = &mut self.boxing else { return false };
+        let Some(b) = self.boxing_mut() else { return false };
         if b.node != Some(node) {
             // a new block: this face is its base
             if let Err(e) = block {
@@ -169,29 +190,15 @@ impl App {
     }
 
     /// a key while the flow is on. true: used
-    pub(crate) fn box_key(&mut self, c: char) -> bool {
-        if c == '\u{e011}' {
-            if self.boxing.is_some() {
-                self.boxing = None;
-                self.note = String::from("from block: ended");
-            } else {
-                self.box_start();
-            }
-            return true;
-        }
-        if self.boxing.is_none() {
-            return false;
-        }
+    fn box_key(&mut self, c: char) -> bool {
         match c {
-            '\n' => {
-                self.box_ok();
+            // the button once more
+            KEY => {
+                self.panel.shut();
+                self.note = String::from("from block: ended");
                 true
             }
-            '\x1b' => {
-                self.boxing = None;
-                self.note = String::from("from block: cancelled");
-                true
-            }
+            '\n' | '\x1b' => false,
             'l' => {
                 self.box_next_lid();
                 true
@@ -199,7 +206,7 @@ impl App {
             // keys that only change the view leave the flow alone
             'x' | 'h' | 'f' | '!' | 'g' | '~' => false,
             _ => {
-                self.boxing = None;
+                self.panel.shut();
                 false
             }
         }
@@ -251,29 +258,21 @@ impl App {
     }
 
     /// the wheel over the panel scrolls the text of the proposal. true: used
-    pub(crate) fn box_wheel(&mut self, notches: f64) -> bool {
-        if !self.box_in_panel(self.mouse.0, self.mouse.1) {
+    fn box_wheel(&mut self, notches: f64) -> bool {
+        if !panels::over(self, self.mouse.0, self.mouse.1) {
             return false;
         }
         let (_, vis, _) = self.box_geom();
         let most = self.box_tail().len().saturating_sub(vis);
-        if let Some(b) = &mut self.boxing {
+        if let Some(b) = self.boxing_mut() {
             b.scroll = (b.scroll as f64 - notches * 2.0).clamp(0.0, most as f64) as usize;
         }
         true
     }
 
-    fn box_in_panel(&self, sx: f64, sy: f64) -> bool {
-        if self.boxing.as_ref().is_none_or(|b| b.base.is_none()) {
-            return false;
-        }
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        sx >= x && sx < x + 252.0 && sy >= y && sy < y + self.box_geom().0
-    }
-
     /// the buttons of the panel: x, y, width, height, what
     pub(crate) fn box_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
-        if self.boxing.as_ref().is_none_or(|b| b.base.is_none()) {
+        if self.boxing().is_none_or(|b| b.base.is_none()) {
             return vec![];
         }
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
@@ -283,8 +282,8 @@ impl App {
     }
 
     /// the edges of the block in the colour of what they become, and the panel
-    pub(crate) fn box_paint(&self, c: &mut crate::view::Canvas) {
-        let Some(b) = &self.boxing else { return };
+    fn box_paint(&self, c: &mut crate::view::Canvas) {
+        let Some(b) = self.boxing() else { return };
         let (w, h) = self.size;
         let col = |name: &str| self.set.color(&format!("colors.{name}"));
         let prop = self.box_proposal();
@@ -369,7 +368,7 @@ mod tests {
         let rows = a.project.recipe().len();
         // the button of the ribbon starts the flow; a click on the block takes its base face
         a.key('\u{e011}');
-        assert!(a.boxing.is_some());
+        assert!(a.boxing().is_some());
         let (w, h) = a.size;
         let mut hits = vec![];
         for i in 1..40 {
@@ -386,15 +385,15 @@ mod tests {
         assert!(hits.len() >= 3, "{hits:?}");
         let (sx, sy, (node, face)) = hits[0];
         assert!(a.box_press(sx, sy));
-        assert_eq!(a.boxing.as_ref().map(|b| (b.node, b.base)), Some((Some(node), Some(face))));
+        assert_eq!(a.boxing().map(|b| (b.node, b.base)), Some((Some(node), Some(face))));
         // another face toggles open and closed again
         let (tx, ty, (_, other)) = hits[1];
         assert!(a.box_press(tx, ty));
-        assert_eq!(a.boxing.as_ref().unwrap().open, vec![other]);
+        assert_eq!(a.boxing().unwrap().open, vec![other]);
         assert!(a.box_press(tx, ty));
-        assert!(a.boxing.as_ref().unwrap().open.is_empty());
+        assert!(a.boxing().unwrap().open.is_empty());
         let _ = a.frame();
-        if let Some(b) = &mut a.boxing {
+        if let Some(b) = a.boxing_mut() {
             (b.node, b.base, b.open) = (Some(1), Some(Face::Bottom), vec![Face::Top]);
         }
         let _ = a.frame();
@@ -402,13 +401,13 @@ mod tests {
         // (a middle click is Enter)
         a.press(sx, sy, "middle");
         a.release("middle");
-        assert!(a.boxing.is_none(), "{}", a.note);
+        assert!(a.boxing().is_none(), "{}", a.note);
         assert_eq!(a.project.recipe().len(), rows + 1);
         assert!(a.project.recipe().last().unwrap().starts_with("sheet.box part \"Part.1\" base bottom open top thickness "));
         // Esc leaves the log alone
         a.box_start();
         a.key('\x1b');
-        assert!(a.boxing.is_none());
+        assert!(a.boxing().is_none());
         assert_eq!(a.project.recipe().len(), rows + 1);
     }
 }

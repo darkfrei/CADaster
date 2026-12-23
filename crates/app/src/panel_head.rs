@@ -10,7 +10,6 @@
 // - the overlays drawn on top of everything: the help box, the row editor and the question
 //   "delete?" of a table list (table_list.rs). They get keys and clicks first.
 use crate::app::App;
-use crate::model::How;
 use crate::view::{Canvas, CHAR_W};
 
 /// the key F1 (main.rs gives it to App::key); `key f1` in a script
@@ -174,36 +173,7 @@ impl App {
         if self.pui.editor.is_some() || self.pui.list.as_ref().is_some_and(|l| self.popup.as_ref().is_some_and(|p| p.kind == l.kind)) {
             return Some((String::from("Table list"), "table"));
         }
-        if self.flange.as_ref().is_some_and(|f| f.side.is_some()) {
-            return Some((String::from("Flange"), "sheet.flange"));
-        }
-        if self.boxing.as_ref().is_some_and(|b| b.base.is_some()) {
-            return Some((String::from("From block"), "sheet.box"));
-        }
-        if self.rounding.is_some() {
-            return Some((String::from("Fillet"), "fillet"));
-        }
-        if let Some(p) = self.pull {
-            return Some(match p.how {
-                How::Pull if self.pull_free => (String::from("Extrude (new parts)"), "make"),
-                How::Pull => (String::from("Extrude"), "extrude"),
-                How::Turn if p.screw[1] != 0.0 => (String::from("Helix"), "helix"),
-                How::Turn => (String::from("Revolve"), "revolve"),
-                How::Chamfer => (String::from("Round chamfer"), "chamfer"),
-                How::Sheet if self.doc().has_profile() => (String::from("Sheet"), "sheet.profile"),
-                How::Sheet => (String::from("Sheet"), "sheet.plate"),
-            });
-        }
-        if let Some(f) = &self.fast {
-            return Some((f.lib.title.to_string(), f.lib.items.first().map_or("", |i| i.form.cmd)));
-        }
-        if self.bars.is_some() {
-            return Some((String::from("Profiles"), "profiles.bar"));
-        }
-        if self.move_open() {
-            return Some((String::from("Move"), "place"));
-        }
-        None
+        crate::panels::title(self)
     }
 
     /// F1 or the Help button: the help of the open panel (again: it closes)

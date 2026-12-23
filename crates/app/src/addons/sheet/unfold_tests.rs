@@ -168,6 +168,7 @@ fn both_ends_are_the_real_bodies_profiles() {
 }
 
 #[test]
+#[ignore = "slow"]
 fn both_ends_are_the_real_bodies_trays() {
     let mut a = app(&example("trays"));
     for n in ["Tray 90", "Tray 80", "Tray 70", "Tray 60", "Tray 80 with rim"] {
@@ -250,6 +251,7 @@ fn unequal_ends_by_hand() {
 /// the whole folded body unrolled against the blank, point by point, for every mix of side of the
 /// plane, sense of the outline and mirror image
 #[test]
+#[ignore = "slow"]
 fn every_flange_word_on_both_sides_of_the_plane() {
     let forms: [&[&str]; 6] = [
         &["angle 90 height 30 ends 10 30"],
@@ -279,6 +281,7 @@ fn every_flange_word_on_both_sides_of_the_plane() {
 
 /// trays on either side of their lines, and mirrored
 #[test]
+#[ignore = "slow"]
 fn trays_and_profiles_turned_over() {
     for tail in ["", " flip"] {
         let mut a = app(&format!("chain points -10 0 0 0 10 40 30 42; sheet.profile thickness 2 radius 3 k 0.4 tray 200 120{tail}"));

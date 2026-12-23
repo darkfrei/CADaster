@@ -298,7 +298,7 @@ fn a_copy_takes_the_next_number_and_an_instance_the_second() {
 fn the_window_shows_a_pull_on_a_face_and_takes_it_back() {
     let mut a = app(&format!("{BOX}; sketch add on 1 face top; rect from 1 1 to 6 6; key e"));
     let (log, part) = (a.project.recipe().to_vec(), row(&a, "Part"));
-    assert!(a.pull.is_some() && !a.pull_first());
+    assert!(a.pull().is_some() && !a.pull_first());
     // typed 4: the part shows the step, the log does not have it
     a.script("key 4; key tab").unwrap();
     assert!(near(a.project.preview_doc().part.as_ref().unwrap().volume, 1100.0), "{}", a.note);
@@ -314,7 +314,7 @@ fn the_window_shows_a_pull_on_a_face_and_takes_it_back() {
     let on = crate::app::On::Node(part);
     let line = a.menu_items(on).into_iter().find(|m| m.starts_with("Change step 2")).unwrap();
     a.menu_do(on, &line);
-    assert_eq!(a.pull.map(|p| p.h), Some(4.0), "{}", a.note);
+    assert_eq!(a.pull().map(|p| p.h), Some(4.0), "{}", a.note);
     a.script("key esc").unwrap();
     assert!(near(volume(&a, "Part"), 1100.0));
 }

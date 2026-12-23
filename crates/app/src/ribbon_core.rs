@@ -94,21 +94,21 @@ pub(crate) fn register(r: &mut Registry) {
         "empty the open sketch"));
     r.add(Action::new("model.extrude", "Extrude", "model.extrude", 'e',
         "straight extrude: drag the arrow or type the height; the first body grows to either side, on a face one way adds and the other cuts; Enter accepts")
-        .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Pull))
+        .lit(|a: &App| a.pull().is_some_and(|p| p.how == How::Pull))
         .usable(crate::ribbon_more::has_part));
     r.add(Action::new("model.revolve", "Revolve", "model.revolve", 'd',
         "revolve: the closed outline of the open sketch is turned a full turn around the vertical line through the sketch origin")
-        .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Turn))
+        .lit(|a: &App| a.pull().is_some_and(|p| p.how == How::Turn))
         .usable(crate::ribbon_more::has_part)
         .cones());
     r.add(Action::new("model.chamfer", "Chamfer", "model.chamfer", 'u',
         "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)")
-        .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Chamfer))
+        .lit(|a: &App| a.pull().is_some_and(|p| p.how == How::Chamfer))
         .usable(crate::ribbon_more::has_part)
         .cones());
     r.add(Action::new("model.fillet", "Fillet", "model.edge_fillet", crate::fillet_panel::KEY,
         "round edges of the active part: tick them in the panel (or click them), type the radius; the fillet is a step of the part and can be changed or taken away later")
-        .lit(|a: &App| a.rounding.is_some())
+        .lit(|a: &App| a.rounding().is_some())
         .usable(crate::ribbon_more::has_part));
     r.add(Action::new("combine.fuse", "Fuse", "combine.fuse", 'F',
         "select two parts: the first gets the second fused on (flat faces, and cylinders and cones in the usual positions)")

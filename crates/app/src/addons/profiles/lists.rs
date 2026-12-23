@@ -111,7 +111,7 @@ struct Sizes;
 
 fn shown(app: &App) -> Option<&'static Norm> {
     let sw = Switches::of(app);
-    let own = app.bars.as_ref().and_then(|o| tree().find(&o.typ, &o.norm));
+    let own = app.bars().and_then(|o| tree().find(&o.typ, &o.norm));
     own.or_else(|| sw.norms().into_iter().find(|n| same(&n.name, app.set.s("profiles.norm")))).or_else(|| sw.norms().first().copied())
 }
 
@@ -160,7 +160,7 @@ impl TableImpl for Sizes {
         fixed("the table of a norm (profiles.switch size \"...\" off takes a size out)")
     }
     fn current(&self, app: &App) -> Option<String> {
-        app.bars.as_ref().map(|o| o.size.clone())
+        app.bars().map(|o| o.size.clone())
     }
     fn plain(&self) -> bool {
         true

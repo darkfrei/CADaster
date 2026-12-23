@@ -259,19 +259,19 @@ fn the_flange_panel_shows_and_changes_the_priority() {
     // side 2 has no flange yet: it would be the third
     let at = side(&a, 100.0, 100.0);
     click(&mut a, at);
-    assert_eq!((a.flange.as_ref().unwrap().side, a.flange.as_ref().unwrap().priority), (Some(2), 3), "{}", a.note);
+    assert_eq!((a.flange().unwrap().side, a.flange().unwrap().priority), (Some(2), 3), "{}", a.note);
     a.frame();
     // the button - of the row, then OK
     let at = button(&a, "m9");
     click(&mut a, at);
-    assert_eq!(a.flange.as_ref().unwrap().priority, 2);
+    assert_eq!(a.flange().unwrap().priority, 2);
     a.key('\n');
     assert!(a.project.recipe().last().unwrap().ends_with(" priority 2"), "{:?}", a.project.recipe().last());
     assert_eq!(priorities(&a), [(0, 1), (1, 2), (2, 2)]);
     // the panel lies inside of the window
     let at = side(&a, 100.0, 100.0);
     click(&mut a, at);
-    assert_eq!(a.flange.as_ref().unwrap().priority, 2);
+    assert_eq!(a.flange().unwrap().priority, 2);
     assert!(a.flange_boxes().iter().all(|b| b.1 + b.3 <= 700.0));
 }
 

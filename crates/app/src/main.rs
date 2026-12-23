@@ -13,6 +13,7 @@ mod aux_tests;
 #[cfg(test)]
 mod colour_tests;
 mod dash;
+mod keeping;
 mod backdrop;
 mod cap;
 mod look;
@@ -49,6 +50,9 @@ mod objects_tests;
 mod copies_tests;
 mod paint;
 mod panel_head;
+mod panels;
+#[cfg(test)]
+mod panels_tests;
 mod pairs;
 mod places;
 mod project;
@@ -56,6 +60,8 @@ mod regions;
 #[cfg(test)]
 mod regions_tests;
 mod ribbon;
+#[cfg(test)]
+mod safe_tests;
 mod section;
 #[cfg(test)]
 mod section_tests;
@@ -180,7 +186,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.60").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.61").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -411,12 +417,12 @@ fn main() {
         // speaks MCP on stdin and stdout; an open window does the work when there is one,
         // else this process works on project.cadaster itself
         let home = places::project_file(&dir);
-        if let Ok(text) = std::fs::read_to_string(&home) {
-            let _ = app.load(&text);
+        let trouble = app.open_home(home).then(|| app.note.trim_start_matches("! ").to_string());
+        if let Some(t) = &trouble {
+            eprintln!("{t}");
         }
-        app.home = Some(home);
         let port = app.set.n("mcp.port") as u16;
-        mcp::serve(&mut app, port);
+        mcp::serve(&mut app, port, trouble);
         return;
     }
     if a.len() > 2 && a[1] == "--run" {
@@ -441,19 +447,10 @@ fn main() {
     // program opens as it was closed. With --open nothing is read or kept.
     if a.len() < 2 {
         let home = places::project_file(&dir);
-        let mut blank = true;
         // what the files said at the start stays in the status line after the project is read
         let said = std::mem::take(&mut app.note);
-        if let Ok(text) = std::fs::read_to_string(&home) {
-            blank = !text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
-            match app.load(&text) {
-                Ok(n) => app.note = format!("project.cadaster read: {n} commands"),
-                Err(e) => {
-                    let _ = std::fs::copy(&home, places::project_broken(&dir));
-                    app.note = format!("! project.cadaster stopped at {e}; the whole file is kept as project-broken.cadaster");
-                }
-            }
-        }
+        app.open_home(home);
+        let blank = app.project.recipe().is_empty();
         if !said.is_empty() {
             app.note = if app.note.is_empty() { said } else { format!("{} | {said}", app.note) };
         }
@@ -461,7 +458,6 @@ fn main() {
         if blank {
             app.up_from_settings();
         }
-        app.home = Some(home);
         app.record("project file read");
     }
     // --open file: the commands of a text file are run, then the window shows the result

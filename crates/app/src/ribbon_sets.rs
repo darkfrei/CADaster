@@ -60,7 +60,7 @@ pub(crate) fn write_missing(base: &std::path::Path) -> Result<Vec<String>, Strin
             continue;
         }
         let Some((rows, look)) = builtin(name) else { continue };
-        std::fs::write(&path, builtin_text(name, &rows, &look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
+        crate::keeping::write(&path, builtin_text(name, &rows, &look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
         done.push(name.to_string());
     }
     Ok(done)
@@ -96,7 +96,7 @@ fn read_set(app: &App, name: &str) -> Result<Read, String> {
                 let now = builtin_text(name, &rows, &look);
                 match crate::ribbon_builtin::judge(&text, &now, name) {
                     crate::ribbon_builtin::Verdict::Replace => {
-                        std::fs::write(&path, &now).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
+                        crate::keeping::write(&path, &now).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
                         return Ok(plain(rows, look, name));
                     }
                     crate::ribbon_builtin::Verdict::Kept { older: true } => newer = Some(crate::ribbon_builtin::newer_note(name)),
@@ -113,13 +113,13 @@ fn read_set(app: &App, name: &str) -> Result<Read, String> {
                 }
             }
             if r.rewrite {
-                std::fs::write(&path, ribbon::text_with(&r.entries, &r.look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
+                crate::keeping::write(&path, ribbon::text_with(&r.entries, &r.look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
             }
             Ok(r)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && built.is_some() => {
             let _ = std::fs::create_dir_all(crate::places::ribbons(&app.folder()));
-            std::fs::write(&path, builtin_text(name, &rows, &look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
+            crate::keeping::write(&path, builtin_text(name, &rows, &look)).map_err(|e| format!("{} not written: {e}", file_name(name)))?;
             Ok(plain(rows, look, name))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!("there is no set {name} ({} is missing)", file_name(name))),
@@ -264,7 +264,7 @@ fn reset(app: &mut App, name: &str) -> bool {
             }
             kept = format!("; the file before is kept as ribbons/{name}.old.lua");
         }
-        if let Err(e) = std::fs::write(&path, builtin_text(name, &rows, &look)) {
+        if let Err(e) = crate::keeping::write(&path, builtin_text(name, &rows, &look)) {
             app.note = format!("! ribbon reset: {} not written: {e}", file_name(name));
             return false;
         }

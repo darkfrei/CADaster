@@ -245,9 +245,9 @@ fn a_middle_click_accepts_the_panels_of_the_other_tools() {
         ("circle at 0 0 radius 20; extrude height 9; sketch add on 1; circle at 0 0 radius 18; key u", "chamfer"),
     ] {
         let mut a = plain(script);
-        assert!(a.pull.is_some(), "{script}: {}", a.note);
+        assert!(a.pull().is_some(), "{script}: {}", a.note);
         click(&mut a, FREE, "middle");
-        assert!(a.pull.is_none() && log(&a).iter().any(|l| l.starts_with(word)), "{word}: {} {:?}", a.note, log(&a));
+        assert!(a.pull().is_none() && log(&a).iter().any(|l| l.starts_with(word)), "{word}: {} {:?}", a.note, log(&a));
     }
     // a name that is typed
     let mut a = plain("rect from 0 0 to 40 30; extrude height 20");
@@ -256,10 +256,10 @@ fn a_middle_click_accepts_the_panels_of_the_other_tools() {
     assert!(a.project.find("Leg.1").is_ok(), "{}", a.note);
     // the panel of the standard parts has nothing pending: it closes, as with its OK
     crate::addons::library::toggle(&mut a, crate::addons::ADDONS.iter().find_map(|x| x.library).unwrap());
-    assert!(a.fast.is_some());
+    assert!(a.fast().is_some());
     let n = log(&a).len();
     click(&mut a, FREE, "middle");
-    assert!(a.fast.is_none() && log(&a).len() == n);
+    assert!(a.fast().is_none() && log(&a).len() == n);
 }
 
 #[test]
@@ -268,16 +268,16 @@ fn a_middle_click_on_a_list_or_menu_does_not_accept_the_panel_under_it() {
     let n = log(&a).len();
     a.popup_open("material", vec![String::from("a"), String::from("b")]);
     click(&mut a, FREE, "middle");
-    assert!(a.popup.is_none() && a.pull.is_some() && log(&a).len() == n);
+    assert!(a.popup.is_none() && a.pull().is_some() && log(&a).len() == n);
     // a table list with a row selected by a right click: that row is taken
     a.open_table_list("thickness");
     let p = a.popup.as_ref().unwrap();
     let kind = p.kind;
     let item = p.items.last().unwrap().clone();
     a.list_chosen(kind, &item, true);
-    let before = a.pull.unwrap().sheet.unwrap().t;
+    let before = a.pull().unwrap().sheet.unwrap().t;
     click(&mut a, FREE, "middle");
-    assert!(a.popup.is_none() && a.pull.is_some_and(|p| p.sheet.unwrap().t != before), "{}", a.note);
+    assert!(a.popup.is_none() && a.pull().is_some_and(|p| p.sheet.unwrap().t != before), "{}", a.note);
 }
 
 #[test]

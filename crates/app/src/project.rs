@@ -28,6 +28,7 @@
 use crate::doc::Doc;
 use crate::model::{Frame, Part, FLOOR_Y, SIDE_YZ, WORLD};
 
+#[derive(Clone)]
 pub enum Kind {
     Assembly,
     /// a part; or, with Doc::free, a sketch: an object of its own that only holds its lines
@@ -36,6 +37,7 @@ pub enum Kind {
     Instance(usize),
 }
 
+#[derive(Clone)]
 pub struct Node {
     pub name: String,
     pub parent: Option<usize>,
@@ -184,6 +186,10 @@ fn parted(label: &str) -> (String, Vec<u32>) {
 /// no row: no part is active, or no sketch is open
 pub const NONE: usize = usize::MAX;
 
+#[path = "project_held.rs"]
+mod held;
+pub(crate) use held::REFUSED;
+
 pub struct Project {
     pub nodes: Vec<Node>,
     /// the ACTIVE part (never a sketch): the commands that change a part act on it
@@ -241,7 +247,12 @@ pub struct Project {
     /// the STEP copies that could not be read, and how many later lines wait for them
     missing: Vec<String>,
     waiting: usize,
-    /// every command that worked, in order: undo runs all but the last again
+    /// what the file that is being read has lost (project_held.rs)
+    held: held::Held,
+    /// this line of the file that is read is refused, whatever it says (tests)
+    #[cfg(test)]
+    pub refuse_at: Option<usize>,
+    /// every command that worked, in order (and marked lines that were refused): undo runs all but the last again
     log: Vec<String>,
     /// for every row with a body: the body at its place in space (what is drawn and picked);
     /// made again by settle after every change
@@ -250,13 +261,35 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { number_names: true, hide_tools: false, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { number_names: true, hide_tools: false, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
     /// project gives the same project. This list IS the native file (see app.rs, keep).
     pub fn recipe(&self) -> &[String] {
         &self.log
+    }
+
+    /// a line put into the log without running it (tests: a line that cannot be run again)
+    #[cfg(test)]
+    pub fn log_push(&mut self, line: &str) {
+        self.log.push(line.to_string());
+    }
+
+    /// what `list` does not say: places, ties, names, numbers, what is open (tests)
+    #[cfg(test)]
+    pub fn inner(&self) -> String {
+        let rows: Vec<String> = self.nodes.iter().map(|n| {
+            let doc = match &n.kind {
+                Kind::Part(d) => format!("{} {:?} {:?} {:?} {:?} {:?}", d.name, d.history(), d.combined, d.mirror, d.tint, d.color),
+                Kind::Assembly => String::from("assembly"),
+                Kind::Instance(s) => format!("instance {s}"),
+            };
+            format!("{} {:?} {} {} {:?} {:?} {:?} {:?} {doc}", n.name, n.parent, n.shown, n.folder, n.shift, n.turn, n.fixed, n.joined)
+        }).collect();
+        let mut names: Vec<String> = self.names.iter().map(|x| format!("{x:?}")).chain(self.counts.iter().map(|x| format!("{x:?}"))).collect();
+        names.sort();
+        format!("{}\npart {} open {} home {:?} up {} tints {}\n{}", rows.join("\n"), self.part, self.open, self.home, self.up, self.tints, names.join("\n"))
     }
 
     /// where a row stands in space: a point p of it lies at turn * p + shift (its own
@@ -982,21 +1015,21 @@ impl Project {
         self.end_trial();
         if cmd.trim() == "undo" {
             // choosing a row is not a change: it goes together with the change before it
-            let mut log = std::mem::take(&mut self.log);
-            let mut gone = None;
-            while let Some(c) = log.pop() {
-                if !c.starts_with("activate ") {
-                    gone = Some(c);
-                    break;
-                }
-            }
-            let Some(gone) = gone else { return Err(String::from("nothing to undo")) };
+            // (a refused line of a file is kept: it did nothing that could be undone)
+            let Some(at) = self.log.iter().rposition(|c| !c.starts_with("activate ") && !held::is_mark(c)) else { return Err(String::from("nothing to undo")) };
+            let gone = self.log[at].clone();
+            // all of it is done with copies: a line that cannot be run again changes nothing
+            let log: Vec<String> = self.log.iter().enumerate().filter(|(i, c)| *i < at || held::is_mark(c)).map(|(_, c)| c.clone()).collect();
             let mut fresh = Project::new();
             (fresh.height, fresh.quality, fresh.detail) = (self.height, self.quality, self.detail);
             (fresh.imports, fresh.replaying, fresh.number_names) = (self.imports.clone(), true, self.number_names);
             for c in &log {
+                if held::is_mark(c) {
+                    fresh.run_mark(c);
+                    continue;
+                }
                 let done = fresh.apply(c);
-                fresh.again(done)?;
+                fresh.again(done).map_err(|e| format!("undo: the project cannot be made again without its last line: \"{c}\": {e}. Nothing is changed"))?;
             }
             fresh.replaying = self.replaying;
             fresh.log = log;
@@ -1005,6 +1038,9 @@ impl Project {
             return Ok(format!("undone: {}", gone.split_whitespace().next().unwrap_or("")));
         }
         if !self.replaying {
+            if cmd.split_whitespace().next() == Some("undo") {
+                return Err(String::from("undo takes back one line and has no words after it: write undo once for every line"));
+            }
             crate::pairs::quote_in_name(cmd)?;
         }
         let line;
@@ -1290,10 +1326,13 @@ impl Project {
                 let row = crate::pairs::word_value(l, "row").unwrap_or_default();
                 meant.push(match self.find(row.trim_matches('"')) {
                     Ok(i) => Some(self.nodes[i].name.clone()),
-                    Err(e) if e.contains("there is no row named") => None,
+                    // (a file from before 0.0.60 may delete a row that is not there)
+                    Err(e) if self.replaying && word == "delete" && e.contains("there is no row named") => None,
                     Err(e) => return Err(e),
                 });
             }
+            // a later row may refuse: then the first ones are as they were
+            let was = (self.nodes.clone(), self.part, self.open, self.home, self.tints, self.names.clone(), self.counts.clone());
             for (l, label) in lines.iter().zip(&meant) {
                 // it went with the one before it: its name must not reach another row now
                 if word == "delete" && label.as_ref().is_some_and(|n| !self.taken(n)) {
@@ -1303,7 +1342,11 @@ impl Project {
                     Ok(m) => said.push(m),
                     // a row that went with the one before it (an assembly and a part in it)
                     Err(e) if word == "delete" && e.contains("there is no row named") => {}
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        (self.nodes, self.part, self.open, self.home, self.tints, self.names, self.counts) = was;
+                        self.pinned = None;
+                        return Err(e);
+                    }
                 }
             }
             return Ok(said.join("; "));
@@ -1469,6 +1512,9 @@ impl Project {
                         let v: Vec<f64> = w.iter().skip(2).take(12).filter_map(|s| s.parse().ok()).collect();
                         if v.len() != 12 {
                             return Err(String::from("sketch needs 12 numbers: origin, U, V, N"));
+                        }
+                        if !self.replaying && [&v[3..6], &v[6..9], &v[9..12]].iter().any(|d| d.iter().map(|x| x * x).sum::<f64>() < 1e-12) {
+                            return Err(String::from("sketch: the normal (or an axis) of the plane has no length: normal 0 0 1 looks up"));
                         }
                         let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
                         (Doc::new(&name, frame, "a plane of its own"), (ID, [0.0; 3]), format!("new sketch {name} on a plane of its own through {} {} {}", v[0], v[1], v[2]))

@@ -242,7 +242,9 @@ impl App {
             let (key, value) = (format!("windows.{}", p.kind), format!("{} {} {} {}", p.x.round(), p.y.round(), p.w.round(), p.rows));
             if self.swin.files {
                 let dir = self.folder();
-                self.set.put(&dir, &key, &value);
+                if let Err(e) = self.set.put(&dir, &key, &value) {
+                    self.note = format!("! {e}");
+                }
             } else {
                 self.set.put_quiet(&key, &value);
             }
@@ -255,7 +257,9 @@ impl App {
     pub(crate) fn popup_store(&mut self, key: &str, value: &str) {
         if self.swin.files {
             let dir = self.folder();
-            self.set.put(&dir, key, value);
+            if let Err(e) = self.set.put(&dir, key, value) {
+                self.note = format!("! {e}");
+            }
         } else {
             self.set.put_quiet(key, value);
         }
@@ -669,7 +673,7 @@ mod tests {
         a.script("rect from 0 0 to 200 100").unwrap();
         a.key('\t');
         a.key('j');
-        assert!(a.pull.is_some(), "{}", a.note);
+        assert!(a.pull().is_some(), "{}", a.note);
         a
     }
 
@@ -693,7 +697,7 @@ mod tests {
         let at = p.items.iter().position(|i| i == "4").unwrap();
         let (x, y) = (p.x + 20.0, p.y + a.list_extra(p.kind).0 + a.row_h() + (at - p.top) as f64 * a.row_h() + a.row_h() / 2.0);
         a.script(&format!("click {x} {y}")).unwrap();
-        let s = a.pull.unwrap().sheet.unwrap();
+        let s = a.pull().unwrap().sheet.unwrap();
         assert_eq!((short(s.t), short(s.r), short((s.k * 10000.0).round() / 10000.0)), (want[0].clone(), want[1].clone(), want[2].clone()));
         a.key('\n');
         let line = a.project.recipe().iter().find(|l| l.starts_with("sheet.plate ")).cloned().expect("the sheet command is logged");
@@ -708,7 +712,7 @@ mod tests {
     fn the_sizes_of_the_standard_parts_are_a_table_and_a_row_sets_the_size() {
         let mut a = app();
         a.key('<');
-        assert!(a.fast.is_some(), "{}", a.note);
+        assert!(a.fast().is_some(), "{}", a.note);
         let b = a.fast_boxes().into_iter().find(|b| b.4 == "size").unwrap();
         a.script(&format!("click {} {}", b.0 + b.2 / 2.0, b.1 + b.3 / 2.0)).unwrap();
         let p = a.popup.as_ref().expect("the list of sizes");
@@ -725,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "writes pictures (folder PICS, else /tmp) for a person to look at"]
     fn pictures_of_the_sheet_and_size_tables() {
         let out = std::env::var("PICS").unwrap_or_else(|_| String::from("/tmp"));
         let mut a = sheet_panel_app();

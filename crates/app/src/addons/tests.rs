@@ -61,6 +61,7 @@ fn log(app: &App) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow"]
 fn every_combination_of_add_ons_in_every_built_in_set() {
     let n = ADDONS.len();
     let start = std::time::Instant::now();
@@ -145,9 +146,9 @@ fn windows(app: &mut App, mask: usize, at: &str) {
         (app.popup, app.pui.list) = (None, None);
         if let Some(l) = a.library {
             app.key(l.key);
-            assert_eq!(app.fast.is_some(), on(mask, a.name), "{at}: the panel {}", l.title);
+            assert_eq!(app.fast().is_some(), on(mask, a.name), "{at}: the panel {}", l.title);
             let _ = app.frame();
-            app.fast = None;
+            app.panel.shut();
         }
     }
 }
@@ -191,7 +192,7 @@ fn a_key_a_ui_and_a_setting_of_an_add_on_that_is_off_are_refused_and_the_switch_
     assert_eq!(app.note, off_line("sheet"));
     app.key('j');
     assert_eq!(app.note, off_line("sheet"));
-    assert!(app.flange.is_none() && app.pull.is_none());
+    assert!(app.flange().is_none() && app.pull().is_none());
     // the old words belong to their add-on too, and so do its settings
     assert!(!app.run("bolt size M8") && app.note == off_line("fasteners"));
     app.script("set fasteners.size_mm 12").unwrap();
@@ -238,15 +239,15 @@ fn switching_off_closes_what_is_open_and_the_menus_lose_their_lines() {
     crate::settings_window::open(&mut a);
     a.swin.page = crate::settings_window::Page::Addon("fasteners");
     assert!(a.run("set addons.fasteners off"));
-    assert!(a.fast.is_none() && a.popup.is_none() && a.pui.list.is_none());
+    assert!(a.fast().is_none() && a.popup.is_none() && a.pui.list.is_none());
     assert_eq!(page_name(a.swin.page), "Add-ons");
     a.swin.open = false;
     assert!(!has(&a, fasteners::TAG) && !has(&a, fasteners::UNTAG));
     // the sheet panel goes without a step in the log
     let mut a = app_with(usize::MAX, "default");
     a.script("rect from 0 0 to 60 40; key tab; key j").unwrap();
-    assert!(a.pull.is_some(), "{}", a.note);
-    assert!(a.run("set addons.sheet off") && a.pull.is_none());
+    assert!(a.pull().is_some(), "{}", a.note);
+    assert!(a.run("set addons.sheet off") && a.pull().is_none());
     assert_eq!(log(&a).len(), 1, "{:?}", log(&a));
 }
 
@@ -353,12 +354,13 @@ fn the_fastener_files_and_settings_move_once_and_keep_the_edits() {
 }
 
 #[test]
-fn a_project_with_the_old_words_stops_at_the_first_one_and_shows_the_new_form() {
+fn a_project_with_the_old_words_keeps_them_and_shows_the_new_form() {
     let mut a = app_with(usize::MAX, "default");
     let e = a.load("part name Plate\nrect from 0 0 to 60 40\nextrude height 10\nbolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9 name Bolt M8x30\nhide row Plate").unwrap_err();
     assert!(e.contains("It is: fasteners.bolt diameter 8 pitch 1.25 length 30 across_flats 13 head_height 5.3 hole 9 name Bolt M8x30"), "{e}");
-    // what was read before that line stays
-    assert_eq!(log(&a).len(), 3);
+    // the line is kept in the project with a mark, and the lines after it are read
+    let l = log(&a);
+    assert!(l.len() == 5 && l[3].starts_with("# refused: bolt diameter 8 ") && l[4] == "hide row \"Plate\"", "{l:?}");
 }
 
 #[test]

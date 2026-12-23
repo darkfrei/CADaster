@@ -44,11 +44,16 @@ The project is written to `project.cadaster` next to the program after every com
 
 | Form | What it does |
 |---|---|
-| `undo` | takes back the last command of the project (several times: one more step back each time); `! nothing to undo` at the start |
+| `undo` | takes back the last command of the project (several times: one more step back each time; no words after it); `! nothing to undo` at the start. When the project cannot be made again without its last line, the undo is refused and nothing is changed |
+| `refused` | lists the lines of the project file that were refused when it was opened, and why (since 0.0.60; see below) |
 | `list` | the tree as text: names, kinds, volumes, the history of every part |
 | `detail [holes on\|off] [sinks on\|off] [chamfer <mm>]` | switches of the program (not steps of the project), any of the three in any order (`detail holes=off sinks=off`): `holes`: negative bodies cut their holes or not; `sinks`: the same for countersinks and counterbores; `chamfer`: a chamfer of this width on every hole edge, 0 to 10. Without a name it only says the state |
 
 | `step.open file "<path>" [as part\|assembly] [name <text>]` | opens a STEP file (since 0.0.47). `as`: `part` when the file holds one solid, else `assembly` (`as part` with several solids is refused); `name`: the name of the file. The log keeps `file "imports/<checksum>-<name>"`, the project's own copy, so a replay does not depend on the original. A path that is not absolute is looked for in the current folder, beside the program and in `import-step`. Always quote a path. A file that cannot be read exactly is refused whole and changes nothing |
+
+**A file with lines that are refused** (since 0.0.60). Opening goes on after a refused line. The line stays in the project at its place, marked: `# refused: fillet radius 50 edge 3 ## <why> ## then ...`. It is not run, and `undo` never takes it away. What was built on it waits too and is marked as well: later steps of the same part, lines that name a row that is not there. The part itself stands as it was before the refused line; its place, colour and name still change. Other parts are read as always and keep their names and numbers (the words after `then` hold the numbers free). The message at opening says how many lines were refused and the first one, `refused` lists them. To try a line again, take the mark, and everything from the first `##` on, away in the file with a text editor. For the working project the file as it was is kept as `project.cadaster.unreadable-1` (the next free number).
+
+**A file that is no project** (another format, no text, not one line that can be run) is not opened and the open project stays as it was. At the start of the program such a `project.cadaster` is not written over: it gets the name `project.cadaster.unreadable-1`.
 
 Why `step.open`: `step` writes a STEP file, `step.open` reads one, so the two stand together; a bare `open` or `import` would not say which kind of file. It is the only core word with a dot (all others belong to an add-on). In a script without `files` no copy is written: the file stays in memory for this run (undo works), and a log taken from such a run names a copy that does not exist.
 
@@ -434,6 +439,7 @@ These words drive the window without a screen and are not part of a project (the
 | `key <k>` | one key: `enter`, `tab`, `esc`, `back`, a character, or `u+e004` for a key by its number (the buttons without a letter) |
 | `log` | prints every command of the project so far, one per line |
 | `shot <file.ppm>` | a picture of the window |
+| `set <key>` | says the value of the setting now, its starting value and what it does (since 0.0.60; also typed, in macros and over MCP) |
 | `set <key> <value>` | a setting for this run only (written to its file with `files`). The keys of the look are checked: `view.theme dark\|light`, `view.tint_hue 0..360`, `view.tint_strength 0..100`, `view.accent #rrggbb`, `view.background theme \| #c1 \| #c1 #c2 \| #c1 #c2 #c3`, `view.background_middle 0..100`, `view.background_angle 0..360`; a wrong text is refused and the old value stays. For the mouse: `view.mouse middle_turns\|right_turns` (which button turns the view when dragged, the other one moves it), `move.turn_step_px 4` (the tool Move: the step of a turn, 15, 5, 1, 0.5 or 0.1 degrees, is the finest that is this many pixels of way or more at the distance of the mouse from the pivot), `move.shift_step_px 8` (the step of a shift, 100 to 0.01 mm, is the finest that is this many pixels or more at the zoom of the moment), `layout.tree_width 250` (pixels, 80 up to half of the window) |
 | `files` | the run reads and writes the settings and library files beside the program (copy the program to an empty folder first); without it a run uses built-in texts and writes nothing |
 | `list` | see "Project and files" |

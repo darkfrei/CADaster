@@ -340,11 +340,12 @@ impl Library {
             match std::fs::read_to_string(&path) {
                 Ok(text) if k == Kind::Materials => lib.take_material_text(&text),
                 Ok(text) => lib.take_sizes(k, &text),
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => lib.problem = Some(format!("{} cannot be read: {e}; the built-in list is used", path.display())),
                 Err(_) if write(k) => {
                     if let Some(d) = path.parent() {
                         let _ = std::fs::create_dir_all(d);
                     }
-                    let _ = std::fs::write(&path, k.builtin());
+                    let _ = crate::keeping::write(&path, k.builtin());
                 }
                 Err(_) => {}
             }
@@ -363,10 +364,15 @@ impl Library {
                 }
                 lib
             }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                let mut lib = Library::defaults();
+                lib.problem = Some(format!("{} cannot be read: {e}; the built-in sheet list is used", path.display()));
+                lib
+            }
             Err(_) => {
                 let mut lib = Library::defaults();
                 if write {
-                    let made = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(path, SHEET_FILE));
+                    let made = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| crate::keeping::write(path, SHEET_FILE));
                     if let Err(e) = made {
                         lib.problem = Some(format!("library not written: {e}"));
                     }

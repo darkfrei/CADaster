@@ -2,6 +2,34 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.61 - 2026-12-23
+
+### Fixed
+- An `undo` that cannot be done changes nothing. Before, the list of commands was empty after it, and the next command saved that over the project.
+- A refused command with several rows (`hide`, `show`, `copy`, `instance`, `mirror`, `lay`, `color`, `material` ... with one wrong row) changes nothing. Before, the rows in front of the wrong one were changed already. `delete` with a row that does not exist is refused too.
+- Started with `--mcp`, a project file that cannot be opened is not written over any more, and the first answer says what happened. A project that a window saved since then is read again before the first change.
+- Opening a file that is no project leaves the open project as it was. A file that cannot be read as text is not written over at the start either.
+- Projects, saved parts, settings, ribbon sets, tables, presets, icons and STEP copies are written to a new file first, which then takes the name: a crash or a full disk leaves the old file whole. The message says when a file was not written.
+- A settings file that is not understood is kept as `<name>.unreadable-1` before it is written again; one that cannot be read is left alone. The same for the presets.
+- `set <key>` without a value says the value of the setting (before: "there is no part: set needs a part").
+- `undo 3` is refused (before, it took a line out of the active part). `sketch origin ... normal 0 0 0` is refused.
+- An opened project keeps its own up axis when the setting `model.up_axis` is `y`.
+- Two tool panels could stand over each other (standard parts under extrude, fillet or From block; flange under fillet) and share clicks and keys.
+- A double click on a tool panel no longer starts a sketch on the face behind the panel.
+- `undo` while an extrude, sheet, flange or From block panel is open cancels the panel first; before, it stayed open for a body that was gone.
+- A number typed in the extrude panel is gone after Esc. Before, the next Enter made a body of that height.
+
+### Changed
+- A refused line does not end the opening of a project. It stays in the file, marked `# refused: ...`, with the lines that were built on it; everything else is opened. The new command `refused` lists these lines.
+- A file that cannot be opened is kept as `project.cadaster.unreadable-1` (the next free number) and no longer as `project-broken.cadaster`, which each new failure wrote over.
+- A project file of a newer format than the program knows is refused.
+- All tool panels (extrude, revolve, chamfer, sheet, Move, Fillet, standard parts, Profiles, flanges, From block) go through one place, `panels.rs`; `docs/MAP-panels.md` says how to add one.
+- The button or key of another panel closes the open one, as its Cancel does, and opens its own. Beside an open extrude, revolve, chamfer or sheet panel most of these buttons did nothing before. What Move has moved stays moved.
+
+### Added
+- Fillet panel, opened for a fillet that is there already (right click on the part: Step 2): the button Remove takes the fillet away.
+
+
 ## 0.0.60 - 2026-12-23
 
 ### Added

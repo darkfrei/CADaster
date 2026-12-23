@@ -15,7 +15,6 @@ mod settings;
 
 use crate::addons::{Addon, Place};
 use crate::library_edit::Kind;
-use crate::model::How;
 
 /// the lines of the right-click menus
 pub(crate) const FLAT_LINE: &str = "Flat pattern (a new part beside it)";
@@ -49,10 +48,6 @@ pub(crate) static ADDON: Addon = Addon {
     close: |app| {
         // an animation of the unfolding ends with the add-on
         unfold_play::finish(app);
-        (app.flange, app.boxing) = (None, None);
-        if app.pull.is_some_and(|p| p.how == How::Sheet) {
-            app.pull_end(false);
-        }
     },
     sample: &["part name Plate", "rect from 0 0 to 60 40", "sheet.plate thickness 2 radius 2 k 0.33"],
     ..Addon::NONE

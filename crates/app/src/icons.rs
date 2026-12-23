@@ -346,7 +346,7 @@ pub(crate) fn load_files(app: &mut crate::app::App) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             set_user(vec![]);
             icons_paint::set_user_colors(vec![]);
-            if let Err(e) = std::fs::write(&path, default_file_text()) {
+            if let Err(e) = crate::keeping::write(&path, default_file_text()) {
                 note = format!("! {FILE} not written: {e}");
             }
         }

@@ -15,11 +15,11 @@ several.
 | no | name | size | prio | state |
 |---|---|---|---|---|
 | | **Before the next add-on** | | | |
-| 1 | Opening, saving and undo must not lose work | small | 1 | open |
+| 1 | Opening, saving and undo must not lose work | small | 1 | done in 0.0.60 |
 | 2 | The log line says which edge is meant, not only its number | small | 1 | open |
-| 3 | A fast test tier | small | 1 | open |
+| 3 | A fast test tier | small | 1 | done in 0.0.60 (app) |
 | 4 | Lists computed, not typed | small | 1 | open |
-| 5 | One way to run the log, and a test that it tells the truth | small to medium | 1 | open |
+| 5 | One way to run the log, and a test that it tells the truth | small to medium | 1 | partly |
 | 6 | Reference numbers for the examples | small | 1 | open |
 | 7 | Wrong help and docs corrected, then checked by a test | small | 1 | open |
 | 8 | A map of the app that a script keeps true | small | 1 | open |
@@ -27,14 +27,14 @@ several.
 | 10 | The hooks that `Addon` still lacks | medium | 1 | open |
 | 11 | A base value for structs that are written out in full | small | 2 | open |
 | | **Before parametric steps** | | | |
-| 12 | A refused line changes nothing | small | 1 | open |
+| 12 | A refused line changes nothing | small | 1 | done in 0.0.60 |
 | 13 | The selection follows its row | small, then medium | 1 | open |
 | 14 | Cuts of cuts in the right order | small | 1 | open |
 | 15 | Kinds of steps | medium | 1 | open |
 | 16 | The body after every step is kept | medium | 1 | open |
 | 17 | Faces and edges with an identity | large | 1 | open |
 | 18 | One function for a step on a face | medium | 2 | open |
-| 19 | A refused line does not end the reading of a file | small to medium | 2 | open |
+| 19 | A refused line does not end the reading of a file | small to medium | 2 | done in 0.0.60 |
 | 20 | Every refusal has its words and its place | small | 2 | open |
 | | **Can wait** | | | |
 | 21 | One declaration per command | large, in small steps | 2 | open |
@@ -55,6 +55,7 @@ several.
 ## Before the next add-on
 
 ### 1. Opening, saving and undo must not lose work
+**State: done in 0.0.60** (keeping.rs; undo in project.rs), but for the `#` notes with the volume of every part and the version of the program in the head of the file.
 **Problem.** Four places can destroy a project.
 - `--mcp` start, main.rs:413-417: `let _ = app.load(&text); app.home = Some(home);`. The answer of `load` is
   thrown away. If the file is refused or stops at a line, the next command writes the short log over the whole
@@ -97,6 +98,7 @@ middle of a straight edge, a point of the rim), a form that exists. Opening then
 **Depends on.** Nothing. Fillet rows and chamfers inherit it.
 
 ### 3. A fast test tier
+**State: done in 0.0.60 for the app** (six tests are marked `#[ignore = "slow"]`, see WORKERS.md). Open: the kernel tests, and the decision on trim.rs.
 **Problem.** One test takes nearly all the time of the app suite: `case9_random` (addons/sheet/trim.rs:2174) 163
 s of 165 s on a quiet machine (perf-review section 4). It runs 300 random cases and then a second pass "for
 information" that nothing checks. trim.rs (2,317 lines) is used by nothing but its own checks. Under load the
@@ -135,6 +137,7 @@ for the core rows only.
 **Depends on.** Nothing.
 
 ### 5. One way to run the log, and a test that it tells the truth
+**State: partly in 0.0.60**: the test safe_tests.rs `whatever_line_is_refused...` reads the log of every example again and compares. Open: opening and undo still run the log in two ways, values of the settings are not all in the log (A1), `flat` asks `placed` (A4).
 **Problem.** The rule "a project is its log" has two different engines.
 - Opening: `load_lines` (app.rs:711) sends each line through `run_quiet`, with the settings of today, and
   settles all parts after every line.
@@ -220,6 +223,9 @@ back after, so it can use `&mut App`.
 **Cost, risk.** Medium. Move one panel first (fillet), then the others one by one, each with its tests. The move
 tool keeps commands while open; do it last.
 **Depends on.** After profiles is merged.
+State: done 0.0.61. The slot is `App::panel` (panels.rs): a `static PANEL` of functions per panel, like `Addon`,
+and its state behind it. All seven are moved (Profiles too); Move keeps its state in `App::mv` because it is a tool. Tied places in
+shared files: fillet 11 -> 1, standard parts (bearings) 13 -> 1. How to add one: docs/MAP-panels.md.
 
 ### 10. The hooks that `Addon` still lacks
 **Problem.** A library that is only data costs 2 files and one line (`pins`). An add-on in Rust still edits the
@@ -252,6 +258,7 @@ and does not compile. `Addon::NONE` shows the cure.
 ## Before parametric steps
 
 ### 12. A refused line changes nothing
+**State: done in 0.0.60**: rows are looked up before the first one changes, and `apply_line` puts the rows back. safe_tests.rs feeds about 80 wrong lines to every example.
 **Problem.** A line with several rows runs row by row and returns at the first error (project.rs:1282-1312).
 Only names and counters are put back. The first rows stay changed, the log has no line for it, and MCP answers
 "this command failed and changed nothing" (mcp.rs:554). READ, ran in the old review: fault A5. It also feeds
@@ -327,6 +334,7 @@ block cannot. READ.
 **Cost, risk.** Medium; numbers of faces may change for own bodies: 2 and 6 first. **Depends on.** 2, 6.
 
 ### 19. A refused line does not end the reading of a file
+**State: done in 0.0.60** (project_held.rs): the line stays in the log with a mark `# refused: `, what is built on it waits, the other rows are read and keep their names. Open: the tree does not show which part is not complete, and a marked line is tried again only when the person takes the mark out of the file.
 **Problem.** `load_lines` stops at the first refused line (app.rs:711-719); all later parts are missing. With a
 kernel and commands that change daily, old files will meet that. For a missing STEP copy there is already a
 better way: the line waits and stays in the log (`again`, project.rs:1084). READ.
@@ -380,6 +388,9 @@ clean and one button does the work of the other.
 **Change.** `Action` gets a function; the key stays only as a shortcut. **Saves.** An arm in `App::key` per
 button.
 **Cost, risk.** Medium. The test in entry 4 removes the danger until then. **Depends on.** 9.
+State: part done 0.0.61. OK, Cancel, Help, Enter, Esc and the middle click of the tool panels call `accept`,
+`cancel` and `help_toggle` of the slot; no panel closes another by sending Esc. Open: the buttons of the ribbon
+(`Action`) still send their key character; those of the panels end in `Panel::opens` / `open`.
 
 ### 24. Menu lines by id
 **Problem.** Lines of the right-click menus are recognised by their English sentence (app.rs:1776-1958,

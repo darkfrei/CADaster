@@ -476,7 +476,7 @@ Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 m
 step.open file \"<path>\" [as part|assembly] [name <row name>]   opens a STEP file: one solid becomes a part, several an assembly with the tree of the file (a solid used twice is one part and its instance). The file is copied into the folder imports beside the program and the project uses that copy. A file with something the kernel cannot hold exactly is refused whole, and the answer counts what (TOROIDAL_SURFACE: 12 faces ...). A read part can be hidden, moved, turned, copied, mirrored, coloured, measured, cut, saved; its history is one line STEP: <file>, <n> faces. Its flat faces take sketches; what the kernel refuses changes nothing
 The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
 In a script (cadaster --run) the files are written by step file <f> [row <row>] (one row: the named or the selected one), stepall file <f> (every row with a body, hidden ones too), stl file <f> [row <row>], stlall file <f>.
-cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command.
+cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command. refused lists the lines of the project file that were refused when it was opened (kept in the file, not run).
 ";
 fn help(app: &App, topic: &str) -> String {
     let topic = topic.trim().to_lowercase();
@@ -510,7 +510,11 @@ fn state(app: &App) -> String {
     let part = if p.has_part() { p.name_of(p.part) } else { String::from("none") };
     let sketch = if p.sketch_open() { p.name_of(p.open) } else { String::from("none (drawing starts one on XY)") };
     let list = if p.nodes.is_empty() { String::from("the project is empty") } else { p.list() };
-    format!("{list}\nactive part: {part}; selected: {sel}; open sketch: {sketch}")
+    let refused = match p.refused_lines().len() {
+        0 => String::new(),
+        n => format!("\n{n} lines of the project file were refused when it was opened and are not run (the command refused lists them)"),
+    };
+    format!("{list}\nactive part: {part}; selected: {sel}; open sketch: {sketch}{refused}")
 }
 fn measure(app: &App, only: Option<&str>) -> Reply {
     let mut out = vec![];
@@ -676,8 +680,24 @@ fn ask_window(port: u16, name: &str, args: &J) -> Option<Reply> {
     reader.read_line(&mut text).ok()?;
     Reply::from_line(&text)
 }
+// the working project as its file is now
+pub(crate) fn on_disk(app: &App) -> Vec<u8> {
+    app.home.as_ref().and_then(|h| std::fs::read(h).ok()).unwrap_or_default()
+}
+// the working project was written by another program since `seen` was read or written here: it is
+// read again. What there is to say about it, when something is wrong with it
+pub(crate) fn follow(app: &mut App, seen: &[u8]) -> Option<String> {
+    let home = app.home.clone()?;
+    if std::fs::read(&home).is_err() || on_disk(app) == *seen {
+        return None;
+    }
+    app.open_home(home).then(|| app.note.trim_start_matches("! ").to_string())
+}
 /// speaks MCP on stdin and stdout until stdin ends
-pub fn serve(app: &mut App, port: u16) {
+/// (`trouble`: what went wrong when the working project was read; the first answer says it)
+pub fn serve(app: &mut App, port: u16, trouble: Option<String>) {
+    let mut trouble = trouble;
+    let mut seen = on_disk(app);
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines().map_while(Result::ok) {
@@ -699,7 +719,17 @@ pub fn serve(app: &mut App, port: u16) {
                 let params = msg.get("params").cloned().unwrap_or(J::Null);
                 let (name, args) = (params.text("name").unwrap_or("").to_string(), params.get("arguments").cloned().unwrap_or(J::Obj(vec![])));
                 // the open window does the work when there is one
-                let reply = ask_window(port, &name, &args).unwrap_or_else(|| call(app, &name, &args));
+                let reply = ask_window(port, &name, &args).unwrap_or_else(|| {
+                    // a window that was open since then has worked on: its project is taken, not
+                    // the older one this process still holds
+                    trouble = trouble.take().or(follow(app, &seen));
+                    let mut reply = call(app, &name, &args);
+                    seen = on_disk(app);
+                    if let Some(t) = trouble.take() {
+                        reply.text = format!("CAREFUL: {t}\n{}", reply.text);
+                    }
+                    reply
+                });
                 let mut content = vec![format!("{{\"type\":\"text\",\"text\":{}}}", quote(&reply.text))];
                 if let Some(p) = &reply.picture {
                     content.push(format!("{{\"type\":\"image\",\"data\":{},\"mimeType\":\"image/png\"}}", quote(p)));

@@ -8,14 +8,115 @@
 use super::{App, Pull};
 use crate::doc::{short, Op};
 use crate::model::How;
+use crate::panels::{self, Panel};
 use crate::view::{Canvas, CHAR_W};
+
+// the buttons of the four tools that share this panel
+fn how_of(c: char) -> Option<How> {
+    match c {
+        'e' => Some(How::Pull),
+        'd' if crate::model::CONES => Some(How::Turn),
+        'u' if crate::model::CONES => Some(How::Chamfer),
+        'j' => Some(How::Sheet),
+        _ => None,
+    }
+}
+
+/// what the slot of the tool panel (panels.rs) needs to know
+pub(crate) static PANEL: Panel = Panel {
+    name: "pull",
+    opens: |_, c| how_of(c).is_some(),
+    open: |app, c| {
+        if let Some(how) = how_of(c) {
+            app.pull_open(how);
+        }
+    },
+    owner: |app| if app.pull().is_some_and(|p| p.how == How::Sheet) { "sheet" } else { "" },
+    title: |app| {
+        let p = app.pull()?;
+        Some(match p.how {
+            How::Pull if app.pull_free => (String::from("Extrude (new parts)"), "make"),
+            How::Pull => (String::from("Extrude"), "extrude"),
+            How::Turn if p.screw[1] != 0.0 => (String::from("Helix"), "helix"),
+            How::Turn => (String::from("Revolve"), "revolve"),
+            How::Chamfer => (String::from("Round chamfer"), "chamfer"),
+            How::Sheet if app.doc().has_profile() => (String::from("Sheet"), "sheet.profile"),
+            How::Sheet => (String::from("Sheet"), "sheet.plate"),
+        })
+    },
+    tall: |_| Some(App::PULL_PANEL.1),
+    accept: App::pull_enter,
+    cancel: App::pull_cancel,
+    leave: App::pull_cancel,
+    key: App::pull_key,
+    press: |app, sx, sy| {
+        let used = app.pull_press(sx, sy);
+        if used {
+            app.pull_raw = None;
+        }
+        used
+    },
+    drag: |app, dx, dy| {
+        let on = app.pull().is_some_and(|p| p.drag);
+        if on {
+            app.pull_drag(dx, dy);
+        }
+        on
+    },
+    drop: |app, _| {
+        if let Some(p) = app.pull_mut() {
+            p.drag = false;
+        }
+        false
+    },
+    paint: App::pulling,
+    ..Panel::NONE
+};
 
 type Box5 = (f64, f64, f64, f64, &'static str);
 
 impl App {
+    pub(crate) fn pull(&self) -> Option<Pull> {
+        self.panel.get().copied()
+    }
+
+    pub(super) fn pull_mut(&mut self) -> Option<&mut Pull> {
+        self.panel.get_mut()
+    }
+
+    // Esc and Cancel: the preview goes, and a number that was typed with it
+    fn pull_cancel(&mut self) {
+        self.typed.clear();
+        self.pull_end(false);
+    }
+
+    /// a key while the panel is open. true: used
+    fn pull_key(&mut self, c: char) -> bool {
+        match c {
+            '0'..='9' | '.' => self.typed.push(c),
+            '-' if self.typed.is_empty() => self.typed.push(c),
+            '\x08' => {
+                self.typed.pop();
+            }
+            '\t' => self.pull_tab(self.shift),
+            // they only change the view; Enter and Esc are those of every panel
+            'f' | 'h' | 'x' | '\n' | '\x1b' => return false,
+            // the button of another of the four tools: this one is cancelled
+            _ if how_of(c).is_some_and(|how| self.pull().is_some_and(|p| p.how != how)) => {
+                panels::leave(self);
+                return false;
+            }
+            // the pictures of the unfolding; any other key does nothing while the panel is open
+            _ => {
+                crate::addons::sheet::unfold_play::key(self, c);
+            }
+        }
+        true
+    }
+
     /// the fields of the open panel that take typed numbers, top to bottom: name and top
     pub(crate) fn pull_fields(&self) -> Vec<(&'static str, f64)> {
-        let Some(p) = self.pull else { return vec![] };
+        let Some(p) = self.pull() else { return vec![] };
         let first = self.pull_first();
         match p.how {
             How::Pull => {
@@ -45,7 +146,7 @@ impl App {
 
     // the typed number goes into a field; false: the body cannot be built so
     fn pull_put(&mut self, field: &str, text: &str, v: f64) -> bool {
-        let Some(p) = self.pull else { return false };
+        let Some(p) = self.pull() else { return false };
         match field {
             "height" => {
                 // a height typed without a sign stays on the side the pull is on
@@ -94,7 +195,7 @@ impl App {
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
         let row = |top: f64, less: &'static str, more: &'static str| [(x + 96.0, y + top, 26.0, 22.0, less), (x + 214.0, y + top, 26.0, 22.0, more)];
         let mut v = Self::head_boxes(x, y, Self::PULL_PANEL.0 - 2.0);
-        let Some(p) = self.pull else { return v };
+        let Some(p) = self.pull() else { return v };
         let first = self.pull_first();
         match p.how {
             How::Sheet => {
@@ -292,10 +393,10 @@ mod tests {
         a.script("key 1; key 2").unwrap();
         let (x, y) = middle(&a, "ok");
         a.script(&format!("click {x} {y}")).unwrap();
-        assert!(a.pull.is_none(), "{}", a.note);
+        assert!(a.pull().is_none(), "{}", a.note);
         // Help: the box with the forms of extrude; F1 closes it again
         a.script("sketch add on 1; rect from 5 5 to 10 10; key e").unwrap();
-        assert!(a.pull.is_some(), "{}", a.note);
+        assert!(a.pull().is_some(), "{}", a.note);
         let (x, y) = middle(&a, "help");
         a.script(&format!("click {x} {y}")).unwrap();
         assert!(a.pui.help.as_ref().is_some_and(|h| h.lines.iter().any(|l| l.contains("Names of extrude"))));
@@ -305,10 +406,10 @@ mod tests {
         assert!(a.pui.help.is_some());
         // Esc closes the help first, then the panel
         a.script("key esc").unwrap();
-        assert!(a.pui.help.is_none() && a.pull.is_some());
+        assert!(a.pui.help.is_none() && a.pull().is_some());
         let (x, y) = middle(&a, "cancel");
         a.script(&format!("click {x} {y}")).unwrap();
-        assert!(a.pull.is_none());
+        assert!(a.pull().is_none());
     }
 
     #[test]
@@ -318,13 +419,13 @@ mod tests {
         let names: Vec<&str> = a.pull_fields().iter().map(|f| f.0).collect();
         assert_eq!(names.last(), Some(&"twist"));
         a.script("key 3; key 0; key tab").unwrap();
-        assert_eq!(a.pull.unwrap().h, 30.0, "Tab takes the typed height");
+        assert_eq!(a.pull().unwrap().h, 30.0, "Tab takes the typed height");
         while a.pull_fields()[a.pull_field_now()].0 != "twist" {
             a.script("key tab").unwrap();
         }
         assert_eq!(a.pull_fields()[a.pull_field_now()].0, "twist");
         a.script("key 4; key 5; key enter").unwrap();
-        assert!(a.pull.is_none());
+        assert!(a.pull().is_none());
         assert_eq!(a.project.recipe().last().unwrap(), "extrude height 30 twist 45");
         // the first body: Add and Cut stand under New body (dimmed block)
         a.script("sketch add on 1; rect from 5 5 to 10 10; key e").unwrap();

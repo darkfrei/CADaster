@@ -49,7 +49,9 @@ pub(crate) fn set_flag(app: &mut App, key: &str, table: &str, on: bool) {
     let value = names.join(" ");
     if app.swin.files {
         let dir = app.folder();
-        app.set.put(&dir, key, &value);
+        if let Err(e) = app.set.put(&dir, key, &value) {
+            app.note = format!("! {e}");
+        }
     } else {
         app.set.put_quiet(key, &value);
     }
@@ -117,7 +119,7 @@ impl App {
         let selected = t.current(self);
         self.pui.list = Some(ListUi { kind: t.kind(), table: t.name(), selected: selected.clone() });
         // beside the open tool panel, unless the person put the list somewhere
-        let beside = self.set.s(&format!("windows.{}", t.kind())).trim().is_empty() && (self.pull.is_some() || self.fast.is_some() || self.bars.is_some() || self.flange.is_some());
+        let beside = self.set.s(&format!("windows.{}", t.kind())).trim().is_empty() && crate::panels::shown(self);
         let bar = self.bar_h();
         // room for the bars: wide enough for their buttons, rows that fit with the bars
         let (xt, xb) = self.list_extra(t.kind());

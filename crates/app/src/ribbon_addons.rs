@@ -102,16 +102,17 @@ fn rows_of(app: &App, addon: &str, set: &str, start: Vec<Entry>) -> (Vec<Entry>,
                 }
             }
             if r.rewrite {
-                if let Err(e) = std::fs::write(&path, text_of(addon, set, &r.entries)) {
+                if let Err(e) = crate::keeping::write(&path, text_of(addon, set, &r.entries)) {
                     note = format!("! {} not written: {e}", file_name(addon, set));
                 }
             }
             (r.entries, note)
         }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => (builtin, format!("! {} cannot be read: {e}; the built-in rows are used", file_name(addon, set))),
         Err(_) => {
             let rows = if start.is_empty() { builtin } else { first_rows(addon, set, start) };
             let _ = std::fs::create_dir_all(crate::places::addon_dir(&app.folder(), addon));
-            let note = match std::fs::write(&path, text_of(addon, set, &rows)) {
+            let note = match crate::keeping::write(&path, text_of(addon, set, &rows)) {
                 Ok(()) => String::new(),
                 Err(e) => format!("! {} not written: {e}", file_name(addon, set)),
             };
@@ -189,7 +190,7 @@ pub(crate) fn migrate(app: &App, set: &str, entries: &[Entry]) -> Option<Vec<Ent
         let path = file(&app.folder(), addon, set);
         if !path.exists() {
             let _ = std::fs::create_dir_all(crate::places::addon_dir(&app.folder(), addon));
-            std::fs::write(&path, text_of(addon, set, &first_rows(addon, set, rows))).ok()?;
+            crate::keeping::write(&path, text_of(addon, set, &first_rows(addon, set, rows))).ok()?;
         }
     }
     Some(core)
@@ -202,10 +203,10 @@ pub(crate) fn write(app: &App, entries: &[Entry]) -> Result<(), String> {
     let set = app.ribbon.name.clone();
     let (core, parts) = split(&set, entries);
     let path = crate::places::ribbon_set_file(&app.folder(), &set);
-    std::fs::write(&path, ribbon::text_with(&core, &app.ribbon.look)).map_err(|e| format!("{} could not be written: {e}", crate::ribbon_sets::file_name(&set)))?;
+    crate::keeping::write(&path, ribbon::text_with(&core, &app.ribbon.look)).map_err(|e| format!("{} could not be written: {e}", crate::ribbon_sets::file_name(&set)))?;
     for (addon, rows) in parts.into_iter().filter(|p| addons::is_on(app, p.0)) {
         let _ = std::fs::create_dir_all(crate::places::addon_dir(&app.folder(), addon));
-        std::fs::write(file(&app.folder(), addon, &set), text_of(addon, &set, &rows)).map_err(|e| format!("{} could not be written: {e}", file_name(addon, &set)))?;
+        crate::keeping::write(file(&app.folder(), addon, &set), text_of(addon, &set, &rows)).map_err(|e| format!("{} could not be written: {e}", file_name(addon, &set)))?;
     }
     Ok(())
 }

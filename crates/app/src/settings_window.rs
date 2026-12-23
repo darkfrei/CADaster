@@ -222,7 +222,7 @@ pub(crate) fn write_text(app: &mut App, kind: Kind, text: &str) -> Result<(), St
     }
     let path = crate::places::table_file(&dir_of(app), kind.0.owner, &name);
     let folder = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&path, text)).map_err(|e| format!("{} could not be written: {e}", path.display()))
+    std::fs::create_dir_all(&folder).and_then(|_| crate::keeping::write(&path, text)).map_err(|e| format!("{} could not be written: {e}", path.display()))
 }
 
 // the program takes the library again, so that a change is usable at once

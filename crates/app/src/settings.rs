@@ -458,7 +458,17 @@ impl Settings {
         for (i, name) in files().iter().enumerate() {
             match std::fs::read_to_string(crate::places::settings_file(dir, name)) {
                 Ok(text) => {
+                    let known = s.problem.take();
                     s.take(&text, name);
+                    let path = crate::places::settings_file(dir, name);
+                    // what is not understood would be gone when the file is written again
+                    if let Some(p) = s.problem.take() {
+                        let full = text_of(i, &|k| s.s(k).to_string());
+                        let kept = if full != text && s.may_write(i) { crate::keeping::copy_aside(&path).map_or_else(|e| format!(" (no copy of the file could be made: {e})"), |k| format!(" (the file as it was is kept as {k})")) } else { String::new() };
+                        s.problem = Some(format!("{p}{kept}"));
+                    } else {
+                        s.problem = known;
+                    }
                     // settings that are new in this version are written into the file
                     let full = text_of(i, &|k| s.s(k).to_string());
                     if full != text && s.may_write(i) {
@@ -466,6 +476,8 @@ impl Settings {
                     }
                 }
                 Err(_) if !s.may_write(i) => {}
+                // there, but not to be read (another program holds it, not a text): not written over
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => s.problem = Some(format!("{name} cannot be read: {e}; the starting values are used and the file is left as it is")),
                 Err(_) => {
                     let text = text_of(i, &|k| s.s(k).to_string());
                     if let Err(e) = Self::write_file(dir, name, text) {
@@ -522,7 +534,7 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    std::fs::write(path, text)
+    crate::keeping::write(path, text)
 }
 
 /// sets one setting and writes the files again
@@ -532,12 +544,14 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
         self.forget();
     }
 
-    pub fn put(&mut self, dir: &std::path::Path, key: &str, value: &str) {
+    /// (an error: a file was not written; the value counts for this run)
+    pub fn put(&mut self, dir: &std::path::Path, key: &str, value: &str) -> Result<(), String> {
         self.values.insert(key.to_string(), value.to_string());
         self.forget();
         for (i, name) in files().iter().enumerate().filter(|f| self.may_write(f.0)) {
-            let _ = Self::write_file(dir, name, text_of(i, &|k| self.s(k).to_string()));
+            Self::write_file(dir, name, text_of(i, &|k| self.s(k).to_string())).map_err(|e| format!("{name} not written: {e}"))?;
         }
+        Ok(())
     }
 
     /// every setting with its starting value and its explanation, in the order of the files

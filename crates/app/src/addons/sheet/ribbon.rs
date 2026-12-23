@@ -8,7 +8,7 @@ use crate::ribbon::{Action, Registry};
 pub(crate) fn register(r: &mut Registry) {
     r.add(
         Action::new("sheet.sheet", "Sheet", "sheet.sheet", 'j', "sheet metal: the open sketch becomes a flat sheet (closed outline) or a bent sheet (open chain of lines)")
-            .lit(|a: &App| a.pull.is_some_and(|p| p.how == How::Sheet)),
+            .lit(|a: &App| a.pull().is_some_and(|p| p.how == How::Sheet)),
     );
     r.add(
         Action::new(
@@ -18,7 +18,7 @@ pub(crate) fn register(r: &mut Registry) {
             '\u{e004}',
             "bend one side of the flat sheet up as a plain wall (L): click a side of the plate, set angle, height and the ends of the wall in the panel, Enter accepts; every side has its own angle and height, neighbours are cut to stand 0.2 mm apart",
         )
-        .lit(|a: &App| a.flange.as_ref().is_some_and(|f| !f.z)),
+        .lit(|a: &App| a.flange().is_some_and(|f| !f.z)),
     );
     r.add(
         Action::new(
@@ -28,11 +28,11 @@ pub(crate) fn register(r: &mut Registry) {
             '\u{e006}',
             "bend one side of the flat sheet up with a rim bent back level on top (Z): click a side of the plate, set angle, height, wall ends, rim, rim ends and slit in the panel, Enter accepts",
         )
-        .lit(|a: &App| a.flange.as_ref().is_some_and(|f| f.z)),
+        .lit(|a: &App| a.flange().is_some_and(|f| f.z)),
     );
     r.add(
         Action::new("sheet.box", "From block", "sheet.box", '\u{e011}', "a sheet-metal box of the outer size of a block: click its base face, then the faces that stay open; the panel shows bends, seams and the lid, Enter makes it")
-            .lit(|a: &App| a.boxing.is_some()),
+            .lit(|a: &App| a.boxing().is_some()),
     );
     r.add(Action::new("sheet.flat", "Flat", "sheet.flat", '`', "the flat pattern of the selected bent sheet or tray as a new part beside it"));
     r.add(Action::new("sheet.material", "Material", "sheet.material", 'W', "the material of the selected parts from the list of library\\materials.lua"));

@@ -4,7 +4,7 @@
 #[path = "app_regions.rs"]
 mod app_regions;
 #[path = "app_panels.rs"]
-mod app_panels;
+pub(crate) mod app_panels;
 #[path = "app_step.rs"]
 mod app_step;
 use crate::doc::{short, Doc, Make, Op};
@@ -125,7 +125,8 @@ pub struct App {
     /// measuring: the point taken from an edge, then the finished measure (from, to, mm)
     pub(crate) measure_from: Option<[f64; 3]>,
     pub(crate) measured: Option<([f64; 3], [f64; 3], f64)>,
-    pub(crate) pull: Option<Pull>,
+    /// the open tool panel (panels.rs): at most one
+    pub(crate) panel: crate::panels::Slot,
     /// the exact height while the arrow is dragged
     pull_raw: Option<f64>,
     /// the open tab of the ribbon
@@ -158,10 +159,6 @@ pub struct App {
     /// the view was fitted to the window once (an empty project is fitted when the window
     /// first gets its size)
     fitted: bool,
-    /// the panel of a library of standard parts is open (addons/library.rs)
-    pub(crate) fast: Option<crate::addons::library::Open>,
-    /// the panel Profiles is open (addons/profiles/panel.rs)
-    pub(crate) bars: Option<crate::addons::profiles::panel::Open>,
     /// a list to choose from is open (files, materials, thicknesses, where a new sketch goes)
     pub(crate) popup: Option<Popup>,
     /// the lines of the corner menu of a ribbon button that is open (the list "ribbon_menu")
@@ -185,12 +182,6 @@ pub struct App {
     pub(crate) file_window: Option<crate::filedialog::What>,
     /// the name the project was saved under or opened from in this run
     pub(crate) project_name: Option<String>,
-    /// the sides of a flat sheet are being picked for flanges (addons/sheet/panel.rs)
-    pub(crate) flange: Option<crate::addons::sheet::panel::Flanging>,
-    /// Sheet > From block: the faces of a block are being picked (addons/sheet/boxpanel.rs)
-    pub(crate) boxing: Option<crate::addons::sheet::boxpanel::Boxing>,
-    /// the panel of the Fillet button (fillet_panel.rs)
-    pub(crate) rounding: Option<crate::fillet_panel::Filleting>,
     /// the unfolding animation and the rows shown flat (addons/sheet/unfold_play.rs)
     pub(crate) unfold: crate::addons::sheet::unfold_play::Play,
     /// the material the sheet panel works with
@@ -256,7 +247,7 @@ impl App {
             hover_edge: None,
             measure_from: None,
             measured: None,
-            pull: None,
+            panel: Default::default(),
             pull_raw: None,
             tab: 0,
             grab: None,
@@ -273,8 +264,6 @@ impl App {
             tree_drag: None,
             tree_scroll: (0.0, 0.0),
             fitted: false,
-            fast: None,
-            bars: None,
             popup: None,
             ribbon_menu: vec![],
             tab_scroll: 0.0,
@@ -286,9 +275,6 @@ impl App {
             file_windows: false,
             file_window: None,
             project_name: None,
-            flange: None,
-            boxing: None,
-            rounding: None,
             unfold: Default::default(),
             pui: Default::default(),
             sheet_material: String::new(),
@@ -406,10 +392,10 @@ impl App {
             "step_big" => self.step_answer(item),
             "sketch" => self.new_sketch(item),
             "material" => {
-                if self.pull.is_some_and(|p| p.how == How::Sheet) {
+                if self.pull().is_some_and(|p| p.how == How::Sheet) {
                     // the sheet panel: the material and its first thickness that fits
                     self.sheet_material = item.to_string();
-                    if let Some(p) = self.pull {
+                    if let Some(p) = self.pull() {
                         let all = self.lib.thicknesses(item);
                         let old = p.sheet.map_or(0.0, |s| s.t);
                         let t = all.iter().copied().find(|t| (*t - old).abs() < 1e-9).or(all.first().copied()).unwrap_or(old.max(1.0));
@@ -439,7 +425,7 @@ impl App {
                 self.run(&if word == "off" { format!("mirror off{row}") } else { format!("mirror plane {word}{row}") });
             }
             "thickness" => {
-                if let (Some(p), Ok(t)) = (self.pull, item.trim_end_matches(" mm").parse::<f64>()) {
+                if let (Some(p), Ok(t)) = (self.pull(), item.trim_end_matches(" mm").parse::<f64>()) {
                     let flip = p.sheet.is_some_and(|s| s.flip);
                     self.pull_try(Pull { sheet: Some(self.sheet_of(t, flip)), ..p });
                 }
@@ -461,21 +447,18 @@ impl App {
         }
     }
 
-    /// a project file or an example becomes the working project
+    /// a project file or an example becomes the working project; when it is none, the open project
+    /// stays as it was
     pub(crate) fn open_project_file(&mut self, path: &std::path::Path, name: &str) {
-        match std::fs::read_to_string(path) {
-            Ok(text) => {
-                self.new_project();
-                let read = self.load(&text);
-                self.keep();
+        let read = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|text| self.open_text(&text));
+        self.note = match read {
+            Ok(n) => {
                 self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
-                self.note = match read {
-                    Ok(n) => format!("{name} opened: {n} commands; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster"),
-                    Err(e) => format!("! {name}: {e}"),
-                };
+                let refused = if self.project.refused_now() > 0 { "! " } else { "" };
+                format!("{refused}{name} opened: {n} commands; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster{}", self.refused_words())
             }
-            Err(e) => self.note = format!("! {name}: {e}"),
-        }
+            Err(e) => format!("! {name} was not opened, the open project is as it was: {e}"),
+        };
     }
 
     /// a saved part comes in as a new part
@@ -659,6 +642,10 @@ impl App {
         if let Some(ok) = crate::macros::interface_command(self, cmd) {
             return ok;
         }
+        // the body an open panel works on goes away with an undo: the panel is cancelled first
+        if cmd.split_whitespace().next() == Some("undo") {
+            crate::panels::leave_bodies(self);
+        }
         let names = crate::addons::sheet::unfold_play::before(self);
         let rows = self.project.nodes.len();
         let ok = self.run_quiet(cmd);
@@ -666,10 +653,7 @@ impl App {
         crate::addons::sheet::unfold_play::after(self, cmd, ok, &names);
         self.record(&format!("  command: {cmd}"));
         if ok {
-            // the edges in an open fillet panel belong to the body before this command
-            if !matches!(cmd.split_whitespace().next(), Some("edges" | "list" | "regions")) {
-                self.rounding = None;
-            }
+            crate::panels::ran(self, cmd);
             self.keep();
         }
         ok
@@ -688,23 +672,33 @@ impl App {
     pub(crate) fn keep(&mut self) {
         let Some(path) = &self.home else { return };
         let text = self.project_text();
-        if let Err(e) = std::fs::write(path, text) {
-            self.note = format!("{}   ! the project file was not written: {e}", self.note);
+        if let Err(e) = crate::keeping::write(path, text) {
+            self.note = format!("{}   ! the project file was not written, the one before is as it was: {e}", self.note);
         }
     }
 
-    /// reads a project file into the empty project: its commands are run again. A command
-    /// that fails stops the reading; what was read so far stays.
+    /// reads a project into the empty one, and an error when a line of it is refused (tests; what
+    /// was read stays, the refused lines too)
+    #[cfg(test)]
     pub fn load(&mut self, text: &str) -> Result<usize, String> {
-        if text.lines().next().is_some_and(|l| l.trim() == "# CADaster project, format 1") {
-            return Err(String::from("a project from before 0.0.52: sketches, parts and planes were kept in another way then, it cannot be opened (a new project is empty)"));
+        let n = self.read_project(text)?;
+        match (self.project.refused_now(), self.project.refused_lines().first()) {
+            (0, _) | (_, None) => Ok(n),
+            (_, Some((line, why))) => Err(format!("line \"{line}\": {why}")),
         }
-        let mut n = 0;
+    }
+
+    /// reads a project file into the empty project: its commands are run again. A line that is
+    /// refused is kept with a mark and the reading goes on (project_held.rs). The number of lines
+    /// that were run
+    pub(crate) fn read_project(&mut self, text: &str) -> Result<usize, String> {
+        if let Some(why) = crate::keeping::unreadable(text) {
+            return Err(why);
+        }
         // a STEP copy that is gone does not stop the reading (Project::again)
         self.project.replaying = true;
-        let done = self.load_lines(text, &mut n);
+        let n = self.read_lines(text);
         self.project.replaying = false;
-        done?;
         crate::addons::sheet::unfold_play::read_notes(self, text);
         if self.project.nodes.iter().any(|n| matches!(&n.kind, Kind::Part(d) if d.part.is_some())) {
             self.mode = Mode::Model;
@@ -714,17 +708,35 @@ impl App {
         Ok(n)
     }
 
-    fn load_lines(&mut self, text: &str, n: &mut usize) -> Result<(), String> {
-        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-            if !self.run_quiet(line) {
-                return Err(format!("line \"{line}\": {}", self.note.trim_start_matches("! ")));
+    fn read_lines(&mut self, text: &str) -> usize {
+        let mut n = 0;
+        self.project.held_begin();
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if line.starts_with(crate::project::REFUSED) {
+                self.project.keep_mark(line);
+            } else if line.starts_with('#') {
+                // a note
+            } else if let Some(why) = self.project.waits(line) {
+                self.project.hold(line, &why);
+            } else {
+                #[cfg(test)]
+                if self.project.refuse_at == Some(self.project.recipe().len()) {
+                    self.project.hold(line, "a test");
+                    continue;
+                }
+                let before = self.project.held_look();
+                if self.run_quiet(line) {
+                    self.project.held_went(line, before);
+                    n += 1;
+                } else {
+                    let why = self.note.clone();
+                    self.project.hold(line, &why);
+                }
             }
-            *n += 1;
         }
-        Ok(())
+        n
     }
 
-    // an empty project; the file of the old one is kept beside it with -old in its name
     // a typed name arrived: save the project, or the active part, under it
     fn asked(&mut self, what: &'static str, name: &str) {
         if what == "flange_preset" {
@@ -755,7 +767,7 @@ impl App {
             "save" => self.project_text(),
             _ => format!("# CADaster part {}: the commands that make it\n{}\n", self.part_doc().name, self.part_doc().history().join("\n")),
         };
-        self.note = match std::fs::write(path, text) {
+        self.note = match crate::keeping::write(path, text) {
             Ok(()) => format!("saved {} (File > {} brings it back)", path.display(), if what == "save" { "Open" } else { "Insert part" }),
             Err(e) => format!("! not saved: {e}"),
         };
@@ -777,24 +789,33 @@ impl App {
         self.tool(Tool::Select);
     }
 
+    // an empty project; the file of the old one is kept beside it with -old in its name
     fn new_project(&mut self) {
-        if let Some(path) = &self.home {
-            let _ = std::fs::copy(path, path.with_file_name("project-old.cadaster"));
+        if let Err(e) = self.keep_old() {
+            self.note = format!("! no new project: {e}");
+            return;
         }
+        self.empty_project();
+        self.up_from_settings();
+        self.keep();
+        self.note = String::from("new empty project; the one before is kept as project-old.cadaster");
+    }
+
+    /// everything of the open project is gone; no file is touched
+    pub(crate) fn empty_project(&mut self) {
         let mut fresh = Project::new();
         (fresh.height, fresh.quality, fresh.detail) = (self.project.height, self.project.quality, self.project.detail);
         self.project = fresh;
         self.project_name = None;
         (self.section, self.section_by, self.section_side) = (false, None, None);
         crate::addons::sheet::unfold_play::clear(self);
-        self.up_from_settings();
-        (self.pull, self.rounding) = (None, None);
+        if crate::panels::now(self).is_some_and(|p| !p.stays) {
+            self.panel.shut();
+        }
         self.forget();
         self.mode = Mode::Sketch;
         self.tool(Tool::Rect);
         self.corner();
-        self.keep();
-        self.note = String::from("new empty project; the one before is kept as project-old.cadaster");
     }
 
     /// the labels of the selected rows (what the commands on existing rows act on by default)
@@ -1184,7 +1205,7 @@ impl App {
                     if d < best.0 {
                         // a part of a STEP file has many edges: one that lies behind a face
                         // does not take the mouse from that face (nor while edges are ticked)
-                        if (p.read.is_some() || self.rounding.is_some()) && self.pick_front(a[0] + t * dx, a[1] + t * dy).is_some_and(|f| f.0 > a[2] + t * (b[2] - a[2]) + 2.0) {
+                        if (p.read.is_some() || self.rounding().is_some()) && self.pick_front(a[0] + t * dx, a[1] + t * dy).is_some_and(|f| f.0 > a[2] + t * (b[2] - a[2]) + 2.0) {
                             continue;
                         }
                         best = (d, Some((i, e)));
@@ -1203,7 +1224,7 @@ impl App {
     /// the plane of the open sketch in space; with no sketch open the plane XY, where drawing
     /// starts one (while a panel changes the active part: the plane of the step it changes)
     pub(crate) fn sketch_frame(&self) -> Frame {
-        if !self.project.sketch_open() && (self.pull.is_none() || !self.project.has_part()) {
+        if !self.project.sketch_open() && (self.pull().is_none() || !self.project.has_part()) {
             return WORLD;
         }
         let (f, (t, s)) = (self.doc().frame(), self.project.pose_of(self.project.at()));
@@ -1414,12 +1435,7 @@ impl App {
             *dragged |= (sy - *from).abs() > self.set.n("mouse.click_pixels");
             return true;
         }
-        if self.pull.is_some_and(|p| p.drag) {
-            self.pull_drag(dx, dy);
-            return true;
-        }
-        if self.mv.drag {
-            self.move_drag((sx - dx, sy - dy));
+        if crate::panels::drag(self, dx, dy) {
             return true;
         }
         if self.carry.is_some() {
@@ -1428,11 +1444,7 @@ impl App {
             }
             return true;
         }
-        if self.drag == Drag::None && self.fillet_spot(sx, sy).is_some() {
-            (self.hover, self.hover_edge, self.hover_sel) = (None, None, Sel::None);
-            return true;
-        }
-        if self.flange.is_some() && self.drag == Drag::None && self.flange_moved(sx, sy) {
+        if self.drag == Drag::None && crate::panels::moved(self, sx, sy) {
             return true;
         }
         match self.drag {
@@ -1557,10 +1569,8 @@ impl App {
             if (m.0 - self.mouse.0).hypot(m.1 - self.mouse.1) <= self.set.n("mouse.click_pixels") && !self.far {
                 self.drag = Drag::None;
                 self.click = None;
-                // the tool Move ends also when a number was typed: it is taken first
-                match self.move_open() && !self.typing_name() {
-                    true => self.move_end(true),
-                    false => self.key('\n'),
+                if self.typing_name() || !crate::panels::middle(self) {
+                    self.key('\n');
                 }
                 return;
             }
@@ -1572,17 +1582,16 @@ impl App {
         if self.tree_drag.take().is_some() {
             return self.tree_keep();
         }
-        if let Some(p) = &mut self.pull {
-            p.drag = false;
-        }
         let click = self.click.take().filter(|_| !self.far);
         let grab = self.grab.take();
+        if crate::panels::drop(self, button) {
+            return;
+        }
         if button == "right" {
             // a right click (not a drag) opens the menu of what is under the mouse
             let Some((sx, sy)) = click else { return };
-            // in the tool Move it means no: all goes back to where it was
-            if self.move_open() && !self.in_panel(sx, sy) {
-                return self.move_end(false);
+            if !self.in_panel(sx, sy) && crate::panels::right(self) {
+                return;
             }
             let at = (sx.min(self.size.0 as f64 - self.set.n("layout.menu_width")), sy);
             if sx < self.tree_w() && sy >= self.bar_h() {
@@ -1626,9 +1635,6 @@ impl App {
                 };
             }
             return;
-        }
-        if self.mv.drag {
-            return self.move_drop();
         }
         if let Some((sel, _)) = self.carry {
             let by = self.carried().filter(|d| self.far && (d[0] != 0.0 || d[1] != 0.0));
@@ -1688,7 +1694,8 @@ impl App {
             }
             return;
         }
-        if self.move_holds(sx, sy) {
+        // (a fast second click on a panel is a click of its own too)
+        if self.move_holds(sx, sy) || crate::panels::over(self, sx, sy) {
             return self.press(sx, sy, "left");
         }
         if self.mode == Mode::Model && !self.in_panel(sx, sy) {
@@ -1862,9 +1869,7 @@ impl App {
 
     // opens a sketch: it is drawn in from now on
     fn open_sketch(&mut self, node: usize) {
-        if self.pull.is_some() {
-            self.pull_end(false);
-        }
+        crate::panels::leave_bodies(self);
         if self.run(&format!("activate row {}", self.project.name_of(node))) {
             let said = std::mem::take(&mut self.note);
             self.sketch_begun(Tool::Select);
@@ -1874,9 +1879,7 @@ impl App {
 
     // a step of the history of a part (number from 1): its panel opens with the numbers it has
     fn change_step(&mut self, node: usize, number: usize) {
-        if self.pull.is_some() {
-            self.pull_end(false);
-        }
+        crate::panels::leave_bodies(self);
         let node = self.project.owner(node);
         if let Kind::Part(d) = &self.project.nodes[node].kind {
             if d.fillet_of(number).is_some() {
@@ -1975,7 +1978,7 @@ impl App {
     }
 
     // forgets everything that points at rows of the tree (their numbers have changed)
-    fn forget(&mut self) {
+    pub(crate) fn forget(&mut self) {
         self.picks.clear();
         (self.mv.axis, self.mv.drag) = (None, false);
         (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
@@ -1984,9 +1987,7 @@ impl App {
     }
 
     fn delete(&mut self, node: usize) {
-        if self.pull.is_some() {
-            self.pull_end(false);
-        }
+        crate::panels::leave_bodies(self);
         if self.run(&format!("delete row {}", self.project.name_of(node))) {
             self.forget();
         }
@@ -1996,7 +1997,7 @@ impl App {
     /// sketch; a height below 0 lies on the other side. Only a straight pull and the length
     /// of a sheet profile have an arrow.
     pub(crate) fn pull_arrow(&self) -> Option<([f64; 3], [f64; 3])> {
-        self.pull.filter(|p| p.how == How::Pull || (p.how == How::Sheet && self.doc().has_profile()))?;
+        self.pull().filter(|p| p.how == How::Pull || (p.how == How::Sheet && self.doc().has_profile()))?;
         let (f, m) = (self.sketch_frame(), self.doc().sketch_middle());
         Some((f.at(m[0], m[1], 0.0), f.n))
     }
@@ -2021,7 +2022,7 @@ impl App {
     }
 
     // opens the panel of one tool: straight extrude, revolve, round chamfer or sheet
-    fn pull_open(&mut self, how: How) {
+    pub(crate) fn pull_open(&mut self, how: How) {
         if !self.project.sketch_open() && (!self.project.has_part() || self.part_doc().empty()) {
             self.note = String::from("! no sketch is open: draw one first (Sketch tab), or double click one in the tree");
             return;
@@ -2068,10 +2069,10 @@ impl App {
         };
         let screw = if same && matches!(how, How::Pull | How::Turn) { d.screw() } else { [0.0; 2] };
         let want = Pull { h, op: d.op(), how, angle, screw, sheet, drag: false };
-        self.pull = Some(want);
+        crate::panels::open(self, &app_panels::PANEL, want);
         self.pui.pull_field = None;
         if !self.pull_try(want) {
-            self.pull = None;
+            self.panel.shut();
             return;
         }
         self.mode = Mode::Model;
@@ -2096,6 +2097,13 @@ impl App {
         }
     }
 
+    // the open panel has other numbers now
+    fn pull_new(&mut self, p: Pull) {
+        if let Some(q) = self.pull_mut() {
+            *q = p;
+        }
+    }
+
     // tries a way to make the sketch; false: the body cannot be built so (the note says why).
     // The height of a straight pull has a side: the first body of a part grows to either
     // side of its sketch; on a face, above 0 adds material and below 0 cuts into the part.
@@ -2111,12 +2119,12 @@ impl App {
             How::Turn => want.op = Op::New,
             How::Sheet => (want.h, want.op) = (want.h.max(0.01), Op::New),
         }
-        let drag = self.pull.is_some_and(|p| p.drag);
+        let drag = self.pull().is_some_and(|p| p.drag);
         if want.how == How::Pull && want.h == 0.0 {
             // nothing is pulled yet: the sketch alone is shown
             self.project.cancel_preview();
             self.project.settle();
-            self.pull = Some(Pull { drag, ..want });
+            self.pull_new(Pull { drag, ..want });
             self.note = String::from(match first {
                 true => "height 0: drag the arrow to either side of the sketch, or type a height (minus = the other side); Enter accepts",
                 false => "height 0: drag the arrow out of the face to add material, into it to cut; or type a depth; Enter accepts",
@@ -2134,7 +2142,7 @@ impl App {
                 let _ = self.project.preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
             }
             self.project.settle();
-            self.pull = Some(Pull { drag, ..want });
+            self.pull_new(Pull { drag, ..want });
             self.note = match n {
                 0 => String::from("! the sketch has no closed outline to pull"),
                 _ => format!("{} mm: Enter makes {n} new part{} of the outline{} of this sketch{}; the sketch stays", short(want.h), if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if self.pull_rows.is_empty() { String::new() } else { format!(" and of the other {} selected sketches", self.pull_rows.len() - 1) }),
@@ -2146,7 +2154,7 @@ impl App {
         self.project.settle();
         match tried {
             Ok(()) => {
-                self.pull = Some(Pull { drag, ..want });
+                self.pull_new(Pull { drag, ..want });
                 self.note = match self.project.preview_doc().part.as_ref() {
                     Some(p) => match &p.flat {
                         Some(f) => format!("body: volume {:.3} mm3, {} faces; flat {} x {} mm, {} bends", p.volume, p.faces, short(f.width), short(f.length), f.bends.len()),
@@ -2164,7 +2172,7 @@ impl App {
     }
 
     fn pull_set(&mut self, h: f64, op: Op) -> bool {
-        let Some(p) = self.pull else { return false };
+        let Some(p) = self.pull() else { return false };
         self.pull_try(Pull { h, op, ..p })
     }
 
@@ -2174,14 +2182,14 @@ impl App {
     }
 
     pub(crate) fn pull_end(&mut self, accept: bool) {
-        let Some(p) = self.pull else { return };
+        let Some(p) = self.pull() else { return };
         if accept && p.how == How::Pull && p.h == 0.0 {
             self.note = String::from("! the height is 0: drag the arrow or type a height first (Esc closes the panel)");
             return;
         }
         // the regions chosen with the mouse, when they differ from the old rule
         let rg = if self.region_tool() { self.doc().region_words() } else { String::new() };
-        self.pull = None;
+        self.panel.shut();
         let before = self.project.nodes.len();
         match accept {
             true => {
@@ -2229,14 +2237,14 @@ impl App {
     /// (thickness, inside radius, K), as the lists of the library had them
     pub(crate) fn sheet_pick_row(&mut self, row: &[(String, String)]) {
         let num = |c: &str| row.iter().find(|r| r.0 == c).and_then(|r| r.1.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0);
-        let (Some(p), Some(t), Some(r), Some(k)) = (self.pull, num("t"), num("r"), num("K")) else { return };
+        let (Some(p), Some(t), Some(r), Some(k)) = (self.pull(), num("t"), num("r"), num("K")) else { return };
         let flip = p.sheet.is_some_and(|s| s.flip);
         self.pull_try(Pull { sheet: Some(Sheet { t, r, k, flip }), ..p });
     }
 
     // a click on the open panel or on the tip of its arrow; true: it was used
     fn pull_press(&mut self, sx: f64, sy: f64) -> bool {
-        let Some(p) = self.pull else { return false };
+        let Some(p) = self.pull() else { return false };
         let (step, turn) = (self.set.n("model.height_step_mm"), self.set.n("model.angle_step_deg"));
         if let Some(b) = self.pull_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) {
             let side = Self::pull_side(p);
@@ -2286,27 +2294,13 @@ impl App {
                     }
                     self.pull_try(Pull { screw: [pitch, turns], ..p })
                 }
-                "new" => true,
                 "add" => self.pull_set(p.h.abs(), Op::Add),
                 "cut" => self.pull_set(-p.h.abs(), Op::Cut),
-                "help" => {
-                    self.help_toggle();
-                    true
-                }
-                "ok" => {
-                    self.pull_enter();
-                    true
-                }
-                _ => {
-                    self.typed.clear();
-                    self.pull_end(false);
-                    true
-                }
+                _ => true,
             };
             return true;
         }
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        if sx >= x && sx < x + Self::PULL_PANEL.0 && sy >= y && sy < y + Self::PULL_PANEL.1 {
+        if crate::panels::over(self, sx, sy) {
             return true;
         }
         let Some((base, dir)) = self.pull_arrow() else { return false };
@@ -2331,7 +2325,7 @@ impl App {
             (a[0] + dx * t - sx).hypot(a[1] + dy * t - sy)
         };
         if (tip[0] - sx).hypot(tip[1] - sy) <= 14.0 || ends.iter().any(|(a, b)| near(*a, *b) <= 9.0) {
-            if let Some(p) = &mut self.pull {
+            if let Some(p) = self.pull_mut() {
                 p.drag = true;
             }
             return true;
@@ -2341,7 +2335,7 @@ impl App {
 
     // the mouse drags the arrow: its move along the arrow on the screen changes the height
     fn pull_drag(&mut self, dx: f64, dy: f64) {
-        let (Some(p), Some((base, dir))) = (self.pull, self.pull_arrow()) else { return };
+        let (Some(p), Some((base, dir))) = (self.pull(), self.pull_arrow()) else { return };
         let (w, h) = self.size;
         let (a, b) = (self.view.at(&base, w, h), self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i]), w, h));
         let (ax, ay) = (b[0] - a[0], b[1] - a[1]);
@@ -2374,7 +2368,7 @@ impl App {
         let at = |a: [f64; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
         if self.mode == Mode::Sketch && self.run(&format!("circle at {} {} radius {}", at(g.u), at(g.v), dia / 2.0)) {
             self.pull_open(How::Chamfer);
-            if self.pull.is_none() {
+            if self.pull().is_none() {
                 self.note = format!("{}; select the circle and type another diameter, then Extrude, Chamfer", self.note);
             }
         }
@@ -2468,33 +2462,9 @@ impl App {
             self.click = None;
             return;
         }
-        if button == "left" && self.fillet_press(sx, sy) {
+        // the open tool panel: its buttons, and what it picks in the view
+        if button == "left" && crate::panels::press(self, sx, sy) {
             self.click = None;
-            return;
-        }
-        if button == "left" && self.box_press(sx, sy) {
-            self.click = None;
-            return;
-        }
-        if button == "left" && self.flange_press(sx, sy) {
-            self.click = None;
-            return;
-        }
-        if button == "left" && self.pull.is_none() && self.fast_press(sx, sy) {
-            self.click = None;
-            return;
-        }
-        if button == "left" && crate::addons::profiles::panel::press(self, sx, sy) {
-            self.click = None;
-            return;
-        }
-        if button == "left" && self.move_press(sx, sy) {
-            self.click = None;
-            return;
-        }
-        if button == "left" && self.pull_press(sx, sy) {
-            self.click = None;
-            self.pull_raw = None;
             return;
         }
         if button == "left" && self.region_press(sx, sy) {
@@ -2555,7 +2525,7 @@ impl App {
         // sketch and bodies are worked on side by side: with the Select tool a click on a
         // line or circle of the open sketch takes that, a click anywhere else goes to the
         // bodies (their faces are chosen when the button is let go)
-        if button == "left" && self.tool == Tool::Select && self.pull.is_none() && self.pick_sketch(sx, sy) == Sel::None {
+        if button == "left" && self.tool == Tool::Select && self.pull().is_none() && self.pick_sketch(sx, sy) == Sel::None {
             // a line of another sketch: that sketch becomes the open one
             if let Some(node) = self.sketch_under(sx, sy) {
                 if self.run(&format!("activate row {}", self.project.name_of(node))) {
@@ -2564,7 +2534,7 @@ impl App {
                 }
             }
         }
-        let on_sketch = button == "left" && self.tool == Tool::Select && self.pull.is_none() && self.pick_sketch(sx, sy) != Sel::None;
+        let on_sketch = button == "left" && self.tool == Tool::Select && self.pull().is_none() && self.pick_sketch(sx, sy) != Sel::None;
         if self.mode == Mode::Model && on_sketch {
             self.mode = Mode::Sketch;
         } else if self.mode == Mode::Sketch && self.tool == Tool::Select && !on_sketch {
@@ -2661,10 +2631,7 @@ impl App {
         if self.strip_wheel(notches) {
             return;
         }
-        if self.fillet_wheel(notches) {
-            return;
-        }
-        if self.box_wheel(notches) {
+        if crate::panels::wheel(self, notches) {
             return;
         }
         if self.mouse.0 < self.tree_w() && self.mouse.1 >= self.bar_h() {
@@ -2767,10 +2734,11 @@ impl App {
     pub(crate) fn tool(&mut self, t: Tool) {
         // a drag that runs is written down, whatever ends the tool
         self.move_drop();
+        if t == Tool::Move && !self.move_open() {
+            crate::panels::leave(self);
+        }
         self.tool = t;
         if t == Tool::Move {
-            // its panel stands where that of the standard parts does
-            (self.fast, self.bars) = (None, None);
             self.mv.axis = None;
             self.move_begin();
         }
@@ -2856,47 +2824,18 @@ impl App {
             }
             return;
         }
-        if self.fillet_key(c) {
-            return;
-        }
-        if self.box_key(c) {
-            return;
-        }
-        if self.flange_key(c) {
-            return;
-        }
         // a key of a tool of an add-on that is switched off
         if let Some(line) = crate::addons::refused_key(self, c) {
             self.note = line;
             return;
         }
+        self.menu = None;
+        // the tool panels: the button that opens one, and every key for the open one (panels.rs)
+        if crate::panels::key(self, c) {
+            return;
+        }
         if crate::addons::sheet::unfold_play::key(self, c) {
             return;
-        }
-        self.menu = None;
-        if self.move_open() && self.move_key(c) {
-            return;
-        }
-        if crate::addons::profiles::panel::key(self, c) {
-            return;
-        }
-        if self.pull.is_some() {
-            match c {
-                '0'..='9' | '.' => self.typed.push(c),
-                '-' if self.typed.is_empty() => self.typed.push(c),
-                '\x08' => {
-                    self.typed.pop();
-                }
-                // the typed number goes into the field that takes it (app_panels.rs)
-                '\n' => self.pull_enter(),
-                '\t' => self.pull_tab(self.shift),
-                '\x1b' => self.pull_end(false),
-                'f' | 'h' | 'x' => {}
-                _ => return,
-            }
-            if !matches!(c, 'f' | 'h' | 'x') {
-                return;
-            }
         }
         let sketch = self.mode == Mode::Sketch;
         match c {
@@ -2904,13 +2843,9 @@ impl App {
             '\x08' => {
                 self.typed.pop();
             }
-            // the panel of standard parts: OK makes the part when its library says so, and closes
-            '\n' if self.fast.is_some() && self.typed.is_empty() && self.pending.is_empty() => self.fast_ok(),
             '\n' => self.enter(),
             '\x1b' => {
-                if self.fast.is_some() && self.typed.is_empty() && self.pending.is_empty() {
-                    self.fast = None;
-                } else if !self.typed.is_empty() {
+                if !self.typed.is_empty() {
                     self.typed.clear();
                 } else if self.tool == Tool::Line && self.pending.len() >= 2 {
                     // the chain of lines ends here and stays open: the profile of a bent sheet
@@ -2935,14 +2870,6 @@ impl App {
             '\u{e020}' => self.aux_toggle(),
             'g' => self.grid = !self.grid,
             'b' => self.snapping = !self.snapping,
-            'i' => {
-                // (already on: what was done so far can still be cancelled)
-                if !self.move_open() {
-                    self.mode = Mode::Model;
-                    self.tool(Tool::Move);
-                }
-                self.note = String::from(if self.movers().is_empty() { "move: click a part (Shift+click adds more), then drag an arrow or a ball" } else { "move: drag an arrow or a ball, or type numbers in the panel" });
-            }
             'm' => {
                 self.mode = Mode::Model;
                 self.tool(Tool::Measure);
@@ -2962,10 +2889,6 @@ impl App {
                     _ => Tool::Select,
                 });
             }
-            'e' => self.pull_open(How::Pull),
-            'd' if crate::model::CONES => self.pull_open(How::Turn),
-            'u' if crate::model::CONES => self.pull_open(How::Chamfer),
-            'j' => self.pull_open(How::Sheet),
             'n' => {
                 if self.project.sketch_open() {
                     self.run("clear");
@@ -2981,7 +2904,7 @@ impl App {
             'a' => {
                 self.run("assembly");
             }
-            // the panel of a library of standard parts, and other actions only an add-on knows
+            // other actions only an add-on knows
             c if crate::addons::key(self, c) => {}
             'o' => self.sketch_on_face(),
             'k' => self.new_project(),
@@ -3035,8 +2958,10 @@ impl App {
             '~' => {
                 let next = if self.set.s("view.theme") == "light" { "dark" } else { "light" };
                 let dir = self.folder();
-                self.set.put(&dir, "view.theme", next);
-                self.note = format!("{next} theme (view.theme in settings-interface.lua)");
+                self.note = match self.set.put(&dir, "view.theme", next) {
+                    Ok(()) => format!("{next} theme (view.theme in settings-interface.lua)"),
+                    Err(e) => format!("! {next} theme for this run only: {e}"),
+                };
             }
             c @ ('\u{e03a}' | '\u{e03b}' | '\u{e03c}') => self.new_sketch(["On plane XY", "On plane XZ", "On plane YZ"][c as usize - 0xe03a]),
             '+' => {

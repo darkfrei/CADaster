@@ -1781,6 +1781,12 @@ impl Doc {
         }
     }
 
+    /// a line put into the history without running it (tests)
+    #[cfg(test)]
+    pub fn history_push(&mut self, line: &str) {
+        self.history.push(line.to_string());
+    }
+
     /// runs one command; the answer is a line for the person
     pub fn run(&mut self, cmd: &str) -> Result<String, String> {
         self.cancel_preview();
@@ -1795,7 +1801,8 @@ impl Doc {
         let w: Vec<&str> = cmd.split_whitespace().collect();
         let Some(name) = w.first() else { return Err(String::from("empty command")) };
         if *name == "undo" {
-            let mut h = std::mem::take(&mut self.history);
+            let was = self.clone();
+            let mut h = self.history.clone();
             if h.pop().is_none() {
                 return Err(String::from("nothing to undo"));
             }
@@ -1805,7 +1812,10 @@ impl Doc {
             fresh.tint = self.tint;
             *self = fresh;
             for c in h {
-                self.run(&c)?;
+                if let Err(e) = self.run(&c) {
+                    *self = was;
+                    return Err(format!("undo: \"{c}\": {e}. Nothing is changed"));
+                }
             }
             return Ok(String::from("undone"));
         }

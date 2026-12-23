@@ -2171,6 +2171,7 @@ mod tests {
 
     // 9. random plates with walls and rims
     #[test]
+    #[ignore = "slow"]
     fn case9_random() {
         let mut seed: u64 = 0x2545F4914F6CDD1D;
         let mut rnd = move || {

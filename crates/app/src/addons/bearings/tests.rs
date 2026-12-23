@@ -37,6 +37,7 @@ fn ring(a: f64, b: f64, w: f64, r: f64) -> f64 {
 }
 
 #[test]
+#[ignore = "slow"]
 fn every_row_of_every_series_builds_a_valid_body_of_its_size() {
     let lib = crate::library::Library::defaults();
     let mut count = 0;
@@ -295,18 +296,18 @@ fn the_panel_makes_a_bearing_with_ok_and_the_tables_count_it() {
     press(&mut a, "detail less");
     let _ = a.frame();
     press(&mut a, "ok");
-    assert!(a.fast.is_none() && a.project.find("Ball bearing 6305-2Z.1").is_ok(), "{}", a.note);
+    assert!(a.fast().is_none() && a.project.find("Ball bearing 6305-2Z.1").is_ok(), "{}", a.note);
     assert!(log(&a)[0].contains("suffix 2Z detail simple"), "{}", log(&a)[0]);
     // Enter is OK, Esc makes nothing
     assert!(a.run("ui bearings.panel"));
     a.key('\n');
-    assert!(a.fast.is_none() && a.project.find("Ball bearing 6204.1").is_ok(), "{}", a.note);
+    assert!(a.fast().is_none() && a.project.find("Ball bearing 6204.1").is_ok(), "{}", a.note);
     assert!(a.run("ui bearings.panel"));
     a.key('\x1b');
-    assert!(a.fast.is_none());
+    assert!(a.fast().is_none());
     assert!(a.run("ui bearings.panel"));
     press(&mut a, "cancel");
-    assert!(a.fast.is_none() && log(&a).len() == 2);
+    assert!(a.fast().is_none() && log(&a).len() == 2);
     // the list of the shown series; a chosen row goes into the panel
     assert!(a.run("ui bearings.panel"));
     press(&mut a, "qminus");

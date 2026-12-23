@@ -109,7 +109,7 @@ pub(crate) struct Addon {
     pub rows: &'static (dyn Fn(&str) -> Vec<Entry> + Sync),
     /// a key of one of its actions that the core does not know; true: done
     pub key: fn(&mut App, char) -> bool,
-    /// closes its panels (it was switched off)
+    /// ends what it is doing (it was switched off; its open panel is closed by panels.rs)
     pub close: fn(&mut App),
     /// a short run that ends with a command of the add-on and works on an empty project (the
     /// test of every combination uses it)
@@ -313,15 +313,10 @@ pub(crate) fn menu_on(app: &App, line: &str) -> bool {
     ADDONS.iter().all(|a| !a.menu.contains(&line) || is_on(app, a.name))
 }
 
-/// a key char of an action of an add-on; true: the add-on took it
+/// a key char of an action of an add-on; true: the add-on took it (the buttons that open a
+/// panel are taken before: panels.rs)
 pub(crate) fn key(app: &mut App, c: char) -> bool {
-    ADDONS.iter().any(|a| match a.library.filter(|l| l.key == c) {
-        Some(l) => {
-            library::toggle(app, l);
-            true
-        }
-        None => (a.key)(app, c),
-    })
+    ADDONS.iter().any(|a| (a.key)(app, c))
 }
 
 /// the lines of the list of the add-ons: "sheet: on   (sheet metal)"
@@ -372,9 +367,7 @@ pub(crate) fn after_switch(app: &mut App, a: &'static Addon) {
         }
     } else {
         (a.close)(app);
-        if app.fast.as_ref().is_some_and(|f| f.lib.name == a.name) {
-            app.fast = None;
-        }
+        crate::panels::leave_of(app, a.name);
         let own = |name: &str| a.tables.iter().any(|t| t.name() == name || t.kind() == name);
         if app.pui.list.as_ref().is_some_and(|l| own(l.table)) {
             (app.popup, app.pui.list, app.pui.editor, app.pui.confirm) = (None, None, None, None);

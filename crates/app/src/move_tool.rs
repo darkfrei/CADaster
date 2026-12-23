@@ -11,13 +11,53 @@
 use crate::app::{App, Mode, Tool};
 use crate::doc::short;
 use crate::project::Pose;
+use crate::panels::{self, Panel};
 use crate::view::{Canvas, CHAR_W};
+
+/// what the slot of the tool panel (panels.rs) needs to know. The panel belongs to the tool: its
+/// state is App::mv, and it is open while the tool is on (move_open)
+pub(crate) static PANEL: Panel = Panel {
+    name: "move",
+    opens: |_, c| c == 'i',
+    open: |app, _| app.move_start(),
+    // an undo takes the last movement away and the tool goes on (move_follows_log)
+    stays: true,
+    shows_typed: true,
+    title: |_| Some((String::from("Move"), "place")),
+    tall: |_| Some(PANEL_H),
+    accept: |app| app.move_end(true),
+    cancel: |app| app.move_end(false),
+    // another tool: what was moved stays moved (every movement is a line of the log already)
+    leave: |app| app.tool(Tool::Select),
+    key: App::move_key,
+    press: App::move_press,
+    drag: |app, dx, dy| {
+        if app.mv.drag {
+            app.move_drag((app.mouse.0 - dx, app.mouse.1 - dy));
+        }
+        app.mv.drag
+    },
+    drop: |app, button| {
+        let on = app.mv.drag && button == "left";
+        if on {
+            app.move_drop();
+        }
+        on
+    },
+    // a right click means no: all goes back to where it was
+    right: |app| {
+        app.move_end(false);
+        true
+    },
+    paint: App::move_panel_paint,
+    ..Panel::NONE
+};
 
 /// the steps of a turn in degrees and of a shift in mm, fine to coarse
 const TURN_STEPS: [f64; 5] = [0.1, 0.5, 1.0, 5.0, 15.0];
 const SHIFT_STEPS: [f64; 9] = [0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0, 50.0, 100.0];
 const AXES: [&str; 3] = ["X", "Y", "Z"];
-const PANEL: (f64, f64) = (252.0, 298.0);
+const PANEL_H: f64 = 298.0;
 const FIELDS: [&str; 6] = ["f0", "f1", "f2", "f3", "f4", "f5"];
 
 /// the finest step that is still at least `px` pixels of way on the circle with this lever
@@ -74,7 +114,16 @@ pub(crate) struct MoveTool {
 impl App {
     /// the tool Move is on and has its panel
     pub(crate) fn move_open(&self) -> bool {
-        self.tool == Tool::Move && self.mode == Mode::Model && self.pull.is_none()
+        self.tool == Tool::Move && self.mode == Mode::Model
+    }
+
+    // the button Move (already on: what was done so far can still be cancelled)
+    fn move_start(&mut self) {
+        if !self.move_open() {
+            self.mode = Mode::Model;
+            self.tool(Tool::Move);
+        }
+        self.note = String::from(if self.movers().is_empty() { "move: click a part (Shift+click adds more), then drag an arrow or a ball" } else { "move: drag an arrow or a ball, or type numbers in the panel" });
     }
 
     /// the tool was opened (or another command came in between): Cancel goes back to here
@@ -266,7 +315,7 @@ impl App {
     }
 
     /// keys while the tool is on. true: used
-    pub(crate) fn move_key(&mut self, c: char) -> bool {
+    fn move_key(&mut self, c: char) -> bool {
         match c {
             '0'..='9' | '.' | '-' => {
                 self.move_drop();
@@ -287,8 +336,7 @@ impl App {
             '\n' if !self.typed.is_empty() => {
                 self.move_typed();
             }
-            '\n' => self.move_end(true),
-            '\x1b' => self.move_end(false),
+            '\n' | '\x1b' => return false,
             _ => {
                 self.move_drop();
                 return false;
@@ -330,15 +378,10 @@ impl App {
     /// the buttons and fields of the panel: x, y, width, height, what
     pub(crate) fn move_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let mut v = Self::head_boxes(x, y, PANEL.0 - 2.0);
+        let mut v = Self::head_boxes(x, y, panels::WIDE - 2.0);
         v.extend(FIELDS.iter().enumerate().map(|(k, f)| (x + 123.0, y + 30.0 + 26.0 * k as f64, 117.0, 22.0, *f)));
         v.push((x + 10.0, y + 266.0, 230.0, 22.0, "snap"));
         v
-    }
-
-    fn on_move_panel(&self, sx: f64, sy: f64) -> bool {
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        self.move_open() && sx >= x && sx < x + PANEL.0 && sy >= y && sy < y + PANEL.1
     }
 
     /// the handle of the tool under the mouse
@@ -350,21 +393,18 @@ impl App {
         })
     }
 
-    /// a fast second click there is a click of its own, not a double click on the part behind
+    /// a fast second click on a handle is a click of its own, not a double click on the part behind
     pub(crate) fn move_holds(&self, sx: f64, sy: f64) -> bool {
-        self.on_move_panel(sx, sy) || self.move_open() && self.move_handle_at(sx, sy).is_some()
+        self.move_open() && self.move_handle_at(sx, sy).is_some()
     }
 
     /// a left click on the panel. true: used
-    pub(crate) fn move_press(&mut self, sx: f64, sy: f64) -> bool {
-        if !self.on_move_panel(sx, sy) {
+    fn move_press(&mut self, sx: f64, sy: f64) -> bool {
+        if !panels::over(self, sx, sy) {
             return false;
         }
         let hit = self.move_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
         match hit.map(|b| b.4) {
-            Some("ok") => self.move_end(true),
-            Some("cancel") => self.move_end(false),
-            Some("help") => self.help_toggle(),
             Some("snap") => self.mv.free = !self.mv.free,
             Some(f) => {
                 self.typed.clear();
@@ -376,14 +416,11 @@ impl App {
     }
 
     /// the panel
-    pub(crate) fn move_panel_paint(&self, c: &mut Canvas) {
-        if !self.move_open() {
-            return;
-        }
+    fn move_panel_paint(&self, c: &mut Canvas) {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         let (words, dim, gone) = (col("text"), col("text_dim"), col("text_hidden"));
         let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = PANEL;
+        let (pw, ph) = (panels::WIDE, PANEL_H);
         c.rect(x - 1.0, y - 1.0, pw, ph, col("highlight"));
         c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
         let rows = self.movers();

@@ -8,7 +8,7 @@ use crate::ribbon::{Action, Entry, Registry};
 pub(crate) fn register(r: &mut Registry) {
     r.add(
         Action::new("fasteners.panel", "Standard", "tree.part_standard", '<', "standard parts from the library: bolt, nut, washer by thread size; a bolt cuts its hole into the other parts where it stands")
-            .lit(|a: &App| a.fast.as_ref().is_some_and(|f| f.lib.name == "fasteners")),
+            .lit(|a: &App| a.fast().as_ref().is_some_and(|f| f.lib.name == "fasteners")),
     );
     // only the set direct places these two; the right-click menu of a round face has them too
     r.add(Action::new("fasteners.tag", "Thread tag", "std.threadform.a", '\u{e040}', "the selected cylinder or hole gets the metric thread that fits its diameter (a note: the body stays smooth)").usable(round_face));

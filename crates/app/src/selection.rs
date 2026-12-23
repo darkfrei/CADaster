@@ -1,7 +1,9 @@
-// HOW A SELECTED THING LOOKS: it keeps its own colour; a thin layer of the selection colour lies
-// over its faces (settings colors.selected, view.selected_opacity) and its edges and its outline
-// are drawn in that colour, a little thicker than other edges.
-use crate::app::App;
+// HOW A SELECTED THING AND THE ACTIVE PART LOOK: they keep their own colour; a thin layer of the
+// mark colour lies over the faces and the edges and the outline are drawn in that colour, a little
+// thicker than other edges. Selected: orange (settings colors.selected, view.selected_opacity);
+// active: green (colors.active, view.active_opacity, view.active_outline). A part that is both:
+// view.active_and_selected. Both painters draw what is put into the canvas here.
+use crate::app::{App, Mode};
 use crate::model::Part;
 use crate::view::{Canvas, Glow, View};
 use std::collections::HashMap;
@@ -10,9 +12,25 @@ use std::collections::HashMap;
 /// ones of the face that was clicked wider again
 const BODY_PIXELS: f64 = 1.0;
 const FACE_PIXELS: f64 = 2.0;
+/// the green outline under the orange one of a part that is active and selected
+const RIM_PIXELS: f64 = 3.5;
 /// the outline of a round body is drawn so many pixels in front of it: beside it the surface
 /// falls away steeply and would hide the inner half of the line
 const LIFT: f64 = 3.0;
+
+/// how a body is marked in the view
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Marks {
+    pub selected: bool,
+    pub active: bool,
+}
+
+impl Marks {
+    /// the edges that `Canvas::part` draws for this body are so much wider
+    pub(crate) fn bold(self) -> f64 {
+        if self.selected || self.active { BODY_PIXELS } else { 0.0 }
+    }
+}
 
 type Spot = [i64; 3];
 
@@ -94,52 +112,84 @@ impl App {
         self.picked == Some(node) || self.picks.contains(&node) || self.project.nodes[node].parent.is_some_and(|p| self.is_chosen(p))
     }
 
-    /// the layers over the faces of a body: one when it is selected, one more on the face that was
-    /// clicked. `face`: the number of that face
-    pub(crate) fn glow_of(&self, node: usize, face: Option<u32>) -> Vec<Glow> {
-        let (color, k) = (self.col("selected"), self.set.n("view.selected_opacity").clamp(0.0, 1.0));
-        let mut out = vec![];
-        if self.is_chosen(node) {
-            out.push(Glow { color, k, face: None });
+    /// how this body is marked in the view. The active part is not marked while a sketch is open for
+    /// drawing (the bodies are dark there and the sketch is what counts), and not when all lines have one
+    /// colour (view.lines, for a print): green and orange would be the same there
+    pub(crate) fn marks_of(&self, node: usize) -> Marks {
+        let shown = !(self.mode == Mode::Sketch && self.project.sketch_open()) && self.set.s("view.active_outline") != "off" && crate::tint::parse_hex(self.set.s("view.lines")).is_none();
+        let (selected, active) = (self.is_chosen(node), shown && node == self.project.part);
+        match (selected && active, self.set.s("view.active_and_selected")) {
+            (true, "selected") => Marks { selected, active: false },
+            (true, "active") => Marks { selected: false, active },
+            _ => Marks { selected, active },
         }
-        out.extend(face.map(|f| Glow { color, k, face: Some(f) }));
-        out
     }
 
-    /// the edges that `Canvas::part` draws for this row from now on are those of a selected thing
-    pub(crate) fn bold_for(&self, node: usize) -> f64 {
-        if self.is_chosen(node) { BODY_PIXELS } else { 0.0 }
+    /// the colour of the edges of a body: the selection counts first, then the mouse
+    pub(crate) fn edge_color(&self, m: Marks, hovered: bool) -> u32 {
+        self.col(match (m, hovered) {
+            (Marks { selected: true, .. }, _) => "selected",
+            (_, true) => "hover_face",
+            (Marks { active: true, .. }, _) => "active",
+            _ => "edge",
+        })
     }
 
-    /// the outline of a selected body and the border of its clicked face. `whole`: the body,
-    /// `shown`: what the picture shows of it (the same, or what a section leaves)
-    pub(crate) fn outline_paint(&self, c: &mut Canvas, node: usize, whole: &Part, shown: &Part, face: Option<u32>) {
-        let (w, h, color) = (c.w, c.h, self.col("selected"));
-        if self.is_chosen(node) {
-            c.bold = BODY_PIXELS;
-            let cut = self.section.then(|| self.section_plane());
-            for [mut a, mut b] in whole.outline(&self.view) {
-                if let Some((o, n)) = cut {
-                    // only the half that is shown
-                    let far = |p: [f64; 3]| (0..3).map(|k| (p[k] - o[k]) * n[k]).sum::<f64>();
-                    let (da, db) = (far(a), far(b));
-                    if da >= 0.0 && db >= 0.0 {
-                        continue;
-                    }
-                    let on = [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * (da / (da - db)));
-                    if da > 0.0 {
-                        a = on;
-                    } else if db > 0.0 {
-                        b = on;
-                    }
+    /// the layers over the faces of a body: one when it is marked (never two: orange over green
+    /// is mud), one more on the face that was clicked, which is always a selected one. `face`:
+    /// the number of that face
+    pub(crate) fn layers_of(&self, m: Marks, face: Option<u32>) -> Vec<Glow> {
+        let layer = |color: &str, k: &str, face| Glow { color: self.col(color), k: self.set.n(k).clamp(0.0, 1.0), face };
+        let body = match m {
+            Marks { selected: true, .. } => Some(layer("selected", "view.selected_opacity", None)),
+            Marks { active: true, .. } => Some(layer("active", "view.active_opacity", None)),
+            _ => None,
+        };
+        body.into_iter().chain(face.map(|f| layer("selected", "view.selected_opacity", Some(f)))).collect()
+    }
+
+    /// the outline of a body in this view; in a section only the half that is shown
+    fn silhouette(&self, whole: &Part) -> Vec<[[f64; 3]; 2]> {
+        let mut lines = whole.outline(&self.view);
+        if self.section {
+            let (o, n) = self.section_plane();
+            let far = |p: [f64; 3]| (0..3).map(|k| (p[k] - o[k]) * n[k]).sum::<f64>();
+            lines.retain_mut(|[a, b]| {
+                let (da, db) = (far(*a), far(*b));
+                if da >= 0.0 && db >= 0.0 {
+                    return false;
                 }
-                c.line(self.view.at(&a, w, h), self.view.at(&b, w, h), color, Some(c.look.lift + LIFT), false);
+                let on = [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * (da / (da - db)));
+                if da > 0.0 {
+                    *a = on;
+                } else if db > 0.0 {
+                    *b = on;
+                }
+                true
+            });
+        }
+        lines
+    }
+
+    /// the outline of a marked body and the border of its clicked face. `whole`: the body,
+    /// `shown`: what the picture shows of it (the same, or what a section leaves). Active and
+    /// selected: the green outline lies under the orange one and is seen on both sides of it
+    pub(crate) fn marks_paint(&self, c: &mut Canvas, m: Marks, whole: &Part, shown: &Part, face: Option<u32>) {
+        let (w, h, lift) = (c.w, c.h, c.look.lift);
+        if m.selected || m.active {
+            let lines = self.silhouette(whole);
+            let under = if m.selected { RIM_PIXELS } else { BODY_PIXELS };
+            for (color, wider) in [(m.active, ("active", under)), (m.selected, ("selected", BODY_PIXELS))].into_iter().filter(|x| x.0).map(|x| x.1) {
+                c.bold = wider;
+                for [a, b] in &lines {
+                    c.line(self.view.at(a, w, h), self.view.at(b, w, h), self.col(color), Some(lift + LIFT), false);
+                }
             }
         }
         if let Some(f) = face {
             c.bold = FACE_PIXELS;
             for [a, b] in shown.face_border(f) {
-                c.line(self.view.at(&shown.points[a as usize], w, h), self.view.at(&shown.points[b as usize], w, h), color, Some(c.look.lift), false);
+                c.line(self.view.at(&shown.points[a as usize], w, h), self.view.at(&shown.points[b as usize], w, h), self.col("selected"), Some(lift), false);
             }
         }
         c.bold = 0.0;

@@ -233,20 +233,20 @@ fn two(more: &str) -> App {
 }
 
 #[test]
-fn a_selected_part_keeps_its_colour_under_a_tenth_of_green_with_green_edges() {
+fn a_selected_part_keeps_its_colour_under_a_twentieth_of_orange_with_orange_edges() {
     for theme in ["dark", "light"] {
-        let mut a = two(&format!("set view.theme {theme}; select off"));
+        let mut a = two(&format!("set view.theme {theme}; set view.active_outline off; select off"));
         let (top, other, edge) = ([20.0, 22.0, 20.0], [70.0, 22.0, 20.0], [10.0, 0.0, 20.0]);
         let plain = picture(&a);
         go(&mut a, "select row Part.1");
-        let (px, green) = (picture(&a), a.col("selected"));
-        assert_eq!(at(&a, &px, top), blend(at(&a, &plain, top), green, 0.1), "{theme}");
+        let (px, orange) = (picture(&a), a.col("selected"));
+        assert_eq!(at(&a, &px, top), blend(at(&a, &plain, top), orange, 0.05), "{theme}");
         assert_ne!(at(&a, &px, top), at(&a, &plain, top));
-        assert_eq!(at(&a, &px, edge), green, "{theme}");
+        assert_eq!(at(&a, &px, edge), orange, "{theme}");
         assert_eq!(at(&a, &px, other), at(&a, &plain, other));
         // the opacity is a setting
         go(&mut a, "set view.selected_opacity 0.5");
-        assert_eq!(at(&a, &picture(&a), top), blend(at(&a, &plain, top), green, 0.5));
+        assert_eq!(at(&a, &picture(&a), top), blend(at(&a, &plain, top), orange, 0.5));
         go(&mut a, "set view.selected_opacity 0");
         assert_eq!(at(&a, &picture(&a), top), at(&a, &plain, top));
     }
@@ -258,8 +258,8 @@ fn an_instance_and_what_lies_in_a_selected_assembly_look_selected() {
     let other = [70.0, 22.0, 20.0];
     let plain = picture(&a);
     go(&mut a, "select row Frame.1");
-    let green = a.col("selected");
-    assert_eq!(at(&a, &picture(&a), other), blend(at(&a, &plain, other), green, 0.1));
+    let orange = a.col("selected");
+    assert_eq!(at(&a, &picture(&a), other), blend(at(&a, &plain, other), orange, 0.05));
     go(&mut a, "select off; instance row Part.1");
     let i = a.project.nodes.len() - 1;
     let name = a.project.nodes[i].name.clone();
@@ -267,22 +267,22 @@ fn an_instance_and_what_lies_in_a_selected_assembly_look_selected() {
     assert!(a.is_chosen(i) && !a.is_chosen(a.project.find("Part.1").unwrap()));
     let on = at(&a, &picture(&a), [20.0, 62.0, 20.0]);
     go(&mut a, "select off");
-    assert_eq!(on, blend(at(&a, &picture(&a), [20.0, 62.0, 20.0]), green, 0.1));
+    assert_eq!(on, blend(at(&a, &picture(&a), [20.0, 62.0, 20.0]), orange, 0.05));
 }
 
 #[test]
-fn a_clicked_face_has_one_layer_more_and_a_sketch_line_is_green() {
-    let mut a = two("select off; key v");
+fn a_clicked_face_has_one_layer_more_and_a_sketch_line_is_orange() {
+    let mut a = two("set view.active_outline off; select off; key v");
     let (top, front) = ([20.0, 22.0, 20.0], [20.0, 0.0, 8.0]);
     let s = a.view.at(&top, W, 700);
     // the mouse goes away again: no hover colour
     go(&mut a, &format!("click {} {}; move 990 400", s[0], s[1]));
     assert!(a.face.is_some(), "{}", a.note);
-    let (px, green) = (picture(&a), a.col("selected"));
+    let (px, orange) = (picture(&a), a.col("selected"));
     (a.picked, a.face) = (None, None);
     a.picks.clear();
     let plain = picture(&a);
-    let one = |c: u32| blend(c, green, 0.1);
+    let one = |c: u32| blend(c, orange, 0.05);
     assert_eq!(at(&a, &px, top), one(one(at(&a, &plain, top))));
     assert_eq!(at(&a, &px, front), one(at(&a, &plain, front)));
     // a line of the open sketch
@@ -295,22 +295,22 @@ fn a_clicked_face_has_one_layer_more_and_a_sketch_line_is_green() {
 }
 
 #[test]
-fn a_round_body_has_a_green_outline_where_it_has_no_edge() {
+fn a_selected_round_body_has_an_orange_outline_where_it_has_no_edge() {
     let mut a = app("circle at 0 0 radius 10; extrude height 30; hide row Sketch.1; view fit; select row Part.1");
     a.view.turn = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]];
     a.view.middle = [0.0, 0.0, 15.0];
-    let (px, green) = (picture(&a), a.col("selected"));
+    let (px, orange) = (picture(&a), a.col("selected"));
     let k = a.view.scale(W, 700);
     for x in [-10.0, 10.0] {
         for z in 2..28 {
-            let near = (-3..=3).any(|d| at(&a, &px, [x + d as f64 / k / 2.0, 0.0, z as f64]) == green);
+            let near = (-3..=3).any(|d| at(&a, &px, [x + d as f64 / k / 2.0, 0.0, z as f64]) == orange);
             assert!(near, "{x} {z}");
         }
     }
     // in a section only the half that is shown has one
     go(&mut a, "sketch origin 0 0 15 name Cut; hide row Cut; set section.side normal; section row Cut on; select row Part.1");
     let px = picture(&a);
-    let on = |z: f64| (-3..=3).any(|d| at(&a, &px, [10.0 + d as f64 / k / 2.0, 0.0, z]) == green);
+    let on = |z: f64| (-3..=3).any(|d| at(&a, &px, [10.0 + d as f64 / k / 2.0, 0.0, z]) == orange);
     assert!(on(10.0) && !on(20.0));
 }
 
@@ -328,6 +328,113 @@ fn an_older_settings_file_gets_the_new_colour() {
         }
         assert!(!std::fs::read_to_string(&path).unwrap().contains("edge_selected"));
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// the pixels of the drawing area in the two mark colours: selected, active
+fn marked(a: &App) -> (usize, usize) {
+    (count(a, a.col("selected")), count(a, a.col("active")))
+}
+
+#[test]
+fn the_active_part_is_green_and_the_selected_one_orange() {
+    for theme in ["dark", "light"] {
+        let mut a = two(&format!("set view.theme {theme}; set view.active_outline off; select off; key v"));
+        // the top of the active part, of the other one, and an edge of each
+        let (top, other, edge, far) = ([20.0, 22.0, 20.0], [70.0, 22.0, 20.0], [10.0, 0.0, 20.0], [70.0, 0.0, 20.0]);
+        let plain = picture(&a);
+        assert_eq!(marked(&a), (0, 0), "{theme}");
+        // nothing is selected: the active part is marked all the same
+        go(&mut a, "set view.active_outline on");
+        let (px, green, orange) = (picture(&a), a.col("active"), a.col("selected"));
+        assert_eq!(at(&a, &px, top), blend(at(&a, &plain, top), green, 0.05), "{theme}");
+        assert_eq!((at(&a, &px, edge), at(&a, &px, other)), (green, at(&a, &plain, other)), "{theme}");
+        assert_eq!(marked(&a).0, 0);
+        // the other one is selected
+        go(&mut a, "select row Part.2");
+        let px = picture(&a);
+        assert_eq!((at(&a, &px, edge), at(&a, &px, far)), (green, orange), "{theme}");
+        assert_eq!(at(&a, &px, other), blend(at(&a, &plain, other), orange, 0.05), "{theme}");
+        // each opacity is its own
+        go(&mut a, "set view.active_opacity 0.5");
+        let px = picture(&a);
+        assert_eq!(at(&a, &px, top), blend(at(&a, &plain, top), green, 0.5));
+        assert_eq!(at(&a, &px, other), blend(at(&a, &plain, other), orange, 0.05));
+        // another part becomes active, and a hidden one shows nothing
+        go(&mut a, "set view.active_opacity 0.05; select off; activate row Part.2; select off");
+        assert_eq!(at(&a, &picture(&a), far), green);
+        go(&mut a, "hide row Part.2; select off");
+        assert_eq!(marked(&a), (0, 0));
+    }
+}
+
+#[test]
+fn a_part_that_is_active_and_selected_follows_the_setting() {
+    let mut a = two("set view.active_outline off; select off; key v");
+    let (top, edge) = ([20.0, 22.0, 20.0], [10.0, 0.0, 20.0]);
+    let plain = picture(&a);
+    go(&mut a, "set view.active_outline on; select row Part.1");
+    let (green, orange) = (a.col("active"), a.col("selected"));
+    // both (the default): orange, with a green rim round the outline, and one layer only
+    let px = picture(&a);
+    assert_eq!((at(&a, &px, edge), at(&a, &px, top)), (orange, blend(at(&a, &plain, top), orange, 0.05)));
+    let (o, g) = marked(&a);
+    assert!(o > 300 && g > 300, "{o} {g}");
+    go(&mut a, "set view.active_and_selected selected");
+    let (o, g) = marked(&a);
+    assert!(o > 300 && g == 0, "{o} {g}");
+    go(&mut a, "set view.active_and_selected active");
+    let px = picture(&a);
+    assert_eq!((at(&a, &px, edge), at(&a, &px, top)), (green, blend(at(&a, &plain, top), green, 0.05)));
+    let (o, g) = marked(&a);
+    assert!(o == 0 && g > 300, "{o} {g}");
+    // the active look switched off: a selected part looks selected, whatever the setting says
+    go(&mut a, "set view.active_outline off");
+    assert_eq!(at(&a, &picture(&a), edge), orange);
+    assert_eq!(marked(&a).1, 0);
+}
+
+#[test]
+fn the_active_part_is_not_marked_in_an_open_sketch_nor_under_one_colour_for_all_lines() {
+    let mut a = two("select off; key v");
+    assert!(marked(&a).1 > 300);
+    go(&mut a, "set view.lines #000000");
+    let px = picture(&a);
+    go(&mut a, "set view.active_outline off");
+    assert!(px == picture(&a));
+    go(&mut a, "set view.active_outline on; set view.lines theme");
+    assert!(marked(&a).1 > 300);
+    go(&mut a, "sketch xy; select off");
+    assert_eq!(marked(&a).1, 0);
+}
+
+#[test]
+fn stored_old_starting_values_give_way_to_the_new_ones_once() {
+    let dir = std::env::temp_dir().join(format!("cadaster-old-defaults-{}", std::process::id()));
+    let path = crate::places::settings_file(&dir, "settings-interface.lua");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let load = || {
+        let s = Settings::load(&dir);
+        assert!(s.problem.is_none(), "{:?}", s.problem);
+        (s.color("colors.selected"), s.n("view.selected_opacity"), s)
+    };
+    // the file of 0.0.62, never changed
+    std::fs::write(&path, "view = {\n  selected_opacity = 0.10,\n}\ncolors = {\n  selected = \"#30e070\",\n}\n").unwrap();
+    let new = Settings::defaults().color("colors.selected");
+    for _ in 0..2 {
+        let (color, k, s) = load();
+        assert_eq!((color, k, s.color("colors.active")), (new, 0.05, 0x30e070));
+    }
+    // the old values chosen again on purpose stay: the file knows the new settings now
+    let mut s = load().2;
+    s.put_checked(&dir, "colors.selected", "#30e070").unwrap();
+    s.put_checked(&dir, "view.selected_opacity", "0.1").unwrap();
+    let (color, k, _) = load();
+    assert_eq!((color, k), (0x30e070, 0.1));
+    // values of one's own in an old file stay
+    std::fs::write(&path, "view = {\n  selected_opacity = 0.3,\n}\ncolors = {\n  selected = \"#ff00ff\",\n}\n").unwrap();
+    let (color, k, _) = load();
+    assert_eq!((color, k), (0xff00ff, 0.3));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

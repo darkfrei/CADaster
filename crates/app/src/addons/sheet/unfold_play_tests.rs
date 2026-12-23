@@ -317,6 +317,8 @@ fn at(a: &mut App, x: f64) -> Canvas {
 fn the_processor_draws_only_the_edges_while_it_moves() {
     let mut a = app(true);
     a.view.fit([100.0, 60.0, 20.0], 200.0, 0.35, (0.01, 50.0));
+    // the outline of the active part has another number of lines in every position
+    a.set.put_quiet("view.active_outline", "off");
     assert!(a.run("sheet.unfold_view on"));
     let (first, half, last) = (at(&mut a, 0.0), at(&mut a, 0.5), at(&mut a, 1.0));
     let row = a.project.part;
@@ -373,6 +375,16 @@ fn the_card_keeps_the_mesh_and_gets_only_the_places() {
         }
     }
     assert!(far < 0.01, "{far} pixels");
+    // the layers over the faces: green while it is only active; the clicked face has its own colour
+    let rgb = |c: u32| [16, 8, 0].map(|s| ((c >> s) & 255) as f32 / 255.0);
+    (a.picked, a.face) = (None, None);
+    a.picks.clear();
+    let l = at(&mut a, 0.4).moving.unwrap().look;
+    assert_eq!((&l[7][..3], l[7][3], l[8][0]), (&rgb(a.col("active"))[..], 0.05, -1.0));
+    a.face = Some((row, 0));
+    let l = at(&mut a, 0.4).moving.unwrap().look;
+    assert_eq!((&l[7][..3], l[8][1], &l[9][..3]), (&rgb(a.col("active"))[..], 0.05, &rgb(a.col("selected"))[..]));
+    a.face = None;
     // a changed part is another mesh
     assert!(a.run("sheet.flange side 1 height 30") && a.run("sheet.bend_anim"));
     let r = at(&mut a, 0.2).moving.unwrap();

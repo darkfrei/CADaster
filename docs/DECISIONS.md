@@ -82,6 +82,7 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.55 | Files are saved and opened through the ordinary system window. |
 | 0.0.56 | Move tool: the step of a turn depends on the length of the lever (the farther, the finer, down to half a degree); the step of a shift depends on the zoom at that moment; the tool has its panel; the middle button on one spot confirms. |
 | 0.0.56 | The view turns with the middle button and moves with the right one; a setting. |
+| 0.0.63 | Selected parts have an orange outline, the active part a green one, the fill is 5 %; all of it in the settings. Takes the place of the green selection of 0.0.54. |
 | planned | An article number can be given freely to the parts that the firm already has in its ERP (a text field on executions, parts and assemblies; the list is the team's). |
 | in work | Fillets first, the simple way: both faces of the edge are offset by the radius, the meet of the two offsets is the axis of the fillet, followed while both faces exist (farther with a warning). The rolling ball later. See docs/spec-fillets.md. |
 | planned | Two fillet tools, slightly different: one radius on edges, and many radii on edges. The second holds a list, each row a radius and its edges: several radii in one call, also on edges that meet in one vertex (10, 20, 30); tested at different angles. After the running fillet work. |

@@ -30,7 +30,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.corner_tip_degrees", "23", ""),
     ("view.other_parts_brightness", "0.55", "parts that are not the active one are drawn this much darker (1 = same)"),
     ("view.sketch_body_brightness", "0.45", "the bodies while a sketch is edited"),
-    ("view.selected_opacity", "0.10", "how much of the color colors.selected lies over the faces of what is selected: 0 = none, 1 = nothing else is seen"),
+    ("view.selected_opacity", "0.05", "how much of the color colors.selected lies over the faces of what is selected: 0 = none, 1 = nothing else is seen"),
+    ("view.active_outline", "on", "on: the active part (the one the changing commands go to) has an outline, edges and a thin layer in the color colors.active; off: only the tree shows which part is active. Never while a sketch is edited, nor when view.lines gives all lines one color"),
+    ("view.active_opacity", "0.05", "how much of the color colors.active lies over the faces of the active part: 0 = none, 1 = nothing else is seen"),
+    ("view.active_and_selected", "both", "a part that is active and selected: both = the outline of the selection with a rim in the color of the active part; selected = only the look of the selection; active = only the look of the active part"),
     ("sketch.snap_pixels", "9", "how near the mouse must be to a point or to level/plumb to snap"),
     ("sketch.pick_pixels", "6", "how near a click must be to a line to select it"),
     ("sketch.show_grid", "1", "1: the grid of the sketch plane is shown at the start (the key keys.toggle_grid switches it)"),
@@ -150,7 +153,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.plane", "#56637a", ""),
     ("colors.size_set", "#ffd070", "a size the person has set"),
     ("colors.edge", "#10141a", ""),
-    ("colors.selected", "#30e070", "what is selected: its outline, its edges and a thin layer over its faces (how thick: view.selected_opacity)"),
+    ("colors.active", "#30e070", "the active part in the view: its outline, its edges and a thin layer over its faces (how thick: view.active_opacity)"),
+    ("colors.selected", "#ff6a00", "what is selected: its outline, its edges and a thin layer over its faces (how thick: view.selected_opacity)"),
     ("colors.hover_face", "#4f7fb8", "the face and the edge under the mouse"),
     ("colors.hover_edge", "#ffe066", ""),
     ("colors.measure", "#ff66cc", ""),
@@ -287,7 +291,8 @@ const LIGHT: &[(&str, &str)] = &[
     ("colors.plane", "#8794aa"),
     ("colors.size_set", "#9a5b00"),
     ("colors.edge", "#20262e"),
-    ("colors.selected", "#008a35"),
+    ("colors.active", "#008a35"),
+    ("colors.selected", "#f04a00"),
     ("colors.hover_face", "#6f9fd8"),
     ("colors.hover_edge", "#b07a00"),
     ("colors.measure", "#c0208a"),
@@ -354,6 +359,18 @@ fn text_of(file: usize, value: &dyn Fn(&str) -> String) -> String {
     out
 }
 
+/// a file holds every starting value it was written with, so a new one would never arrive. This
+/// is a starting value of up to 0.0.62 in a file of that time (it does not have the setting that
+/// came with the new value; one that has it keeps whatever stands there): it is passed over
+fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)]) -> bool {
+    let without = |name: &str| !group.iter().any(|n| n.0 == name);
+    match key {
+        "colors.selected" => text.eq_ignore_ascii_case("#30e070") && without("active"),
+        "view.selected_opacity" => text.replace(',', ".").parse::<f64>() == Ok(0.1) && without("active_opacity"),
+        _ => false,
+    }
+}
+
 impl Settings {
     pub fn defaults() -> Settings {
         Settings { values: table().iter().map(|(k, v, _)| (k.to_string(), v.to_string())).collect(), derived: Default::default(), problem: None }
@@ -410,6 +427,9 @@ impl Settings {
                 let full = format!("{group}.{key}");
                 // a setting that moved into an add-on: its value goes on under the new name
                 let full = crate::addons::new_setting(&full).map_or(full, String::from);
+                if old_default(&full, &text, &t.named) {
+                    continue;
+                }
                 match self.values.contains_key(&full) {
                     true => {
                         self.values.insert(full, text);

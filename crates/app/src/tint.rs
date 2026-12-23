@@ -14,7 +14,7 @@
 //   plane, preview, section, size_set, thread_line are all painted in that one color.
 // LEFT ALONE: warning, the sketch colors (sketch, preview, helper_line, plane,
 //   size_set, section, section_face), the model colors (part_1..6, edge, selected, hover_edge, measure,
-//   thread, thread_line) and the axes (axis_x red, axis_y green, axis_z blue).
+//   thread, thread_line; active too, which is not drawn at all under one color for the lines) and the axes (axis_x red, axis_y green, axis_z blue).
 
 pub const HUE0: f64 = 218.0;
 pub const STRENGTH0: f64 = 50.0;

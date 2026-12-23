@@ -1,4 +1,4 @@
-CADaster 0.0.62   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.63   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -162,9 +162,15 @@ Sketches behind bodies, and the section (0.0.53):
             part stays shown, or is hidden (a project that is there does not change)
 
 What is selected, hidden sketches, tips (0.0.54):
-  Selected  keeps its own color, with a green outline and a thin green layer over its faces; the
-            clicked face has one layer more and a wider border. Settings: colors.selected,
-            view.selected_opacity (0.10; 0 = no layer).
+  Selected  keeps its own color, with an orange outline and a thin orange layer over its faces;
+            the clicked face has one layer more and a wider border. Settings: colors.selected,
+            view.selected_opacity (0.05; 0 = no layer).
+  Active    (0.0.63) the part the changing commands go to has the same in green, also when nothing
+            is selected; not while a sketch is open for drawing, and not when view.lines gives
+            all lines one color (Print). Settings: colors.active, view.active_opacity (0.05),
+            view.active_outline on|off.
+  Both      A part that is active and selected: orange, with a green rim round its outline.
+            Setting view.active_and_selected: both, selected (orange only), active (green only).
   Hidden    An open sketch that is hidden stays open, nothing of it is drawn. Drawing into it
             shows it again; the answer says so.
   Tips      The tip of a ribbon button lies below the message lines and goes away with a click or
@@ -502,7 +508,7 @@ New in 0.0.41: the LOOK of the program (File > Settings > Look)
            wins. Derived: colors.background (the start of the 3D background), panel, tab_strip,
            button, text, text_dim, text_hidden, text_box, icon, grid. Left alone: warning, the
            sketch colors (sketch, preview, helper_line, plane, size_set, section, section_face),
-           the model colors (part_1..6, edge, selected, hover_edge, measure, thread,
+           the model colors (part_1..6, edge, selected, active, hover_edge, measure, thread,
            thread_line) and the axes (X red, Y green, Z blue). Text stays readable: when a tint
            would bring text under a contrast ratio of 4.5 against its background, its lightness is
            moved until it has it (4.5 for text and icons, 3 for the mark of the active part, 2 for
@@ -1305,8 +1311,8 @@ Holding the mouse on a ribbon button shows what it does and its key.
 
 Active and selected are two things:
   active    the part that is worked on: orange mark in the tree, "active" after
-            its name, full color in the picture (other parts are darker)
-  selected  the last thing clicked: frame in the tree, white edges in the picture
+            its name, full color and a green outline in the picture (other parts are darker)
+  selected  the last thing clicked: frame in the tree, orange outline in the picture
 
 Menu of a flat face (right click):
   Add material here (sketch)     sketch on the face, extrude joins the part

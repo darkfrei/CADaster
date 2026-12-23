@@ -942,11 +942,12 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
             let dark = if sketch { self.set.n("view.sketch_body_brightness") } else if i == self.project.part { 1.0 } else { self.set.n("view.other_parts_brightness") };
             let hovered = !sketch && self.hover.is_some_and(|h| h.0 == i);
-            let edge = if self.is_chosen(i) { self.col("selected") } else if hovered { self.col("hover_face") } else { self.col("edge") };
-            // what is selected keeps its colour under a thin layer of green (selection.rs)
+            // what is selected or active keeps its colour under a thin layer of orange or green (selection.rs)
+            let marks = self.marks_of(i);
+            let edge = self.edge_color(marks, hovered);
             let chosen_face = self.face.filter(|f| f.0 == i).and_then(|f| p.face_of.get(f.1).copied());
-            c.glow = self.glow_of(i, chosen_face);
-            c.bold = self.bold_for(i);
+            c.glow = self.layers_of(marks, chosen_face);
+            c.bold = marks.bold();
             // the face under the mouse
             let mut marked = vec![];
             marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
@@ -987,7 +988,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     let cut = p.cut_open(o, towards);
                     c.part(&cut.shell, &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
                     c.cap(&crate::cap::fill(&cut.rim, towards, 0.05 / self.view.scale(w, h).max(1e-9)), &self.view, self.col("section_face"));
-                    self.outline_paint(&mut c, i, p, &cut.shell, chosen_face);
+                    self.marks_paint(&mut c, marks, p, &cut.shell, chosen_face);
                     // (none round a body that only touched the plane and is gone)
                     for l in cut.lines.iter().filter(|_| !cut.rim.is_empty()) {
                         c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), true);
@@ -995,7 +996,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
                 false => {
                     c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
-                    self.outline_paint(&mut c, i, p, p, chosen_face);
+                    self.marks_paint(&mut c, marks, p, p, chosen_face);
                     // in a sketch the outline its plane cuts out of the body is a guide; it belongs
                     // to the sketch: with a hidden one it is not drawn
                     if sketch && (!self.project.sketch_open() || self.project.visible(self.project.open)) {

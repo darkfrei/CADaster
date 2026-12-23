@@ -2,6 +2,16 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.63 - 2026-12-23
+
+### Added
+- The active part is outlined in green in the view, with green edges and a green layer of 5 % over its faces, also when nothing is selected. Not while a sketch is open for drawing, and not when `view.lines` gives all lines one color (the Print preset). Settings `colors.active`, `view.active_opacity` (0.05) and `view.active_outline` (`on`, `off`).
+- `view.active_and_selected`: how a part looks that is active and selected. `both` (the start): orange with a green rim round the outline; `selected`: orange only; `active`: green only.
+
+### Changed
+- What is selected is orange instead of green (`colors.selected`: `#ff6a00`, in the light theme `#f04a00`), and the layer over its faces is 5 % instead of 10 % (`view.selected_opacity`). Selected sketch lines and the ticked edges of the Fillet panel are orange too.
+- A settings file of an earlier version that holds the old starting values of these two settings gets the new ones, once. Values of your own stay.
+
 ## 0.0.62 - 2026-12-23
 
 ### Added

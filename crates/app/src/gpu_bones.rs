@@ -34,6 +34,8 @@ struct Look {
     // a layer over all faces: rgb and how much of it; the face with one more: its number, how much
     glow: vec4<f32>,
     glow_face: vec4<f32>,
+    // the colour of that one layer more
+    glow_more: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> zones: array<Zone, 255>;
 @group(0) @binding(1) var<uniform> look: Look;
@@ -81,7 +83,7 @@ fn card(p: vec3<f32>) -> vec4<f32> {
     v.pos = card(place(q, z));
     v.color = min(color * (look.light.w + look.color.w * max(dot(r, look.light.xyz), 0.0)), vec3<f32>(1.0));
     v.color = mix(v.color, look.glow.rgb, look.glow.w);
-    if (zf.y == look.glow_face.x) { v.color = mix(v.color, look.glow.rgb, look.glow_face.y); }
+    if (zf.y == look.glow_face.x) { v.color = mix(v.color, look.glow_more.rgb, look.glow_face.y); }
     return v;
 }
 
@@ -127,7 +129,7 @@ impl Bones {
         let uniform = |size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor { label: None, size: size as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
         };
-        let (zones, look) = (uniform(MOST * 64), uniform(9 * 16));
+        let (zones, look) = (uniform(MOST * 64), uniform(10 * 16));
         let drawn = |entry: &str, attributes: &[wgpu::VertexAttribute], stride: usize| {
             let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),

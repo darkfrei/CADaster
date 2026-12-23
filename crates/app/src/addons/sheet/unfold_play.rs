@@ -361,9 +361,10 @@ fn moving(app: &App, row: usize, c: &Canvas, color: u32, edge: u32, marked: &[(u
                 rgb(edge, 0.0),
                 mark(0),
                 mark(1),
-                // the layers of a selected part (Canvas::glow): over all of it, over one face
+                // the layers of a selected or active part (Canvas::glow): over all of it, over one face, the colour there
                 c.glow.iter().find(|g| g.face.is_none()).map_or([0.0; 4], |g| rgb(g.color, g.k as f32)),
                 c.glow.iter().find_map(|g| Some([g.face? as f32, g.k as f32, 0.0, 0.0])).unwrap_or([-1.0, 0.0, 0.0, 0.0]),
+                c.glow.iter().find(|g| g.face.is_some()).map_or([0.0; 4], |g| rgb(g.color, 0.0)),
             ],
         })
     })

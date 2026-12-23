@@ -346,7 +346,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         // lists of paths that may be empty
         "profiles.off" | "profiles.on" if v.is_empty() => Ok(String::new()),
         "view.theme" => one_of(&["dark", "light"]),
-        "view.seams" => one_of(&["on", "off"]),
+        "view.seams" | "view.active_outline" => one_of(&["on", "off"]),
+        "view.active_and_selected" => one_of(&["both", "selected", "active"]),
         "sketch.through" | "model.keep_tool" => one_of(&["on", "off"]),
         "section.side" => one_of(&["towards_viewer", "normal", "against"]),
         "names.number" => one_of(&["always", "on_clash"]),

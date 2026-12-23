@@ -226,6 +226,8 @@ fn a_cube_opens_as_one_part_with_its_colours_ids_and_measures() {
     let line = a.project.recipe().last().unwrap().clone();
     assert_eq!(line, format!("step.open file \"imports/{:016x}-my cube.step\" as part name \"my cube.1\" exact_name", checksum(text.as_bytes())));
     // the drawn picture holds the red of the face, and a colour of the person wins over it
+    // (without the green layer of the active part, which would mix into the red)
+    a.set.put_quiet("view.active_outline", "off");
     let red_in = |a: &App| a.frame().solid.chunks(6).any(|c| c[3] > 0.3 && c[4] == 0.0 && c[5] == 0.0);
     assert!(red_in(&a));
     assert!(a.run("color hex #00ff00 row \"my cube\"") && !red_in(&a));

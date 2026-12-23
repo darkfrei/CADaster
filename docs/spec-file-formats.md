@@ -1,0 +1,86 @@
+# The two file formats of a project: .cdf and .cdg (since 0.0.72)
+
+| | `.cdf`, the formula | `.cdg`, the full file |
+|---|---|---|
+| holds | the commands that make the project | the same formula, the finished bodies, a picture |
+| form | text, one command per line, `#` before a note | binary, in sections |
+| opening | runs every command | reads the bodies, builds nothing |
+| the truth | the formula | the formula in it |
+
+`.cdf` is the text of the working project (`# CADaster project, format 2` in the first line). Older files `.cadaster` and `.txt`
+are the same text and go on opening. The first bytes of a file say what it is, not its name.
+
+## The container .cdg
+
+All numbers are little endian.
+
+| from | bytes | what |
+|---|---|---|
+| 0 | 8 | `89 43 44 47 0D 0A 1A 0A` (a byte that is no text, `CDG`, line ends that a copy "as text" would spoil) |
+| 8 | 4 | layout of the container: 1 |
+| 12 | 4 | number of sections, 256 at most |
+| 16 | 8 | length of the whole file |
+| 24 | 48 each | the table: name (16, ASCII, filled with zeros), flags (8), start in the file (8), length (8), checksum (8) |
+| then | 8 | checksum of everything before |
+| then | | the sections |
+
+- **Read in parts.** Head and table are enough to find one section; `fullfile::preview` reads the picture and nothing else.
+- **Later versions.** A section with an unknown name is passed over. Flag 1 says that a program which does not know the section
+  must not open the file (none has it yet). Another layout number is refused. Saving writes only the sections this program knows.
+- **Checksum**: FNV-1a over 8 bytes at a time (the last ones filled with zeros), after each step `h ^= h >> 32`, at the end the length.
+  It finds damage; it is no protection against a person who changes the file on purpose.
+
+## The sections, in this order
+
+| name | what |
+|---|---|
+| `info` | text lines: `program` (version), `formula` (checksum of the section formula, hex), `settings` (those a body depends on), `rows` |
+| `preview` | a PNG, setting `files.preview_size` (256 x 256), of all shown bodies as the view was turned; left out when nothing is shown or the setting is 0 |
+| `formula` | exactly the text a `.cdf` would be |
+| `state` | the rows, sketches and parts in the inner form |
+| `bodies` | count (8), the lengths (8 each), then the pieces: bodies and meshes, each once; `state` names them by number |
+
+Picture and formula stand first, so a file that is cut off often still has both.
+
+## The inner form (crates/app/src/inner.rs)
+
+Numbers as they are in memory (floats bit for bit), lists with their count, one line per type: `inner_fields!`, `inner_enum!`. Before every
+struct stand 2 bytes made of the names of its fields. A new field of such a type must be named in its line, else the program does
+not compile. The form may change with every version, because another version never reads it: it builds from the formula.
+
+Why not STEP text for the bodies: measured on the 108 bodies of the examples it is 5.8 MB against 1.5 MB, takes 2140 ms to read against
+2 ms, and gave the very same body back in 8 of 108 cases (one was refused by the reader). The bytes gave back all 108.
+
+Why the whole state and not only bodies: with the rows and sketches in it nothing has to be run again, and after opening the
+project is the same as if it had been built; a change makes anew only the part it touches. Undo runs the formula, as always.
+
+## When the bodies are left aside
+
+The project is then built from the formula, and the note says `built anew from the formula in it: ` and why:
+
+| why | `!` before the note |
+|---|---|
+| `it is cut off (<n> of <m> bytes are there)` | yes |
+| `its section <name> is damaged`, `its bodies are damaged`, `its bodies cannot be read: ...` | yes |
+| `its bodies belong to another formula` | yes |
+| `version <a> wrote it and this is <b>` | no |
+| `it was made with other settings (fineness of round faces, holes of fasteners, tolerance of fillets)` | no |
+| `it holds no bodies` | no |
+
+Refused, the open project stays as it was: no full file, a damaged table, another layout, an unknown section that is needed, no
+formula or a damaged one.
+
+A part from a STEP file is in the file with its body, so it is shown without the STEP file. Building from the formula and undo do
+need the program's copy in the folder `imports`: it is not in the `.cdg`.
+
+## Windows: opened by a double click
+
+`files associate on` writes below `HKEY_CURRENT_USER\Software\Classes` (the same for `.cdg`):
+
+    .cdf                             (default) = CADaster.cdf
+    .cdf\OpenWithProgids             CADaster.cdf = ""
+    CADaster.cdf                     (default) = CADaster formula       Before = what .cdf belonged to, if anything
+    CADaster.cdf\DefaultIcon         (default) = "<program>",0
+    CADaster.cdf\shell\open\command  (default) = "<program>" "%1"
+
+`off` clears these values, gives an ending back to the program named in `Before`, and deletes the keys that are empty then.

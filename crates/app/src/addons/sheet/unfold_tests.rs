@@ -14,7 +14,7 @@ fn app(cmds: &str) -> App {
 }
 
 fn example(name: &str) -> String {
-    let path = format!("{}/../../examples/{name}.txt", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/../../examples/{name}.cdf", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(path).unwrap();
     text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("key ") && *l != "clear").collect::<Vec<_>>().join(";")
 }

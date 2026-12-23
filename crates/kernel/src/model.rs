@@ -257,3 +257,24 @@ impl Body {
         (et, eb, f)
     }
 }
+
+/// the inner form of a body, to keep it in a file and to make it again from there, number for number
+impl Body {
+    /// the (top, bottom) face pairs that accept through holes; the vertices, edges and faces are open fields
+    pub fn cap_pairs(&self) -> &[(FaceId, FaceId)] {
+        &self.caps
+    }
+
+    /// the body with these vertices, edges, faces and cap pairs. None: an id names something that is not there.
+    /// It is not checked that the numbers make a closed body: this is for what the kernel itself has made
+    pub fn from_parts(vertices: Vec<Vec3>, edges: Vec<Edge>, faces: Vec<Face>, caps: Vec<(FaceId, FaceId)>) -> Option<Body> {
+        use Edge::*;
+        let (v, e, f) = (vertices.len() as u32, edges.len() as u32, faces.len() as u32);
+        let good = edges.iter().all(|x| match x {
+            Circle { vertex, .. } | Ellipse { vertex, .. } => vertex.0 < v,
+            Line { from, to } | Hyperbola { from, to, .. } | Arc { from, to, .. } | Helix { from, to, .. } | EllipseArc { from, to, .. } | Parabola { from, to, .. } | Spline { from, to, .. } => from.0 < v && to.0 < v,
+        }) && faces.iter().all(|x| x.inner.iter().chain(Some(&x.outer)).flatten().all(|k| k.0 .0 < e))
+            && caps.iter().all(|c| c.0 .0 < f && c.1 .0 < f);
+        good.then_some(Body { vertices, edges, faces, caps })
+    }
+}

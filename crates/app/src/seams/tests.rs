@@ -16,7 +16,7 @@ fn the_own_bodies_of_the_examples() {
     let folders = [String::from(root), format!("{root}/sheets")];
     for entry in folders.iter().flat_map(|f| std::fs::read_dir(f).unwrap()) {
         let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "txt") {
+        if path.extension().is_none_or(|e| e != "cdf") {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
@@ -35,6 +35,7 @@ fn the_own_bodies_of_the_examples() {
             }
         }
     }
+    assert!(parts > 0);
     println!("own bodies with seam edges: {found:?} ({parts} bodies looked at)");
 }
 

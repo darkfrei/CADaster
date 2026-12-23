@@ -1,7 +1,24 @@
-CADaster 0.0.71   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.72   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.72: two kinds of project files, and opening them by a double click
+  .cdf    The formula: the commands that make the project, as readable text (what .cadaster and the
+          .txt examples were). Small. Opening it builds everything.
+  .cdg    The full file: the same formula, the finished bodies and a small picture in one file.
+          Larger. It opens without building, so a large assembly is there at once; from the first
+          change on it is worked on like any other project. The formula in it counts: when the
+          bodies do not fit it, or the file is damaged, was written by another version or with
+          other settings, the program builds from the formula and says why.
+  Save as asks for the name: Cover.cdf or Cover.cdg. Without an ending the setting
+          files.default_kind decides (cdf). files.preview_size: the picture in pixels (256; 0 none).
+          As text: save file Cover.cdg     open file Cover.cdg
+  Old files  .cadaster and .txt go on opening. The examples are .cdf files now. The working project
+          is still work\project.cadaster.
+  Double click  File > Settings > Program: tick the first line, and .cdf and .cdg open
+          with this program (as text: files associate on). Only for you, no administrator; nothing is
+          written before you do it. off takes it away again. After moving the program: on once more.
 
 New in 0.0.71: cuts through any wall, and no wrong part without a word
   Any wall  cut, fuse, common, negative bodies, their arrays and the holes of bolts and pins go
@@ -23,7 +40,7 @@ New in 0.0.71: cuts through any wall, and no wrong part without a word
   Export  A part with a cut that could not be made (the list says NOT cut) is written to STEP or
           STL with a warning that names it. Setting export.failed_cut refuse: no file is written
           then, and   stl file half.stl row House anyway   writes it nevertheless.
-  Example: vase-with-holes.txt.
+  Example: vase-with-holes.cdf.
 
 New in 0.0.70: take an outline whole, a run of lines, or the rest of a face
   Outline Extrude is open: click a LINE of an outline and all of it is taken, as it was drawn,
@@ -59,7 +76,7 @@ New in 0.0.69: vases
   Limits  Holes in the floor and through the wall (since 0.0.71), bodies on the rim and on the
           ridges work. A hole that only grazes a wall, or runs through a corner of it, is refused:
           move it a little. A fillet on rim or foot may take a minute.
-  Examples: vase-six-lobes.txt, vase-star-turn-back.txt, vase-ribs.txt, vase-ornament.txt.
+  Examples: vase-six-lobes.cdf, vase-star-turn-back.cdf, vase-ribs.cdf, vase-ornament.cdf.
 
 New in 0.0.68: arrays and negative bodies
   Array   One part, repeated: select it and press Array (corner menu of the button Copy; in the
@@ -79,7 +96,7 @@ New in 0.0.68: arrays and negative bodies
           can stand on a twisted wall and, since 0.0.71, cut it.
   Delete  Deleting the array leaves the first one. What an array repeats is not deleted (setting
           model.delete_repeated: apart takes the array apart instead).
-  Examples: flange-with-bolt-circle.txt, ornament-plate.txt (an ornament changed by one number).
+  Examples: flange-with-bolt-circle.cdf, ornament-plate.cdf (an ornament changed by one number).
 
 New in 0.0.67: the colors of the edge faces of sheet metal
   Colors  An edge face is a cut across the thickness of the sheet. Square to the sheet: lighter
@@ -112,7 +129,7 @@ New in 0.0.65: chamfers on edges
   As text chamfer size 2 edge 7      chamfer size 3 size2 1 between 1 top 1 side 0 (the face named
           first gets size)      chamfer size 3 angle 30 near 20 0 20      chamfer remove step 3
   Corners Chamfers that meet in a corner come later: round the upright edges with Fillet first,
-          then chamfer the rim over them. Example: chamfered-plate.txt.
+          then chamfer the rim over them. Example: chamfered-plate.cdf.
   Cone    The cone cut of 0.0.9 (for bolt heads) is in the corner menu of the button Chamfer and
           in the menu of a flat face.
 
@@ -816,7 +833,7 @@ New in 0.0.30 (ribbon file, folders, macros, short rims):
              the wall itself starts 100 mm from the left and ends 200 mm before the right
              corner of its side. Ends that are set back are cut square. The flange panel
              keeps these numbers of a side but has no rows for them yet: type the command.
-             Example: examples\short-rim.txt
+             Example: examples\short-rim.cdf
   Folders  Only cadaster.exe lies in the folder of the program. Every file has its folder:
            settings\ (settings-interface.lua, settings-modeling.lua, ribbon.lua),
            library\ (materials, threads, fasteners), addons\sheet\ (everything of the
@@ -949,7 +966,7 @@ New in 0.0.27: flanges on single sides of a sheet, sketch planes
           square to its surface, so 0.2 is the smallest distance in the joint;
           from there it opens like a wedge.
           Flat (Sheet tab) makes the flat blank with its bend lines.
-          Example: examples\flanged-plate.txt (the plate 2000 x 400).
+          Example: examples\flanged-plate.cdf (the plate 2000 x 400).
           Limits: the wall goes up (angle 0 to 180), the rim always comes back
           level with the plate, one inside radius for all bends, no holes in
           the plate before bending, straight sides only.
@@ -1087,7 +1104,7 @@ New in 0.0.23
           The walls meet at the corners in the diagonal planes, also on the
           rounded bend (the seam there is an arc of an ellipse, exact in
           STEP). One solid; holes of bolts can be cut through floor and walls.
-          Example: examples\trays.txt (open-trays.bat).
+          Example: examples\trays.cdf (open-trays.bat).
           Flat blank:   sheet.flat row "Tray 90"   or   sheet.flat row "Tray 90" gap 0.2
           The sheet is developed along every side by the fibre that keeps its
           length (a bend counts angle x (r + k t)). At every place the blank
@@ -1197,7 +1214,7 @@ New in 0.0.20 and 0.0.21: standard parts and negative bodies
           - Any part can carry such a body:  hole diameter <mm> from <mm> to <mm>
             (a cylinder around the normal of its first sketch), "hole off".
             "standard name <text>" marks a part that must not be cut.
-          Example: examples\bolted-plates.txt (open-bolted-plates.bat).
+          Example: examples\bolted-plates.cdf (open-bolted-plates.bat).
 
 New in 0.0.19
   MCP: an AI assistant can drive CADaster. In the MCP client (Claude Desktop,
@@ -1477,8 +1494,8 @@ Tree (left): click selects, double click activates, right click opens the
 menu (activate, new part here, rename, hide, save STEP); drag a row onto an
 assembly or onto "Project", a sketch also onto a part. Names: latin only.
 
-Command files: cadaster.exe --open file.txt runs the commands of a text file
-(one per line) and then shows the window. See examples\m20-bolt-set.txt.
+Command files: cadaster.exe --open file.cdf runs the commands of a text file
+(one per line) and then shows the window. See examples\m20-bolt-set.cdf.
 
 Settings: cadaster-settings.txt appears next to cadaster.exe at the first
 start. Every key, mouse button, color, size and speed is in it. Change it in

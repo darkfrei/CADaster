@@ -25,6 +25,10 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         "macro" => Some(run_macro(app, rest.trim(), 0)),
         "ribbon" => Some(crate::ribbon_sets::command(app, rest.trim())),
         "view" => Some(app.view_command(rest.trim())),
+        // the project as a file of its own, and back (fullfile.rs)
+        "save" | "open" => Some(app.file_command(word, rest.trim())),
+        // files associate on|off: a double click on .cdf and .cdg opens this program (associate.rs)
+        "files" if rest.split_whitespace().next() == Some("associate") => Some(crate::associate::command(app, rest.split_whitespace().nth(1).unwrap_or(""))),
         // the lines of the project file that were refused when it was opened (keeping.rs)
         "refused" if rest.trim().is_empty() => {
             app.note = app.refused_list();

@@ -445,7 +445,7 @@ fn the_panel_says_what_is_wrong_and_makes_nothing() {
 // ---------------------------------------------------------------- the examples
 
 fn example(name: &str) -> (App, f64) {
-    let text = std::fs::read_to_string(format!("{}/../../examples/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let text = std::fs::read_to_string(format!("{}/../../examples/{name}.cdf", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let mut a = app();
     let t = std::time::Instant::now();
     a.load(&text).unwrap_or_else(|e| panic!("{name}: {e}"));

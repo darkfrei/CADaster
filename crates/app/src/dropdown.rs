@@ -519,6 +519,11 @@ impl App {
             c.rect(p.x + w - 7.0, p.y + head + at, 6.0, len.max(12.0), hi);
         }
         self.list_tools_paint(c, p, p.y + tabs, p.y + all);
+        if p.kind == "open" {
+            let row = ((self.mouse.1 - p.y - head) / row_h).floor();
+            let on = self.mouse.0 >= p.x && self.mouse.0 < p.x + w && row >= 0.0 && row < rows as f64;
+            self.list_picture(c, on.then(|| p.items.get(p.top + row as usize)).flatten().map(String::as_str), (p.x, p.x + w), p.y);
+        }
         // the grips (a corner menu of the ribbon belongs to its button: no grips)
         if p.kind != "ribbon_menu" {
             c.rect(p.x - 4.0, p.y - 10.0, 16.0, 10.0, hi);

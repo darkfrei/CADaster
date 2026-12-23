@@ -1932,3 +1932,5 @@ impl Project {
         }
     }
 }
+
+inner_fields!(Array { source, way, count, skip, labels, first });

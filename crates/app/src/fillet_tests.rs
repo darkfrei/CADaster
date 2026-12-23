@@ -374,7 +374,7 @@ fn a_part_read_from_a_step_file() {
 #[test]
 fn the_example_file_opens() {
     let mut a = App::new(Settings::defaults());
-    a.load(include_str!("../../../examples/filleted-block.txt")).unwrap();
+    a.load(include_str!("../../../examples/filleted-block.cdf")).unwrap();
     assert!(a.project.trouble().is_empty(), "{:?}", a.project.trouble());
     let boss = PI * 1200.0 - rim(10.0, 3.0);
     // the foot gains the section, its centre of area farther out than the wall of the boss
@@ -848,7 +848,7 @@ fn a_chain_is_ticked_together() {
 #[test]
 fn the_bearing_block_opens_whole() {
     let mut a = App::new(Settings::defaults());
-    a.load(include_str!("../../../examples/bearing-block.txt")).unwrap();
+    a.load(include_str!("../../../examples/bearing-block.cdf")).unwrap();
     assert!(a.project.trouble().is_empty(), "{:?}", a.project.trouble());
     for (row, v) in [("Block", 308453.109), ("Shaft", 31355.189), ("Cover", 14752.722), ("Frame", 402081.792), ("Bearing", 13940.750)] {
         let Kind::Part(d) = &a.project.nodes[a.project.find(row).unwrap()].kind else { panic!("{row}") };
@@ -1442,7 +1442,7 @@ fn the_chamfer_panel_writes_one_command() {
 #[test]
 fn the_example_of_a_chamfered_plate_opens() {
     let mut a = App::new(Settings::defaults());
-    a.load(include_str!("../../../examples/chamfered-plate.txt")).unwrap();
+    a.load(include_str!("../../../examples/chamfered-plate.cdf")).unwrap();
     assert!(a.project.trouble().is_empty() && a.project.refused_lines().is_empty(), "{:?}", a.project.trouble());
     let plate = (4000.0 - (4.0 - PI) * 64.0 - PI * 36.0) * 10.0;
     near(volume(&a.project), plate - 196.0 * (2.0 + section(1.5)) - cone(8.0, 2.0, 2.0, true) - rim(8.0, 1.5) - cone(6.0, 1.5, 1.0, false));

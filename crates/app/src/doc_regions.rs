@@ -1096,3 +1096,10 @@ pub(crate) fn takes_in(t: &[&str]) -> Option<(usize, usize)> {
     let from = t[..end].iter().position(|w| TAKES.contains(w))?;
     Some((from, end))
 }
+
+// the inner form (inner.rs): what the mouse has chosen or points at is not kept
+inner_fields!(Border { walks, why, of });
+inner_enum!(Pick { 0 Id(s), 1 At(p), 2 Outline(n), 3 Run(l) });
+inner_enum!(Name { 0 Number(n), 1 Line(n), 2 Circle(n) });
+inner_fields!(Wish { picks, holes, inner });
+inner_fields!(SketchRegions { ids, take, made_of, border ; saved, hover, chosen, whole, flat });

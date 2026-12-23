@@ -16,7 +16,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("file.open_step", "Open STEP", "file.import", '\u{e038}',
         "open a STEP file of other programs from a list (folder import-step beside the program; or drag a file onto the window): a part, or an assembly with the tree of the file (command step.open)"));
     r.add(Action::new("file.save_as", "Save as", "file.save_as", ']',
-        "save the project under a name into the folder projects beside the program (the working project is kept in project.cadaster all the time anyway)"));
+        "save the project under a name into the folder projects beside the program: name.cdf the formula, name.cdg the full file with its bodies and a picture (the working project is kept in project.cadaster all the time anyway)"));
     r.add(Action::new("file.save_part", "Save part", "file.save_part", '{',
         "save the active part alone (the lines of its history) under a name into the folder parts"));
     r.add(Action::new("file.insert_part", "Insert", "file.insert_part", '}',

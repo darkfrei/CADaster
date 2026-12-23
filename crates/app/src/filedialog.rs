@@ -124,11 +124,13 @@ impl App {
         let row = |n: Option<usize>| crate::app::plain_file_name(n.and_then(|n| self.project.nodes.get(n)).map_or("Project", |n| &n.name));
         let part = self.part_doc().name.clone();
         let (save, title, filter, endings, folder, name): (bool, &'static str, &'static [(&str, &str)], &'static [&str], &str, String) = match what {
-            What::SaveProject => (true, "Save the project as", &[("CADaster project (*.cadaster)", "*.cadaster"), ALL], &[".cadaster"], "projects", self.project_name.clone().unwrap_or(String::from("Project"))),
+            // (the first ending is the one a name without an ending gets)
+            What::SaveProject if self.default_ending() == ".cdg" => (true, "Save the project as", &[("CADaster full file: formula, bodies, picture (*.cdg)", "*.cdg"), ("CADaster formula (*.cdf)", "*.cdf"), ALL], &[".cdg", ".cdf", ".cadaster"], "projects", self.project_name.clone().unwrap_or(String::from("Project"))),
+            What::SaveProject => (true, "Save the project as", &[("CADaster formula (*.cdf)", "*.cdf"), ("CADaster full file: formula, bodies, picture (*.cdg)", "*.cdg"), ALL], &[".cdf", ".cdg", ".cadaster"], "projects", self.project_name.clone().unwrap_or(String::from("Project"))),
             What::SavePart => (true, "Save the part as", &[("CADaster part (*.cadaster-part)", "*.cadaster-part"), ALL], &[".cadaster-part"], "parts", part),
             What::SaveStep(n) => (true, "Save STEP as", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "exports", row(n)),
             What::SaveStl(n) => (true, "Save STL as", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "exports", row(n)),
-            What::Open => (false, "Open a project or an example", &[("CADaster project or example (*.cadaster, *.txt)", "*.cadaster;*.txt"), ALL], &[".cadaster", ".txt"], "projects", String::new()),
+            What::Open => (false, "Open a project or an example", &[("CADaster project or example (*.cdf, *.cdg, *.cadaster, *.txt)", "*.cdf;*.cdg;*.cadaster;*.txt"), ALL], &crate::fullfile::PROJECTS, "projects", String::new()),
             What::OpenStep => (false, "Open a STEP file", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "import-step", String::new()),
             What::Insert => (false, "Insert a saved part", &[("CADaster part (*.cadaster-part)", "*.cadaster-part"), ALL], &[".cadaster-part"], "parts", String::new()),
         };
@@ -151,7 +153,7 @@ impl App {
                 None => self.note = String::from("! not saved: the name of the file is not valid text"),
             },
             // a wrong file must not cost the open project
-            What::Open if !ends(&[".cadaster", ".txt"]) => self.note = format!("! {name} is not a project (.cadaster) or an example (.txt); Open STEP reads STEP files, Insert reads saved parts"),
+            What::Open if !ends(&crate::fullfile::PROJECTS) => self.note = format!("! {name} is not a project or an example (.cdf, .cdg, .cadaster, .txt); Open STEP reads STEP files, Insert reads saved parts"),
             What::Open => self.open_project_file(path, &name),
             What::OpenStep => self.step_path(path),
             What::Insert if !ends(&[".cadaster-part"]) => self.note = format!("! {name} is not a saved part (.cadaster-part)"),

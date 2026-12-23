@@ -2,9 +2,11 @@
 // this file is only the window: it hands the mouse and the keys to app.rs and paints the
 // canvas it gets back, with the video card (gpu.rs) or, when there is none, the processor.
 //   cadaster --run "rect from 0 0 to 60 40; circle at 30 20 radius 8; extrude height 10; step out.step; shot out.ppm"
-//   cadaster --open examples/m20-bolt-set.txt   (runs the commands of the file, then shows the window)
+//   cadaster --open examples/m20-bolt-set.cdf   (runs the commands of the file, then shows the window)
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+mod inner;
 mod app;
 mod array_panel;
 #[cfg(test)]
@@ -31,6 +33,10 @@ mod fillet;
 mod fillet_panel;
 #[cfg(test)]
 mod fillet_tests;
+mod fullfile;
+mod associate;
+#[cfg(test)]
+mod formats_tests;
 mod gpu;
 mod gpu_bones;
 mod icons;
@@ -195,7 +201,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.71").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.72").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -476,13 +482,18 @@ fn main() {
         app.record("file given at the start");
     }
     // --open file: the commands of a text file are run, then the window shows the result
-    if a.len() > 2 && a[1] == "--open" {
-        match std::fs::read_to_string(&a[2]).or_else(|_| std::fs::read_to_string(dir.join(&a[2]))) {
+    if a.len() > 2 && a[1] == "--open" && fullfile::ends(&a[2], &[".cdg"]) {
+        app.open_any(std::path::Path::new(&a[2]));
+    } else if a.len() > 2 && a[1] == "--open" {
+        // (the examples were .txt before 0.0.72: a .bat file that names one still finds it)
+        let now = a[2].strip_suffix(".txt").map_or(a[2].clone(), |n| format!("{n}.cdf"));
+        match std::fs::read_to_string(&a[2]).or_else(|_| std::fs::read_to_string(dir.join(&a[2]))).or_else(|_| std::fs::read_to_string(dir.join(&now))) {
             Ok(text) => {
                 let lines: Vec<&str> = text.lines().filter(|l| !l.trim_start().starts_with('#')).collect();
                 if let Err(e) = app.script(&lines.join(";")) {
                     app.note = format!("! {e}");
                 }
+                app.fit();
             }
             Err(e) => app.note = format!("! {}: {e}", a[2]),
         }

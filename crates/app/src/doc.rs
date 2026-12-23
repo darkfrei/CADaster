@@ -297,6 +297,12 @@ thread_local! {
     static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// how often a body was made in this test
+#[cfg(test)]
+pub(crate) fn rebuilds() -> usize {
+    REBUILDS.with(|n| n.get())
+}
+
 fn nums(w: &[&str]) -> Result<Vec<f64>, String> {
     w.iter().map(|s| s.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).ok_or(format!("not a number: {s}"))).collect()
 }
@@ -2375,6 +2381,35 @@ impl Doc {
                 Ok(said)
             }
         }
+    }
+}
+
+
+// ---------------------------------------------------------------- the inner form (inner.rs): what a .cdg file keeps of a part
+
+inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
+inner_fields!(OnFace { part, op, on });
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; next_aux });
+inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, material, color, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, missing, built_as ; before_preview, before_flanges });
+
+impl Doc {
+    /// a part that was read from a file: do its numbers name only what is there (else drawing it would stop the program)
+    pub(crate) fn sound(&self) -> bool {
+        let step = |s: &Step| {
+            let (xy, radii, _) = s.sk.numbers();
+            let point = |p: usize| p < xy.len() / 2;
+            let (l, c) = (s.lines.len(), s.circles.len());
+            s.lines.iter().flatten().all(|p| point(*p))
+                && s.circles.iter().all(|x| point(x.0) && x.1 < radii.len())
+                && s.closed.iter().all(|x| match x {
+                    Closed::Path(p) | Closed::Open(p) => p.iter().all(|p| point(*p)),
+                    Closed::Circle(n) => *n < c,
+                })
+                && [s.bulge.len(), s.aux_lines.len(), s.len_rule.len()] == [l; 3]
+                && [s.aux_circles.len(), s.dia_rule.len()] == [c; 2]
+                && s.threads.iter().all(|t| t.0 < c)
+        };
+        self.at < self.steps.len() && self.steps.iter().all(step) && self.part.iter().flat_map(|p| &p.rounds).all(|r| r.step < self.steps.len())
     }
 }
 

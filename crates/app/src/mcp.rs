@@ -291,7 +291,7 @@ fn deflate(data: &[u8]) -> Vec<u8> {
     b.out
 }
 
-fn png(w: usize, h: usize, rgb: &[u8]) -> Vec<u8> {
+pub(crate) fn png(w: usize, h: usize, rgb: &[u8]) -> Vec<u8> {
     fn crc(data: &[u8]) -> u32 {
         let mut c = 0xffff_ffffu32;
         for b in data {
@@ -328,6 +328,79 @@ fn png(w: usize, h: usize, rgb: &[u8]) -> Vec<u8> {
     chunk(&mut out, b"IDAT", &deflate(&raw));
     chunk(&mut out, b"IEND", &[]);
     out
+}
+
+// the bytes that `deflate` made: one block with the fixed code. None: it is something else, or damaged
+fn inflate(data: &[u8], most: usize) -> Option<Vec<u8>> {
+    let mut at = 16;
+    let mut bit = || {
+        let b = *data.get(at / 8)? as u32 >> (at % 8) & 1;
+        at += 1;
+        Some(b)
+    };
+    if data.get(..2)? != [0x78, 0x01] || (bit()?, bit()?, bit()?) != (1, 1, 0) {
+        return None;
+    }
+    let mut out: Vec<u8> = vec![];
+    loop {
+        // the fixed code: 7 bits for 256..=279, 8 for 0..=143 and 280..=287, 9 for 144..=255
+        let mut code = 0;
+        for _ in 0..7 {
+            code = code << 1 | bit()?;
+        }
+        let sign = if code <= 0x17 {
+            code + 256
+        } else {
+            code = code << 1 | bit()?;
+            match code {
+                0x30..=0xbf => code - 0x30,
+                0xc0..=0xc7 => code - 0xc0 + 280,
+                _ => (code << 1 | bit()?).checked_sub(0x190)? + 144,
+            }
+        };
+        let mut more = |n: u32| (0..n).try_fold(0u32, |v, i| Some(v | bit()? << i));
+        match sign {
+            0..=255 => out.push(sign as u8),
+            256 => return Some(out),
+            _ => {
+                let k = sign as usize - 257;
+                let len = LEN_BASE.get(k)? + more(LEN_MORE[k])?;
+                let f = (0..5).try_fold(0usize, |v, _| Some(v << 1 | more(1)? as usize))?;
+                let far = (FAR_BASE.get(f)? + more(FAR_MORE[f])?) as usize;
+                for _ in 0..len {
+                    out.push(*out.get(out.len().checked_sub(far)?)?);
+                }
+            }
+        }
+        if out.len() > most {
+            return None;
+        }
+    }
+}
+
+/// a picture that `png` wrote: wide, high, rows of red green blue. None: another PNG, or a damaged one
+pub(crate) fn unpng(b: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    let four = |at: usize| b.get(at..at + 4).map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]) as usize);
+    let (w, h, len) = (four(16)?, four(20)?, four(33)?);
+    if b.get(1..4)? != b"PNG" || b.get(24..29)? != [8, 2, 0, 0, 0] || b.get(37..41)? != b"IDAT" || w == 0 || h == 0 || w > 4096 || h > 4096 {
+        return None;
+    }
+    let stride = w * 3;
+    let raw = inflate(b.get(41..41usize.checked_add(len)?)?, (stride + 1) * h)?;
+    if raw.len() != (stride + 1) * h {
+        return None;
+    }
+    let mut rgb: Vec<u8> = Vec::with_capacity(stride * h);
+    for row in raw.chunks_exact(stride + 1) {
+        if row[0] != 2 {
+            return None;
+        }
+        for v in &row[1..] {
+            let above = if rgb.len() < stride { 0 } else { rgb[rgb.len() - stride] };
+            rgb.push(v.wrapping_add(above));
+        }
+    }
+    Some((w, h, rgb))
 }
 
 fn base64(data: &[u8]) -> String {
@@ -509,6 +582,8 @@ join [row <part>] mark <mark> to <other> to_mark <mark>   the part is moved (not
 Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 mm from the right edge in the other, join them, fix the bolt on one mark: move either plate and the bolt and both holes stay right.
 
 # files
+save file <name>.cdf | <name>.cdg   the project as a file: .cdf = the formula (the commands), .cdg = the full file: formula, finished bodies and a picture, it opens without building. No ending: setting files.default_kind. A name without a folder goes into the folder projects beside the program. It writes over a file of that name.
+open file <name>   opens .cdf, .cdg, .cadaster or .txt (looked for in projects and examples when no folder is said); it takes the place of the open project, the one before is kept as project-old.cadaster
 step.open file \"<path>\" [as part|assembly] [name <row name>]   opens a STEP file: one solid becomes a part, several an assembly with the tree of the file (a solid used twice is one part and its instance). The file is copied into the folder imports beside the program and the project uses that copy. A file with something the kernel cannot hold exactly is refused whole, and the answer counts what (TOROIDAL_SURFACE: 12 faces ...). A read part can be hidden, moved, turned, copied, mirrored, coloured, measured, cut, saved; its history is one line STEP: <file>, <n> faces. Its flat faces take sketches; what the kernel refuses changes nothing
 The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
 In a script (cadaster --run) the files are written by step file <f> [row <row>] (one row: the named or the selected one), stepall file <f> (every row with a body, hidden ones too), stl file <f> [row <row>], stlall file <f>.

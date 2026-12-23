@@ -701,7 +701,7 @@ fn the_panel_sends_one_command() {
 }
 
 fn example(name: &str) -> String {
-    let path = format!("{}/../../examples/{name}.txt", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/../../examples/{name}.cdf", env!("CARGO_MANIFEST_DIR"));
     std::fs::read_to_string(path).unwrap()
 }
 

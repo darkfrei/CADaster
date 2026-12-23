@@ -97,3 +97,31 @@ impl Sketch {
         newton::solve(self)
     }
 }
+
+/// the numbers a sketch is made of, to keep it in a file and to make it again from there
+impl Sketch {
+    /// x0 y0 x1 y1 ... of the points, the radii, the rules
+    pub fn numbers(&self) -> (&[f64], &[f64], &[Rule]) {
+        (&self.xy, &self.radii, &self.rules)
+    }
+
+    /// the same sketch again; None: the numbers do not make one (a rule names a point or a circle that is not there)
+    pub fn from_numbers(xy: Vec<f64>, radii: Vec<f64>, rules: Vec<Rule>) -> Option<Sketch> {
+        let (points, circles) = (xy.len() / 2, radii.len());
+        let known = |r: &Rule| {
+            let (p, c): (Vec<Pt>, Vec<Circle>) = match *r {
+                Rule::Fix(a, ..) => (vec![a], vec![]),
+                Rule::Same(a, b) | Rule::Level(a, b) | Rule::Plumb(a, b) | Rule::StepX(a, b, _) | Rule::StepY(a, b, _) | Rule::Dist(a, b, _) => (vec![a, b], vec![]),
+                Rule::Parallel(l) | Rule::Square(l) | Rule::Angle(l, _) | Rule::EqualLen(l) => (l.to_vec(), vec![]),
+                Rule::OnLine(a, l) | Rule::Offset(a, l, _) | Rule::Middle(a, l) => (vec![a, l[0], l[1]], vec![]),
+                Rule::Mirror(a, b) => (vec![a[0], a[1], b[0], b[1]], vec![]),
+                Rule::Radius(c, _) => (vec![], vec![c]),
+                Rule::EqualRadius(c, d) => (vec![], vec![c, d]),
+                Rule::OnCircle(a, b, c) => (vec![a, b], vec![c]),
+                Rule::Touch(a, c, l) => (vec![a, l[0], l[1]], vec![c]),
+            };
+            p.iter().all(|p| *p < points) && c.iter().all(|c| *c < circles)
+        };
+        (xy.len() % 2 == 0 && rules.iter().all(known)).then_some(Sketch { xy, radii, rules })
+    }
+}

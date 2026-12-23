@@ -48,12 +48,17 @@ The project is written to `project.cadaster` next to the program after every com
 |---|---|
 | `undo` | takes back the last command of the project (several times: one more step back each time; no words after it); `! nothing to undo` at the start. When the project cannot be made again without its last line, the undo is refused and nothing is changed |
 | `refused` | lists the lines of the project file that were refused when it was opened, and why (since 0.0.60; see below) |
+| `save file <name>.cdf\|.cdg` | writes the project as a file (since 0.0.72; interface, not logged). The kind follows the ending: `.cdf` the formula (the text of `project.cadaster`), `.cdg` the full file: formula, bodies, picture ([spec-file-formats.md](spec-file-formats.md)); `.cadaster` for older programs. No ending: the setting `files.default_kind` (`cdf`). A name without a folder goes into the folder `projects` beside the program. A file of that name is written over. A preview of an open panel is closed first |
+| `open file <name>` | opens `.cdf`, `.cdg`, `.cadaster`, `.txt` in place of the open project, which is kept as `project-old.cadaster`. A name without a folder is looked for in `projects`, `examples`, then where the program was started; the ending may be left out |
+| `files associate on\|off` | Windows: a double click on `.cdf` and `.cdg` opens THIS program file, for the user who is logged in (`HKEY_CURRENT_USER\Software\Classes`). `off` takes away what `on` wrote, and gives an ending back to the program that had it before. The same as the first line of the page Program of the settings window. On other systems it only says that it is for Windows |
 | `list` | the tree as text: names, kinds, volumes, the history of every part |
 | `detail [holes on\|off] [sinks on\|off] [chamfer <mm>]` | switches of the program (not steps of the project), any of the three in any order (`detail holes=off sinks=off`): `holes`: negative bodies cut their holes or not; `sinks`: the same for countersinks and counterbores; `chamfer`: a chamfer of this width on every hole edge, 0 to 10. Without a name it only says the state |
 
 | `step.open file "<path>" [as part\|assembly] [name <text>]` | opens a STEP file (since 0.0.47). `as`: `part` when the file holds one solid, else `assembly` (`as part` with several solids is refused); `name`: the name of the file. The log keeps `file "imports/<checksum>-<name>"`, the project's own copy, so a replay does not depend on the original. A path that is not absolute is looked for in the current folder, beside the program and in `import-step`. Always quote a path. A file that cannot be read exactly is refused whole and changes nothing |
 
 **A file with lines that are refused** (since 0.0.60). Opening goes on after a refused line. The line stays in the project at its place, marked: `# refused: fillet radius 50 edge 3 ## <why> ## then ...`. It is not run, and `undo` never takes it away. What was built on it waits too and is marked as well: later steps of the same part, lines that name a row that is not there. The part itself stands as it was before the refused line; its place, colour and name still change. Other parts are read as always and keep their names and numbers (the words after `then` hold the numbers free). The message at opening says how many lines were refused and the first one, `refused` lists them. To try a line again, take the mark, and everything from the first `##` on, away in the file with a text editor. For the working project the file as it was is kept as `project.cadaster.unreadable-1` (the next free number).
+
+**A `.cdg` file opens without building** (since 0.0.72). Its bodies are left aside and the project is built from the formula in it when the file is cut off or damaged, when its bodies belong to another formula, when another version of the program wrote it, or when the settings `model.chord_...`, `detail...`, `model.fillet_tolerance` are not those it was made with; the note then says `built anew from the formula in it: <why>`. A file whose formula is damaged is refused, the open project stays.
 
 **A file that is no project** (another format, no text, not one line that can be run) is not opened and the open project stays as it was. At the start of the program such a `project.cadaster` is not written over: it gets the name `project.cadaster.unreadable-1`.
 
@@ -225,7 +230,7 @@ Speed: straight edges cost almost nothing. Many round rims in one step are slow 
 
 Example (run): `rect from 0 0 to 40 30; extrude height 20; edges; fillet radius 5 between 1 top 1 side 0; fillet change step 2 radius 4; fillet remove step 2`
 
-Example (run) of a chain: `rect from 0 0 to 60 40; extrude height 20; sketch cut on 1 face top; poly points 20 10 40 10 arc 40 20 around 40 15 left points 20 20 arc 20 10 around 20 15 left; extrude height 8 cut; fillet radius 1 between 1 top 2 side 0`. A whole model with every kind of fillet: `examples/bearing-block.txt`.
+Example (run) of a chain: `rect from 0 0 to 60 40; extrude height 20; sketch cut on 1 face top; poly points 20 10 40 10 arc 40 20 around 40 15 left points 20 20 arc 20 10 around 20 15 left; extrude height 8 cut; fillet radius 1 between 1 top 2 side 0`. A whole model with every kind of fillet: `examples/bearing-block.cdf`.
 
 Example (run) of a rim: `rect from 0 0 to 40 30; extrude height 20; sketch add on 1 face top; circle at 20 15 radius 8; extrude height 10; fillet radius 2 between 2 top 2 circle 0`
 
@@ -253,7 +258,7 @@ A fillet and a chamfer can stand on one part in any order, also where one ends i
 
 Example (run): `rect from 0 0 to 40 30; extrude height 20; chamfer size 2 between 1 top 1 side 0; chamfer change step 2 size 5 angle 30; chamfer change step 2 flip on; chamfer remove step 2`
 
-Example (run) of a rim over round corners: `rect from 0 0 to 40 30; extrude height 20; fillet radius 5 between 1 side 0 1 side 1; chamfer size 2 between 1 top 1 side 0`. A whole part: `examples/chamfered-plate.txt`.
+Example (run) of a rim over round corners: `rect from 0 0 to 40 30; extrude height 20; fillet radius 5 between 1 side 0 1 side 1; chamfer size 2 between 1 top 1 side 0`. A whole part: `examples/chamfered-plate.cdf`.
 
 ## Measuring (since 0.0.64, under the word `measure` since 0.0.66)
 
@@ -322,7 +327,7 @@ Example (run): `rect from 0 0 to 100 60; circle at 50 30 radius 10; regions; ext
 
 Example (run): `circle at 0 0 radius 10; circle at 10 0 radius 10; regions; extrude height 5 regions 1.2` (the lens)
 
-Example (run): `rect from 0 0 to 40 30; rect from 20 10 to 70 50; regions; make height 10 outline 1 outline 2` (two crossing contours, one part of each: 12000 and 20000 mm3; `examples/two-plates-from-one-sketch.txt`)
+Example (run): `rect from 0 0 to 40 30; rect from 20 10 to 70 50; regions; make height 10 outline 1 outline 2` (two crossing contours, one part of each: 12000 and 20000 mm3; `examples/two-plates-from-one-sketch.cdf`)
 
 Example (run): `rect from 0 0 to 40 30; chain points 40 0 70 0 70 30 40 30; extrude height 1 run 0 4` (a rectangle and a bracket that share two corners: the run goes round both, 2100 mm2)
 
@@ -559,7 +564,7 @@ A vase is a section (lobes, a star, a polygon, a circle, or any closed outline y
 | `vase.lean_limit_deg` | 45 | from this lean on the answers warn and the view is red. Thinner layers and wider lines allow more |
 | `vase.lean_color_calm`, `vase.lean_color_limit`, `vase.lean_color_over` | #8fa8c0, #ffb020, #e01010 | the colours of `view.lean` |
 
-Examples: `vase-six-lobes.txt`, `vase-star-turn-back.txt`, `vase-ribs.txt`, `vase-ornament.txt`.
+Examples: `vase-six-lobes.cdf`, `vase-star-turn-back.cdf`, `vase-ribs.cdf`, `vase-ornament.cdf`.
 
 Example (run): `vase.make section lobes 6 depth 8 height 60 radius_at 0 20 25 30 60 22 twist 40; vase.change row "Vase.1" wall 1.2 floor 2; measure lean; view.lean on; vase.list; view.lean off`
 

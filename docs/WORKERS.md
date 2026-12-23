@@ -175,8 +175,8 @@ Gathered from what earlier workers said had cost them time (2026-12-21).
   the version text is dropped when there is no room).
 - Pixel check of the default set: shots of 0.0.42 and 0.0.43 differ only in the tab strip (the set
   list and the version number); compare with a copy of the old binary.
-- Examples loop (every examples/*.txt must run without a refusal):
-  `for f in examples/*.txt; do cmds=$(grep -v '^\s*#' "$f" | grep -v '^\s*$' | paste -sd';'); \
+- Examples loop (every examples/*.cdf must run without a refusal):
+  `for f in examples/*.cdf; do cmds=$(grep -v '^\s*#' "$f" | grep -v '^\s*$' | paste -sd';'); \
    crates/app/target/release/cadaster --run "$cmds" | grep -c -- "-> !"; done` (all 0).
 
 ## Coloured icons, button parameters, corner menus, add-ons on/off (0.0.44)
@@ -475,3 +475,12 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - `Project::carry` (repeats.rs) moves negative bodies after their part; it compares places with `stood` (written by `settle`). Whoever puts
   ALL rows back at once must call `note_stood` before `settle` (`set_poses`, `put_back` do).
 - `Project.ways`: a tool whose place in the part changed by less than 1e-10 keeps its old place, so the part is not cut again.
+
+## Project files .cdf and .cdg (0.0.72)
+- docs/spec-file-formats.md. fullfile.rs: container, saving, opening, picture; inner.rs: memory as bytes; associate.rs: the registry.
+- A NEW FIELD of a struct of the model (Doc, Step, Part, Node, ...) goes into its `inner_fields!` line, or after the `;` when it is not
+  kept; a new variant of an enum gets the next number in its `inner_enum!` line. The compiler asks for both.
+- `Project` alone is written by hand (`put_state`, `take_state`): the compiler does NOT ask there. A new field of the project that is
+  part of the model must be added in both; `every_example_comes_back_from_both_kinds` finds it only when `Project::inner` shows it.
+- Between two builds with the same version number a .cdg made by the older kernel still opens with its old bodies: raise the version.
+- Examples are read in two ways: typed (`--run`, `--open`) and as a project. A line must mean the same in both: write the form of the log.

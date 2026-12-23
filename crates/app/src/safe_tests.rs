@@ -22,11 +22,12 @@ fn examples() -> Vec<(String, String)> {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let mut all = vec![];
     for dir in [base.clone(), base.join("sheets")] {
-        for e in std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "txt")) {
+        for e in std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "cdf")) {
             all.push((e.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(e.path()).unwrap()));
         }
     }
     all.sort();
+    assert!(all.len() >= 37, "only {} examples were found", all.len());
     all
 }
 

@@ -50,6 +50,8 @@ enum Id {
     Key(String),
     /// the switch of an add-on
     Addon(&'static str),
+    /// .cdf and .cdg open with this program (associate.rs)
+    Associate,
 }
 
 /// one line of the page
@@ -297,6 +299,10 @@ fn program_lines(app: &App, only: Option<&str>) -> Vec<Line> {
             groups.push(group_of(k));
         }
     }
+    // on top of the page: it is a switch, no value of a file (associate.rs)
+    if only.is_none() {
+        out.push(Line { text: String::from("open .cdf and .cdg files with this program by a double click (Windows)"), head: false, check: Some(crate::associate::is_on()), id: Id::Associate, removable: false, swatch: None });
+    }
     for g in groups {
         let file = Settings::all().find(|d| group_of(d.0) == g).map_or(0, |d| crate::settings::file_index(d.0));
         out.push(Line { text: format!("{g}   ({})", crate::settings::files()[file]), head: true, check: None, id: Id::None, removable: false, swatch: None });
@@ -328,6 +334,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
             Ok(n) if key == "sheet.square_tolerance_deg" && !(0.0..=45.0).contains(&n) => Err(format!("{key}: degrees, 0 to 45")),
             Ok(n) if key == "sheet.slanted_full_deg" && !(n > 0.0 && n <= 90.0) => Err(format!("{key}: degrees, above 0, 90 at most")),
             Ok(n) if key == "measure.angle_digits" && (n.fract() != 0.0 || !(0.0..=12.0).contains(&n)) => Err(format!("{key}: a whole number, 0 to 12")),
+            Ok(n) if key == "files.preview_size" && (n.fract() != 0.0 || !(0.0..=1024.0).contains(&n)) => Err(format!("{key}: whole pixels, 0 to 1024")),
             Ok(n) if key == "layout.tree_width" && n < crate::app::TREE_LEAST => Err(format!("{key}: pixels, {} or more", crate::app::TREE_LEAST)),
             Ok(n) if key.starts_with("move.") && !(1.0..=100.0).contains(&n) => Err(format!("{key}: pixels, 1 to 100")),
             Ok(n) if n.is_finite() => Ok(x),
@@ -359,6 +366,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "section.side" => one_of(&["towards_viewer", "normal", "against"]),
         "names.number" => one_of(&["always", "on_clash"]),
         "files.dialog" => one_of(&["system", "typed"]),
+        "files.default_kind" => one_of(&["cdf", "cdg"]),
         k if k.starts_with("addons.") => one_of(&["on", "off"]),
         "model.up_axis" => one_of(&["y", "z"]),
         "model.fillet_tolerance" => match v.parse::<f64>() {
@@ -790,6 +798,12 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
         (Id::Addon(name), _) => {
             let word = if crate::addons::is_on(app, name) { "off" } else { "on" };
             crate::addons::switch(app, name, word);
+            let said = app.note.clone();
+            say(app, said);
+        }
+        (Id::Associate, _) => {
+            crate::associate::command(app, if line.check == Some(true) { "off" } else { "on" });
+            refresh(app);
             let said = app.note.clone();
             say(app, said);
         }

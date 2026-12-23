@@ -520,3 +520,7 @@ fn seen(o: &Outline, f: &Frame, g: &Frame) -> Outline {
         }).collect()),
     }
 }
+
+// the inner form (inner.rs)
+inner_fields!(FilletStep { radius, chain, tolerance, picks, off });
+inner_fields!(ChamferStep { legs, flip, chain, tolerance, picks, other, off });

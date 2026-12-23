@@ -457,15 +457,7 @@ impl App {
     /// a project file or an example becomes the working project; when it is none, the open project
     /// stays as it was
     pub(crate) fn open_project_file(&mut self, path: &std::path::Path, name: &str) {
-        let read = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|text| self.open_text(&text));
-        self.note = match read {
-            Ok(n) => {
-                self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
-                let refused = if self.project.refused_now() > 0 { "! " } else { "" };
-                format!("{refused}{name} opened: {n} commands; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster{}", self.refused_words())
-            }
-            Err(e) => format!("! {name} was not opened, the open project is as it was: {e}"),
-        };
+        self.open_file(path, name);
     }
 
     /// a saved part comes in as a new part
@@ -762,7 +754,8 @@ impl App {
             self.run(&cmd);
             return;
         }
-        let (folder, ending) = if what == "save" { ("projects", ".cadaster") } else { ("parts", ".cadaster-part") };
+        let kind = crate::fullfile::PROJECTS[..3].iter().find(|e| crate::fullfile::ends(name, &[e])).copied();
+        let (folder, ending) = if what == "save" { ("projects", kind.unwrap_or(self.default_ending())) } else { ("parts", ".cadaster-part") };
         let dir = crate::places::named(&self.folder(), folder);
         let _ = std::fs::create_dir_all(&dir);
         self.write_native(what, &dir.join(format!("{}{ending}", name.trim_end_matches(ending))));
@@ -770,17 +763,15 @@ impl App {
 
     /// writes the project ("save") or the active part in the format of the program
     pub(crate) fn write_native(&mut self, what: &str, path: &std::path::Path) {
-        let text = match what {
-            "save" => self.project_text(),
-            _ => format!("# CADaster part {}: the commands that make it\n{}\n", self.part_doc().name, self.part_doc().history().join("\n")),
-        };
+        if what == "save" {
+            self.save_project_to(path);
+            return;
+        }
+        let text = format!("# CADaster part {}: the commands that make it\n{}\n", self.part_doc().name, self.part_doc().history().join("\n"));
         self.note = match crate::keeping::write(path, text) {
-            Ok(()) => format!("saved {} (File > {} brings it back)", path.display(), if what == "save" { "Open" } else { "Insert part" }),
+            Ok(()) => format!("saved {} (File > Insert part brings it back)", path.display()),
             Err(e) => format!("! not saved: {e}"),
         };
-        if what == "save" && !self.note.starts_with('!') {
-            self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
-        }
     }
 
     /// a project nothing was done in yet takes the up axis of the settings
@@ -2930,8 +2921,8 @@ impl App {
             '\u{e038}' if self.wants_file(What::OpenStep) => {}
             '}' if self.wants_file(What::Insert) => {}
             '[' => {
-                let mut items = self.files_in("projects", &[".cadaster"]);
-                items.extend(self.files_in("examples", &[".txt"]).into_iter().map(|e| format!("examples: {e}")));
+                let mut items = self.files_in("projects", &crate::fullfile::PROJECTS[..3]);
+                items.extend(self.files_in("examples", &crate::fullfile::PROJECTS).into_iter().map(|e| format!("examples: {e}")));
                 self.popup_open("open", items);
             }
             '\u{e010}' => crate::settings_window::open(self),
@@ -3248,7 +3239,7 @@ impl App {
                 }
                 // files: this run reads and writes the settings and library files of the folder
                 // of the program (without it a run uses the built-in values and no files)
-                "files" => {
+                "files" if w.len() == 1 => {
                     let dir = self.folder();
                     let moved = crate::places::start(&dir);
                     self.set = Settings::load(&dir);

@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.72 - 2026-12-23
+
+### Added
+- Two kinds of project files. `.cdf` is the formula: the commands that make the project, readable text, what `.cadaster` was. `.cdg` is the full file: the formula, the finished bodies and a small picture in one file; it opens without building anything. The formula in it counts: when the bodies do not fit it, the program builds from the formula and says why.
+- `save file Cover.cdg` and `open file Cover.cdg`; Save as offers both kinds. Settings: `files.default_kind` (`cdf` or `cdg`, for a name without an ending) and `files.preview_size` (the picture in pixels, 0 = none).
+- A double click on a `.cdf` or `.cdg` file can open the program: Settings > Program, first line, or `files associate on`. For the current Windows user only, never without this click or command; `files associate off` takes it away again.
+- The program's own list of projects (`files.dialog` = `typed`) shows the picture of a `.cdg` file under the mouse.
+
+### Changed
+- Save as writes `.cdf` instead of `.cadaster`. Old `.cadaster` and `.txt` files go on opening. The working project keeps its name `project.cadaster`.
+- The examples are `.cdf` files; `--open examples\<name>.txt` in an old `.bat` file still finds them.
+- A project file saved by the Windows editor with a byte mark at its start opens.
+
+### Docs
+- `docs/spec-file-formats.md`: the layout of `.cdg`.
+
 ## 0.0.71 - 2026-12-23
 
 ### Added

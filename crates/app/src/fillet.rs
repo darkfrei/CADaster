@@ -1089,3 +1089,5 @@ pub(crate) fn chamfer_line(args: &[String], c: &Ctx) -> Result<Norm, String> {
     let n = o.finish("chamfer", String::new());
     Ok(Norm { pos: n.canon.clone(), ..n })
 }
+
+inner_fields!(Mark { edges, kind, outer, faces, middle, long });

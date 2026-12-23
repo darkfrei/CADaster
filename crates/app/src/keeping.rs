@@ -127,12 +127,17 @@ impl App {
         if let Some(why) = unreadable(text) {
             return Err(why);
         }
+        self.open_by(&mut |app| app.read_project(text))
+    }
+
+    /// the same with any way to fill the empty project (`read`: the number of lines it ran or took; fullfile.rs)
+    pub(crate) fn open_by(&mut self, read: &mut dyn FnMut(&mut App) -> Result<usize, String>) -> Result<usize, String> {
         let look = (self.view.clone(), self.mode, self.tool, self.project_name.clone(), std::mem::take(&mut self.unfold));
         let cut = (self.section, self.section_by.clone(), self.section_side);
         let old = std::mem::replace(&mut self.project, crate::project::Project::new());
         (self.project.height, self.project.quality, self.project.detail) = (old.height, old.quality, old.detail);
         self.empty_project();
-        let read = self.read_project(text).and_then(|n| match (n, self.project.refused_lines().first()) {
+        let read = read(self).and_then(|n| match (n, self.project.refused_lines().first()) {
             (0, Some((line, why))) if self.project.refused_now() > 0 => Err(format!("no line of it can be run, the first: \"{line}\": {why}")),
             _ => self.keep_old().map(|_| n),
         });

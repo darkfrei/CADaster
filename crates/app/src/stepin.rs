@@ -1001,5 +1001,8 @@ pub fn hole_is_clear(b: &Body, o: V3, dir: V3, r: f64, from: f64, to: f64, quali
     !in_the_way(&rounds, &local, &column, [from, to])
 }
 
+
+inner_fields!(ReadPart { file, part, uncertainty, quality, ready });
+
 #[cfg(test)]
 mod tests;

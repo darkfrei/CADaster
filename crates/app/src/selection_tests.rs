@@ -4,7 +4,7 @@ use crate::settings::Settings;
 use crate::view::blend;
 
 const W: usize = 1000;
-const BUTTON: &str = include_str!("../../../examples/rebuilt-button-100.txt");
+const BUTTON: &str = include_str!("../../../examples/rebuilt-button-100.cdf");
 
 fn app(script: &str) -> App {
     let mut a = App::new(Settings::defaults());

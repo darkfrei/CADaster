@@ -1385,3 +1385,10 @@ impl Net {
         Err(format!("the run crosses or touches itself{}: it bounds more than one area, take them one by one (cells)", spot.map_or(String::new(), |p| format!(" at {:.3} {:.3}", p[0], p[1]))))
     }
 }
+
+// the inner form (inner.rs)
+inner_enum!(Geo { 0 Seg, 1 Arc { c, r, sweep } });
+inner_fields!(Edge { u, v, geo, srcs });
+inner_fields!(Region { outer, holes, area, key, inside, bbox });
+inner_fields!(Arrangement { pts, edges, face, alive, around, regions, unused, zero, eps });
+inner_fields!(Ids { arr, ids, next, subs });

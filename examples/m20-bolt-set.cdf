@@ -44,5 +44,3 @@ circle at 0 0 radius 14
 conecut angle 30
 edit sketch 1
 fasteners.thread circle 0 diameter 20 pitch 2.5
-key h
-key x

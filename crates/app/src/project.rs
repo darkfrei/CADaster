@@ -2571,3 +2571,69 @@ impl Project {
         self.numbered(&name, &[])
     }
 }
+
+// ---------------------------------------------------------------- the inner form (inner.rs): what a .cdg file keeps
+
+impl Project {
+    /// the model as it stands, with its bodies: everything but the log (it is the formula, the file holds it as text) and
+    /// what is worked out from the rest (`placed`) or belongs to the program (settings, the selection)
+    pub(crate) fn put_state(&self, w: &mut crate::inner::Out) {
+        use crate::inner::Inner;
+        w.mark(const { crate::inner::mark_of("Project 1") });
+        (self.log.len(), self.up, self.tints).put(w);
+        self.nodes.put(w);
+        (self.part, self.open, self.home).put(w);
+        (self.missing.clone(), self.waiting).put(w);
+        self.names.put(w);
+        self.counts.put(w);
+    }
+
+    /// takes the place of an EMPTY project: the rows and bodies of `r`, and the log they belong to. An error: nothing changed
+    pub(crate) fn take_state(&mut self, r: &mut crate::inner::In, log: Vec<String>) -> Result<(), String> {
+        use crate::inner::Inner;
+        r.mark(const { crate::inner::mark_of("Project 1") }, "Project")?;
+        let (count, up, tints) = <(usize, char, usize)>::take(r)?;
+        let nodes = Vec::<Node>::take(r)?;
+        let (part, open, home) = <(usize, usize, Option<usize>)>::take(r)?;
+        let (missing, waiting) = <(Vec<String>, usize)>::take(r)?;
+        let (names, counts) = (Inner::take(r)?, Inner::take(r)?);
+        if r.left() > 0 {
+            return Err(String::from("there is more in it than this program knows"));
+        }
+        if count != log.len() {
+            return Err(format!("it was made of {count} commands, the formula has {}", log.len()));
+        }
+        let n = nodes.len();
+        let here = |i: usize| i < n || i == NONE;
+        // a row stands under rows only, and never under itself
+        let hangs = |mut i: usize| {
+            for _ in 0..=n {
+                match nodes[i].parent {
+                    None => return true,
+                    Some(p) if p < n => i = p,
+                    _ => return false,
+                }
+            }
+            false
+        };
+        let sound = |k: &Kind| match k {
+            Kind::Part(d) => d.sound(),
+            Kind::Instance(s) => matches!(nodes.get(*s).map(|x| &x.kind), Some(Kind::Part(_))),
+            _ => true,
+        };
+        if !here(part) || !here(open) || !home.is_none_or(|h| h < n) || !(0..n).all(|i| hangs(i) && sound(&nodes[i].kind)) {
+            return Err(String::from("its rows do not fit together"));
+        }
+        (self.up, self.tints, self.nodes, self.part, self.open, self.home) = (up, tints, nodes, part, open, home);
+        (self.missing, self.waiting, self.names, self.counts, self.log) = (missing, waiting, names, counts, log);
+        // where the parts with negative bodies stand now is what the next move is compared with (repeats.rs, carry)
+        self.note_stood();
+        self.settle();
+        Ok(())
+    }
+
+    /// the lines of a project file that make the log: every command, and the marked lines that were refused
+    pub(crate) fn log_of(text: &str) -> Vec<String> {
+        text.lines().map(str::trim).filter(|l| !l.is_empty() && (!l.starts_with('#') || held::is_mark(l))).map(String::from).collect()
+    }
+}

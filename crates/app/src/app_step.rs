@@ -26,17 +26,17 @@ impl App {
         }
     }
 
-    /// a file dropped on the window or on the program itself: a project or an example (.cadaster, .txt) becomes the
+    /// a file dropped on the window or on the program itself: a project or an example (.cdf, .cdg, .cadaster, .txt) becomes the
     /// working project, a STEP file is read; anything else is refused by step_path with its words
     pub fn open_any(&mut self, path: &Path) {
         let name = crate::stepin::ascii(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         let low = name.to_lowercase();
-        if low.ends_with(".cadaster") || low.ends_with(".txt") {
+        if crate::fullfile::ends(&name, &crate::fullfile::PROJECTS) {
             self.open_project_file(path, &name);
         } else if KINDS.iter().any(|k| low.ends_with(k)) {
             self.step_path(path);
         } else {
-            self.note = format!("! {name} is not a project (.cadaster), an example (.txt) or a STEP file (.step, .stp)");
+            self.note = format!("! {name} is not a project (.cdf, .cdg, .cadaster, .txt) or a STEP file (.step, .stp)");
         }
     }
 

@@ -409,7 +409,7 @@ fn every_command_of_this_file_starts_with_measure() {
 #[ignore = "slow"]
 fn the_edge_faces_of_every_sheet_example() {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let names = ["sheets/s1_asym4.txt", "sheets/s1_hat.txt", "sheets/s2_nest2_60_120.txt", "sheets/s2_nest3_120.txt", "sheets/s3_nest_bolted.txt", "flanged-plate.txt", "trays.txt", "short-rim.txt", "box-from-block.txt", "sheet-profile.txt"];
+    let names = ["sheets/s1_asym4.cdf", "sheets/s1_hat.cdf", "sheets/s2_nest2_60_120.cdf", "sheets/s2_nest3_120.cdf", "sheets/s3_nest_bolted.cdf", "flanged-plate.cdf", "trays.cdf", "short-rim.cdf", "box-from-block.cdf", "sheet-profile.cdf"];
     let mut found = 0;
     for f in names {
         let text = std::fs::read_to_string(base.join(f)).unwrap();

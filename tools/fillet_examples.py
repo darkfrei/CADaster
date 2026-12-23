@@ -1,5 +1,5 @@
 # The fillet ladder through the COMMAND: every example, every part, every edge by itself.
-#   python3 -I tools/fillet_examples.py [example.txt ...]        (no names: all of examples/ and examples/sheets/)
+#   python3 -I tools/fillet_examples.py [example.cdf ...]        (no names: all of examples/ and examples/sheets/)
 # needs the work binary (crates/app: cargo build --profile work). For each edge a process of its own opens the
 # example and runs `fillet radius 1 edge <n>`, and where that is too large `fillet radius 0.5 edge <n>`.
 # A part of a library is not changed by the program: its copy is taken, each kind of part once.
@@ -10,9 +10,9 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAM = os.environ.get('CADASTER') or os.path.join(ROOT, 'crates/app/target/work/cadaster')
 # from the simplest to the heaviest
-FIRST = ['rebuilt-display-cover-button.txt', 'rebuilt-button-095.txt', 'rebuilt-button-100.txt', 'rebuilt-button-105.txt',
-         'rebuilt-display-button-only.txt', 'rebuilt-cover-ikea.txt', 'rebuilt-wall-hook.txt']
-LAST = ['screw-shapes.txt', 'bearing-block.txt']
+FIRST = ['rebuilt-display-cover-button.cdf', 'rebuilt-button-095.cdf', 'rebuilt-button-100.cdf', 'rebuilt-button-105.cdf',
+         'rebuilt-display-button-only.cdf', 'rebuilt-cover-ikea.cdf', 'rebuilt-wall-hook.cdf']
+LAST = ['screw-shapes.cdf', 'bearing-block.cdf']
 # words of the answer -> the kind of the kernel (crates/app/src/fillet.rs, `words`)
 KINDS = [('is too large for a short edge', 'NeighbourTooShort'), ('is too large', 'RadiusTooLarge'), ('run smoothly into each other', 'EdgeSmooth'),
          ('screw face (a thread', 'EdgeKind'), ('more than three edges', 'EdgeEndCrowded'), ('that is too small for the fillet to end in', 'EdgeEndCurved'),
@@ -116,7 +116,7 @@ def main():
     given = sys.argv[1:]
     if not given:
         d = os.path.join(ROOT, 'examples')
-        given = sorted([os.path.join(q, f) for q in (d, os.path.join(d, 'sheets')) for f in os.listdir(q) if f.endswith('.txt')], key=order)
+        given = sorted([os.path.join(q, f) for q in (d, os.path.join(d, 'sheets')) for f in os.listdir(q) if f.endswith('.cdf')], key=order)
     total, firsts = collections.Counter(), []
     with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
         for path in given:

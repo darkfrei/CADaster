@@ -1388,7 +1388,7 @@ mod tests {
     use super::*;
     use crate::settings::Settings;
 
-    // the plate of examples/flanged-plate.txt without its flanges
+    // the plate of examples/flanged-plate.cdf without its flanges
     const PLATE_XZ: &str = "up axis y; lay plane xz; rect from 0 -200 to 2000 200; sheet.plate thickness 4 radius 10 k 0.33; rename row \"Part.1\" to Trough";
     const PLATE_XY: &str = "rect from 0 0 to 2000 400; sheet.plate thickness 4 radius 10 k 0.33; rename row \"Part.1\" to Trough";
 

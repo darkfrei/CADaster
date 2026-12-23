@@ -125,7 +125,7 @@ fn a_click_asks_for_the_window_and_the_name_is_suggested() {
         (k.save, k.folder.file_name().unwrap().to_string_lossy().into_owned(), k.name)
     };
     let s = String::from;
-    assert_eq!(ask_of("file.save_as"), (true, s("projects"), s("Project.cadaster")));
+    assert_eq!(ask_of("file.save_as"), (true, s("projects"), s("Project.cdf")));
     assert_eq!(ask_of("file.save_part"), (true, s("parts"), s("Wall hook.1.cadaster-part")));
     assert_eq!(ask_of("file.save_step"), (true, s("exports"), s("Wall_hook_1.step")));
     assert_eq!(ask_of("file.save_stl"), (true, s("exports"), s("Wall_hook_1.stl")));
@@ -165,18 +165,18 @@ fn files_go_where_the_person_says_and_come_back() {
     save(What::SaveStep(Some(0)), "h.stp");
     save(What::SaveStep(None), "all.step");
     save(What::SaveStl(Some(0)), "h.stl");
-    assert_eq!(a.file_ask(What::SaveProject).name, "Größe 1.cadaster");
+    assert_eq!(a.file_ask(What::SaveProject).name, "Größe 1.cdf");
     let mut names: Vec<String> = std::fs::read_dir(&d.0).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     names.sort();
-    assert_eq!(names, ["all.step", "h.stl", "h.stp", "Größe 1.cadaster", "Деталь Haken.1.cadaster-part"].map(String::from).iter().cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+    assert_eq!(names, ["all.step", "h.stl", "h.stp", "Größe 1.cdf", "Деталь Haken.1.cadaster-part"].map(String::from).iter().cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>());
 
     let mut b = by_hand("size 1000 700");
     let open = |b: &mut App, what, name: &str| ask(b, what, &mut |_| Ok(Some(d.0.join(name))));
-    open(&mut b, What::Open, "Größe 1.cadaster");
+    open(&mut b, What::Open, "Größe 1.cdf");
     assert!(b.note.contains("opened"), "{}", b.note);
     // (a new project takes the up axis of the settings first)
     assert_eq!(b.project_text().replace("up axis y\n", ""), a.project_text());
-    assert_eq!(b.file_ask(What::SaveProject).name, "Größe 1.cadaster");
+    assert_eq!(b.file_ask(What::SaveProject).name, "Größe 1.cdf");
     let rows = b.project.nodes.len();
     open(&mut b, What::Insert, "Деталь Haken.1.cadaster-part");
     assert!(b.note.contains("inserted") && b.project.nodes.len() == rows + 1, "{}", b.note);

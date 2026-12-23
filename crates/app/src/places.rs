@@ -13,7 +13,7 @@
 //   macros\     one text file per macro
 //   work\       project.cadaster (the working project), project-old.cadaster; a project
 //               file that could not be read: project.cadaster.unreadable-1, -2 ... (keeping.rs)
-//   projects\   saved projects      parts\  saved parts      examples\  the examples
+//   projects\   saved projects (.cdf, .cdg, older .cadaster)      parts\  saved parts      examples\  the examples
 //   logs\       cadaster-log.txt and cadaster-log-old.txt
 //   exports\    STEP and STL files the program writes without being given a path
 //   imports\    the copies of the STEP files that projects have opened (named by checksum)

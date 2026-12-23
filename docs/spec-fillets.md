@@ -25,7 +25,8 @@ filleted edges meet.
    smoothly into each other.
 4. App: picking edges of a body, the command `fillet radius <mm> edge ...`, the panel,
    the fillet as a step that can be changed or removed.
-5. Chamfers by the same road (an offset along each face, a flat face between the two lines).
+5. Chamfers by the same road (an offset along each face, a flat face between the two lines). Done in 0.0.65: command
+   `chamfer size ...`, panel Chamfer (fillet.rs, doc_fillet.rs, fillet_panel.rs hold both tools).
 
 ## The general fillet (owner, 2026-12-22, later the same day)
 "Try to apply this to any surface at all, so that a meeting of cones, tori, ellipses or even

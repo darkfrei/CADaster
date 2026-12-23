@@ -1,7 +1,23 @@
-CADaster 0.0.64   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.65   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.65: chamfers on edges
+  Chamfer Model tab (key D). The panel lists the edges of the active part, as the panel Fillet
+          does: tick them, or click them in the view. An edge that runs on smoothly into others
+          takes them along (switch Chain).
+          Equal: the same size along both faces. Two legs: a size for each face. Leg, angle: a
+          size along one face and the angle to it. Tab goes to the second number; the line under
+          it says which face has the size, Flip changes the faces over. Enter makes it.
+  Later   Right click the part, "Change step 3 (chamfer ...)": the same panel with its numbers,
+          and the button Remove, which gives back the body of before.
+  As text chamfer size 2 edge 7      chamfer size 3 size2 1 between 1 top 1 side 0 (the face named
+          first gets size)      chamfer size 3 angle 30 near 20 0 20      chamfer remove step 3
+  Corners Chamfers that meet in a corner come later: round the upright edges with Fillet first,
+          then chamfer the rim over them. Example: chamfered-plate.txt.
+  Round   The round chamfer of 0.0.9 (a cone, for bolt heads) is in the corner menu of the button
+          Chamfer and in the menu of a flat face.
 
 New in 0.0.60: steel profiles, and the cut list
   Profiles Structure > New > Profiles opens a panel: type, norm, size, material, origin, length.
@@ -1269,7 +1285,7 @@ New in 0.0.9: cones
           another one or use - and +, Enter accepts. Another diameter:
           Undo, or draw the circle of its sketch anew and pull again.
           By hand it is the same: sketch on the face, one circle, Extrude,
-          button "Chamfer".
+          then "Round chamfer (cone)" in the corner menu of the button Chamfer.
   Angle in Extrude: row "Angle deg" in the panel: the walls lean inward by
           this angle (a cone from a circle, a pyramid stump from a path).
   Revolve (T, in the sketch): the closed outline of lines is turned a full

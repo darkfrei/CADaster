@@ -6,9 +6,10 @@
 // finds the edge under the mouse for Measure, the panel only asks it. Smooth edges are left out. Edges that run
 // on into each other are ticked together (each keeps its row, which says how many go with it); the command names
 // one of them, the fillet takes the others along.
+// The panel of the Chamfer button stands below: the same list of edges (`Filleting`, with `cut` for the numbers of a chamfer).
 use crate::app::{App, Mode, Sel, Tool};
 use crate::doc::short;
-use crate::fillet::EdgeRow;
+use crate::fillet::{EdgeRow, Legs};
 use crate::panels::{self, Panel, WIDE};
 use crate::view::{Canvas, CHAR_W};
 
@@ -32,9 +33,11 @@ pub(crate) struct Filleting {
     pub rows: Vec<EdgeRow>,
     pub on: Vec<u32>,
     /// what was ticked when the panel opened: only a change is written into the command
-    was: Vec<u32>,
+    pub(crate) was: Vec<u32>,
     /// the first edge that is shown (the wheel scrolls)
     pub scroll: usize,
+    /// the edges are cut by a chamfer: what the panel Chamfer has beside the list; None: a fillet
+    pub cut: Option<Cutting>,
 }
 
 /// what the slot of the tool panel (panels.rs) needs to know
@@ -109,7 +112,7 @@ impl App {
         let on = had.map(|h| h.1).unwrap_or_default();
         (self.mode, self.menu) = (Mode::Model, None);
         self.tool(Tool::Select);
-        panels::open(self, &PANEL, Filleting { node, step, typed: short(radius), fresh: true, rows, was: on.clone(), on, scroll: 0 });
+        panels::open(self, &PANEL, Filleting { node, step, typed: short(radius), fresh: true, rows, was: on.clone(), on, scroll: 0, cut: None });
         self.note = String::from("fillet: tick edges in the panel or click them in the view, type the radius; Enter accepts, Esc cancels");
     }
 
@@ -354,5 +357,477 @@ impl App {
             c.rect(x + WIDE - 10.0, top, 5.0, len, col("tab_strip"));
             c.rect(x + WIDE - 10.0, top + len * f.scroll as f64 / all, 5.0, (len * vis as f64 / all).max(8.0), col("highlight"));
         }
+    }
+}
+
+// ---------------------------------------------------------------- the panel Chamfer
+// The list, its ticks and the edge under the mouse are those of the panel Fillet (`rounding`, `fillet_tick`,
+// `fillet_under`); it has more fields over the list, so it has its own places, painting and command.
+
+/// the internal key of the button Chamfer (the letter for it: settings, keys.chamfer)
+pub(crate) const CHAMFER_KEY: char = '\u{e008}';
+/// where the first edge stands under the top of this panel
+const CHAMFER_HEAD: f64 = 182.0;
+
+/// which numbers a chamfer has
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Kind {
+    Equal,
+    Two,
+    Angle,
+}
+
+const KINDS: [(Kind, &str, f64); 3] = [(Kind::Equal, "Equal", 60.0), (Kind::Two, "Two legs", 80.0), (Kind::Angle, "Leg, angle", 94.0)];
+
+/// what the panel Chamfer has beside the list of edges; its first number is `Filleting::typed`
+#[derive(Clone, Debug)]
+pub(crate) struct Cutting {
+    pub kind: Kind,
+    /// the second number for each kind that has one: the second leg, the angle
+    pub second: [String; 2],
+    /// the second number is the active field
+    pub on_second: bool,
+    /// the first digit replaces the second number
+    fresh: bool,
+    /// the second face (as the row names it) of the first edge gets the first leg
+    pub flip: bool,
+    pub chain: bool,
+    /// what the step had when the panel opened (the words flip, chain)
+    had: Option<(bool, bool)>,
+    /// the edges of the step are named by `between`, the second face first
+    second_first: bool,
+}
+
+impl Cutting {
+    fn second(&mut self) -> Option<&mut String> {
+        match self.kind {
+            Kind::Equal => None,
+            Kind::Two => Some(&mut self.second[0]),
+            Kind::Angle => Some(&mut self.second[1]),
+        }
+    }
+}
+
+pub(crate) static CHAMFER: Panel = Panel {
+    name: "chamfer",
+    opens: |_, c| c == CHAMFER_KEY,
+    open: |app, _| app.chamfer_open(None),
+    title: |_| Some((String::from("Chamfer"), "chamfer")),
+    tall: |app| Some(app.chamfer_size().1),
+    accept: App::chamfer_ok,
+    cancel: App::chamfer_cancel,
+    key: App::chamfer_key,
+    press: App::chamfer_press,
+    wheel: App::chamfer_wheel,
+    paint: App::chamfer_paint,
+    // over the panel nothing of the view lights up; the edges belong to the body before this command
+    moved: PANEL.moved,
+    ran: PANEL.ran,
+    ..Panel::NONE
+};
+
+/// what lies under a point of the panel Chamfer
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum CutSpot {
+    Kind(usize),
+    First,
+    Second,
+    Flip,
+    Chain,
+    Remove,
+    Row(usize),
+    Panel,
+}
+
+type Area = (f64, f64, f64, f64);
+
+impl App {
+    /// the edges of the active part that a tool can take (`probe`: a line the guard is asked with); `step`: of the
+    /// body before that step
+    fn edges_to_tick(&self, word: &str, probe: &str, step: Option<usize>) -> Result<Vec<EdgeRow>, String> {
+        if !self.project.has_part() || self.part_doc().part.is_none() {
+            return Err(format!("{word}: no part with a body is active (activate row <part>, or pull a sketch first)"));
+        }
+        self.project.guard(probe)?;
+        let rows: Vec<EdgeRow> = self.part_doc().edge_rows(step)?.into_iter().filter(|r| r.outer.is_some()).collect();
+        match rows.is_empty() {
+            true => Err(format!("{word}: no edge of this part can take a {word} (all its edges are smooth, or lie on a screw face)")),
+            false => Ok(rows),
+        }
+    }
+
+    /// opens the panel for the active part; `step`: the chamfer step to change (from 1)
+    pub(crate) fn chamfer_open(&mut self, step: Option<usize>) {
+        panels::leave(self);
+        let rows = match self.edges_to_tick("chamfer", "chamfer size 1 edge 0", step) {
+            Ok(r) => r,
+            Err(e) => {
+                self.note = format!("! {e}");
+                return;
+            }
+        };
+        let had = step.and_then(|n| self.part_doc().chamfer_of(n));
+        let legs = had.as_ref().map(|h| h.legs).or(self.part_doc().chamfer_last()).unwrap_or(Legs::Equal(1.0));
+        // (a kind that is chosen later starts with the same leg, and with half a square corner)
+        let (kind, second) = match legs {
+            Legs::Equal(a) => (Kind::Equal, [short(a), String::from("45")]),
+            Legs::Two(_, b) => (Kind::Two, [short(b), String::from("45")]),
+            Legs::Angle(a, w) => (Kind::Angle, [short(a), short(w)]),
+        };
+        let (flip, chain) = had.as_ref().map_or((false, true), |h| (h.flip != h.second, h.chain));
+        let cut = Cutting { kind, second, on_second: false, fresh: true, flip, chain, had: had.as_ref().map(|h| (h.flip, h.chain)), second_first: had.as_ref().is_some_and(|h| h.second) };
+        let on = had.map(|h| h.edges).unwrap_or_default();
+        let node = self.project.part;
+        (self.mode, self.menu) = (Mode::Model, None);
+        self.tool(Tool::Select);
+        panels::open(self, &CHAMFER, Filleting { node, step, typed: short(legs.first()), fresh: true, rows, was: on.clone(), on, scroll: 0, cut: Some(cut) });
+        self.note = String::from("chamfer: tick edges in the panel or click them in the view, type the size (Tab: the second number); Enter accepts, Esc cancels");
+    }
+
+    /// the one command the panel stands for
+    pub(crate) fn chamfer_command(&self) -> Result<String, String> {
+        let f = self.rounding().ok_or("no chamfer panel is open")?;
+        let c = f.cut.as_ref().ok_or("no chamfer panel is open")?;
+        let number = |t: &str, what: &str| t.replace(',', ".").parse::<f64>().ok().filter(|r| *r > 0.0).ok_or(format!("chamfer: type {what} above 0"));
+        let size = number(&f.typed, "a size in mm")?;
+        let mut line = match c.kind {
+            Kind::Equal => format!("size {size}"),
+            Kind::Two => format!("size {size} size2 {}", number(&c.second[0], "a second size in mm")?),
+            Kind::Angle => format!("size {size} angle {}", number(&c.second[1], "an angle in degrees")?),
+        };
+        if f.on.is_empty() {
+            return Err(String::from("chamfer: tick at least one edge"));
+        }
+        let edges = f.step.is_none() || f.on != f.was;
+        // edges by number: the first face is that of the row; else what the step named first
+        let flip = c.kind != Kind::Equal && c.flip != (c.second_first && !edges);
+        if c.kind != Kind::Equal && flip != c.had.is_some_and(|h| h.0) {
+            line += if flip { " flip on" } else { " flip off" };
+        }
+        if !c.chain && (edges || c.had.is_some_and(|h| h.1)) {
+            line += " chain off";
+        } else if c.chain && c.had.is_some_and(|h| !h.1) {
+            line += " chain on";
+        }
+        if edges {
+            // one edge names its whole chain (all of it is ticked); with chain off each is named
+            let first = |e: &&u32| !c.chain || f.rows.iter().find(|r| r.id == **e).is_none_or(|r| f.on.iter().find(|o| r.chain.contains(o)).is_none_or(|o| o == *e));
+            line += &f.on.iter().filter(first).map(|e| format!(" edge {e}")).collect::<String>();
+        }
+        Ok(match f.step {
+            None => format!("chamfer {line}"),
+            Some(n) => format!("chamfer change step {n} {line}"),
+        })
+    }
+
+    fn chamfer_ok(&mut self) {
+        match self.chamfer_command() {
+            // carried out: the panel closes (`ran`); refused: it stays, the note says what to change
+            Ok(cmd) => {
+                self.run(&cmd);
+            }
+            Err(e) => self.note = format!("! {e}"),
+        }
+    }
+
+    fn chamfer_cancel(&mut self) {
+        self.panel.shut();
+        self.note = String::from("chamfer: cancelled");
+    }
+
+    /// how many edges fit, and the height of the panel
+    fn chamfer_size(&self) -> (usize, f64) {
+        let n = self.rounding().map_or(0, |f| f.rows.len());
+        let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - CHAMFER_HEAD - 8.0) / LINE).floor().max(3.0) as usize;
+        let vis = n.min(room);
+        (vis, CHAMFER_HEAD + vis as f64 * LINE + 8.0)
+    }
+
+    /// the places of the panel over the list
+    pub(crate) fn chamfer_boxes(&self) -> Vec<(CutSpot, Area)> {
+        let (x, y) = panels::corner(self);
+        let mut out = vec![];
+        let mut at = x + 6.0;
+        for (k, (_, _, w)) in KINDS.iter().enumerate() {
+            out.push((CutSpot::Kind(k), (at, y + 30.0, *w, 22.0)));
+            at += w + 2.0;
+        }
+        out.push((CutSpot::First, (x + 70.0, y + 58.0, 80.0, 22.0)));
+        let Some(f) = self.rounding() else { return out };
+        if f.cut.as_ref().is_some_and(|c| c.kind != Kind::Equal) {
+            out.push((CutSpot::Second, (x + 70.0, y + 84.0, 80.0, 22.0)));
+            out.push((CutSpot::Flip, (x + 196.0, y + 84.0, 44.0, 22.0)));
+        }
+        out.push((CutSpot::Chain, (x + 8.0, y + 134.0, 90.0, 18.0)));
+        if f.step.is_some() {
+            out.push((CutSpot::Remove, (x + 180.0, y + 154.0, 60.0, 22.0)));
+        }
+        out
+    }
+
+    pub(crate) fn chamfer_spot(&self, sx: f64, sy: f64) -> Option<CutSpot> {
+        let f = self.rounding()?;
+        if !panels::over(self, sx, sy) {
+            return None;
+        }
+        let hit = self.chamfer_boxes().into_iter().find(|(_, b)| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
+        let k = ((sy - panels::corner(self).1 - CHAMFER_HEAD) / LINE).floor();
+        Some(match hit {
+            Some((s, _)) => s,
+            None if k >= 0.0 && (k as usize) < self.chamfer_size().0 => CutSpot::Row(f.scroll + k as usize),
+            None => CutSpot::Panel,
+        })
+    }
+
+    /// a tick: with chain on the edges that go together, with chain off this one alone
+    fn chamfer_tick(&mut self, id: u32) {
+        if self.rounding().and_then(|f| f.cut.as_ref()).is_none_or(|c| c.chain) {
+            return self.fillet_tick(id);
+        }
+        let Some(f) = self.rounding_mut() else { return };
+        let words = f.rows.iter().find(|r| r.id == id).map(EdgeRow::text).unwrap_or_default();
+        let had = f.on.contains(&id);
+        f.on.retain(|e| *e != id);
+        if !had {
+            f.on.push(id);
+        }
+        self.note = format!("{} {words}", if had { "-" } else { "+" });
+    }
+
+    /// a click: the panel, or an edge of the part in the view. true: used
+    fn chamfer_press(&mut self, sx: f64, sy: f64) -> bool {
+        let spot = self.chamfer_spot(sx, sy);
+        match spot {
+            Some(CutSpot::Remove) => {
+                if let Some(n) = self.rounding().and_then(|f| f.step) {
+                    self.run(&format!("chamfer remove step {n}"));
+                }
+            }
+            Some(CutSpot::Row(k)) => {
+                if let Some(id) = self.rounding().and_then(|f| f.rows.get(k)).map(|r| r.id) {
+                    self.chamfer_tick(id);
+                }
+            }
+            Some(CutSpot::Panel) => {}
+            Some(field) => {
+                let Some(f) = self.rounding_mut() else { return true };
+                let Some(c) = &mut f.cut else { return true };
+                match field {
+                    CutSpot::Kind(k) => {
+                        c.kind = KINDS[k].0;
+                        c.on_second = false;
+                    }
+                    CutSpot::First => c.on_second = false,
+                    CutSpot::Second => c.on_second = true,
+                    CutSpot::Flip => c.flip = !c.flip,
+                    CutSpot::Chain => {
+                        c.chain = !c.chain;
+                        // on again: what is ticked takes its chain along
+                        if c.chain {
+                            for k in 0..f.rows.len() {
+                                let r = &f.rows[k];
+                                if !f.on.contains(&r.id) && r.chain.iter().any(|e| f.on.contains(e)) {
+                                    f.on.push(r.id);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None => {
+                if sy < self.bar_h() || sx < self.tree_w() {
+                    return false;
+                }
+                match self.fillet_under() {
+                    Some(id) => self.chamfer_tick(id),
+                    None => return false,
+                }
+            }
+        }
+        true
+    }
+
+    /// a key while the panel is open. true: used
+    fn chamfer_key(&mut self, k: char) -> bool {
+        let Some(f) = self.rounding_mut() else { return false };
+        let Some(c) = &mut f.cut else { return false };
+        let on_second = c.on_second && c.kind != Kind::Equal;
+        match k {
+            '0'..='9' | '.' | ',' | '\x08' => {
+                let fresh = std::mem::take(if on_second { &mut c.fresh } else { &mut f.fresh });
+                let text = match c.second().filter(|_| on_second) {
+                    Some(t) => t,
+                    None => &mut f.typed,
+                };
+                match k {
+                    '\x08' => {
+                        text.pop();
+                    }
+                    _ => {
+                        if fresh {
+                            text.clear();
+                        }
+                        text.push(if k == ',' { '.' } else { k });
+                    }
+                }
+            }
+            '\t' => c.on_second = c.kind != Kind::Equal && !c.on_second,
+            CHAMFER_KEY => self.chamfer_cancel(),
+            '\n' | '\x1b' => return false,
+            // keys that only change the view leave the panel alone
+            'x' | 'h' | 'f' | '!' | 'g' | '~' => return false,
+            _ => {
+                self.panel.shut();
+                return false;
+            }
+        }
+        true
+    }
+
+    /// the wheel over the panel scrolls the edges. true: used
+    fn chamfer_wheel(&mut self, notches: f64) -> bool {
+        if self.chamfer_spot(self.mouse.0, self.mouse.1).is_none() {
+            return false;
+        }
+        let vis = self.chamfer_size().0;
+        if let Some(f) = self.rounding_mut() {
+            f.scroll = (f.scroll as f64 - notches * 3.0).clamp(0.0, f.rows.len().saturating_sub(vis) as f64) as usize;
+        }
+        true
+    }
+
+    /// the edges that are ticked, and those of the row `hover`, over the picture
+    fn ticks_paint(&self, c: &mut Canvas, f: &Filleting, hover: &[u32]) {
+        let (w, h) = self.size;
+        let (t, s) = self.project.pose_of(f.node);
+        c.bold = 2.0;
+        for r in f.rows.iter().filter(|r| hover.contains(&r.id) || f.on.contains(&r.id)) {
+            let color = self.set.color(if hover.contains(&r.id) { "colors.hover_edge" } else { "colors.selected" });
+            let seen: Vec<[f64; 3]> = r.points.iter().map(|p| {
+                let q = crate::project::apply(&t, *p);
+                self.view.at(&[0, 1, 2].map(|i| q[i] + s[i]), w, h)
+            }).collect();
+            seen.windows(2).for_each(|l| c.line(l[0], l[1], color, None, false));
+        }
+        c.bold = 0.0;
+    }
+
+    /// `vis` rows of edges with their ticks, the first at x, y
+    fn edge_rows_paint(&self, c: &mut Canvas, f: &Filleting, x: f64, y: f64, vis: usize, hover: Option<usize>) {
+        let col = |name: &str| self.set.color(&format!("colors.{name}"));
+        let bar = f.rows.len() > vis;
+        let most = ((WIDE - 34.0 - if bar { 10.0 } else { 0.0 }) as usize) / CHAR_W;
+        for (i, (k, r)) in f.rows.iter().enumerate().skip(f.scroll).take(vis).enumerate() {
+            let ry = y + i as f64 * LINE;
+            if hover == Some(k) {
+                c.rect(x + 2.0, ry - 1.0, WIDE - 6.0, LINE, col("button"));
+            }
+            self.tick_paint(c, x + 8.0, ry + 2.0, f.on.contains(&r.id));
+            c.letters(x as isize + 26, ry as isize, &r.brief().chars().take(most).collect::<String>(), col("text"));
+        }
+        if bar {
+            let (len, all) = (LINE * vis as f64, f.rows.len() as f64);
+            c.rect(x + WIDE - 10.0, y, 5.0, len, col("tab_strip"));
+            c.rect(x + WIDE - 10.0, y + len * f.scroll as f64 / all, 5.0, (len * vis as f64 / all).max(8.0), col("highlight"));
+        }
+    }
+
+    /// a box of 12 pixels with its tick
+    fn tick_paint(&self, c: &mut Canvas, x: f64, y: f64, on: bool) {
+        let col = |name: &str| self.set.color(&format!("colors.{name}"));
+        c.rect(x, y, 12.0, 12.0, col("text_dim"));
+        c.rect(x + 1.0, y + 1.0, 10.0, 10.0, col("text_box"));
+        if on {
+            c.rect(x + 3.0, y + 3.0, 6.0, 6.0, col("selected"));
+        }
+    }
+
+    /// the ticked edges over the picture, and the panel
+    fn chamfer_paint(&self, c: &mut Canvas) {
+        let Some((f, cut)) = self.rounding().and_then(|f| Some((f, f.cut.as_ref()?))) else { return };
+        let col = |name: &str| self.set.color(&format!("colors.{name}"));
+        let hover = match self.chamfer_spot(self.mouse.0, self.mouse.1) {
+            Some(CutSpot::Row(k)) => Some(k),
+            _ => None,
+        };
+        // the row under the mouse shows all the edges it ticks
+        let lit: Vec<u32> = hover.and_then(|k| f.rows.get(k)).map_or(vec![], |r| if cut.chain && !r.chain.is_empty() { r.chain.clone() } else { vec![r.id] });
+        self.ticks_paint(c, f, &lit);
+        let (x, y) = panels::corner(self);
+        let (vis, ph) = self.chamfer_size();
+        c.rect(x - 1.0, y - 1.0, WIDE, ph, col("highlight"));
+        c.rect(x, y, WIDE - 2.0, ph - 2.0, col("panel"));
+        self.head_paint(c, x, y, WIDE - 2.0, &f.step.map_or(String::from("Chamfer"), |n| format!("Chamfer, step {n}")));
+        let two = cut.kind != Kind::Equal;
+        for (spot, b) in self.chamfer_boxes() {
+            let text = |c: &mut Canvas, s: &str, color| c.letters(b.0 as isize + 7, b.1 as isize + 3, s, color);
+            match spot {
+                CutSpot::Kind(k) => {
+                    c.rect(b.0, b.1, b.2, b.3, col(if KINDS[k].0 == cut.kind { "highlight" } else { "button" }));
+                    text(c, KINDS[k].1, col("text"));
+                }
+                CutSpot::First | CutSpot::Second => {
+                    let second = spot == CutSpot::Second;
+                    let typed = match cut.kind {
+                        _ if !second => &f.typed,
+                        Kind::Angle => &cut.second[1],
+                        _ => &cut.second[0],
+                    };
+                    let active = second == (cut.on_second && two);
+                    match active {
+                        true => self.field_mark(c, b.0, b.1, b.2, b.3),
+                        false => c.rect(b.0, b.1, b.2, b.3, col("text_box")),
+                    }
+                    text(c, &format!("{typed}{}", if active { "_" } else { "" }), col("text"));
+                }
+                CutSpot::Flip => {
+                    c.rect(b.0, b.1, b.2, b.3, col(if cut.flip { "highlight" } else { "button" }));
+                    text(c, "Flip", col("text"));
+                }
+                CutSpot::Remove => {
+                    c.rect(b.0, b.1, b.2, b.3, col("button"));
+                    text(c, "Remove", col("text"));
+                }
+                CutSpot::Chain => {
+                    self.tick_paint(c, b.0, b.1 + 2.0, cut.chain);
+                    c.letters(b.0 as isize + 18, b.1 as isize, "Chain", col("text"));
+                }
+                _ => {}
+            }
+        }
+        let (ix, iy) = (x as isize, y as isize);
+        c.letters(ix + 10, iy + 62, "Size", col("text"));
+        c.letters(ix + 158, iy + 62, "mm", col("text_dim"));
+        let (name, unit) = if cut.kind == Kind::Angle { ("Angle", "deg") } else { ("Size 2", "mm") };
+        c.letters(ix + 10, iy + 88, name, col(if two { "text" } else { "text_hidden" }));
+        if two {
+            c.letters(ix + 158, iy + 88, unit, col("text_dim"));
+        }
+        // which face gets the size: that of the first edge that is ticked
+        let first = f.on.first().and_then(|e| f.rows.iter().find(|r| r.id == *e)).filter(|_| two);
+        if let Some(r) = first {
+            let [a, b] = if cut.flip { [1, 0] } else { [0, 1] };
+            let rest = if cut.kind == Kind::Two { format!(", 2: {}", r.faces[b]) } else { String::new() };
+            let text = format!("Size on {}{rest}", r.faces[a]);
+            c.letters(ix + 10, iy + 112, &text.chars().take((WIDE as usize - 20) / CHAR_W).collect::<String>(), col("text_dim"));
+        }
+        c.letters(ix + 10, iy + 158, &format!("{} of {}{} ticked", f.on.len(), f.rows.len(), if f.step.is_some() { "" } else { " edges" }), col("text_dim"));
+        self.edge_rows_paint(c, f, x, y + CHAMFER_HEAD, vis, hover);
+    }
+}
+
+impl EdgeRow {
+    /// the row of a panel: `7: 40  1 top / 1 side 0`; a circle by its diameter, an arc by its radius, the kind of the
+    /// others; `7 +3:` three more edges go with it
+    fn brief(&self) -> String {
+        let size = match (self.kind, self.round) {
+            ("circle", Some((_, q))) => format!("D{}", short(q * 2.0)),
+            ("arc", Some((_, q))) => format!("arc R{}", short(q)),
+            ("line", _) => short(self.length),
+            (kind, _) => format!("{kind} {}", short(self.length)),
+        };
+        let more = if self.chain.is_empty() { String::new() } else { format!(" +{}", self.chain.len() - 1) };
+        format!("{}{more}: {size}  {} / {}", self.id, self.faces[0], self.faces[1])
     }
 }

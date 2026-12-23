@@ -197,7 +197,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.toggle_snap", "B", ""),
     ("keys.extrude", "E", ""),
     ("keys.revolve", "T", ""),
-    ("keys.chamfer", "D", "round chamfer from a circle sketched on a flat face"),
+    ("keys.chamfer", "D", "chamfers on edges of the active part"),
     ("keys.sheet", "Q", "sheet: a closed outline becomes a flat sheet, an open chain of lines a bent profile"),
     ("keys.move", "W", "move the selected parts along arrows"),
     ("keys.sketch_or_3d", "Tab", ""),
@@ -217,7 +217,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("measure_angle", '\u{e021}'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("auxiliary", '\u{e020}'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("chamfer", 'u'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("measure_angle", '\u{e021}'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("auxiliary", '\u{e020}'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("chamfer", crate::fillet_panel::CHAMFER_KEY), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'), ("section", '!'),
 ];
 

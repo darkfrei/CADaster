@@ -1868,6 +1868,13 @@ impl App {
         crate::panels::leave_bodies(self);
         let node = self.project.owner(node);
         if let Kind::Part(d) = &self.project.nodes[node].kind {
+            if d.chamfer_of(number).is_some() {
+                if self.run(&format!("activate row {}", self.project.name_of(node))) {
+                    self.picked = Some(node);
+                    self.chamfer_open(Some(number));
+                }
+                return;
+            }
             if d.fillet_of(number).is_some() {
                 if self.run(&format!("activate row {}", self.project.name_of(node))) {
                     self.picked = Some(node);

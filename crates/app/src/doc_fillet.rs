@@ -2,9 +2,10 @@
 // `fillet remove step ...` and the list `edges`. A fillet is a step of the history with numbers of
 // its own; the body is always made anew from all steps in order, so a changed or removed fillet is
 // followed by the steps after it. A removed step keeps its place: the numbers of the other
-// steps do not move, and `fillet change` puts it back.
+// steps do not move, and `fillet change` puts it back. The chamfer steps (`chamfer size ...`) stand
+// below: the same kind of step with another section.
 use super::*;
-use crate::fillet::{self, EdgeRow, FaceWord, Pick, Rounding, Spot};
+use crate::fillet::{self, Bevel, ChamferAsk, EdgeRow, FaceWord, Legs, Pick, Rounding, Spot};
 use crate::pairs::{EdgesAsk, FilletAsk, FilletDo};
 
 #[derive(Clone)]
@@ -58,6 +59,9 @@ impl Doc {
         let Some(s) = self.steps.get(k) else { return Spot::None(format!("the part has no step {n}")) };
         if s.fillet.is_some() {
             return Spot::None(format!("step {n} is a fillet"));
+        }
+        if s.bevel.is_some() {
+            return Spot::None(format!("step {n} is a chamfer"));
         }
         let f = self.frame_of(k);
         // a twisted pull or a draft that widens leaves its own outline
@@ -154,8 +158,7 @@ impl Doc {
     pub fn edge_rows(&self, step: Option<usize>) -> Result<Vec<EdgeRow>, String> {
         let steps = step.map_or(self.steps.len(), |n| n - 1);
         let (body, frame, rounds) = self.own_body(steps)?;
-        let mut names: Vec<(String, Spot)> = rounds.iter().flat_map(|r| r.faces.iter().map(|f| (format!("{} fillet", r.step + 1), Spot::Id(*f)))).collect();
-        names.extend(self.face_names());
+        let names = self.all_names(&rounds);
         let mut rows = fillet::rows(&body, &frame, &names);
         if self.mirror.is_some() {
             for r in &mut rows {
@@ -288,9 +291,192 @@ impl Doc {
             out.push(format!("... {} more: edges near <x> <y> <z> lists the 10 nearest to a point", all - most));
         }
         if !self.combined.is_empty() || !self.drills.is_empty() {
-            out.push(String::from("Other parts cut, join or drill this part after its own steps: the edges they make are not listed and take no fillet (cut with a sketch on a face to get such edges)."));
+            out.push(String::from("Other parts cut, join or drill this part after its own steps: the edges they make are not listed and take no fillet or chamfer (cut with a sketch on a face to get such edges)."));
         }
         Ok(out.join("\n"))
+    }
+}
+
+// ---------------------------------------------------------------- chamfer steps
+
+#[derive(Clone)]
+pub(super) struct ChamferStep {
+    pub legs: Legs,
+    /// the second face gets the first leg
+    pub flip: bool,
+    pub chain: bool,
+    pub tolerance: f64,
+    pub picks: Vec<Pick>,
+    /// see `Bevel::other`
+    pub other: Vec<bool>,
+    /// taken away: the body is made without it
+    pub off: bool,
+}
+
+impl ChamferStep {
+    pub fn words(&self) -> String {
+        let named: Vec<String> = self.picks.iter().take(6).map(Pick::text).collect();
+        let more = if self.picks.len() > 6 { format!(", {} more", self.picks.len() - 6) } else { String::new() };
+        let what = format!("{}{}, {}{more}", self.legs.text(), if self.flip { " flip on" } else { "" }, named.join(", "));
+        match self.off {
+            true => format!("chamfer taken away (was {what})"),
+            false => format!("chamfer {what}{}", if self.chain { "" } else { ", chain off" }),
+        }
+    }
+}
+
+/// what the panel needs to know of a chamfer step
+pub struct ChamferNow {
+    pub legs: Legs,
+    pub flip: bool,
+    /// without `flip` the second face of the first edge has the first leg (`between` named it first)
+    pub second: bool,
+    pub chain: bool,
+    /// the edges in the body before the step
+    pub edges: Vec<u32>,
+}
+
+impl Doc {
+    /// `fillet` or `chamfer`: what step k (from 0) lays on edges
+    fn edge_word(&self, k: usize) -> &'static str {
+        if self.steps.get(k).is_some_and(|s| s.bevel.is_some()) { "chamfer" } else { "fillet" }
+    }
+
+    /// the picks with the places of their faces, for any step that lies on edges
+    fn placed(&self, picks: &[Pick]) -> Vec<(Pick, Option<[Spot; 2]>)> {
+        self.placed_picks(&FilletStep { radius: 0.0, chain: true, tolerance: 0.0, picks: picks.to_vec(), off: false }).picks
+    }
+
+    fn placed_chamfer(&self, c: &ChamferStep) -> Bevel {
+        Bevel { legs: c.legs, flip: c.flip, chain: c.chain, tolerance: c.tolerance, picks: self.placed(&c.picks), other: c.other.clone() }
+    }
+
+    /// the chamfer of step k (from 0) as the body needs it
+    pub(super) fn beveling(&self, k: usize) -> Option<Bevel> {
+        self.steps[k].bevel.as_ref().filter(|c| !c.off).map(|c| self.placed_chamfer(c))
+    }
+
+    /// the names of the faces: those the steps give, and those of the fillets and chamfers
+    fn all_names(&self, rounds: &[fillet::Round]) -> Vec<(String, Spot)> {
+        let made = rounds.iter().flat_map(|r| r.faces.iter().map(|f| (format!("{} {}", r.step + 1, self.edge_word(r.step)), Spot::Id(*f))));
+        made.chain(self.face_names()).collect()
+    }
+
+    /// a chamfer step (from 1); None: the step is no chamfer
+    pub fn chamfer_of(&self, step: usize) -> Option<ChamferNow> {
+        let c = self.steps.get(step.checked_sub(1)?)?.bevel.as_ref()?;
+        let on = self.own_body(step - 1).and_then(|(mut b, frame, _)| fillet::lay_chamfer(&mut b, &frame, &self.placed_chamfer(c), step - 1));
+        let first = |r: &fillet::Round| r.edges.first().is_some_and(|e| r.turned.contains(e));
+        let second = on.as_ref().is_ok_and(first) != c.flip;
+        Some(ChamferNow { legs: c.legs, flip: c.flip, second, chain: c.chain, edges: on.map(|r| r.edges).unwrap_or_default() })
+    }
+
+    /// the numbers of the last chamfer of the part
+    pub fn chamfer_last(&self) -> Option<Legs> {
+        self.steps.iter().rev().find_map(|s| s.bevel.as_ref()).map(|c| c.legs)
+    }
+
+    // the step (from 0) a change or a removal means, for the steps of one kind (`word`)
+    fn edge_step_at(&self, word: &str, n: usize, is: impl Fn(&Step) -> bool) -> Result<usize, String> {
+        let all: Vec<String> = (0..self.steps.len()).filter(|k| is(&self.steps[*k])).map(|k| (k + 1).to_string()).collect();
+        match self.steps.get(n.wrapping_sub(1)).map(&is) {
+            Some(true) => Ok(n - 1),
+            _ if all.is_empty() => Err(format!("{word}: this part has no {word} step yet")),
+            Some(false) => Err(format!("{word}: step {n} is no {word}; the {word}s of this part are step {}", all.join(", "))),
+            None => Err(format!("{word}: there is no step {n}; the {word}s of this part are step {}", all.join(", "))),
+        }
+    }
+
+    /// chamfer size <mm> [size2 <mm> | angle <deg>] edge ... | change step <n> ... | remove step <n>
+    pub(super) fn chamfer_words(&mut self, args: &[&str]) -> Result<String, String> {
+        let ask: ChamferAsk = fillet::chamfer_ask(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())?;
+        if self.part.is_none() {
+            return Err(String::from("chamfer: the part has no body yet: pull a sketch first"));
+        }
+        let k = match ask.what {
+            FilletDo::Add => {
+                let mut s = Step::new(self.steps[0].frame, "", Op::Add);
+                s.bevel = Some(ChamferStep { legs: ask.legs.unwrap_or(Legs::Equal(0.0)), flip: ask.flip.unwrap_or(false), chain: ask.chain.unwrap_or(true), tolerance: ask.tolerance.unwrap_or(cadaster_kernel::GENERAL_TOLERANCE), picks: ask.picks, other: vec![], off: false });
+                self.steps.push(s);
+                let k = self.steps.len() - 1;
+                // (a step that is not made yet has no number for the person)
+                self.rebuild().map_err(|e| e.replace(&format!("chamfer (step {}): ", k + 1), "chamfer: "))?;
+                k
+            }
+            FilletDo::Change(n) => {
+                let k = self.edge_step_at("chamfer", n, |s| s.bevel.is_some())?;
+                if let Some(c) = &mut self.steps[k].bevel {
+                    // the sizes are one thing: `size 3` alone means equal legs again
+                    (c.legs, c.flip) = (ask.legs.unwrap_or(c.legs), ask.flip.unwrap_or(c.flip));
+                    (c.chain, c.tolerance) = (ask.chain.unwrap_or(c.chain), ask.tolerance.unwrap_or(c.tolerance));
+                    if matches!(c.legs, Legs::Equal(_)) {
+                        if ask.flip == Some(true) {
+                            return Err(format!("chamfer: step {n} has two equal legs: there is nothing to flip"));
+                        }
+                        c.flip = false;
+                    }
+                    if !ask.picks.is_empty() {
+                        (c.picks, c.other) = (ask.picks, vec![]);
+                    }
+                    c.off = false;
+                }
+                self.rebuild()?;
+                k
+            }
+            FilletDo::Remove(n) => {
+                let k = self.edge_step_at("chamfer", n, |s| s.bevel.is_some())?;
+                let back = format!("chamfer change step {n} size <mm> puts it back");
+                match &mut self.steps[k].bevel {
+                    Some(c) if c.off => return Err(format!("chamfer: step {n} is taken away already ({back})")),
+                    Some(c) => c.off = true,
+                    None => {}
+                }
+                self.rebuild()?;
+                return Ok(format!("step {n}: the chamfer is taken away; the steps keep their numbers ({back}); {}", self.about()));
+            }
+        };
+        Ok(format!("{}; {}", self.chamfer_said(k)?, self.about()))
+    }
+
+    // what a chamfer step (from 0) became: the sizes, which face got which leg, the edges, those taken along
+    fn chamfer_said(&self, k: usize) -> Result<String, String> {
+        let Some(c) = &self.steps[k].bevel else { return Ok(String::new()) };
+        let rounds = self.part.as_ref().map(|p| p.rounds.clone()).unwrap_or_default();
+        let Some(mine) = rounds.iter().find(|r| r.step == k) else { return Ok(format!("step {}: {}", k + 1, c.words())) };
+        let list = |v: &[u32]| format!("{} {}", if v.len() == 1 { "edge" } else { "edges" }, v.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(", "));
+        let (named, along) = mine.edges.split_at(mine.named);
+        let mut said = format!("step {}: chamfer {} on {}", k + 1, c.legs.text(), list(named));
+        if !matches!(c.legs, Legs::Equal(_)) {
+            // edges between the same two faces are said once
+            let (body, frame, before) = self.own_body(k)?;
+            let names = self.all_names(&before);
+            let mut faces: Vec<([String; 2], Vec<u32>)> = vec![];
+            for e in fillet::leaders(&body, named) {
+                let mut s = fillet::sides(&body, &frame, &names, e);
+                if mine.turned.contains(&e) {
+                    s.reverse();
+                }
+                match faces.iter_mut().find(|f| f.0 == s) {
+                    Some(f) => f.1.push(e),
+                    None => faces.push((s, vec![e])),
+                }
+            }
+            let one = faces.len() == 1;
+            for (s, e) in faces.iter().take(6) {
+                said += &format!("; {}{}", if one { String::new() } else { format!("{}: ", list(e)) }, c.legs.along([&s[0], &s[1]]));
+            }
+            if faces.len() > 6 {
+                said += "; ...";
+            }
+            said += if c.flip { " (flip off: the other way round)" } else { " (flip on: the other way round)" };
+        }
+        if !along.is_empty() {
+            said += &format!("; taken along, because the edge runs on smoothly into {}: {}", if along.len() == 1 { "it" } else { "them" }, list(along));
+        }
+        for w in &mine.said {
+            said += &format!("; {w}");
+        }
+        Ok(said)
     }
 }
 

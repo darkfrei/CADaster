@@ -156,6 +156,8 @@ struct Step {
     /// the step is a fillet on edges of the body the steps before it make (doc_fillet.rs): it has
     /// no sketch, its height stays None
     fillet: Option<doc_fillet::FilletStep>,
+    /// the same for a chamfer on edges; a step has one of the two at most
+    bevel: Option<doc_fillet::ChamferStep>,
 }
 
 /// the hidden negative body of a part: a round hole along the axis of the part, with what
@@ -303,7 +305,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -622,6 +624,7 @@ impl Doc {
     pub fn sketches(&self) -> (Vec<String>, usize) {
         let line = |s: &Step| match (s.how, s.height) {
             _ if s.fillet.is_some() => s.fillet.as_ref().map(|f| f.words()).unwrap_or_default(),
+            _ if s.bevel.is_some() => s.bevel.as_ref().map(|c| c.words()).unwrap_or_default(),
             (_, None) => String::from("not made into a body yet"),
             (How::Turn, _) if s.screw[1] != 0.0 => format!("helix, pitch {} mm, {} turns", short(s.screw[0]), short(s.screw[1])),
             (How::Turn, _) => String::from("revolve"),
@@ -1494,7 +1497,7 @@ impl Doc {
 
     // the same from the first `count` steps
     fn shapes_to(&self, count: usize) -> Vec<Shape> {
-        self.steps.iter().enumerate().take(count).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
+        self.steps.iter().enumerate().take(count).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -1542,6 +1545,9 @@ impl Doc {
         for r in self.part.iter().flat_map(|p| &p.rounds) {
             if let Some(f) = &mut self.steps[r.step].fillet {
                 f.picks = r.picks.clone();
+            }
+            if let Some(c) = &mut self.steps[r.step].bevel {
+                (c.picks, c.other) = (r.picks.clone(), r.other.clone());
             }
         }
         self.built_as = Some(self.name.clone());
@@ -1820,7 +1826,7 @@ impl Doc {
             return Ok(String::from("undone"));
         }
         // a read part has no first sketch: what draws in one or makes a body of one is refused
-        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit" | "fillet") {
+        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit" | "fillet") && !crate::pairs::on_edges(&w) {
             return Err(self.no_sketch(name));
         }
         if self.read.is_some() && *name == "edit" && w.get(1) == Some(&"1") {
@@ -2207,6 +2213,7 @@ impl Doc {
                 self.rebuild()?;
                 Ok(self.about())
             }
+            "chamfer" if args.first().is_some_and(|a| !crate::pairs::is_number(a)) => self.chamfer_words(args),
             "chamfer" => {
                 let a = nums(&args[..args.len().min(1)])?.first().copied().unwrap_or(30.0);
                 if self.at == 0 {
@@ -2221,6 +2228,9 @@ impl Doc {
                 let n = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|n| *n >= 1 && *n <= self.steps.len()).ok_or(format!("edit needs the number of a sketch, 1 to {}", self.steps.len()))?;
                 if self.steps[n - 1].fillet.is_some() {
                     return Err(format!("step {n} is a fillet: its numbers are changed with fillet change step {n} radius <mm> (or edge <id> ...), fillet remove step {n} takes it away"));
+                }
+                if self.steps[n - 1].bevel.is_some() {
+                    return Err(format!("step {n} is a chamfer: its numbers are changed with chamfer change step {n} size <mm> (or edge <id> ...), chamfer remove step {n} takes it away"));
                 }
                 self.at = n - 1;
                 Ok(format!("step {n} of the history is chosen: with no sketch open a pull changes its numbers"))

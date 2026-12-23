@@ -676,7 +676,10 @@ fn helix(args: &[String]) -> Result<Norm, String> {
 
 const CHAMFER: Form = Form { cmd: "chamfer", example: "chamfer angle 30   (30 when left out)", names: &[("angle", 1)], repeat: NO, text: NO };
 
-fn chamfer(args: &[String]) -> Result<Norm, String> {
+fn chamfer(args: &[String], c: &Ctx) -> Result<Norm, String> {
+    if !round_form(args) {
+        return crate::fillet::chamfer_line(args, c);
+    }
     let p = parse(&CHAMFER, args)?;
     let mut o = Out::new();
     let a = given_or(&p, &mut o, "angle", "30");
@@ -713,7 +716,7 @@ pub(crate) struct EdgesAsk {
     pub step: Option<usize>,
 }
 
-fn whole(f: &Form, name: &str, v: &str) -> Result<usize, String> {
+pub(crate) fn whole(f: &Form, name: &str, v: &str) -> Result<usize, String> {
     v.parse::<usize>().map_err(|_| refuse(f, &format!("{name} needs a whole number, not {v}")))
 }
 
@@ -763,6 +766,16 @@ pub(crate) fn fillet_ask(args: &[String]) -> Result<FilletAsk, String> {
         _ => {}
     }
     Ok(FilletAsk { what, radius, chain, tolerance, picks })
+}
+
+/// the words of the round chamfer: nothing, or `angle` and its number
+fn round_form(args: &[String]) -> bool {
+    matches!(args, [] | [_]) && args.iter().all(|a| a == "angle" || a.starts_with("angle=") || is_number(a)) || matches!(args, [a, b] if a == "angle" && is_number(b))
+}
+
+/// is this line (its words as they are carried out) a chamfer on edges, and not the round one
+pub(crate) fn on_edges<S: AsRef<str>>(w: &[S]) -> bool {
+    w.first().is_some_and(|x| x.as_ref() == "chamfer") && w.get(1).is_some_and(|x| !is_number(x.as_ref()))
 }
 
 pub(crate) fn edges_ask(args: &[String]) -> Result<EdgesAsk, String> {
@@ -1634,7 +1647,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "sketch" => sketch(args),
         "extrude" => extrude(args, c),
         "helix" => helix(args),
-        "chamfer" => chamfer(args),
+        "chamfer" => chamfer(args, c),
         "make" => make(args, c),
         "hole" => hole(args),
         "fillet" => fillet(args, c),

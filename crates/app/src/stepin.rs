@@ -718,6 +718,10 @@ pub(crate) fn raw(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f6
             rounds.push(crate::fillet::lay(&mut body, frame, r, s.step).map_err(|e| format!("fillet (step {}): {e}", s.step + 1))?);
             continue;
         }
+        if let Some(b) = &s.bevel {
+            rounds.push(crate::fillet::lay_chamfer(&mut body, frame, b, s.step).map_err(|e| format!("chamfer (step {}): {e}", s.step + 1))?);
+            continue;
+        }
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
         }

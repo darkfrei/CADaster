@@ -10,6 +10,7 @@
 // (Mark) and is refused rather than laid on another edge.
 use crate::model::{Frame, Outline};
 use cadaster_kernel::{self as kernel, Body, Edge, EdgeId, FaceId, FilletRefusal, FilletWarning, Refusal, Surface};
+use crate::pairs::{self, Ctx, FilletDo as Do, Form, Norm, Pairs, REST};
 
 type V3 = [f64; 3];
 
@@ -89,6 +90,10 @@ pub struct Round {
     pub said: Vec<String>,
     /// warnings of the kernel, in plain words
     pub care: Vec<String>,
+    /// a chamfer: for each of `picks`, does its second face come first (see `Bevel::other`)
+    pub other: Vec<bool>,
+    /// a chamfer: the named edges whose second face got the first leg in the end
+    pub turned: Vec<u32>,
 }
 
 /// one edge of a body as the list and the panel show it
@@ -488,7 +493,7 @@ pub fn lay(body: &mut Body, frame: &Frame, r: &Rounding, step: usize) -> Result<
         });
     }
     *body = made.filleted.body;
-    Ok(Round { step, picks, named: edges.len(), edges: made.edges.iter().map(|e| e.0).collect(), faces: made.filleted.faces.iter().map(|f: &FaceId| f.0).collect(), said, care })
+    Ok(Round { step, picks, named: edges.len(), edges: made.edges.iter().map(|e| e.0).collect(), faces: made.filleted.faces.iter().map(|f: &FaceId| f.0).collect(), said, care, other: vec![], turned: vec![] })
 }
 
 /// what the kernel refused, in words that say what to change
@@ -676,4 +681,402 @@ impl EdgeRow {
 #[cfg(test)]
 pub(crate) fn said_of(why: Refusal) -> String {
     words(why, "edge 7", &Rounding { radius: 2.0, chain: true, tolerance: 1e-6, picks: vec![] }, false)
+}
+
+// ---------------------------------------------------------------- chamfers (spec-fillets.md, stage 5)
+// The same edges, named and found again in the same way (Pick, Mark, find); another section: two legs, measured
+// along the two faces of the edge, and the flat between their ends. `lay_chamfer` is to a chamfer what `lay` is to a
+// fillet; both give a Round.
+
+/// how large a chamfer is, as the command says it. The first face: of an edge named by `between` the face named first,
+/// else the one its row in the list `edges` names first (`edge_faces_any(..).faces[0]`); in a chain that of the first
+/// edge named, the others follow on its side. `flip` turns it round
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Legs {
+    Equal(f64),
+    /// along the first face, along the second one
+    Two(f64, f64),
+    /// along the first face, and the angle in degrees between that face and the chamfer
+    Angle(f64, f64),
+}
+
+/// one chamfer step as the body needs it
+#[derive(Clone, Debug)]
+pub struct Bevel {
+    pub legs: Legs,
+    /// the second face gets the first leg
+    pub flip: bool,
+    pub chain: bool,
+    /// the largest distance of a free-form chamfer face from the true one (mm)
+    pub tolerance: f64,
+    pub picks: Vec<(Pick, Option<[Spot; 2]>)>,
+    /// for each pick: its edges came from `between` two face NUMBERS, the first of them is the second face of the
+    /// edge (the numbers do not outlive a change of an earlier step, the pick is kept as an edge)
+    pub other: Vec<bool>,
+}
+
+impl Legs {
+    pub fn first(&self) -> f64 {
+        match *self {
+            Legs::Equal(a) | Legs::Two(a, _) | Legs::Angle(a, _) => a,
+        }
+    }
+
+    /// `size 5 size2 2`, as the command writes it
+    pub fn text(&self) -> String {
+        match *self {
+            Legs::Equal(a) => format!("size {}", short(a)),
+            Legs::Two(a, b) => format!("size {} size2 {}", short(a), short(b)),
+            Legs::Angle(a, w) => format!("size {} angle {}", short(a), short(w)),
+        }
+    }
+
+    /// the same shape with this first leg
+    fn sized(&self, a: f64) -> Legs {
+        match *self {
+            Legs::Equal(_) => Legs::Equal(a),
+            Legs::Two(x, y) => Legs::Two(a, y * a / x),
+            Legs::Angle(_, w) => Legs::Angle(a, w),
+        }
+    }
+
+    /// what each of the two faces gets, in words: `5 mm along`
+    pub fn along(&self, faces: [&str; 2]) -> String {
+        let [f, s] = faces;
+        match *self {
+            Legs::Equal(a) => format!("{} mm along {f} and {s}", short(a)),
+            Legs::Two(a, b) => format!("{} mm along {f}, {} mm along {s}", short(a), short(b)),
+            Legs::Angle(a, w) => format!("{} mm along {f}, at {} degrees to it", short(a), short(w)),
+        }
+    }
+}
+
+/// the body with these edges read the other way round: the same shape and the same numbers, but the first face of
+/// each edge is now its second one. (The kernel measures the angle of a chamfer at the first face only)
+fn other_way(body: &Body, edges: &[EdgeId]) -> Body {
+    let mut b = body.clone();
+    let less = |v: V3| v.map(|x| -x);
+    for id in edges {
+        let Some(e) = b.edges.get_mut(id.0 as usize) else { continue };
+        match e {
+            Edge::Line { from, to } => std::mem::swap(from, to),
+            Edge::Circle { axis, .. } => *axis = less(*axis),
+            Edge::Arc { from, to, axis, .. } | Edge::Hyperbola { from, to, axis, .. } | Edge::Parabola { from, to, axis, .. } => {
+                std::mem::swap(from, to);
+                *axis = less(*axis);
+            }
+            Edge::Ellipse { minor, .. } => *minor = less(*minor),
+            Edge::EllipseArc { from, to, minor, .. } => {
+                std::mem::swap(from, to);
+                *minor = less(*minor);
+            }
+            Edge::Spline { from, to, range, .. } => {
+                std::mem::swap(from, to);
+                range.swap(0, 1);
+            }
+            // takes no chamfer: the kernel says so
+            Edge::Helix { .. } => continue,
+        }
+        for f in &mut b.faces {
+            for u in std::iter::once(&mut f.outer).chain(&mut f.inner).flatten().filter(|u| u.0 == *id) {
+                u.1 = !u.1;
+            }
+        }
+    }
+    b
+}
+
+/// `turned`: the edges whose second face gets the first leg
+fn cut_edges(body: &Body, ids: &[EdgeId], b: &Bevel, turned: &[EdgeId]) -> Result<kernel::ChamferMade, FilletRefusal> {
+    use kernel::ChamferSize as Size;
+    let size = match b.legs {
+        Legs::Equal(a) => Size::Equal(a),
+        Legs::Two(a, c) => Size::Two(a, c),
+        Legs::Angle(a, w) => Size::Angle(a, w.to_radians()),
+    };
+    match turned {
+        [] => kernel::chamfer_sized(body, ids, size, b.chain, b.tolerance),
+        some => kernel::chamfer_sized(&other_way(body, some), ids, size, b.chain, b.tolerance),
+    }
+}
+
+/// a chamfer that was made: the body it was laid on, the edges, what was asked for, and what came out
+type Cut = (Body, Vec<EdgeId>, (Legs, Vec<EdgeId>, bool, f64), kernel::ChamferMade);
+
+thread_local! {
+    /// the last chamfers that were made, for the same reason as MADE
+    static CUT: std::cell::RefCell<std::collections::VecDeque<Cut>> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+fn cut_once(body: &Body, ids: &[EdgeId], b: &Bevel, turned: &[EdgeId]) -> Result<kernel::ChamferMade, FilletRefusal> {
+    let how = (b.legs, turned.to_vec(), b.chain, b.tolerance);
+    let known = CUT.with_borrow(|m| m.iter().find(|x| x.2 == how && x.1 == ids && x.0 == *body).map(|x| x.3.clone()));
+    if let Some(c) = known {
+        return Ok(c);
+    }
+    let c = cut_edges(body, ids, b, turned)?;
+    CUT.with_borrow_mut(|m| {
+        m.push_front((body.clone(), ids.to_vec(), how, c.clone()));
+        m.truncate(KEPT);
+    });
+    Ok(c)
+}
+
+// what `find` says where it names the command of a fillet or a fillet to come ("step 2 is a fillet" stays)
+fn of_chamfer(said: &str) -> String {
+    [("fillet change", "chamfer change"), ("fillet remove", "chamfer remove"), ("take this fillet", "take this chamfer"), ("take a fillet", "take a chamfer"), ("or a fillet lies", "or a fillet or chamfer lies")].iter().fold(said.to_string(), |s, (a, b)| s.replace(a, b))
+}
+
+/// lays one chamfer step on the body
+pub fn lay_chamfer(body: &mut Body, frame: &Frame, b: &Bevel, step: usize) -> Result<Round, String> {
+    let (mut edges, mut picks, mut said) = (vec![], vec![], vec![]);
+    let (mut other, mut turned) = (vec![], vec![]);
+    let uses = uses(body);
+    for (k, p) in b.picks.iter().enumerate() {
+        let (ids, kept) = find(body, frame, p, &mut said).map_err(|e| of_chamfer(&e))?;
+        // `between`: the face named first is the first one
+        let second = |e: u32| match &p.1 {
+            Some([first, _]) => !uses[e as usize][0].is_some_and(|f| lies(body, frame, f, first)),
+            None => b.other.get(k).is_some_and(|o| *o),
+        };
+        let word = matches!(kept[..], [Pick::Between(_)]);
+        other.extend(kept.iter().map(|q| match q {
+            Pick::Edge(e, _) if !word => second(*e),
+            _ => false,
+        }));
+        turned.extend(ids.iter().filter(|e| second(**e) != b.flip).copied());
+        edges.extend(ids);
+        picks.extend(kept);
+    }
+    let ids: Vec<EdgeId> = edges.iter().map(|e| EdgeId(*e)).collect();
+    // (two equal legs are the same both ways)
+    let round: Vec<EdgeId> = turned.iter().filter(|_| !matches!(b.legs, Legs::Equal(_))).map(|e| EdgeId(*e)).collect();
+    let made = cut_once(body, &ids, b, &round).map_err(|e| chamfer_refusal(body, &ids, b, &round, e))?;
+    let care = made.chamfered.warnings.iter().map(|w| match w {
+        FilletWarning::FaceUsedUp { edge, .. } => format!("edge {}: the chamfer takes up a whole face beside it: nothing of that face is left", edge.0),
+        FilletWarning::FlatEnd { edge, .. } => format!("edge {}: at an inside corner the chamfer stops flat (the corner itself stays as it is)", edge.0),
+    }).collect();
+    *body = made.chamfered.body;
+    Ok(Round { step, picks, named: edges.len(), edges: made.edges.iter().map(|e| e.0).collect(), faces: made.chamfered.faces.iter().map(|f| f.0).collect(), said, care, other, turned })
+}
+
+/// the edges of a list that tell a chain which face is the first: the first one named of every chain
+pub fn leaders(body: &Body, edges: &[u32]) -> Vec<u32> {
+    let mut out: Vec<u32> = vec![];
+    let mut known: Vec<EdgeId> = vec![];
+    for &e in edges.iter().filter(|e| (**e as usize) < body.edges.len()) {
+        if !known.contains(&EdgeId(e)) {
+            out.push(e);
+            known.push(EdgeId(e));
+            known.extend(kernel::tangent_chain(body, EdgeId(e)).unwrap_or_default());
+        }
+    }
+    out
+}
+
+/// the names of the two faces of an edge, the first one first
+pub fn sides(body: &Body, frame: &Frame, names: &[(String, Spot)], e: u32) -> [String; 2] {
+    let of = |f: Option<u32>| f.map_or(String::from("no face"), |f| names.iter().find(|(_, s)| lies(body, frame, f, s)).map_or(format!("face {f}"), |n| n.0.clone()));
+    uses(body).get(e as usize).map_or([None; 2], |u| *u).map(of)
+}
+
+/// the largest first number below `top` with which `made` holds, found by trying and rounded down to 0.01
+fn largest(top: f64, made: impl Fn(f64) -> bool) -> Option<f64> {
+    let start = std::time::Instant::now();
+    let (mut lo, mut hi) = (0.0, top);
+    while hi - lo > 0.005 * top.max(0.1) && start.elapsed().as_millis() < 1500 {
+        let mid = (lo + hi) / 2.0;
+        if made(mid) { lo = mid } else { hi = mid }
+    }
+    let found = (lo * 100.0).floor() / 100.0;
+    (found > 0.0 && made(found)).then_some(found)
+}
+
+/// what the kernel refused, in words that say what to change
+fn chamfer_refusal(body: &Body, edges: &[EdgeId], b: &Bevel, turned: &[EdgeId], e: FilletRefusal) -> String {
+    let made = |list: &[EdgeId], legs: Legs| cut_edges(body, list, &Bevel { legs, ..b.clone() }, turned).is_ok();
+    let size = matches!(e.why, Refusal::RadiusTooLarge | Refusal::NeighbourTooShort | Refusal::FilletBlocked | Refusal::FilletFolds | Refusal::FilletPath);
+    // an edge that works alone fails only beside the others
+    let together = size && edges.len() > 1 && e.edge.is_none_or(|x| made(&[x], b.legs));
+    let who = match e.edge {
+        Some(x) if together => format!("edge {} together with the others", x.0),
+        Some(x) => format!("edge {}", x.0),
+        None => String::from("these edges together"),
+    };
+    let more = match (e.why, b.legs) {
+        _ if size => {
+            let one = e.edge.map(|x| [x]);
+            let list: &[EdgeId] = one.as_ref().filter(|_| !together).map_or(edges, |x| x);
+            // what is said is what was made: the second leg rounded too
+            let shown = |a: f64| match b.legs.sized(a) {
+                Legs::Two(a, c) => Legs::Two(a, (c * 1000.0).floor() / 1000.0),
+                l => l,
+            };
+            match largest(b.legs.first(), |a| made(list, shown(a))) {
+                Some(a) => format!(": {} still works, make the chamfer that small", shown(a).text()),
+                None => String::from(", and no smaller chamfer was found that works"),
+            }
+        }
+        // the corner of the faces and the angle leave nothing for the other end of the chamfer
+        (Refusal::EdgeAngle, Legs::Angle(..)) => e.edge.and_then(|x| kernel::edge_faces_any(body, x).ok()).map_or(String::new(), |q| {
+            let open = q.angle.to_degrees();
+            format!(". At the middle of this edge the angle must be below {} degrees", short(180.0 - if q.convex { open } else { 360.0 - open }))
+        }),
+        _ => String::new(),
+    };
+    format!("{}{more}", chamfer_words(e.why, &who, b, together))
+}
+
+// the words for one kind of refusal. No arm for "the rest": a new kind of the kernel must get words here
+fn chamfer_words(why: Refusal, who: &str, b: &Bevel, together: bool) -> String {
+    let size = b.legs.text();
+    match why {
+        Refusal::NotFinite => String::from("a size of the chamfer is no number"),
+        Refusal::NotPositive => String::from("the sizes of a chamfer must be above 0 (0.001 mm at least), and the tolerance too"),
+        Refusal::NoSuchEdge => format!("{who}: there is no such edge (the word edges lists them)"),
+        Refusal::EdgeRepeated => format!("{who} is named twice (between names every edge between the two faces): name it once"),
+        Refusal::EdgesShareVertex => format!("{who} meets another of the named edges (or one taken along with them) in a corner: chamfers that meet in a corner come later. Take edges that do not meet, such as the four upright edges of a block. When the rim shall go all the way round: round the upright edges first (fillet), then chamfer the rim over them, which runs on smoothly"),
+        Refusal::EdgeKind => format!("{who} lies on a screw face (a thread, a twisted pull) or is a screw line: those take no chamfer"),
+        Refusal::EdgeSmooth => format!("{who}: its two faces run smoothly into each other there (the border of a fillet is such an edge): there is no corner to cut off. To chamfer instead of rounding, take the fillet away and chamfer its edge"),
+        Refusal::EdgeLoose => format!("{who}: the file this part was read from puts a corner of that edge off its face (by more than the chamfer can bear): no chamfer on this edge"),
+        Refusal::EdgeAngle => match b.legs {
+            Legs::Angle(_, w) => format!("{who}: a chamfer at {} degrees to the first face never comes to the second one (or the two faces lie nearly in one plane)", short(w)),
+            _ => format!("{who}: its two faces lie nearly in one plane (or nearly on each other), somewhere along the edge at least: there is no corner to cut off"),
+        },
+        Refusal::EdgeEndCurved => format!("{who} runs into a round face that is too small for the chamfer to end in, or into a screw face: try a smaller size, or take the other step away first and lay it after this one"),
+        Refusal::EdgeEndCrowded => format!("{who}: more than three edges meet at one of its ends (a tip, two bodies that touch in a corner, a corner beside a smooth seam): a chamfer cannot end there yet"),
+        Refusal::EdgeEndSlanted => format!("{who}: the face at one of its ends runs nearly along the edge: the chamfer would run out in a needle; not supported"),
+        Refusal::RadiusTooLarge => format!("{who}: {size} is too large: the chamfer would leave the face beside the edge (or use all of it up), or run into a hole or another edge of it"),
+        Refusal::NeighbourTooShort => format!("{who}: {size} is too large for a short edge at its end"),
+        Refusal::FilletBlocked if together => format!("{who}: with {size} their chamfers run into each other"),
+        Refusal::FilletBlocked => format!("{who}: with {size} something else of the part (a hole, a slot) stands in the room of the chamfer"),
+        Refusal::EdgeRunsOn if b.chain => format!("{who} runs on into the next edge, but no chamfer can follow it there yet: either a small corner lies between them (0.1 to 3 degrees: draw that place truly tangent, or as a clear corner), or the wall changes while its edge leans (a slanted roof over a round corner: a fillet can go round there)"),
+        Refusal::EdgeRunsOn => format!("{who} runs on smoothly into another edge that is not named: with chain off all of them must be named. Name them too, or write chain on (they are then taken along)"),
+        Refusal::FilletFolds => format!("{who}: {size} is too large for the bend of the face beside the edge: the leg cannot follow it, or the face bulges out over the chamfer"),
+        Refusal::FilletPath => format!("{who}: the two legs of {size} cannot be followed along the whole edge: somewhere on the way one of the faces is lost"),
+        Refusal::EdgeTurns => format!("{who} is an outer edge at one place and an inner one at another: one chamfer cannot take material away and add it. Cut the part so that the edge ends where it turns"),
+        Refusal::FilletTolerance => format!("{who}: the chamfer face cannot be held within {} mm of the true one: allow more (tolerance {}, or the setting model.fillet_tolerance), or take another size", b.tolerance, b.tolerance * 10.0),
+        Refusal::FilletUnproven => format!("{who}: a chamfer was made, but the proof of the body did not hold (closed, volume, mesh), so it is not taken: nothing is wrong with the command; try another size"),
+        Refusal::BrokenModel => String::from("the body of the part is not closed: no chamfer can be laid on it"),
+        // reasons of other operations; Unsupported: the finished body could not be measured or drawn
+        Refusal::TooFewPoints | Refusal::ZeroLengthSide | Refusal::SelfCrossing | Refusal::NotClosed | Refusal::BadArc | Refusal::HoleOutside | Refusal::HolesTouch | Refusal::NoSuchFace | Refusal::NotInsideFace | Refusal::TooCloseToEdge | Refusal::Unsupported | Refusal::TooDeep | Refusal::TooSteep | Refusal::SelfOverlap | Refusal::Empty | Refusal::Pieces | Refusal::Touching | Refusal::BadProfile => format!("{who}: the body with the chamfer could not be checked (measured and drawn), so it is not taken: try another size ({why})"),
+    }
+}
+
+/// the words for one kind, as the test of all kinds reads them
+#[cfg(test)]
+pub(crate) fn chamfer_said_of(why: Refusal) -> String {
+    chamfer_words(why, "edge 7", &Bevel { legs: Legs::Equal(2.0), flip: false, chain: true, tolerance: 1e-6, picks: vec![], other: vec![] }, false)
+}
+
+// ---- the words of the command
+
+/// a chamfer on edges. The word has an older meaning too: `chamfer [angle <deg>]` alone is the round chamfer, the cone
+/// through the circle of a sketch (CHAMFER)
+const EDGE_CHAMFER: Form = Form {
+    cmd: "chamfer",
+    example: "chamfer size 2 edge 7 edge 2   or   chamfer size 5 size2 2 between 1 top 1 side 0   or   chamfer size 5 angle 30 near 20 0 20   or   chamfer change step 2 size 3   or   chamfer remove step 2   (size: along the first face, size2: along the second one; angle: between the first face and the chamfer; the first face is the one named first after between, else the one the list edges names first; flip on: they change places; chain off: only the edges named). With an open sketch of one circle on a face: chamfer angle 30 is the round chamfer, a cone",
+    names: &[("size", 1), ("size2", 1), ("angle", 1), ("flip", 1), ("edge", REST), ("between", REST), ("near", 3), ("chain", 1), ("tolerance", 1), ("change", 0), ("remove", 0), ("step", 1)],
+    repeat: &["edge", "between", "near"],
+    text: &["between", "chain", "flip"],
+};
+
+pub(crate) struct ChamferAsk {
+    pub what: Do,
+    pub legs: Option<Legs>,
+    pub flip: Option<bool>,
+    pub chain: Option<bool>,
+    pub tolerance: Option<f64>,
+    pub picks: Vec<Pick>,
+}
+
+/// the edges a command names, in its order
+fn edge_picks(f: &Form, p: &Pairs) -> Result<Vec<Pick>, String> {
+    let mut picks = vec![];
+    for (name, v) in &p.items {
+        match *name {
+            "edge" => {
+                for e in v {
+                    picks.push(Pick::Edge(pairs::whole(f, "edge", e)? as u32, None));
+                }
+            }
+            "near" => picks.push(Pick::Near([pairs::value(&v[0]), pairs::value(&v[1]), pairs::value(&v[2])])),
+            "between" => picks.push(Pick::Between(FaceWord::two(v).map_err(|e| pairs::refuse(f, &e))?)),
+            _ => {}
+        }
+    }
+    Ok(picks)
+}
+
+fn on_off(f: &Form, p: &Pairs, name: &str) -> Result<Option<bool>, String> {
+    match p.one(name) {
+        None => Ok(None),
+        Some("on") => Ok(Some(true)),
+        Some("off") => Ok(Some(false)),
+        Some(other) => Err(pairs::refuse(f, &format!("{name} is on or off, not {other}"))),
+    }
+}
+
+/// what a chamfer command asks for (on edges)
+pub(crate) fn chamfer_ask(args: &[String]) -> Result<ChamferAsk, String> {
+    let f = &EDGE_CHAMFER;
+    let p = pairs::parse(f, args)?;
+    let picks = edge_picks(f, &p)?;
+    pairs::only_one(f, &p, "change", "remove")?;
+    pairs::only_one(f, &p, "size2", "angle")?;
+    let [size, size2, angle, tolerance] = ["size", "size2", "angle", "tolerance"].map(|n| p.one(n).map(pairs::value));
+    let legs = match (size, size2, angle) {
+        (None, None, None) => None,
+        (None, ..) => return Err(pairs::refuse(f, "size is missing: size2 and angle go with it")),
+        (Some(a), Some(b), _) => Some(Legs::Two(a, b)),
+        (Some(a), _, Some(w)) => Some(Legs::Angle(a, w)),
+        (Some(a), ..) => Some(Legs::Equal(a)),
+    };
+    if angle.is_some_and(|w| w <= 0.0 || w >= 180.0) {
+        return Err(pairs::refuse(f, "angle is between the first face and the chamfer, in degrees: above 0 and below 180"));
+    }
+    let (chain, flip) = (on_off(f, &p, "chain")?, on_off(f, &p, "flip")?);
+    if flip == Some(true) && matches!(legs, Some(Legs::Equal(_))) {
+        return Err(pairs::refuse(f, "flip goes with size2 or angle: two equal legs are the same both ways"));
+    }
+    if tolerance.is_some_and(|t| t <= 0.0 || t > pairs::FILLET_COARSEST) {
+        return Err(pairs::refuse(f, &format!("tolerance is a distance in mm above 0, {} at most", pairs::FILLET_COARSEST)));
+    }
+    let what = match (p.has("change"), p.has("remove"), p.one("step").map(|s| pairs::whole(f, "step", s)).transpose()?) {
+        (false, false, None) => Do::Add,
+        (false, false, Some(_)) => return Err(pairs::refuse(f, "step goes with change or remove")),
+        (_, _, None) => return Err(pairs::refuse(f, "step is missing: the number of the chamfer in the history of the part")),
+        (true, _, Some(n)) => Do::Change(n),
+        (_, true, Some(n)) => Do::Remove(n),
+    };
+    let nothing = legs.is_none() && flip.is_none() && chain.is_none() && tolerance.is_none() && picks.is_empty();
+    match what {
+        Do::Add if legs.is_none() => return Err(pairs::refuse(f, "size is missing")),
+        Do::Add if picks.is_empty() => return Err(pairs::refuse(f, "which edges: edge <id>, between <face> <face> or near <x> <y> <z>")),
+        Do::Change(_) if nothing => return Err(pairs::refuse(f, "change needs a size or edges (or flip, chain, tolerance)")),
+        Do::Remove(_) if !nothing => return Err(pairs::refuse(f, "remove takes only the step")),
+        _ => {}
+    }
+    Ok(ChamferAsk { what, legs, flip, chain, tolerance, picks })
+}
+
+/// as `fillet`: `chain` stands in every line that names edges, the tolerance when it is not the kernel's own
+pub(crate) fn chamfer_line(args: &[String], c: &Ctx) -> Result<Norm, String> {
+    let ask = chamfer_ask(args)?;
+    let mut o = pairs::Out::new();
+    let mut items = pairs::parse(&EDGE_CHAMFER, args)?.items;
+    if ask.chain.is_none() && !ask.picks.is_empty() {
+        items.push(("chain", vec![String::from("on")]));
+    }
+    if let Some(t) = c.fillet_tolerance.filter(|t| matches!(ask.what, Do::Add) && ask.tolerance.is_none() && *t != cadaster_kernel::GENERAL_TOLERANCE) {
+        items.push(("tolerance", vec![format!("{t}")]));
+        o.defaults.push(format!("tolerance {t}"));
+    }
+    let order = ["change", "remove", "step", "size", "size2", "angle", "flip", "chain", "tolerance"];
+    items.sort_by_key(|i| order.iter().position(|n| *n == i.0).unwrap_or(order.len()));
+    for (n, v) in items {
+        o.put(n, v);
+    }
+    let n = o.finish("chamfer", String::new());
+    Ok(Norm { pos: n.canon.clone(), ..n })
 }

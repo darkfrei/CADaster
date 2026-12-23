@@ -1,10 +1,11 @@
 # Map: tool panels
 
-A tool panel is the box at the right edge with OK, Cancel, Help (Extrude, Move, Fillet, Standard parts, Profiles,
+A tool panel is the box at the right edge with OK, Cancel, Help (Extrude, Move, Fillet, Chamfer, Standard parts, Profiles,
 Flange, From block). At most one is open. `crates/app/src/panels.rs` holds it and hands everything on to it.
 
 ## To add a tool panel
-1. **One new file** (pattern: `fillet_panel.rs`; an add-on: a file in its folder), with
+1. **One new file** (pattern: `fillet_panel.rs`; an add-on: a file in its folder), or, for a sibling of a tool that has one,
+   its file (`fillet_panel.rs` holds Fillet and Chamfer, a `static` for each), with
    - a struct with the state while it is open;
    - `pub(crate) static PANEL: Panel = Panel { name: "..", .., ..Panel::NONE };` The comments at `struct Panel`
      say what each function is for. Usual: `opens` (its key), `open`, `title`, `tall`, `accept`, `cancel`, `key`,

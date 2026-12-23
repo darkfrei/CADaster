@@ -850,9 +850,608 @@ fn the_bearing_block_opens_whole() {
     let mut a = App::new(Settings::defaults());
     a.load(include_str!("../../../examples/bearing-block.txt")).unwrap();
     assert!(a.project.trouble().is_empty(), "{:?}", a.project.trouble());
-    for (row, v) in [("Block", 308570.870), ("Shaft", 31355.189), ("Cover", 14842.781), ("Frame", 402081.792), ("Bearing", 13940.750)] {
+    for (row, v) in [("Block", 308453.109), ("Shaft", 31355.189), ("Cover", 14752.722), ("Frame", 402081.792), ("Bearing", 13940.750)] {
         let Kind::Part(d) = &a.project.nodes[a.project.find(row).unwrap()].kind else { panic!("{row}") };
         let part = d.part.as_ref().unwrap();
         assert!((part.volume - v).abs() < 1e-3 && d.drill_problem.is_none(), "{row}: {} {:?}", part.volume, d.drill_problem);
     }
+}
+
+// ---------------------------------------------------------------- chamfers on edges (`chamfer size ...`)
+
+/// what a chamfer takes off round a full turn of a wall of radius b: `a` along the flat face, `c` along the wall;
+/// out: the rim of a disc, else the mouth of a hole
+fn cone(b: f64, a: f64, c: f64, out: bool) -> f64 {
+    PI * a * c * (b - if out { a / 3.0 } else { -a / 3.0 })
+}
+
+fn said(p: &mut Project, cmd: &str) -> String {
+    p.run(cmd).unwrap_or_else(|e| panic!("{cmd}: {e}"))
+}
+
+#[test]
+fn a_chamfer_by_every_name_and_of_every_kind() {
+    let e = edge(&block(), ["1 top", "1 side 0"]);
+    for how in [format!("edge {e}"), String::from("between 1 top 1 side 0"), String::from("near 20 0 20")] {
+        let mut p = block();
+        let s = said(&mut p, &format!("chamfer {how} size 2"));
+        assert!(s.starts_with(&format!("step 2: chamfer size 2 on edge {e}; body")), "{s}");
+        near(volume(&p), V - 80.0);
+        assert_eq!(p.recipe().last().unwrap(), &format!("chamfer size 2 chain on {how}"));
+        again(&p);
+    }
+    // two legs, a leg and an angle, and the other way round: the answer names the faces
+    let t30 = 30f64.to_radians().tan();
+    for (cmd, first, second, off) in [
+        ("size 5 size2 2", "5 mm along 1 top, 2 mm along 1 side 0", (20.0, 2.0), 5.0),
+        ("size 5 size2 2 flip on", "5 mm along 1 side 0, 2 mm along 1 top", (0.0, 15.0), 5.0),
+        ("size 5 angle 30", "5 mm along 1 top, at 30 degrees to it", (20.0, 5.0 * t30), 12.5 * t30),
+        ("size 5 angle 30 flip on", "5 mm along 1 side 0, at 30 degrees to it", (0.0, 15.0), 12.5 * t30),
+    ] {
+        let mut p = block();
+        let s = said(&mut p, &format!("chamfer {cmd} between 1 top 1 side 0"));
+        assert!(s.contains(first), "{cmd}: {s}");
+        near(volume(&p), V - off * 40.0);
+        assert_eq!(p.recipe().last().unwrap(), &format!("chamfer {cmd} chain on between 1 top 1 side 0"));
+        // one line of the chamfer lies where the numbers say
+        let (z, y) = if second.0 > 0.0 { (20.0, 5.0) } else { (second.1, 0.0) };
+        assert!(p.part_doc().edge_rows(None).unwrap().iter().any(|r| r.faces.contains(&String::from("2 chamfer")) && r.ends.iter().all(|q| (q[1] - y).abs() < 1e-9 && (q[2] - z).abs() < 1e-9)), "{cmd}");
+        again(&p);
+    }
+    // several edges: each with its faces
+    let mut p = block();
+    let s = said(&mut p, "chamfer size 3 size2 1 between 1 top 1 side 0 between 1 bottom 1 side 0 between 1 top 1 side 2");
+    assert!(s.contains("3 mm along 1 top, 1 mm along 1 side 0") && s.contains("edge 0: 3 mm along 1 bottom, 1 mm along 1 side 0"), "{s}");
+    near(volume(&p), V - 3.0 * 60.0);
+}
+
+#[test]
+fn the_face_named_first_gets_the_first_leg() {
+    // the same edge by its faces in both orders, by the numbers of the faces, and by its own number
+    let hole = ["rect from 0 0 to 40 30", "circle at 20 15 radius 6", "extrude height 20"];
+    let v = V - PI * 720.0;
+    let (top, wall) = (cone(6.0, 3.0, 1.0, false), cone(6.0, 1.0, 3.0, false));
+    let ids = |p: &Project| {
+        let u = crate::fillet::uses(&body_of(p, "Part.1"));
+        u[edge(p, ["1 top", "1 circle 0"]) as usize].map(|f| f.unwrap())
+    };
+    for (size, off) in [("size 3 size2 1", [top, wall]), ("size 3 angle 30", [cone(6.0, 3.0, 3f64.sqrt(), false), cone(6.0, 3f64.sqrt(), 3.0, false)])] {
+        for (name, k) in [("1 top 1 circle 0", 0), ("1 circle 0 1 top", 1)] {
+            let mut p = project(&hole);
+            said(&mut p, &format!("chamfer {size} between {name}"));
+            near(volume(&p), v - off[k]);
+            said(&mut p, "chamfer change step 2 flip on");
+            near(volume(&p), v - off[1 - k]);
+            again(&p);
+        }
+        let [a, b] = ids(&project(&hole));
+        let first_is_top = |p: &Project| p.part_doc().edge_rows(None).unwrap()[edge(p, ["1 top", "1 circle 0"]) as usize].faces[0] == "1 top";
+        for (name, turned) in [(format!("face {a} face {b}"), false), (format!("face {b} face {a}"), true)] {
+            let mut p = project(&hole);
+            let k = (first_is_top(&p) == turned) as usize;
+            said(&mut p, &format!("chamfer {size} between {name}"));
+            near(volume(&p), v - off[k]);
+            // kept over later lines, an earlier step that changes, and a change without edges
+            said(&mut p, "chamfer size 1 between 1 bottom 1 side 0");
+            said(&mut p, "chamfer remove step 3");
+            near(volume(&p), v - off[k]);
+            said(&mut p, "chamfer change step 2 size 1");
+            said(&mut p, &format!("chamfer change step 2 {size}"));
+            near(volume(&p), v - off[k]);
+            again(&p);
+            // the panel says it as it is, and changes nothing by itself
+            let now = p.part_doc().chamfer_of(2).unwrap();
+            assert_eq!((now.flip, now.second), (false, turned));
+        }
+    }
+    // the panel on such a step: Flip there and back is no change, with other edges the face is written out
+    let mut a = App::new(Settings::defaults());
+    let r = project(&hole).part_doc().edge_rows(None).unwrap();
+    let e = &r[edge(&project(&hole), ["1 top", "1 circle 0"]) as usize];
+    a.script(&format!("size 1300 800; {}; chamfer size 3 size2 1 between {} {}", hole.join("; "), e.faces[1], e.faces[0])).unwrap();
+    let was = body_of(&a.project, "Part.1");
+    a.chamfer_open(Some(2));
+    assert!(a.rounding().unwrap().cut.as_ref().unwrap().flip);
+    assert_eq!(a.chamfer_command().unwrap(), "chamfer change step 2 size 3 size2 1");
+    a.panel.get_mut::<crate::fillet_panel::Filleting>().unwrap().was.clear();
+    assert_eq!(a.chamfer_command().unwrap(), format!("chamfer change step 2 size 3 size2 1 flip on edge {}", e.id));
+    a.key('\n');
+    assert_eq!(was, body_of(&a.project, "Part.1"));
+}
+
+#[test]
+fn the_round_chamfer_keeps_its_word() {
+    // the same lines as before 0.0.65: a cone through the circle of the open sketch
+    for line in ["chamfer angle 45", "chamfer angle=45"] {
+        let mut p = project(&["circle at 0 0 radius 10", "extrude height 30", "sketch add on 1 face top", "circle at 0 0 radius 9"]);
+        said(&mut p, line);
+        near(volume(&p), PI * 3000.0 - cone(10.0, 1.0, 1.0, true));
+        assert_eq!(p.recipe().last().unwrap(), "chamfer angle 45");
+        assert!(p.list().contains("round chamfer 45 deg"), "{}", p.list());
+        again(&p);
+        // that sketch is still open: words for an edge go to the part all the same
+        let s = said(&mut p, "chamfer size 1 between 1 bottom 1 circle 0");
+        assert!(s.starts_with("step 3: chamfer size 1"), "{s}");
+        near(volume(&p), PI * 3000.0 - 2.0 * cone(10.0, 1.0, 1.0, true));
+        again(&p);
+    }
+    // on edges first, the cone after it: refused in words that say the order
+    let mut p = project(&["circle at 0 0 radius 10", "extrude height 30", "chamfer size 1 between 1 bottom 1 circle 0", "sketch add on 1 face top", "circle at 0 0 radius 9"]);
+    match p.run("chamfer") {
+        Ok(s) => assert!(s.contains("volume"), "{s}"),
+        Err(e) => assert!(e.contains("make it first"), "{e}"),
+    }
+    assert!(Project::new().run("chamfer size 1 edge 0").unwrap_err().contains("there is no part"));
+    assert!(Project::new().run("chamfer angle 30").unwrap_err().contains("no sketch is open"));
+}
+
+#[test]
+fn a_chamfer_step_is_changed_removed_and_put_back() {
+    let mut p = block();
+    said(&mut p, "chamfer size 5 between 1 top 1 side 0");
+    let back = edge(&p, ["1 top", "1 side 2"]);
+    said(&mut p, &format!("chamfer size 3 edge {back}"));
+    near(volume(&p), V - 17.0 * 40.0);
+    // the sizes are one thing, the rest stays
+    for (cmd, off) in [("size 4 size2 1", 2.0), ("flip on", 2.0), ("size 4 angle 45", 8.0), ("size 2", 2.0), ("between 1 bottom 1 side 0", 2.0)] {
+        said(&mut p, &format!("chamfer change step 2 {cmd}"));
+        near(volume(&p), V - (off + 4.5) * 40.0);
+        again(&p);
+    }
+    assert!(no(&mut p, "chamfer change step 2 flip on").contains("nothing to flip"));
+    said(&mut p, "chamfer remove step 2");
+    near(volume(&p), V - 180.0);
+    assert!(p.list().contains("2 chamfer taken away (was size 2, between 1 bottom 1 side 0)"), "{}", p.list());
+    assert!(no(&mut p, "chamfer remove step 2").contains("taken away already"));
+    again(&p);
+    p.run("undo").unwrap();
+    near(volume(&p), V - 6.5 * 40.0);
+    said(&mut p, "chamfer remove step 2");
+    said(&mut p, "chamfer change step 2 size 1");
+    near(volume(&p), V - 5.0 * 40.0);
+    // the two tools do not take each other's steps, and a chamfer is no sketch
+    assert!(no(&mut p, "fillet change step 2 radius 3").contains("no fillet step yet"));
+    assert!(no(&mut p, "chamfer change step 1 size 3").contains("step 1 is no chamfer; the chamfers of this part are step 2, 3"));
+    assert!(no(&mut p, "edit sketch 2").contains("chamfer change step 2"));
+    assert!(no(&mut p, "sketch cut on 2 face top").contains("no such flat face"));
+    assert!(no(&mut p, "fillet radius 1 between 2 top 1 side 0").contains("step 2 is a chamfer"));
+}
+
+/// a chamfer on these edges of the active part `row`, of three kinds: laid, changed, removed; the body of before is
+/// back, and a changed size is the same as a fresh one
+fn cut_comes_back(p: &mut Project, row: &str, name: &str) {
+    said(p, &format!("activate row {row}"));
+    let was = body_of(p, row);
+    let n = p.part_doc().sketches().0.len() + 1;
+    for size in ["size 1.5", "size 1.5 size2 0.7", "size 0.9 angle 30 flip on"] {
+        said(p, &format!("chamfer {size} {name}"));
+        let fresh = body_of(p, row);
+        assert_ne!(was, fresh);
+        said(p, &format!("chamfer change step {n} size 0.4 size2 0.6 flip off"));
+        assert_ne!(fresh, body_of(p, row));
+        said(p, &format!("chamfer change step {n} {size}"));
+        assert_eq!(fresh, body_of(p, row), "{size} {name}");
+        said(p, &format!("chamfer remove step {n}"));
+        assert_eq!(was, body_of(p, row), "{size} {name}");
+        said(p, "undo");
+        said(p, "undo");
+        said(p, "undo");
+        said(p, "undo");
+        assert_eq!(was, body_of(p, row));
+    }
+}
+
+#[test]
+fn a_removed_chamfer_gives_the_very_same_body() {
+    cut_comes_back(&mut block(), "Part.1", "between 1 top 1 side 0");
+    let mut p = block();
+    for l in ["sketch add on 1 face top", "circle at 20 15 radius 8", "extrude height 10"] {
+        said(&mut p, l);
+    }
+    cut_comes_back(&mut p, "Part.1", "between 2 top 2 circle 0");
+    cut_comes_back(&mut p, "Part.1", "between 1 top 2 circle 0");
+    said(&mut p, "mirror plane yz row Part.1");
+    cut_comes_back(&mut p, "Part.1", "between 1 top 1 side 0 between 2 top 2 circle 0");
+    // chains, arcs, ends in round walls
+    cut_comes_back(&mut project(&SLOT), "Part.1", "between 1 top 2 side 1 between 1 top 1 side 0");
+    cut_comes_back(&mut project(&BOW), "Part.1", "between 1 top 1 side 2");
+    cut_comes_back(&mut project(&NOTCH), "Part.1", "between 1 top 1 side 0");
+}
+
+#[test]
+fn a_chamfered_part_changed_by_others_read_or_copied_comes_back() {
+    // cut by a block; drilled by a bolt; the copy of that bolt, which is a part of its own
+    let mut p = block();
+    for l in ["sketch origin 15 -10 12", "rect from 0 0 to 10 60", "extrude height 30", "cut row Part.1 by Part.2"] {
+        said(&mut p, l);
+    }
+    cut_comes_back(&mut p, "Part.1", "between 1 bottom 1 side 0");
+    cut_comes_back(&mut p, "Part.1", "between 1 top 1 side 0");
+    let mut a = App::new(Settings::defaults());
+    a.script("rect from 0 0 to 40 30; extrude height 20; fasteners.bolt size M6 length 30 name B; place dx 20 dy 18 dz 0 row B").unwrap();
+    cut_comes_back(&mut a.project, "Part.1", "between 1 top 1 side 0");
+    assert!(a.run("activate row B") && !a.run("chamfer size 1 edge 0") && a.note.contains("standard part"), "{}", a.note);
+    a.chamfer_open(None);
+    assert!(a.rounding().is_none() && a.note.contains("standard part"), "{}", a.note);
+    a.script("copy row B").unwrap();
+    let row = a.project.nodes.last().unwrap().name.clone();
+    assert!(a.run(&format!("activate row {row}")), "{}", a.note);
+    let was = body_of(&a.project, &row);
+    let n = a.project.part_doc().sketches().0.len() + 1;
+    let id = a.project.part_doc().edge_rows(None).unwrap().into_iter().find(|r| r.outer.is_some()).expect("an edge").id;
+    said(&mut a.project, &format!("chamfer size 0.2 edge {id}"));
+    assert_ne!(was, body_of(&a.project, &row));
+    said(&mut a.project, &format!("chamfer remove step {n}"));
+    assert_eq!(was, body_of(&a.project, &row));
+    // a part read from STEP, also after it was saved and opened again
+    let dir = std::env::temp_dir().join(format!("cadaster-chamfer-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("slot.step"), &project(&SLOT).part_doc().part.as_ref().unwrap().step).unwrap();
+    let mut p = Project::new();
+    (p.imports.dir, p.imports.write) = (Some(dir.clone()), true);
+    said(&mut p, &format!("step.open file \"{}\" as part name Read", dir.join("slot.step").display()));
+    let was = body_of(&p, "Read.1");
+    cut_comes_back(&mut p, "Read.1", "near 30 0 20");
+    cut_comes_back(&mut p, "Read.1", "near 30 10 20");
+    said(&mut p, "chamfer size 1 near 30 10 20");
+    let mut q = Project::new();
+    (q.imports.dir, q.imports.write, q.replaying) = (Some(dir.clone()), true, true);
+    p.recipe().iter().for_each(|l| {
+        said(&mut q, l);
+    });
+    q.replaying = false;
+    assert_eq!(body_of(&p, "Read.1"), body_of(&q, "Read.1"));
+    // (the steps that came back were undone: this one is step 2)
+    said(&mut q, "chamfer remove step 2");
+    assert_eq!(was, body_of(&q, "Read.1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn later_steps_are_made_again_and_a_lost_edge_is_named() {
+    let mut p = block();
+    said(&mut p, "chamfer size 5 between 1 top 1 side 0");
+    for l in ["sketch cut on 1 face top", "circle at 20 18 radius 3", "extrude height 7 cut"] {
+        said(&mut p, l);
+    }
+    let back = edge(&p, ["1 top", "1 side 2"]);
+    said(&mut p, &format!("chamfer size 3 size2 2 edge {back}"));
+    said(&mut p, "chamfer size 1 between 1 top 3 circle 0");
+    said(&mut p, "chamfer change step 2 size 4");
+    said(&mut p, "chamfer remove step 2");
+    let mut q = block();
+    for l in ["sketch cut on 1 face top", "circle at 20 18 radius 3", "extrude height 7 cut", "chamfer size 3 size2 2 between 1 top 1 side 2", "chamfer size 1 between 1 top 2 circle 0"] {
+        said(&mut q, l);
+    }
+    assert_eq!(body_of(&p, "Part.1"), body_of(&q, "Part.1"));
+    again(&p);
+    // a pocket near the chamfer: a larger size reaches it. A step on the edge the chamfer made: named when it goes
+    let mut p = block();
+    said(&mut p, "chamfer size 5 between 1 top 1 side 0");
+    let e = edge(&p, ["2 chamfer", "1 side 0"]);
+    said(&mut p, &format!("chamfer size 0.5 edge {e}"));
+    let s = no(&mut p, "chamfer remove step 2");
+    assert!(s.contains("chamfer (step 3)") && s.contains("is not there any more") && s.contains("chamfer change step <n>"), "{s}");
+    let s = no(&mut p, "chamfer change step 2 between 1 top 1 side 2");
+    assert!(s.contains("chamfer (step 3)"), "{s}");
+}
+
+#[test]
+fn refusals_of_a_chamfer_say_what_to_change() {
+    let mut p = block();
+    let e = |p: &Project, a, b| edge(p, [a, b]);
+    let (top, side) = (e(&p, "1 top", "1 side 0"), e(&p, "1 top", "1 side 1"));
+    for (cmd, words) in [
+        (String::from("chamfer size 5"), "which edges"),
+        (format!("chamfer edge {top}"), "size is missing"),
+        (format!("chamfer angle 30 edge {top}"), "size is missing: size2 and angle"),
+        (format!("chamfer size 2 size2 3 angle 30 edge {top}"), "size2 and angle together"),
+        (format!("chamfer size 0 edge {top}"), "above 0"),
+        (format!("chamfer size 2 size2 -1 edge {top}"), "above 0"),
+        (format!("chamfer size 2 angle 180 edge {top}"), "below 180"),
+        (format!("chamfer size 2 angle 95 edge {top}"), "the angle must be below 90 degrees"),
+        (format!("chamfer size 2 flip on edge {top}"), "flip goes with"),
+        (format!("chamfer size 2 flip maybe edge {top}"), "flip is on or off"),
+        (String::from("chamfer size 5 edge 99"), "there is no edge 99"),
+        (format!("chamfer size 5 edge {top} edge {top}"), "named twice"),
+        (format!("chamfer size 5 edge {top} edge {side}"), "in a corner: chamfers that meet"),
+        (String::from("chamfer size 5 between 1 top 1 bottom"), "they do not meet (or a fillet or chamfer lies there"),
+        (String::from("chamfer remove step 1"), "no chamfer step yet"),
+        (String::from("chamfer change step 2"), "change needs a size"),
+        (String::from("chamfer remove size 2"), "step is missing"),
+        (String::from("chamfer remove step 2 size 2"), "only the step"),
+        (format!("chamfer size 5 tolerance 1 edge {top}"), "tolerance is a distance"),
+        (format!("chamfer size 40 edge {top}"), "too large"),
+    ] {
+        let s = no(&mut p, &cmd);
+        assert!(s.starts_with("chamfer: ") && s.contains(words), "{cmd}: {s}");
+    }
+    // a size that works is found, for every kind, and it does work
+    for size in ["size 6", "size 6 size2 3", "size 6 angle 30"] {
+        let mut q = project(&["rect from 0 0 to 40 30", "circle at 20 8 radius 4", "extrude height 20"]);
+        let s = no(&mut q, &format!("chamfer {size} between 1 top 1 side 0"));
+        let fits = s.split("too large").nth(1).and_then(|t| t.split_once("): ").or(t.split_once(": "))).and_then(|t| t.1.split_once(" still works")).unwrap_or_else(|| panic!("{s}")).0;
+        let fits = &fits[fits.rfind("size ").map_or(0, |_| fits.find("size ").unwrap())..];
+        let a: f64 = fits.split_whitespace().nth(1).unwrap().parse().unwrap();
+        assert!(a > 3.8 && a < 4.0, "{s}");
+        said(&mut q, &format!("chamfer {fits} between 1 top 1 side 0"));
+    }
+}
+
+#[test]
+fn every_refusal_of_a_chamfer_has_words_of_its_own() {
+    use cadaster_kernel::Refusal::*;
+    let ours = [NoSuchEdge, EdgeRepeated, EdgesShareVertex, EdgeKind, EdgeAngle, EdgeEndCurved, EdgeEndCrowded, EdgeEndSlanted, RadiusTooLarge, NeighbourTooShort, FilletBlocked, EdgeSmooth, EdgeLoose, EdgeRunsOn, FilletFolds, FilletPath, EdgeTurns, FilletTolerance, FilletUnproven];
+    let text = include_str!("../../kernel/src/refusal.rs");
+    let all = &text[text.find("pub enum Refusal {").unwrap()..];
+    let kinds: Vec<&str> = all[..all.find("\n}").unwrap()].lines().map(str::trim).filter(|l| !l.starts_with("//") && l.ends_with(',')).map(|l| l.trim_end_matches(',')).skip_while(|l| *l != "NoSuchEdge").collect();
+    assert_eq!(kinds, ours.map(|k| k.to_string()), "a kind of the kernel is missing here, and may have no words");
+    let mut seen: Vec<String> = vec![crate::fillet::chamfer_said_of(Unsupported)];
+    for k in ours {
+        let w = crate::fillet::chamfer_said_of(k);
+        assert!(w.contains("edge 7") && w.len() > 40, "{k}: {w}");
+        // no words of the other tool: its radius, its ball
+        assert!(!w.contains("radius") && !w.contains("ball"), "{k}: {w}");
+        assert!(!w.contains("could not be checked") && !w.contains(&k.to_string()) && !seen.contains(&w), "{k}: {w}");
+        seen.push(w);
+    }
+}
+
+/// closed and open smooth runs: outline, a wall of the run, its straight length, and its arcs: radius, outer, part of
+/// a full turn
+type Run = (&'static [&'static str], &'static str, f64, &'static [(f64, bool, f64)]);
+const RUNS: [Run; 5] = [
+    // a plate with round corners
+    (&["poly points 8 0 52 0 arc 60 8 around 52 8 left points 60 32 arc 52 40 around 52 32 left points 8 40 arc 0 32 around 8 32 left points 0 8 arc 8 0 around 8 8 left", "extrude height 10"], "between 1 top 1 side 0", 136.0, &[(8.0, true, 1.0)]),
+    // a slot as a body, and as a hole in a block
+    (&["poly points 10 0 50 0 arc 50 20 around 50 10 left points 10 20 arc 10 0 around 10 10 left", "extrude height 10"], "between 1 top 1 side 1", 80.0, &[(10.0, true, 1.0)]),
+    (&SLOT, "between 1 top 2 side 0", 40.0, &[(5.0, false, 1.0)]),
+    // a pocket with round corners
+    (&["rect from 0 0 to 80 50", "extrude height 20", "sketch cut on 1 face top", "poly points 28 10 52 10 arc 60 18 around 52 18 left points 60 32 arc 52 40 around 52 32 left points 28 40 arc 20 32 around 28 32 left points 20 18 arc 28 10 around 28 18 left", "extrude height 8 cut"], "between 1 top 2 side 0", 76.0, &[(8.0, false, 1.0)]),
+    // a wall like an S: line, arc, line, arc the other way, line; open at both ends
+    (&["poly points 0 0 80 0 80 30 60 30 arc 50 20 around 60 20 left points 50 15 arc 40 5 around 40 15 right points 0 5", "extrude height 10"], "between 1 top 1 side 4", 65.0, &[(10.0, true, 0.25), (10.0, false, 0.25)]),
+];
+
+#[test]
+fn both_tools_on_smooth_runs_of_lines_and_arcs() {
+    for (lines, name, long, arcs) in RUNS {
+        let mut p = project(lines);
+        let v = volume(&p);
+        let s = said(&mut p, &format!("fillet radius 2 {name}"));
+        assert!(s.contains("taken along"), "{s}");
+        let round: f64 = arcs.iter().map(|(b, out, part)| part * if *out { rim(*b, 2.0) } else { mouth(*b, 2.0) }).sum();
+        near(volume(&p), v - long * section(2.0) - round);
+        said(&mut p, "undo");
+        for (size, [flat, wall]) in [("size 2", [2.0, 2.0]), ("size 3 size2 1.5", [3.0, 1.5]), ("size 3 size2 1.5 flip on", [1.5, 3.0])] {
+            let s = said(&mut p, &format!("chamfer {size} {name}"));
+            assert!(s.contains("taken along"), "{s}");
+            // `between` names the top first: it gets the first leg, with flip on the second one
+            let face = if size.ends_with("on") { format!("3 mm along {} side", &name[14..15]) } else { String::from("3 mm along 1 top") };
+            assert!(size == "size 2" || s.contains(&face), "{s}");
+            let round: f64 = arcs.iter().map(|(b, out, part)| part * cone(*b, flat, wall, *out)).sum();
+            near(volume(&p), v - long * flat * wall / 2.0 - round);
+            // the edges taken are those the list says go together
+            let sorted = |mut v: Vec<u32>| {
+                v.sort();
+                v
+            };
+            let taken = p.part_doc().chamfer_of(p.part_doc().sketches().0.len()).unwrap().edges;
+            said(&mut p, "undo");
+            let row = p.part_doc().edge_rows(None).unwrap().swap_remove(taken[0] as usize);
+            assert_eq!(sorted(row.chain), sorted(taken), "{name}");
+        }
+    }
+    // an open run (line, arc, line) whose ends lie in the walls of two holes
+    let mut p = project(&["poly points 0 0 20 0 arc 30 0 around 25 0 right points 52 0 arc 60 8 around 52 8 left points 60 20 arc 60 30 around 60 25 right points 60 40 0 40", "extrude height 10"]);
+    let v = volume(&p);
+    for cmd in ["fillet radius 2", "chamfer size 2", "chamfer size 3 size2 1.5"] {
+        let s = said(&mut p, &format!("{cmd} between 1 top 1 side 2"));
+        assert!(s.contains("taken along, because the edge runs on smoothly into them: edges "), "{s}");
+        // (without the two ends: 22 + 12 mm straight and a quarter turn; the ends change it by under 1 mm3)
+        let want = match cmd {
+            "fillet radius 2" => 34.0 * section(2.0) + rim(8.0, 2.0) / 4.0,
+            "chamfer size 2" => 68.0 + cone(8.0, 2.0, 2.0, true) / 4.0,
+            _ => 34.0 * 2.25 + cone(8.0, 3.0, 1.5, true) / 4.0,
+        };
+        assert!((v - volume(&p) - want).abs() < 1.0, "{cmd}: {} {want}", v - volume(&p));
+        said(&mut p, "undo");
+    }
+    // where the owner's file is there: a wedge, its slanted roof has ellipses at the round corners
+    let wedge = std::path::Path::new("/mnt/user-data/uploads/CADaster/import-step/wedge-5-6mm.step");
+    if wedge.is_file() {
+        let dir = std::env::temp_dir().join(format!("cadaster-chamfer-wedge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut p = Project::new();
+        p.imports.dir = Some(dir.clone());
+        said(&mut p, &format!("step.open file \"{}\" as part name Read", wedge.display()));
+        said(&mut p, "fillet radius 1 edge 0");
+        said(&mut p, "undo");
+        if let Err(e) = p.run("chamfer size 1 edge 0") {
+            assert!(e.contains("a slanted roof over a round corner"), "{e}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn chain_off_names_the_whole_run() {
+    let mut p = project(&SLOT);
+    let e = no(&mut p, "chamfer size 1 chain off between 1 top 2 side 0");
+    assert!(e.contains("chain on") && e.contains("runs on smoothly"), "{e}");
+    said(&mut p, "chamfer size 1 chain off between 1 top 2 side 0 between 1 top 2 side 1 between 1 top 2 side 2 between 1 top 2 side 3");
+    assert!(p.list().contains("chain off"), "{}", p.list());
+    again(&p);
+    said(&mut p, "chamfer change step 3 size 0.5");
+    assert_eq!(p.recipe().last().unwrap(), "chamfer change step 3 size 0.5");
+    said(&mut p, "chamfer change step 3 between 2 floor 2 side 0");
+    assert_eq!(p.recipe().last().unwrap(), "chamfer change step 3 chain on between 2 floor 2 side 0");
+    // the tolerance of the settings is fixed in the line
+    let mut a = App::new(Settings::defaults());
+    a.project.fillet_tolerance = 0.001;
+    a.script(&SLOT.join("; ")).unwrap();
+    assert!(a.run("chamfer size 1 between 1 top 2 side 0"), "{}", a.note);
+    assert_eq!(a.project.recipe().last().unwrap(), "chamfer size 1 chain on tolerance 0.001 between 1 top 2 side 0");
+}
+
+#[test]
+fn fillets_and_chamfers_on_one_part() {
+    // side by side, in either order; the first of the two goes and the second is what it is alone
+    for (one, two) in [("fillet radius 3", "chamfer size 2"), ("chamfer size 2", "fillet radius 3")] {
+        let off = |cmd: &str| if cmd.starts_with('f') { section(3.0) } else { 2.0 };
+        let mut p = block();
+        said(&mut p, &format!("{one} between 1 top 1 side 0"));
+        said(&mut p, &format!("{two} between 1 top 1 side 2"));
+        near(volume(&p), V - 40.0 * (off(one) + off(two)));
+        again(&p);
+        said(&mut p, &format!("{} remove step 2", one.split(' ').next().unwrap()));
+        let mut q = block();
+        said(&mut q, &format!("{two} between 1 top 1 side 2"));
+        assert_eq!(body_of(&p, "Part.1"), body_of(&q, "Part.1"));
+    }
+    // the rim over a rounded upright edge is one run; the fillet under it changes and goes
+    let mut p = block();
+    let was = body_of(&p, "Part.1");
+    said(&mut p, "fillet radius 5 between 1 side 0 1 side 1");
+    let s = said(&mut p, "chamfer size 2 between 1 top 1 side 0");
+    assert!(s.contains("taken along"), "{s}");
+    near(volume(&p), V - section(5.0) * 20.0 - 2.0 * 60.0 - cone(5.0, 2.0, 2.0, true) / 4.0);
+    let both = body_of(&p, "Part.1");
+    again(&p);
+    said(&mut p, "fillet change step 2 radius 4");
+    said(&mut p, "fillet change step 2 radius 5");
+    assert_eq!(both, body_of(&p, "Part.1"));
+    said(&mut p, "fillet remove step 2");
+    near(volume(&p), V - 80.0);
+    said(&mut p, "chamfer remove step 3");
+    assert_eq!(was, body_of(&p, "Part.1"));
+    // edges that end in the face of the other: a rim beside a chamfered upright edge takes a fillet, and the other way
+    let mut p = block();
+    said(&mut p, "chamfer size 5 between 1 side 0 1 side 1");
+    let s = said(&mut p, "fillet radius 2 between 1 top 1 side 0");
+    assert!(!s.contains("taken along"), "{s}");
+    again(&p);
+    said(&mut p, "chamfer change step 2 size 4");
+    said(&mut p, "chamfer remove step 2");
+    near(volume(&p), V - section(2.0) * 40.0);
+    // the border of a fillet is smooth: refused in words that say so. That of a chamfer is an edge like any other
+    let mut p = block();
+    said(&mut p, "fillet radius 5 between 1 top 1 side 0");
+    let e = edge(&p, ["1 top", "2 fillet"]);
+    let s = no(&mut p, &format!("chamfer size 1 edge {e}"));
+    assert!(s.contains("run smoothly into each other") && s.contains("the border of a fillet"), "{s}");
+    let mut p = block();
+    said(&mut p, "chamfer size 5 between 1 top 1 side 0");
+    let e = edge(&p, ["1 top", "2 chamfer"]);
+    said(&mut p, &format!("fillet radius 1 edge {e}"));
+    assert!(volume(&p) < V - 500.0);
+}
+
+#[test]
+fn the_chamfer_panel_writes_one_command() {
+    use crate::fillet_panel::{CutSpot, Kind};
+    let mut a = App::new(Settings::defaults());
+    a.script(&format!("size 1300 800; {}; view corner; view fit", SLOT.join("; "))).unwrap();
+    let click = |a: &mut App, s: CutSpot| {
+        let head = a.chamfer_boxes().into_iter().find(|b| b.0 == s).map(|(_, b)| (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0));
+        let (x, y) = match s {
+            CutSpot::Row(k) => (a.size.0 as f64 - 200.0, a.bar_h() + 10.0 + 182.0 + 18.0 * k as f64 + 6.0),
+            _ => head.unwrap_or_else(|| panic!("{s:?} is not shown")),
+        };
+        a.moved(x, y);
+        assert_eq!(a.chamfer_spot(x, y), Some(s));
+        a.press(x, y, "left");
+        a.release("left");
+        let _ = a.frame();
+    };
+    let cut = |a: &App| a.rounding().unwrap().cut.clone().unwrap();
+    assert!(a.run("ui model.chamfer"), "{}", a.note);
+    a.key('\n');
+    assert!(a.note.contains("tick at least one edge") && a.rounding().is_some(), "{}", a.note);
+    // one tick takes the whole run
+    let k = a.rounding().unwrap().rows.iter().position(|r| r.kind == "line" && r.chain.len() == 4 && r.faces.contains(&String::from("1 top"))).unwrap();
+    let id = a.rounding().unwrap().rows[k].id;
+    click(&mut a, CutSpot::Row(k));
+    assert_eq!(a.rounding().unwrap().on.len(), 4);
+    "0.5".chars().for_each(|c| a.key(c));
+    assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.5 edge {id}"));
+    // two legs: Tab goes to the second number; Flip
+    click(&mut a, CutSpot::Kind(1));
+    a.key('\t');
+    "1.25".chars().for_each(|c| a.key(c));
+    assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.5 size2 1.25 edge {id}"));
+    click(&mut a, CutSpot::Flip);
+    assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.5 size2 1.25 flip on edge {id}"));
+    // a leg and an angle; the first field again
+    click(&mut a, CutSpot::Kind(2));
+    assert_eq!(cut(&a).kind, Kind::Angle);
+    click(&mut a, CutSpot::Second);
+    a.key('\x08');
+    a.key('0');
+    click(&mut a, CutSpot::First);
+    a.key('\x08');
+    a.key('4');
+    assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.4 angle 40 flip on edge {id}"));
+    // chain off: every edge is named, a tick is for one edge
+    click(&mut a, CutSpot::Chain);
+    assert_eq!(a.chamfer_command().unwrap().matches("edge").count(), 4);
+    click(&mut a, CutSpot::Row(k));
+    assert_eq!(a.rounding().unwrap().on.len(), 3);
+    click(&mut a, CutSpot::Chain);
+    assert_eq!(a.rounding().unwrap().on.len(), 4);
+    click(&mut a, CutSpot::Row(k));
+    click(&mut a, CutSpot::Row(k));
+    a.key('\n');
+    assert!(a.rounding().is_none(), "{}", a.note);
+    assert_eq!(a.project.recipe().last().unwrap(), &format!("chamfer size 0.4 angle 40 flip on chain on edge {id}"));
+    // the menu of the part opens the step with its numbers; only what changes is written
+    let node = a.project.part;
+    let line = a.menu_items(crate::app::On::Node(node)).into_iter().find(|l| l.starts_with("Change step 3 (chamfer size 0.4 angle 40 flip on")).expect("a line in the menu");
+    a.menu_do(crate::app::On::Node(node), &line);
+    let f = a.rounding().cloned().unwrap();
+    assert_eq!((f.typed.as_str(), f.on.len(), f.step, cut(&a).flip, cut(&a).kind), ("0.4", 4, Some(3), true, Kind::Angle), "{}", a.note);
+    click(&mut a, CutSpot::Flip);
+    a.key('1');
+    a.key('\n');
+    assert_eq!(a.project.recipe().last().unwrap(), "chamfer change step 3 size 1 angle 40 flip off");
+    a.chamfer_open(Some(3));
+    click(&mut a, CutSpot::Remove);
+    assert_eq!(a.project.recipe().last().unwrap(), "chamfer remove step 3");
+    // Esc leaves the model alone; F1 shows the help of the command
+    let n = a.project.recipe().len();
+    a.run("ui model.chamfer");
+    a.key(crate::panel_head::HELP_KEY);
+    assert!(a.pui.help.as_ref().is_some_and(|h| h.lines.iter().any(|l| l.contains("chamfer size"))));
+    a.key('\x1b');
+    a.key('\x1b');
+    assert!(a.rounding().is_none() && a.project.recipe().len() == n);
+    // the Fillet panel in its place, and back
+    a.script("ui model.chamfer; ui model.fillet").unwrap();
+    assert!(a.rounding().is_some_and(|f| f.cut.is_none()));
+    a.script("ui model.chamfer").unwrap();
+    assert!(a.rounding().is_some_and(|f| f.cut.is_some()));
+}
+
+#[test]
+fn the_example_of_a_chamfered_plate_opens() {
+    let mut a = App::new(Settings::defaults());
+    a.load(include_str!("../../../examples/chamfered-plate.txt")).unwrap();
+    assert!(a.project.trouble().is_empty() && a.project.refused_lines().is_empty(), "{:?}", a.project.trouble());
+    let plate = (4000.0 - (4.0 - PI) * 64.0 - PI * 36.0) * 10.0;
+    near(volume(&a.project), plate - 196.0 * (2.0 + section(1.5)) - cone(8.0, 2.0, 2.0, true) - rim(8.0, 1.5) - cone(6.0, 1.5, 1.0, false));
+}
+
+#[test]
+fn an_edge_is_ticked_in_the_view_for_a_chamfer() {
+    let mut a = App::new(Settings::defaults());
+    a.script("size 1300 800; rect from 0 0 to 40 30; extrude height 20; view corner; view fit; ui model.chamfer").unwrap();
+    let rows = a.rounding().unwrap().rows.clone();
+    let mut hit = 0;
+    for r in &rows {
+        let p = a.view.at(&[0, 1, 2].map(|i| (r.ends[0][i] + r.ends[1][i]) / 2.0), a.size.0, a.size.1);
+        a.moved(p[0], p[1]);
+        a.press(p[0], p[1], "left");
+        a.release("left");
+        hit += a.rounding().unwrap().on.contains(&r.id) as usize;
+    }
+    assert_eq!(hit, 9);
 }

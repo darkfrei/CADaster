@@ -39,7 +39,7 @@ impl App {
     }
 
     pub(crate) fn version_text(&self) -> String {
-        format!("CADaster 0.0.64 | drawn by: {}", self.painter)
+        format!("CADaster 0.0.65 | drawn by: {}", self.painter)
     }
 
     /// the button that folds the ribbon away (and back): x, y, w, h at the right end

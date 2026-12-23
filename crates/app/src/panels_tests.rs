@@ -62,6 +62,11 @@ fn work(a: &mut App) {
             a.script(&format!("click {} {}; key 4", x + 40.0, y + 90.0)).unwrap();
             assert_eq!(a.rounding().unwrap().on.len(), 1);
         }
+        "chamfer" => {
+            let (x, y) = panels::corner(a);
+            a.script(&format!("click {} {}; key 4", x + 40.0, y + 190.0)).unwrap();
+            assert_eq!(a.rounding().unwrap().on.len(), 1);
+        }
         "flange" => {
             // the first point of the view that lies on a side of the plate
             'found: for sy in (200..800).step_by(6) {
@@ -277,7 +282,8 @@ fn whatever_draws_the_header_of_a_panel_is_registered() {
         let text = std::fs::read_to_string(f).unwrap();
         if text.contains(".head_paint(") {
             assert!(text.contains("static PANEL: Panel = Panel {"), "{}: a tool panel without a PANEL (docs/MAP-panels.md)", f.display());
-            found += 1;
+            // (tools of one meaning share a file: a PANEL for each)
+            found += text.matches(": Panel = Panel {").count();
         }
     }
     assert_eq!(found, PANELS.len(), "every panel stands in PANELS (panels.rs)");

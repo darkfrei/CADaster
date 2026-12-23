@@ -99,7 +99,7 @@ Status: have = CADaster has a command for it today; soon = dimmed button.
 | Modify 3D | Radius | T v | radius of a cylinder; radius of a rounding | | soon |
 | Modify 3D | More | T v | remove faces; replace a face; stretch | | soon |
 | Engineering | Blend | T v | one radius; changing radius; between two faces | parametric modifier: always tangent to the faces it sits between | soon (CADaster has no edge rounding) |
-| Engineering | Chamfer | T v | one distance; two distances; distance and angle | parametric modifier: measured from the imagined edge | round chamfer (cone) have; the three menu forms soon |
+| Engineering | Chamfer | T v | one distance; two distances; distance and angle | parametric modifier: measured from the imagined edge | have, all three in one panel; the round chamfer (cone) in the menu |
 | Engineering | Taper | T | | draft of faces | limited: `extrude angle 5` |
 | Utilities | grid 4 x 3, first column with menus | I | see 6 | | built 0.0.45, see 6 |
 | UI | Less / More | F | | see 1.8 | built 0.0.45 |

@@ -101,15 +101,19 @@ pub(crate) fn register(r: &mut Registry) {
         .lit(|a: &App| a.pull().is_some_and(|p| p.how == How::Turn))
         .usable(crate::ribbon_more::has_part)
         .cones());
-    r.add(Action::new("model.chamfer", "Chamfer", "model.chamfer", 'u',
+    r.add(Action::new("model.chamfer", "Chamfer", "model.edge_chamfer", crate::fillet_panel::CHAMFER_KEY,
+        "cut edges of the active part off flat: tick them in the panel (or click them), type the size; two equal legs, two different ones, or a leg and an angle; the chamfer is a step of the part and can be changed or taken away later")
+        .lit(|a: &App| a.rounding().is_some_and(|f| f.cut.is_some()))
+        .usable(crate::ribbon_more::has_part));
+    r.add(Action::new("model.fillet", "Fillet", "model.edge_fillet", crate::fillet_panel::KEY,
+        "round edges of the active part: tick them in the panel (or click them), type the radius; the fillet is a step of the part and can be changed or taken away later")
+        .lit(|a: &App| a.rounding().is_some_and(|f| f.cut.is_none()))
+        .usable(crate::ribbon_more::has_part));
+    r.add(Action::new("model.round_chamfer", "Round chamfer", "model.chamfer", 'u',
         "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)")
         .lit(|a: &App| a.pull().is_some_and(|p| p.how == How::Chamfer))
         .usable(crate::ribbon_more::has_part)
         .cones());
-    r.add(Action::new("model.fillet", "Fillet", "model.edge_fillet", crate::fillet_panel::KEY,
-        "round edges of the active part: tick them in the panel (or click them), type the radius; the fillet is a step of the part and can be changed or taken away later")
-        .lit(|a: &App| a.rounding().is_some())
-        .usable(crate::ribbon_more::has_part));
     r.add(Action::new("combine.fuse", "Fuse", "combine.fuse", 'F',
         "select two parts: the first gets the second fused on (flat faces, and cylinders and cones in the usual positions)")
         .usable(crate::ribbon_more::two_parts));
@@ -276,6 +280,8 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
             line("Extrude twisted by 30 deg", "model.extrude_twist", "the open sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
             ui_line("Revolve", "model.revolve"),
         ],
+        // (the default window is 1200 wide: a button more in the tab Model would push Undo out)
+        "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("Round chamfer (cone)", "model.round_chamfer")],
         "ui combine.fuse" => vec![ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")],
         "ui file.save_step" => vec![ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl"), ui_line("Save part", "file.save_part")],
         "ui sketch.line" => vec![ui_line("Line", "sketch.line"), ui_line("Auxiliary (switch)", "sketch.auxiliary"), soon_line("Arc", "sketch.arc", "an arc through three points")],

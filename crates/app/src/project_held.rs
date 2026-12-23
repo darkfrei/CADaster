@@ -130,6 +130,8 @@ impl Project {
             "sheet.tray" => "tray",
             "sheet.box" => "box",
             "newsketch" => "sketch",
+            // (on edges it changes the active part, as a fillet does)
+            "chamfer" if crate::pairs::on_edges(&pos.split_whitespace().collect::<Vec<_>>()) => "fillet",
             "sheet.flange" | "sheet.clashes" | "step.open" | "library.part" => word,
             // a word of an add-on that changes the active part (fasteners.thread)
             w if known => w,

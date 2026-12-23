@@ -213,16 +213,14 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     ui_icon(o, t, g, "model.fillet", "Blend", blend, Row);
     main(o);
     with_menu(o, vec![ui_line("One radius", "model.fillet"), soon_line("Changing radius", blend, "an edge rounded with a radius that changes along it"), soon_line("Between two faces", blend, "a rounding between two faces")]);
-    let chamfer = ic("eng.chamfer", "model.chamfer");
+    let chamfer = ic("eng.chamfer", "model.edge_chamfer");
     ui_icon(o, t, g, "model.chamfer", "Chamfer", chamfer, Row);
     main(o);
     with_menu(
         o,
         vec![
-            ui_line("Round chamfer (cone)", "model.chamfer"),
-            soon_line("One distance", ic("eng.chamfer", "model.edge_chamfer"), "an edge cut flat at one distance from the imagined edge"),
-            soon_line("Two distances", ic("eng.chamfer", "model.edge_chamfer"), "an edge cut flat at two distances"),
-            soon_line("Distance and angle", ic("eng.chamfer", "model.edge_chamfer"), "an edge cut flat by a distance and an angle"),
+            ui_line("On edges", "model.chamfer"),
+            ui_line("Round chamfer (cone)", "model.round_chamfer"),
         ],
     );
     run(o, t, g, "Taper", ic("eng.taper", "model.extrude_angle"), "limited: the open sketch pulled with its walls leaning inward by 5 degrees (command extrude angle 5); tapering the faces of a body is not built yet", "extrude angle 5", Row);

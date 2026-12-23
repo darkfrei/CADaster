@@ -392,6 +392,8 @@ pub struct Shape {
     pub step: usize,
     /// a fillet on edges of the body so far; all fields below stand empty then
     pub round: Option<crate::fillet::Rounding>,
+    /// the same for a chamfer on edges
+    pub bevel: Option<crate::fillet::Bevel>,
     pub outlines: Vec<Outline>,
     pub height: f64,
     pub frame: Frame,
@@ -871,10 +873,14 @@ pub(crate) fn raw(shapes: &[Shape]) -> Result<(kernel::Body, Frame, Vec<crate::f
             rounds.push(crate::fillet::lay(&mut body, &frame, r, s.step).map_err(|e| format!("fillet (step {}): {e}", s.step + 1))?);
             continue;
         }
+        if let Some(b) = &s.bevel {
+            rounds.push(crate::fillet::lay_chamfer(&mut body, &frame, b, s.step).map_err(|e| format!("chamfer (step {}): {e}", s.step + 1))?);
+            continue;
+        }
         // on a body with fillets the person must know which step does not stand any more
         next_body(&mut body, first, &frame, s).map_err(|e| match rounds.is_empty() {
             true => e,
-            false if s.how == How::Chamfer => format!("{e} (step {} of the part): the round chamfer does not work on a part with fillets yet: make it first and the fillets after it", s.step + 1),
+            false if s.how == How::Chamfer => format!("{e} (step {} of the part): the round chamfer does not work on a part with fillets or chamfered edges yet: make it first and those after it", s.step + 1),
             false => format!("{e} (step {} of the part)", s.step + 1),
         })?;
     }

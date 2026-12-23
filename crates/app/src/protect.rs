@@ -62,6 +62,7 @@ impl Project {
                     row.filter(|&i| matches!(&self.nodes[self.owner(i)].kind, Kind::Part(d) if d.library.is_some())).and_then(|i| self.locked(i))
                 }
                 Some("sketch") if is(1, "add") || is(1, "cut") => active(),
+                Some("chamfer") if pairs::on_edges(&w) => active(),
                 Some("extrude" | "revolve" | "helix" | "sheet" | "chamfer") => self.pull_locked(),
                 // a tag of the active part, its negative body, a line or a step of its history
                 Some("thread" | "hole" | "fillet" | "history" | "edit" | "flange" | "sheet.flange") => active(),

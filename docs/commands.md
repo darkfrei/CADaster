@@ -152,7 +152,7 @@ Example (run) of `sketch`, `move`, `eye`: `rect from 0 0 to 40 40; extrude heigh
 | `extrude [height <mm>] [add\|cut] [angle <deg>] [twist <deg>]` | pulls the open sketch straight (the default height of the settings when left out); for a sketch that lies on no face a height below 0 goes to the other side. `add` or `cut` for a sketch on a face: add material or cut that deep. `angle`: a draft angle, the walls lean inward. `twist`: not on a face, the outline turns evenly by that angle while it is pulled (a helical gear); not together with `angle` |
 | `revolve` | a sketch that lies on no face: the closed outline is turned a full turn around the vertical line x = 0 of the sketch. A line gives a flat face, a cylinder or a cone, an arc a torus, or a piece of a ball when its centre lies on that line; a circle beside the line gives a ring |
 | `helix pitch <mm> turns <n>` | a sketch that lies on no face: the closed outline, to the right of the line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch |
-| `chamfer [angle <deg>]` | sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts) |
+| `chamfer [angle <deg>]` | the round chamfer (for chamfers on edges see below): sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts) |
 
 A cut that is as deep as the material (a cut right through) is refused in this version (`! refused: the cut is as deep as the material there or deeper`); a through hole comes from a bolt or from `hole`.
 
@@ -205,7 +205,7 @@ Which name to take: `edge` is for the moment and for a program that has just rea
 
 A fillet never spoils what it lies on: the part is always made from its steps (a part read from STEP: from the copy of its file), so a removed fillet gives the very same body as before, with the same numbers of faces and edges, and a changed radius the same as a fresh fillet. Later steps (a hole, another fillet) stay.
 
-A step after the fillet that stood on the face, sketch or edge a change takes away is not repaired: the change is refused, nothing is changed, and the message names the step. Edges made by OTHER parts (`cut`, `fuse`, the holes of bolts) are not listed and take no fillet: those come after all steps of the part. A cut made with a sketch on a face is a step, its edges can be rounded.
+A step after the fillet that stood on the face, sketch or edge a change takes away is not repaired: the change is refused, nothing is changed, and the message names the step. Edges made by OTHER parts (`cut`, `fuse`, the holes of bolts) are not listed and take no fillet or chamfer: those come after all steps of the part. A cut made with a sketch on a face is a step, its edges can be rounded.
 
 What works on a part with fillets (each tried; a refusal changes nothing and says why):
 
@@ -215,8 +215,8 @@ What works on a part with fillets (each tried; a refusal changes nothing and say
 | `cut`, `fuse`, `common` with another part | work, also across the round face of a straight edge. Refused where a flat face of the other part lies in the plane of a face beside the fillet or exactly 2 radii under it (the kernel counts a fillet as its whole circle: move it by 0.01 mm), and across the round face of a filleted rim or hole mouth |
 | holes of bolts, `hole` | work through flat faces, also beside or behind a fillet. A hole that meets the round face is not cut, the list says NOT cut |
 | `fasteners.thread` | works |
-| another `fillet` | works, also on edges that end in the round face of a fillet or run on over it |
-| `chamfer` (round) | refused after a fillet: make the chamfer first |
+| another `fillet`, a `chamfer` on edges | work, also on edges that end in the round face of a fillet or run on over it |
+| `chamfer angle ...` (round) | refused after a fillet: make it first, or take `chamfer size ...` on the edge |
 | `copy`, `instance`, `mirror`, `place`, `turn`, sections, STEP, STL | work |
 
 Speed: straight edges cost almost nothing. Many round rims in one step are slow for now: 5 rims 0.8 s, 10 rims 3 s, 20 rims 18 s; one step for each rim is faster (20 rims 5 s). It is paid again each time an earlier step changes and when the project is opened. Holes of bolts in a part with many round faces cost about half a second each time a bolt is moved.
@@ -226,6 +226,32 @@ Example (run): `rect from 0 0 to 40 30; extrude height 20; edges; fillet radius 
 Example (run) of a chain: `rect from 0 0 to 60 40; extrude height 20; sketch cut on 1 face top; poly points 20 10 40 10 arc 40 20 around 40 15 left points 20 20 arc 20 10 around 20 15 left; extrude height 8 cut; fillet radius 1 between 1 top 2 side 0`. A whole model with every kind of fillet: `examples/bearing-block.txt`.
 
 Example (run) of a rim: `rect from 0 0 to 40 30; extrude height 20; sketch add on 1 face top; circle at 20 15 radius 8; extrude height 10; fillet radius 2 between 2 top 2 circle 0`
+
+## Chamfers on edges (since 0.0.65)
+
+A chamfer cuts edges of the ACTIVE part off flat. It is a step of the part like a fillet and follows the same rules: how edges are named (`edge`, `between`, `near`), smooth runs taken along (`chain`), `tolerance`, the list `edges`, change, removal, later steps: see "Fillets". The words `chamfer [angle <deg>]` alone are the older round chamfer, a cone through the circle of an open sketch (see above): any word for an edge or a size makes it a chamfer on edges, and that goes to the active part whatever sketch is open.
+
+| Form | What it does |
+|---|---|
+| `chamfer size <mm> edge ...\|between ...\|near ...` | the same distance along both faces, measured from the edge |
+| `chamfer size <mm> size2 <mm> edge ...` | two distances: `size` along the first face, `size2` along the second one |
+| `chamfer size <mm> angle <deg> edge ...` | a distance along the first face, and the angle between that face and the chamfer (45 at a square corner is the same as two equal distances) |
+| `... flip on\|off` | `on`: the two faces change places |
+| `... chain on\|off`, `... tolerance <mm>` | as for a fillet; `chain` is always written into a line that names edges, the tolerance when it is not 0.000001 |
+| `chamfer change step <n> [size <mm> [size2 <mm>\|angle <deg>]] [flip on\|off] [edge ...\|between ...\|near ...] [chain on\|off] [tolerance <mm>]` | other numbers or edges for the chamfer of step n. The sizes are one thing: `size 3` alone makes two equal distances again. What is not named stays |
+| `chamfer remove step <n>` | takes the chamfer away: exactly the body of before. The step keeps its place, `chamfer change step <n> size <mm>` puts it back |
+
+Which face is the first: with `between` the one named first (`chamfer size 3 size2 1 between 1 top 1 side 0`: 3 mm on the top), else the one the row of the edge names first. The answer says which face got what. On a smooth run the edge named first decides, the others follow on the same side.
+
+Distances are measured along the face: on a round face along its bend. Straight edges between flat faces give a flat face, the rims of round holes and bosses a cone, both exact; the rest a free-form face within the tolerance.
+
+Not (each is refused in words, nothing changes): a size that does not fit (the answer names one that does); edges that meet in a corner (round the upright edges with `fillet` first, then chamfer the rim over them: one smooth run); the border of a fillet and other smooth edges; screw faces; for now a run whose wall changes while the edge leans, such as the rim of a slanted roof over a round corner (a fillet can do that).
+
+A fillet and a chamfer can stand on one part in any order, also where one ends in the other or runs over it. In the ribbon: Model > Chamfer (key D); the round chamfer is in its corner menu and in the menu of a flat face.
+
+Example (run): `rect from 0 0 to 40 30; extrude height 20; chamfer size 2 between 1 top 1 side 0; chamfer change step 2 size 5 angle 30; chamfer change step 2 flip on; chamfer remove step 2`
+
+Example (run) of a rim over round corners: `rect from 0 0 to 40 30; extrude height 20; fillet radius 5 between 1 side 0 1 side 1; chamfer size 2 between 1 top 1 side 0`. A whole part: `examples/chamfered-plate.txt`.
 
 ## Measuring angles (since 0.0.64)
 

@@ -2,6 +2,19 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.65 - 2026-12-23
+
+### Added
+- Chamfers on edges: `chamfer size 2 edge 7` (the same distance along both faces), `chamfer size 3 size2 1 between 1 top 1 side 0` (two distances, the face named first gets `size`), `chamfer size 3 angle 30 ...` (a distance and an angle); `flip on` changes the faces over. The answer says which face got what.
+- A chamfer is a step of the part like a fillet: `chamfer change step <n> ...`, `chamfer remove step <n>` (exactly the body of before), also on parts read from STEP. A smooth run of straight and curved edges is taken along as a whole.
+- The panel Chamfer (Model > Chamfer, key D): equal, two legs, or leg and angle, the button Flip, the switch Chain, the same list of edges as in the panel Fillet. "Change step n (chamfer ...)" in the menu of a part opens it again.
+- A size that is too large is refused with one that fits. Every reason has its own words.
+- Example `examples/chamfered-plate.txt`; chamfers on the shaft, the bore and the cover of `examples/bearing-block.txt`.
+- MCP: the help topic `chamfer`.
+
+### Changed
+- The button Chamfer is for edges now. The round chamfer (the cone through a circle, for bolt heads) is in its corner menu and, as before, in the menu of a flat face; its command `chamfer angle 30` and old projects work as before.
+
 ## 0.0.64 - 2026-12-23
 
 ### Added

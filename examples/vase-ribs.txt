@@ -1,0 +1,13 @@
+# A round vase with 8 ribs that run around it; their feet are round (arcs of 3 mm in the sketch), because a wall cannot follow
+# a sharp corner between two arcs while the size changes. Wall 1.2, floor 2. The ribs grow and shrink with the vase.
+# Try afterwards:
+#   vase.change row "Ribbed vase" twist -90             (the other way round)
+#   vase.change row "Ribbed vase" radius 40             (the whole vase wider: 40 at the foot)
+#   vase.change row "Ribbed vase" wall 2                (a thicker wall)
+#
+# Volume 53179.860 mm3 (the vase)
+up axis z
+sketch xy
+poly points 43.442176871 -3.73096849 arc 43.442176871 3.73096849 around 42 0 left arc 41.555555556 6.0939152 around 44.523809524 6.529194858 right arc 33.693263891 25.075166367 around 0 0 left arc 33.356450974 28.080064735 around 36.099925598 26.866249679 right arc 28.080064735 33.356450974 around 29.69848481 29.69848481 left arc 25.075166367 33.693263891 around 26.866249679 36.099925598 right arc 6.0939152 41.555555556 around 0 0 left arc 3.73096849 43.442176871 around 6.529194858 44.523809524 right arc -3.73096849 43.442176871 around 0 42 left arc -6.0939152 41.555555556 around -6.529194858 44.523809524 right arc -25.075166367 33.693263891 around 0 0 left arc -28.080064735 33.356450974 around -26.866249679 36.099925598 right arc -33.356450974 28.080064735 around -29.69848481 29.69848481 left arc -33.693263891 25.075166367 around -36.099925598 26.866249679 right arc -41.555555556 6.0939152 around 0 0 left arc -43.442176871 3.73096849 around -44.523809524 6.529194858 right arc -43.442176871 -3.73096849 around -42 0 left arc -41.555555556 -6.0939152 around -44.523809524 -6.529194858 right arc -33.693263891 -25.075166367 around 0 0 left arc -33.356450974 -28.080064735 around -36.099925598 -26.866249679 right arc -28.080064735 -33.356450974 around -29.69848481 -29.69848481 left arc -25.075166367 -33.693263891 around -26.866249679 -36.099925598 right arc -6.0939152 -41.555555556 around 0 0 left arc -3.73096849 -43.442176871 around -6.529194858 -44.523809524 right arc 3.73096849 -43.442176871 around 0 -42 left arc 6.0939152 -41.555555556 around 6.529194858 -44.523809524 right arc 25.075166367 -33.693263891 around 0 0 left arc 28.080064735 -33.356450974 around 26.866249679 -36.099925598 right arc 33.356450974 -28.080064735 around 29.69848481 -29.69848481 left arc 33.693263891 -25.075166367 around 36.099925598 -26.866249679 right arc 41.555555556 -6.0939152 around 0 0 left arc 43.442176871 -3.73096849 around 44.523809524 -6.529194858 right
+vase.make section sketch radius_at 0 30 60 46 130 27 180 34 twist 90 wall 1.2 floor 2 name "Ribbed vase"
+hide row "Sketch.1"

@@ -133,6 +133,8 @@ impl Project {
             // (on edges it changes the active part, as a fillet does)
             "chamfer" => "fillet",
             "sheet.flange" | "sheet.clashes" | "step.open" | "library.part" => word,
+            // a new row like a part of a library
+            "vase.make" => "library.part",
             // a word of an add-on that changes the active part (fasteners.thread)
             w if known => w,
             // (an old word of a library of standard parts: bolt, nut ...)
@@ -196,6 +198,12 @@ impl Project {
             Lost::No => self.empty_part().and_then(not_done),
         };
         let named = s.name.is_some();
+        // a vase whose section is the open sketch
+        if ["vase.make", "vase.change"].iter().any(|w| s.canon.starts_with(w)) && crate::pairs::word_value(&s.canon, "section").as_deref() == Some("sketch") {
+            if let Some(why) = open() {
+                return Some(why);
+            }
+        }
         match word {
             "part" | "assembly" | "library.part" if named => None,
             "part" | "assembly" | "library.part" | "copy" | "instance" | "flat" | "box" | "array" => count(),
@@ -206,7 +214,7 @@ impl Project {
             }
             "make" if !s.rows.is_empty() => count().or_else(body),
             "tray" => count().or_else(body),
-            "step.open" | "cut" | "fuse" | "common" | "combine" | "negative" | "mirror" | "lay" | "fix" | "join" => None,
+            "step.open" | "cut" | "fuse" | "common" | "combine" | "negative" | "mirror" | "lay" | "fix" | "join" | "vase.change" => None,
             w if DRAW.contains(&w) => open().or_else(|| if self.sketch_open() { None } else { count() }),
             w if REDRAW.contains(&w) => open(),
             "mark" if self.sketch_open() || h.open.is_some() => open(),
@@ -428,7 +436,7 @@ impl Project {
                 self.held.part = Lost::Full;
                 then.part_off = true;
             }
-            "cut" | "fuse" | "common" | "combine" | "mirror" | "lay" => {
+            "cut" | "fuse" | "common" | "combine" | "mirror" | "lay" | "vase.change" => {
                 // the row itself is there only when it is the one named first
                 let label = crate::pairs::word_value(&s.canon, "row").map(|r| r.trim_matches('"').to_string()).unwrap_or_default();
                 if let Some(i) = first.filter(|_| self.find(&label).is_ok()) {

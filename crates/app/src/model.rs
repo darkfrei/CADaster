@@ -93,7 +93,7 @@ pub fn area(o: &Outline) -> f64 {
     }
 }
 
-fn convert(o: &Outline) -> kernel::Outline {
+pub(crate) fn convert(o: &Outline) -> kernel::Outline {
     match o {
         Outline::Path(p) => kernel::Outline::Path(p.clone()),
         Outline::Circle(c, r) => kernel::Outline::Circle { center: *c, radius: *r },

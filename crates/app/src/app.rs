@@ -1789,6 +1789,7 @@ impl App {
         // how a part was made comes first: "Change step 2 (extrude 60 add)"
         let steps = |node: usize| match &self.project.nodes[node].kind {
             Kind::Part(d) if crate::addons::library::protected(d) => vec![],
+            Kind::Part(d) if d.vase.is_some() => std::iter::once(String::from(crate::addons::vase::CHANGE)).chain(d.sketches().0.iter().enumerate().skip(1).map(|(i, s)| format!("Change step {} ({s})", i + 1))).collect(),
             Kind::Part(d) if !d.free && !d.empty() => d.sketches().0.iter().enumerate().skip((d.read.is_some() || d.missing.is_some()) as usize).map(|(i, s)| format!("Change step {} ({s})", i + 1)).collect(),
             _ => vec![],
         };
@@ -1956,6 +1957,7 @@ impl App {
             (crate::addons::fasteners::TAG, _) => self.thread_tag(true),
             (crate::addons::fasteners::UNTAG, _) => self.thread_tag(false),
             ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "sheet.flat", ""),
+            (crate::addons::vase::CHANGE, Some(n)) => crate::addons::vase::panel::open(self, Some(n)),
             (crate::array_panel::CHANGE, Some(n)) => self.array_open(Some(n)),
             (crate::array_panel::APART, Some(n)) => {
                 self.run(&format!("array row {} apart", self.project.name_of(n)));
@@ -2931,6 +2933,7 @@ impl App {
                 self.asking = Some(("flange", String::new()));
                 self.note = String::from("flange: type side angle height [rim] and press Enter, for example 3 60 250 50 (the sides of the outline count from 0 in the order they were drawn; 3 off takes it away)");
             }
+            '{' if self.part_doc().vase.is_some() => self.note = String::from("! a vase is saved with the project, as STEP or as STL; the command vase.list says the line that makes it again"),
             '{' if self.part_doc().read.is_some() => self.note = String::from("! a part read from a STEP file is saved with Save STEP; Save part writes the commands of a part, and this one is not made of commands"),
             '{' if !self.project.has_part() => self.note = String::from("! no part is active: there is nothing to save"),
             ']' if self.wants_file(What::SaveProject) => {}

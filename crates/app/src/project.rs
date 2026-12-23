@@ -1603,6 +1603,38 @@ impl Project {
                 (self.part, self.open) = (self.nodes.len() - 1, NONE);
                 Ok(format!("new stock part {name} {place}: {volume:.3} mm3; {says}"))
             }
+            // a vase: an ordinary part that keeps the numbers it was made from (addons/vase/mod.rs)
+            Some("vase.make") => {
+                let ask = crate::addons::vase::Ask::of(&canon_given)?;
+                let (drawn, world) = self.vase_stand(ask.sketch())?;
+                let kept = crate::addons::vase::Kept::new(&ask, drawn)?;
+                let built = crate::addons::vase::build(&kept, self.quality)?;
+                let mut doc = Doc::from_vase("Vase", kept.clone(), built.read.clone(), self.quality)?;
+                doc.default_height = self.height;
+                doc.name = match crate::pairs::word_value(&canon_given, "name") {
+                    Some(n) => self.given(n.trim_matches('"'), exact, None),
+                    None => self.numbered("Vase", &[]),
+                };
+                let name = self.seat(None, doc, world);
+                self.open = NONE;
+                Ok(format!("new part {name} {place}: {}; {}", crate::addons::vase::says(&kept, &built), crate::addons::vase::stands(&name, crate::addons::vase::panel::axis_of(&world), self.up)))
+            }
+            // vase.change "<row>": other numbers; place, name, colour, material and later steps stay
+            Some("vase.change") => {
+                let ask = crate::addons::vase::Ask::of(&canon_given)?;
+                let i = self.owner(self.row(&w, 1)?);
+                let name = self.nodes[i].name.clone();
+                let drawn = if ask.sketch() { self.vase_stand(true)?.0 } else { None };
+                let Kind::Part(d) = &self.nodes[i].kind else { return Err(format!("{name} is no vase")) };
+                let old = d.vase.clone().ok_or(format!("{name} is no vase (vase.make makes one)"))?;
+                let kept = old.with(&ask, drawn)?;
+                let built = crate::addons::vase::build(&kept, self.quality)?;
+                let mut new = d.clone();
+                new.set_vase(kept.clone(), built.read.clone()).map_err(|e| format!("a later step of {name} does not fit the new vase: {e}. Nothing is changed"))?;
+                let more = if new.sketches().0.len() > 1 || !new.combined.is_empty() { " (the vase itself, before its later steps and cuts)" } else { "" };
+                self.nodes[i].kind = Kind::Part(new);
+                Ok(format!("{name}{more}: {}", crate::addons::vase::says(&kept, &built)))
+            }
             // mirror xy | xz | yz | off ["<row>"]: the part becomes its mirror image in that
             // plane of the world (copy the part first to get a left and a right one)
             Some("mirror") => {
@@ -2141,6 +2173,27 @@ impl Project {
         let said = doc.run(cmd)?;
         let name = self.seat(to, doc, world);
         Ok(format!("{}{name}: {said}; the sketch stays as it is and is free of it", if to.is_some() { "" } else { "new part " }))
+    }
+
+    /// where a new vase stands: on the plane of the open sketch, whose one closed outline is its section (`sketch`), else on
+    /// XY of the place new parts go to
+    pub(crate) fn vase_stand(&self, sketch: bool) -> Result<(Option<cadaster_kernel::Outline>, Pose), String> {
+        if !sketch {
+            return Ok((None, self.home.map_or((ID, [0.0; 3]), |h| self.pose_of(h))));
+        }
+        if !self.sketch_open() {
+            return Err(String::from("vase: section sketch needs an open sketch with one closed outline around its zero point: draw one, or open one (activate row <sketch>)"));
+        }
+        let d = self.sketch_doc();
+        let outline = match &d.islands()[..] {
+            [(o, holes)] if holes.is_empty() => crate::model::convert(o),
+            [] => return Err(format!("vase: {} has no closed outline{}", d.name, d.no_outline().map_or(String::new(), |w| format!(": {w}")))),
+            _ => return Err(format!("vase: {} has more than one closed outline: a vase takes one (the hollow comes from wall and floor)", d.name)),
+        };
+        let (f, (t, s)) = (d.frame(), self.pose_of(self.open));
+        let o = apply(&t, f.o);
+        let turn = mul(&t, &[[f.u[0], f.v[0], f.n[0]], [f.u[1], f.v[1], f.n[1]], [f.u[2], f.v[2], f.n[2]]]);
+        Ok((Some(outline), (turn, [0, 1, 2].map(|i| o[i] + s[i]))))
     }
 
     // puts a finished body into the tree: into the empty part `to`, which keeps its name, colour

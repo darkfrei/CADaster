@@ -274,6 +274,8 @@ pub struct Doc {
     /// the body the part starts from when it was read from a STEP file: then the first sketch
     /// stays empty (it only holds the plane the part stands on) and later ones change the body
     pub(crate) read: Option<std::sync::Arc<crate::stepin::ReadPart>>,
+    /// the numbers of a vase (addons/vase): `read` is the body made from them, the first sketch only holds its height
+    pub(crate) vase: Option<std::sync::Arc<crate::addons::vase::Kept>>,
     /// the project's copy of the STEP file cannot be read: why (the row stays, without a body)
     pub missing: Option<String>,
     /// the height and kind the last step had before a preview changed them
@@ -594,7 +596,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, pieces: Default::default(), read: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, material: None, color: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -605,6 +607,25 @@ impl Doc {
         d.read = Some(read);
         d.rebuild()?;
         Ok(d)
+    }
+
+    /// a part whose body is a vase made from these numbers
+    pub(crate) fn from_vase(name: &str, kept: crate::addons::vase::Kept, read: std::sync::Arc<crate::stepin::ReadPart>, quality: [f64; 2]) -> Result<Doc, String> {
+        let mut d = Doc::new(name, model::WORLD, "XY");
+        d.quality = quality;
+        d.history.push(String::new());
+        d.set_vase(kept, read)?;
+        Ok(d)
+    }
+
+    /// other numbers for a vase: later steps are laid on the new body
+    pub(crate) fn set_vase(&mut self, kept: crate::addons::vase::Kept, read: std::sync::Arc<crate::stepin::ReadPart>) -> Result<(), String> {
+        self.cancel_preview();
+        // its flat top is the end of the first step, its foot the start: "1 top" follows another height
+        (self.steps[0].height, self.steps[0].op) = (Some(kept.height), Op::New);
+        self.history[0] = format!("vase.make {}", kept.ask().words());
+        (self.read, self.vase) = (Some(read), Some(std::sync::Arc::new(kept)));
+        self.rebuild()
     }
 
     /// the part is a read one and no sketch on it is open: there is nothing to draw in
@@ -645,7 +666,7 @@ impl Doc {
         };
         let mut all: Vec<String> = self.steps.iter().map(|s| format!("{}{}", line(s), place(s))).collect();
         if let Some(r) = &self.read {
-            all[0] = r.line();
+            all[0] = self.vase.as_ref().map_or_else(|| r.line(), |v| v.words());
         }
         (all, self.at)
     }
@@ -1508,7 +1529,7 @@ impl Doc {
 
     // the same from the first `count` steps
     fn shapes_to(&self, count: usize) -> Vec<Shape> {
-        self.steps.iter().enumerate().take(count).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
+        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || self.vase.is_none()).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), outlines: s.outlines(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -1871,6 +1892,9 @@ impl Doc {
     }
 
     fn no_sketch(&self, name: &str) -> String {
+        if self.vase.is_some() {
+            return format!("{name} needs a sketch, and no sketch of {0} is open (it is a vase: vase.change row \"{0}\" ... changes its numbers): sketch on its flat top or foot (sketch cut on 1 face top)", self.name);
+        }
         format!("{name} needs a sketch, and no sketch of {} is open (its body was read from a STEP file): sketch on a flat face of it (double click the face), or draw in a part of its own (part)", self.name)
     }
 

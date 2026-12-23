@@ -1081,8 +1081,8 @@ pub(crate) fn with_exact_name(canon: &str, label: &str) -> String {
     let Some(at) = name_at(&t) else { return canon.to_string() };
     let end = name_end(&t, at);
     let key = t[at].split('=').next().unwrap_or("name").to_string();
-    // step.open and profiles.bar write their name in quotes always (a line read again must be the same line)
-    let name = if matches!(t[0].as_str(), "step.open" | "profiles.bar") { format!("\"{label}\"") } else { nice(&[label.to_string()]) };
+    // step.open, profiles.bar and vase.make write their name in quotes always (a line read again must be the same line)
+    let name = if matches!(t[0].as_str(), "step.open" | "profiles.bar" | "vase.make") { format!("\"{label}\"") } else { nice(&[label.to_string()]) };
     t.splice(at..end, [key, name]);
     if !t.iter().any(|w| w == EXACT) {
         t.insert(at + 2, EXACT.to_string());

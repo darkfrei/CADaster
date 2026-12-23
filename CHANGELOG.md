@@ -2,6 +2,17 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.69 - 2026-12-23
+
+### Added
+- Vases, a new add-on: a section is pulled up while it turns and changes its size (`vase.make section lobes 6 height 180 radius_at 0 34 60 46 130 26 180 36 twist 120`). Sections: lobes, star, polygon, circle, or any closed outline you draw (`section sketch`).
+- `radius_at` and `twist_at`: the largest radius and the angle at the heights you name, joined by a smooth curve or by straight pieces (`between`); `radius_from` reads the profile from a drawn chain of lines.
+- `wall 1.2 floor 2` makes the vase hollow and open above; without it it is solid, which the vase mode of slicers wants.
+- A vase is an ordinary part that keeps its numbers: `vase.change row "Vase.1" height 200`, or right click > Change vase. Place, name, colour and later steps stay. `vase.list` shows the numbers.
+- The panel Vase (tab Structure): section, height, a table of heights with radius and twist, wall, floor. The vase is shown before it is made, with its volume and its largest lean.
+- For printing: `measure lean` says how far the walls of any part lean from the vertical and where; `view.lean on` colours the active part by it (warm at the limit, red beyond). `vase.make` warns above the setting `vase.lean_limit_deg` (45).
+- Four examples: `vase-six-lobes`, `vase-star-turn-back`, `vase-ribs` and `vase-ornament` (beads along the ridges, holes in the floor, pins on the rim).
+
 ## 0.0.68 - 2026-12-23
 
 ### Added

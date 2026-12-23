@@ -664,6 +664,19 @@ pub fn edge_words(p: &Part, edge: usize) -> Option<String> {
 }
 
 impl ReadPart {
+    /// the base of a part that a tool of the program makes as a whole and with free-form walls (a vase): held like the solid
+    /// of a file, so that later steps, cuts and holes go the way that is checked for such walls
+    pub(crate) fn made(name: &str, body: Body, volume: f64, uncertainty: f64, quality: [f64; 2]) -> Arc<ReadPart> {
+        let ready = finish(&body, &WORLD, quality, None, uncertainty);
+        let part = StepPart { body, brep: 0, name: name.to_string(), faces: vec![], edges: vec![], vertices: vec![], seams: vec![], colour: None, face_colours: vec![], volume, angle_unit: None, spline_conics: vec![] };
+        Arc::new(ReadPart { file: name.to_string(), part, uncertainty, quality, ready })
+    }
+
+    /// the part as it is drawn when nothing was changed, on the plane XY
+    pub(crate) fn drawn(&self) -> &Part {
+        &self.ready
+    }
+
     /// the line of the history: what the part is made from
     pub fn line(&self) -> String {
         format!("STEP: {}, {} faces", self.file, self.part.faces.len())

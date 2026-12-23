@@ -180,6 +180,8 @@ pub struct Canvas {
     pub bold: f64,
     /// layers of colour over the faces of the body that is drawn now
     pub glow: Vec<Glow>,
+    /// the body that is drawn now shows how far its walls lean (addons/vase)
+    pub lean: Option<crate::addons::vase::Tint>,
     /// a sheet part that the video card itself unfolds (gpu_bones.rs); never set for the
     /// processor painter
     pub moving: Option<Moving>,
@@ -225,7 +227,7 @@ fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
 
 impl Canvas {
     pub fn new(w: usize, h: usize, look: Look) -> Canvas {
-        Canvas { solid: vec![], lines: vec![], over: vec![], on: None, bold: 0.0, glow: vec![], moving: None, w, h, look }
+        Canvas { solid: vec![], lines: vec![], over: vec![], on: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look }
     }
 
     /// lift: how far in front of the body the line is drawn; None draws over everything, or on
@@ -327,9 +329,11 @@ impl Canvas {
         for ((tri, normals), face) in part.triangles.iter().zip(&part.normals).zip(&part.face_of) {
             let own = paints.and_then(|(p, k)| p.get(*face as usize).copied().flatten().map(|c| shade(c, k)));
             let base = marked.iter().find(|m| m.0 == *face).map_or(own.unwrap_or(color), |m| m.1);
+            let lean = self.lean.filter(|_| !marked.iter().any(|m| m.0 == *face));
             let over: Vec<Glow> = self.glow.iter().filter(|g| g.face.is_none_or(|f| f == *face)).copied().collect();
             for (p, n) in tri.iter().zip(normals) {
                 let n = [n[0] as f64, n[1] as f64, n[2] as f64];
+                let base = lean.map_or(base, |l| l.of(part.points[*p as usize], n));
                 let lit: f64 = (0..3).map(|r| light[r] * (t[r][0] * n[0] + t[r][1] * n[1] + t[r][2] * n[2])).sum();
                 let seen = over.iter().fold(shade(base, shadow + lit_k * lit.max(0.0)), |c, g| blend(c, g.color, g.k));
                 corner(&mut self.solid, pts[*p as usize], seen);

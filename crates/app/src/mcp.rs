@@ -390,7 +390,7 @@ One sketch is OPEN: drawing commands go into it (none is open: drawing starts a 
 One part is ACTIVE: the commands that change a part go to it. A PULL (extrude, make, revolve, helix, chamfer, sheet.plate, sheet.profile) turns the open sketch into a part or changes one: 1. a sketch made on a face of a part (sketch add|cut ...) changes THAT part; 2. else, when the active part is still empty (made with part), the body goes into it; 3. else a NEW part is made (a straight extrude: one for every separate outline). That part is the active one then. The sketch stays, shown; the part keeps a frozen copy: editing, moving or deleting the sketch later never changes the part.
 Typical: part name Plate / rect from 0 0 to 60 40 / circle at 30 20 radius 5 / extrude height 10 / sketch cut on 1 face top / circle at 10 10 radius 3 / extrude height 4 cut
 HOW A COMMAND IS WRITTEN: the first word is the operation, everything after it is NAME VALUE pairs in any order (name=value also works): extrude height 250 angle 5 is extrude angle 5 height 250. EVERY name is optional: what is left out takes the standard value for that case, and the answer says which (by default: ...). Only the points of a drawing have no default. Bare numbers (rect 0 0 10 10) are refused and the refusal shows the new form. Commands of an add-on carry its name: sheet.plate, fasteners.bolt; the bare name (sheet, fasteners, pins) lists them. Check with cad_state and cad_measure. A command that fails changes nothing and says why.
-Topics for cad_help: sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, files; of the libraries of standard parts: standard, thread, bearings, profiles, pins.
+Topics for cad_help: sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, files; of the libraries of standard parts: standard, thread, bearings, profiles, pins; vases: vase.
 
 # sketch
 rect from <x> <y> to <x> <y>           a rectangle (closed outline) by two opposite corners; or rect x <x> y <y> width <w> height <h>
@@ -530,7 +530,7 @@ fn help(app: &App, topic: &str) -> String {
         }
     }
     if out.is_empty() {
-        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, files, standard, thread, bearings, profiles, pins");
+        return format!("no such topic: {wanted}. Topics: basics, sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, files, standard, thread, bearings, profiles, pins, vase");
     }
     out
 }

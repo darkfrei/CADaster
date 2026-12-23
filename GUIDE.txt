@@ -1,7 +1,28 @@
-CADaster 0.0.68   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.69   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.69: vases
+  Vase    Structure > Vase (set direct: Applications > Vases) opens a panel. Section: lobes, star,
+          polygon, circle, or sketch (the closed outline of the open sketch, around its zero
+          point). Height. A table: height, radius, twist; "+ a height" adds a row, - takes one
+          away; Backspace and Enter empty a place: no point there. Type a number, Enter: the vase
+          is shown with its volume and its lean. Enter once more makes it, Esc makes nothing.
+  Wall    Empty: the vase is solid. That is right for the vase mode of a slicer. Wall 1.2 and
+          floor 2: hollow and open above, for ordinary printing.
+  Later   Right click the vase: "Change vase". It is an ordinary part that keeps its numbers.
+  As text   vase.make section lobes 6 height 180 radius_at 0 34 60 46 130 26 180 36 twist 120
+          vase.change row "Vase.1" wall 1.2 floor 2        vase.list
+          radius_at: pairs of a height and the radius there. twist_at does the same for the angle.
+  Lean    view.lean on colours the active part by how far its walls lean from the vertical: warm
+          at 45 degrees (setting vase.lean_limit_deg), red beyond: that prints with overhang.
+          measure lean says the largest lean and where it is, for any part.
+  Print   Save the STL of the vase alone (select it, File > Save STL): it stands upright there. In
+          the STL of the whole project it stands as in the project.
+  Limits  Holes in the floor, bodies on the rim and on the ridges work; cutting through the wall
+          comes later and is refused for now. A fillet on rim or foot may take a minute.
+  Examples: vase-six-lobes.txt, vase-star-turn-back.txt, vase-ribs.txt, vase-ornament.txt.
 
 New in 0.0.68: arrays and negative bodies
   Array   One part, repeated: select it and press Array (corner menu of the button Copy; in the

@@ -105,7 +105,10 @@ impl App {
         }
         let (node, tri) = self.hover?;
         let p = self.part_of(node)?;
-        Some(format!("{} of {}", crate::stepin::face_words(p, *p.face_of.get(tri)? as usize)?, self.project.nodes[node].name))
+        // (the faces of a vase have no number in a file)
+        let words = crate::stepin::face_words(p, *p.face_of.get(tri)? as usize)?;
+        let words = if crate::addons::vase::kept_at(&self.project, node).is_some() { words.replace("; not a face of the file", "") } else { words };
+        Some(format!("{words} of {}", self.project.nodes[node].name))
     }
 
     /// volume and area of a row that was read, for the status line

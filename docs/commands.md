@@ -274,6 +274,7 @@ The words of 0.0.64 (`angle ...`, `angle edgefaces`, `angle off`) are refused, a
 | `... <id> "<row>"`, `row "<row>"` | things of other rows, as the parts stand: `measure angle face 3 "A.1" face 5 "B.1"` |
 | `measure edgefaces [row "<row>"] [thickness <mm>]` | the faces across the thickness of a sheet with their angle to the main surface, slanted ones first; square is 90 within `sheet.square_tolerance_deg` (1e-9 degrees; 0 = only exactly 90), the answer names the tolerance. `thickness`: for a body that was not made as a sheet |
 | `measure distance edge <id> face <face>` | from the middle of the edge (the center of a circle) square to a flat face, in mm, rounded to 3 decimals |
+| `measure lean [row <part>] [up x\|y\|z]` | the largest lean of the walls from the vertical, and where: see "Vases" |
 | `measure off` | takes the drawing away |
 
 The numbers of faces and edges are those of the body as it is shown. `edges` gives the same numbers as long as no other part or bolt cuts it. Flat faces, cylinders, cones, balls and tori: computed from the numbers of the surface (exact but for rounding). Free-form faces: measured at a point, and the answer says so. Along a curved edge the smallest and largest are looked for at about 130 places.
@@ -486,6 +487,52 @@ Example (run) of a grid: `part name Plate; rect from 0 0 to 100 80; extrude heig
 Example (run) of holes with a rounded mouth: `part name Plate; circle at 0 0 radius 50; extrude height 10; negative hole diameter 6 depth 12 mouth fillet 2 at 35 0 10; array row "Hole D6.1" around count 8`
 
 Example (run) of pegs on the ridge of a twisted prism: `part name Vase; ngon at 0 0 sides 6 across 60; extrude height 120 twist 90; edges; sketch xy; circle at 0 0 radius 2; extrude height 4; rename row Part.1 to Peg; array row Peg along edge 12 of Vase count 20; array row Array.1 count 40 from 0.1 to 0.9`
+
+## Vases (the add-on `vase`: vase.make, vase.change, vase.list, view.lean, measure lean; since 0.0.69)
+
+A vase is a section (lobes, a star, a polygon, a circle, or any closed outline you draw) that is pulled up while it turns and grows or shrinks: belly, neck, lip. Every level cut through it is the section, scaled and turned. It is one solid with a flat foot and a flat top, an ORDINARY part: move, colour, copy, repeat it like any other. It keeps the numbers it was made from, so they can be changed later. Switch: `set addons.vase off`.
+
+| Form | What it does |
+|---|---|
+| `vase.make section lobes <n> [depth <mm>] ...` | `n` smooth waves outwards. Left out: 6 lobes, a depth of 0.2 of the radius |
+| `vase.make section star <n> [inner <mm>] [round <mm>] ...` | a star of `n` points; `inner`: the radius of its inner corners (0.8 of the radius when left out); `round` rounds all corners |
+| `vase.make section polygon <n> [round <mm>] ...` | a regular polygon, its corners on the radius |
+| `vase.make section circle ...` | a round vase |
+| `vase.make section sketch ...` | the ONE closed outline of the open sketch, as `extrude` takes it. Its middle is the zero point of the sketch, the vase stands on the plane of the sketch. The outline is kept: the sketch may be changed or deleted afterwards |
+| `... height <mm>` | the height. Left out: that of the last point of `radius_at`, else the setting |
+| `... radius <mm>` | the largest distance of the section from the axis, the same at every height (for a sketch left out: as drawn) |
+| `... radius_at <z> <r> <z> <r> ...` | the largest radius at these heights, in mm: `radius_at 0 34 60 46 130 26 180 36`. Also written with commas (`0 34, 60 46`) or with the word once for each pair. The first height is 0, the last one is the height of the vase |
+| `... radius <mm> radius_at ...` | both: `depth`, `inner` and `round` are meant at that `radius`; how large the vase is says `radius_at` |
+| `... radius_from <sketch>` | the profile is read from a drawn sketch: a chain of lines, x is the radius, y the height (or the outline of a turned body: its axis and level lines are left out). The log keeps the points as `radius_at` |
+| `... twist <deg>` | an even twist from foot to top, + counter-clockwise seen from above |
+| `... twist_at <z> <deg> ...` | the angle at these heights: `twist_at 0 0 90 60 180 0` turns and comes back |
+| `... between smooth\|straight` | from point to point as a smooth curve (left out), or in straight pieces with a ring at each point. A smooth curve swings a little past its points; the answer says the true smallest and largest radius |
+| `... wall <mm> [floor <mm>]` | hollow and open above. The wall is measured level, as a printer lays it, and is the same at every height; `floor 0`: a tube. Without `wall` the vase is SOLID: that is what the vase mode of a slicer wants |
+| `... tolerance <mm>` | how exactly free-form walls are made, 0.000001 when left out |
+| `... name <text>` | its name; `Vase` when left out |
+| `vase.change [row <part>] ...` | the same words with other numbers. What is not named stays; so do place, name, colour, material, and later steps and cuts are made again. Another `height` takes the points of both lists along; `radius` alone makes the whole vase wider or slimmer; `wall 0`: solid; `twist 0`: no twist. A change that a later step does not fit is refused, nothing changes |
+| `vase.list [row <part>]` | volume, sizes and lean of the vases, and the line that makes each (not logged) |
+| `measure lean [row <part>] [up x\|y\|z]` | the largest lean of the walls from the vertical and where it is: a vase by the formula, any other part by its triangles (outwards and inwards, and flat ceilings). `up`: which axis of the part points up in the printer, z when left out |
+| `view.lean on\|off [up x\|y\|z]` | the active part is coloured by its lean, corner by corner of its triangles: grey blue = upright, warm = as much as the limit, red = more. For this run only, not logged |
+
+**Ways.** Structure > Vase (set direct: Applications > Vases) opens a panel: section, height, a table height / radius / twist with rows to add and take away, wall, floor. Enter or Tab takes a number and shows the vase as it would be, with volume and lean; Enter once more makes it. An emptied place of the table: no point there. Right click on a vase: Change vase.
+
+**Printing.** The answer names the largest lean of the wall; more than the limit (45 degrees) prints with overhang, and the answer warns. The STL of the PART ALONE always stands upright (its Z is up), whatever the settings: select it and File > Save STL. In the STL of the whole PROJECT it stands as it stands in the project. With Z up (`up axis z`) that is upright. With Y up (what a new project starts with) a vase on XY lies in the view: `turn row "Vase.1" axis x angle -90` stands it up, or draw its section on XZ; then `export.up_axis z` is right as well.
+
+**What it takes afterwards.** Its flat top is `1 top`, its foot `1 bottom`: `sketch cut on 1 face top`, `sketch add on 1 face top`, holes in the floor, bodies on the rim, arrays along its ridges (`array ... along edge`). Cuts THROUGH the free-form wall are refused by the kernel today, and the answer says so. Fillets on rim and foot work on smooth sections (lobes; a sketch of tangent arcs) and take from 17 seconds to more than a minute.
+
+**What is refused** says the height and what to change: points that do not rise from 0 to the height; a radius that falls to 0 (also between two points of a smooth curve); a twist too fast; a wall too thick (the answer names the thickest that fits); a sharp corner between an arc and its neighbour under a wall while the size changes; round corners that do not fit.
+
+| Setting | Start | |
+|---|---|---|
+| `vase.section`, `vase.height_mm`, `vase.radius_mm`, `vase.between` | lobes 6, 150, 40, smooth | what a command takes that does not say it; the panel starts with them too |
+| `vase.wall_mm`, `vase.floor_mm` | 0, 2 | wall of a new vase (0: solid), and the floor when a wall is given without one |
+| `vase.lean_limit_deg` | 45 | from this lean on the answers warn and the view is red. Thinner layers and wider lines allow more |
+| `vase.lean_color_calm`, `vase.lean_color_limit`, `vase.lean_color_over` | #8fa8c0, #ffb020, #e01010 | the colours of `view.lean` |
+
+Examples: `vase-six-lobes.txt`, `vase-star-turn-back.txt`, `vase-ribs.txt`, `vase-ornament.txt`.
+
+Example (run): `vase.make section lobes 6 depth 8 height 60 radius_at 0 20 25 30 60 22 twist 40; vase.change row "Vase.1" wall 1.2 floor 2; measure lean; view.lean on; vase.list; view.lean off`
 
 ## Materials and colour
 

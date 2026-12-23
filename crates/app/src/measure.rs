@@ -353,7 +353,7 @@ const DISTANCE: Form = Form {
 };
 
 /// what `measure` alone, or with a word it does not know, answers
-const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure off (takes the drawing away)";
+const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure lean (how far walls lean from the vertical: printing), measure off (takes the drawing away)";
 
 /// the smallest number that is told as a difference along an edge (radians)
 const VARIES: f64 = 1e-9;

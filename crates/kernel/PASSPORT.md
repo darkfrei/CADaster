@@ -642,3 +642,29 @@ flat foot in z = 0 and a flat top; every horizontal cut is the section, scaled a
   screw faces of an even twist all are refused. Fillets on rim and foot work for smooth sections (whole chain, 15 to 80 s), not at sharp corners;
   a section that is ONE circle refuses the foot (FilletPath), the same circle in three arcs takes it.
 - Tests: tests/vase.rs. VK67_DUMP=1 writes the bodies to /tmp/vk67/*.step; `afterwards_with_times -- --ignored` tries fillets and chamfers.
+## The general boolean (2026-12-23)
+`combine_any(&a, &b, Combine) -> Result<Change, Stop>` and `cut_many(&a, &[tool]) -> Result<Change, Stop>` (src/boolean_any.rs,
+src/boolean_any_trim.rs; design: docs/research-boolean-any.md). Cut, common and fuse where the faces that meet lie on ANY surface: planes,
+cylinders, cones, spheres, tori, splines, twisted walls. `Change` and `Stop` are those of `change` (body, `Source` lists, words for the refusal).
+`combine` and `change` are untouched; where only planes, cylinders and cones meet, `combine_any` asks `change` first and takes its result.
+- A body with twisted walls (`Surface::Screw`, helices) comes back with spline walls and spline edges in their place, whether they
+  were touched or not (within `Body::spline_error`, under 1e-6 mm for a 30 mm vase): a screw face can only be held whole. This is why
+  a fresh twisted body was refused everywhere (`change`: "a body with a thread or a twist cannot be cut yet", asked before any
+  geometry) while the same body read back from STEP, where its walls are splines, could be cut clear of them.
+- Ids: faces, edges and vertices of `a` first, in their old order; pieces of one stand behind each other; then what `b` made; new edges
+  and vertices last. As long as nothing of `a` vanished or fell into pieces before it, a thing keeps its number; `became` tells the rest. New edges are
+  `Source::Meet`, new vertices `Pierce` / `Pierced`, the start of a closed new edge `Meet`. `cut_many`: `Tool(k)` counts through all tools,
+  one behind the other; what one tool makes in a wall that an earlier one left is `Tool`.
+- New edges: a line, circle, arc or ellipse where two planes, a plane and a cylinder or ball, or two surfaces about one axis meet and the
+  ends lie on it; else a spline of degree 5 within 2e-7 mm of both faces. A STEP file with the body should state 2e-6 or more.
+- Seams of balls and rings are taken out when the cut makes them needless.
+- `cut_many`: tools whose boxes are apart go in one batch; tools that meet go one after the other; a refusal names the tool
+  (`tool 3: ...`) and nothing is cut.
+- Proof of every result: `check`; the geometric check with the gaps; two closed meshes, the volume of one against the measured one; lines in three
+  directions through every tool, on which the result's mesh is compared with the meshes of the two bodies; the change of the volume
+  against the common volume along those lines (3 percent). No proof, no body.
+- Refused: Touching (surfaces that touch without crossing, or cross at less than 0.6 degrees; overlapping faces on one surface beside a curved cut; a face through a corner, an edge through an edge;
+  curves shorter than 1e-4 mm; a result without proof), Pieces, Empty, Unsupported (an edge or face that cannot be followed or meshed). A `Body` of several separate solids passes `check`, but `write_step` writes every shell but that
+  of face 0 as a hollow: hence Pieces.
+- Tests: tests/boolean_any.rs. BK68_DUMP=1 writes the bodies to /tmp/bk68/*.step. Long: `ladder`, `mixed`, `speed` (-- --ignored;
+  BK68_WHY=1 tells every refusal, BK68_ONLY=<name>, BK68_TRY=<n>). CADASTER_TIMES=1 prints the stages.

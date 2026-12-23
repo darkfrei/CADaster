@@ -97,6 +97,11 @@ impl Body {
         settled(m)
     }
 
+    /// the flux of p - c through face i and the error of its integration
+    pub(crate) fn face_flux_from(&self, i: usize, c: Vec3) -> Option<(f64, f64)> {
+        self.face_terms(&self.faces[i], c, false).map(|t| (t.flux, t.flux_err))
+    }
+
     /// (flux of the position through the face, area) for any face the measure knows
     pub(crate) fn face_terms_checked(&self, f: &Face) -> Option<(f64, f64)> {
         self.face_terms(f, [0.0; 3], true).map(|t| (t.flux, t.area))

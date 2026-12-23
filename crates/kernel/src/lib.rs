@@ -120,3 +120,6 @@ mod fillet_general_bodies;
 mod fillet_general_tests;
 mod chamfer_edges;
 pub use chamfer_edges::{chamfer, chamfer_sized, chamfer_with, ChamferMade, ChamferSize};
+mod boolean_any;
+mod boolean_any_trim;
+pub use boolean_any::{combine_any, cut_many};

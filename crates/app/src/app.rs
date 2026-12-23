@@ -296,6 +296,7 @@ impl App {
         crate::ribbon_sets::load_files(&mut a);
         a.project.height = a.set.n("model.default_height_mm");
         a.project.quality = [a.set.n("model.chord_part_of_size"), a.set.n("model.chord_min_mm")];
+        a.project.fillet_tolerance = a.set.fillet_tolerance();
         a.project.detail = crate::doc::Detail { holes: a.set.n("detail.holes") != 0.0, sinks: a.set.n("detail.countersinks") != 0.0, chamfer: a.set.n("detail.hole_chamfer_mm").max(0.0) };
         a.view.span = a.set.n("view.span_mm");
         a.view.shift = [a.tree_w() / 2.0, a.bar_h() / 2.0];
@@ -804,7 +805,7 @@ impl App {
     /// everything of the open project is gone; no file is touched
     pub(crate) fn empty_project(&mut self) {
         let mut fresh = Project::new();
-        (fresh.height, fresh.quality, fresh.detail) = (self.project.height, self.project.quality, self.project.detail);
+        (fresh.height, fresh.quality, fresh.detail, fresh.fillet_tolerance) = (self.project.height, self.project.quality, self.project.detail, self.project.fillet_tolerance);
         self.project = fresh;
         self.project_name = None;
         (self.section, self.section_by, self.section_side) = (false, None, None);

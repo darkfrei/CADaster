@@ -1792,7 +1792,7 @@ impl Doc {
         self.cancel_preview();
         // the pair form: `extrude height 250` is read as the text the arms below read; what is
         // kept in the history is the pair form with every value written out
-        let ctx = crate::pairs::Ctx { height: self.default_height, part: None, selected: vec![], inside: true };
+        let ctx = crate::pairs::Ctx { height: self.default_height, part: None, selected: vec![], inside: true, fillet_tolerance: None };
         let (canon, defaults, cmd) = match crate::pairs::normalize(cmd, &ctx)? {
             Some(n) => (n.canon, n.defaults, n.pos),
             None => (cmd.split_whitespace().collect::<Vec<_>>().join(" "), vec![], cmd.to_string()),

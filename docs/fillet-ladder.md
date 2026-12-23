@@ -829,3 +829,49 @@ lego-torsen-2-test.step (7142 kB) solid 2 of 8	faces 179	edges 516	tried 74	25.4
 lego-torsen-2-test.step (7142 kB) solid 3 of 8	faces 116	edges 321	tried 65	23.3s	EdgeEndCrowded 8, EdgeEndSlanted 3, EdgeRunsOn 2, EdgeSmooth 11, FilletFolds 19, FilletPath 9, RadiusTooLarge 9, ok general 2, ok+Warned 2
 basket-d54 v6a.step (18833 kB)	faces 10893	edges 35614	tried 80	116.7s	EdgeEndCrowded 51, EdgeSmooth 1, NeighbourTooShort 8, RadiusTooLarge 17, ok+Warned 3
 ```
+
+# Part three: the examples through the command `fillet` (2026-12-23, 0.0.62)
+
+`python3 -I tools/fillet_examples.py`: 1 mm on every edge of every part, one at a time, 0.5 mm where 1 mm is too
+large ("with 0.5"); of equal library parts one, as a copy. "chain": more edges came along. EdgeSmooth: nothing to round.
+
+```
+rebuilt-display-cover-button.txt | edges 5 | taken 2 (alone 2) | EdgeSmooth 2, RadiusTooLarge 1 | 3 s
+rebuilt-button-095.txt | edges 5 | taken 2 (alone 2) | EdgeSmooth 2, RadiusTooLarge 1 | 1 s
+rebuilt-button-100.txt | edges 5 | taken 3 (alone 2, with 0.5 1) | EdgeSmooth 2 | 0 s
+rebuilt-button-105.txt | edges 5 | taken 3 (alone 2, with 0.5 1) | EdgeSmooth 2 | 0 s
+rebuilt-display-button-only.txt | edges 5 | taken 2 (alone 2) | EdgeSmooth 2, RadiusTooLarge 1 | 3 s
+rebuilt-cover-ikea.txt | edges 6 | taken 2 (alone 2) | EdgeSmooth 4 | 1 s
+rebuilt-wall-hook.txt | edges 10 | taken 10 (alone 9, with 0.5 1) | - | 1 s
+s1_asym4.txt | edges 72 | taken 56 (alone 20, chain 36) | EdgeSmooth 16 | 1 s
+s1_hat.txt | edges 72 | taken 56 (alone 20, chain 36) | EdgeSmooth 16 | 1 s
+s2_nest2_60_120.txt | edges 72 | taken 56 (alone 16, chain 40) | EdgeSmooth 16 | 1 s
+s2_nest3_090.txt | edges 72 | taken 60 (alone 24, chain 36) | EdgeSmooth 12 | 1 s
+s2_nest3_120.txt | edges 72 | taken 60 (alone 24, chain 36) | EdgeSmooth 12 | 1 s
+s2_nest3_u.txt | edges 108 | taken 84 (alone 24, chain 60) | EdgeSmooth 24 | 2 s
+s3_channel_cover.txt | edges 48 | taken 40 (alone 20, chain 20) | EdgeSmooth 8 | 1 s
+s3_channel_hat.txt | edges 96 | taken 72 (alone 16, chain 56) | EdgeSmooth 24 | 2 s
+s3_nest_bolted.txt | edges 82 | taken 74 (alone 44, chain 24, with 0.5 6) | EdgeSmooth 8 | 3 s
+s3_two_L_back.txt | edges 48 | taken 40 (alone 16, chain 24) | EdgeSmooth 8 | 1 s
+bolted-plates.txt | edges 72 | taken 72 (alone 54, with 0.5 18) | - | 7 s
+box-from-block.txt | edges 480 | taken 161 (alone 161) | EdgeEndCrowded 240, EdgeSmooth 60, NeighbourTooShort 4, RadiusTooLarge 15 | 7 s
+filleted-block.txt | edges 25 | taken 15 (alone 5, chain 10) | EdgeSmooth 10 | 6 s
+flanged-plate.txt | edges 214 | taken 120 (alone 98, chain 14, with 0.5 8) | EdgeEndCrowded 55, EdgeSmooth 20, NeighbourTooShort 14, RadiusTooLarge 5 | 3 s
+joined-plates.txt | edges 46 | taken 46 (alone 46) | - | 1 s
+m20-bolt-set.txt | edges 52 | taken 52 (alone 52) | - | 2 s
+sheet-profile.txt | edges 60 | taken 48 (alone 20, chain 28) | EdgeSmooth 12 | 1 s
+short-rim.txt | edges 140 | taken 47 (alone 35, chain 12) | EdgeEndCrowded 67, EdgeSmooth 24, RadiusTooLarge 2 | 2 s
+trays.txt | edges 240 | taken 20 (alone 20) | EdgeAngle 64, EdgeEndCrowded 60, EdgeSmooth 96 | 2 s
+screw-shapes.txt | edges 41 | taken 0 () | EdgeKind 39, Unsupported 2 | 1 s
+TOTAL | edges 2153 | taken 1203 | +alone 736, +chain 432, +with 0.5 35, EdgeAngle 64, EdgeEndCrowded 422, EdgeKind 39, EdgeSmooth 380, NeighbourTooShort 18, RadiusTooLarge 25, Unsupported 2
+
+The first refusal of each example (smooth edges are none):
+- rebuilt-display-cover-button.txt, Cover button.1: ! fillet: edge 1: radius 1 is too large: the round face would leave the face beside the edge, or run into a hole or another edge of it: 0.24 mm still works, make the radius that small
+- rebuilt-button-095.txt, Button 95.1: ! fillet: edge 0: radius 1 is too large: the round face would leave the face beside the edge, or run into a hole or another edge of it: 0.43 mm still works, make the radius that small
+- rebuilt-display-button-only.txt, Display button.1: ! fillet: edge 1: radius 1 is too large: the round face would leave the face beside the edge, or run into a hole or another edge of it: 0.24 mm still works, make the radius that small
+- box-from-block.txt, L.1 sheet: ! fillet: edge 0: more than three edges meet at one of its ends (a tip, two bodies that touch in a corner, a corner beside a smooth seam): such a corner cannot be rounded yet
+- flanged-plate.txt, Trough.1: ! fillet: edge 0: more than three edges meet at one of its ends (a tip, two bodies that touch in a corner, a corner beside a smooth seam): such a corner cannot be rounded yet
+- short-rim.txt, Part.1: ! fillet: edge 0: more than three edges meet at one of its ends (a tip, two bodies that touch in a corner, a corner beside a smooth seam): such a corner cannot be rounded yet
+- trays.txt, Tray 60.1: ! fillet: edge 5: its two faces lie nearly in one plane (or nearly on each other), somewhere along the edge at least: there is nothing a ball could round
+- screw-shapes.txt, Spring.1: ! fillet: edge 0 lies on a screw face (a thread, a twisted pull) or is a screw line: those take no fillet
+```

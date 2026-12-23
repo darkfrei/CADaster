@@ -10,6 +10,9 @@ use crate::pairs::{EdgesAsk, FilletAsk, FilletDo};
 #[derive(Clone)]
 pub(super) struct FilletStep {
     pub radius: f64,
+    /// an edge takes the edges along that it runs on into
+    pub chain: bool,
+    pub tolerance: f64,
     pub picks: Vec<Pick>,
     /// taken away: the body is made without it
     pub off: bool,
@@ -24,7 +27,7 @@ impl FilletStep {
         let more = if self.picks.len() > 6 { format!(", {} more", self.picks.len() - 6) } else { String::new() };
         match self.off {
             true => format!("fillet taken away (was radius {}, {}{more})", short(self.radius), named.join(", ")),
-            false => format!("fillet radius {}, {}{more}", short(self.radius), named.join(", ")),
+            false => format!("fillet radius {}, {}{more}{}", short(self.radius), named.join(", "), if self.chain { "" } else { ", chain off" }),
         }
     }
 }
@@ -67,11 +70,18 @@ impl Doc {
             _ if !straight => Spot::None(format!("step {n} is no straight pull: name its edges by number")),
             FaceWord::Side(_, i) if *i < s.lines.len() => match s.side(*i) {
                 Piece::Seg(a, b) => Spot::Wall { from: f.at(a[0], a[1], 0.0), to: f.at(b[0], b[1], 0.0), up: f.n },
-                Piece::Arc { c, r, .. } => Spot::Round { at: f.at(c[0], c[1], 0.0), axis: f.n, radius: r },
+                Piece::Arc { from, c, r, ccw, sweep, .. } => {
+                    // (the middle of the arc: half the sweep on from its start)
+                    let half = sweep.abs() / 2.0;
+                    let (s, k) = (if ccw { half } else { -half }).sin_cos();
+                    let d = [from[0] - c[0], from[1] - c[1]];
+                    let m = f.at(c[0] + d[0] * k - d[1] * s, c[1] + d[0] * s + d[1] * k, 0.0);
+                    Spot::Round { at: f.at(c[0], c[1], 0.0), axis: f.n, radius: r, arc: Some((m, half)) }
+                }
             },
             FaceWord::Circle(_, i) if *i < s.circles.len() => {
                 let (c, r) = s.circle(*i);
-                Spot::Round { at: f.at(c[0], c[1], 0.0), axis: f.n, radius: r }
+                Spot::Round { at: f.at(c[0], c[1], 0.0), axis: f.n, radius: r, arc: None }
             }
             FaceWord::Side(..) => Spot::None(format!("the sketch of step {n} has {} lines (numbers from 0)", s.lines.len())),
             _ => Spot::None(format!("the sketch of step {n} has {} circles (numbers from 0)", s.circles.len())),
@@ -81,16 +91,16 @@ impl Doc {
     /// the fillet of step k (from 0) as the body needs it
     pub(super) fn rounding(&self, k: usize) -> Option<Rounding> {
         let f = self.steps[k].fillet.as_ref().filter(|f| !f.off)?;
-        Some(self.placed_picks(f.radius, &f.picks))
+        Some(self.placed_picks(f))
     }
 
-    fn placed_picks(&self, radius: f64, picks: &[Pick]) -> Rounding {
+    fn placed_picks(&self, f: &FilletStep) -> Rounding {
         let place = |p: &Pick| match p {
             Pick::Between(w) => (p.clone(), Some([self.spot(&w[0]), self.spot(&w[1])])),
             Pick::Near(q) => (Pick::Near(self.unmirrored(*q)), None),
             _ => (p.clone(), None),
         };
-        Rounding { radius, picks: picks.iter().map(place).collect() }
+        Rounding { radius: f.radius, chain: f.chain, tolerance: f.tolerance, picks: f.picks.iter().map(place).collect() }
     }
 
     /// the faces the steps give a name to: "1 top", "1 side 0", "2 circle 0"
@@ -147,13 +157,18 @@ impl Doc {
     /// None: the step is no fillet
     pub fn fillet_of(&self, step: usize) -> Option<(f64, Vec<u32>)> {
         let f = self.steps.get(step.checked_sub(1)?)?.fillet.as_ref()?;
-        let on = self.own_body(step - 1).and_then(|(mut b, frame, _)| fillet::lay(&mut b, &frame, &self.placed_picks(f.radius, &f.picks), step - 1));
+        let on = self.own_body(step - 1).and_then(|(mut b, frame, _)| fillet::lay(&mut b, &frame, &self.placed_picks(f), step - 1));
         Some((f.radius, on.map(|r| r.edges).unwrap_or_default()))
     }
 
     /// what the person should know of the fillets as they are now, one text for each
     pub(super) fn fillet_care(&self) -> Vec<String> {
         self.part.iter().flat_map(|p| &p.rounds).flat_map(|r| r.care.iter().map(|w| format!("careful: step {}: {w}", r.step + 1))).collect()
+    }
+
+    #[cfg(test)]
+    pub fn fillet_tolerances(&self) -> Vec<f64> {
+        self.steps.iter().filter_map(|s| s.fillet.as_ref()).map(|f| f.tolerance).collect()
     }
 
     /// the radius of the last fillet of the part
@@ -187,7 +202,7 @@ impl Doc {
         let k = match ask.what {
             FilletDo::Add => {
                 let mut s = Step::new(self.steps[0].frame, "", Op::Add);
-                s.fillet = Some(FilletStep { radius: ask.radius.unwrap_or(0.0), picks: ask.picks, off: false });
+                s.fillet = Some(FilletStep { radius: ask.radius.unwrap_or(0.0), chain: ask.chain.unwrap_or(true), tolerance: ask.tolerance.unwrap_or(cadaster_kernel::GENERAL_TOLERANCE), picks: ask.picks, off: false });
                 self.steps.push(s);
                 let k = self.steps.len() - 1;
                 made(self, k, true)?;
@@ -196,7 +211,7 @@ impl Doc {
             FilletDo::Change(n) => {
                 let k = self.fillet_at(n)?;
                 if let Some(f) = &mut self.steps[k].fillet {
-                    f.radius = ask.radius.unwrap_or(f.radius);
+                    (f.radius, f.chain, f.tolerance) = (ask.radius.unwrap_or(f.radius), ask.chain.unwrap_or(f.chain), ask.tolerance.unwrap_or(f.tolerance));
                     if !ask.picks.is_empty() {
                         f.picks = ask.picks;
                     }
@@ -218,9 +233,13 @@ impl Doc {
         };
         let rounds = self.part.as_ref().map(|p| p.rounds.clone()).unwrap_or_default();
         let mine = rounds.iter().find(|r| r.step == k);
-        let ids: Vec<String> = mine.iter().flat_map(|r| &r.edges).map(|e| e.to_string()).collect();
+        let ids: Vec<String> = mine.iter().flat_map(|r| &r.edges[..r.named]).map(|e| e.to_string()).collect();
+        let along: Vec<String> = mine.iter().flat_map(|r| &r.edges[r.named..]).map(|e| e.to_string()).collect();
         let radius = self.steps[k].fillet.as_ref().map_or(0.0, |f| f.radius);
         let mut said = format!("step {}: fillet radius {} mm on {} {}", k + 1, short(radius), if ids.len() == 1 { "edge" } else { "edges" }, ids.join(", "));
+        if !along.is_empty() {
+            said += &format!("; taken along, because the edge runs on smoothly into {}: {} {}", if along.len() == 1 { "it" } else { "them" }, if along.len() == 1 { "edge" } else { "edges" }, along.join(", "));
+        }
         // what was found while the edges were looked up; the warnings of all fillets: Doc::run
         for w in mine.iter().flat_map(|r| &r.said) {
             said += &format!("; {w}");

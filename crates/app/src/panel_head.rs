@@ -58,7 +58,7 @@ pub(crate) fn help_lines(app: &App, cmd: &str) -> Vec<String> {
         }
     }
     // the names and the example of the command, as its refusal states them
-    let ctx = crate::pairs::Ctx { height: 40.0, part: None, selected: vec![], inside: true };
+    let ctx = crate::pairs::Ctx { height: 40.0, part: None, selected: vec![], inside: true, fillet_tolerance: None };
     if let Err(e) = crate::pairs::normalize(&format!("{cmd} zz_help_probe"), &ctx) {
         if let Some(i) = e.find("Names of") {
             said.push(e[i..].to_string());

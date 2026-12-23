@@ -79,7 +79,7 @@ fn three_ways_to_name_an_edge_give_one_body() {
         assert!(said.contains(&format!("step 2: fillet radius 5 mm on edge {e}")), "{said}");
         assert_eq!(said.contains("mm away"), how.contains("-1"), "{said}");
         near(volume(&p), V - section(5.0) * 40.0);
-        assert_eq!(p.recipe().last().unwrap(), &format!("fillet radius 5 {how}"));
+        assert_eq!(p.recipe().last().unwrap(), &format!("fillet radius 5 chain on {how}"));
         again(&p);
     }
     // name=value and any order
@@ -221,8 +221,8 @@ fn refusals_say_what_to_change() {
         (String::from("fillet radius 5 edge 99"), "there is no edge 99: the edges of this part are 0 to 11"),
         (String::from("fillet radius 5 edge top"), "edge needs a number"),
         (format!("fillet radius 5 edge {top} edge {top}"), "named twice"),
-        (format!("fillet radius 5 edge {top} edge {side}"), "meet in a corner"),
-        (format!("fillet radius 5 edge {top} edge {up}"), "meet in a corner"),
+        (format!("fillet radius 5 edge {top} edge {side}"), "in a corner: rounded corners"),
+        (format!("fillet radius 5 edge {top} edge {up}"), "in a corner: rounded corners"),
         (String::from("fillet radius 5 between 1 top"), "between needs two faces"),
         (String::from("fillet radius 5 between 1 top 1 bottom"), "they do not meet"),
         (String::from("fillet radius 5 between 1 top 1 side 7"), "has 4 lines"),
@@ -233,6 +233,9 @@ fn refusals_say_what_to_change() {
         (String::from("fillet remove radius 2"), "step is missing"),
         (String::from("fillet radius 5 step 2"), "step goes with"),
         (format!("fillet radius 40 edge {top}"), "too large"),
+        (format!("fillet radius 5 chain maybe edge {top}"), "chain is on or off"),
+        (format!("fillet radius 5 tolerance 0 edge {top}"), "tolerance is a distance"),
+        (format!("fillet radius 5 tolerance 1 edge {top}"), "tolerance is a distance"),
     ] {
         let said = no(&mut p, &cmd);
         assert!(said.starts_with("fillet: ") && said.contains(words), "{cmd}: {said}");
@@ -243,9 +246,7 @@ fn refusals_say_what_to_change() {
     let fits: f64 = said.split("too large").nth(1).unwrap().split_whitespace().find_map(|w| w.parse().ok()).unwrap_or_else(|| panic!("{said}"));
     assert!(said.contains("still works") && fits > 3.8 && fits < 4.0, "{said}");
     q.run(&format!("fillet radius {fits} between 1 top 1 side 0")).unwrap();
-    // an edge that runs into a fillet
     p.run(&format!("fillet radius 5 edge {top}")).unwrap();
-    assert!(no(&mut p, &format!("fillet radius 2 edge {side}")).contains("runs into a round face"));
     assert!(no(&mut p, &format!("fillet radius 2 edge {top}")).contains("nothing to round"));
     assert!(no(&mut p, "fillet remove step 1").contains("step 1 is no fillet; the fillets of this part are step 2"));
     // no part, an empty part, a part that is bought
@@ -428,7 +429,7 @@ fn the_panel_writes_one_command() {
     a.key('\n');
     assert!(a.rounding().is_none(), "{}", a.note);
     assert!(a.frame().over.len() < with);
-    assert_eq!(a.project.recipe()[n..], [format!("fillet radius 3.5 edge {id}")]);
+    assert_eq!(a.project.recipe()[n..], [format!("fillet radius 3.5 chain on edge {id}")]);
     // the step opens in the same panel, with its numbers
     a.fillet_open(Some(2));
     let f = a.rounding().unwrap();
@@ -587,4 +588,271 @@ fn a_read_part_is_the_read_body_again_after_saving() {
     assert_eq!(was, body_of(&q, "Read.1"));
     comes_back(&mut q, "Read.1", "near 20 0 20");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- since 0.0.62: any edge but those of screw faces, chains, ends in round faces (kernel::fillet_with)
+
+/// a slot of two straight and two round walls (30 x 10, 8 deep) in the top of a block
+const SLOT: [&str; 5] = ["rect from 0 0 to 60 40", "extrude height 20", "sketch cut on 1 face top", "poly points 20 10 40 10 arc 40 20 around 40 15 left points 20 20 arc 20 10 around 20 15 left", "extrude height 8 cut"];
+/// one side is an arc that is not tangent to its neighbours
+const BOW: [&str; 2] = ["poly points 0 0 40 0 40 20 arc 0 20 around 20 10 left", "extrude height 20"];
+/// the long side is broken by a round notch: its edges end in the round wall
+const NOTCH: [&str; 2] = ["poly points 0 0 15 0 arc 25 0 around 20 0 right points 40 0 40 30 0 30", "extrude height 20"];
+
+/// what a fillet of radius r takes off round the whole mouth of a hole of radius b
+fn mouth(b: f64, r: f64) -> f64 {
+    2.0 * PI * (r * r * (b + r / 2.0) - PI * r * r / 4.0 * (b + r - 4.0 * r / (3.0 * PI)))
+}
+
+#[test]
+fn an_edge_takes_its_chain_along_and_the_log_says_so() {
+    let mut p = project(&SLOT);
+    let v = volume(&p);
+    let said = p.run("fillet radius 1 between 1 top 2 side 0").unwrap();
+    assert!(said.contains("on edge ") && said.contains("taken along, because the edge runs on smoothly into them: edges "), "{said}");
+    near(volume(&p), v - 2.0 * 20.0 * section(1.0) - mouth(5.0, 1.0));
+    assert_eq!(p.recipe().last().unwrap(), "fillet radius 1 chain on between 1 top 2 side 0");
+    again(&p);
+    let whole = body_of(&p, "Part.1");
+    // chain off: refused with what to do, and the whole chain named gives the same body
+    p.run("undo").unwrap();
+    let e = no(&mut p, "fillet radius 1 chain off between 1 top 2 side 0");
+    assert!(e.contains("chain on") && e.contains("runs on smoothly"), "{e}");
+    let said = p.run("fillet radius 1 chain off between 1 top 2 side 0 between 1 top 2 side 1 between 1 top 2 side 2 between 1 top 2 side 3").unwrap();
+    assert!(!said.contains("taken along"), "{said}");
+    near(volume(&p), v - 2.0 * 20.0 * section(1.0) - mouth(5.0, 1.0));
+    assert_eq!(whole.faces.len(), body_of(&p, "Part.1").faces.len());
+    assert!(p.list().contains("chain off"), "{}", p.list());
+    again(&p);
+    // a change without edges keeps the word of the step; one with edges fixes it anew
+    p.run("fillet change step 3 radius 0.5").unwrap();
+    assert_eq!(p.recipe().last().unwrap(), "fillet change step 3 radius 0.5");
+    p.run("fillet change step 3 between 2 floor 2 side 0").unwrap();
+    assert_eq!(p.recipe().last().unwrap(), "fillet change step 3 chain on between 2 floor 2 side 0");
+    assert!(volume(&p) > v);
+    again(&p);
+    // a line of a file from before 0.0.62
+    let mut a = App::new(Settings::defaults());
+    a.load(&format!("{}\n{}\nfillet radius 1 between 1 top 1 side 0", App::FILE_HEAD, SLOT.join("\n"))).unwrap();
+    near(volume(&a.project), v - 60.0 * section(1.0));
+}
+
+#[test]
+fn the_tolerance_of_the_settings_is_fixed_in_the_line() {
+    let mut a = App::new(Settings::defaults());
+    a.set.put_quiet("model.fillet_tolerance", "0.001");
+    a.project.fillet_tolerance = a.set.fillet_tolerance();
+    a.script(&SLOT.join("; ")).unwrap();
+    assert!(a.run("fillet radius 1 between 1 top 2 side 0"), "{}", a.note);
+    assert!(a.note.contains("tolerance 0.001"), "{}", a.note);
+    assert_eq!(a.project.recipe().last().unwrap(), "fillet radius 1 chain on tolerance 0.001 between 1 top 2 side 0");
+    // a line without the word means the kernel's own, whatever the settings say: opening and undo write nothing in
+    let text = format!("{}\n{}\nfillet radius 1 chain on between 1 top 2 side 0", App::FILE_HEAD, SLOT.join("\n"));
+    let mut set = Settings::defaults();
+    set.put_quiet("model.fillet_tolerance", "0.001");
+    let mut a = App::new(set);
+    assert_eq!(a.project.fillet_tolerance, 0.001);
+    a.load(&text).unwrap();
+    assert_eq!(a.project.part_doc().fillet_tolerances(), [cadaster_kernel::GENERAL_TOLERANCE]);
+    a.run("part");
+    a.run("undo");
+    assert_eq!(a.project.recipe().last().unwrap(), "fillet radius 1 chain on between 1 top 2 side 0");
+    assert_eq!(a.project.part_doc().fillet_tolerances(), [cadaster_kernel::GENERAL_TOLERANCE]);
+    // nonsense in a settings file counts as the kernel's own
+    a.set.put_quiet("model.fillet_tolerance", "-3");
+    assert_eq!(a.set.fillet_tolerance(), cadaster_kernel::GENERAL_TOLERANCE);
+}
+
+#[test]
+fn between_finds_round_faces() {
+    // two arcs of ONE circle: each name means its own wall
+    let mut p = project(&["poly points 10 0 arc 0 10 around 0 0 left points -10 0 arc 0 -10 around 0 0 left", "extrude height 20"]);
+    let rows = p.part_doc().edge_rows(None).unwrap();
+    let mut seen = vec![];
+    for side in ["1 side 0", "1 side 2"] {
+        assert!(p.run(&format!("fillet radius 1 between 1 top {side}")).unwrap().contains("on edge "));
+        seen.push(p.part_doc().fillet_of(2).unwrap().1);
+        let r = rows.iter().find(|r| seen.last().unwrap()[0] == r.id).unwrap();
+        assert_eq!((r.kind, r.faces.contains(&String::from(side))), ("arc", true), "{r:?}");
+        p.run("undo").unwrap();
+    }
+    assert!(seen[0] != seen[1], "{seen:?}");
+    // the wall of a circle pulled with a draft is a cone
+    let mut p = project(&["circle at 5 5 radius 10", "extrude height 20 angle 5"]);
+    let v = volume(&p);
+    p.run("fillet radius 1 between 1 top 1 circle 0").unwrap();
+    assert!(volume(&p) < v);
+    again(&p);
+    // by the number of the faces
+    let mut p = project(&SLOT);
+    let r = p.part_doc().edge_rows(None).unwrap().into_iter().find(|r| r.kind == "arc" && r.outer.is_some()).unwrap();
+    let body = body_of(&p, "Part.1");
+    let on: Vec<String> = (0..body.faces.len()).filter(|k| body.faces[*k].outer.iter().chain(body.faces[*k].inner.iter().flatten()).any(|x| x.0 .0 == r.id)).map(|k| format!("face {k}")).collect();
+    let said = p.run(&format!("fillet radius 1 between {}", on.join(" "))).unwrap();
+    assert!(said.contains(&format!("on edge {};", r.id)), "{said}");
+}
+
+#[test]
+fn the_new_kinds_come_back_too() {
+    // an arc edge, outer and at the foot; an edge that ends in a round wall; both edges of the round wall; a chain
+    for (lines, names) in [
+        (&BOW[..], &["between 1 top 1 side 2", "between 1 side 1 1 side 2", "near 20 0 20", "between 1 top 1 side 2 between 1 bottom 1 side 0"][..]),
+        (&NOTCH[..], &["between 1 top 1 side 0", "between 1 top 1 side 1", "between 1 side 0 1 side 1"][..]),
+        (&SLOT[..], &["between 1 top 2 side 1", "between 2 floor 2 side 0", "between 1 top 2 side 1 between 1 top 1 side 0"][..]),
+    ] {
+        for name in names {
+            let mut p = project(lines);
+            comes_back(&mut p, "Part.1", name);
+            again(&p);
+        }
+    }
+}
+
+#[test]
+fn an_edge_that_runs_into_another_fillet_and_the_rim_over_it() {
+    let mut p = block();
+    let was = body_of(&p, "Part.1");
+    p.run("fillet radius 5 between 1 side 0 1 side 1").unwrap();
+    // the rim runs on round the first fillet: line, arc, line
+    let said = p.run("fillet radius 2 between 1 top 1 side 0").unwrap();
+    assert!(said.contains("taken along"), "{said}");
+    let both = body_of(&p, "Part.1");
+    again(&p);
+    // the first one gets another radius, and back
+    p.run("fillet change step 2 radius 4").unwrap();
+    p.run("fillet change step 2 radius 5").unwrap();
+    assert_eq!(both, body_of(&p, "Part.1"));
+    // without it the rim is the one edge again
+    p.run("fillet remove step 2").unwrap();
+    near(volume(&p), V - 40.0 * section(2.0));
+    p.run("fillet remove step 3").unwrap();
+    assert_eq!(was, body_of(&p, "Part.1"));
+}
+
+#[test]
+fn a_fillet_on_an_arc_stays_on_it_when_the_numbers_move() {
+    // step 2 rounds another edge, step 3 the bow by its number, step 4 the slot-like chain; then step 2 goes
+    let mut p = project(&BOW);
+    p.run("fillet radius 3 between 1 bottom 1 side 0").unwrap();
+    let e = edge(&p, ["1 top", "1 side 2"]);
+    p.run(&format!("fillet radius 1 edge {e}")).unwrap();
+    p.run("fillet remove step 2").unwrap();
+    let mut q = project(&BOW);
+    q.run("fillet radius 1 between 1 top 1 side 2").unwrap();
+    assert_eq!(body_of(&p, "Part.1"), body_of(&q, "Part.1"));
+    again(&p);
+    // two circles with one centre in one plane: the rim of the disc is not taken for the rim of its hole
+    let ring = ["circle at 0 0 radius 20", "circle at 0 0 radius 8", "extrude height 10"];
+    for name in ["1 circle 0", "1 circle 1"] {
+        let mut p = project(&ring);
+        p.run(&format!("fillet radius 2 between 1 bottom {name}")).unwrap();
+        let e = edge(&p, ["1 top", name]);
+        p.run(&format!("fillet radius 1 edge {e}")).unwrap();
+        p.run("fillet remove step 2").unwrap();
+        let mut q = project(&ring);
+        q.run(&format!("fillet radius 1 between 1 top {name}")).unwrap();
+        assert_eq!(body_of(&p, "Part.1"), body_of(&q, "Part.1"));
+    }
+}
+
+/// a STEP file as a part: laid, changed, taken away on the edges with these kinds, as many as are taken of the first few
+fn read_and_back(file: &std::path::Path, dir: &std::path::Path, kinds: &[&str], radius: f64) {
+    let mut p = Project::new();
+    p.imports.dir = Some(dir.to_path_buf());
+    p.run(&format!("step.open file \"{}\" as part name Read", file.display())).unwrap();
+    let row = p.nodes.iter().find(|n| matches!(n.kind, Kind::Part(_))).unwrap().name.clone();
+    p.run(&format!("activate row \"{row}\"")).unwrap();
+    let was = body_of(&p, &row);
+    for kind in kinds {
+        let r = p.part_doc().edge_rows(None).unwrap().into_iter().find(|r| r.kind == *kind && r.outer.is_some()).unwrap_or_else(|| panic!("no {kind}"));
+        p.run(&format!("fillet radius {radius} edge {}", r.id)).unwrap();
+        let fresh = body_of(&p, &row);
+        assert_ne!(was, fresh);
+        let n = p.part_doc().sketches().0.len();
+        p.run(&format!("fillet change step {n} radius {}", radius / 2.0)).unwrap();
+        p.run(&format!("fillet change step {n} radius {radius}")).unwrap();
+        assert_eq!(fresh, body_of(&p, &row), "{kind}");
+        p.run(&format!("fillet remove step {n}")).unwrap();
+        assert_eq!(was, body_of(&p, &row), "{kind}");
+    }
+}
+
+#[test]
+fn the_new_kinds_on_a_read_part() {
+    let dir = std::env::temp_dir().join(format!("cadaster-fillet-kinds-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (lines, kinds) in [(&SLOT[..], &["arc", "line"][..]), (&BOW[..], &["arc"][..]), (&NOTCH[..], &["arc"][..])] {
+        let file = dir.join("made.step");
+        std::fs::write(&file, &project(lines).part_doc().part.as_ref().unwrap().step).unwrap();
+        read_and_back(&file, &dir, kinds, 1.0);
+    }
+    // a file of the owner, where it is there: a wedge with four round corners and a slanted top (ellipses)
+    let wedge = std::path::Path::new("/mnt/user-data/uploads/CADaster/import-step/wedge-5-6mm.step");
+    if wedge.is_file() {
+        read_and_back(wedge, &dir, &["ellipse", "arc", "line"], 1.0);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn every_refusal_of_a_fillet_has_words_of_its_own() {
+    use cadaster_kernel::Refusal::*;
+    let ours = [NoSuchEdge, EdgeRepeated, EdgesShareVertex, EdgeKind, EdgeAngle, EdgeEndCurved, EdgeEndCrowded, EdgeEndSlanted, RadiusTooLarge, NeighbourTooShort, FilletBlocked, EdgeSmooth, EdgeLoose, EdgeRunsOn, FilletFolds, FilletPath, EdgeTurns, FilletTolerance, FilletUnproven];
+    // the list is the one of the kernel, from NoSuchEdge on
+    let text = include_str!("../../kernel/src/refusal.rs");
+    let all = &text[text.find("pub enum Refusal {").unwrap()..];
+    let kinds: Vec<&str> = all[..all.find("\n}").unwrap()].lines().map(str::trim).filter(|l| !l.starts_with("//") && l.ends_with(',')).map(|l| l.trim_end_matches(',')).skip_while(|l| *l != "NoSuchEdge").collect();
+    assert_eq!(kinds, ours.map(|k| k.to_string()), "a kind of the kernel is missing here, and may have no words");
+    let mut seen: Vec<String> = vec![crate::fillet::said_of(Unsupported)];
+    for k in ours {
+        let w = crate::fillet::said_of(k);
+        assert!(w.contains("edge 7") && w.len() > 40, "{k}: {w}");
+        assert!(!w.contains("could not be checked") && !w.contains(&k.to_string()) && !seen.contains(&w), "{k}: {w}");
+        seen.push(w);
+    }
+}
+
+#[test]
+fn a_chain_is_ticked_together() {
+    let mut a = App::new(Settings::defaults());
+    a.script(&format!("size 1300 800; {}; view corner; view fit; ui model.fillet", SLOT.join("; "))).unwrap();
+    let f = a.rounding().cloned().unwrap();
+    // the four seams between the walls of the slot are smooth: not in the panel, but marked in the list
+    let all = a.project.part_doc().edge_rows(None).unwrap();
+    assert_eq!((all.len(), f.rows.len()), (24, 20));
+    assert_eq!(all.iter().filter(|r| r.smooth && r.text().contains("smooth: nothing to round")).count(), 4);
+    let k = f.rows.iter().position(|r| r.kind == "arc" && r.faces.contains(&String::from("1 top"))).unwrap();
+    assert!(f.rows[k].chain.len() == 4 && f.rows[k].text().contains("goes together with"), "{}", f.rows[k].text());
+    let click = |a: &mut App| {
+        let (x, y) = (a.size.0 as f64 - 200.0, a.bar_h() + 10.0 + 82.0 + 18.0 * k as f64 + 6.0);
+        a.moved(x, y);
+        a.press(x, y, "left");
+        a.release("left");
+    };
+    click(&mut a);
+    assert_eq!(a.rounding().unwrap().on.len(), 4);
+    click(&mut a);
+    assert!(a.rounding().unwrap().on.is_empty());
+    click(&mut a);
+    a.key('1');
+    a.key('\n');
+    assert_eq!(a.project.recipe().last().unwrap(), &format!("fillet radius 1 chain on edge {}", f.rows[k].id));
+    // the step opens with all four ticked, and Enter with a new radius names no edges
+    a.fillet_open(Some(3));
+    assert_eq!(a.rounding().unwrap().on.len(), 4);
+    a.key('2');
+    a.key('\n');
+    assert_eq!(a.project.recipe().last().unwrap(), "fillet change step 3 radius 2");
+}
+
+#[test]
+fn the_bearing_block_opens_whole() {
+    let mut a = App::new(Settings::defaults());
+    a.load(include_str!("../../../examples/bearing-block.txt")).unwrap();
+    assert!(a.project.trouble().is_empty(), "{:?}", a.project.trouble());
+    for (row, v) in [("Block", 308570.870), ("Shaft", 31355.189), ("Cover", 14842.781), ("Frame", 402081.792), ("Bearing", 13940.750)] {
+        let Kind::Part(d) = &a.project.nodes[a.project.find(row).unwrap()].kind else { panic!("{row}") };
+        let part = d.part.as_ref().unwrap();
+        assert!((part.volume - v).abs() < 1e-3 && d.drill_problem.is_none(), "{row}: {} {:?}", part.volume, d.drill_problem);
+    }
 }

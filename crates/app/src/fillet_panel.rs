@@ -3,7 +3,9 @@
 // model: OK (Enter) sends ONE text command (fillet ..., doc_fillet.rs), Esc cancels. The same panel
 // opens for a fillet that is there already (right click on the part: Change step): it lists the
 // edges of the body before that step. A click on an edge in the view ticks it too: the program
-// finds the edge under the mouse for Measure, the panel only asks it.
+// finds the edge under the mouse for Measure, the panel only asks it. Smooth edges are left out. Edges that run
+// on into each other are ticked together (each keeps its row, which says how many go with it); the command names
+// one of them, the fillet takes the others along.
 use crate::app::{App, Mode, Sel, Tool};
 use crate::doc::short;
 use crate::fillet::EdgeRow;
@@ -99,7 +101,7 @@ impl App {
             }
         };
         if rows.is_empty() {
-            self.note = String::from("! fillet: no edge of this part can take a fillet (straight between two flat faces, or a full circle between a flat face and a cylinder)");
+            self.note = String::from("! fillet: no edge of this part can take a fillet (all its edges are smooth, or lie on a screw face)");
             return;
         }
         let had = step.and_then(|n| self.part_doc().fillet_of(n));
@@ -118,7 +120,9 @@ impl App {
         if f.on.is_empty() {
             return Err(String::from("fillet: tick at least one edge"));
         }
-        let edges: String = f.on.iter().map(|e| format!(" edge {e}")).collect();
+        // one edge names its whole chain (all of it is ticked)
+        let first = |e: &&u32| f.rows.iter().find(|r| r.id == **e).is_none_or(|r| f.on.iter().find(|o| r.chain.contains(o)).is_none_or(|o| o == *e));
+        let edges: String = f.on.iter().filter(first).map(|e| format!(" edge {e}")).collect();
         Ok(match f.step {
             None => format!("fillet radius {radius}{edges}"),
             Some(n) if f.on == f.was => format!("fillet change step {n} radius {radius}"),
@@ -181,14 +185,17 @@ impl App {
 
     fn fillet_tick(&mut self, id: u32) {
         let Some(f) = self.rounding_mut() else { return };
-        match f.on.iter().position(|e| *e == id) {
-            Some(i) => {
-                f.on.remove(i);
-            }
-            None => f.on.push(id),
+        let row = f.rows.iter().find(|r| r.id == id);
+        let words = row.map(EdgeRow::text).unwrap_or_default();
+        // the edge first, then those that go with it
+        let mut all = vec![id];
+        all.extend(row.iter().flat_map(|r| &r.chain).filter(|e| **e != id));
+        let had = f.on.contains(&id);
+        f.on.retain(|e| !all.contains(e));
+        if !had {
+            f.on.extend(all);
         }
-        let words = f.rows.iter().find(|r| r.id == id).map(EdgeRow::text).unwrap_or_default();
-        self.note = format!("{} {words}", if f.on.contains(&id) { "+" } else { "-" });
+        self.note = format!("{} {words}", if had { "-" } else { "+" });
     }
 
     /// a click: the panel, or an edge of the part in the view. true: used
@@ -285,8 +292,10 @@ impl App {
             _ => None,
         };
         c.bold = 2.0;
-        for (k, r) in f.rows.iter().enumerate() {
-            let color = match (hover == Some(k), f.on.contains(&r.id)) {
+        // the row under the mouse shows all the edges it ticks
+        let with = |r: &EdgeRow| hover.and_then(|h| f.rows.get(h)).is_some_and(|h| h.id == r.id || h.chain.contains(&r.id));
+        for r in &f.rows {
+            let color = match (with(r), f.on.contains(&r.id)) {
                 (true, _) => col("hover_edge"),
                 (false, true) => col("selected"),
                 _ => continue,
@@ -328,12 +337,16 @@ impl App {
             if on {
                 c.rect(x + 11.0, ry + 5.0, 6.0, 6.0, col("selected"));
             }
-            // "7: 40  1 top / 1 side 0"; a circle by its diameter
+            // "7: 40  1 top / 1 side 0"; a circle by its diameter, an arc by its radius, the kind of the others;
+            // "7 +3:" three more edges go with it
             let size = match (r.kind, r.round) {
                 ("circle", Some((_, q))) => format!("D{}", short(q * 2.0)),
-                _ => short(r.length),
+                ("arc", Some((_, q))) => format!("arc R{}", short(q)),
+                ("line", _) => short(r.length),
+                (kind, _) => format!("{kind} {}", short(r.length)),
             };
-            let text = format!("{}: {size}  {} / {}", r.id, r.faces[0], r.faces[1]);
+            let more = if r.chain.is_empty() { String::new() } else { format!(" +{}", r.chain.len() - 1) };
+            let text = format!("{}{more}: {size}  {} / {}", r.id, r.faces[0], r.faces[1]);
             c.letters(x as isize + 26, ry as isize, &text.chars().take(most).collect::<String>(), col("text"));
         }
         if bar {

@@ -450,3 +450,8 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - Say that automatic names (`Part.3`) are not in the log; say that `App::load` is used by many tests as a strict check.
 - The fast tier (`cargo test --profile work`, about 20 s) is for workers; the lead runs `-- --include-ignored` before a version.
 - Stale facts in briefs cost time again: "a built binary is there" was not true for a fresh copy.
+
+## The owner's rule for files (2026-12-23): goes into every brief
+- Group functions by meaning into one file. Add a new atomic function to the file where its meaning lives; do not open a new file for every task.
+- Do not edit an atomic function that is in use: add a new one beside it (the kernel's append-only rule, for the whole program).
+- Aim at files of 1000 to 2000 lines: say in the report which files you touched are outside that and how they should be split or joined by meaning.

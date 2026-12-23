@@ -32,6 +32,9 @@ pub(crate) struct Ctx {
     pub selected: Vec<String>,
     /// the line runs inside one part (its own document): there are no rows to choose
     pub inside: bool,
+    /// the setting model.fillet_tolerance; None: the line comes from a file or the log, which says what is not the
+    /// kernel's own
+    pub fillet_tolerance: Option<f64>,
 }
 
 pub(crate) struct Norm {
@@ -683,10 +686,10 @@ fn chamfer(args: &[String]) -> Result<Norm, String> {
 /// the edges of a fillet; the words after `between` are read by fillet.rs (FaceWord)
 const FILLET: Form = Form {
     cmd: "fillet",
-    example: "fillet radius 3 edge 7 edge 2   or   fillet radius 3 between 1 top 1 side 0   or   fillet radius 3 near 20 0 20   or   fillet change step 2 radius 4   or   fillet remove step 2   (the word edges lists the edges of the part)",
-    names: &[("radius", 1), ("edge", REST), ("between", REST), ("near", 3), ("change", 0), ("remove", 0), ("step", 1)],
+    example: "fillet radius 3 edge 7 edge 2   or   fillet radius 3 between 1 top 1 side 0   or   fillet radius 3 near 20 0 20   or   fillet change step 2 radius 4   or   fillet remove step 2   (the word edges lists the edges of the part; chain off: only the edges named, not those they run on into)",
+    names: &[("radius", 1), ("edge", REST), ("between", REST), ("near", 3), ("chain", 1), ("tolerance", 1), ("change", 0), ("remove", 0), ("step", 1)],
     repeat: &["edge", "between", "near"],
-    text: &["between"],
+    text: &["between", "chain"],
 };
 const EDGES: Form = Form { cmd: "edges", example: "edges   or   edges near 20 0 20   or   edges step 3   (the edges of the active part; near: the 10 nearest to a point; step: of the body before that step)", names: &[("near", 3), ("step", 1)], repeat: NO, text: NO };
 
@@ -700,6 +703,8 @@ pub(crate) enum FilletDo {
 pub(crate) struct FilletAsk {
     pub what: FilletDo,
     pub radius: Option<f64>,
+    pub chain: Option<bool>,
+    pub tolerance: Option<f64>,
     pub picks: Vec<crate::fillet::Pick>,
 }
 
@@ -733,6 +738,16 @@ pub(crate) fn fillet_ask(args: &[String]) -> Result<FilletAsk, String> {
     only_one(f, &p, "change", "remove")?;
     let step = p.one("step").map(|s| whole(f, "step", s)).transpose()?;
     let radius = p.one("radius").map(value);
+    let chain = match p.one("chain") {
+        None => None,
+        Some("on") => Some(true),
+        Some("off") => Some(false),
+        Some(other) => return Err(refuse(f, &format!("chain is on or off, not {other}"))),
+    };
+    let tolerance = p.one("tolerance").map(value);
+    if tolerance.is_some_and(|t| t <= 0.0 || t > FILLET_COARSEST) {
+        return Err(refuse(f, &format!("tolerance is a distance in mm above 0, {FILLET_COARSEST} at most")));
+    }
     let what = match (p.has("change"), p.has("remove"), step) {
         (false, false, None) => FilletDo::Add,
         (false, false, Some(_)) => return Err(refuse(f, "step goes with change or remove")),
@@ -743,11 +758,11 @@ pub(crate) fn fillet_ask(args: &[String]) -> Result<FilletAsk, String> {
     match what {
         FilletDo::Add if radius.is_none() => return Err(refuse(f, "radius is missing")),
         FilletDo::Add if picks.is_empty() => return Err(refuse(f, "which edges: edge <id>, between <face> <face> or near <x> <y> <z>")),
-        FilletDo::Change(_) if radius.is_none() && picks.is_empty() => return Err(refuse(f, "change needs a radius or edges")),
-        FilletDo::Remove(_) if radius.is_some() || !picks.is_empty() => return Err(refuse(f, "remove takes only the step")),
+        FilletDo::Change(_) if radius.is_none() && picks.is_empty() && chain.is_none() && tolerance.is_none() => return Err(refuse(f, "change needs a radius or edges (or chain, tolerance)")),
+        FilletDo::Remove(_) if radius.is_some() || !picks.is_empty() || chain.is_some() || tolerance.is_some() => return Err(refuse(f, "remove takes only the step")),
         _ => {}
     }
-    Ok(FilletAsk { what, radius, picks })
+    Ok(FilletAsk { what, radius, chain, tolerance, picks })
 }
 
 pub(crate) fn edges_ask(args: &[String]) -> Result<EdgesAsk, String> {
@@ -755,16 +770,30 @@ pub(crate) fn edges_ask(args: &[String]) -> Result<EdgesAsk, String> {
     Ok(EdgesAsk { near: p.get("near").map(|v| [value(&v[0]), value(&v[1]), value(&v[2])]), step: p.one("step").map(|s| whole(&EDGES, "step", s)).transpose()? })
 }
 
-fn fillet(args: &[String]) -> Result<Norm, String> {
-    fillet_ask(args)?;
+/// the coarsest tolerance a fillet takes (mm)
+pub(crate) const FILLET_COARSEST: f64 = 0.01;
+
+/// `chain` is always written into the line that names edges, the tolerance when it is not the kernel's own: a file
+/// is read the same whatever the settings of the day (lines of before 0.0.62 have no `chain`: on, their edges had none)
+fn fillet(args: &[String], c: &Ctx) -> Result<Norm, String> {
+    let ask = fillet_ask(args)?;
     let mut o = Out::new();
     // change and remove read best in front: fillet change step 2 radius 4
     let mut items = parse(&FILLET, args)?.items;
+    if ask.chain.is_none() && !ask.picks.is_empty() {
+        items.push(("chain", vec![String::from("on")]));
+    }
+    if let Some(t) = c.fillet_tolerance.filter(|t| matches!(ask.what, FilletDo::Add) && ask.tolerance.is_none() && *t != cadaster_kernel::GENERAL_TOLERANCE) {
+        items.push(("tolerance", vec![format!("{t}")]));
+        o.defaults.push(format!("tolerance {t}"));
+    }
     items.sort_by_key(|i| match i.0 {
         "change" | "remove" => 0,
         "step" => 1,
         "radius" => 2,
-        _ => 3,
+        "chain" => 3,
+        "tolerance" => 4,
+        _ => 5,
     });
     for (n, v) in items {
         o.put(n, v);
@@ -1023,8 +1052,8 @@ pub(crate) fn with_exact_name(canon: &str, label: &str) -> String {
     let Some(at) = name_at(&t) else { return canon.to_string() };
     let end = name_end(&t, at);
     let key = t[at].split('=').next().unwrap_or("name").to_string();
-    // step.open writes its name in quotes always
-    let name = if t[0] == "step.open" { format!("\"{label}\"") } else { nice(&[label.to_string()]) };
+    // step.open and profiles.bar write their name in quotes always (a line read again must be the same line)
+    let name = if matches!(t[0].as_str(), "step.open" | "profiles.bar") { format!("\"{label}\"") } else { nice(&[label.to_string()]) };
     t.splice(at..end, [key, name]);
     if !t.iter().any(|w| w == EXACT) {
         t.insert(at + 2, EXACT.to_string());
@@ -1608,7 +1637,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "chamfer" => chamfer(args),
         "make" => make(args, c),
         "hole" => hole(args),
-        "fillet" => fillet(args),
+        "fillet" => fillet(args, c),
         "edges" => edges(args),
         "place" => place(args, c),
         _ => turn(args, c),
@@ -1768,7 +1797,7 @@ mod tests {
     use super::*;
 
     fn ctx() -> Ctx {
-        Ctx { height: 40.0, part: Some(String::from("\"Part.1\"")), selected: vec![String::from("\"Part.1\"")], inside: false }
+        Ctx { height: 40.0, part: Some(String::from("\"Part.1\"")), selected: vec![String::from("\"Part.1\"")], inside: false, fillet_tolerance: None }
     }
     fn pos(cmd: &str) -> String {
         normalize(cmd, &ctx()).unwrap().map(|n| n.pos).unwrap_or_else(|| String::from("-"))

@@ -189,13 +189,17 @@ A fillet rounds edges of the ACTIVE part. It is a step of the part with numbers 
 | `fillet radius <mm> edge <id> [<id> ...] [edge <id> ...]` | rounds these edges with one radius. An outer edge loses material, an inner one gains it |
 | `fillet radius <mm> between <face> <face>` | every edge between the two faces. A face is `<step> top`, `<step> floor` (of a cut), `<step> bottom`, `<step> side <line>` (the wall over that line of the sketch of the step), `<step> circle <circle>` (the round wall over that circle), or `face <id>` as `edges` shows it. Steps count from 1 and are 1 when left out, lines and circles from 0 |
 | `fillet radius <mm> near <x> <y> <z>` | the nearest edge that can take a fillet, to a point in the coordinates of the part (as `edges` shows them). The answer says when the point is not on the edge |
-| `fillet change step <n> [radius <mm>] [edge ...\|between ...\|near ...]` | another radius or other edges for the fillet of step n. Numbers of edges are those of the body before that step (`edges step <n>`) |
+| `... chain on\|off` | `on` (when left out): an edge that runs on smoothly into others (a line into its arc: the rim of a slot, the outline of a plate with round corners) takes them all along; the answer names them. `off`: only the edges that are named, and all of a chain must be named, else the fillet is refused. The word is always written into the project line |
+| `... tolerance <mm>` | the largest distance of a free-form round face from the true one (above 0, up to 0.01). Left out: the setting `model.fillet_tolerance` (0.000001). Faces that are cylinders and tori are exact. Written into the project line when it is not 0.000001 |
+| `fillet change step <n> [radius <mm>] [edge ...\|between ...\|near ...] [chain on\|off] [tolerance <mm>]` | another radius or other edges for the fillet of step n; what is not named stays (`chain` is `on` again when edges are named without it). Numbers of edges are those of the body before that step (`edges step <n>`) |
 | `fillet remove step <n>` | takes the fillet away. The step keeps its place and the other steps their numbers; `fillet change step <n> radius <mm>` puts it back |
-| `edges [near <x> <y> <z>] [step <n>]` | the edges of the active part: number, kind, length, the two faces, outer or inner, ends. `near`: the 10 nearest to a point. `step`: of the body before that step. A question: not written into the project |
+| `edges [near <x> <y> <z>] [step <n>]` | the edges of the active part: number, kind, length, the two faces, outer or inner (or `smooth: nothing to round`), ends, and the edges that go together with it. `near`: the 10 nearest to a point. `step`: of the body before that step. A question: not written into the project |
 
 The three ways can be mixed in one line. `edge`, `between` and `near` may stand several times.
 
-What takes a fillet: a straight edge between two flat faces, and a full circle between a flat face and a cylinder (the rim of a boss, the mouth of a hole). Not yet: corners where filleted edges meet (one call refuses edges that share an end, and an edge that runs into a fillet is refused later, too), cones, open arcs.
+What takes a fillet (since 0.0.62): any edge (line, arc, circle, ellipse, spline) between any two faces that meet in a corner (flat, cylinder, cone, ball, torus, free form), outer or inner; its ends may lie in round faces. Not: smooth edges (the faces run into each other, there is nothing to round), edges on screw faces (a thread, a twisted pull), and edges that meet in a corner without running on smoothly: a rounded corner, where three fillets meet, comes later. Two steps often do it: first the upright edges, then the rim over them, which then is one smooth chain.
+
+In the panel every edge has its row (`7: 40` a line of 40 mm, `D8` a circle, `arc R5`, `ellipse 12.6`, `spline 30`); smooth edges are left out. `7 +3:` means that three more edges go together with edge 7: a tick on one ticks them all. The command then names one of them.
 
 Which name to take: `edge` is for the moment and for a program that has just read `edges`; `between` is the one that lives longest, it is looked up anew every time the part is made; `near` is for a person with coordinates at hand and is settled once. When an earlier step changes, an `edge` or `near` fillet stays on its edge as long as the part has the same edges in the same order, or the edge has not moved. Else the change is refused and says which step stands in the way. It is never laid on another edge in silence.
 
@@ -211,13 +215,15 @@ What works on a part with fillets (each tried; a refusal changes nothing and say
 | `cut`, `fuse`, `common` with another part | work, also across the round face of a straight edge. Refused where a flat face of the other part lies in the plane of a face beside the fillet or exactly 2 radii under it (the kernel counts a fillet as its whole circle: move it by 0.01 mm), and across the round face of a filleted rim or hole mouth |
 | holes of bolts, `hole` | work through flat faces, also beside or behind a fillet. A hole that meets the round face is not cut, the list says NOT cut |
 | `fasteners.thread` | works |
-| another `fillet` | works on edges that do not run into a fillet |
+| another `fillet` | works, also on edges that end in the round face of a fillet or run on over it |
 | `chamfer` (round) | refused after a fillet: make the chamfer first |
 | `copy`, `instance`, `mirror`, `place`, `turn`, sections, STEP, STL | work |
 
-Speed: straight edges cost almost nothing. Many round rims on one part are slow for now: 10 rims take several seconds, 20 close to a minute, again each time an earlier step changes and when the project is opened.
+Speed: straight edges cost almost nothing. Many round rims in one step are slow for now: 5 rims 0.8 s, 10 rims 3 s, 20 rims 18 s; one step for each rim is faster (20 rims 5 s). It is paid again each time an earlier step changes and when the project is opened. Holes of bolts in a part with many round faces cost about half a second each time a bolt is moved.
 
 Example (run): `rect from 0 0 to 40 30; extrude height 20; edges; fillet radius 5 between 1 top 1 side 0; fillet change step 2 radius 4; fillet remove step 2`
+
+Example (run) of a chain: `rect from 0 0 to 60 40; extrude height 20; sketch cut on 1 face top; poly points 20 10 40 10 arc 40 20 around 40 15 left points 20 20 arc 20 10 around 20 15 left; extrude height 8 cut; fillet radius 1 between 1 top 2 side 0`. A whole model with every kind of fillet: `examples/bearing-block.txt`.
 
 Example (run) of a rim: `rect from 0 0 to 40 30; extrude height 20; sketch add on 1 face top; circle at 20 15 radius 8; extrude height 10; fillet radius 2 between 2 top 2 circle 0`
 

@@ -20,7 +20,7 @@ pub(crate) struct Numbers {
 }
 
 fn read(line: &str) -> Result<Loop, String> {
-    let ctx = Ctx { height: 1.0, part: None, selected: vec![], inside: true };
+    let ctx = Ctx { height: 1.0, part: None, selected: vec![], inside: true, fillet_tolerance: None };
     let pos = normalize(line, &ctx)?.ok_or(format!("{line}: this draws nothing"))?.pos;
     let mut w = pos.split_whitespace();
     let word = w.next().unwrap_or("");

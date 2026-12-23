@@ -2,6 +2,23 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.62 - 2026-12-23
+
+### Added
+- Fillets on any edge between two faces that meet in a corner: lines, arcs, circles, ellipses and free forms, between flat faces, cylinders, cones, balls, tori and free-form faces. The ends of an edge may run into round faces, another fillet too.
+- An edge that runs on smoothly into others takes them all along (the rim of a slot, the outline of a plate with round corners); the answer names them. `chain off` rounds only the edges that are named. The word is written into the project line.
+- `fillet ... tolerance <mm>` and the setting `model.fillet_tolerance`: how far a free-form round face may lie from the true one (0.000001 mm).
+- The list `edges` and the Fillet panel show all edges with their kind. Smooth edges are marked in the list and left out of the panel. Edges that go together are ticked together.
+- Example `examples/bearing-block.txt`: a bearing block on a channel, with a ball bearing, bolts, washers, nuts, a shaft, a cover and ten fillet steps.
+- `tools/fillet_examples.py` tries a fillet on every edge of every example.
+
+### Changed
+- A refused fillet names the edge it failed at, and every reason has its own words.
+- `between <face> <face>` finds the walls over arcs of a sketch one by one (two arcs of one circle were taken for one wall) and the wall of a circle pulled with a draft.
+
+### Fixed
+- A fillet whose edge had moved to another number could not be found again when two circles in one plane had the same centre (the rim of a ring and of its hole).
+
 ## 0.0.61 - 2026-12-23
 
 ### Fixed

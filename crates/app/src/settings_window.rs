@@ -353,6 +353,10 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "files.dialog" => one_of(&["system", "typed"]),
         k if k.starts_with("addons.") => one_of(&["on", "off"]),
         "model.up_axis" => one_of(&["y", "z"]),
+        "model.fillet_tolerance" => match v.parse::<f64>() {
+            Ok(t) if t > 0.0 && t <= crate::pairs::FILLET_COARSEST => Ok(v.to_string()),
+            _ => Err(format!("{key}: a distance in mm above 0, {} at most", crate::pairs::FILLET_COARSEST)),
+        },
         "export.up_axis" => one_of(&["same", "y", "z"]),
         "view.mouse" => one_of(&["middle_turns", "right_turns"]),
         "mouse.no_snap_while_held" => one_of(&["ctrl", "alt", "shift"]),
@@ -523,6 +527,7 @@ fn commit_edit(app: &mut App) {
             if key.starts_with("model.chord") {
                 app.project.quality = [app.set.n("model.chord_part_of_size"), app.set.n("model.chord_min_mm")];
             }
+            app.project.fillet_tolerance = app.set.fillet_tolerance();
             let late = ["window.", "gpu.", "mcp."].iter().any(|p| key.starts_with(p)) || ["model.default_height_mm", "model.up_axis", "sketch.show_grid", "sketch.snap"].contains(&key.as_str());
             say(app, format!("{key} = {value} written{}", if late { " (taken at the next start)" } else { "; in effect now" }));
         }

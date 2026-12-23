@@ -163,7 +163,7 @@ mod tests {
     use super::*;
 
     fn ctx() -> Ctx {
-        Ctx { height: 40.0, part: Some(String::from("\"Part.1\"")), selected: vec![String::from("\"Part.1\"")], inside: false }
+        Ctx { height: 40.0, part: Some(String::from("\"Part.1\"")), selected: vec![String::from("\"Part.1\"")], inside: false, fillet_tolerance: None }
     }
     fn pos(cmd: &str) -> String {
         crate::pairs::normalize(cmd, &ctx()).unwrap().map(|n| n.pos.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_else(|| String::from("-"))

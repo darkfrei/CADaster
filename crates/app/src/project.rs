@@ -205,6 +205,8 @@ pub struct Project {
     /// for new parts: the height and the quality of round faces
     pub height: f64,
     pub quality: [f64; 2],
+    /// the setting model.fillet_tolerance (mm)
+    pub fillet_tolerance: f64,
     /// which details of negative bodies are cut into the parts
     pub detail: crate::doc::Detail,
     /// an empty document that stands in while the project has no part at all
@@ -261,7 +263,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { number_names: true, hide_tools: false, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { number_names: true, hide_tools: false, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -1021,7 +1023,7 @@ impl Project {
             // all of it is done with copies: a line that cannot be run again changes nothing
             let log: Vec<String> = self.log.iter().enumerate().filter(|(i, c)| *i < at || held::is_mark(c)).map(|(_, c)| c.clone()).collect();
             let mut fresh = Project::new();
-            (fresh.height, fresh.quality, fresh.detail) = (self.height, self.quality, self.detail);
+            (fresh.height, fresh.quality, fresh.detail, fresh.fillet_tolerance) = (self.height, self.quality, self.detail, self.fillet_tolerance);
             (fresh.imports, fresh.replaying, fresh.number_names) = (self.imports.clone(), true, self.number_names);
             for c in &log {
                 if held::is_mark(c) {
@@ -1288,7 +1290,7 @@ impl Project {
 
     /// what the pair form needs to know of the project: the default height, the active part
     pub(crate) fn pair_ctx(&self) -> crate::pairs::Ctx {
-        crate::pairs::Ctx { height: self.height, part: self.has_part().then(|| format!("\"{}\"", self.nodes[self.part].name)), selected: self.selection.iter().filter(|l| self.nodes.iter().any(|n| &n.name == *l)).map(|l| format!("\"{l}\"")).collect(), inside: false }
+        crate::pairs::Ctx { height: self.height, part: self.has_part().then(|| format!("\"{}\"", self.nodes[self.part].name)), selected: self.selection.iter().filter(|l| self.nodes.iter().any(|n| &n.name == *l)).map(|l| format!("\"{l}\"")).collect(), inside: false, fillet_tolerance: (!self.replaying).then_some(self.fillet_tolerance) }
     }
 
     /// every new part gets its palette number, in the order the parts are made: a replay of

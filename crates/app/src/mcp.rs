@@ -421,11 +421,12 @@ revolve [regions <ids>]               a sketch that lies on no face: the closed 
 chamfer [angle <deg>]                 sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts)
 
 # fillet
-fillet radius <mm> edge <id> [<id> ...]   rounds edges of the ACTIVE part; it is a step of the part. Straight edges between flat faces, full circles between a flat face and a cylinder; not edges that meet in a corner (one step or two)
+fillet radius <mm> edge <id> [<id> ...]   rounds edges of the ACTIVE part; it is a step of the part. Any edge between two faces that meet in a corner (line, arc, circle, ellipse, spline; outer or inner), its ends may run into round faces; not smooth edges, not edges of screw faces, not edges that meet in a corner without running on smoothly (first the upright edges, then the rim over them: that is one smooth chain)
 fillet radius <mm> between <face> <face>   every edge between two faces; a face: <step> top | <step> bottom | <step> floor | <step> side <line> | <step> circle <circle> | face <id> (steps from 1, lines and circles of the sketch from 0): fillet radius 3 between 1 top 1 side 0. The name that lives longest when earlier steps change
 fillet radius <mm> near <x> <y> <z>   the nearest edge to a point in the coordinates of the part
+fillet ... [chain on|off] [tolerance <mm>]   chain on (when left out): an edge takes the edges along that it runs on into (the rim of a slot), the answer names them; off: only the edges named, a chain must then be named whole. tolerance: of free-form round faces (the setting model.fillet_tolerance when left out)
 fillet change step <n> [radius <mm>] [edge ... | between ... | near ...]   other numbers for a fillet; fillet remove step <n> takes it away (the step keeps its place, change puts it back). Later steps are made again; when one does not fit any more the change is refused
-edges [near <x> <y> <z>] [step <n>]   the edges of the active part: number, kind, length, the two faces, outer or inner, ends (near: the 10 nearest; step: of the body before that step). Not logged. Edges made by other parts (cut, fuse, bolts) are not listed and take no fillet
+edges [near <x> <y> <z>] [step <n>]   the edges of the active part: number, kind, length, the two faces, outer or inner or smooth (nothing to round), ends, the edges that go together with it (near: the 10 nearest; step: of the body before that step). Not logged. Edges made by other parts (cut, fuse, bolts) are not listed and take no fillet
 
 # tree
 part [name <text>]                    a new EMPTY part, the active one: the next body pulled from a sketch goes into it (a pull makes a part by itself, too)

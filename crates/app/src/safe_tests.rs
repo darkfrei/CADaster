@@ -337,7 +337,9 @@ fn hurt(name: &str, text: &str, bad: &mut Vec<String>) -> [usize; 2] {
     let whole = app(&lines(text).join("; "));
     let log: Vec<&str> = whole.project.recipe().iter().map(String::as_str).collect();
     let mut count = [0, 0];
-    for i in 0..log.len() {
+    // (the bearing block takes seconds to open, twice for each line: every seventh of its lines)
+    let every = if name.starts_with("bearing-block") { 7 } else { 1 };
+    for i in (0..log.len()).step_by(every) {
         let a = load_but(&log, i);
         let kept: Vec<&str> = a.project.recipe().iter().map(|l| l.strip_prefix("# refused: ").map_or(l.as_str(), |l| l.split(" ## ").next().unwrap())).collect();
         if kept != log {

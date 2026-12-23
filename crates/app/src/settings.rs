@@ -71,6 +71,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.chamfer_angle_deg", "30", "the angle between cone and face a cone cut starts with (30 for bolts and nuts)"),
     ("model.fillet_tolerance", "0.000001", "a round face of a fillet that has no simple form (no cylinder, no torus) lies at most this far (mm) from the true one; coarser is smaller and faster. Written into the fillet when it is not 0.000001"),
     ("model.chamfer_circle_part", "0.93", "the circle of a cone cut made from the face menu: this part of the largest circle that fits the face"),
+    ("move.cut", "release", "the tool Move, while the mouse holds an arrow or a ball and something that cuts goes with it (a negative body, a bolt, the tool of a cut or fuse) or the part such a thing cuts: release = the picture moves at once and the cuts stay as they were until the button is let go, then they are made once; live = they are made again at every step, which takes seconds on a vase (set move.cut release|live)"),
     ("move.turn_step_px", "4", "the tool Move: the step of a turn (15, 5, 1, 0.5 or 0.1 degrees) is the finest that is still this many pixels of way for the mouse; the farther the mouse is from the pivot, the finer the step"),
     ("move.shift_step_px", "8", "the tool Move: the step of a shift (100, 50, 10, 5, 1, 0.5, 0.1, 0.05 or 0.01 mm) is the finest that is still this many pixels long at the zoom of this moment"),
     ("model.move_arrow_pixels", "90", "the length of the move arrows on the screen"),
@@ -319,7 +320,7 @@ const LIGHT: &[(&str, &str)] = &[
 ];
 
 const MODELING: &[&str] = &[
-    "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "negative.follow", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
+    "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];

@@ -404,3 +404,36 @@ fn the_row_editor_accepts_a_middle_click_but_the_question_delete_does_not() {
     click(&mut a, FREE, "middle");
     assert!(a.pui.editor.is_none() && a.popup.is_some(), "{}", a.note);
 }
+
+/// while a handle is dragged nothing is cut anew (setting move.cut release): the body is made once, at the drop, and it is
+/// the one that the typed command makes. With move.cut live it is made at every step (0.0.74)
+#[test]
+fn a_drag_of_a_negative_body_cuts_once_at_the_drop() {
+    let made = || crate::doc::REBUILDS.with(|n| n.get());
+    let start = "size 1200 760; rect from 0 0 to 40 30; extrude height 10; negative hole diameter 6 depth 5 at 10 10 10 normal 0 0 1 of Part.1";
+    let volume = |a: &App| match &a.project.nodes[a.project.find("Part.1").unwrap()].kind {
+        crate::project::Kind::Part(d) => (d.part.as_ref().unwrap().volume, d.part.as_ref().unwrap().middle),
+        _ => panic!("no part"),
+    };
+    for (how, while_dragged) in [("release", 0), ("live", 2)] {
+        let mut a = App::new(Settings::defaults());
+        a.script(&format!("{start}; set move.cut {how}; select row \"Hole D6\"; ui model.move")).unwrap();
+        assert!(a.move_open(), "{}", a.note);
+        front(&mut a);
+        let from = handle(&a, 0);
+        let (n, before) = (log(&a).len(), made());
+        a.moved(from.0, from.1);
+        a.press(from.0, from.1, "left");
+        a.moved(from.0 + 60.0, from.1);
+        a.moved(from.0 + 120.0, from.1);
+        assert_eq!(made() - before, while_dragged, "{how}: {}", a.note);
+        assert_eq!(a.note.contains("the cuts follow then"), how == "release", "{}", a.note);
+        a.release("left");
+        assert_eq!(log(&a).len(), n + 1, "{how}: {}", a.note);
+        // one more for the drop (with live: the places of before are put back first)
+        assert_eq!(made() - before, while_dragged + if how == "live" { 2 } else { 1 }, "{how}: {:?}", log(&a));
+        let mut typed = App::new(Settings::defaults());
+        typed.script(&format!("{start}; {}", log(&a)[n].trim())).unwrap();
+        assert_eq!(volume(&a), volume(&typed), "{how}: {}", log(&a)[n]);
+    }
+}

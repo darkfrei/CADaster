@@ -97,7 +97,7 @@ impl Body {
                 (*origin, v, e)
             }
             Surface::Spline(s) => {
-                let t = self.trimmed(f, s, crate::spline_face::FAR).ok()?;
+                let t = self.trimmed_kept(f, s, crate::spline_face::FAR).ok()?;
                 let (m, (v, e, a, w)) = (t.terms(c, f.outward, false), t.strips(c));
                 return Some((m.flux + v, m.flux_err + e, a, w));
             }

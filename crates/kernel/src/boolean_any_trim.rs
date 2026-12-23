@@ -174,7 +174,7 @@ impl<'a> Skin<'a> {
                 s.flat = Flat::Ball { o: *origin, x, y, z, r: *radius };
             }
             Surface::Spline(sp) => {
-                let t = b.trimmed(f, sp, crate::spline_face::FAR).map_err(|x| cannot(format!("{}: {}", words(b, face), x.text)))?;
+                let t = b.trimmed_kept(f, sp, crate::spline_face::FAR).map_err(|x| cannot(format!("{}: {}", words(b, face), x.text)))?;
                 for l in &t.loops {
                     let mut out = Vec::new();
                     for w in l {

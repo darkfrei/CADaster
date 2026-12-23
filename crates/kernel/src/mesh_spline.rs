@@ -98,7 +98,7 @@ impl Body {
             };
         }
         // (the reader has checked the edges against the file's own uncertainty)
-        let Ok(t) = self.trimmed(f, s, crate::spline_face::FAR) else { bad!() };
+        let Ok(t) = self.trimmed_kept(f, s, crate::spline_face::FAR) else { bad!() };
         seen(&t);
         let (bend, unit) = s.bends(&t.patch);
         let a = [0, 1].map(|k| {

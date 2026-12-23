@@ -564,7 +564,7 @@ fn part_of(body: &Body, made: Result<Mesh, &'static str>, near: f64, frame: &Fra
             hi[i] = hi[i].max(p[i]);
         }
     }
-    let mut normals = crate::model::normals(&mesh);
+    let mut normals = crate::model::normals_sorted(&mesh);
     // a flat face knows its normal exactly (its thin triangles do not)
     for (n, f) in normals.iter_mut().zip(&mesh.face_of) {
         if let Surface::Plane { normal, .. } = &body.faces[*f as usize].surface {

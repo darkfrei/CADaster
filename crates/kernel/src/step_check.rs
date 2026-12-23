@@ -241,10 +241,10 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Where, Strin
                     Some(e) => (Where::Edge(e.0 as usize), format!("on face {} (kernel index), a spline surface: {}", i, x.text)),
                     None => (Where::Face(i), x.text),
                 };
-                let t = b.trimmed(f, s, tol).map_err(named)?;
-                t.check(f.outward).map_err(named)?;
-                gap = gap.max(t.widest().0);
-                flux[i] = t.terms([0.0; 3], f.outward, false).flux;
+                // (the answer for a face that was checked before is kept: face_kept.rs)
+                let (widest, through) = b.spline_checked_kept(f, s, tol).map_err(named)?;
+                gap = gap.max(widest);
+                flux[i] = through;
                 // its edges are on it: followed already
                 continue;
             }
@@ -489,7 +489,7 @@ pub(crate) fn check_face(b: &Body, i: usize, tol: f64) -> Result<f64, (Where, St
                 Some(e) => (Where::Edge(e.0 as usize), format!("on face {} (kernel index), a spline surface: {}", i, x.text)),
                 None => (Where::Face(i), x.text),
             };
-            let t = b.trimmed(f, s, tol).map_err(named)?;
+            let t = b.trimmed_kept(f, s, tol).map_err(named)?;
             t.check(f.outward).map_err(named)?;
             // its edges are on it: followed already
             return Ok(t.widest().0);

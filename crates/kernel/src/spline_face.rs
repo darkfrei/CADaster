@@ -121,6 +121,41 @@ impl Side<'_> {
     }
 }
 
+/// a `Side` without its curve, the edge in the numbers of the face: what face_kept.rs keeps of a followed face
+pub(crate) struct Walk {
+    edge: u32,
+    rev: bool,
+    ts: Vec<f64>,
+    points: Vec<Vec3>,
+    uv: Vec<P2>,
+    fix: Option<usize>,
+    gap: f64,
+}
+
+impl Walk {
+    /// its size in numbers of 8 bytes
+    pub(crate) fn size(&self) -> usize {
+        8 + self.ts.len() + 3 * self.points.len() + 2 * self.uv.len()
+    }
+}
+
+impl<'a> Trimmed<'a> {
+    /// the loops without their curves; `edges`: the edges of the face in its own numbers
+    pub(crate) fn walks(&self, edges: &[EdgeId]) -> Vec<Vec<Walk>> {
+        self.loops.iter().map(|l| l.iter().map(|s| Walk { edge: edges.iter().position(|e| *e == s.edge).unwrap_or(0) as u32, rev: s.rev, ts: s.ts.clone(), points: s.points.clone(), uv: s.uv.clone(), fix: s.fix, gap: s.gap }).collect()).collect()
+    }
+
+    /// the followed face again, from what was kept of it and the curves of the body it is asked of
+    pub(crate) fn again(body: &'a Body, s: &'a SplineSurface, walks: &[Vec<Walk>], edges: &[EdgeId]) -> Option<Trimmed<'a>> {
+        let side = |w: &Walk| {
+            let edge = *edges.get(w.edge as usize)?;
+            Some(Side { edge, rev: w.rev, curve: body.edge_curve(edge)?, ts: w.ts.clone(), points: w.points.clone(), uv: w.uv.clone(), fix: w.fix, gap: w.gap })
+        };
+        let loops = walks.iter().map(|l| l.iter().map(side).collect::<Option<Vec<_>>>()).collect::<Option<Vec<_>>>()?;
+        Some(Trimmed { patch: Patch::seeded(s), loops })
+    }
+}
+
 /// the measures of a face: flux of p - c, area (0 when not asked for), their errors
 pub(crate) struct SplineTerms {
     pub flux: f64,

@@ -218,6 +218,8 @@ impl App {
             self.mv.done = want;
             let (rows, pivot) = (self.movers(), self.mv.pivot);
             self.project.set_poses(&self.mv.grab);
+            // (the cuts wait for the drop: a step then costs next to nothing, also on a vase)
+            self.project.cuts_wait = self.set.s("move.cut") != "live";
             match k < 3 {
                 true => {
                     let mut d = [0.0; 3];
@@ -226,8 +228,10 @@ impl App {
                 }
                 false => self.project.spin(&rows, k - 3, want, pivot),
             }
+            self.project.cuts_wait = false;
         }
-        self.note = format!("{} {}: {}; release to drop", if k < 3 { "along" } else { "around" }, AXES[k % 3], self.move_read(k));
+        let waits = self.set.s("move.cut") != "live" && self.project.cuts_hang_on(&self.movers());
+        self.note = format!("{} {}: {}; release to drop{}", if k < 3 { "along" } else { "around" }, AXES[k % 3], self.move_read(k), if waits { " (the cuts follow then)" } else { "" });
     }
 
     // the angle (degrees around the axis) the mouse went round the pivot on the screen

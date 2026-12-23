@@ -296,7 +296,7 @@ pub struct Doc {
 #[cfg(test)]
 thread_local! {
     /// how often a body was made in this test
-    static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// how often a body was made in this test

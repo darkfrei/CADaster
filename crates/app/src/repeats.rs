@@ -483,6 +483,14 @@ impl Project {
         v
     }
 
+    /// do cuts hang on where these rows stand: they, or what lies in them, cut other parts by their shape or their holes,
+    /// or are cut themselves by something (the tool Move says that what is cut follows the drop)
+    pub(crate) fn cuts_hang_on(&self, rows: &[usize]) -> bool {
+        let cutters = self.cutters();
+        let moved = |i: usize| rows.iter().any(|&r| r == i || self.lies_in(i, r));
+        (0..self.nodes.len()).filter(|&i| moved(i)).any(|i| cutters.contains(&i) || matches!(&self.nodes[self.owner(i)].kind, Kind::Part(d) if d.negative.is_some() || !d.combined.is_empty()))
+    }
+
     pub fn array_of(&self, i: usize) -> Option<&Array> {
         match &self.nodes.get(i)?.kind {
             Kind::Array(a) => Some(a),

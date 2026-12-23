@@ -170,6 +170,7 @@ fn cross(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
 // direction than its wide end has, and the cone looks cut like a gem. So in every triangle
 // a corner whose triangles spread much wider than those of the other corners takes the
 // normals of those other corners instead: the shade then runs straight along the cone.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
     let flat: Vec<[f64; 3]> = m.triangles.iter().map(|t| cross(m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize])).collect();
     let unit = |v: [f64; 3]| {
@@ -205,6 +206,56 @@ pub(crate) fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
             }
             let good = unit(good);
             c.map(|x| if x.1 <= limit { x.0 } else { good }).map(|n| n.map(|v| v as f32))
+        })
+        .collect()
+}
+
+/// `normals` without the two hash maps, which took a tenth of a second for a vase: the corners are sorted by their point
+/// and face instead. The same sums in the same order, so the same normals to the last bit (`normals` is the reference)
+pub(crate) fn normals_sorted(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
+    let flat: Vec<[f64; 3]> = m.triangles.iter().map(|t| cross(m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize])).collect();
+    let unit = |v: [f64; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
+        [v[0] / l, v[1] / l, v[2] / l]
+    };
+    let turned: Vec<[f64; 3]> = flat.iter().map(|v| unit(*v)).collect();
+    // the corners (triangle x 3 + which) of every point, in the order of the triangles
+    let mut start = vec![0usize; m.points.len() + 1];
+    m.triangles.iter().flatten().for_each(|p| start[*p as usize + 1] += 1);
+    for k in 1..start.len() {
+        start[k] += start[k - 1];
+    }
+    let mut at = start.clone();
+    let mut corners = vec![0usize; 3 * m.triangles.len()];
+    for (c, p) in m.triangles.iter().flatten().enumerate() {
+        corners[at[*p as usize]] = c;
+        at[*p as usize] += 1;
+    }
+    // per corner: the mean normal of the triangles of its face in its point and how far they spread from it (radians)
+    let mut mean = vec![([0.0; 3], 0.0f64); 3 * m.triangles.len()];
+    for w in start.windows(2) {
+        let here = &mut corners[w[0]..w[1]];
+        // (stable: the triangles of one face stay in their order)
+        here.sort_by_key(|c| m.face_of[c / 3]);
+        for one in here.chunk_by(|a, b| m.face_of[a / 3] == m.face_of[b / 3]) {
+            let mut sum = [0.0; 3];
+            for &c in one {
+                (0..3).for_each(|k| sum[k] += flat[c / 3][k]);
+            }
+            let n = unit(sum);
+            let spread = one.iter().map(|&c| dot(n, turned[c / 3]).clamp(-1.0, 1.0).acos()).fold(0.0, f64::max);
+            one.iter().for_each(|&c| mean[c] = (n, spread));
+        }
+    }
+    mean.chunks_exact(3)
+        .map(|c| {
+            let limit = c.iter().map(|x| x.1).fold(f64::MAX, f64::min) * 2.0 + 1.0_f64.to_radians();
+            let mut good = [0.0; 3];
+            for x in c.iter().filter(|x| x.1 <= limit) {
+                (0..3).for_each(|k| good[k] += x.0[k]);
+            }
+            let good = unit(good);
+            [c[0], c[1], c[2]].map(|x| if x.1 <= limit { x.0 } else { good }.map(|v| v as f32))
         })
         .collect()
 }
@@ -1070,7 +1121,7 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
     mesh.points.iter_mut().for_each(|p| *p = frame.at(p[0], p[1], p[2]));
     let m = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
     Ok(Part {
-        normals: normals(&mesh),
+        normals: normals_sorted(&mesh),
         face_of: mesh.face_of,
         points: mesh.points,
         triangles: mesh.triangles,
@@ -1127,7 +1178,7 @@ pub fn build_with(shapes: &[Shape], pieces: &[kernel::Body], name: &str, quality
         let mut m = b.mesh(chord);
         m.points.iter_mut().for_each(|q| *q = frame.at(q[0], q[1], q[2]));
         let (at, face) = (p.points.len() as u32, p.faces as u32);
-        p.normals.extend(normals(&m));
+        p.normals.extend(normals_sorted(&m));
         p.points.append(&mut m.points);
         p.triangles.extend(m.triangles.iter().map(|t| t.map(|k| k + at)));
         p.face_of.extend(m.face_of.iter().map(|f| f + face));

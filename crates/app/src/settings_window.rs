@@ -363,6 +363,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "sketch.inner_outlines" => one_of(&["holes", "ignore"]),
         "model.delete_repeated" => one_of(&["refuse", "apart"]),
         "export.failed_cut" => one_of(&["warn", "refuse"]),
+        "move.cut" => one_of(&["release", "live"]),
         "section.side" => one_of(&["towards_viewer", "normal", "against"]),
         "names.number" => one_of(&["always", "on_clash"]),
         "files.dialog" => one_of(&["system", "typed"]),

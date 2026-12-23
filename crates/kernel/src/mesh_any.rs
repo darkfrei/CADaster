@@ -406,7 +406,7 @@ impl Body {
         for (fi, f) in self.faces.iter().enumerate() {
             let before = m.triangles.len();
             let done = if let Surface::Spline(s) = &f.surface {
-                self.mesh_face_spline(f, s, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles, Fill::Fine, &|t| notes.take(fi, f, t))
+                self.mesh_face_spline_kept(f, s, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles, Fill::Fine, &|t| notes.take(fi, f, t))
             } else if let Surface::Sphere { .. } | Surface::Torus { .. } = &f.surface {
                 self.mesh_face_curved(f, face_chord[fi], scale, &edges, &mut m.points, &mut m.triangles, Fill::Fine)
             } else {
@@ -573,7 +573,7 @@ impl Body {
         for (i, f) in part() {
             let chord = over(FaceId(i));
             let fill = |m: &mut Mesh, how: Fill| match &f.surface {
-                Surface::Spline(s) => self.mesh_face_spline(f, s, chord, scale, &edges, &mut m.points, &mut m.triangles, how, &|_| {}),
+                Surface::Spline(s) => self.mesh_face_spline_kept(f, s, chord, scale, &edges, &mut m.points, &mut m.triangles, how, &|_| {}),
                 Surface::Sphere { .. } | Surface::Torus { .. } => self.mesh_face_curved(f, chord, scale, &edges, &mut m.points, &mut m.triangles, how),
                 _ => self.mesh_face_any(f, chord, scale, &edges, &mut m.points, &mut m.triangles, how),
             };

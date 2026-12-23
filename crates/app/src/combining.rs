@@ -17,6 +17,21 @@ use std::cell::RefCell;
 
 type V3 = [f64; 3];
 
+/// what combining cost in this test: [general booleans run, older ones run, results of the general one checked]
+#[cfg(test)]
+thread_local! {
+    pub(crate) static WORK: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
+}
+// counts one of them; nothing outside the tests
+fn counted(_k: usize) {
+    #[cfg(test)]
+    WORK.with(|w| {
+        let mut n = w.get();
+        n[_k] += 1;
+        w.set(n);
+    });
+}
+
 /// how exactly the faces meet in a body that the general way made (mm)
 pub(crate) const MEETS: f64 = 1e-6;
 /// a hole goes this far (mm) past a face it begins or ends on, so that no face lies on a face
@@ -103,6 +118,7 @@ pub(crate) fn combined(a: &Body, tool: &Body, how: char, checked: bool, quality:
             Err(s) => general_said = Some(refused(s.refusal, Some(&s.text), a, tool)),
         }
     }
+    counted(1);
     let first = match kernel::combine(a, tool, op) {
         Ok(b) => {
             let fine = if checked || free {
@@ -188,6 +204,7 @@ fn remembered(a: &Body, tool: &Body, how: char) -> Result<Body, Stop> {
 
 // the ways 3 and 4, and the check of what they made
 fn in_general(a: &Body, tool: &Body, how: char) -> Result<Body, Stop> {
+    counted(0);
     let made = match how {
         'c' => {
             let tools = kernel::separate(tool);
@@ -202,6 +219,7 @@ fn in_general(a: &Body, tool: &Body, how: char) -> Result<Body, Stop> {
 
 /// the kernel's own check of a body the general way made, and a volume that the two bodies allow
 fn proved(a: &Body, tool: Option<&Body>, how: char, made: &Body) -> Result<f64, Stop> {
+    counted(2);
     let bad = |text: String| Stop { refusal: Refusal::Unsupported, text };
     made.check().map_err(|_| bad(String::from("the faces of the result do not close")))?;
     let m = made.volume_measured().map_err(|_| bad(String::from("the result cannot be measured")))?;
@@ -254,6 +272,7 @@ pub(crate) fn drilled_any(body: &Body, o: V3, dir: V3, d: &Drill, quality: [f64;
     let l = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
     let x = x.map(|v| v / l);
     let tool = kernel::revolve(&turned).and_then(|b| b.placed(o, x, cross(dir, x), dir)).map_err(|_| bad("the shape of the hole cannot be made"))?;
+    counted(0);
     let made = match kernel::combine_any(body, &tool, Combine::Cut) {
         Err(s) if s.refusal == Refusal::Empty => return Err(bad("nothing would be left of the part")),
         other => other?,

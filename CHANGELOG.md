@@ -2,6 +2,18 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.74 - 2026-12-23
+
+### Added
+- Setting `move.cut` (`release` or `live`). With `release`, the default, dragging an arrow or a ball of the Move tool with something that cuts (a negative body, or a part that takes one along) moves the picture at once and makes the cuts once, when the button is let go. `live` makes them again at every step of the drag, as before.
+
+### Changed
+- Holes, arrays of holes and other cuts in bodies with free-form walls (vases) are made two to five times faster: what was worked out about a wall that a cut does not change is kept and used again. The bodies are the same, to the last bit of the STEP file.
+- The program keeps up to about 100 MB of what it worked out about such walls.
+
+### Docs
+- `docs/research-speed.md`, section 7: where the seconds went in a hole with an array on a ribbed vase, what was done, what is left.
+
 ## 0.0.73 - 2026-12-23
 
 ### Added

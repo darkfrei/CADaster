@@ -127,7 +127,7 @@ impl Body {
     pub(crate) fn volume_noted(&self, notes: &Notes) -> Result<Measured, Refusal> {
         let mut m = Measured { value: 0.0, error: 0.0, closing: 0.0 };
         for (i, f) in self.faces.iter().enumerate() {
-            let t = if matches!(f.surface, Surface::Spline(_)) { self.note(notes, i).and_then(|n| n.volume) } else { self.face_terms(f, notes.c, false) }.ok_or(Refusal::Unsupported)?;
+            let t = if matches!(f.surface, Surface::Spline(_)) { self.note_kept(notes, i).and_then(|n| n.volume) } else { self.face_terms(f, notes.c, false) }.ok_or(Refusal::Unsupported)?;
             m.value += t.flux / 3.0;
             m.error += t.flux_err / 3.0;
         }
@@ -140,7 +140,7 @@ impl Body {
     pub(crate) fn area_noted(&self, notes: &Notes) -> Result<Measured, Refusal> {
         let mut m = Measured { value: 0.0, error: 0.0, closing: self.slits_noted(notes).0 };
         for (i, f) in self.faces.iter().enumerate() {
-            let t = if matches!(f.surface, Surface::Spline(_)) { self.note(notes, i).and_then(|n| n.area) } else { self.face_terms(f, notes.c, true) }.ok_or(Refusal::Unsupported)?;
+            let t = if matches!(f.surface, Surface::Spline(_)) { self.note_kept(notes, i).and_then(|n| n.area) } else { self.face_terms(f, notes.c, true) }.ok_or(Refusal::Unsupported)?;
             m.value += t.area;
             m.error += t.area_err;
         }
@@ -151,7 +151,7 @@ impl Body {
         let mut out = (0.0, 0.0f64);
         for (i, f) in self.faces.iter().enumerate() {
             if let Surface::Spline(_) = &f.surface {
-                if let Some(n) = self.note(notes, i) {
+                if let Some(n) = self.note_kept(notes, i) {
                     out = (out.0 + n.slits.0, out.1.max(n.slits.1));
                 }
             } else {
@@ -161,7 +161,8 @@ impl Body {
         out
     }
 
-    // the note of a spline face
+    // the note of a spline face (the first version, which keeps nothing: the reference for `note_kept`)
+    #[cfg_attr(not(test), allow(dead_code))]
     fn note(&self, notes: &Notes, i: usize) -> Option<Note> {
         if !notes.of.borrow().contains_key(&i) {
             let f = &self.faces[i];
@@ -172,6 +173,24 @@ impl Body {
             }
         }
         notes.of.borrow().get(&i).copied().flatten()
+    }
+
+    // `note` out of what is kept of the face (face_kept.rs): the same numbers, a face that was asked before costs nothing
+    fn note_kept(&self, notes: &Notes, i: usize) -> Option<Note> {
+        if !notes.of.borrow().contains_key(&i) {
+            let f = &self.faces[i];
+            let Surface::Spline(s) = &f.surface else { return None };
+            let note = self.spline_slits_kept(f, s, notes.c).map(|slits| Note { volume: self.terms_of_spline(f, s, notes.c, false), area: if notes.area { self.terms_of_spline(f, s, notes.c, true) } else { None }, slits });
+            notes.of.borrow_mut().insert(i, note);
+        }
+        notes.of.borrow().get(&i).copied().flatten()
+    }
+
+    // `spline_terms` of a face, out of what is kept of it
+    fn terms_of_spline(&self, f: &Face, s: &crate::spline_surface::SplineSurface, c: Vec3, area: bool) -> Option<Terms> {
+        let [flux, a, flux_err, area_err] = self.spline_terms_kept(f, s, c, area)?;
+        let good = flux.is_finite() && a.is_finite() && (!area || a > 0.0);
+        good.then_some(Terms { flux, area: a, flux_err, area_err })
     }
 
     /// the first version of `volume_measured`, which follows the edges of every spline face twice
@@ -301,7 +320,7 @@ impl Body {
             for id in ids {
                 let f = &body.faces[id.0 as usize];
                 let spline = matches!(f.surface, Surface::Spline(_));
-                let note = if spline { body.note(&notes, id.0 as usize) } else { None };
+                let note = if spline { body.note_kept(&notes, id.0 as usize) } else { None };
                 let t = if spline { note.and_then(|n| n.volume) } else { body.face_terms(f, c, false) }.ok_or(Refusal::Unsupported)?;
                 m.value += sign * t.flux / 3.0;
                 m.error += t.flux_err / 3.0;
@@ -335,8 +354,7 @@ impl Body {
         }
         // a spline face: the distances found when its edges are followed
         if let Surface::Spline(s) = &f.surface {
-            let Ok(t) = self.trimmed(f, s, crate::spline_face::FAR) else { return };
-            let (a, r) = t.slits(c);
+            let Some((a, r)) = self.spline_slits_kept(f, s, c) else { return };
             *area += a;
             *reach = reach.max(r);
             return;
@@ -365,7 +383,7 @@ impl Body {
     // `area`: false when only the flux is asked for (then a spline face gives the area 0)
     fn face_terms(&self, f: &Face, c: Vec3, area: bool) -> Option<Terms> {
         if let Surface::Spline(s) = &f.surface {
-            return spline_terms(&self.trimmed(f, s, crate::spline_face::FAR).ok()?, f, c, area);
+            return self.terms_of_spline(f, s, c, area);
         }
         // the integration error of the vector area (half of that of p x dp)
         let mut va_err = 0.0;
@@ -509,5 +527,27 @@ impl Body {
             }
         }
         Some((s, err))
+    }
+}
+
+#[cfg(test)]
+mod kept_note {
+    use super::*;
+
+    // `note_kept` against the first version `note`, face by face: with nothing kept, then with everything kept
+    #[test]
+    fn a_kept_note_is_the_note_of_the_first_version() {
+        let section = crate::star(5, 34.0, 28.0, 4.0).expect("section");
+        let laws = crate::Vase { height: 60.0, radius: vec![[0.0, 1.0], [30.0, 1.25], [60.0, 0.9]], twist: vec![[0.0, 0.0], [60.0, 40.0]], between: crate::Between::Smooth, wall: Some(crate::VaseWall { thickness: 2.0, floor: 2.0 }), tolerance: crate::GENERAL_TOLERANCE };
+        let body = crate::vase(&section, &laws).expect("vase").body;
+        let terms = |t: Terms| [t.flux, t.area, t.flux_err, t.area_err].map(f64::to_bits);
+        let bits = |n: Option<Note>| n.map(|n| (n.volume.map(terms), n.area.map(terms), [n.slits.0, n.slits.1].map(f64::to_bits)));
+        crate::forget_faces();
+        for round in ["nothing kept", "all kept"] {
+            let (first, kept) = (Notes::new(&body, true), Notes::new(&body, true));
+            for i in 0..body.faces.len() {
+                assert_eq!(bits(body.note_kept(&kept, i)), bits(body.note(&first, i)), "face {i}, {round}");
+            }
+        }
     }
 }

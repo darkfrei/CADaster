@@ -1,7 +1,14 @@
-CADaster 0.0.73   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.74   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.74: holes in a vase are fast
+  Speed   A hole and an array of holes in a free-form wall are cut in about a third of the time: what was worked out for
+          the faces that do not change is kept and used again. The bodies are the same to the last digit.
+  Drag    While a negative body is dragged, the cut is only shown; it is made when the button is let go (setting
+          move.cut = release | live).
+  Example: vase-beads-negative.cdf (a solid vase with 48 dimples along its ridges: beads as negative bodies).
 
 New in 0.0.73: gears
   Gear    Structure > Gear (set direct: Applications > Gears) opens a panel: teeth, module, width ...

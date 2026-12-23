@@ -256,3 +256,43 @@ fn a_hole_goes_through_the_wall_of_a_vase() {
     let gone = hexagon(20.0) * 20.0 - volume(&a, "Part.1");
     assert!(gone > PI * 2.25 * 9.9 && gone < PI * 2.25 * 11.6, "{gone}");
 }
+
+// ---------------------------------------------------------------- how much is done per command (0.0.74)
+
+/// [bodies made, general booleans, older booleans, results checked, spline faces followed, spline faces filled]
+fn done() -> [usize; 6] {
+    let [general, older, checks] = crate::combining::WORK.with(|w| w.get());
+    let [followed, filled, _] = cadaster_kernel::face_work().map(|n| n as usize);
+    [crate::doc::REBUILDS.with(|n| n.get()), general, older, checks, followed, filled]
+}
+fn since(a: &mut App, line: &str) -> [usize; 6] {
+    let was = done();
+    ok(a, line);
+    let now = done();
+    std::array::from_fn(|k| now[k] - was[k])
+}
+
+/// calls are counted, not seconds: a command that cuts a vase makes it once, combines once, checks once, and only the
+/// faces the cut touches are followed and filled again
+#[test]
+fn a_cut_of_a_vase_and_of_its_array_does_no_work_twice() {
+    cadaster_kernel::forget_faces();
+    // eight ribs: many faces, of which a hole touches few
+    let mut a = app("vase.make section star 8 radius 34 inner 29 radius_at 0 26 45 34 90 20 120 28 wall 2 floor 2 name V");
+    let walls = doc(&a, "V").part.as_ref().unwrap().solid.faces.iter().filter(|f| matches!(f.surface, cadaster_kernel::Surface::Spline(_))).count();
+    assert!(walls >= 2);
+    let hole = since(&mut a, "negative hole diameter 5 depth 14 at 42 0 45 normal 1 0 0 of V");
+    // the hole alone a millimetre higher: the vase is made once more, from the faces that are kept
+    let one = since(&mut a, r#"place row "Hole D5" dz 1"#);
+    let ring = since(&mut a, r#"array row "Hole D5" around axis z at 0 0 0 count 4"#);
+    let up = since(&mut a, r#"place row "Hole D5" dz 1"#);
+    println!("{walls} spline faces; hole {hole:?}, moved {one:?}, array {ring:?}, moved {up:?}");
+    // the tool and the vase; one boolean, checked once, the older one is not asked
+    assert_eq!(hole[..4], [2, 1, 0, 1], "negative hole");
+    assert_eq!(ring[1..4], [1, 0, 1], "array: one cut by four tools, not four cuts");
+    assert_eq!(up[..4], [1, 1, 0, 1], "place");
+    assert!(ring[0] <= 2, "array: the vase is made {} times", ring[0]);
+    // moving one hole follows and fills only the faces it touches, not every face at every chord
+    assert!(one[..4] == [1, 1, 0, 1] && one[4] <= walls / 2 && one[5] <= walls / 2, "one hole moved: {one:?} with {walls} spline faces");
+    assert!(up[4] <= walls + 4 && up[5] <= 2 * walls, "four holes moved: {up:?} with {walls} spline faces");
+}

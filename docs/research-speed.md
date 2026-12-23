@@ -136,3 +136,62 @@ None of this is done; the app was only read. In the order of gain:
 | planar bodies (`boolean.rs`) | untouched | boxes before the pair loop | small bodies: nothing |
 | mesh of a whole body | 3 times faster by the evaluation only | faces on two threads | 2 times |
 | the flat boolean's and `feature`'s checks on upright bodies | cheap | - | - |
+
+## 7. A hole with an array on a ribbed vase (0.0.74, the program)
+### How it was measured
+Processor time of `cadaster --run` with growing prefixes of a script (a command's cost is the difference), 3 repeats, the smallest and the spread. The machine has 2 cores and was
+never quiet (load 3 to 7). `perf` is not installed and callgrind is too slow here: a small SIGPROF sampler loaded with LD_PRELOAD gave the profile, gdb breakpoints the call counts,
+`CADASTER_TIMES=1` the stages of a boolean.
+
+### Before and after, processor seconds (spread in brackets)
+| case, step | before | after |
+|---|---|---|
+| ribbed vase (67 faces): vase.make | 1.97 (+0.78) | 1.46 (+0.49) |
+| negative hole through the wall | 4.04 | 1.66 |
+| array of 8 | 5.90 | 1.37 |
+| together | 11.91 (+0.55) | 4.49 (+0.31) |
+| hole in the floor of that vase (the older `combine`): vase.make | 2.57 | 1.75 |
+| the hole | 9.67 | 2.24 |
+| array of 6 | 11.46 | 3.32 |
+| together | 23.70 (+0.43) | 7.31 (+0.07) |
+| example `vase-with-holes` (round walls, splines): together | 2.65 | 1.70 |
+| round vase with cylinder walls, hole, array of 8: together | 0.92 | 0.85 |
+
+The worker's 54 s were not reproduced: the same steps took 10 to 12 s here before any change.
+
+### Growth with faces and holes (star section, round 2, twist 90, height 100)
+| points, faces of the vase | holes | vase.make | first hole | array | together, before -> after |
+|---|---|---|---|---|---|
+| 6, 51 | 8 | 0.43 -> 0.24 | 0.84 -> 0.26 | 1.46 -> 0.68 | 2.73 -> 1.18 |
+| 12, 99 | 4 | 0.95 -> 0.60 | 1.43 -> 0.45 | 2.88 -> 0.70 | 5.26 -> 1.75 |
+| 12, 99 | 8 | 1.12 -> 0.78 | 1.90 -> 0.52 | 3.12 -> 0.98 | 6.14 -> 2.28 |
+| 12, 99 | 16 | 1.11 -> 0.81 | 1.98 -> 0.60 | 7.29 -> 1.41 | 10.38 -> 2.82 |
+| 24, 195 | 8 | 2.29 -> 1.65 | 4.53 -> 1.53 | 6.44 -> 1.92 | 13.26 -> 5.10 |
+
+Every step still grows about in proportion to the faces of the vase: the picture, the check and the measures walk all faces. They only no longer work each one out anew.
+(vase.make itself was not the target; part of its difference is the faster normals, part is the noise of the machine.)
+
+### Where the time went (ribbed vase, 9.6 s sampled)
+1. The spline faces of the whole body were followed (edges laid on the surface) and meshed again and again, although a hole changes few of them: meshing 6.4 s of 9.6 (67 %),
+   following the edges 3.0 s (32 %, inside and outside the meshing), 1408 faces meshed and 2340 followed in one script.
+2. Finishing each new body (picture, volume 1.0 s, area 0.5 s, normals 0.7 s).
+3. Asking whether each tool of the array reaches the body meshed the bare vase once per tool: 1.5 s.
+4. Not the cause, although suspected: the array is one `cut_many` (not 8 cuts); faces are box-tested against the tool first (pairs: milliseconds); the vase is not built again
+   when a hole moves; the general way is taken first near free-form walls.
+
+### What was done
+- `kernel/src/face_kept.rs`: what was worked out about a spline face is kept, found again by comparing all of its geometry: the followed edges, the triangles for given edge
+  points and chord, the integrals, the slits, the passed check. The old functions are unchanged but for calling the kept following; `tests/kept.rs` and `kept_note` compare to the bit.
+  The store is per thread, at most about 100 MB (the process went from 205 to 230-265 MB on the ribbed vase).
+- The app's normals by a counting sort (`normals_sorted`, same sums in the same order).
+- Setting `move.cut release` (default): while a handle is dragged nothing is cut; one cut at the drop. A live step (mean of three) costs 0.4 s for one hole, 3.6 before, and 1.0 s with 8 holes, 3.4 before.
+- Count tests in place of clocks: `combining_tests::a_cut_of_a_vase_and_of_its_array_does_no_work_twice`, `move_tests::a_drag_of_a_negative_body_cuts_once_at_the_drop`,
+  `kept::only_changed_faces_are_worked_out_again`.
+- Proof: the STEP files of all 38 example scripts and of the four cases are byte for byte those of the old program and OpenCascade finds them valid.
+
+### Measured and left
+- vase.make: about 1.5 s for 67 faces, more than half of it the first meshing. Nothing can be kept there; faces on two threads would be the way.
+- A boolean meshes at chords of its own, so faces not yet seen at that chord are meshed once more (the followed edges are reused).
+- The older way (holes not near a free-form wall): `local.rs`, `Side::near` meshes the faces near by at a chord that depends on the pair (34 % of what is left in the floor case), and
+  `stepin.rs`, `combined_well` makes a second boolean as a check. Kept: it is a check.
+- Volume and area of a face are integrated about the middle of the body's vertices; a cut that moves that point has them integrated anew for every face.

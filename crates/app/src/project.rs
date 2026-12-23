@@ -256,6 +256,9 @@ pub struct Project {
     /// setting sketch.inner_outlines = holes: an outline inside a picked one is a hole in it, when the line does not
     /// say (`inner holes|ignore`; the log always says)
     pub inner_holes: bool,
+    /// a handle of the tool Move is being dragged and the cuts wait for the button to be let go (setting move.cut):
+    /// settle leaves every body as it was cut last and only moves it. Set and taken back by move_drag alone
+    pub(crate) cuts_wait: bool,
     /// setting negative.follow: the negative bodies of a part go where the part goes (repeats.rs, carry). The log says it with
     /// the word with_negatives, so a line run again does not ask the setting
     pub follow: bool,
@@ -301,7 +304,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { number_names: true, hide_tools: false, take_apart: false, inner_holes: true, hiding: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { number_names: true, hide_tools: false, take_apart: false, inner_holes: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -370,10 +373,12 @@ impl Project {
             self.place_members();
         }
         self.note_stood();
-        // twice: a part may be changed by a part that is itself changed by a third
-        self.hand_tools();
-        self.hand_tools();
-        self.cut_negatives();
+        if !self.cuts_wait {
+            // twice: a part may be changed by a part that is itself changed by a third
+            self.hand_tools();
+            self.hand_tools();
+            self.cut_negatives();
+        }
         self.placed = (0..self.nodes.len())
             .map(|i| {
                 let Kind::Part(d) = &self.nodes[self.owner(i)].kind else { return None };

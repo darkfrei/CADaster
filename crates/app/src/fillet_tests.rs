@@ -801,7 +801,7 @@ fn every_refusal_of_a_fillet_has_words_of_its_own() {
     // the list is the one of the kernel, from NoSuchEdge on
     let text = include_str!("../../kernel/src/refusal.rs");
     let all = &text[text.find("pub enum Refusal {").unwrap()..];
-    let kinds: Vec<&str> = all[..all.find("\n}").unwrap()].lines().map(str::trim).filter(|l| !l.starts_with("//") && l.ends_with(',')).map(|l| l.trim_end_matches(',')).skip_while(|l| *l != "NoSuchEdge").collect();
+    let kinds: Vec<&str> = all[..all.find("\n}").unwrap()].lines().map(str::trim).filter(|l| !l.starts_with("//") && l.ends_with(',')).map(|l| l.trim_end_matches(',')).skip_while(|l| *l != "NoSuchEdge").take_while(|l| *l != "LawPoints").collect();
     assert_eq!(kinds, ours.map(|k| k.to_string()), "a kind of the kernel is missing here, and may have no words");
     let mut seen: Vec<String> = vec![crate::fillet::said_of(Unsupported)];
     for k in ours {
@@ -1192,7 +1192,7 @@ fn every_refusal_of_a_chamfer_has_words_of_its_own() {
     let ours = [NoSuchEdge, EdgeRepeated, EdgesShareVertex, EdgeKind, EdgeAngle, EdgeEndCurved, EdgeEndCrowded, EdgeEndSlanted, RadiusTooLarge, NeighbourTooShort, FilletBlocked, EdgeSmooth, EdgeLoose, EdgeRunsOn, FilletFolds, FilletPath, EdgeTurns, FilletTolerance, FilletUnproven];
     let text = include_str!("../../kernel/src/refusal.rs");
     let all = &text[text.find("pub enum Refusal {").unwrap()..];
-    let kinds: Vec<&str> = all[..all.find("\n}").unwrap()].lines().map(str::trim).filter(|l| !l.starts_with("//") && l.ends_with(',')).map(|l| l.trim_end_matches(',')).skip_while(|l| *l != "NoSuchEdge").collect();
+    let kinds: Vec<&str> = all[..all.find("\n}").unwrap()].lines().map(str::trim).filter(|l| !l.starts_with("//") && l.ends_with(',')).map(|l| l.trim_end_matches(',')).skip_while(|l| *l != "NoSuchEdge").take_while(|l| *l != "LawPoints").collect();
     assert_eq!(kinds, ours.map(|k| k.to_string()), "a kind of the kernel is missing here, and may have no words");
     let mut seen: Vec<String> = vec![crate::fillet::chamfer_said_of(Unsupported)];
     for k in ours {

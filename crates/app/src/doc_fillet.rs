@@ -154,6 +154,29 @@ impl Doc {
         Ok(made)
     }
 
+    /// the body the numbers of edges belong to, and the plane it is built on (for an array along an edge)
+    pub(crate) fn bare_body(&self) -> Result<(cadaster_kernel::Body, Frame), String> {
+        match &self.part {
+            // nothing came after its own steps: it is there already
+            Some(p) if self.untouched() && self.read.is_none() && self.before_preview.is_none() => Ok((p.solid.clone(), p.base)),
+            _ => self.own_body(self.steps.len()).map(|(b, f, _)| (b, f)),
+        }
+    }
+
+    /// a point of that body (in the coordinates of the part) where the part shows it: after the mirror
+    pub(crate) fn shown_point(&self, p: [f64; 3]) -> [f64; 3] {
+        self.unmirrored(p)
+    }
+
+    /// the faces of that body a face word means
+    pub(crate) fn bare_faces(&self, body: &cadaster_kernel::Body, frame: &Frame, w: &FaceWord) -> Result<Vec<u32>, String> {
+        let spot = match self.spot(w) {
+            Spot::None(why) => return Err(why),
+            s => s,
+        };
+        Ok((0..body.faces.len() as u32).filter(|f| fillet::lies(body, frame, *f, &spot)).collect())
+    }
+
     /// the edges of the part; `step` (from 1): of the body before that step
     pub fn edge_rows(&self, step: Option<usize>) -> Result<Vec<EdgeRow>, String> {
         let steps = step.map_or(self.steps.len(), |n| n - 1);

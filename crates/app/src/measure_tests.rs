@@ -292,7 +292,7 @@ fn the_edge_faces_of_a_plate_and_of_bends() {
     let s = faces(&a);
     assert_eq!((s.main[0].len(), s.main[1].len(), s.edges.len(), s.loose.len()), (1, 1, 5, 0));
     assert!(s.edges.iter().all(|e| e.square()), "{:?}", s.edges);
-    has(&ask(&mut a, "measure edgefaces"), &["5 edge faces: 5 at exactly 90 deg", "0 not"]);
+    has(&ask(&mut a, "measure edgefaces"), &["5 edge faces: 5 square", "0 not", "tolerance 1e-9 deg"]);
     // a bend of 90 and one of 60 degrees: two flats and a bend on each side, four edge faces
     for (x, y) in [(0.0, 40.0), (40.0 + 20.0, 34.641016151377549)] {
         let a = app(&format!("chain points 0 0 40 0 {} {y}; sheet.profile thickness 2 radius 3 k 0.4 length 50", x + 40.0 * f64::from(x == 0.0)));
@@ -323,10 +323,10 @@ fn a_slanted_cut_is_found() {
     assert_eq!((s.edges.len(), bad.len()), (4, 1), "{:?}", s.edges);
     is(bad[0].off().abs(), 30.0);
     is(bad[0].angle + bad[0].other.unwrap(), 180.0);
-    has(&ask(&mut a, "measure edgefaces"), &["4 edge faces: 3 at exactly 90 deg", "1 not", "NOT SQUARE"]);
+    has(&ask(&mut a, "measure edgefaces"), &["4 edge faces: 3 square", "1 not", "NOT SQUARE"]);
     // any body, when its thickness is said
     let mut a = app("rect from 0 0 to 60 40; extrude height 3");
-    has(&ask(&mut a, "measure edgefaces thickness 3"), &["4 edge faces: 4 at exactly 90"]);
+    has(&ask(&mut a, "measure edgefaces thickness 3"), &["4 edge faces: 4 square"]);
     has(&no(&mut a, "measure edgefaces thickness 4"), &["no sheet of that thickness"]);
 }
 

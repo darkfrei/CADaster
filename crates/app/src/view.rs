@@ -195,7 +195,7 @@ pub struct Moving {
     /// the corners of the triangles and of the lines
     pub mesh: std::rc::Rc<(Vec<f32>, Vec<f32>)>,
     pub zones: Vec<[f32; 16]>,
-    pub look: [[f32; 4]; 10],
+    pub look: [[f32; 4]; 12],
 }
 
 /// a layer of a colour over the faces of a body, k of it and 1 - k of what lies below; face: only

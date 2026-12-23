@@ -12,7 +12,7 @@ Every example below was run with the release binary (`cadaster --run "..."` in a
 - A new project is empty.
 - The name and the numbers of a row are two things. `Part.3` is the name `Part` and the number 3. A COPY is an object of its own and takes the next free number: a copy of `Leg.1` is `Leg.2`. The SECOND number says which instance of that part it is: the instances of `Leg.1` are `Leg.1.1`, `Leg.1.2`. The flat pattern of `Leg.2` is `Leg flat.2` when that is free, else the next free number. A standard part gets a number at once: `bolt size M8 length 30` makes `Bolt M8x30.1`. Use `list` to see the exact names.
 - A name you give (`part name`, `assembly name`, `sketch ... name`, `rename ... to`, `step.open ... name`, the `name` of a standard part) also gets a number (since 0.0.51): `part name "Wall hook"` makes `Wall hook.1`, the next one is `Wall hook.2`. A name that ends in a dot and a number (`Bracket.7`) stays as it is when it is free; when it is taken it gets the next free number (`Bracket.8`). The setting `names.number` decides: `always` (default), or `on_clash`: the name stays as you gave it and a number is added only when it is taken. Command: `set names.number on_clash`. The rows below the first one of an opened STEP assembly keep the names of the file.
-- The number may be left out in a command: `row "Wall hook"` is `Wall hook.1` when no other row is called `Wall hook.<number>`. When several are (a copy `Wall hook.2` or an instance `Wall hook.1.1` counts too), the command is refused and lists them.
+- The number may be left out in a command: `row "Wall hook"` is `Wall hook.1` when no other row is called `Wall hook.<number>`. When several are (a copy `Wall hook.2` or an instance `Wall hook.1.1` counts too), the command is refused and lists them. The members of an array do not count: `row Pin` is the first one, which the array repeats.
 - The log keeps the name a row got: `part name "Wall hook.1" exact_name`. The word `exact_name` means: this name and no other, whatever the setting says; so a project gives the same names on every computer. Typed, it gives one row a name without a number: `part name Base exact_name`.
 - A name cannot have a double quote in it: `rename row "Part.1" to say "hi"` is refused and the refusal shows the right form.
 - A typical start (run): `part name Plate; rect from 0 0 to 60 40; circle at 30 20 radius 5; extrude height 10; sketch cut on 1 face top; circle at 10 10 radius 3; extrude height 4 cut`
@@ -75,7 +75,7 @@ Example (run): `part name A; rect from 0 0 to 10 10; extrude height 5; list; det
 | `activate root` | new parts go to the top level (`root` is a flag) |
 | `select row <row> [<row> ...]` | SELECTS rows, as a click in the tree does (several: quote each name); `select off` empties the selection. Not a step of the model: not logged, not undone. The commands on existing rows act on the selection |
 | `rename [row <row>] to <new name>` | changes the name (a number is added, see `names.number` above); `to` has no default |
-| `delete row <row>` | deletes the row, with all that lies in it (an assembly: its rows; a part: the sketches in its folder); instances of a deleted part go with it. A sketch that a part was made of can be deleted, the part stays; the other way round too |
+| `delete row <row>` | (what an array repeats: see "Arrays and negative bodies") deletes the row, with all that lies in it (an assembly: its rows; a part: the sketches in its folder); instances of a deleted part go with it. A sketch that a part was made of can be deleted, the part stays; the other way round too |
 | `hide [row <row>]` / `show [row <row>]` | hides or shows a row (and what lies in it) |
 | `eye sketches on\|off [row <row>]` | the folder "Sketches" of a part or an assembly: hides or shows all sketches in it; each sketch keeps its own eye (`hide`, `show`) |
 | `move [row <row>] to <assembly>` / `move [row <row>] to root` | puts a row into an assembly or to the top level; `to` has no default. The row, and all that lies in it, stays where it is in space, also when the assembly was moved or turned: only the place it has inside the assembly is worked out anew. From then on it moves and turns with the assembly |
@@ -272,7 +272,7 @@ The words of 0.0.64 (`angle ...`, `angle edgefaces`, `angle off`) are refused, a
 | `measure angle line <n> line <n>` | two lines of the open sketch, the sign about its normal |
 | `measure angle point <x> <y> <z> point <x> <y> <z> point <x> <y> <z>` | three points of space, the second is the vertex |
 | `... <id> "<row>"`, `row "<row>"` | things of other rows, as the parts stand: `measure angle face 3 "A.1" face 5 "B.1"` |
-| `measure edgefaces [row "<row>"] [thickness <mm>]` | the faces across the thickness of a sheet with their angle to the main surface, slanted ones first; compared with 90 without tolerance. `thickness`: for a body that was not made as a sheet |
+| `measure edgefaces [row "<row>"] [thickness <mm>]` | the faces across the thickness of a sheet with their angle to the main surface, slanted ones first; square is 90 within `sheet.square_tolerance_deg` (1e-9 degrees; 0 = only exactly 90), the answer names the tolerance. `thickness`: for a body that was not made as a sheet |
 | `measure distance edge <id> face <face>` | from the middle of the edge (the center of a circle) square to a flat face, in mm, rounded to 3 decimals |
 | `measure off` | takes the drawing away |
 
@@ -438,13 +438,54 @@ Example (run) of a bearing on a mark: `part name Plate; rect from 0 0 to 60 60; 
 | `combine [row <part>]` | takes back every cut, fuse and common of the part |
 | `mirror plane xy\|xz\|yz [row <row>]` | the part becomes its mirror image in that plane of the world; `mirror off [row <row>]` takes it back (`plane` has no default) |
 
-The tool stays a part and stays shown (`hide row <tool>` to see the cut, or `set model.keep_tool off`: then it is hidden and the log line ends in `hide_tool`): move it and the part follows. Flat bodies, and bodies with cylinders and cones (a pin through a block, coaxial tubes and shafts, a cylinder cut by a flat body at any angle, cylinders with parallel axes) are accepted. Refused with a message: two cylinders that cross, a cone cut at a slant, threads, bodies that only touch (move one a little: `fuse` says "the part would fall into separate pieces"). For a left and a right part: `copy` the part first, then mirror the copy. A thread or helix mirrors only in planes along or square to its axis.
+The tool stays a part and stays shown (`hide row <tool>` to see the cut, or `set model.keep_tool off`: then it is hidden and the log line ends in `hide_tool`): move it and the part follows. Flat bodies, and bodies with cylinders and cones (a pin through a block, coaxial tubes and shafts, a cylinder cut by a flat body at any angle, cylinders with parallel axes) are accepted. Refused with a message: a cone cut at a slant, threads, bodies that only touch (move one a little: `fuse` says "the part would fall into separate pieces"). For a left and a right part: `copy` the part first, then mirror the copy. A thread or helix mirrors only in planes along or square to its axis.
 
 Example (run): `part name Plate; rect from 0 0 to 60 40; extrude height 10; part name Tool; rect from 10 10 to 20 20; extrude height 20; cut row Plate by Tool; combine row Plate; fuse row Plate with Tool; combine row Plate; common row Plate with Tool`
 
 Example (run) with a round tool: `part name Pin; circle at 20 20 radius 5; extrude height 30; part name Block; rect from 0 0 to 40 40; extrude height 10; cut row Block by Pin`
 
 Example (run) of `mirror`: `part name A; rect from 0 0 to 30 20; extrude height 10; copy row A; mirror plane xy row A.2; mirror off row A.2`
+
+## Arrays and negative bodies (since 0.0.68)
+
+One thing in many places. An ARRAY is one row of the tree: it holds the row it repeats (the first one, member 1) and the members, and says how they stand. The members are INSTANCES: a change of the first one shows in all of them. Count and steps are numbers that can be changed later; the row stays the same and so do the names of the members that stay. The log keeps the line `array ...` and nothing about single members.
+
+A NEGATIVE BODY is an ordinary part that takes material away from another part and stays a row that can be moved, changed, hidden and repeated. When what is repeated cuts a part (`negative`, `cut`, a bolt with its hole, a part with `hole`), every member cuts too.
+
+| Form | What it does |
+|---|---|
+| `array [row <row>] line [dx <mm>] [dy <mm>] [dz <mm>] count <n>` | in a line, this step from one to the next; `count` counts the first one. The row: a part, an instance, an assembly, an array |
+| `array [row <row>] line to <x> <y> <z> count <n>` | spread: the last one stands this far from the first; another count keeps the length |
+| `... line ... count <n> line2 [dx <mm>] [dy <mm>] [dz <mm>] count2 <m>` | a grid: n along the first way, m along the second. (An array of an array is a grid too) |
+| `array [row <row>] around [axis x\|y\|z] [at <x> <y> <z>] count <n> [angle <deg> \| step <deg>]` | around an axis: a full circle when neither is said; `angle` is all together (the last one stands there), `step` from one to the next. Axis z through 0 0 0 when left out |
+| `array [row <row>] helix [axis x\|y\|z] [at <x> <y> <z>] count <n> step <deg> rise <mm>` | around and up at once |
+| `array [row <row>] along edge <id> [of <part>] count <n> [from <0..1>] [to <0..1>] [orient normal\|keep] [face <face>]` | at equal distances along an edge of a part (`edges` lists them); edges that run on smoothly into each other are one curve. See below |
+| `array [row <array>] count 12`, `... step 20`, `... dx 5 count2 3`, `... at 0 0 5` | other numbers of an array that is there. Its kind stays |
+| `array [row <array>] skip 3 5` / `skip off` | these members are switched off (all others are on). The numbers count along the first way, then the second; member 1 is the row that is repeated and cannot be skipped. May stand in the line that makes the array |
+| `array [row <array>] apart` | ordinary rows: every member is a copy of its own and cuts what it cut. A protected standard part (a bolt) stays an instance |
+| `negative [row <tool> ...] [of <part>]` | the tool is a negative body of the part (the active part when `of` is left out). The tool: a part, an instance, an array (all its members cut), an assembly (every part in it) |
+| `negative [row <tool> ...] off` | it cuts nothing any more and stays a part |
+| `negative hole diameter <mm> depth <mm> [mouth fillet <mm> \| mouth chamfer <mm>] [bottom flat \| bottom cone <deg>] [at <x> <y> <z>] [normal <x> <y> <z>] [of <part>]` | makes a negative body from numbers: a hole with a rounded or chamfered mouth. `at`: the middle of the mouth; `normal`: the way out of the hole (0 0 1 when left out). Without `at`: the last mark (else the last circle) of the open sketch, and its plane. The part is called `Hole D6.1` |
+
+The numbers `at`, `dx` ... of a new array are those of space. When the row of the array is moved or turned, all of it moves, and its numbers count from its own zero point.
+
+**`negative` and `cut`.** `negative row Pin of Plate` is the same boolean and the same relation as `cut row Plate by Pin`: the part keeps the name of the tool and is cut again whenever the tool or its array changes. The differences: it is no material (bolts do not drill it; `list` says "less the negative body"), it is said from the side of the tool, takes several tools, an array or an assembly at once, refuses a tool that would cut nothing, and `negative row Pin off` ends this one cut, while `combine row Plate` ends all of them.
+
+**Along an edge.** The first one goes to the edge with its own zero point. `orient normal` (when left out): its Z points out of the face beside the edge, its X runs along the edge; `keep`: only its place changes. Two faces lie at an edge: the first one is taken, `face 1 top`, `face 1 side 0` (as `edges` names them) or `face 5` chooses. `place` of the first one moves all members the same way, each in its own direction: 1 mm into the wall is 1 mm into the wall everywhere. The members follow when the part changes; the edge is found again as a fillet finds it. On a twisted pull the edges that climb work too. Moving the row of such an array is refused: it hangs on the part.
+
+**Editing.** `place` and `turn` of a member, `delete` of a member and `move` out of the array are refused with words that say what to do. `hide` of a member or of the array: it still cuts (hide it to see the cut). `delete` of the array takes the members and their cuts away; the first one stays. `delete` of the first one (or of the part whose edge is used) is refused, or with the word `apart` the array is taken apart first; setting `model.delete_repeated` (`refuse` or `apart`). `copy` of an array: a new array with a first one of its own; a copy cuts nothing until `negative` says so (bolts drill always). `copy` or `instance` of the first one stands beside the array.
+
+**What is refused.** A line that would leave a cut unmade is refused whole and changes nothing, and the answer names the member: one that would cut nothing, one whose cut the kernel cannot make. Twisted and free-form walls cannot be cut yet: bodies can stand on them, and the answer says so. A rounded mouth must lie on a flat face, square to the hole, with room for the rounding. A bolt that reaches no part is no fault. When a LATER line (a moved part) makes a cut impossible, the part is shown without that cut and `list` says NOT cut, as with `cut`.
+
+**Time.** Members that stand clear of each other are cut in one go: 200 round holes are one boolean and not 200. Bolts and `hole` drill one by one.
+
+Example (run): `part name Plate; circle at 0 0 radius 50; extrude height 10; sketch xy; circle at 35 0 radius 4; extrude height 14; rename row Part.1 to Pin; place row Pin dz -2; negative row Pin of Plate; array row Pin around axis z count 6; array row Array.1 count 8; array row Array.1 skip 3; place row Pin dx -5; list; array row Array.1 apart`
+
+Example (run) of a grid: `part name Plate; rect from 0 0 to 100 80; extrude height 10; sketch xy; rect from 5 5 to 15 11; extrude height 8; place row Part.1 dz 7; negative row Part.1 of Plate; array row Part.1 line dx 20 count 4 line2 dy 20 count2 3; array row Array.1 count2 2`
+
+Example (run) of holes with a rounded mouth: `part name Plate; circle at 0 0 radius 50; extrude height 10; negative hole diameter 6 depth 12 mouth fillet 2 at 35 0 10; array row "Hole D6.1" around count 8`
+
+Example (run) of pegs on the ridge of a twisted prism: `part name Vase; ngon at 0 0 sides 6 across 60; extrude height 120 twist 90; edges; sketch xy; circle at 0 0 radius 2; extrude height 4; rename row Part.1 to Peg; array row Peg along edge 12 of Vase count 20; array row Array.1 count 40 from 0.1 to 0.9`
 
 ## Materials and colour
 
@@ -565,9 +606,14 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `sheet.unfold_animation` | on | off: the end state appears at once, no moving picture is made |
 | `sheet.unfold_seconds` | 1.2 | time of one way, 0.1 to 10 s; Bend Anim takes 2.25 times this |
 | `sheet.unfold_order` | together | one_by_one: by priority, equal numbers together |
+| `sheet.edge_colors` | on | the edge faces (cuts across the thickness) of sheet parts have their own colors in the view, since 0.0.67; off: the color of the part |
+| `sheet.edge_lighten` | 0.25 | how much white the square ones get, 0 to 1 |
+| `sheet.square_tolerance_deg` | 1e-9 | so near to 90 degrees is square, 0 to 45; 0 = only exactly 90. For the colors, the top line of the view and `measure edgefaces` |
+| `sheet.slanted_start`, `sheet.slanted_full_deg` | 0.45, 45 | how much of `colors.sheet_slanted` a face has that is just not square, and at how many degrees from square it has all of it; even between |
 | `section [row <sketch>] on\|off\|switch\|flip` | shows the bodies cut open by the plane of any sketch (since 0.0.53; `row` left out: the open sketch, without one the plane XY; for `off` and `flip` the section that is on). `flip` takes away the other half, which then stays the same half when the view turns. One section at a time. The cut face is closed (since 0.0.54; color `colors.section_face`). Only the picture: not logged, not undone; `section` alone says what is on. F3 is `section switch` | `section row Sketch.1 on` |
 | `set sketch.through off\|on` | `off` (default): a sketch is hidden by the bodies in front of it; `on`: drawn on top of them (since 0.0.53) | `set sketch.through on` |
 | `set section.side towards_viewer\|normal\|against` | the half a new section takes away: the one nearer to you (default; it follows the view), the one the normal of the sketch points to, or the other one | `set section.side normal` |
+| `set model.delete_repeated refuse\|apart` | deleting what an array repeats (or the part an array hangs on): `refuse` (default) or `apart`: the array is taken apart first. The log line then ends in the word `apart` | `set model.delete_repeated apart` |
 | `set model.keep_tool on\|off` | `on` (default): after `cut`, `fuse`, `common` and `sheet.box` the other part stays shown; `off`: it is hidden. The log line then ends in the word `hide_tool`, so a project gives the same picture whatever the setting is | `set model.keep_tool off` |
 | `set files.dialog system\|typed` | how Open, Open STEP, Insert, Save as, Save part, Save STEP and Save STL ask for a file: `system` (default on Windows) = the file window of Windows; `typed` (default elsewhere) = a typed name, a list of files, the folder exports. Scripts, macros and MCP never open a window. Kept with the interface settings, never in the project log (since 0.0.55) | `set files.dialog typed` |
 | `set names.number always\|on_clash` | how a name you give is numbered: `always` (default) or only when it is taken (setting `names.number`; kept with the interface settings, never in the project log; rows that are there keep their names) | `set names.number on_clash` |

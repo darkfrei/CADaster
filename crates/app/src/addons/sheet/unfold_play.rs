@@ -99,8 +99,11 @@ struct Made {
     picture: Rc<Part>,
     /// what the picture shows: the part of the way, one by one, both places
     shows: Option<(f64, bool, Place, Place)>,
-    /// the mesh for the video card and its number; made when it is first asked for
+    /// the mesh for the video card and its number; made when it is first asked for, and again when an edge face
+    /// gets another redness (`dyed`)
     mesh: Option<(u64, Rc<(Vec<f32>, Vec<f32>)>)>,
+    /// how red the edge faces in that mesh are
+    red: Vec<(u32, f64)>,
 }
 
 fn sheet_doc(app: &App, row: usize) -> Option<&crate::doc::Doc> {
@@ -153,7 +156,7 @@ fn with_made<T>(app: &App, row: usize, of: usize, gap: f64, f: impl FnOnce(&mut 
             .bent_sheet()
             .ok_or(String::from("this part has no bends: only a bent sheet, a tray or a plate with flanges unfolds"))
             .and_then(|r| Unfolder::new(&r, part, gap))
-            .map(|unfolder| Made { picture: Rc::new(unfolder.picture()), unfolder, shows: None, mesh: None });
+            .map(|unfolder| Made { picture: Rc::new(unfolder.picture()), unfolder, shows: None, mesh: None, red: vec![] });
         cache.insert(row, Slot { from, made });
     }
     match cache.get_mut(&row).map(|s| &mut s.made) {
@@ -263,6 +266,11 @@ fn shown_as(app: &App, row: usize) -> Option<(usize, f64, f64, bool)> {
     is_flat(app, row).then_some((row, 0.0, 1.0, false))
 }
 
+/// the row whose body is drawn at this row: another one only while a new flat part opens on its way
+pub(crate) fn body_of(app: &App, row: usize) -> usize {
+    shown_as(app, row).map_or(row, |s| s.0)
+}
+
 /// is this row shown flat now. While a sketch is open or a tool that points at the body works,
 /// the folded body is shown: that is what they work on
 fn is_flat(app: &App, row: usize) -> bool {
@@ -330,13 +338,27 @@ pub(crate) fn paint(app: &App, row: usize, c: &mut Canvas, color: u32, edge: u32
     }
 }
 
+/// the triangles for the card with the redness of the edge faces: it lies behind the point of the number of the
+/// piece (0: no edge face, 0.125 a square one, 0.875 the reddest); gpu_bones.rs reads it back
+fn dyed(tri: &mut [f32], red: &[(u32, f64)]) {
+    let of: HashMap<u32, f32> = red.iter().map(|(f, r)| ((*f as f32).to_bits(), 0.125 + 0.75 * *r as f32)).collect();
+    for v in tri.chunks_exact_mut(crate::gpu_bones::TRI) {
+        v[4] = v[4].floor() + of.get(&v[5].to_bits()).copied().unwrap_or(0.0);
+    }
+}
+
 fn moving(app: &App, row: usize, c: &Canvas, color: u32, edge: u32, marked: &[(u32, u32)]) -> Option<Moving> {
     let (of, gap, x, travels) = shown_as(app, row)?;
     let rgb = |v: u32, w: f32| [((v >> 16) & 255) as f32 / 255.0, ((v >> 8) & 255) as f32 / 255.0, (v & 255) as f32 / 255.0, w];
+    let red = app.edge_redness(of);
+    let ends = app.edge_ends(row).map(|c| rgb(crate::view::shade(c, app.brightness_of(row)), 0.0));
     with_made(app, row, of, gap, |m| {
-        if m.mesh.is_none() {
+        if m.mesh.is_none() || m.red != red {
             static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-            m.mesh = Some((NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed), Rc::new(m.unfolder.mesh()?)));
+            let mut mesh = m.unfolder.mesh()?;
+            dyed(&mut mesh.0, &red);
+            m.mesh = Some((NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed), Rc::new(mesh)));
+            m.red = red;
         }
         let (id, mesh) = m.mesh.clone()?;
         let a = m.unfolder.to_part.then(&pose(app, of));
@@ -365,6 +387,8 @@ fn moving(app: &App, row: usize, c: &Canvas, color: u32, edge: u32, marked: &[(u
                 c.glow.iter().find(|g| g.face.is_none()).map_or([0.0; 4], |g| rgb(g.color, g.k as f32)),
                 c.glow.iter().find_map(|g| Some([g.face? as f32, g.k as f32, 0.0, 0.0])).unwrap_or([-1.0, 0.0, 0.0, 0.0]),
                 c.glow.iter().find(|g| g.face.is_some()).map_or([0.0; 4], |g| rgb(g.color, 0.0)),
+                ends[0],
+                ends[1],
             ],
         })
     })

@@ -609,3 +609,36 @@ warnings, as `Filleted`), `edges` (those given, then those taken along; `faces[i
 - Proof of every result: `check`, geometric check, room free, change of volume = room integrated from the true faces, closed meshes.
 - Tests: tests/chamfer_edges.rs (closed forms; CK63_DUMP=1 writes the bodies to /tmp/ck63/*.step). Ladder: `ladder -- --ignored` with
   CHAMFER_LADDER_DIRS=<folder:folder> and CHAMFER_LADDER=<out file>.
+
+## Vases: a section pulled with radius and twist laws (2026-12-23)
+`vase(&Outline, &Vase) -> Result<VaseMade, VaseRefusal>` (src/twist.rs, behind `twisted`; docs/research-spiral-vase.md). One solid with a
+flat foot in z = 0 and a flat top; every horizontal cut is the section, scaled about the Z axis and turned.
+- `Vase`: `height`; `radius` points [z, r]; `twist` points [z, degrees]; `between`; `wall: Option<VaseWall { thickness, floor }>`; `tolerance`.
+  The drawn section is the FOOT: at z it is scaled by r(z) / r(0), so r may be mm or a factor. To mean "largest distance from the axis" by r, first
+  bring the section to it: `scaled(&outline, r0 / reach(&outline))`. Empty lists: no change. An even twist: `[[0, 0], [height, degrees]]`.
+- Laws (`Law`, usable by itself: `at`, `range`): `Between::Smooth` is the natural cubic spline (value, slope and curvature run on; curvature 0 at
+  both ends). It may swing a little past the points; a radius that falls to 0 between them is refused, and `VaseMade.scale` tells the
+  true smallest and largest size. Not the monotone variant: its curvature jumps at the points, which shows as a line in the
+  shine of the wall. `Between::Straight`: straight pieces, a ring of faces of its own for each piece where a slope changes.
+- Faces: one per side of the section over the whole height (Straight: per piece). Exact: `Plane`, `Cylinder`, `Cone` where nothing turns
+  and the radius goes straight; an arc off the axis is then a slanted cone, exact as a rational spline 2 x 1. An even twist alone, solid, IS
+  `twisted` (the same body, screw faces). Everything else: `Surface::Spline`, 1 x 5 for a line, rational 2 x 5 for an arc (a full circle: one face
+  with a seam). Only four functions of z are fitted (k cos t, k sin t, cos t, sin t), by pieces of degree 5 that take value, slope and
+  curvature at both ends; all faces of a ring are made of them, so neighbours share their control points. Joints at the points of the laws;
+  knots three times, 3 n + 3 control points up for n pieces. More than 400 pieces: refused.
+- Wall: horizontal and square to the outline, the same mm at every height: the inside is `inset(section(z), thickness)`. Sharp corners between
+  straight sides stay sharp (the wall is thicker across them). A sharp corner between an arc and its neighbour does not move on a straight line
+  when the size changes: refused (WallCorner), fine when the radius is constant. `floor` 0: a tube.
+- Refused, `VaseRefusal { why, z, text }`: LawPoints, RadiusNotPositive, LawTooFast, WallTooThick (z = the narrowest height, the text tells the
+  thickest wall that fits), WallCorner, NotPositive, VaseUnproven, and the kinds of `prism` for the section. A wall face cannot fold: every
+  horizontal cut is a simple outline, however fast it turns; only the number of pieces ends it.
+- Proof of every body: `check`, edges on faces, the volume = A int k^2 dz less int (A k^2 - P w k + C w^2) dz (A area, P length, C: half of every arc's
+  angle + tan of half of every corner's), two closed meshes. Found: relative error 1e-9 to 2e-8 at 1e-6 mm; it goes down with the tolerance.
+- Sections: `star(points, outer, inner, round)`, `lobes(n, radius, depth)` (2 n tangent arcs of one radius), `rounded(points, round)`. Tools:
+  `inset(outline, d)`, `scaled`, `reach`. RoundTooLarge: the round corners do not fit on a side.
+- `wall_lean(&Outline, &Vase) -> VaseLean`: the largest lean of the outside from the vertical, and where, by formula, without a body. `normal_lean(normal)`:
+  the lean of any triangle, + outwards, - inwards.
+- Afterwards: booleans that stay clear of the spline walls work (pocket, hole, boss in the flat ends), those that meet a wall are refused; on the
+  screw faces of an even twist all are refused. Fillets on rim and foot work for smooth sections (whole chain, 15 to 80 s), not at sharp corners;
+  a section that is ONE circle refuses the foot (FilletPath), the same circle in three arcs takes it.
+- Tests: tests/vase.rs. VK67_DUMP=1 writes the bodies to /tmp/vk67/*.step; `afterwards_with_times -- --ignored` tries fillets and chamfers.

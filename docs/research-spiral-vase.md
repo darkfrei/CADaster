@@ -387,3 +387,46 @@ extrude height 180 twist 90 radius_at 0 30 60 46 130 27 180 34
 - Speed of the mesh inside the program; measured only for bodies read from STEP.
 - The names `radius_at`, `twist_at`, `radius_by`, `lean`: proposals.
 - Smooth cubic as the default: it can swing past the points. A rule that never does gives a less smooth shine on the wall. A setting, if it disturbs.
+
+## 9. What was built (kernel, 2026-12-23)
+
+Steps 1, 3 (the formula), 4 (`star`, `lobes`, `rounded`), 5 and the `straight` half of 7 of the plan are in the kernel: `vase` in `src/twist.rs`, tests in
+`tests/vase.rs`, the reference in PASSPORT.md, section "Vases". The construction is that of 4.2 and 4.3. Differences from the text above:
+
+- **Scale.** The kernel scales by `r(z) / r(0)`: the drawn section is the foot. Section 3.1 means `r / largest radius of the section`. The two are the same
+  when the section is first brought to its foot size: `scaled(&outline, r0 / reach(&outline))`. The volumes of section 7 hold in that reading (and only in it).
+- **Control points.** Same pieces, but knots three times instead of five times: the curves are smooth to the curvature also in the file, 3 n + 3 instead of
+  5 n + 1 points. A: 16 pieces, 51 points up; B: 19, 60; C: 15, 48.
+- **A wall round a sharp corner of an arc** is refused only while the size changes. At constant radius it is exact, so it is made.
+- **`straight`**: a ring of faces for each piece, planes, cylinders and cones where nothing turns.
+- **An even twist alone** stays the exact `Screw` body of `twisted`. Therefore it still takes no cut and no fillet, while every other vase does.
+- **Too fast a twist cannot fold a wall** (each horizontal cut is a simple outline). The limit is 400 pieces.
+- **Lean of A (5.2).** Largest: 27.79 degrees INWARDS at z = 86.6 (outwards 26.6). B 29.64 outwards at z = 15.4, C 26.83 outwards at z = 8.3.
+
+Found, volume in mm3:
+
+| | Formula | Body made | His file | Relative to the formula |
+|---|---|---|---|---|
+| A | 619560.427630 | 619560.426749 | 619560.427182 | -1.4e-9 |
+| B | 767006.652450 | 767006.647593 | 767006.647593 | -6.3e-9 |
+| C | 650063.684040 | 650063.683844 | 650063.682985 | -3.0e-10 |
+| A, wall 1.2, floor 2 | 53982.745880 | 53982.745694 | 53982.745717 | -3.4e-9 |
+| B, wall 1.2, floor 2 | 63486.926601 | 63486.927917 | 63486.927917 | 2.1e-8 |
+
+**Afterwards.**
+
+- Booleans: pockets, holes and bosses in the flat ends, clear of the walls, work (2 s each); a slice, a box through the wall, a larger foot plate are refused.
+  Why a body from STEP could be cut and a twisted one not: `change` (local.rs) turns away every body with a `Screw` face at its door; spline faces pass
+  as they are when the tool does not touch them. Nothing in the shape stands in the way.
+- Fillets of 0.3 and 1 mm: rim, foot, inner rim and floor of smooth sections work, the whole outline in one call. Sharp stars: refused on the rim (FilletPath) and in
+  the spiral edges (FilletTolerance). Ribs with sharp feet: refused. Round the section instead, as 3.5 says.
+- **Where the time goes** (A, rim, 1 mm: 17 s): 8.7 s is ONE mesh of the whole old body at the chord 0.0005 x radius, used to see that the room of the
+  fillet is free; only the triangles near the edge are needed. 6.5 s is the free test and the room volume of the 12 links, 1.3 s the new meshes, the fit itself
+  0.04 s. A smaller radius makes the mesh finer: 0.3 mm takes 83 s.
+- Chamfers: rim and foot of smooth sections refused (EdgeRunsOn: the wall leans against the section, see "Chamfers on edges" in PASSPORT.md); the
+  spiral edges of the star and of the ribs work (7 to 13 s).
+- Mesh at `stl.chord_mm` 0.01: A 79868 triangles, 0.5 s; with a wall 163912, 1.0 s; B 30780, 0.3 s. Making a vase with its proof: 0.4 to 1.3 s.
+- `volume_checked` answers for all of them (error estimate below 1e-9 of the volume).
+- A section given as ONE circle has one wall face with a seam. There the fillet takes the rim and refuses the foot (FilletPath, found within 0.01 s, so probably at
+  the seam; not followed further). The same circle drawn as three arcs has three faces and takes the foot, too.
+- OpenCascade reads all 61 test bodies as one valid solid each, largest volume difference from the formula 5.2e-8.

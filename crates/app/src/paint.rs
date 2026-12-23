@@ -50,6 +50,7 @@ pub(crate) const INSTANCE_MARK: &str = "tree.instance_mark";
 pub(crate) fn tree_icon(kind: &Kind, name: &str) -> &'static str {
     match kind {
         Kind::Assembly => "tree.assembly",
+        Kind::Array(_) => "tree.array",
         Kind::Instance(_) => TREE_INSTANCE,
         Kind::Part(d) if d.free => "tree.sketch_free",
         Kind::Part(d) if d.standard.is_some() => if crate::addons::library::protected(d) { "tree.part_standard" } else { "tree.part_stock" },
@@ -633,6 +634,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     let tail = if part { "  active" } else if open { "  open" } else { "" };
                     (format!("{ROW_MARK}{name}{numbers}{tail}"), words)
                 }
+                Kind::Array(a) => (format!("{ROW_MARK}{name}{numbers}  {} x", a.members()), words),
                 Kind::Instance(s) => {
                     (format!("{ROW_MARK}{name}{numbers} -> {}", self.project.nodes[*s].name), words)
                 }
@@ -750,9 +752,11 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             false => format!("height {} mm", short(self.doc().height())),
         };
         let part = if self.project.has_part() { self.part_doc().name.as_str() } else { "none" };
+        // cuts of the active sheet part that are not square
+        let slanted = self.slanted_words().filter(|_| !sketch).map_or(String::new(), |s| format!("  |  {s}"));
         let text = match self.project.sketch_open() {
-            true => format!("open: {} ({what})  |  active part: {part}  |  selected: {chosen}", self.doc().name),
-            false => format!("active part: {part} ({what})  |  selected: {chosen}"),
+            true => format!("open: {} ({what})  |  active part: {part}{slanted}  |  selected: {chosen}", self.doc().name),
+            false => format!("active part: {part} ({what}){slanted}  |  selected: {chosen}"),
         };
         // both lines end before a panel that is open at the right
         let room = self.size.0 as isize - left - if crate::panels::shown(self) { 270 } else { 8 };
@@ -921,6 +925,15 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.pull_panel_paint(c, p);
     }
 
+    /// how bright a body is drawn: the active part as it is, the others darker, all dark under a sketch
+    pub(crate) fn brightness_of(&self, node: usize) -> f64 {
+        match (self.mode, node == self.project.part) {
+            (Mode::Sketch, _) => self.set.n("view.sketch_body_brightness"),
+            (_, true) => 1.0,
+            _ => self.set.n("view.other_parts_brightness"),
+        }
+    }
+
     pub fn frame(&self) -> Canvas {
         let (w, h) = self.size;
         let mut c = Canvas::new(w, h, self.look());
@@ -931,7 +944,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 continue;
             }
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
-            let dark = if sketch { self.set.n("view.sketch_body_brightness") } else if i == self.project.part { 1.0 } else { self.set.n("view.other_parts_brightness") };
+            let dark = self.brightness_of(i);
             let hovered = !sketch && self.hover.is_some_and(|h| h.0 == i);
             // what is selected or active keeps its colour under a thin layer of orange or green (selection.rs)
             let marks = self.marks_of(i);
@@ -971,6 +984,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             if threaded.is_some() {
                 marked.push((crate::model::THREAD_FACE, shade(self.col("thread"), dark)));
             }
+            // the edge faces of a sheet (addons/sheet/unfold.rs); the face under the mouse and a thread come first
+            let sheet = crate::addons::sheet::unfold_play::body_of(self, i);
+            marked.extend(self.edge_colours(sheet).into_iter().map(|m| (m.0, shade(m.1, dark))));
             match self.section {
                 true => {
                     // cut open by the plane of a sketch: what is left of the surface, the face of

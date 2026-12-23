@@ -1130,7 +1130,7 @@ const TEXT_ROW: &[&str] = &["row", "axis", "to", "by", "with", "on", "mark", "to
 
 const FORM_PICK: Form = Form { cmd: "activate", example: "activate row \"Part.1\"   or   activate root   (makes a part the one that is worked on: not the same as select)", names: &[("row", REST), ("root", 0)], repeat: NO, text: TEXT_ROW };
 const FORM_RENAME: Form = Form { cmd: "rename", example: "rename row \"Part.1\" to \"Base\"   (the selected rows when row is left out)", names: &[("row", REST), ("to", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
-const FORM_DELETE: Form = Form { cmd: "delete", example: "delete row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
+const FORM_DELETE: Form = Form { cmd: "delete", example: "delete row \"Part.1\"   (the selected rows when row is left out; apart: an array that repeats it is taken apart first)", names: &[("row", REST), ("apart", 0)], repeat: &["row"], text: TEXT_ROW };
 const FORM_HIDE: Form = Form { cmd: "hide", example: "hide row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_SHOW: Form = Form { cmd: "show", example: "show row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
 const FORM_MOVE: Form = Form { cmd: "move", example: "move row \"Leg\" to \"Frame\"   or   move row \"Leg\" to root   (a sketch goes into a part too; the selected rows when row is left out)", names: &[("row", REST), ("to", REST)], repeat: &["row"], text: TEXT_ROW };
@@ -1271,6 +1271,9 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
         }
         "delete" => {
             let r = rows_sel(f, &p, c, &mut o, false, false)?.remove(0);
+            if p.has("apart") {
+                o.put("apart", vec![]);
+            }
             Ok(o.finish(cmd, format!("delete {r}")))
         }
         "copy" => {
@@ -1618,6 +1621,10 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     // the one word with a dot that is core: it reads what `step` writes
     if name == "step.open" {
         return step_open(args).map(Some);
+    }
+    // one thing in many places, and bodies that take material away (repeats.rs)
+    if name == "array" || name == "negative" {
+        return crate::project::repeats_line(name, args, c).map(Some);
     }
     // `sheet.plate`, `sheet`, and the words that moved into an add-on
     if name.contains('.') || crate::addons::is_addon(name) || crate::addons::moved(name).is_some() {

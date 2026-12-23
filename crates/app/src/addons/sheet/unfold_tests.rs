@@ -369,3 +369,194 @@ fn half_a_turn_is_turned_too() {
         assert!((0..3).all(|i| (0..3).all(|j| (twice[i][j] - m[i][j]).abs() < 1e-9)), "{angle}: {twice:?}");
     }
 }
+
+// ---------------------------------------------------------------- the colours of the edge faces
+
+/// a sheet 60 x 40 x 2 whose edge at x = 60 leans by so many degrees
+fn slanted(deg: f64) -> App {
+    let cut = format!("; sketch xy; rect from 60 -10 to 150 50; extrude height 30; turn row Part.2 axis y angle -{deg} center 60 0 0; cut row Part.1 by Part.2; hide row Part.2; activate row Part.1");
+    let mut a = app(&format!("rect from 0 0 to 60 40; sheet.plate thickness 2 radius 2 k 0.33{}", if deg > 0.0 { cut.as_str() } else { "" }));
+    a.mode = crate::app::Mode::Model;
+    a
+}
+
+/// what the canvas shows of the only visible part, without light and without the layer of the active part: its
+/// faces and their colours
+fn drawn(a: &mut App) -> std::collections::BTreeMap<u32, u32> {
+    for (k, v) in [("light.shadow_brightness", "1"), ("light.lit_brightness", "0"), ("view.active_outline", "off")] {
+        a.set.put_quiet(k, v);
+    }
+    (a.picked, a.face, a.hover) = (None, None, None);
+    a.picks.clear();
+    let (i, c) = ((0..a.project.nodes.len()).find(|i| a.part_of(*i).is_some() && a.project.visible(*i)).unwrap(), a.frame());
+    let flat = unfold_play::picture(a, i);
+    let mut faces = flat.as_deref().unwrap_or(a.part_of(i).unwrap()).face_of.clone();
+    if a.section {
+        // the face of the cut comes after the faces of the body and has one colour of its own
+        let (o, n) = a.section_plane();
+        faces = a.part_of(i).unwrap().cut_open(o, n).shell.face_of;
+    } else {
+        assert_eq!(c.solid.len(), faces.len() * 18);
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for (f, t) in faces.iter().zip(c.solid.chunks_exact(18)) {
+        let [r, g, b] = [3, 4, 5].map(|k| (t[k] * 255.0).round() as u32);
+        assert_eq!(*out.entry(*f).or_insert(r << 16 | g << 8 | b), r << 16 | g << 8 | b);
+    }
+    out
+}
+
+use crate::addons::sheet::unfold_play;
+use crate::view::blend;
+
+/// how red: the part of the way from the colour of a square edge face to the red one, from the canvas
+fn red_of(a: &App, c: u32) -> f64 {
+    let [from, to] = a.edge_ends(a.project.part);
+    let one = |s: u32| ((c >> s & 255) as f64 - (from >> s & 255) as f64) / ((to >> s & 255) as f64 - (from >> s & 255) as f64);
+    assert!((one(8) - one(0)).abs() < 0.03, "{c:06x}: not between {from:06x} and {to:06x}");
+    one(8)
+}
+
+fn near_to(x: f64, y: f64) {
+    assert!((x - y).abs() < 0.012, "{x} is not {y}");
+}
+
+#[test]
+fn a_plate_has_lighter_edge_faces_and_no_red_one() {
+    let mut a = app("rect from 0 0 to 60 40; circle at 30 20 radius 5; sheet.plate thickness 2 radius 2 k 0.33");
+    a.mode = crate::app::Mode::Model;
+    let own = a.color_of(a.project.part);
+    for theme in ["dark", "light"] {
+        a.set.put_quiet("view.theme", theme);
+        let own = if theme == "dark" { own } else { a.color_of(a.project.part) };
+        let c = drawn(&mut a);
+        let light = blend(own, 0xffffff, 0.25);
+        assert_eq!((c.values().filter(|c| **c == own).count(), c.values().filter(|c| **c == light).count(), c.len()), (2, 5, 7), "{theme}: {c:x?}");
+    }
+    a.set.put_quiet("view.theme", "dark");
+    assert_eq!(a.slanted_words(), None);
+    // how much lighter is a setting; the switch gives every face the colour of the part
+    a.set.put_quiet("sheet.edge_lighten", "0.5");
+    assert_eq!(drawn(&mut a).values().filter(|c| **c == blend(own, 0xffffff, 0.5)).count(), 5);
+    a.set.put_quiet("sheet.edge_colors", "off");
+    assert!(drawn(&mut a).values().all(|c| *c == own));
+    a.set.put_quiet("sheet.edge_colors", "on");
+    // the add-on is off, and a part that is no sheet: untouched
+    a.set.put_quiet("addons.sheet", "off");
+    assert!(drawn(&mut a).values().all(|c| *c == own));
+    let mut b = app("rect from 0 0 to 60 40; extrude height 2");
+    b.mode = crate::app::Mode::Model;
+    let own = b.color_of(b.project.part);
+    assert!(drawn(&mut b).values().all(|c| *c == own) && b.slanted_words().is_none());
+}
+
+#[test]
+fn the_tolerance_decides_about_the_backplate() {
+    let mut a = app(&example("backplate"));
+    a.mode = crate::app::Mode::Model;
+    let own = a.color_of(a.project.part);
+    let c = drawn(&mut a);
+    let s = a.edge_redness(a.project.part);
+    // two flats and a bend on each side are main surface: the colour of the part
+    assert_eq!(c.values().filter(|c| **c == own).count(), 6, "{c:x?}");
+    assert_eq!((c[&6], c.values().filter(|c| **c == a.edge_ends(0)[0]).count()), (blend(own, 0xffffff, 0.25), 4));
+    assert!(s.iter().all(|r| r.1 == 0.0) && a.slanted_words().is_none());
+    assert!(a.run("measure edgefaces") && a.note.contains("4 square to the main surface, 0 not (90 deg, tolerance 1e-9 deg") && a.note.contains("face 6: 89.99999999999994 (edge"), "{}", a.note);
+    a.set.put_quiet("sheet.square_tolerance_deg", "0");
+    let c = drawn(&mut a);
+    near_to(red_of(&a, c[&6]), 0.45);
+    assert!(a.slanted_words().is_some_and(|w| w == "1 edge face not square (measure edgefaces)"));
+    assert!(a.run("measure edgefaces") && a.note.contains("no tolerance") && a.note.contains("face 6: 89.99999999999994 NOT SQUARE"), "{}", a.note);
+}
+
+#[test]
+fn a_slanted_cut_is_the_redder_the_more_it_leans() {
+    for (deg, want) in [(0.0, 0.0), (0.001, 0.45), (1.0, 0.45 + 0.55 / 45.0), (30.0, 0.45 + 0.55 * 30.0 / 45.0), (45.0, 1.0), (60.0, 1.0)] {
+        let mut a = slanted(deg);
+        let c = drawn(&mut a);
+        let reds: Vec<f64> = a.edge_redness(a.project.part).iter().filter(|r| r.0 != SEAM_FACE).map(|r| red_of(&a, c[&r.0])).collect();
+        assert_eq!((reds.len(), reds.iter().filter(|r| **r > 0.4).count()), (4, usize::from(deg > 0.0)), "{deg}: {reds:?}");
+        near_to(reds.iter().copied().fold(0.0, f64::max), want);
+        assert_eq!(a.slanted_words().is_some(), deg > 0.0);
+    }
+    // the rule itself: a step above the tolerance, then even
+    assert_eq!([0.0, 1e-9, 2e-9, 100.0].map(|x| (redness(x, 1e-9, 0.45, 45.0) * 1e6).round() / 1e6), [0.0, 0.0, 0.45, 1.0]);
+    assert_eq!([1.0, -1.0, 2.0, 3.0, 5.0].map(|x| redness(x, 1.0, 0.5, 3.0)), [0.0, 0.0, 0.75, 1.0, 1.0]);
+    // the settings of the ramp
+    let mut a = slanted(10.0);
+    a.set.put_quiet("sheet.slanted_start", "0.2");
+    a.set.put_quiet("sheet.slanted_full_deg", "20");
+    let most = drawn(&mut a).values().map(|c| c.to_owned()).filter(|c| *c != a.color_of(0)).map(|c| red_of(&a, c)).fold(0.0, f64::max);
+    near_to(most, 0.6);
+}
+
+#[test]
+fn the_colours_stay_in_a_section_in_the_flat_picture_and_on_an_instance() {
+    // a bent sheet with a slanted cut through its short leg
+    let bent = "chain points 0 0 60 0 60 40; sheet.profile thickness 2 radius 3 k 0.4 length 50; sketch xy; rect from -50 -20 to 15 30; extrude height 80; turn row Part.2 axis z angle 30 center 15 0 0; place row Part.2 dz -10; cut row Part.1 by Part.2; hide row Part.2; activate row Part.1";
+    let mut a = app(bent);
+    a.mode = crate::app::Mode::Model;
+    let reds = |c: &std::collections::BTreeMap<u32, u32>, a: &App| -> Vec<u32> {
+        let own = a.color_of(a.project.part);
+        c.iter().filter(|c| *c.1 != own && red_of(a, *c.1) > 0.4).map(|c| *c.0).collect()
+    };
+    let folded = drawn(&mut a);
+    let red = reds(&folded, &a);
+    assert_eq!(red.len(), 1, "{folded:x?}");
+    assert!(a.run("section row Sketch.1 on") || a.run("section on"), "{}", a.note);
+    let cut = drawn(&mut a);
+    assert!(cut.iter().all(|(f, c)| folded[f] == *c), "{cut:x?}");
+    assert!(a.run("section off") && a.run("sheet.unfold_view on"), "{}", a.note);
+    let flat = drawn(&mut a);
+    assert_eq!((flat.iter().all(|(f, c)| folded[f] == *c), reds(&flat, &a)), (true, red.clone()));
+    assert!(a.run("sheet.unfold_view off") && a.run("instance row Part.1"));
+    let i = a.project.nodes.len() - 1;
+    assert_eq!(a.edge_colours(i), a.edge_colours(a.project.part));
+    // the part `sheet.flat` makes is a sheet too: all four edge faces lighter
+    let mut b = app("chain points 0 0 60 0 60 40; sheet.profile thickness 2 radius 3 k 0.4 length 50; sheet.flat row Part.1; hide row Part.1");
+    b.mode = crate::app::Mode::Model;
+    let flat = b.project.nodes.len() - 1;
+    let light = b.edge_ends(flat)[0];
+    b.set.put_quiet("view.other_parts_brightness", "1");
+    assert_eq!(drawn(&mut b).values().filter(|c| **c == light).count(), 4);
+    // sorted once: moving the part and other commands keep it, another body is sorted anew
+    let kept = |a: &App| sorted_faces(a.part_of(flat).unwrap(), 2.0).unwrap();
+    let was = kept(&b);
+    let name = b.project.name_of(flat);
+    assert!(b.run(&format!("place row {name} dx 5 dy 0 dz 0")) && b.run("show row Part.1"), "{}", b.note);
+    assert!(std::sync::Arc::ptr_eq(&kept(&b), &was));
+    assert!(b.run(&format!("activate row {name}")) && b.run("sheet.flange side 0 angle 90 height 30"), "{}", b.note);
+    assert!(!std::sync::Arc::ptr_eq(&kept(&b), &was));
+    // the walls of a tray come apart in its flat picture: those cuts are edge faces
+    let mut t = app("sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 90 50; sheet.unfold_view on");
+    assert_eq!(drawn(&mut t)[&SEAM_FACE], t.edge_ends(0)[0]);
+}
+
+/// the time of sorting the faces: run with --ignored --nocapture
+#[test]
+#[ignore = "slow"]
+fn the_cost_of_sorting_the_faces() {
+    let holes = |n: usize| (0..n * n).map(|i| format!("circle at {} {} radius 2", 5 + 10 * (i % n), 5 + 10 * (i / n))).collect::<Vec<_>>().join("; ");
+    let mut list: Vec<(String, App)> = ["sheets/s2_nest3_120", "sheets/s3_nest_bolted", "flanged-plate", "trays", "short-rim", "box-from-block", "sheet-profile"].iter().map(|n| (n.to_string(), app(&example(n)))).collect();
+    for n in [10, 20] {
+        list.push((format!("{} holes", n * n), app(&format!("rect from 0 0 to {0} {0}; {1}; sheet.plate thickness 2 radius 2 k 0.33", 10 * n, holes(n)))));
+    }
+    for (name, mut a) in list {
+        a.mode = crate::app::Mode::Model;
+        a.sized(1300, 800);
+        for i in 0..a.project.nodes.len() {
+            let Kind::Part(d) = &a.project.nodes[i].kind else { continue };
+            let (Some(t), Some(p)) = (d.sheet_drawn(), &d.part) else { continue };
+            let began = std::time::Instant::now();
+            let ok = edge_faces(&p.solid, t).map(|s| (s.edges.len(), s.loose.len(), s.edges.iter().map(|e| e.off().abs()).fold(0.0, f64::max)));
+            println!("{name} row {i}: {} faces, {} triangles, {:.2} ms, {ok:?}", p.faces, p.triangles.len(), began.elapsed().as_secs_f64() * 1e3);
+        }
+        for on in ["off", "on", "off", "on"] {
+            a.set.put_quiet("sheet.edge_colors", on);
+            a.frame();
+            let began = std::time::Instant::now();
+            (0..10).for_each(|_| drop(a.frame()));
+            println!("   a frame, colours {on}: {:.2} ms", began.elapsed().as_secs_f64() * 100.0);
+        }
+    }
+}

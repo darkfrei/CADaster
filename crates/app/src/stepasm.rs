@@ -128,7 +128,7 @@ fn assembly(out: &mut Out, p: &Project, lib: &Library, set: &Settings, node: Opt
     // with (a hidden block, a hidden blank)
     for c in (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node && p.nodes[*c].shown) {
         let made = match &p.nodes[c].kind {
-            Kind::Assembly => assembly(out, p, lib, set, Some(c), &p.nodes[c].name, &crate::project::ID)?,
+            Kind::Assembly | Kind::Array(_) => assembly(out, p, lib, set, Some(c), &p.nodes[c].name, &crate::project::ID)?,
             Kind::Part(_) | Kind::Instance(_) => {
                 let src = p.owner(c);
                 match out.parts.iter().find(|x| x.0 == src) {

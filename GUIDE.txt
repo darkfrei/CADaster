@@ -1,7 +1,37 @@
-CADaster 0.0.66   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.68   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.68: arrays and negative bodies
+  Array   One part, repeated: select it and press Array (corner menu of the button Copy; in the
+          ribbon "direct" also Modeling and Structure). Line (also with rows: a grid), Around an
+          axis, or Helix; type the numbers (Tab: the next one), the places show as thin outlines,
+          Enter accepts. The array is one row of the tree. All members follow the first one.
+  Later   Right click the array: "Change array" (the same panel with its numbers; a tick switches
+          a member off) and "Take apart" (ordinary parts). Or as text: array row Array.1 count 12
+  Negative  A part that takes material away from another one and stays a part: negative row Pin of
+          Plate. Move it, change it, repeat it: the other part follows, every member of the array
+          cuts. negative row Pin off ends it. Bolts in an array take their holes along.
+  Hole    negative hole diameter 6 depth 12 mouth fillet 2 at 35 0 10 makes such a body from
+          numbers, with a rounded mouth (or: mouth chamfer 1; bottom cone 118). at is the middle of
+          the mouth; without it: the last mark of the open sketch.
+  Edge    array row Peg along edge 12 of Vase count 20 sets members along an edge, square to the
+          wall, also up the spiral edge of a twisted pull (the word edges lists the edges). Bodies
+          can stand on a twisted wall; cutting it comes later and is refused for now.
+  Delete  Deleting the array leaves the first one. What an array repeats is not deleted (setting
+          model.delete_repeated: apart takes the array apart instead).
+  Examples: flange-with-bolt-circle.txt, ornament-plate.txt (an ornament changed by one number).
+
+New in 0.0.67: the colors of the edge faces of sheet metal
+  Colors  An edge face is a cut across the thickness of the sheet. Square to the sheet: lighter
+          than the part. Not square: red, clearly so from the start and full red at 45 degrees
+          away from square. Folded, flat, in a section. The top line of the view counts the
+          slanted ones of the active part; measure edgefaces lists them.
+  Settings  (File > Settings, page Program)  sheet.edge_colors on or off; sheet.edge_lighten 0.25;
+          colors.sheet_slanted; sheet.slanted_start 0.45; sheet.slanted_full_deg 45;
+          sheet.square_tolerance_deg 1e-9 (0.000000001 degrees: so near to 90 is square;
+          0 = only exactly 90, then the rounding of the computer shows as red too).
 
 New in 0.0.66: measure, and the cone cut
   Measure As text every measurement starts with measure: measure angle edge 8, measure edgefaces,
@@ -1367,9 +1397,10 @@ Angle (I, beside Measure): three ways to click.
   deg_min_sec, rad). As text: measure angle edge 8,
   measure angle face 1 top face 1 side 0.
   Sheet metal: measure edgefaces lists every cut face across the thickness with its
-  angle to the sheet; what is not exactly 90 is marked, without any tolerance. A bend
-  of 60 or 120 degrees can show 89.99999999999997: that is the rounding of the
-  computer, not a slanted cut. The number is not put on the clipboard.
+  angle to the sheet; what is not 90 is marked. The setting sheet.square_tolerance_deg
+  (1e-9 degrees) says how near counts as 90. A bend of 60 or 120 degrees can show
+  89.99999999999997: that is the rounding of the computer, not a slanted cut. The number
+  is not put on the clipboard.
 
 Sketch: Rectangle (R) two clicks; Circle (C) center, then rim; Polygon (Y)
 center, then a corner (type the size across flats, Enter); Line (L) click

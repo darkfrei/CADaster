@@ -390,3 +390,44 @@ fn the_card_keeps_the_mesh_and_gets_only_the_places() {
     let r = at(&mut a, 0.2).moving.unwrap();
     assert_ne!(r.id, q.id);
 }
+
+#[test]
+fn the_card_gets_the_colours_of_the_edge_faces() {
+    let mut a = App::new(Settings::defaults());
+    a.sized(1000, 700);
+    for c in ["sheet.tray width 200 depth 120 thickness 4 radius 10 k 0.4 bend 80 50"] {
+        assert!(a.run(c), "{}", a.note);
+    }
+    (a.unfold.live, a.unfold.card) = (true, true);
+    a.set.put_quiet("sheet.square_tolerance_deg", "0");
+    assert!(a.run("sheet.unfold_view on"));
+    let row = a.project.part;
+    // what the shader makes of the number (gpu_bones.rs, vs_sheet), against the colours of the other painters
+    let check = |a: &mut App| {
+        let m = at(a, 0.4).moving.unwrap();
+        let want: HashMap<u32, u32> = a.edge_colours(row).into_iter().collect();
+        let faces = &picture(a, row).unwrap().face_of;
+        let mut seen = [0; 2];
+        for (v, f) in m.mesh.0.chunks_exact(crate::gpu_bones::TRI * 3).zip(faces) {
+            let red = v[4].fract();
+            assert!(v[4] < 255.0 && (v[4].floor() as usize) < m.zones.len());
+            let color: Vec<f32> = match red > 0.1 {
+                true => (0..3).map(|i| m.look[10][i] + (m.look[11][i] - m.look[10][i]) * ((red - 0.125) / 0.75).clamp(0.0, 1.0)).collect(),
+                false => m.look[3][..3].to_vec(),
+            };
+            let should = want.get(f).copied().unwrap_or(a.color_of(row));
+            for (i, s) in [16, 8, 0].into_iter().enumerate() {
+                assert!((color[i] * 255.0 - ((should >> s) & 255) as f32).abs() < 1.1, "face {f}: {color:?} {should:06x}");
+            }
+            seen[usize::from(red > 0.1)] += 1;
+        }
+        (m.id, seen)
+    };
+    let (id, seen) = check(&mut a);
+    assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
+    // the same colours: the same mesh; other ones: another mesh
+    assert_eq!(check(&mut a).0, id);
+    a.set.put_quiet("sheet.edge_colors", "off");
+    let (other, seen) = check(&mut a);
+    assert!(other != id && seen[1] == 0);
+}

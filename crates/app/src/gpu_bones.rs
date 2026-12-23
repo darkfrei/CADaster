@@ -36,6 +36,9 @@ struct Look {
     glow_face: vec4<f32>,
     // the colour of that one layer more
     glow_more: vec4<f32>,
+    // the edge faces of the sheet: the colour of a square one, and of the most slanted
+    edge_square: vec4<f32>,
+    edge_slanted: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> zones: array<Zone, 255>;
 @group(0) @binding(1) var<uniform> look: Look;
@@ -68,7 +71,8 @@ fn card(p: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(p.x / look.size.x * 2.0 - 1.0, 1.0 - p.y / look.size.y * 2.0, clamp(0.5 - p.z / look.size.z, 0.0, 1.0), 1.0);
 }
 
-// zf: the number of the piece or bend and of the face; n and m: the direction folded and flat
+// zf: the number of the piece or bend (behind its point: how red an edge face is, 0.125 to 0.875; 0: no
+// edge face) and of the face; n and m: the direction folded and flat
 @vertex fn vs_sheet(@location(0) q: vec4<f32>, @location(1) zf: vec2<f32>, @location(2) n: vec3<f32>, @location(3) m: vec3<f32>) -> V {
     let z = zones[u32(zf.x)];
     let d = n + (m - n) * look.size.w;
@@ -77,6 +81,8 @@ fn card(p: vec3<f32>) -> vec4<f32> {
     let s = select(0.0, sin(a), z.o.w != 0.0);
     let r = d.x * z.x.xyz + (d.y * c - d.z * s) * z.y.xyz + (d.y * s + d.z * c) * z.n.xyz;
     var color = look.color.rgb;
+    let red = fract(zf.x);
+    if (red > 0.1) { color = mix(look.edge_square.rgb, look.edge_slanted.rgb, clamp((red - 0.125) / 0.75, 0.0, 1.0)); }
     if (zf.y == look.mark_b.w) { color = look.mark_b.rgb; }
     if (zf.y == look.mark_a.w) { color = look.mark_a.rgb; }
     var v: V;
@@ -129,7 +135,7 @@ impl Bones {
         let uniform = |size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor { label: None, size: size as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
         };
-        let (zones, look) = (uniform(MOST * 64), uniform(10 * 16));
+        let (zones, look) = (uniform(MOST * 64), uniform(12 * 16));
         let drawn = |entry: &str, attributes: &[wgpu::VertexAttribute], stride: usize| {
             let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),

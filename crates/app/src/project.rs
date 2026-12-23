@@ -35,6 +35,8 @@ pub enum Kind {
     Part(Box<Doc>),
     /// the part of another row once more; it has only a place of its own
     Instance(usize),
+    /// a row repeated in many places: it holds that row and the members (repeats.rs)
+    Array(Box<Array>),
 }
 
 #[derive(Clone)]
@@ -189,6 +191,10 @@ pub const NONE: usize = usize::MAX;
 #[path = "project_held.rs"]
 mod held;
 pub(crate) use held::REFUSED;
+#[path = "repeats.rs"]
+mod repeats;
+pub(crate) use repeats::{cut_rounded, line as repeats_line};
+pub use repeats::{Array, Way};
 
 pub struct Project {
     pub nodes: Vec<Node>,
@@ -232,6 +238,9 @@ pub struct Project {
     pub hide_tools: bool,
     /// the running line has that word
     pub hiding: bool,
+    /// setting model.delete_repeated = apart: deleting what an array repeats takes the array apart. The log says it
+    /// with the word `apart` after delete
+    pub take_apart: bool,
     /// the line that is being run is a new one and names are numbered (run sets it)
     numbering: bool,
     /// the label the running line gave to its row, when the log has to write it out
@@ -263,7 +272,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { number_names: true, hide_tools: false, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { number_names: true, hide_tools: false, take_apart: false, hiding: false, numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -286,6 +295,7 @@ impl Project {
                 Kind::Part(d) => format!("{} {:?} {:?} {:?} {:?} {:?}", d.name, d.history(), d.combined, d.mirror, d.tint, d.color),
                 Kind::Assembly => String::from("assembly"),
                 Kind::Instance(s) => format!("instance {s}"),
+                Kind::Array(a) => format!("{a:?}"),
             };
             format!("{} {:?} {} {} {:?} {:?} {:?} {:?} {doc}", n.name, n.parent, n.shown, n.folder, n.shift, n.turn, n.fixed, n.joined)
         }).collect();
@@ -324,6 +334,7 @@ impl Project {
     /// or a place without going through run
     pub fn settle(&mut self) {
         self.hold_ties();
+        self.place_members();
         // twice: a part may be changed by a part that is itself changed by a third
         self.hand_tools();
         self.hand_tools();
@@ -378,23 +389,31 @@ impl Project {
             let here = then(&of_frame(&mine), &self.pose_of(i));
             let mut tools = vec![];
             for (how, name) in &d.combined {
-                let Some(j) = self.nodes.iter().position(|n| n.name == *name) else {
+                // (a negative body cuts like any other tool)
+                let how = &if *how == 'n' { 'c' } else { *how };
+                let Some(tool) = self.nodes.iter().position(|n| n.name == *name) else {
                     self.tie_trouble.push(format!("{}: the part {name} it is combined with is gone", self.nodes[i].name));
                     continue;
                 };
-                let Kind::Part(other) = &self.nodes[self.owner(j)].kind else { continue };
-                let Some(part) = other.part.as_ref() else { continue };
-                if other.body_count() > 1 {
-                    self.tie_trouble.push(format!("{}: {name} has {} bodies; such a part cannot be the tool yet", self.nodes[i].name, other.body_count()));
-                    continue;
+                // the tool, and the members of the arrays that repeat it (repeats.rs)
+                let rows = if *how == 'm' { vec![tool] } else { self.twins(tool, i) };
+                let mut bodies = vec![];
+                for j in rows {
+                    let Kind::Part(other) = &self.nodes[self.owner(j)].kind else { continue };
+                    let Some(part) = other.part.as_ref() else { continue };
+                    if other.body_count() > 1 {
+                        self.tie_trouble.push(format!("{}: {name} has {} bodies; such a part cannot be the tool yet", self.nodes[i].name, other.body_count()));
+                        continue;
+                    }
+                    // from the coordinates of the other body to those of this one
+                    let way = then(&then(&of_frame(&part.base), &self.pose_of(j)), &inverse(&here));
+                    let (m, t) = way;
+                    match part.solid.placed(t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]) {
+                        Ok(b) => bodies.push((*how, b, part.read.as_ref().map(|r| r.uncertainty))),
+                        Err(_) => self.tie_trouble.push(format!("{}: the body of {name} cannot be moved into place for combining", self.nodes[i].name)),
+                    }
                 }
-                // from the coordinates of the other body to those of this one
-                let way = then(&then(&of_frame(&part.base), &self.pose_of(j)), &inverse(&here));
-                let (m, t) = way;
-                match part.solid.placed(t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]) {
-                    Ok(b) => tools.push((*how, b, part.read.as_ref().map(|r| r.uncertainty))),
-                    Err(_) => self.tie_trouble.push(format!("{}: the body of {name} cannot be moved into place for combining", self.nodes[i].name)),
-                }
+                tools.extend(repeats::together(*how, bodies));
             }
             if let Kind::Part(d) = &mut self.nodes[i].kind {
                 d.set_tools(tools);
@@ -495,9 +514,10 @@ impl Project {
             let o = apply(&t, n.o);
             all.push((i, crate::model::Drill { o: [o[0] + s[0], o[1] + s[1], o[2] + s[2]], dir: apply(&t, n.dir), ..n }));
         }
+        let negatives = self.negatives();
         for i in 0..self.nodes.len() {
             let Kind::Part(d) = &self.nodes[i].kind else { continue };
-            let free = !crate::addons::library::protected(d) && d.negative.is_none();
+            let free = !crate::addons::library::protected(d) && d.negative.is_none() && !negatives.contains(&i);
             let (t, s) = self.pose_of(i);
             let inv = back(&t);
             let mut mine = vec![];
@@ -781,6 +801,8 @@ impl Project {
             match named[..] {
                 [] => {}
                 [i] => return Ok(i),
+                // (the members of an array are called by what it repeats: that one is meant)
+                _ if named.iter().filter(|&&i| self.member_of(i).is_none()).count() == 1 => return Ok(named.into_iter().find(|&i| self.member_of(i).is_none()).unwrap_or(0)),
                 _ => return Err(format!("{} rows are called {word}: {}. Write the name with its number", named.len(), named.iter().map(|&i| self.name_of(i)).collect::<Vec<_>>().join(", "))),
             }
         }
@@ -905,6 +927,7 @@ impl Project {
             let what = match &n.kind {
                 Kind::Assembly => String::from("assembly"),
                 Kind::Instance(s) => format!("instance of \"{}\"", self.nodes[*s].name),
+                Kind::Array(a) => format!("array of \"{}\": {}{}", a.source, a.words(), if a.members() < a.places() { format!("; {} stand", a.members()) } else { String::new() }),
                 Kind::Part(d) => {
                     let mut body = match (&d.part, &d.missing) {
                         (Some(p), _) if p.read.is_some() => p.about(),
@@ -922,6 +945,7 @@ impl Project {
                     for (how, tool) in &d.combined {
                         body += &format!("; {} \"{tool}\"", match how {
                             'c' => "cut by",
+                            'n' => "less the negative body",
                             'f' => "fused with",
                             _ => "common with",
                         });
@@ -1065,6 +1089,11 @@ impl Project {
             None => (cmd.trim().to_string(), vec![]),
         };
         // regions named by ids are logged as points inside them (doc_regions.rs)
+        let canon = {
+            let (line, said) = self.repeats_form(&canon)?;
+            defaults.extend(said);
+            line
+        };
         let canon = match self.regions_at_form(&canon) {
             Err(_) if self.replaying && !self.missing.is_empty() => canon,
             other => other?,
@@ -1313,6 +1342,7 @@ impl Project {
         self.hiding = was;
         if done.is_ok() {
             self.number_parts();
+            self.sync_arrays();
         }
         done
     }
@@ -1382,6 +1412,8 @@ impl Project {
             words.push(word);
         }
         let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        // what an array places is not moved by itself
+        self.member_words(&w)?;
         let given: Option<String> = w.get(1..).filter(|r| !r.is_empty()).map(|r| r.join(" "));
         // the line says: this name and no other
         let exact = crate::pairs::has_word(&canon_given, crate::pairs::EXACT);
@@ -1679,6 +1711,10 @@ impl Project {
                         self.home = Some(i);
                         Ok(format!("new parts go into {name}"))
                     }
+                    Kind::Array(ref a) => {
+                        let line = format!("activate row \"{}\"", a.source);
+                        self.apply_line(&line)
+                    }
                     Kind::Instance(s) => {
                         (self.part, self.open) = (s, NONE);
                         Ok(format!("working on {}, the part of the instance {name}", self.nodes[s].name))
@@ -1714,6 +1750,7 @@ impl Project {
                     }
                 }
                 self.nodes[i].name = name.clone();
+                self.arrays_renamed(&old, &name);
                 Ok(format!("renamed to {name}"))
             }
             Some("place") => {
@@ -1746,6 +1783,9 @@ impl Project {
                 let base = self.nodes[src].name.clone();
                 if self.is_sketch(src) {
                     return Err(format!("{base} is a sketch: it has no instances, copy it"));
+                }
+                if matches!(self.nodes[src].kind, Kind::Array(_)) {
+                    return Err(format!("{base} is an array: it has no instances. Repeat it (array row \"{base}\" ... gives a grid) or copy it (copy row \"{base}\")"));
                 }
                 if matches!(self.nodes[src].kind, Kind::Assembly) {
                     return Err(format!("{base} is an assembly: only a part has instances for now. The nearest thing: copy row \"{base}\" parts instances (a new assembly in which every part is an instance: a change of a part shows in both, a row that is added to one later does not)"));
@@ -1964,8 +2004,11 @@ impl Project {
             Some("box") => crate::addons::sheet::boxwrap::run(self, &w),
             Some("delete") => {
                 let i = self.row(&w, 1)?;
-                self.delete(i)
+                self.delete_row(i, crate::pairs::has_word(&canon_given, "apart"))
             }
+            // one thing in many places, and bodies that take material away (repeats.rs)
+            Some("array") => self.array_run(&canon_given),
+            Some("negative") => self.negative_run(&canon_given),
             Some("hide") | Some("show") => {
                 let i = self.row(&w, 1)?;
                 self.nodes[i].shown = w[0] == "show";
@@ -2192,12 +2235,19 @@ impl Project {
         }
         let own = ask.own.iter().map(|r| self.find(r)).collect::<Result<Vec<_>, _>>()?;
         // copied whole: by `parts copies`, or because it lies in an assembly after `own`
-        let deep = |c: usize| ask.parts.as_deref() == Some("copies") || own.iter().any(|&o| self.lies_in(c, o));
+        // (a copied array has a source of its own; a protected standard part stays what it is: an instance)
+        let whole = matches!(self.nodes[top].kind, Kind::Array(_)) && ask.parts.is_none();
+        let bought = |c: usize| matches!(&self.nodes[c].kind, Kind::Part(d) if crate::addons::library::protected(d));
+        let deep = |c: usize| ask.parts.as_deref() == Some("copies") || own.iter().any(|&o| self.lies_in(c, o)) || (whole && !bought(c));
         let copied = |c: usize| c == top || (self.lies_in(c, top) && (deep(c) || own.contains(&c)));
         let (mut rows, mut last, mut left) = (vec![], vec![], 0);
         for c in std::iter::once(top).chain((0..self.nodes.len()).filter(|&c| self.lies_in(c, top))) {
+            // (the members of an array are made anew for its copy)
+            if c != top && self.member_of(c).is_some() {
+                continue;
+            }
             let way = match self.nodes[c].kind {
-                Kind::Assembly => As::Assembly,
+                Kind::Assembly | Kind::Array(_) => As::Assembly,
                 Kind::Part(_) if self.is_sketch(c) && c != top => {
                     let with = self.nodes[c].parent.is_some_and(|p| matches!(self.nodes[p].kind, Kind::Assembly) || copied(p));
                     if !(ask.sketches && with) {
@@ -2242,6 +2292,7 @@ impl Project {
                     count[if d.free { 3 } else { 0 }] += 1;
                     Kind::Part(d)
                 }
+                (As::Assembly, Kind::Array(a)) => Kind::Array(a.clone()),
                 (As::Assembly, _) => {
                     count[2] += 1;
                     Kind::Assembly
@@ -2289,6 +2340,9 @@ impl Project {
                 }
             }
         }
+        for k in first..self.nodes.len() {
+            self.array_copied(k, &names);
+        }
         // the copy itself goes to the end: it is the newest row
         let (name, base) = (self.nodes[first].name.clone(), self.nodes[top].name.clone());
         self.nodes[first..].rotate_left(1);
@@ -2308,6 +2362,7 @@ impl Project {
             (n, true) => format!("; {} not copied: they lie in parts that are instances here", sketches(n)),
         };
         Ok(match self.nodes[end].kind {
+            Kind::Array(ref a) => format!("{name} is a copy of the array {base} with a first one of its own (\"{}\"), it lies on it until it is moved{note}", a.source),
             Kind::Assembly => {
                 let what: Vec<String> = [(count[1], "instance", "instances"), (count[0], "own part", "own parts"), (count[2] - 1, "assembly", "assemblies"), (count[3], "sketch", "sketches")].iter().filter(|x| x.0 > 0).map(|&(n, one, more)| many(n, one, more)).collect();
                 format!("{name} is a copy of the assembly {base}, it lies on it until it is moved; in it: {}{note}", if what.is_empty() { String::from("nothing") } else { what.join(", ") }) + &match free {

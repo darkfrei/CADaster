@@ -2,6 +2,28 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.68 - 2026-12-23
+
+### Added
+- Arrays: a part, an assembly or another array repeated in a line, in a grid, around an axis, on a helix (`array row Pin around axis z count 8`). An array is one row of the tree; its members are instances and follow the first one. Count and steps are changed later by one number (`array row Array.1 count 12`), single members are switched off (`skip 3 5`), `apart` makes ordinary parts of them.
+- Members along an edge of a part (`array row Peg along edge 12 of Vase count 20`), also round a rim and up the spiral edge of a twisted pull; each stands square to the wall.
+- Negative bodies: any part, array or assembly takes material away from a part and stays a row that can be moved, changed and hidden (`negative row Pin of Plate`, `... off`). Every member of an array cuts; bolts take their holes along.
+- `negative hole diameter 6 depth 12 mouth fillet 2 at 35 0 10`: a hole with a rounded or chamfered mouth as one body, made from numbers; its array gives n such holes.
+- The panel Array (Structure and Modeling, the corner menu of Copy; the menu of a row: Change array, Take apart): kind, numbers, ticks for single members, and the places as thin outlines while you type.
+- The setting `model.delete_repeated`: deleting what an array repeats is refused (default), or the array is taken apart.
+- Two examples: `flange-with-bolt-circle` and `ornament-plate`.
+
+## 0.0.67 - 2026-12-23
+
+### Added
+- The edge faces of sheet metal (the cuts across the thickness) have their own colors in the view: a square one is lighter than the part, one that is not square is red, the redder the more it leans. In the folded part, the flat picture, a section and in pictures of the window. STEP and STL files stay as they were.
+- Settings: `sheet.edge_colors` on or off, `sheet.edge_lighten` (0.25), `colors.sheet_slanted`, `sheet.slanted_start` (0.45: so much red just above the tolerance), `sheet.slanted_full_deg` (45: full red from there on).
+- `sheet.square_tolerance_deg` (0.000000001, written 1e-9): so near to 90 degrees counts as square; 0 = only exactly 90.
+- The top line of the view says how many edge faces of the active sheet part are not square.
+
+### Changed
+- `measure edgefaces` uses this tolerance and says so. Square cuts on bent parts that are off by the rounding of the computer (89.99999999999994) are no longer listed as slanted; their digits are still shown.
+
 ## 0.0.66 - 2026-12-23
 
 ### Changed

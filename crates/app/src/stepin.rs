@@ -577,6 +577,7 @@ fn part_of(body: &Body, made: Result<Mesh, &'static str>, near: f64, frame: &Fra
         edges: mesh.edges,
         seams: Default::default(),
         folds: Default::default(),
+        sorted: Default::default(),
         volume: read.volume.as_ref().map_or(f64::NAN, |m| m.value),
         faces: body.faces.len(),
         holes: 0,

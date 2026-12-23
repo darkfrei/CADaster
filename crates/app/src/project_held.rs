@@ -198,14 +198,15 @@ impl Project {
         let named = s.name.is_some();
         match word {
             "part" | "assembly" | "library.part" if named => None,
-            "part" | "assembly" | "library.part" | "copy" | "instance" | "flat" | "box" => count(),
+            "part" | "assembly" | "library.part" | "copy" | "instance" | "flat" | "box" | "array" => count(),
+            "negative" if crate::pairs::has_word(&s.canon, "hole") => count(),
             "sketch" => {
                 let on = crate::pairs::has_word(&s.canon, "add") || crate::pairs::has_word(&s.canon, "cut");
                 on.then(part).flatten().or_else(|| if named { None } else { count() })
             }
             "make" if !s.rows.is_empty() => count().or_else(body),
             "tray" => count().or_else(body),
-            "step.open" | "cut" | "fuse" | "common" | "combine" | "mirror" | "lay" | "fix" | "join" => None,
+            "step.open" | "cut" | "fuse" | "common" | "combine" | "negative" | "mirror" | "lay" | "fix" | "join" => None,
             w if DRAW.contains(&w) => open().or_else(|| if self.sketch_open() { None } else { count() }),
             w if REDRAW.contains(&w) => open(),
             "mark" if self.sketch_open() || h.open.is_some() => open(),
@@ -408,6 +409,20 @@ impl Project {
             }
             "tray" => self.lose_bodies(&mut then, Some(1)),
             "copy" | "instance" | "flat" => self.held.count = true,
+            // (a line that changes an array makes and takes away members: their numbers are not known)
+            "array" => {
+                self.held.count = true;
+                if let Some(i) = first.filter(|&i| self.array_of(i).is_some()) {
+                    self.doubt(i);
+                }
+            }
+            "negative" => {
+                self.held.count |= crate::pairs::has_word(&s.canon, "hole");
+                let of = crate::pairs::word_value(&s.canon, "of").and_then(|r| self.find(r.trim_matches('"')).ok());
+                if let Some(i) = of {
+                    self.doubt(i);
+                }
+            }
             "box" => {
                 self.held.count = true;
                 self.held.part = Lost::Full;

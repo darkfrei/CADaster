@@ -107,7 +107,7 @@ impl App {
         if let What::SaveStep(Some(n)) | What::SaveStl(Some(n)) = what {
             let body = match self.project.nodes.get(self.project.owner(n)).map(|n| &n.kind) {
                 Some(Kind::Part(d)) => d.part.is_some(),
-                Some(Kind::Assembly) => true,
+                Some(Kind::Assembly | Kind::Array(_)) => true,
                 _ => false,
             };
             if !body {

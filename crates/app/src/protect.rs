@@ -50,6 +50,7 @@ impl Project {
             let why = match w.first().map(String::as_str) {
                 // the row that is changed comes first; the tool may be a standard part
                 Some("cut" | "fuse" | "common") => named(w.get(1).cloned()),
+                Some("negative") if !pairs::has_word(&line, "off") => named(pairs::word_value(&line, "of")),
                 // `mirror off` and `combine` only take a change back (an older file has one)
                 Some("mirror") if !is(1, "off") => match w.get(2) {
                     Some(row) => named(Some(row.clone())),

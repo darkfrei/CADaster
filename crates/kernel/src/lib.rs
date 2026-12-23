@@ -102,6 +102,7 @@ pub use spline_surface::SplineSurface;
 pub use taper::tapered;
 pub use tray::tray;
 pub use twist::{helix, twisted};
+pub use twist::{inset, lobes, normal_lean, reach, rounded, scaled, star, vase, wall_lean, Between, Law, Vase, VaseLean, VaseMade, VaseRefusal, VaseWall};
 
 mod fillet_general;
 mod fillet_all;

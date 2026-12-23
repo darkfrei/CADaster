@@ -173,6 +173,8 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("rows.copy", "Copy", icon_or("struct.copy", "model.copy"), '\u{e030}',
         "a copy of the selected rows: a part of its own, no tie to the first; of an assembly: its tree with instances of its parts (command copy)")
         .usable(crate::ribbon_more::selected));
+    r.add(Action::new("rows.array", "Array", "tree.array", crate::array_panel::KEY,
+        "the selected part, assembly or array repeated in a line, around an axis or on a helix; a part that cuts others cuts in every place; count and steps can be changed later (command array)"));
     r.add(Action::new("rows.instance", "Instance", "model.instance", '\u{e031}',
         "the selected part once more: it follows every change of the part (command instance)")
         .usable(crate::ribbon_more::selected));

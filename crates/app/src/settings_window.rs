@@ -324,6 +324,9 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         let x = v.replace(',', ".");
         return match x.parse::<f64>() {
             Ok(n) if key == "sheet.unfold_seconds" && !(0.1..=10.0).contains(&n) => Err(format!("{key}: seconds, 0.1 to 10")),
+            Ok(n) if matches!(key, "sheet.edge_lighten" | "sheet.slanted_start") && !(0.0..=1.0).contains(&n) => Err(format!("{key}: a part, 0 to 1")),
+            Ok(n) if key == "sheet.square_tolerance_deg" && !(0.0..=45.0).contains(&n) => Err(format!("{key}: degrees, 0 to 45")),
+            Ok(n) if key == "sheet.slanted_full_deg" && !(n > 0.0 && n <= 90.0) => Err(format!("{key}: degrees, above 0, 90 at most")),
             Ok(n) if key == "measure.angle_digits" && (n.fract() != 0.0 || !(0.0..=12.0).contains(&n)) => Err(format!("{key}: a whole number, 0 to 12")),
             Ok(n) if key == "layout.tree_width" && n < crate::app::TREE_LEAST => Err(format!("{key}: pixels, {} or more", crate::app::TREE_LEAST)),
             Ok(n) if key.starts_with("move.") && !(1.0..=100.0).contains(&n) => Err(format!("{key}: pixels, 1 to 100")),
@@ -350,6 +353,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "view.seams" | "view.active_outline" => one_of(&["on", "off"]),
         "view.active_and_selected" => one_of(&["both", "selected", "active"]),
         "sketch.through" | "model.keep_tool" => one_of(&["on", "off"]),
+        "model.delete_repeated" => one_of(&["refuse", "apart"]),
         "section.side" => one_of(&["towards_viewer", "normal", "against"]),
         "names.number" => one_of(&["always", "on_clash"]),
         "files.dialog" => one_of(&["system", "typed"]),
@@ -363,7 +367,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "measure.angle_unit" => one_of(&["deg", "deg_min_sec", "rad"]),
         "view.mouse" => one_of(&["middle_turns", "right_turns"]),
         "mouse.no_snap_while_held" => one_of(&["ctrl", "alt", "shift"]),
-        "sheet.unfold_animation" => one_of(&["on", "off"]),
+        "sheet.unfold_animation" | "sheet.edge_colors" => one_of(&["on", "off"]),
         "sheet.unfold_order" => one_of(&["together", "one_by_one"]),
         "sheet.library_file" => match !v.is_empty() && v.ends_with(".lua") && !v.contains(['/', '\\', ':']) {
             true => Ok(v.to_string()),
@@ -955,6 +959,10 @@ mod tests {
         assert_eq!(check_value("colors.text", "#d8dde4", "#FFAA00").unwrap(), "#ffaa00");
         assert!(check_value("colors.text", "#d8dde4", "red").is_err());
         assert!(check_value("view.theme", "dark", "blue").is_err());
+        assert_eq!(check_value("sheet.square_tolerance_deg", "1e-9", "1e-7").unwrap(), "1e-7");
+        assert!(check_value("sheet.square_tolerance_deg", "1e-9", "-1").is_err() && check_value("sheet.square_tolerance_deg", "1e-9", "0").is_ok());
+        assert!(check_value("sheet.edge_lighten", "0.25", "1.5").is_err() && check_value("sheet.slanted_start", "0.45", "1").is_ok());
+        assert!(check_value("sheet.slanted_full_deg", "45", "0").is_err() && check_value("sheet.edge_colors", "on", "red").is_err());
         assert!(check_value("sheet.library_file", "sheet-steel.lua", "../x.lua").is_err());
         assert!(check_value("keys.line", "L", "").is_err());
     }

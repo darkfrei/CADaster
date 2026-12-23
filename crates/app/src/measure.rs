@@ -776,22 +776,24 @@ impl App {
             _ => None,
         };
         let t = thickness.or(own).filter(|t| *t > 0.0).ok_or(format!("measure edgefaces: {name} was not made as a sheet: say its thickness (measure edgefaces thickness 2)"))?;
+        let near = self.square_tolerance();
         let all = crate::addons::sheet::unfold::edge_faces(&p.solid, t).map_err(|e| format!("measure edgefaces: {name}: {e}"))?;
-        let slanted = all.edges.iter().filter(|e| !e.square()).count();
-        let mut out = vec![format!("{name}: sheet {} mm, {} edge faces: {} at exactly 90 deg to the main surface, {slanted} not (no tolerance; degrees, all digits):", short(t), all.edges.len(), all.edges.len() - slanted)];
+        let slanted = all.edges.iter().filter(|e| !e.square_within(near)).count();
+        let how = if near == 0.0 { String::from("no tolerance") } else { format!("tolerance {near:e} deg") };
+        let mut out = vec![format!("{name}: sheet {} mm, {} edge faces: {} square to the main surface, {slanted} not (90 deg, {how}: sheet.square_tolerance_deg; degrees, all digits):", short(t), all.edges.len(), all.edges.len() - slanted)];
         let mut marks = vec![];
         let mut list: Vec<&crate::addons::sheet::unfold::EdgeFace> = all.edges.iter().collect();
         list.sort_by(|a, b| b.off().abs().total_cmp(&a.off().abs()).then(a.face.cmp(&b.face)));
         for e in list {
             let other = e.other.map_or(String::new(), |o| format!(", {o} on the other side"));
             let how = if e.measured { ", measured at points" } else { "" };
-            out.push(match e.square() {
-                true => format!("face {}: 90 (edge {}){other}{how}", e.face, e.edge),
+            out.push(match e.square_within(near) {
+                true => format!("face {}: {} (edge {}){other}{how}", e.face, e.angle, e.edge),
                 false => format!("face {}: {} NOT SQUARE, off by {:+e} (edge {}){other}{how}", e.face, e.angle, e.off(), e.edge),
             });
             let digits = self.angle_digits();
             marks.push((place.put(e.at), match format!("{:.digits$}", e.angle) {
-                _ if e.square() => String::new(),
+                _ if e.square_within(near) => String::new(),
                 // a label that says 90 at a face that is not square would be a riddle
                 t if t.parse() == Ok(90.0) => e.angle.to_string(),
                 t => t,

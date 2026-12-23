@@ -408,6 +408,7 @@ impl Unfolder {
             rounds: vec![],
             seams: Default::default(),
             folds: Default::default(),
+            sorted: part.sorted.clone(),
             points: vec![],
             triangles: vec![],
             normals: vec![],
@@ -1017,9 +1018,14 @@ impl EdgeFace {
     pub fn off(&self) -> f64 {
         self.angle - 90.0
     }
-    /// exactly 90 degrees: no tolerance (the owner's choice)
+    /// exactly 90 degrees (the program asks `square_within`: the tolerance is a setting)
+    #[cfg(test)]
     pub fn square(&self) -> bool {
         self.angle == 90.0
+    }
+    /// 90 degrees within a tolerance in degrees; 0: exactly
+    pub fn square_within(&self, tolerance: f64) -> bool {
+        self.off().abs() <= tolerance
     }
 }
 
@@ -1163,6 +1169,77 @@ pub(crate) fn edge_faces(body: &kernel::Body, thickness: f64) -> Result<SheetFac
         }
     }
     Ok(out)
+}
+
+// ---- the colours of the edge faces in the view: square ones lighter than the part, slanted ones redder
+
+/// the sorted faces of a body with the bits of the thickness they were sorted for; None inside: this body is no
+/// sheet of that thickness
+pub(crate) type Sorted = std::sync::Arc<std::sync::Mutex<Option<(u64, Option<std::sync::Arc<SheetFaces>>)>>>;
+
+/// the faces of a part sorted by `edge_faces`: worked out once for a body and kept with it
+pub(crate) fn sorted_faces(part: &Part, thickness: f64) -> Option<std::sync::Arc<SheetFaces>> {
+    let mut kept = part.sorted.lock().ok()?;
+    if kept.as_ref().is_none_or(|k| k.0 != thickness.to_bits()) {
+        *kept = Some((thickness.to_bits(), edge_faces(&part.solid, thickness).ok().map(std::sync::Arc::new)));
+    }
+    kept.as_ref()?.1.clone()
+}
+
+/// how red an edge face is that is `off` degrees from square: 0 within the tolerance, `start` just above it, from
+/// there evenly up to 1 at `full` degrees and beyond
+pub(crate) fn redness(off: f64, tolerance: f64, start: f64, full: f64) -> f64 {
+    let off = off.abs();
+    if off <= tolerance {
+        return 0.0;
+    }
+    let way = if full > tolerance { ((off - tolerance) / (full - tolerance)).min(1.0) } else { 1.0 };
+    start + (1.0 - start) * way
+}
+
+impl crate::app::App {
+    /// what counts as square, degrees (sheet.square_tolerance_deg)
+    pub(crate) fn square_tolerance(&self) -> f64 {
+        self.set.n("sheet.square_tolerance_deg").max(0.0)
+    }
+
+    /// the sorted faces of the body of a row, when its part is made of sheet and the add-on is on
+    fn sheet_faces(&self, node: usize) -> Option<std::sync::Arc<SheetFaces>> {
+        // an empty project has no active part
+        self.project.nodes.get(node)?;
+        let crate::project::Kind::Part(d) = &self.project.nodes.get(self.project.owner(node))?.kind else { return None };
+        let t = d.sheet_drawn().filter(|_| crate::addons::is_on(self, "sheet"))?;
+        sorted_faces(d.part.as_ref()?, t)
+    }
+
+    /// the edge faces of a row and how red each is; empty: no sheet part, or sheet.edge_colors is off
+    pub(crate) fn edge_redness(&self, node: usize) -> Vec<(u32, f64)> {
+        let Some(all) = Some(node).filter(|_| self.set.s("sheet.edge_colors") != "off").and_then(|n| self.sheet_faces(n)) else { return vec![] };
+        let (tolerance, start, full) = (self.square_tolerance(), self.set.n("sheet.slanted_start").clamp(0.0, 1.0), self.set.n("sheet.slanted_full_deg"));
+        // the cuts between the walls of a tray, which only its flat picture has, are square
+        all.edges.iter().map(|e| (e.face, redness(e.off(), tolerance, start, full))).chain([(SEAM_FACE, 0.0)]).collect()
+    }
+
+    /// the colour of a square edge face of this row, and of the most slanted one
+    pub(crate) fn edge_ends(&self, node: usize) -> [u32; 2] {
+        [crate::view::blend(self.color_of(node), 0xffffff, self.set.n("sheet.edge_lighten").clamp(0.0, 1.0)), self.col("sheet_slanted")]
+    }
+
+    /// the edge faces of a row, each with its colour
+    pub(crate) fn edge_colours(&self, node: usize) -> Vec<(u32, u32)> {
+        let [square, slanted] = self.edge_ends(node);
+        self.edge_redness(node).into_iter().map(|(f, red)| (f, crate::view::blend(square, slanted, red))).collect()
+    }
+
+    /// for the status line: how many edge faces of the active part are not square; None: none
+    pub(crate) fn slanted_words(&self) -> Option<String> {
+        let (all, tolerance) = (self.sheet_faces(self.project.part)?, self.square_tolerance());
+        match all.edges.iter().filter(|e| !e.square_within(tolerance)).count() {
+            0 => None,
+            1 => Some(String::from("1 edge face not square (measure edgefaces)")),
+            n => Some(format!("{n} edge faces not square (measure edgefaces)")),
+        }
+    }
 }
 
 #[cfg(test)]

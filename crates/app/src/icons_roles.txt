@@ -43,6 +43,7 @@ clear r
 save b+ l^ l^
 
 tree.assembly b* b*^ b* a* a*^ a*
+tree.array b+ b b b
 tree.assembly.b b b+ b+
 tree.assembly.c b+ b b b b b b
 tree.assembly.d b+ b* b+ b b b b

@@ -944,6 +944,7 @@ impl App {
         }
         self.project.number_names = self.set.s("names.number") != "on_clash";
         self.project.hide_tools = self.set.s("model.keep_tool") == "off";
+        self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
         match self.project.run(&full) {
             Ok(m) => {
                 self.note = match window_defaults.is_empty() {
@@ -1848,6 +1849,8 @@ impl App {
                 v.retain(|l| crate::addons::menu_on(self, l));
                 v
             }
+            Kind::Array(_) => own(&[crate::array_panel::CHANGE, crate::array_panel::APART, "Move", "Copy (with a first one of its own)", "Rename", eye, "Save STEP", "Delete (the first one stays)"]),
+            Kind::Instance(_) if self.project.member_of(node).is_some() => own(&["Activate its part", crate::array_panel::SKIP, crate::array_panel::CHANGE, "Rename", eye]),
             Kind::Instance(_) => own(&["Activate its part", "Move", "Instance (the same part once more)", "Rename", eye, "Delete"]),
             Kind::Assembly => own(&["New part here", "New assembly here", "Move", "Copy (instances)", "Copy (own parts)", "Rename", eye, "Save STEP", "Delete (with all in it)"]),
         }
@@ -1953,7 +1956,12 @@ impl App {
             (crate::addons::fasteners::TAG, _) => self.thread_tag(true),
             (crate::addons::fasteners::UNTAG, _) => self.thread_tag(false),
             ("Flat pattern (a new part beside it)", Some(n)) => self.duplicate(n, "sheet.flat", ""),
-            ("Copy (a part of its own)" | "Copy (a sketch of its own)", Some(n)) => self.duplicate(n, "copy", ""),
+            (crate::array_panel::CHANGE, Some(n)) => self.array_open(Some(n)),
+            (crate::array_panel::APART, Some(n)) => {
+                self.run(&format!("array row {} apart", self.project.name_of(n)));
+            }
+            (crate::array_panel::SKIP, Some(n)) => self.array_skip_one(n),
+            ("Copy (a part of its own)" | "Copy (a sketch of its own)" | "Copy (with a first one of its own)", Some(n)) => self.duplicate(n, "copy", ""),
             ("Copy (with its sketches)", Some(n)) => self.duplicate(n, "copy", "sketches"),
             ("Copy (instances)", Some(n)) => self.duplicate(n, "copy", "parts instances"),
             ("Copy (own parts)", Some(n)) => self.duplicate(n, "copy", "parts copies"),
@@ -3138,7 +3146,7 @@ impl App {
         if self.wants_file(What::SaveStep(Some(node))) {
             return;
         }
-        if matches!(self.project.nodes[node].kind, Kind::Assembly) {
+        if matches!(self.project.nodes[node].kind, Kind::Assembly | Kind::Array(_)) {
             return self.save_all(Some(node));
         }
         let node = self.project.owner(node);

@@ -429,6 +429,12 @@ fn find(body: &Body, frame: &Frame, pick: &(Pick, Option<[Spot; 2]>), said: &mut
     }
 }
 
+/// the one edge a pick means now, and the pick as it is kept (an array along an edge finds it again like a fillet)
+pub(crate) fn refind(body: &Body, frame: &Frame, pick: &Pick) -> Result<(u32, Pick), String> {
+    let (ids, mut kept) = find(body, frame, &(pick.clone(), None), &mut vec![]).map_err(|e| e.split(": name the edges anew").next().unwrap_or("").to_string())?;
+    Ok((*ids.first().ok_or("there is no such edge")?, kept.remove(0)))
+}
+
 // how far a point is from an edge
 fn away(body: &Body, e: u32, q: V3) -> f64 {
     match &body.edges[e as usize] {
@@ -553,6 +559,8 @@ fn words(why: Refusal, who: &str, r: &Rounding, together: bool) -> String {
         Refusal::EdgeTurns => format!("{who} is an outer edge at one place and an inner one at another: one fillet cannot take material away and add it. Cut the part so that the edge ends where it turns"),
         Refusal::FilletTolerance => format!("{who}: the round face cannot be held within {} mm of the true one: allow more (tolerance {}, or the setting model.fillet_tolerance), or take another radius", r.tolerance, r.tolerance * 10.0),
         Refusal::FilletUnproven => format!("{who}: a fillet was made, but the proof of the body did not hold (closed, volume, mesh), so it is not taken: nothing is wrong with the command; try another radius"),
+        // kinds of the vase tool: they never come from an edge tool
+        Refusal::LawPoints | Refusal::RadiusNotPositive | Refusal::LawTooFast | Refusal::WallTooThick | Refusal::WallCorner | Refusal::RoundTooLarge | Refusal::VaseUnproven => format!("{who}: this cannot be done here yet"),
         Refusal::BrokenModel => String::from("the body of the part is not closed: no fillet can be laid on it"),
         // reasons of other operations; Unsupported: the finished body could not be measured or drawn
         Refusal::TooFewPoints | Refusal::ZeroLengthSide | Refusal::SelfCrossing | Refusal::NotClosed | Refusal::BadArc | Refusal::HoleOutside | Refusal::HolesTouch | Refusal::NoSuchFace | Refusal::NotInsideFace | Refusal::TooCloseToEdge | Refusal::Unsupported | Refusal::TooDeep | Refusal::TooSteep | Refusal::SelfOverlap | Refusal::Empty | Refusal::Pieces | Refusal::Touching | Refusal::BadProfile => format!("{who}: the body with the fillet could not be checked (measured and drawn), so it is not taken: try another radius ({why})"),
@@ -957,6 +965,8 @@ fn chamfer_words(why: Refusal, who: &str, b: &Bevel, together: bool) -> String {
         Refusal::EdgeTurns => format!("{who} is an outer edge at one place and an inner one at another: one chamfer cannot take material away and add it. Cut the part so that the edge ends where it turns"),
         Refusal::FilletTolerance => format!("{who}: the chamfer face cannot be held within {} mm of the true one: allow more (tolerance {}, or the setting model.fillet_tolerance), or take another size", b.tolerance, b.tolerance * 10.0),
         Refusal::FilletUnproven => format!("{who}: a chamfer was made, but the proof of the body did not hold (closed, volume, mesh), so it is not taken: nothing is wrong with the command; try another size"),
+        // kinds of the vase tool: they never come from an edge tool
+        Refusal::LawPoints | Refusal::RadiusNotPositive | Refusal::LawTooFast | Refusal::WallTooThick | Refusal::WallCorner | Refusal::RoundTooLarge | Refusal::VaseUnproven => format!("{who}: this cannot be done here yet"),
         Refusal::BrokenModel => String::from("the body of the part is not closed: no chamfer can be laid on it"),
         // reasons of other operations; Unsupported: the finished body could not be measured or drawn
         Refusal::TooFewPoints | Refusal::ZeroLengthSide | Refusal::SelfCrossing | Refusal::NotClosed | Refusal::BadArc | Refusal::HoleOutside | Refusal::HolesTouch | Refusal::NoSuchFace | Refusal::NotInsideFace | Refusal::TooCloseToEdge | Refusal::Unsupported | Refusal::TooDeep | Refusal::TooSteep | Refusal::SelfOverlap | Refusal::Empty | Refusal::Pieces | Refusal::Touching | Refusal::BadProfile => format!("{who}: the body with the chamfer could not be checked (measured and drawn), so it is not taken: try another size ({why})"),

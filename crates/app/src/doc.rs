@@ -1171,6 +1171,12 @@ impl Doc {
         let _ = self.rebuild();
     }
 
+    /// the middle of the circle that was drawn last
+    pub(crate) fn last_circle(&self) -> Option<[f64; 2]> {
+        let s = self.step();
+        s.circles.len().checked_sub(1).map(|i| s.circle(i).0)
+    }
+
     /// the lines that put the marks of this sketch into another one
     pub fn mark_lines(&self) -> Vec<String> {
         self.marks().iter().map(|(n, p)| format!("mark name {n} at {} {}", p[0], p[1])).collect()
@@ -1236,6 +1242,11 @@ impl Doc {
             _ => (s.how, s.sheet),
         };
         sheet.filter(|_| how == How::Sheet).map(|s| s.t)
+    }
+
+    /// the thickness of the sheet the body of now is made of, an open panel included
+    pub(crate) fn sheet_drawn(&self) -> Option<f64> {
+        self.steps.first().filter(|s| s.how == How::Sheet)?.sheet.map(|s| s.t)
     }
 
     /// the flanges of the plate and their gap, without what an open panel only shows

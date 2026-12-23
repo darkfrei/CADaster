@@ -1,16 +1,19 @@
 // screw shapes: an outline pulled along Z while it turns (twisted), and a small profile
-// carried round the Z axis while it climbs (helix)
+// carried round the Z axis while it climbs (helix); a section pulled up while it turns and grows or
+// shrinks by laws of the height (vase), its wall and floor, and the sections made for it (star, lobes)
 
-use crate::arcs::ang;
+use crate::arcs::{ang, Arc2, Prim};
 use crate::bent::{self, Seg};
 use crate::geom::*;
 use crate::model::*;
-use crate::outline::Outline;
+use crate::outline::{Outline, Side};
 use crate::prism::prism;
-use crate::refusal::Refusal;
+use crate::refusal::{trace, Refusal};
 use crate::screw::helix_at;
-use crate::validate::{check_path, validate};
-use std::f64::consts::TAU;
+use crate::spline::SplineCurve;
+use crate::spline_surface::SplineSurface;
+use crate::validate::{check_path, finite, validate};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 // loops a wall contributes to the top and bottom plane
 struct Rim {
@@ -202,4 +205,1165 @@ pub fn helix(profile: &[[f64; 2]], pitch: f64, turns: f64) -> Result<Body, Refus
         b.push_face(Face { surface: Surface::Screw { gen, angle, rise }, outward: true, outer, inner: Vec::new() });
     }
     Ok(b)
+}
+
+// ---------------------------------------------------------------------------------------------
+// vase: docs/research-spiral-vase.md. A point p of the section stands at the height z at
+//     S(p, z) = k(z) R(t(z)) p + R(t(z)) q
+// k: the scale, R(t): the turn, q: the shift of an inner wall (a fixed vector in mm, 0 outside).
+// Only the four functions k cos t, k sin t, cos t, sin t depend on z. They are fitted once, all faces
+// are made of them, so neighbours share their control points and no gap can open between them.
+
+/// how a law goes from point to point
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Between {
+    /// one curve without a kink and without a jump of curvature: the natural cubic spline. It passes through
+    /// every point and may swing a little beyond the highest and the lowest one (`Law::range` tells how far)
+    #[default]
+    Smooth,
+    /// straight from point to point, a visible ring in the wall at every point where the slope changes
+    Straight,
+}
+
+/// a number as a function of the height, given by points
+#[derive(Clone, Debug, PartialEq)]
+pub struct Law {
+    points: Vec<[f64; 2]>,
+    // the second derivative at every point
+    bend: Vec<f64>,
+}
+
+impl Law {
+    /// through the points [z, value], z rising (at least two points); else NotFinite or LawPoints
+    pub fn new(points: &[[f64; 2]], between: Between) -> Result<Law, Refusal> {
+        if points.iter().flatten().any(|x| !x.is_finite()) {
+            return Err(Refusal::NotFinite);
+        }
+        if points.len() < 2 || points.windows(2).any(|w| w[1][0] - w[0][0] <= TOL) {
+            return Err(Refusal::LawPoints);
+        }
+        let n = points.len();
+        let mut bend = vec![0.0; n];
+        if between == Between::Smooth && n > 2 {
+            // equal slopes at the inner points, no curvature at both ends: a system of three diagonals
+            let h: Vec<f64> = points.windows(2).map(|w| w[1][0] - w[0][0]).collect();
+            let rise: Vec<f64> = (0..n - 1).map(|i| (points[i + 1][1] - points[i][1]) / h[i]).collect();
+            let (mut c, mut d) = (vec![0.0; n], vec![0.0; n]);
+            for i in 1..n - 1 {
+                let m = 2.0 * (h[i - 1] + h[i]) - h[i - 1] * c[i - 1];
+                c[i] = h[i] / m;
+                d[i] = (6.0 * (rise[i] - rise[i - 1]) - h[i - 1] * d[i - 1]) / m;
+            }
+            for i in (1..n - 1).rev() {
+                bend[i] = d[i] - c[i] * bend[i + 1];
+            }
+        }
+        Ok(Law { points: points.to_vec(), bend })
+    }
+
+    // the same value at every height
+    fn still(height: f64, value: f64) -> Law {
+        Law { points: vec![[0.0, value], [height, value]], bend: vec![0.0; 2] }
+    }
+
+    // the piece that holds z
+    fn piece(&self, z: f64) -> usize {
+        self.points.partition_point(|p| p[0] <= z).clamp(1, self.points.len() - 1) - 1
+    }
+
+    // value, slope and second derivative at z by the formula of the piece i
+    fn on(&self, i: usize, z: f64) -> [f64; 3] {
+        let ([z0, v0], [z1, v1]) = (self.points[i], self.points[i + 1]);
+        let (m0, m1, h) = (self.bend[i], self.bend[i + 1], z1 - z0);
+        let (a, b) = (z1 - z, z - z0);
+        [
+            (m0 * a * a * a + m1 * b * b * b) / (6.0 * h) + (v0 / h - m0 * h / 6.0) * a + (v1 / h - m1 * h / 6.0) * b,
+            (m1 * b * b - m0 * a * a) / (2.0 * h) + (v1 - v0) / h - (m1 - m0) * h / 6.0,
+            (m0 * a + m1 * b) / h,
+        ]
+    }
+
+    /// value, slope and second derivative at z (at a kink: those above it)
+    pub fn at(&self, z: f64) -> [f64; 3] {
+        self.on(self.piece(z), z)
+    }
+
+    /// the places [z, value] of the smallest and of the largest value, also between the points
+    pub fn range(&self) -> [[f64; 2]; 2] {
+        self.range_from(self.points[0][0])
+    }
+
+    // the same above the height `low`
+    fn range_from(&self, low: f64) -> [[f64; 2]; 2] {
+        let mut all = vec![[low, self.at(low)[0]]];
+        for i in 0..self.points.len() - 1 {
+            let (z0, h) = (self.points[i][0], self.points[i + 1][0] - self.points[i][0]);
+            all.push(self.points[i + 1]);
+            // where the slope is 0: a t^2 + b t + c
+            let (a, b, c) = ((self.bend[i + 1] - self.bend[i]) / (2.0 * h), self.bend[i], self.on(i, z0)[1]);
+            let root = (b * b - 4.0 * a * c).max(0.0).sqrt();
+            let q = -0.5 * (b + if b < 0.0 { -root } else { root });
+            for t in [q / a, c / q] {
+                if t > 0.0 && t < h {
+                    all.push([z0 + t, self.on(i, z0 + t)[0]]);
+                }
+            }
+        }
+        all.retain(|p| p[0] >= low);
+        let (mut least, mut most) = (all[0], all[0]);
+        for p in all {
+            least = if p[1] < least[1] { p } else { least };
+            most = if p[1] > most[1] { p } else { most };
+        }
+        [least, most]
+    }
+
+    // the integral of f(value) from z = a to b; exact for polynomials f of the value up to degree 5
+    fn integral(&self, a: f64, b: f64, f: &dyn Fn(f64) -> f64) -> f64 {
+        let mut sum = 0.0;
+        for i in 0..self.points.len() - 1 {
+            let (z0, z1) = (self.points[i][0].max(a), self.points[i + 1][0].min(b));
+            if z1 > z0 {
+                let half = 0.5 * (z1 - z0);
+                sum += crate::spline::gauss(8).iter().map(|(x, w)| w * f(self.on(i, z0 + half * (1.0 + x))[0])).sum::<f64>() * half;
+            }
+        }
+        sum
+    }
+
+    // on a straight line from a to b, within `least`
+    fn straight(&self, a: f64, b: f64, least: f64) -> bool {
+        let (va, vb) = (self.on(self.piece(a), a)[0], self.at(b)[0]);
+        (1..64).all(|i| {
+            let x = f64::from(i) / 64.0;
+            (self.at(a + (b - a) * x)[0] - (va + (vb - va) * x)).abs() <= least
+        })
+    }
+}
+
+/// what `vase` makes of a section
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vase {
+    pub height: f64,
+    /// points [z, r]: the section at the height z is the drawn one scaled about the Z axis by r(z) / r(0). So the
+    /// drawn section is the foot, and r may be a radius in mm or a plain factor. Empty: the same size everywhere
+    pub radius: Vec<[f64; 2]>,
+    /// points [z, degrees]: how far the section is turned there, counter-clockwise seen from +Z. Empty: no twist.
+    /// An even twist is `[[0, 0], [height, degrees]]`
+    pub twist: Vec<[f64; 2]>,
+    /// for both laws
+    pub between: Between,
+    /// None: a solid body
+    pub wall: Option<VaseWall>,
+    /// largest distance (mm) of a spline wall from the true one (`GENERAL_TOLERANCE` is a good value)
+    pub tolerance: f64,
+}
+
+/// an open vase
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VaseWall {
+    /// measured horizontally and square to the outline, as a printer lays it; the same at every height. Square to the leaning
+    /// wall itself it is `thickness * cos(lean)`
+    pub thickness: f64,
+    /// thickness of the solid bottom; 0: a tube, open below
+    pub floor: f64,
+}
+
+/// a vase and what was measured on it
+#[derive(Clone, Debug, PartialEq)]
+pub struct VaseMade {
+    pub body: Body,
+    /// the wall faces outside, ring by ring from below, in the order of the sides of the section (counter-clockwise)
+    pub outside: Vec<FaceId>,
+    /// the wall faces inside, in the same order
+    pub inside: Vec<FaceId>,
+    pub bottom: FaceId,
+    /// the flat top, or the rim of an open vase
+    pub top: FaceId,
+    /// the floor inside
+    pub floor: Option<FaceId>,
+    /// the places [z, scale] of the smallest and of the largest section; scale 1 is the drawn one
+    pub scale: [[f64; 2]; 2],
+    /// distance (mm) of the walls from the true ones, 0 when all of them are exact
+    pub error: f64,
+    /// polynomial pieces along the height, all rings outside together (0: no spline)
+    pub pieces: usize,
+    /// the volume by the closed formula, and that measured on the body minus it
+    pub volume: f64,
+    pub volume_gap: f64,
+}
+
+/// why there is no vase, and at which height
+#[derive(Clone, Debug, PartialEq)]
+pub struct VaseRefusal {
+    pub why: Refusal,
+    pub z: Option<f64>,
+    pub text: String,
+}
+
+impl std::fmt::Display for VaseRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.why, self.text)
+    }
+}
+
+impl std::error::Error for VaseRefusal {}
+
+/// most polynomial pieces along one ring of walls
+const PIECES: usize = 400;
+
+/// one side of a section, counter-clockwise round it: from p to q, straight or on an arc
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    p: [f64; 2],
+    q: [f64; 2],
+    arc: Option<Bow>,
+}
+
+/// centre, radius, angle at the start, signed sweep (a full circle: 2 pi, p = q)
+#[derive(Clone, Copy, Debug)]
+struct Bow {
+    c: [f64; 2],
+    r: f64,
+    from: f64,
+    sweep: f64,
+}
+
+impl Run {
+    fn full(c: [f64; 2], r: f64) -> Run {
+        let p = [c[0] + r, c[1]];
+        Run { p, q: p, arc: Some(Bow { c, r, from: 0.0, sweep: TAU }) }
+    }
+
+    // unit direction of travel at the part x of the way
+    fn way(&self, x: f64) -> [f64; 2] {
+        match self.arc {
+            None => {
+                let l = dist(self.p, self.q);
+                [(self.q[0] - self.p[0]) / l, (self.q[1] - self.p[1]) / l]
+            }
+            Some(a) => {
+                let (s, c) = (a.from + a.sweep * x).sin_cos();
+                [-s * a.sweep.signum(), c * a.sweep.signum()]
+            }
+        }
+    }
+
+    fn at(&self, x: f64) -> [f64; 2] {
+        match self.arc {
+            None => [self.p[0] + (self.q[0] - self.p[0]) * x, self.p[1] + (self.q[1] - self.p[1]) * x],
+            Some(a) => {
+                let (s, c) = (a.from + a.sweep * x).sin_cos();
+                [a.c[0] + a.r * c, a.c[1] + a.r * s]
+            }
+        }
+    }
+
+    fn is_full(&self) -> bool {
+        self.arc.is_some_and(|a| a.sweep >= TAU)
+    }
+
+    fn distance(&self, p: [f64; 2]) -> f64 {
+        match self.arc {
+            None => seg_point_dist(self.p, self.q, p),
+            Some(a) if self.is_full() => (dist(a.c, p) - a.r).abs(),
+            Some(a) => match (Seg { from: self.p, to: self.q, arc: Some((a.c, a.sweep > 0.0)) }).prim() {
+                Prim::Arc(x) => x.point_dist(p),
+                Prim::Seg(..) => f64::INFINITY,
+            },
+        }
+    }
+}
+
+// the sides of a valid outline, counter-clockwise
+fn runs(o: &Outline) -> Vec<Run> {
+    let mut g: Vec<Seg> = match o {
+        Outline::Circle { center, radius } => return vec![Run::full(*center, *radius)],
+        Outline::Path(p) => (0..p.len()).map(|i| Seg { from: p[i], to: p[(i + 1) % p.len()], arc: None }).collect(),
+        Outline::Bent { start, sides } => bent::segs(*start, sides),
+    };
+    if bent::area(&g) < 0.0 {
+        g = bent::reverse(&g);
+    }
+    let bow = |s: &Seg| s.arc.map(|(c, _)| Bow { c, r: s.radius(), from: ang(c, s.from), sweep: s.sweep() });
+    g.iter().map(|s| Run { p: s.from, q: s.to, arc: bow(s) }).collect()
+}
+
+fn outline_of(g: &[Run]) -> Outline {
+    if g.len() == 1 {
+        if let Some(a) = g[0].arc {
+            return Outline::Circle { center: a.c, radius: a.r };
+        }
+    }
+    if g.iter().all(|r| r.arc.is_none()) {
+        return Outline::Path(g.iter().map(|r| r.p).collect());
+    }
+    let side = |r: &Run| match r.arc {
+        None => Side::Line(r.q),
+        Some(a) => Side::Arc { to: r.q, center: a.c, ccw: a.sweep > 0.0 },
+    };
+    Outline::Bent { start: g[0].p, sides: g.iter().map(side).collect() }
+}
+
+// area, length, and the number C with which the area of the outline moved inwards by d is A - P d + C d^2: half the
+// angle of every arc, the tangent of half the angle of every corner (left turns +)
+fn sums(g: &[Run]) -> [f64; 3] {
+    let n = g.len();
+    let (mut a, mut p, mut c) = (0.0, 0.0, 0.0);
+    for i in 0..n {
+        let (r, next) = (&g[i], &g[(i + 1) % n]);
+        a += 0.5 * (r.p[0] * r.q[1] - r.q[0] * r.p[1]);
+        match r.arc {
+            None => p += dist(r.p, r.q),
+            Some(b) => {
+                a += 0.5 * b.r * b.r * (b.sweep - b.sweep.sin());
+                p += b.r * b.sweep.abs();
+                c += 0.5 * b.sweep;
+            }
+        }
+        if !r.is_full() {
+            let (s, t) = (r.way(1.0), next.way(0.0));
+            let turn = (s[0] * t[1] - s[1] * t[0]).atan2(s[0] * t[0] + s[1] * t[1]);
+            c += (0.5 * turn).tan();
+        }
+    }
+    [a, p, c]
+}
+
+// the corner between two sides: does the outline go on smoothly there, and is an arc beside it
+fn corner(a: &Run, b: &Run) -> (bool, bool) {
+    let (s, t) = (a.way(1.0), b.way(0.0));
+    ((s[0] * t[1] - s[1] * t[0]).abs() < 1e-6, a.arc.is_some() || b.arc.is_some())
+}
+
+// where the lines or circles of two moved sides cross, nearest to a guess
+fn crossing(a: &Run, b: &Run, guess: [f64; 2]) -> Option<[f64; 2]> {
+    let near = |x: [f64; 2], y: [f64; 2]| if dist(x, guess) <= dist(y, guess) { x } else { y };
+    let line_circle = |l: &Run, k: Bow| {
+        let u = l.way(0.0);
+        let f = (k.c[0] - l.p[0]) * u[0] + (k.c[1] - l.p[1]) * u[1];
+        let foot = [l.p[0] + f * u[0], l.p[1] + f * u[1]];
+        let h = (k.r * k.r - dist(foot, k.c).powi(2)).max(-1.0);
+        let h = if h < 0.0 { return None } else { h.sqrt() };
+        Some(near([foot[0] + h * u[0], foot[1] + h * u[1]], [foot[0] - h * u[0], foot[1] - h * u[1]]))
+    };
+    match (a.arc, b.arc) {
+        (None, None) => None,
+        (None, Some(k)) => line_circle(a, k),
+        (Some(k), None) => line_circle(b, k),
+        (Some(j), Some(k)) => {
+            let d = dist(j.c, k.c);
+            let x = (d * d + j.r * j.r - k.r * k.r) / (2.0 * d);
+            let h = j.r * j.r - x * x;
+            if !(h >= 0.0) {
+                return None;
+            }
+            let (h, u) = (h.sqrt(), [(k.c[0] - j.c[0]) / d, (k.c[1] - j.c[1]) / d]);
+            let foot = [j.c[0] + x * u[0], j.c[1] + x * u[1]];
+            Some(near([foot[0] - h * u[1], foot[1] + h * u[0]], [foot[0] + h * u[1], foot[1] - h * u[0]]))
+        }
+    }
+}
+
+// the sides moved inwards by d > 0, one for each; None: one folds or vanishes, or two of them meet
+fn moved_in(g: &[Run], d: f64) -> Option<Vec<Run>> {
+    let n = g.len();
+    if g[0].is_full() {
+        let a = g[0].arc?;
+        return (a.r - d > TOL).then(|| vec![Run::full(a.c, a.r - d)]);
+    }
+    // the lines and circles
+    let mut out = Vec::with_capacity(n);
+    for r in g {
+        let mut m = *r;
+        if let Some(a) = &mut m.arc {
+            a.r -= d * a.sweep.signum();
+            if a.r <= TOL {
+                return None;
+            }
+        } else {
+            let w = r.way(0.0);
+            m.p = [r.p[0] - d * w[1], r.p[1] + d * w[0]];
+            m.q = [r.q[0] - d * w[1], r.q[1] + d * w[0]];
+        }
+        out.push(m);
+    }
+    // the corners
+    let mut at = Vec::with_capacity(n);
+    for i in 0..n {
+        let j = (i + n - 1) % n;
+        let (s, t, p) = (g[j].way(1.0), g[i].way(0.0), g[i].p);
+        let k = d / (1.0 + s[0] * t[0] + s[1] * t[1]);
+        let plain = [p[0] - k * (s[1] + t[1]), p[1] + k * (s[0] + t[0])];
+        let (smooth, round) = corner(&g[j], &g[i]);
+        at.push(if smooth || !round { plain } else { crossing(&out[j], &out[i], plain)? });
+    }
+    for i in 0..n {
+        let (p, q) = (at[i], at[(i + 1) % n]);
+        let m = &mut out[i];
+        (m.p, m.q) = (p, q);
+        if let Some(a) = &mut m.arc {
+            // how far the two ends moved round the centre
+            let gone = |new: f64, old: f64| (new - old + PI).rem_euclid(TAU) - PI;
+            let (x, y) = (ang(a.c, p), ang(a.c, q));
+            let from = gone(x, a.from);
+            let sweep = a.sweep + gone(y, a.from + a.sweep) - from;
+            if sweep * a.sweep.signum() * a.r <= TOL {
+                return None;
+            }
+            (a.from, a.sweep) = (a.from + from, sweep);
+        } else {
+            let w = g[i].way(0.0);
+            if (q[0] - p[0]) * w[0] + (q[1] - p[1]) * w[1] <= TOL {
+                return None;
+            }
+        }
+    }
+    check_path(&outline_of(&out)).ok()?;
+    // nowhere nearer to the old outline than d
+    let near = |p: [f64; 2]| g.iter().map(|r| r.distance(p)).fold(f64::INFINITY, f64::min);
+    (sums(&out)[0] > 0.0 && out.iter().all(|r| (0..8).all(|k| near(r.at(f64::from(k) / 8.0)) >= d - 1e-7))).then_some(out)
+}
+
+/// The outline moved inwards by `d` mm (parallel to itself): lines stay lines, an arc keeps its centre, sharp corners stay
+/// sharp. The result runs counter-clockwise, side by side like the given one. Refused: as the outline of `prism`;
+/// NotPositive (d); WallTooThick when a side vanishes or two parts of the outline meet.
+pub fn inset(outline: &Outline, d: f64) -> Result<Outline, Refusal> {
+    validate(outline, &[], d)?;
+    moved_in(&runs(outline), d).map(|g| outline_of(&g)).ok_or(Refusal::WallTooThick)
+}
+
+/// the largest distance of the outline from the Z axis: the radius a designer calls its size
+pub fn reach(outline: &Outline) -> f64 {
+    let mut far = 0.0f64;
+    for r in runs(outline) {
+        far = far.max(r.p[0].hypot(r.p[1])).max(r.q[0].hypot(r.q[1]));
+        if let Some(a) = r.arc {
+            let top = a.c[1].atan2(a.c[0]);
+            if a.sweep >= TAU || Arc2::new(if a.sweep > 0.0 { r.p } else { r.q }, if a.sweep > 0.0 { r.q } else { r.p }, a.c, true).on(top) {
+                far = far.max(a.c[0].hypot(a.c[1]) + a.r);
+            }
+        }
+    }
+    far
+}
+
+/// the outline made `factor` (> 0) times as large about the origin
+pub fn scaled(outline: &Outline, factor: f64) -> Outline {
+    let f = |p: &[f64; 2]| [p[0] * factor, p[1] * factor];
+    match outline {
+        Outline::Path(p) => Outline::Path(p.iter().map(f).collect()),
+        Outline::Circle { center, radius } => Outline::Circle { center: f(center), radius: radius * factor },
+        Outline::Bent { start, sides } => {
+            let side = |s: &Side| match s {
+                Side::Line(t) => Side::Line(f(t)),
+                Side::Arc { to, center, ccw } => Side::Arc { to: f(to), center: f(center), ccw: *ccw },
+            };
+            Outline::Bent { start: f(start), sides: sides.iter().map(side).collect() }
+        }
+    }
+}
+
+/// a closed path of points with every corner rounded by an arc of the radius `round` (0: left sharp). Refused: as
+/// `prism`; NotPositive (round < 0); RoundTooLarge when two round corners do not fit on the side between them.
+pub fn rounded(points: &[[f64; 2]], round: f64) -> Result<Outline, Refusal> {
+    let path = Outline::Path(points.to_vec());
+    if !finite(&path) || !round.is_finite() {
+        return Err(Refusal::NotFinite);
+    }
+    if round < 0.0 {
+        return Err(Refusal::NotPositive);
+    }
+    check_path(&path)?;
+    if round <= TOL {
+        return Ok(path);
+    }
+    let n = points.len();
+    let g: Vec<Run> = (0..n).map(|i| Run { p: points[i], q: points[(i + 1) % n], arc: None }).collect();
+    // at every corner: how much of both sides the arc takes, and the turn
+    let cut: Vec<(f64, f64)> = (0..n)
+        .map(|i| {
+            let (s, t) = (g[(i + n - 1) % n].way(0.0), g[i].way(0.0));
+            let turn = (s[0] * t[1] - s[1] * t[0]).atan2(s[0] * t[0] + s[1] * t[1]);
+            (round * (0.5 * turn.abs()).tan(), turn)
+        })
+        .collect();
+    let on = |r: &Run, l: f64| { let w = r.way(0.0); [r.p[0] + l * w[0], r.p[1] + l * w[1]] };
+    let mut start = None;
+    let mut sides: Vec<Side> = Vec::new();
+    for i in 0..n {
+        let (before, here) = (&g[(i + n - 1) % n], &g[i]);
+        let (l, turn) = cut[i];
+        let left = dist(here.p, here.q) - l - cut[(i + 1) % n].0;
+        if left < -TOL {
+            return Err(Refusal::RoundTooLarge);
+        }
+        let a = on(before, dist(before.p, before.q) - l);
+        let first = *start.get_or_insert(a);
+        if turn.abs() > 1e-9 {
+            let (w, s) = (before.way(0.0), round * turn.signum());
+            sides.push(Side::Arc { to: on(here, l), center: [a[0] - s * w[1], a[1] + s * w[0]], ccw: turn > 0.0 });
+        }
+        if left > TOL {
+            let end = if i + 1 == n { first } else { on(here, l + left) };
+            sides.push(Side::Line(end));
+        }
+    }
+    let out = Outline::Bent { start: start.ok_or(Refusal::TooFewPoints)?, sides };
+    check_path(&out)?;
+    Ok(out)
+}
+
+/// A star with `points` tips on the circle of the radius `outer`, the first on the X axis, and as many inner corners
+/// half way between them on the circle `inner` (<= outer). `round` > 0 rounds all corners, tips and inner ones, with this radius;
+/// the round tips then end a little inside `outer` (`reach` tells where). Refused: TooFewPoints (< 3), NotPositive (a
+/// radius, inner > outer), and as `rounded`.
+pub fn star(points: usize, outer: f64, inner: f64, round: f64) -> Result<Outline, Refusal> {
+    if !(outer.is_finite() && inner.is_finite() && round.is_finite()) {
+        return Err(Refusal::NotFinite);
+    }
+    if points < 3 {
+        return Err(Refusal::TooFewPoints);
+    }
+    if inner <= 0.0 || inner > outer {
+        return Err(Refusal::NotPositive);
+    }
+    let at = |i: usize| {
+        let (s, c) = (PI * i as f64 / points as f64).sin_cos();
+        let r = if i % 2 == 0 { outer } else { inner };
+        [r * c, r * s]
+    };
+    rounded(&(0..2 * points).map(at).collect::<Vec<_>>(), round)
+}
+
+/// A smooth wavy circle: `n` waves outwards to the radius `radius` and as many inwards to `radius - depth`, the first
+/// outward one on the X axis. It is made of 2 n arcs, all of ONE radius x, turned outwards and inwards by turns and tangent
+/// where they meet. The outward circles stand on the circle R = radius - x, the inward ones half way between on D = radius -
+/// depth + x, and two circles of the radius x touch when their centres are 2 x apart:
+/// `R^2 + D^2 - 2 R D cos(pi/n) = (2 x)^2`, a quadratic equation for x with one positive solution. Shallow waves are therefore long
+/// round tops with short dents. Refused: TooFewPoints (n < 2), NotPositive (depth not between 0 and radius), SelfCrossing (waves
+/// so deep that they run into each other).
+pub fn lobes(n: usize, radius: f64, depth: f64) -> Result<Outline, Refusal> {
+    if !(radius.is_finite() && depth.is_finite()) {
+        return Err(Refusal::NotFinite);
+    }
+    if n < 2 {
+        return Err(Refusal::TooFewPoints);
+    }
+    if depth <= 0.0 || radius <= depth {
+        return Err(Refusal::NotPositive);
+    }
+    let half = PI / n as f64;
+    let (c, low) = (half.cos(), radius - depth);
+    // (1 - c) x^2 + (1 + c) depth x - m = 0
+    let m = 0.5 * (radius * radius + low * low - 2.0 * radius * low * c);
+    let b = (1.0 + c) * depth;
+    let x = 2.0 * m / (b + (b * b + 4.0 * (1.0 - c) * m).sqrt());
+    let center = |i: usize| {
+        let (s, c) = (half * i as f64).sin_cos();
+        let r = if i % 2 == 0 { radius - x } else { low + x };
+        [r * c, r * s]
+    };
+    // they touch in the middle between the centres
+    let joint = |i: usize| {
+        let (a, b) = (center(i), center((i + 1) % (2 * n)));
+        [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])]
+    };
+    let sides = (0..2 * n).map(|i| Side::Arc { to: joint(i), center: center(i), ccw: i % 2 == 0 }).collect();
+    let out = Outline::Bent { start: joint(2 * n - 1), sides };
+    check_path(&out)?;
+    Ok(out)
+}
+
+/// the four functions k cos t, k sin t, cos t, sin t on one stretch of the height, as splines
+struct Rail {
+    degree: usize,
+    knots: Vec<f64>,
+    mults: Vec<usize>,
+    coef: Vec<[f64; 4]>,
+    /// the height of every control point
+    z: Vec<f64>,
+    /// how far a wall point is off at most (mm)
+    error: f64,
+}
+
+// values, slopes and second derivatives of the four functions
+fn four(k: [f64; 3], t: [f64; 3]) -> [[f64; 4]; 3] {
+    let [t, w, v] = t.map(f64::to_radians);
+    let (s, c) = t.sin_cos();
+    let (c1, s1) = (-w * s, w * c);
+    let (c2, s2) = (-v * s - w * w * c, v * c - w * w * s);
+    [
+        [k[0] * c, k[0] * s, c, s],
+        [k[1] * c + k[0] * c1, k[1] * s + k[0] * s1, c1, s1],
+        [k[2] * c + 2.0 * k[1] * c1 + k[0] * c2, k[2] * s + 2.0 * k[1] * s1 + k[0] * s2, c2, s2],
+    ]
+}
+
+// k: scale, t: degrees; from the height a to b; `far`: largest distance of the section from the axis, largest shift.
+// Pieces of degree 5 that take values, slopes and second derivatives of both ends (so the wall has no jump of
+// curvature), with joints at the points of the laws. Err: the height where it stays too coarse
+fn rail(k: &Law, t: &Law, a: f64, b: f64, far: [f64; 2], tol: f64) -> Result<Rail, f64> {
+    let size = far[0].max(far[1]).max(1e-3);
+    let still = |z: f64| (t.at(z)[0] - t.at(a)[0]).to_radians().abs() * size <= 1e-12;
+    if (1..=64).all(|i| still(a + (b - a) * f64::from(i) / 64.0)) && k.straight(a, b, 1e-13) {
+        // no turn, a straight profile: exact
+        let ends = [a, b].map(|z| four([k.at(z)[0], 0.0, 0.0], [t.at(a)[0], 0.0, 0.0])[0]);
+        return Ok(Rail { degree: 1, knots: vec![a, b], mults: vec![2, 2], coef: ends.to_vec(), z: vec![a, b], error: 0.0 });
+    }
+    let mut joints: Vec<f64> = k.points.iter().chain(&t.points).map(|p| p[0]).filter(|z| *z > a + TOL && *z < b - TOL).collect();
+    joints.extend([a, b]);
+    joints.sort_by(f64::total_cmp);
+    joints.dedup_by(|x, y| (*x - *y).abs() <= TOL);
+    // the six control values of every piece
+    let mut knots = vec![a];
+    let mut nets: Vec<[[f64; 4]; 6]> = Vec::new();
+    let mut error = 0.0f64;
+    for w in joints.windows(2) {
+        let (i, j) = (k.piece(0.5 * (w[0] + w[1])), t.piece(0.5 * (w[0] + w[1])));
+        let truth = |z: f64| four(k.on(i, z), t.on(j, z));
+        let mut n = 1usize;
+        loop {
+            let at = |m: usize| w[0] + (w[1] - w[0]) * m as f64 / n as f64;
+            let mut worst = 0.0f64;
+            let mut made = Vec::with_capacity(n);
+            for m in 0..n {
+                let (z0, z1) = (at(m), at(m + 1));
+                let (l, f, g) = (z1 - z0, truth(z0), truth(z1));
+                let net: [[f64; 4]; 6] = std::array::from_fn(|q| std::array::from_fn(|x| {
+                    let (p1, p4) = (f[0][x] + f[1][x] * l / 5.0, g[0][x] - g[1][x] * l / 5.0);
+                    match q {
+                        0 => f[0][x],
+                        1 => p1,
+                        2 => f[2][x] * l * l / 20.0 + 2.0 * p1 - f[0][x],
+                        3 => g[2][x] * l * l / 20.0 + 2.0 * p4 - g[0][x],
+                        4 => p4,
+                        _ => g[0][x],
+                    }
+                }));
+                for y in 1..16 {
+                    let y = f64::from(y) / 16.0;
+                    let b = [1.0, 5.0, 10.0, 10.0, 5.0, 1.0];
+                    let v = truth(z0 + l * y)[0];
+                    let off: [f64; 4] = std::array::from_fn(|x| (0..6).map(|q| b[q] * y.powi(q as i32) * (1.0 - y).powi(5 - q as i32) * net[q][x]).sum::<f64>() - v[x]);
+                    worst = worst.max(off[0].hypot(off[1]) * far[0] + off[2].hypot(off[3]) * far[1]);
+                }
+                made.push(net);
+            }
+            // (a little below: the largest error may stand between the places looked at)
+            if worst <= 0.9 * tol {
+                error = error.max(worst / 0.9);
+                knots.extend((1..=n).map(at));
+                nets.extend(made);
+                break;
+            }
+            // the error falls with the sixth power of the length
+            n = ((n as f64 * (worst / (0.9 * tol)).powf(1.0 / 6.0)).ceil() as usize).max(n + 1);
+            if !(worst.is_finite() && n + nets.len() <= PIECES) {
+                return Err(w[0]);
+            }
+        }
+    }
+    // knots taken three times are enough for a curve of degree 5 without a jump of curvature. Its control values are the
+    // polar forms of the pieces: of a piece from a to b after one from x to a, f(x a a a b), f(a a a b b), f(a a b b b)
+    let n = nets.len();
+    let mix = |p: [f64; 4], q: [f64; 4], s: f64| -> [f64; 4] { std::array::from_fn(|x| p[x] + s * (q[x] - p[x])) };
+    let mut coef = vec![nets[0][0], nets[0][1]];
+    for (i, net) in nets.iter().enumerate() {
+        if i > 0 {
+            coef.push(mix(net[1], net[2], (knots[i - 1] - knots[i]) / (knots[i + 1] - knots[i])));
+        }
+        coef.extend([net[2], net[3]]);
+    }
+    coef.extend([nets[n - 1][4], nets[n - 1][5]]);
+    let mut mults = vec![3; n + 1];
+    (mults[0], mults[n]) = (6, 6);
+    let flat: Vec<f64> = knots.iter().zip(&mults).flat_map(|(z, &m)| std::iter::repeat(*z).take(m)).collect();
+    // z runs evenly with the parameter: the mean of five knots
+    let z = (0..coef.len()).map(|i| flat[i + 1..i + 6].iter().sum::<f64>() / 5.0).collect();
+    Ok(Rail { degree: 5, knots, mults, coef, z, error })
+}
+
+/// a place of the section: p is scaled and turned, q only turned; w: the weight of the control point
+#[derive(Clone, Copy)]
+struct Place {
+    p: [f64; 2],
+    q: [f64; 2],
+    w: f64,
+}
+
+impl Place {
+    fn at(&self, f: &[f64; 4], z: f64) -> Vec3 {
+        let (p, q) = (self.p, self.q);
+        [f[0] * p[0] - f[1] * p[1] + f[2] * q[0] - f[3] * q[1], f[1] * p[0] + f[0] * p[1] + f[3] * q[0] + f[2] * q[1], z]
+    }
+}
+
+/// what one side of the section becomes: its control points; for an arc its centre, its radius as r[0] k + r[1], its sweep
+struct Strip {
+    row: Vec<Place>,
+    arc: Option<([f64; 2], [f64; 2], f64)>,
+}
+
+impl Strip {
+    fn is_full(&self) -> bool {
+        self.arc.is_some_and(|a| a.2.abs() >= TAU)
+    }
+}
+
+// the control points of a side: two of a line, 2 m + 1 of an arc in m pieces of a quarter turn at most
+fn net(r: &Run, m: usize) -> Vec<([f64; 2], f64)> {
+    let Some(a) = r.arc else { return vec![(r.p, 1.0), (r.q, 1.0)] };
+    let h = a.sweep / m as f64;
+    (0..=2 * m)
+        .map(|j| {
+            let w = if j % 2 == 1 { (0.5 * h).cos() } else { 1.0 };
+            let (s, c) = (a.from + 0.5 * h * j as f64).sin_cos();
+            let on = [a.c[0] + a.r / w * c, a.c[1] + a.r / w * s];
+            (if j == 0 { r.p } else if j == 2 * m { r.q } else { on }, w)
+        })
+        .collect()
+}
+
+// the strips of a section. `inner`: the section moved inwards by some distance and the wanted thickness over that distance;
+// corners and arcs move evenly with it. `back`: walked the other way (the walls of a hollow)
+fn strips(g: &[Run], inner: Option<(&[Run], f64)>, back: bool) -> Vec<Strip> {
+    let mut out: Vec<Strip> = g
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let m = r.arc.map_or(1, |a| (a.sweep.abs() / FRAC_PI_2 - 1e-9).ceil().max(1.0) as usize);
+            let mut row: Vec<Place> = net(r, m).iter().map(|&(p, w)| Place { p, q: [0.0; 2], w }).collect();
+            let mut arc = r.arc.map(|a| (a.c, [a.r, 0.0], a.sweep));
+            if let Some((h, part)) = inner {
+                for (x, (p, _)) in row.iter_mut().zip(net(&h[i], m)) {
+                    x.q = [part * (p[0] - x.p[0]), part * (p[1] - x.p[1])];
+                }
+                if let (Some(a), Some(b)) = (&mut arc, h[i].arc) {
+                    a.1[1] = part * (b.r - a.1[0]);
+                }
+            }
+            Strip { row, arc }
+        })
+        .collect();
+    if back {
+        out.reverse();
+        for s in &mut out {
+            s.row.reverse();
+            if let Some(a) = &mut s.arc {
+                a.2 = -a.2;
+            }
+        }
+    }
+    out
+}
+
+/// the walls laid over one outline, ring upon ring
+struct Walls {
+    faces: Vec<Vec<FaceId>>,
+    top: Loop,
+    bottom: Loop,
+}
+
+// the strips along the rails (counter-clockwise: an outside, clockwise: a hollow)
+fn lay_walls(b: &mut Body, g: &[Strip], rails: &[Rail]) -> Walls {
+    let n = g.len();
+    // the values at the foot of every ring and at the top
+    let mut levels: Vec<([f64; 4], f64)> = rails.iter().map(|r| (r.coef[0], r.z[0])).collect();
+    let last = &rails[rails.len() - 1];
+    levels.push((last.coef[last.coef.len() - 1], last.z[last.z.len() - 1]));
+    let up = [0.0, 0.0, 1.0];
+    let mut points: Vec<Vec<VertexId>> = Vec::new();
+    let mut rims: Vec<Vec<EdgeId>> = Vec::new();
+    let ring = |s: &Strip, (f, z): &([f64; 4], f64)| {
+        s.arc.map(|(c, r, _)| (Place { p: c, q: [0.0; 2], w: 1.0 }.at(f, *z), r[0] * f[0].hypot(f[1]) + r[1]))
+    };
+    for l in &levels {
+        let v: Vec<VertexId> = g.iter().map(|s| b.push_vertex(s.row[0].at(&l.0, l.1))).collect();
+        let e = (0..n).map(|i| {
+            let (from, to) = (v[i], v[(i + 1) % n]);
+            let edge = match (ring(&g[i], l), g[i].arc) {
+                (Some((center, radius)), Some(_)) if g[i].is_full() => Edge::Circle { center, axis: up, radius, vertex: from },
+                (Some((center, radius)), Some(a)) => Edge::Arc { from, to, center, axis: [0.0, 0.0, a.2.signum()], radius },
+                _ => Edge::Line { from, to },
+            };
+            b.push_edge(edge)
+        });
+        rims.push(e.collect());
+        points.push(v);
+    }
+    // a full circle always runs counter-clockwise
+    let flip: Vec<bool> = g.iter().map(|s| s.is_full() && s.arc.is_some_and(|a| a.2 < 0.0)).collect();
+    let mut faces = Vec::new();
+    for (l, r) in rails.iter().enumerate() {
+        let nv = r.coef.len();
+        let row = |x: &Place| -> Vec<Vec3> { r.coef.iter().zip(&r.z).map(|(f, z)| x.at(f, *z)).collect() };
+        // what a side becomes on a straight rail, if it is no spline
+        let plain = |i: usize| -> Option<(Surface, bool)> {
+            if r.degree > 1 {
+                return None;
+            }
+            let (Some((c0, r0)), Some((c1, r1))) = (ring(&g[i], &levels[l]), ring(&g[i], &levels[l + 1])) else {
+                let (a, z) = (row(&g[i].row[0]), row(&g[i].row[1]));
+                let mid = |k: usize| -> Vec3 { std::array::from_fn(|x| 0.5 * (a[k][x] + z[k][x])) };
+                let w = cross3(sub3(z[0], a[0]), sub3(mid(1), mid(0)));
+                let len = dot3(w, w).sqrt();
+                return Some((Surface::Plane { origin: a[0], normal: w.map(|x| x / len) }, true));
+            };
+            let outward = g[i].arc?.2 > 0.0;
+            if (c0[0] - c1[0]).hypot(c0[1] - c1[1]) > 1e-12 {
+                return None;
+            }
+            if (r1 - r0).abs() <= 1e-12 {
+                return Some((Surface::Cylinder { origin: c0, axis: up, radius: r0 }, outward));
+            }
+            let (origin, radius, dir) = if r1 > r0 { (c1, r1, 1.0) } else { (c0, r0, -1.0) };
+            let half_angle = ((r1 - r0).abs() / (c1[2] - c0[2])).atan();
+            Some((Surface::Cone { origin, axis: [0.0, 0.0, dir], radius, half_angle }, outward))
+        };
+        let kinds: Vec<Option<(Surface, bool)>> = (0..n).map(plain).collect();
+        // the edges that go up; a whole cylinder or cone has none
+        let risers: Vec<Option<EdgeId>> = (0..n)
+            .map(|i| {
+                if g[i].is_full() && kinds[i].is_some() {
+                    return None;
+                }
+                let (from, to) = (points[l][i], points[l + 1][i]);
+                Some(b.push_edge(if r.degree == 1 {
+                    Edge::Line { from, to }
+                } else {
+                    let curve = SplineCurve { degree: r.degree, points: row(&g[i].row[0]), weights: None, knots: r.knots.clone(), mults: r.mults.clone(), closed: false };
+                    Edge::Spline { from, to, curve: Box::new(curve), range: [r.knots[0], r.knots[r.knots.len() - 1]], meet: None }
+                }))
+            })
+            .collect();
+        let made = kinds.into_iter().enumerate().map(|(i, kind)| {
+            let (low, high) = ((rims[l][i], flip[i]), (rims[l + 1][i], !flip[i]));
+            let (outer, inner) = match (risers[i], risers[(i + 1) % n]) {
+                (Some(a), Some(z)) => (vec![low, (z, false), high, (a, true)], vec![]),
+                _ => {
+                    // the larger circle first, of a cylinder the upper one
+                    let first_low = matches!(&kind, Some((Surface::Cone { axis, .. }, _)) if axis[2] < 0.0);
+                    if first_low { (vec![low], vec![vec![high]]) } else { (vec![high], vec![vec![low]]) }
+                }
+            };
+            let (surface, outward) = kind.unwrap_or_else(|| {
+                let m = (g[i].row.len() - 1) / 2;
+                let across = if g[i].arc.is_some() { (2, (0..=m).map(|k| k as f64).collect(), std::iter::once(3).chain(vec![2; m - 1]).chain([3]).collect()) } else { (1, vec![0.0, 1.0], vec![2, 2]) };
+                let s = SplineSurface {
+                    degree: [across.0, r.degree],
+                    nv,
+                    points: g[i].row.iter().flat_map(&row).collect(),
+                    weights: g[i].arc.map(|_| g[i].row.iter().flat_map(|x| vec![x.w; nv]).collect()),
+                    knots: [across.1, r.knots.clone()],
+                    mults: [across.2, r.mults.clone()],
+                    closed: [g[i].is_full(), false],
+                };
+                (Surface::Spline(std::sync::Arc::new(s)), true)
+            });
+            b.push_face(Face { surface, outward, outer, inner })
+        });
+        faces.push(made.collect());
+    }
+    let top = &rims[rims.len() - 1];
+    Walls {
+        faces,
+        top: (0..n).map(|i| (top[i], flip[i])).collect(),
+        bottom: (0..n).rev().map(|i| (rims[0][i], !flip[i])).collect(),
+    }
+}
+
+// the laws of a vase: scale and degrees
+fn laws(v: &Vase) -> Result<(Law, Law), VaseRefusal> {
+    let no = |why: Refusal, z: Option<f64>, text: String| Err(VaseRefusal { why, z, text });
+    if !(v.height.is_finite() && v.tolerance.is_finite()) || v.radius.iter().chain(&v.twist).flatten().any(|x| !x.is_finite()) {
+        return no(Refusal::NotFinite, None, "a number of the vase is not finite".into());
+    }
+    if v.height <= 0.0 || v.tolerance < 1e-9 {
+        return no(Refusal::NotPositive, None, "the height must be over 0 and the tolerance at least 1e-9 mm".into());
+    }
+    for (name, p) in [("radius", &v.radius), ("twist", &v.twist)] {
+        if p.is_empty() {
+            continue;
+        }
+        let last = p[p.len() - 1][0];
+        let fault = if p.len() < 2 {
+            Some((p[0][0], "one point is no law, two are the least".to_string()))
+        } else if p[0][0].abs() > TOL {
+            Some((p[0][0], format!("the first point must stand at the height 0, not {}", p[0][0])))
+        } else if let Some(w) = p.windows(2).find(|w| w[1][0] - w[0][0] <= TOL) {
+            Some((w[1][0], format!("the height {} follows {}: they must rise", w[1][0], w[0][0])))
+        } else if (last - v.height).abs() > TOL {
+            Some((last, format!("the last point must stand at the height {}, not {last}", v.height)))
+        } else {
+            None
+        };
+        if let Some((z, text)) = fault {
+            return no(Refusal::LawPoints, Some(z), format!("{name}: {text}"));
+        }
+    }
+    let made = |p: &[[f64; 2]], how: &dyn Fn(f64) -> f64, none: f64| {
+        if p.is_empty() {
+            return Ok(Law::still(v.height, none));
+        }
+        let mut p: Vec<[f64; 2]> = p.iter().map(|q| [q[0], how(q[1])]).collect();
+        let n = p.len();
+        (p[0][0], p[n - 1][0]) = (0.0, v.height);
+        Law::new(&p, v.between).map_err(|why| VaseRefusal { why, z: None, text: "the points make no law".into() })
+    };
+    if let Some(p) = v.radius.iter().find(|p| p[1] <= 0.0) {
+        return no(Refusal::RadiusNotPositive, Some(p[0]), format!("the radius {} at the height {} is not over 0", p[1], p[0]));
+    }
+    let foot = v.radius.first().map_or(1.0, |p| p[1]);
+    let k = made(&v.radius, &|r| r / foot, 1.0)?;
+    let low = k.range()[0];
+    if low[1] <= 1e-6 {
+        return no(Refusal::RadiusNotPositive, Some(low[0]), format!("the smooth curve through the points falls to the radius {:.3} at the height {:.2}: add a point there, or go straight", low[1] * foot, low[0]));
+    }
+    Ok((k, made(&v.twist, &|t| t, 0.0)?))
+}
+
+// the heights that part the walls into rings: where the slope of a straight law changes, else only `low` and the top
+fn rings(k: &Law, t: &Law, between: Between, low: f64, height: f64) -> Vec<f64> {
+    let mut out = vec![low];
+    if between == Between::Straight {
+        for l in [k, t] {
+            for i in 1..l.points.len() - 1 {
+                let z = l.points[i][0];
+                let (a, b) = (l.on(i - 1, z)[1], l.on(i, z)[1]);
+                if z > low + TOL && (a - b).abs() > 1e-12 * (1.0 + a.abs().max(b.abs())) {
+                    out.push(z);
+                }
+            }
+        }
+        out.sort_by(f64::total_cmp);
+        out.dedup_by(|x, y| (*x - *y).abs() <= TOL);
+    }
+    out.push(height);
+    out
+}
+
+/// The section `outline`, drawn round the Z axis in z = 0, pulled up to `height` while it turns and grows or shrinks by the
+/// laws of `v`: one solid with a flat bottom and a flat top, or an open vase with a wall and a floor. Every horizontal cut
+/// is the section, scaled about the Z axis and turned (inside: its `inset` by the wall).
+///
+/// Walls: one face for each side of the section over the whole height (`Straight`: over each piece). Exact ones where there are
+/// such: planes, cylinders and cones where nothing turns and the radius goes straight; an arc whose centre is not on the axis then
+/// gives a slanted cone, exact as a spline. An even twist alone, solid, is `twisted`. All others are splines of degree 5
+/// along the height within `tolerance`.
+///
+/// Every body is proved before it is given out: `check`, the edges on their faces, the volume against the closed formula, two
+/// closed meshes. Refused, with the height: see the kinds in `Refusal` (LawPoints, RadiusNotPositive, LawTooFast, WallTooThick,
+/// WallCorner, VaseUnproven, NotPositive for a floor below 0 or not below the top), and as `prism` for the section.
+pub fn vase(outline: &Outline, v: &Vase) -> Result<VaseMade, VaseRefusal> {
+    let no = |why: Refusal, z: Option<f64>, text: String| VaseRefusal { why, z, text };
+    let (k, mut t) = laws(v)?;
+    validate(outline, &[], v.height).map_err(|why| no(why, None, "the section is not a closed outline that can be pulled".into()))?;
+    let g = runs(outline);
+    let scale = k.range();
+    let same = scale[1][1] - scale[0][1] <= 1e-13;
+    // a circle round the axis turns into itself
+    if g[0].is_full() && g[0].arc.is_some_and(|a| a.c[0].hypot(a.c[1]) <= 1e-12) {
+        t = Law::still(v.height, 0.0);
+    }
+    let end = t.at(v.height)[0];
+    let mut b = Body::empty();
+    let far = reach(outline);
+    if v.wall.is_none() && same && t.at(0.0)[0].abs() <= 1e-12 && t.straight(0.0, v.height, 1e-13 * end.abs()) {
+        // an even twist: the exact body there is already
+        let body = twisted(outline, &[], v.height, end).map_err(|why| no(if end.abs() > 3600.0 { Refusal::LawTooFast } else { why }, None, format!("a twist of {end} degrees: 3600 is the most")))?;
+        let caps = |up: f64| body.faces.iter().position(|f| matches!(&f.surface, Surface::Plane { normal, .. } if normal[2] * up > 0.5)).map(|i| FaceId(i as u32));
+        let (Some(top), Some(bottom)) = (caps(1.0), caps(-1.0)) else { return Err(no(Refusal::VaseUnproven, None, "no flat ends".into())) };
+        let outside = (0..body.faces.len() as u32).map(FaceId).filter(|f| *f != top && *f != bottom).collect();
+        let made = VaseMade { body, outside, inside: vec![], bottom, top, floor: None, scale, error: 0.0, pieces: 0, volume: sums(&g)[0] * v.height, volume_gap: 0.0 };
+        return prove(made, v.tolerance);
+    }
+    let rails = |low: f64, shift: f64, far: f64| -> Result<Vec<Rail>, VaseRefusal> {
+        rings(&k, &t, v.between, low, v.height)
+            .windows(2)
+            .map(|w| rail(&k, &t, w[0], w[1], [far, shift], v.tolerance).map_err(|z| no(Refusal::LawTooFast, Some(z), format!("from the height {z:.2} on the twist or the radius changes so fast that {PIECES} pieces do not hold the wall within {} mm", v.tolerance))))
+            .collect()
+    };
+    let [area, length, turn] = sums(&g);
+    let mut volume = area * k.integral(0.0, v.height, &|k| k * k);
+    let outer = rails(0.0, 0.0, far)?;
+    let top = b.push_face(plane_face([0.0, 0.0, v.height], [0.0, 0.0, 1.0]));
+    let bottom = b.push_face(plane_face([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]));
+    let mut error = outer.iter().fold(0.0, |m, r| r.error.max(m));
+    let pieces = outer.iter().filter(|r| r.degree > 1).map(|r| r.knots.len() - 1).sum();
+    let walls = lay_walls(&mut b, &strips(&g, None, false), &outer);
+    b.faces[top.0 as usize].outer = walls.top;
+    b.faces[bottom.0 as usize].outer = walls.bottom;
+    let (mut inside, mut floor) = (Vec::new(), None);
+    if let Some(VaseWall { thickness: w, floor: f }) = v.wall {
+        if !(w.is_finite() && f.is_finite()) {
+            return Err(no(Refusal::NotFinite, None, "the wall or the floor is not a number".into()));
+        }
+        if w <= TOL || f < 0.0 || f >= v.height - TOL {
+            return Err(no(Refusal::NotPositive, None, "the wall must be over 0, the floor between 0 and the height".into()));
+        }
+        let f = if f <= TOL { 0.0 } else { f };
+        // the narrowest height decides: what fits there fits everywhere
+        let [zn, kn] = k.range_from(f)[0];
+        let n = g.len();
+        if !same {
+            if let Some(i) = (0..n).find(|&i| n > 1 && corner(&g[(i + n - 1) % n], &g[i]) == (false, true)) {
+                let p = g[i].p;
+                return Err(no(Refusal::WallCorner, None, format!("the section has a sharp corner between an arc and its neighbour at {:.3} {:.3}: round it, then the wall can follow", p[0], p[1])));
+            }
+        }
+        let Some(h) = moved_in(&g, w / kn) else {
+            // the thickest wall that fits
+            let (mut lo, mut hi) = (0.0, w / kn);
+            for _ in 0..30 {
+                let m = 0.5 * (lo + hi);
+                if moved_in(&g, m).is_some() { lo = m } else { hi = m }
+            }
+            return Err(no(Refusal::WallTooThick, Some(zn), format!("a wall of {w} mm does not fit into the section at the height {zn:.2}, the narrowest: {:.3} mm is the most", (lo * kn * 1e3).floor() / 1e3)));
+        };
+        // the inner corners of a section that keeps its size move straight anyway: the inner outline is the section
+        let (hollow, shift) = if same {
+            (strips(&h, None, true), 0.0)
+        } else {
+            let s = strips(&g, Some((&h, kn)), true);
+            let q = s.iter().flat_map(|s| &s.row).fold(0.0f64, |m, x| m.max(x.q[0].hypot(x.q[1])));
+            (s, q)
+        };
+        let inner = rails(f, shift, far)?;
+        error = inner.iter().fold(error, |m, r| r.error.max(m));
+        let [small, ..] = sums(&h);
+        volume -= if same { small * (v.height - f) } else { k.integral(f, v.height, &|k| area * k * k - length * w * k + turn * w * w) };
+        let walls = lay_walls(&mut b, &hollow, &inner);
+        b.faces[top.0 as usize].inner.push(walls.top);
+        if f > 0.0 {
+            let id = b.push_face(plane_face([0.0, 0.0, f], [0.0, 0.0, 1.0]));
+            b.faces[id.0 as usize].outer = walls.bottom;
+            floor = Some(id);
+        } else {
+            b.faces[bottom.0 as usize].inner.push(walls.bottom);
+        }
+        // in the order of the outside
+        inside = walls.faces.into_iter().flat_map(|r| r.into_iter().rev()).collect();
+    }
+    let outside = walls.faces.into_iter().flatten().collect();
+    prove(VaseMade { body: b, outside, inside, bottom, top, floor, scale, error, pieces, volume, volume_gap: 0.0 }, v.tolerance)
+}
+
+// the body holds together, its edges lie on its faces, its volume is that of the formula, its meshes are closed
+fn prove(mut m: VaseMade, tol: f64) -> Result<VaseMade, VaseRefusal> {
+    let no = |text: String| VaseRefusal { why: trace(Refusal::VaseUnproven, file!(), line!()), z: None, text };
+    let mut time = std::time::Instant::now();
+    m.body.check().map_err(|_| no("the faces do not close".into()))?;
+    if !m.body.has_screw() {
+        crate::step_check::check_read(&m.body, 1e-7f64.max(tol)).map_err(|x| no(x.1))?;
+    }
+    crate::fillet_general::clock(&mut time, "vase: checks");
+    let mut skin = 0.0;
+    let size = m.body.vertices.iter().flatten().fold(0.0f64, |s, x| s.max(x.abs())) * m.scale[1][1].max(1.0);
+    for chord in [2e-3 * size, 5e-4 * size] {
+        let mesh = if m.body.has_screw() { m.body.mesh(chord) } else { m.body.mesh_checked(chord).map_err(|_| no(format!("no mesh at the chord {chord:.3}")))? };
+        if !mesh.is_closed() {
+            return Err(no(format!("the mesh at the chord {chord:.3} is open")));
+        }
+        skin = mesh.triangles.iter().map(|t| {
+            let [a, b, c] = t.map(|i| mesh.points[i as usize]);
+            let n = cross3(sub3(b, a), sub3(c, a));
+            0.5 * dot3(n, n).sqrt()
+        }).sum();
+    }
+    crate::fillet_general::clock(&mut time, "vase: meshes");
+    let v = m.body.volume_measured().map_err(|_| no("the volume cannot be measured".into()))?;
+    m.volume_gap = v.value - m.volume;
+    crate::fillet_general::clock(&mut time, "vase: volume");
+    // a wall off by the error moves the volume by the error times its area at most
+    let allowed = 1.1 * m.error * skin + v.error + 1e-10 * m.volume;
+    if !(m.volume_gap.abs() <= allowed) {
+        return Err(no(format!("the volume {} is not that of the formula {} (allowed {allowed:.1e})", v.value, m.volume)));
+    }
+    Ok(m)
+}
+
+/// how far a vase wall leans at the worst place
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VaseLean {
+    /// from the vertical, 0 to 90
+    pub degrees: f64,
+    /// the wall goes outwards there as it rises (false: inwards)
+    pub outwards: bool,
+    /// the place on the outside of the body
+    pub point: Vec3,
+    /// the side of the section it lies on, counted as the sides were drawn if the outline runs counter-clockwise, and the
+    /// place on the drawn section
+    pub side: usize,
+    pub place: [f64; 2],
+}
+
+/// The largest lean of the outside of a vase from the vertical, by the formula, without building it. A point p of the section with the
+/// outward normal n moves sideways, per mm of height, by `tan(lean) = k' (p . n) + k t' (p x n)` (k: scale, t: turn in
+/// radians). Along a line the second part is straight, along an arc both together are a sine: so the worst place at
+/// one height is known exactly; the height is searched. Refused as `vase` for the laws and the section.
+pub fn wall_lean(outline: &Outline, v: &Vase) -> Result<VaseLean, VaseRefusal> {
+    let (k, t) = laws(v)?;
+    validate(outline, &[], v.height).map_err(|why| VaseRefusal { why, z: None, text: "the section is not a closed outline that can be pulled".into() })?;
+    let g = runs(outline);
+    // the worst place at one height: slope, side, part of the side
+    let worst = |s: f64, ds: f64, turn: f64| -> (f64, usize, f64) {
+        let mut best = (0.0f64, 0, 0.0);
+        for (i, r) in g.iter().enumerate() {
+            let mut at = vec![0.0, 1.0];
+            if let Some(a) = r.arc {
+                // the slope is a constant and (ds c + s turn (c turned by 90 degrees)) . (cos, sin): highest and lowest along that
+                let d = [ds * a.c[0] - s * turn * a.c[1], ds * a.c[1] + s * turn * a.c[0]];
+                let top = d[1].atan2(d[0]);
+                for x in [top, top + PI] {
+                    let gone = if a.sweep > 0.0 { (x - a.from).rem_euclid(TAU) } else { -(a.from - x).rem_euclid(TAU) };
+                    if gone / a.sweep <= 1.0 {
+                        at.push(gone / a.sweep);
+                    }
+                }
+            }
+            for x in at {
+                let (p, w) = (r.at(x), r.way(x));
+                let n = [w[1], -w[0]];
+                let slope = ds * (p[0] * n[0] + p[1] * n[1]) + s * turn * (p[0] * n[1] - p[1] * n[0]);
+                if slope.abs() > best.0.abs() {
+                    best = (slope, i, x);
+                }
+            }
+        }
+        best
+    };
+    let mut joints: Vec<f64> = k.points.iter().chain(&t.points).map(|p| p[0]).collect();
+    joints.sort_by(f64::total_cmp);
+    joints.dedup_by(|a, b| (*a - *b).abs() <= TOL);
+    let mut best = ((0.0f64, 0, 0.0), 0.0);
+    for w in joints.windows(2) {
+        let (i, j) = (k.piece(0.5 * (w[0] + w[1])), t.piece(0.5 * (w[0] + w[1])));
+        let at = |z: f64| { let (a, b) = (k.on(i, z), t.on(j, z)); worst(a[0], a[1], b[1].to_radians()) };
+        let (n, l) = (96, w[1] - w[0]);
+        let place = |m: usize| w[0] + l * m as f64 / n as f64;
+        let m = (0..=n).max_by(|a, b| at(place(*a)).0.abs().total_cmp(&at(place(*b)).0.abs())).unwrap_or(0);
+        // the golden section between the neighbours
+        let (mut a, mut b) = (place(m.saturating_sub(1)), place((m + 1).min(n)));
+        for _ in 0..60 {
+            let (x, y) = (b - 0.618_033_988_75 * (b - a), a + 0.618_033_988_75 * (b - a));
+            if at(x).0.abs() >= at(y).0.abs() { b = y } else { a = x }
+        }
+        for z in [place(m), 0.5 * (a + b)] {
+            let x = at(z);
+            if x.0.abs() > best.0 .0.abs() {
+                best = (x, z);
+            }
+        }
+    }
+    let ((slope, side, x), z) = best;
+    let place = g[side].at(x);
+    let point = Place { p: place, q: [0.0; 2], w: 1.0 }.at(&four(k.at(z), t.at(z))[0], z);
+    Ok(VaseLean { degrees: slope.abs().atan().to_degrees(), outwards: slope > 0.0, point, side, place })
+}
+
+/// the lean of a wall from the vertical by its outward normal, in degrees: + where it goes outwards as it rises (the normal looks down), -
+/// where it goes inwards; 90 or -90 for a flat piece. For colouring the triangles of any body
+pub fn normal_lean(normal: Vec3) -> f64 {
+    (-normal[2]).atan2(normal[0].hypot(normal[1])).to_degrees()
 }

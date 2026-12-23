@@ -84,6 +84,21 @@ pub enum Refusal {
     FilletTolerance,
     // general fillet: a fillet was made, but its proof (check, volume, mesh) did not hold
     FilletUnproven,
+    // vase: the points of a law do not start at height 0, do not end at the height, or do not rise
+    LawPoints,
+    // vase: the radius is 0 or less somewhere, also between two points of a smooth law
+    RadiusNotPositive,
+    // vase: the twist or the radius changes so fast that no spline of a sensible size holds the wall within the tolerance
+    LawTooFast,
+    // an outline moved inwards folds or vanishes; vase: the wall is too thick for the section at the narrowest height
+    WallTooThick,
+    // vase: a sharp corner between an arc and its neighbour while the radius changes: its inner corner leaves the
+    // straight way (a corner between two straight sides is no trouble)
+    WallCorner,
+    // the round corners of an outline do not fit on its sides
+    RoundTooLarge,
+    // vase: a body was made, but its proof (check, volume, mesh) did not hold
+    VaseUnproven,
 }
 
 impl fmt::Display for Refusal {

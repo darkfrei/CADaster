@@ -59,6 +59,9 @@ pub struct Part {
     pub seams: std::sync::OnceLock<Vec<bool>>,
     /// where the surface bends, once the part was selected (selection.rs)
     pub folds: std::sync::OnceLock<Vec<[u32; 4]>>,
+    /// of a sheet part: its faces sorted into main surfaces and edge faces, once the part was drawn. It belongs to
+    /// `solid`, so the copies of a part at its places share it (addons/sheet/unfold.rs, `sorted_faces`)
+    pub sorted: crate::addons::sheet::unfold::Sorted,
     pub volume: f64,
     pub faces: usize,
     /// how many walls the negative bodies of other parts were cut through
@@ -826,6 +829,11 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
             };
             format!("{words}{round}")
         });
+        // a hole with a rounded mouth: the hole, then the rounding
+        let made = match made {
+            Err(e) if *how == 'c' && read.is_none() => crate::project::cut_rounded(body, tool, kernel::GENERAL_TOLERANCE).unwrap_or(Err(e)),
+            other => other,
+        };
         let made = match read {
             Some(quality) => made.and_then(|b| crate::stepin::combined_well(body, tool, *how, &b, quality).map(|_| b)),
             None => made,
@@ -965,6 +973,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
         edges: mesh.edges,
         seams: Default::default(),
         folds: Default::default(),
+        sorted: Default::default(),
         volume: body.volume(),
         faces: body.faces.len(),
         holes,
@@ -1041,7 +1050,7 @@ pub fn build_with(shapes: &[Shape], pieces: &[kernel::Body], name: &str, quality
 /// the vertices, edges and faces of a second body behind those of the first, which it does not
 /// touch: a body of several shells, for looking faces and edges up. (The kernel's own `step` and
 /// `volume` of such a body are not asked: see build_with)
-fn put_beside(a: &mut kernel::Body, b: &kernel::Body) {
+pub(crate) fn put_beside(a: &mut kernel::Body, b: &kernel::Body) {
     use kernel::{Edge::*, EdgeId, VertexId};
     let (v, e) = (a.vertices.len() as u32, a.edges.len() as u32);
     a.vertices.extend(&b.vertices);
@@ -1084,6 +1093,7 @@ impl Part {
             edges: self.edges.clone(),
             seams: self.seams.clone(),
             folds: Default::default(),
+            sorted: self.sorted.clone(),
             volume: self.volume,
             faces: self.faces,
             holes: self.holes,

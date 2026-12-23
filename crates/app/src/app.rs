@@ -33,6 +33,8 @@ pub(crate) enum Tool {
     Hex,
     /// distance from an edge to a face (3d mode)
     Measure,
+    /// the angle between two things (3d mode, measure.rs)
+    MeasureAngle,
     /// moves the selected parts along the arrows (3d mode)
     Move,
     /// helper lines: parallel to a line, square to it, at an angle to it
@@ -125,6 +127,8 @@ pub struct App {
     /// measuring: the point taken from an edge, then the finished measure (from, to, mm)
     pub(crate) measure_from: Option<[f64; 3]>,
     pub(crate) measured: Option<([f64; 3], [f64; 3], f64)>,
+    /// the tool Angle: what was clicked, the angle that is drawn (measure.rs)
+    pub(crate) angles: crate::measure::Angles,
     /// the open tool panel (panels.rs): at most one
     pub(crate) panel: crate::panels::Slot,
     /// the exact height while the arrow is dragged
@@ -247,6 +251,7 @@ impl App {
             hover_edge: None,
             measure_from: None,
             measured: None,
+            angles: Default::default(),
             panel: Default::default(),
             pull_raw: None,
             tab: 0,
@@ -852,6 +857,10 @@ impl App {
                     false
                 }
             };
+        }
+        // `angle ...`: a question (measure.rs), it needs the view and the settings; not logged, not undone
+        if cmd.split_whitespace().next() == Some("angle") {
+            return self.angle_command(cmd);
         }
         // `aux mode on|off`: what the next drawn things are; like `select` not a step of the model
         if cmd.split_whitespace().take(2).collect::<Vec<_>>() == ["aux", "mode"] {
@@ -1473,7 +1482,7 @@ impl App {
                 let free = self.mode == Mode::Model && seen;
                 // in a sketch its own lines and circles come first, then the edges of bodies
                 let was_sel = self.hover_sel;
-                self.hover_sel = if seen && self.mode == Mode::Sketch { self.pick_sketch(sx, sy) } else { Sel::None };
+                self.hover_sel = if seen && (self.mode == Mode::Sketch || self.tool == Tool::MeasureAngle) { self.pick_sketch(sx, sy) } else { Sel::None };
                 self.hover_edge = if seen && self.hover_sel == Sel::None { self.pick_edge(sx, sy) } else { None };
                 self.hover = if free { self.pick_body(sx, sy) } else { None };
                 if was_sel != self.hover_sel || self.hover_sel != Sel::None {
@@ -1497,33 +1506,6 @@ impl App {
     /// turns the view by degrees (the arrow keys)
     pub fn turn(&mut self, right: f64, down: f64) {
         self.view.drag(right.to_radians(), down.to_radians());
-    }
-
-    // the first click of a measure: the middle of the edge under the mouse
-    fn measure_start(&mut self) -> bool {
-        let Some((node, e)) = self.hover_edge else {
-            self.note = String::from("! point at an edge first: its middle (or the center of a circle) is measured from");
-            return false;
-        };
-        let Some(p) = self.part_of(node) else { return false };
-        self.measure_from = Some(p.edge_facts(e).1);
-        self.measured = None;
-        self.tool = Tool::Measure;
-        self.note = String::from("now click the face to measure to (square to that face)");
-        true
-    }
-
-    fn measure_end(&mut self, sx: f64, sy: f64) {
-        let Some(from) = self.measure_from else { return };
-        let Some(f) = self.pick_body(sx, sy).and_then(|(node, tri)| self.face_frame(node, tri)) else {
-            self.note = String::from("! click a flat face");
-            return;
-        };
-        let d: f64 = (0..3).map(|i| (from[i] - f.o[i]) * f.n[i]).sum();
-        let to = [0, 1, 2].map(|i| from[i] - f.n[i] * d);
-        self.measured = Some((from, to, d.abs()));
-        self.measure_from = None;
-        self.note = format!("distance to the face: {} mm", short((d.abs() * 1000.0).round() / 1000.0));
     }
 
     // a click in the 3d view: selects the body and the face under the mouse
@@ -1650,6 +1632,9 @@ impl App {
             return;
         }
         let Some((sx, sy)) = click.filter(|_| self.mode == Mode::Model) else { return };
+        if self.tool == Tool::MeasureAngle {
+            return self.angle_click(sx, sy);
+        }
         if self.tool == Tool::Measure || (self.ctrl && self.shift) {
             match self.measure_from {
                 Some(_) => self.measure_end(sx, sy),
@@ -1984,6 +1969,7 @@ impl App {
         (self.mv.axis, self.mv.drag) = (None, false);
         (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
         (self.measure_from, self.measured) = (None, None);
+        self.angle_clear(true);
         self.pending.clear();
     }
 
@@ -2745,6 +2731,7 @@ impl App {
         }
         self.base = None;
         self.measure_from = None;
+        self.angle_clear(false);
         self.pending.clear();
         self.sel = Sel::None;
         self.sel_more.clear();
@@ -2862,6 +2849,7 @@ impl App {
                     self.picks.clear();
                     self.note = String::from("nothing selected");
                     self.measured = None;
+                    self.angle_clear(true);
                 }
             }
             '\t' => {
@@ -2869,6 +2857,7 @@ impl App {
                 self.tool(Tool::Select);
             }
             '\u{e020}' => self.aux_toggle(),
+            '\u{e021}' => self.angle_tool(),
             'g' => self.grid = !self.grid,
             'b' => self.snapping = !self.snapping,
             'm' => {

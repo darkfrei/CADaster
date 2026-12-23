@@ -187,7 +187,7 @@ impl Pick {
 }
 
 /// the two faces that use each edge: forward, backward
-fn uses(body: &Body) -> Vec<[Option<u32>; 2]> {
+pub(crate) fn uses(body: &Body) -> Vec<[Option<u32>; 2]> {
     let mut out = vec![[None; 2]; body.edges.len()];
     for (k, f) in body.faces.iter().enumerate() {
         for (e, reversed) in std::iter::once(&f.outer).chain(&f.inner).flatten() {
@@ -200,7 +200,7 @@ fn uses(body: &Body) -> Vec<[Option<u32>; 2]> {
 }
 
 /// the face lies where the word says (`frame`: the plane the body is built on)
-fn lies(body: &Body, frame: &Frame, face: u32, spot: &Spot) -> bool {
+pub(crate) fn lies(body: &Body, frame: &Frame, face: u32, spot: &Spot) -> bool {
     let Some(f) = body.faces.get(face as usize) else { return false };
     let corners = || f.outer.iter().map(|(e, r)| put(frame, body.vertices[body.edge_ends(*e, *r).0 .0 as usize]));
     match (spot, &f.surface) {
@@ -295,7 +295,7 @@ const PIECES: usize = 128;
 
 /// an edge as the list says it and as points from its start to its end, in the coordinates of the body: its
 /// kind, centre and radius (circles and arcs), the points (three at least but for a line: two)
-fn curve(body: &Body, e: u32) -> (&'static str, Option<(V3, f64)>, Vec<V3>) {
+pub(crate) fn curve(body: &Body, e: u32) -> (&'static str, Option<(V3, f64)>, Vec<V3>) {
     use std::f64::consts::TAU;
     let (a, b) = body.edge_ends(EdgeId(e), false);
     let ends = [a, b].map(|v| body.vertices[v.0 as usize]);

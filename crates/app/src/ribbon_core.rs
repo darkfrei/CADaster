@@ -130,6 +130,9 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("inspect.measure", "Measure", "inspect.measure", 'm',
         "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face")
         .lit(|a: &App| a.tool == Tool::Measure));
+    r.add(Action::new("inspect.angle", "Angle", crate::ribbon_more::icon_or("util.angle", "helper.angle"), '\u{e021}',
+        "click an edge (the angle between its two faces), or two things: faces, edges, lines of the open sketch; or three corners, the vertex second (command angle)")
+        .lit(|a: &App| a.tool == Tool::MeasureAngle));
     r.add(Action::new("view.section", "Section", "view.section", '!',
         "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)")
         .lit(|a: &App| a.section));
@@ -242,6 +245,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("Model", "Part", "model.material");
     r.place("Model", "Model", "model.move");
     r.place("Model", "Inspect", "inspect.measure");
+    r.place("Model", "Inspect", "inspect.angle");
     r.place("Model", "Inspect", "view.section");
     r.place("Model", "Edit", "edit.undo");
     r.place("Structure", "New", "new.part");

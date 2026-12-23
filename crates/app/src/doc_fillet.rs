@@ -125,6 +125,19 @@ impl Doc {
         out
     }
 
+    /// the faces of the body as it is now that a face word means (`1 top`, `1 side 0`)
+    pub(crate) fn faces_called(&self, w: &FaceWord) -> Result<Vec<u32>, String> {
+        let p = self.part.as_ref().ok_or("the part has no body yet: pull a sketch first")?;
+        if self.mirror.is_some() {
+            return Err(String::from("the part is mirrored: name its faces by number"));
+        }
+        let spot = match self.spot(w) {
+            Spot::None(why) => return Err(why),
+            s => s,
+        };
+        Ok((0..p.solid.faces.len() as u32).filter(|f| fillet::lies(&p.solid, &p.base, *f, &spot)).collect())
+    }
+
     /// the body the first `steps` steps make, before the mirror and before what other parts do
     /// to it: the one the numbers of edges belong to
     fn own_body(&self, steps: usize) -> Result<(cadaster_kernel::Body, Frame, Vec<fillet::Round>), String> {

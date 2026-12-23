@@ -993,6 +993,178 @@ fn part_of_turn(m: &[[f64; 3]; 3], x: f64) -> [[f64; 3]; 3] {
     [0, 1, 2].map(|i| [0, 1, 2].map(|j| f64::from(i == j) * co + s * k[i][j] + (1.0 - co) * u[i] * u[j]))
 }
 
+// ---- the edge faces of a sheet: the faces across its thickness, and how far they are from square
+
+/// a face across the thickness of a sheet
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EdgeFace {
+    pub face: u32,
+    /// the edge on a main surface where it is farthest from square
+    pub edge: u32,
+    /// degrees between it and the main surface at that edge, as the numbers come: through the material, at an inner
+    /// edge (a wall that stands on the sheet) through the air. 90 is a square cut
+    pub angle: f64,
+    /// the same on the other main surface, when it reaches that (a slanted cut: 60 here, 120 there)
+    pub other: Option<f64>,
+    /// where, in the coordinates of the body
+    pub at: V3,
+    /// a free-form face takes part: measured at points
+    pub measured: bool,
+}
+
+impl EdgeFace {
+    /// how far from square, degrees
+    pub fn off(&self) -> f64 {
+        self.angle - 90.0
+    }
+    /// exactly 90 degrees: no tolerance (the owner's choice)
+    pub fn square(&self) -> bool {
+        self.angle == 90.0
+    }
+}
+
+/// the faces of a sheet by what they are
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SheetFaces {
+    /// the two main surfaces: flat pieces and bends
+    pub main: [Vec<u32>; 2],
+    pub edges: Vec<EdgeFace>,
+    /// neither: they do not touch a main surface (the floor of a pocket, the lower part of a stepped hole)
+    pub loose: Vec<u32>,
+}
+
+/// how near two surfaces must be to the thickness to be the two sides of a sheet (mm); finds the main surfaces only,
+/// the angles know no tolerance
+const SIDES: f64 = 1e-5;
+
+/// sorts the faces of a sheet body of this thickness. The main surfaces start at the largest flat face that has a
+/// face looking the other way one thickness under it, and run on over smooth edges (bends) and from side to side
+pub(crate) fn edge_faces(body: &kernel::Body, thickness: f64) -> Result<SheetFaces, String> {
+    use kernel::Surface;
+    let count = body.faces.len();
+    let under = |f: usize, g: usize| match (&body.faces[f].surface, &body.faces[g].surface) {
+        (Surface::Plane { origin: o, normal: n }, Surface::Plane { origin: p, normal: m }) => dot(*n, *m) < -1.0 + 1e-9 && (dot(sub(*p, *o), *n) + thickness).abs() < SIDES,
+        (Surface::Cylinder { origin: o, axis: a, radius: r }, Surface::Cylinder { origin: p, axis: b, radius: s }) => {
+            let (d, out) = (sub(*p, *o), [f, g].map(|k| body.faces[k].outward));
+            let off = [0, 1, 2].map(|i| d[i] - a[i] * dot(d, *a));
+            let step = if out[0] { r - s } else { s - r };
+            dot(*a, *b).abs() > 1.0 - 1e-9 && dot(off, off).sqrt() < SIDES && out[0] != out[1] && (step - thickness).abs() < SIDES
+        }
+        _ => false,
+    };
+    // the area inside the outer edge of a flat face
+    let area = |f: usize| {
+        let Surface::Plane { normal, .. } = &body.faces[f].surface else { return 0.0 };
+        let mut ring: Vec<V3> = vec![];
+        for (e, back) in &body.faces[f].outer {
+            let mut p = crate::measure::edge_points(body, e.0).0;
+            if *back {
+                p.reverse();
+            }
+            ring.extend(p);
+        }
+        let mut sum = 0.0;
+        for i in 0..ring.len() {
+            let (a, b) = (sub(ring[i], ring[0]), sub(ring[(i + 1) % ring.len()], ring[0]));
+            sum += dot([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], *normal);
+        }
+        (sum / 2.0).abs()
+    };
+    let start = (0..count)
+        .filter(|f| matches!(body.faces[*f].surface, Surface::Plane { .. }) && (0..count).any(|g| under(*f, g)))
+        .map(|f| (f, area(f)))
+        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+        .ok_or(format!("no two flat faces lie {thickness} mm apart: this is no sheet of that thickness"))?
+        .0;
+    let uses = crate::fillet::uses(body);
+    let spread: Vec<Option<[crate::measure::Corner; 2]>> = (0..body.edges.len()).map(|e| crate::measure::edge_spread(body, uses[e], e as u32).ok()).collect();
+    let smooth = |e: usize| spread[e].is_some_and(|c| c.iter().all(|c| (c.angle - std::f64::consts::PI).abs() < 1e-4));
+    // the edge of a wall can lie in the plane of a rim beside it: two flat faces are the two sides of the sheet only
+    // where one lies over the other. A place just inside of one face is looked for in the outline of the other
+    let inside: Vec<Vec<V3>> = {
+        let mut v = vec![vec![]; count];
+        for c in spread.iter().flatten().map(|c| c[0]) {
+            for k in 0..2 {
+                v[c.faces[k] as usize].push([0, 1, 2].map(|i| c.at[i] + c.way_in(k)[i] * thickness * 1e-3));
+            }
+        }
+        v
+    };
+    let holds = |f: usize, p: V3| {
+        let Surface::Plane { normal: n, .. } = &body.faces[f].surface else { return false };
+        // seen along the axis nearest to its normal
+        let k = (0..3).fold(0, |m, i| if n[i].abs() > n[m].abs() { i } else { m });
+        let (x, y) = ((k + 1) % 3, (k + 2) % 3);
+        // the way square to the sheet, not along that axis
+        let Surface::Plane { origin, .. } = &body.faces[f].surface else { return false };
+        let h = dot(sub(p, *origin), *n);
+        let p = [0, 1, 2].map(|i| p[i] - n[i] * h);
+        let mut odd = false;
+        for (e, _) in std::iter::once(&body.faces[f].outer).chain(&body.faces[f].inner).flatten() {
+            for w in crate::measure::edge_points(body, e.0).0.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                if (a[y] > p[y]) != (b[y] > p[y]) && p[x] < a[x] + (p[y] - a[y]) / (b[y] - a[y]) * (b[x] - a[x]) {
+                    odd = !odd;
+                }
+            }
+        }
+        odd
+    };
+    let over = |f: usize, g: usize| under(f, g) && (inside[f].iter().any(|p| holds(g, *p)) || inside[g].iter().any(|p| holds(f, *p)));
+    let mut side: Vec<Option<usize>> = vec![None; count];
+    side[start] = Some(0);
+    let mut todo = vec![start];
+    while let Some(f) = todo.pop() {
+        let Some(s) = side[f] else { continue };
+        let beside = (0..uses.len()).filter(|e| smooth(*e)).filter_map(|e| match uses[e] {
+            [Some(a), Some(b)] if a as usize == f => Some(b as usize),
+            [Some(a), Some(b)] if b as usize == f => Some(a as usize),
+            _ => None,
+        });
+        let next: Vec<(usize, usize)> = beside.filter(|g| (0..count).any(|h| under(*g, h))).map(|g| (g, s)).chain((0..count).filter(|g| over(f, *g)).map(|g| (g, 1 - s))).collect();
+        for (g, s) in next {
+            if side[g].is_none() {
+                side[g] = Some(s);
+                todo.push(g);
+            }
+        }
+    }
+    let mut out = SheetFaces::default();
+    for f in 0..count {
+        if let Some(s) = side[f] {
+            out.main[s].push(f as u32);
+            continue;
+        }
+        // the angle farthest from square on each main surface
+        let mut worst: [Option<EdgeFace>; 2] = [None; 2];
+        for (e, u) in uses.iter().enumerate() {
+            let main = match u {
+                [Some(a), Some(b)] if *a as usize == f => *b,
+                [Some(a), Some(b)] if *b as usize == f => *a,
+                _ => continue,
+            };
+            let (Some(s), Some(corners)) = (side[main as usize], &spread[e]) else { continue };
+            for c in corners {
+                let through = c.angle.to_degrees();
+                let angle = if c.angle > std::f64::consts::PI + 1e-4 { 360.0 - through } else { through };
+                let one = EdgeFace { face: f as u32, edge: e as u32, angle, other: None, at: c.at, measured: c.measured };
+                if worst[s].is_none_or(|w| one.off().abs() > w.off().abs()) {
+                    worst[s] = Some(one);
+                }
+            }
+        }
+        match worst {
+            [None, None] => out.loose.push(f as u32),
+            [Some(a), None] | [None, Some(a)] => out.edges.push(a),
+            [Some(a), Some(b)] => {
+                let (a, b) = if b.off().abs() > a.off().abs() { (b, a) } else { (a, b) };
+                out.edges.push(EdgeFace { other: Some(b.angle), ..a });
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 #[path = "unfold_tests.rs"]
 mod tests;

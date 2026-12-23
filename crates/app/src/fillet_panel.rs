@@ -59,7 +59,7 @@ pub(crate) static PANEL: Panel = Panel {
     paint: App::fillet_paint,
     // the edges of the list belong to the body before this command
     ran: |app, cmd| {
-        if !matches!(cmd.split_whitespace().next(), Some("edges" | "list" | "regions")) {
+        if !matches!(cmd.split_whitespace().next(), Some("edges" | "list" | "regions" | "angle")) {
             app.panel.shut();
         }
     },

@@ -421,7 +421,7 @@ impl Project {
                     }
                 }
             }
-            "fix" | "join" | "list" | "regions" | "edges" | "select" | "detail" => {}
+            "fix" | "join" | "list" | "regions" | "edges" | "angle" | "select" | "detail" => {}
             // a line that changes the active part
             _ => {
                 if self.held.part == Lost::No && self.has_part() {

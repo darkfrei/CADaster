@@ -2,6 +2,15 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.64 - 2026-12-23
+
+### Added
+- The tool Angle (key I, beside Measure) measures angles: click an edge (the angle between its two faces), or two things (faces, edges, lines of the open sketch, also of two parts), or three corners with the vertex second. The view shows the legs, an arc and the number.
+- The command `angle` gives the same as text: `angle edge 8`, `angle face 1 top face 1 side 0`, `angle edge 8 edge 5`, `angle line 0 line 1`, `angle point ...`; a cone alone (half and full angle) and the axes of two round faces. It is a question: not logged, not undone.
+- `angle edgefaces` lists the faces across the thickness of a sheet with their angle to the main surface and marks those that are not exactly 90 degrees (no tolerance, all digits).
+- Settings `measure.angle_digits` (3) and `measure.angle_unit` (deg, deg_min_sec, rad), `keys.measure_angle` (I).
+- MCP: the tool `cad_angle` and the help topic `measure`.
+
 ## 0.0.63 - 2026-12-23
 
 ### Added

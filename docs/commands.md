@@ -227,6 +227,28 @@ Example (run) of a chain: `rect from 0 0 to 60 40; extrude height 20; sketch cut
 
 Example (run) of a rim: `rect from 0 0 to 40 30; extrude height 20; sketch add on 1 face top; circle at 20 15 radius 8; extrude height 10; fillet radius 2 between 2 top 2 circle 0`
 
+## Measuring angles (since 0.0.64)
+
+`angle` is a question: nothing changes, it is not logged and not undone. The tool Angle (key I) sends the same lines. The view draws the angle until the model changes.
+
+| Form | What it does |
+|---|---|
+| `angle edge <id> [at <x> <y> <z>]` | an edge of the active part between its two faces: through the material (box 90, inner corner 270) and from outside, outer or inner. A curved edge: at its middle, or at the place nearest to the point (in space); when the angle varies, also the smallest and largest |
+| `angle face <face> face <face>` | two flat faces: through the material at their common edge, else as seen from the line where their planes meet; and between the normals (the directions out of the faces). A face is its number or a word of `fillet`: `1 top`, `1 side 0`, `1 circle 0` |
+| `angle face <id>` | a cone alone: half and full angle |
+| `angle face <id> face <id>` (round faces) | between the axes (0 to 90); round and flat: between the axis and the plane |
+| `angle edge <id> edge <id>` | two straight edges, seen from where they meet (0 to 180), the other way, and with a sign as the view shows it when they lie in one plane |
+| `angle edge <id> face <id>` | between line and plane (0 to 90) |
+| `angle line <n> line <n>` | two lines of the open sketch, the sign about its normal |
+| `angle point <x> <y> <z> point <x> <y> <z> point <x> <y> <z>` | three points of space, the second is the vertex |
+| `... <id> "<row>"`, `row "<row>"` | things of other rows, as the parts stand: `angle face 3 "A.1" face 5 "B.1"` |
+| `angle edgefaces [row "<row>"] [thickness <mm>]` | the faces across the thickness of a sheet with their angle to the main surface, slanted ones first; compared with 90 without tolerance. `thickness`: for a body that was not made as a sheet |
+| `angle off` | takes the drawing away |
+
+The numbers of faces and edges are those of the body as it is shown. `edges` gives the same numbers as long as no other part or bolt cuts it. Flat faces, cylinders, cones, balls and tori: computed from the numbers of the surface (exact but for rounding). Free-form faces: measured at a point, and the answer says so. Along a curved edge the smallest and largest are looked for at about 130 places.
+
+Example (run): `rect from 0 0 to 40 30; extrude height 20; angle edge 8; angle face 1 top face 1 side 0; angle edgefaces thickness 20`
+
 ## Regions (what a tool takes)
 
 The real lines and circles of the open sketch cut the plane into REGIONS (the faces of their arrangement): each region is a closed area with its outer boundary and its holes; the boundaries are lines and pieces of circles. Lines that cross are cut there; ends nearer than 1e-6 mm (more for sketches over 1 m) are one point; a tangent is a touch, not a crossing; a line of no length and a line given twice count once; loose ends and lines that bound nothing are left out (the listing names them). Helper lines (`aux`) never bound a region.

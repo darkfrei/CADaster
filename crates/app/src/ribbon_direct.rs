@@ -124,8 +124,8 @@ pub(crate) fn utilities(o: &mut Vec<Entry>, t: &str) {
     ui_icon(o, t, g, "inspect.measure", "Measure distance", ic("util.distance", "inspect.measure"), Icon);
     main(o);
     with_menu(o, vec![ui_line("Distance: an edge to a face", "inspect.measure"), soon_line("Length of an edge", ic("util.distance", "sketch.length"), "the length of the edge that is clicked"), soon_line("Between two faces", ic("util.distance", "inspect.measure"), "the distance of two faces")]);
-    soon(o, t, g, "Measure angle", ic("util.angle", "helper.angle"), "the angle between two lines, edges or faces", Icon);
-    with_menu(o, vec![soon_line("Between two edges", ic("util.angle", "helper.angle"), "the angle between two edges"), soon_line("Between two faces", ic("util.angle", "helper.angle"), "the angle between two faces")]);
+    ui_icon(o, t, g, "inspect.angle", "Measure angle", ic("util.angle", "helper.angle"), Icon);
+    with_menu(o, vec![ui_line("An edge, two things, corners", "inspect.angle"), line("Edge faces of a sheet", ic("util.angle", "helper.angle"), "every edge face of the active sheet part with its angle to the main surface; those that are not exactly 90 degrees (command angle edgefaces)", "angle edgefaces")]);
     soon(o, t, g, "Measure size", ic("util.size", "sketch.dimension"), "radius, area, volume and mass of what is selected", Icon);
     with_menu(
         o,
@@ -202,6 +202,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     // Analysis
     let t = "Analysis";
     ui(o, t, "Inspect", "inspect.measure", Large);
+    ui(o, t, "Inspect", "inspect.angle", Large);
     ui(o, t, "Inspect", "view.section", Large);
     ui(o, t, "Detail", "detail.holes", Row);
     ui(o, t, "Detail", "detail.sinks", Row);

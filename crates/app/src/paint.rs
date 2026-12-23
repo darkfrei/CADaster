@@ -774,6 +774,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (true, Tool::Hex, _) => "click the center, then a corner; or type the size across the flat sides and press Enter",
             (false, Tool::Move, _) => "drag an arrow or a ball, or type a number   Enter, middle click: done   Esc, right click: all back",
             (false, Tool::Measure, _) => "measure: click an edge, then a flat face; Esc ends",
+            (false, Tool::MeasureAngle, _) => "angle: click an edge, or two things (edge, face, sketch line), or three corners; one more click starts over; Esc ends",
             (true, Tool::Select, Sel::None) => "click a line or a circle to set its size; or type a height and press Enter to extrude",
             (true, Tool::Select, Sel::Line(_)) => "type the length in mm and press Enter",
             (true, Tool::Select, Sel::Circle(_)) => "type the diameter in mm and press Enter",
@@ -875,18 +876,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &text, self.col("hover_edge"));
             }
         }
-        let pink = self.col("measure");
-        if let Some(from) = self.measure_from {
-            let q = self.view.at(&from, w, h);
-            c.rect(q[0] - 4.0, q[1] - 4.0, 8.0, 8.0, pink);
-        }
-        if let Some((from, to, d)) = self.measured {
-            let (a, b) = (self.view.at(&from, w, h), self.view.at(&to, w, h));
-            c.line(a, b, pink, None, true);
-            c.rect(a[0] - 4.0, a[1] - 4.0, 8.0, 8.0, pink);
-            c.rect(b[0] - 4.0, b[1] - 4.0, 8.0, 8.0, pink);
-            c.text(((a[0] + b[0]) / 2.0) as isize + 8, ((a[1] + b[1]) / 2.0) as isize - 8, &format!("{} mm", short((d * 1000.0).round() / 1000.0)), pink);
-        }
+        self.measure_paint(c);
+        self.angle_paint(c);
     }
 
     // the extrude panel and its arrow

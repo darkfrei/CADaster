@@ -1,4 +1,4 @@
-CADaster 0.0.63   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.64   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -1092,7 +1092,7 @@ New in 0.0.19
           LM Studio, any other) register the program as a server:
             command:  D:\Claude\CADaster\cadaster.exe      argument:  --mcp
           Tools: cad_help, cad_command (text commands, one per line),
-          cad_state, cad_measure, cad_view (a picture), cad_undo,
+          cad_state, cad_measure, cad_angle, cad_view (a picture), cad_undo,
           cad_save_step. When a CADaster window is open in the same folder
           the assistant works in that window and you see every step; with no
           window it works on project.cadaster in the folder. The window
@@ -1329,6 +1329,20 @@ Extrude (E): a panel opens at the top right and an arrow stands on the sketch.
 
 Measure (M, or hold Ctrl+Shift): click an edge (its middle is taken, for a
 circle its center), then a face: the distance square to that face.
+
+Angle (I, beside Measure): three ways to click.
+  an edge              the angle between its two faces, through the material
+  two things           faces, edges, lines of the open sketch; also of two parts
+  three corners        near the end of an edge; the second one is the vertex
+  A cone alone gives its half and full angle. One more click starts over; Esc ends,
+  Esc again takes the drawing away. The line above the view says more: from outside,
+  between the normals, the smallest and largest angle along a curved edge.
+  Decimals and unit: settings measure.angle_digits, measure.angle_unit (deg,
+  deg_min_sec, rad). As text: angle edge 8, angle face 1 top face 1 side 0.
+  Sheet metal: angle edgefaces lists every cut face across the thickness with its
+  angle to the sheet; what is not exactly 90 is marked, without any tolerance. A bend
+  of 60 or 120 degrees can show 89.99999999999997: that is the rounding of the
+  computer, not a slanted cut. The number is not put on the clipboard.
 
 Sketch: Rectangle (R) two clicks; Circle (C) center, then rim; Polygon (Y)
 center, then a corner (type the size across flats, Enter); Line (L) click

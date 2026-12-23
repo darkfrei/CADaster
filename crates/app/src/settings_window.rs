@@ -324,6 +324,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         let x = v.replace(',', ".");
         return match x.parse::<f64>() {
             Ok(n) if key == "sheet.unfold_seconds" && !(0.1..=10.0).contains(&n) => Err(format!("{key}: seconds, 0.1 to 10")),
+            Ok(n) if key == "measure.angle_digits" && (n.fract() != 0.0 || !(0.0..=12.0).contains(&n)) => Err(format!("{key}: a whole number, 0 to 12")),
             Ok(n) if key == "layout.tree_width" && n < crate::app::TREE_LEAST => Err(format!("{key}: pixels, {} or more", crate::app::TREE_LEAST)),
             Ok(n) if key.starts_with("move.") && !(1.0..=100.0).contains(&n) => Err(format!("{key}: pixels, 1 to 100")),
             Ok(n) if n.is_finite() => Ok(x),
@@ -359,6 +360,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
             _ => Err(format!("{key}: a distance in mm above 0, {} at most", crate::pairs::FILLET_COARSEST)),
         },
         "export.up_axis" => one_of(&["same", "y", "z"]),
+        "measure.angle_unit" => one_of(&["deg", "deg_min_sec", "rad"]),
         "view.mouse" => one_of(&["middle_turns", "right_turns"]),
         "mouse.no_snap_while_held" => one_of(&["ctrl", "alt", "shift"]),
         "sheet.unfold_animation" => one_of(&["on", "off"]),

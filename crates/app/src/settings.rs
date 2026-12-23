@@ -179,6 +179,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.part_6", "#98d2d2", ""),
     ("colors.standard_part", "#c9a43c", "parts of a library that are bought as they are (bolts, bearings, pins); a color of the part itself (color hex ...) or of its library wins"),
     ("colors.stock_part", "#b5aa8e", "parts of a library that are sawn and cut (profiles)"),
+    ("measure.angle_digits", "3", "decimals of a measured angle in the view, 0 to 12 (of the seconds when the unit is deg_min_sec); the answer line shows up to six more"),
+    ("measure.angle_unit", "deg", "how a measured angle is written: deg, deg_min_sec or rad"),
     ("mcp.port", "47800", "the window listens here (this computer only) for language models that come through cadaster --mcp; 0 = off"),
     ("keys.select", "V", "a key by its place on the keyboard: a letter, F1..F12, Tab, Space, Home, End, Delete, Insert"),
     ("keys.line", "L", ""),
@@ -186,6 +188,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.circle", "C", ""),
     ("keys.polygon", "Y", "a regular polygon: center, then a corner, or type the size across its flat sides"),
     ("keys.measure", "M", "distance from the middle of an edge (or the center of a circle) to a face, square to the face"),
+    ("keys.measure_angle", "I", "the angle between two faces, edges or sketch lines, of one edge between its faces, or at a corner of three points"),
     ("keys.parallel", "K", "a helper line parallel to a clicked line, through a clicked point"),
     ("keys.perpendicular", "J", "the same, square to the clicked line"),
     ("keys.at_angle", "U", "the same, at a typed angle to the clicked line"),
@@ -214,7 +217,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
-    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("auxiliary", '\u{e020}'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("chamfer", 'u'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
+    ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("measure_angle", '\u{e021}'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("auxiliary", '\u{e020}'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("chamfer", 'u'), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
     ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'), ("section", '!'),
 ];
 

@@ -89,7 +89,7 @@ fn wrong_lines(a: &App) -> Vec<String> {
         "color hex #112233 row P S N", "material name steel row P N", "mirror plane ab row P", "mirror plane xy row P N", "mirror plane xy row P P N", "lay plane xy row P N", "join row P mark none to Q to_mark none", "fix row P on Q mark none", "fix row P N off", "eye sketches off row P N",
         "sketch cut on 99 face top", "sketch origin 0 0 0 normal 0 0 0", "make height 10 sketches N", "make height 5 regions 99", "step.open file \"/no/such/file.step\"", "sheet.flange sides 99 angle 90 height 20", "sheet.plate thickness 0 radius 1 k 0.4", "sheet.flat row N", "sheet.box part N base bottom",
         "sheet.tray width 0 depth 10 height 5", "fasteners.bolt size M999 length 10", "hole diameter -1 from 0 to 10", "hole diameter 5 from 5 to 5", "revolve regions 99", "helix pitch 0 turns 2", "chamfer width 100000 angle 45", "edit sketch 99", "history extrude height 0", "up axis x", "activate row N", "aux line 999 on",
-        "table nothing", "set no.such.key", "frobnicate 3", "mark name A", "undo 3 4",
+        "table nothing", "set no.such.key", "frobnicate 3", "mark name A", "undo 3 4", "angle edge 99999", "angle face 1", "angle edge 1 N",
     ]
     .iter()
     .map(|l| l.split(' ').map(|w| match w { "P" => p.as_str(), "Q" => q.as_str(), "S" => s.as_str(), "N" => none, w => w }).collect::<Vec<_>>().join(" "))

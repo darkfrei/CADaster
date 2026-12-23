@@ -88,6 +88,8 @@ Earlier lines carry the nearest version I could tie them to.
 | in work | Fillets for any pair of surfaces (cones, tori, ellipses, splines), in a file of its own. |
 | later | Cut faces of a section get fill patterns: stripes, grids, triangles and more, about 20, each can be switched off; no pattern stays a choice. The spacing of the lines is proportional to the size of the cut face. |
 | rule | How code is laid into files (owner, 2026-12-23, correcting 'new code into new files'): functions are grouped BY MEANING into one file; a new atomic function is ADDED to the file of its meaning; an atomic function that is in use is NOT edited (a changed behaviour is a new function beside it); files are not left to swell: 1000 to 2000 lines is the size to aim for, from both sides (split what is larger by meaning, join small files of one meaning). |
+| 0.0.63 | Selected parts are shown with an orange outline, the active part with a green outline; the fill is 5 %. Settings. |
+| in work | Fillets AND chamfers must work on a smooth run of straight and curved edges, not only on one edge. |
 | later | Chamfers and fillets are additional PARAMETRIC changes of a part: they lie on top of the body with their own numbers (which edges, size or radius), can be changed or removed afterwards, and the body under them stays as it was. Not now. |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |

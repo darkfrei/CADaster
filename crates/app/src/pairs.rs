@@ -674,16 +674,22 @@ fn helix(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("helix", format!("helix {a} {b}")))
 }
 
-const CHAMFER: Form = Form { cmd: "chamfer", example: "chamfer angle 30   (30 when left out)", names: &[("angle", 1)], repeat: NO, text: NO };
+const CONECUT: Form = Form { cmd: "conecut", example: "conecut angle 30   (30 when left out)", names: &[("angle", 1)], repeat: NO, text: NO };
 
+/// a chamfer on edges; without a word about edges only an answer that says where the cone cut went
 fn chamfer(args: &[String], c: &Ctx) -> Result<Norm, String> {
-    if !round_form(args) {
-        return crate::fillet::chamfer_line(args, c);
+    if cone_form(args) {
+        return Err(format!("chamfer: it needs a size and edges: chamfer size 2 edge 7 (the word edges lists the edges of the active part). The cone cut through the circle of a sketch is a word of its own now. It is: {}", conecut_line(args)));
     }
-    let p = parse(&CHAMFER, args)?;
+    crate::fillet::chamfer_line(args, c)
+}
+
+/// the cone through the one circle of a sketch on a flat face: everything outside it is cut away
+fn conecut(args: &[String]) -> Result<Norm, String> {
+    let p = parse(&CONECUT, args)?;
     let mut o = Out::new();
     let a = given_or(&p, &mut o, "angle", "30");
-    Ok(o.finish("chamfer", format!("chamfer {a}")))
+    Ok(o.finish("conecut", format!("conecut {a}")))
 }
 
 /// the edges of a fillet; the words after `between` are read by fillet.rs (FaceWord)
@@ -768,14 +774,24 @@ pub(crate) fn fillet_ask(args: &[String]) -> Result<FilletAsk, String> {
     Ok(FilletAsk { what, radius, chain, tolerance, picks })
 }
 
-/// the words of the round chamfer: nothing, or `angle` and its number
-fn round_form(args: &[String]) -> bool {
+/// the words `chamfer` had for the cone cut before 0.0.66: nothing, or `angle` and its number
+fn cone_form(args: &[String]) -> bool {
     matches!(args, [] | [_]) && args.iter().all(|a| a == "angle" || a.starts_with("angle=") || is_number(a)) || matches!(args, [a, b] if a == "angle" && is_number(b))
 }
 
-/// is this line (its words as they are carried out) a chamfer on edges, and not the round one
-pub(crate) fn on_edges<S: AsRef<str>>(w: &[S]) -> bool {
-    w.first().is_some_and(|x| x.as_ref() == "chamfer") && w.get(1).is_some_and(|x| !is_number(x.as_ref()))
+/// the same words as a line of now
+fn conecut_line(args: &[String]) -> String {
+    match args {
+        [n] if is_number(n) => format!("conecut angle {n}"),
+        [] => String::from("conecut"),
+        _ => format!("conecut {}", args.join(" ")),
+    }
+}
+
+/// a line `angle ...` of 0.0.64 and 0.0.65 as the measurement that it was
+fn measure_line(args: &[String]) -> String {
+    let lead = if args.first().is_some_and(|a| matches!(a.as_str(), "off" | "edgefaces")) { "measure" } else { "measure angle" };
+    format!("{lead}{}", args.iter().map(|a| format!(" {a}")).collect::<String>())
 }
 
 pub(crate) fn edges_ask(args: &[String]) -> Result<EdgesAsk, String> {
@@ -1535,7 +1551,7 @@ fn old_hint(cmd: &str, args: &[String]) -> Option<String> {
         "extrude" => &[("height", 1)],
         "make" => &[("height", 1)],
         "helix" => &[("pitch", 1), ("turns", 1)],
-        "chamfer" => &[("angle", 1)],
+        "conecut" => &[("angle", 1)],
         "hole" => &[("diameter", 1), ("from", 1), ("to", 1)],
         "place" => &[("dx", 1), ("dy", 1), ("dz", 1)],
         "poly" | "chain" => return Some(format!("{cmd} points {}", args.join(" "))),
@@ -1585,6 +1601,8 @@ fn is_old(cmd: &str, args: &[String]) -> bool {
     let Some(a) = args.first() else { return false };
     match cmd {
         "turn" => matches!(a.as_str(), "x" | "y" | "z") && args.len() >= 2 && is_number(&args[1]),
+        // (`chamfer 30` was the cone cut: the reader of chamfer says so)
+        "chamfer" => false,
         "sketch" => (matches!(a.as_str(), "add" | "cut") && args.get(1).is_some_and(|b| is_number(b))) || (args.get(1).is_some_and(|b| b == "on") && args.get(3).is_some_and(|f| matches!(f.as_str(), "top" | "floor" | "bottom"))),
         _ => is_number(a),
     }
@@ -1612,6 +1630,9 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if name == "plane" {
         return Err(format!("plane: this word is gone, there are no rows for planes: a sketch is its own plane. It is: {}", plane_line(args)));
     }
+    if name == "angle" {
+        return Err(format!("angle: this word measures nothing any more: a command that only measures starts with measure. It is: {}", measure_line(args)));
+    }
     // newsketch is the short word for a sketch on XY
     if name == "newsketch" && args.first().is_none_or(|a| a == "name" || a.starts_with("name=")) {
         return sketch(&[&[String::from("xy")], args].concat()).map(Some);
@@ -1623,7 +1644,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         }
         return two(name, args, c).map(Some);
     }
-    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
+    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
     if !known {
         return Ok(None);
     }
@@ -1648,6 +1669,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "extrude" => extrude(args, c),
         "helix" => helix(args),
         "chamfer" => chamfer(args, c),
+        "conecut" => conecut(args),
         "make" => make(args, c),
         "hole" => hole(args),
         "fillet" => fillet(args, c),
@@ -1665,6 +1687,9 @@ fn plane_line(args: &[String]) -> String {
         false => format!("sketch xy{}{}", if args.is_empty() { "" } else { " " }, args.join(" ")),
     }
 }
+
+/// the function of the ribbon that has another name since 0.0.66 (before: the round chamfer)
+pub(crate) const OLD_ACTION: (&str, &str) = ("model.round_chamfer", "model.conecut");
 
 /// a line of commands (`run` of a ribbon row, a macro) written in the old form, in the new
 /// form; what is not in the old form stays as it is
@@ -1704,6 +1729,10 @@ pub(crate) fn migrate_run_noted(run: &str) -> (String, Vec<String>) {
                 }
                 "flat" if !args.is_empty() => Some(format!("sheet.flat row {}", args.join(" "))),
                 "plane" if !args.first().is_some_and(|a| is_number(a)) => Some(plane_line(args)),
+                // the words of before 0.0.66: a button of a stored ribbon goes on doing what it did
+                "chamfer" if cone_form(args) => Some(conecut_line(args)),
+                "angle" => Some(measure_line(args)),
+                "ui" if args.len() == 1 && OLD_ACTION.0 == args[0] => Some(format!("ui {}", OLD_ACTION.1)),
                 "clashes" => Some(format!("sheet.clashes{}", args.first().map(|d| format!(" distance {d}")).unwrap_or_default())),
                 "box" if !args.is_empty() && !tokens_box_new(&args[0]) => {
                     let mut out = format!("sheet.box part {}", args[0]);
@@ -1867,7 +1896,7 @@ mod tests {
         assert_eq!(canon("extrude"), "extrude height 40");
         assert_eq!(canon("extrude cut angle 5"), "extrude height 40 cut angle 5");
         assert_eq!(pos("make"), "make 40");
-        assert_eq!(pos("chamfer"), "chamfer 30");
+        assert_eq!(pos("conecut"), "conecut 30");
         assert_eq!(pos("circle diameter 10"), "circle 0 0 5");
         assert_eq!(dflt("circle diameter 10"), "at 0 0");
         assert_eq!(pos("ngon across 30"), "ngon 0 0 6 30 0");
@@ -1918,6 +1947,9 @@ mod tests {
         assert_eq!(line, "sheet.box part \"P\"");
         assert!(notes[1].contains("base is missing"), "{notes:?}");
         assert_eq!(migrate_run("macro mirror-copy"), "macro mirror-copy");
+        // the words of before 0.0.66
+        assert_eq!(migrate_run("chamfer; chamfer angle 45; chamfer 30; chamfer size 2 edge 7"), "conecut; conecut angle 45; conecut angle 30; chamfer size 2 edge 7");
+        assert_eq!(migrate_run("angle edge 8; angle edgefaces; angle off; ui model.round_chamfer"), "measure angle edge 8; measure edgefaces; measure off; ui model.conecut");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 // MEASURING in the view: the distance from an edge to a face (tool Measure, key M) and ANGLES (tool Angle,
-// key I; command `angle`). Nothing here changes the model and nothing is written into the project log. A click
-// of the tool Angle runs the same text command a script or a language model sends.
+// key I). The command is `measure angle|edgefaces|distance|off ...`: what only measures and changes nothing
+// starts with `measure` (docs/commands.md). Nothing here is written into the project log. A click of a tool runs
+// the same text command a script or a language model sends.
 //
 // The file has three layers: numbers of a body alone (`normal_at`, `edge_angle`, `edge_spread`: used by the
 // sheet add-on too), things that were named or clicked (`Thing`) and the angle of two of them, and the App
@@ -328,12 +329,31 @@ fn meet(p: V3, d: V3, q: V3, e: V3) -> Option<[V3; 2]> {
 // ---------------------------------------------------------------- the command
 
 const ANGLE: Form = Form {
-    cmd: "angle",
-    example: "angle face 1 top face 1 side 0   or   angle edge 8   or   angle edge 8 at 40 15 20   or   angle edge 8 edge 5   or   angle edge 8 \"A.1\" face 3 \"B.1\"   or   angle line 0 line 1   or   angle point 0 0 0 point 10 0 0 point 10 5 0 (the middle one is the vertex)   or   angle edgefaces   or   angle off (takes the drawing away)",
-    names: &[("face", REST), ("edge", REST), ("line", REST), ("point", 3), ("at", 3), ("row", 1), ("edgefaces", 0), ("thickness", 1), ("off", 0)],
+    cmd: "measure angle",
+    example: "measure angle face 1 top face 1 side 0   or   measure angle edge 8   or   measure angle edge 8 at 40 15 20   or   measure angle edge 8 edge 5   or   measure angle edge 8 \"A.1\" face 3 \"B.1\"   or   measure angle line 0 line 1   or   measure angle point 0 0 0 point 10 0 0 point 10 5 0 (the middle one is the vertex)",
+    names: &[("face", REST), ("edge", REST), ("line", REST), ("point", 3), ("at", 3), ("row", 1)],
     repeat: &["face", "edge", "line", "point"],
     text: &["face", "edge", "line", "row"],
 };
+
+const EDGEFACES: Form = Form {
+    cmd: "measure edgefaces",
+    example: "measure edgefaces   or   measure edgefaces row \"Plate.1\" thickness 2   (the active part, and the thickness it was made with, when left out)",
+    names: &[("row", 1), ("thickness", 1)],
+    repeat: &[],
+    text: &["row"],
+};
+
+const DISTANCE: Form = Form {
+    cmd: "measure distance",
+    example: "measure distance edge 8 face 3   or   measure distance edge 8 face 1 side 0   or   measure distance edge 8 \"A.1\" face 3 \"B.1\"   (from the middle of the edge, or the center of a circle, square to the flat face)",
+    names: &[("edge", REST), ("face", REST), ("row", 1)],
+    repeat: &[],
+    text: &["edge", "face", "row"],
+};
+
+/// what `measure` alone, or with a word it does not know, answers
+const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure off (takes the drawing away)";
 
 /// the smallest number that is told as a difference along an edge (radians)
 const VARIES: f64 = 1e-9;
@@ -347,13 +367,26 @@ impl App {
         self.set.n("measure.angle_digits").clamp(0.0, 12.0) as usize
     }
 
-    /// the command `angle ...`: a question, nothing of the project changes. The answer is the note
-    pub(crate) fn angle_command(&mut self, cmd: &str) -> bool {
-        let args = pairs::tokens(cmd);
-        match pairs::parse(&ANGLE, &args[1..]).and_then(|p| self.angle_answer(&p)) {
-            Ok((text, mut shown)) => {
-                shown.when = self.angle_when();
-                self.angles.shown = Some(shown);
+    /// the command `measure ...`: a question, nothing of the project changes. The answer is the note
+    pub(crate) fn measure_command(&mut self, cmd: &str) -> bool {
+        let words = pairs::tokens(cmd);
+        let args = words.get(2..).unwrap_or(&[]);
+        let answer = match words.get(1).map(String::as_str) {
+            Some("angle") => pairs::parse(&ANGLE, args).and_then(|p| self.angle_answer(&p)).map(|(text, shown)| (text, Some(shown), None)),
+            Some("edgefaces") => pairs::parse(&EDGEFACES, args)
+                .and_then(|p| self.angle_edge_faces(p.one("row"), p.one("thickness").and_then(|t| t.replace(',', ".").parse().ok())))
+                .map(|(text, shown)| (text, Some(shown), None)),
+            Some("distance") => pairs::parse(&DISTANCE, args).and_then(|p| self.distance_answer(&p)).map(|(text, way)| (text, None, Some(way))),
+            Some("off") if args.is_empty() => Ok((String::from("the measurement is no longer drawn"), None, None)),
+            Some("off") => Err(String::from("measure off stands alone")),
+            Some(w) => Err(format!("measure: there is no measurement \"{w}\"; {FORMS}")),
+            None => Err(format!("measure: {FORMS}")),
+        };
+        match answer {
+            Ok((text, shown, way)) => {
+                // one measurement is drawn at a time
+                self.angles.shown = shown.map(|s| Shown { when: self.angle_when(), ..s });
+                self.measured = way;
                 self.note = text;
                 true
             }
@@ -362,6 +395,31 @@ impl App {
                 false
             }
         }
+    }
+
+    /// from the middle of an edge (the center of a circle) square to a flat face: the words, and what is drawn
+    #[allow(clippy::type_complexity)]
+    fn distance_answer(&self, p: &Pairs) -> Result<(String, (V3, V3, f64)), String> {
+        let thing = |kind: &str| {
+            let v = p.get(kind).ok_or(pairs::refuse(&DISTANCE, "it goes from one edge to one flat face"))?;
+            let (v, row) = match v.split_last() {
+                Some((l, rest)) if l.starts_with('"') => (rest, Some(l.as_str())),
+                _ => (&v[..], p.one("row")),
+            };
+            self.angle_thing(kind, v, row).map_err(|e| match e.contains(ANGLE.example) {
+                // (words that name no edge or face: the answer shows the forms of this command)
+                true => pairs::refuse(&DISTANCE, &format!("{kind} {} names no {kind}: a number, or for a face the words of the list edges (1 top, 1 side 0)", v.join(" "))),
+                false => e.replacen("measure angle", "measure distance", 1),
+            })
+        };
+        let (edge, face) = (thing("edge")?, thing("face")?);
+        let from = self.part_of(edge.node).ok_or("measure distance: the edge has no body")?.edge_facts(edge.id as usize).1;
+        let on_it = self.part_of(face.node).and_then(|b| b.face_of.iter().position(|f| *f == face.id));
+        let f = on_it.and_then(|tri| self.face_frame(face.node, tri)).ok_or_else(|| format!("measure distance: {} is not flat", face.said))?;
+        let d: f64 = (0..3).map(|i| (from[i] - f.o[i]) * f.n[i]).sum();
+        let to = [0, 1, 2].map(|i| from[i] - f.n[i] * d);
+        let at = from.map(|x| short(if x.abs() < 5e-4 { 0.0 } else { x })).join(" ");
+        Ok((format!("distance to the face: {} mm (from {}, its middle or center {at}, square to {})", short((d.abs() * 1000.0).round() / 1000.0), edge.said, face.said), (from, to, d.abs())))
     }
 
     fn angle_when(&self) -> (usize, String) {
@@ -374,18 +432,6 @@ impl App {
         let count = |n: &str| p.items.iter().filter(|i| i.0 == n).count();
         let point = |v: &Vec<String>| [0, 1, 2].map(|i| v[i].replace(',', ".").parse::<f64>().unwrap_or(0.0));
         let things = count("face") + count("edge") + count("line");
-        if p.has("off") {
-            return if p.items.len() == 1 { Ok((String::from("the angle is no longer drawn"), Shown::default())) } else { no("off stands alone") };
-        }
-        if p.has("edgefaces") {
-            if things + count("point") + count("at") > 0 {
-                return no("edgefaces takes only row and thickness");
-            }
-            return self.angle_edge_faces(p.one("row"), p.one("thickness").and_then(|t| t.replace(',', ".").parse().ok()));
-        }
-        if p.has("thickness") {
-            return no("thickness goes with edgefaces");
-        }
         if p.has("point") {
             let at: Vec<V3> = p.items.iter().filter(|i| i.0 == "point").map(|i| point(&i.1)).collect();
             return match at[..] {
@@ -419,18 +465,18 @@ impl App {
         match row {
             Some(r) => self.project.find(r.trim_matches('"')),
             None if line && self.project.sketch_open() => Ok(self.project.open),
-            None if line => Err(String::from("angle: no sketch is open: write the sketch behind the line: line 0 \"Sketch.1\"")),
+            None if line => Err(String::from("measure angle: no sketch is open: write the sketch behind the line: line 0 \"Sketch.1\"")),
             None if self.project.has_part() => Ok(self.project.part),
-            None => Err(String::from("angle: no part is active: write the part behind the number: face 3 \"Part.1\"")),
+            None => Err(String::from("measure angle: no part is active: write the part behind the number: face 3 \"Part.1\"")),
         }
     }
 
     /// the body of a row as it is shown (cut by other parts and bolts too), and where it stands
     fn angle_body(&self, node: usize) -> Result<(&Part, Place), String> {
         let name = &self.project.nodes[node].name;
-        let p = self.part_of(node).ok_or(format!("angle: {name} has no body"))?;
+        let p = self.part_of(node).ok_or(format!("measure angle: {name} has no body"))?;
         if let Some(why) = p.read.as_ref().and_then(|r| r.boxed.as_ref()) {
-            return Err(format!("angle: only the box of {name} is shown: {why}"));
+            return Err(format!("measure angle: only the box of {name} is shown: {why}"));
         }
         let (turn, shift) = self.project.pose_of(node);
         Ok((p, Place { frame: p.base, turn, shift }))
@@ -452,10 +498,10 @@ impl App {
                     // the words of the list `edges`: 1 top, 1 side 0 (the reader wants two faces)
                     let two: Vec<String> = v.iter().cloned().chain([String::from("1"), String::from("top")]).collect();
                     let [word, _] = FaceWord::two(&two).map_err(|_| pairs::refuse(&ANGLE, &format!("\"{}\" is no face: a number, or <step> top|floor|bottom, <step> side <line>, <step> circle <circle>", v.join(" "))))?;
-                    let Kind::Part(d) = &self.project.nodes[self.project.owner(node)].kind else { return Err(format!("angle: {} is no part", self.project.nodes[node].name)) };
+                    let Kind::Part(d) = &self.project.nodes[self.project.owner(node)].kind else { return Err(format!("measure angle: {} is no part", self.project.nodes[node].name)) };
                     match d.faces_called(&word)?[..] {
                         [id] => self.angle_of_face(node, id),
-                        ref all => Err(format!("angle: {} means {} faces now: {}; name one by its number", v.join(" "), all.len(), all.iter().map(|f| format!("face {f}")).collect::<Vec<_>>().join(", "))),
+                        ref all => Err(format!("measure angle: {} means {} faces now: {}; name one by its number", v.join(" "), all.len(), all.iter().map(|f| format!("face {f}")).collect::<Vec<_>>().join(", "))),
                     }
                 }
             },
@@ -466,10 +512,10 @@ impl App {
         let name = &self.project.nodes[node].name;
         let d = match &self.project.nodes[self.project.owner(node)].kind {
             Kind::Part(d) if self.project.is_sketch(node) => d,
-            _ => return Err(format!("angle: {name} is no sketch: line takes the lines of a sketch, edge the edges of a body")),
+            _ => return Err(format!("measure angle: {name} is no sketch: line takes the lines of a sketch, edge the edges of a body")),
         };
         if id as usize >= d.line_count() {
-            return Err(format!("angle: {name} has {} lines (numbers from 0)", d.line_count()));
+            return Err(format!("measure angle: {name} has {} lines (numbers from 0)", d.line_count()));
         }
         let (a, b) = d.line(id as usize);
         let (turn, shift) = self.project.pose_of(node);
@@ -477,7 +523,7 @@ impl App {
         let flat = [b[0] - a[0], b[1] - a[1], 0.0];
         let sort = if d.arc_radius(id as usize).is_some() { Sort::None("an arc has no one direction") } else { Sort::Line };
         let ends = [a, b].map(|p| place.put([p[0], p[1], 0.0]));
-        let own = unit(flat).ok_or("angle: the line has no length")?;
+        let own = unit(flat).ok_or("measure angle: the line has no length")?;
         Ok(Thing { node, id, face: false, sort, way: [own, place.way(own)], at: half(ends[0], ends[1]), ends, said: format!("line {id} of {name}") })
     }
 
@@ -486,7 +532,7 @@ impl App {
         let name = &self.project.nodes[node].name;
         let body = &p.solid;
         let Some(e) = body.edges.get(id as usize) else {
-            return Err(format!("angle: {name} has no edge {id}: its edges are 0 to {} (the word edges lists them)", body.edges.len().saturating_sub(1)));
+            return Err(format!("measure angle: {name} has no edge {id}: its edges are 0 to {} (the word edges lists them)", body.edges.len().saturating_sub(1)));
         };
         let (points, mid) = edge_points(body, id);
         let ends = [points[0], points[points.len() - 1]].map(|q| place.put(q));
@@ -500,7 +546,7 @@ impl App {
         let (p, place) = self.angle_body(node)?;
         let name = &self.project.nodes[node].name;
         let Some(f) = p.solid.faces.get(id as usize) else {
-            return Err(format!("angle: {name} has no face {id}: its faces are 0 to {}", p.solid.faces.len().saturating_sub(1)));
+            return Err(format!("measure angle: {name} has no face {id}: its faces are 0 to {}", p.solid.faces.len().saturating_sub(1)));
         };
         let (kind, sort, own) = match &f.surface {
             Surface::Plane { normal, .. } => ("flat", Sort::Plane, *normal),
@@ -508,7 +554,7 @@ impl App {
             Surface::Cone { origin, axis, radius, half_angle } => ("cone", Sort::Axis(Some((*half_angle, place.put(on(*origin, *axis, -radius / half_angle.tan()))))), *axis),
             Surface::Torus { axis, .. } => ("ring", Sort::Axis(None), *axis),
             Surface::Sphere { .. } => ("ball", Sort::None("a ball has no direction"), [0.0, 0.0, 1.0]),
-            Surface::Spline(_) => ("free-form", Sort::None("a free-form face has no one direction (its angle at an edge: angle edge <id>)"), [0.0, 0.0, 1.0]),
+            Surface::Spline(_) => ("free-form", Sort::None("a free-form face has no one direction (its angle at an edge: measure angle edge <id>)"), [0.0, 0.0, 1.0]),
             Surface::Screw { .. } => ("screw", Sort::None("a screw face has no one direction"), [0.0, 0.0, 1.0]),
         };
         let (mut sum, mut n) = ([0.0; 3], 0.0);
@@ -531,7 +577,7 @@ impl App {
         let (p, place) = self.angle_body(e.node)?;
         let faces = crate::fillet::uses(&p.solid)[e.id as usize];
         let (points, mid) = edge_points(&p.solid, e.id);
-        let no = |why: &str| format!("angle: {}: {why}", e.said);
+        let no = |why: &str| format!("measure angle: {}: {why}", e.said);
         let c = corner_at(&p.solid, faces, e.id, &points, at.map_or(mid, |q| place.back(q))).map_err(no)?;
         let w = |r: f64| self.angle_words(r);
         let side = if (c.angle - PI).abs() < 1e-6 { "smooth" } else if c.angle < PI { "outer" } else { "inner" };
@@ -568,7 +614,7 @@ impl App {
     fn angle_cone(&self, f: &Thing) -> Result<(String, Shown), String> {
         let Sort::Axis(Some((h, tip))) = f.sort else {
             let why = if let Sort::None(why) = f.sort { why } else { "one face alone has an angle only when it is a cone" };
-            return Err(format!("angle: {}: {why}; name a second thing", f.said));
+            return Err(format!("measure angle: {}: {why}; name a second thing", f.said));
         };
         // along the wall, from the first corner of a triangle of it
         let (p, _) = self.angle_body(f.node)?;
@@ -583,7 +629,7 @@ impl App {
 
     /// three points, the middle one is the vertex
     fn angle_points(&self, a: V3, b: V3, c: V3) -> Result<(String, Shown), String> {
-        let (Some(x), Some(y)) = (unit(sub(a, b)), unit(sub(c, b))) else { return Err(String::from("angle: a point lies on the vertex (the middle one of the three)")) };
+        let (Some(x), Some(y)) = (unit(sub(a, b)), unit(sub(c, b))) else { return Err(String::from("measure angle: a point lies on the vertex (the middle one of the three)")) };
         let (u, v) = (sub(a, b), sub(c, b));
         let t = between(u, v);
         let q = b.map(short).join(" ");
@@ -594,11 +640,11 @@ impl App {
     fn angle_two(&self, a: &Thing, b: &Thing) -> Result<(String, Shown), String> {
         for t in [a, b] {
             if let Sort::None(why) = t.sort {
-                return Err(format!("angle: {}: {why}", t.said));
+                return Err(format!("measure angle: {}: {why}", t.said));
             }
         }
         if a.node == b.node && a.id == b.id && a.face == b.face {
-            return Err(format!("angle: {} is named twice", a.said));
+            return Err(format!("measure angle: {} is named twice", a.said));
         }
         // of one row: in its own coordinates
         let k = usize::from(a.node != b.node);
@@ -626,7 +672,7 @@ impl App {
             let shared = crate::fillet::uses(&p.solid).iter().position(|u| *u == [Some(a.id), Some(b.id)] || *u == [Some(b.id), Some(a.id)]);
             if let Some(e) = shared {
                 let (points, mid) = edge_points(&p.solid, e as u32);
-                let c = corner_at(&p.solid, crate::fillet::uses(&p.solid)[e], e as u32, &points, mid).map_err(|x| format!("angle: edge {e}: {x}"))?;
+                let c = corner_at(&p.solid, crate::fillet::uses(&p.solid)[e], e as u32, &points, mid).map_err(|x| format!("measure angle: edge {e}: {x}"))?;
                 let side = if c.angle < PI { "outer" } else { "inner" };
                 let text = format!("{} through the material at their edge {e} ({side}; {} from outside), {} between their normals", w(c.angle), w(2.0 * PI - c.angle), w(normals));
                 return Ok((text, (place.put(c.at), place.way(c.legs[0]), place.way(c.out.map(|x| -x)), c.angle)));
@@ -729,8 +775,8 @@ impl App {
             Kind::Part(d) => d.sheet_kept(),
             _ => None,
         };
-        let t = thickness.or(own).filter(|t| *t > 0.0).ok_or(format!("angle: {name} was not made as a sheet: say its thickness (angle edgefaces thickness 2)"))?;
-        let all = crate::addons::sheet::unfold::edge_faces(&p.solid, t).map_err(|e| format!("angle: {name}: {e}"))?;
+        let t = thickness.or(own).filter(|t| *t > 0.0).ok_or(format!("measure edgefaces: {name} was not made as a sheet: say its thickness (measure edgefaces thickness 2)"))?;
+        let all = crate::addons::sheet::unfold::edge_faces(&p.solid, t).map_err(|e| format!("measure edgefaces: {name}: {e}"))?;
         let slanted = all.edges.iter().filter(|e| !e.square()).count();
         let mut out = vec![format!("{name}: sheet {} mm, {} edge faces: {} at exactly 90 deg to the main surface, {slanted} not (no tolerance; degrees, all digits):", short(t), all.edges.len(), all.edges.len() - slanted)];
         let mut marks = vec![];
@@ -764,7 +810,7 @@ impl App {
         self.mode = Mode::Model;
         self.tool(Tool::MeasureAngle);
         self.angles = Angles::default();
-        self.note = String::from("angle: click an edge (its two faces), or two things: edges, faces, lines of the open sketch; near a corner: three points, the vertex second");
+        self.note = String::from("measure edgefaces: click an edge (its two faces), or two things: edges, faces, lines of the open sketch; near a corner: three points, the vertex second");
     }
 
     /// everything clicked and drawn is gone (Esc, another tool, rows that changed their numbers)
@@ -803,7 +849,7 @@ impl App {
                     let id = self.part_of(node).map_or(0, |p| p.face_of[tri]);
                     self.angle_of_face(node, id).map(Pick::Thing)
                 }
-                _ => Err(String::from("angle: click an edge, a face, a line of the open sketch or a corner")),
+                _ => Err(String::from("measure angle: click an edge, a face, a line of the open sketch or a corner")),
             },
         };
         let hit = match hit {
@@ -830,9 +876,9 @@ impl App {
             format!(" {kind} {} {}", t.id, self.project.name_of(t.node))
         };
         let line = match &self.angles.picks[..] {
-            [Pick::Thing(t)] if !t.face && !self.project.is_sketch(t.node) || matches!(t.sort, Sort::Axis(Some(_))) => Some((format!("angle{}", word(t)), !alone(&self.angles.picks[0]))),
-            [Pick::Thing(a), Pick::Thing(b)] => Some((format!("angle{}{}", word(a), word(b)), false)),
-            [Pick::Point(a), Pick::Point(b), Pick::Point(c)] => Some((format!("angle{}", [a, b, c].map(|p| format!(" point {} {} {}", p[0], p[1], p[2])).concat()), false)),
+            [Pick::Thing(t)] if !t.face && !self.project.is_sketch(t.node) || matches!(t.sort, Sort::Axis(Some(_))) => Some((format!("measure angle{}", word(t)), !alone(&self.angles.picks[0]))),
+            [Pick::Thing(a), Pick::Thing(b)] => Some((format!("measure angle{}{}", word(a), word(b)), false)),
+            [Pick::Point(a), Pick::Point(b), Pick::Point(c)] => Some((format!("measure angle{}", [a, b, c].map(|p| format!(" point {} {} {}", p[0], p[1], p[2])).concat()), false)),
             _ => None,
         };
         match line {
@@ -843,8 +889,8 @@ impl App {
             }
             None => {
                 self.note = match self.angles.picks.last() {
-                    Some(Pick::Thing(t)) => format!("angle: {}; now click the second: a face, an edge, a line", t.said),
-                    Some(Pick::Point(p)) => format!("angle: point {} of 3 at {} (the second one is the vertex)", self.angles.picks.len(), p.map(short).join(" ")),
+                    Some(Pick::Thing(t)) => format!("measure angle: {}; now click the second: a face, an edge, a line", t.said),
+                    Some(Pick::Point(p)) => format!("measure angle: point {} of 3 at {} (the second one is the vertex)", self.angles.picks.len(), p.map(short).join(" ")),
                     None => String::new(),
                 };
             }
@@ -917,31 +963,32 @@ impl App {
             return false;
         };
         let Some(p) = self.part_of(node) else { return false };
-        self.measure_from = Some(p.edge_facts(e).1);
+        self.measure_from = Some((node, e, p.edge_facts(e).1));
         self.measured = None;
         self.tool = Tool::Measure;
         self.note = String::from("now click the face to measure to (square to that face)");
         true
     }
 
+    // the second click: both together are the command a script writes
     pub(crate) fn measure_end(&mut self, sx: f64, sy: f64) {
-        let Some(from) = self.measure_from else { return };
-        let Some(f) = self.pick_body_pub(sx, sy).and_then(|(node, tri)| self.face_frame(node, tri)) else {
+        let Some((node, e, _)) = self.measure_from else { return };
+        let face = self.pick_body_pub(sx, sy).filter(|(n, tri)| self.face_frame(*n, *tri).is_some());
+        let Some((on, id)) = face.and_then(|(n, tri)| Some((n, *self.part_of(n)?.face_of.get(tri)?))) else {
             self.note = String::from("! click a flat face");
             return;
         };
-        let d: f64 = (0..3).map(|i| (from[i] - f.o[i]) * f.n[i]).sum();
-        let to = [0, 1, 2].map(|i| from[i] - f.n[i] * d);
-        self.measured = Some((from, to, d.abs()));
-        self.measure_from = None;
-        self.note = format!("distance to the face: {} mm", short((d.abs() * 1000.0).round() / 1000.0));
+        let line = format!("measure distance edge {e} {} face {id} {}", self.project.name_of(node), self.project.name_of(on));
+        if self.run(&line) {
+            self.measure_from = None;
+        }
     }
 
     /// the point that waits for its face, and the finished distance
     pub(crate) fn measure_paint(&self, c: &mut Canvas) {
         let (w, h) = self.size;
         let pink = self.col("measure");
-        if let Some(from) = self.measure_from {
+        if let Some((.., from)) = self.measure_from {
             let q = self.view.at(&from, w, h);
             c.rect(q[0] - 4.0, q[1] - 4.0, 8.0, 8.0, pink);
         }

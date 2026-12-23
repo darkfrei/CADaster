@@ -154,7 +154,7 @@ fn what_would_change_a_standard_part_is_refused_and_names_the_way_out() {
         "extrude height 50",
         "revolve",
         "helix pitch 2 turns 3",
-        "chamfer angle 45",
+        "conecut angle 45",
         "sheet.plate thickness 2 radius 2 k 0.33",
         "cut row \"Bolt M8x30.1\" by Block.1",
         "cut row \"Bolt M8x30.1.1\" by Block.1",

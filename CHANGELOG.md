@@ -2,6 +2,15 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.66 - 2026-12-23
+
+### Changed
+- A command that only measures and changes nothing starts with `measure`. `angle ...` is `measure angle ...`, `angle edgefaces` is `measure edgefaces`, `angle off` is `measure off`. The bare word `angle` is free; typed, it answers with the new line.
+- `measure distance edge 8 face 3`: the distance of the tool Measure as text (from the middle of an edge, or the center of a circle, square to a flat face). The clicks of the tool send this command. One measurement is drawn at a time.
+- `chamfer` means chamfers on edges only. The round chamfer, the cone through the circle of a sketch (bolt heads, nuts), is `conecut [angle 30]`; its panel, the lines in the menus and the history say Cone cut. `chamfer angle 30` answers with the new line. Project files with the old line open without that step and list it (`refused`).
+- Rows in stored ribbon files that run the old words or the old button are carried over when they are read.
+- MCP: `cad_measure` takes the words after `measure` in `of` (`angle edge 8`, `distance edge 8 face 3`, `edgefaces`); the tool `cad_angle` is gone.
+
 ## 0.0.65 - 2026-12-23
 
 ### Added

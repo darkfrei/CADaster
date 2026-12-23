@@ -125,7 +125,7 @@ pub(crate) fn utilities(o: &mut Vec<Entry>, t: &str) {
     main(o);
     with_menu(o, vec![ui_line("Distance: an edge to a face", "inspect.measure"), soon_line("Length of an edge", ic("util.distance", "sketch.length"), "the length of the edge that is clicked"), soon_line("Between two faces", ic("util.distance", "inspect.measure"), "the distance of two faces")]);
     ui_icon(o, t, g, "inspect.angle", "Measure angle", ic("util.angle", "helper.angle"), Icon);
-    with_menu(o, vec![ui_line("An edge, two things, corners", "inspect.angle"), line("Edge faces of a sheet", ic("util.angle", "helper.angle"), "every edge face of the active sheet part with its angle to the main surface; those that are not exactly 90 degrees (command angle edgefaces)", "angle edgefaces")]);
+    with_menu(o, vec![ui_line("An edge, two things, corners", "inspect.angle"), line("Edge faces of a sheet", ic("util.angle", "helper.angle"), "every edge face of the active sheet part with its angle to the main surface; those that are not exactly 90 degrees (command measure edgefaces)", "measure edgefaces")]);
     soon(o, t, g, "Measure size", ic("util.size", "sketch.dimension"), "radius, area, volume and mass of what is selected", Icon);
     with_menu(
         o,

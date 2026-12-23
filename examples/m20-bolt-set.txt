@@ -8,13 +8,13 @@ extrude height 12.5
 sketch add on 1 face top
 circle at 0 0 radius 10
 extrude height 60 add
-# the chamfer of the head (its free face is the bottom one) and of the shank end
+# the cone cut (chamfer) of the head (its free face is the bottom one) and of the shank end
 sketch cut on 1 face bottom
 circle at 0 0 radius 14
-chamfer angle 30
+conecut angle 30
 sketch cut on 2 face top
 circle at 0 0 radius 8.5
-chamfer angle 45
+conecut angle 45
 # the thread is a tag on the shank (step 2, its circle 0): M20 x 2.5, 46 long
 edit sketch 2
 fasteners.thread circle 0 diameter 20 pitch 2.5 length 46
@@ -38,10 +38,10 @@ circle at 0 0 radius 10
 extrude height 18
 sketch cut on 1 face top
 circle at 0 0 radius 14
-chamfer angle 30
+conecut angle 30
 sketch cut on 1 face bottom
 circle at 0 0 radius 14
-chamfer angle 30
+conecut angle 30
 edit sketch 1
 fasteners.thread circle 0 diameter 20 pitch 2.5
 key h

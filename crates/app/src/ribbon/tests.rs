@@ -422,3 +422,22 @@ fn an_outdated_tip_in_a_file_gives_way_to_the_one_of_today() {
         assert!(e.tip.contains(want), "{}", e.tip);
     }
 }
+
+/// the lines of 0.0.65 for the round chamfer and the edge faces do what they did, under the words of today
+#[test]
+fn stored_lines_of_the_round_chamfer_and_of_angle_are_carried_over() {
+    let read_one = |line: &str| {
+        let table = crate::luaml::read(&format!("rows = {{\n{line}\n}}\n")).unwrap();
+        let Some(Value::Table(rows)) = table.get("rows") else { panic!("no rows") };
+        let Some(Value::Table(one)) = rows.list.first() else { panic!("no row") };
+        entry_fields(one, registry(), "Model".into(), "Model".into()).unwrap()
+    };
+    let tip = "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)";
+    let e = read_one(&format!("{{ label = \"Round chamfer (cone)\", icon = \"model.chamfer\", tip = \"{tip}\", run = \"ui model.round_chamfer\" }},"));
+    assert_eq!((e.label.as_str(), e.run.as_str()), ("Cone cut", "ui model.conecut"));
+    assert!(e.tip.contains("command conecut"), "{}", e.tip);
+    // a label the person wrote stays
+    let e = read_one("{ label = \"Bolt head\", run = \"chamfer angle 30\" },");
+    assert_eq!((e.label.as_str(), e.run.as_str()), ("Bolt head", "conecut angle 30"));
+    assert_eq!(read_one("{ label = \"Edge faces\", run = \"angle edgefaces\" },").run, "measure edgefaces");
+}

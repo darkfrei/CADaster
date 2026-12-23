@@ -109,8 +109,8 @@ pub(crate) fn register(r: &mut Registry) {
         "round edges of the active part: tick them in the panel (or click them), type the radius; the fillet is a step of the part and can be changed or taken away later")
         .lit(|a: &App| a.rounding().is_some_and(|f| f.cut.is_none()))
         .usable(crate::ribbon_more::has_part));
-    r.add(Action::new("model.round_chamfer", "Round chamfer", "model.chamfer", 'u',
-        "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)")
+    r.add(Action::new("model.conecut", "Cone cut", "model.chamfer", 'u',
+        "the circle sketched on a flat face is the edge of a cone, everything outside it is cut away: bolt heads, nuts, shaft ends (or right click a face: Cone cut; command conecut angle 30)")
         .lit(|a: &App| a.pull().is_some_and(|p| p.how == How::Chamfer))
         .usable(crate::ribbon_more::has_part)
         .cones());
@@ -132,10 +132,10 @@ pub(crate) fn register(r: &mut Registry) {
         "move the selected parts: Ctrl+click selects several; drag an arrow, or click its tip and type the way in mm")
         .lit(|a: &App| a.tool == Tool::Move));
     r.add(Action::new("inspect.measure", "Measure", "inspect.measure", 'm',
-        "click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face")
+        "measure a distance: click an edge (its middle, or the center of a circle), then a flat face: the distance square to the face (command measure distance)")
         .lit(|a: &App| a.tool == Tool::Measure));
     r.add(Action::new("inspect.angle", "Angle", crate::ribbon_more::icon_or("util.angle", "helper.angle"), '\u{e021}',
-        "click an edge (the angle between its two faces), or two things: faces, edges, lines of the open sketch; or three corners, the vertex second (command angle)")
+        "measure an angle: click an edge (the angle between its two faces), or two things: faces, edges, lines of the open sketch; or three corners, the vertex second (command measure angle)")
         .lit(|a: &App| a.tool == Tool::MeasureAngle));
     r.add(Action::new("view.section", "Section", "view.section", '!',
         "show the bodies cut open by the plane of the open sketch (only the picture; the bodies stay whole)")
@@ -281,7 +281,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
             ui_line("Revolve", "model.revolve"),
         ],
         // (the default window is 1200 wide: a button more in the tab Model would push Undo out)
-        "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("Round chamfer (cone)", "model.round_chamfer")],
+        "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("Cone cut", "model.conecut")],
         "ui combine.fuse" => vec![ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")],
         "ui file.save_step" => vec![ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl"), ui_line("Save part", "file.save_part")],
         "ui sketch.line" => vec![ui_line("Line", "sketch.line"), ui_line("Auxiliary (switch)", "sketch.auxiliary"), soon_line("Arc", "sketch.arc", "an arc through three points")],

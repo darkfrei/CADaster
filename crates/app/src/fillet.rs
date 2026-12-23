@@ -971,11 +971,10 @@ pub(crate) fn chamfer_said_of(why: Refusal) -> String {
 
 // ---- the words of the command
 
-/// a chamfer on edges. The word has an older meaning too: `chamfer [angle <deg>]` alone is the round chamfer, the cone
-/// through the circle of a sketch (CHAMFER)
+/// a chamfer on edges (the cone through the circle of a sketch is `conecut`, pairs.rs)
 const EDGE_CHAMFER: Form = Form {
     cmd: "chamfer",
-    example: "chamfer size 2 edge 7 edge 2   or   chamfer size 5 size2 2 between 1 top 1 side 0   or   chamfer size 5 angle 30 near 20 0 20   or   chamfer change step 2 size 3   or   chamfer remove step 2   (size: along the first face, size2: along the second one; angle: between the first face and the chamfer; the first face is the one named first after between, else the one the list edges names first; flip on: they change places; chain off: only the edges named). With an open sketch of one circle on a face: chamfer angle 30 is the round chamfer, a cone",
+    example: "chamfer size 2 edge 7 edge 2   or   chamfer size 5 size2 2 between 1 top 1 side 0   or   chamfer size 5 angle 30 near 20 0 20   or   chamfer change step 2 size 3   or   chamfer remove step 2   (size: along the first face, size2: along the second one; angle: between the first face and the chamfer; the first face is the one named first after between, else the one the list edges names first; flip on: they change places; chain off: only the edges named)",
     names: &[("size", 1), ("size2", 1), ("angle", 1), ("flip", 1), ("edge", REST), ("between", REST), ("near", 3), ("chain", 1), ("tolerance", 1), ("change", 0), ("remove", 0), ("step", 1)],
     repeat: &["edge", "between", "near"],
     text: &["between", "chain", "flip"],

@@ -8,7 +8,7 @@ Every example below was run with the release binary (`cadaster --run "..."` in a
 
 - A project is a tree of rows. A row is one of three kinds of OBJECTS: an assembly, a part, a sketch (or an instance of a part). They are independent: each is moved, hidden and deleted by itself, and nothing is hidden by the program, only by you. Every row has a NAME. In a command a name with spaces goes in double quotes: `activate row "Bolt M8x30.1"`.
 - One sketch is OPEN: drawing commands go into it (none is open: drawing starts a new sketch on XY). A sketch IS its plane; there are no rows for planes. Units: mm and degrees. Sketch coordinates are `x y` in the plane of the sketch.
-- One part is ACTIVE: the commands that change a part go to it. A PULL (`extrude`, `make`, `revolve`, `helix`, `chamfer`, `sheet.plate`, `sheet.profile`) turns the open sketch into a part or changes one; which one: see "Which part a pull goes into". The part keeps a frozen copy of the outline as its history. The sketch stays as it is and stays shown: editing, moving or deleting it later never changes the part.
+- One part is ACTIVE: the commands that change a part go to it. A PULL (`extrude`, `make`, `revolve`, `helix`, `conecut`, `sheet.plate`, `sheet.profile`) turns the open sketch into a part or changes one; which one: see "Which part a pull goes into". The part keeps a frozen copy of the outline as its history. The sketch stays as it is and stays shown: editing, moving or deleting it later never changes the part.
 - A new project is empty.
 - The name and the numbers of a row are two things. `Part.3` is the name `Part` and the number 3. A COPY is an object of its own and takes the next free number: a copy of `Leg.1` is `Leg.2`. The SECOND number says which instance of that part it is: the instances of `Leg.1` are `Leg.1.1`, `Leg.1.2`. The flat pattern of `Leg.2` is `Leg flat.2` when that is free, else the next free number. A standard part gets a number at once: `bolt size M8 length 30` makes `Bolt M8x30.1`. Use `list` to see the exact names.
 - A name you give (`part name`, `assembly name`, `sketch ... name`, `rename ... to`, `step.open ... name`, the `name` of a standard part) also gets a number (since 0.0.51): `part name "Wall hook"` makes `Wall hook.1`, the next one is `Wall hook.2`. A name that ends in a dot and a number (`Bracket.7`) stays as it is when it is free; when it is taken it gets the next free number (`Bracket.8`). The setting `names.number` decides: `always` (default), or `on_clash`: the name stays as you gave it and a number is added only when it is taken. Command: `set names.number on_clash`. The rows below the first one of an opened STEP assembly keep the names of the file.
@@ -27,10 +27,12 @@ The old form with bare numbers (`rect 0 0 10 10`, `extrude 250`) is NOT accepted
 
 Commands of an add-on carry its name: `sheet.plate`, `sheet.box`. A bare `sheet`, or an unknown `sheet.xyz`, does nothing and lists the operations of the add-on. Core commands (`rect`, `extrude`, `bolt`, ...) have no prefix.
 
+A command that only MEASURES and changes nothing starts with `measure`: `measure angle`, `measure distance`, `measure edgefaces` (see "Measuring"). So a bare word such as `angle` stays free for what changes the model. Listings (`list`, `edges`, `regions`, `profiles.cutlist`, `sheet.clashes`) keep their names.
+
 ACTIVE and SELECTED are two different things. The ACTIVE part is the one that is worked on (shown in the tree by its mark; the open sketch has a mark too). The SELECTED rows are what the person picked in the tree (click, Shift+click for several) or in the picture. `select row "A" "B"` and `select off` do the same in a script; `activate row <row>` makes a part active.
 
 - Commands that act ON existing rows (`hide`, `show`, `rename`, `delete`, `copy`, `instance`, `move`, `cut`, `fuse`, `common`, `combine`, `mirror`, `lay`, `material`, `color`, `standard`, `threadform`, `fix`, `join`, `place`, `turn`, `sheet.flat`, `sheet.box` (its `part`), `step`, `stl`) take the row by `row <name>`. Left out, they act on the SELECTED rows, all of them, and the answer says so (`(by default: the selected rows "A", "B")`). A line over several rows is ONE step of the log (`hide row "A" "B"`), so one undo gives all of them back. Nothing selected and no row named: the command is refused (`! hide: nothing is selected ...`); the active part is never a default for these. `rename`, `step`, `stl`, `sheet.flat` and `sheet.box` work on exactly one row (several selected: refused). `cut`, `fuse` and `common` change the first selected row; the tool is named by `by` or `with`. `delete` with a selection deletes it; `undo` brings it back.
-- The sketch words and the pulls (`extrude`, `make`, `revolve`, `helix`, `chamfer`, `sheet.plate`, `sheet.profile`) work on the OPEN sketch; the commands that change a part (`thread`, `hole`, `edit`, `sheet.flange`, ...) on the ACTIVE part, whatever is selected.
+- The sketch words and the pulls (`extrude`, `make`, `revolve`, `helix`, `conecut`, `sheet.plate`, `sheet.profile`) work on the OPEN sketch; the commands that change a part (`thread`, `hole`, `edit`, `sheet.flange`, ...) on the ACTIVE part, whatever is selected.
 
 A row name with a space is written in double quotes, or without quotes when it is the last words of the name (`show row Wall hook`); several rows: quote each (`row "Leg 1" "Leg 2"`).
 
@@ -57,7 +59,7 @@ The project is written to `project.cadaster` next to the program after every com
 
 Why `step.open`: `step` writes a STEP file, `step.open` reads one, so the two stand together; a bare `open` or `import` would not say which kind of file. It is the only core word with a dot (all others belong to an add-on). In a script without `files` no copy is written: the file stays in memory for this run (undo works), and a log taken from such a run names a copy that does not exist.
 
-A part that was read has no outline of its own: with no sketch open `extrude`, `revolve` ... are refused. A sketch on a face of it (`sketch add origin ... normal ...`, or a double click on a flat face) changes it; that is step 2 of its history. `chamfer` is refused on read parts.
+A part that was read has no outline of its own: with no sketch open `extrude`, `revolve` ... are refused. A sketch on a face of it (`sketch add origin ... normal ...`, or a double click on a flat face) changes it; that is step 2 of its history. `conecut` is refused on read parts.
 
 Example (run, in a folder with `plate.step`): `step.open file "plate.step" name Plate; list; mirror plane yz row Plate; step file out.step row Plate`
 
@@ -152,7 +154,7 @@ Example (run) of `sketch`, `move`, `eye`: `rect from 0 0 to 40 40; extrude heigh
 | `extrude [height <mm>] [add\|cut] [angle <deg>] [twist <deg>]` | pulls the open sketch straight (the default height of the settings when left out); for a sketch that lies on no face a height below 0 goes to the other side. `add` or `cut` for a sketch on a face: add material or cut that deep. `angle`: a draft angle, the walls lean inward. `twist`: not on a face, the outline turns evenly by that angle while it is pulled (a helical gear); not together with `angle` |
 | `revolve` | a sketch that lies on no face: the closed outline is turned a full turn around the vertical line x = 0 of the sketch. A line gives a flat face, a cylinder or a cone, an arc a torus, or a piece of a ball when its centre lies on that line; a circle beside the line gives a ring |
 | `helix pitch <mm> turns <n>` | a sketch that lies on no face: the closed outline, to the right of the line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch |
-| `chamfer [angle <deg>]` | the round chamfer (for chamfers on edges see below): sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts) |
+| `conecut [angle <deg>]` | the cone cut (until 0.0.65 this was `chamfer` without edges, the round chamfer): sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts) |
 
 A cut that is as deep as the material (a cut right through) is refused in this version (`! refused: the cut is as deep as the material there or deeper`); a through hole comes from a bolt or from `hole`.
 
@@ -178,7 +180,7 @@ Refused by `revolve`, in words: an outline or an arc that reaches over the line 
 
 Example (run) of `helix`: `part name A; poly points 5 0 6 0 6 1 5 1; helix pitch 3 turns 4`
 
-Example (run) of `chamfer`: `part name A; rect from 0 0 to 40 40; extrude height 10; sketch cut on 1 face top; circle at 20 20 radius 18; chamfer angle 30`
+Example (run) of `conecut`: `part name A; rect from 0 0 to 40 40; extrude height 10; sketch cut on 1 face top; circle at 20 20 radius 18; conecut angle 30`
 
 ## Fillets (since 0.0.58)
 
@@ -216,7 +218,7 @@ What works on a part with fillets (each tried; a refusal changes nothing and say
 | holes of bolts, `hole` | work through flat faces, also beside or behind a fillet. A hole that meets the round face is not cut, the list says NOT cut |
 | `fasteners.thread` | works |
 | another `fillet`, a `chamfer` on edges | work, also on edges that end in the round face of a fillet or run on over it |
-| `chamfer angle ...` (round) | refused after a fillet: make it first, or take `chamfer size ...` on the edge |
+| `conecut` | refused after a fillet or a chamfer: make it first, or take `chamfer size ...` on the edge |
 | `copy`, `instance`, `mirror`, `place`, `turn`, sections, STEP, STL | work |
 
 Speed: straight edges cost almost nothing. Many round rims in one step are slow for now: 5 rims 0.8 s, 10 rims 3 s, 20 rims 18 s; one step for each rim is faster (20 rims 5 s). It is paid again each time an earlier step changes and when the project is opened. Holes of bolts in a part with many round faces cost about half a second each time a bolt is moved.
@@ -229,7 +231,7 @@ Example (run) of a rim: `rect from 0 0 to 40 30; extrude height 20; sketch add o
 
 ## Chamfers on edges (since 0.0.65)
 
-A chamfer cuts edges of the ACTIVE part off flat. It is a step of the part like a fillet and follows the same rules: how edges are named (`edge`, `between`, `near`), smooth runs taken along (`chain`), `tolerance`, the list `edges`, change, removal, later steps: see "Fillets". The words `chamfer [angle <deg>]` alone are the older round chamfer, a cone through the circle of an open sketch (see above): any word for an edge or a size makes it a chamfer on edges, and that goes to the active part whatever sketch is open.
+A chamfer cuts edges of the ACTIVE part off flat. It is a step of the part like a fillet and follows the same rules: how edges are named (`edge`, `between`, `near`), smooth runs taken along (`chain`), `tolerance`, the list `edges`, change, removal, later steps: see "Fillets". A `chamfer` needs a size and edges and goes to the active part, whatever sketch is open. The cone through the circle of a sketch is another command: `conecut` (see above).
 
 | Form | What it does |
 |---|---|
@@ -247,33 +249,36 @@ Distances are measured along the face: on a round face along its bend. Straight 
 
 Not (each is refused in words, nothing changes): a size that does not fit (the answer names one that does); edges that meet in a corner (round the upright edges with `fillet` first, then chamfer the rim over them: one smooth run); the border of a fillet and other smooth edges; screw faces; for now a run whose wall changes while the edge leans, such as the rim of a slanted roof over a round corner (a fillet can do that).
 
-A fillet and a chamfer can stand on one part in any order, also where one ends in the other or runs over it. In the ribbon: Model > Chamfer (key D); the round chamfer is in its corner menu and in the menu of a flat face.
+A fillet and a chamfer can stand on one part in any order, also where one ends in the other or runs over it. In the ribbon: Model > Chamfer (key D); the cone cut (`conecut`) is in its corner menu and in the menu of a flat face.
 
 Example (run): `rect from 0 0 to 40 30; extrude height 20; chamfer size 2 between 1 top 1 side 0; chamfer change step 2 size 5 angle 30; chamfer change step 2 flip on; chamfer remove step 2`
 
 Example (run) of a rim over round corners: `rect from 0 0 to 40 30; extrude height 20; fillet radius 5 between 1 side 0 1 side 1; chamfer size 2 between 1 top 1 side 0`. A whole part: `examples/chamfered-plate.txt`.
 
-## Measuring angles (since 0.0.64)
+## Measuring (since 0.0.64, under the word `measure` since 0.0.66)
 
-`angle` is a question: nothing changes, it is not logged and not undone. The tool Angle (key I) sends the same lines. The view draws the angle until the model changes.
+`measure` is a question: nothing changes, it is not logged and not undone. The tools Angle (key I) and Measure (key M) send the same lines. The view draws what was measured last: an angle until the model changes, a distance until Esc.
+
+The words of 0.0.64 (`angle ...`, `angle edgefaces`, `angle off`) are refused, and the answer shows the line of now.
 
 | Form | What it does |
 |---|---|
-| `angle edge <id> [at <x> <y> <z>]` | an edge of the active part between its two faces: through the material (box 90, inner corner 270) and from outside, outer or inner. A curved edge: at its middle, or at the place nearest to the point (in space); when the angle varies, also the smallest and largest |
-| `angle face <face> face <face>` | two flat faces: through the material at their common edge, else as seen from the line where their planes meet; and between the normals (the directions out of the faces). A face is its number or a word of `fillet`: `1 top`, `1 side 0`, `1 circle 0` |
-| `angle face <id>` | a cone alone: half and full angle |
-| `angle face <id> face <id>` (round faces) | between the axes (0 to 90); round and flat: between the axis and the plane |
-| `angle edge <id> edge <id>` | two straight edges, seen from where they meet (0 to 180), the other way, and with a sign as the view shows it when they lie in one plane |
-| `angle edge <id> face <id>` | between line and plane (0 to 90) |
-| `angle line <n> line <n>` | two lines of the open sketch, the sign about its normal |
-| `angle point <x> <y> <z> point <x> <y> <z> point <x> <y> <z>` | three points of space, the second is the vertex |
-| `... <id> "<row>"`, `row "<row>"` | things of other rows, as the parts stand: `angle face 3 "A.1" face 5 "B.1"` |
-| `angle edgefaces [row "<row>"] [thickness <mm>]` | the faces across the thickness of a sheet with their angle to the main surface, slanted ones first; compared with 90 without tolerance. `thickness`: for a body that was not made as a sheet |
-| `angle off` | takes the drawing away |
+| `measure angle edge <id> [at <x> <y> <z>]` | an edge of the active part between its two faces: through the material (box 90, inner corner 270) and from outside, outer or inner. A curved edge: at its middle, or at the place nearest to the point (in space); when the angle varies, also the smallest and largest |
+| `measure angle face <face> face <face>` | two flat faces: through the material at their common edge, else as seen from the line where their planes meet; and between the normals (the directions out of the faces). A face is its number or a word of `fillet`: `1 top`, `1 side 0`, `1 circle 0` |
+| `measure angle face <id>` | a cone alone: half and full angle |
+| `measure angle face <id> face <id>` (round faces) | between the axes (0 to 90); round and flat: between the axis and the plane |
+| `measure angle edge <id> edge <id>` | two straight edges, seen from where they meet (0 to 180), the other way, and with a sign as the view shows it when they lie in one plane |
+| `measure angle edge <id> face <id>` | between line and plane (0 to 90) |
+| `measure angle line <n> line <n>` | two lines of the open sketch, the sign about its normal |
+| `measure angle point <x> <y> <z> point <x> <y> <z> point <x> <y> <z>` | three points of space, the second is the vertex |
+| `... <id> "<row>"`, `row "<row>"` | things of other rows, as the parts stand: `measure angle face 3 "A.1" face 5 "B.1"` |
+| `measure edgefaces [row "<row>"] [thickness <mm>]` | the faces across the thickness of a sheet with their angle to the main surface, slanted ones first; compared with 90 without tolerance. `thickness`: for a body that was not made as a sheet |
+| `measure distance edge <id> face <face>` | from the middle of the edge (the center of a circle) square to a flat face, in mm, rounded to 3 decimals |
+| `measure off` | takes the drawing away |
 
 The numbers of faces and edges are those of the body as it is shown. `edges` gives the same numbers as long as no other part or bolt cuts it. Flat faces, cylinders, cones, balls and tori: computed from the numbers of the surface (exact but for rounding). Free-form faces: measured at a point, and the answer says so. Along a curved edge the smallest and largest are looked for at about 130 places.
 
-Example (run): `rect from 0 0 to 40 30; extrude height 20; angle edge 8; angle face 1 top face 1 side 0; angle edgefaces thickness 20`
+Example (run): `rect from 0 0 to 40 30; extrude height 20; measure angle edge 8; measure angle face 1 top face 1 side 0; measure edgefaces thickness 20; measure distance edge 8 face 1 side 1; measure off`
 
 ## Regions (what a tool takes)
 
@@ -389,7 +394,7 @@ A part made by a library command says what it is. A PROTECTED part (bolts, nuts,
 
 | Refused on a protected part | Allowed |
 |---|---|
-| `sketch add`, `sketch cut` on its face; `fillet`; a pull that changes it (`extrude`, `revolve`, `helix`, `chamfer`, `sheet.plate`, `sheet.profile`); `edit sketch`, `history` | `place`, `turn`, `lay`, `move`, `fix`, `join`, `mark` |
+| `sketch add`, `sketch cut` on its face; `fillet`; a pull that changes it (`extrude`, `revolve`, `helix`, `conecut`, `sheet.plate`, `sheet.profile`); `edit sketch`, `history` | `place`, `turn`, `lay`, `move`, `fix`, `join`, `mark` |
 | `cut`, `fuse`, `common` with it as the row that is changed | being the tool: `cut row Plate by "Bolt M8x30.1"` |
 | `mirror plane`; `hole`; `fasteners.thread`; `sheet.flange` | `mirror off`, `combine off` (they take back a change an old project holds) |
 | `material` (it belongs to what was bought) | `color`, `fasteners.threadform` (only the printed thread) |

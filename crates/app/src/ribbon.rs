@@ -495,11 +495,17 @@ const MORE_TIP_MARK: &str = "\u{1}more";
 
 /// tips of buttons as older versions wrote them into the files of the sets, wrong by now: a row
 /// that still has one shows the tip of its button today
-const OLD_TIPS: [&str; 3] = [
+const OLD_TIPS: [&str; 6] = [
     "save the active part alone (its sketches and what is made of them; a sketch without a body too) under a name into the folder parts",
     "write the selected part (or the active one) as a STEP file next to the program",
     "write the selected part (or the active one) as an STL file for printing, next to the program; threaded standard parts get their real thread (settings: stl.*)",
+    "round chamfer: the circle sketched on a flat face is the edge of a cone, everything outside it is cut away (or right click a face: Round chamfer)",
+    "click an edge (the angle between its two faces), or two things: faces, edges, lines of the open sketch; or three corners, the vertex second (command angle)",
+    "every edge face of the active sheet part with its angle to the main surface; those that are not exactly 90 degrees (command angle edgefaces)",
 ];
+
+/// labels of the button that is the cone cut since 0.0.66, as files of before have them
+const OLD_CONE_LABELS: [&str; 2] = ["Round chamfer (cone)", "Round chamfer"];
 
 /// the fields a row and a line of a menu share: label, icon, tip, run, soon, off
 fn entry_fields(row: &Table, reg: &Registry, tab: String, group: String) -> Result<Entry, String> {
@@ -516,7 +522,10 @@ fn entry_fields(row: &Table, reg: &Registry, tab: String, group: String) -> Resu
         (None, false) => return Err(String::from("no run")),
     };
     let (run, notes) = crate::pairs::migrate_run_noted(&run);
-    let label = field(row, "label", MAX_LABEL)?.ok_or("no label")?;
+    let mut label = field(row, "label", MAX_LABEL)?.ok_or("no label")?;
+    if OLD_CONE_LABELS.contains(&label.as_str()) && run.trim() == format!("ui {}", crate::pairs::OLD_ACTION.1) {
+        label = String::from("Cone cut");
+    }
     // as long as a name of icons.lua may be (sketch.chamfer_corner has 21 letters)
     let icon = field(row, "icon", 40)?;
     let tip = field(row, "tip", MAX_TIP)?.filter(|t| !OLD_TIPS.contains(&t.as_str()));

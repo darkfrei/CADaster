@@ -73,7 +73,7 @@ struct Seen {
 
 const DRAW: &[&str] = &["rect", "line", "poly", "polyarc", "ngon", "circle", "chain", "aux"];
 const REDRAW: &[&str] = &["len", "dia", "moveline", "movecircle", "clear", "auxline", "auxcircle", "auxhelper"];
-const PULL: &[&str] = &["extrude", "revolve", "helix", "sheet", "chamfer"];
+const PULL: &[&str] = &["extrude", "revolve", "helix", "sheet", "conecut"];
 /// these change a row from outside: they fit a row that is not complete as well
 const OUTSIDE: &[&str] = &["pick", "hide", "show", "eye", "place", "turn", "color", "material", "standard", "threadform", "rename", "move", "delete", "up"];
 
@@ -131,7 +131,7 @@ impl Project {
             "sheet.box" => "box",
             "newsketch" => "sketch",
             // (on edges it changes the active part, as a fillet does)
-            "chamfer" if crate::pairs::on_edges(&pos.split_whitespace().collect::<Vec<_>>()) => "fillet",
+            "chamfer" => "fillet",
             "sheet.flange" | "sheet.clashes" | "step.open" | "library.part" => word,
             // a word of an add-on that changes the active part (fasteners.thread)
             w if known => w,
@@ -423,7 +423,7 @@ impl Project {
                     }
                 }
             }
-            "fix" | "join" | "list" | "regions" | "edges" | "angle" | "select" | "detail" => {}
+            "fix" | "join" | "list" | "regions" | "edges" | "measure" | "select" | "detail" => {}
             // a line that changes the active part
             _ => {
                 if self.held.part == Lost::No && self.has_part() {

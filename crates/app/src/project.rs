@@ -2056,12 +2056,12 @@ impl Project {
                 Ok(format!("{name}: {said}"))
             }
             // a chamfer on edges changes the active part, whatever sketch is open
-            Some("chamfer") if crate::pairs::on_edges(&w) => match self.has_part() {
+            Some("chamfer") => match self.has_part() {
                 true => self.part_doc_mut().run(cmd_given),
                 false => Err(String::from("there is no part: chamfer needs a part (draw a sketch and pull it)")),
             },
-            Some("extrude" | "revolve" | "helix" | "sheet" | "chamfer") if self.sketch_open() => self.pull(&w, cmd_given),
-            Some(word @ ("extrude" | "revolve" | "helix" | "sheet" | "chamfer")) if !self.has_part() || self.empty_part().is_some() => Err(format!("{word}: no sketch is open: draw one, or open one (activate row \"Sketch.1\")")),
+            Some("extrude" | "revolve" | "helix" | "sheet" | "conecut") if self.sketch_open() => self.pull(&w, cmd_given),
+            Some(word @ ("extrude" | "revolve" | "helix" | "sheet" | "conecut")) if !self.has_part() || self.empty_part().is_some() => Err(format!("{word}: no sketch is open: draw one, or open one (activate row \"Sketch.1\")")),
             // everything else changes the active part (a pull with no sketch open: the numbers of
             // the step of its history that was made last, or that `edit sketch <n>` chose)
             Some(word) if !self.has_part() => Err(format!("there is no part: {word} needs a part (draw a sketch and pull it)")),

@@ -124,8 +124,8 @@ pub struct App {
     /// the face under the mouse (node, triangle) and the edge under it (node, edge)
     pub(crate) hover: Option<(usize, usize)>,
     pub(crate) hover_edge: Option<(usize, usize)>,
-    /// measuring: the point taken from an edge, then the finished measure (from, to, mm)
-    pub(crate) measure_from: Option<[f64; 3]>,
+    /// measuring: the row and the edge that were clicked and the point taken from it, then the finished measure (from, to, mm)
+    pub(crate) measure_from: Option<(usize, usize, [f64; 3])>,
     pub(crate) measured: Option<([f64; 3], [f64; 3], f64)>,
     /// the tool Angle: what was clicked, the angle that is drawn (measure.rs)
     pub(crate) angles: crate::measure::Angles,
@@ -858,9 +858,9 @@ impl App {
                 }
             };
         }
-        // `angle ...`: a question (measure.rs), it needs the view and the settings; not logged, not undone
-        if cmd.split_whitespace().next() == Some("angle") {
-            return self.angle_command(cmd);
+        // `measure ...`: a question (measure.rs), it needs the view and the settings; not logged, not undone
+        if cmd.split_whitespace().next() == Some("measure") {
+            return self.measure_command(cmd);
         }
         // `aux mode on|off`: what the next drawn things are; like `select` not a step of the model
         if cmd.split_whitespace().take(2).collect::<Vec<_>>() == ["aux", "mode"] {
@@ -1797,8 +1797,8 @@ impl App {
                 let mut v = steps(node);
                 let locked = matches!(&self.project.nodes[self.project.owner(node)].kind, Kind::Part(d) if crate::addons::library::protected(d));
                 if self.face_frame(node, tri).is_some() {
-                    v.extend(own(&["Add material here (sketch)", "Cut material here (sketch)", "Round chamfer on this face (cone)", "New part on this face (sketch)"]));
-                    v.retain(|s| crate::model::CONES || !s.starts_with("Round chamfer"));
+                    v.extend(own(&["Add material here (sketch)", "Cut material here (sketch)", "Cone cut on this face", "New part on this face (sketch)"]));
+                    v.retain(|s| crate::model::CONES || !s.starts_with("Cone cut"));
                 }
                 match self.thread_at(node, tri) {
                     Some((_, t)) => v.push(crate::addons::fasteners::ribbon::menu_line(t.is_some())),
@@ -1926,7 +1926,7 @@ impl App {
             }
             ("Add material here (sketch)", _) => self.step_on_face(Op::Add),
             ("Cut material here (sketch)", _) => self.step_on_face(Op::Cut),
-            ("Round chamfer on this face (cone)", _) => self.chamfer_on_face(),
+            ("Cone cut on this face", _) => self.chamfer_on_face(),
             ("New part on this face (sketch)", _) => self.sketch_on_face(),
             ("Delete" | "Delete (with all in it)" | "Delete (with the sketches in it)" | "Delete this part", Some(n)) => self.delete(n),
             ("Save STEP of the whole project (one file)", _) => {
@@ -1998,7 +1998,7 @@ impl App {
 
     pub(crate) const PULL_PANEL: (f64, f64) = (252.0, 194.0);
 
-    /// the buttons of the panel that is open (extrude, revolve, chamfer or sheet): x, y,
+    /// the buttons of the panel that is open (extrude, revolve, cone cut or sheet): x, y,
     /// width, height, what it is
     pub(crate) fn pull_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         self.pull_boxes_now()
@@ -2015,7 +2015,7 @@ impl App {
         Sheet { t: row.t, r: row.r, k: row.k.unwrap_or(library::k_of(row.r, row.t)), flip }
     }
 
-    // opens the panel of one tool: straight extrude, revolve, round chamfer or sheet
+    // opens the panel of one tool: straight extrude, revolve, cone cut or sheet
     pub(crate) fn pull_open(&mut self, how: How) {
         if !self.project.sketch_open() && (!self.project.has_part() || self.part_doc().empty()) {
             self.note = String::from("! no sketch is open: draw one first (Sketch tab), or double click one in the tree");
@@ -2198,7 +2198,7 @@ impl App {
                     How::Turn if p.screw[1] != 0.0 => format!("helix pitch {} turns {}", p.screw[0], p.screw[1]),
                     How::Pull => format!("extrude height {} {}{angle}{rg}", p.h.abs(), p.op.word()),
                     How::Turn => String::from("revolve"),
-                    How::Chamfer => format!("chamfer angle {}", p.angle),
+                    How::Chamfer => format!("conecut angle {}", p.angle),
                     How::Sheet => {
                         let s = p.sheet.unwrap_or(self.sheet_of(self.set.n("sheet.default_thickness_mm"), false));
                         let length = if self.doc().has_profile() { format!(" length {}", p.h) } else { String::new() };
@@ -2345,7 +2345,7 @@ impl App {
         self.pull_set(if round > 0.0 { (want / round).round() * round } else { want }, p.op);
     }
 
-    // the round chamfer of the selected flat face: a cut sketch with a circle around the
+    // the cone cut of the selected flat face: a cut sketch with a circle around the
     // middle of the face, then the panel with the cone angle
     fn chamfer_on_face(&mut self) {
         let Some((node, tri)) = self.face else { return };
@@ -2363,7 +2363,7 @@ impl App {
         if self.mode == Mode::Sketch && self.run(&format!("circle at {} {} radius {}", at(g.u), at(g.v), dia / 2.0)) {
             self.pull_open(How::Chamfer);
             if self.pull().is_none() {
-                self.note = format!("{}; select the circle and type another diameter, then Extrude, Chamfer", self.note);
+                self.note = format!("{}; select the circle and type another diameter, then Cone cut", self.note);
             }
         }
     }

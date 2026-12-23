@@ -472,7 +472,7 @@ fn a_sketch_on_a_face_changes_the_body_or_is_refused_and_then_nothing_changed() 
         (&["sketch cut origin 0 0 0 x_axis 1 0 0 y_axis 0 0 1 normal 0 -1 0", "rect from 25 2 to 35 8"], "extrude height 18 cut"),
         // in the air
         (&["sketch add origin 0 0 20 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1", "rect from 45 5 to 50 10"], "extrude height 2 add"),
-        (&["sketch cut origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1", "circle at 30 20 radius 12"], "chamfer angle 30"),
+        (&["sketch cut origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1", "circle at 30 20 radius 12"], "conecut angle 30"),
     ];
     for (lines, last) in tries {
         ok(&mut a, lines);

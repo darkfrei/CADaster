@@ -960,14 +960,22 @@ fn the_face_named_first_gets_the_first_leg() {
 }
 
 #[test]
-fn the_round_chamfer_keeps_its_word() {
-    // the same lines as before 0.0.65: a cone through the circle of the open sketch
-    for line in ["chamfer angle 45", "chamfer angle=45"] {
+fn the_cone_cut_has_its_own_word() {
+    // a cone through the circle of the open sketch
+    for line in ["conecut angle 45", "conecut angle=45"] {
         let mut p = project(&["circle at 0 0 radius 10", "extrude height 30", "sketch add on 1 face top", "circle at 0 0 radius 9"]);
+        // the word it had before 0.0.66 answers with this one and changes nothing
+        let was = (volume(&p), p.recipe().len());
+        for (old, new) in [("chamfer", "conecut"), ("chamfer angle 45", "conecut angle 45"), ("chamfer angle=45", "conecut angle=45"), ("chamfer 45", "conecut angle 45")] {
+            let e = p.run(old).unwrap_err();
+            assert!(e.contains("needs a size and edges") && e.ends_with(&format!("It is: {new}")), "{e}");
+            assert_eq!(was, (volume(&p), p.recipe().len()));
+        }
+        assert!(p.run("conecut 45").unwrap_err().contains("It is: conecut angle 45"));
         said(&mut p, line);
         near(volume(&p), PI * 3000.0 - cone(10.0, 1.0, 1.0, true));
-        assert_eq!(p.recipe().last().unwrap(), "chamfer angle 45");
-        assert!(p.list().contains("round chamfer 45 deg"), "{}", p.list());
+        assert_eq!(p.recipe().last().unwrap(), "conecut angle 45");
+        assert!(p.list().contains("cone cut 45 deg"), "{}", p.list());
         again(&p);
         // that sketch is still open: words for an edge go to the part all the same
         let s = said(&mut p, "chamfer size 1 between 1 bottom 1 circle 0");
@@ -977,12 +985,12 @@ fn the_round_chamfer_keeps_its_word() {
     }
     // on edges first, the cone after it: refused in words that say the order
     let mut p = project(&["circle at 0 0 radius 10", "extrude height 30", "chamfer size 1 between 1 bottom 1 circle 0", "sketch add on 1 face top", "circle at 0 0 radius 9"]);
-    match p.run("chamfer") {
+    match p.run("conecut") {
         Ok(s) => assert!(s.contains("volume"), "{s}"),
         Err(e) => assert!(e.contains("make it first"), "{e}"),
     }
     assert!(Project::new().run("chamfer size 1 edge 0").unwrap_err().contains("there is no part"));
-    assert!(Project::new().run("chamfer angle 30").unwrap_err().contains("no sketch is open"));
+    assert!(Project::new().run("conecut angle 30").unwrap_err().contains("no sketch is open"));
 }
 
 #[test]

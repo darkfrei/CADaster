@@ -629,7 +629,7 @@ impl Doc {
             (How::Turn, _) if s.screw[1] != 0.0 => format!("helix, pitch {} mm, {} turns", short(s.screw[0]), short(s.screw[1])),
             (How::Turn, _) => String::from("revolve"),
             (How::Pull, Some(h)) if s.screw[0] != 0.0 => format!("extrude {} twisted by {} deg", short(h), short(s.screw[0])),
-            (How::Chamfer, _) => format!("round chamfer {} deg", short(s.angle)),
+            (How::Chamfer, _) => format!("cone cut {} deg", short(s.angle)),
             (How::Sheet, Some(h)) => match (s.sheet, s.profile().is_some()) {
                 (Some(sh), true) if s.screw[0] > 0.0 => format!("sheet {} mm, tray {} x {}", short(sh.t), short(s.screw[0]), short(s.screw[1])),
                 (Some(sh), true) => format!("sheet {} mm, profile, length {}", short(sh.t), short(h)),
@@ -1753,7 +1753,7 @@ impl Doc {
         let first = self.at == 0;
         match (m.how, first) {
             (How::Turn, false) => return Err(String::from("revolve makes the first body of a part for now")),
-            (How::Chamfer, true) => return Err(String::from("the round chamfer needs a circle sketched on a flat face of the part")),
+            (How::Chamfer, true) => return Err(String::from("the cone cut needs a circle sketched on a flat face of the part")),
             (How::Sheet, false) => return Err(String::from("a sheet is the first body of a part for now")),
             _ => {}
         }
@@ -1826,7 +1826,7 @@ impl Doc {
             return Ok(String::from("undone"));
         }
         // a read part has no first sketch: what draws in one or makes a body of one is refused
-        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit" | "fillet") && !crate::pairs::on_edges(&w) {
+        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit" | "fillet" | "chamfer") {
             return Err(self.no_sketch(name));
         }
         if self.read.is_some() && *name == "edit" && w.get(1) == Some(&"1") {
@@ -2213,11 +2213,11 @@ impl Doc {
                 self.rebuild()?;
                 Ok(self.about())
             }
-            "chamfer" if args.first().is_some_and(|a| !crate::pairs::is_number(a)) => self.chamfer_words(args),
-            "chamfer" => {
+            "chamfer" => self.chamfer_words(args),
+            "conecut" => {
                 let a = nums(&args[..args.len().min(1)])?.first().copied().unwrap_or(30.0);
                 if self.at == 0 {
-                    return Err(String::from("the round chamfer needs a circle sketched on a flat face of the part"));
+                    return Err(String::from("the cone cut needs a circle sketched on a flat face of the part"));
                 }
                 let s = self.step_mut();
                 (s.height, s.op, s.how, s.angle) = (Some(0.0), Op::Cut, How::Chamfer, a);

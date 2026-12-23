@@ -1,4 +1,4 @@
-// the extrude panel (extrude, revolve, round chamfer) and the sheet panel, and the panel of
+// the extrude panel (extrude, revolve, cone cut) and the sheet panel, and the panel of
 // standard parts: their buttons, their fields and how they are drawn, with the shared header
 // and the shared mark of the field that takes typed numbers (panel_head.rs).
 //
@@ -39,7 +39,7 @@ pub(crate) static PANEL: Panel = Panel {
             How::Pull => (String::from("Extrude"), "extrude"),
             How::Turn if p.screw[1] != 0.0 => (String::from("Helix"), "helix"),
             How::Turn => (String::from("Revolve"), "revolve"),
-            How::Chamfer => (String::from("Round chamfer"), "chamfer"),
+            How::Chamfer => (String::from("Cone cut"), "conecut"),
             How::Sheet if app.doc().has_profile() => (String::from("Sheet"), "sheet.profile"),
             How::Sheet => (String::from("Sheet"), "sheet.plate"),
         })
@@ -238,7 +238,7 @@ impl App {
         v
     }
 
-    /// the panel of the open pull (extrude, revolve, round chamfer) or sheet
+    /// the panel of the open pull (extrude, revolve, cone cut) or sheet
     pub(crate) fn pull_panel_paint(&self, c: &mut Canvas, p: Pull) {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         let (words, dim, gone, button, hi) = (col("text"), col("text_dim"), col("text_hidden"), col("button"), col("highlight"));
@@ -257,7 +257,7 @@ impl App {
         let title = match p.how {
             How::Pull => "Extrude",
             How::Turn => "Revolve",
-            How::Chamfer => "Round chamfer",
+            How::Chamfer => "Cone cut",
             How::Sheet => "Sheet",
         };
         self.head_paint(c, x, y, pw - 2.0, &format!("{title}: {}", self.doc().name));

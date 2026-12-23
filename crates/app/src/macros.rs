@@ -118,7 +118,7 @@ fn ui(app: &mut App, id: &str) -> bool {
     }
     match reg.action(id) {
         None => {
-            app.note = match crate::addons::new_line("ui", &[id.to_string()]) {
+            app.note = match crate::addons::new_line("ui", &[id.to_string()]).or((id == crate::pairs::OLD_ACTION.0).then(|| format!("ui {}", crate::pairs::OLD_ACTION.1))) {
                 Some(new) => format!("! ui: {id} has a new name. It is: {new}"),
                 None => format!("! ui: there is no function {id} (the command ui alone lists them)"),
             };

@@ -742,7 +742,7 @@ pub fn foreign(body: &Body, frame: &Frame, quality: [f64; 2], uncertainty: f64) 
 fn changed(body: &Body, frame: &Frame, s: &Shape, o: &Outline, quality: [f64; 2]) -> Result<Body, String> {
     match s.how {
         How::Pull => {}
-        How::Chamfer => return Err(String::from("refused: the round chamfer looks for free room only between the edges it knows; on a part read from a STEP file that is not proven yet")),
+        How::Chamfer => return Err(String::from("refused: the cone cut looks for free room only between the edges it knows; on a part read from a STEP file that is not proven yet")),
         _ => return Err(String::from("on a part read from a STEP file a sketch can only be pulled straight")),
     }
     if s.angle < 0.0 {

@@ -220,7 +220,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         o,
         vec![
             ui_line("On edges", "model.chamfer"),
-            ui_line("Round chamfer (cone)", "model.round_chamfer"),
+            ui_line("Cone cut", "model.conecut"),
         ],
     );
     run(o, t, g, "Taper", ic("eng.taper", "model.extrude_angle"), "limited: the open sketch pulled with its walls leaning inward by 5 degrees (command extrude angle 5); tapering the faces of a body is not built yet", "extrude angle 5", Row);

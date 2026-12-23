@@ -242,7 +242,7 @@ fn a_middle_click_accepts_the_panels_of_the_other_tools() {
         ("rect from 10 0 to 40 30; key e; key 9", "make height 9"),
         ("rect from 10 0 to 40 30; key d", "revolve"),
         ("rect from 10 0 to 40 30; key j", "sheet.plate"),
-        ("circle at 0 0 radius 20; extrude height 9; sketch add on 1; circle at 0 0 radius 18; key u", "chamfer"),
+        ("circle at 0 0 radius 20; extrude height 9; sketch add on 1; circle at 0 0 radius 18; key u", "conecut"),
     ] {
         let mut a = plain(script);
         assert!(a.pull().is_some(), "{script}: {}", a.note);

@@ -62,24 +62,24 @@ fn edge(a: &App, f: [&str; 2]) -> u32 {
 fn a_box_is_square_everywhere() {
     let mut a = app(BLOCK);
     for e in 0..12 {
-        has(&ask(&mut a, &format!("angle edge {e}")), &[": 90 deg through the material, 270 deg from outside (outer edge", "exact"]);
+        has(&ask(&mut a, &format!("measure angle edge {e}")), &[": 90 deg through the material, 270 deg from outside (outer edge", "exact"]);
     }
-    has(&ask(&mut a, "angle face 1 top face 1 side 0"), &["90 deg through the material at their edge", "outer; 270 deg from outside", "90 deg between their normals"]);
-    has(&ask(&mut a, "angle face 1 top face 1 bottom"), &["parallel", "opposite ways", "180 deg between their normals"]);
+    has(&ask(&mut a, "measure angle face 1 top face 1 side 0"), &["90 deg through the material at their edge", "outer; 270 deg from outside", "90 deg between their normals"]);
+    has(&ask(&mut a, "measure angle face 1 top face 1 bottom"), &["parallel", "opposite ways", "180 deg between their normals"]);
 }
 
 #[test]
 fn a_wedge_of_60_and_120_degrees() {
     // corners of 60, 60, 120, 120 degrees
     let mut a = app("poly points 0 0 60 0 45 25.980762113533157 15 25.980762113533157; extrude height 20");
-    let (sharp, blunt) = (ask(&mut a, "angle face 1 side 0 face 1 side 1"), ask(&mut a, "angle face 1 side 1 face 1 side 2"));
+    let (sharp, blunt) = (ask(&mut a, "measure angle face 1 side 0 face 1 side 1"), ask(&mut a, "measure angle face 1 side 1 face 1 side 2"));
     is(number(&sharp, " deg through the material"), 60.0);
     is(number(&sharp, " deg from outside"), 300.0);
     is(number(&sharp, " deg between their normals"), 120.0);
     is(number(&blunt, " deg through the material"), 120.0);
     is(number(&blunt, " deg between their normals"), 60.0);
     // the two slanted sides share no edge: their planes meet at 60 degrees above the body
-    let far = ask(&mut a, "angle face 1 side 1 face 1 side 3");
+    let far = ask(&mut a, "measure angle face 1 side 1 face 1 side 3");
     has(&far, &["share no edge"]);
     is(number(&far, " deg between the faces"), 60.0);
     is(number(&far, " deg between their normals"), 120.0);
@@ -89,8 +89,8 @@ fn a_wedge_of_60_and_120_degrees() {
 fn the_inner_edge_of_an_l_has_270_degrees_of_material() {
     let mut a = app("poly points 0 0 40 0 40 10 10 10 10 40 0 40; extrude height 20");
     let e = edge(&a, ["1 side 2", "1 side 3"]);
-    has(&ask(&mut a, &format!("angle edge {e}")), &["270 deg through the material, 90 deg from outside (inner edge"]);
-    has(&ask(&mut a, "angle face 1 side 2 face 1 side 3"), &["270 deg through the material", "inner; 90 deg from outside", "90 deg between their normals"]);
+    has(&ask(&mut a, &format!("measure angle edge {e}")), &["270 deg through the material, 90 deg from outside (inner edge"]);
+    has(&ask(&mut a, "measure angle face 1 side 2 face 1 side 3"), &["270 deg through the material", "inner; 90 deg from outside", "90 deg between their normals"]);
 }
 
 #[test]
@@ -121,16 +121,16 @@ fn the_angles_of_edges_are_those_of_the_kernel() {
 #[test]
 fn a_cone_alone_and_axes_of_cylinders() {
     let mut a = app("circle at 0 0 radius 10; extrude height 20 angle 15");
-    let cone = (0..3).find(|f| a.run(&format!("angle face {f}"))).unwrap();
-    let said = ask(&mut a, &format!("angle face {cone}"));
+    let cone = (0..3).find(|f| a.run(&format!("measure angle face {f}"))).unwrap();
+    let said = ask(&mut a, &format!("measure angle face {cone}"));
     is(number(&said, " deg from its axis"), 15.0);
     is(number(&said, " deg the full angle"), 30.0);
-    has(&ask(&mut a, &format!("angle face {cone} face 1 top")), &["90 deg between the axis and the plane"]);
+    has(&ask(&mut a, &format!("measure angle face {cone} face 1 top")), &["90 deg between the axis and the plane"]);
     // two cylinders, one turned by 35 degrees
     let mut a = app("circle at 0 0 radius 5; extrude height 40; sketch xy; circle at 0 0 radius 5; extrude height 40; turn row Part.2 axis x angle 35 center 0 0 0");
-    let said = ask(&mut a, "angle face 1 circle 0 \"Part.1\" face 1 circle 0 \"Part.2\"");
+    let said = ask(&mut a, "measure angle face 1 circle 0 \"Part.1\" face 1 circle 0 \"Part.2\"");
     is(number(&said, " deg between the axes"), 35.0);
-    has(&no(&mut a, "angle face 1 circle 0"), &["only when it is a cone"]);
+    has(&no(&mut a, "measure angle face 1 circle 0"), &["only when it is a cone"]);
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn a_curved_edge_says_the_angle_along_it() {
     // a round bar cut slanting: the angle runs from 45 to 135 degrees along the ellipse
     let mut a = app("circle at 0 0 radius 10; extrude height 60; sketch origin 0 0 30 normal 0 0 1; rect from -40 -40 to 40 40; extrude height 60; turn row Part.2 axis y angle 45 center 0 0 30; cut row Part.1 by Part.2; activate row Part.1");
     let n = a.part_of(a.project.part).unwrap().solid.edges.len();
-    let all: Vec<String> = (0..n).map(|e| { a.run(&format!("angle edge {e}")); a.note.clone() }).collect();
+    let all: Vec<String> = (0..n).map(|e| { a.run(&format!("measure angle edge {e}")); a.note.clone() }).collect();
     let said = all.iter().find(|t| t.contains("along the edge from")).unwrap_or_else(|| panic!("{all:#?}")).clone();
     let tail = &said[said.find("along the edge").unwrap()..];
     is(number(tail, " deg at"), 45.0);
@@ -146,64 +146,68 @@ fn a_curved_edge_says_the_angle_along_it() {
     has(&said, &["at its middle", "exact at each place"]);
     // at a point of one's own: the high side
     let e = all.iter().position(|t| *t == said).unwrap();
-    let at = |a: &mut App, x: f64| ask(a, &format!("angle edge {e} at {x} 0 {}", 30.0 - x));
+    let at = |a: &mut App, x: f64| ask(a, &format!("measure angle edge {e} at {x} 0 {}", 30.0 - x));
     let two = [at(&mut a, -10.0), at(&mut a, 10.0)].map(|t| number(&t, " deg through the material"));
     is(two[0] + two[1], 180.0);
     is(two[0].min(two[1]), 45.0);
-    has(&ask(&mut a, &format!("angle edge {e} at 30 0 30")), &["mm away"]);
+    has(&ask(&mut a, &format!("measure angle edge {e} at 30 0 30")), &["mm away"]);
 }
 
 #[test]
 fn lines_points_and_a_line_with_a_face() {
     let mut a = app("line from 0 0 to 40 0; line from 0 0 to 20 34.641016151377549");
-    let said = ask(&mut a, "angle line 0 line 1");
+    let said = ask(&mut a, "measure angle line 0 line 1");
     is(number(&said, " deg between the lines"), 60.0);
     is(number(&said, " deg the other way"), 120.0);
     is(number(&said, " deg from the first"), 60.0);
     has(&said, &["normal of the sketch"]);
-    is(number(&ask(&mut a, "angle line 1 line 0"), " deg from the first"), -60.0);
-    let said = ask(&mut a, "angle point 10 0 0 point 0 0 0 point 0 7 7");
+    is(number(&ask(&mut a, "measure angle line 1 line 0"), " deg from the first"), -60.0);
+    let said = ask(&mut a, "measure angle point 10 0 0 point 0 0 0 point 0 7 7");
     has(&said, &["three points: 90 deg at 0 0 0"]);
     let mut a = app("poly points 0 0 60 0 45 25.980762113533157 15 25.980762113533157; extrude height 20");
     let e = edge(&a, ["1 top", "1 side 1"]);
     let f = edge(&a, ["1 top", "1 side 0"]);
-    is(number(&ask(&mut a, &format!("angle edge {e} edge {f}")), " deg between the lines"), 60.0);
-    is(number(&ask(&mut a, &format!("angle edge {e} face 1 side 0")), " deg between the line and the plane"), 60.0);
-    is(number(&ask(&mut a, &format!("angle face 1 side 0 edge {e}")), " deg between the line and the plane"), 60.0);
+    is(number(&ask(&mut a, &format!("measure angle edge {e} edge {f}")), " deg between the lines"), 60.0);
+    is(number(&ask(&mut a, &format!("measure angle edge {e} face 1 side 0")), " deg between the line and the plane"), 60.0);
+    is(number(&ask(&mut a, &format!("measure angle face 1 side 0 edge {e}")), " deg between the line and the plane"), 60.0);
 }
 
 #[test]
 fn two_parts_as_they_stand() {
     let mut a = app(&format!("{BLOCK}; sketch xy; rect from 0 0 to 40 30; extrude height 20; turn row Part.2 axis z angle 25 center 0 0 0"));
-    let said = ask(&mut a, "angle face 1 side 0 \"Part.1\" face 1 side 0 \"Part.2\"");
+    let said = ask(&mut a, "measure angle face 1 side 0 \"Part.1\" face 1 side 0 \"Part.2\"");
     is(number(&said, " deg between their normals"), 25.0);
     // a turned part alone is as square as before
-    has(&ask(&mut a, "angle face 1 side 0 face 1 side 1 row \"Part.2\""), &[": 90 deg through the material"]);
+    has(&ask(&mut a, "measure angle face 1 side 0 face 1 side 1 row \"Part.2\""), &[": 90 deg through the material"]);
 }
 
 #[test]
 fn what_cannot_be_measured_is_refused_in_words() {
     let mut a = app(BLOCK);
     for (cmd, why) in [
-        ("angle", "what is measured is missing"),
-        ("angle edge 99", "its edges are 0 to 11"),
-        ("angle face 99 face 1", "no face 99"),
-        ("angle face 1", "name a second thing"),
-        ("angle face 1 face 1", "named twice"),
-        ("angle face 1 face 2 face 3", "two things at most"),
-        ("angle point 0 0 0 point 1 0 0", "three times"),
-        ("angle point 0 0 0 point 0 0 0 point 1 0 0", "lies on the vertex"),
-        ("angle face 1 face 2 at 0 0 0", "at goes with one edge"),
-        ("angle face 1 nose face 2", "is no face"),
-        ("angle edgefaces", "say its thickness"),
-        ("angle edge 1 \"Nobody\"", "Nobody"),
-        ("angle 5 6", "is not a name"),
+        ("measure angle", "what is measured is missing"),
+        ("measure angle edge 99", "its edges are 0 to 11"),
+        ("measure angle face 99 face 1", "no face 99"),
+        ("measure angle face 1", "name a second thing"),
+        ("measure angle face 1 face 1", "named twice"),
+        ("measure angle face 1 face 2 face 3", "two things at most"),
+        ("measure angle point 0 0 0 point 1 0 0", "three times"),
+        ("measure angle point 0 0 0 point 0 0 0 point 1 0 0", "lies on the vertex"),
+        ("measure angle face 1 face 2 at 0 0 0", "at goes with one edge"),
+        ("measure angle face 1 nose face 2", "is no face"),
+        ("measure edgefaces", "say its thickness"),
+        ("measure edgefaces face 1", "Names of measure edgefaces"),
+        ("measure", "measure distance edge 8 face 3"),
+        ("measure mass", "no measurement \"mass\""),
+        ("measure off 1", "stands alone"),
+        ("measure angle edge 1 \"Nobody\"", "Nobody"),
+        ("measure angle 5 6", "is not a name"),
     ] {
         has(&no(&mut a, cmd), &[why]);
     }
     let mut a = app("");
-    has(&no(&mut a, "angle edge 1"), &["no part is active"]);
-    has(&no(&mut a, "angle line 0 line 1"), &["no sketch is open"]);
+    has(&no(&mut a, "measure angle edge 1"), &["no part is active"]);
+    has(&no(&mut a, "measure angle line 0 line 1"), &["no sketch is open"]);
 }
 
 #[test]
@@ -246,11 +250,11 @@ fn clicks_on_the_lines_of_a_sketch() {
 
 #[test]
 fn a_drawn_angle_goes_when_the_model_changes() {
-    let mut a = app(&format!("{BLOCK}; angle edge 1"));
+    let mut a = app(&format!("{BLOCK}; measure angle edge 1"));
     let with = a.frame().over.len();
-    a.run("angle off");
+    a.run("measure off");
     assert!(a.frame().over.len() < with);
-    a.run("angle edge 1");
+    a.run("measure angle edge 1");
     let with = a.frame().over.len();
     a.run("place row Part.1 dx 5");
     assert!(a.frame().over.len() < with);
@@ -266,9 +270,9 @@ fn units_and_digits() {
     assert_eq!(angle_text(59.99999999f64.to_radians(), "deg_min_sec", 1, false), "60 deg 0' 0.0\"");
     assert_eq!(angle_text(-1e-14, "deg", 3, true), "0 deg");
     let mut a = app(&format!("{BLOCK}; set measure.angle_unit rad; set measure.angle_digits 2"));
-    has(&ask(&mut a, "angle edge 1"), &["1.57079633 rad through the material"]);
+    has(&ask(&mut a, "measure angle edge 1"), &["1.57079633 rad through the material"]);
     a.script("set measure.angle_unit deg_min_sec").unwrap();
-    has(&ask(&mut a, "angle edge 1"), &["90 deg 0' 0\" through the material"]);
+    has(&ask(&mut a, "measure angle edge 1"), &["90 deg 0' 0\" through the material"]);
     let check = |k: &str, v: &str| crate::settings_window::check_value(k, Settings::all().find(|s| s.0 == k).unwrap().1, v);
     assert!(check("measure.angle_unit", "grad").is_err() && check("measure.angle_unit", "rad").is_ok());
     assert!(check("measure.angle_digits", "2.5").is_err() && check("measure.angle_digits", "13").is_err() && check("measure.angle_digits", "6").is_ok());
@@ -288,7 +292,7 @@ fn the_edge_faces_of_a_plate_and_of_bends() {
     let s = faces(&a);
     assert_eq!((s.main[0].len(), s.main[1].len(), s.edges.len(), s.loose.len()), (1, 1, 5, 0));
     assert!(s.edges.iter().all(|e| e.square()), "{:?}", s.edges);
-    has(&ask(&mut a, "angle edgefaces"), &["5 edge faces: 5 at exactly 90 deg", "0 not"]);
+    has(&ask(&mut a, "measure edgefaces"), &["5 edge faces: 5 at exactly 90 deg", "0 not"]);
     // a bend of 90 and one of 60 degrees: two flats and a bend on each side, four edge faces
     for (x, y) in [(0.0, 40.0), (40.0 + 20.0, 34.641016151377549)] {
         let a = app(&format!("chain points 0 0 40 0 {} {y}; sheet.profile thickness 2 radius 3 k 0.4 length 50", x + 40.0 * f64::from(x == 0.0)));
@@ -319,22 +323,85 @@ fn a_slanted_cut_is_found() {
     assert_eq!((s.edges.len(), bad.len()), (4, 1), "{:?}", s.edges);
     is(bad[0].off().abs(), 30.0);
     is(bad[0].angle + bad[0].other.unwrap(), 180.0);
-    has(&ask(&mut a, "angle edgefaces"), &["4 edge faces: 3 at exactly 90 deg", "1 not", "NOT SQUARE"]);
+    has(&ask(&mut a, "measure edgefaces"), &["4 edge faces: 3 at exactly 90 deg", "1 not", "NOT SQUARE"]);
     // any body, when its thickness is said
     let mut a = app("rect from 0 0 to 60 40; extrude height 3");
-    has(&ask(&mut a, "angle edgefaces thickness 3"), &["4 edge faces: 4 at exactly 90"]);
-    has(&no(&mut a, "angle edgefaces thickness 4"), &["no sheet of that thickness"]);
+    has(&ask(&mut a, "measure edgefaces thickness 3"), &["4 edge faces: 4 at exactly 90"]);
+    has(&no(&mut a, "measure edgefaces thickness 4"), &["no sheet of that thickness"]);
 }
 
 #[test]
-fn a_model_asks_with_the_tool_cad_angle() {
+fn a_model_asks_with_the_tool_cad_measure() {
     let mut a = app(BLOCK);
-    let call = |a: &mut App, j: &str| crate::mcp::call(a, "cad_angle", &crate::mcp::parse(j).unwrap());
-    let r = call(&mut a, r#"{"of":"edge 1"}"#);
+    let call = |a: &mut App, j: &str| crate::mcp::call(a, "cad_measure", &crate::mcp::parse(j).unwrap());
+    let r = call(&mut a, r#"{"of":"angle edge 1"}"#);
     assert!(!r.failed && r.text.contains("90 deg through the material"), "{}", r.text);
-    assert!(call(&mut a, r#"{"of":"edge 99"}"#).failed && call(&mut a, "{}").failed);
+    assert!(call(&mut a, r#"{"of":"angle edge 99"}"#).failed && call(&mut a, r#"{"of":"edgefaces","part":"Part.1"}"#).failed);
+    has(&call(&mut a, "{}").text, &["volume 24000.000 mm3", "box from"]);
+    has(&call(&mut a, r#"{"of":"distance edge 1 face 1 bottom"}"#).text, &["distance to the face"]);
+    assert!(!crate::mcp::TOOLS.contains("cad_angle"));
     let help = crate::mcp::call(&mut a, "cad_help", &crate::mcp::parse(r#"{"topic":"measure"}"#).unwrap());
-    has(&help.text, &["angle edge", "edgefaces"]);
+    has(&help.text, &["measure angle edge", "measure edgefaces", "measure distance"]);
+}
+
+#[test]
+fn the_distance_is_a_command_and_the_clicks_send_it() {
+    let mut a = app(&format!("{BLOCK}; circle at 0 0 radius 1; key h; key x; key m"));
+    let e = edge(&a, ["1 top", "1 side 1"]);
+    click(&mut a, [40.0, 15.0, 20.0]);
+    let by_click = click(&mut a, [20.0, 30.0, 10.0]);
+    let drawn = a.measured.unwrap();
+    let face = a.project.part_doc().faces_called(&crate::fillet::FaceWord::Side(1, 2)).unwrap()[0];
+    for line in [format!("measure distance edge {e} face {face}"), format!("measure distance face 1 side 2 edge {e}"), format!("measure distance edge {e} \"Part.1\" face 1 side 2 \"Part.1\""), format!("measure distance edge {e} face 1 side 2 row Part.1")] {
+        a.run("measure off");
+        assert!(a.measured.is_none());
+        assert_eq!(ask(&mut a, &line), by_click, "{line}");
+        assert_eq!(a.measured, Some(drawn));
+    }
+    // the last measurement is the one that is drawn
+    ask(&mut a, &format!("measure angle edge {e}"));
+    assert!(a.measured.is_none());
+    // from the center of a circle, to another part
+    let mut a = app("circle at 5 5 radius 3; extrude height 10; sketch xy; rect from 20 0 to 30 10; extrude height 10");
+    let circle = a.project.part_doc().edge_rows(None).unwrap().len();
+    assert!(circle > 0);
+    has(&ask(&mut a, "measure distance edge 0 \"Part.1\" face 1 side 3 \"Part.2\""), &["distance to the face: 15 mm"]);
+    for (cmd, words) in [
+        (String::from("measure distance"), "one edge to one flat face"),
+        (String::from("measure distance edge 0"), "one edge to one flat face"),
+        (String::from("measure distance edge 99 face 0"), "measure distance: Part.2 has no edge 99"),
+        (String::from("measure distance edge 0 face 1 nose"), "Names of measure distance"),
+        (String::from("measure distance edge 0 face 1 circle 0 row Part.1"), "is not flat"),
+    ] {
+        let said = no(&mut a, &cmd);
+        has(&said, &[words]);
+        assert!(!said.contains("measure angle"), "{said}");
+    }
+}
+
+#[test]
+fn the_word_angle_is_free_and_says_the_new_form() {
+    let mut a = app(BLOCK);
+    for (old, new) in [("angle", "measure angle"), ("angle edge 8", "measure angle edge 8"), ("angle face 1 top face 1 side 0", "measure angle face 1 top face 1 side 0"), ("angle edgefaces thickness 20", "measure edgefaces thickness 20"), ("angle off", "measure off")] {
+        let log = a.project.recipe().len();
+        let said = no(&mut a, old);
+        assert!(said.ends_with(&format!("It is: {new}")), "{said}");
+        assert!(a.project.recipe().len() == log && a.measured.is_none());
+    }
+}
+
+/// the rule of docs/commands.md: what only measures starts with `measure`
+#[test]
+fn every_command_of_this_file_starts_with_measure() {
+    let text = include_str!("measure.rs");
+    let forms: Vec<&str> = text.split("cmd: \"").skip(1).filter_map(|t| t.split('"').next()).collect();
+    assert!(forms.len() >= 3 && forms.iter().all(|f| f.starts_with("measure ")), "{forms:?}");
+    // one door only, and app.rs opens it for that word
+    let doors: Vec<&str> = text.split("pub(crate) fn ").skip(1).filter_map(|t| t.split('(').next()).filter(|n| n.ends_with("_command")).collect();
+    assert_eq!(doors, ["measure_command"]);
+    let app = include_str!("app.rs");
+    let before = &app[..app.find("self.measure_command(").unwrap()];
+    assert!(before.lines().rev().nth(1).unwrap().contains("Some(\"measure\")"));
 }
 
 /// what zero tolerance shows on the sheet examples: a list to read
@@ -353,7 +420,7 @@ fn the_edge_faces_of_every_sheet_example() {
                 continue;
             }
             let row = a.project.name_of(i);
-            if a.run(&format!("angle edgefaces row {row}")) {
+            if a.run(&format!("measure edgefaces row {row}")) {
                 found += 1;
                 println!("{f}: {}\n", a.note);
             } else {

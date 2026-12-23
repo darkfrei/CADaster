@@ -106,7 +106,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         "Save STEP of the whole project (one file)" => ("Save STEP", "the whole project as one STEP file, every part at its place"),
         "Add material here (sketch)" => ("Add", "a new sketch on this face; what is pulled from it is added to this part"),
         "Cut material here (sketch)" => ("Cut", "a new sketch on this face; what is pulled from it is cut into this part"),
-        "Round chamfer on this face (cone)" => ("Chamfer", "a circle on this face becomes the edge of a cone: all outside it is cut away"),
+        "Cone cut on this face" => ("Cone cut", "a circle on this face becomes the edge of a cone: all outside it is cut away"),
         "New part on this face (sketch)" => ("New part", "a new sketch on this face; what is pulled from it is a part of its own"),
         "New sketch on XY" => ("Sketch XY", "a new sketch on the plane XY at the origin"),
         "New sketch on XZ" => ("Sketch XZ", "a new sketch on the plane XZ at the origin"),

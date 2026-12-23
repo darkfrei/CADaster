@@ -375,8 +375,7 @@ pub const TOOLS: &str = r#"[
 {"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part name Plate\nrect from 0 0 to 60 40\nextrude height 10"}},"required":["commands"]}},
 {"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, marks, files, standard, thread, bearings, profiles, pins): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their history; which part is active, which rows are selected and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
-{"name":"cad_measure","description":"Exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm). Without a name: all parts.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part; leave out for all parts"}}}},
-{"name":"cad_angle","description":"Measures an angle; nothing is changed. of: what the command angle takes: edge 8 (between the two faces of an edge: through the material and from outside), face 1 top face 1 side 0 (two flat faces), edge 8 edge 5 or edge 8 face 3 (lines and planes), face 3 of a cone alone (half and full angle) or two round faces (their axes), line 0 line 1 (lines of the open sketch), point 0 0 0 point 10 0 0 point 10 5 0 (the middle one is the vertex), edgefaces (a sheet part: every edge face with its angle to the main surface, and those that are not exactly 90). Behind each thing the row in quotes when it is not the active part: face 3 \"Plate.2\". cad_help measure tells more.","inputSchema":{"type":"object","properties":{"of":{"type":"string"}},"required":["of"]}},
+{"name":"cad_measure","description":"Measures; nothing is changed. Without of: exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm), of one part or of all. With of: the words after the command measure. of angle ...: angle edge 8 (between the two faces of an edge: through the material and from outside), angle face 1 top face 1 side 0 (two flat faces), angle edge 8 edge 5 or edge 8 face 3 (lines and planes), angle face 3 of a cone alone (half and full angle) or two round faces (their axes), angle line 0 line 1 (lines of the open sketch), angle point 0 0 0 point 10 0 0 point 10 5 0 (the middle one is the vertex). of distance edge 8 face 3: from the middle of an edge (the center of a circle) square to a flat face. of edgefaces: a sheet part, every edge face with its angle to the main surface, and those that are not exactly 90. Behind each thing the row in quotes when it is not the active part: face 3 \"Plate.2\". cad_help measure tells more.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part for volume, faces and box; leave out for all parts"},"of":{"type":"string","description":"What to measure instead, for example: angle edge 8, or: distance edge 8 face 3, or: edgefaces"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
 {"name":"cad_undo","description":"Takes back the last command of the project (any kind: a sketch line, an extrude, a new part, a delete). Can be called several times.","inputSchema":{"type":"object","properties":{"times":{"type":"number"}}}},
 {"name":"cad_save_step","description":"Writes a STEP file. With part: that part alone, in its own coordinates. Without: the whole project as one assembly file with every part at its place.","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"Where to write, a full path ending in .step"},"part":{"type":"string"}},"required":["path"]}},
@@ -419,7 +418,7 @@ extrude [height <mm>] [add|cut] [angle <deg>] [twist <deg>]   pull the open sket
 
 helix pitch <mm> turns <n>           a sketch that lies on no face: the closed outline of lines, to the right of the vertical line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch
 revolve [regions <ids>]               a sketch that lies on no face: the closed outline (or the regions named) is turned a full turn around the vertical line x = 0 of the sketch: x is the radius, y the height. Lines give flat faces, cylinders, cones; an arc gives a torus, or a piece of a ball when its centre lies on x = 0; a circle beside that line gives a ring. The outline may touch x = 0 only with one straight side
-chamfer [angle <deg>]                 the ROUND chamfer, a cone: sketch on a face with ONE circle; everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts). A chamfer on edges is another thing: topic chamfer
+conecut [angle <deg>]                 a sketch on a face with ONE circle; everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads, nuts, shaft ends). A chamfer on edges is another thing: topic chamfer
 
 # fillet
 fillet radius <mm> edge <id> [<id> ...]   rounds edges of the ACTIVE part; it is a step of the part. Any edge between two faces that meet in a corner (line, arc, circle, ellipse, spline; outer or inner), its ends may run into round faces; not smooth edges, not edges of screw faces, not edges that meet in a corner without running on smoothly (first the upright edges, then the rim over them: that is one smooth chain)
@@ -436,16 +435,17 @@ chamfer change step <n> [size <mm> [size2 <mm> | angle <deg>]] [flip on|off] [ed
 chamfer ...   on edges is refused, with a size that fits, where it is too large; at edges that meet in a corner (round the upright edges with fillet first, then chamfer the rim over them); at the border of a fillet (smooth: no corner there)
 
 # measure
-angle ...   an ANGLE as text; a question: not logged, not undone, nothing changes. The view shows it with its legs and an arc until the model changes. Units and digits: settings measure.angle_unit (deg, deg_min_sec, rad), measure.angle_digits. cad_angle takes the words after angle; cad_measure gives volume, faces and box
-angle edge <id> [at <x> <y> <z>]      an edge between its two faces: through the material (a box 90, an inner corner 270) and from outside, outer or inner. A curved edge: at its middle or at the place nearest to the point (in space), and the smallest and largest along it when it varies
-angle face <face> face <face>         two flat faces: through the material when they share an edge, else as seen from the line where their planes meet; and between their normals (they point out of the body). A face: its number, or as for fillet: 1 top, 1 side 0, 1 circle 0
-angle face <id>                       a cone alone: half and full angle. Two round faces: between their axes. A round and a flat face: between axis and plane
-angle edge <id> edge <id>             two straight edges, seen from where they meet (0 to 180), and with a sign as the view shows it; edge <id> face <id>: line and plane
-angle line <n> line <n>               two lines of the open sketch (numbers from 0), with a sign about its normal
-angle point <x> <y> <z> point <x> <y> <z> point <x> <y> <z>   at the second point (in space)
-angle ... <id> \"<row>\"               another row than the active part (or the open sketch): angle face 3 \"A.1\" face 5 \"B.1\"; row \"<row>\" once for all. Parts are measured as they stand
-angle edgefaces [row <row>] [thickness <mm>]   a sheet part: every face across the thickness with its angle to the main surface, the slanted ones first; no tolerance: what is not exactly 90 is marked, with all digits. thickness: for a body that was not made as a sheet
-angle off                             takes the drawing away
+measure ...   every command that ONLY MEASURES starts with measure; a question: not logged, not undone, nothing changes. The view draws what was measured last (an angle until the model changes). Units of angles and digits: settings measure.angle_unit (deg, deg_min_sec, rad), measure.angle_digits. cad_measure takes the words after measure in of; without of it gives volume, faces and box
+measure angle edge <id> [at <x> <y> <z>]      an edge between its two faces: through the material (a box 90, an inner corner 270) and from outside, outer or inner. A curved edge: at its middle or at the place nearest to the point (in space), and the smallest and largest along it when it varies
+measure angle face <face> face <face>         two flat faces: through the material when they share an edge, else as seen from the line where their planes meet; and between their normals (they point out of the body). A face: its number, or as for fillet: 1 top, 1 side 0, 1 circle 0
+measure angle face <id>                       a cone alone: half and full angle. Two round faces: between their axes. A round and a flat face: between axis and plane
+measure angle edge <id> edge <id>             two straight edges, seen from where they meet (0 to 180), and with a sign as the view shows it; edge <id> face <id>: line and plane
+measure angle line <n> line <n>               two lines of the open sketch (numbers from 0), with a sign about its normal
+measure angle point <x> <y> <z> point <x> <y> <z> point <x> <y> <z>   at the second point (in space)
+measure angle ... <id> \"<row>\"               another row than the active part (or the open sketch): measure angle face 3 \"A.1\" face 5 \"B.1\"; row \"<row>\" once for all. Parts are measured as they stand
+measure edgefaces [row <row>] [thickness <mm>]   a sheet part: every face across the thickness with its angle to the main surface, the slanted ones first; no tolerance: what is not exactly 90 is marked, with all digits. thickness: for a body that was not made as a sheet
+measure off                             takes the drawing away
+measure distance edge <id> [\"<row>\"] face <face> [\"<row>\"]   from the middle of an edge (the center of a circle) square to a flat face, in mm; the tool Measure sends the same line
 The numbers of edges and faces are those of the body as it is shown (the word edges lists the same ones as long as no other part cuts or drills it).
 
 # tree
@@ -587,14 +587,14 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
         }
         "cad_help" => Reply::ok(help(app, args.text("topic").unwrap_or(""))),
         "cad_state" => Reply::ok(state(app)),
-        "cad_measure" => measure(app, args.text("part")),
-        "cad_angle" => {
-            let Some(of) = args.text("of") else { return Reply::no(String::from("cad_angle needs of: what is measured, for example edge 8 (cad_help measure)")) };
-            match app.run(&format!("angle {of}")) {
+        "cad_measure" => match args.text("of") {
+            None => measure(app, args.text("part")),
+            Some(_) if args.text("part").is_some() => Reply::no(String::from("cad_measure takes part or of, not both; in of the row stands behind the thing: edge 8 \"Plate.2\"")),
+            Some(of) => match app.run(&format!("measure {of}")) {
                 true => Reply::ok(app.note.clone()),
                 false => Reply::no(app.note.trim_start_matches("! ").to_string()),
-            }
-        }
+            },
+        },
         "cad_undo" => {
             let times = args.num("times").unwrap_or(1.0).clamp(1.0, 100.0) as usize;
             let mut out = vec![];

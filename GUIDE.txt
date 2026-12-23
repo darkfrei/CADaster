@@ -1,7 +1,16 @@
-CADaster 0.0.65   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.66   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.66: measure, and the cone cut
+  Measure As text every measurement starts with measure: measure angle edge 8, measure edgefaces,
+          measure off. New: measure distance edge 8 face 3, the same as the two clicks of the
+          tool Measure. The bare word angle is free; typed, it answers with the new line.
+  Cone cut  The round chamfer (a cone, for bolt heads, nuts, shaft ends) is called Cone cut now, as
+          text conecut angle 30. It is in the corner menu of the button Chamfer and in the menu
+          of a flat face. chamfer means edges only. A project file with the old line
+          chamfer angle 30 opens without that step and says so.
 
 New in 0.0.65: chamfers on edges
   Chamfer Model tab (key D). The panel lists the edges of the active part, as the panel Fillet
@@ -16,8 +25,8 @@ New in 0.0.65: chamfers on edges
           first gets size)      chamfer size 3 angle 30 near 20 0 20      chamfer remove step 3
   Corners Chamfers that meet in a corner come later: round the upright edges with Fillet first,
           then chamfer the rim over them. Example: chamfered-plate.txt.
-  Round   The round chamfer of 0.0.9 (a cone, for bolt heads) is in the corner menu of the button
-          Chamfer and in the menu of a flat face.
+  Cone    The cone cut of 0.0.9 (for bolt heads) is in the corner menu of the button Chamfer and
+          in the menu of a flat face.
 
 New in 0.0.60: steel profiles, and the cut list
   Profiles Structure > New > Profiles opens a panel: type, norm, size, material, origin, length.
@@ -321,7 +330,7 @@ New in 0.0.47: STEP files of other programs open
              Save STEP and Save STL work as on your own parts. Double click a flat face to
              sketch on it: Extrude adds or cuts. Cut, Fuse, Common and the holes of bolts are
              tried; often the kernel refuses (round walls lying across the sketch, holes or
-             edges in the way), and then nothing has changed. Not possible: round chamfer, a
+             edges in the way), and then nothing has changed. Not possible: cone cut, a
              draft that widens, Save part, changing the sketches the part was once made of.
              After a change a new face has no number of the file.
   Box        If the kernel can read a body but not draw it, its box is shown in dashed lines
@@ -330,7 +339,7 @@ New in 0.0.47: STEP files of other programs open
              left out)
 
 New in 0.0.46: one header for every tool panel, table lists with preferred and used
-  Header     Every tool panel (Extrude, Revolve, Round chamfer, Sheet, Standard part,
+  Header     Every tool panel (Extrude, Revolve, Cone cut, Sheet, Standard part,
              Flange, From block) has its name and three round buttons at the top: OK,
              Cancel, Help. The keys Enter, Esc and F1 do the same. The old OK and Cancel
              buttons at the bottom are gone. In Standard part, OK and Cancel both close.
@@ -584,7 +593,7 @@ New in 0.0.38 (commands act on the SELECTED rows, not on the active part):
              answer says so (by default: the selected rows "A", "B"). Several rows are ONE
              log line, so one undo brings all of them back. Nothing selected and no row
              named: refused, the active part is never taken. delete now works on the selection.
-             Sketch words, extrude, make, revolve, helix, chamfer, thread, hole, sheet.plate,
+             Sketch words, extrude, make, revolve, helix, conecut, chamfer, thread, hole, sheet.plate,
              sheet.profile, sheet.tray, sheet.flange, bolt, nut ... still build in the active part.
   Ribbon     An old ribbon row  box "P" base -z open +z  becomes
              sheet.box part "P" base bottom open top; faces that cannot be said (+x, -y)
@@ -1108,8 +1117,8 @@ New in 0.0.19
           LM Studio, any other) register the program as a server:
             command:  D:\Claude\CADaster\cadaster.exe      argument:  --mcp
           Tools: cad_help, cad_command (text commands, one per line),
-          cad_state, cad_measure, cad_angle, cad_view (a picture), cad_undo,
-          cad_save_step. When a CADaster window is open in the same folder
+          cad_state, cad_measure, cad_view (a picture), cad_undo, cad_save_step.
+          When a CADaster window is open in the same folder
           the assistant works in that window and you see every step; with no
           window it works on project.cadaster in the folder. The window
           listens on this computer only (settings: mcp.port, 47800).
@@ -1278,22 +1287,22 @@ New in 0.0.10
           the tree slides to it.
 
 New in 0.0.9: cones
-  Round chamfer (bolt head, nut, shaft end): right click a flat face,
-          "Round chamfer on this face (cone)". A circle is put on the face and
+  Cone cut (bolt head, nut, shaft end): right click a flat face,
+          "Cone cut on this face". A circle is put on the face and
           everything outside the cone through it is cut away. The panel shows
           the angle between cone and face (30 for bolts and nuts): type
           another one or use - and +, Enter accepts. Another diameter:
           Undo, or draw the circle of its sketch anew and pull again.
           By hand it is the same: sketch on the face, one circle, Extrude,
-          then "Round chamfer (cone)" in the corner menu of the button Chamfer.
+          then "Cone cut" in the corner menu of the button Chamfer.
   Angle in Extrude: row "Angle deg" in the panel: the walls lean inward by
           this angle (a cone from a circle, a pyramid stump from a path).
   Revolve (T, in the sketch): the closed outline of lines is turned a full
           turn around the vertical line through the sketch origin. It makes
           the first body of a part; outlines with circles are not turned yet.
   open-m20-example.bat now builds the set with chamfers.
-  Limits: the chamfer circle must lie inside the face; the cone must leave
-          every side wall before the wall ends; revolve and chamfer on
+  Limits: the circle must lie inside the face; the cone must leave
+          every side wall before the wall ends; revolve and cone cut on
           faces of other directions are refused with a message.
 
 New in 0.0.8
@@ -1345,6 +1354,7 @@ Extrude (E): a panel opens at the top right and an arrow stands on the sketch.
 
 Measure (M, or hold Ctrl+Shift): click an edge (its middle is taken, for a
 circle its center), then a face: the distance square to that face.
+As text: measure distance edge 8 face 3.
 
 Angle (I, beside Measure): three ways to click.
   an edge              the angle between its two faces, through the material
@@ -1354,8 +1364,9 @@ Angle (I, beside Measure): three ways to click.
   Esc again takes the drawing away. The line above the view says more: from outside,
   between the normals, the smallest and largest angle along a curved edge.
   Decimals and unit: settings measure.angle_digits, measure.angle_unit (deg,
-  deg_min_sec, rad). As text: angle edge 8, angle face 1 top face 1 side 0.
-  Sheet metal: angle edgefaces lists every cut face across the thickness with its
+  deg_min_sec, rad). As text: measure angle edge 8,
+  measure angle face 1 top face 1 side 0.
+  Sheet metal: measure edgefaces lists every cut face across the thickness with its
   angle to the sheet; what is not exactly 90 is marked, without any tolerance. A bend
   of 60 or 120 degrees can show 89.99999999999997: that is the rounding of the
   computer, not a slanted cut. The number is not put on the clipboard.

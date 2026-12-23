@@ -202,7 +202,7 @@ pub(crate) fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
 /// the largest outline is the outside, the others are holes in it
 /// one sketch pulled along the normal of its plane
 /// true when the program is built with the cone block of the kernel (feature "cones"):
-/// revolve, draft angles, the round chamfer. Without it their buttons are not shown.
+/// revolve, draft angles, the cone cut. Without it their buttons are not shown.
 pub const CONES: bool = cfg!(feature = "cones");
 
 #[cfg(feature = "cones")]
@@ -400,7 +400,7 @@ pub struct Shape {
     /// false: adds material (the first shape makes the body); true: cuts into it
     pub cut: bool,
     pub how: How,
-    /// Pull: the draft angle of the walls; Chamfer: the angle between cone and face
+    /// Pull: the draft angle of the walls; Chamfer (the cone cut): the angle between cone and face
     pub angle: f64,
     /// Pull: [twist in degrees, 0]; Turn: [pitch, turns], turns 0 = a plain full turn
     pub screw: [f64; 2],
@@ -566,7 +566,7 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
             let profile: Vec<[f64; 2]> = p.iter().map(|q| [q[0].abs(), q[1]]).collect();
             return cone::revolve(&profile).map_err(why);
         }
-        How::Chamfer => return Err(String::from("the round chamfer needs a circle sketched on a flat face of the part")),
+        How::Chamfer => return Err(String::from("the cone cut needs a circle sketched on a flat face of the part")),
         How::Pull if s.angle != 0.0 => {
             let [one] = &outlines[..] else {
                 return Err(String::from("a draft angle with inner outlines is not there yet: one outline only"));
@@ -880,7 +880,7 @@ pub(crate) fn raw(shapes: &[Shape]) -> Result<(kernel::Body, Frame, Vec<crate::f
         // on a body with fillets the person must know which step does not stand any more
         next_body(&mut body, first, &frame, s).map_err(|e| match rounds.is_empty() {
             true => e,
-            false if s.how == How::Chamfer => format!("{e} (step {} of the part): the round chamfer does not work on a part with fillets or chamfered edges yet: make it first and those after it", s.step + 1),
+            false if s.how == How::Chamfer => format!("{e} (step {} of the part): the cone cut does not work on a part with fillets or chamfered edges yet: make it first and those after it", s.step + 1),
             false => format!("{e} (step {} of the part)", s.step + 1),
         })?;
     }
@@ -911,7 +911,7 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape) -
             match (s.how, s.cut) {
                 (How::Chamfer, _) => match &outline {
                     kernel::Outline::Circle { center, radius } => cone::round_chamfer(body, face, *center, radius * 2.0, s.angle),
-                    _ => return Err(String::from("the round chamfer is made from a circle on the face")),
+                    _ => return Err(String::from("the cone cut is made from a circle on the face")),
                 },
                 (_, true) if s.angle == 0.0 => body.pocket(face, &outline, s.height),
                 (_, false) if s.angle == 0.0 => body.boss(face, &outline, s.height),

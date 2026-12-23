@@ -13,7 +13,7 @@ use crate::project::{Kind, Project};
 
 /// a line of the right-click menu of a face that changes the part (not offered on a protected one)
 pub(crate) fn changes(menu_line: &str) -> bool {
-    matches!(menu_line, "Add material here (sketch)" | "Cut material here (sketch)" | "Round chamfer on this face (cone)" | crate::addons::fasteners::TAG | crate::addons::fasteners::UNTAG)
+    matches!(menu_line, "Add material here (sketch)" | "Cut material here (sketch)" | "Cone cut on this face" | crate::addons::fasteners::TAG | crate::addons::fasteners::UNTAG)
 }
 
 impl Project {
@@ -62,8 +62,8 @@ impl Project {
                     row.filter(|&i| matches!(&self.nodes[self.owner(i)].kind, Kind::Part(d) if d.library.is_some())).and_then(|i| self.locked(i))
                 }
                 Some("sketch") if is(1, "add") || is(1, "cut") => active(),
-                Some("chamfer") if pairs::on_edges(&w) => active(),
-                Some("extrude" | "revolve" | "helix" | "sheet" | "chamfer") => self.pull_locked(),
+                Some("chamfer") => active(),
+                Some("extrude" | "revolve" | "helix" | "sheet" | "conecut") => self.pull_locked(),
                 // a tag of the active part, its negative body, a line or a step of its history
                 Some("thread" | "hole" | "fillet" | "history" | "edit" | "flange" | "sheet.flange") => active(),
                 _ => None,

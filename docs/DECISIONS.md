@@ -97,6 +97,7 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.66 | Measurements are named as measurements: the command is `measure angle ...`, `measure distance ...`, not a bare `angle` (the word angle is kept for what changes the model: lines at an angle, tilting parts). Rule: a command that only measures starts with `measure`. |
 | 0.0.66 | The word `chamfer` belongs to edge chamfers only; the old cone cut on bolt heads gets a word of its own. Old projects do not matter. |
 | in work | An add-on `vase`: twisted vases with a belly and a neck (section, radius and twist along the height, wall and floor), see docs/research-spiral-vase.md. |
+| planned | NEGATIVE bodies (a body that takes material away from the part it lies in and stays an object that can be edited, moved, hidden) and ARRAYS (a body repeated along a line, around an axis, along a helix; the count and steps are numbers that can be changed). Wanted for vases: an ornament that is added and edited quickly. |
 | later | Chamfers and fillets are additional PARAMETRIC changes of a part: they lie on top of the body with their own numbers (which edges, size or radius), can be changed or removed afterwards, and the body under them stays as it was. Not now. |
 | planned | Smooth scale of the interface: a general factor, a factor per part of the window (ribbon, tree, ...), and a separate font factor per part. |
 | planned | Fonts: a list of system fonts, the first found is used, the built-in pixel font last. |

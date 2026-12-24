@@ -520,6 +520,7 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - kernel vase_mesh.rs: the net of a vase from its laws (`vase_mesh`), and the same opened round later cuts (`vase_mesh_cut`: it knows the
   faces of the vase by their surfaces, which a cut leaves as they are). even_fill.rs: `fill` (a flat region with even triangles, the border kept),
   `even_flats` (the flat faces of any mesh), `shape_of` (aspect, closed, volume). App: stl.rs `soup_even`, addons/vase `net`.
+- Since 0.0.82 every body goes through stl.rs `soup_regular` -> kernel regular_mesh.rs (PASSPORT there); mesh_lines.rs draws the net. Vases as here.
 - STL goes this way; the screen has its own net (0.0.81, below). Measure a file: `python3 tools/stl_shape.py a.stl`.
 
 ## Body, part, instance (0.0.75)

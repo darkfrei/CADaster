@@ -736,3 +736,20 @@ the booleans; `Meet { old, tool }` names two faces that are BOTH of the old body
   grow; it may lose a whole outline, though). No seam for a whole ring torus; corners where the gap touches a face at one point only may be refused.
 - Exact edges where `known_more` has one, else splines within 2e-7 (a leaning plane and a cone, two cylinders).
 - Tests: tests/defeature.rs (volumes by hand, each body also through STEP). DF84_DUMP=<folder> writes the results with the volumes they should have.
+## Regular meshes of any body: patch_mesh.rs, regular_mesh.rs, regular_soup.rs (0.0.82)
+- `Body::mesh_regular(&RegularAsk { chord, edge, grade }) -> Result<(Mesh, RegularMade), Refusal>`: closed, `face_of` and `edges` as elsewhere. `edge` 0: size / 30, flat
+  faces size / 10. Refused (Unsupported) where a spline face cannot be followed or the result does not close; then `mesh_checked` may still do it.
+- Lengths: on a face with main curvatures k1 >= k2 the side across is 0.88 sqrt(8 chord / (k1 + K^2 k2)), at most 0.7 / k1; along it K times that, K at most 1.75 (`LONG`), 1.35 on spline and
+  screw faces; a body whose round faces would get more than 200000 triangles (`HEAVY`): up to 3.
+  Every edge gets the least wish of its own bend, of the faces beside it in its direction, of narrow places (2.6 x the width) and short edges; `Field` carries these on
+  with the slope 0.35 (grade - 1). Whole circles get 8, 10, 12 or 14 times a power of two pieces, so that neighbours fit.
+- A face: first triangles of any shape from the older meshers between the border points; places of a net in the parameters of the surface (levels of half the step);
+  then `patch_mesh::Work`: other inner points out, sides turned over, divided, drawn together, points moved. No chart is needed, each step keeps every triangle facing out.
+- `tidy`: what is thinner than 0.8 chord (tips between two edges that meet nearly side by side, edges of a few micrometres) becomes one point. Vertices may go by that:
+  `Mesh.edges` then names the point they became.
+- The volume is held within 1e-3 of the exact one where that is known (the chord is made finer, up to three times).
+- `middles_off(&Mesh)`: the largest distance of a triangle's middle from its face. `mesh_regular_but(ask, rough)`: some faces get any triangles (for vase_mesh_cut).
+- `mesh_evened(&Mesh, ask)`: the same for a mesh without a body (screw_mesh, nut_mesh, made with 0.7 of the chord). `mesh_tidied`: only the last step.
+- Not even: a tip of a few degrees between two edges ends in one slender triangle (aspect up to 9); strips narrower than the chord are drawn together.
+- Tests: tests/regular_mesh.rs. REGULAR_FILES="a.step" REGULAR_OUT=<folder> `cargo test --profile work --test regular_mesh files -- --ignored --nocapture` measures STEP
+  files; `faces`: triangles per face before and now. CADASTER_TRACE=1 names every face with its numbers.

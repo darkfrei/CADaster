@@ -726,13 +726,22 @@ STEP and STL are written by the ribbon (File > Save STEP, Save STL) and by the M
 
 `file` has no default: a line without it is refused (`! step: file is missing`). A path with spaces needs no quotes (it is the rest of the line up to the next name).
 
-**Triangles in STL** (since 0.0.77). `stl.chord_mm` (0.01): the largest distance from the true surface. A vase is written as a regular net made from its numbers: rings with the same number of points each, ridges kept as lines of the net, foot and top filled evenly; the answer says `a regular net, 148 rings of 174 points, spacing at most 1.56 mm`. Holes, dimples and other cuts are joined into it (`joined to 48 cuts`). A cut that reaches the foot or the rim, or cuts that form a ring around the vase, leave the triangles of the faces; the answer says `not as a regular net:` and why.
+**Triangles in STL of any body** (since 0.0.82). `stl.mesh` = `regular` (default): every curved face is a net along its own directions with nearly square cells, flat faces are filled evenly, an edge is one row of points for both faces, the net is fine only where something is small. The answer says `regular nets, sides at most about 2.067 mm`; when the volume asked for a finer chord, that too. A body with a face that cannot be laid out is written with the triangles of its faces, and the answer says so. `stl.mesh` = `faces`: as before 0.0.82.
+
+| Setting | Values | What it does |
+|---|---|---|
+| `stl.mesh` | `regular` (default), `faces` | regular nets on every body, or the triangles that the faces need (long and thin, small files) |
+| `stl.grade` | 2 (default), 1.2 to 3 | how many times longer a side may be than the one beside it |
+| `stl.edge_mm` | 0 (default) or mm | the longest side; 0: a thirtieth of the size of the body (flat faces a tenth). Vases: below |
+| `view.mesh_lines` | `off` (default), `stl`, `screen` | draws the triangles over the bodies: those an STL file gets now, or those of the picture; the button Mesh in View > Show goes through the three |
+
+**Triangles in the STL of a vase** (since 0.0.77). `stl.chord_mm` (0.01): the largest distance from the true surface. A vase is written as a regular net made from its numbers: rings with the same number of points each, ridges kept as lines of the net, foot and top filled evenly; the answer says `a regular net, 148 rings of 174 points, spacing at most 1.56 mm`. Holes, dimples and other cuts are joined into it (`joined to 48 cuts`). A cut that reaches the foot or the rim, or cuts that form a ring around the vase, get regular nets on the faces instead (since 0.0.82); the answer says `not as one net of rings:` and why.
 
 | Setting | Values | What it does |
 |---|---|---|
 | `stl.vase_mesh` | `regular` (default), `faces` | the regular net, or the triangles of the faces as before |
 | `stl.edge_mm` | 0 (default) or mm | the longest spacing of the net at the widest place; 0: a hundredth of the height or width, with a wall at most 3 times its thickness. The chord makes it finer where it must |
-| `stl.flat_faces` | `even` (default), `plain` | the flat faces of every body with well shaped triangles and points inside, or with as few triangles as possible |
+| `stl.flat_faces` | `even` (default), `plain` | with `stl.mesh faces`: the flat faces of every body with well shaped triangles and points inside, or with as few triangles as possible |
 Setting `stl.pose` = `own` \| `project`: how the STL of one part is written when the line says nothing (since 0.0.77; the button Print > As placed).
 
 Setting `export.up_axis` = "same" \| "y" \| "z" turns the export so that this axis points up (slicers want "z").

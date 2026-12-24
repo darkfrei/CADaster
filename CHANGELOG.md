@@ -2,6 +2,21 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.86
+
+### Added
+- STL files with well shaped triangles for EVERY body, not only for vases: cylinders and cones as rings and rows, balls, rings (rounds), threads, twisted and free-form walls each as a net along their own directions with nearly square cells, flat faces filled evenly. The edge between two faces is one row of points for both. Fine only where something is small, with a slow change around it. Settings `stl.mesh` regular|faces (regular), `stl.grade` (2: how many times longer a side may be than the one beside it); `stl.edge_mm` counts for every body now. The answer of `stl file` says what was written.
+- Standard bolts and nuts with their real thread get the same care: no fans on the end faces, no needles on head and shank.
+- See the triangles in the program: `set view.mesh_lines off|stl|screen`, button Mesh in View > Show. stl: the net an STL file gets with the settings of now; screen: the net of the picture, which changes with the size on the screen. The status line gives triangles, the worst shape and the most triangles at one corner of the active part.
+- Kernel: `Body::mesh_regular`, `mesh_regular_but`, `middles_off`, `RegularAsk`, `RegularMade`, `mesh_evened`, `mesh_tidied`.
+
+### Changed
+- Rounds (fillets) have as many sides across as the chord asks for and no more: the 1 mm round of the test part has 6400 triangles instead of 23300, the 0.5 mm one 1900 instead of 12500.
+- A vase whose cut reaches the rim gets regular nets on its faces (before: long slivers). The walls of cuts in a vase are nets too.
+- STL files of simple bodies get larger (a plain block: some hundred triangles instead of 12). As before: `set stl.mesh faces`.
+
+### Not yet
+- The picture keeps its own quicker triangles: the regular net takes up to some seconds per part.
 ## 0.0.85
 
 ### Added

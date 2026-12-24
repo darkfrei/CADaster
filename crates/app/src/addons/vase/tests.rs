@@ -515,19 +515,25 @@ fn a_cut_vase_keeps_the_net_or_the_answer_says_why_not() {
     assert!(said.contains("joined to 2 cuts"), "{said}");
     let (_, v, closed) = stl(&net);
     assert!(closed && (v / exact - 1.0).abs() < 3e-3, "{v} of {exact}");
-    // through the rim: no net, the triangles of the faces, and the answer says so
+    // through the rim: no net of rings, but regular nets on the faces, and the answer says so
     ok(&mut a, "negative hole diameter 6 depth 14 at 30 0 89 normal 1 0 0 of Pot.1");
     let exact = volume(&a, "Pot.1");
     let (faces, said) = written_stl(&mut a, "Pot.1");
-    assert!(said.contains("not as a regular net: a cut reaches a rim"), "{said}");
+    assert!(said.contains("not as one net of rings: a cut reaches a rim"), "{said}");
     let (_, v, closed) = stl(&faces);
     assert!(closed && (v / exact - 1.0).abs() < 1e-2, "{v} of {exact}");
+    // the old way for every body
+    a.set.put_quiet("stl.mesh", "faces");
+    let (faces, said) = written_stl(&mut a, "Pot.1");
+    assert!(said.contains("not as a regular net: a cut reaches a rim"), "{said}");
+    assert!(stl(&faces).2);
 }
 
 #[test]
 fn flat_faces_of_any_part_are_filled_evenly() {
     let mut a = app();
     a.set.put_quiet("stl.chord_mm", "0.05");
+    a.set.put_quiet("stl.mesh", "faces");
     a.script("part name Disc; circle at 0 0 radius 30; circle at 12 0 radius 5; extrude height 4").unwrap();
     let (even, _) = written_stl(&mut a, "Disc");
     a.set.put_quiet("stl.flat_faces", "plain");

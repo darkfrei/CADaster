@@ -151,6 +151,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.ribbon_folded", "off", "on: the ribbon is folded away, only the tabs stay; a click on a tab shows its buttons over the view until a tool is chosen (the small button at the right end of the tabs, or the command ribbon fold on|off|switch)"),
     ("view.tree_hidden", "off", "on: the tree at the left is hidden and the view takes its room (the command view tree on|off|switch; view full on = ribbon folded and tree hidden)"),
     ("addons.sheet", "on", "the sheet-metal add-on: on or off (off: no tab, button or menu line of it in any ribbon set, its typed commands are refused; projects that hold them still open). Command: set addons.sheet off"),
+    ("view.mesh_lines", "off", "the net of triangles over the bodies: off; stl = the triangles that an STL file gets with the stl.* settings; screen = those of the picture, which change with the size on the screen (set view.mesh_lines off|stl|screen, button Mesh in View > Show)"),
     ("view.seams", "off", "on: the seam edges of round faces (the line where a ball, a ring or a wall closes on itself) are drawn and picked like any edge; off: they are not (set view.seams on|off)"),
     ("view.theme", "dark", "dark or light: light replaces every color that still has its dark starting value by a light one (File > Theme)"),
     ("view.tint_hue", "218", "the hue of the tint of the interface, 0..360 degrees (218 = the blue-grey it starts with); panels, ribbon, tree, lists, buttons, frames and text take it, each keeping its lightness"),
@@ -192,8 +193,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("detail.countersinks", "1", "1: with their countersinks and counterbores (detail sinks on|off)"),
     ("detail.hole_chamfer_mm", "0", "the edges of those holes get a chamfer this wide; 0: none (detail chamfer <mm>)"),
     ("stl.chord_mm", "0.01", "STL: the largest distance between the triangles and the true surface"),
+    ("stl.mesh", "regular", "STL: regular = every curved face of every body is a net of rings and rows with nearly square cells, fine only where something is small, faces = the triangles that the faces need, long and thin (as before 0.0.82, smaller files)"),
+    ("stl.grade", "2", "STL: with stl.mesh regular, how many times longer a side may be than the one beside it (1.2 to 3): smaller = softer changes and more triangles"),
     ("stl.vase_mesh", "regular", "STL: regular = the wall of a vase is an even net of rings and columns made from its numbers, faces = the triangles of its faces (long slivers, as before 0.0.77)"),
-    ("stl.edge_mm", "0", "STL: the longest spacing of that net, mm; 0 = a hundredth of the height or width of the vase, whichever is more. stl.chord_mm makes it finer where it must be"),
+    ("stl.edge_mm", "0", "STL: the longest side of a triangle in the regular nets, mm; 0 = a thirtieth of the size of the body (flat faces a tenth), for a vase a hundredth. stl.chord_mm makes it finer where it must be"),
     ("stl.flat_faces", "even", "STL: even = the flat faces of every body are filled with well shaped triangles and some points inside, plain = with as few triangles as possible (fans and slivers, as before 0.0.77). The shape of the body is the same"),
     ("stl.pose", "own", "STL of ONE part: own = in the coordinates of the part, upright as it was built (a vase stands on its foot however it was laid in the project); project = as it stands in the project, moved and turned. An assembly and the whole project are always written as they stand (set stl.pose own|project; stl file ... pose project for one file)"),
     ("stl.fastener_threads", "1", "STL: 1 = threaded standard parts are written with their real thread, 0 = as the smooth bodies on the screen"),
@@ -348,7 +351,7 @@ const LIGHT: &[(&str, &str)] = &[
 const MODELING: &[&str] = &[
     "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
-    "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.vase_mesh", "stl.edge_mm", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "stl.fastener_threads", "stl.thread_clearance_mm",
+    "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.mesh", "stl.grade", "stl.vase_mesh", "stl.edge_mm", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
 
 fn file_of(key: &str) -> usize {

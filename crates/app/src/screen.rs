@@ -126,7 +126,7 @@ fn sort_of(b: &kernel::Body) -> Sort {
 }
 
 // a copy without what a picture does not need
-fn light(p: &Part) -> Part {
+pub(crate) fn light(p: &Part) -> Part {
     Part {
         points: p.points.clone(),
         triangles: p.triangles.clone(),
@@ -405,6 +405,7 @@ impl App {
             }
             jobs.into_iter().for_each(Job::run);
         }
+        self.mesh_lines_make(true);
         self.screen_picture();
     }
 
@@ -449,6 +450,19 @@ impl App {
     }
 }
 
+/// runs something beside the window; when it is done the window draws again
+pub(crate) fn beside(work: impl FnOnce() + Send + 'static) {
+    RUNNING.fetch_add(1, Ordering::AcqRel);
+    let run = move || {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+        RUNNING.fetch_sub(1, Ordering::AcqRel);
+        DONE.fetch_add(1, Ordering::AcqRel);
+    };
+    if std::thread::Builder::new().name(String::from("net")).spawn(run).is_err() {
+        RUNNING.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// called whenever the window is about to sleep: starts threads for what the picture lacks once the mouse rested. Whether to draw again,
 /// and when to look again
 pub(crate) fn wake(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
@@ -459,6 +473,7 @@ pub(crate) fn wake(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
     }
     let most = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 4);
     if RUNNING.load(Ordering::Acquire) < most {
+        app.mesh_lines_make(false);
         let all = app.set.s("view.mesh_unseen") == "make";
         let mut jobs = app.screen_jobs(&app.view, app.size, all);
         let room = most - RUNNING.load(Ordering::Acquire).min(most);

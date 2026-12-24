@@ -1,7 +1,25 @@
-CADaster 0.0.85   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.86   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.86: a clean STL for every body
+  Write   stl file pod.stl row "gauge-pod"
+          Every curved face is a net along its own directions (rings and rows of a cylinder, along and across
+          a round or a thread) with nearly square cells; flat faces are filled evenly. The answer says it.
+  Finer   set stl.chord_mm 0.005       the largest distance from the true surface: decides on round faces
+          set stl.edge_mm 1            the longest side; 0 = a thirtieth of the body, flat faces a tenth
+          set stl.grade 1.5            softer changes from fine to coarse (2 = a side at most about twice its
+                                       neighbour); more triangles
+  Before  set stl.mesh faces           the triangles that the faces need, long and thin; the smallest files
+  See     View > Show > Mesh, or set view.mesh_lines stl
+          The triangles of the STL over the body, before anything is written. Click again (screen): those of
+          the picture; they change when you zoom. Once more: off. The line at the top says how many there
+          are, the worst shape (1 = equal sides) and the most at one corner, for the active part.
+          Where a net is finer than the pixels its lines get weaker: zoom in. The first time it takes up to
+          some seconds.
+  Rounds  A round has as many sides across as stl.chord_mm asks for (0.5 mm at 0.01: about five), and along it
+          cells at most 1.75 times longer than wide (up to 3 on a body that would get more than 200000).
 
 New in 0.0.85: a tool works on what is selected, and an instance can part from its model
   Model   An instance and its part are ONE model: a hole made in one is in all of them. The one you select only says

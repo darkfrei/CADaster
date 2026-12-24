@@ -793,6 +793,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             true => format!("open: {} ({what})  |  active part: {part}{slanted}  |  selected: {chosen}", self.doc().name),
             false => format!("active part: {part} ({what}){slanted}  |  selected: {chosen}"),
         };
+        let text = match self.mesh_lines_words() {
+            m if m.is_empty() => text,
+            m => format!("{m}  |  {text}"),
+        };
         // both lines end before a panel that is open at the right
         let room = self.size.0 as isize - left - if crate::panels::shown(self) { 270 } else { 8 };
         let text: String = text.chars().take((room.max(0) as usize) / CHAR_W).collect();
@@ -1063,6 +1067,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
                     self.marks_paint(&mut c, marks, p, p, chosen_face);
                     more_faces.iter().for_each(|f| self.marks_paint(&mut c, crate::selection::Marks { selected: false, active: false }, p, p, Some(*f)));
+                    self.mesh_lines_paint(&mut c, i, p);
                     // in a sketch the outline its plane cuts out of the body is a guide; it belongs
                     // to the sketch: with a hidden one it is not drawn
                     if sketch && (!self.project.sketch_open() || self.project.visible(self.project.open)) {

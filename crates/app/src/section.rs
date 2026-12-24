@@ -14,7 +14,7 @@ use crate::project::{self, Kind};
 use crate::view::Slope;
 
 /// the settings of this file and `model.keep_tool`: `set <key> <value>` checks and keeps them
-pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated", "negative.follow", "export.failed_cut", "export.tools", "sketch.over_edge", "move.cut", "stl.vase_mesh", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "export.up_axis"];
+pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated", "negative.follow", "export.failed_cut", "export.tools", "sketch.over_edge", "move.cut", "stl.mesh", "view.mesh_lines", "stl.vase_mesh", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "export.up_axis"];
 
 /// a sketch line is drawn this much nearer than the plane of its sketch: 0.02 mm, but at least
 /// 0.05 pixels (the depth buffer of the card and its places of 1/256 pixel are not finer). So a
@@ -171,6 +171,8 @@ impl App {
             (Ok(v), "move.cut") => String::from(if v == "release" { "while a part is dragged nothing is cut anew: the cuts are made when the mouse lets go" } else { "cuts are made again at every step of a drag" }),
             (Ok(v), "export.failed_cut") => String::from(if v == "warn" { "a part with a cut that could not be made is written, and the answer says so" } else { "a part with a cut that could not be made is not written (the word anyway at the end of the line writes it)" }),
             (Ok(v), "export.tools") => String::from(if v == "on" { "negative bodies and cutting tools are written with the project like parts" } else { "negative bodies and cutting tools are left out when the project is written; the answer names them" }),
+            (Ok(v), "view.mesh_lines") => crate::mesh_lines::said(v),
+            (Ok(v), "stl.mesh") => String::from(if v == "regular" { "the STL of every body has regular nets on its curved faces" } else { "the STL of a body has the triangles that its faces need, long and thin ones too" }),
             (Ok(v), "stl.vase_mesh") => String::from(if v == "regular" { "the STL of a vase is an even net of rings and columns" } else { "the STL of a vase has the triangles of its faces" }),
             (Ok(v), "stl.flat_faces") => String::from(if v == "even" { "flat faces are written to STL with well shaped triangles" } else { "flat faces are written to STL with as few triangles as possible" }),
             (Ok(v), "stl.pose") => String::from(if v == "project" { "the STL of a part alone is written as the part stands in the project: moved and turned" } else { "the STL of a part alone is written in the part's own coordinates, upright as it was built" }),

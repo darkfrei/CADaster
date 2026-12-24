@@ -144,6 +144,9 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("view.seams", "Seams", icon_or("show.edges", "view.wire"), '\u{e039}',
         "draw and pick the seam edges of round faces (command set view.seams on|off)")
         .lit(|a: &App| a.seams_on()));
+    r.add(Action::new("view.mesh_lines", "Mesh", icon_or("show.wire", "view.wire"), '\u{e03d}',
+        "draw the triangles over the bodies: those of an STL file, once more: those of the picture, once more: none (command set view.mesh_lines off|stl|screen)")
+        .lit(|a: &App| a.mesh_lines().is_some()));
     r.add(Action::new("new.part", "Part", "tree.part", 'p',
         "a new empty part; it becomes the active one, and the next body pulled from a sketch goes into it"));
     r.add(Action::new("new.assembly", "Assembly", "tree.assembly", 'a',

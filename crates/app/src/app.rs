@@ -207,6 +207,8 @@ pub struct App {
     /// the unfolding animation and the rows shown flat (addons/sheet/unfold_play.rs)
     /// the meshes that are drawn (screen.rs)
     pub(crate) screen: crate::screen::Screen,
+    /// the nets of triangles over the bodies (mesh_lines.rs)
+    pub(crate) mesh_nets: crate::mesh_lines::Nets,
     pub(crate) unfold: crate::addons::sheet::unfold_play::Play,
     /// the material the sheet panel works with
     pub(crate) sheet_material: String,
@@ -313,6 +315,7 @@ impl App {
             project_name: None,
             unfold: Default::default(),
             screen: Default::default(),
+            mesh_nets: Default::default(),
             pui: Default::default(),
             sheet_material: String::new(),
             step_big: None,
@@ -3381,6 +3384,7 @@ impl App {
             '\u{e039}' => {
                 self.seams_word("switch");
             }
+            '\u{e03d}' => self.mesh_lines_next(),
             '\u{e037}' => self.note = String::from("shaded with edges: the only look of the view today (Render is not built yet)"),
             _ => {}
         }
@@ -3395,7 +3399,7 @@ impl App {
     }
 
     pub(crate) fn stl_options(&self) -> crate::stl::Options {
-        crate::stl::Options { chord: self.set.n("stl.chord_mm").max(1e-4), threads: self.set.n("stl.fastener_threads") != 0.0, clearance: self.set.n("stl.thread_clearance_mm"), turn: self.export_turn(), without: self.not_exported(), vase_net: self.set.s("stl.vase_mesh").trim() != "faces", edge: self.set.n("stl.edge_mm").max(0.0), even_flats: self.set.s("stl.flat_faces").trim() != "plain", placed: self.stl_placed() }
+        crate::stl::Options { chord: self.set.n("stl.chord_mm").max(1e-4), threads: self.set.n("stl.fastener_threads") != 0.0, clearance: self.set.n("stl.thread_clearance_mm"), turn: self.export_turn(), without: self.not_exported(), vase_net: self.set.s("stl.vase_mesh").trim() != "faces", edge: self.set.n("stl.edge_mm").max(0.0), even_flats: self.set.s("stl.flat_faces").trim() != "plain", regular: self.set.s("stl.mesh").trim() != "faces", grade: self.set.n("stl.grade"), placed: self.stl_placed() }
     }
 
     /// writes an STL: the row alone, or with None the whole project; next to the program or to the path given (stl.rs)

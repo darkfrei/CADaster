@@ -24,12 +24,16 @@ pub struct Options {
     pub edge: f64,
     /// flat faces with well shaped triangles (stl.flat_faces)
     pub even_flats: bool,
+    /// every body with regular nets on its faces (setting stl.mesh)
+    pub regular: bool,
+    /// how much longer a side may be than its neighbour in them (stl.grade)
+    pub grade: f64,
     /// a part alone is written as it stands in the project (moved, turned, with `turn`), not in its own coordinates
     pub placed: bool,
 }
 
 /// points and triangles of one part in its own coordinates
-type Soup = (Vec<[f64; 3]>, Vec<[u32; 3]>);
+pub(crate) type Soup = (Vec<[f64; 3]>, Vec<[u32; 3]>);
 
 // the mesh of a threaded standard part with its real thread (the fastener meshes of the
 // kernel); None: it has none. The metric flats (crest pitch/8, root pitch/4) are kept for
@@ -106,6 +110,89 @@ fn soup_even(d: &Doc, o: &Options, said: &mut Vec<String>) -> Result<(Soup, bool
     Ok((if o.even_flats { even(part) } else { (part.points, part.triangles) }, false))
 }
 
+// the body of a part with a regular net on every curved face (kernel regular_mesh.rs), and what there is to say of it
+fn regular(d: &Doc, o: &Options) -> Result<(Soup, String), String> {
+    let p = d.part.as_ref().ok_or(format!("{} has no body", d.name))?;
+    let ask = cadaster_kernel::RegularAsk { chord: o.chord, edge: o.edge, grade: o.grade };
+    let (m, made) = p.solid.mesh_regular(&ask).map_err(|_| String::from("a face could not be laid out"))?;
+    let points = m.points.iter().map(|q| p.base.at(q[0], q[1], q[2])).collect();
+    let short = |x: f64| { let t = format!("{x:.3}"); String::from(t.trim_end_matches('0').trim_end_matches('.')) };
+    let mut words = format!("regular nets, sides at most about {} mm", short(made.edge));
+    if made.chord < 0.95 * o.chord {
+        words += &format!(", {} mm from the true surface instead of {} to keep the volume", short(made.chord), short(o.chord));
+    }
+    Ok(((points, m.triangles), words))
+}
+
+// a vase with cuts: its body with regular nets on the walls of the cuts and any triangles on its own faces, which the net of rings
+// takes the place of
+fn cuts_even(d: &Doc, o: &Options) -> Option<crate::model::Part> {
+    let (read, p) = (d.read.as_ref()?, d.part.as_ref()?);
+    if d.stands().1.is_some() {
+        return None;
+    }
+    let rough: Vec<bool> = p.solid.faces.iter().map(|f| read.part.body.faces.iter().any(|g| g.surface == f.surface)).collect();
+    let ask = cadaster_kernel::RegularAsk { chord: o.chord, edge: o.edge, grade: o.grade };
+    let m = p.solid.mesh_regular_but(&ask, &rough).ok()?;
+    let mut out = crate::screen::light(p);
+    out.points = m.points.iter().map(|q| p.base.at(q[0], q[1], q[2])).collect();
+    (out.triangles, out.face_of, out.edges) = (m.triangles, m.face_of, m.edges);
+    out.normals = vec![];
+    Some(out)
+}
+
+// as `soup_even`, with regular nets on every body (0.0.82) where the options ask for them
+fn soup_regular(d: &Doc, o: &Options, said: &mut Vec<String>) -> Result<(Soup, bool), String> {
+    if !o.regular || (d.vase.is_some() && !o.vase_net) {
+        return soup_even(d, o, said);
+    }
+    if o.threads && d.untouched() && d.print.is_some() {
+        // the mesh with the thread a little finer, then even triangles on it
+        let fine = threaded(d, &Options { chord: 0.7 * o.chord, without: vec![], ..*o });
+        if let Some(Ok((points, triangles))) = fine {
+            let ask = cadaster_kernel::RegularAsk { chord: o.chord, edge: o.edge, grade: o.grade };
+            if let Ok(m) = cadaster_kernel::mesh_evened(&cadaster_kernel::Mesh { points, triangles, ..Default::default() }, &ask) {
+                return Ok(((m.points, m.triangles), true));
+            }
+        }
+        return soup(d, o);
+    }
+    let mut why_not = None;
+    if let (Some(k), true) = (&d.vase, o.vase_net) {
+        let whole = || match cuts_even(d, o) {
+            Some(p) => Ok(p),
+            None => d.fine(o.chord)?.ok_or(format!("{} has no body", d.name)),
+        };
+        match crate::addons::vase::net(k, d, o.chord, o.edge, &whole)? {
+            crate::addons::vase::Laid::Net((points, triangles), words) => {
+                said.push(format!("{}: {words}", d.name));
+                let m = cadaster_kernel::mesh_tidied(cadaster_kernel::Mesh { points, triangles, ..Default::default() }, 0.8 * o.chord);
+                return Ok(((m.points, m.triangles), false));
+            }
+            crate::addons::vase::Laid::Faces(_, why) => why_not = Some(why),
+        }
+    }
+    match regular(d, o) {
+        Ok((s, words)) => {
+            said.push(match why_not {
+                Some(why) => format!("{}: {words}; not as one net of rings: {why}", d.name),
+                None => format!("{}: {words}", d.name),
+            });
+            Ok((s, false))
+        }
+        Err(why) => {
+            said.push(format!("{}: written with the triangles of its faces, not as regular nets: {why}", d.name));
+            // (a vase was looked at above)
+            soup_even(d, &Options { vase_net: false, without: vec![], ..*o }, said)
+        }
+    }
+}
+
+/// the triangles of one part in its own coordinates, as a file gets them
+pub(crate) fn own_net(d: &Doc, o: &Options) -> Result<Soup, String> {
+    soup_regular(d, o, &mut vec![]).map(|x| x.0)
+}
+
 /// what was said of the vases, for the answer: the first few
 pub fn few(said: &[String]) -> String {
     let more = if said.len() > 4 { format!("; and {} more", said.len() - 4) } else { String::new() };
@@ -132,13 +219,18 @@ pub fn write_said(project: &Project, node: Option<usize>, o: &Options) -> Result
         (None, Some(n)) => project.parts_in(n).into_iter().filter(|i| project.visible(*i) && !o.without.contains(i)).collect(),
         (None, None) => (0..project.nodes.len()).filter(|i| matches!(project.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) && project.visible(*i) && !o.without.contains(i)).collect(),
     };
+    // (a body that stands at several places is laid out once)
+    let mut known: std::collections::HashMap<usize, (Soup, bool)> = Default::default();
     for i in rows {
         let Kind::Part(d) = &project.nodes[project.owner(i)].kind else { continue };
         if d.part.is_none() {
             continue;
         }
-        let ((points, triangles), threaded) = soup_even(d, o, &mut said)?;
-        real += threaded as usize;
+        let ((points, triangles), threaded) = match known.entry(project.owner(i)) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(soup_regular(d, o, &mut said)?),
+        };
+        real += *threaded as usize;
         let own = alone.is_some() && !o.placed;
         let (t, s) = if own { (crate::project::ID, [0.0; 3]) } else { project.pose_of(i) };
         let put = |q: [f64; 3]| {

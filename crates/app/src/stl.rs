@@ -3,6 +3,7 @@
 // mesh of its B-rep at the chord given.
 
 use crate::doc::{Doc, Print};
+use crate::app::App;
 use crate::project::{apply, Kind, Project};
 
 pub struct Options {
@@ -17,6 +18,14 @@ pub struct Options {
     pub turn: crate::project::Turn,
     /// rows that are not written with an assembly or the project (the tools)
     pub without: Vec<usize>,
+    /// the wall of a vase as a regular net, made from its numbers (setting stl.vase_mesh)
+    pub vase_net: bool,
+    /// the edge wished in that net, mm; 0: from the size of the vase (stl.edge_mm)
+    pub edge: f64,
+    /// flat faces with well shaped triangles (stl.flat_faces)
+    pub even_flats: bool,
+    /// a part alone is written as it stands in the project (moved, turned, with `turn`), not in its own coordinates
+    pub placed: bool,
 }
 
 /// points and triangles of one part in its own coordinates
@@ -59,10 +68,62 @@ fn soup(d: &Doc, o: &Options) -> Result<(Soup, bool), String> {
     Ok(((p.points, p.triangles), false))
 }
 
+// the flat faces of these triangles filled evenly; the borders of the faces stay point by point
+fn even(p: crate::model::Part) -> Soup {
+    if p.solid.faces.len() != p.faces || p.face_of.len() != p.triangles.len() {
+        return (p.points, p.triangles);
+    }
+    let to = |n: &[f64; 3]| [0, 1, 2].map(|i| p.base.u[i] * n[0] + p.base.v[i] * n[1] + p.base.n[i] * n[2]);
+    let flat: Vec<Option<[f64; 3]>> = p.solid.faces.iter().map(|f| match &f.surface {
+        cadaster_kernel::Surface::Plane { normal, .. } => Some(to(normal)),
+        _ => None,
+    }).collect();
+    let mut m = cadaster_kernel::Mesh { points: p.points, triangles: p.triangles, face_of: p.face_of, edges: vec![] };
+    cadaster_kernel::even_flats(&mut m, &flat);
+    (m.points, m.triangles)
+}
+
+// as `soup`, with the even ways of 0.0.77 where the options ask for them; what is worth saying of a vase goes to `said`
+fn soup_even(d: &Doc, o: &Options, said: &mut Vec<String>) -> Result<(Soup, bool), String> {
+    let thread = o.threads && d.untouched() && d.print.is_some();
+    if thread || !(o.even_flats || o.vase_net && d.vase.is_some()) {
+        return soup(d, o);
+    }
+    let whole = || d.fine(o.chord)?.ok_or(format!("{} has no body", d.name));
+    let part = match (&d.vase, o.vase_net) {
+        (Some(k), true) => match crate::addons::vase::net(k, d, o.chord, o.edge, &whole)? {
+            crate::addons::vase::Laid::Net(s, words) => {
+                said.push(format!("{}: {words}", d.name));
+                return Ok((s, false));
+            }
+            crate::addons::vase::Laid::Faces(p, why) => {
+                said.push(format!("{}: written with the triangles of its faces, not as a regular net: {why}", d.name));
+                *p
+            }
+        },
+        _ => whole()?,
+    };
+    Ok((if o.even_flats { even(part) } else { (part.points, part.triangles) }, false))
+}
+
+/// what was said of the vases, for the answer: the first few
+pub fn few(said: &[String]) -> String {
+    let more = if said.len() > 4 { format!("; and {} more", said.len() - 4) } else { String::new() };
+    said.iter().take(4).map(|s| format!("; {s}")).collect::<String>() + &more
+}
+
+/// `write_said` without the words
+#[cfg(test)]
+pub fn write(project: &Project, node: Option<usize>, o: &Options) -> Result<(Vec<u8>, usize, usize), String> {
+    write_said(project, node, o).map(|(bytes, n, real, _)| (bytes, n, real))
+}
+
 /// a binary STL of one row (a part in its own coordinates; an assembly with everything in
 /// it at its place) or, with None, of the whole project. Answers the bytes, the number of
-/// triangles and how many parts carry a real thread.
-pub fn write(project: &Project, node: Option<usize>, o: &Options) -> Result<(Vec<u8>, usize, usize), String> {
+/// triangles, how many parts carry a real thread, and what there is to say of the vases.
+#[allow(clippy::type_complexity)]
+pub fn write_said(project: &Project, node: Option<usize>, o: &Options) -> Result<(Vec<u8>, usize, usize, Vec<String>), String> {
+    let mut said = vec![];
     let mut tris: Vec<[[f64; 3]; 3]> = vec![];
     let mut real = 0;
     let alone = node.filter(|n| matches!(project.nodes[*n].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)));
@@ -76,13 +137,14 @@ pub fn write(project: &Project, node: Option<usize>, o: &Options) -> Result<(Vec
         if d.part.is_none() {
             continue;
         }
-        let ((points, triangles), threaded) = soup(d, o)?;
+        let ((points, triangles), threaded) = soup_even(d, o, &mut said)?;
         real += threaded as usize;
-        let (t, s) = if alone.is_some() { (crate::project::ID, [0.0; 3]) } else { project.pose_of(i) };
+        let own = alone.is_some() && !o.placed;
+        let (t, s) = if own { (crate::project::ID, [0.0; 3]) } else { project.pose_of(i) };
         let put = |q: [f64; 3]| {
             let r = apply(&t, q);
             let r = [r[0] + s[0], r[1] + s[1], r[2] + s[2]];
-            if alone.is_some() { r } else { apply(&o.turn, r) }
+            if own { r } else { apply(&o.turn, r) }
         };
         tris.extend(triangles.iter().map(|tr| tr.map(|k| put(points[k as usize]))));
     }
@@ -106,5 +168,94 @@ pub fn write(project: &Project, node: Option<usize>, o: &Options) -> Result<(Vec
         }
         out.extend([0u8, 0]);
     }
-    Ok((out, tris.len(), real))
+    said.dedup();
+    Ok((out, tris.len(), real, said))
+}
+
+impl App {
+    /// a part alone is written as it stands in the project (setting stl.pose)
+    pub(crate) fn stl_placed(&self) -> bool {
+        self.set.s("stl.pose").trim() == "project"
+    }
+
+    /// writes an STL: the row alone, or with None the whole project; next to the program or to the path given. `placed`: a part
+    /// alone as it stands in the project (true) or in its own coordinates, upright as it was built (false); None: what
+    /// stl.pose says. The answer names which it was
+    pub(crate) fn save_stl_posed(&mut self, node: Option<usize>, path: Option<&str>, anyway: bool, placed: Option<bool>) -> bool {
+        let Some(warning) = self.may_export(node, anyway) else { return false };
+        let dir = self.folder();
+        if path.is_none() {
+            let _ = std::fs::create_dir_all(crate::places::exports(&dir));
+        }
+        let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
+        let file = crate::app::plain_file_name(&name);
+        let to = path.map_or(crate::places::export_file(&dir, &format!("{file}.stl")), std::path::PathBuf::from);
+        let options = Options { placed: placed.unwrap_or(self.stl_placed()), ..self.stl_options() };
+        let made = write_said(&self.project, node, &options).and_then(|(bytes, n, real, said)| std::fs::write(&to, bytes).map(|_| (n, real, said)).map_err(|e| e.to_string()));
+        let alone = node.is_some_and(|n| matches!(self.project.nodes[n].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)));
+        let pose = match (alone, options.placed) {
+            (true, true) => "; as it stands in the project (stl.pose project)",
+            // (said always: a part that was turned for printing is not turned in this file)
+            (true, false) => "; in its own coordinates, not as it was moved or turned (stl.pose own; the word pose project writes it as it stands)",
+            _ => "",
+        };
+        self.note = match &made {
+            Ok((n, real, said)) => format!("saved {}: {n} triangles{}{}{pose}", to.display(), if *real > 0 { format!(", {real} with a real thread") } else { String::new() }, few(said)),
+            Err(e) => format!("! not saved: {e}"),
+        };
+        if made.is_ok() {
+            self.note += &warning;
+        }
+        made.is_ok()
+    }
+
+    /// `stl`, `stlall`, `step`, `stepall` as a typed line or a made button: the same files a script writes. What was written, or
+    /// why not
+    pub(crate) fn export_line(&mut self, cmd: &str) -> Result<String, String> {
+        let word = cmd.split_whitespace().next().unwrap_or("");
+        let anyway = crate::pairs::has_word(cmd, "anyway");
+        if matches!(word, "stlall" | "stepall") {
+            let file = crate::pairs::file_of(cmd)?;
+            match word {
+                "stlall" => {
+                    self.save_stl_posed(None, Some(&file), anyway, None);
+                }
+                _ => self.save_step_any(None, std::path::Path::new(&file), anyway),
+            }
+            return Ok(self.note.clone());
+        }
+        let (file, row) = crate::pairs::file_and_row(cmd, &self.selected_labels())?;
+        let node = self.project.find(&row)?;
+        match word {
+            "stl" => {
+                let placed = crate::pairs::pose_of(cmd)?;
+                self.save_stl_posed(Some(node), Some(&file), anyway, placed);
+            }
+            _ => self.save_step_any(Some(node), std::path::Path::new(&file), anyway),
+        }
+        Ok(self.note.clone())
+    }
+
+    /// one STEP file where the person wants it: a part alone, an assembly or the whole project; `anyway`: also a part that is
+    /// not cut as it should be
+    pub(crate) fn save_step_any(&mut self, node: Option<usize>, path: &std::path::Path, anyway: bool) {
+        let node = node.map(|n| self.project.leader(n));
+        let Some(warning) = self.may_export(node, anyway) else { return };
+        let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
+        let text = match node {
+            Some(n) if self.project.doc_at(n).is_some() => crate::step_paint::step_text(&self.project, n, &self.lib, &self.set, &name).ok_or(String::from("no body here yet (Extrude first)")),
+            _ => crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()),
+        };
+        self.note = match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
+            Ok(()) => format!("saved {}{warning}", path.display()),
+            Err(e) => format!("! not saved: {e}"),
+        };
+    }
+
+    /// the button "STL of everything": every shown part at its place, in one file
+    pub(crate) fn stl_everything(&mut self) {
+        if !self.wants_file(crate::filedialog::What::SaveStl(None)) {
+            self.save_stl_posed(None, None, false, None);
+        }
+    }
 }

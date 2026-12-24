@@ -485,6 +485,13 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - The view of a project follows `Project.up`: `App::corner_follows` after every place that changes it. Tests that click at places of the screen in
   a project with Z up (the default of tests) call `corner_y`, or say `up axis y`.
 - `cadaster --version` is no option: any start without `--run` makes the folders of the program beside it. Probe with `--run list`.
+- Bodies that touch (0.0.76): the way 5, `touching` in combining.rs, asked by `in_general` and by `model::pull_piece` after the general way refused with
+  Touching or Unsupported. Its own refusals `LineContact` and `NearlySame` are whole sentences: hand them on as they are. A new Refusal kind needs an arm in the two
+  lists of crates/app/src/fillet.rs (the compiler asks).
+- Test points in kernels that handle contact: a ray straight up or along a side goes through corners all the time once bodies are flush. `Skin::locate`
+  and `together` have that weakness (harmless in the general boolean, which refuses contact); `within` and `bundled` (boolean_touch.rs) use slanted rays and votes.
+- A minimum of |d(t)| finds a tangent place only to 1e-8 of the length; look for the place where the directions are parallel instead.
+- The random test of tests/touch.rs is the quickest finder: 300 pairs on a coarse grid in 10 s; 1000 new seeds showed every fault that hand cases missed.
 
 ## Project files .cdf and .cdg (0.0.72)
 - docs/spec-file-formats.md. fullfile.rs: container, saving, opening, picture; inner.rs: memory as bytes; associate.rs: the registry.
@@ -509,6 +516,12 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - Versions: a worker writes "## 0.0.N" for the number he was given; the number is fixed at the merge, in the order of
   arrival. Rename his headings then.
 
+## Triangles for STL (0.0.77)
+- kernel vase_mesh.rs: the net of a vase from its laws (`vase_mesh`), and the same opened round later cuts (`vase_mesh_cut`: it knows the
+  faces of the vase by their surfaces, which a cut leaves as they are). even_fill.rs: `fill` (a flat region with even triangles, the border kept),
+  `even_flats` (the flat faces of any mesh), `shape_of` (aspect, closed, volume). App: stl.rs `soup_even`, addons/vase `net`.
+- Only STL goes this way. The screen takes the mesh of the faces. Measure a file: `python3 tools/stl_shape.py a.stl`.
+
 ## Body, part, instance (0.0.75)
 - parts.rs holds the three levels, tree_view.rs what the tree shows; docs/MAP-tree-rows.md says how to read a row (`owner`, `leader`,
   `doc_at`, `words_of`) and where the next steps attach.
@@ -516,3 +529,13 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
   `Words::put`, `lines`, `item_words`, the list `WORDS`, `FORM_SET`, and the `inner_fields!` line.
 - `App::rows` gives `tree_view::Line`, not tuples; a click test counts folder and body lines (`App::line_of(row)`).
 - A file of executions = one `FileTable` with `..library::OFFER_FILE`, named in the item's `norms` and in the add-on's `files`.
+
+## Sides that lean by themselves (0.0.78)
+- Kernel: lean.rs (`leaning`) works level by level: `Stage` = the sides that are left and the corners between them, an event = sides
+  whose length is used up. Every result is proved: `check`, and the volume against the summed sections. Sides are numbered as in the
+  outline that came in. Not built: a stage that falls into two outlines (`LeanFault::Meet`, `Folds`), an arc past its tip (`Tip`).
+- App: doc_lean.rs. `Shape.leans` holds EVERY line and circle of the sketch when one of them leans by itself; a side of an outline finds
+  its line by lying on it (`under`), so outlines, runs, cells and holes need no numbers of their own. A pull on a face always goes as
+  pieces then (`lean_pieces`), one way for bodies of ours and of files (`model::piece_noted`).
+- Walls of arcs meet in conics: `doc::curved` sends such a part through `stepin::foreign` (the newer measure and mesh).
+- `Notes.closed`: pulls that end in a ridge; `Doc::face(k, End)` is None for them.

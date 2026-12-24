@@ -1,8 +1,81 @@
-CADaster 0.0.76   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.80   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
 
+New in 0.0.80: bodies that touch
+  Flush   fuse, cut and common work where bodies share a face or lie flush: a piece standing on another, a pin in
+          its hole, a slot whose side is the side of the part, a hole that ends exactly on a face. Draw things where
+          they belong; moving a tool out by 0.0001 mm is not needed any more and leaves thin walls behind.
+  One face  Faces that go on in one surface after a fuse are one face: two boxes of one size, one on the other,
+          have six faces together.
+  Not joined  Bodies that touch only along a line or at a point (a rod lying on a plate) cannot be one solid. The
+          answer says where they touch: let them overlap a little. In the same way a hole that comes exactly up to a
+          wall from inside would leave a wall of no thickness: make it a little smaller or larger.
+  Nearly flush  Closer than 0.000001 mm counts as the same place, farther than 0.00001 mm as apart. Between the
+          two the program does not guess: it names the distance.
+
+New in 0.0.79: one pull, and every side leans by its own angle
+  Words   extrude height 12 lean_line 0 45 3 -18
+          Pairs: the number of a line, its degrees (+ inwards, - outwards). A line that is not named
+          has the angle of the pull (0 when nothing is said). lean_circle does it for circles.
+          extrude height 12 reach_line 0 20 lean_line 3 -18.1
+          reach_line: how many mm the side has gone inwards at the full height. Take it where degrees
+          do not hit exactly: a side that reaches the opposite one closes the body to a line.
+  Window  Extrude is open: click a WALL of the preview, or a line of the outline (when it is the only
+          one in the sketch). Type the degrees, or Tab and the reach. With several outlines press
+          "Lean of single sides" first, then a click on a line means its side and not its outline.
+          The sides with a lean of their own are drawn thick and listed; a click on a row of the list
+          opens it again, "by the angle" takes the lean away.
+  Ends    Where the sides meet before the height, the body ends there: a roof, a pyramid. The answer
+          says at which height.
+  Not     Refused with line, height and place: walls that run into each other though they are no
+          neighbours, a round corner with another lean than its lines, an arc whose radius is used up.
+  Look    examples\dovetail-both-faces.cdf: a joint with the same dovetail in front and behind, a
+          block and four such pulls.
+
+New in 0.0.78: the window reaches everything; nothing needs a typed command
+  Drawing  Click, or type: while a line, rectangle, circle or polygon is drawn, fields stand at the
+          mouse. Digits go into the field, Tab goes to the next one, Enter takes it.
+            Line       length, angle; Tab once more: X, Y
+            Rectangle  width, height (a minus: the other way)
+            Circle     diameter (sketch.circle_typed = radius: the radius)
+            Polygon    size across flats, angle, sides
+          A first point can be typed too: X, Tab, Y, Enter.
+  Modes   Tools with several ways have tabs at the top of their panel: Line (line, arc that goes on, arc
+          through 3 points), Rectangle (corners, centre), Circle (centre, 2 points, 3 points), Hole,
+          Array (line, grid, around, helix, along an edge) and all panels below.
+  Hole    Model > Hole, or right click a face > Hole. Click the place; the distances from two edges
+          can be typed. Plain, countersink, counterbore, round, chamfer; a depth or Through.
+          Into others: the hole this part cuts into other parts, as a bolt does.
+  Extrude Through cuts right through. A side face of a part can be pulled too. An outline in the list
+          has three states: not taken, taken, taken away as a hole. "inner: holes / ignored" beside it.
+  Revolve The list of outlines, as in Extrude. New, Add, Cut: a groove or a collar on the active part.
+          Pitch and turns of a screw can be typed.
+  Structure  Array, Copy, Negative, End negative, Fix, Join, Place, Properties, Replace. They are in the
+          menu of a row in the tree (right click) as well.
+  Print   A tab of its own: Z is up, Lean (colours, on and off), Lean deg, Save STL, All as STL.
+          As placed: the STL of one part as it stands in the project; not lit: upright as it was built.
+  View    Lists (project, parts list, edges, outlines, refused lines), Program (macros, icons, hole details).
+  Corners The small arrow of a button holds the rest: Fillet > By faces or a point, New > On a plane by
+          numbers, Vase > Radius, from a sketch, Gear > Tooth shape, pair, Profiles > Cut list ...
+  Fields  An empty field: the table or the setting decides. A click in the view fills a point, an edge or a
+          face; a click in the tree a row.
+  F4      A command line at the bottom, for those who want one: Up and Down for older lines; the commands: docs\commands.md.
+          The key is a setting (keys.command_line).
+  Mended  A ribbon button no longer hides its own answer; the pitch of a helix can be raised at once.
+New in 0.0.77: even triangles in STL files
+  Vases   stl file vase.stl row "Vase.1"
+          The wall is a regular net of rings and columns, made from the numbers of the vase, with nearly
+          equal sided triangles; the ridges stay sharp. The answer says how many rings and points it has.
+          Holes and dimples are joined into it. A cut that reaches the rim or the foot: the triangles are
+          those of the faces, as before, and the answer says why.
+  Finer   set stl.edge_mm 1            the spacing at the widest place; 0 = a hundredth of the vase
+          set stl.chord_mm 0.05        the largest distance from the true wall; it makes the net finer
+                                       where it must (0.01 when nothing was set)
+  Before  set stl.vase_mesh faces      the triangles of the faces, as up to 0.0.76 (smaller files)
+          set stl.flat_faces plain     flat faces of all parts with as few triangles as possible
+  Files   The STL files get larger: a vase 150 mm high has 50000 to 85000 triangles, 2.5 to 4.2 MB.
 New in 0.0.76: body, part and instance; the parts list; folders in the tree
   Three levels, kept apart.
     Body      the shape. One model for all bolts M8x30 of one norm, however many there are.
@@ -43,7 +116,7 @@ New in 0.0.76: body, part and instance; the parts list; folders in the tree
           tree.group = part, body (everything on one model) or off; tree.fold_from (10): folders with
           that many rows start folded; tree.bodies = off leaves the bodies out.
   Old projects open as they were; equal bolts share one model now.
-  Not yet the parts panel (these are typed commands), an assembly as one part in several materials, the
+  Not yet the parts panel (View > Lists and Structure > Properties, Replace do it since 0.0.77), an assembly as one part in several materials, the
           bend radius and the flat pattern per material, the name of the execution in STEP files.
   Example: cover-three-materials.cdf (one welded cover in aluminium, steel and stainless).
 
@@ -62,7 +135,6 @@ New in 0.0.75: a step does what it says, or it is refused
   Files   A path with blanks stands in quotes, in every command: shot "my part.ppm".
           cadaster.exe --open a.cdf --run "stepall file a.step"   opens a file and runs commands on it,
           without a window.
-
 New in 0.0.74: holes in a vase are fast
   Speed   A hole and an array of holes in a free-form wall are cut in about a third of the time: what was worked out for
           the faces that do not change is kept and used again. The bodies are the same to the last digit.

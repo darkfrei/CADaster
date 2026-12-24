@@ -99,6 +99,12 @@ pub enum Refusal {
     RoundTooLarge,
     // vase: a body was made, but its proof (check, volume, mesh) did not hold
     VaseUnproven,
+    // booleans of touching bodies: the result would hang together only along a line or at a point (two bodies that touch
+    // there and are fused, or a wall that a cut thins down to nothing): that is not a solid
+    LineContact,
+    // booleans of touching bodies: two surfaces, edges or corners are nearer together than what counts as apart, but
+    // farther than what counts as the same
+    NearlySame,
 }
 
 impl fmt::Display for Refusal {

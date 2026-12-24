@@ -255,10 +255,10 @@ fn a_wall_and_a_sharp_corner_of_an_arc() {
 
 #[test]
 fn every_refusal_only_a_vase_has_has_words_of_its_own() {
-    // the list is the one of the kernel, from LawPoints on
+    // the list is the one of the kernel, from LawPoints on (behind them stand those of the booleans that touch, 0.0.76)
     let text = include_str!("../../../../kernel/src/refusal.rs");
     let all = &text[text.find("pub enum Refusal {").unwrap()..];
-    let kinds: Vec<&str> = all[..all.find("\n}").unwrap()].lines().map(str::trim).filter(|l| !l.starts_with("//") && l.ends_with(',')).map(|l| l.trim_end_matches(',')).skip_while(|l| *l != "LawPoints").collect();
+    let kinds: Vec<&str> = all[..all.find("\n}").unwrap()].lines().map(str::trim).filter(|l| !l.starts_with("//") && l.ends_with(',')).map(|l| l.trim_end_matches(',')).skip_while(|l| *l != "LawPoints").take_while(|l| *l != "LineContact").collect();
     assert_eq!(kinds, WORDS.iter().map(|w| w.0.to_string()).collect::<Vec<_>>(), "a kind of the kernel is missing here, and has no words");
     let k = Kept::new(&Ask::default(), None).unwrap();
     let mut seen = vec![];
@@ -440,6 +440,100 @@ fn the_panel_says_what_is_wrong_and_makes_nothing() {
     }
     ok(&mut a, "set addons.vase off");
     assert!(a.vasing().is_none());
+}
+
+// ---------------------------------------------------------------- the regular net in STL files
+
+/// writes the row as STL: its bytes and the answer
+fn written_stl(a: &mut App, row: &str) -> (Vec<u8>, String) {
+    let to = std::env::temp_dir().join(format!("cadaster-net-{}-{}.stl", std::process::id(), row.replace(' ', "-")));
+    assert!(a.save_stl(Some(a.project.find(row).unwrap()), to.to_str(), false), "{}", a.note);
+    let bytes = std::fs::read(&to).unwrap();
+    let _ = std::fs::remove_file(&to);
+    (bytes, a.note.clone())
+}
+fn corners(bytes: &[u8]) -> Vec<[f64; 3]> {
+    let f = |at: usize| f64::from(f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()));
+    (0..(bytes.len() - 84) / 50).flat_map(|k| (0..3).map(move |c| 84 + 50 * k + 12 + 12 * c)).map(|at| [f(at), f(at + 4), f(at + 8)]).collect()
+}
+fn spans(p: &[[f64; 3]]) -> [[f64; 2]; 3] {
+    [0, 1, 2].map(|i| p.iter().fold([f64::MAX, f64::MIN], |m, q| [m[0].min(q[i]), m[1].max(q[i])]))
+}
+
+#[test]
+fn the_stl_of_a_vase_is_a_regular_net() {
+    let mut a = app();
+    ok(&mut a, "up axis z");
+    a.set.put_quiet("stl.chord_mm", "0.1");
+    ok(&mut a, "vase.make section star 5 inner 20 round 2 height 60 radius_at 0 28 30 34 60 24 twist 70 name Pot");
+    let exact = volume(&a, "Pot.1");
+    let (net, said) = written_stl(&mut a, "Pot.1");
+    assert!(said.contains("Pot.1: a regular net, ") && said.contains(" rings of "), "{said}");
+    let (_, v, closed) = stl(&net);
+    assert!(closed && (v / exact - 1.0).abs() < 1e-3, "{v} of {exact}");
+    // the edge wished
+    a.set.put_quiet("stl.edge_mm", "2.5");
+    let wide = written_stl(&mut a, "Pot.1").0;
+    assert!(wide.len() < net.len() / 3);
+    a.set.put_quiet("stl.edge_mm", "0");
+    // the way before, on demand
+    a.set.put_quiet("stl.vase_mesh", "faces");
+    a.set.put_quiet("stl.flat_faces", "plain");
+    let (faces, said) = written_stl(&mut a, "Pot.1");
+    assert!(!said.contains("a regular net") && stl(&faces).2, "{said}");
+    assert!(!a.run("set stl.vase_mesh wrong") && a.note.starts_with('!'), "{}", a.note);
+    // a mirrored one, one on another plane: the same places as the triangles of the faces
+    ok(&mut a, "copy row Pot.1");
+    let copy = a.project.nodes.iter().rev().find(|n| matches!(&n.kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_))).unwrap().name.clone();
+    ok(&mut a, &format!("mirror row \"{copy}\" plane yz"));
+    ok(&mut a, "sketch yz");
+    ok(&mut a, "poly points -10 -8 12 -8 0 14");
+    ok(&mut a, "vase.make section sketch height 40 radius_at 0 14 40 20 twist 30 name Side");
+    for row in [copy.as_str(), "Side.1"] {
+        a.set.put_quiet("stl.vase_mesh", "faces");
+        let was = written_stl(&mut a, row).0;
+        a.set.put_quiet("stl.vase_mesh", "regular");
+        let (now, said) = written_stl(&mut a, row);
+        assert!(said.contains("a regular net"), "{said}");
+        let ((_, v, closed), (_, w, _)) = (stl(&now), stl(&was));
+        assert!(closed && v > 0.0 && (v / w - 1.0).abs() < 2e-2, "{row}: {v} and {w}");
+        for (p, q) in spans(&corners(&now)).iter().flatten().zip(spans(&corners(&was)).iter().flatten()) {
+            near(*p, *q, 0.2);
+        }
+    }
+}
+
+#[test]
+fn a_cut_vase_keeps_the_net_or_the_answer_says_why_not() {
+    let mut a = app();
+    ok(&mut a, "up axis z");
+    a.set.put_quiet("stl.chord_mm", "0.1");
+    ok(&mut a, "vase.make section circle radius_at 0 26 45 34 90 20 wall 2 floor 2 name Pot");
+    ok(&mut a, "negative hole diameter 6 depth 14 at 42 0 45 normal 1 0 0 of Pot.1");
+    let exact = volume(&a, "Pot.1");
+    let (net, said) = written_stl(&mut a, "Pot.1");
+    assert!(said.contains("joined to 2 cuts"), "{said}");
+    let (_, v, closed) = stl(&net);
+    assert!(closed && (v / exact - 1.0).abs() < 3e-3, "{v} of {exact}");
+    // through the rim: no net, the triangles of the faces, and the answer says so
+    ok(&mut a, "negative hole diameter 6 depth 14 at 30 0 89 normal 1 0 0 of Pot.1");
+    let exact = volume(&a, "Pot.1");
+    let (faces, said) = written_stl(&mut a, "Pot.1");
+    assert!(said.contains("not as a regular net: a cut reaches a rim"), "{said}");
+    let (_, v, closed) = stl(&faces);
+    assert!(closed && (v / exact - 1.0).abs() < 1e-2, "{v} of {exact}");
+}
+
+#[test]
+fn flat_faces_of_any_part_are_filled_evenly() {
+    let mut a = app();
+    a.set.put_quiet("stl.chord_mm", "0.05");
+    a.script("part name Disc; circle at 0 0 radius 30; circle at 12 0 radius 5; extrude height 4").unwrap();
+    let (even, _) = written_stl(&mut a, "Disc");
+    a.set.put_quiet("stl.flat_faces", "plain");
+    let (plain, _) = written_stl(&mut a, "Disc");
+    let ((n, v, closed), (m, w, _)) = (stl(&even), stl(&plain));
+    assert!(closed && n > m && (v - w).abs() < 1e-3 * w, "{n} {m} {v} {w}");
 }
 
 // ---------------------------------------------------------------- the examples

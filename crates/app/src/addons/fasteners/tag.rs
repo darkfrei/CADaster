@@ -24,9 +24,26 @@ impl App {
                 return;
             }
         };
+        self.thread_words(owner, sketch, open, &what);
+    }
+
+    /// the tag of the selected round face with these words (diameter, pitch, length; or off)
+    pub(crate) fn thread_as(&mut self, words: &str) {
+        let Some((node, tri)) = self.face else { return };
+        let Some(((sketch, circle), _)) = self.thread_at(node, tri) else {
+            self.note = String::from("! a thread tag needs a cylinder or hole made by a circle of a sketch");
+            return;
+        };
+        let owner = self.project.owner(node);
+        let Kind::Part(d) = &self.project.nodes[owner].kind else { return };
+        let open = d.sketches().1 + 1;
+        self.thread_words(owner, sketch, open, &format!("fasteners.thread circle {circle} {words}"));
+    }
+
+    fn thread_words(&mut self, owner: usize, sketch: usize, open: usize, what: &str) {
         // the tag belongs to the sketch of the circle: open it, tag, open the one before again
         let name = self.project.name_of(owner);
-        if self.run(&format!("activate row {name}")) && self.run(&format!("edit sketch {sketch}")) && self.run(&what) {
+        if self.run(&format!("activate row {name}")) && self.run(&format!("edit sketch {sketch}")) && self.run(what) {
             let said = self.note.clone();
             self.run(&format!("edit sketch {open}"));
             self.note = said;

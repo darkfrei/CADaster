@@ -105,6 +105,10 @@ fn the_default_ribbon_gives_every_button_its_own_icon_except_the_pairs_that_mean
     let reg = crate::ribbon::registry();
     let mut seen: Vec<(&str, &str)> = vec![];
     for a in &reg.actions {
+        // (a form of forms_core.rs gathers the ways of a button that is there: it wears its icon)
+        if a.id.starts_with("tool.") {
+            continue;
+        }
         if let Some((id, _)) = seen.iter().find(|(_, i)| *i == a.icon) {
             // known twins: the sketch and the model buttons of one function
             let twin = |x: &str, y: &str| x.split('.').nth(1) == y.split('.').nth(1);

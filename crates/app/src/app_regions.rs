@@ -40,6 +40,8 @@ impl App {
             // (open chains of lines may bound cells and runs together)
             Some(p) if p.how == How::Pull => self.pull_rows.is_empty() && (!self.doc().has_profile() || !self.doc().region_ids().is_empty()),
             Some(p) if p.how == How::Sheet => !self.doc().has_profile(),
+            // (a helix takes the outline as it is)
+            Some(p) if p.how == How::Turn => p.screw[1] == 0.0 && !self.doc().region_ids().is_empty(),
             _ => false,
         }
     }
@@ -61,7 +63,7 @@ impl App {
         if !self.region_tool() || self.in_panel(sx, sy) {
             return false;
         }
-        if self.run_press(sx, sy) {
+        if self.lean_press(sx, sy) || self.run_press(sx, sy) {
             return true;
         }
         let Some(id) = self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) else { return false };
@@ -79,6 +81,8 @@ impl App {
                 own.retain(|t| t != id);
                 self.take_all(whole, own);
             }
+            // Revolve turns one outline and nothing is chosen yet: the first click says which one
+            (None, Some(_)) if whole.is_empty() && taken.len() > 1 && self.pull().is_some_and(|p| p.how == How::Turn) => self.take_all(vec![], vec![id.to_string()]),
             (_, Some(k)) => {
                 taken.remove(k);
                 self.take_all(vec![], taken);
@@ -120,7 +124,11 @@ impl App {
 
     // the choice is this now: the preview body follows, the note says what is taken
     fn take_all(&mut self, whole: Vec<Pick>, cells: Vec<String>) {
-        let inner = self.set.s("sketch.inner_outlines") != "ignore";
+        let inner = self.take_inner();
+        if whole.is_empty() {
+            // (a hole is one in an outline or a run)
+            self.project.doc_mut().choose_out(vec![]);
+        }
         let taken = {
             let d = self.project.doc_mut();
             d.choose(whole, cells, inner);
@@ -149,7 +157,7 @@ impl App {
 
     /// the real line or circle of the open sketch under the mouse, also one a preview body covers; while a run is
     /// open the lines it can go on with come first
-    fn line_under(&self, sx: f64, sy: f64) -> Option<Sel> {
+    pub(super) fn line_under(&self, sx: f64, sy: f64) -> Option<Sel> {
         let (d, reach) = (self.doc(), self.set.n("sketch.pick_pixels"));
         let far = |pts: &[[f64; 2]]| {
             pts.windows(2).fold(f64::MAX, |m, w| {
@@ -264,6 +272,31 @@ impl App {
         (self.pui.run, self.pui.line) = (None, None);
     }
 
+    /// outlines inside a taken one are holes in it
+    fn take_inner(&self) -> bool {
+        self.pui.take_inner.unwrap_or(self.set.s("sketch.inner_outlines") != "ignore")
+    }
+
+    // a click on an outline in the list: taken, then (beside another one) a hole in the others, then not taken
+    fn take_outline(&mut self, n: Name) {
+        let (whole, mut out) = (self.doc().whole_picks(), self.doc().out_picks());
+        let pick = Pick::Outline(n);
+        if let Some(k) = out.iter().position(|o| *o == n) {
+            out.remove(k);
+            self.project.doc_mut().choose_out(out);
+            let own = self.doc().chosen_cells().unwrap_or_default();
+            return self.take_all(whole, own);
+        }
+        if whole.contains(&pick) && whole.len() > 1 {
+            let rest: Vec<Pick> = whole.into_iter().filter(|p| *p != pick).collect();
+            out.push(n);
+            self.project.doc_mut().choose_out(out);
+            let own = self.doc().chosen_cells().unwrap_or_default();
+            return self.take_all(rest, own);
+        }
+        self.take_whole(pick);
+    }
+
     // ---- the list in the panel
 
     /// what the open sketch offers: its outlines as drawn, the runs picked, its cells
@@ -304,7 +337,7 @@ impl App {
 
     // the rows that are shown: the first one, how many, and where the first one stands
     fn take_place(&self, n: usize) -> (usize, usize, f64) {
-        let y = self.bar_h() + 10.0 + Self::PULL_PANEL.1 + 20.0;
+        let y = self.bar_h() + 10.0 + Self::PULL_PANEL.1 + self.lean_tall() + 20.0;
         let fit = (((self.size.1 as f64 - y - 40.0) / TAKE_ROW).floor().max(1.0) as usize).min(n);
         (self.pui.take_top.min(n - fit), fit, y)
     }
@@ -335,12 +368,21 @@ impl App {
             return false;
         }
         let (top, fit, y) = self.take_place(rows.len());
+        // the head of the list: are outlines inside a taken one holes in it
+        if sy >= y - 20.0 && sy < y {
+            self.pui.take_inner = Some(!self.take_inner());
+            let (whole, own) = (self.doc().whole_picks(), self.doc().chosen_cells());
+            if !whole.is_empty() {
+                self.take_all(whole, own.unwrap_or_default());
+            }
+            return true;
+        }
         if sy < y || sy >= y + fit as f64 * TAKE_ROW {
             return false;
         }
         self.run_drop();
         match rows[top + ((sy - y) / TAKE_ROW) as usize].clone() {
-            TakeRow::Outline(_, n, _) => self.take_whole(Pick::Outline(n)),
+            TakeRow::Outline(_, n, _) => self.take_outline(n),
             TakeRow::Run(l) => self.take_whole(Pick::Run(l)),
             TakeRow::Cell(id, _) => self.take_cell(&id),
         }
@@ -360,12 +402,20 @@ impl App {
         c.rect(x, head - 2.0, Self::PULL_PANEL.0 - 2.0, 23.0 + fit as f64 * TAKE_ROW, self.col("panel"));
         let more = if fit < rows.len() { format!(" {}-{} of {}", top + 1, top + fit, rows.len()) } else { String::new() };
         c.letters(x as isize + 10, head as isize, &format!("taken:{more}"), dim);
+        if more.is_empty() {
+            let inner = if self.take_inner() { "inner: holes" } else { "inner: ignored" };
+            c.letters(x as isize + 242 - (inner.len() * crate::view::CHAR_W) as isize, head as isize, inner, words);
+        }
+        let out = self.doc().out_picks();
         for (k, r) in rows[top..top + fit].iter().enumerate() {
             let at = y + k as f64 * TAKE_ROW;
             let on = self.take_on(r);
             c.rect(x + 10.0, at + 2.0, 14.0, 14.0, if on { hi } else { button });
             if on {
                 c.letters(x as isize + 13, at as isize + 1, "x", words);
+            }
+            if matches!(r, TakeRow::Outline(_, n, _) if out.contains(n)) {
+                c.letters(x as isize + 13, at as isize + 1, "o", words);
             }
             let area = match r {
                 TakeRow::Outline(_, _, a) | TakeRow::Cell(_, a) => format!("{a:.1}"),
@@ -466,6 +516,7 @@ impl App {
             c.on = plane;
         }
         self.run_paint(c);
+        self.lean_paint(c);
     }
 }
 

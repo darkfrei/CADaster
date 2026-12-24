@@ -1,0 +1,281 @@
+// the TOOLS of the panel in forms.rs: their modes and fields. One line here is one word of a command that a person can reach
+// without typing it. `fields` stand in the order they are written into the command; an empty field is left out (then the
+// default of the command holds, which its help names). Shapes with drawing and dragging have panels of their own.
+use crate::app::{App, Tool};
+use crate::forms::{Field, FormMode, FormTool, Kind, PLAIN};
+
+const fn f(word: &'static str, label: &'static str, kind: Kind) -> Field {
+    Field { word, label, kind }
+}
+use Kind::*;
+
+const ROW: Field = f("row", "Row", Row(false));
+const AXES: Kind = Pick(&[("Z", "axis z"), ("X", "axis x"), ("Y", "axis y")]);
+const UP: Kind = Pick(&[("Z", "up z"), ("X", "up x"), ("Y", "up y")]);
+const PLANES: Kind = Pick(&[("XY", "plane xy"), ("XZ", "plane xz"), ("YZ", "plane yz")]);
+const CHAIN: Kind = Pick(&[("smooth runs", "chain on"), ("only these", "chain off")]);
+const FLIP: Kind = Pick(&[("no", "flip off"), ("yes", "flip on")]);
+const FASTENER: Kind = Pick(&[("Bolt", "with fasteners.bolt"), ("Nut", "with fasteners.nut"), ("Washer", "with fasteners.washer"), ("Countersunk", "with fasteners.countersunk"), ("Cap screw", "with fasteners.capscrew"), ("Stud", "with fasteners.stud"), ("Pin", "with pins.pin"), ("Dowel", "with pins.dowel"), ("Bearing", "with bearings.ball")]);
+
+const fn plane_fields() -> [Field; 13] {
+    [
+        f("origin", "Origin X", Space), f("origin", "Origin Y", Space), f("origin", "Origin Z", Space),
+        f("normal", "Normal X", Space), f("normal", "Normal Y", Space), f("normal", "Normal Z", Space),
+        f("x_axis", "X axis X", Space), f("x_axis", "X axis Y", Space), f("x_axis", "X axis Z", Space),
+        f("y_axis", "Y axis X", Space), f("y_axis", "Y axis Y", Space), f("y_axis", "Y axis Z", Space),
+        f("name", "Name", Text(false)),
+    ]
+}
+const PLANE: [Field; 13] = plane_fields();
+
+pub(crate) static TOOLS: [FormTool; 17] = [
+    FormTool {
+        id: "tool.measure", title: "Measure", icon: "inspect.measure", key: '\u{e0b0}', help: "measure", addon: "", stays: true,
+        tip: "measure in modes: a distance, an angle, how far walls lean over (print check), the edge faces of a sheet",
+        modes: &[
+            FormMode { name: "Distance", at_once: true, about: "click an edge, then a flat face", go: Some(|app, _| tool(app, Tool::Measure)), ..PLAIN },
+            FormMode { name: "Angle", at_once: true, about: "click an edge, two things (faces, edges, sketch lines), or three corners", go: Some(|app, _| { app.angle_tool(); true }), ..PLAIN },
+            FormMode { name: "Edge-face", line: "measure distance", about: "the distance by the numbers of an edge and a face", fields: &[f("edge", "Edge", Edge), f("face", "Face", Face)], ..PLAIN },
+            FormMode { name: "2 faces", line: "measure angle", about: "the angle of two faces, of a cone alone, of two axes", fields: &[f("face", "Face 1", Face), f("face", "Face 2", Face)], ..PLAIN },
+            FormMode { name: "Edge", line: "measure angle", about: "the angle between the two faces of an edge; at a point of it when one is given", fields: &[f("edge", "Edge", Edge), f("at", "At X", Space), f("at", "At Y", Space), f("at", "At Z", Space)], ..PLAIN },
+            FormMode { name: "3 points", line: "measure angle", about: "the second point is the corner", fields: &[f("point", "First X", Space), f("point", "First Y", Space), f("point", "First Z", Space), f("point ", "Corner X", Space), f("point ", "Corner Y", Space), f("point ", "Corner Z", Space), f("point  ", "Third X", Space), f("point  ", "Third Y", Space), f("point  ", "Third Z", Space)], ..PLAIN },
+            FormMode { name: "Lean", line: "measure lean", about: "how far walls lean over when it is printed; which axis of the part points up", fields: &[ROW, f("up", "Up is", UP)], ..PLAIN },
+            FormMode { name: "Sheet edges", line: "measure edgefaces", about: "every edge face of a sheet and its angle to the main surface; the thickness only for a body that was not made as a sheet", fields: &[ROW, f("thickness", "Thickness", Num(""))], ..PLAIN },
+            FormMode { name: "Off", line: "measure off", at_once: true, about: "nothing measured is drawn any more", ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.properties", title: "Properties", icon: "model.material", key: '\u{e0b1}', help: "part", addon: "", stays: true,
+        tip: "what a part is beside its shape: colour, strength, coating, article number, density, standard part, printed thread",
+        modes: &[
+            FormMode { name: "Colour", line: "color", about: "a colour of its own for the selected parts", fields: &[ROW, f("hex", "Colour", Pick(&[("red", "hex #c03030"), ("orange", "hex #e07a20"), ("yellow", "hex #e0c020"), ("green", "hex #3a9a4a"), ("blue", "hex #3060c0"), ("violet", "hex #8040b0"), ("brown", "hex #7a5230"), ("white", "hex #f0f0f0"), ("grey", "hex #909090"), ("black", "hex #202020"), ("no own colour", "off")]))], ..PLAIN },
+            FormMode { name: "Own colour", line: "color", about: "red, green, blue as two hex digits each: #c04020", fields: &[ROW, f("hex", "Colour", Raw("#c04020"))], ..PLAIN },
+            FormMode { name: "Words", line: "part set", about: "what is left empty stays as it is. Every instance: all rows of the same part change", fields: &[ROW, f("all", "Every instance", Flag), f("strength", "Strength", Text(false)), f("coating", "Coating", Text(false)), f("article", "Article no.", Text(false)), f("density", "Density g/cm3", Num(""))], ..PLAIN },
+            FormMode { name: "Take off", line: "part set", about: "the part has this word no more", fields: &[ROW, f("all", "Every instance", Flag), f("", "Word", Pick(&[("material", "material off"), ("strength", "strength off"), ("coating", "coating off"), ("article", "article off"), ("density", "density off"), ("color", "color off")]))], ..PLAIN },
+            FormMode { name: "Standard", line: "fasteners.standard", about: "bought as it is: not cut by bolts, protected", fields: &[ROW, f("name", "Name", Text(true))], ..PLAIN },
+            FormMode { name: "Not standard", line: "fasteners.standard off", about: "an ordinary part again", fields: &[ROW], ..PLAIN },
+            FormMode { name: "Thread angle", line: "fasteners.threadform", about: "the printed thread (STL): 60 is metric, 90 prints without supports; 20 to 120", fields: &[ROW, f("angle", "Angle deg", Need("90"))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.replace", title: "Replace", icon: "model.instance", key: '\u{e0b2}', help: "replace", addon: "", stays: false,
+        tip: "another part in the place of the selected ones: one of the project, or one of a library in another size",
+        modes: &[
+            FormMode { name: "By a part here", line: "replace", about: "the selected rows become that part and stay where they are", fields: &[ROW, f("all", "Every instance", Flag), f("except", "But not", Row(false)), f("with row", "By", Row(true))], ..PLAIN },
+            FormMode { name: "By a library part", line: "replace", about: "the length stays when it is left empty; the holes are made anew", fields: &[ROW, f("all", "Every instance", Flag), f("", "By", FASTENER), f("size", "Size", Raw("M8")), f("diameter", "or diameter", Num("")), f("designation", "or bearing", Raw("")), f("length", "Length", Num("")), f("strength", "Strength", Text(false)), f("coating", "Coating", Text(false))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.place", title: "Place", icon: "model.turn", key: '\u{e0b3}', help: "turn", addon: "", stays: true,
+        tip: "place the selected rows by numbers: move, turn about any point, lay on a plane, mirror",
+        modes: &[
+            FormMode { name: "Move", line: "place", about: "a step in space", fields: &[ROW, f("dx", "Along X", Num("")), f("dy", "Along Y", Num("")), f("dz", "Along Z", Num(""))], ..PLAIN },
+            FormMode { name: "Turn", line: "turn", about: "about an axis through this point: click it, or type it (empty: 0 0 0)", fields: &[ROW, f("", "Axis", AXES), f("angle", "Angle deg", Need("90")), f("center", "Point X", Space), f("center", "Point Y", Space), f("center", "Point Z", Space)], ..PLAIN },
+            FormMode { name: "Lay", line: "lay", about: "as if its first outline had been drawn on that plane", fields: &[ROW, f("", "On", PLANES)], ..PLAIN },
+            FormMode { name: "Mirror", line: "mirror", about: "its mirror image in that plane of the world", fields: &[ROW, f("", "In", Pick(&[("XY", "plane xy"), ("XZ", "plane xz"), ("YZ", "plane yz"), ("not mirrored", "off")]))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.copy", title: "Copy", icon: "model.copy", key: '\u{e0b4}', help: "copy", addon: "", stays: false,
+        tip: "copies in modes: a part of its own, the same part once more, a whole assembly",
+        modes: &[
+            FormMode { name: "Own part", line: "copy", about: "later changes of the first do not reach it", fields: &[ROW, f("sketches", "Its sketches", Flag)], ..PLAIN },
+            FormMode { name: "Instance", line: "instance", about: "the same part once more: it follows every change", fields: &[ROW], ..PLAIN },
+            FormMode { name: "Assembly", line: "copy", about: "the same tree once more", fields: &[ROW, f("", "Its parts", Pick(&[("instances", "parts instances"), ("own copies", "parts copies")])), f("sketches", "Its sketches", Flag)], ..PLAIN },
+            FormMode { name: "Some own", line: "copy", about: "instances, but these rows become copies of their own", fields: &[ROW, f("parts instances own", "Own copy", Row(true)), f("", "and", Row(false)), f("", "and", Row(false)), f("sketches", "Its sketches", Flag)], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.combine", title: "Combine", icon: "combine.fuse", key: '\u{e0b5}', help: "cut", addon: "", stays: false,
+        tip: "two bodies: cut, fuse, common, negative body; or take all of it back",
+        modes: &[
+            FormMode { name: "Cut", line: "cut", about: "the tool is cut out of the part", fields: &[f("row", "Part", Row(true)), f("by", "Tool", Row(true))], ..PLAIN },
+            FormMode { name: "Fuse", line: "fuse", about: "the tool is joined to the part", fields: &[f("row", "Part", Row(true)), f("with", "Tool", Row(true))], ..PLAIN },
+            FormMode { name: "Common", line: "common", about: "what both hold stays", fields: &[f("row", "Part", Row(true)), f("with", "Tool", Row(true))], ..PLAIN },
+            FormMode { name: "Negative", line: "negative", about: "the tool takes material away and is no material itself: bolts do not drill it, it is not exported", fields: &[f("row", "Tool", Row(true)), f("of", "Part", Row(true))], ..PLAIN },
+            FormMode { name: "End negative", line: "negative off", about: "it cuts nothing any more", fields: &[f("row", "Tool", Row(false))], ..PLAIN },
+            FormMode { name: "Take back", line: "combine", about: "every cut, fuse and common of the part is taken back", fields: &[f("row", "Part", Row(false))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.plane", title: "Sketch on ...", icon: "new.plane", key: '\u{e0b6}', help: "sketch", addon: "", stays: false,
+        tip: "a new sketch on a plane given by a point and directions, or on a face of a step of the active part",
+        modes: &[
+            FormMode { name: "Origin plane", line: "sketch", about: "a plane of the world", fields: &[f("", "Plane", Pick(&[("XY", "xy"), ("XZ", "xz"), ("YZ", "yz")])), f("name", "Name", Text(false))], ..PLAIN },
+            FormMode { name: "Free plane", line: "sketch", about: "the origin is needed; directions left empty are worked out (normal 0 0 1: like XY). A click gives a point", fields: &PLANE, ..PLAIN },
+            FormMode { name: "Adds to part", line: "sketch add", about: "the same in the coordinates of the active part: a pull adds to it", fields: &PLANE, ..PLAIN },
+            FormMode { name: "Cuts part", line: "sketch cut", about: "the same: a pull cuts into the active part", fields: &PLANE, ..PLAIN },
+            FormMode { name: "On a step", line: "sketch", about: "a face that step n of the active part made", fields: &[f("", "A pull", Pick(&[("adds", "add"), ("cuts", "cut")])), f("on", "Step", Need("1")), f("", "Its face", Pick(&[("top", "face top"), ("bottom", "face bottom"), ("floor of a cut", "face floor")])), f("name", "Name", Text(false))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.helper", title: "Helper lines", icon: "helper.parallel", key: '\u{e0b7}', help: "aux", addon: "", stays: true,
+        tip: "helper lines without a line to start from, one taken away, centre lines, auxiliary lines by a click, named points",
+        modes: &[
+            FormMode { name: "Level", line: "aux dir 1 0", about: "an endless helper line through a point: click it or type it", fields: &[f("at", "X", Flat), f("at", "Y", Flat)], ..PLAIN },
+            FormMode { name: "Upright", line: "aux dir 0 1", about: "an endless helper line through a point", fields: &[f("at", "X", Flat), f("at", "Y", Flat)], ..PLAIN },
+            FormMode { name: "Any way", line: "aux", about: "through a point, in this direction (1 1: 45 degrees)", fields: &[f("at", "X", Flat), f("at", "Y", Flat), f("dir", "Way X", Need("1")), f("dir", "Way Y", Need("1"))], ..PLAIN },
+            FormMode { name: "Take away", line: "aux", about: "helper lines count from 0 in the order they were made", fields: &[f("helper", "Number", Need("0")), f("", "", Pick(&[("off", "off")]))], ..PLAIN },
+            FormMode { name: "A line", line: "aux", about: "click a line of the open sketch", fields: &[f("line", "Line", Line), f("", "It is", Pick(&[("auxiliary", "on"), ("a centre line", "centre"), ("real", "off")]))], ..PLAIN },
+            FormMode { name: "A circle", line: "aux", about: "click a circle of the open sketch", fields: &[f("circle", "Circle", Circle), f("", "It is", Pick(&[("auxiliary", "on"), ("a centre line", "centre"), ("real", "off")]))], ..PLAIN },
+            FormMode { name: "Mark", line: "mark", about: "a named point of the open sketch with a name of your own; an existing name: it moves there", fields: &[f("name", "Name", Text(true)), f("at", "X", Flat), f("at", "Y", Flat)], ..PLAIN },
+            FormMode { name: "Mark away", line: "mark", about: "this named point is taken away", fields: &[f("name", "Name", Text(true)), f("", "", Pick(&[("off", "off")]))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.edges", title: "Edges by place", icon: "model.edge_fillet", key: '\u{e0b8}', help: "fillet", addon: "", stays: true,
+        tip: "fillet and chamfer by the two faces an edge lies between (it lives longest when the part changes), or by the nearest point",
+        modes: &[
+            FormMode { name: "Fillet between", line: "fillet", about: "every edge between the two faces: click them, or type 1 top, 1 side 0, 2 circle 0", fields: &[f("radius", "Radius", Need("2")), f("between", "Face 1", OwnFace), f("", "Face 2", OwnFace), f("", "Takes along", CHAIN), f("tolerance", "Tolerance", Num(""))], ..PLAIN },
+            FormMode { name: "Fillet near", line: "fillet", about: "the edge nearest to a point: click it", fields: &[f("radius", "Radius", Need("2")), f("near", "X", Own), f("near", "Y", Own), f("near", "Z", Own), f("", "Takes along", CHAIN), f("tolerance", "Tolerance", Num(""))], ..PLAIN },
+            FormMode { name: "Chamfer between", line: "chamfer", about: "Size 2 or an angle: along the second face; the first is the one named first", fields: &[f("size", "Size", Need("1")), f("size2", "Size 2", Num("")), f("angle", "Angle deg", Num("")), f("between", "Face 1", OwnFace), f("", "Face 2", OwnFace), f("", "Takes along", CHAIN), f("tolerance", "Tolerance", Num(""))], ..PLAIN },
+            FormMode { name: "Chamfer near", line: "chamfer", about: "the edge nearest to a point: click it", fields: &[f("size", "Size", Need("1")), f("size2", "Size 2", Num("")), f("angle", "Angle deg", Num("")), f("near", "X", Own), f("near", "Y", Own), f("near", "Z", Own), f("", "Turned round", FLIP), f("", "Takes along", CHAIN), f("tolerance", "Tolerance", Num(""))], ..PLAIN },
+            FormMode { name: "Change", line: "", about: "other numbers for a fillet or chamfer that is there (its step: the list of the project)", fields: &[f("", "What", Pick(&[("fillet", "fillet change"), ("chamfer", "chamfer change")])), f("step", "Step", Need("2")), f("radius", "Radius", Num("")), f("size", "Size", Num("")), f("tolerance", "Tolerance", Num(""))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.step", title: "Open STEP", icon: "file.import", key: '\u{e0b9}', help: "step.open", addon: "", stays: false,
+        tip: "open a STEP file under a name of its own, as one part or as an assembly",
+        modes: &[
+            FormMode { name: "As it is", about: "OK opens the list of files; the name is the one of the file when left empty", fields: &[f("name", "Name", Text(false))], go: Some(step), ..PLAIN },
+            FormMode { name: "One part", line: "as part", about: "refused when the file holds several bodies", fields: &[f("name", "Name", Text(false))], go: Some(step), ..PLAIN },
+            FormMode { name: "Assembly", line: "as assembly", about: "also when the file holds one body", fields: &[f("name", "Name", Text(false))], go: Some(step), ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.lists", title: "Lists", icon: "sys.info", key: '\u{e0ba}', help: "list", addon: "", stays: true,
+        tip: "everything the program can tell: the project with volumes and history, the parts list, edges, outlines, refused lines, all functions",
+        modes: &[
+            FormMode { name: "Project", line: "list", at_once: true, about: "names, kinds, volumes, the history of every part", ..PLAIN },
+            FormMode { name: "Parts list", line: "parts", about: "count, name, norm, mass of every part", fields: &[f("", "Counts", Pick(&[("all rows", "all"), ("shown rows", "shown")]))], ..PLAIN },
+            FormMode { name: "Edges", line: "edges", about: "the edges of the active part; near a point: the 10 nearest; before a step", fields: &[f("near", "X", Own), f("near", "Y", Own), f("near", "Z", Own), f("step", "Before step", Num(""))], ..PLAIN },
+            FormMode { name: "Outlines", line: "regions", at_once: true, about: "what a pull can take from the open sketch", ..PLAIN },
+            FormMode { name: "Refused", line: "refused", at_once: true, about: "the lines of the file that were refused when it was opened", ..PLAIN },
+            FormMode { name: "Functions", line: "ui", at_once: true, about: "every function of a button", ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.thread", title: "Thread tag", icon: "std.bolt", key: '\u{e0bb}', help: "fasteners.thread", addon: "fasteners", stays: true,
+        tip: "marks a cylinder or a hole as threaded, with any diameter, pitch and length; the body stays smooth",
+        modes: &[
+            FormMode { name: "Set", about: "click the round face first, then OK; the length: all of it when left empty", fields: &[f("diameter", "Diameter", Need("8")), f("pitch", "Pitch", Need("1.25")), f("length", "Length", Num(""))], go: Some(thread), ..PLAIN },
+            FormMode { name: "Take off", line: "off", about: "click the round face first, then OK", go: Some(thread), ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.sheet", title: "Sheet by numbers", icon: "sheet.plate", key: '\u{e0bc}', help: "sheet.plate", addon: "sheet", stays: false,
+        tip: "sheet metal in modes with every number: plate, bent profile, tray, flange, from a block, flat pattern, parts that come too near",
+        modes: &[
+            FormMode { name: "Plate", line: "sheet.plate", about: "a closed outline of the open sketch. Empty: from the table", fields: &[f("thickness", "Thickness", Num("2")), f("radius", "Bend radius", Num("")), f("k", "K factor", Num("")), f("flip", "Below", Flag)], ..PLAIN },
+            FormMode { name: "Profile", line: "sheet.profile", about: "an open chain of lines, bent at every corner", fields: &[f("thickness", "Thickness", Num("2")), f("radius", "Bend radius", Num("")), f("k", "K factor", Num("")), f("length", "Length", Num("50")), f("flip", "Other side", Flag)], ..PLAIN },
+            FormMode { name: "Tray", line: "sheet.tray", about: "a floor and four equal sides; a second and third bend are a rim outward", fields: &[f("width", "Width", Need("200")), f("depth", "Depth", Need("120")), f("thickness", "Thickness", Num("2")), f("radius", "Bend radius", Num("")), f("k", "K factor", Num("")), f("bend", "Side angle", Need("90")), f("", "Side length", Need("50")), f("bend", "Rim angle", Num("")), f("", "Rim length", Num("")), f("bend", "2nd angle", Num("")), f("", "2nd length", Num(""))], ..PLAIN },
+            FormMode { name: "Flange", line: "sheet.flange", about: "sides count from 0 along the outline: 0,2", fields: &[f("sides", "Sides", Raw("0")), f("angle", "Angle deg", Num("90")), f("height", "Height", Num("30")), f("length", "or length", Num("")), f("rim", "Rim", Num("")), f("in", "Rim inward", Flag), f("ends", "Short left", Num("")), f("ends", "Short right", Num("")), f("slit", "Slit", Num(""))], ..PLAIN },
+            FormMode { name: "Corner gap", line: "sheet.flange", about: "how far neighbouring flanges stand apart", fields: &[f("gap", "Gap", Need("0.2"))], ..PLAIN },
+            FormMode { name: "From block", line: "sheet.box", about: "faces: bottom, top, side 0 ... Asks only: says what would be built", fields: &[f("part", "Block", Row(false)), f("base", "Base", Raw("bottom")), f("open", "Open", Raw("top")), f("open", "Open too", Raw("")), f("lid", "Lid", Raw("")), f("thickness", "Thickness", Num("")), f("radius", "Bend radius", Num("")), f("k", "K factor", Num("")), f("gap", "Gap", Num("")), f("propose", "Asks only", Flag)], ..PLAIN },
+            FormMode { name: "Flat", line: "sheet.flat", about: "the flat pattern beside it; the gap is for a tray", fields: &[ROW, f("gap", "Gap", Num(""))], ..PLAIN },
+            FormMode { name: "Too near", line: "sheet.clashes", about: "walls and bends that are nearer than this", fields: &[f("distance", "Distance", Need("0.5"))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.profiles", title: "Profiles", icon: "std.profile", key: '\u{e0bd}', help: "profiles.switch", addon: "profiles", stays: true,
+        tip: "the cut list of the bars, the norms, and which types, norms, sizes and materials the lists offer",
+        modes: &[
+            FormMode { name: "Cut list", line: "profiles.cutlist", at_once: true, about: "the bars of the project, equal ones together", ..PLAIN },
+            FormMode { name: "Norms", line: "profiles.list", about: "with a norm: its sizes", fields: &[f("type", "Type", Text(false)), f("norm", "Norm", Text(false))], ..PLAIN },
+            FormMode { name: "On / off", line: "profiles.switch", about: "the material when one is named, else the size, the norm, the type", fields: &[f("type", "Type", Text(false)), f("norm", "Norm", Text(false)), f("size", "Size", Text(false)), f("material", "Material", Text(false)), f("", "Is", Pick(&[("off", "off"), ("on", "on")]))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.vase", title: "Vase: more", icon: "std.vase", key: '\u{e0be}', help: "vase.change", addon: "vase", stays: true,
+        tip: "a vase made wider as a whole, its profile from a drawn sketch, its tolerance, all vases as a list",
+        modes: &[
+            FormMode { name: "Radius", line: "vase.change", about: "the whole vase wider or slimmer", fields: &[ROW, f("radius", "Radius", Need("40"))], ..PLAIN },
+            FormMode { name: "From sketch", line: "vase.change", about: "a drawn chain of lines is the profile: x is the radius, y the height", fields: &[ROW, f("radius_from", "Sketch", Row(true))], ..PLAIN },
+            FormMode { name: "Tolerance", line: "vase.change", about: "how exactly free-form walls are made, in mm", fields: &[ROW, f("tolerance", "Tolerance", Need("0.00001"))], ..PLAIN },
+            FormMode { name: "Lean", line: "view.lean", about: "the active part in the colours of its lean", fields: &[f("", "Colours", Pick(&[("on", "on"), ("off", "off")])), f("", "Up is", UP)], go: Some(lean), ..PLAIN },
+            FormMode { name: "List", line: "vase.list", at_once: true, about: "volume, sizes, lean of every vase", ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.gears", title: "Gear: more", icon: "std.gear", key: '\u{e0bf}', help: "gears.change", addon: "gears", stays: true,
+        tip: "the shape of the teeth in every number, a pair with numbers for each gear, all gears as a list",
+        modes: &[
+            FormMode { name: "Tooth", line: "gears.change", about: "heights and round in modules, the rest in mm and degrees. Empty: stays", fields: &[ROW, f("addendum", "Addendum", Num("")), f("dedendum", "Dedendum", Num("")), f("round", "Round", Num("")), f("endchamfer", "End chamfer", Num("")), f("endangle", "End angle", Num("")), f("tolerance", "Tolerance", Num("")), f("", "Misfit", Pick(&[("as set", ""), ("refuse", "misfit refuse"), ("resize", "misfit resize"), ("cut", "misfit cut")]))], ..PLAIN },
+            FormMode { name: "Pair", line: "gears.pair", about: "two numbers: first and second gear", fields: &[f("teeth", "Teeth 1", Need("20")), f("teeth", "Teeth 2", Need("35")), f("module", "Module", Need("2")), f("width", "Width", Need("10")), f("shift", "Shift 1", Num("")), f("shift", "Shift 2", Num("")), f("bore", "Bore 1", Num("")), f("bore", "Bore 2", Num("")), f("addendum", "Addendum 1", Num("")), f("addendum", "Addendum 2", Num("")), f("dedendum", "Dedendum", Num("")), f("round", "Round", Num("")), f("endangle", "End angle", Num("")), f("tolerance", "Tolerance", Num("")), f("", "Second is", Pick(&[("a gear", ""), ("a ring", "inner on")]))], ..PLAIN },
+            FormMode { name: "List", line: "gears.list", at_once: true, about: "the numbers of every gear", ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.program", title: "Program", icon: "look.settings", key: '\u{e0c0}', help: "macro", addon: "", stays: true,
+        tip: "macros, the drawings of the buttons read again, the hole details",
+        modes: &[
+            FormMode { name: "Macros", at_once: true, about: "a list of the files in the folder macros; a click runs one", go: Some(macros), ..PLAIN },
+            FormMode { name: "Icons again", line: "icons reload", at_once: true, about: "the files of the button drawings are read again", ..PLAIN },
+            FormMode { name: "Hole details", line: "detail", about: "which details of the holes of bolts are cut", fields: &[f("", "Holes", Pick(&[("on", "holes on"), ("off", "holes off")])), f("", "Sinks", Pick(&[("on", "sinks on"), ("off", "sinks off")])), f("chamfer", "Chamfer", Need("0"))], ..PLAIN },
+        ],
+    },
+];
+
+fn tool(app: &mut App, t: Tool) -> bool {
+    app.pick_in_view();
+    app.tool(t);
+    true
+}
+
+// `off` has no axis
+fn lean(app: &mut App, cmd: &str) -> bool {
+    app.run(if cmd.contains(" off") { "view.lean off" } else { cmd })
+}
+
+fn step(app: &mut App, words: &str) -> bool {
+    app.step_words = words.to_string();
+    // (the list or the window of the system opens: the words go with the file that is chosen there)
+    app.panel.shut();
+    app.key('\u{e038}');
+    true
+}
+
+fn thread(app: &mut App, words: &str) -> bool {
+    if app.face.is_none() {
+        app.note = String::from("! Thread tag: click the cylinder or the hole first");
+        return false;
+    }
+    app.thread_as(words);
+    !app.note.starts_with('!')
+}
+
+fn macros(app: &mut App, _: &str) -> bool {
+    let all: Vec<String> = crate::macros::list(app).into_iter().map(|(n, _)| n).collect();
+    if all.is_empty() {
+        app.note = String::from("! there are no macros: text files in the folder macros, one command a line");
+        return false;
+    }
+    app.popup_open("macro", all);
+    true
+}
+
+/// the buttons of these tools
+pub(crate) fn register(r: &mut crate::ribbon::Registry) {
+    for t in TOOLS.iter().filter(|t| t.addon.is_empty()) {
+        add(r, t);
+    }
+}
+
+/// the buttons of the tools of an add-on (called where it registers its own)
+pub(crate) fn register_of(r: &mut crate::ribbon::Registry, addon: &str) {
+    for t in TOOLS.iter().filter(|t| t.addon == addon) {
+        add(r, t);
+    }
+}
+
+fn add(r: &mut crate::ribbon::Registry, t: &'static FormTool) {
+    let label = match t.id {
+        "tool.sheet" => "By numbers",
+        "tool.profiles" => "Cut list",
+        "tool.vase" => "Vase more",
+        "tool.gears" => "Gear more",
+        "tool.copy" => "Copy",
+        _ => t.title,
+    };
+    r.add(crate::ribbon::Action::new(t.id, label, crate::ribbon_more::icon_or(t.icon, "sys.info"), t.key, t.tip).lit(move |a: &App| a.filling().is_some_and(|f| f.tool.id == t.id)));
+}

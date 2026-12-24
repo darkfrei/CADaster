@@ -1209,3 +1209,12 @@ sheet.table_show l^ m+ l
 sheet.table_show.a l^ m+ l l l l l l# l^
 sheet.table_update l^ l^ m+ l l l l k#
 sheet.table_update.a l^ m+ l l l k# a#
+combine.negative b+ r+ r
+combine.negative_off b+ b+ k
+struct.fix a+ a a b+
+struct.join b+ b+ p a
+file.save_stl_all b+ b b+ b b+ b
+print.pose p b+ a a
+vase.lean p b+ p a
+vase.measure_lean p p b a
+file.save_full l+ l b+ b

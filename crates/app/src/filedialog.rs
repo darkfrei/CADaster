@@ -18,6 +18,8 @@ pub(crate) enum What {
     SavePart,
     SaveStep(Option<usize>),
     SaveStl(Option<usize>),
+    /// a part alone, as it stands in the project
+    SaveStlPlaced(Option<usize>),
     Open,
     OpenStep,
     Insert,
@@ -104,7 +106,7 @@ impl App {
             return false;
         }
         // nothing to save: the old way says so
-        if let What::SaveStep(Some(n)) | What::SaveStl(Some(n)) = what {
+        if let What::SaveStep(Some(n)) | What::SaveStl(Some(n)) | What::SaveStlPlaced(Some(n)) = what {
             let body = match self.project.nodes.get(self.project.owner(n)).map(|n| &n.kind) {
                 Some(Kind::Part(d)) => d.part.is_some(),
                 Some(Kind::Assembly | Kind::Array(_)) => true,
@@ -129,7 +131,7 @@ impl App {
             What::SaveProject => (true, "Save the project as", &[("CADaster formula (*.cdf)", "*.cdf"), ("CADaster full file: formula, bodies, picture (*.cdg)", "*.cdg"), ALL], &[".cdf", ".cdg", ".cadaster"], "projects", self.project_name.clone().unwrap_or(String::from("Project"))),
             What::SavePart => (true, "Save the part as", &[("CADaster part (*.cadaster-part)", "*.cadaster-part"), ALL], &[".cadaster-part"], "parts", part),
             What::SaveStep(n) => (true, "Save STEP as", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "exports", row(n)),
-            What::SaveStl(n) => (true, "Save STL as", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "exports", row(n)),
+            What::SaveStl(n) | What::SaveStlPlaced(n) => (true, "Save STL as", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "exports", row(n)),
             What::Open => (false, "Open a project or an example", &[("CADaster project or example (*.cdf, *.cdg, *.cadaster, *.txt)", "*.cdf;*.cdg;*.cadaster;*.txt"), ALL], &crate::fullfile::PROJECTS, "projects", String::new()),
             What::OpenStep => (false, "Open a STEP file", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "import-step", String::new()),
             What::Insert => (false, "Insert a saved part", &[("CADaster part (*.cadaster-part)", "*.cadaster-part"), ALL], &[".cadaster-part"], "parts", String::new()),
@@ -146,9 +148,10 @@ impl App {
             What::SaveProject => self.write_native("save", path),
             What::SavePart => self.write_native("part", path),
             What::SaveStep(n) => self.save_step_to(n, path),
-            What::SaveStl(n) => match path.to_str() {
+            What::SaveStl(n) | What::SaveStlPlaced(n) => match path.to_str() {
                 Some(p) => {
-                    self.save_stl(n, Some(p), false);
+                    let placed = matches!(what, What::SaveStlPlaced(_)).then_some(true);
+                    self.save_stl_posed(n, Some(p), false, placed);
                 }
                 None => self.note = String::from("! not saved: the name of the file is not valid text"),
             },

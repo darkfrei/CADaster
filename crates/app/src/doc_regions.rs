@@ -18,6 +18,8 @@ pub(crate) struct SketchRegions {
     chosen: Option<Vec<String>>,
     /// outlines and runs chosen with the mouse, beside the cells of `chosen`
     whole: Vec<Pick>,
+    /// outlines taken away from them
+    out: Vec<Name>,
     /// for these: outlines inside are no holes (the setting sketch.inner_outlines = ignore)
     flat: bool,
     /// what `take` was named by, when outlines or runs are in it: `take` is found anew from it after a change
@@ -69,7 +71,7 @@ pub struct Wish {
 
 /// the choice of the mouse as it goes from the sketch to the part a preview is shown on
 #[derive(Clone, Default, Debug)]
-pub struct Choice(Option<Vec<String>>, Vec<Pick>, bool);
+pub struct Choice(Option<Vec<String>>, Vec<Pick>, bool, Vec<Name>);
 
 impl SketchRegions {
     /// an empty sketch, but the counters of the ids go on
@@ -422,12 +424,12 @@ impl Doc {
     /// the choice made with the mouse, for the part a preview is shown on (Project::preview)
     pub fn region_choice(&self) -> Choice {
         let r = &self.step().regions;
-        Choice(r.chosen.clone(), r.whole.clone(), r.flat)
+        Choice(r.chosen.clone(), r.whole.clone(), r.flat, r.out.clone())
     }
 
     pub fn set_region_choice(&mut self, choice: Choice) {
         let r = &mut self.step_mut().regions;
-        (r.chosen, r.whole, r.flat) = (choice.0, choice.1, choice.2);
+        (r.chosen, r.whole, r.flat, r.out) = (choice.0, choice.1, choice.2, choice.3);
     }
 
     /// the tool is closed: the choice of the mouse is forgotten
@@ -435,7 +437,9 @@ impl Doc {
         let r = &mut self.step_mut().regions;
         r.chosen = None;
         r.whole.clear();
+        r.out.clear();
         r.hover = None;
+        self.choose_leans(None);
     }
 
     /// would the tool take the regions of these ids (the plain words of the refusal when not)
@@ -748,7 +752,7 @@ impl Step {
 
     /// things chosen with the mouse as a wish
     fn chosen_wish(&self, picks: Vec<Pick>) -> Wish {
-        Wish { picks, holes: vec![], inner: Some(!self.regions.flat) }
+        Wish { picks, holes: self.regions.out.clone(), inner: Some(!self.regions.flat) }
     }
 
     /// the cells of everything a wish names
@@ -1032,6 +1036,15 @@ impl Doc {
         self.apply_chosen_regions();
     }
 
+    /// the outlines that are holes in what is taken, chosen in the panel
+    pub(crate) fn out_picks(&self) -> Vec<Name> {
+        self.step().regions.out.clone()
+    }
+
+    pub(crate) fn choose_out(&mut self, out: Vec<Name>) {
+        self.step_mut().regions.out = out;
+    }
+
     /// the cells chosen by themselves (not those only an outline or a run covers); None: nothing was chosen yet
     pub(crate) fn chosen_cells(&self) -> Option<Vec<String>> {
         self.step().regions.chosen.clone()
@@ -1123,4 +1136,4 @@ inner_fields!(Border { walks, why, of });
 inner_enum!(Pick { 0 Id(s), 1 At(p), 2 Outline(n), 3 Run(l) });
 inner_enum!(Name { 0 Number(n), 1 Line(n), 2 Circle(n) });
 inner_fields!(Wish { picks, holes, inner });
-inner_fields!(SketchRegions { ids, take, made_of, border ; saved, hover, chosen, whole, flat });
+inner_fields!(SketchRegions { ids, take, made_of, border ; saved, hover, chosen, whole, out, flat });

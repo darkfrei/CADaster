@@ -1,0 +1,208 @@
+// the command line at the bottom of the window: F4 (keys.command_line), a click on its place or View > Command line opens it.
+// What is typed there is what a script or an MCP client may say: every command of docs/commands.md, several with `;` between
+// them, and the words that write files (`stl`, `stlall`, `step`, `stepall`). Enter runs the line, the answer stands in the status
+// line and in cadaster-log.txt; an answer of several lines (`list`) opens the help box. Up and Down go through the lines typed
+// before, Left and Right through the letters, Esc closes. It is open for the keys only: the mouse works on as before.
+use crate::app::App;
+use crate::view::{Canvas, CHAR_W};
+
+/// the key that opens it, and the arrows (main.rs gives them while it is open; `key up` in a script)
+pub(crate) const KEY: char = '\u{e023}';
+pub(crate) const UP: char = '\u{e0a0}';
+pub(crate) const DOWN: char = '\u{e0a1}';
+pub(crate) const LEFT: char = '\u{e0a2}';
+pub(crate) const RIGHT: char = '\u{e0a3}';
+/// the longest line, and how many lines are remembered
+const MOST: usize = 2000;
+const KEPT: usize = 200;
+const TALL: f64 = 22.0;
+
+#[derive(Default)]
+pub(crate) struct CommandLine {
+    pub open: bool,
+    pub text: String,
+    /// the letter the cursor stands before
+    pub at: usize,
+    /// the lines that were run, the last one at the end; and the one that is shown with Up
+    pub had: Vec<String>,
+    seen: Option<usize>,
+    /// what was being typed before Up was pressed
+    kept: String,
+}
+
+impl App {
+    /// the words that write a file of the export, as a script says them; every other command goes to `run`. What a typed line and
+    /// a made button of the ribbon run
+    pub(crate) fn run_typed(&mut self, cmd: &str) -> bool {
+        match cmd.split_whitespace().next() {
+            Some("stl" | "stlall" | "step" | "stepall") => {
+                let done = self.export_line(cmd);
+                self.note = match done {
+                    Ok(said) => said,
+                    Err(e) => format!("! {}", e.trim_start_matches("! ")),
+                };
+                self.record(&format!("  command: {cmd}"));
+                !self.note.starts_with('!')
+            }
+            _ => self.run(cmd),
+        }
+    }
+
+    pub(crate) fn cline_open(&mut self) {
+        (self.cline.open, self.cline.seen) = (true, None);
+        self.cline.at = self.cline.text.len();
+        self.note = String::from("type a command and press Enter (Up: the lines before, Esc closes); ui lists the functions of the buttons, list the rows of the project");
+    }
+
+    /// letters for the open line. true: used
+    pub(crate) fn cline_text(&mut self, s: &str) -> bool {
+        if !self.cline.open {
+            return false;
+        }
+        let l = &mut self.cline;
+        for c in s.chars().filter(|c| (' '..='~').contains(c)) {
+            if l.text.len() < MOST {
+                l.text.insert(l.at, c);
+                l.at += 1;
+            }
+        }
+        true
+    }
+
+    /// a key. true: used (all of them while the line is open)
+    pub(crate) fn cline_key(&mut self, c: char) -> bool {
+        if !self.cline.open {
+            if matches!(c, UP | DOWN | LEFT | RIGHT) {
+                return true;
+            }
+            if c == KEY {
+                self.cline_open();
+            }
+            return c == KEY;
+        }
+        let l = &mut self.cline;
+        match c {
+            '\n' => self.cline_run(),
+            '\x1b' if !l.text.is_empty() => (l.text, l.at, l.seen) = (String::new(), 0, None),
+            '\x1b' | KEY => {
+                l.open = false;
+                self.note = String::from("the command line is closed");
+            }
+            '\x08' if l.at > 0 => {
+                l.at -= 1;
+                l.text.remove(l.at);
+            }
+            '\x7f' if l.at < l.text.len() => {
+                l.text.remove(l.at);
+            }
+            LEFT => l.at = l.at.saturating_sub(1),
+            RIGHT => l.at = (l.at + 1).min(l.text.len()),
+            UP if !l.had.is_empty() => {
+                if l.seen.is_none() {
+                    l.kept = l.text.clone();
+                }
+                let k = l.seen.map_or(l.had.len() - 1, |k| k.saturating_sub(1));
+                (l.seen, l.text) = (Some(k), l.had[k].clone());
+                l.at = l.text.len();
+            }
+            DOWN => {
+                if let Some(k) = l.seen {
+                    let next = Some(k + 1).filter(|n| *n < l.had.len());
+                    l.text = next.map_or_else(|| std::mem::take(&mut l.kept), |n| l.had[n].clone());
+                    (l.seen, l.at) = (next, l.text.len());
+                }
+            }
+            // (a script gives letters with `key` as well as with `type`)
+            c if (' '..='~').contains(&c) => {
+                self.cline_text(&c.to_string());
+            }
+            _ => {}
+        }
+        true
+    }
+
+    // Enter: the line runs, command after command, up to the first that is refused
+    fn cline_run(&mut self) {
+        let line = std::mem::take(&mut self.cline.text).trim().to_string();
+        (self.cline.at, self.cline.seen) = (0, None);
+        if line.is_empty() {
+            self.cline.open = false;
+            return;
+        }
+        if self.cline.had.last() != Some(&line) {
+            self.cline.had.push(line.clone());
+        }
+        let more = self.cline.had.len().saturating_sub(KEPT);
+        self.cline.had.drain(..more);
+        let parts: Vec<String> = crate::pairs::commands_of(&line).into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && !p.starts_with('#')).collect();
+        for (k, p) in parts.iter().enumerate() {
+            if !self.run_typed(p) {
+                if parts.len() > 1 {
+                    self.note = format!("! {p}: {} (command {} of {}; the rest was not run)", self.note.trim_start_matches("! "), k + 1, parts.len());
+                }
+                break;
+            }
+        }
+        self.pui.help = None;
+        if self.note.contains('\n') {
+            self.answer_box(&line);
+        }
+    }
+
+    // an answer of several lines in the box of the help: what fits, and how much is left out
+    pub(crate) fn answer_box(&mut self, line: &str) {
+        let room = ((self.size.1 as f64 - self.bar_h() - 120.0) / 16.0).max(3.0) as usize;
+        let all: Vec<String> = self.note.lines().flat_map(|l| crate::panel_head::wrap(l, crate::panel_head::HELP_COLS)).collect();
+        let mut lines: Vec<String> = all.iter().take(room).cloned().collect();
+        if all.len() > room {
+            lines.push(format!("... {} lines more (cadaster-log.txt has them all)", all.len() - room));
+        }
+        self.pui.help = Some(crate::panel_head::Help { title: line.chars().take(50).collect(), lines, x: self.tree_w() + 12.0, y: self.bar_h() + 50.0 });
+        self.note = format!("{line}: {} lines; a click on the box or Esc closes it", all.len());
+    }
+
+    /// where it stands: open, the whole width under the view; closed, a small place after the words about the mouse
+    fn cline_box(&self) -> (f64, f64, f64, f64) {
+        let (left, y) = (self.tree_w() + 4.0, self.size.1 as f64 - TALL - 2.0);
+        match self.cline.open {
+            true => (left, y, (self.size.0 as f64 - left - 4.0).max(60.0), TALL),
+            false => (left + 480.0, y, 178.0, TALL),
+        }
+    }
+
+    /// a left click on its place opens it, or puts the cursor. true: used
+    pub(crate) fn cline_press(&mut self, sx: f64, sy: f64) -> bool {
+        let (x, y, w, h) = self.cline_box();
+        if sx < x || sx >= x + w || sy < y || sy >= y + h || self.popup.is_some() || self.menu.is_some() || crate::panels::over(self, sx, sy) {
+            return false;
+        }
+        match self.cline.open {
+            true => self.cline.at = (((sx - x - 22.0) / CHAR_W as f64).round().max(0.0) as usize).min(self.cline.text.len()),
+            false => self.cline_open(),
+        }
+        self.click = None;
+        true
+    }
+
+    pub(crate) fn cline_paint(&self, c: &mut Canvas) {
+        let (x, y, w, h) = self.cline_box();
+        if x + w > self.size.0 as f64 {
+            return;
+        }
+        if !self.cline.open {
+            let key = self.set.key_of(KEY);
+            c.rect(x, y, w, h, self.col("button"));
+            c.rect(x + 1.0, y + 1.0, w - 2.0, h - 2.0, self.col("panel"));
+            c.letters(x as isize + 8, y as isize + 3, &if key.is_empty() { String::from("> command line") } else { format!("> command line [{key}]") }, self.col("text_dim"));
+            return;
+        }
+        self.field_mark(c, x, y, w, h);
+        c.letters(x as isize + 8, y as isize + 3, ">", self.col("text_dim"));
+        // the end that holds the cursor is seen
+        let room = ((w - 34.0) / CHAR_W as f64).max(1.0) as usize;
+        let from = self.cline.at.saturating_sub(room - 1);
+        let shown: String = self.cline.text.chars().skip(from).take(room).collect();
+        c.letters(x as isize + 22, y as isize + 3, &shown, self.col("text"));
+        c.rect(x + 22.0 + ((self.cline.at - from) * CHAR_W) as f64, y + 3.0, 1.0, h - 6.0, self.col("text"));
+    }
+}

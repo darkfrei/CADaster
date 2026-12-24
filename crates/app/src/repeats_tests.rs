@@ -668,7 +668,7 @@ fn the_panel_sends_one_command() {
     let lines = a.frame().over.len();
     // the third tick: member 4 off
     let (x, y) = crate::panels::corner(&a);
-    let head = 58.0 + 6.0 * 24.0 + 22.0;
+    let head = 58.0 + 8.0 * 24.0 + 22.0;
     a.script(&format!("click {} {}", x + 40.0, y + head + 2.0 * 18.0 + 5.0)).unwrap();
     assert_eq!(a.arraying().unwrap().skip, [4]);
     assert!(lines > 0 && a.project.recipe().len() == n);
@@ -694,8 +694,11 @@ fn the_panel_sends_one_command() {
     let (x, y) = crate::panels::corner(&a);
     a.script(&format!("click {} {}", x + 20.0, y + 40.0)).unwrap();
     assert_eq!(a.array_command().unwrap(), "array row \"Tool.1\" line count 4 dx 15 dy 0 dz 0");
+    // the second line has a tab of its own since 0.0.77: Grid
+    let g = crate::forms::mode_tabs(x, y + 30.0, &["Line", "Grid", "Around", "Helix", "Along"]).0[1];
+    a.script(&format!("click {} {}", g.0 + 5.0, g.1 + 5.0)).unwrap();
     a.script("key tab; key tab; key tab; key tab; key 3; key enter").unwrap();
-    assert_eq!(members(&a, "Array.1").len(), 11);
+    assert_eq!(members(&a, "Array.1").len(), 11, "{}", a.note);
     a.array_open(Some(row(&a, "Tool.1.3")));
     assert_eq!(a.array_command().unwrap(), "array row \"Array.1\" count 4 dx 15 dy 0 dz 0 line2 count2 3 dx 0 dy 15 dz 0 skip off");
 }

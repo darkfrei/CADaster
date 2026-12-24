@@ -786,6 +786,11 @@ impl Project {
         self.nodes.iter().position(|n| n.name == *label && matches!(&n.kind, Kind::Part(p) if !p.free))
     }
 
+    /// the part a revolve of a free sketch cuts into or adds to: the active one, when it has a body
+    pub(crate) fn turn_target(&self) -> Option<usize> {
+        Some(self.part).filter(|&p| self.has_part() && self.empty_part().is_none() && !self.is_sketch(p))
+    }
+
     /// the active part while it is empty (made with `part`): the next body goes into it
     pub fn empty_part(&self) -> Option<usize> {
         match &self.nodes.get(self.part)?.kind {
@@ -813,7 +818,15 @@ impl Project {
         if let Some(e) = self.pull_locked() {
             return Err(e);
         }
-        let Some(t) = self.sketch_open().then(|| self.tied(self.open)).flatten() else { return self.doc_mut().preview(m) };
+        let turned = m.how == crate::model::How::Turn && m.op != crate::doc::Op::New;
+        let onto = self.sketch_open().then(|| self.tied(self.open).or(self.turn_target().filter(|_| turned))).flatten();
+        // (the preview of before was shown on another part, or in the sketch)
+        if self.trial.is_some_and(|t| Some(t.0) != onto) {
+            self.end_trial();
+        } else if onto.is_some() && self.trial.is_none() {
+            self.doc_mut().cancel_preview();
+        }
+        let Some(t) = onto else { return self.doc_mut().preview(m) };
         if self.trial.is_none() {
             let was = match &self.nodes[t].kind {
                 Kind::Part(d) => d.sketches().1,
@@ -823,9 +836,11 @@ impl Project {
             self.trial = Some((t, was));
         }
         let choice = self.doc().region_choice();
+        let leans = self.doc().lean_choice();
         match &mut self.nodes[t].kind {
             Kind::Part(d) => {
                 d.set_region_choice(choice);
+                d.choose_leans(leans);
                 d.preview(m)
             }
             _ => Ok(()),
@@ -2354,7 +2369,12 @@ impl Project {
     // sketch stays open, shown and as it is. The part keeps a frozen copy of the outline.
     fn pull(&mut self, w: &[&str], cmd: &str) -> Result<String, String> {
         let s = self.open;
-        if let Some(t) = self.tied(s) {
+        // a free sketch that is turned into the active part: `revolve cut`, `revolve add`
+        let onto = match (self.tied(s), w) {
+            (None, ["revolve", op @ ("add" | "cut"), ..]) => Some(self.turn_target().ok_or(format!("revolve {op}: no part with a body is active: activate the part it changes first (activate row <part>; double click it in the tree)"))?),
+            (t, _) => t,
+        };
+        if let Some(t) = onto {
             let mut d = self.with_step(s, t)?;
             let said = d.run(cmd)?;
             self.did_it(self.nodes[t].kind.part(), &d)?;
@@ -2374,6 +2394,10 @@ impl Project {
         let mut doc = self.doc().snapshot(&name, frame_for(&pose, &world, self.doc().frame()));
         let said = doc.run(cmd)?;
         let name = self.seat(to, doc, world);
+        // (the body the panel showed in the sketch itself goes: it lay on the new part, in the same place)
+        if let Kind::Part(d) = &mut self.nodes[s].kind {
+            d.cancel_preview();
+        }
         Ok(format!("{}{name}: {said}; the sketch stays as it is and is free of it", if to.is_some() { "" } else { "new part " }))
     }
 

@@ -218,7 +218,7 @@ pub(crate) fn only_one(f: &Form, p: &Pairs, a: &str, b: &str) -> Result<(), Stri
     Ok(())
 }
 
-fn num_text(x: f64) -> String {
+pub(crate) fn num_text(x: f64) -> String {
     format!("{x}")
 }
 
@@ -619,7 +619,7 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
 
 // ---------------------------------------------------------------- bodies
 
-const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   (the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
+const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   or, a lean for single lines: extrude height 12 lean_line 0 45 3 -18   (pairs of a line and its degrees; the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("lean_line", REST), ("reach_line", REST), ("lean_circle", REST), ("reach_circle", REST), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
 
 /// `regions 1,3` or `region 2`: the regions of the sketch a tool takes (doc_regions.rs);
 /// written as `regions <ids>` in the log and in the positional text
@@ -691,6 +691,16 @@ fn extrude(args: &[String], c: &Ctx) -> Result<Norm, String> {
             pos += &format!(" {n} {v}");
         }
     }
+    let mut said: Vec<&str> = vec![];
+    for n in crate::doc::LEANS {
+        if let Some(v) = p.get(n) {
+            o.put(n, v.clone());
+            pos += &format!(" {n} {}", v.join(" "));
+            said.push(n);
+            said.extend(v.iter().map(String::as_str));
+        }
+    }
+    crate::doc::read_leans(&said).map_err(|e| refuse(f, &e))?;
     take_words(f, &p, &mut o, &mut pos)?;
     Ok(o.finish("extrude", pos))
 }
@@ -703,6 +713,23 @@ fn helix(args: &[String]) -> Result<Norm, String> {
     let a = need(&HELIX, &p, "pitch", &mut o)?;
     let b = need(&HELIX, &p, "turns", &mut o)?;
     Ok(o.finish("helix", format!("helix {a} {b}")))
+}
+
+const REVOLVE: Form = Form { cmd: "revolve", example: "revolve cut   or   revolve add outline 2   (the open sketch turned around its line x = 0 cuts into the active part, or is joined to it; revolve alone makes a part of its own)", names: &[("add", 0), ("cut", 0), ("regions", REST), ("region", 1), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
+
+/// `revolve add|cut ...`: what the turned outline does to a part that is there. (`revolve` without them goes on as it is written)
+fn revolve(args: &[String]) -> Result<Norm, String> {
+    let f = &REVOLVE;
+    let p = parse(f, args)?;
+    if p.has("add") && p.has("cut") {
+        return Err(refuse(f, "add and cut together: give one of them"));
+    }
+    let mut o = Out::new();
+    let op = if p.has("cut") { "cut" } else { "add" };
+    o.put(op, vec![]);
+    let mut pos = format!("revolve {op}");
+    take_words(f, &p, &mut o, &mut pos)?;
+    Ok(o.finish("revolve", pos))
 }
 
 const CONECUT: Form = Form { cmd: "conecut", example: "conecut angle 30   (30 when left out)", names: &[("angle", 1)], repeat: NO, text: NO };
@@ -1157,7 +1184,7 @@ pub(crate) fn text_need(f: &Form, p: &Pairs, name: &'static str, what: &str, o: 
 }
 
 const ROW: &[(&str, usize)] = &[("row", REST)];
-const TEXT_ROW: &[&str] = &["row", "axis", "to", "by", "with", "on", "mark", "to_mark", "name", "plane", "file", "holes", "sinks", "hex"];
+const TEXT_ROW: &[&str] = &["row", "axis", "to", "by", "with", "on", "mark", "to_mark", "name", "plane", "file", "holes", "sinks", "hex", "pose"];
 
 const FORM_PICK: Form = Form { cmd: "activate", example: "activate row \"Part.1\"   or   activate root   (makes a part the one that is worked on: not the same as select)", names: &[("row", REST), ("root", 0)], repeat: NO, text: TEXT_ROW };
 const FORM_RENAME: Form = Form { cmd: "rename", example: "rename row \"Part.1\" to \"Base\"   (the selected rows when row is left out)", names: &[("row", REST), ("to", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
@@ -1188,7 +1215,7 @@ const FORM_NEWSKETCH: Form = Form { cmd: "newsketch", example: "newsketch name B
 const FORM_DETAIL: Form = Form { cmd: "detail", example: "detail holes off sinks off chamfer 0.5   (any of the three, in any order; none: only says the state)", names: &[("holes", 1), ("sinks", 1), ("chamfer", 1)], repeat: NO, text: TEXT_ROW };
 const FORM_STEP: Form = Form { cmd: "step", example: "step file a.step row \"Part.1\"   (the selected row when row is left out)", names: &[("file", REST), ("anyway", 0), ("row", REST)], repeat: NO, text: TEXT_ROW };
 const FORM_STEPALL: Form = Form { cmd: "stepall", example: "stepall file all.step   (the whole project)", names: &[("file", REST), ("anyway", 0)], repeat: NO, text: TEXT_ROW };
-const FORM_STL: Form = Form { cmd: "stl", example: "stl file a.stl row \"Part.1\"   (the selected row when row is left out)", names: &[("file", REST), ("anyway", 0), ("row", REST)], repeat: NO, text: TEXT_ROW };
+const FORM_STL: Form = Form { cmd: "stl", example: "stl file a.stl row \"Part.1\"   (the selected row when row is left out)   or   stl file a.stl pose project   (as it stands in the project; pose own: upright as it was built; the setting stl.pose when left out)", names: &[("file", REST), ("anyway", 0), ("pose", 1), ("row", REST)], repeat: NO, text: TEXT_ROW };
 const FORM_STLALL: Form = Form { cmd: "stlall", example: "stlall file all.stl   (the whole project)", names: &[("file", REST), ("anyway", 0)], repeat: NO, text: TEXT_ROW };
 
 /// the words of round two
@@ -1726,6 +1753,9 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
             return Ok(None);
         }
         return two(name, args, c).map(Some);
+    }
+    if name == "revolve" && args.iter().any(|a| a == "add" || a == "cut") {
+        return revolve(args).map(Some);
     }
     let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
     if !known {
@@ -2495,6 +2525,17 @@ pub(crate) fn select_rows(cmd: &str) -> Result<Vec<String>, String> {
     let rows = p.get("row").ok_or_else(|| refuse(f, "row is missing: give row <name> ..., or off"))?;
     let each = rows.len() > 1 && rows.iter().any(|w| w.starts_with('"'));
     Ok(if each { rows.iter().map(|w| w.trim_matches('"').to_string()).collect() } else { vec![plain(rows)] })
+}
+
+/// the word pose of `stl file ...`: as it stands in the project (true), in its own coordinates (false), not said (None)
+pub(crate) fn pose_of(cmd: &str) -> Result<Option<bool>, String> {
+    let p = parse(&FORM_STL, &tokens(cmd)[1..])?;
+    match p.one("pose") {
+        None => Ok(None),
+        Some("own") => Ok(Some(false)),
+        Some("project") => Ok(Some(true)),
+        Some(other) => Err(format!("stl: pose is own (in its own coordinates, upright as it was built) or project (as it stands in the project), not {other}")),
+    }
 }
 
 /// `step file a.step [row X]`, `stl file a.stl [row X]`: the file and the row; the row

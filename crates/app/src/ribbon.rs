@@ -84,6 +84,8 @@ pub(crate) struct Place {
     pub own: Option<(&'static str, &'static str, &'static str)>,
     /// the add-on that placed it (None: the core)
     pub addon: Option<&'static str>,
+    /// a small button, three in a column (else a large one)
+    pub small: bool,
 }
 
 /// all actions, the default rows, the default macros and the order of the default tabs
@@ -105,17 +107,26 @@ impl Registry {
 
     /// a default row that runs `ui <id>`
     pub(crate) fn place(&mut self, tab: &'static str, group: &'static str, id: &'static str) {
-        self.places.push(Place { tab, group, id, run: None, own: None, addon: None });
+        self.places.push(Place { tab, group, id, run: None, own: None, addon: None, small: false });
+    }
+
+    /// a default row that runs `ui <id>`, as a small button: for tabs with more buttons than the window is wide
+    pub(crate) fn place_small(&mut self, tab: &'static str, group: &'static str, id: &'static str) {
+        self.places.push(Place { tab, group, id, run: None, own: None, addon: None, small: true });
     }
 
     /// a default row with the look of an action that runs something else (a macro)
     pub(crate) fn place_run(&mut self, tab: &'static str, group: &'static str, id: &'static str, run: &'static str) {
-        self.places.push(Place { tab, group, id, run: Some(run), own: None, addon: None });
+        self.places.push(Place { tab, group, id, run: Some(run), own: None, addon: None, small: false });
+    }
+
+    pub(crate) fn place_run_small(&mut self, tab: &'static str, group: &'static str, id: &'static str, run: &'static str) {
+        self.places.push(Place { tab, group, id, run: Some(run), own: None, addon: None, small: true });
     }
 
     /// a default row that belongs to no action
     pub(crate) fn place_own(&mut self, tab: &'static str, group: &'static str, label: &'static str, icon: &'static str, tip: &'static str, run: &'static str) {
-        self.places.push(Place { tab, group, id: "", run: Some(run), own: Some((label, icon, tip)), addon: None });
+        self.places.push(Place { tab, group, id: "", run: Some(run), own: Some((label, icon, tip)), addon: None, small: false });
     }
 
     pub(crate) fn macro_file(&mut self, name: &'static str, text: &'static str) {
@@ -161,7 +172,7 @@ impl Registry {
             _ => return None,
         };
         let menu = crate::ribbon_core::default_menu(&run, p.tab, p.group);
-        Some(Entry { tab: p.tab.to_string(), group: p.group.to_string(), label: label.to_string(), icon: icon.to_string(), tip: tip.to_string(), run, menu, ..Default::default() })
+        Some(Entry { tab: p.tab.to_string(), group: p.group.to_string(), label: label.to_string(), icon: icon.to_string(), tip: tip.to_string(), run, menu, size: if p.small { Size::Row } else { Size::Large }, ..Default::default() })
     }
 
     /// the default ribbon of the core as rows (an add-on puts in its own rows: ribbon_addons.rs)
@@ -1250,7 +1261,7 @@ pub(crate) fn run_line(app: &mut App, line: &Entry) -> bool {
         return false;
     }
     for part in line.run.split(';').map(str::trim).filter(|p| !p.is_empty()) {
-        if !app.run(part) {
+        if !app.run_typed(part) {
             return false;
         }
     }
@@ -1273,7 +1284,7 @@ pub(crate) fn run_key(app: &mut App, c: char) -> bool {
     }
     let Some(cmd) = app.ribbon.layout.command_of(c).map(str::to_string) else { return false };
     for part in cmd.split(';').map(str::trim).filter(|p| !p.is_empty()) {
-        if !app.run(part) {
+        if !app.run_typed(part) {
             break;
         }
     }

@@ -77,6 +77,11 @@ const PULL: &[&str] = &["extrude", "revolve", "helix", "sheet", "conecut"];
 /// these change a row from outside: they fit a row that is not complete as well
 const OUTSIDE: &[&str] = &["pick", "hide", "show", "eye", "place", "turn", "color", "material", "standard", "threadform", "rename", "move", "delete", "up"];
 
+/// `revolve add|cut` changes the active part, also with a sketch that lies on no face
+fn turned_onto(canon: &str) -> bool {
+    canon.starts_with("revolve") && (crate::pairs::has_word(canon, "add") || crate::pairs::has_word(canon, "cut"))
+}
+
 impl Project {
     /// a file is read from here on
     pub(crate) fn held_begin(&mut self) {
@@ -226,6 +231,7 @@ impl Project {
             w if w == "make" || (PULL.contains(&w) && (self.sketch_open() || h.open.is_some())) => open().or_else(|| match self.tied(self.open) {
                 Some(t) => not_done(t),
                 None if self.sketch_doc().face.is_some() => Some(String::from("the part its sketch lies on could not be made")),
+                None if turned_onto(&s.canon) => part(),
                 None => count().or_else(body),
             }),
             _ => part(),
@@ -413,6 +419,7 @@ impl Project {
                             }
                         }
                         None if self.sketch_doc().face.is_some() => {}
+                        None if turned_onto(&s.canon) => self.doubt(self.part),
                         None => {
                             let count = if !each { Some(1) } else if regions { None } else { islands(self, self.open) };
                             self.lose_bodies(&mut then, count);

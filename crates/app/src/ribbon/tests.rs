@@ -39,7 +39,7 @@ fn every_row_of_the_default_file_spells_out_label_icon_tip_and_run() {
     let text = text_of(&defaults());
     let line = text.lines().find(|l| l.contains("run = \"ui combine.mirror\"")).unwrap();
     assert!(line.starts_with("  { tab = \"Model\", group = \"Combine\", label = \"Mirror\", icon = \"combine.mirror\", tip = \"the selected part becomes"), "{line}");
-    assert!(line.ends_with("run = \"ui combine.mirror\" },"));
+    assert!(line.contains("run = \"ui combine.mirror\", menu = {"), "{line}");
     assert!(!text.contains("action ="));
     for l in text.lines().filter(|l| l.starts_with("  { tab")) {
         for f in ["tab = ", "group = ", "label = ", "icon = ", "tip = ", "run = "] {
@@ -85,6 +85,7 @@ fn the_registry_is_consistent() {
             others.push(e.run.clone());
         }
     }
+    others.extend(d.iter().flat_map(|e| e.menu.iter().map(|m| m.run.clone())));
     for a in &reg.actions {
         let called = d.iter().any(|e| reg.calls(a.id).contains(&e.run)) || others.contains(&format!("ui {}", a.id));
         assert!(called, "{} is called by no default row", a.id);
@@ -104,9 +105,9 @@ fn the_registry_is_consistent() {
 
 #[test]
 fn the_default_tabs_are_the_six_of_before() {
-    // the core has five; the sheet-metal add-on (on by default) brings Sheet after Model
-    assert_eq!(State::default().layout.tabs, ["File", "Sketch", "Model", "Structure", "View"]);
-    assert_eq!(app().ribbon.layout.tabs, ["File", "Sketch", "Model", "Sheet", "Structure", "View"]);
+    // the core has six (Print since 0.0.77); the sheet-metal add-on (on by default) brings Sheet after Model
+    assert_eq!(State::default().layout.tabs, ["File", "Sketch", "Model", "Structure", "Print", "View"]);
+    assert_eq!(app().ribbon.layout.tabs, ["File", "Sketch", "Model", "Sheet", "Structure", "Print", "View"]);
 }
 
 #[test]
@@ -173,8 +174,8 @@ fn a_ui_function_that_no_row_calls_is_added_to_its_tab_and_group() {
     let rows: Vec<Entry> = defaults().into_iter().filter(|e| e.tab != "View").collect();
     let r = read(&text_of(&rows), registry());
     assert_eq!(r.entries.last().unwrap().tab, "View");
-    // At sketch, Corner, Fit, Holes, Sinks, Chamfers (Section stands in the tab Model too)
-    assert_eq!(r.added.len(), 6, "{:?}", r.added);
+    // Holes, Sinks, Chamfers, Lists, Program, Commands and the three views (Section stands in the tab Model too)
+    assert_eq!(r.added.len(), 9, "{:?}", r.added);
     // the actions of an add-on are added only to the add-on's own file, never to the core's
     assert!(r.added.iter().all(|a| !a.starts_with("sheet.")));
     let sheet: Vec<Entry> = registry().addon_entries("sheet").into_iter().filter(|e| e.run != "ui sheet.flat").collect();
@@ -226,15 +227,15 @@ fn off_rows_are_not_in_the_buttons_and_an_all_off_tab_is_not_shown() {
         e.off = true;
     }
     a.ribbon.set(rows);
-    assert_eq!(a.ribbon.layout.tabs, ["Sketch", "Model", "Structure", "View"]);
-    a.tab = 5;
-    assert_eq!(a.tab_now(), 3);
+    assert_eq!(a.ribbon.layout.tabs, ["Sketch", "Model", "Structure", "Print", "View"]);
+    a.tab = 6;
+    assert_eq!(a.tab_now(), 4);
     let all: Vec<Entry> = defaults().into_iter().map(|mut e| {
         e.off = true;
         e
     }).collect();
     a.ribbon.set(all);
-    assert_eq!(a.ribbon.layout.tabs.len(), 5);
+    assert_eq!(a.ribbon.layout.tabs.len(), 6);
 }
 
 #[test]

@@ -1190,8 +1190,8 @@ const FORM_ARRAY: Form = Form {
 
 const FORM_NEGATIVE: Form = Form {
     cmd: "negative",
-    example: "negative row Pin of Plate   or   negative row Pin off   or   negative hole diameter 6 depth 12 mouth fillet 2 at 10 0 8   (row: the selected rows, of: the active part when left out)",
-    names: &[("row", REST), ("of", REST), ("off", 0), ("hole", 0), ("diameter", 1), ("depth", 1), ("mouth", 2), ("bottom", REST), ("at", 3), ("normal", 3)],
+    example: "negative row Pin of Plate   or   negative row Pin off   or   negative hole diameter 6 depth 12 mouth fillet 2 at 10 0 8   or   negative hole diameter 6 through countersink_diameter 12 countersink_angle 90 at 10 0 8   (row: the selected rows, of: the active part when left out)",
+    names: &[("row", REST), ("of", REST), ("off", 0), ("hole", 0), ("diameter", 1), ("depth", 1), ("through", 0), ("countersink_diameter", 1), ("countersink_angle", 1), ("counterbore_diameter", 1), ("counterbore_depth", 1), ("mouth", 2), ("bottom", REST), ("at", 3), ("normal", 3)],
     repeat: &["row"],
     text: &["row", "of", "mouth", "bottom"],
 };
@@ -1287,15 +1287,29 @@ pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> 
 
 fn negative_line(f: &'static Form, p: &Pairs, mut o: Out, c: &Ctx) -> Result<Norm, String> {
     let hole = p.has("hole");
-    let shape = ["diameter", "depth", "mouth", "bottom", "at", "normal"];
+    let shape = ["diameter", "depth", "through", "countersink_diameter", "countersink_angle", "counterbore_diameter", "counterbore_depth", "mouth", "bottom", "at", "normal"];
     if hole {
         if p.has("row") || p.has("off") {
             return Err(pairs::refuse(f, "hole makes a new body: row and off do not go with it"));
         }
-        for n in ["diameter", "depth"] {
-            if !p.has(n) {
-                return Err(pairs::refuse(f, &format!("{n} is missing")));
+        if !p.has("diameter") {
+            return Err(pairs::refuse(f, "diameter is missing"));
+        }
+        if p.has("depth") == p.has("through") {
+            return Err(pairs::refuse(f, if p.has("depth") { "depth and through together: give one of them" } else { "depth is missing (or through: right through the part)" }));
+        }
+        if p.has("through") && p.has("bottom") && p.one("bottom") != Some("flat") {
+            return Err(pairs::refuse(f, "a hole right through has no bottom"));
+        }
+        // one mouth, whole
+        let pairs_of = [("countersink_diameter", "countersink_angle"), ("counterbore_diameter", "counterbore_depth")];
+        for (a, b) in pairs_of {
+            if p.has(a) != p.has(b) {
+                return Err(pairs::refuse(f, &format!("{} is missing: {a} and {b} go together", if p.has(a) { b } else { a })));
             }
+        }
+        if [p.has("mouth"), p.has("countersink_diameter"), p.has("counterbore_diameter")].iter().filter(|x| **x).count() > 1 {
+            return Err(pairs::refuse(f, "mouth, countersink and counterbore: give one of them"));
         }
         o.put("hole", vec![]);
         for (n, v) in p.items.iter().filter(|i| shape.contains(&i.0)) {
@@ -1883,16 +1897,36 @@ impl Project {
         Ok(format!("{} take{} material away from {name} now: {volume:.3} mm3 are left of it; {} still {}: move, change, repeat or hide {}, and {name} follows (negative row \"{}\" off ends it)", given.join(", "), if one { "s" } else { "" }, if one { "it is" } else { "they are" }, if one { "a row of its own" } else { "rows of their own" }, if one { "it" } else { "them" }, given[0]))
     }
 
+    /// how far a hole goes that leaves the part on its other side: past the last point of the body along its way
+    fn way_through(&self, part: usize, p: &Pairs) -> Result<f64, String> {
+        let at = point(p, "at").ok_or("negative hole: at is missing")?;
+        let v = point(p, "normal").and_then(unit).ok_or("negative hole: normal is the way out of the hole and has a length")?;
+        let part = self.owner(part);
+        // (the pose and the body of the part itself: the placed ones are old while a file is read)
+        let (t, s) = self.pose_of(part);
+        let body = self.nodes[part].kind.part().and_then(|d| d.part.as_ref()).ok_or(format!("negative hole: {} has no body", self.nodes[part].name))?;
+        let far = body.points.iter().map(|q| {
+            let q = apply(&t, *q);
+            -dot(sub([0, 1, 2].map(|k| q[k] + s[k]), at), v)
+        }).fold(0.0, f64::max);
+        match far > 1e-6 {
+            true => Ok((far * 1e3).ceil() / 1e3 + 1.0),
+            false => Err(format!("negative hole: there is no material of {} behind its mouth: is the normal the way OUT of the hole?", self.nodes[part].name)),
+        }
+    }
+
     /// `negative hole ...`: a part of revolution with the shape of the hole, and the hole it cuts
     fn negative_hole(&mut self, p: &Pairs, was: Was, before: &HashMap<String, String>) -> Result<String, String> {
         let part = self.find(p.get("of").map_or("", |v| v[0].trim_matches('"')))?;
         let above = |name: &str| number(p, name).filter(|v| *v > 0.0).ok_or(format!("negative hole: {name} is a length in mm above 0"));
-        let (r, depth) = (above("diameter")? / 2.0, above("depth")?);
+        let r = above("diameter")? / 2.0;
+        let depth = if p.has("through") { self.way_through(part, p)? } else { above("depth")? };
         let mouth = match p.get("mouth").map(|v| (v[0].as_str(), pairs::value(&v[1]))) {
             None => None,
             Some((w @ ("fillet" | "chamfer"), s)) if s > 0.0 && s < depth => Some((w == "fillet", s)),
             Some((w, _)) => return Err(format!("negative hole: mouth {w}: it is mouth fillet <mm> or mouth chamfer <mm>, above 0 and less than the depth")),
         };
+        let sunk = sunk_mouth(p, r, depth)?;
         let bottom = p.get("bottom").map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_or(vec!["flat"]);
         let tip = match bottom[..] {
             ["flat"] => 0.0,
@@ -1913,6 +1947,7 @@ impl Project {
         }
         line += &format!(" {} {}", n(r), n(-depth));
         line += &match mouth {
+            None if sunk.is_some() => sunk.unwrap_or_default(),
             None => format!(" {} {over}", n(r)),
             Some((true, s)) => format!(" {} {} arc {} 0 around {} {} right points {} {over}", n(r), n(-s), n(r + s), n(r + s), n(-s), n(r + s)),
             Some((false, s)) => format!(" {} {} {} 0 {} {over}", n(r), n(-s), n(r + s), n(r + s)),
@@ -1941,6 +1976,28 @@ impl Project {
             }
         }
     }
+}
+
+/// the mouth of a hole with a countersink or a counterbore, as the points of its outline from the wall of the hole up through the
+/// face; None: it has neither
+fn sunk_mouth(p: &Pairs, r: f64, depth: f64) -> Result<Option<String>, String> {
+    let over = 1.0;
+    let wide = |name: &str| number(p, name).filter(|d| d / 2.0 > r).map(|d| d / 2.0).ok_or(format!("negative hole: {name} is larger than the diameter of the hole ({} mm)", short(2.0 * r)));
+    if p.has("countersink_diameter") {
+        let big = wide("countersink_diameter")?;
+        let deg = number(p, "countersink_angle").filter(|a| *a >= 1.0 && *a < 180.0).ok_or("negative hole: countersink_angle is the whole angle of the cone in degrees, 1 to below 180 (a countersunk screw: 90)")?;
+        let s = (big - r) / (deg.to_radians() / 2.0).tan();
+        if s >= depth {
+            return Err(format!("negative hole: the countersink would be {} mm deep and the hole is {} mm: a larger angle, a smaller diameter or a deeper hole", short((s * 1000.0).round() / 1000.0), short(depth)));
+        }
+        return Ok(Some(format!(" {r} {} {big} 0 {big} {over}", -s)));
+    }
+    if p.has("counterbore_diameter") {
+        let big = wide("counterbore_diameter")?;
+        let deep = number(p, "counterbore_depth").filter(|d| *d > 0.0 && *d < depth).ok_or(format!("negative hole: counterbore_depth is above 0 and less than the hole ({} mm)", short(depth)))?;
+        return Ok(Some(format!(" {r} {} {big} {} {big} {over}", -deep, -deep)));
+    }
+    Ok(None)
 }
 
 inner_fields!(Array { source, way, count, skip, labels, first });

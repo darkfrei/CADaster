@@ -2,6 +2,67 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.80
+
+### Added
+- Bodies that touch can be combined. `fuse`, `cut` and `common` take faces that lie on each other or in each other (flat, cylinder, cone, ball, ring), a tool whose wall lies in a wall of the part, edges and corners that lie in a face. A hook swept in five pieces becomes one body; a slot whose side is the side of the part leaves no sliver, so the "0.0001 mm further out" is not needed any more. Extrude on or into a body uses it too.
+- After a fuse, faces of the two bodies that go on in one surface are ONE face, in every way the kernel combines bodies; the edges beside them are one edge.
+- Two clear refusals: bodies that touch only along a line or at a point (a cylinder lying on a plate) are not joined, and a cut that would leave a wall of no thickness is not made; faces that are nearly but not quite flush (between 0.000001 and 0.00001 mm apart) are named with the distance.
+
+### Changed
+- Two bodies that share a face only in part (a hexagon turned on a hexagon with twisted walls) are fused now; before, this was refused.
+
+### Not yet
+- Two crossed cylinders of the same radius are still refused by all ways, and so are free-form walls that lie in each other without being the same surface.
+
+## 0.0.79
+
+### Added
+- Sides that lean each by their own angle in ONE pull: `extrude height 12 reach_line 0 20 lean_line 3 -18.1`. `lean_line`: pairs of a line and its degrees (+ inwards, - outwards); `reach_line`: pairs of a line and how many mm it has gone inwards at the full height, for shapes that degrees cannot hit; `lean_circle`, `reach_circle`: the same for circles. For a new body, `add` and `cut`, whole outlines, runs and regions; lines and arcs. Where sides meet before the height the body ends in a ridge or a point (a roof, a pyramid), and the answer says at which height.
+- Panel Extrude: the block "Lean of single sides". A click on a wall of the preview, or on a line of a single outline, opens the lean and the reach of that side; with several outlines the button says that clicks on lines mean sides. Sides with a lean of their own are drawn thick with their number.
+- Example `dovetail-both-faces`: a joint that shows the same dovetail in front and behind, made of a block and four such pulls, and the matching part with a gap of 0.2 mm.
+- Kernel: `leaning`, `Lean`, `Leaned`, `LeanRefusal`, `LeanFault`.
+
+### Changed
+- `.cdg` files of 0.0.77 and before are built from their formula once.
+
+## 0.0.78
+
+### Added
+- Typed sizes and positions while drawing: length and angle of a line, width and height of a rectangle, diameter of a circle, size of a polygon, X and Y of every point. Settings `sketch.circle_typed` (`diameter`, `radius`), `sketch.typed_angle` (`axis`, `last`).
+- Ways of the drawing tools as tabs: arcs in the Line tool (going on from the last line, or through three points), a rectangle from its centre, a circle through two or three points.
+- Model > Hole and the line Hole in the menu of a face: diameter, depth or right through, countersink, counterbore, rounded or chamfered mouth, distances from two edges; or the hole a part cuts into others.
+- `negative hole ... through`, and `countersink_diameter`, `countersink_angle`, `counterbore_diameter`, `counterbore_depth` in it.
+- `revolve cut` and `revolve add`: a turned outline changes the active part. The Revolve panel has the list of outlines and regions, New / Add / Cut, and typed pitch and turns.
+- The button Through in the Extrude panel; an outline of its list can be taken as a hole.
+- Seventeen tools as panels with tabs and fields: Measure, Properties, Replace, Place, Copy, Combine, Sketch on ..., Helper lines, Edges by place, Open STEP, Lists, Thread tag, Sheet by numbers, Profiles, Vase: more, Gear: more, Program. A click in the view or the tree fills a field.
+- The ribbon tab Print: up axis, lean colours on and off, largest lean, STL of one part, STL of everything, As placed.
+- Buttons and row menu lines for Array, Negative, End negative, Fix, Join, Mark, Copy, Replace.
+- Array: tabs Line, Grid, Around, Helix, Along an edge; the whole way or the step; an array of an array.
+- `stl file ... pose own|project` and the setting `stl.pose`.
+- A command line at the bottom of the window (F4), with history.
+
+### Changed
+- A cut as deep as the material or deeper goes right through; before it was refused.
+- A sketch on a side face of a part can be pulled, add and cut.
+- A new ribbon tab and more buttons in the set `default`; the tab Sketch has small ones, so that it fits a window of 1200.
+
+### Fixed
+- A click on a ribbon button hid the button's own answer and dropped a picked face.
+- Helix: the first press on Pitch + was refused.
+- A number typed while a circle waits for its rim extruded the sketch.
+- After Revolve in the window the body of the preview stayed in the sketch, drawn on top of the part.
+- A button with `stl file ...` or `stlall file ...` as its command works.
+## 0.0.77
+
+### Added
+- The STL of a vase is a regular net: rings at heights and columns around, made from the numbers of the vase, every corner on the true wall, ridges of a star or polygon stay sharp. The triangles are nearly equal sided (36 test vases: longest side to height at most 2.8, before up to 178), no slivers and no fans; foot and top are filled evenly too. The answer names the net: `a regular net, 205 rings of 180 points, spacing at most 1.673 mm`.
+- A vase with holes, dimples or other cuts keeps the net: it is opened round each cut and joined to its border point by point. Where that cannot be (a cut that reaches the foot or the rim, cuts in a ring all around) the triangles of the faces are written as before, and the answer says so and why.
+- Settings `stl.vase_mesh` (`regular`, `faces` = as before), `stl.edge_mm` (the spacing of the net at its widest; 0 = a hundredth of the size of the vase), `stl.flat_faces` (`even`, `plain` = as before).
+- `tools/stl_shape.py`: measures the triangles of STL files and draws them.
+
+### Changed
+- Flat faces of all bodies are written to STL with well shaped triangles and some points inside instead of fans and slivers. The body is the same; the files get larger. The picture on the screen and STEP do not change.
 ## 0.0.76 - 2026-12-23
 
 ### Added
@@ -41,7 +102,6 @@ All notable changes to CADaster, newest version first. Russian version: [CHANGEL
 - `view corner` ignored the up axis of the project.
 - `shot "a b.ppm"` wrote a file `a`; quoted paths work in every command that takes a file, also with a `;` in them.
 - An edge under the mouse stayed drawn when its part was hidden.
-
 ## 0.0.74 - 2026-12-23
 
 ### Added

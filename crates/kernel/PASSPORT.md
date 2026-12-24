@@ -685,3 +685,40 @@ An operation looks only at what it touches and at what is near it; measurements,
 - To the last bit the same, about three times faster: `Patch::jet`, `first`, `spot` (for `at`), `SplineCurve::quick` (for `eval`), `Patch::feet_soon` (for `feet`).
 - For the app: `tangent_chains`, `edge_faces_all`, `Body::mesh_and_measures`, `Body::mesh_again`, `check_quick`.
 - Tests: tests/speed.rs (harness: KERNEL_SPEED=<file>; both versions on STEP files: KERNEL_SAME=<file>), src/near_tests.rs.
+
+## Triangles for printing: vase_mesh.rs, even_fill.rs (2026-12-24)
+- `vase_mesh(&Outline, &Vase, chord, edge) -> VaseNet`: rings and columns from the laws, not from the body; every corner on the true wall, all middles of
+  triangles and edges measured within `chord` before it is given out. `edge` 0: `vase_edge`. All rings have the same number of points.
+- `vase_mesh_cut(.., made, now, mesh, chord, edge)`: the same for a vase that was cut; what the cuts made is taken from `mesh`. Err (text): a cut at a rim,
+  cuts in a ring around, two cuts that touch in a point; checked against the volume of `mesh`.
+- `even_flats(&mut Mesh, normals of flat faces)`: fills flat faces anew, borders kept. `shape_of`: aspect, closed, volume of triangles.
+- Tests: tests/vase_mesh.rs (`the_faces_before -- --ignored --nocapture`: how far the old triangles were off).
+## Sides that lean by themselves (lean.rs, 0.0.78)
+Added: `leaning(outline, height, leans) -> Result<Leaned, LeanRefusal>`, one `Lean` (`Degrees`, + inwards; `Reach`, mm at the full height)
+per side in the order of the outline. A line gives a plane, an arc a cone or cylinder; sides that lose their length go, up to a ridge or a
+point (`Leaned::top` None, `height` where). Corners: line, ellipse arc, parabola, hyperbola; two cones with different leans a spline with
+its `Meet`. Refused with fault, height and place (`LeanRefusal::text` takes the names of the sides): TooFlat (89 degrees), NoCorner, Apart,
+Tip, Meet (no neighbours), Folds, Unproven. Every body is checked and its volume compared with the sum of its sections. Tests: tests/lean.rs.
+## Bodies that touch (2026-12-23)
+`combine_touching(&a, &b, Combine) -> Result<Change, Stop>` (src/boolean_touch.rs). For what `combine`, `change` and `combine_any` refuse as
+`Touching`: faces in faces, walls in walls, edges and corners in faces, tangent faces. It takes any other pair as well, but it is asked last.
+- Tolerance: `SAME` = 1e-6 mm is the same place (corners, edges, surfaces); `CLOSE` = 1e-5 mm and more is apart; between them `NearlySame`,
+  the text names the distance and both numbers. Why 1e-6: a fitted edge of the kernel may be 2e-7 off, a fitted fillet 1e-6 (GENERAL_TOLERANCE), a STEP
+  file 1e-6; nobody draws 1e-6 mm. Why 1e-5: NEAR, below which the general boolean decides nothing about points. The older booleans keep
+  their own numbers (SNAP 1e-7, BAND 4e-7) and are asked first: what they decide stays as it was, a wall of 5e-6 mm too.
+- Rule for faces that go on in one surface (all booleans): ONE face, and one edge beside it. Faces that were two in one of the bodies stay two.
+  `stacked` did not do this: `stacked_apart` refuses in that case, so that `combine_touching` is asked. Use `stacked_apart`.
+- Same surface: planes, cylinders, cones, spheres, tori by their numbers within the place where the faces meet; splines only with the same
+  control points, weights and knots (the two sides of a cut). Other spline walls in each other: `Touching`, as before.
+- `LineContact`: the result would hang together along a line or at a point only (fuse of tangent bodies; a cut that leaves a neck of no
+  thickness; also the tip of a cone in a face). With a cut from outside or a common nothing happens there: the body comes back, or `Empty`.
+- How: spots (corner on corner, corner on edge, edge on edge, corner in face, edge through face; each found once), pieces of edges between
+  spots, the curves between faces from spot to spot, parts of faces, class of each part (In, Out, OnSame, OnOther), selection, pairing, one fan of faces
+  round every corner, merging, the proof of `combine_any` (`prove`).
+- Refused as `Touching`: two crossed cylinders of one radius (their curves cross where the surfaces are tangent), surfaces that cross at less
+  than 0.02 degrees (or at a depth below CLOSE: `NearlySame`), curves through the tip of a cone, walls of about 0.0001 to 0.001 mm that cannot be meshed.
+- Speed: 5 to 50 ms for a pair of simple bodies; 1.3 s for a pin in one of 400 holes (meshing and proving the whole plate).
+- `combine` of flat bodies gives a neck of no thickness in one position (a bar whose edge comes from inside exactly to a face, cut): found by the
+  random test (seeds 6170, 6235), left as it is.
+- Tests: tests/touch.rs. TOUCH_PAIRS, TOUCH_SEED: more random pairs; TOUCH_DUMP=<folder> writes them, `python3 -I ../../tools/check_touch.py <folder>` compares
+  with OpenCascade. CADASTER_TRACE=1 prints every curve, part and class.

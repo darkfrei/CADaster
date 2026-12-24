@@ -538,7 +538,7 @@ fn step_name(text: &str) -> Option<&str> {
 impl Inner for crate::model::Part {
     fn put(&self, w: &mut Out) {
         let Self { points, triangles, normals, face_of, edges, seams: _, folds: _, sorted: _, volume, faces, holes, not_cut, middle, reach, step, solid, base, flat, read, rounds, tools_failed, idle, notes, undrilled } = self;
-        w.mark(const { mark_of("Part 2") });
+        w.mark(const { mark_of("Part 3") });
         w.blob(|w| {
             points.put(w);
             triangles.put(w);
@@ -581,7 +581,7 @@ impl Inner for crate::model::Part {
         rounds.put(w);
         tools_failed.put(w);
         idle.put(w);
-        (notes.idle.clone(), notes.over.clone()).put(w);
+        (notes.idle.clone(), (notes.over.clone(), notes.closed.clone())).put(w);
         undrilled.put(w);
         let name = step_name(step).filter(|n| solid.step(n) == *step).map(String::from);
         name.put(w);
@@ -590,7 +590,7 @@ impl Inner for crate::model::Part {
         }
     }
     fn take(r: &mut In) -> Result<crate::model::Part, String> {
-        r.mark(const { mark_of("Part 2") }, "Part")?;
+        r.mark(const { mark_of("Part 3") }, "Part")?;
         type Mesh = (Vec<[f64; 3]>, Vec<[u32; 3]>, Vec<[[f32; 3]; 3]>, (Vec<u32>, Vec<Vec<u32>>));
         let (points, triangles, normals, (face_of, edges)) = r.blob(|r| -> Result<Mesh, String> {
             let (points, triangles) = Inner::take(r)?;
@@ -611,8 +611,8 @@ impl Inner for crate::model::Part {
         let solid = kernel::Body::take(r)?;
         let (base, flat, read, rounds): (_, _, Option<Arc<crate::stepin::Read>>, _) = Inner::take(r)?;
         let (tools_failed, idle): (bool, Vec<usize>) = Inner::take(r)?;
-        let (own, over): (Vec<(usize, String)>, Vec<usize>) = Inner::take(r)?;
-        let notes = crate::combining::Notes { idle: own, over };
+        let (own, (over, closed)): (Vec<(usize, String)>, (Vec<usize>, Vec<(usize, f64)>)) = Inner::take(r)?;
+        let notes = crate::combining::Notes { idle: own, over, met: false, closed };
         let undrilled: Option<Arc<kernel::Body>> = Inner::take(r)?;
         // (a body the kernel made no triangles of is drawn as its box: the six sides of a box are no faces of it)
         let boxed = read.as_ref().is_some_and(|r| r.boxed.is_some());

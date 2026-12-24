@@ -2109,3 +2109,11 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+impl App {
+    /// the name of the row that is typed into
+    pub(crate) fn flange_field_now(&self) -> &'static str {
+        self.flange().and_then(|f| NAMES.get(f.row)).copied().unwrap_or("order")
+    }
+}

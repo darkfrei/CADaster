@@ -467,3 +467,12 @@ fn paint(app: &App, c: &mut Canvas) {
         c.letters((bx + bw / 2.0 - (shown.len() * CHAR_W) as f64 / 2.0) as isize, by as isize + 3, shown, words);
     }
 }
+
+#[cfg(test)]
+impl App {
+    /// the label of the field that is typed into
+    pub(crate) fn gear_field_now(&self) -> &'static str {
+        let o = self.gearing().expect("the panel Gear is open");
+        FIELDS.iter().find(|f| f.0 == o.now).map_or("", |f| f.1)
+    }
+}

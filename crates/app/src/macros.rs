@@ -133,6 +133,8 @@ fn ui(app: &mut App, id: &str) -> bool {
             false
         }
         Some(a) => {
+            // (a panel with a field of text open: a button is a button there, not a letter of the text)
+            app.form_yield(a.key);
             app.key(a.key);
             true
         }

@@ -65,7 +65,7 @@ impl Doc {
         }
         let f = self.frame_of(k);
         // a twisted pull or a draft that widens leaves its own outline
-        let over = if s.how == How::Pull && s.screw[0] == 0.0 && s.angle >= 0.0 { s.outlines() } else { vec![] };
+        let over = if s.how == How::Pull && s.screw[0] == 0.0 && s.angle >= 0.0 && s.leans.iter().all(|l| l.value >= 0.0) { s.outlines() } else { vec![] };
         let cap = |role: Role| self.face(k, role).map_or_else(|| Spot::None(format!("step {n} leaves no such flat face")), |g| Spot::Cap(g, over.iter().map(|o| seen(o, &f, &g)).collect()));
         let straight = matches!(s.how, How::Pull | How::Sheet) && s.height.is_some() && s.screw[0] == 0.0;
         match w {

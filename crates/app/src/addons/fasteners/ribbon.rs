@@ -13,6 +13,7 @@ pub(crate) fn register(r: &mut Registry) {
     // only the set direct places these two; the right-click menu of a round face has them too
     r.add(Action::new("fasteners.tag", "Thread tag", "std.threadform.a", '\u{e040}', "the selected cylinder or hole gets the metric thread that fits its diameter (a note: the body stays smooth)").usable(round_face));
     r.add(Action::new("fasteners.untag", "Remove tag", "std.threadform.c", '\u{e041}', "takes the thread tag off the selected cylinder or hole").usable(round_face));
+    crate::forms_core::register_of(r, "fasteners");
     r.place("Structure", "New", "fasteners.panel");
 }
 

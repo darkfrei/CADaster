@@ -20,6 +20,17 @@ Nothing in `App::key`, `press`, `moved`, `wheel`, `frame`. OK, Enter and the mid
 Esc call `cancel`; Help and F1 come from `title`; "is the mouse over it" from `tall`. All panels have the same place
 and width (`panels::corner`, `panels::WIDE`); draw the header with `head_paint`, the active field with `field_mark`.
 
+## A tool that only fills in a command: no new file
+`forms.rs` is ONE panel for all of them, `forms_core.rs` holds the table `TOOLS`: a tool > its modes (tabs) > its fields. A field
+has the word of the command, a label and a kind (`Num`, `Need`, `Pick`, `Flag`, `Text`, `Row`, `Edge`, `Face`, `Space` ...); the panel
+writes `<line of the mode> <word> <value> ...` and sends it. An empty field is left out, `Need` must be filled; fields with the same word one after the
+other are one value (`center X Y Z`). A click in the view or the tree fills the active field if its kind can take it. A new command, or a new
+word of one: a line in the table, plus `r.place(..)` or a line in `default_menu` (ribbon_core.rs) for a new tool.
+`window_tests.rs` (`every_mode_of_every_tool...`) runs every mode and fails when the command does not know a word.
+
+Tabs: `forms::mode_tabs`, `tab_at`, `tabs_paint`, used by all panels with modes (Hole, Array, the drawing tools in `drawing.rs`).
+Tests of clicks: `App::script`; see `window_tests.rs` for `button`, `tab`, `fill`, `at`.
+
 ## Rules
 - `cancel` and `leave` write nothing into the log; `accept` sends ONE text command through `App::run`.
 - `leave` is called when another panel opens, at an undo and when the add-on is switched off. Without one of its
@@ -33,6 +44,12 @@ and width (`panels::corner`, `panels::WIDE`); draw the header with `head_paint`,
 ## The list of what a pull takes
 Under the numbers of Extrude and Sheet (`app_regions.rs`: `take_rows`, `take_press`, `take_paint`): outlines as drawn, runs,
 cells, each with a tick. The choice itself lies in the sketch (`doc_regions.rs`, `Doc::choose`), the open run in `App::pui`.
+
+## The lean of single sides
+The block between the numbers of Extrude and the list of what is taken (`app_lean.rs`: `lean_tall`, `lean_block_press`, `lean_block_paint`).
+`App::pull_fields` are the numbers of the panel itself (their count places the buttons), `pull_fields_all` those and the two of the
+chosen side: Tab, typing and Enter go by the second. What is tried lives in `App::pui.lean`; `pull_try` hands it to the sketch
+(`Doc::choose_leans`), `Project::preview` on to the part. The model side is `doc_lean.rs`.
 
 ## To test it without a window
 `cadaster --run "size 1300 800; rect from 0 0 to 40 30; extrude height 20; ui model.fillet; click 1080 205; key 3; key enter; log; shot f.ppm"`

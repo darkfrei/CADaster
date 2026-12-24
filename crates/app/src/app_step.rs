@@ -66,7 +66,8 @@ impl App {
     }
 
     fn step_open(&mut self, path: PathBuf) {
-        self.run(&format!("step.open file \"{}\"", path.display()));
+        let words = std::mem::take(&mut self.step_words);
+        self.run(format!("step.open file \"{}\" {words}", path.display()).trim_end());
     }
 
     /// a STEP file was opened: all of it is shown. Nothing is selected (a click on a selected part

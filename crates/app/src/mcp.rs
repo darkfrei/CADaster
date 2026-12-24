@@ -486,6 +486,8 @@ The origin and axes of a sketch made with \"on\" are those of the outline of ste
 
 # extrude
 extrude [height <mm>] [add|cut] [angle <deg>] [twist <deg>]   pull the open sketch straight (the default height of the settings when left out); for a sketch that lies on no face a height below 0 goes to the other side; add|cut for a sketch on a face; angle: a draft, the walls lean inward; twist: not on a face, the outline turns evenly while it is pulled (a helical gear), not together with angle
+extrude ... lean_line <line> <deg> [<line> <deg> ...]   a lean of its own for single sides: extrude height 12 lean_line 0 45 3 -18. Pairs: the number of a line of the sketch (regions lists them), its degrees, + inwards like angle, - outwards; a line that is not named has the angle (0 when left out)
+extrude ... reach_line <line> <mm> [...]   the same said by how far that side has gone inwards at the full height (exact where degrees are not: a side that reaches the opposite one closes the body to a ridge); lean_circle, reach_circle: for circles. A side is gone where its neighbours meet; where all meet the body ends in a ridge or a point and the answer says at which height
 WHAT a pull takes from the sketch (extrude, make, revolve, sheet.plate; the word regions alone lists the numbers): nothing said = every closed outline, inner ones are holes; or, also together:
   outline <n>          one outline WHOLE as it was drawn, whatever crosses it: extrude height 10 outline 1; outline 1 outline 2 = both as one body; make height 10 outline 1 outline 2 = a part of each
   run <line> <line> .. a closed way along lines that share end points, in their order (where there is one way only the lines between may be left out): extrude height 10 run 0 5
@@ -495,6 +497,7 @@ WHAT a pull takes from the sketch (extrude, make, revolve, sheet.plate; the word
 
 
 helix pitch <mm> turns <n>           a sketch that lies on no face: the closed outline of lines, to the right of the vertical line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch
+revolve cut|add [regions|outline|run ..]   the same solid cut out of the active part, or joined to it (a groove, a collar)
 revolve [regions|outline|run ..]           a sketch that lies on no face: the closed outline (or the regions named) is turned a full turn around the vertical line x = 0 of the sketch: x is the radius, y the height. Lines give flat faces, cylinders, cones; an arc gives a torus, or a piece of a ball when its centre lies on x = 0; a circle beside that line gives a ring. The outline may touch x = 0 only with one straight side
 conecut [angle <deg>]                 a sketch on a face with ONE circle; everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads, nuts, shaft ends). A chamfer on edges is another thing: topic chamfer
 
@@ -575,7 +578,7 @@ array [row <row>] around [axis x|y|z] [at <x> <y> <z>] count <n> [angle <deg> | 
 array [row <row>] along edge <id> [of <part>] count <n> [from <0..1>] [to <0..1>] [orient normal|keep] [face 1 top]   along an edge (the word edges lists them; smooth runs are one curve), each with its Z out of the face beside it; also up the spiral edges of a twisted pull. place of the first one moves all, each in its own direction
 array [row <array>] count 12 | step 20 | dx 5 ...   other numbers; skip 3 5 | skip off: members switched off; apart: ordinary copies
 negative [row <tool> ...] [of <part>]   the tool (a part, an array, an assembly) takes material away from the part (the active one when left out) and stays a row: move, change, repeat it and the part follows; the same as cut row <part> by <tool>, said from the tool. negative row <tool> off ends it
-negative hole diameter <mm> depth <mm> [mouth fillet|chamfer <mm>] [bottom flat | bottom cone <deg>] at <x> <y> <z> [normal <x> <y> <z>] [of <part>]   makes such a body: a hole with a rounded or chamfered mouth; at: the middle of its mouth, normal: the way out (0 0 1). array row \"Hole D6.1\" around count 8 gives eight
+negative hole diameter <mm> depth <mm>|through [mouth fillet|chamfer <mm> | countersink_diameter <mm> countersink_angle <deg> | counterbore_diameter <mm> counterbore_depth <mm>] [bottom flat | bottom cone <deg>] at <x> <y> <z> [normal <x> <y> <z>] [of <part>]   makes such a body: a hole, right through or with a depth, its mouth plain, rounded, chamfered, countersunk or counterbored; at: the middle of its mouth, normal: the way out (0 0 1). array row \"Hole D6.1\" around count 8 gives eight
 A member that would cut nothing, or whose cut the kernel cannot make (twisted and free-form walls), refuses the whole line. delete of the array: the first one stays; delete of the first one is refused (delete row <row> apart takes the array apart).
 
 # marks

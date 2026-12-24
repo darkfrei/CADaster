@@ -42,6 +42,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.grid_min_pixels", "4", "the grid step (1, 5, 10, 50, 100 mm) is the smallest that is this wide"),
     ("sketch.polygon_sides", "6", "the Polygon tool draws this many sides"),
     ("sketch.circle_step_mm", "0.5", "the radius of a drawn circle is rounded to this"),
+    ("sketch.circle_typed", "diameter", "a number typed while a circle is drawn is its diameter or its radius (set sketch.circle_typed diameter|radius)"),
+    ("sketch.typed_angle", "axis", "a number typed as the angle of a line that is drawn counts from: axis = the X of the sketch; last = the line before it (set sketch.typed_angle axis|last)"),
     ("sketch.circle_segments", "96", "a circle is drawn with this many straight pieces"),
     ("sketch.plane_below_zero_mm", "10", "an empty sketch plane is shown from this far below 0 ..."),
     ("sketch.plane_above_zero_mm", "100", "... to this far above 0, along both of its directions"),
@@ -180,6 +182,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("detail.countersinks", "1", "1: with their countersinks and counterbores (detail sinks on|off)"),
     ("detail.hole_chamfer_mm", "0", "the edges of those holes get a chamfer this wide; 0: none (detail chamfer <mm>)"),
     ("stl.chord_mm", "0.01", "STL: the largest distance between the triangles and the true surface"),
+    ("stl.vase_mesh", "regular", "STL: regular = the wall of a vase is an even net of rings and columns made from its numbers, faces = the triangles of its faces (long slivers, as before 0.0.77)"),
+    ("stl.edge_mm", "0", "STL: the longest spacing of that net, mm; 0 = a hundredth of the height or width of the vase, whichever is more. stl.chord_mm makes it finer where it must be"),
+    ("stl.flat_faces", "even", "STL: even = the flat faces of every body are filled with well shaped triangles and some points inside, plain = with as few triangles as possible (fans and slivers, as before 0.0.77). The shape of the body is the same"),
+    ("stl.pose", "own", "STL of ONE part: own = in the coordinates of the part, upright as it was built (a vase stands on its foot however it was laid in the project); project = as it stands in the project, moved and turned. An assembly and the whole project are always written as they stand (set stl.pose own|project; stl file ... pose project for one file)"),
     ("stl.fastener_threads", "1", "STL: 1 = threaded standard parts are written with their real thread, 0 = as the smooth bodies on the screen"),
     ("stl.thread_clearance_mm", "0.1", "STL: a printed screw thread is made this much thinner and a nut thread this much wider"),
     ("colors.thread", "#5f8f86", "a threaded surface: the tagged length of a cylinder or hole and its lead-in chamfer"),
@@ -229,12 +235,14 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.view_corner", "H", ""),
     ("keys.section", "F3", "show the bodies cut open by the plane of the open sketch, and whole again (command section switch)"),
     ("keys.view_fit", "Home", "show the whole active part"),
+    ("keys.command_line", "F4", "opens the command line at the bottom of the window (every command of docs/commands.md can be typed there)"),
+    ("keys.mark", "", "a named point in the open sketch, for fix and join"),
 ];
 
 /// the action of keys.<name> as the letter app.rs knows it by
 const ACTIONS: &[(&str, char)] = &[
     ("select", 'v'), ("line", 'l'), ("rectangle", 'r'), ("circle", 'c'), ("polygon", 'y'), ("measure", 'm'), ("measure_angle", '\u{e021}'), ("parallel", 'q'), ("perpendicular", 'w'), ("at_angle", 't'), ("auxiliary", '\u{e020}'), ("toggle_grid", 'g'), ("toggle_snap", 'b'), ("extrude", 'e'), ("revolve", 'd'), ("sheet", 'j'), ("chamfer", crate::fillet_panel::CHAMFER_KEY), ("move", 'i'), ("sketch_or_3d", '\t'), ("undo", 'z'), ("new_project", 'k'), ("delete", '\x7f'),
-    ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'), ("section", '!'),
+    ("clear_sketch", 'n'), ("save_step", 's'), ("new_part", 'p'), ("new_assembly", 'a'), ("sketch_on_face", 'o'), ("view_front", 'f'), ("view_corner", 'h'), ("view_fit", 'x'), ("section", '!'), ("command_line", crate::command_line::KEY), ("mark", crate::drawing::MARK_KEY),
 ];
 
 pub struct Settings {
@@ -330,7 +338,7 @@ const LIGHT: &[(&str, &str)] = &[
 const MODELING: &[&str] = &[
     "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
-    "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.fastener_threads", "stl.thread_clearance_mm",
+    "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.vase_mesh", "stl.edge_mm", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
 
 fn file_of(key: &str) -> usize {

@@ -226,10 +226,16 @@ impl App {
 
     // the edge of the list that lies under the mouse in the view (hover_edge is what Measure takes)
     fn fillet_under(&self) -> Option<u32> {
-        let (f, (node, e)) = (self.rounding()?, self.hover_edge?);
+        let (f, (node, _)) = (self.rounding()?, self.hover_edge?);
         if node != f.node {
             return None;
         }
+        self.edge_id_under(&f.rows)
+    }
+
+    /// the edge under the mouse by its number in the commands (`edges`); `rows`: the edges of the part it lies on
+    pub(crate) fn edge_id_under(&self, rows: &[EdgeRow]) -> Option<u32> {
+        let (node, e) = self.hover_edge?;
         let p = self.part_of(node)?;
         // the picture is made of short straight pieces: their ends lie on the edge
         let (t, s) = self.project.pose_of(node);
@@ -241,7 +247,7 @@ impl App {
         let (a, b) = (*line.first()?, *line.last()?);
         let half = [0, 1, 2].map(|i| (a[i] + b[i]) / 2.0);
         let mid = if line.len() > 2 { line[line.len() / 2] } else { half };
-        f.rows.iter().filter(|r| [a, b, mid].iter().all(|q| r.away(*q) < 1e-2)).map(|r| r.id).next()
+        rows.iter().filter(|r| [a, b, mid].iter().all(|q| r.away(*q) < 1e-2)).map(|r| r.id).next()
     }
 
     /// a key while the panel is open. true: used

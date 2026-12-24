@@ -769,9 +769,13 @@ pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f6
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
         }
+        if s.how == How::Turn {
+            body = crate::model::turned_step(&body, frame, s, true, quality, notes)?;
+            continue;
+        }
         if !s.pieces.is_empty() {
             for p in &s.pieces {
-                let made = changed_by_region(&body, frame, s, p, quality)?;
+                let made = changed_by_region(&body, frame, s, p, quality, notes)?;
                 notes.look(s.step, &p.outer.0, s.cut, &body, &made);
                 body = made;
             }
@@ -784,7 +788,7 @@ pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f6
             body = match changed(&body, frame, s, o, quality) {
                 // over the edge of the face: as in model.rs
                 Err(e) if e == AT_EDGE => {
-                    let made = changed_by_region(&body, frame, s, &crate::model::whole_piece(s, k), quality)?;
+                    let made = changed_by_region(&body, frame, s, &crate::model::whole_piece(s, k), quality, notes)?;
                     notes.look(s.step, o, s.cut, &body, &made);
                     notes.over.push(s.step);
                     made
@@ -888,11 +892,11 @@ fn changed(body: &Body, frame: &Frame, s: &Shape, o: &Outline, quality: [f64; 2]
 
 // a region with holes, or at the border of its face, added to a body of a file or cut out of it: the tool stands on the
 // plane of the sketch, wherever that looks, and the result is checked like any body combined of two
-fn changed_by_region(body: &Body, frame: &Frame, s: &Shape, p: &crate::model::FacePiece, quality: [f64; 2]) -> Result<Body, String> {
+fn changed_by_region(body: &Body, frame: &Frame, s: &Shape, p: &crate::model::FacePiece, quality: [f64; 2], notes: &mut crate::combining::Notes) -> Result<Body, String> {
     if s.how != How::Pull {
         return Err(String::from("on a part read from a STEP file a sketch can only be pulled straight"));
     }
-    let tool = moved(&crate::model::piece_body(p, s, &s.frame)?, &s.frame, frame)?;
+    let tool = moved(&crate::model::piece_noted(p, s, &s.frame, notes)?, &s.frame, frame)?;
     let b = crate::model::pull_piece(body, &tool, s.cut)?;
     // (nothing was done: the caller says so)
     if crate::combining::same_size(body, &b) {

@@ -14,7 +14,7 @@ use crate::project::{self, Kind};
 use crate::view::Slope;
 
 /// the settings of this file and `model.keep_tool`: `set <key> <value>` checks and keeps them
-pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated", "negative.follow", "export.failed_cut", "export.tools", "sketch.over_edge", "move.cut"];
+pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated", "negative.follow", "export.failed_cut", "export.tools", "sketch.over_edge", "move.cut", "stl.vase_mesh", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "export.up_axis"];
 
 /// a sketch line is drawn this much nearer than the plane of its sketch: 0.02 mm, but at least
 /// 0.05 pixels (the depth buffer of the card and its places of 1/256 pixel are not finer). So a
@@ -171,6 +171,15 @@ impl App {
             (Ok(v), "move.cut") => String::from(if v == "release" { "while a part is dragged nothing is cut anew: the cuts are made when the mouse lets go" } else { "cuts are made again at every step of a drag" }),
             (Ok(v), "export.failed_cut") => String::from(if v == "warn" { "a part with a cut that could not be made is written, and the answer says so" } else { "a part with a cut that could not be made is not written (the word anyway at the end of the line writes it)" }),
             (Ok(v), "export.tools") => String::from(if v == "on" { "negative bodies and cutting tools are written with the project like parts" } else { "negative bodies and cutting tools are left out when the project is written; the answer names them" }),
+            (Ok(v), "stl.vase_mesh") => String::from(if v == "regular" { "the STL of a vase is an even net of rings and columns" } else { "the STL of a vase has the triangles of its faces" }),
+            (Ok(v), "stl.flat_faces") => String::from(if v == "even" { "flat faces are written to STL with well shaped triangles" } else { "flat faces are written to STL with as few triangles as possible" }),
+            (Ok(v), "stl.pose") => String::from(if v == "project" { "the STL of a part alone is written as the part stands in the project: moved and turned" } else { "the STL of a part alone is written in the part's own coordinates, upright as it was built" }),
+            (Ok(v), "sketch.circle_typed") => format!("a number typed while a circle is drawn is its {v}"),
+            (Ok(v), "sketch.typed_angle") => String::from(if v == "last" { "a typed angle of a line counts from the line before it" } else { "a typed angle of a line counts from the X of the sketch" }),
+            (Ok(v), "export.up_axis") => match v.as_str() {
+                "same" => String::from("STEP and STL of an assembly or the project are written as the project stands"),
+                v => format!("STEP and STL of an assembly or the project are turned so that {} points up", v.to_uppercase()),
+            },
             (Ok(v), "sketch.over_edge") => String::from(if v == "cut" { "an outline over the edge of its face cuts what lies in the material" } else { "an outline that touches the edge of its face or reaches over it is refused" }),
             (Ok(v), _) if v == "off" => String::from("after cut, fuse, common and sheet.box the other part is hidden (show row brings it back)"),
             (Ok(_), _) => String::from("after cut, fuse, common and sheet.box the other part stays shown"),

@@ -663,6 +663,7 @@ impl Project {
             Some("standard" | "threadform") => of_word(self, "row"),
             Some("negative") => of_word(self, "of"),
             Some("thread" | "hole" | "fillet" | "chamfer" | "history" | "edit" | "flange" | "sheet.flange") => Some(self.part).filter(|_| self.has_part()),
+            Some("revolve") if self.sketch_open() && self.tied(self.open).is_none() && matches!(w.get(1), Some(&"add" | &"cut")) => self.turn_target(),
             Some("extrude" | "revolve" | "helix" | "sheet" | "conecut") => if self.sketch_open() { self.tied(self.open) } else { Some(self.part).filter(|_| self.has_part()) },
             _ => None,
         };

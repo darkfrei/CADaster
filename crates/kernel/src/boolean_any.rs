@@ -42,7 +42,7 @@ pub(crate) fn cannot(text: impl Into<String>) -> Stop {
 }
 
 // debugging aid: with CADASTER_TIMES=1 the time a stage took
-fn clock(t: &mut std::time::Instant, what: &str) {
+pub(crate) fn clock(t: &mut std::time::Instant, what: &str) {
     if std::env::var_os("CADASTER_TIMES").is_some() {
         eprintln!("boolean any: {what} {:?}", t.elapsed());
     }
@@ -108,12 +108,12 @@ pub(crate) fn without_screws(b: &Body) -> Body {
 // ---------------------------------------------------------------------------------------
 // a body with its mesh, and places where two faces come near each other
 
-struct Solid {
-    mesh: Mesh,
-    tris: Vec<Vec<[Vec3; 3]>>,
-    lo: Vec<Vec3>,
-    hi: Vec<Vec3>,
-    all: (Vec3, Vec3),
+pub(crate) struct Solid {
+    pub mesh: Mesh,
+    pub tris: Vec<Vec<[Vec3; 3]>>,
+    pub lo: Vec<Vec3>,
+    pub hi: Vec<Vec3>,
+    pub all: (Vec3, Vec3),
 }
 
 pub(crate) fn box_of(p: &[Vec3]) -> (Vec3, Vec3) {
@@ -125,7 +125,7 @@ pub(crate) fn boxes_apart(a: (&Vec3, &Vec3), b: (&Vec3, &Vec3), m: f64) -> bool 
 }
 
 impl Solid {
-    fn new(body: &Body, chord: f64) -> Result<Solid, Stop> {
+    pub fn new(body: &Body, chord: f64) -> Result<Solid, Stop> {
         let mesh = body.mesh_checked(chord).map_err(|_| cannot("a face of the body cannot be meshed"))?;
         let n = body.faces.len();
         let mut tris = vec![Vec::new(); n];
@@ -138,7 +138,7 @@ impl Solid {
     }
 
     // does the body hold this point: None when it is within m of the skin
-    fn holds(&self, p: Vec3, m: f64) -> Option<bool> {
+    pub fn holds(&self, p: Vec3, m: f64) -> Option<bool> {
         if boxes_apart((&p, &p), (&self.all.0, &self.all.1), 0.0) {
             return (0..3).any(|k| p[k] < self.all.0[k] - m || p[k] > self.all.1[k] + m).then_some(false);
         }
@@ -152,7 +152,7 @@ impl Solid {
 }
 
 // the points nearest to each other on two segments
-fn segs_near(p: Vec3, q: Vec3, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
+pub(crate) fn segs_near(p: Vec3, q: Vec3, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
     let (d1, d2, r) = (sub3(q, p), sub3(b, a), sub3(p, a));
     let (e, f, g, h, c) = (dot3(d1, d1), dot3(d2, d2), dot3(d1, d2), dot3(d1, r), dot3(d2, r));
     let den = e * f - g * g;
@@ -211,7 +211,7 @@ fn tris_meet(t: &[Vec3; 3], u: &[Vec3; 3], m: f64, out: &mut Vec<Vec3>) {
 }
 
 // the places where face i of a and face j of b come within m of each other, no two nearer than `grain`
-fn near_places(a: &Solid, i: usize, b: &Solid, j: usize, m: f64, grain: f64) -> Vec<Vec3> {
+pub(crate) fn near_places(a: &Solid, i: usize, b: &Solid, j: usize, m: f64, grain: f64) -> Vec<Vec3> {
     if boxes_apart((&a.lo[i], &a.hi[i]), (&b.lo[j], &b.hi[j]), m) {
         return Vec::new();
     }
@@ -235,13 +235,13 @@ fn near_places(a: &Solid, i: usize, b: &Solid, j: usize, m: f64, grain: f64) -> 
 // the faces split along the curves
 
 /// a new vertex and where it comes from
-struct Spot {
-    p: Vec3,
-    source: Source,
+pub(crate) struct Spot {
+    pub p: Vec3,
+    pub source: Source,
 }
 
 // one end of a curve in a face: its point, and where the curve ends on the face's own outline: the use of the edge
-type Tie = (usize, Option<(usize, usize)>);
+pub(crate) type Tie = (usize, Option<(usize, usize)>);
 
 /// an edge of the result before it has a number
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -268,17 +268,17 @@ struct Part {
     inside: Option<bool>,
 }
 
-struct Engine<'a> {
-    a: [&'a Body; 2],
-    solids: [Solid; 2],
-    skins: [BTreeMap<usize, Skin<'a>>; 2],
-    spots: Vec<Spot>,
+pub(crate) struct Engine<'a> {
+    pub a: [&'a Body; 2],
+    pub solids: [Solid; 2],
+    pub skins: [BTreeMap<usize, Skin<'a>>; 2],
+    pub spots: Vec<Spot>,
     /// per edge: the new points on it, in order (parameter, spot)
-    split: [BTreeMap<u32, Vec<(f64, usize)>>; 2],
-    cuts: Vec<Cut>,
+    pub split: [BTreeMap<u32, Vec<(f64, usize)>>; 2],
+    pub cuts: Vec<Cut>,
     /// per curve: its two ends in the first and in the second face
-    ties: Vec<[[Tie; 2]; 2]>,
-    margin: f64,
+    pub ties: Vec<[[Tie; 2]; 2]>,
+    pub margin: f64,
 }
 
 impl<'a> Engine<'a> {
@@ -1192,7 +1192,7 @@ fn assemble(en: &Engine, parts: &[Part], how: Combine) -> Result<Change, Stop> {
 
 // A ball or ring that was cut open needs its seams no more, and its parts on both sides of a seam are one: the seams are
 // taken out where the face can be held, measured and meshed without them
-fn unseam(c: &mut Change) {
+pub(crate) fn unseam(c: &mut Change) {
     let n = c.body.faces.len();
     let mut group: Vec<usize> = (0..n).collect();
     let round = |i: usize| matches!(c.body.faces[i].surface, Surface::Sphere { .. } | Surface::Torus { .. });
@@ -1258,7 +1258,7 @@ fn area_of(m: &Mesh) -> f64 {
 }
 
 // drops edges and vertices that no face uses
-fn prune(c: &mut Change) {
+pub(crate) fn prune(c: &mut Change) {
     let b = &mut c.body;
     let mut used = vec![false; b.edges.len()];
     for u in b.faces.iter().flat_map(|f| std::iter::once(&f.outer).chain(f.inner.iter()).flatten()) {
@@ -1295,7 +1295,7 @@ fn unproven(text: String) -> Stop {
 }
 
 // `same`: the faces of the first body that went through as they were (not asked for a common)
-fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[std::ops::Range<usize>], how: Combine, chord: f64) -> Result<(), Stop> {
+pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[std::ops::Range<usize>], how: Combine, chord: f64) -> Result<(), Stop> {
     let mut time = std::time::Instant::now();
     let r = &made.body;
     r.check().map_err(|_| unproven("its edges do not pair".into()))?;

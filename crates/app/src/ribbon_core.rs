@@ -6,9 +6,10 @@ use crate::model::How;
 use crate::ribbon::{Action, Registry};
 
 /// the tabs of the core, in order (an add-on may put a tab of its own between them)
-pub(crate) const CORE_TABS: [&str; 5] = ["File", "Sketch", "Model", "Structure", "View"];
+pub(crate) const CORE_TABS: [&str; 6] = ["File", "Sketch", "Model", "Structure", "Print", "View"];
 
 pub(crate) fn register(r: &mut Registry) {
+    use crate::ribbon_more::icon_or;
     r.add(Action::new("file.new", "New project", "file.new", 'k',
         "an empty project; the project is kept in project.cadaster all the time, the old one goes to project-old.cadaster"));
     r.add(Action::new("file.open", "Open", "file.open", '[',
@@ -48,13 +49,13 @@ pub(crate) fn register(r: &mut Registry) {
         "click a line or a circle, type its size, press Enter")
         .lit(|a: &App| a.tool == Tool::Select));
     r.add(Action::new("sketch.line", "Line", "sketch.line", 'l',
-        "click points; close on the first point or with Enter; Esc ends the chain open (the profile of a bent sheet)")
+        "click points or type lengths and angles; arcs: the tabs at the right; close on the first point or with Enter; Esc ends the chain open (the profile of a bent sheet)")
         .lit(|a: &App| a.tool == Tool::Line));
     r.add(Action::new("sketch.rect", "Rectangle", "sketch.rect", 'r',
-        "click two opposite corners")
+        "click two opposite corners, or the centre and a corner (the tabs at the right); width and height can be typed")
         .lit(|a: &App| a.tool == Tool::Rect));
     r.add(Action::new("sketch.circle", "Circle", "sketch.circle", 'c',
-        "click the center, then a point of the rim")
+        "click the center, then a point of the rim; or two or three points of the circle (the tabs at the right); the size can be typed")
         .lit(|a: &App| a.tool == Tool::Circle));
     r.add(Action::new("sketch.polygon", "Polygon", "sketch.polygon", 'y',
         "click the center, then a corner; or type the size across the flat sides and press Enter")
@@ -165,16 +166,50 @@ pub(crate) fn register(r: &mut Registry) {
         .lit(|a: &App| a.project.detail.chamfer > 0.0)
         .cones());
 
+    crate::forms_core::register(r);
+
     // functions that only other sets than default place (0.0.45): the default set stays as it was
-    use crate::ribbon_more::icon_or;
     r.add(Action::new("edit.delete", "Delete", icon_or("util.delete", "tree.error_row"), '\x7f',
         "delete the row that was clicked last (Undo brings it back)")
         .usable(crate::ribbon_more::picked));
     r.add(Action::new("rows.copy", "Copy", icon_or("struct.copy", "model.copy"), '\u{e030}',
         "a copy of the selected rows: a part of its own, no tie to the first; of an assembly: its tree with instances of its parts (command copy)")
         .usable(crate::ribbon_more::selected));
+    // what only a typed command reached before 0.0.77 (menus.rs, hole_panel.rs, drawing.rs, command_line.rs)
+    use crate::menus as m;
+    r.add(Action::new("model.hole", "Hole", "model.hole", crate::hole_panel::KEY,
+        "a hole: click its place on a flat face, type its size, the depth or right through, countersink, counterbore, rounded or chamfered mouth, the distances from two edges (command negative hole); or the hole this part cuts into others (command hole)")
+        .lit(|a: &App| a.holing().is_some()));
+    r.add(Action::new("combine.negative", "Negative", icon_or("combine.negative", "combine.cut"), m::NEGATIVE_KEY,
+        "the selected body takes material away from another part and stays a row: move, change or repeat it and the cut follows; two selected: the first is cut by the others (command negative)")
+        .usable(crate::ribbon_more::selected));
+    r.add(Action::new("combine.negative_off", "End negative", icon_or("combine.negative_off", "ui.row_remove"), m::NEGATIVE_OFF_KEY,
+        "the selected negative body cuts nothing any more and is an ordinary part again (command negative off)")
+        .usable(crate::ribbon_more::selected));
+    r.add(Action::new("sketch.mark", "Mark", "sketch.mark", crate::drawing::MARK_KEY,
+        "a named point in the open sketch (M1, M2 ...): bolts are fixed on it and parts are joined by it (command mark)")
+        .lit(|a: &App| a.tool == Tool::Mark));
+    r.add(Action::new("ties.fix", "Fix", icon_or("struct.fix", "tree.fixed"), m::FIX_KEY,
+        "the selected row (a bolt, a part) goes with its origin onto a mark of another part and follows it; once more: free again (command fix)")
+        .usable(crate::ribbon_more::selected));
+    r.add(Action::new("ties.join", "Join", icon_or("struct.join", "model.place"), m::JOIN_KEY,
+        "the selected part is moved so that its mark lies on the axis through a mark of another part, and follows it; once more: free again (command join)")
+        .usable(crate::ribbon_more::selected));
+    r.add(Action::new("file.save_stl_all", "All as STL", "file.save_stl_all", m::STL_ALL_KEY,
+        "every shown part at its place in one STL file, without negative bodies and cutting tools (command stlall)"));
+    r.add(Action::new("print.as_placed", "As placed", icon_or("print.pose", "model.place"), m::STL_POSE_KEY,
+        "how Save STL writes ONE part: lit = as it stands in the project, moved and turned; not lit = in its own coordinates, upright as it was built (setting stl.pose own|project)")
+        .lit(|a: &App| a.stl_placed()));
+    r.add(Action::new("print.up", "Z is up", "view.up_axis", m::UP_KEY,
+        "which axis of the project points up: lit = Z (as in slicers), not lit = Y (command up axis z|y)")
+        .lit(|a: &App| a.project.up == 'z'));
+    r.add(Action::new("file.save_full", "Save .cdg", "file.save_full", m::SAVE_FULL_KEY,
+        "the project under a name as a full file: the formula, the finished bodies and a picture (command save file x.cdg)"));
+    r.add(Action::new("sys.command_line", "Commands", icon_or("util.command", "sys.command"), crate::command_line::KEY,
+        "the command line at the bottom of the window: every command can be typed there (Up: the lines before; the answer stands in the status line)")
+        .lit(|a: &App| a.cline.open));
     r.add(Action::new("rows.array", "Array", "tree.array", crate::array_panel::KEY,
-        "the selected part, assembly or array repeated in a line, around an axis or on a helix; a part that cuts others cuts in every place; count and steps can be changed later (command array)"));
+        "the selected part, assembly or array repeated in a line, a grid, around an axis, on a helix or along an edge; a part that cuts others cuts in every place; count and steps can be changed later (command array)"));
     r.add(Action::new("rows.instance", "Instance", "model.instance", '\u{e031}',
         "the selected part once more: it follows every change of the part (command instance)")
         .usable(crate::ribbon_more::selected));
@@ -207,56 +242,64 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("File", "File", "file.save_stl");
     r.place("File", "Look", "look.theme");
     r.place("File", "Look", "look.settings");
-    r.place("Sketch", "Sketch", "sketch.xy");
-    r.place("Sketch", "Sketch", "sketch.xz");
-    r.place("Sketch", "Sketch", "sketch.yz");
-    r.place("Sketch", "Sketch", "sketch.new");
-    r.place("Sketch", "Plane", "plane.xy");
-    r.place("Sketch", "Plane", "plane.yz");
-    r.place("Sketch", "Plane", "plane.xz");
+    r.place_small("Sketch", "Sketch", "sketch.xy");
+    r.place_small("Sketch", "Sketch", "sketch.xz");
+    r.place_small("Sketch", "Sketch", "sketch.yz");
+    r.place_small("Sketch", "Sketch", "sketch.new");
+    r.place_small("Sketch", "Plane", "plane.xy");
+    r.place_small("Sketch", "Plane", "plane.yz");
+    r.place_small("Sketch", "Plane", "plane.xz");
     r.place("Sketch", "Draw", "sketch.select");
     r.place("Sketch", "Draw", "sketch.line");
     r.place("Sketch", "Draw", "sketch.rect");
     r.place("Sketch", "Draw", "sketch.circle");
     r.place("Sketch", "Draw", "sketch.polygon");
-    r.place("Sketch", "Helper lines", "helper.parallel");
-    r.place("Sketch", "Helper lines", "helper.square");
-    r.place("Sketch", "Helper lines", "helper.angle");
-    r.place("Sketch", "Helper lines", "sketch.auxiliary");
-    r.place("Sketch", "Aids", "aids.grid");
-    r.place("Sketch", "Aids", "aids.snap");
+    r.place_small("Sketch", "Helper lines", "helper.parallel");
+    r.place_small("Sketch", "Helper lines", "helper.square");
+    r.place_small("Sketch", "Helper lines", "helper.angle");
+    r.place_small("Sketch", "Helper lines", "sketch.auxiliary");
+    r.place_small("Sketch", "Helper lines", "sketch.mark");
+    r.place_small("Sketch", "Aids", "aids.grid");
+    r.place_small("Sketch", "Aids", "aids.snap");
     r.place("Sketch", "Make", "sketch.extrude");
     r.place("Sketch", "Make", "sketch.revolve");
-    r.place("Sketch", "View", "sketch.look_at");
-    r.place("Sketch", "View", "sketch.section");
-    r.place("Sketch", "Edit", "edit.undo");
-    r.place_run("Sketch", "Edit", "sketch.clear", "macro clear-sketch");
+    r.place_small("Sketch", "View", "sketch.look_at");
+    r.place_small("Sketch", "View", "sketch.section");
+    r.place_small("Sketch", "Edit", "edit.undo");
+    r.place_run_small("Sketch", "Edit", "sketch.clear", "macro clear-sketch");
     r.place("Model", "Sketch", "sketch.new");
     r.place("Model", "Model", "model.extrude");
     r.place("Model", "Model", "model.revolve");
     r.place("Model", "Model", "model.chamfer");
     r.place("Model", "Model", "model.fillet");
+    r.place("Model", "Model", "model.hole");
     r.place("Model", "Combine", "combine.fuse");
     r.place("Model", "Combine", "combine.cut");
     r.place("Model", "Combine", "combine.common");
     r.place("Model", "Combine", "combine.mirror");
-    r.place_own(
-        "Model",
-        "Combine",
-        "Mirror copy",
-        "combine.mirror_copy",
-        "a copy of the selected part, mirrored in the plane XY of the world: the macro mirror-copy (the text of the macro is in the folder macros)",
-        "macro mirror-copy",
-    );
     r.place("Model", "Part", "model.material");
     r.place("Model", "Model", "model.move");
-    r.place("Model", "Inspect", "inspect.measure");
-    r.place("Model", "Inspect", "inspect.angle");
-    r.place("Model", "Inspect", "view.section");
+    r.place("Model", "Inspect", "tool.measure");
+    r.place_small("Model", "Inspect", "inspect.measure");
+    r.place_small("Model", "Inspect", "inspect.angle");
+    r.place_small("Model", "Inspect", "view.section");
     r.place("Model", "Edit", "edit.undo");
     r.place("Structure", "New", "new.part");
     r.place_run("Structure", "New", "new.assembly", "macro new-assembly");
     r.place("Structure", "Model", "model.move");
+    r.place("Structure", "Repeat", "rows.array");
+    r.place_small("Structure", "Repeat", "tool.copy");
+    r.place_small("Structure", "Repeat", "combine.negative");
+    r.place_small("Structure", "Repeat", "combine.negative_off");
+    r.place_small("Structure", "Ties", "ties.fix");
+    r.place_small("Structure", "Ties", "ties.join");
+    r.place_small("Structure", "Rows", "tool.place");
+    r.place_small("Structure", "Rows", "tool.properties");
+    r.place_small("Structure", "Rows", "tool.replace");
+    r.place("Print", "Check", "print.up");
+    r.place("Print", "STL", "file.save_stl");
+    r.place("Print", "STL", "file.save_stl_all");
+    r.place("Print", "STL", "print.as_placed");
     r.place("View", "Look", "view.at_sketch");
     r.place("View", "Look", "view.corner");
     r.place("View", "Look", "view.fit");
@@ -264,6 +307,9 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("View", "Detail", "detail.holes");
     r.place("View", "Detail", "detail.sinks");
     r.place("View", "Detail", "detail.chamfers");
+    r.place("View", "Tell", "tool.lists");
+    r.place("View", "Tell", "tool.program");
+    r.place("View", "Tell", "sys.command_line");
 
     // default macros: plain sequences of commands that default buttons run (written to the folder
     // macros when it lacks a file of the name)
@@ -274,7 +320,8 @@ pub(crate) fn register(r: &mut Registry) {
 
 /// the corner menus of the default set: the same tool with other input, or the tools beside it
 pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribbon::Entry> {
-    use crate::ribbon_direct::{line, soon_line, ui_line};
+    use crate::ribbon_direct::{line, ui_line};
+    let side = |label: &str, word: &str| line(label, "view.corner", &format!("the view from the {word}, the up axis of the project up (command view {word})"), &format!("view {word}"));
     let lines = match run {
         "ui model.extrude" | "ui sketch.extrude" => vec![
             ui_line("Extrude", "model.extrude"),
@@ -283,13 +330,23 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
             ui_line("Revolve", "model.revolve"),
         ],
         // (the default window is 1200 wide: a button more in the tab Model would push Undo out)
-        "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("Cone cut", "model.conecut")],
-        "ui combine.fuse" => vec![ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")],
-        "ui file.save_step" => vec![ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl"), ui_line("Save part", "file.save_part")],
-        "ui sketch.line" => vec![ui_line("Line", "sketch.line"), ui_line("Auxiliary (switch)", "sketch.auxiliary"), soon_line("Arc", "sketch.arc", "an arc through three points")],
-        "ui sketch.rect" => vec![ui_line("By two corners", "sketch.rect"), soon_line("From the centre", "sketch.rect", "a rectangle from its centre and a corner")],
-        "ui sketch.circle" => vec![ui_line("Centre and radius", "sketch.circle"), soon_line("Three points", "sketch.circle", "a circle through three points")],
-        "ui view.fit" => vec![ui_line("Fit", "view.fit"), ui_line("At sketch", "view.at_sketch"), ui_line("Corner", "view.corner")],
+        "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("By faces or a point", "tool.edges"), ui_line("Cone cut", "model.conecut")],
+        "ui model.fillet" => vec![ui_line("On edges", "model.fillet"), ui_line("By faces or a point", "tool.edges")],
+        "ui sketch.new" => vec![ui_line("New sketch", "sketch.new"), ui_line("On a plane by numbers", "tool.plane")],
+        "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), ui_line("Level, upright, centre lines", "tool.helper")],
+        "ui file.open_step" => vec![ui_line("Open STEP", "file.open_step"), ui_line("With a name, one part or tree", "tool.step")],
+        "ui fasteners.panel" => vec![ui_line("Standard part", "fasteners.panel"), ui_line("Thread tag", "tool.thread")],
+        "ui vase.panel" => vec![ui_line("Vase", "vase.panel"), ui_line("Radius, from a sketch, list", "tool.vase")],
+        "ui gears.panel" => vec![ui_line("Gear", "gears.panel"), ui_line("Tooth shape, pair, list", "tool.gears")],
+        "ui profiles.panel" => vec![ui_line("Profile", "profiles.panel"), ui_line("Cut list, norms, on / off", "tool.profiles")],
+        "ui combine.fuse" => vec![ui_line("All ways, take back", "tool.combine"), ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")],
+        "ui file.save_as" => vec![ui_line("Save as", "file.save_as"), ui_line("Full file (.cdg)", "file.save_full")],
+        // (as a button of its own it pushed Undo out of a window of 1200)
+        "ui combine.mirror" => vec![ui_line("Mirror", "combine.mirror"), line("Mirror copy", "combine.mirror_copy", crate::ribbon_direct::MIRROR_COPY, "macro mirror-copy")],
+        "ui file.save_step" => vec![ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl"), ui_line("All as STL", "file.save_stl_all"), ui_line("Save part", "file.save_part")],
+        "ui view.fit" => vec![ui_line("Fit", "view.fit"), ui_line("At sketch", "view.at_sketch"), ui_line("Corner", "view.corner"),
+            side("Front", "front"), side("Back", "back"), side("Left", "left"), side("Right", "right"), side("Top", "top"), side("Bottom", "bottom"),
+            line("Last", "undo", "back to the view before the last view command (command view last)", "view last"), line("Flip", "view.corner", "look from behind (command view flip)", "view flip")],
         _ => vec![],
     };
     lines.into_iter().map(|l| crate::ribbon::Entry { tab: tab.to_string(), group: group.to_string(), ..l }).collect()

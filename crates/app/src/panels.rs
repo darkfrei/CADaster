@@ -17,12 +17,14 @@ use crate::view::Canvas;
 use std::any::Any;
 
 /// every panel: ONE line here registers it. The order does not matter
-pub(crate) static PANELS: [&Panel; 11] = [
+pub(crate) static PANELS: [&Panel; 13] = [
     &crate::app::app_panels::PANEL,
     &crate::move_tool::PANEL,
     &crate::fillet_panel::PANEL,
     &crate::fillet_panel::CHAMFER,
     &crate::array_panel::PANEL,
+    &crate::hole_panel::PANEL,
+    &crate::forms::PANEL,
     &crate::addons::library::PANEL,
     &crate::addons::profiles::panel::PANEL,
     &crate::addons::vase::panel::PANEL,

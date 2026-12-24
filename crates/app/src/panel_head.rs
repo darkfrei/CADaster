@@ -27,6 +27,10 @@ pub(crate) struct PanelUi {
     /// a run of lines that is being picked while a pull is open, and the line under the mouse (app_regions.rs)
     pub run: Option<crate::app::OpenRun>,
     pub line: Option<usize>,
+    /// outlines inside a taken one: holes in it, or not (None: as the setting sketch.inner_outlines says)
+    pub take_inner: Option<bool>,
+    /// the leans of single sides the open pull tries (app_lean.rs)
+    pub lean: crate::app::LeanUi,
     /// the first row shown of the list of what is taken
     pub take_top: usize,
     /// the open table list (its popup kind and table) and the selected row
@@ -46,7 +50,7 @@ pub(crate) struct Help {
 }
 
 const HELP_W: f64 = 440.0;
-const HELP_COLS: usize = 52;
+pub(crate) const HELP_COLS: usize = 52;
 
 /// the words of help of a command: its lines in the help texts (core and add-ons that are on)
 /// and the names and example of its refusal text
@@ -153,6 +157,7 @@ impl App {
     pub(crate) fn asking_paint(&self, c: &mut Canvas, x: isize, y: isize, room: isize, what: &str, typed: &str) {
         let (label, hint) = match what {
             "save" => ("Name of the project:", "Enter saves to projects\\, Esc cancels"),
+            "save_full" => ("Name of the full file:", "Enter saves name.cdg to projects\\, Esc cancels"),
             "part" => ("Name of the part:", "Enter saves to parts\\, Esc cancels"),
             "flange_preset" => ("Name of the preset:", "Enter saves it, Esc cancels"),
             _ => ("Flange:", "side angle height [rim]: 3 60 250 50, or 3 off; Enter bends, Esc cancels"),

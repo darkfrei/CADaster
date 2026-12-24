@@ -262,7 +262,7 @@ impl Law {
     }
 
     // the same value at every height
-    fn still(height: f64, value: f64) -> Law {
+    pub(crate) fn still(height: f64, value: f64) -> Law {
         Law { points: vec![[0.0, value], [height, value]], bend: vec![0.0; 2] }
     }
 
@@ -294,7 +294,7 @@ impl Law {
     }
 
     // the same above the height `low`
-    fn range_from(&self, low: f64) -> [[f64; 2]; 2] {
+    pub(crate) fn range_from(&self, low: f64) -> [[f64; 2]; 2] {
         let mut all = vec![[low, self.at(low)[0]]];
         for i in 0..self.points.len() - 1 {
             let (z0, h) = (self.points[i][0], self.points[i + 1][0] - self.points[i][0]);
@@ -414,19 +414,19 @@ const PIECES: usize = 400;
 
 /// one side of a section, counter-clockwise round it: from p to q, straight or on an arc
 #[derive(Clone, Copy, Debug)]
-struct Run {
-    p: [f64; 2],
-    q: [f64; 2],
-    arc: Option<Bow>,
+pub(crate) struct Run {
+    pub(crate) p: [f64; 2],
+    pub(crate) q: [f64; 2],
+    pub(crate) arc: Option<Bow>,
 }
 
 /// centre, radius, angle at the start, signed sweep (a full circle: 2 pi, p = q)
 #[derive(Clone, Copy, Debug)]
-struct Bow {
-    c: [f64; 2],
-    r: f64,
-    from: f64,
-    sweep: f64,
+pub(crate) struct Bow {
+    pub(crate) c: [f64; 2],
+    pub(crate) r: f64,
+    pub(crate) from: f64,
+    pub(crate) sweep: f64,
 }
 
 impl Run {
@@ -449,7 +449,7 @@ impl Run {
         }
     }
 
-    fn at(&self, x: f64) -> [f64; 2] {
+    pub(crate) fn at(&self, x: f64) -> [f64; 2] {
         match self.arc {
             None => [self.p[0] + (self.q[0] - self.p[0]) * x, self.p[1] + (self.q[1] - self.p[1]) * x],
             Some(a) => {
@@ -459,7 +459,7 @@ impl Run {
         }
     }
 
-    fn is_full(&self) -> bool {
+    pub(crate) fn is_full(&self) -> bool {
         self.arc.is_some_and(|a| a.sweep >= TAU)
     }
 
@@ -476,7 +476,7 @@ impl Run {
 }
 
 // the sides of a valid outline, counter-clockwise
-fn runs(o: &Outline) -> Vec<Run> {
+pub(crate) fn runs(o: &Outline) -> Vec<Run> {
     let mut g: Vec<Seg> = match o {
         Outline::Circle { center, radius } => return vec![Run::full(*center, *radius)],
         Outline::Path(p) => (0..p.len()).map(|i| Seg { from: p[i], to: p[(i + 1) % p.len()], arc: None }).collect(),
@@ -531,7 +531,7 @@ fn sums(g: &[Run]) -> [f64; 3] {
 }
 
 // the corner between two sides: does the outline go on smoothly there, and is an arc beside it
-fn corner(a: &Run, b: &Run) -> (bool, bool) {
+pub(crate) fn corner(a: &Run, b: &Run) -> (bool, bool) {
     let (s, t) = (a.way(1.0), b.way(0.0));
     ((s[0] * t[1] - s[1] * t[0]).abs() < 1e-6, a.arc.is_some() || b.arc.is_some())
 }
@@ -566,7 +566,7 @@ fn crossing(a: &Run, b: &Run, guess: [f64; 2]) -> Option<[f64; 2]> {
 }
 
 // the sides moved inwards by d > 0, one for each; None: one folds or vanishes, or two of them meet
-fn moved_in(g: &[Run], d: f64) -> Option<Vec<Run>> {
+pub(crate) fn moved_in(g: &[Run], d: f64) -> Option<Vec<Run>> {
     let n = g.len();
     if g[0].is_full() {
         let a = g[0].arc?;
@@ -1074,7 +1074,7 @@ fn lay_walls(b: &mut Body, g: &[Strip], rails: &[Rail]) -> Walls {
 }
 
 // the laws of a vase: scale and degrees
-fn laws(v: &Vase) -> Result<(Law, Law), VaseRefusal> {
+pub(crate) fn laws(v: &Vase) -> Result<(Law, Law), VaseRefusal> {
     let no = |why: Refusal, z: Option<f64>, text: String| Err(VaseRefusal { why, z, text });
     if !(v.height.is_finite() && v.tolerance.is_finite()) || v.radius.iter().chain(&v.twist).flatten().any(|x| !x.is_finite()) {
         return no(Refusal::NotFinite, None, "a number of the vase is not finite".into());
@@ -1124,7 +1124,7 @@ fn laws(v: &Vase) -> Result<(Law, Law), VaseRefusal> {
 }
 
 // the heights that part the walls into rings: where the slope of a straight law changes, else only `low` and the top
-fn rings(k: &Law, t: &Law, between: Between, low: f64, height: f64) -> Vec<f64> {
+pub(crate) fn rings(k: &Law, t: &Law, between: Between, low: f64, height: f64) -> Vec<f64> {
     let mut out = vec![low];
     if between == Between::Straight {
         for l in [k, t] {

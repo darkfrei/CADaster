@@ -17,15 +17,19 @@ mod aux_tests;
 #[cfg(test)]
 mod colour_tests;
 mod combining;
+mod command_line;
 #[cfg(test)]
 mod combining_tests;
 mod dash;
 mod keeping;
+#[cfg(test)]
+mod lean_tests;
 mod backdrop;
 mod cap;
 mod look;
 mod tint;
 mod doc;
+mod drawing;
 mod dropdown;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod filedialog;
@@ -38,7 +42,10 @@ mod fullfile;
 mod associate;
 #[cfg(test)]
 mod formats_tests;
+mod forms;
+mod forms_core;
 mod gpu;
+mod hole_panel;
 mod gpu_bones;
 mod icons;
 mod icons_paint;
@@ -50,6 +57,7 @@ mod macros;
 mod luaml;
 mod mcp;
 mod measure;
+mod menus;
 #[cfg(test)]
 mod measure_tests;
 mod model;
@@ -106,6 +114,8 @@ mod stepasm;
 mod stl;
 mod table_list;
 mod tables;
+#[cfg(test)]
+mod window_tests;
 mod tree_view;
 mod view;
 
@@ -205,7 +215,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.76").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.80").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -345,6 +355,13 @@ impl Win {
                         PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => self.app.key('\n'),
                         PhysicalKey::Code(KeyCode::Escape) => self.app.key('\x1b'),
                         PhysicalKey::Code(KeyCode::Backspace) => self.app.key('\x08'),
+                        // the command line: its history, the cursor, and the key that opened it
+                        PhysicalKey::Code(KeyCode::ArrowUp) if self.app.cline.open => self.app.key(command_line::UP),
+                        PhysicalKey::Code(KeyCode::ArrowDown) if self.app.cline.open => self.app.key(command_line::DOWN),
+                        PhysicalKey::Code(KeyCode::ArrowLeft) if self.app.cline.open => self.app.key(command_line::LEFT),
+                        PhysicalKey::Code(KeyCode::ArrowRight) if self.app.cline.open => self.app.key(command_line::RIGHT),
+                        PhysicalKey::Code(KeyCode::Delete) if self.app.cline.open => self.app.key('\x7f'),
+                        PhysicalKey::Code(code) if self.app.cline.open && self.app.set.action(&key_name(code)) == Some(command_line::KEY) => self.app.key(command_line::KEY),
                         _ => {
                             if let Some(t) = &event.text {
                                 self.app.text(t);

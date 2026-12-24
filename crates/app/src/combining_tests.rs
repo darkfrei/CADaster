@@ -214,9 +214,11 @@ fn a_twisted_gear_body_gets_a_shaft_hole_and_two_halves_are_joined() {
     near(volume(&a, "Part.1"), hexagon(20.0) * 40.0, 1e-3);
     ok(&mut a, "negative hole diameter 6 depth 45 at 0 0 41 of Part.1");
     near(volume(&a, "Part.1"), (hexagon(20.0) - PI * 9.0) * 40.0, 1e-3);
-    // turned against each other the two only touch: refused, with the reason
+    // turned against each other they share a part of the face each (refused up to 0.0.75): two ends, twelve walls, twelve corners that stand over
     let mut a = app(&format!("{HEX}; extrude height 20 twist 30; sketch xy; {HEX}; extrude height 20 twist -30; turn row Part.2 axis z angle 40 center 0 0 0; place row Part.2 dz 20"));
-    assert!(no(&mut a, "fuse row Part.1 with Part.2").contains("touch"), "{}", a.note);
+    ok(&mut a, "fuse row Part.1 with Part.2");
+    near(volume(&a, "Part.1"), hexagon(20.0) * 40.0, 1e-3);
+    assert_eq!(doc(&a, "Part.1").part.as_ref().unwrap().solid.faces.len(), 26);
 }
 
 // what a round hole of radius r, square to the axis, takes from the wall between two cylinders (Simpson over its width)
@@ -255,6 +257,41 @@ fn a_hole_goes_through_the_wall_of_a_vase() {
     // from the axis to the flat, which lies between 10 mm and 11.547 mm away
     let gone = hexagon(20.0) * 20.0 - volume(&a, "Part.1");
     assert!(gone > PI * 2.25 * 9.9 && gone < PI * 2.25 * 11.6, "{gone}");
+}
+
+// ---------------------------------------------------------------- bodies that touch (0.0.76)
+
+#[test]
+fn bodies_that_touch_are_joined_and_cut() {
+    // half a ring of round wire and a bar at its end: the end faces lie on each other (the refusal that kept an S hook in five pieces)
+    let half = "sketch xz; circle at 10 0 radius 2; revolve; turn row Part.1 axis z angle 77; sketch origin 0 0 -3 normal 0 0 1; rect from -20 -20 to 20 0; extrude height 6; cut row Part.1 by Part.2; hide row Part.2";
+    let a = app(&format!("{half}; sketch xz; circle at 10 0 radius 2; extrude height 5"));
+    let (ring, bar) = (PI * PI * 40.0, PI * 20.0);
+    near(volume(&a, "Part.1"), ring, 1e-6);
+    // (the sketch plane xz looks along -y or +y: the bar is laid to the side where the cut half was)
+    let c = app(&format!("{half}; sketch xz; circle at 10 0 radius 2; extrude height 5; place row Part.3 dy 5"));
+    let mut joined = 0;
+    for mut x in [a, c] {
+        let _ = x.script("fuse row Part.1 with Part.3");
+        joined += usize::from(!x.note.starts_with('!') && (volume(&x, "Part.1") - ring - bar).abs() < 1e-5);
+    }
+    assert_eq!(joined, 1);
+    // a slot whose side is the side of the part, and one with a wall that only touches a round one
+    let mut a = app("sketch xy; rect from 0 0 to 10 10; extrude height 10; sketch origin 0 0 6 normal 0 0 1; rect from 0 3 to 4 7; extrude height 6; cut row Part.1 by Part.2");
+    near(volume(&a, "Part.1"), 936.0, 1e-9);
+    assert_eq!(doc(&a, "Part.1").part.as_ref().unwrap().solid.faces.len(), 10);
+    ok(&mut a, "sketch origin 0 0 6 normal 0 0 1; circle at 4 5 radius 2; extrude height 4; cut row Part.1 by Part.3");
+    near(volume(&a, "Part.1"), 936.0 - PI * 2.0 * 4.0, 1e-9);
+}
+
+#[test]
+fn bodies_joined_along_a_line_are_refused_in_words() {
+    let mut a = app("sketch xy; rect from 0 0 to 20 20; extrude height 5; sketch origin 5 0 8 x_axis 0 1 0 y_axis 0 0 1 normal 1 0 0; circle at 10 0 radius 3; extrude height 10");
+    let said = no(&mut a, "fuse row Part.1 with Part.2");
+    assert!(said.contains("only along a line") && !said.contains("move one a little"), "{said}");
+    // a cut by it takes nothing: said as for every tool that does not reach the part
+    let _ = a.script("cut row Part.1 by Part.2");
+    near(volume(&a, "Part.1"), 2000.0, 1e-9);
 }
 
 // ---------------------------------------------------------------- how much is done per command (0.0.74)

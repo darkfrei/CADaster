@@ -1,0 +1,600 @@
+// ONE panel for every tool that is a command with numbers, names and choices: the tables in forms_core.rs say which TOOLS there
+// are, the MODES of each (a row of tabs at the top of the panel, one click changes it and its fields follow) and the FIELDS of a
+// mode. The panel puts them together to ONE text command and sends it through App::run. A new tool, mode or word is a line in
+// that table and no code here. A field can be typed, chosen from a list, switched, or filled by a click: on an edge, a face, a
+// point or a row (while its field is marked). What is left empty is left out of the command.
+use crate::app::{App, Mode as Side, Sel, Tool as Draw};
+use crate::doc::short;
+use crate::panels::{self, Panel, WIDE};
+use crate::project;
+use crate::view::{Canvas, CHAR_W};
+
+/// what a field is and how it goes into the command
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Kind {
+    /// a number: what stands there at first ("" = may stay empty)
+    Num(&'static str),
+    /// a number without which there is no command
+    Need(&'static str),
+    /// a text in quotes; as it is typed; the second: it may not be empty
+    Text(bool),
+    Raw(&'static str),
+    /// one of these: what the panel shows, the words of the command
+    Pick(&'static [(&'static str, &'static str)]),
+    /// a word that is there or not
+    Flag,
+    /// a row of the tree, from a list or by a click; true: it may not be empty
+    Row(bool),
+    /// a coordinate of a point: fields with one word follow each other. A click in the view fills all of them
+    Space,
+    /// the same in the coordinates of the active part, and in the open sketch (two of them)
+    Own,
+    Flat,
+    /// an edge and a face of the shown body by their numbers, by a click
+    Edge,
+    Face,
+    /// an edge or face of the active part as fillet and chamfer name them
+    OwnFace,
+    /// a line and a circle of the open sketch, by a click
+    Line,
+    Circle,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Field {
+    pub word: &'static str,
+    pub label: &'static str,
+    pub kind: Kind,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FormMode {
+    pub name: &'static str,
+    /// how the command begins
+    pub line: &'static str,
+    /// one or two lines under the fields
+    pub about: &'static str,
+    pub fields: &'static [Field],
+    /// a click on its tab does it at once (a question, a tool that goes on with clicks)
+    pub at_once: bool,
+    /// what is done with the words instead of running them as a command
+    pub go: Option<fn(&mut App, &str) -> bool>,
+}
+
+pub(crate) const PLAIN: FormMode = FormMode { name: "", line: "", about: "", fields: &[], at_once: false, go: None };
+
+pub(crate) struct FormTool {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub icon: &'static str,
+    pub key: char,
+    pub tip: &'static str,
+    /// the command its help is about
+    pub help: &'static str,
+    /// the add-on it belongs to ("": the core)
+    pub addon: &'static str,
+    /// it stays open after OK (several things in a row)
+    pub stays: bool,
+    pub modes: &'static [FormMode],
+}
+
+pub(crate) struct Filling {
+    pub tool: &'static FormTool,
+    pub mode: usize,
+    pub values: Vec<Vec<String>>,
+    now: usize,
+    /// the first digit replaces what stands in the field
+    fresh: bool,
+}
+
+const FIELD: f64 = 24.0;
+const TABS_AT: f64 = 30.0;
+const TAB_H: f64 = 22.0;
+
+pub(crate) static PANEL: Panel = Panel {
+    name: "form",
+    opens: |_, c| crate::forms_core::TOOLS.iter().any(|t| t.key == c),
+    open: |app, c| {
+        if let Some(t) = crate::forms_core::TOOLS.iter().find(|t| t.key == c) {
+            app.form_open(t, 0);
+        }
+    },
+    owner: |app| app.filling().map_or("", |f| f.tool.addon),
+    title: |app| app.filling().map(|f| (format!("{}: {}", f.tool.title, f.tool.modes[f.mode].name), f.tool.help)),
+    tall: |app| app.filling().map(|_| app.form_tall()),
+    shows_typed: true,
+    accept: App::form_ok,
+    cancel: |app| {
+        app.form_end();
+        app.note = String::from("closed");
+    },
+    leave: App::form_end,
+    key: App::form_key,
+    press: App::form_press,
+    moved: |app, sx, sy| {
+        let on = panels::over(app, sx, sy);
+        if on {
+            (app.hover, app.hover_edge, app.hover_sel) = (None, None, Sel::None);
+        }
+        on
+    },
+    paint: App::form_paint,
+    ..Panel::NONE
+};
+
+/// the tabs of the modes of a tool, in as many rows as they need: x, y, width of each; and how high all of it is. The one
+/// layout of modes for every tool panel
+pub(crate) fn mode_tabs(x: f64, y: f64, names: &[&str]) -> (Vec<(f64, f64, f64)>, f64) {
+    let (left, right) = (x + 8.0, x + WIDE - 10.0);
+    let (mut at, mut row) = (left, 0.0);
+    let mut out = vec![];
+    for n in names {
+        let w = (n.len() * CHAR_W) as f64 + 10.0;
+        if at > left && at + w > right {
+            (at, row) = (left, row + 1.0);
+        }
+        out.push((at, y + row * (TAB_H + 2.0), w));
+        at += w + 3.0;
+    }
+    (out, (row + 1.0) * (TAB_H + 2.0))
+}
+
+/// the tab under a point
+pub(crate) fn tab_at(x: f64, y: f64, names: &[&str], sx: f64, sy: f64) -> Option<usize> {
+    mode_tabs(x, y, names).0.iter().position(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + TAB_H)
+}
+
+impl App {
+    pub(crate) fn tabs_paint(&self, c: &mut Canvas, x: f64, y: f64, names: &[&str], now: usize) {
+        for (k, (b, n)) in mode_tabs(x, y, names).0.iter().zip(names).enumerate() {
+            c.rect(b.0, b.1, b.2, TAB_H, self.col(if k == now { "highlight" } else { "button" }));
+            c.letters(b.0 as isize + 5, b.1 as isize + 3, n, self.col("text"));
+        }
+    }
+
+    pub(crate) fn filling(&self) -> Option<&Filling> {
+        self.panel.get()
+    }
+
+    /// opens a tool at one of its modes
+    pub(crate) fn form_open(&mut self, tool: &'static FormTool, mode: usize) {
+        if self.filling().is_some_and(|f| f.tool.id == tool.id && f.mode == mode) {
+            // its button once more
+            self.form_end();
+            return;
+        }
+        panels::leave(self);
+        let values = tool.modes.iter().map(|m| m.fields.iter().map(|f| match f.kind {
+            Kind::Num(v) | Kind::Need(v) | Kind::Raw(v) => v.to_string(),
+            Kind::Pick(_) => String::from("0"),
+            _ => String::new(),
+        }).collect()).collect();
+        panels::open(self, &PANEL, Filling { tool, mode, values, now: 0, fresh: true });
+        // (the lines of a sketch that is drawn in stay what is clicked)
+        if !tool.modes.iter().any(|m| m.fields.iter().any(|f| matches!(f.kind, Kind::Line | Kind::Circle | Kind::Flat))) {
+            (self.mode, self.menu) = (Side::Model, None);
+        }
+        let (sel, more) = (self.sel, self.sel_more.clone());
+        self.tool(Draw::Select);
+        (self.sel, self.sel_more) = (sel, more);
+        self.form_mode(mode);
+    }
+
+    /// opens a tool at one of its modes, both by name: the lines of corner menus and tests
+    pub(crate) fn form_named(&mut self, id: &str, mode: &str) -> bool {
+        let found = crate::forms_core::TOOLS.iter().find(|t| t.id == id).and_then(|t| Some((t, t.modes.iter().position(|m| m.name.eq_ignore_ascii_case(mode))?)));
+        match found {
+            Some((t, m)) => {
+                if self.filling().is_none_or(|f| f.tool.id != id || f.mode != m) {
+                    self.form_open(t, m);
+                }
+                true
+            }
+            None => {
+                self.note = format!("! there is no tool {id} with the mode {mode}");
+                false
+            }
+        }
+    }
+
+    fn form_mode(&mut self, mode: usize) {
+        let Some(f) = self.panel.get_mut::<Filling>() else { return };
+        (f.mode, f.now, f.fresh) = (mode, 0, true);
+        let m = &f.tool.modes[mode];
+        self.note = String::from(m.about);
+        if matches!(self.tool, Draw::Measure | Draw::MeasureAngle) {
+            self.tool(Draw::Select);
+        }
+        if m.at_once {
+            self.form_ok();
+        }
+    }
+
+    fn form_end(&mut self) {
+        if matches!(self.tool, Draw::Measure | Draw::MeasureAngle) {
+            self.tool(Draw::Select);
+        }
+        if self.filling().is_some() {
+            self.panel.shut();
+        }
+    }
+
+    /// the command of the mode with what stands in its fields
+    pub(crate) fn form_command(&self) -> Result<String, String> {
+        let f = self.filling().ok_or("no panel is open")?;
+        let m = &f.tool.modes[f.mode];
+        let mut cmd = String::from(m.line);
+        let mut k = 0;
+        while k < m.fields.len() {
+            let (d, v) = (&m.fields[k], f.values[f.mode][k].trim());
+            let number = |v: &str| v.replace(',', ".").parse::<f64>().ok().filter(|x| x.is_finite()).map(|_| v.replace(',', ".")).ok_or(format!("{}: {v} is no number", d.label));
+            let missing = || Err(format!("{} is missing", d.label));
+            k += 1;
+            match d.kind {
+                Kind::Space | Kind::Own | Kind::Flat => {
+                    // all fields of the point
+                    let last = k - 1 + m.fields[k - 1..].iter().take_while(|x| x.word == d.word).count();
+                    let all: Vec<&str> = f.values[f.mode][k - 1..last].iter().map(|v| v.trim()).collect();
+                    k = last;
+                    if all.iter().all(|v| v.is_empty()) {
+                        continue;
+                    }
+                    if all.iter().any(|v| v.is_empty()) {
+                        return missing();
+                    }
+                    cmd += &format!(" {}", d.word);
+                    for v in all {
+                        cmd += &format!(" {}", number(v)?);
+                    }
+                }
+                Kind::Flag => {
+                    if v == "1" {
+                        cmd += &format!(" {}", d.word);
+                    }
+                }
+                Kind::Pick(list) => {
+                    let words = list[v.parse::<usize>().unwrap_or(0).min(list.len() - 1)].1;
+                    if !words.is_empty() {
+                        cmd += &format!(" {words}");
+                    }
+                }
+                Kind::Need(_) | Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::OwnFace | Kind::Text(true) | Kind::Row(true) if v.is_empty() => return missing(),
+                _ if v.is_empty() => {}
+                Kind::Num(_) | Kind::Need(_) => {
+                    let n = number(v)?;
+                    // (fields that share a word: `ends 10 20`)
+                    cmd += &if k >= 2 && m.fields[k - 2].word == d.word && !f.values[f.mode][k - 2].trim().is_empty() { format!(" {n}") } else { format!(" {} {n}", d.word) };
+                }
+                Kind::Text(_) | Kind::Row(_) => cmd += &format!(" {} \"{}\"", d.word, v.replace('"', "")),
+                _ => cmd += format!(" {} {v}", d.word).trim_end(),
+            }
+        }
+        // (a word may be empty: the value stands alone)
+        Ok(cmd.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "))
+    }
+
+    fn form_ok(&mut self) {
+        let Some((tool, mode)) = self.filling().map(|f| (f.tool, f.mode)) else { return };
+        let m = &tool.modes[mode];
+        let cmd = match self.form_command() {
+            Ok(c) => c,
+            Err(e) => {
+                self.note = format!("! {}: {e}", m.name);
+                return;
+            }
+        };
+        self.pui.help = None;
+        let ok = match m.go {
+            Some(go) => go(self, &cmd),
+            None => self.run(&cmd),
+        };
+        // refused: it stays, the note says what to change
+        if ok && !tool.stays && self.filling().is_some_and(|f| f.tool.id == tool.id) {
+            self.panel.shut();
+        }
+        if self.note.contains('\n') {
+            self.answer_box(m.name);
+        }
+    }
+
+    /// is a text typed into the marked field: then every letter goes there
+    pub(crate) fn form_types(&self) -> bool {
+        self.filling().and_then(|f| f.tool.modes[f.mode].fields.get(f.now)).is_some_and(|d| matches!(d.kind, Kind::Text(_) | Kind::Raw(_) | Kind::Row(_) | Kind::OwnFace))
+    }
+
+    /// letters for the marked field. true: used
+    pub(crate) fn form_text(&mut self, s: &str) -> bool {
+        if !self.form_types() {
+            return false;
+        }
+        for c in s.chars() {
+            match c {
+                '\t' => {
+                    self.form_key('\t');
+                }
+                c if (' '..='~').contains(&c) => self.form_put(c),
+                _ => {}
+            }
+        }
+        true
+    }
+
+    fn form_put(&mut self, c: char) {
+        let Some(f) = self.panel.get_mut::<Filling>() else { return };
+        let Some(v) = f.values[f.mode].get_mut(f.now) else { return };
+        if std::mem::take(&mut f.fresh) {
+            v.clear();
+        }
+        if v.len() < 80 {
+            v.push(c);
+        }
+    }
+
+    /// a button of the ribbon while a text is typed into a form: its letter must not go into the text
+    pub(crate) fn form_yield(&mut self, c: char) {
+        if self.form_types() && (' '..='~').contains(&c) {
+            self.form_end();
+        }
+    }
+
+    fn form_key(&mut self, c: char) -> bool {
+        let types = self.form_types();
+        let back = self.shift;
+        let Some(f) = self.panel.get_mut::<Filling>() else { return false };
+        let n = f.tool.modes[f.mode].fields.len();
+        match c {
+            '\n' | '\x1b' => return false,
+            '\t' => {
+                if n > 0 {
+                    (f.now, f.fresh) = (if back { (f.now + n - 1) % n } else { (f.now + 1) % n }, true);
+                }
+            }
+            '\x08' => {
+                if let Some(v) = f.values[f.mode].get_mut(f.now) {
+                    v.pop();
+                }
+                f.fresh = false;
+            }
+            c if types && (' '..='~').contains(&c) => self.form_put(c),
+            '0'..='9' | '.' | ',' | '-' => {
+                if let Some(Kind::Flag | Kind::Pick(_)) = f.tool.modes[f.mode].fields.get(f.now).map(|d| d.kind) {
+                    return true;
+                }
+                self.form_put(if c == ',' { '.' } else { c });
+            }
+            // its own button closes it, another of the same panel changes the tool
+            c if crate::forms_core::TOOLS.iter().any(|t| t.key == c) => return false,
+            // keys that only change the view leave the panel alone
+            'x' | 'h' | 'f' | '!' | 'g' | '~' => return false,
+            _ => {
+                self.form_end();
+                return false;
+            }
+        }
+        true
+    }
+
+    fn form_tabs(&self) -> Vec<&'static str> {
+        self.filling().map_or(vec![], |f| f.tool.modes.iter().map(|m| m.name).collect())
+    }
+
+    /// where the first field stands under the top of the panel
+    fn form_top(&self) -> f64 {
+        TABS_AT + mode_tabs(0.0, 0.0, &self.form_tabs()).1 + 6.0
+    }
+
+    fn form_about(&self) -> Vec<String> {
+        self.filling().map_or(vec![], |f| crate::panel_head::wrap(f.tool.modes[f.mode].about, ((WIDE - 20.0) / CHAR_W as f64) as usize))
+    }
+
+    fn form_tall(&self) -> f64 {
+        let n = self.filling().map_or(0, |f| f.tool.modes[f.mode].fields.len());
+        self.form_top() + n as f64 * FIELD + self.form_about().len() as f64 * 16.0 + 12.0
+    }
+
+    /// the box of field k
+    pub(crate) fn form_box(&self, k: usize) -> (f64, f64, f64, f64) {
+        let (x, y) = panels::corner(self);
+        (x + 118.0, y + self.form_top() + k as f64 * FIELD, 124.0, 22.0)
+    }
+
+    fn form_press(&mut self, sx: f64, sy: f64) -> bool {
+        let (x, y) = panels::corner(self);
+        if !panels::over(self, sx, sy) {
+            return self.form_click(sx, sy);
+        }
+        if let Some(m) = tab_at(x, y + TABS_AT, &self.form_tabs(), sx, sy) {
+            self.form_mode(m);
+            return true;
+        }
+        let n = self.filling().map_or(0, |f| f.tool.modes[f.mode].fields.len());
+        let hit = (0..n).find(|k| sy >= self.form_box(*k).1 && sy < self.form_box(*k).1 + 22.0);
+        let Some(k) = hit else { return true };
+        let Some(f) = self.panel.get_mut::<Filling>() else { return true };
+        (f.now, f.fresh) = (k, true);
+        let v = &mut f.values[f.mode][k];
+        match f.tool.modes[f.mode].fields[k].kind {
+            Kind::Flag => *v = String::from(if v == "1" { "" } else { "1" }),
+            Kind::Pick(list) if list.len() == 2 => *v = String::from(if v == "1" { "0" } else { "1" }),
+            Kind::Pick(list) => self.popup_open("form_pick", list.iter().map(|l| l.0.to_string()).collect()),
+            Kind::Row(_) => {
+                let rows: Vec<String> = self.project.nodes.iter().map(|n| n.name.clone()).collect();
+                self.popup_open("form_row", rows);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// a line of a list of the panel was chosen. true: it was one of them
+    pub(crate) fn form_picked(&mut self, kind: &str, item: &str) -> bool {
+        if !matches!(kind, "form_pick" | "form_row") {
+            return false;
+        }
+        if let Some(f) = self.panel.get_mut::<Filling>() {
+            let value = match f.tool.modes[f.mode].fields[f.now].kind {
+                Kind::Pick(list) => list.iter().position(|l| l.0 == item).unwrap_or(0).to_string(),
+                _ => item.to_string(),
+            };
+            f.values[f.mode][f.now] = value;
+        }
+        true
+    }
+
+    // a click into the tree or the view fills the marked field, when it is one that is clicked. true: used
+    fn form_click(&mut self, sx: f64, sy: f64) -> bool {
+        let Some(f) = self.filling() else { return false };
+        let (mode, now) = (f.mode, f.now);
+        let fields = f.tool.modes[mode].fields;
+        let Some(d) = fields.get(now) else { return false };
+        if sy < self.ribbon_drawn_h() || self.on_tree_edge(sx, sy) {
+            return false;
+        }
+        let tree = sx < self.tree_w();
+        if tree && !matches!(d.kind, Kind::Row(_)) {
+            return false;
+        }
+        let body = if tree { None } else { self.pick_body_pub(sx, sy) };
+        let found: Result<Vec<String>, &str> = match d.kind {
+            Kind::Row(_) if tree => match self.tree_row(sy) {
+                Some(Some(n)) if sx >= 26.0 => Ok(vec![self.project.nodes[n].name.clone()]),
+                _ => return false,
+            },
+            Kind::Row(_) => body.map(|b| vec![self.project.nodes[b.0].name.clone()]).ok_or("click a part"),
+            Kind::Edge => self.hover_edge.map(|e| vec![format!("{} \"{}\"", e.1, self.project.nodes[e.0].name)]).ok_or("click an edge (it lights up under the mouse)"),
+            Kind::Face => body.and_then(|(n, t)| Some(vec![format!("{} \"{}\"", self.part_of(n)?.face_of.get(t)?, self.project.nodes[n].name)])).ok_or("click a face"),
+            Kind::OwnFace => match body.filter(|b| self.project.owner(b.0) == self.project.part) {
+                Some((n, t)) if self.part_doc().untouched() => self.part_of(n).and_then(|p| p.face_of.get(t)).map(|f| vec![format!("face {f}")]).ok_or("click a face"),
+                Some(_) => Err("other parts have changed this body, so the numbers of its faces are not those of its steps: type the face as 1 top, 1 side 0, 2 circle 0"),
+                None => Err("click a face of the active part"),
+            },
+            Kind::Space | Kind::Own => self.space_under(sx, sy).map(|(n, p)| {
+                let p = if matches!(d.kind, Kind::Own) {
+                    let (t, s) = self.project.pose_of(n);
+                    project::apply(&project::back(&t), [0, 1, 2].map(|k| p[k] - s[k]))
+                } else {
+                    p
+                };
+                p.iter().map(|v| short((v * 1000.0).round() / 1000.0)).collect()
+            }).ok_or("click a point of a body"),
+            Kind::Flat => self.snap(sx, sy).map(|p| p.iter().map(|v| short(*v + 0.0)).collect()).ok_or("the sketch plane is seen from its edge: turn the view first"),
+            Kind::Line => match self.pick_sketch(sx, sy) {
+                Sel::Line(i) => Ok(vec![i.to_string()]),
+                _ => Err("click a line of the open sketch"),
+            },
+            Kind::Circle => match self.pick_sketch(sx, sy) {
+                Sel::Circle(i) => Ok(vec![i.to_string()]),
+                _ => Err("click a circle of the open sketch"),
+            },
+            _ => return false,
+        };
+        match found {
+            Ok(v) => {
+                // a point fills all fields of its word, from the first one on
+                let from = fields.iter().position(|x| x.word == d.word && std::mem::discriminant(&x.kind) == std::mem::discriminant(&d.kind)).filter(|_| v.len() > 1).unwrap_or(now);
+                self.note = format!("{}: {}", d.label, v.join(" "));
+                if let Some(f) = self.panel.get_mut::<Filling>() {
+                    for (k, t) in v.iter().enumerate() {
+                        if let Some(x) = f.values[mode].get_mut(from + k) {
+                            *x = t.clone();
+                        }
+                    }
+                    (f.now, f.fresh) = ((from + v.len()).min(fields.len() - 1), true);
+                }
+            }
+            Err(e) => self.note = format!("! {}: {e}", d.label),
+        }
+        true
+    }
+
+    /// the point of a body under the mouse: a corner of it when one is near
+    fn space_under(&self, sx: f64, sy: f64) -> Option<(usize, [f64; 3])> {
+        let (_, node, tri) = self.pick_front(sx, sy)?;
+        let p = self.part_of(node)?;
+        let (w, h) = self.size;
+        let reach = self.set.n("sketch.snap_pixels");
+        let near = |q: &[f64; 3]| {
+            let s = self.view.at(q, w, h);
+            (s[0] - sx).hypot(s[1] - sy)
+        };
+        let ends = p.edges.iter().flat_map(|e| [e.first(), e.last()]).flatten().map(|k| p.points[*k as usize]);
+        if let Some(q) = ends.filter(|q| near(q) <= reach).min_by(|a, b| near(a).total_cmp(&near(b))) {
+            return Some((node, q));
+        }
+        // where the line of sight meets the triangle
+        let [a, b, c] = p.triangles[tri].map(|k| p.points[k as usize]);
+        let (sa, sb, sc) = (self.view.at(&a, w, h), self.view.at(&b, w, h), self.view.at(&c, w, h));
+        let area = (sb[0] - sa[0]) * (sc[1] - sa[1]) - (sb[1] - sa[1]) * (sc[0] - sa[0]);
+        if area.abs() < 1e-9 {
+            return None;
+        }
+        let u = ((sb[0] - sx) * (sc[1] - sy) - (sb[1] - sy) * (sc[0] - sx)) / area;
+        let v = ((sc[0] - sx) * (sa[1] - sy) - (sc[1] - sy) * (sa[0] - sx)) / area;
+        Some((node, [0, 1, 2].map(|k| a[k] * u + b[k] * v + c[k] * (1.0 - u - v))))
+    }
+
+    fn form_paint(&self, c: &mut Canvas) {
+        let Some(f) = self.filling() else { return };
+        let (x, y) = panels::corner(self);
+        let tall = self.form_tall();
+        c.rect(x - 1.0, y - 1.0, WIDE, tall, self.col("highlight"));
+        c.rect(x, y, WIDE - 2.0, tall - 2.0, self.col("panel"));
+        self.head_paint(c, x, y, WIDE - 2.0, f.tool.title);
+        self.tabs_paint(c, x, y + TABS_AT, &self.form_tabs(), f.mode);
+        let m = &f.tool.modes[f.mode];
+        for (k, d) in m.fields.iter().enumerate() {
+            let (bx, by, bw, bh) = self.form_box(k);
+            c.letters(x as isize + 10, by as isize + 4, d.label, self.col("text"));
+            let v = &f.values[f.mode][k];
+            let marked = k == f.now;
+            let (text, color) = match d.kind {
+                Kind::Flag => (String::from(if v == "1" { "[x] yes" } else { "[ ] no" }), "text"),
+                Kind::Pick(list) => (format!("{} v", list[v.parse::<usize>().unwrap_or(0).min(list.len() - 1)].0), "text"),
+                Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::OwnFace | Kind::Row(true) if v.is_empty() => (String::from("click it"), "text_dim"),
+                Kind::Row(false) if v.is_empty() => (String::from("selected"), "text_dim"),
+                _ if v.is_empty() && !marked => (String::from("-"), "text_dim"),
+                _ => (if marked { format!("{v}_") } else { v.clone() }, "text"),
+            };
+            match marked {
+                true => self.field_mark(c, bx, by, bw, bh),
+                false => c.rect(bx, by, bw, bh, self.col(if matches!(d.kind, Kind::Flag | Kind::Pick(_)) { "button" } else { "text_box" })),
+            }
+            // the end of a long text is seen
+            let room = ((bw - 12.0) / CHAR_W as f64) as usize;
+            c.letters(bx as isize + 6, by as isize + 4, &text[text.len().saturating_sub(room)..], self.col(color));
+        }
+        let below = self.form_top() + m.fields.len() as f64 * FIELD + 4.0;
+        for (k, l) in self.form_about().iter().enumerate() {
+            c.letters(x as isize + 10, (y + below) as isize + 16 * k as isize, l, self.col("text_dim"));
+        }
+        // the point that was clicked or typed, as a cross in space
+        for (k, d) in m.fields.iter().enumerate().filter(|(_, d)| matches!(d.kind, Kind::Space | Kind::Own)) {
+            if k > 0 && m.fields[k - 1].word == d.word {
+                continue;
+            }
+            let v: Vec<f64> = f.values[f.mode][k..].iter().take(3).filter_map(|v| v.parse().ok()).collect();
+            if let [px, py, pz] = v[..] {
+                let p = if matches!(d.kind, Kind::Own) && self.project.has_part() {
+                    let (t, s) = self.project.pose_of(self.project.part);
+                    let q = project::apply(&t, [px, py, pz]);
+                    [0, 1, 2].map(|k| q[k] + s[k])
+                } else {
+                    [px, py, pz]
+                };
+                let q = self.view.at(&p, self.size.0, self.size.1);
+                for (dx, dy) in [(8.0, 0.0), (0.0, 8.0)] {
+                    c.line([q[0] - dx, q[1] - dy, 0.0], [q[0] + dx, q[1] + dy, 0.0], self.col("measure"), Some(1e6), true);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl App {
+    pub(crate) fn form_set(&mut self, k: usize, v: &str) {
+        if let Some(f) = self.panel.get_mut::<Filling>() {
+            f.values[f.mode][k] = v.to_string();
+        }
+    }
+}

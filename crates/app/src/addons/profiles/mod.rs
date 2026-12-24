@@ -72,6 +72,7 @@ pub(crate) static ADDON: Addon = Addon {
     parts: Some(PartKind::Stock),
     register: &|r: &mut Registry| {
         r.add(Action::new("profiles.panel", "Profiles", "std.profile", KEY, "a bar of a standard profile: beam, channel, angle, tube, flat, square or round bar, by norm and size, in the length you type").lit(|a: &App| a.bars().is_some()));
+        crate::forms_core::register_of(r, "profiles");
         r.place("Structure", "New", "profiles.panel");
     },
     place: &|set| match set {

@@ -44,7 +44,7 @@ pub(crate) static PANEL: Panel = Panel {
             How::Sheet => (String::from("Sheet"), "sheet.plate"),
         })
     },
-    tall: |app| Some(App::PULL_PANEL.1 + app.take_tall()),
+    tall: |app| Some(App::PULL_PANEL.1 + app.lean_tall() + app.take_tall()),
     // a run that is still open is closed first (Enter, OK, the middle click)
     accept: |app| {
         if app.pui.run.is_some() {
@@ -60,7 +60,7 @@ pub(crate) static PANEL: Panel = Panel {
         // (the list under the numbers first: pull_press takes every other click on the panel)
         // (while a run of lines is picked the lines come before the arrow that lies over them)
         let run = app.pui.run.is_some() && !panels::over(app, sx, sy);
-        let used = app.take_press(sx, sy) || run && app.region_press(sx, sy) || app.pull_press(sx, sy);
+        let used = app.lean_block_press(sx, sy) || app.take_press(sx, sy) || run && app.region_press(sx, sy) || app.pull_press(sx, sy);
         if used {
             app.pull_raw = None;
         }
@@ -82,6 +82,7 @@ pub(crate) static PANEL: Panel = Panel {
     wheel: |app, notches| app.take_wheel(notches),
     paint: |app, c| {
         app.pulling(c);
+        app.lean_block_paint(c);
         app.take_paint(c);
     },
     ..Panel::NONE
@@ -96,6 +97,41 @@ impl App {
 
     pub(super) fn pull_mut(&mut self) -> Option<&mut Pull> {
         self.panel.get_mut()
+    }
+
+    /// the part the open pull changes: the one the sketch lies on, else (Revolve with a free sketch) the active one
+    pub(crate) fn pull_onto(&self) -> Option<usize> {
+        match self.project.sketch_open() {
+            true => self.project.tied(self.project.open).or(self.project.turn_target()),
+            false => self.project.has_part().then_some(self.project.part),
+        }
+    }
+
+    // New, Add or Cut of Revolve
+    pub(super) fn turn_as(&mut self, op: Op) -> bool {
+        let Some(p) = self.pull() else { return false };
+        if op == Op::New && !self.pull_first() {
+            self.note = String::from("! this sketch lies on a part: its outline is added to that part or cut out of it (a sketch on a plane of its own makes a part)");
+            return false;
+        }
+        if op != Op::New && self.pull_onto().is_none() {
+            self.note = String::from("! there is no part to change: double click one in the tree first, it is the active one then");
+            return false;
+        }
+        self.pull_try(Pull { op, screw: if op == Op::New { p.screw } else { [0.0; 2] }, ..p })
+    }
+
+    // the button Through: the depth that reaches the last point of the part behind the sketch
+    pub(super) fn pull_through(&mut self) -> bool {
+        let f = self.sketch_frame();
+        let Some(part) = self.pull_onto().and_then(|t| self.part_of(t)) else { return false };
+        let depth = part.points.iter().map(|q| -(0..3).map(|k| (q[k] - f.o[k]) * f.n[k]).sum::<f64>()).fold(0.0, f64::max);
+        if depth < 1e-6 {
+            self.note = String::from("! there is no material behind this sketch");
+            return false;
+        }
+        // (the points of a mesh are the true ones but for the last digits)
+        self.pull_set(-((depth * 1e6).round() / 1e6), Op::Cut)
     }
 
     // Esc and Cancel: the preview goes, and a number that was typed with it
@@ -150,7 +186,7 @@ impl App {
                 v
             }
             How::Chamfer => vec![("angle", 30.0)],
-            How::Turn => vec![("turn", 30.0)],
+            How::Turn => vec![("pitch", 30.0), ("turns", 58.0)],
             How::Sheet if self.doc().has_profile() => vec![("thickness", 58.0), ("length", 86.0)],
             How::Sheet => vec![("thickness", 58.0)],
         }
@@ -159,7 +195,7 @@ impl App {
     /// the field that takes typed numbers now: the one chosen with Tab, else the first one of
     /// the tool (the length of a profile, else the first field)
     pub(crate) fn pull_field_now(&self) -> usize {
-        let fields = self.pull_fields();
+        let fields = self.pull_fields_all();
         let first = fields.iter().position(|f| f.0 == "length").unwrap_or(0);
         self.pui.pull_field.unwrap_or(first).min(fields.len().saturating_sub(1))
     }
@@ -175,7 +211,13 @@ impl App {
             }
             "angle" if p.how == How::Pull => self.pull_try(Pull { angle: v, screw: [0.0; 2], ..p }),
             "angle" => self.pull_try(Pull { angle: v, ..p }),
+            // (app_lean.rs: the chosen side)
+            "lean" => self.lean_put(Some((v, false))),
+            "reach" => self.lean_put(Some((v, true))),
             "twist" => self.pull_try(Pull { screw: [v, 0.0], angle: 0.0, ..p }),
+            // a helix: the number that is not typed yet gets a start (turns 0: a plain full turn again)
+            "pitch" => self.pull_try(Pull { screw: if v == 0.0 { [0.0; 2] } else { [v, if p.screw[1] == 0.0 { 1.0 } else { p.screw[1] }] }, op: if v == 0.0 { p.op } else { Op::New }, ..p }),
+            "turns" => self.pull_try(Pull { screw: if v <= 0.0 { [0.0; 2] } else { [if p.screw[0] == 0.0 { self.helix_pitch() } else { p.screw[0] }, v] }, op: if v <= 0.0 { p.op } else { Op::New }, ..p }),
             "thickness" => self.pull_try(Pull { sheet: Some(self.sheet_of(v, p.sheet.is_some_and(|s| s.flip))), ..p }),
             _ => self.pull_set(v, p.op),
         }
@@ -184,7 +226,7 @@ impl App {
     /// Enter in the panel: the typed number goes into its field, then the panel is accepted
     pub(crate) fn pull_enter(&mut self) {
         let text = std::mem::take(&mut self.typed);
-        let fields = self.pull_fields();
+        let fields = self.pull_fields_all();
         let field = fields.get(self.pull_field_now()).map_or("height", |f| f.0);
         if text.parse::<f64>().ok().is_none_or(|v| self.pull_put(field, &text, v)) {
             self.pull_end(true);
@@ -194,7 +236,7 @@ impl App {
     /// Tab / Shift+Tab: the typed number goes into its field and the next (previous) field
     /// takes the typing
     pub(crate) fn pull_tab(&mut self, back: bool) {
-        let fields = self.pull_fields();
+        let fields = self.pull_fields_all();
         if fields.is_empty() {
             return;
         }
@@ -231,6 +273,9 @@ impl App {
             How::Turn => {
                 v.extend(row(30.0, "pminus", "pplus"));
                 v.extend(row(58.0, "nminus", "nplus"));
+                for (k, what) in ["new", "add", "cut"].into_iter().enumerate() {
+                    v.push((x + 10.0 + k as f64 * 78.0, y + 88.0, 74.0, 22.0, what));
+                }
             }
             How::Chamfer => v.extend(row(30.0, "aminus", "aplus")),
             How::Pull => {
@@ -249,7 +294,7 @@ impl App {
                 let (live, gone): (&[Box5], &[Box5]) = if first {
                     (&[(x + 10.0, y + ops, 230.0, 22.0, "new")], &[(x + 10.0, y + dead, 112.0, 22.0, "add"), (x + 128.0, y + dead, 112.0, 22.0, "cut")])
                 } else {
-                    (&[(x + 10.0, y + ops, 112.0, 22.0, "add"), (x + 128.0, y + ops, 112.0, 22.0, "cut")], &[(x + 10.0, y + dead, 230.0, 22.0, "new")])
+                    (&[(x + 10.0, y + ops, 74.0, 22.0, "add"), (x + 88.0, y + ops, 74.0, 22.0, "cut"), (x + 166.0, y + ops, 74.0, 22.0, "through")], &[(x + 10.0, y + dead, 230.0, 22.0, "new")])
                 };
                 v.extend_from_slice(live);
                 v.extend_from_slice(gone);
@@ -267,7 +312,7 @@ impl App {
         c.rect(x - 1.0, y - 1.0, pw, ph, hi);
         c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
         let fields = self.pull_fields();
-        let now = fields.get(self.pull_field_now()).map(|f| f.0);
+        let now = self.pull_fields_all().get(self.pull_field_now()).map(|f| f.0);
         // the value of a field: what is typed into it, else its number
         let value = |name: &str, v: f64| if now == Some(name) && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
         let first = self.pull_first();
@@ -313,19 +358,27 @@ impl App {
                 c.letters(x as isize + 10, y as isize + 100, "the cone is cut away", dim);
             }
             _ => {
-                c.letters(x as isize + 10, y as isize + 33, "Pitch mm", dim);
-                c.letters(x as isize + 130, y as isize + 33, &short(p.screw[0]), words);
-                c.letters(x as isize + 10, y as isize + 61, "Turns", dim);
-                c.letters(x as isize + 130, y as isize + 61, &short(p.screw[1]), words);
-                c.letters(x as isize + 10, y as isize + 90, "around the vertical line", dim);
-                c.letters(x as isize + 10, y as isize + 108, "of the sketch origin;", dim);
-                c.letters(x as isize + 10, y as isize + 126, "turns 0: one full turn", dim);
+                field(c, "pitch", "Pitch mm", 30.0, p.screw[0]);
+                field(c, "turns", "Turns", 58.0, p.screw[1]);
+                let onto = self.pull_onto().map(|t| self.project.nodes[t].name.clone());
+                let into: String = match (p.op, onto) {
+                    (Op::New, _) => String::from("a part of its own"),
+                    (Op::Add, t) => format!("added to {}", t.unwrap_or_default()),
+                    (_, t) => format!("cut out of {}", t.unwrap_or_default()),
+                };
+                c.letters(x as isize + 10, y as isize + 116, &into.chars().take(28).collect::<String>(), words);
+                c.letters(x as isize + 10, y as isize + 136, "around the vertical line", dim);
+                c.letters(x as isize + 10, y as isize + 152, "of the sketch origin;", dim);
+                c.letters(x as isize + 10, y as isize + 168, "turns 0: one full turn", dim);
             }
         }
         for (bx, by, bw, bh, what) in self.pull_boxes_now() {
             let (label, on, off) = match what {
                 "minus" | "aminus" | "wminus" | "pminus" | "nminus" => ("-", false, false),
                 "plus" | "aplus" | "wplus" | "pplus" | "nplus" => ("+", false, false),
+                "new" if p.how == How::Turn => ("New", p.op == Op::New, !first),
+                "add" | "cut" if p.how == How::Turn => (if what == "add" { "Add" } else { "Cut" }, p.op.word() == what, self.pull_onto().is_none() || p.screw[1] != 0.0),
+                "through" => ("Through", false, false),
                 "new" => ("New body", p.op == Op::New, !first),
                 "add" => ("Add", p.op == Op::Add, first),
                 "cut" => ("Cut", p.op == Op::Cut, first),

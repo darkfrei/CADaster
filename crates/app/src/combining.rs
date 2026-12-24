@@ -4,7 +4,9 @@
 //   1. the older way (kernel::combine, drill, bore, through_hole): fast, exact, for planes, cylinders and cones;
 //   2. a hole with a rounded mouth (repeats.rs, cut_rounded);
 //   3. two bodies that stand on each other with one whole face each (kernel::stacked): the halves of an arrow gear;
-//   4. the general way (kernel::combine_any, cut_many): any walls, twisted and free-form ones too.
+//   4. the general way (kernel::combine_any, cut_many): any walls, twisted and free-form ones too;
+//   5. bodies that touch (kernel::combine_touching): faces in faces, edges and corners in faces, flush walls. It says in words when
+//      bodies touch only along a line, or are nearly but not quite flush.
 // The next one is asked only when the one before refused for a reason of geometry; where a tool comes near a free-form
 // wall the general way is asked first. Every result is checked; the reason of
 // the last refusal is what the person reads. The end of the file: which parts may not be exported, because a cut of theirs
@@ -103,6 +105,10 @@ pub(crate) fn same_size(a: &Body, b: &Body) -> bool {
 pub(crate) struct Notes {
     pub idle: Vec<(usize, String)>,
     pub over: Vec<usize>,
+    /// a step was made with the general way of the kernel: the older measure and mesh do not know its faces
+    pub met: bool,
+    /// pulls whose sides meet in a ridge or a point: the step, and the height where
+    pub closed: Vec<(usize, f64)>,
 }
 
 impl Notes {
@@ -211,6 +217,8 @@ fn refused(r: Refusal, text: Option<&str>, a: &Body, tool: &Body) -> String {
         (Refusal::Touching, Some(t)) => format!("the bodies only touch, or meet too closely to decide ({t}): move one a little"),
         (Refusal::Unsupported, None) => String::from("the two bodies cannot be combined in this position yet"),
         (Refusal::Unsupported, Some(t)) => format!("the two bodies cannot be combined in this position yet: {t}"),
+        // (these words are whole sentences)
+        (Refusal::LineContact | Refusal::NearlySame, Some(t)) => t.to_string(),
         (_, None) => String::from("the kernel refused to combine the bodies"),
         (_, Some(t)) => format!("the kernel refused to combine the bodies: {t}"),
     };
@@ -240,16 +248,32 @@ fn remembered(a: &Body, tool: &Body, how: char) -> Result<Body, Stop> {
     })
 }
 
-// the ways 3 and 4, and the check of what they made
+/// the way 5 for what the general way refused with `said`: each tool by itself. Where it does not know better, `said` stays
+pub(crate) fn touching(a: &Body, tools: &[Body], op: Combine, said: Stop) -> Result<Body, Stop> {
+    if !matches!(said.refusal, Refusal::Touching | Refusal::Unsupported) {
+        return Err(said);
+    }
+    let mut now = a.clone();
+    for t in tools {
+        now = match kernel::combine_touching(&now, t, op) {
+            Ok(c) => c.body,
+            Err(s) if matches!(s.refusal, Refusal::Touching | Refusal::Unsupported) => return Err(said),
+            Err(s) => return Err(s),
+        };
+    }
+    Ok(now)
+}
+
+// the ways 3 to 5, and the check of what they made
 fn in_general(a: &Body, tool: &Body, how: char) -> Result<Body, Stop> {
     counted(0);
     let made = match how {
         'c' => {
             let tools = kernel::separate(tool);
-            if tools.len() > 1 { kernel::cut_many(a, &tools) } else { kernel::combine_any(a, tool, Combine::Cut) }.map(|c| c.body)
+            if tools.len() > 1 { kernel::cut_many(a, &tools) } else { kernel::combine_any(a, tool, Combine::Cut) }.map(|c| c.body).or_else(|s| touching(a, &tools, Combine::Cut, s))
         }
-        'f' => kernel::stacked(a, tool).or_else(|_| kernel::combine_any(a, tool, Combine::Fuse).map(|c| c.body)),
-        _ => kernel::combine_any(a, tool, Combine::Common).map(|c| c.body),
+        'f' => kernel::stacked_apart(a, tool).or_else(|_| kernel::combine_any(a, tool, Combine::Fuse).map(|c| c.body)).or_else(|s| touching(a, std::slice::from_ref(tool), Combine::Fuse, s)),
+        _ => kernel::combine_any(a, tool, Combine::Common).map(|c| c.body).or_else(|s| touching(a, std::slice::from_ref(tool), Combine::Common, s)),
     }?;
     proved(a, Some(tool), how, &made)?;
     Ok(made)

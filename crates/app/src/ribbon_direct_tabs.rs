@@ -58,19 +58,19 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         vec![
             ui_line("Line", "sketch.line"),
             soon_line("Chain of lines", ic("draw.line_arc", "sketch.chain"), "lines that follow each other, each from the end of the last"),
-            soon_line("Arc tangent to the last line", ic("draw.arc", "sketch.arc"), "an arc that goes on from the end of the last line without a kink"),
+            ui_line("Arc (tabs at the right)", "sketch.line"),
             soon_line("Line at an angle", ic("draw.line_arc", "helper.angle"), "a line at a typed angle"),
         ],
     );
     ui_icon(o, t, g, "sketch.rect", "Rectangle", ic("draw.rect", "sketch.rect"), Large);
-    with_menu(o, vec![ui_line("Two corners", "sketch.rect"), soon_line("Centre and corner", ic("draw.rect", "sketch.rect"), "a rectangle from its centre and a corner"), soon_line("Turned (3 points)", ic("draw.rect", "sketch.rect"), "a rectangle at an angle, by three points")]);
+    with_menu(o, vec![ui_line("Two corners", "sketch.rect"), ui_line("Centre and corner", "sketch.rect"), soon_line("Turned (3 points)", ic("draw.rect", "sketch.rect"), "a rectangle at an angle, by three points")]);
     ui_icon(o, t, g, "sketch.circle", "Circle", ic("draw.circle", "sketch.circle"), Large);
     with_menu(
         o,
         vec![
             ui_line("Centre and radius", "sketch.circle"),
-            soon_line("Two points (diameter)", ic("draw.circle", "sketch.circle"), "a circle by the two ends of a diameter"),
-            soon_line("Three points", ic("draw.circle", "sketch.circle"), "a circle through three points"),
+            ui_line("Two points (diameter)", "sketch.circle"),
+            ui_line("Three points", "sketch.circle"),
             soon_line("Touching two lines", ic("draw.circle", "sketch.circle"), "a circle tangent to two lines"),
         ],
     );
@@ -158,6 +158,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         vec![
             soon_line("Through everything", remove, "the sketch cuts through the whole part"),
             line("To a depth", remove, "the open sketch on a face cuts into the part to the default height (command extrude cut)", "extrude cut"),
+            ui_line("Hole ...", "model.hole"),
             line("Hole 6 mm, 20 deep", "model.hole", "the active part gets a hole of 6 mm, 20 mm deep, along the normal of its first outline through its origin (command hole diameter 6 to 20)", "hole diameter 6 to 20"),
         ],
     );
@@ -181,6 +182,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             ui_line("Mirror a body", "combine.mirror"),
             line("Mirror copy", "combine.mirror_copy", MIRROR_COPY, "macro mirror-copy"),
             ui_line("Copies in a row, a ring", "rows.array"),
+            ui_line("Negative body", "combine.negative"),
+            ui_line("End negative", "combine.negative_off"),
             soon_line("Scale", ic("model.position", "model.move"), "a body made larger or smaller"),
         ],
     );
@@ -256,6 +259,15 @@ pub(crate) fn structure(o: &mut Vec<Entry>) {
             ui_line("Material", "model.material"),
             soon_line("Move to another assembly", "tree.assembly", "the selected rows into another assembly (the command move row <row> to <assembly> works today)"),
             soon_line("Combine", "combine.combine", "several parts handled as one"),
+            ui_line("Copy in modes", "tool.copy"),
+            ui_line("Place by numbers", "tool.place"),
+            ui_line("Properties", "tool.properties"),
+            ui_line("Replace", "tool.replace"),
+            ui_line("Combine in modes", "tool.combine"),
+            ui_line("Lists", "tool.lists"),
+            ui_line("Program", "tool.program"),
+            ui_line("Fix on a mark", "ties.fix"),
+            ui_line("Join by marks", "ties.join"),
         ],
     );
     let selective = ic("struct.selective", "model.instance");
@@ -371,7 +383,7 @@ pub(crate) fn view(o: &mut Vec<Entry>) {
         vec![
             line("Tree on / off", "tree.expand", "hide or show the tree at the left (command view tree switch)", "view tree switch"),
             ui_line("Ribbon folded on / off", "ribbon.fold"),
-            soon_line("Command line", ic("util.command", "sys.command"), "a command line under the view"),
+            ui_line("Command line", "sys.command_line"),
             soon_line("Panels", "ui.dropdown", "hide or show the tool panels"),
             soon_line("Status lines", "sys.info", "hide or show the status lines"),
         ],

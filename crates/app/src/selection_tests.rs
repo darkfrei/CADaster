@@ -445,7 +445,8 @@ fn cut(px: &[u32], x: std::ops::Range<usize>, y: std::ops::Range<usize>) -> Vec<
 
 #[test]
 fn a_tip_never_covers_the_message_lines_and_goes_with_a_click_or_a_key() {
-    let mut a = app("rect from 0 0 to 40 30; extrude height 20");
+    // (without a drawing tool: its mode tabs stand at the top right)
+    let mut a = app("rect from 0 0 to 40 30; extrude height 20; key esc; key esc");
     a.tab = 0;
     let b = a.buttons().into_iter().find(|b| b.label == "Save part").expect("the button Save part");
     let (x, y) = (b.x + b.w / 2.0, b.y + b.h / 2.0);

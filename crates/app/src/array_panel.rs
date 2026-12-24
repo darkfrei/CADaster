@@ -1,6 +1,7 @@
 // the panel of the button Array: a row is repeated in a line (or a grid), around an axis or on a helix; the same
 // panel changes an array that is there (right click on its row: Change array). It shows the places as thin outlines
 // while the numbers are typed. Nothing here changes the model: OK (Enter) sends ONE command `array ...` (repeats.rs).
+// Along: a click on an edge in the view says which one the members stand on. An array can be repeated as a whole (Array again).
 // Tab goes from field to field, a click takes one; the ticks below switch single members off and on.
 use crate::app::{App, Mode, Tool};
 use crate::doc::short;
@@ -13,14 +14,17 @@ pub(crate) const KEY: char = '\u{e009}';
 /// the lines of the right-click menu
 pub(crate) const CHANGE: &str = "Change array";
 pub(crate) const APART: &str = "Take apart";
+pub(crate) const AGAIN: &str = "Array of this array";
 pub(crate) const SKIP: &str = "Switch this member off";
 
 const LINE: f64 = 18.0;
 const FIELD: f64 = 24.0;
 /// the first field under the top of the panel, after the kinds
 const TOP: f64 = 58.0;
+/// the tabs of the kinds take two rows
+const TABS: f64 = 24.0;
 const KINDS: [&str; 4] = ["line", "around", "helix", "along"];
-const NAMES: [&str; 3] = ["Line", "Around", "Helix"];
+const NAMES: [&str; 5] = ["Line", "Grid", "Around", "Helix", "Along"];
 
 /// one number of the panel: its word in the command, what stands before it, and the value as typed
 #[derive(Clone, Debug)]
@@ -50,15 +54,50 @@ pub(crate) struct Arraying {
     /// the numbers of the members that are off
     pub skip: Vec<usize>,
     scroll: usize,
+    /// Along: the part and the edge that was clicked, and do the members turn with the edge
+    pub edge: Option<(String, u32)>,
+    turned: bool,
+    /// a face beside that edge, clicked: the members stand on it
+    face: Option<String>,
+    /// a line with a second way
+    pub grid: bool,
+    /// Line, Grid, Around: the numbers are the whole way (or angle), not the step from one to the next
+    whole: bool,
 }
 
 impl Arraying {
     fn count(&self) -> usize {
-        self.fields[self.kind].iter().filter(|f| f.word.starts_with("count")).map(|f| f.value.parse::<usize>().unwrap_or(1).max(1)).product()
+        self.shown().iter().filter(|f| f.word.starts_with("count")).map(|f| f.value.parse::<usize>().unwrap_or(1).max(1)).product()
+    }
+    /// the numbers that are shown: a line has no second way
+    fn shown(&self) -> &[Number] {
+        let all = &self.fields[self.kind];
+        if self.kind == 0 && !self.grid { &all[..4.min(all.len())] } else { all }
+    }
+    /// the tab of the kind
+    fn tab(&self) -> usize {
+        match self.kind {
+            0 => self.grid as usize,
+            k => k + 1,
+        }
+    }
+    fn top(&self) -> f64 {
+        if self.change { TOP } else { TOP + TABS }
     }
     /// how far down the ticks begin
     fn head(&self) -> f64 {
-        TOP + self.fields[self.kind].len() as f64 * FIELD + if matches!(self.kind, 1 | 2) { FIELD } else { 0.0 } + 22.0
+        self.top() + self.shown().len() as f64 * FIELD + [1.0, 2.0, 1.0, 2.0][self.kind] * FIELD + 22.0
+    }
+    /// the whole way or the step: the words and labels of the numbers change, not the numbers
+    fn set_whole(&mut self, whole: bool) {
+        self.whole = whole;
+        let line = [("dx", "Step X", "Whole way X"), ("dy", "Step Y", "Whole way Y"), ("dz", "Step Z", "Whole way Z")];
+        for (n, (word, step, all)) in self.fields[0].iter_mut().skip(1).zip(line) {
+            (n.word, n.label) = if whole { ("to", all) } else { (word, step) };
+        }
+        if let Some(n) = self.fields[1].get_mut(1) {
+            (n.word, n.label) = if whole { ("angle", "Angle (all)") } else { ("step", "Step (deg)") };
+        }
     }
 }
 
@@ -87,6 +126,10 @@ pub(crate) static PANEL: Panel = Panel {
 enum Spot {
     Kind(usize),
     Axis(usize),
+    /// Along: turned with the edge, or as the first one stands
+    Turned,
+    /// the whole way, or the step from one to the next
+    Whole,
     Field(usize),
     Member(usize),
     Panel,
@@ -100,6 +143,15 @@ impl App {
     /// opens the panel for the selected row (else the active part); a row of an array, or a member of one: that array
     /// is changed
     pub(crate) fn array_open(&mut self, row: Option<usize>) {
+        self.array_begin(row, false);
+    }
+
+    /// an array of this array: all its members are repeated together
+    pub(crate) fn array_open_again(&mut self, row: usize) {
+        self.array_begin(Some(row), true);
+    }
+
+    fn array_begin(&mut self, row: Option<usize>, again: bool) {
         panels::leave(self);
         let p = &self.project;
         let row = row.or(self.picks.first().copied()).or(self.picked).or(Some(p.part)).filter(|i| *i < p.nodes.len());
@@ -133,14 +185,19 @@ impl App {
                 [vec![number("count", "Count", 4.0)], step([size, 0.0, 0.0]), second(1, [0.0, size, 0.0])].concat(),
                 [vec![number("count", "Count", 6.0), number("angle", "Angle (all)", 360.0)], at([0.0; 3])].concat(),
                 [vec![number("count", "Count", 12.0), number("step", "Step (deg)", 30.0), number("rise", "Rise (mm)", 5.0)], at([0.0; 3])].concat(),
-                vec![],
+                vec![number("count", "Count", 6.0), number("from", "From (0..1)", 0.0), number("to", "To (0..1)", 1.0)],
             ],
             now: 0,
             fresh: true,
             skip: vec![],
             scroll: 0,
+            edge: None,
+            turned: true,
+            face: None,
+            grid: false,
+            whole: true,
         };
-        if let Some(a) = p.array_of(i) {
+        if let Some(a) = p.array_of(i).filter(|_| !again) {
             s.change = true;
             s.skip = a.skip.iter().map(|k| a.number(*k)).collect();
             s.skip.sort_unstable();
@@ -149,10 +206,11 @@ impl App {
                 Way::Line { by, whole, second: two } => {
                     s.kind = 0;
                     let one = if *whole { vec![number("to", "Whole way X", by[0]), number("to", "Whole way Y", by[1]), number("to", "Whole way Z", by[2])] } else { step(*by) };
+                    (s.grid, s.whole) = (two.is_some(), *whole);
                     s.fields[0] = [count, one, second(two.map_or(1, |t| t.1), two.map_or([0.0, size, 0.0], |t| t.0))].concat();
                 }
                 Way::Around { axis, at: q, angle, step } => {
-                    (s.kind, s.axis) = (1, *axis);
+                    (s.kind, s.axis, s.whole) = (1, *axis, !*step);
                     s.fields[1] = [count, vec![if *step { number("step", "Step (deg)", *angle) } else { number("angle", "Angle (all)", *angle) }], at(*q)].concat();
                 }
                 Way::Helix { axis, at: q, step, rise } => {
@@ -174,13 +232,25 @@ impl App {
     /// the one command the panel stands for
     pub(crate) fn array_command(&self) -> Result<String, String> {
         let s = self.arraying().ok_or("no array panel is open")?;
-        let fields = &s.fields[s.kind];
+        let fields = s.shown();
         if let Some(f) = fields.iter().find(|f| f.value.replace(',', ".").parse::<f64>().is_err()) {
             return Err(format!("array: {} needs a number", f.label));
         }
         let mut cmd = format!("array row \"{}\"", s.row);
         if !s.change {
             cmd += &format!(" {}", KINDS[s.kind]);
+        }
+        if s.kind == 3 && !s.change && s.edge.is_none() {
+            return Err(String::from("array: click the edge the members stand along, in the view"));
+        }
+        if let Some((part, e)) = s.edge.as_ref().filter(|_| s.kind == 3) {
+            cmd += &format!(" edge {e}");
+            if !s.change {
+                cmd += &format!(" of \"{part}\" orient {}", if s.turned { "normal" } else { "keep" });
+            }
+            if let Some(f) = &s.face {
+                cmd += &format!(" face {f}");
+            }
         }
         if matches!(s.kind, 1 | 2) {
             cmd += &format!(" axis {}", ["x", "y", "z"][s.axis]);
@@ -250,18 +320,23 @@ impl App {
         }
         let (x, y) = panels::corner(self);
         let (dx, dy) = (sx - x, sy - y);
-        let fields = s.fields[s.kind].len();
-        if (30.0..54.0).contains(&dy) && !s.change {
-            let k = ((dx - 8.0) / 78.0).floor();
-            return Some(if (0.0..3.0).contains(&k) { Spot::Kind(k as usize) } else { Spot::Panel });
+        let fields = s.shown().len();
+        if (30.0..30.0 + 2.0 * TABS).contains(&dy) && !s.change {
+            return Some(crate::forms::tab_at(x, y + 30.0, &NAMES, sx, sy).map_or(Spot::Panel, Spot::Kind));
         }
-        let row = ((dy - TOP) / FIELD).floor();
+        let row = ((dy - s.top()) / FIELD).floor();
         if row >= 0.0 && (row as usize) < fields {
             return Some(Spot::Field(row as usize));
         }
         if row as usize == fields && row >= 0.0 && matches!(s.kind, 1 | 2) {
             let k = ((dx - 130.0) / 34.0).floor();
             return Some(if (0.0..3.0).contains(&k) { Spot::Axis(k as usize) } else { Spot::Panel });
+        }
+        if s.kind == 3 && !s.change && row as usize == fields + 1 && row >= 0.0 {
+            return Some(Spot::Turned);
+        }
+        if matches!(s.kind, 0 | 1) && row >= 0.0 && row as usize == fields + s.kind {
+            return Some(Spot::Whole);
         }
         let k = ((dy - s.head()) / LINE).floor();
         Some(match k >= 0.0 && (k as usize) < self.array_size().0 {
@@ -272,11 +347,20 @@ impl App {
     }
 
     fn array_press(&mut self, sx: f64, sy: f64) -> bool {
-        let Some(spot) = self.array_spot(sx, sy) else { return false };
+        let Some(spot) = self.array_spot(sx, sy) else { return self.array_edge(sx, sy) };
         let Some(s) = self.panel.get_mut::<Arraying>() else { return false };
         match spot {
-            Spot::Kind(k) => (s.kind, s.now, s.fresh, s.scroll) = (k, 0, true, 0),
+            Spot::Kind(k) => {
+                (s.kind, s.grid) = (k.saturating_sub(1), k == 1);
+                (s.now, s.fresh, s.scroll) = (0, true, 0);
+                s.set_whole(s.kind == 1);
+                if s.grid && s.fields[0].get(4).is_some_and(|f| f.value == "1") {
+                    s.fields[0][4].value = String::from("2");
+                }
+            }
+            Spot::Whole => s.set_whole(!s.whole),
             Spot::Axis(k) => s.axis = k,
+            Spot::Turned => s.turned = !s.turned,
             Spot::Field(k) => (s.now, s.fresh) = (k, true),
             Spot::Member(n) => match s.skip.iter().position(|x| *x == n) {
                 Some(at) => {
@@ -292,9 +376,48 @@ impl App {
         true
     }
 
+    // Along: a click in the view takes the edge under the mouse. true: used
+    fn array_edge(&mut self, sx: f64, sy: f64) -> bool {
+        if sy < self.ribbon_drawn_h() || sx < self.tree_w() || self.arraying().is_none_or(|s| s.kind != 3) {
+            return false;
+        }
+        // a face beside the edge that is chosen: the members stand on that one
+        if let (None, Some((part, _))) = (self.hover_edge, self.arraying().and_then(|s| s.edge.clone())) {
+            let hit = self.pick_body_pub(sx, sy).filter(|b| self.project.nodes[self.project.owner(b.0)].name == part);
+            let own = hit.filter(|b| self.project.nodes[self.project.owner(b.0)].kind.part().is_some_and(|d| d.untouched()));
+            if let Some(f) = own.and_then(|(n, t)| self.part_of(n)?.face_of.get(t).copied()) {
+                if let Some(s) = self.panel.get_mut::<Arraying>() {
+                    s.face = Some(format!("face {f}"));
+                }
+                self.note = format!("the members stand on face {f} of {part}");
+                return true;
+            }
+        }
+        let Some((node, _)) = self.hover_edge else {
+            self.note = String::from("! array along: click an edge of a part (it lights up under the mouse)");
+            return true;
+        };
+        let part = self.project.owner(node);
+        let own = self.arraying().map(|s| s.row.clone()).unwrap_or_default();
+        let found = self.project.nodes[part].kind.part().ok_or(String::from("not a part")).and_then(|d| d.edge_rows(None)).map(|rows| self.edge_id_under(&rows));
+        let name = self.project.nodes[part].name.clone();
+        match found {
+            Ok(_) if name == own => self.note = format!("! array along: {name} cannot stand on an edge of its own: click an edge of another part"),
+            Ok(Some(e)) => {
+                if let Some(s) = self.panel.get_mut::<Arraying>() {
+                    (s.edge, s.face) = (Some((name.clone(), e)), None);
+                }
+                self.note = format!("along edge {e} of {name}; type the numbers, Enter accepts");
+            }
+            Ok(None) => self.note = format!("! array along: this edge of {name} was made by another part (a cut, a fuse): it has no number of its own to hold on to"),
+            Err(e) => self.note = format!("! {e}"),
+        }
+        true
+    }
+
     fn array_key(&mut self, c: char) -> bool {
         let Some(s) = self.panel.get_mut::<Arraying>() else { return false };
-        let n = s.fields[s.kind].len();
+        let n = s.shown().len();
         match c {
             '0'..='9' | '.' | ',' | '-' => {
                 let f = &mut s.fields[s.kind][s.now];
@@ -396,20 +519,10 @@ impl App {
         let cut = |t: &str, room: f64| t.chars().take(most(room)).collect::<String>();
         match s.change {
             true => c.letters(x as isize + 10, y as isize + 34, &cut(&format!("{}: {}", s.row, KINDS[s.kind]), WIDE - 20.0), col("text_dim")),
-            false => {
-                for (k, name) in NAMES.iter().enumerate() {
-                    let bx = x + 8.0 + k as f64 * 78.0;
-                    if s.kind == k {
-                        self.field_mark(c, bx, y + 30.0, 74.0, 22.0);
-                    } else {
-                        c.rect(bx, y + 30.0, 74.0, 22.0, col("button"));
-                    }
-                    c.letters(bx as isize + 8, y as isize + 34, name, col("text"));
-                }
-            }
+            false => self.tabs_paint(c, x, y + 30.0, &NAMES, s.tab()),
         }
-        for (k, f) in s.fields[s.kind].iter().enumerate() {
-            let ry = y + TOP + k as f64 * FIELD;
+        for (k, f) in s.shown().iter().enumerate() {
+            let ry = y + s.top() + k as f64 * FIELD;
             c.letters(x as isize + 10, ry as isize + 4, f.label, col("text"));
             let typed = if s.now == k {
                 self.field_mark(c, x + 130.0, ry, 108.0, 22.0);
@@ -421,7 +534,7 @@ impl App {
             c.letters(x as isize + 138, ry as isize + 4, &cut(&typed, 98.0), col("text"));
         }
         if matches!(s.kind, 1 | 2) {
-            let ry = y + TOP + s.fields[s.kind].len() as f64 * FIELD;
+            let ry = y + s.top() + s.shown().len() as f64 * FIELD;
             c.letters(x as isize + 10, ry as isize + 4, "Axis", col("text"));
             for (k, name) in ["X", "Y", "Z"].iter().enumerate() {
                 let bx = x + 130.0 + k as f64 * 34.0;
@@ -431,6 +544,24 @@ impl App {
                     c.rect(bx, ry, 30.0, 22.0, col("button"));
                 }
                 c.letters(bx as isize + 11, ry as isize + 4, name, col("text"));
+            }
+        }
+        if matches!(s.kind, 0 | 1) {
+            let ry = y + s.top() + (s.shown().len() + s.kind) as f64 * FIELD;
+            c.rect(x + 8.0, ry, 234.0, 22.0, col("button"));
+            c.letters(x as isize + 16, ry as isize + 4, if s.whole { "numbers: all together" } else { "numbers: from one to next" }, col("text"));
+        }
+        if s.kind == 3 {
+            let ry = y + s.top() + s.fields[3].len() as f64 * FIELD;
+            let text = match &s.edge {
+                Some((part, e)) => format!("edge {e}{} of {part}", s.face.as_ref().map_or(String::new(), |f| format!(", {f}"))),
+                None if s.change => String::from("the edge it has"),
+                None => String::from("click an edge in the view"),
+            };
+            c.letters(x as isize + 10, ry as isize + 4, &cut(&text, WIDE - 20.0), col("text"));
+            if !s.change {
+                c.rect(x + 8.0, ry + FIELD, 234.0, 22.0, col("button"));
+                c.letters(x as isize + 16, (ry + FIELD) as isize + 4, if s.turned { "turned: out of the face" } else { "as the first one stands" }, col("text"));
             }
         }
         let head = y + s.head();

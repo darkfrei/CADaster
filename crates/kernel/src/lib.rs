@@ -63,6 +63,8 @@ mod face_kept;
 mod spline_surface;
 mod spline;
 mod twist;
+mod even_fill;
+mod vase_mesh;
 mod taper;
 mod step;
 mod step_build;
@@ -105,6 +107,8 @@ pub use face_kept::{face_work, forget_faces};
 pub use taper::tapered;
 pub use tray::tray;
 pub use twist::{helix, twisted};
+pub use even_fill::{even_flats, shape_of, Shape};
+pub use vase_mesh::{vase_edge, vase_mesh, vase_mesh_cut, vase_surface_distance, VaseNet};
 pub use twist::{inset, lobes, normal_lean, reach, rounded, scaled, star, vase, wall_lean, Between, Law, Vase, VaseLean, VaseMade, VaseRefusal, VaseWall};
 
 mod fillet_general;
@@ -128,6 +132,8 @@ pub use chamfer_edges::{chamfer, chamfer_sized, chamfer_with, ChamferMade, Chamf
 mod boolean_any;
 mod boolean_any_trim;
 pub use boolean_any::{combine_any, cut_many, placed_any, separate, stacked};
+mod boolean_touch;
+pub use boolean_touch::{combine_touching, stacked_apart, CLOSE, SAME};
 
 /// The first versions of what looks only at the neighbourhood now (docs/research-speed.md, `Look`): they look at the whole body at every step. Kept
 /// as the reference that the tests compare the fast ones with; not for use
@@ -159,3 +165,5 @@ pub mod whole {
 }
 mod teeth;
 pub use teeth::{axes_apart, largest_shift, mesh_with_screws, round_wall, running, toothed, with_teeth, EndCut, Flank, Running, Teeth, TeethFault, Toothed};
+mod lean;
+pub use lean::{leaning, Lean, LeanFault, LeanRefusal, Leaned};

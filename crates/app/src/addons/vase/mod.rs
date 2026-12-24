@@ -504,6 +504,62 @@ pub(crate) fn build(k: &Kept, quality: [f64; 2]) -> Result<Arc<Built>, String> {
     Ok(built)
 }
 
+/// the triangles of a vase for STL: points and triangles where the part stands
+type Soup = (Vec<[f64; 3]>, Vec<[u32; 3]>);
+
+/// how the triangles of a vase came out
+pub(crate) enum Laid {
+    /// the regular net, and what it is like
+    Net(Soup, String),
+    /// those of its faces, and why there is no net
+    Faces(Box<crate::model::Part>, String),
+}
+
+/// The regular net of a vase (kernel vase_mesh.rs), made from its numbers and put where the part stands. A vase that was cut keeps
+/// it: the net is opened round the cuts. `whole`: the part with the triangles of its faces, made only when it is needed
+pub(crate) fn net(k: &Kept, d: &crate::doc::Doc, chord: f64, edge: f64, whole: &dyn Fn() -> Result<crate::model::Part, String>) -> Result<Laid, String> {
+    let (frame, mirror, alone) = d.stands();
+    let turned = |m: &mut Vec<[u32; 3]>| if mirror.is_some() { m.iter_mut().for_each(|t| t.swap(1, 2)) };
+    // the mirror image of a point, twice: the point
+    let image = |p: [f64; 3]| match mirror {
+        None => p,
+        Some((at, n)) => {
+            let l = n.iter().map(|x| x * x).sum::<f64>();
+            let s = 2.0 * (0..3).map(|i| (p[i] - at[i]) * n[i]).sum::<f64>() / l;
+            [0, 1, 2].map(|i| p[i] - s * n[i])
+        }
+    };
+    let o = k.outline().map_err(|e| k.refusal(&e))?;
+    let laws = k.laws();
+    let (made, part) = if alone {
+        (kernel::vase_mesh(&o, &laws, chord, edge).map_err(|e| e.text), None)
+    } else {
+        let p = whole()?;
+        let read = d.read.as_ref().ok_or("the vase has no body")?;
+        let was = match mirror {
+            None => Ok(read.part.body.clone()),
+            Some((at, n)) => read.part.body.mirrored(at, n).map_err(|e| crate::model::why(e).to_string()),
+        };
+        // the triangles as the vase itself lies
+        let own = |q: &[f64; 3]| {
+            let d = [0, 1, 2].map(|i| q[i] - frame.o[i]);
+            image([frame.u, frame.v, frame.n].map(|a| (0..3).map(|i| a[i] * d[i]).sum()))
+        };
+        let mut m = kernel::Mesh { points: p.points.iter().map(own).collect(), triangles: p.triangles.clone(), face_of: p.face_of.clone(), edges: vec![] };
+        turned(&mut m.triangles);
+        (was.and_then(|was| kernel::vase_mesh_cut(&o, &laws, &was, &p.solid, &m, chord, edge)), Some(p))
+    };
+    let mut n = match (made, part) {
+        (Ok(n), _) => n,
+        (Err(why), Some(p)) => return Ok(Laid::Faces(Box::new(p), why)),
+        (Err(why), None) => return Ok(Laid::Faces(Box::new(whole()?), why)),
+    };
+    turned(&mut n.mesh.triangles);
+    let points = n.mesh.points.iter().map(|p| { let p = image(*p); frame.at(p[0], p[1], p[2]) }).collect();
+    let open = match n.openings { 0 => String::new(), 1 => String::from(", joined to one cut"), x => format!(", joined to {x} cuts") };
+    Ok(Laid::Net((points, n.mesh.triangles), format!("a regular net, {} rings of {} points{open}, spacing at most {} mm", n.rings, n.columns, short(tidy(n.spacing)))))
+}
+
 fn lean_words(l: &VaseLean) -> String {
     if l.degrees < 1e-4 {
         return String::from("0 degrees: it is upright");
@@ -864,6 +920,10 @@ impl Tint {
     }
 }
 
+/// the keys of the buttons of the print check (they have no letters)
+const LEAN_KEY: char = '\u{e043}';
+const LEAN_SAY_KEY: char = '\u{e044}';
+
 /// the colours by lean of row i: only of the active part, while `view.lean on` holds. `dark`: how bright it is drawn
 pub(crate) fn tint_of(app: &App, i: usize, dark: f64) -> Option<Tint> {
     let axis = ["x", "y", "z"].iter().position(|a| *a == app.set.s("vase.lean_view").trim())?;
@@ -909,9 +969,29 @@ pub(crate) static ADDON: Addon = Addon {
     interface,
     pick: panel::pick,
     menu: &[CHANGE],
+    key: |app, c| {
+        match c {
+            LEAN_KEY => {
+                let on = app.set.s("vase.lean_view") != "off";
+                app.run(if on { "view.lean off" } else { "view.lean on" });
+            }
+            LEAN_SAY_KEY => {
+                let row = app.picked.filter(|i| *i < app.project.nodes.len()).map(|i| format!(" row {}", app.project.name_of(i))).unwrap_or_default();
+                app.run(&format!("measure lean{row}"));
+            }
+            _ => return false,
+        }
+        true
+    },
     register: &|r: &mut Registry| {
         r.add(Action::new("vase.panel", "Vase", "std.vase", KEY, "a vase: a section (lobes, star, polygon, circle or the open sketch) pulled up while it turns and changes its size; radius and twist at every height you name").lit(|a: &App| a.vasing().is_some()));
+        crate::forms_core::register_of(r, "vase");
         r.place("Structure", "New", "vase.panel");
+        // the print check is for every part, not only for vases
+        r.add(Action::new("vase.lean", "Lean", "vase.lean", LEAN_KEY, "the active part in the colours of its lean: grey blue = upright, warm = at the limit (vase.lean_limit_deg), red = more, it prints with overhang; once more: its own colours (command view.lean on|off)").lit(|a: &App| a.set.s("vase.lean_view") != "off"));
+        r.add(Action::new("vase.measure_lean", "Lean deg", "vase.measure_lean", LEAN_SAY_KEY, "how far the walls of the selected part (else of the active one) lean at most, where, and whether it has flat ceilings (command measure lean)"));
+        r.place("Print", "Check", "vase.lean");
+        r.place("Print", "Check", "vase.measure_lean");
     },
     place: &|set| Place { tab: if set == "direct" { "Applications" } else { "Structure" }, after: &[] },
     rows: &|set| {
@@ -921,6 +1001,8 @@ pub(crate) static ADDON: Addon = Addon {
         let mut v = vec![];
         crate::ribbon_direct::ui_as(&mut v, "Applications", "Vases", "vase.panel", "Vase", Size::Large);
         crate::ribbon_direct::run(&mut v, "Applications", "Vases", "Lean colours", "std.vase", "colours the active part by how far its walls lean: warm at the limit, red beyond (command view.lean on; view.lean off ends it)", "view.lean on", Size::Row);
+        crate::ribbon_direct::run(&mut v, "Applications", "Vases", "Own colours", "std.vase", "the lean colours go (command view.lean off)", "view.lean off", Size::Row);
+        crate::ribbon_direct::run(&mut v, "Applications", "Vases", "Measure lean", "helper.angle", "how far the walls of the active part lean at most, and where (command measure lean)", "measure lean", Size::Row);
         v
     },
     sample: &["vase.make section circle height 20 radius 10"],

@@ -16,7 +16,10 @@ use cadaster_sketch::{Rule, Sketch, Status};
 mod doc_regions;
 #[path = "doc_fillet.rs"]
 mod doc_fillet;
+#[path = "doc_lean.rs"]
+mod doc_lean;
 pub(crate) use doc_regions::{read_takes, sketch_commands as region_sketch, takes_in, Name, Pick, TAKES};
+pub(crate) use doc_lean::{curved, first_body, lean_words, piece as lean_piece, read_leans, widens, SideLean, SideOn, LEANS};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Op {
@@ -121,6 +124,11 @@ struct Step {
     height: Option<f64>,
     how: How,
     angle: f64,
+    /// Pull: the lines and circles that lean by their own angle, not by `angle` (doc_lean.rs); and what they were before an
+    /// open panel tried others
+    leans: Vec<SideLean>,
+    leans_was: Option<Vec<SideLean>>,
+    leans_tried: Option<Vec<SideLean>>,
     /// Pull: [twist in degrees over the height, 0]; Turn: [pitch, turns] of a screw sweep
     screw: [f64; 2],
     sheet: Option<Sheet>,
@@ -322,7 +330,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -686,7 +694,8 @@ impl Doc {
             _ if s.bevel.is_some() => s.bevel.as_ref().map(|c| c.words()).unwrap_or_default(),
             (_, None) => String::from("not made into a body yet"),
             (How::Turn, _) if s.screw[1] != 0.0 => format!("helix, pitch {} mm, {} turns", short(s.screw[0]), short(s.screw[1])),
-            (How::Turn, _) => String::from("revolve"),
+            (How::Turn, _) if s.op == Op::New => String::from("revolve"),
+            (How::Turn, _) => format!("revolve {}", s.op.word()),
             (How::Pull, Some(h)) if s.screw[0] != 0.0 => format!("extrude {} twisted by {} deg", short(h), short(s.screw[0])),
             (How::Chamfer, _) => format!("cone cut {} deg", short(s.angle)),
             (How::Sheet, Some(h)) => match (s.sheet, s.profile().is_some()) {
@@ -695,8 +704,8 @@ impl Doc {
                 (Some(sh), false) => format!("sheet {} mm", short(sh.t)),
                 _ => String::from("sheet"),
             },
-            (How::Pull, Some(h)) if s.angle == 0.0 => format!("extrude {} {}", short(h), s.op.word()),
-            (How::Pull, Some(h)) => format!("extrude {} {} angle {}", short(h), s.op.word(), short(s.angle)),
+            (How::Pull, Some(h)) if s.angle == 0.0 => format!("extrude {} {}{}", short(h), s.op.word(), s.lean_line()),
+            (How::Pull, Some(h)) => format!("extrude {} {} angle {}{}", short(h), s.op.word(), short(s.angle), s.lean_line()),
         };
         let place = |s: &Step| match s.on {
             Some((k, role)) => format!(", on the {} of sketch {}", role.word(self.steps[k].op), k + 1),
@@ -747,6 +756,8 @@ impl Doc {
         let moved = |by: f64, side: f64| Frame { o: [0, 1, 2].map(|i| f.o[i] + f.n[i] * by), u: f.u, v: f.v.map(|x| x * side), n: f.n.map(|x| x * side) };
         let side = if way < 0.0 && s.op != Op::Cut { -1.0 } else { 1.0 };
         match role {
+            // (a pull whose sides meet in a ridge or a point leaves no flat end)
+            Role::End if self.closed_at(k).is_some() => None,
             Role::End => Some(moved(way, side)),
             Role::Start if s.op == Op::New => Some(moved(0.0, -side)),
             Role::Start => None,
@@ -1442,7 +1453,7 @@ impl Doc {
     /// the coordinates of the part, and whether a later sketch adds or cuts anything
     pub(crate) fn made_by(&self) -> (Vec<Outline>, Option<f64>, How, f64, [f64; 2], Frame, bool) {
         let s = &self.steps[0];
-        (s.outlines(), s.height, s.how, s.angle, s.screw, self.frame_of(0), self.steps[1..].iter().any(|s| s.height.is_some()))
+        (s.outlines(), s.height, s.how, s.leans.iter().map(|l| l.degrees(s.height.unwrap_or(1.0))).find(|a| *a != 0.0).unwrap_or(s.angle), s.screw, self.frame_of(0), self.steps[1..].iter().any(|s| s.height.is_some()))
     }
 
     pub fn plane_name(&self) -> String {
@@ -1452,6 +1463,11 @@ impl Doc {
     /// the named points of the open sketch
     pub fn marks(&self) -> &[(String, [f64; 2])] {
         &self.step().marks
+    }
+
+    /// the names of all named points of the sketches of this part
+    pub(crate) fn every_mark(&self) -> Vec<String> {
+        self.steps.iter().flat_map(|s| s.marks.iter().map(|m| m.0.clone())).collect()
     }
 
     /// a named point of any sketch of the part: where it lies and the normal of its sketch
@@ -1575,7 +1591,7 @@ impl Doc {
 
     // the same from the first `count` steps
     fn shapes_to(&self, count: usize) -> Vec<Shape> {
-        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || (self.vase.is_none() && self.gear.is_none())).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), outlines: s.outlines(), pieces: s.face_pieces(), walls: s.outline_walls(), over: s.over_edge(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
+        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || (self.vase.is_none() && self.gear.is_none())).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), outlines: s.outlines(), pieces: s.lean_pieces(), walls: s.outline_walls(), over: s.over_edge() || s.lean_over(), leans: s.sides_on(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -1592,6 +1608,13 @@ impl Doc {
             true => Ok(None),
             false => model::build_with(&shapes, &self.pieces, &self.name, [0.0, chord.max(1e-4)], &self.drills, &self.tools, self.mirror).map(Some),
         }
+    }
+
+    /// of a part that starts from a body made by numbers: the plane it stands on, its mirror, and whether nothing was done to that
+    /// body later (no step, cut or hole)
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn stands(&self) -> (model::Frame, Option<([f64; 3], [f64; 3])>, bool) {
+        (self.steps[0].frame, self.mirror, self.shapes().is_empty() && self.drills.is_empty() && self.tools.is_empty())
     }
 
     // after a command that changed only the open sketch. `used`: the sketch is part of the body
@@ -1832,12 +1855,13 @@ impl Doc {
         }
         let first = self.at == 0;
         match (m.how, first) {
-            (How::Turn, false) => return Err(String::from("revolve makes the first body of a part for now")),
+            (How::Turn, false) if m.screw[1] != 0.0 => return Err(String::from("a helix makes a part of its own for now: it cannot cut into a part or be added to one")),
             (How::Chamfer, true) => return Err(String::from("the cone cut needs a circle sketched on a flat face of the part")),
             (How::Sheet, false) => return Err(String::from("a sheet is the first body of a part for now")),
             _ => {}
         }
         self.apply_chosen_regions();
+        let good = self.apply_tried_leans(m.how);
         let s = self.step();
         let was = (s.height, s.op, s.how, s.angle, s.sheet, s.screw);
         if self.before_preview.is_none() {
@@ -1849,6 +1873,7 @@ impl Doc {
         if made.is_err() {
             let s = self.step_mut();
             (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = was;
+            s.leans = good;
             let _ = self.rebuild();
         }
         made
@@ -1860,6 +1885,7 @@ impl Doc {
             let _ = self.rebuild();
         }
         self.restore_regions();
+        self.restore_leans();
         if let Some(was) = self.before_preview.take() {
             let s = self.step_mut();
             (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = was;
@@ -1955,8 +1981,13 @@ impl Doc {
                 let h = nums(&args[..args.len().min(1)])?;
                 let (mut op, mut angle, mut twist, mut i) = (None, 0.0, 0.0, 1);
                 let mut take = None;
+                let mut leans = vec![];
                 while i < args.len() {
-                    if args[i] == "angle" {
+                    if LEANS.contains(&args[i]) {
+                        let (l, n) = read_leans(&args[i..])?;
+                        leans = l;
+                        i += n;
+                    } else if args[i] == "angle" {
                         angle = *nums(&args[(i + 1).min(args.len())..(i + 2).min(args.len())])?.first().ok_or("angle needs degrees")?;
                         i += 2;
                     } else if args[i] == "twist" {
@@ -1978,6 +2009,10 @@ impl Doc {
                 if twist != 0.0 && angle != 0.0 {
                     return Err(String::from("twist and draft angle together are not there yet: one of them"));
                 }
+                if twist != 0.0 && !leans.is_empty() {
+                    return Err(String::from("twist and sides with a lean of their own together are not there: one of them"));
+                }
+                let gone = self.take_leans(leans)?;
                 let s = self.step_mut();
                 s.height = Some(*h.first().ok_or("extrude needs a height")?);
                 s.op = if first { Op::New } else { op.unwrap_or(s.op) };
@@ -1987,7 +2022,7 @@ impl Doc {
                 }
                 self.take_regions(take, "extrude")?;
                 self.rebuild()?;
-                Ok(self.about())
+                Ok(format!("{}{}{}", self.about(), self.closed_words(), gone.map_or(String::new(), |g| format!("; {g}"))))
             }
             "sheet" => {
                 // sheet <thickness> <inside radius> <k> [length <mm>] [flip]
@@ -2124,8 +2159,16 @@ impl Doc {
                 Ok(format!("thread tag M{} x {}: a note on the {}; the body stays smooth", short(v[0]), short(v[1]), if self.round(self.at, circle).is_some_and(|r| r.4) { "hole" } else { "cylinder" }))
             }
             "revolve" => {
-                if self.at != 0 {
-                    return Err(String::from("revolve makes the first body of a part for now"));
+                let first = self.at == 0;
+                let (op, args) = match args {
+                    ["add", rest @ ..] => (Op::Add, rest),
+                    ["cut", rest @ ..] => (Op::Cut, rest),
+                    // (a sketch on a face says itself what is done with it)
+                    _ if !first => (if self.step().op == Op::Cut { Op::Cut } else { Op::Add }, args),
+                    _ => (Op::New, args),
+                };
+                if first && op != Op::New {
+                    return Err(String::from("revolve add and cut change a part that has a body; this is its first one: revolve"));
                 }
                 let take = match args {
                     [] => None,
@@ -2136,7 +2179,7 @@ impl Doc {
                     _ => return Err(String::from("revolve: nothing, or what it takes: regions <ids>, regions at <x> <y>, outline <n>, run <lines> (revolve regions 2)")),
                 };
                 let s = self.step_mut();
-                (s.height, s.op, s.how, s.angle, s.screw) = (Some(0.0), Op::New, How::Turn, 0.0, [0.0; 2]);
+                (s.height, s.op, s.how, s.angle, s.screw) = (Some(0.0), op, How::Turn, 0.0, [0.0; 2]);
                 self.take_regions(take, "revolve")?;
                 self.rebuild()?;
                 Ok(self.about())
@@ -2403,7 +2446,7 @@ impl Doc {
 
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
 inner_fields!(OnFace { part, op, on });
-inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; next_aux });
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; next_aux, leans_was, leans_tried });
 inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges });
 
 impl Doc {

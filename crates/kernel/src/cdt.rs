@@ -582,6 +582,26 @@ impl Cdt {
         Some(p)
     }
 
+    /// `insert` for a point inside the region (after `classify`) that stays `room` away from the corners of the triangle it
+    /// falls into and half of that from its constraints; None: it does not, nothing is added
+    pub fn insert_inside(&mut self, q: P2, room: f64) -> Option<usize> {
+        let (t, _) = self.locate(q)?;
+        if !self.inside[t] {
+            return None;
+        }
+        let v = self.tri[t];
+        for i in 0..3 {
+            let (a, b, c) = (self.p(v[i]), self.p(v[(i + 1) % 3]), self.p(v[(i + 2) % 3]));
+            if (a[0] - q[0]).hypot(a[1] - q[1]) < room {
+                return None;
+            }
+            if self.cons[t][i] && orient(b, c, q) <= 0.5 * room * (b[0] - c[0]).hypot(b[1] - c[1]) {
+                return None;
+            }
+        }
+        self.insert(q)
+    }
+
     /// is the edge opposite vertex i of t a constraint
     pub fn constrained(&self, t: usize, i: usize) -> bool {
         self.cons[t][i]

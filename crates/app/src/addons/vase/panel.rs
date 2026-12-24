@@ -697,3 +697,15 @@ fn paint(app: &App, c: &mut Canvas) {
 pub(crate) fn axis_of(pose: &Pose) -> [f64; 3] {
     apply(&pose.0, [0.0, 0.0, 1.0])
 }
+
+#[cfg(test)]
+impl App {
+    /// the field that is typed into, and is it in the last row of the table
+    pub(crate) fn vase_field_now(&self) -> (&'static str, bool) {
+        let o = self.vasing().expect("the panel Vase is open");
+        match o.now {
+            Field::Cell(r, c) => (["height", "radius", "twist"][c], r + 1 == o.rows.len()),
+            _ => ("", false),
+        }
+    }
+}

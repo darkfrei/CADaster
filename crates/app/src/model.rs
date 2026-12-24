@@ -527,6 +527,8 @@ pub struct Shape {
     pub how: How,
     /// Pull: the draft angle of the walls; Chamfer (the cone cut): the angle between cone and face
     pub angle: f64,
+    /// Pull: when lines or circles of the sketch have a lean of their own: all of them, with it (doc_lean.rs); else empty
+    pub leans: Vec<crate::doc::SideOn>,
     /// Pull: [twist in degrees, 0]; Turn: [pitch, turns], turns 0 = a plain full turn
     pub screw: [f64; 2],
     /// Sheet: the open chain of lines of the sketch, when there is one
@@ -608,7 +610,7 @@ pub(crate) fn into_base(o: &Outline, f: &Frame, base: &Frame) -> (kernel::Outlin
 
 // the first shape as a body on the plane z = 0
 // an outline as it is seen from the other side of its plane
-fn mirrored(o: &Outline) -> Outline {
+pub(crate) fn mirrored(o: &Outline) -> Outline {
     match o {
         Outline::Path(p) => Outline::Path(p.iter().map(|q| [q[0], -q[1]]).collect()),
         Outline::Circle(c, r) => Outline::Circle([c[0], -c[1]], *r),
@@ -1025,7 +1027,10 @@ pub(crate) fn raw(shapes: &[Shape]) -> Result<(kernel::Body, Frame, Vec<crate::f
 pub(crate) fn raw_noted(shapes: &[Shape], notes: &mut crate::combining::Notes) -> Result<(kernel::Body, Frame, Vec<crate::fillet::Round>), String> {
     let first = shapes.first().ok_or("nothing to build")?;
     let frame = base_frame(first);
-    let mut body = base_body(first)?;
+    let mut body = match first.leans.is_empty() || first.how != How::Pull {
+        true => base_body(first)?,
+        false => crate::doc::first_body(first, other_side(first), notes)?,
+    };
     let mut rounds: Vec<crate::fillet::Round> = vec![];
     for s in &shapes[1..] {
         if let Some(r) = &s.round {
@@ -1082,12 +1087,17 @@ pub(crate) fn piece_body(p: &FacePiece, s: &Shape, frame: &Frame) -> Result<kern
     b.placed([0.0, 0.0, on[2]], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]).map_err(why)
 }
 
+/// `piece_body`, or where sides have leans of their own the body with these (it notes where they meet before a flat end)
+pub(crate) fn piece_noted(p: &FacePiece, s: &Shape, frame: &Frame, notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
+    if s.leans.is_empty() { piece_body(p, s, frame) } else { crate::doc::lean_piece(p, s, frame, notes) }
+}
+
 /// a piece cut out of a body or joined to it: the boolean for flat, round and conical faces, and where it refuses
 /// the general one for any face
 pub(crate) fn pull_piece(body: &kernel::Body, piece: &kernel::Body, cut: bool) -> Result<kernel::Body, String> {
     let how = if cut { kernel::Combine::Cut } else { kernel::Combine::Fuse };
     kernel::combine(body, piece, how).or_else(|_| {
-        kernel::combine_any(body, piece, how).map(|c| c.body).map_err(|e| match e.refusal {
+        kernel::combine_any(body, piece, how).map(|c| c.body).or_else(|s| crate::combining::touching(body, std::slice::from_ref(piece), how, s)).map_err(|e| match e.refusal {
             kernel::Refusal::Empty => String::from("refused: nothing would be left of the part"),
             kernel::Refusal::Pieces => String::from("refused: the part would fall into separate pieces"),
             kernel::Refusal::Touching => format!("refused: the region only touches the part somewhere, or a wall runs exactly along another one: move or size it a little ({})", e.text),
@@ -1110,9 +1120,99 @@ pub(crate) fn whole_piece(s: &Shape, k: usize) -> FacePiece {
 // an outline that touches the edge of its face or reaches over it: what lies in the material is cut, what is added is added
 // whole. The same as when the outline is named (`cut outline 1`)
 fn over_edge(body: &kernel::Body, s: &Shape, k: usize, frame: &Frame, notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
-    let made = pull_piece(body, &piece_body(&whole_piece(s, k), s, frame)?, s.cut)?;
+    let made = pull_piece(body, &piece_noted(&whole_piece(s, k), s, frame, notes)?, s.cut)?;
     notes.look(s.step, &s.outlines[k], s.cut, body, &made);
     notes.over.push(s.step);
+    Ok(made)
+}
+
+/// the outline of a later step turned around the V axis of its sketch and cut out of the body, or joined to it. The sketch may
+/// lie anywhere: for a shaft on a plane through its axis. `checked`: the body has faces of a file. The ways of the kernel are
+/// tried in the order of combining.rs, and what comes out is checked there
+pub(crate) fn turned_step(body: &kernel::Body, frame: &Frame, s: &Shape, checked: bool, quality: [f64; 2], notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
+    let own = base_frame(s);
+    let base = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
+    // (axes that differ from those of the part by the dust of a turn are the same)
+    let tidy = |v: [f64; 3]| v.map(|x| if x.abs() < 1e-13 { 0.0 } else if (x.abs() - 1.0).abs() < 1e-13 { x.signum() } else { x });
+    let o = base([0, 1, 2].map(|i| own.o[i] - frame.o[i]));
+    let tool = base_body(s)?.placed(o, tidy(base(own.u)), tidy(base(own.v)), tidy(base(own.n))).map_err(why)?;
+    let (made, general) = crate::combining::combined(body, &tool, if s.cut { 'c' } else { 'f' }, checked, quality, true).map_err(|e| format!("refused: {e}"))?;
+    notes.met |= general;
+    for o in &s.outlines {
+        notes.look(s.step, o, s.cut, body, &made);
+    }
+    Ok(made)
+}
+
+/// a pull on a flat face that is not parallel to the first sketch of the part (the side of a block): the piece is made on the
+/// plane of the sketch, put to its place and cut out of the body or joined to it
+fn tilted_step(body: &kernel::Body, frame: &Frame, s: &Shape, notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
+    let base = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
+    let tidy = |v: [f64; 3]| v.map(|x| if x.abs() < 1e-13 { 0.0 } else if (x.abs() - 1.0).abs() < 1e-13 { x.signum() } else { x });
+    let (o, x, y, z) = (base([0, 1, 2].map(|i| s.frame.o[i] - frame.o[i])), tidy(base(s.frame.u)), tidy(base(s.frame.v)), tidy(base(s.frame.n)));
+    if !body.faces.iter().any(|f| matches!(&f.surface, kernel::Surface::Plane { origin, normal } if dot(*normal, z) > 1.0 - 1e-9 && dot([0, 1, 2].map(|i| o[i] - origin[i]), z).abs() < 1e-5)) {
+        return Err(String::from("the outline does not lie on a flat face of this part"));
+    }
+    let volume = |b: &kernel::Body| b.volume_measured().map(|m| m.value).unwrap_or(f64::NAN);
+    let pieces: Vec<FacePiece> = if s.pieces.is_empty() { (0..s.outlines.len()).map(|k| whole_piece(s, k)).collect() } else { s.pieces.clone() };
+    let mut now = body.clone();
+    for p in &pieces {
+        // `more`: so much further into the part than was said, `less`: begun so much under the face
+        let tool = |more: f64, under: f64| {
+            let d = Shape { height: s.height + more + under, ..s.clone() };
+            let b = piece_body(p, &d, &s.frame)?;
+            let from = [0, 1, 2].map(|i| o[i] - z[i] * under);
+            b.placed(from, x, y, z).map_err(why)
+        };
+        let how = if s.cut { 'c' } else { 'f' };
+        let with = |t: &kernel::Body| crate::combining::combined(&now, t, how, false, [0.0, 0.01], true);
+        let exact = tool(0.0, 0.0)?;
+        let (made, general) = match with(&exact) {
+            Ok(m) => m,
+            // faces that lie on each other: a hair past them, when it changes nothing but that (see cut_through)
+            Err(first) if s.angle == 0.0 && s.cut => match [1e-3, 2e-3].map(|h| tool(h, 0.0).and_then(|t| with(&t))) {
+                [Ok(a), Ok(b)] if (volume(&a.0) - volume(&b.0)).abs() <= 1e-9 * volume(&a.0) => a,
+                _ => return Err(format!("refused: {first}")),
+            },
+            Err(first) if s.angle == 0.0 => match tool(0.0, 1e-3).and_then(|t| with(&t)) {
+                Ok(a) if (volume(&a.0) - volume(&now) - volume(&exact)).abs() <= 1e-9 * volume(&a.0) => a,
+                _ => return Err(format!("refused: {first}")),
+            },
+            Err(e) => return Err(format!("refused: {e}")),
+        };
+        notes.met |= general;
+        notes.look(s.step, &p.outer.0, s.cut, &now, &made);
+        now = made;
+    }
+    if s.over {
+        notes.over.push(s.step);
+    }
+    Ok(now)
+}
+
+/// a cut as deep as the material or deeper: the column under the outline is taken out right through, exactly to the depth that was
+/// said. When that ends in the plane of a face (a hole of 8 mm in a plate of 8 mm), the older ways cannot decide what lies on
+/// that plane: then a hair is added, and only when there is nothing behind it that the hair would take
+fn cut_through(body: &kernel::Body, s: &Shape, k: usize, frame: &Frame, notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
+    let with = |more: f64| {
+        let d = Shape { height: s.height + more, ..s.clone() };
+        let piece = piece_body(&whole_piece(&d, k), &d, frame)?;
+        crate::combining::combined(body, &piece, 'c', false, [0.0, 0.01], true)
+    };
+    let volume = |b: &kernel::Body| b.volume_measured().map(|m| m.value).unwrap_or(f64::NAN);
+    let (made, general) = match with(0.0) {
+        Ok(m) => m,
+        Err(first) => {
+            let deeper = [1e-3, 2e-3].map(with);
+            match deeper {
+                [Ok(a), Ok(b)] if (volume(&a.0) - volume(&b.0)).abs() <= 1e-9 * volume(&a.0) => a,
+                [Ok(_), Ok(_)] => return Err(String::from("refused: the cut ends in the plane of a face on one side and in the material on the other: make it a little deeper or less deep")),
+                _ => return Err(format!("refused: the cut goes right through, and {first}")),
+            }
+        }
+    };
+    notes.met |= general;
+    notes.look(s.step, &s.outlines[k], true, body, &made);
     Ok(made)
 }
 
@@ -1122,21 +1222,26 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape, n
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
         }
-        if dot(s.frame.n, frame.n).abs() < 1.0 - 1e-9 {
-            return Err(String::from(match first.how {
-                How::Turn => "on a turned part material can be added or cut only on its flat end faces for now",
-                _ => "for now material can be added or cut only on faces parallel to the first sketch of the part",
-            }));
-        }
         if s.how == How::Turn {
-            return Err(String::from("revolve makes the first body of a part for now"));
+            *body = turned_step(body, frame, s, false, [0.0, 0.01], notes)?;
+            return Ok(());
+        }
+        if dot(s.frame.n, frame.n).abs() < 1.0 - 1e-9 {
+            if s.how == How::Pull {
+                *body = tilted_step(body, frame, s, notes)?;
+                return Ok(());
+            }
+            return Err(String::from(match first.how {
+                How::Turn => "on a turned part the cone cut works only on its flat end faces for now",
+                _ => "for now the cone cut works only on faces parallel to the first sketch of the part",
+            }));
         }
         if s.how == How::Sheet {
             return Err(String::from("a sheet is the first body of a part for now"));
         }
         if s.how == How::Pull && !s.pieces.is_empty() {
             for p in &s.pieces {
-                let made = pull_piece(body, &piece_body(p, s, frame)?, s.cut)?;
+                let made = pull_piece(body, &piece_noted(p, s, frame, notes)?, s.cut)?;
                 notes.look(s.step, &p.outer.0, s.cut, body, &made);
                 *body = made;
             }
@@ -1168,6 +1273,7 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape, n
             match made {
                 Ok(_) => {}
                 Err(kernel::Refusal::TooCloseToEdge | kernel::Refusal::NotInsideFace) if on_face => *body = over_edge(body, s, k, frame, notes)?,
+                Err(kernel::Refusal::TooDeep) if on_face && s.cut && s.how == How::Pull => *body = cut_through(body, s, k, frame, notes)?,
                 Err(e) => return Err(if s.angle != 0.0 { arc_draft(o, e) } else { why(e) }),
             }
         }
@@ -1193,7 +1299,9 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
             e => why(e),
         })?;
     }
-    let made = cut_by_others(&mut body, frame, tools, drills, tools.iter().any(|t| t.2.is_some()), quality, general);
+    // (walls that lean each by their own angle meet in curves the older measure and mesh do not know)
+    let curved = crate::doc::curved(shapes, &body);
+    let made = cut_by_others(&mut body, frame, tools, drills, curved || tools.iter().any(|t| t.2.is_some()), quality, general);
     let (holes, not_cut) = (made.holes, made.not_cut);
     let flat = match (first.how, &first.profile, first.sheet) {
         (How::Sheet, Some(p), Some(sh)) if first.screw[0] == 0.0 => bent_profile(p, sh).ok().map(|(_, width, bends)| Flat { sheet: sh, width, length: first.height, bends }),
@@ -1202,8 +1310,8 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
     // a body of a STEP file cut into or joined onto this one brings faces the old mesh and
     // measure do not know
     // (so does the general way)
-    let foreign = tools.iter().filter_map(|t| t.2).chain(made.general.then_some(crate::combining::MEETS)).reduce(f64::max);
-    if let (true, Some(uncertainty)) = (made.changed, foreign) {
+    let foreign = tools.iter().filter_map(|t| t.2).chain((made.general || notes.met).then_some(crate::combining::MEETS)).reduce(f64::max);
+    if let (true, Some(uncertainty)) = (made.changed || notes.met, foreign) {
         let mut p = crate::stepin::foreign(&body, frame, quality, uncertainty);
         (p.holes, p.not_cut, p.rounds, p.flat) = (holes, not_cut, rounds, flat);
         (p.tools_failed, p.undrilled, p.idle, p.notes) = (made.tools_failed, made.whole, made.idle, notes);

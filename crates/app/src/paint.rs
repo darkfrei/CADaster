@@ -139,7 +139,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         "Delete this part" | "Delete" => ("Delete", "remove it (Undo brings it back)"),
         "Delete (with all in it)" => ("Delete", "remove the assembly with everything in it (Undo brings it back)"),
         "Rename" => ("Rename", "type a new name and press Enter"),
-        other => (other, other),
+        crate::array_panel::AGAIN => ("Array again", "an array of this array: all of it is repeated in a line, around an axis ..."),
+        crate::hole_panel::HERE => ("Hole", "a hole in this face: size, depth or through, countersink, counterbore, rounded mouth, distances from two edges"),
+        other => crate::menus::words(other).unwrap_or((other, other)),
     };
     (label.to_string(), about.to_string())
 }
@@ -335,16 +337,19 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             return;
         }
         let Some(m) = self.snap(self.mouse.0, self.mouse.1) else { return };
+        // held to what was typed (drawing.rs)
+        let m = self.draw_target(m);
         let pre = self.col("preview");
         let q = self.px(m);
         c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, pre);
         // where the next point will lie, in the mm of the sketch, beside the mouse; with a
         // point set before also how far it is from that one
         let mut at = format!("{}, {}", short(m[0]), short(m[1]));
-        if let Some(last) = self.pending.last() {
+        if let Some(last) = &(if self.tool == Tool::Line { self.pending.last().copied() } else { self.draw_first() }) {
             at += &format!("   d {}, {}   {} mm", short(m[0] - last[0]), short(m[1] - last[1]), short((m[0] - last[0]).hypot(m[1] - last[1])));
         }
         c.text(q[0] as isize + 14, q[1] as isize + 12, &at, pre);
+        self.draw_paint(c, m, [self.mouse.0, self.mouse.1, 0.0]);
         // a helper line follows the mouse, or waits at its point for the angle
         let degrees = self.typed.parse::<f64>().unwrap_or(0.0);
         if let Some(d) = self.helper_direction(degrees) {
@@ -353,30 +358,28 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             self.chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], pre, false);
             return;
         }
-        let Some(first) = self.pending.first() else { return };
+        let Some(first) = &self.draw_first() else { return };
         match self.tool {
             Tool::Line => {
-                let mut p = self.pending.clone();
-                p.push(m);
-                self.chain(c, &p, pre, false);
+                self.chain(c, &self.draw_walk(m), pre, false);
                 let last = self.pending[self.pending.len() - 1];
                 self.label(c, [(last[0] + m[0]) / 2.0, (last[1] + m[1]) / 2.0], &short(dist(last, m)), pre);
             }
             Tool::Rect => {
+                let first = &self.draw_corner(*first, m);
                 self.chain(c, &[*first, [m[0], first[1]], m, [first[0], m[1]], *first], pre, false);
                 self.label(c, m, &format!("{} x {}", short((m[0] - first[0]).abs()), short((m[1] - first[1]).abs())), pre);
             }
             Tool::Hex => {
-                let n = self.set.n("sketch.polygon_sides").max(3.0) as usize;
+                let n = self.draw_sides() as usize;
                 let (r, a0) = (dist(*first, m), (m[1] - first[1]).atan2(m[0] - first[0]));
                 let p: Vec<[f64; 2]> = (0..=n).map(|i| a0 + i as f64 / n as f64 * std::f64::consts::TAU).map(|a| [first[0] + r * a.cos(), first[1] + r * a.sin()]).collect();
                 self.chain(c, &p, pre, false);
                 self.label(c, m, &format!("across flats {}", short((2.0 * r * (std::f64::consts::PI / n as f64).cos() * 100.0).round() / 100.0)), pre);
             }
             Tool::Circle => {
-                let round = self.set.n("sketch.circle_step_mm");
-                let r = (dist(*first, m) / round).round() * round;
-                self.chain(c, &self.ring(*first, r), pre, false);
+                let (o, r) = self.draw_ring(*first, m).unwrap_or((*first, 0.0));
+                self.chain(c, &self.ring(o, r), pre, false);
                 self.label(c, m, &format!("D{}", short(r * 2.0)), pre);
             }
             _ => {}
@@ -799,9 +802,12 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             None => c.text(left, top + 18, &shown, if self.note.starts_with('!') { self.col("warning") } else { words }),
         }
         let hint = match (sketch, self.tool, self.sel) {
+            (true, Tool::Line, _) if !self.pending.is_empty() => "click the next point, or type its length (Tab: angle, X, Y) and press Enter; Enter alone closes the outline, Esc ends it open",
+            (true, Tool::Line | Tool::Rect | Tool::Circle, _) if self.pending.is_empty() => "click the first point, or type its X, Tab, its Y and Enter",
+            (true, Tool::Rect, _) => "click the opposite corner, or type the width, Tab, the height (Tab: X and Y of the first corner) and press Enter",
+            (true, Tool::Circle, _) => "click a point of the rim, or type the size (Tab: X and Y of the centre) and press Enter",
+            (true, Tool::Mark, _) => "click where the named point goes; bolts and parts are tied to it (right click a part: Fix, Join)",
             (true, Tool::Line, _) => "click points; click the first point or press Enter to close the outline",
-            (true, Tool::Rect, _) => "click two opposite corners",
-            (true, Tool::Circle, _) => "click the center, then a point of the rim",
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) if self.base.is_none() => "click the line the helper line refers to",
             (true, Tool::Angle, _) if !self.pending.is_empty() => "type the angle in degrees (counter-clockwise from the line) and press Enter",
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) => "click the point the helper line goes through; Esc ends",
@@ -823,7 +829,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         c.text(left, self.size.1 as isize - 22, &mouse, dim);
         // (some panels show it in their field)
-        if !self.typed.is_empty() && !crate::panels::now(self).is_some_and(|p| p.shows_typed) {
+        if !self.typed.is_empty() && self.draw_fields().is_empty() && !crate::panels::now(self).is_some_and(|p| p.shows_typed) {
             let what = match self.sel {
                 _ if self.tool == Tool::Angle => String::from("angle in degrees"),
                 _ if self.tool == Tool::Hex => String::from("size across the flat sides"),
@@ -1130,6 +1136,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if self.ribbon_pop {
             self.bar(&mut c);
         }
+        self.draw_mode_paint(&mut c);
+        self.cline_paint(&mut c);
         self.tip(&mut c);
         self.menu(&mut c);
         crate::settings_window::paint(self, &mut c);

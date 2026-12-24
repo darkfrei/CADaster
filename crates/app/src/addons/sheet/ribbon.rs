@@ -46,6 +46,7 @@ pub(crate) fn register(r: &mut Registry) {
     );
     // the tab stands right after the Model tab
     r.tab_after("Sheet", "Model");
+    crate::forms_core::register_of(r, "sheet");
     r.place("Sheet", "Model", "sheet.sheet");
     r.place("Sheet", "Model", "sheet.box");
     r.place("Sheet", "Sheet", "sheet.flange");
@@ -53,6 +54,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("Sheet", "Sheet", "sheet.flat");
     r.place("Sheet", "Sheet", "sheet.unfold_view");
     r.place("Sheet", "Sheet", "sheet.bend_anim");
+    r.place("Sheet", "Sheet", "tool.sheet");
     r.place("Sheet", "Part", "sheet.material");
     r.place("Sheet", "Edit", "edit.undo");
 }

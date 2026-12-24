@@ -979,6 +979,7 @@ pub(crate) static ADDON: Addon = Addon {
     menu: &[CHANGE],
     register: &|r: &mut Registry| {
         r.add(Action::new("gears.panel", "Gear", "std.gear", KEY, "a gear or a ring with teeth inside, or a pair that runs together: straight, helical or herringbone; the tooth form can be changed or taken off at any time").lit(|a: &App| a.gearing().is_some()));
+        crate::forms_core::register_of(r, "gears");
         r.place("Structure", "New", "gears.panel");
     },
     place: &|set| Place { tab: if set == "direct" { "Applications" } else { "Structure" }, after: &[] },

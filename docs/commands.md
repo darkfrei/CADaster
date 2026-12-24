@@ -161,11 +161,15 @@ Example (run) of `sketch`, `move`, `eye`: `rect from 0 0 to 40 40; extrude heigh
 | Form | What it does |
 |---|---|
 | `extrude [height <mm>] [add\|cut] [angle <deg>] [twist <deg>]` | pulls the open sketch straight (the default height of the settings when left out); for a sketch that lies on no face a height below 0 goes to the other side. `add` or `cut` for a sketch on a face: add material or cut that deep. `angle`: a draft angle, the walls lean inward. `twist`: not on a face, the outline turns evenly by that angle while it is pulled (a helical gear); not together with `angle` |
+| `extrude ... lean_line <line> <deg> [<line> <deg> ...]` | (since 0.0.78) single sides lean by an angle of their own: pairs of the number of a line (as `regions` and `list` count them, from 0) and its degrees, + inwards like `angle`, - outwards. A line that is not named has the lean of `angle` (0 when left out). For a new body, `add` and `cut`, with `outline`, `run` and `regions` |
+| `extrude ... reach_line <line> <mm> [<line> <mm> ...]` | the same, said by how far the side has gone inwards at the FULL height (below 0: outwards). For what degrees cannot hit: a side that reaches exactly the opposite one closes the body to a line |
+| `extrude ... lean_circle <circle> <deg> ...`, `reach_circle <circle> <mm> ...` | the same for circles, whole or a piece of one between lines |
 | `revolve` | a sketch that lies on no face: the closed outline is turned a full turn around the vertical line x = 0 of the sketch. A line gives a flat face, a cylinder or a cone, an arc a torus, or a piece of a ball when its centre lies on that line; a circle beside the line gives a ring |
 | `helix pitch <mm> turns <n>` | a sketch that lies on no face: the closed outline, to the right of the line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch |
+| `revolve cut\|add [regions\|outline\|hole\|run ...]` | the open free sketch turned around its line x = 0 is cut out of the ACTIVE part, or joined to it (a groove in a shaft, a collar); the axis is that of the sketch, wherever the part stands (since 0.0.77) |
 | `conecut [angle <deg>]` | the cone cut (until 0.0.65 this was `chamfer` without edges, the round chamfer): sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts) |
 
-A cut that is as deep as the material (a cut right through) is refused in this version (`! refused: the cut is as deep as the material there or deeper`); a through hole comes from a bolt or from `hole`.
+A cut as deep as the material, or deeper, goes right through (since 0.0.77; before it was refused): the button Through in the Extrude panel, or a height that is large enough. A sketch on a SIDE face of a part may be pulled too, add or cut (since 0.0.77).
 
 ### Which part a pull goes into
 
@@ -176,6 +180,20 @@ A cut that is as deep as the material (a cut right through) is refused in this v
 The part that was made or changed is the active one after that (of several, the last). The sketch stays open. What is SELECTED plays no role. With no sketch open a pull changes the numbers of the step of the active part that was made last (or chosen with `edit sketch <n>`).
 
 Example (run) of `extrude`: `part name A; rect from 0 0 to 20 20; extrude height 10 angle 5`
+
+### Sides that lean each by their own angle (since 0.0.78)
+
+A line of the outline carries a flat wall, an arc or a circle a cone (upright: a cylinder). At every height the outline is where NEIGHBOURING sides meet. Where a side has no length left it is gone, and its neighbours go on together. Where nothing is left the body ends, in a ridge or a point, and the answer says so: `the sides meet at height 10, below the 25 asked for`. Such a pull has no flat top to sketch on. A hole gets wider where the material gets narrower, as with `angle`; the walls on the border of a face stand upright unless their line is named. Two leans for one side are refused.
+
+The step keeps the numbers. To change one: `activate row A; edit sketch 2; extrude height 12 add reach_line 0 18 lean_line 3 -18.1`. The line says ALL of the pull again, as it does for `angle`; a lean it does not say any more is gone, and the answer names it. In the window: see "Lean of single sides" in GUIDE.txt.
+
+Refused, with the line, the height and the place: a wall of 89 degrees or more; two lines in one straight line, or a line that touches an arc, with different leans (they would come apart; a round corner needs the lean of its two lines); a line and an arc that do not reach each other any more; an arc whose radius is used up; sides that run into each other though they are no neighbours, as when a notch cuts through the plate (the outline would fall into two: not built); a lean for a line that this pull does not take. Not together with `twist`. `make` has no such words: `extrude` makes one part of one outline with them.
+
+Example (run) of a gable roof: `rect from 0 0 to 40 20; extrude height 10 lean_line 0 45 2 45` (4000 mm3, 5 faces)
+
+Example (run) of the dovetail boss: `poly points 8 0 20 0 20 20 12 20; extrude height 12 reach_line 0 20 lean_line 3 -18.100509558` (1280 mm3, its top is a line). `examples/dovetail-both-faces.cdf` is the whole joint: a block and four such pulls, and the matching part with a gap.
+
+Example (run) of a line and an arc: `circle at 0 0 radius 10; chain points 8 -20 8 20; extrude height 3 regions at -1 0 lean_line 0 10 lean_circle 0 35`
 
 Example (run) of `extrude` with `twist`: `part name A; rect from -10 -10 to 10 10; extrude height 20 twist 30`
 
@@ -325,7 +343,7 @@ Exactness: ends nearer than 1e-6 mm (more for sketches over 1 m) are one point; 
 
 Region ids (only for reading and typing): a cell keeps the id of the one before a change that had the same lines and circles around its outside (when several had, the one whose old inner point lies in it); a cell without such a match that lies over one old cell that lost its match takes that id, several such cells (it was cut) take its id with sub-numbers from left to right: `3.1`, `3.2`; any other cell gets the next new number. Numbers are never given twice. An id of a cell that was cut names all its pieces (`regions 3` = `3.1` and `3.2`). A body made of cells follows them through later changes of its own sketch by these ids; a change that takes such a cell away is refused.
 
-What works with arcs in the boundary (lens, crescent, slot, a rectangle with a bite): `extrude` (also `twist`, also add and cut on a face), `make`, `revolve`, `sheet.plate` without flanges. Refused in words: a draft `angle` on an outline with arcs (the kernel has no leaning arc walls; whole circles lean), flanges on a plate with arcs. The first body of a part is one piece: regions that do not touch along a line are refused there (use `make`).
+What works with arcs in the boundary (lens, crescent, slot, a rectangle with a bite): `extrude` (also `twist`, also add and cut on a face), `make`, `revolve`, `sheet.plate` without flanges. Refused in words: a draft `angle` on an outline with arcs (whole circles lean; to lean arcs name the sides, `lean_line` and `lean_circle`), flanges on a plate with arcs. The first body of a part is one piece: regions that do not touch along a line are refused there (use `make`).
 
 Example (run): `rect from 0 0 to 100 60; circle at 50 30 radius 10; regions; extrude height 10 regions 2` (the disc only; the log keeps `extrude height 10 regions at 50 30.0025`)
 
@@ -502,7 +520,7 @@ A NEGATIVE BODY is an ordinary part that takes material away from another part a
 | `negative [row <tool> ...] [of <part>]` | the tool is a negative body of the part (the active part when `of` is left out). The tool: a part, an instance, an array (all its members cut), an assembly (every part in it) |
 | (moving) | a part that is moved or turned, by whatever, takes its negative bodies along (since 0.0.71; setting `negative.follow` on or off). The log line then ends in `with_negatives`; the lines of older projects do what they did. An array goes as a whole. A negative body that cuts another part as well stays, and one tied to another row too: the answer says so. While the mouse holds an arrow or a ball of the Move tool, the cuts wait and are made once when the button is let go (since 0.0.74; setting `move.cut`: `release`, the default, or `live`, which cuts at every step) |
 | `negative [row <tool> ...] off` | it cuts nothing any more and stays a part |
-| `negative hole diameter <mm> depth <mm> [mouth fillet <mm> \| mouth chamfer <mm>] [bottom flat \| bottom cone <deg>] [at <x> <y> <z>] [normal <x> <y> <z>] [of <part>]` | makes a negative body from numbers: a hole with a rounded or chamfered mouth. `at`: the middle of the mouth; `normal`: the way out of the hole (0 0 1 when left out). Without `at`: the last mark (else the last circle) of the open sketch, and its plane. The part is called `Hole D6.1` |
+| `negative hole diameter <mm> depth <mm>\|through [mouth fillet <mm> \| mouth chamfer <mm> \| countersink_diameter <mm> countersink_angle <deg> \| counterbore_diameter <mm> counterbore_depth <mm>] [bottom flat \| bottom cone <deg>] [at <x> <y> <z>] [normal <x> <y> <z>] [of <part>]` | makes a negative body from numbers: a hole with a plain, rounded or chamfered mouth, or with a countersink or counterbore (since 0.0.77). `through` (since 0.0.77): right through the part; the depth is worked out from the body as it is when the line runs. `at`: the middle of the mouth; `normal`: the way out of the hole (0 0 1 when left out). Without `at`: the last mark (else the last circle) of the open sketch, and its plane. The part is called `Hole D6.1` |
 
 The numbers `at`, `dx` ... of a new array are those of space. When the row of the array is moved or turned, all of it moves, and its numbers count from its own zero point.
 
@@ -680,10 +698,19 @@ STEP and STL are written by the ribbon (File > Save STEP, Save STL) and by the M
 |---|---|
 | `step file <path> [row <row>]` | the row as a STEP file (the selected row when `row` is left out; exactly one) |
 | `stepall file <path>` | the whole project as one STEP file, every part at its place |
-| `stl file <path> [row <row>]` | the row as STL (threaded standard parts with their real thread; the selected row when `row` is left out; exactly one) |
+| `stl file <path> [row <row>] [pose own\|project]` | the row as STL (threaded standard parts with their real thread; the selected row when `row` is left out; exactly one). `pose` (since 0.0.77) for ONE part: `own` = in its own coordinates, upright as it was built; `project` = as it stands in the project, moved and turned; left out: the setting `stl.pose` (`own`) |
 | `stlall file <path>` | the whole project as STL |
 
 `file` has no default: a line without it is refused (`! step: file is missing`). A path with spaces needs no quotes (it is the rest of the line up to the next name).
+
+**Triangles in STL** (since 0.0.77). `stl.chord_mm` (0.01): the largest distance from the true surface. A vase is written as a regular net made from its numbers: rings with the same number of points each, ridges kept as lines of the net, foot and top filled evenly; the answer says `a regular net, 148 rings of 174 points, spacing at most 1.56 mm`. Holes, dimples and other cuts are joined into it (`joined to 48 cuts`). A cut that reaches the foot or the rim, or cuts that form a ring around the vase, leave the triangles of the faces; the answer says `not as a regular net:` and why.
+
+| Setting | Values | What it does |
+|---|---|---|
+| `stl.vase_mesh` | `regular` (default), `faces` | the regular net, or the triangles of the faces as before |
+| `stl.edge_mm` | 0 (default) or mm | the longest spacing of the net at the widest place; 0: a hundredth of the height or width, with a wall at most 3 times its thickness. The chord makes it finer where it must |
+| `stl.flat_faces` | `even` (default), `plain` | the flat faces of every body with well shaped triangles and points inside, or with as few triangles as possible |
+Setting `stl.pose` = `own` \| `project`: how the STL of one part is written when the line says nothing (since 0.0.77; the button Print > As placed).
 
 Setting `export.up_axis` = "same" \| "y" \| "z" turns the export so that this axis points up (slicers want "z").
 
@@ -783,6 +810,9 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `sheet.slanted_start`, `sheet.slanted_full_deg` | 0.45, 45 | how much of `colors.sheet_slanted` a face has that is just not square, and at how many degrees from square it has all of it; even between |
 | `section [row <sketch>] on\|off\|switch\|flip` | shows the bodies cut open by the plane of any sketch (since 0.0.53; `row` left out: the open sketch, without one the plane XY; for `off` and `flip` the section that is on). `flip` takes away the other half, which then stays the same half when the view turns. One section at a time. The cut face is closed (since 0.0.54; color `colors.section_face`). Only the picture: not logged, not undone; `section` alone says what is on. F3 is `section switch` | `section row Sketch.1 on` |
 | `set sketch.through off\|on` | `off` (default): a sketch is hidden by the bodies in front of it; `on`: drawn on top of them (since 0.0.53) | `set sketch.through on` |
+| `set sketch.circle_typed diameter\|radius` | what a number means that is typed while a circle is drawn (since 0.0.77; `diameter`) | `set sketch.circle_typed radius` |
+| `set sketch.typed_angle axis\|last` | the typed angle of a line counts from the X of the sketch, or from the line before it (since 0.0.77; `axis`) | `set sketch.typed_angle last` |
+| `set stl.pose own\|project` | the STL of one part: as it was built, or as it stands in the project (since 0.0.77; `own`) | `set stl.pose project` |
 | `set section.side towards_viewer\|normal\|against` | the half a new section takes away: the one nearer to you (default; it follows the view), the one the normal of the sketch points to, or the other one | `set section.side normal` |
 | `set sketch.over_edge cut\|refuse` | an outline on a face that touches the edge of the face or reaches over it: `cut` (default): a cut takes what lies in the material, an add adds the whole outline; `refuse`: the pull is refused. Asked for new lines only, never for the lines of a file (since 0.0.74) | `set sketch.over_edge refuse` |
 | `set export.tools off\|on` | `off` (default): negative bodies and cutting tools are left out of the STEP or STL file of an assembly or the project (since 0.0.74) | `set export.tools on` |

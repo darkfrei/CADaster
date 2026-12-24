@@ -211,6 +211,11 @@ fn the_header_buttons_and_a_double_click_belong_to_the_panel() {
             continue;
         }
         assert!(panels::shown(&a), "{id}");
+        if a.pui.help.is_some() || a.popup.is_some() {
+            // (the panels Lists and Program show their first list as soon as they open)
+            a.key('\x1b');
+            assert!(panels::shown(&a) && a.pui.help.is_none() && a.popup.is_none(), "{id}");
+        }
         let (x, y) = panels::corner(&a);
         let head = App::head_boxes(x, y, panels::WIDE - 2.0);
         let mid = |k: usize| (head[k].0 + 10.0, head[k].1 + 10.0);

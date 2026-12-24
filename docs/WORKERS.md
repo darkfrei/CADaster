@@ -558,3 +558,8 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - `App.chosen.faces` counts only while its row is in `picks`; `App.face` is the face that was clicked last (menus, texts).
 - Ladder: DF84_LADDER=<folder of STEP files> DF84_MOST=<faces per body> DF84_DUMP=<folder> cargo test --profile work --test defeature ladder -- --ignored: every face
   deleted by itself. `tools/exloop.sh` writes such a folder from the examples.
+
+
+## Delivering to the owner's computer: check the size (2026-12-24)
+
+A file copied into the outputs folder and written to his disk seconds later can arrive as the OLD stored copy: the tool answers "written" all the same. It cost him an evening (0.0.83 stayed on his disk as 0.0.85, without the start log he was asked to read). After copying wait about a minute, and after writing list the file on his disk and compare its size with the one built here.

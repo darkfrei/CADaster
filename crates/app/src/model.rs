@@ -117,6 +117,10 @@ pub struct Part {
     /// of a sheet part: its faces sorted into main surfaces and edge faces, once the part was drawn. It belongs to
     /// `solid`, so the copies of a part at its places share it (addons/sheet/unfold.rs, `sorted_faces`)
     pub sorted: crate::addons::sheet::unfold::Sorted,
+    /// the meshes the window draws in place of this one, by size on the screen (screen.rs). Shared by the copies at other places
+    pub(crate) screen: crate::screen::Kept,
+    /// round corners whose two edges may be drawn as one line (screen.rs): the two edges, and the line
+    pub(crate) ridges: Vec<([u32; 2], Vec<u32>)>,
     pub volume: f64,
     pub faces: usize,
     /// how many walls the negative bodies of other parts were cut through
@@ -1339,6 +1343,8 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
         seams: Default::default(),
         folds: Default::default(),
         sorted: Default::default(),
+        screen: Default::default(),
+        ridges: vec![],
         volume: body.volume(),
         faces: body.faces.len(),
         holes,
@@ -1461,6 +1467,8 @@ impl Part {
             seams: self.seams.clone(),
             folds: Default::default(),
             sorted: self.sorted.clone(),
+            screen: Default::default(),
+            ridges: vec![],
             volume: self.volume,
             faces: self.faces,
             holes: self.holes,
@@ -1625,7 +1633,7 @@ impl Part {
         let far = |p: [f64; 3]| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1] + (p[2] - o[2]) * n[2];
         let d: Vec<f64> = self.points.iter().map(|p| far(*p)).map(|x| if x.abs() <= ON { 0.0 } else { x }).collect();
         let mut out = self.clone();
-        out.folds = Default::default();
+        (out.folds, out.screen, out.ridges) = (Default::default(), Default::default(), vec![]);
         (out.triangles, out.normals, out.face_of, out.edges) = (vec![], vec![], vec![], vec![]);
         let (mut lines, mut lying) = (vec![], vec![]);
         let eps = 0.0;
@@ -1855,6 +1863,7 @@ impl Part {
         if *f == WORLD {
             return;
         }
+        self.screen = Default::default();
         self.points.iter_mut().for_each(|p| *p = f.at(p[0], p[1], p[2]));
         self.middle = f.at(self.middle[0], self.middle[1], self.middle[2]);
         for n in self.normals.iter_mut().flatten() {

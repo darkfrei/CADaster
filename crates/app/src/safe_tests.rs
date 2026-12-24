@@ -242,6 +242,7 @@ fn a_working_project_that_cannot_be_read_is_never_written_over() {
 fn a_file_that_cannot_be_opened_leaves_the_open_project_as_it_was() {
     let d = folder("open");
     let mut a = app(BLOCK);
+    a.set.put_quiet("files.open_into", "replace");
     a.home = Some(d.join("project.cadaster"));
     a.keep();
     a.project_name = Some(String::from("Mine"));

@@ -589,7 +589,7 @@ Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 m
 
 # files
 save file <name>.cdf | <name>.cdg   the project as a file: .cdf = the formula (the commands), .cdg = the full file: formula, finished bodies and a picture, it opens without building. No ending: setting files.default_kind. A name without a folder goes into the folder projects beside the program. It writes over a file of that name.
-open file <name>   opens .cdf, .cdg, .cadaster or .txt (looked for in projects and examples when no folder is said); it takes the place of the open project, the one before is kept as project-old.cadaster
+open file <name>   opens .cdf, .cdg, .cadaster or .txt (looked for in projects and examples when no folder is said); an empty project becomes that file; to a project that holds something its rows are ADDED (taken names get the next number, one undo takes the file away). set files.open_into replace: it takes the place of the open project, which is kept as project-old.cadaster
 step.open file \"<path>\" [as part|assembly] [name <row name>]   opens a STEP file: one solid becomes a part, several an assembly with the tree of the file (a solid used twice is one part and its instance). The file is copied into the folder imports beside the program and the project uses that copy. A file with something the kernel cannot hold exactly is refused whole, and the answer counts what (TOROIDAL_SURFACE: 12 faces ...). A read part can be hidden, moved, turned, copied, mirrored, coloured, measured, cut, saved; its history is one line STEP: <file>, <n> faces. Its flat faces take sketches; what the kernel refuses changes nothing
 The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
 In a script (cadaster --run) the files are written by step file <f> [row <row>] (one row: the named or the selected one), stepall file <f> (every shown row with a body, without negative bodies and cutting tools: set export.tools on writes them too; a path with blanks in quotes), stl file <f> [row <row>], stlall file <f>.
@@ -719,6 +719,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
             if args.get("fit") != Some(&J::Bool(false)) {
                 app.key('x');
             }
+            app.screen_now(&app.view, app.size);
             let c = app.frame();
             app.size = size;
             let mut px = vec![0u32; c.w * c.h];

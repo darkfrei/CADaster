@@ -9,6 +9,8 @@
 #[macro_use]
 mod inner;
 mod app;
+#[cfg(test)]
+mod added_tests;
 mod array_panel;
 #[cfg(test)]
 mod arc_tests;
@@ -70,6 +72,7 @@ mod names_tests;
 mod objects_tests;
 #[cfg(test)]
 mod copies_tests;
+mod one_window;
 mod paint;
 mod panel_head;
 mod panels;
@@ -100,6 +103,9 @@ mod ribbon_more;
 mod ribbon_strip;
 mod ribbon_builtin;
 mod ribbon_sets;
+mod screen;
+#[cfg(test)]
+mod screen_tests;
 mod seams;
 mod selection;
 #[cfg(test)]
@@ -142,6 +148,8 @@ struct Win {
     soft: Option<Soft>,
     /// tool calls of language models that came in over the local port (mcp.rs)
     asked: Option<std::sync::mpsc::Receiver<mcp::Asked>>,
+    /// where other starts of the program hand their files over (one_window.rs)
+    door: Option<one_window::Door>,
 }
 
 // a key by its place on the keyboard, so the russian or german layout changes nothing.
@@ -215,7 +223,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.80").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.81").with_inner_size(LogicalSize::new(w0, h0));
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
@@ -234,15 +242,24 @@ impl ApplicationHandler for Win {
     // something happens
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.file_window();
+        self.handed();
         let (draw, next) = addons::sheet::unfold_play::wake(&mut self.app, std::time::Instant::now());
         if draw {
             self.redraw();
         }
+        // the meshes that fit the present zoom (screen.rs)
+        let (finer, look) = screen::wake(&mut self.app, std::time::Instant::now());
+        if finer {
+            self.redraw();
+        }
+        let next = next.into_iter().chain(look).min();
         el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     // woken by the listener of mcp.rs: a language model asks for something
+    // or by the listener of one_window.rs: another start of the program hands a file over
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
+        self.handed();
         let Some(asked) = &self.asked else { return };
         let mut any = false;
         while let Ok((line, answer)) = asked.try_recv() {
@@ -265,6 +282,27 @@ impl ApplicationHandler for Win {
 }
 
 impl Win {
+    // the files that other starts of the program were given open here, and the window comes to the front
+    fn handed(&mut self) {
+        // (not while a button is down or a file window waits: they are taken after it)
+        if self.held {
+            return;
+        }
+        let files = self.door.as_ref().map(|d| d.post.take()).unwrap_or_default();
+        if files.is_empty() {
+            return;
+        }
+        for f in &files {
+            self.app.open_any(f);
+            self.app.record("file handed over by another start");
+        }
+        if let Some(w) = &self.window {
+            w.set_minimized(false);
+            w.focus_window();
+        }
+        self.redraw();
+    }
+
     // the file window a button asked for (filedialog.rs). It opens here, after the event and its
     // picture, with the mouse button up. The call comes back when it is closed: until then the
     // window of the program is disabled and draws nothing new (Windows keeps the last picture);
@@ -286,6 +324,11 @@ impl Win {
     fn event(&mut self, el: &ActiveEventLoop, ev: WindowEvent) {
         match ev {
             WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Focused(true) => {
+                if let Some(d) = &self.door {
+                    d.used();
+                }
+            }
             WindowEvent::RedrawRequested => self.paint(),
             WindowEvent::Resized(s) => {
                 if let Some(g) = &mut self.gpu {
@@ -460,7 +503,12 @@ fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), St
     // (the examples were .txt before 0.0.72: a .bat file that names one still finds it)
     let now = file.strip_suffix(".txt").map_or(file.to_string(), |n| format!("{n}.cdf"));
     let text = std::fs::read_to_string(file).or_else(|_| std::fs::read_to_string(dir.join(file))).or_else(|_| std::fs::read_to_string(dir.join(&now))).map_err(|e| format!("{file}: {e}"))?;
-    let done = text.lines().filter(|l| !l.trim_start().starts_with('#')).try_for_each(|l| app.script(l));
+    // (an added file is one entry of several lines: it is run whole)
+    let done = project::entries(&text).iter().filter(|l| !l.starts_with('#')).try_for_each(|l| match project::is_added(l) {
+        true if !app.run(l) => Err(app.note.clone()),
+        true => Ok(()),
+        false => app.script(l),
+    });
     app.fit();
     done
 }
@@ -516,6 +564,19 @@ fn main() {
         }
         return;
     }
+    // a file dropped on the program (or opened with it) comes as the only word
+    let dropped = (a.len() == 2 && !a[1].starts_with("--")).then(|| std::path::PathBuf::from(&a[1]));
+    // a window that is open already takes the file, and this start is over (one_window.rs)
+    let mut door = None;
+    if app.set.s("app.one_window") != "off" && (a.len() < 2 || dropped.is_some()) {
+        match one_window::start(&dir, dropped.as_deref()) {
+            one_window::Start::Handed => {
+                println!("{}: handed over to the window that is open (setting app.one_window)", a[1]);
+                return;
+            }
+            one_window::Start::Window(d) => door = d,
+        }
+    }
     // the log of this run; the one of the run before is kept as cadaster-log-old.txt
     let log = places::log_file(&dir);
     let _ = std::fs::rename(&log, places::log_old(&dir));
@@ -529,8 +590,6 @@ fn main() {
     }
     // the project file next to the program: read now, written after every command, so the
     // program opens as it was closed. With --open nothing is read or kept.
-    // a file dropped on the program (or opened with it) comes as the only word
-    let dropped = (a.len() == 2 && !a[1].starts_with("--")).then(|| std::path::PathBuf::from(&a[1]));
     if a.len() < 2 || dropped.is_some() {
         let home = places::project_file(&dir);
         // what the files said at the start stays in the status line after the project is read
@@ -547,7 +606,8 @@ fn main() {
         app.record("project file read");
     }
     if let Some(p) = &dropped {
-        app.open_any(p);
+        // what lies in the working project is from the last time: the file takes its place, as project-old.cadaster it is kept
+        app.open_first(p);
         app.record("file given at the start");
     }
     // --open file: the commands of a text file are run, then the window shows the result
@@ -561,8 +621,16 @@ fn main() {
         app.note = if app.note.is_empty() { text } else { format!("{} | {text}", app.note) };
     }
     let port = app.set.n("mcp.port") as u16;
-    let mut win = Win { app, last_click: None, held: false, window: None, gpu: None, soft: None, asked: None };
+    let mut win = Win { app, last_click: None, held: false, window: None, gpu: None, soft: None, asked: None, door };
     if let Ok(el) = EventLoop::new() {
+        if let Some(d) = &win.door {
+            let proxy = el.create_proxy();
+            // (a loop that is over cannot be woken: no matter then)
+            let proxy = std::sync::Mutex::new(proxy);
+            d.post.wakes(move || {
+                let _ = proxy.lock().map(|p| p.send_event(()));
+            });
+        }
         // language models reach this window through the local port (see mcp.rs)
         if port > 0 {
             let (to_window, asked) = std::sync::mpsc::channel();

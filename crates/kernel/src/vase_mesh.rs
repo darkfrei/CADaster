@@ -967,3 +967,294 @@ fn patch(s: &Section, c: &[Column], k: &Skin, cells: &HashMap<(i64, usize), ()>,
     }
     Ok(())
 }
+
+// ---------------------------------------------------------------- the vase on the screen
+
+/// the net of a vase for drawing: the triangles, the true normal of the wall at every corner, and lines
+#[derive(Clone, Debug, Default)]
+pub struct VaseSkin {
+    /// `face_of`: the number of the face of the BODY; `edges`: the edges of the body, in its order
+    pub mesh: Mesh,
+    /// out of the body at the corners of every triangle of a wall or flat end; None: a triangle the cuts made (`surface_normals`)
+    pub normals: Vec<Option<[Vec3; 3]>>,
+    /// a small round corner of the section between two straight sides: its two edges, and the line along its middle. A picture that
+    /// has no room for both draws the one line
+    pub ridges: Vec<([u32; 2], Vec<u32>)>,
+}
+
+// `columns`, and one at the start of every side: every square then lies on one side of the section, that is on one face of the body.
+// A column that stood very near goes there
+fn columns_joined(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
+    let mut c = columns(s, edge, chord);
+    let all = s.around();
+    for i in (0..s.g.len()).filter(|&i| s.g.len() > 1 && corner(&s.g[(i + s.g.len() - 1) % s.g.len()], &s.g[i]).0) {
+        let here = s.start[i];
+        let n = c.len();
+        let k = c.partition_point(|x| x.l <= here);
+        let (a, b) = ((k + n - 1) % n, k % n);
+        let gap = (c[b].l - c[a].l).rem_euclid(all).max(1e-12);
+        let (before, after) = ((here - c[a].l).rem_euclid(all) / gap, (c[b].l - here).rem_euclid(all) / gap);
+        let made = Column { l: here, at: (i, 0.0), sharp: false };
+        // the middle of an arc and the start of a side stay where they are
+        let loose = |x: &Column| !x.sharp && x.at.1 != 0.0 && x.at.1 != 0.5;
+        if before < 1e-9 {
+            c[a] = Column { sharp: c[a].sharp, ..made };
+        } else if before < 0.4 && loose(&c[a]) {
+            c[a] = made;
+        } else if after < 0.4 && loose(&c[b]) {
+            c[b] = made;
+        } else {
+            c.push(made);
+        }
+        c.sort_by(|x, y| x.l.total_cmp(&y.l));
+    }
+    c
+}
+
+// the columns of a net that need not be even: every side by itself, an arc in two pieces at least (its middle is a column)
+fn columns_free(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
+    let (n, wide) = (s.g.len(), s.k.range()[1][1]);
+    let mut out = Vec::new();
+    for i in 0..n {
+        let (from, to) = (s.start[i], s.start[i + 1]);
+        let long = (to - from) * wide;
+        let m = match s.g[i].arc {
+            None => (long / edge).ceil().max(1.0) as usize,
+            Some(a) => {
+                let r = a.r * wide;
+                // (never more than an eighth of a turn: the shade between two normals is a straight line)
+                let turn = (2.0 * (1.0 - (chord / r).min(0.2)).acos()).min(0.8);
+                2 * ((a.sweep.abs() / turn).max(long / edge) / 2.0).ceil().max(if n == 1 { 3.0 } else { 1.0 }) as usize
+            }
+        };
+        let sharp = n > 1 && !corner(&s.g[(i + n - 1) % n], &s.g[i]).0;
+        out.extend((0..m).map(|j| {
+            let x = j as f64 / m as f64;
+            Column { l: from + (to - from) * x, at: (i, x), sharp: sharp && j == 0 }
+        }));
+    }
+    // three columns are the least for a ring
+    if out.len() < 3 { columns(s, edge, chord) } else { out }
+}
+
+// the rings for them: at every height the largest step that holds the chord. Err: none does
+fn heights_free(s: &Section, c: &[Column], inner: bool, kinks: &[f64], chord: f64) -> Result<Vec<f64>, ()> {
+    let n = c.len();
+    let stride = (n / 160).max(1);
+    let holds = |a: f64, b: f64| (0..n).step_by(stride).all(|j| {
+        let (l, r) = (&c[j], &c[(j + 1) % n]);
+        let (p, q) = ([s.point(l.at, inner, a), s.point(r.at, inner, a)], [s.point(l.at, inner, b), s.point(r.at, inner, b)]);
+        // (the shorter diagonal is taken, but which one that is may differ a little further on: both hold)
+        s.off(between3(p[0], q[0]), inner, sides_of(s, l, l)) <= 0.9 * chord && s.off(between3(p[0], q[1]), inner, sides_of(s, l, r)) <= 0.9 * chord && s.off(between3(p[1], q[0]), inner, sides_of(s, l, r)) <= 0.9 * chord
+    });
+    let mut out = vec![kinks[0]];
+    let most = s.height / 6.0;
+    let mut step = most;
+    for w in kinks.windows(2) {
+        let mut z = w[0];
+        while z < w[1] {
+            let turned = |b: f64| (s.t.at(b)[0] - s.t.at(z)[0]).abs() <= 25.0;
+            step = (2.0 * step).min(most);
+            while !(turned(z + step.min(w[1] - z)) && holds(z, z + step.min(w[1] - z)) && holds(z, z + 0.5 * step.min(w[1] - z))) {
+                step *= 0.8;
+                if step < 1e-5 * s.height {
+                    return Err(());
+                }
+            }
+            // no thin rest at the end
+            z = if w[1] - z <= step { w[1] } else if w[1] - z < 2.0 * step { 0.5 * (z + w[1]) } else { z + step };
+            out.push(z);
+        }
+    }
+    Ok(out)
+}
+
+impl Section {
+    // the sides next to i that go on from it without a corner, and i itself first
+    fn smooth_with(&self, i: usize) -> [Option<usize>; 3] {
+        let n = self.g.len();
+        let (a, b) = ((i + n - 1) % n, (i + 1) % n);
+        [Some(i), (n > 1 && corner(&self.g[a], &self.g[i]).0).then_some(a), (n > 1 && corner(&self.g[i], &self.g[b]).0).then_some(b)]
+    }
+
+    // the true normal of the wall, out of the body, at a point of it that belongs to the side i. `within`: a height of the same piece of
+    // the laws (at a kink there are two normals)
+    fn normal(&self, q: Vec3, i: usize, inner: bool, within: f64) -> Vec3 {
+        let z = q[2] + 1e-7 * (within - q[2]);
+        let ([k, dk, _], [turn, dt, _]) = (self.k.at(z), self.t.at(z));
+        let (s, c) = turn.to_radians().sin_cos();
+        let p = [c * q[0] + s * q[1], c * q[1] - s * q[0]];
+        let (mut best, mut at) = (f64::INFINITY, (i, 0.0));
+        for j in self.smooth_with(i).into_iter().flatten() {
+            let (d, x) = nearest(&self.side(j, inner, k), p);
+            if d < best - 1e-9 {
+                (best, at) = (d, (j, x));
+            }
+        }
+        // the side is linear in the scale: how its point moves with it is a difference
+        let (here, more) = (self.side(at.0, inner, k), self.side(at.0, inner, k + 1.0));
+        let (e, f) = (here.at(at.1), more.at(at.1));
+        let way = here.way(at.1);
+        let dt = dt.to_radians();
+        // the wall as (x, y, z)(along, z) before the turn: along (way, 0), up (up, 1); the body lies on the left of the section
+        let up = [dk * (f[0] - e[0]) - dt * e[1], dk * (f[1] - e[1]) + dt * e[0]];
+        let sign = if inner { -1.0 } else { 1.0 };
+        let v = [sign * way[1], -sign * way[0], -sign * (way[1] * up[0] - way[0] * up[1])];
+        let l = dot3(v, v).sqrt().max(1e-300);
+        [(c * v[0] - s * v[1]) / l, (s * v[0] + c * v[1]) / l, v[2] / l]
+    }
+}
+
+// a flat end with as few triangles as there can be: a picture shows none of them. `at`: the first of its n points
+fn plain_end(m: &mut Mesh, class: u32, at: usize, n: usize, up: bool) {
+    let ring: Vec<[f64; 2]> = m.points[at..at + n].iter().map(|p| [p[0], p[1]]).collect();
+    let made = crate::triangulate::triangulate(&ring, &[0]);
+    if made.len() != n - 2 {
+        return;
+    }
+    let keep: Vec<bool> = m.face_of.iter().map(|f| *f != class).collect();
+    let (mut i, mut j) = (0, 0);
+    m.triangles.retain(|_| { i += 1; keep[i - 1] });
+    m.face_of.retain(|_| { j += 1; keep[j - 1] });
+    let at = at as u32;
+    m.triangles.extend(made.iter().map(|t| if up { [t[0] + at, t[1] + at, t[2] + at] } else { [t[0] + at, t[2] + at, t[1] + at] }));
+    m.face_of.resize(m.triangles.len(), class);
+}
+
+/// The triangles of a vase for the screen: as `vase_mesh` (`cut` None: the vase alone; its squares are as large as the chord allows, not even) and `vase_mesh_cut` (`cut`: the body it became
+/// and a closed mesh of that within `chord`), with the normals of the true wall. `made`: the body that `vase` made of these numbers.
+/// `edge` as in `vase_mesh`, 0: what the chord asks for. Err: why there is no net; the faces of the body and `surface_normals` are what there is then
+pub fn vase_skin(outline: &Outline, v: &Vase, made: &Body, cut: Option<(&Body, &Mesh)>, chord: f64, edge: f64) -> Result<VaseSkin, String> {
+    let s = Section::new(outline, v).map_err(|e| e.to_string())?;
+    // (as wide as the chord allows on the widest round: with true normals a triangle need not be small to look smooth)
+    let wished = if edge > 0.0 { edge } else { (8.0 * reach(outline) * s.k.range()[1][1] * chord).sqrt() };
+    let rest = cut.map(|(now, mesh)| Rest::new(&s, v, &(made, now, mesh))).transpose()?;
+    let kinks = |inner: bool| rings(&s.k, &s.t, v.between, if inner { s.floor } else { 0.0 }, s.height);
+    let (mut finer, mut found) = (1.0, None);
+    for _ in 0..12 {
+        // (the fill round a cut wants even squares)
+        let c = if cut.is_none() { columns_free(&s, wished * finer, chord * 0.9 * finer * finer) } else { columns_joined(&s, wished * finer, chord * 0.9 * finer * finer) };
+        if c.len() > 100_000 {
+            break;
+        }
+        let up = |inner: bool| if cut.is_none() { heights_free(&s, &c, inner, &kinks(inner), chord) } else { heights(&s, &c, inner, &kinks(inner), chord) };
+        let z = up(false).and_then(|z| match s.h {
+            Some(_) => up(true).map(|i| (z, Some(i))),
+            None => Ok((z, None)),
+        });
+        let Ok((z, inside)) = z else { finer *= 0.8; continue };
+        if c.len() * (z.len() + inside.as_ref().map_or(0, Vec::len)) > 2_000_000 {
+            break;
+        }
+        let out = laid(&s, &c, z.clone(), inside, wished, rest.as_ref())?;
+        let off = off(&s, &c, &out.mesh);
+        if off <= chord {
+            let mut m = out.mesh;
+            if cut.is_none() {
+                // (the net has no openings: its points stand ring by ring)
+                let n = c.len();
+                let top = (z.len() - 1) * n;
+                match s.h {
+                    None => [(BOTTOM, 0, false), (TOP, top, true)].into_iter().for_each(|(class, at, up)| plain_end(&mut m, class, at, n, up)),
+                    Some(_) if s.floor > 0.0 => [(BOTTOM, 0, false), (FLOOR, top + n, true)].into_iter().for_each(|(class, at, up)| plain_end(&mut m, class, at, n, up)),
+                    _ => {}
+                }
+            }
+            found = Some((m, z));
+            break;
+        }
+        finer *= ((chord / off).sqrt() * 0.97).clamp(0.6, 0.95);
+    }
+    let Some((mut m, z)) = found else { return Err("the walls cannot be held within this chord".into()) };
+    // class, side and piece of the height -> the face of the vase alone -> the face of the body as it is now
+    let (outer, inner) = (kinks(false), kinks(true));
+    let n = s.g.len();
+    // the faces of the vase alone in the order `vase` lays them: top, foot, the rings of walls outside, those inside (each the other way
+    // round), floor
+    let (outside, inside_of) = ((outer.len() - 1) * n, if s.h.is_some() { (inner.len() - 1) * n } else { 0 });
+    let floor = usize::from(s.h.is_some() && s.floor > 0.0);
+    if made.faces.len() != 2 + outside + inside_of + floor {
+        return Err("the faces of the vase are not known".into());
+    }
+    let now = cut.map_or(made, |c| c.0);
+    let same: Vec<Vec<u32>> = made.faces.iter().enumerate().map(|(i, g)| match cut {
+        None => vec![i as u32],
+        Some(_) => now.faces.iter().enumerate().filter(|(_, f)| f.surface == g.surface && f.outward == g.outward).map(|x| x.0 as u32).collect(),
+    }).collect();
+    // where a cut parted a face: which part is nearest
+    let mut middles: HashMap<u32, Vec<Vec3>> = HashMap::new();
+    if let Some((_, mesh)) = cut {
+        let parted: HashSet<u32> = same.iter().filter(|x| x.len() > 1).flatten().copied().collect();
+        for (t, f) in mesh.triangles.iter().zip(&mesh.face_of).filter(|x| parted.contains(x.1)) {
+            middles.entry(*f).or_default().push(middle(&mesh.points, t));
+        }
+    }
+    let mut normals = Vec::with_capacity(m.triangles.len());
+    for (t, class) in m.triangles.iter().zip(m.face_of.iter_mut()) {
+        let q = middle(&m.points, t);
+        let (face, normal) = match *class {
+            f @ (OUTER | INNER) => {
+                let inside = f == INNER;
+                let (i, _) = s.place(s.length_at(q, inside).0);
+                let kinks = if inside { &inner } else { &outer };
+                let r = kinks.partition_point(|x| *x <= q[2]).clamp(1, kinks.len() - 1) - 1;
+                let face = 2 + r * n + if inside { outside + n - 1 - i } else { i };
+                (face, Some(t.map(|k| s.normal(m.points[k as usize], i, inside, q[2]))))
+            }
+            BOTTOM => (1, Some([[0.0, 0.0, -1.0]; 3])),
+            TOP => (0, Some([[0.0, 0.0, 1.0]; 3])),
+            FLOOR => (2 + outside + inside_of, Some([[0.0, 0.0, 1.0]; 3])),
+            own => {
+                *class = own - OWN;
+                normals.push(None);
+                continue;
+            }
+        };
+        *class = match &same[face][..] {
+            [one] => *one,
+            many => many.iter().copied().min_by(|a, b| {
+                let near = |f: &u32| middles.get(f).map_or(f64::INFINITY, |v| v.iter().map(|p| away(*p, q)).fold(f64::INFINITY, f64::min));
+                near(a).total_cmp(&near(b))
+            }).ok_or("a face of the vase is gone")?,
+        };
+        normals.push(normal);
+    }
+    // the edges of the body lie as lines of their own on the net
+    let (steps, mut lines) = (now.helix_steps(chord), Vec::with_capacity(now.edges.len()));
+    let cuts = now.rim_cuts(chord, steps);
+    let first = m.points.len() as u32;
+    let mut points = now.vertices.clone();
+    for (k, e) in now.edges.iter().enumerate() {
+        lines.push(now.sample_edge(EdgeId(k as u32), e, chord, (steps, cuts[k]), &mut points).into_iter().map(|p| p + first).collect::<Vec<u32>>());
+    }
+    m.points.extend(points);
+    m.edges = lines;
+    let mut ridges = Vec::new();
+    if cut.is_none() && n > 2 {
+        for i in (0..n).filter(|&i| s.g[i].arc.is_some() && s.g[(i + 1) % n].arc.is_none() && s.g[(i + n - 1) % n].arc.is_none()) {
+            if s.smooth_with(i).iter().flatten().count() < 3 {
+                continue;
+            }
+            for (r, w) in outer.windows(2).enumerate() {
+                // the two edges that go up
+                let up: Vec<u32> = now.faces[2 + r * n + i].outer.iter().map(|e| e.0 .0).filter(|e| {
+                    let (a, b) = now.edge_ends(EdgeId(*e), false);
+                    (now.pos(a)[2] - now.pos(b)[2]).abs() > TOL
+                }).collect();
+                let [a, b] = up[..] else { continue };
+                let line = z.iter().filter(|x| **x >= w[0] - TOL && **x <= w[1] + TOL).map(|x| {
+                    m.points.push(s.point((i, 0.5), false, *x));
+                    m.points.len() as u32 - 1
+                }).collect();
+                ridges.push(([a, b], line));
+            }
+        }
+    }
+   
+    Ok(VaseSkin { mesh: m, normals, ridges })
+}
+
+fn middle(p: &[Vec3], t: &[u32; 3]) -> Vec3 {
+    let q = t.map(|k| p[k as usize]);
+    std::array::from_fn(|i| (q[0][i] + q[1][i] + q[2][i]) / 3.0)
+}

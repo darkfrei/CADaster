@@ -520,7 +520,7 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - kernel vase_mesh.rs: the net of a vase from its laws (`vase_mesh`), and the same opened round later cuts (`vase_mesh_cut`: it knows the
   faces of the vase by their surfaces, which a cut leaves as they are). even_fill.rs: `fill` (a flat region with even triangles, the border kept),
   `even_flats` (the flat faces of any mesh), `shape_of` (aspect, closed, volume). App: stl.rs `soup_even`, addons/vase `net`.
-- Only STL goes this way. The screen takes the mesh of the faces. Measure a file: `python3 tools/stl_shape.py a.stl`.
+- STL goes this way; the screen has its own net (0.0.81, below). Measure a file: `python3 tools/stl_shape.py a.stl`.
 
 ## Body, part, instance (0.0.75)
 - parts.rs holds the three levels, tree_view.rs what the tree shows; docs/MAP-tree-rows.md says how to read a row (`owner`, `leader`,
@@ -539,3 +539,13 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
   pieces then (`lean_pieces`), one way for bodies of ours and of files (`model::piece_noted`).
 - Walls of arcs meet in conics: `doc::curved` sends such a part through `stepin::foreign` (the newer measure and mesh).
 - `Notes.closed`: pulls that end in a ridge; `Doc::face(k, End)` is None for them.
+
+## The screen, added files, one window (0.0.81)
+- `Part.points/triangles/normals` = the mesh made with the body: picking, measures, `list`. What is DRAWN is `App::screen_part` (screen.rs): levels
+  of half or twice the chord per body, kept in `Part.screen` (an Arc: copies at other places share it, `stand_on` gives a new one). Code that
+  changes the points of a Part in place must reset `screen`. The window makes meshes in threads (`screen::wake`); a script and every picture for a file
+  call `screen_now` first. Vases of equal numbers share their meshes over the memory `MADE`, also between tests: use numbers of your own there.
+- `CADASTER_MESHES=1` with `shot`: triangles in the picture and the time. Kernel: `vase_skin` (uneven, chord only), `surface_normals`.
+- Log entries may have several lines: `file.add` with its `| ` lines (project_added.rs). Read a project text with `project::entries`, never `lines()`.
+- one_window.rs: port files in work\windows, the lock `starting`. Tests start "processes" as calls of `start`.
+- Slow and not touched: `copy` of a heavy part (200 copies of a vase: 46 s), because `settle` clones every placed body after every line.

@@ -240,6 +240,7 @@ fn a_damaged_or_cut_off_file_never_gives_a_wrong_body() {
     let good = a.full_bytes();
     let right = state(&a);
     let mut b = app("part name Mine; rect from 0 0 to 5 5; extrude height 5");
+    b.set.put_quiet("files.open_into", "replace");
     let mine = b.project_text();
     let mut seen = [0; 3];
     let mut feed = |bytes: &[u8], what: String| {
@@ -382,6 +383,7 @@ fn the_commands_save_and_open() {
     // it is no step of the project, and opening finds a name without its ending
     assert_eq!(a.project_text(), text);
     let mut b = app("");
+    b.set.put_quiet("files.open_into", "replace");
     assert!(b.run(&format!("open file {}", p("Cover.2"))) && b.project_text() == text, "{}", b.note);
     assert!(b.run(&format!("open file={}", p("Cover.2.cdg"))) && b.project_text() == text, "{}", b.note);
     for (line, words) in [
@@ -537,6 +539,7 @@ fn a_full_file_with_a_gear_is_built_from_its_formula() {
 fn a_path_with_blanks_works_in_every_command_with_a_file() {
     let d = Dir::new("blanks and more");
     let mut a = app("rect from 0 0 to 10 10; extrude height 5");
+    a.set.put_quiet("files.open_into", "replace");
     let p = |n: &str| d.at(n).display().to_string();
     let files = ["a b.ppm", "a b.step", "all b.step", "a b.stl", "all b.stl", "semi;colon.step", "icons b.lua", "pro b.cdf", "full b.cdg"];
     let words = ["shot", "step row Part.1 file", "stepall file", "stl row Part.1 file", "stlall file", "stepall file", "icons dump", "save file", "save file"];

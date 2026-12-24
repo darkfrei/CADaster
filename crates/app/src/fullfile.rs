@@ -244,6 +244,23 @@ impl App {
         Ok(n)
     }
 
+    // the bodies of a full file into the EMPTY project, else built from the formula in it: why, when it was
+    fn fill_full(&mut self, b: &[u8]) -> Result<Option<Aside>, String> {
+        let (all, total) = table(b)?;
+        if let Some(e) = all.iter().find(|e| e.flags & NEEDED != 0) {
+            return Err(format!("its section {} is needed and this program does not know it: a newer one made the file", e.name));
+        }
+        let text = section(b, &all, "formula").ok_or("it holds no formula")?.map_err(|e| format!("the formula in it {e}"))?;
+        let text = std::str::from_utf8(text).map_err(|_| "the formula in it is damaged")?;
+        if let Some(why) = crate::keeping::unreadable(text) {
+            return Err(why);
+        }
+        match self.take_bodies(b, &all, total, text) {
+            Ok(_) => Ok(None),
+            Err(e) => self.read_project(text).map(|_| Some(e)),
+        }
+    }
+
     /// a full file takes the place of the open project (as open_text): the number of commands, and why its bodies were
     /// not taken when it was built from the formula
     fn open_full(&mut self, b: &[u8]) -> Result<(usize, Option<Aside>), String> {
@@ -267,9 +284,57 @@ impl App {
         Ok((n, why))
     }
 
+    /// a project file of either kind is opened: into an empty project as the working project, into one that holds something as the
+    /// setting files.open_into says: added to it, or in its place. (Who asks is `open_project_file`; a typed line is not asked: added)
+    pub(crate) fn open_file(&mut self, path: &Path, name: &str) -> bool {
+        match self.project.nodes.is_empty() || self.set.s("files.open_into") == "replace" {
+            true => self.open_in_place(path, name),
+            false => self.open_beside(path, name),
+        }
+    }
+
+    /// the file is added to the open project, as one step (project_added.rs); when it is no project nothing is changed
+    pub(crate) fn open_beside(&mut self, path: &Path, name: &str) -> bool {
+        crate::panels::leave_bodies(self);
+        self.project.cancel_preview();
+        let first = self.project.nodes.len();
+        let read = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| match () {
+            _ if b.starts_with(&MAGIC) => self.read_beside(&mut |app| app.fill_full(&b)),
+            _ if ends(name, &[FULL]) => Err(String::from("it is not a full CADaster file (.cdg), or its beginning is damaged")),
+            _ => String::from_utf8(b).map_err(|_| String::from("it is not text")).and_then(|t| {
+                let t = t.trim_start_matches('\u{feff}');
+                self.read_beside(&mut |app| app.read_project(t).map(|_| None))
+            }),
+        });
+        let done = read.and_then(|(sub, why)| {
+            let refused = sub.refused_lines().len();
+            self.project.add_project(name, sub).map(|said| (said, why, refused))
+        });
+        let ok = done.is_ok();
+        self.note = match done {
+            Ok((said, why, refused)) => {
+                let bad = refused > 0 || why.as_ref().is_some_and(|w| w.bad);
+                let built = why.map_or(String::new(), |w| format!("; built anew from the formula in it: {}", w.why));
+                let lines = if refused > 0 { format!("; {refused} line{} of it refused and kept in the project, marked", if refused == 1 { " was" } else { "s were" }) } else { String::new() };
+                format!("{}{said}{built}{lines}; undo takes it away", if bad { "! " } else { "" })
+            }
+            Err(e) => format!("! {name} was not added, the open project is as it was: {e}"),
+        };
+        if ok {
+            if let Some(t) = self.project.trouble().first() {
+                self.note = format!("{}   ! {t}", self.note);
+            }
+            self.step_shown(first);
+            self.record(&format!("  added: {name}"));
+            crate::panels::ran(self, "file.add");
+            self.keep();
+        }
+        ok
+    }
+
     /// a project file of either kind becomes the working project; when it is none, the open project stays as it was.
     /// true: it was opened. What the file is its first bytes say, not its name
-    pub(crate) fn open_file(&mut self, path: &Path, name: &str) -> bool {
+    pub(crate) fn open_in_place(&mut self, path: &Path, name: &str) -> bool {
         let read = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| match () {
             _ if b.starts_with(&MAGIC) => self.open_full(&b),
             _ if ends(name, &[FULL]) => Err(String::from("it is not a full CADaster file (.cdg), or its beginning is damaged")),
@@ -377,8 +442,11 @@ impl App {
         let mut look = self.look_for_sheet();
         look.gradient = None;
         let mut c = crate::view::Canvas::new(big, big, look);
+        self.screen_now(&view, (big, big));
         for i in shown {
             let Some(p) = self.part_of(i) else { continue };
+            let screen = self.screen_part(i, &view, (big, big));
+            let p = screen.as_deref().unwrap_or(p);
             let words = self.project.words_of(i);
             let own = words.color.is_none() && words.material.is_none();
             c.part(p, &view, self.color_of(i), self.col("edge"), &[], own.then_some(1.0), false);

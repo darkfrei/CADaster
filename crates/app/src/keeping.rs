@@ -154,6 +154,27 @@ impl App {
         read
     }
 
+    /// `read` fills an empty project beside the open one: that project, and what `read` said. The open project, the view and the tool
+    /// are as before, whatever happens
+    pub(crate) fn read_beside<T>(&mut self, read: &mut dyn FnMut(&mut App) -> Result<T, String>) -> Result<(crate::project::Project, T), String> {
+        let look = (self.view.clone(), self.mode, self.tool, self.project_name.clone(), std::mem::take(&mut self.unfold));
+        let cut = (self.section, self.section_by.clone(), self.section_side);
+        let fresh = self.project.beside();
+        let old = std::mem::replace(&mut self.project, fresh);
+        self.empty_project();
+        self.project.imports = old.imports.clone();
+        let read = read(self).and_then(|said| match self.project.refused_lines().first() {
+            Some((line, why)) if self.project.refused_now() > 0 && self.project.nodes.is_empty() => Err(format!("no line of it can be run, the first: \"{line}\": {why}")),
+            _ => Ok(said),
+        });
+        let sub = std::mem::replace(&mut self.project, old);
+        self.forget();
+        self.tool(look.2);
+        (self.view, self.mode, self.tool, self.project_name, self.unfold) = look;
+        (self.section, self.section_by, self.section_side) = cut;
+        read.map(|said| (sub, said))
+    }
+
     /// project.cadaster goes to project-old.cadaster; an error: it could not be kept, so nothing
     /// may take its place
     pub(crate) fn keep_old(&self) -> Result<(), String> {

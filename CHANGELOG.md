@@ -2,6 +2,23 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.81
+
+### Added
+- A file opened while the project holds something is ADDED: its parts and sketches come in as rows of their own, names that are taken get the next number with everything that refers to them, one undo takes the whole file away. A `.cdg` is added without building its bodies. Setting `files.open_into` add|replace|ask (add). An empty project is replaced as before.
+- One window: a double click on a file (or a file dropped on the program) hands it to the window that is open. Files opened together come into one window too. Setting `app.one_window` on|off (on). A start without a file is a new window, as before.
+- The triangles on the screen follow the size of EVERY part on the screen: finer when it is near, coarser when it is small, chosen when the mouse rests, made beside the window. Nothing is made for a part that is hidden or outside the window. Settings `view.mesh_adaptive` on|off, `view.mesh_pixels` (0.5), `view.mesh_most` (200000 triangles per part), `view.mesh_unseen` wait|make. STL, STEP, volumes and picking do not change.
+- Kernel: `vase_skin`, `VaseSkin`, `surface_normals`, `bends_both_ways`.
+
+### Changed
+- **BREAKING:** `open file ...` (typed, in a script, from a language model) adds to a project that is not empty. As before: `set files.open_into replace`.
+
+### Fixed
+- Streaks on twisted walls: vases are drawn with a net made from their numbers and with the true direction of the wall; other free-form walls, screw walls, balls and rings take the direction from their surface.
+- The two close lines at a small rounded ridge (they are the two edges of the rounding) are drawn as one line until there is room for both.
+- An undo moved the flat pattern of a sheet part to another place.
+- Bodies outside the window are not drawn, and the mouse asks only bodies it can be over: large projects are quicker.
+
 ## 0.0.80
 
 ### Added

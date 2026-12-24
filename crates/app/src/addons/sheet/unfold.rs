@@ -409,6 +409,8 @@ impl Unfolder {
             seams: Default::default(),
             folds: Default::default(),
             sorted: part.sorted.clone(),
+            screen: Default::default(),
+            ridges: vec![],
             points: vec![],
             triangles: vec![],
             normals: vec![],

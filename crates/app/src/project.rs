@@ -207,6 +207,9 @@ pub const NONE: usize = usize::MAX;
 #[path = "project_held.rs"]
 mod held;
 pub(crate) use held::REFUSED;
+#[path = "project_added.rs"]
+mod added;
+pub(crate) use added::{entries, is_added};
 #[path = "repeats.rs"]
 mod repeats;
 pub(crate) use repeats::{cut_rounded, line as repeats_line};
@@ -1148,6 +1151,10 @@ impl Project {
                     fresh.run_mark(c);
                     continue;
                 }
+                // (a flat pattern is laid beside the bodies as they stand: without this it jumped at every undo)
+                if matches!(c.split_whitespace().next(), Some("sheet.flat" | "flat")) {
+                    fresh.settle();
+                }
                 let done = fresh.apply(c);
                 fresh.again(done).map_err(|e| format!("undo: the project cannot be made again without its last line: \"{c}\": {e}. Nothing is changed"))?;
             }
@@ -1156,6 +1163,13 @@ impl Project {
             fresh.settle();
             *self = fresh;
             return Ok(format!("undone: {}", gone.split_whitespace().next().unwrap_or("")));
+        }
+        // a file that was added: the entry is run as it stands (project_added.rs)
+        if is_added(cmd) {
+            let said = self.apply(cmd)?;
+            self.settle();
+            self.log.push(cmd.to_string());
+            return Ok(said);
         }
         if !self.replaying {
             if cmd.split_whitespace().next() == Some("undo") {
@@ -1476,6 +1490,9 @@ impl Project {
     fn apply(&mut self, cmd: &str) -> Result<String, String> {
         // (undo runs the lines of the log here, and makes no bodies between them: a line that carried negative bodies along needs
         // the places before it and after it)
+        if is_added(cmd) {
+            return self.add_again(cmd);
+        }
         let (line, follows) = follow_word(cmd);
         let was_following = self.following;
         if follows {
@@ -2770,6 +2787,6 @@ impl Project {
 
     /// the lines of a project file that make the log: every command, and the marked lines that were refused
     pub(crate) fn log_of(text: &str) -> Vec<String> {
-        text.lines().map(str::trim).filter(|l| !l.is_empty() && (!l.starts_with('#') || held::is_mark(l))).map(String::from).collect()
+        entries(text).into_iter().filter(|l| !l.starts_with('#') || held::is_mark(l)).collect()
     }
 }

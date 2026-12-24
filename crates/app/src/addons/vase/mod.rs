@@ -560,6 +560,16 @@ pub(crate) fn net(k: &Kept, d: &crate::doc::Doc, chord: f64, edge: f64, whole: &
     Ok(Laid::Net((points, n.mesh.triangles), format!("a regular net, {} rings of {} points{open}, spacing at most {} mm", n.rings, n.columns, short(tidy(n.spacing)))))
 }
 
+/// what the kernel needs for the net of the screen: the section, the laws, the body of the vase alone, and whether the part still is that.
+/// None: a mirrored one, it is drawn by its faces
+pub(crate) fn numbers(k: &Kept, d: &crate::doc::Doc) -> Option<(kernel::Outline, kernel::Vase, kernel::Body, bool)> {
+    let (_, mirror, alone) = d.stands();
+    if mirror.is_some() || d.body_count() != 1 {
+        return None;
+    }
+    Some((k.outline().ok()?, k.laws(), d.read.as_ref()?.part.body.clone(), alone))
+}
+
 fn lean_words(l: &VaseLean) -> String {
     if l.degrees < 1e-4 {
         return String::from("0 degrees: it is upright");

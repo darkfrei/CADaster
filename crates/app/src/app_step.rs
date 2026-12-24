@@ -40,6 +40,17 @@ impl App {
         }
     }
 
+    /// the file the program was started with: a project takes the place of what was open the last time
+    pub(crate) fn open_first(&mut self, path: &Path) {
+        let name = crate::stepin::ascii(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        match crate::fullfile::ends(&name, &crate::fullfile::PROJECTS) {
+            true => {
+                self.open_in_place(path, &name);
+            }
+            false => self.open_any(path),
+        }
+    }
+
     /// opens a file the person chose; a large one only after a question (setting
     /// import.ask_over_mb). A command that is typed, a script and a language model are not asked
     pub fn step_path(&mut self, path: &Path) {
@@ -72,7 +83,7 @@ impl App {
 
     /// a STEP file was opened: all of it is shown. Nothing is selected (a click on a selected part
     /// takes it out of the selection: the first click on the new part must select it)
-    pub(super) fn step_shown(&mut self, top: usize) {
+    pub(crate) fn step_shown(&mut self, top: usize) {
         let note = std::mem::take(&mut self.note);
         self.forget();
         self.mode = Mode::Model;

@@ -65,6 +65,8 @@ mod spline;
 mod twist;
 mod even_fill;
 mod vase_mesh;
+mod normals;
+pub use normals::{bends_both_ways, surface_normals};
 mod taper;
 mod step;
 mod step_build;
@@ -108,7 +110,7 @@ pub use taper::tapered;
 pub use tray::tray;
 pub use twist::{helix, twisted};
 pub use even_fill::{even_flats, shape_of, Shape};
-pub use vase_mesh::{vase_edge, vase_mesh, vase_mesh_cut, vase_surface_distance, VaseNet};
+pub use vase_mesh::{vase_edge, vase_mesh, vase_mesh_cut, vase_skin, vase_surface_distance, VaseNet, VaseSkin};
 pub use twist::{inset, lobes, normal_lean, reach, rounded, scaled, star, vase, wall_lean, Between, Law, Vase, VaseLean, VaseMade, VaseRefusal, VaseWall};
 
 mod fillet_general;

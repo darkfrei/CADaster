@@ -203,11 +203,15 @@ pub struct App {
     /// the name the project was saved under or opened from in this run
     pub(crate) project_name: Option<String>,
     /// the unfolding animation and the rows shown flat (addons/sheet/unfold_play.rs)
+    /// the meshes that are drawn (screen.rs)
+    pub(crate) screen: crate::screen::Screen,
     pub(crate) unfold: crate::addons::sheet::unfold_play::Play,
     /// the material the sheet panel works with
     pub(crate) sheet_material: String,
     /// a large STEP file waits for the answer whether it is opened
     pub(crate) step_big: Option<std::path::PathBuf>,
+    /// a project file that waits for the answer: added, or in place of the open one (files.open_into = ask)
+    pub(crate) open_which: Option<(std::path::PathBuf, String)>,
     /// the words of the tool Open STEP that go with the next file (`as part`, `name ...`)
     pub(crate) step_words: String,
     /// a line or circle of the sketch is being dragged: what, and where the drag began
@@ -303,9 +307,11 @@ impl App {
             file_window: None,
             project_name: None,
             unfold: Default::default(),
+            screen: Default::default(),
             pui: Default::default(),
             sheet_material: String::new(),
             step_big: None,
+            open_which: None,
             step_words: String::new(),
             carry: None,
             log: None,
@@ -429,6 +435,7 @@ impl App {
             "insert" => self.insert_part_file(&crate::places::parts(&self.folder()).join(item), item),
             "step_open" => self.step_chosen(item),
             "step_big" => self.step_answer(item),
+            "open_into" => self.open_answer(item),
             "sketch" => self.new_sketch(item),
             "material" => {
                 if self.pull().is_some_and(|p| p.how == How::Sheet) {
@@ -489,9 +496,26 @@ impl App {
     }
 
     /// a project file or an example becomes the working project; when it is none, the open project
-    /// stays as it was
+    /// stays as it was. Into a project that is not empty it is added; with files.open_into = ask a list asks first
     pub(crate) fn open_project_file(&mut self, path: &std::path::Path, name: &str) {
+        if self.set.s("files.open_into") == "ask" && !self.project.nodes.is_empty() {
+            self.open_which = Some((path.to_path_buf(), name.to_string()));
+            self.note = format!("{name}: the open project is not empty");
+            self.popup_open("open_into", vec![format!("Add {name} to the open project"), format!("Open {name} in its place"), String::from("Do not open it")]);
+            return;
+        }
         self.open_file(path, name);
+    }
+
+    fn open_answer(&mut self, item: &str) {
+        match self.open_which.take() {
+            Some((path, name)) if item.starts_with("Add ") => self.open_beside(&path, &name),
+            Some((path, name)) if item.starts_with("Open ") => self.open_in_place(&path, &name),
+            _ => {
+                self.note = String::from("not opened");
+                true
+            }
+        };
     }
 
     /// a saved part comes in as a new part
@@ -765,7 +789,7 @@ impl App {
     fn read_lines(&mut self, text: &str) -> usize {
         let mut n = 0;
         self.project.held_begin();
-        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        for line in &crate::project::entries(text) {
             if line.starts_with(crate::project::REFUSED) {
                 self.project.keep_mark(line);
             } else if line.starts_with('#') {
@@ -894,6 +918,14 @@ impl App {
     }
 
     fn run_line(&mut self, cmd: &str) -> bool {
+        // a file that was added to the project, with its own lines (project_added.rs): nothing is filled in
+        if crate::project::is_added(cmd) {
+            (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
+            let done = self.project.run(cmd);
+            let ok = done.is_ok();
+            self.note = done.unwrap_or_else(|e| format!("! {e}"));
+            return ok;
+        }
         // `select row "A" "B"` / `select off`: chooses the rows like a click does; it is not a
         // step of the model: not logged, not undone
         if cmd.split_whitespace().next() == Some("select") {
@@ -1251,6 +1283,10 @@ impl App {
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
             // a sheet part that is shown flat is picked where it is seen
             let flat = crate::addons::sheet::unfold_play::picked(self, i);
+            // (nothing of a body lies outside its ball)
+            if flat.is_none() && !self.ball_holds(p, sx, sy, 1.0) {
+                continue;
+            }
             let p = flat.as_ref().map_or(p, |f| &*f.0);
             let pts: Vec<[f64; 3]> = p.points.iter().map(|q| self.view.at(q, w, h)).collect();
             // the nearest triangle of this part, and whether it is seen from the inside
@@ -1289,6 +1325,9 @@ impl App {
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
             if crate::addons::sheet::unfold_play::picked(self, i).is_some() {
                 // edges are measured on the folded body only
+                continue;
+            }
+            if !self.ball_holds(p, sx, sy, best.0 + 1.0) {
                 continue;
             }
             for (e, line) in p.edges.iter().enumerate().filter(|(e, _)| !p.edge_left_out(*e, self.seams_on())) {
@@ -1500,6 +1539,7 @@ impl App {
 
     /// the mouse moved; true: the picture must be drawn again
     pub fn moved(&mut self, sx: f64, sy: f64) -> bool {
+        self.screen_touched();
         if self.swin.open {
             // a list opened from the settings window is on top of it
             if self.popup.as_ref().is_some_and(|p| p.drag != 0) {
@@ -2813,6 +2853,7 @@ impl App {
     }
 
     pub fn wheel(&mut self, notches: f64) {
+        self.screen_touched();
         if self.swin.open {
             if self.popup_wheel(notches) {
                 return;
@@ -3468,7 +3509,10 @@ impl App {
                 }
                 "shot" => {
                     let file = crate::pairs::bare_file(cmd, 1)?;
+                    let since = std::time::Instant::now();
+                    self.screen_now(&self.view, self.size);
                     let c = self.frame();
+                    crate::screen::told("picture with the meshes it lacked", &c, since);
                     let mut px = vec![0u32; c.w * c.h];
                     soft::paint(&c, &mut px);
                     let mut out = format!("P6 {} {} 255\n", c.w, c.h).into_bytes();

@@ -760,6 +760,11 @@ impl<'a> Patch<'a> {
         [0.0, 0.0, 1.0]
     }
 
+    /// about how long the surface is, the longer way
+    pub fn size(&self) -> f64 {
+        self.size[0].max(self.size[1])
+    }
+
     /// a typical size of |dS/du x dS/dv|
     pub fn unit_area(&self) -> f64 {
         self.size[0] * self.size[1] / ((self.hi[0] - self.lo[0]) * (self.hi[1] - self.lo[1]))

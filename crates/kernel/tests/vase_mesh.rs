@@ -239,3 +239,88 @@ fn flat_faces_are_filled_evenly_and_the_body_stays() {
         assert!(new.aspect_median < 2.0 && new.aspect_max < 15.0 && new.aspect_max < old.aspect_max / 5.0, "{name}: {new:?}");
     }
 }
+
+// the net for the screen: its normals are those of the surface, asked in two ways that know nothing of each other: from the laws
+// (vase_skin) and from the spline faces of the body (surface_normals)
+fn skin(name: &str, o: &Outline, v: &Vase, cut: Option<&[Body]>, chord: f64) -> VaseSkin {
+    let made = vase(o, v).unwrap().body;
+    let now = cut.map(|t| cut_many(&made, t).unwrap().body);
+    let old = now.as_ref().map(|n| n.mesh_checked(chord).unwrap());
+    let time = std::time::Instant::now();
+    let k = vase_skin(o, v, &made, now.as_ref().zip(old.as_ref()), chord, 0.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let first = time.elapsed().as_secs_f64() * 1e3;
+    let body = now.as_ref().unwrap_or(&made);
+    assert!(k.mesh.is_closed() && k.mesh.edges.len() == body.edges.len() && k.normals.len() == k.mesh.triangles.len(), "{name}");
+    let time = std::time::Instant::now();
+    let asked = surface_normals(body, &k.mesh);
+    let second = time.elapsed().as_secs_f64() * 1e3;
+    let (mut worst, mut both, mut flat_off) = (0.0f64, 0, 0.0f64);
+    for (i, t) in k.mesh.triangles.iter().enumerate() {
+        let [a, b, c] = t.map(|p| k.mesh.points[p as usize]);
+        let (d, e) = ([0, 1, 2].map(|j| b[j] - a[j]), [0, 1, 2].map(|j| c[j] - a[j]));
+        let f = [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]];
+        let l = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
+        if let Some(n) = k.normals[i] {
+            for n in n {
+                assert!((n.iter().map(|x| x * x).sum::<f64>() - 1.0).abs() < 1e-9);
+                flat_off = flat_off.max(1.0 - (0..3).map(|j| n[j] * f[j] / l).sum::<f64>());
+            }
+            if let Some(m) = asked[i] {
+                both += 1;
+                for (n, m) in n.iter().zip(&m) {
+                    worst = worst.max((0..3).map(|j| (n[j] - m[j]).powi(2)).sum::<f64>().sqrt());
+                }
+            }
+        }
+    }
+    println!("{name:28} {:7} triangles in {first:.0} ms, normals from the faces {second:.0} ms; {both} compared, {worst:.1e} apart; from the flat triangle at most {:.1} deg", k.mesh.triangles.len(), (1.0 - flat_off).acos().to_degrees());
+    assert!(both > 100 && worst < 2e-3, "{name}: {worst}");
+    k
+}
+
+#[test]
+fn the_net_for_the_screen_has_the_normals_of_the_surface() {
+    for r in ["01", "12", "15", "24", "30", "33", "34"] {
+        let (o, v) = numbers(row(r), None);
+        let k = skin(r, &o, &v, None, 0.08);
+        // the rounded tips and corners of the straight sides, not the lobes
+        let ridges = match r { "12" => 12, "24" => 4, _ => 0 };
+        assert!(k.ridges.len() == ridges, "{r}: {}", k.ridges.len());
+    }
+    let (o, v) = numbers(row("16"), Some(VaseWall { thickness: 1.2, floor: 2.0 }));
+    skin("16 wall", &o, &v, None, 0.08);
+    let (o, mut v) = numbers(row("13"), Some(VaseWall { thickness: 1.0, floor: 0.0 }));
+    v.between = Between::Straight;
+    skin("13 straight, a tube", &o, &v, None, 0.08);
+    let (o, v) = numbers(row("16"), None);
+    let holes: Vec<Body> = (0..3).map(|i| { let (s, c) = (1.9 * f64::from(i)).sin_cos(); rod([15.0 * c, 15.0 * s, 40.0 + 30.0 * f64::from(i)], [c, s, 0.0], 2.5, 60.0) }).collect();
+    skin("16 holes", &o, &v, Some(&holes), 0.08);
+    // coarse, as for a vase that is small on the screen
+    let (o, v) = numbers(row("24"), None);
+    assert!(skin("24 coarse", &o, &v, None, 1.3).mesh.triangles.len() < 4000);
+}
+
+#[test]
+fn the_normals_of_balls_rings_and_screws() {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let square = Outline::Path(vec![[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]]);
+    let bodies = [
+        ("twisted square", twisted(&square, &[], 40.0, 90.0).unwrap(), 0.02),
+        ("twisted, off the axis", twisted(&Outline::Circle { center: [8.0, 0.0], radius: 5.0 }, &[], 40.0, -200.0).unwrap(), 0.02),
+        ("helix", helix(&[[10.0, 0.0], [14.0, 1.0], [14.0, 2.0], [10.0, 3.0]], 5.0, 2.3).unwrap(), 0.005),
+    ];
+    for (name, b, chord) in bodies {
+        let m = b.mesh(chord);
+        let n = surface_normals(&b, &m);
+        let (mut said, mut worst) = (0, 1.0f64);
+        for (t, n) in m.triangles.iter().zip(&n).filter_map(|x| Some((x.0, (*x.1)?))) {
+            let [p, q, r] = t.map(|i| m.points[i as usize]);
+            let (d, e) = ([0, 1, 2].map(|j| q[j] - p[j]), [0, 1, 2].map(|j| r[j] - p[j]));
+            let f = [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]];
+            said += 1;
+            worst = n.iter().fold(worst, |w, v| w.min(dot(*v, f) / dot(f, f).sqrt()));
+        }
+        println!("{name}: {said} of {} triangles, {:.1} deg at most from the flat one", m.triangles.len(), worst.acos().to_degrees());
+        assert!(said * 2 > m.triangles.len() && worst > 0.98, "{name}: {said} {worst}");
+    }
+}

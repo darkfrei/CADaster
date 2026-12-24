@@ -352,7 +352,12 @@ impl Canvas {
             }
             return;
         }
-        for (_, e) in part.edges.iter().enumerate().filter(|(n, _)| !part.edge_left_out(*n, seams)) {
+        // a round corner that is only a few pixels wide has one line, not two beside each other (screen.rs)
+        let (narrow, instead) = crate::screen::ridges(part, &pts);
+        for s in instead.iter().flat_map(|l| l.windows(2)) {
+            self.line(pts[s[0] as usize], pts[s[1] as usize], edge, lift, false);
+        }
+        for (_, e) in part.edges.iter().enumerate().filter(|(n, _)| !part.edge_left_out(*n, seams) && !narrow.contains(&(*n as u32))) {
             for s in e.windows(2) {
                 self.line(pts[s[0] as usize], pts[s[1] as usize], edge, lift, false);
             }

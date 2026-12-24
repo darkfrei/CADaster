@@ -534,10 +534,10 @@ fn step_name(text: &str) -> Option<&str> {
 }
 
 /// a part. Its STEP text is left out when the body and the name give it again (always, but for a part of several
-/// bodies); what is only worked out when it is asked for (seams, folds, the sorted faces of a sheet) is not kept
+/// bodies); what is only worked out when it is asked for (seams, folds, the sorted faces of a sheet, the meshes of the screen) is not kept
 impl Inner for crate::model::Part {
     fn put(&self, w: &mut Out) {
-        let Self { points, triangles, normals, face_of, edges, seams: _, folds: _, sorted: _, volume, faces, holes, not_cut, middle, reach, step, solid, base, flat, read, rounds, tools_failed, idle, notes, undrilled } = self;
+        let Self { points, triangles, normals, face_of, edges, seams: _, folds: _, sorted: _, screen: _, ridges: _, volume, faces, holes, not_cut, middle, reach, step, solid, base, flat, read, rounds, tools_failed, idle, notes, undrilled } = self;
         w.mark(const { mark_of("Part 3") });
         w.blob(|w| {
             points.put(w);
@@ -623,6 +623,6 @@ impl Inner for crate::model::Part {
             Some(name) => solid.step(&name),
             None => String::take(r)?,
         };
-        Ok(crate::model::Part { points, triangles, normals, face_of, edges, seams: Default::default(), folds: Default::default(), sorted: Default::default(), volume, faces, holes, not_cut, middle, reach, step, solid, base, flat, read, rounds, tools_failed, idle, notes, undrilled })
+        Ok(crate::model::Part { points, triangles, normals, face_of, edges, seams: Default::default(), folds: Default::default(), sorted: Default::default(), screen: Default::default(), ridges: vec![], volume, faces, holes, not_cut, middle, reach, step, solid, base, flat, read, rounds, tools_failed, idle, notes, undrilled })
     }
 }

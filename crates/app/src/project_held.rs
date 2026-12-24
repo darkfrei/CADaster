@@ -145,6 +145,7 @@ impl Project {
             "vase.make" | "gears.make" => "library.part",
             // two new rows, the second is the active part
             "gears.pair" => "box",
+            "file.add" => "step.open",
             // a word of an add-on that changes the active part (fasteners.thread)
             w if known => w,
             // (an old word of a library of standard parts: bolt, nut ...)
@@ -178,7 +179,8 @@ impl Project {
     /// a line that cannot be run rightly after what was refused before it: why
     pub(crate) fn waits(&self, line: &str) -> Option<String> {
         let h = &self.held;
-        if !h.any {
+        // (an added file needs nothing of what was before it, and names its rows)
+        if !h.any || is_added(line) {
             return None;
         }
         let s = self.seen(line);

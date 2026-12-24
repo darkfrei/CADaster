@@ -973,6 +973,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
 
     pub fn frame(&self) -> Canvas {
         let (w, h) = self.size;
+        self.screen_picture();
         let mut c = Canvas::new(w, h, self.look());
         let sketch = self.mode == Mode::Sketch;
         // the bodies: the active part in its color, the others darker; all dark under a sketch
@@ -998,9 +999,18 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 continue;
             }
             // (a vase whose numbers are being changed: the new one)
-            let unfolding = crate::addons::sheet::unfold_play::picture(self, i).or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i));
+            let unfolding = crate::addons::sheet::unfold_play::picture(self, i);
+            let unfolds = unfolding.is_some();
+            let unfolding = unfolding.or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i));
             c.lean = crate::addons::vase::tint_of(self, i, dark);
             let p = unfolding.as_deref().unwrap_or(p);
+            if !unfolds && !self.in_window(i) {
+                (c.bold, c.glow, c.lean) = (0.0, vec![], None);
+                continue;
+            }
+            // the triangles that fit its size on the screen (screen.rs)
+            let screen = if unfolds { None } else { self.screen_part(i, &self.view, self.size) };
+            let p = screen.as_deref().unwrap_or(p);
             // the colours of single faces from a STEP file, unless the person gave the part one
             let paint = Some(self.project.words_of(i)).is_some_and(|w| w.color.is_none() && w.material.is_none()).then_some(dark);
             // thread tags: the threaded length of the cylinder or hole and its lead-in chamfer

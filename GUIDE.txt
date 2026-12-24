@@ -1,7 +1,21 @@
-CADaster 0.0.80   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.81   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.81: files come together in one window, and smooth walls
+  Open    A file opened while the project holds something is added: its parts stand in the tree beside the others, by
+          the alphabet. A name that is taken gets the next number. One undo takes the file away again.
+          To start with the file alone: New project, then Open.   set files.open_into add|replace|ask
+  Window  A double click on a .cdf, .cdg or .step goes to the window that is open. The program without a file is a
+          second window.   set app.one_window on|off
+          When no window is open, the file takes the place of what was open the last time (project-old.cadaster).
+  Smooth  Twisted walls have no streaks any more. A small rounded ridge has one line; seen near, its two edges.
+  Zoom    Every part has the triangles its size on the screen asks for. They are chosen when the mouse rests.
+          view.mesh_pixels 0.5: so far may they lie off the true surface, in pixels (smaller = finer).
+          view.mesh_most 200000: no part gets more.  view.mesh_adaptive off: always the same ones.
+          view.mesh_unseen wait: hidden parts and parts outside the window get theirs when they are seen.
+          Only the picture: STL, STEP, volumes and picking stay as they are.
 
 New in 0.0.80: bodies that touch
   Flush   fuse, cut and common work where bodies share a face or lie flush: a piece standing on another, a pin in

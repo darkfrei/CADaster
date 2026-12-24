@@ -436,7 +436,7 @@ impl Run {
     }
 
     // unit direction of travel at the part x of the way
-    fn way(&self, x: f64) -> [f64; 2] {
+    pub(crate) fn way(&self, x: f64) -> [f64; 2] {
         match self.arc {
             None => {
                 let l = dist(self.p, self.q);

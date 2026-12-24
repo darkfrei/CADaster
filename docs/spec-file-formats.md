@@ -73,6 +73,17 @@ formula or a damaged one.
 A part from a STEP file is in the file with its body, so it is shown without the STEP file. Building from the formula and undo do
 need the program's copy in the folder `imports`: it is not in the `.cdg`.
 
+## A file that was added to another (0.0.81)
+
+    file.add file "square.cdf" names "Vase.1" "Vase.2"
+    | vase.make section polygon 4 ...
+    | color hex #c04020 row "Vase.1"
+
+One entry of the formula. The lines after `| ` are the whole formula of the added file, with ITS names; `names` lists old and new
+names of the rows that were renamed here. Reading it: the lines are run in an empty project of their own, the rows are renamed, then
+everything goes into the open project. So the text needs no other file and does not depend on settings. An added file may hold added
+files (`| | `). A program before 0.0.81 refuses these lines.
+
 ## Windows: opened by a double click
 
 `files associate on` writes below `HKEY_CURRENT_USER\Software\Classes` (the same for `.cdg`):

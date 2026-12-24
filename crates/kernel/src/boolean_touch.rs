@@ -864,7 +864,7 @@ fn between_surfaces(a: &Surface, b: &Surface, c: Vec3, size: f64) -> Option<(f64
 
 // `known` and a few more: the circle in which a plane through its axis cuts a torus, the line in which a plane through its tip cuts a
 // cone, the line in which two parallel cylinders cross
-fn known_more(a: &Surface, b: &Surface, p: Vec3, t: Vec3) -> Option<Edge> {
+pub(crate) fn known_more(a: &Surface, b: &Surface, p: Vec3, t: Vec3) -> Option<Edge> {
     let v = VertexId(0);
     match (a, b) {
         (Surface::Plane { origin, normal }, Surface::Torus { origin: o, axis, major, .. }) | (Surface::Torus { origin: o, axis, major, .. }, Surface::Plane { origin, normal })

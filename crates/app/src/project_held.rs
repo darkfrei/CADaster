@@ -136,7 +136,7 @@ impl Project {
             "sheet.box" => "box",
             "newsketch" => "sketch",
             // (on edges it changes the active part, as a fillet does)
-            "chamfer" => "fillet",
+            "chamfer" | "deface" => "fillet",
             // (other words of a part, another part in its place: the row itself stays)
             "part" if canon.starts_with("part set ") => "material",
             "replace" => "material",

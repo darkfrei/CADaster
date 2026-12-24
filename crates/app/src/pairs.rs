@@ -1747,6 +1747,10 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if name == "replace" || (name == "part" && args.first().is_some_and(|a| a == "set")) {
         return crate::project::parts_line(if name == "part" { "part set" } else { "replace" }, &args[usize::from(name == "part")..], c).map(Some);
     }
+    // faces of a body, not rows of the tree (deleting.rs)
+    if name == "deface" || (name == "delete" && crate::deleting::is_ours(args)) {
+        return crate::deleting::line(args).map(Some);
+    }
     if ROUND_TWO.contains(&name.as_str()) {
         // `move <x> <y>` with two bare numbers is the mouse of the script, never a command here
         if name == "move" && args.len() == 2 && args.iter().all(|a| is_number(a)) {

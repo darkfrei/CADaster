@@ -2364,6 +2364,10 @@ impl Project {
                 Ok(format!("{name}: {said}"))
             }
             // a chamfer on edges changes the active part, whatever sketch is open
+            Some("deface") => match self.has_part() {
+                true => self.change_part(cmd_given),
+                false => Err(String::from("there is no active part: activate the part whose faces are to go (activate row \"Part.1\")")),
+            },
             Some("chamfer") => match self.has_part() {
                 true => self.change_part(cmd_given),
                 false => Err(String::from("there is no part: chamfer needs a part (draw a sketch and pull it)")),

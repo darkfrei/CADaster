@@ -1,8 +1,21 @@
-CADaster 0.0.82   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.83   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
 
+New in 0.0.83: delete any face
+  Delete  Click a face of a body and press Delete: the face goes, and the faces round it grow until they close the
+          gap. It works on every body, also on one from a STEP file. Undo takes it back.
+  Whole   Only what is selected goes. A blind hole is a wall and a floor: select both. For a whole cutout or rib
+          hold Ctrl and draw a frame round it with the left button: from left to right it takes the faces wholly
+          inside, from right to left also those it touches. Faces at the back count too. Ctrl + click adds one.
+  Mouth   The wall of a hole with a counterbore: the hole goes, the counterbore stays as a pocket. With a
+          countersink: the cone stays and closes in its tip.
+  Floor   The floor of a counterbore or a pocket: its walls go on through the part.
+  No      When nothing can close the gap (one side of a box) the line at the top says why, and nothing changes.
+  Typed   delete face 6 7    delete face near 20 15 5    delete face edge 9   (the fillet beside that edge)
+  Part    To delete the whole part click it in the tree, then Delete.
+          set mouse.frame ctrl|shift|left|off    set mouse.frame_rule direction|inside
 New in 0.0.82: what a face is, and who wrote a file
   Faces   Put the mouse over a face: what made it and its numbers. fillet, radius 3 (step 2); cylinder D6 (R3) ...
           A ring-shaped face says its main radius (axis to the middle of the tube) and its minor radius (the tube).

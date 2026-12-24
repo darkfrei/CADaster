@@ -74,11 +74,12 @@ impl Core {
 
     // a sketch step that stays clear of the teeth
     fn step_clear(&self, frame: &Frame, s: &Shape) -> bool {
-        s.round.is_some() || s.bevel.is_some() || (s.how == How::Pull && !crate::doc::widens(s) && dot(s.frame.n, frame.n).abs() > 1.0 - 1e-9
+        // (the numbers of deleted faces belong to the whole gear)
+        s.gone.is_none() && (s.round.is_some() || s.bevel.is_some() || (s.how == How::Pull && !crate::doc::widens(s) && dot(s.frame.n, frame.n).abs() > 1.0 - 1e-9
             && s.outlines.iter().chain(s.pieces.iter().flat_map(|p| std::iter::once(&p.outer).chain(&p.holes)).map(|w| &w.0)).all(|o| {
                 let p: Vec<[f64; 2]> = stepin::polygon(o).iter().map(|q| seen(frame, s.frame.at(q[0], q[1], 0.0))).map(|q| [q[0], q[1]]).collect();
                 self.beside(&p)
-            }))
+            })))
     }
 
     /// the bodies and holes of other parts stay clear of the teeth

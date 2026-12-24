@@ -549,3 +549,11 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 - Log entries may have several lines: `file.add` with its `| ` lines (project_added.rs). Read a project text with `project::entries`, never `lines()`.
 - one_window.rs: port files in work\windows, the lock `starting`. Tests start "processes" as calls of `start`.
 - Slow and not touched: `copy` of a heavy part (200 copies of a vase: 46 s), because `settle` clones every placed body after every line.
+
+## Deleting faces (0.0.83)
+- Kernel defeature.rs (search, new body, proof), defeature_way.rs (the curves along which faces grow), defeature_words.rs (what a group is called). App: deleting.rs
+  (names of faces, the command, clicks, frame, key Delete), doc_delete.rs (the step). A word for another kind of step: `Step.gone` shows every hook (grep).
+- `delete face ...` is `deface ...` inside (`Norm.pos`): `delete` alone stays the word for rows in every list that looks at the first word.
+- `App.chosen.faces` counts only while its row is in `picks`; `App.face` is the face that was clicked last (menus, texts).
+- Ladder: DF84_LADDER=<folder of STEP files> DF84_MOST=<faces per body> DF84_DUMP=<folder> cargo test --profile work --test defeature ladder -- --ignored: every face
+  deleted by itself. `tools/exloop.sh` writes such a folder from the examples.

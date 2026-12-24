@@ -60,6 +60,9 @@ impl Doc {
         if s.fillet.is_some() {
             return Spot::None(format!("step {n} is a fillet"));
         }
+        if s.gone.is_some() {
+            return Spot::None(format!("step {n} deletes faces"));
+        }
         if s.bevel.is_some() {
             return Spot::None(format!("step {n} is a chamfer"));
         }

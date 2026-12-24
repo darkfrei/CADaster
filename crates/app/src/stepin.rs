@@ -768,6 +768,11 @@ pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f6
             rounds.push(crate::fillet::lay_chamfer(&mut body, frame, b, s.step).map_err(|e| format!("chamfer (step {}): {e}", s.step + 1))?);
             continue;
         }
+        if let Some(g) = &s.gone {
+            let r = crate::deleting::lay(&mut body, frame, g, s.step, &mut rounds).map_err(|e| format!("delete face (step {}): {e}", s.step + 1))?;
+            rounds.push(r);
+            continue;
+        }
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
         }

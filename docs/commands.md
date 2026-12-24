@@ -209,6 +209,21 @@ Example (run) of `helix`: `part name A; poly points 5 0 6 0 6 1 5 1; helix pitch
 
 Example (run) of `conecut`: `part name A; rect from 0 0 to 40 40; extrude height 10; sketch cut on 1 face top; circle at 20 20 radius 18; conecut angle 30`
 
+
+## Deleting faces
+
+Takes faces out of the ACTIVE part (since 0.0.83). It is a step of the part like a fillet and works on every body, also one read from a STEP file. The faces round the gap grow, each on its own surface, until they close it. Only the named faces go; one thing goes with them: a narrower hole in a floor that is deleted.
+
+| command | what it does |
+|---|---|
+| `delete face <id> [<id> ...]` | deletes these faces. The numbers are those of the body the steps of the part make (as `edges` shows them). Groups that do not touch each other are done in one step |
+| `delete face near <x> <y> <z>` | the face nearest to a point in the coordinates of the part; `near` may stand several times |
+| `delete face edge <id>` | the fillet or chamfer that this edge borders. A sharp edge between two faces is refused: it is no thing of its own |
+
+The hole of a counterbore: the counterbore stays as a pocket. The hole of a countersink: the cone closes in its tip; refused when the tip would come out on the other side. A floor: its walls go on to the next floor, or right through. Refused, and the part stays as it was: the faces round the gap do not meet (one side of a box, one wall of a pocket), something is in the way (the answer names the place), the body would fall into pieces, a free-form face or edge would have to grow.
+
+Example: `rect from 0 0 to 40 30; extrude height 10; fillet radius 3 edge 7; delete face near 0.9 15 9.1`
+
 ## Fillets (since 0.0.58)
 
 A fillet rounds edges of the ACTIVE part. It is a step of the part with numbers of its own: which edges, and the radius. The body under it stays what it was; the fillet can be changed or taken away later, and the steps after it are made again.

@@ -2,6 +2,25 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.83
+
+### Added
+- **Any face can be deleted, on any body, also one read from a STEP file.** Click a face, press Delete: it goes, and the faces round it grow, each on its own surface, until they close the gap. A hole, a pocket, a notch, a rib, a pin, a groove, a step of a shaft, a fillet or a chain of them, a chamfer, a cut thread. It is a new step of the part (`delete 1 face (the hole of diameter 6)`): nothing before it is touched, Undo takes it back.
+- Only what is selected goes. The wall of a counterbored hole: the narrow hole disappears, the counterbore stays as a pocket with a flat floor; of a countersunk hole: the cone stays and closes in its tip. The FLOOR of a counterbore or pocket: its walls go on through the material, and a narrower hole in that floor goes with it.
+- What cannot be closed is refused with the reason, and with the place where something is in the way; the part stays as it was.
+- Selecting: Ctrl or Shift and a click adds a face or takes it out. Ctrl and a drag with the left button draws a frame round faces of the active part, front and back: from left to right the faces wholly inside, from right to left also those it touches. Settings `mouse.frame` ctrl|shift|left|off, `mouse.frame_rule` direction|inside. The menu of a face has "Delete face(s)".
+- Command `delete face <id> [<id> ...]`, `delete face near <x> <y> <z>`, `delete face edge <id>` (the fillet or chamfer which that edge borders). Example `delete-faces`.
+- Kernel: `delete_faces`, `face_of_edge`, `Deleted`, `DeletedGroup`.
+
+### Changed
+- Delete on a clicked face deletes that face. Before, it deleted the whole part. Delete on a part that was clicked in the tree does what it did.
+- A click on another face of a selected part selects that face; the part stays selected. A second click on the same face takes the part out of the selection.
+
+### Fixed
+- A click on a fillet of a part that was selected already, then Delete, did nothing: the click took the part out of the selection.
+
+### Not yet
+- Free-form faces do not grow (a free-form body can still lose a hole that lies wholly inside a face). An edge cannot be selected with a click: use `delete face edge`.
 ## 0.0.82
 
 ### Added

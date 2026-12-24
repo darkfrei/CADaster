@@ -397,6 +397,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "measure.angle_unit" => one_of(&["deg", "deg_min_sec", "rad"]),
         "view.mouse" => one_of(&["middle_turns", "right_turns"]),
         "view.hover_info" => one_of(&["off", "short", "full"]),
+        "mouse.frame" => one_of(&["ctrl", "shift", "left", "off"]),
+        "mouse.frame_rule" => one_of(&["direction", "inside"]),
         "mouse.no_snap_while_held" => one_of(&["ctrl", "alt", "shift"]),
         "sheet.unfold_animation" | "sheet.edge_colors" => one_of(&["on", "off"]),
         "sheet.unfold_order" => one_of(&["together", "one_by_one"]),

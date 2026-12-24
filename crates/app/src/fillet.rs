@@ -94,6 +94,8 @@ pub struct Round {
     pub other: Vec<bool>,
     /// a chamfer: the named edges whose second face got the first leg in the end
     pub turned: Vec<u32>,
+    /// the step deletes faces instead (deleting.rs)
+    pub gone: Option<crate::deleting::Gone>,
 }
 
 /// one edge of a body as the list and the panel show it
@@ -499,7 +501,7 @@ pub fn lay(body: &mut Body, frame: &Frame, r: &Rounding, step: usize) -> Result<
         });
     }
     *body = made.filleted.body;
-    Ok(Round { step, picks, named: edges.len(), edges: made.edges.iter().map(|e| e.0).collect(), faces: made.filleted.faces.iter().map(|f: &FaceId| f.0).collect(), said, care, other: vec![], turned: vec![] })
+    Ok(Round { step, picks, named: edges.len(), edges: made.edges.iter().map(|e| e.0).collect(), faces: made.filleted.faces.iter().map(|f: &FaceId| f.0).collect(), said, care, other: vec![], turned: vec![], gone: None })
 }
 
 /// what the kernel refused, in words that say what to change
@@ -865,7 +867,7 @@ pub fn lay_chamfer(body: &mut Body, frame: &Frame, b: &Bevel, step: usize) -> Re
         FilletWarning::FlatEnd { edge, .. } => format!("edge {}: at an inside corner the chamfer stops flat (the corner itself stays as it is)", edge.0),
     }).collect();
     *body = made.chamfered.body;
-    Ok(Round { step, picks, named: edges.len(), edges: made.edges.iter().map(|e| e.0).collect(), faces: made.chamfered.faces.iter().map(|f| f.0).collect(), said, care, other, turned })
+    Ok(Round { step, picks, named: edges.len(), edges: made.edges.iter().map(|e| e.0).collect(), faces: made.chamfered.faces.iter().map(|f| f.0).collect(), said, care, other, turned, gone: None })
 }
 
 /// the edges of a list that tell a chain which face is the first: the first one named of every chain

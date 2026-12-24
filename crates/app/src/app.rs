@@ -131,9 +131,11 @@ pub struct App {
     pub(crate) drag: Drag,
     /// where the left button went down in the drawing area, and has it moved far since
     pub(crate) click: Option<(f64, f64)>,
-    far: bool,
+    pub(crate) far: bool,
     /// ctrl and shift are held
     pub ctrl: bool,
+    /// the chosen faces and the frame that is being drawn (deleting.rs)
+    pub(crate) chosen: crate::deleting::Chosen,
     pub shift: bool,
     /// the face under the mouse (node, triangle) and the edge under it (node, edge)
     pub(crate) hover: Option<(usize, usize)>,
@@ -273,6 +275,7 @@ impl App {
             click: None,
             far: false,
             ctrl: false,
+            chosen: Default::default(),
             shift: false,
             hover: None,
             hover_edge: None,
@@ -1531,7 +1534,7 @@ impl App {
         }
     }
 
-    fn in_panel(&self, sx: f64, sy: f64) -> bool {
+    pub(crate) fn in_panel(&self, sx: f64, sy: f64) -> bool {
         sy < self.ribbon_drawn_h() || sx < self.tree_w()
     }
 
@@ -1575,6 +1578,9 @@ impl App {
             if let Some(d) = self.carried() {
                 self.note = format!("moving by {} {} mm; release to drop", short(d[0]), short(d[1]));
             }
+            return true;
+        }
+        if self.chosen.from.is_some() {
             return true;
         }
         if self.drag == Drag::None && crate::panels::moved(self, sx, sy) {
@@ -1632,12 +1638,31 @@ impl App {
     }
 
     // a click in the 3d view: selects the body and the face under the mouse
-    fn select_at(&mut self, sx: f64, sy: f64, toggle: bool) {
+    pub(crate) fn select_at(&mut self, sx: f64, sy: f64, toggle: bool) {
         self.face = self.pick_body(sx, sy);
         let cut = self.pick_front(sx, sy).map(|b| b.1).filter(|_| self.face.is_none());
-        self.choose(self.face.map(|f| f.0).or(cut), toggle);
+        // (Ctrl or Shift on another face of a selected part, or a plain click on one: the part stays selected; a second click on the one
+        // chosen face takes the part out, as ever)
+        let fresh = self.face.and_then(|f| self.face_id(f).map(|id| (f.0, id)));
+        let same = fresh.is_some_and(|f| self.chosen.faces == [f]);
+        let more = toggle && (self.ctrl || self.shift);
+        let stays = fresh.is_some_and(|f| self.picks.contains(&f.0) && (more || !same));
+        self.choose(self.face.map(|f| f.0).or(cut), toggle && !stays);
+        let picks = &self.picks;
+        self.chosen.faces.retain(|f| picks.contains(&f.0));
         // the face stays marked only on a part that is selected
         self.face = self.face.filter(|f| self.picks.contains(&f.0));
+        if toggle || !fresh.is_some_and(|f| self.chosen.faces.contains(&f)) {
+            self.face_click(more);
+        }
+        let count = self.chosen.faces.len();
+        if more && count > 1 {
+            if let Some(n) = self.picked {
+                self.show_in_tree(n);
+            }
+            self.note = format!("selected: {count} faces (Delete takes them out)");
+            return;
+        }
         if let Some(n) = self.picked {
             self.show_in_tree(n);
         }
@@ -1689,6 +1714,9 @@ impl App {
             return self.tree_keep();
         }
         let click = self.click.take().filter(|_| !self.far);
+        if self.frame_release() {
+            return;
+        }
         let grab = self.grab.take();
         if crate::panels::drop(self, button) {
             return;
@@ -1709,7 +1737,7 @@ impl App {
                     Some(None) => self.menu = Some((On::Root, at.0, at.1)),
                     Some(Some(node)) => {
                         self.choose(Some(node), false);
-                        self.face = None;
+                        (self.face, self.chosen.faces) = (None, vec![]);
                         self.menu = Some((On::Node(node), at.0, at.1));
                     }
                     None => {}
@@ -1718,7 +1746,7 @@ impl App {
                 // a line of a sketch under the mouse: the menu of its row
                 if let Some(node) = self.sketch_under(sx, sy) {
                     self.choose(Some(node), false);
-                    self.face = None;
+                    (self.face, self.chosen.faces) = (None, vec![]);
                     self.menu = Some((On::Node(node), at.0, at.1));
                     return;
                 }
@@ -1953,6 +1981,7 @@ impl App {
                 }
                 v.extend(own(&["Move", "Copy (a part of its own)", "Instance (the same part once more)", "Activate this part", "Hide this part"]));
                 v.extend(self.more_lines(node));
+                v.push(String::from(crate::deleting::MENU));
                 v.extend(own(&["Save STEP of this part", "Delete this part"]));
                 v.retain(|l| crate::addons::menu_on(self, l) && !(locked && crate::protect::changes(l)));
                 return v;
@@ -2092,6 +2121,9 @@ impl App {
             ("Cut material here (sketch)", _) => self.step_on_face(Op::Cut),
             ("Cone cut on this face", _) => self.chamfer_on_face(),
             ("New part on this face (sketch)", _) => self.sketch_on_face(),
+            (crate::deleting::MENU, _) => {
+                self.delete_chosen();
+            }
             ("Delete" | "Delete (with all in it)" | "Delete (with the sketches in it)" | "Delete this part", Some(n)) => self.delete(n),
             ("Save STEP of the whole project (one file)", _) => {
                 if !self.wants_file(What::SaveStep(None)) {
@@ -2158,6 +2190,7 @@ impl App {
 
     // forgets everything that points at rows of the tree (their numbers have changed)
     pub(crate) fn forget(&mut self) {
+        self.chosen = Default::default();
         self.picks.clear();
         (self.mv.axis, self.mv.drag) = (None, false);
         (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
@@ -2425,7 +2458,7 @@ impl App {
                 if p.how == How::Pull && self.pull_free && !self.note.starts_with('!') && self.project.nodes.len() > before {
                     self.picks = (before..self.project.nodes.len()).collect();
                     self.picked = self.picks.last().copied();
-                    self.face = None;
+                    (self.face, self.chosen.faces) = (None, vec![]);
                 }
                 // a sheet is of the material that was chosen in its panel
                 if p.how == How::Sheet && !self.note.starts_with('!') && self.lib.material(&self.sheet_material).is_some() && self.part_words().material.as_deref() != Some(self.sheet_material.as_str()) {
@@ -2734,7 +2767,7 @@ impl App {
             match self.tree_row(sy) {
                 Some(Some(node)) => {
                     self.choose(Some(node), true);
-                    self.face = None;
+                    (self.face, self.chosen.faces) = (None, vec![]);
                     self.grab = Some((node, sy, false));
                 }
                 _ => {}
@@ -2764,6 +2797,9 @@ impl App {
         } else if self.mode == Mode::Sketch && self.tool == Tool::Select && !on_sketch {
             self.mode = Mode::Model;
             self.sel = Sel::None;
+        }
+        if self.frame_press(sx, sy) {
+            return;
         }
         if self.mode == Mode::Model {
             if self.set.n("mouse.left_rotates_in_3d") != 0.0 {
@@ -3099,7 +3135,7 @@ impl App {
                     self.tool(Tool::Select);
                 } else {
                     self.sel = Sel::None;
-                    self.face = None;
+                    (self.face, self.chosen.faces) = (None, vec![]);
                     self.picked = None;
                     self.picks.clear();
                     self.note = String::from("nothing selected");
@@ -3280,10 +3316,12 @@ impl App {
                 self.forget();
             }
             '\x7f' => {
-                if let Some(n) = self.picked {
+                if self.delete_chosen() {
+                    // faces first; a part goes when it was picked in the tree
+                } else if let Some(n) = self.picked {
                     self.delete(n);
                 } else {
-                    self.note = String::from("! click a part, a sketch or an assembly first, then Delete");
+                    self.note = String::from("! nothing is selected: click a face of a body (Ctrl adds more, Ctrl and a drag draws a frame round them), or a row of the tree, then Delete");
                 }
             }
             's' => match self.picked.or(Some(self.project.part)).filter(|n| *n < self.project.nodes.len()) {

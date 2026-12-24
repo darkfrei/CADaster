@@ -517,7 +517,7 @@ mod of_program {
     inner_enum!(FaceWord { 0 Top(n), 1 Bottom(n), 2 Side(n, i), 3 Circle(n, i), 4 Id(n) });
     inner_enum!(Pick { 0 Edge(n, m), 1 Near(p), 2 Between(f) });
     inner_enum!(Legs { 0 Equal(a), 1 Two(a, b), 2 Angle(a, b) });
-    inner_fields!(Round { step, picks, edges, named, faces, said, care, other, turned });
+    inner_fields!(Round { step, picks, edges, named, faces, said, care, other, turned, gone });
     inner_fields!(Ask { side, angle, by_height, size, rim, rim_in, ends, inset, slit, priority });
     inner_fields!(Bar { norm, size, material, article });
     inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance });

@@ -722,3 +722,17 @@ Tip, Meet (no neighbours), Folds, Unproven. Every body is checked and its volume
   random test (seeds 6170, 6235), left as it is.
 - Tests: tests/touch.rs. TOUCH_PAIRS, TOUCH_SEED: more random pairs; TOUCH_DUMP=<folder> writes them, `python3 -I ../../tools/check_touch.py <folder>` compares
   with OpenCascade. CADASTER_TRACE=1 prints every curve, part and class.
+## Deleting faces (defeature.rs, defeature_way.rs, defeature_words.rs, 0.0.83)
+`delete_faces(&Body, &[FaceId]) -> Result<Deleted, Stop>`; `face_of_edge(&Body, EdgeId)`: the fillet or chamfer that an edge borders. `Deleted`: `change` (as from
+the booleans; `Meet { old, tool }` names two faces that are BOTH of the old body) and one `DeletedGroup` per connected group (faces, `swallowed`, change of volume, words).
+- Method, local: the edges that run into the gap go on along the curve in which their two faces meet (`Way`), up to another such end or to the surface of a third face
+  round the gap; there a corner stands and two new edges go on. At most three ways for the material at a corner; a search with the nearest hit first, every result proved.
+  Outlines wholly in the gap: a hole's mouth goes; a border is paired with a face on the same surface (one face), with the curve in which both meet, or closes in
+  the tip of a cone. No plug and no boolean: its walls would lie in the walls of the body, and the new edges have to be known for it as well.
+- Only the named faces go. The exception (owner): a FLOOR (all its borders inner edges) - its walls grow into the material, to the faces round the gap or to the next face they
+  meet, and what lies beyond the mouths in that floor goes too (`swallowed`).
+- Proof, of the changed faces: `check_quick`, edges on surfaces, closed triangles, their content against the formulas, no crossing with any near face, one solid, hollows still inside.
+- Refused: EdgeKind (the faces do not meet), Touching (something in the way, with the place; a tip outside), Pieces, Empty, Unsupported (a spline or screw face would have to
+  grow; it may lose a whole outline, though). No seam for a whole ring torus; corners where the gap touches a face at one point only may be refused.
+- Exact edges where `known_more` has one, else splines within 2e-7 (a leaning plane and a cone, two cylinders).
+- Tests: tests/defeature.rs (volumes by hand, each body also through STEP). DF84_DUMP=<folder> writes the results with the volumes they should have.

@@ -517,6 +517,8 @@ pub struct Shape {
     pub round: Option<crate::fillet::Rounding>,
     /// the same for a chamfer on edges
     pub bevel: Option<crate::fillet::Bevel>,
+    /// faces that are deleted
+    pub gone: Option<crate::deleting::Removal>,
     pub outlines: Vec<Outline>,
     /// a pull on a face whose region has holes or lies at the border of the face: `outlines` as pieces (else empty)
     pub pieces: Vec<FacePiece>,
@@ -1043,6 +1045,11 @@ pub(crate) fn raw_noted(shapes: &[Shape], notes: &mut crate::combining::Notes) -
         }
         if let Some(b) = &s.bevel {
             rounds.push(crate::fillet::lay_chamfer(&mut body, &frame, b, s.step).map_err(|e| format!("chamfer (step {}): {e}", s.step + 1))?);
+            continue;
+        }
+        if let Some(g) = &s.gone {
+            let r = crate::deleting::lay(&mut body, &frame, g, s.step, &mut rounds).map_err(|e| format!("delete face (step {}): {e}", s.step + 1))?;
+            rounds.push(r);
             continue;
         }
         // on a body with fillets the person must know which step does not stand any more

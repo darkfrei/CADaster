@@ -136,6 +136,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         "Hide this part" | "Hide" => ("Hide", "do not draw it (the eye at the left of its row does the same)"),
         "Show" => ("Show", "draw it again"),
         "Save STEP of this part" | "Save STEP" => ("Save STEP", "write it as a STEP file into the folder exports beside the program"),
+        crate::deleting::MENU => ("Delete face(s)", "take the selected faces out of the body; the faces round them grow until they close the gap (key Delete)"),
         "Delete this part" | "Delete" => ("Delete", "remove it (Undo brings it back)"),
         "Delete (with all in it)" => ("Delete", "remove the assembly with everything in it (Undo brings it back)"),
         "Rename" => ("Rename", "type a new name and press Enter"),
@@ -989,7 +990,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let marks = self.marks_of(i);
             let edge = self.edge_color(marks, hovered);
             let chosen_face = self.face.filter(|f| f.0 == i).and_then(|f| p.face_of.get(f.1).copied());
+            // the other chosen faces of the body (deleting.rs)
+            let more_faces: Vec<u32> = self.chosen_faces(i).into_iter().filter(|f| Some(*f) != chosen_face).collect();
             c.glow = self.layers_of(marks, chosen_face);
+            c.glow.extend(more_faces.iter().flat_map(|f| self.layers_of(crate::selection::Marks { selected: false, active: false }, Some(*f))));
             c.bold = marks.bold();
             // the face under the mouse
             let mut marked = vec![];
@@ -1046,6 +1050,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     c.part(&cut.shell, &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
                     c.cap(&crate::cap::fill(&cut.rim, towards, 0.05 / self.view.scale(w, h).max(1e-9)), &self.view, self.col("section_face"));
                     self.marks_paint(&mut c, marks, p, &cut.shell, chosen_face);
+                    more_faces.iter().for_each(|f| self.marks_paint(&mut c, crate::selection::Marks { selected: false, active: false }, p, &cut.shell, Some(*f)));
                     // (none round a body that only touched the plane and is gone)
                     for l in cut.lines.iter().filter(|_| !cut.rim.is_empty()) {
                         c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), true);
@@ -1054,6 +1059,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 false => {
                     c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
                     self.marks_paint(&mut c, marks, p, p, chosen_face);
+                    more_faces.iter().for_each(|f| self.marks_paint(&mut c, crate::selection::Marks { selected: false, active: false }, p, p, Some(*f)));
                     // in a sketch the outline its plane cuts out of the body is a guide; it belongs
                     // to the sketch: with a hidden one it is not drawn
                     if sketch && (!self.project.sketch_open() || self.project.visible(self.project.open)) {
@@ -1155,6 +1161,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // a list that was opened from the settings window lies on top of it
         self.popup_paint(&mut c);
         // the help box, the row editor and the question of a table list (panel_head.rs)
+        self.frame_paint(&mut c);
         self.overlay_paint(&mut c);
         c
     }

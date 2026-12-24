@@ -440,6 +440,16 @@ pub(crate) fn build(k: &Kept, quality: [f64; 2]) -> Result<Arc<Built>, String> {
     Ok(built)
 }
 
+/// the blank under the teeth of a gear of these numbers and what lies on it, as `made` begins with it: for a gear whose body is there already
+pub(crate) fn core_of(k: &Kept) -> Result<body::Core, String> {
+    let g = Arc::new(k.toothed()?);
+    let round = |r: f64| Outline::Circle { center: [0.0; 2], radius: r };
+    let wall = g.root - 1e-3 * if k.inner { -1.0 } else { 1.0 };
+    let (outside, hole) = if k.inner { (g.root + k.rim, Some(round(wall))) } else { (wall, (k.bore > 0.0).then(|| round(0.5 * k.bore))) };
+    let blank = kernel::prism(&round(outside), &hole.into_iter().collect::<Vec<_>>(), k.width).map_err(crate::model::why)?;
+    Ok(body::Core { body: blank, wall, teeth: g, layers: k.layers(), ends: k.end_cut() })
+}
+
 fn made(k: &Kept, quality: [f64; 2]) -> Result<Built, String> {
     let g = Arc::new(k.toothed()?);
     let round = |r: f64| Outline::Circle { center: [0.0; 2], radius: r };

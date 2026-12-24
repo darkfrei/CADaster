@@ -226,6 +226,16 @@ pub struct App {
     pub lib: Library,
     /// the native project file: written after every command, read at the start; None: no file
     pub home: Option<std::path::PathBuf>,
+    /// the copy of the working project with its bodies (home_copy.rs)
+    pub(crate) copy: crate::home_copy::State,
+    /// a project is built beside the window: until it is there only the view may be changed (building.rs)
+    pub(crate) building: Option<Box<crate::building::Building>>,
+    /// this program has a window: a file whose commands must be run is built beside it
+    pub(crate) builds_beside: bool,
+    /// this is the program that builds, in a thread: who watches it
+    pub(crate) watch: Option<std::sync::Arc<crate::building::Watch>>,
+    /// commands of files that were run in this program so far
+    pub(crate) replayed: usize,
     /// the day of the first start and, in tests, today (about.rs)
     pub(crate) clock: crate::about::Clock,
     started: std::time::Instant,
@@ -291,6 +301,11 @@ impl App {
             menu: None,
             naming: None,
             middle: None,
+            copy: Default::default(),
+            building: None,
+            builds_beside: false,
+            watch: None,
+            replayed: 0,
             picked: None,
             section: false,
             section_by: None,
@@ -719,6 +734,9 @@ impl App {
     }
 
     pub fn run(&mut self, cmd: &str) -> bool {
+        if crate::building::busy(self) {
+            return false;
+        }
         // a command of an add-on that is switched off is refused (a project that is read
         // again does not come here: App::load runs its lines with run_quiet)
         if let Some(line) = crate::addons::refused(self, cmd) {
@@ -762,6 +780,8 @@ impl App {
 
     // writes the project file: the head and every command that made the project
     pub(crate) fn keep(&mut self) {
+        crate::home_copy::changed(self);
+        self.copy.source = None;
         let Some(path) = &self.home else { return };
         let text = self.project_text();
         if let Err(e) = crate::keeping::write(path, text) {
@@ -791,13 +811,25 @@ impl App {
         self.project.replaying = true;
         let n = self.read_lines(text);
         self.project.replaying = false;
+        self.after_reading(text);
+        Ok(n)
+    }
+
+    /// a project was read, whichever way: the notes in its text, the bodies are shown, the view fits
+    pub(crate) fn after_reading(&mut self, text: &str) {
         crate::addons::sheet::unfold_play::read_notes(self, text);
         if self.project.nodes.iter().any(|n| matches!(&n.kind, Kind::Part(d) if d.part.is_some())) {
             self.mode = Mode::Model;
             self.tool(Tool::Select);
         }
         self.fit();
-        Ok(n)
+    }
+
+    /// these lines of a project are run on what is open: they came after what its copy holds (home_copy.rs)
+    pub(crate) fn read_later(&mut self, lines: &[String]) {
+        self.project.replaying = true;
+        self.read_lines(&lines.join("\n"));
+        self.project.replaying = false;
     }
 
     fn read_lines(&mut self, text: &str) -> usize {
@@ -823,9 +855,16 @@ impl App {
                 }
                 let before = self.project.held_look();
                 number += 1;
+                // (someone waits for it at a window and may have had enough)
+                if self.watch.as_ref().is_some_and(|w| !w.before(&self.project, number, line)) {
+                    break;
+                }
+                self.replayed += 1;
                 let timed = crate::start_log::command(number, line);
+                let since = std::time::Instant::now();
                 let ran = self.run_quiet(line);
                 drop(timed);
+                crate::times::command(number, line, since);
                 if ran {
                     self.project.held_went(line, before);
                     n += 1;
@@ -1835,6 +1874,9 @@ impl App {
     /// a double click with the left button: on a flat face it starts a sketch there, on a
     /// part in the tree it makes that part the active one
     pub fn double(&mut self, sx: f64, sy: f64) {
+        if crate::building::busy(self) {
+            return;
+        }
         if self.swin.open {
             if self.popup.is_some() && self.popup_press(sx, sy, "left") {
                 return;
@@ -1890,6 +1932,9 @@ impl App {
 
     /// letters for a name (ascii only: the built-in font has no other letters yet)
     pub fn text(&mut self, s: &str) {
+        if crate::building::busy(self) {
+            return;
+        }
         self.tip_off = self.tip_spot();
         if self.editor_text(s) {
             return;
@@ -2680,6 +2725,9 @@ impl App {
 
     /// a button went down (left, middle or right)
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
+        if crate::building::blocks(self, sx, sy, button) {
+            return;
+        }
         self.mouse = (sx, sy);
         self.tip_off = self.tip_spot();
         // a click ends a playing animation; the left one does nothing else
@@ -3055,6 +3103,9 @@ impl App {
     /// a key: an action letter (settings.rs), a digit, '.', '\n' enter, '\x08' backspace,
     /// '\x1b' escape
     pub fn key(&mut self, c: char) {
+        if crate::building::key(self, c) {
+            return;
+        }
         self.tip_off = self.tip_spot();
         // a key ends a playing animation and does nothing else
         if crate::addons::sheet::unfold_play::finish(self) {

@@ -1658,7 +1658,7 @@ impl Doc {
         REBUILDS.with(|n| n.set(n.get() + 1));
         self.built_as = None;
         self.borders_after()?;
-        self.make_body()?;
+        crate::times::of("make_body", || self.make_body())?;
         // a fillet keeps what its edges are: later it is laid on the same ones or refused
         for r in self.part.iter().flat_map(|p| &p.rounds) {
             if let Some(f) = &mut self.steps[r.step].fillet {
@@ -1955,7 +1955,7 @@ impl Doc {
         if self.read.is_some() && *name == "edit" && w.get(1) == Some(&"1") {
             return Err(format!("edit: the first line of this part is not a sketch ({})", self.sketches().0[0]));
         }
-        let before = self.clone();
+        let before = crate::times::of("copy of the part", || self.clone());
         // regions named by ids are kept as points inside them, outlines by a line of them (doc_regions.rs)
         let canon = self.takes_form(&canon, true)?.0;
         match self.apply(name, &w[1..]) {
@@ -2467,14 +2467,24 @@ impl Doc {
 
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
 inner_fields!(OnFace { part, op, on });
-inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried });
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried }
+    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, next_aux, leans_was, leans_tried }
+    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, next_aux, leans_was, leans_tried });
 inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges });
 
 impl Doc {
     /// a part that was read from a file: do its numbers name only what is there (else drawing it would stop the program)
-    /// a gear whose blank is not there (it came out of a full file, which does not hold it)
-    pub(crate) fn gear_without_blank(&self) -> bool {
-        self.gear.is_some() && !self.read.as_ref().is_some_and(|r| r.gear.is_some())
+    /// a gear with teeth whose blank is not there (it came out of a full file, which does not hold it)
+    fn gear_without_blank(&self) -> bool {
+        self.gear.as_ref().is_some_and(|g| !g.off) && !self.read.as_ref().is_some_and(|r| r.gear.is_some())
+    }
+
+    /// after a full file was read: a gear gets the blank under its teeth, made from its numbers (some milliseconds; the teeth are in the file)
+    pub(crate) fn give_blank(&mut self) -> Result<(), String> {
+        if let (true, Some(k), Some(r)) = (self.gear_without_blank(), &self.gear, &self.read) {
+            self.read = Some(crate::stepin::ReadPart::with_blank(r, crate::addons::gears::core_of(k)?));
+        }
+        Ok(())
     }
 
     pub(crate) fn sound(&self) -> bool {
@@ -2492,7 +2502,7 @@ impl Doc {
                 && [s.aux_circles.len(), s.dia_rule.len()] == [c; 2]
                 && s.threads.iter().all(|t| t.0 < c)
         };
-        // (a gear needs the blank under its teeth, which a full file does not hold: such a file is built from its formula)
+        // (a gear needs the blank under its teeth: `give_blank`)
         let gear = !self.gear_without_blank();
         gear && self.at < self.steps.len() && self.steps.iter().all(step) && self.part.iter().flat_map(|p| &p.rounds).all(|r| r.step < self.steps.len())
     }

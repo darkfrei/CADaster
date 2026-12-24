@@ -332,6 +332,28 @@ impl Project {
         Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
+    /// the numbers and settings of the program that a project is built with, from another one
+    pub(crate) fn take_program(&mut self, of: &Project) {
+        (self.height, self.quality, self.fillet_tolerance, self.detail) = (of.height, of.quality, of.fillet_tolerance, of.detail);
+        self.densities = of.densities.clone();
+        self.imports = of.imports.clone();
+    }
+
+    /// what a window shows of a project that is still being built: rows and bodies as they are now, nothing that could be worked on
+    pub(crate) fn picture(&self) -> Project {
+        let mut p = Project::new();
+        p.take_program(self);
+        (p.nodes, p.items, p.placed) = (self.nodes.clone(), self.items.clone(), self.placed.clone());
+        (p.part, p.open, p.home, p.up) = (self.part, self.open, self.home, self.up);
+        (p.names, p.counts, p.tints) = (self.names.clone(), self.counts.clone(), self.tints);
+        p
+    }
+
+    /// is a STEP file missing that a line of the project needs
+    pub(crate) fn waits_for_files(&self) -> bool {
+        !self.missing.is_empty()
+    }
+
     /// every command that made this project, in order: running them again on an empty
     /// project gives the same project. This list IS the native file (see app.rs, keep).
     pub fn recipe(&self) -> &[String] {
@@ -405,10 +427,11 @@ impl Project {
         self.note_stood();
         if !self.cuts_wait {
             // twice: a part may be changed by a part that is itself changed by a third
-            self.hand_tools();
-            self.hand_tools();
-            self.cut_negatives();
+            crate::times::of("hand_tools", || self.hand_tools());
+            crate::times::of("hand_tools", || self.hand_tools());
+            crate::times::of("cut_negatives", || self.cut_negatives());
         }
+        let since = std::time::Instant::now();
         self.placed = (0..self.nodes.len())
             .map(|i| {
                 let Kind::Part(d) = &self.nodes[self.owner(i)].kind else { return None };
@@ -430,6 +453,7 @@ impl Project {
                 Some(p)
             })
             .collect();
+        crate::times::add("placed", since);
     }
 
     // every part that is cut by, fused with or crossed with other parts gets their bodies,
@@ -1261,7 +1285,7 @@ impl Project {
         self.numbering = false;
         let said = self.again(said);
         self.settle();
-        self.face_borders();
+        crate::times::of("face_borders", || self.face_borders());
         self.following = was_following;
         let mut said = said?;
         let canon = if follows || !self.carried.is_empty() { format!("{canon} {FOLLOWED}") } else { canon };
@@ -2750,14 +2774,34 @@ impl Project {
     /// what is worked out from the rest (`placed`) or belongs to the program (settings, the selection)
     pub(crate) fn put_state(&self, w: &mut crate::inner::Out) {
         use crate::inner::Inner;
+        // every field is named here, so that the compiler asks where a new one belongs: it is kept (behind the count of the added ones,
+        // and read in `take_state`), or it stands in the second list, with the reason why it is not
+        let Self {
+            log, up, tints, nodes, part, open, home, missing, waiting, names, counts, items, ways,
+            // worked out from the rest when the state is taken (settle, note_stood)
+            placed: _, stood: _, tie_trouble: _,
+            // the settings of the program: it sets them before a project is read, or before every line
+            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
+            // only while a line runs, a file is read, a panel is open or the mouse drags
+            trial: _, shown_only: _, hiding: _, cuts_wait: _, following: _, carried: _, left: _, numbering: _, pinned: _, replaying: _, held: _,
+            // of the window and the disk
+            selection: _, imports: _, blank: _,
+            #[cfg(test)]
+            refuse_at: _,
+        } = self;
         w.mark(const { crate::inner::mark_of("Project 2") });
-        (self.log.len(), self.up, self.tints).put(w);
-        self.nodes.put(w);
-        (self.part, self.open, self.home).put(w);
-        (self.missing.clone(), self.waiting).put(w);
-        self.names.put(w);
-        self.counts.put(w);
-        self.items.put(w);
+        (log.len(), *up, *tints).put(w);
+        nodes.put(w);
+        (*part, *open, *home).put(w);
+        (missing.clone(), *waiting).put(w);
+        names.put(w);
+        counts.put(w);
+        items.put(w);
+        w.added(1);
+        // how the tools stood when they were used last: with the last digits of another way a part would be made again after opening
+        let mut ways: Vec<((String, String), Pose)> = ways.iter().map(|(k, p)| (k.clone(), *p)).collect();
+        ways.sort_by(|a, b| a.0.cmp(&b.0));
+        ways.put(w);
     }
 
     /// takes the place of an EMPTY project: the rows and bodies of `r`, and the log they belong to. An error: nothing changed
@@ -2765,17 +2809,25 @@ impl Project {
         use crate::inner::Inner;
         r.mark(const { crate::inner::mark_of("Project 2") }, "Project")?;
         let (count, up, tints) = <(usize, char, usize)>::take(r)?;
-        let nodes = Vec::<Node>::take(r)?;
+        let mut nodes = Vec::<Node>::take(r)?;
         let (part, open, home) = <(usize, usize, Option<usize>)>::take(r)?;
         let (missing, waiting) = <(Vec<String>, usize)>::take(r)?;
         let (names, counts) = (Inner::take(r)?, Inner::take(r)?);
         let items = Vec::<Item>::take(r)?;
+        let ways = if r.added(1, "Project")? > 0 { Vec::<((String, String), Pose)>::take(r)? } else { vec![] };
         if r.left() > 0 {
             return Err(String::from("there is more in it than this program knows"));
         }
         if count != log.len() {
             return Err(format!("it was made of {count} commands, the formula has {}", log.len()));
         }
+        // the blank under the teeth of a gear is not in the file: its numbers give it again
+        for n in &mut nodes {
+            if let Kind::Part(d) = &mut n.kind {
+                d.give_blank()?;
+            }
+        }
+        let nodes = nodes;
         let n = nodes.len();
         let here = |i: usize| i < n || i == NONE;
         // a row stands under rows only, and never under itself
@@ -2795,15 +2847,13 @@ impl Project {
             Kind::Sharer(s) => matches!(nodes.get(*s).map(|x| &x.kind), Some(Kind::Part(_))),
             _ => true,
         };
-        if nodes.iter().any(|x| matches!(&x.kind, Kind::Part(d) if d.gear_without_blank())) {
-            return Err(String::from("a gear is in it, and the blank under its teeth is not kept in a full file"));
-        }
         if !here(part) || !here(open) || !home.is_none_or(|h| h < n) || !(0..n).all(|i| hangs(i) && sound(&nodes[i].kind)) {
             return Err(String::from("its rows do not fit together"));
         }
         (self.up, self.tints, self.nodes, self.part, self.open, self.home) = (up, tints, nodes, part, open, home);
         (self.missing, self.waiting, self.names, self.counts, self.log) = (missing, waiting, names, counts, log);
         self.items = items;
+        self.ways = ways.into_iter().collect();
         self.sync_items();
         // where the parts with negative bodies stand now is what the next move is compared with (repeats.rs, carry)
         self.note_stood();

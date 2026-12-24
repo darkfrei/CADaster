@@ -81,12 +81,6 @@ fn every_example_comes_back_from_both_kinds() {
         save(&mut a, &cdg);
         let (b, built, slow) = open(&cdf);
         let (mut c, none, fast) = open(&cdg);
-        // a gear keeps the blank under its teeth in memory only: such a file is built from its formula, and says so
-        if name.starts_with("gear-") {
-            assert!(c.note.contains("built anew from the formula in it") && c.note.contains("a gear"), "{name}: {}", c.note);
-            assert_eq!(state(&c), state(&a), "{name}: .cdg built from its formula");
-            continue;
-        }
         assert!(c.note.contains("commands; it is the working project now"), "{name}: {}", c.note);
         assert_eq!(none, 0, "{name}: opening the .cdg made bodies");
         assert!(built > 0, "{name}");
@@ -204,12 +198,15 @@ fn a_file_whose_bodies_do_not_fit_is_built_from_its_formula_and_says_why() {
     assert!((v(&b, "Part.1") / v(&a, "Part.1") - 31.0 / 30.0).abs() < 1e-12);
     for (from, to, bad, words) in [
         ("formula", "formula 0123456789abcdef", true, "its bodies belong to another formula"),
-        ("program", "program 0.0.1", false, "version 0.0.1 wrote it and this is "),
+        ("form", "form 99", false, "wrote its bodies in form 99, and this program ("),
         ("settings", "settings chord 1.0", false, "it was made with other settings"),
     ] {
         let (b, built, _) = try_it(&|s| info(s, from, to));
         assert!(built > 0 && b.note.starts_with('!') == bad && b.note.contains(words) && state(&b) == state(&a), "{}", b.note);
     }
+    // another version of the program is no reason (0.0.87): its bodies are taken, and the note says whose they are
+    let (b, built, _) = try_it(&|s| info(s, "program", "program 0.0.1"));
+    assert!(built == 0 && state(&b) == state(&a) && b.note.contains(" with the bodies version 0.0.1 made; it is the working project now"), "{}", b.note);
     for (n, words) in [(3, "it holds no bodies"), (4, "it holds no bodies"), (0, "it holds no bodies")] {
         let (b, built, _) = try_it(&|s| drop(s.remove(n)));
         assert!(built > 0 && b.note.contains(words) && state(&b) == state(&a), "{}", b.note);
@@ -520,19 +517,28 @@ fn a_negative_body_follows_its_part_after_a_full_file_is_opened() {
     assert_eq!(state(&b), state(&a), "the same after the same command, opened or not");
 }
 
-// a gear keeps the blank under its teeth only in memory: a full file with a gear is built from its formula, says so, and
-// the gear can be changed afterwards as before
+// a gear keeps the blank under its teeth only in memory. Since 0.0.87 the numbers of the gear give it again: a full file with a gear
+// opens without building, and what is done to the gear afterwards is what would have been done before
 #[test]
-fn a_full_file_with_a_gear_is_built_from_its_formula() {
+fn a_full_file_with_a_gear_opens_without_building() {
     let dir = Dir::new("gear");
-    let mut a = app("gears.make teeth 12 module 2 width 8 bore 6");
-    save(&mut a, &dir.at("g.cdg"));
-    let (mut b, _, _) = open(&dir.at("g.cdg"));
-    assert!(b.note.contains("built anew from the formula") && b.note.contains("a gear is in it"), "{}", b.note);
-    assert_eq!(b.project.list(), a.project.list());
-    assert!(b.run("gears.change row \"Gear.1\" teeth 14"), "{}", b.note);
-    assert!(a.run("gears.change row \"Gear.1\" teeth 14"), "{}", a.note);
-    assert_eq!(b.project.list(), a.project.list());
+    for (k, make) in ["gears.make teeth 12 module 2 width 8 bore 6", "gears.make teeth 14 module 1.5 width 8 bore 6 helix 15 endchamfer 0.4", "gears.make teeth 40 module 1 width 6 inner on", "gears.make teeth 12 module 2 width 8 bore 6 teeth_off"].into_iter().enumerate() {
+        let mut a = app("");
+        if !a.run(make) {
+            // (the word for a blank without teeth is one of `change`)
+            assert_eq!(k, 3, "{}", a.note);
+            assert!(a.run("gears.make teeth 12 module 2 width 8 bore 6") && a.run("gears.change row \"Gear.1\" teeth off"), "{}", a.note);
+        }
+        save(&mut a, &dir.at("g.cdg"));
+        let (mut b, built, _) = open(&dir.at("g.cdg"));
+        assert!(built == 0 && !b.note.contains("anew"), "{make}: {}", b.note);
+        assert_eq!(state(&b), state(&a), "{make}");
+        // a hole beside the teeth (it is cut into the blank), a move, other numbers
+        for l in ["negative hole diameter 1 depth 30 at 4.7 0 8 normal 0 0 1", "place row \"Gear.1\" dx 3", "gears.change row \"Gear.1\" teeth 17"] {
+            assert_eq!((a.run(l), &a.note), (b.run(l), &b.note), "{make}: {l}");
+            assert_eq!(state(&b), state(&a), "{make}: {l}");
+        }
+    }
 }
 
 #[test]
@@ -588,4 +594,108 @@ fn open_and_run_go_together() {
         assert_eq!(a.project.placed.iter().flatten().map(|p| p.volume).sum::<f64>(), 500.0);
     }
     assert!(crate::open_given(&mut a, "no such.cdf", &d.0).is_err());
+}
+
+/// files people have: written by the programs of these versions (0.0.76 and 0.0.80: before the form had a number), and the first one of form
+/// 1. They open without building as long as FORM is what it is: a file of this list never goes out of it
+#[test]
+fn files_of_older_versions_open_without_building() {
+    let d = Dir::new("versions");
+    for (name, file, rows) in [("a.cdg", &include_bytes!("fixtures/form-0-by-0.0.76.cdg")[..], 2), ("b.cdg", &include_bytes!("fixtures/form-0-by-0.0.80.cdg")[..], 3), ("c.cdg", &include_bytes!("fixtures/form-1.cdg")[..], 2)] {
+        std::fs::write(d.at(name), file).unwrap();
+        let (mut a, built, _) = open(&d.at(name));
+        assert!(built == 0 && a.note.contains(" opened: ") && !a.note.contains("anew"), "{name}: {}", a.note);
+        let mut b = app("");
+        b.load(crate::fullfile::formula_of(file).unwrap()).unwrap();
+        assert_eq!(a.project.list(), b.project.list(), "{name}");
+        let volumes = |a: &App| a.project.placed.iter().flatten().map(|p| p.volume).collect::<Vec<_>>();
+        assert_eq!(volumes(&a).len(), rows, "{name}");
+        assert!(volumes(&a).iter().zip(volumes(&b)).all(|(v, w)| (v / w - 1.0).abs() < 1e-12), "{name}");
+        // it can be worked on, and saved it is a file of today
+        for l in ["activate row \"Plate\"", "fillet radius 0.5 edge 0"] {
+            assert_eq!((a.run(l), &a.note), (b.run(l), &b.note), "{name}: {l}");
+        }
+        assert_eq!(a.project.list(), b.project.list(), "{name}");
+        save(&mut a, &d.at("again.cdg"));
+        assert_eq!(open(&d.at("again.cdg")).1, 0, "{name}");
+    }
+}
+
+/// the lines of the inner form as they stand in the source: `inner_fields!(..)` and `inner_enum!(..)`, blanks made one
+fn form_lines() -> Vec<String> {
+    fn walk(d: &Path, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let text: String = std::fs::read_to_string(&p).unwrap().lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+                for start in ["inner_fields!(", "inner_enum!("] {
+                    out.extend(text.match_indices(start).filter_map(|(i, _)| {
+                        let line = &text[i..i + text[i..].find(");")?];
+                        line.contains('{').then(|| line.split_whitespace().collect::<Vec<_>>().join(" "))
+                    }));
+                }
+            }
+        }
+    }
+    let mut all = vec![];
+    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
+    all.retain(|l| !l.contains("filter_map"));
+    all.sort();
+    all
+}
+
+/// what of a line lies in the files: the fields in their order (not those after the ;), or the variants
+fn kept(line: &str) -> (String, Vec<String>) {
+    let (name, rest) = line.split_once('(').unwrap().1.split_once('{').unwrap();
+    let enumed = line.starts_with("inner_enum");
+    let body = match enumed {
+        true => rest.trim_end_matches('}').to_string(),
+        false => {
+            let (first, more) = rest.split_once('}').unwrap();
+            let added = more.split_once('+').map_or("", |m| m.1.split(" was ").next().unwrap());
+            let added: Vec<&str> = added.split(['{', '}', ',']).filter_map(|f| f.split_once(" = ").map(|f| f.0.trim())).collect();
+            format!("{}, {}", first.split(';').next().unwrap(), added.join(", "))
+        }
+    };
+    let list = match enumed {
+        // (a variant begins with its number)
+        true => {
+            let words: Vec<&str> = body.split(' ').collect();
+            let starts: Vec<usize> = (0..words.len()).filter(|i| words[*i].parse::<u8>().is_ok()).collect();
+            starts.iter().enumerate().map(|(k, i)| words[*i..starts.get(k + 1).copied().unwrap_or(words.len())].join(" ").trim_end_matches([',', ' ']).to_string()).collect()
+        }
+        false => body.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect(),
+    };
+    (name.trim().to_string(), list)
+}
+
+/// A FIELD CAN ONLY BE ADDED AT THE END. frozen_form.txt holds the lines as they are in the files of people. When this fails for a line that
+/// was only added to (a field behind the plus, a variant with the next number) or for a new type, write the new line into the
+/// file: `CADASTER_FREEZE=1 cargo test --profile work the_form_of_the_files`. When it says "changed", the old files cannot be read any
+/// more: do it another way, or raise inner::FORM
+#[test]
+fn the_form_of_the_files_is_the_frozen_one() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/frozen_form.txt");
+    let now = form_lines();
+    assert!(now.len() > 50, "{}", now.len());
+    let head = format!("form {}", crate::inner::FORM);
+    let old = std::fs::read_to_string(&file).unwrap_or_default();
+    let old: Vec<&str> = old.lines().collect();
+    if old.first() == Some(&head.as_str()) {
+        for o in &old[1..] {
+            let (name, had) = kept(o);
+            let kind = &o[..o.find('(').unwrap()];
+            // (two modules may have a type of the same name)
+            let has: Vec<Vec<String>> = now.iter().filter(|l| l.starts_with(kind)).map(|l| kept(l)).filter(|k| k.0 == name).map(|k| k.1).collect();
+            assert!(has.iter().any(|h| h.starts_with(&had)), "changed: files hold {name} as {had:?}, the program has {has:?}");
+        }
+    }
+    let text = format!("{head}\n{}\n", now.join("\n"));
+    if std::env::var_os("CADASTER_FREEZE").is_some() {
+        std::fs::write(&file, &text).unwrap();
+        return;
+    }
+    assert!(old.join("\n") + "\n" == text, "the lines of the inner form are not those of frozen_form.txt: added to is fine, write them down with CADASTER_FREEZE=1");
 }

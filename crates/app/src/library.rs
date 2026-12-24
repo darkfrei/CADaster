@@ -197,6 +197,7 @@ pub(crate) fn read_materials(text: &str) -> Result<Vec<Material>, String> {
     Ok(out)
 }
 
+#[derive(Clone)]
 pub struct Library {
     pub material: String,
     pub sheet: Vec<SheetRow>,

@@ -495,10 +495,7 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 
 ## Project files .cdf and .cdg (0.0.72)
 - docs/spec-file-formats.md. fullfile.rs: container, saving, opening, picture; inner.rs: memory as bytes; associate.rs: the registry.
-- A NEW FIELD of a struct of the model (Doc, Step, Part, Node, ...) goes into its `inner_fields!` line, or after the `;` when it is not
-  kept; a new variant of an enum gets the next number in its `inner_enum!` line. The compiler asks for both.
-- `Project` alone is written by hand (`put_state`, `take_state`): the compiler does NOT ask there. A new field of the project that is
-  part of the model must be added in both; `every_example_comes_back_from_both_kinds` finds it only when `Project::inner` shows it.
+- A new field of the model: see "A new field of Doc, Step, Part, Node, Project" (0.0.87) at the end of this file.
 - Between two builds with the same version number a .cdg made by the older kernel still opens with its old bodies: raise the version.
 - Examples are read in two ways: typed (`--run`, `--open`) and as a project. A line must mean the same in both: write the form of the log.
 
@@ -510,8 +507,7 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
   hand; carry over what main changed in them since.
 - pub(crate) functions are not protected by "API append-only": two workers gave one name to two functions
   (`face_flux_from`), another changed the arguments of `mesh_face_*` and `cut_by_others`. The compiler finds it; expect it.
-- A new field of Doc, Step, Part, ReadPart must be named in its `inner_fields!` line (kept, or after `;` as not kept), a
-  new field of Project in put_state / take_state or be worked out again there (`note_stood`). What a full file (.cdg)
+- A new field of Doc, Step, Part, ReadPart, Project: the section of 0.0.87 at the end of this file. What a full file (.cdg)
   cannot hold must make `Doc::sound` false, so the file is built from its formula instead of opening half.
 - Versions: a worker writes "## 0.0.N" for the number he was given; the number is fixed at the merge, in the order of
   arrival. Rename his headings then.
@@ -563,3 +559,24 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 ## Delivering to the owner's computer: check the size (2026-12-24)
 
 A file copied into the outputs folder and written to his disk seconds later can arrive as the OLD stored copy: the tool answers "written" all the same. It cost him an evening (0.0.83 stayed on his disk as 0.0.85, without the start log he was asked to read). After copying wait about a minute, and after writing list the file on his disk and compare its size with the one built here.
+## A new field of Doc, Step, Part, Node, Project (0.0.87): full files of every version stay readable
+The lines `inner_fields!` / `inner_enum!` are what lies in the files of people. They are FROZEN: `frozen_form.txt` holds them, the test
+`the_form_of_the_files_is_the_frozen_one` fails when one changed. For a new field answer one question: is it worked out again from the rest?
+- NO, it must be kept: behind a plus, as the LAST one, with its value for older files: `inner_fields!(Step { .. ; .. } + { my_field = None });`
+  (the type needs `Inner`). The number `inner::FORM` stays. Then `CADASTER_FREEZE=1 cargo test --profile work the_form_of_the_files`.
+- YES: after the `;`. It comes back as its default; who works it out must do so when it is empty.
+- Written by hand, the compiler asks all the same because every field is named there: `Part` (inner.rs) and `Project` (`put_state`, `take_state`). A
+  kept field goes behind the count: `w.added(n)` one higher, then the field; reading: `if r.added(n, ..)? >= n { take } else { default }`.
+- A new variant of an enum: the next number. Never rename, move, retype or take out a field that is in a line: that needs FORM + 1.
+- `fixtures/*.cdg` are files of old versions that must open without building (`files_of_older_versions_open_without_building`). When something
+  was added, put a file of the version before it there (small, made by yourself: `set files.preview_size 0; open file ..; save file ..`).
+- /home/claude/work/frozen/<version>/cadaster are the old programs: with them the .cdg files of 42 examples of 0.0.76 to 0.0.86 were compared.
+
+## Opening and starting (0.0.87)
+- once.rs `combined_once`, `pulled_once`: call these, not `combining::combined`, `model::pull_piece`. The answers are per thread (`take`, `give`); tests that
+  count work begin with `once::forget()`.
+- home_copy.rs: `project-bodies.cdg`. `App::keep` marks a change. `App.replayed` counts commands of files that were run.
+- building.rs: `App::builds_beside` (only the window sets it) sends what must be run into a thread. `App.building` is the guard: a new entry of the App through which a person or
+  a program can change the project asks `building::busy` first. While it is set `App.project` is a picture, `home` is None.
+- `CADASTER_TIMES=1 cadaster --run "open file x.cdf"`: seconds per command and per work; name a work with `times::of("name", || ..)`.
+- Not cached: the mesh and the measures of every body between (`foreign`): 0.1 to 0.5 s per line on a threaded housing. It is the largest rest beside the booleans.

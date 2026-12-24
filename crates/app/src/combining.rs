@@ -163,12 +163,12 @@ pub(crate) fn combined(a: &Body, tool: &Body, how: char, checked: bool, quality:
         }
     }
     counted(1);
-    let first = match kernel::combine(a, tool, op) {
+    let first = match crate::times::of("older way", || kernel::combine(a, tool, op)) {
         Ok(b) => {
             let fine = if checked || free {
-                crate::stepin::combined_well(a, tool, how, &b, quality)
+                crate::times::of("combined_well", || crate::stepin::combined_well(a, tool, how, &b, quality))
             } else if twisted(a) || twisted(tool) {
-                crate::stepin::sound(a, &b, None)
+                crate::times::of("sound", || crate::stepin::sound(a, &b, None))
             } else {
                 Ok(())
             };
@@ -236,7 +236,7 @@ const REMEMBERED: usize = 32;
 fn remembered(a: &Body, tool: &Body, how: char) -> Result<Body, Stop> {
     let known = ANSWERS.with(|m| m.borrow().iter().find(|x| x.0 == how && x.1 == *a && x.2 == *tool).map(|x| x.3.clone()));
     known.unwrap_or_else(|| {
-        let made = in_general(a, tool, how);
+        let made = crate::times::of("general", || in_general(a, tool, how));
         ANSWERS.with(|m| {
             let mut m = m.borrow_mut();
             if m.len() >= REMEMBERED {

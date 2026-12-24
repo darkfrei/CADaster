@@ -1,7 +1,21 @@
-CADaster 0.0.86   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.87   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.87: a project opens fast
+  Start   The program no longer computes the last project again. It keeps a copy with the finished bodies beside it
+          (work\project-bodies.cdg), written three seconds after your last change and when you close the program.
+          The commands in work\project.cadaster stay the truth: the copy can be deleted at any time. After a crash
+          only the commands after the last copy are run.
+  .cdg    A full file of another version opens with its bodies, without computing: all from 0.0.76 on, also with gears.
+          The status line names the version that made them. To compute them anew: save as .cdf, open that.
+          Files of 0.0.72 to 0.0.75 are computed once: save them again.
+  Wait    What must be computed is computed beside the window: the window comes at once, the status line says
+            building cover.cdf: command 31 of 73, helix, 6 s  (Esc stops it ...)
+          and finished parts appear. You can turn, move and zoom the view; everything else waits.
+          Esc stops it: what was open before is there again. You can also just close the window.
+  Faster  A part that is cut by many tools does not make the first cuts again with every new one.
 
 New in 0.0.86: a clean STL for every body
   Write   stl file pod.stl row "gauge-pod"

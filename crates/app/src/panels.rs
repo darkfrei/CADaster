@@ -139,6 +139,11 @@ pub(crate) fn now(app: &App) -> Option<&'static Panel> {
     app.panel.open.as_ref().map(|o| o.0).or(app.move_open().then_some(&crate::move_tool::PANEL))
 }
 
+/// no panel works on a body (the tool Move only moves: it is not asked here)
+pub(crate) fn none_open(app: &App) -> bool {
+    app.panel.open.is_none()
+}
+
 /// opens a panel: the one before is closed first
 pub(crate) fn open<T: Any>(app: &mut App, panel: &'static Panel, state: T) {
     leave(app);

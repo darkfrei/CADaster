@@ -29,6 +29,9 @@ impl App {
     /// a file dropped on the window or on the program itself: a project or an example (.cdf, .cdg, .cadaster, .txt) becomes the
     /// working project, a STEP file is read; anything else is refused by step_path with its words
     pub fn open_any(&mut self, path: &Path) {
+        if crate::building::busy(self) {
+            return;
+        }
         let name = crate::stepin::ascii(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         let low = name.to_lowercase();
         if crate::fullfile::ends(&name, &crate::fullfile::PROJECTS) {
@@ -45,7 +48,7 @@ impl App {
         let name = crate::stepin::ascii(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         match crate::fullfile::ends(&name, &crate::fullfile::PROJECTS) {
             true => {
-                self.open_in_place(path, &name);
+                self.open_there(path, &name, true);
             }
             false => self.open_any(path),
         }

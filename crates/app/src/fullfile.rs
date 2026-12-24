@@ -150,14 +150,14 @@ pub(crate) fn formula_of(b: &[u8]) -> Option<&str> {
 // ---------------------------------------------------------------- what stands in it
 
 /// pieces of different lengths as one: how many, their lengths, the pieces
-fn join(blobs: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn join(blobs: &[Vec<u8>]) -> Vec<u8> {
     let mut out = (blobs.len() as u64).to_le_bytes().to_vec();
     blobs.iter().for_each(|b| out.extend_from_slice(&(b.len() as u64).to_le_bytes()));
     blobs.iter().for_each(|b| out.extend_from_slice(b));
     out
 }
 
-fn split(b: &[u8]) -> Option<Vec<&[u8]>> {
+pub(crate) fn split(b: &[u8]) -> Option<Vec<&[u8]>> {
     let n = usize::try_from(number(b.get(..8)?)).ok()?;
     let mut at = n.checked_mul(8)?.checked_add(8)?;
     b.get(8..at)?
@@ -183,7 +183,7 @@ fn made_with(p: &Project) -> String {
 }
 
 /// why the bodies of a file were not taken; `bad`: the file is damaged
-struct Aside {
+pub(crate) struct Aside {
     why: String,
     bad: bool,
 }
@@ -201,7 +201,7 @@ impl App {
         let text = self.project_text();
         let mut w = Out::default();
         self.project.put_state(&mut w);
-        let info = format!("program {}\nfork {}\nformula {:016x}\nsettings {}\nrows {}\n", env!("CARGO_PKG_VERSION"), crate::about::FORK, checksum(text.as_bytes()), made_with(&self.project), self.project.nodes.len());
+        let info = self.info_of(&text);
         let mut all = vec![("info", 0, info.into_bytes())];
         // what is read first stands first: the picture, and the formula, which a file that is cut off still has
         let size = self.set.n("files.preview_size").clamp(0.0, 1024.0) as usize;
@@ -212,6 +212,53 @@ impl App {
         all.push(("state", 0, w.bytes));
         all.push(("bodies", 0, join(&w.blobs)));
         pack(&all)
+    }
+
+    /// the working project as home_copy.rs keeps it: a full file without a picture, with the answers of once.rs
+    pub(crate) fn copy_bytes(&self) -> Vec<u8> {
+        let text = self.project_text();
+        let mut w = Out::default();
+        self.project.put_state(&mut w);
+        let mut all = vec![("info", 0, self.info_of(&text).into_bytes()), ("formula", 0, text.into_bytes()), ("state", 0, w.bytes), ("bodies", 0, join(&w.blobs)), ("answers", 0, crate::once::put())];
+        if let Some(s) = &self.copy.source {
+            all.push(("source", 0, s.clone().into_bytes()));
+        }
+        pack(&all)
+    }
+
+    /// that copy into the EMPTY project: `text` is the working project, the commands of the copy must be the first of it. Those that
+    /// came later are run. The number of commands
+    pub(crate) fn take_copy(&mut self, b: &[u8], text: &str) -> Result<usize, String> {
+        let (all, total) = table(b)?;
+        let old = section(b, &all, "formula").ok_or("it holds no formula")?.map_err(|e| format!("the formula in it {e}"))?;
+        let old = std::str::from_utf8(old).map_err(|_| "the formula in it is damaged")?;
+        if let Some(why) = crate::keeping::unreadable(text) {
+            return Err(why);
+        }
+        let (mut had, now) = (Project::log_of(old), Project::log_of(text));
+        // (the file the project was read from, when the program has not written it since: home_copy.rs)
+        if let Some(Ok(s)) = section(b, &all, "source") {
+            had = Project::log_of(&String::from_utf8_lossy(s));
+        }
+        if !now.starts_with(&had) {
+            return Err(String::from("its commands are not those of the project"));
+        }
+        self.take_bodies(b, &all, total, old).map_err(|e| e.why)?;
+        if self.project.waits_for_files() {
+            return Err(String::from("a STEP file was missing when it was written"));
+        }
+        if let Some(Ok(a)) = section(b, &all, "answers") {
+            crate::once::cold(a.to_vec());
+        }
+        if now.len() > had.len() {
+            self.read_later(&now[had.len()..]);
+        }
+        self.after_reading(text);
+        Ok(now.iter().filter(|l| !l.starts_with('#')).count())
+    }
+
+    fn info_of(&self, text: &str) -> String {
+        format!("program {}\nform {}\nfork {}\nformula {:016x}\nsettings {}\nrows {}\n", env!("CARGO_PKG_VERSION"), crate::inner::FORM, crate::about::FORK, checksum(text.as_bytes()), made_with(&self.project), self.project.nodes.len())
     }
 
     // the bodies of a full file into the empty project; an error leaves it empty
@@ -225,8 +272,15 @@ impl App {
         };
         let info = String::from_utf8_lossy(get("info")?).into_owned();
         let (state, bodies) = (get("state")?, get("bodies")?);
-        if word(&info, "program") != env!("CARGO_PKG_VERSION") {
-            return Err(aside(false, format!("version {} wrote it and this is {}", word(&info, "program"), env!("CARGO_PKG_VERSION"))));
+        // not the version of the program decides, but the number of the form (inner.rs); the files of 0.0.72 to 0.0.86 have none
+        let by = word(&info, "program");
+        let other = by != env!("CARGO_PKG_VERSION");
+        let form = match word(&info, "form") {
+            "" => 0,
+            n => n.parse::<u32>().unwrap_or(u32::MAX),
+        };
+        if form > crate::inner::FORM {
+            return Err(aside(false, format!("version {by} wrote its bodies in form {}, and this program ({}) reads the forms up to {}", word(&info, "form"), env!("CARGO_PKG_VERSION"), crate::inner::FORM)));
         }
         // (a file without the line is from before there were forks)
         let fork = word(&info, "fork");
@@ -245,7 +299,12 @@ impl App {
         let log = Project::log_of(text);
         let n = log.iter().filter(|l| !l.starts_with('#')).count();
         let up = self.project.up;
-        self.project.take_state(&mut In::new(state, blobs), log).map_err(|e| aside(true, format!("its bodies cannot be read: {e}")))?;
+        let read = self.project.take_state(&mut In::of_form(state, blobs, form), log);
+        read.map_err(|e| match other {
+            // (the checksums are right: another version kept something in another way)
+            true => aside(false, format!("version {by} kept its bodies in another way ({e})")),
+            false => aside(true, format!("its bodies cannot be read: {e}")),
+        })?;
         self.corner_follows(up);
         crate::addons::sheet::unfold_play::read_notes(self, text);
         if self.project.nodes.iter().any(|n| matches!(&n.kind, Kind::Part(d) if d.part.is_some())) {
@@ -273,8 +332,8 @@ impl App {
     }
 
     /// a full file takes the place of the open project (as open_text): the number of commands, and why its bodies were
-    /// not taken when it was built from the formula
-    fn open_full(&mut self, b: &[u8]) -> Result<(usize, Option<Aside>), String> {
+    /// not taken when it was built from the formula. With a window (`builds_beside`) that is not done here: `later` gets the formula
+    fn open_full(&mut self, b: &[u8], later: &mut Option<(String, Option<Aside>)>) -> Result<(usize, Option<Aside>), String> {
         let (all, total) = table(b)?;
         if let Some(e) = all.iter().find(|e| e.flags & NEEDED != 0) {
             return Err(format!("its section {} is needed and this program does not know it: a newer one made the file", e.name));
@@ -285,14 +344,19 @@ impl App {
             return Err(why);
         }
         let mut why = None;
+        let beside = self.builds_beside && crate::building::worth(text);
         let n = self.open_by(&mut |app| match app.take_bodies(b, &all, total, text) {
             Ok(n) => Ok(n),
             Err(e) => {
+                let said = e.why.clone();
                 why = Some(e);
-                app.read_project(text)
+                if beside { Err(said) } else { app.read_project(text) }
             }
-        })?;
-        Ok((n, why))
+        });
+        if beside && why.is_some() {
+            *later = Some((text.to_string(), why.take()));
+        }
+        Ok((n?, why))
     }
 
     /// a project file of either kind is opened: into an empty project as the working project, into one that holds something as the
@@ -349,19 +413,49 @@ impl App {
     /// a project file of either kind becomes the working project; when it is none, the open project stays as it was.
     /// true: it was opened. What the file is its first bytes say, not its name
     pub(crate) fn open_in_place(&mut self, path: &Path, name: &str) -> bool {
+        self.open_there(path, name, false)
+    }
+
+    /// the same; `first`: the file was given at the start of the program
+    pub(crate) fn open_there(&mut self, path: &Path, name: &str, first: bool) -> bool {
+        if crate::building::busy(self) {
+            return false;
+        }
+        // what must be built is built beside the window, when there is one (building.rs): its text, and why the bodies do not serve
+        let mut later = None;
         let read = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| match () {
-            _ if b.starts_with(&MAGIC) => self.open_full(&b),
+            _ if b.starts_with(&MAGIC) => self.open_full(&b, &mut later),
             _ if ends(name, &[FULL]) => Err(String::from("it is not a full CADaster file (.cdg), or its beginning is damaged")),
             // (an editor of Windows may put a mark before the first letter)
-            _ => String::from_utf8(b).map_err(|_| String::from("it is not text")).and_then(|t| self.open_text(t.trim_start_matches('\u{feff}'))).map(|n| (n, None)),
+            _ => String::from_utf8(b).map_err(|_| String::from("it is not text")).and_then(|t| {
+                let t = t.trim_start_matches('\u{feff}');
+                if self.builds_beside && crate::building::worth(t) {
+                    later = Some((t.to_string(), None));
+                    return Err(String::new());
+                }
+                self.open_text(t).map(|n| (n, None))
+            }),
         });
+        if let Some((text, why)) = later {
+            self.build_beside(text, crate::building::For::File { path: path.to_path_buf(), name: name.to_string(), why, first });
+            return true;
+        }
+        self.opened_in_place(path, name, read)
+    }
+
+    /// the project of a file is the working project now, or could not be read: what is said of it
+    pub(crate) fn opened_in_place(&mut self, path: &Path, name: &str, read: Result<(usize, Option<Aside>), String>) -> bool {
         let ok = read.is_ok();
         self.note = match read {
             Ok((n, why)) => {
                 self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
                 let bad = self.project.refused_now() > 0 || why.as_ref().is_some_and(|w| w.bad);
-                let built = why.map_or(String::new(), |w| format!(", built anew from the formula in it: {}", w.why));
-                let maker = std::fs::read(path).ok().and_then(|b| crate::about::maker_note_of(&b)).map_or(String::new(), |m| format!("; {m}"));
+                let bytes = std::fs::read(path).ok();
+                let built = match &why {
+                    Some(w) => format!(", built anew from the formula in it: {}", w.why),
+                    None => bytes.as_deref().and_then(made_by).map_or(String::new(), |v| format!(" with the bodies version {v} made")),
+                };
+                let maker = bytes.and_then(|b| crate::about::maker_note_of(&b)).map_or(String::new(), |m| format!("; {m}"));
                 format!("{}{name} opened: {n} commands{built}; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster{}{maker}", if bad { "! " } else { "" }, self.refused_words())
             }
             Err(e) => format!("! {name} was not opened, the open project is as it was: {e}"),
@@ -371,6 +465,9 @@ impl App {
 
     /// writes the project where the person says; the kind follows the ending
     pub(crate) fn save_project_to(&mut self, path: &Path) -> bool {
+        if crate::building::busy(self) {
+            return false;
+        }
         let full = ends(&path.to_string_lossy(), &[FULL]);
         let bytes = if full { self.full_bytes() } else { self.project_text().into_bytes() };
         let size = bytes.len();
@@ -501,6 +598,13 @@ impl App {
             }
         }
     }
+}
+
+/// the version whose bodies a full file holds, when it is another one than this
+fn made_by(b: &[u8]) -> Option<String> {
+    let (all, _) = table(b).ok()?;
+    let info = String::from_utf8_lossy(section(b, &all, "info")?.ok()?).into_owned();
+    Some(word(&info, "program")).filter(|v| *v != env!("CARGO_PKG_VERSION")).map(String::from)
 }
 
 fn size_words(n: usize) -> String {

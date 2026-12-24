@@ -969,10 +969,10 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
     let (mut not_cut, mut changed, mut any, mut idle) = (None, false, false, vec![]);
     let bare = tools.iter().any(|t| t.0 == 'c').then(|| body.clone());
     for (k, (how, tool, _)) in tools.iter().enumerate() {
-        match crate::combining::combined(body, tool, *how, read || any, quality, general) {
+        match crate::times::of("combine", || crate::once::combined_once(body, tool, *how, read || any, quality, general)) {
             Ok((b, g)) => {
                 // (one that took nothing because another one took it all before still reaches the part)
-                if *how == 'c' && crate::combining::same_size(body, &b) && bare.as_ref().and_then(|b| crate::combining::meet(b, tool)) == Some(false) {
+                if *how == 'c' && crate::times::of("same_size", || crate::combining::same_size(body, &b)) && bare.as_ref().and_then(|b| crate::combining::meet(b, tool)) == Some(false) {
                     idle.push(k);
                 }
                 (*body, changed, any) = (b, true, any || g);
@@ -1081,14 +1081,14 @@ pub(crate) fn piece_body(p: &FacePiece, s: &Shape, frame: &Frame) -> Result<kern
         true => {
             let mut b = cone::tapered(&outer, s.height, s.angle).map_err(|e| arc_draft(&p.outer.0, e))?;
             for h in &upright {
-                b = pull_piece(&b, &kernel::prism(h, &[], s.height).map_err(why)?, true)?;
+                b = crate::once::pulled_once(&b, &kernel::prism(h, &[], s.height).map_err(why)?, true)?;
             }
             b
         }
     };
     for (o, _) in p.holes.iter().filter(|h| leans(h.1)) {
         let wide = cone::tapered(&inside(o), s.height, -s.angle).map_err(|e| arc_draft(o, e))?;
-        b = pull_piece(&b, &wide, true)?;
+        b = crate::once::pulled_once(&b, &wide, true)?;
     }
     // built upward from 0; a cut goes into the face, added material out of it
     let up = (dot(s.frame.n, frame.n) > 0.0) != s.cut;
@@ -1131,7 +1131,7 @@ pub(crate) fn whole_piece(s: &Shape, k: usize) -> FacePiece {
 // an outline that touches the edge of its face or reaches over it: what lies in the material is cut, what is added is added
 // whole. The same as when the outline is named (`cut outline 1`)
 fn over_edge(body: &kernel::Body, s: &Shape, k: usize, frame: &Frame, notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
-    let made = pull_piece(body, &piece_noted(&whole_piece(s, k), s, frame, notes)?, s.cut)?;
+    let made = crate::once::pulled_once(body, &piece_noted(&whole_piece(s, k), s, frame, notes)?, s.cut)?;
     notes.look(s.step, &s.outlines[k], s.cut, body, &made);
     notes.over.push(s.step);
     Ok(made)
@@ -1147,7 +1147,7 @@ pub(crate) fn turned_step(body: &kernel::Body, frame: &Frame, s: &Shape, checked
     let tidy = |v: [f64; 3]| v.map(|x| if x.abs() < 1e-13 { 0.0 } else if (x.abs() - 1.0).abs() < 1e-13 { x.signum() } else { x });
     let o = base([0, 1, 2].map(|i| own.o[i] - frame.o[i]));
     let tool = base_body(s)?.placed(o, tidy(base(own.u)), tidy(base(own.v)), tidy(base(own.n))).map_err(why)?;
-    let (made, general) = crate::combining::combined(body, &tool, if s.cut { 'c' } else { 'f' }, checked, quality, true).map_err(|e| format!("refused: {e}"))?;
+    let (made, general) = crate::once::combined_once(body, &tool, if s.cut { 'c' } else { 'f' }, checked, quality, true).map_err(|e| format!("refused: {e}"))?;
     notes.met |= general;
     for o in &s.outlines {
         notes.look(s.step, o, s.cut, body, &made);
@@ -1176,7 +1176,7 @@ fn tilted_step(body: &kernel::Body, frame: &Frame, s: &Shape, notes: &mut crate:
             b.placed(from, x, y, z).map_err(why)
         };
         let how = if s.cut { 'c' } else { 'f' };
-        let with = |t: &kernel::Body| crate::combining::combined(&now, t, how, false, [0.0, 0.01], true);
+        let with = |t: &kernel::Body| crate::once::combined_once(&now, t, how, false, [0.0, 0.01], true);
         let exact = tool(0.0, 0.0)?;
         let (made, general) = match with(&exact) {
             Ok(m) => m,
@@ -1208,7 +1208,7 @@ fn cut_through(body: &kernel::Body, s: &Shape, k: usize, frame: &Frame, notes: &
     let with = |more: f64| {
         let d = Shape { height: s.height + more, ..s.clone() };
         let piece = piece_body(&whole_piece(&d, k), &d, frame)?;
-        crate::combining::combined(body, &piece, 'c', false, [0.0, 0.01], true)
+        crate::once::combined_once(body, &piece, 'c', false, [0.0, 0.01], true)
     };
     let volume = |b: &kernel::Body| b.volume_measured().map(|m| m.value).unwrap_or(f64::NAN);
     let (made, general) = match with(0.0) {
@@ -1252,7 +1252,7 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape, n
         }
         if s.how == How::Pull && !s.pieces.is_empty() {
             for p in &s.pieces {
-                let made = pull_piece(body, &piece_noted(p, s, frame, notes)?, s.cut)?;
+                let made = crate::once::pulled_once(body, &piece_noted(p, s, frame, notes)?, s.cut)?;
                 notes.look(s.step, &p.outer.0, s.cut, body, &made);
                 *body = made;
             }
@@ -1301,7 +1301,7 @@ pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], 
 fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>, general: bool) -> Result<Part, String> {
     let first = shapes.first().ok_or("nothing to build")?;
     let mut notes = crate::combining::Notes::default();
-    let (mut body, frame, rounds) = raw_noted(shapes, &mut notes)?;
+    let (mut body, frame, rounds) = crate::times::of("own steps", || raw_noted(shapes, &mut notes))?;
     let frame = &frame;
     // the mirror image of the body in a plane given in its own coordinates
     if let Some((at, normal)) = mirror {
@@ -1323,13 +1323,13 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
     // (so does the general way)
     let foreign = tools.iter().filter_map(|t| t.2).chain((made.general || notes.met).then_some(crate::combining::MEETS)).reduce(f64::max);
     if let (true, Some(uncertainty)) = (made.changed || notes.met, foreign) {
-        let mut p = crate::stepin::foreign(&body, frame, quality, uncertainty);
+        let mut p = crate::times::of("foreign", || crate::stepin::foreign(&body, frame, quality, uncertainty));
         (p.holes, p.not_cut, p.rounds, p.flat) = (holes, not_cut, rounds, flat);
         (p.tools_failed, p.undrilled, p.idle, p.notes) = (made.tools_failed, made.whole, made.idle, notes);
         return Ok(p);
     }
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-    let rough = body.mesh(1.0);
+    let rough = crate::times::of("mesh rough", || body.mesh(1.0));
     for v in &rough.points {
         for i in 0..3 {
             lo[i] = lo[i].min(v[i]);
@@ -1337,12 +1337,12 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
         }
     }
     let reach = (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f64>().sqrt() / 2.0;
-    let mut mesh = body.mesh((reach * 2.0 * quality[0]).max(quality[1]));
+    let mut mesh = crate::times::of("mesh", || body.mesh((reach * 2.0 * quality[0]).max(quality[1])));
     // the body is built on the plane z = 0 and then stands on its own plane in space
     mesh.points.iter_mut().for_each(|p| *p = frame.at(p[0], p[1], p[2]));
     let m = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
     Ok(Part {
-        normals: normals_sorted(&mesh),
+        normals: crate::times::of("normals", || normals_sorted(&mesh)),
         face_of: mesh.face_of,
         points: mesh.points,
         triangles: mesh.triangles,
@@ -1352,7 +1352,7 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
         sorted: Default::default(),
         screen: Default::default(),
         ridges: vec![],
-        volume: body.volume(),
+        volume: crate::times::of("volume", || body.volume()),
         faces: body.faces.len(),
         holes,
         not_cut,
@@ -1362,7 +1362,7 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
         undrilled: made.whole,
         middle: frame.at(m[0], m[1], m[2]),
         reach,
-        step: body.step(name),
+        step: crate::times::of("step text", || body.step(name)),
         solid: body,
         base: *frame,
         flat,

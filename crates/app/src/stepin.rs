@@ -681,6 +681,11 @@ impl ReadPart {
         Arc::new(ReadPart { file: name.to_string(), part, uncertainty, quality, ready, gear: None })
     }
 
+    /// a gear that came out of a full file, with the blank under its teeth
+    pub(crate) fn with_blank(read: &ReadPart, core: crate::addons::gears::body::Core) -> Arc<ReadPart> {
+        Arc::new(ReadPart { file: read.file.clone(), part: read.part.clone(), uncertainty: read.uncertainty, quality: read.quality, ready: read.ready.clone(), gear: Some(Arc::new(core)) })
+    }
+
     /// the same for a gear with its teeth, and the blank under them
     pub(crate) fn made_gear(name: &str, body: Body, volume: f64, uncertainty: f64, quality: [f64; 2], core: crate::addons::gears::body::Core) -> Arc<ReadPart> {
         let made = ReadPart::made(name, body, volume, uncertainty, quality);
@@ -904,7 +909,7 @@ fn changed_by_region(body: &Body, frame: &Frame, s: &Shape, p: &crate::model::Fa
         return Err(String::from("on a part read from a STEP file a sketch can only be pulled straight"));
     }
     let tool = moved(&crate::model::piece_noted(p, s, &s.frame, notes)?, &s.frame, frame)?;
-    let b = crate::model::pull_piece(body, &tool, s.cut)?;
+    let b = crate::once::pulled_once(body, &tool, s.cut)?;
     // (nothing was done: the caller says so)
     if crate::combining::same_size(body, &b) {
         return Ok(b);
@@ -1057,7 +1062,7 @@ pub fn hole_is_clear(b: &Body, o: V3, dir: V3, r: f64, from: f64, to: f64, quali
 }
 
 
-// (the blank of a gear is not kept: a full file with a gear is built from its formula, Doc::sound)
+// (the blank of a gear is not kept: its numbers give it again, Doc::give_blank)
 inner_fields!(ReadPart { file, part, uncertainty, quality, ready ; gear });
 
 #[cfg(test)]

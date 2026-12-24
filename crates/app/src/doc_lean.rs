@@ -170,7 +170,7 @@ pub(crate) fn first_body(s: &Shape, turned: bool, notes: &mut crate::combining::
     }
     let mut b = over(outer, &seen(outer), Wall::Drawn, false, s, &back, notes)?;
     for h in holes {
-        b = model::pull_piece(&b, &over(h, &seen(h), Wall::Drawn, true, s, &back, notes)?, true)?;
+        b = crate::once::pulled_once(&b, &over(h, &seen(h), Wall::Drawn, true, s, &back, notes)?, true)?;
     }
     Ok(b)
 }
@@ -189,7 +189,7 @@ pub(crate) fn piece(p: &FacePiece, s: &Shape, frame: &Frame, notes: &mut crate::
     let (outer, on) = model::into_base(&p.outer.0, &s.frame, frame);
     let mut b = over(&p.outer.0, &outer, p.outer.1, false, s, &back, notes)?;
     for h in &p.holes {
-        b = model::pull_piece(&b, &over(&h.0, &model::into_base(&h.0, &s.frame, frame).0, h.1, true, s, &back, notes)?, true)?;
+        b = crate::once::pulled_once(&b, &over(&h.0, &model::into_base(&h.0, &s.frame, frame).0, h.1, true, s, &back, notes)?, true)?;
     }
     // built upward from 0; a cut goes into the face, added material out of it
     if (dot(s.frame.n, frame.n) > 0.0) == s.cut {

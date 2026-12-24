@@ -7,8 +7,18 @@
 //   inner_fields!(Step { frame, on ; next_aux });            after the ;  not kept, back as its default
 //   inner_enum!(Name { 0 Number(n), 1 Line(n), 2 Circle(n) });   an enum: the number of a variant never changes
 // The compiler wants EVERY field there: who adds a field to such a type adds its name to the line, or says
-// after the ; that it is not kept. Files of another version of the program are never read in this form (the
-// version stands in the file; they are built anew from the formula), so a line may change freely.
+// after the ; that it is not kept.
+//
+// THE FORM HAS A NUMBER OF ITS OWN (since 0.0.87), it is not the version of the program: `FORM`, written into the file. A file of any
+// version is read as long as its number is known. So the lines that exist are FROZEN: no name in them is taken out, renamed or moved,
+// and no field gets another type under its old name. What may be done, and the number stays:
+//   a new field of a struct   goes behind a plus, always as the LAST one, with what it is when a file does not have it:
+//                               inner_fields!(Mark { edges, kind, outer } + { long = 0.0, soft = false });
+//   a new variant of an enum  gets the next free number
+// (`was { .. ; .. }` behind a line: how the files of 0.0.76 to 0.0.82 have it, before the forms had numbers, and what they lack)
+// An older program that meets such a file sees that there is more than it knows and builds the project from the formula. Any other change
+// of a line raises FORM, and the reading of the old number goes (or gets code of its own). frozen_form.txt holds the lines as they
+// are in the files people have; the test `the_form_of_the_files_is_the_frozen_one` compares.
 //
 // Two things are written once however often they are used: what several rows share (Arc), and bodies and
 // meshes that are equal (`blob`: the body of a STEP file is held three times in memory).
@@ -17,6 +27,10 @@ use cadaster_sketch::{Rule, Sketch};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
+
+/// the number of the form that is written. 0 stands for the files of 0.0.72 to 0.0.86, which have no number: the same but for the count
+/// of the added fields behind every struct
+pub(crate) const FORM: u32 = 1;
 
 pub(crate) trait Inner: Sized {
     fn put(&self, w: &mut Out);
@@ -43,6 +57,11 @@ impl Out {
         self.raw(&mark.to_le_bytes());
     }
 
+    /// behind the fields a struct always had: how many were added since
+    pub fn added(&mut self, count: usize) {
+        self.raw(&[count as u8]);
+    }
+
     /// a piece that stands once in the file: its number is written here
     fn blob(&mut self, make: impl FnOnce(&mut Out)) {
         let mut own = Out::default();
@@ -67,13 +86,19 @@ pub(crate) struct In<'a> {
     at: usize,
     shared: Vec<Arc<dyn Any + Send + Sync>>,
     blobs: Vec<&'a [u8]>,
+    form: u32,
 }
 
 pub(crate) const SHORT: &str = "it ends too early";
 
 impl<'a> In<'a> {
     pub fn new(bytes: &'a [u8], blobs: Vec<&'a [u8]>) -> In<'a> {
-        In { bytes, at: 0, shared: vec![], blobs }
+        In::of_form(bytes, blobs, FORM)
+    }
+
+    /// bytes that were written in the form of this number
+    pub fn of_form(bytes: &'a [u8], blobs: Vec<&'a [u8]>, form: u32) -> In<'a> {
+        In { bytes, at: 0, shared: vec![], blobs, form }
     }
 
     fn raw(&mut self, n: usize) -> Result<&'a [u8], String> {
@@ -88,16 +113,35 @@ impl<'a> In<'a> {
     }
 
     pub fn mark(&mut self, mark: u16, name: &str) -> Result<(), String> {
-        match u16::from_le_bytes([self.raw(1)?[0], self.raw(1)?[0]]) == mark {
-            true => Ok(()),
-            false => Err(format!("{name} is kept in another way than this program keeps it")),
+        same_mark(self.any_mark()?, mark, name)
+    }
+
+    pub fn any_mark(&mut self) -> Result<u16, String> {
+        Ok(u16::from_le_bytes([self.raw(1)?[0], self.raw(1)?[0]]))
+    }
+
+    /// how many added fields of a struct stand here; `known`: how many this program knows
+    pub fn added(&mut self, known: usize, name: &str) -> Result<usize, String> {
+        if self.form == 0 {
+            return Ok(0);
+        }
+        match self.raw(1)?[0] as usize {
+            n if n > known => Err(format!("{name} has more in it than this program knows, a newer one wrote it")),
+            n => Ok(n),
         }
     }
 
     fn blob<T>(&mut self, make: impl FnOnce(&mut In) -> Result<T, String>) -> Result<T, String> {
         let n = u32::take(self)? as usize;
         let b = *self.blobs.get(n).ok_or("a body is missing")?;
-        make(&mut In::new(b, vec![]))
+        make(&mut In::of_form(b, vec![], self.form))
+    }
+}
+
+pub(crate) fn same_mark(there: u16, mark: u16, name: &str) -> Result<(), String> {
+    match there == mark {
+        true => Ok(()),
+        false => Err(format!("{name} is kept in another way than this program keeps it")),
     }
 }
 
@@ -130,17 +174,28 @@ pub(crate) const fn mark_of(text: &str) -> u16 {
 }
 
 macro_rules! inner_fields {
-    ($t:ident { $($f:ident),* $(,)? $(; $($d:ident),*)? }) => {
+    ($t:ident { $($f:ident),* $(,)? $(; $($d:ident),*)? } $(+ { $($a:ident = $e:expr),* $(,)? })? $(was { $($o:ident),* ; $($l:ident),* })*) => {
         impl $crate::inner::Inner for $t {
             fn put(&self, w: &mut $crate::inner::Out) {
                 w.mark(const { $crate::inner::mark_of(stringify!($t $($f)*)) });
-                let Self { $($f,)* $($($d: _,)*)? } = self;
+                let Self { $($f,)* $($($d: _,)*)? $($($a,)*)? } = self;
                 $($crate::inner::Inner::put($f, w);)*
+                w.added(const { <[&str]>::len(&[$($(stringify!($a)),*)?]) });
+                $($($crate::inner::Inner::put($a, w);)*)?
             }
             fn take(r: &mut $crate::inner::In) -> Result<Self, String> {
-                r.mark(const { $crate::inner::mark_of(stringify!($t $($f)*)) }, stringify!($t))?;
+                let _mark = r.any_mark()?;
+                // files of before 0.0.87 only: a line as it was then, and what it did not have
+                $(if _mark == const { $crate::inner::mark_of(stringify!($t $($o)*)) } {
+                    $(let $o = $crate::inner::Inner::take(r)?;)*
+                    return Ok(Self { $($o,)* $($l: Default::default(),)* });
+                })*
+                $crate::inner::same_mark(_mark, const { $crate::inner::mark_of(stringify!($t $($f)*)) }, stringify!($t))?;
                 $(let $f = $crate::inner::Inner::take(r)?;)*
-                Ok(Self { $($f,)* $($($d: Default::default(),)*)? })
+                let _there = r.added(const { <[&str]>::len(&[$($(stringify!($a)),*)?]) }, stringify!($t))?;
+                let mut _n = 0;
+                $($(let $a = { _n += 1; if _n <= _there { $crate::inner::Inner::take(r)? } else { $e } };)*)?
+                Ok(Self { $($f,)* $($($d: Default::default(),)*)? $($($a,)*)? })
             }
         }
     };
@@ -441,7 +496,7 @@ impl Inner for Sketch {
 // ---------------------------------------------------------------- the kernel
 
 mod of_kernel {
-    use cadaster_kernel::{Between, Edge, EdgeId, Face, FaceId, Generator, Measured, Meet, Outline, Side, SplineCurve, SplineSurface, StepPart, Surface, VertexId};
+    use cadaster_kernel::{Between, ChamferMade, Edge, EdgeId, Face, FaceId, FilletFit, FilletMade, FilletWarning, Filleted, Generator, Measured, Meet, Outline, Side, SplineCurve, SplineSurface, StepPart, Surface, VertexId};
     macro_rules! ids {
         ($($t:ident),*) => { $(impl crate::inner::Inner for $t {
             fn put(&self, w: &mut crate::inner::Out) {
@@ -471,6 +526,12 @@ mod of_kernel {
     inner_fields!(Meet { a, b });
     inner_fields!(Measured { value, error, closing });
     inner_enum!(Between { 0 Smooth, 1 Straight });
+    // what a fillet and a chamfer gave (once.rs)
+    inner_enum!(FilletWarning { 0 FaceUsedUp { edge, face }, 1 FlatEnd { edge, face } });
+    inner_fields!(Filleted { body, faces, warnings });
+    inner_fields!(FilletFit { error, kink, pieces, grown, volume_gap });
+    inner_fields!(FilletMade { filleted, edges, fits });
+    inner_fields!(ChamferMade { chamfered, edges, fits });
     inner_fields!(StepPart { body, brep, name, faces, edges, vertices, seams, colour, face_colours, volume, angle_unit, spline_conics });
 }
 
@@ -481,10 +542,15 @@ impl Inner for kernel::Body {
             self.edges.put(w);
             self.faces.put(w);
             self.cap_pairs().to_vec().put(w);
+            w.added(0);
         });
     }
     fn take(r: &mut In) -> Result<kernel::Body, String> {
-        r.blob(|r| kernel::Body::from_parts(Inner::take(r)?, Inner::take(r)?, Inner::take(r)?, Inner::take(r)?).ok_or_else(|| String::from("a body names an edge or a point that is not there")))
+        r.blob(|r| {
+            let (vertices, edges, faces, caps) = (Inner::take(r)?, Inner::take(r)?, Inner::take(r)?, Inner::take(r)?);
+            r.added(0, "Body")?;
+            kernel::Body::from_parts(vertices, edges, faces, caps).ok_or_else(|| String::from("a body names an edge or a point that is not there"))
+        })
     }
 }
 
@@ -517,7 +583,7 @@ mod of_program {
     inner_enum!(FaceWord { 0 Top(n), 1 Bottom(n), 2 Side(n, i), 3 Circle(n, i), 4 Id(n) });
     inner_enum!(Pick { 0 Edge(n, m), 1 Near(p), 2 Between(f) });
     inner_enum!(Legs { 0 Equal(a), 1 Two(a, b), 2 Angle(a, b) });
-    inner_fields!(Round { step, picks, edges, named, faces, said, care, other, turned, gone });
+    inner_fields!(Round { step, picks, edges, named, faces, said, care, other, turned, gone } was { step, picks, edges, named, faces, said, care, other, turned ; gone });
     inner_fields!(Ask { side, angle, by_height, size, rim, rim_in, ends, inset, slit, priority });
     inner_fields!(Bar { norm, size, material, article });
     inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance });
@@ -567,6 +633,7 @@ impl Inner for crate::model::Part {
             }
             runs.put(w);
             edges.put(w);
+            w.added(0);
         });
         volume.put(w);
         faces.put(w);
@@ -588,9 +655,16 @@ impl Inner for crate::model::Part {
         if name.is_none() {
             step.put(w);
         }
+        // (a new field of the part: counted here, written behind the count, read in `take` in the same place)
+        w.added(0);
     }
     fn take(r: &mut In) -> Result<crate::model::Part, String> {
-        r.mark(const { mark_of("Part 3") }, "Part")?;
+        let mark = r.any_mark()?;
+        // (the files of 0.0.76 and 0.0.77 do not know pulls that close in a ridge)
+        let closes = mark != const { mark_of("Part 2") };
+        if closes {
+            same_mark(mark, const { mark_of("Part 3") }, "Part")?;
+        }
         type Mesh = (Vec<[f64; 3]>, Vec<[u32; 3]>, Vec<[[f32; 3]; 3]>, (Vec<u32>, Vec<Vec<u32>>));
         let (points, triangles, normals, (face_of, edges)) = r.blob(|r| -> Result<Mesh, String> {
             let (points, triangles) = Inner::take(r)?;
@@ -600,7 +674,9 @@ impl Inner for crate::model::Part {
             }
             let normals = which.iter().map(|t| t.map(|k| all[k as usize])).collect();
             let face_of = runs.iter().flat_map(|x| std::iter::repeat_n(x.0, x.1 as usize)).collect();
-            Ok((points, triangles, normals, (face_of, Inner::take(r)?)))
+            let edges = Inner::take(r)?;
+            r.added(0, "a mesh")?;
+            Ok((points, triangles, normals, (face_of, edges)))
         })?;
         let n = points.len() as u32;
         if triangles.len() != normals.len() || triangles.len() != face_of.len() || triangles.iter().flatten().chain(edges.iter().flatten()).any(|k| *k >= n) {
@@ -611,7 +687,8 @@ impl Inner for crate::model::Part {
         let solid = kernel::Body::take(r)?;
         let (base, flat, read, rounds): (_, _, Option<Arc<crate::stepin::Read>>, _) = Inner::take(r)?;
         let (tools_failed, idle): (bool, Vec<usize>) = Inner::take(r)?;
-        let (own, (over, closed)): (Vec<(usize, String)>, (Vec<usize>, Vec<(usize, f64)>)) = Inner::take(r)?;
+        let (own, over): (Vec<(usize, String)>, Vec<usize>) = Inner::take(r)?;
+        let closed: Vec<(usize, f64)> = if closes { Inner::take(r)? } else { vec![] };
         let notes = crate::combining::Notes { idle: own, over, met: false, closed };
         let undrilled: Option<Arc<kernel::Body>> = Inner::take(r)?;
         // (a body the kernel made no triangles of is drawn as its box: the six sides of a box are no faces of it)
@@ -623,6 +700,7 @@ impl Inner for crate::model::Part {
             Some(name) => solid.step(&name),
             None => String::take(r)?,
         };
+        r.added(0, "Part")?;
         Ok(crate::model::Part { points, triangles, normals, face_of, edges, seams: Default::default(), folds: Default::default(), sorted: Default::default(), screen: Default::default(), ridges: vec![], volume, faces, holes, not_cut, middle, reach, step, solid, base, flat, read, rounds, tools_failed, idle, notes, undrilled })
     }
 }

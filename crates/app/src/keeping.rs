@@ -88,28 +88,55 @@ impl App {
     /// writes no project in this run. The note says what happened; true: something is wrong
     pub(crate) fn open_home(&mut self, home: PathBuf) -> bool {
         self.home = None;
-        let name = home.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let why = match std::fs::read_to_string(&home).map_err(|e| (e.kind() == std::io::ErrorKind::NotFound, format!("it cannot be read: {e}"))) {
             Err((true, _)) => {
                 self.home = Some(home);
                 return false;
             }
             Err((_, e)) => e,
-            Ok(text) => match self.open_text(&text) {
-                Ok(n) => {
-                    let new = self.project.refused_now() > 0;
-                    let maker = crate::about::maker_note(&text).map_or(String::new(), |m| format!("; {m}"));
-                    self.note = format!("{}{name} read: {n} commands{}{maker}", if new { "! " } else { "" }, self.refused_words());
-                    if new {
-                        // the lines stay in the project; the file as it was is kept besides
-                        self.note += &copy_aside(&home).map_or_else(|e| format!("; no copy of the file could be made: {e}"), |k| format!("; the file as it was is kept as {k}"));
+            Ok(text) => {
+                // its bodies lie beside it (home_copy.rs); else its commands are run, beside the window when there is one (building.rs)
+                let read = match crate::home_copy::open(self, &text, &home) {
+                    Some(n) => Ok(n),
+                    None if self.builds_beside && crate::building::worth(&text) => {
+                        self.build_beside(text, crate::building::For::Home(home));
+                        return false;
                     }
-                    self.home = Some(home);
-                    return new;
-                }
-                Err(e) => e,
-            },
+                    None => {
+                        let read = self.open_text(&text);
+                        crate::home_copy::changed(self);
+                        read
+                    }
+                };
+                return self.home_read(home, &text, read);
+            }
         };
+        self.home_unread(home, why)
+    }
+
+    /// the text of the working project was read (`read`: as open_text gives it): it is kept from now on. true: something is wrong
+    pub(crate) fn home_read(&mut self, home: PathBuf, text: &str, read: Result<usize, String>) -> bool {
+        let name = home.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match read {
+            Ok(n) => {
+                let new = self.project.refused_now() > 0;
+                let maker = crate::about::maker_note(text).map_or(String::new(), |m| format!("; {m}"));
+                self.note = format!("{}{name} read: {n} commands{}{maker}", if new { "! " } else { "" }, self.refused_words());
+                if new {
+                    // the lines stay in the project; the file as it was is kept besides
+                    self.note += &copy_aside(&home).map_or_else(|e| format!("; no copy of the file could be made: {e}"), |k| format!("; the file as it was is kept as {k}"));
+                }
+                self.home = Some(home);
+                self.copy.source = Some(text.to_string());
+                new
+            }
+            Err(why) => self.home_unread(home, why),
+        }
+    }
+
+    // the working project cannot be opened: its file is never written over
+    fn home_unread(&mut self, home: PathBuf, why: String) -> bool {
+        let name = home.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.note = match set_aside(&home) {
             Ok(kept) => {
                 self.home = Some(home);
@@ -143,7 +170,11 @@ impl App {
             _ => self.keep_old().map(|_| n),
         });
         match read {
-            Ok(_) => self.keep(),
+            Ok(_) => {
+                // (a window stays a window: without these nothing unfolds after a file was opened)
+                (self.unfold.live, self.unfold.card) = (look.4.live, look.4.card);
+                self.keep()
+            }
             Err(_) => {
                 self.project = old;
                 self.forget();

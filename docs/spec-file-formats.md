@@ -27,7 +27,7 @@ After the line of the format stand comment lines, which every version skips. The
   earlier than the date, or the run uses no files (`--run` without `files`).
 - Nothing names the person or the machine.
 - Opening: a file of another fork, or of a newer version, opens; the note ends with `written by fork X, version Y`. A `.cdg` of
-  another fork is built from its formula, as one of another version is. Files without the lines open as before.
+  another fork is built from its formula. Files without the lines open as before.
 
 ## The container .cdg
 
@@ -53,7 +53,7 @@ All numbers are little endian.
 
 | name | what |
 |---|---|
-| `info` | text lines: `program` (version), `fork`, `formula` (checksum of the section formula, hex), `settings` (those a body depends on), `rows` |
+| `info` | text lines: `program` (version), `form` (the number of the inner form, since 0.0.87), `fork`, `formula` (checksum of the section formula, hex), `settings` (those a body depends on), `rows` |
 | `preview` | a PNG, setting `files.preview_size` (256 x 256), of all shown bodies as the view was turned; left out when nothing is shown or the setting is 0 |
 | `formula` | exactly the text a `.cdf` would be |
 | `state` | the rows, sketches and parts in the inner form |
@@ -64,8 +64,28 @@ Picture and formula stand first, so a file that is cut off often still has both.
 ## The inner form (crates/app/src/inner.rs)
 
 Numbers as they are in memory (floats bit for bit), lists with their count, one line per type: `inner_fields!`, `inner_enum!`. Before every
-struct stand 2 bytes made of the names of its fields. A new field of such a type must be named in its line, else the program does
-not compile. The form may change with every version, because another version never reads it: it builds from the formula.
+struct stand 2 bytes made of the names of its fields, behind them one byte: how many fields were ADDED since, and these fields.
+
+**The form has a number of its own** (since 0.0.87, `inner::FORM`, now 1); the version of the program does not count any more.
+
+| what changes | in the source | the number | an older program |
+|---|---|---|---|
+| a new field of a struct | behind the plus, as the last one, with its value for files without it: `{ a, b } + { c = 0.0 }` | stays | sees more than it knows: builds from the formula |
+| a new variant of an enum | the next free number | stays | the same |
+| anything else (a field away, renamed, moved, of another type) | the line | rises | says `wrote its bodies in form 2 ...`, builds |
+
+`crates/app/src/frozen_form.txt` holds the lines as they are in the files people have; a test compares.
+
+| files written by | what this program does |
+|---|---|
+| 0.0.87 and later, same form | reads the bodies |
+| 0.0.76 to 0.0.86 (no `form` in `info`: form 0) | reads the bodies; what they lack (deleted faces, sides that lean by themselves) did not exist then |
+| 0.0.72 to 0.0.75 | builds from the formula: they have no parts list, and materials lay elsewhere |
+
+The bodies are those the older version made: a fault of its kernel that was mended since is still in them. The note says it: `cover.cdg opened:
+12 commands with the bodies version 0.0.80 made`. To have them made anew, save the project as `.cdf` and open that.
+
+The blank under the teeth of a gear is not in the file; its numbers give it again in some milliseconds (before 0.0.87 a file with a gear was built).
 
 Why not STEP text for the bodies: measured on the 108 bodies of the examples it is 5.8 MB against 1.5 MB, takes 2140 ms to read against
 2 ms, and gave the very same body back in 8 of 108 cases (one was refused by the reader). The bytes gave back all 108.
@@ -82,7 +102,8 @@ The project is then built from the formula, and the note says `built anew from t
 | `it is cut off (<n> of <m> bytes are there)` | yes |
 | `its section <name> is damaged`, `its bodies are damaged`, `its bodies cannot be read: ...` | yes |
 | `its bodies belong to another formula` | yes |
-| `version <a> wrote it and this is <b>` | no |
+| `version <a> kept its bodies in another way (...)` | no |
+| `version <a> wrote its bodies in form <n>, and this program (<b>) reads the forms up to <m>` | no |
 | `it was made with other settings (fineness of round faces, holes of fasteners, tolerance of fillets)` | no |
 | `it holds no bodies` | no |
 | `fork <a> wrote it and this is <b>` | no |
@@ -92,6 +113,18 @@ formula or a damaged one.
 
 A part from a STEP file is in the file with its body, so it is shown without the STEP file. Building from the formula and undo do
 need the program's copy in the folder `imports`: it is not in the `.cdg`.
+
+## The copy of the working project: project-bodies.cdg (since 0.0.87)
+
+It lies beside `project.cadaster` and saves the next start the work of running the commands. A full file with these differences: no `preview`;
+`answers`, the booleans, fillets and chamfers the program did last (`once.rs`: join, tool, result), so that the first change does not make every step again;
+`source`, only when `project.cadaster` was not written by the program since it was read: that text, whose lines may be spelled in another way.
+
+- **The truth is `project.cadaster`**, written after every command as ever. The copy may be deleted at any time.
+- **Written** 3 s after the last change (not while a panel is open or the mouse drags; when making it took long, 50 times as long), and at the end of the program.
+- **Taken** when its commands are the first commands of `project.cadaster`, line for line, and settings, fork, form and checksums are right. After a crash
+  the commands that came later are run on it. Else it is not used, and the commands are run; `work/start.log` says why.
+- None is written while a STEP file of the project is missing.
 
 ## A file that was added to another (0.0.81)
 

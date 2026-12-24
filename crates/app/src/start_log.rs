@@ -327,7 +327,7 @@ thread_local! {
     static LAST: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-fn now() -> Option<StartLog> {
+pub(crate) fn now() -> Option<StartLog> {
     NOW.with(|n| n.borrow().clone())
 }
 

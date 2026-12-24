@@ -469,13 +469,52 @@ thread_local! {
 }
 const KEPT: usize = 32;
 
+/// the fillets and chamfers this thread has made last (once.rs hands them from thread to thread and into the copy of the project)
+#[derive(Default)]
+pub(crate) struct Answers {
+    made: std::collections::VecDeque<Made>,
+    cut: std::collections::VecDeque<Cut>,
+}
+
+pub(crate) fn take_answers() -> Answers {
+    Answers { made: MADE.with_borrow_mut(std::mem::take), cut: CUT.with_borrow_mut(std::mem::take) }
+}
+
+pub(crate) fn give_answers(all: Answers) {
+    MADE.with_borrow_mut(|m| {
+        let old = std::mem::replace(m, all.made);
+        m.extend(old);
+        m.truncate(KEPT);
+    });
+    CUT.with_borrow_mut(|m| {
+        let old = std::mem::replace(m, all.cut);
+        m.extend(old);
+        m.truncate(KEPT);
+    });
+}
+
+/// these answers written for `Answers::take`
+pub(crate) fn put_answers(w: &mut crate::inner::Out) {
+    use crate::inner::Inner;
+    MADE.with_borrow(|m| m.iter().map(|x| ((x.0.clone(), x.1.clone()), (x.2, x.3), x.4.clone())).collect::<Vec<_>>().put(w));
+    CUT.with_borrow(|m| m.iter().cloned().collect::<Vec<_>>().put(w));
+}
+
+pub(crate) fn read_answers(r: &mut crate::inner::In) -> Result<Answers, String> {
+    use crate::inner::Inner;
+    type Row = ((Body, Vec<EdgeId>), ([f64; 2], bool), kernel::FilletMade);
+    let made = Vec::<Row>::take(r)?.into_iter().map(|((a, b), (c, d), e)| (a, b, c, d, e)).collect();
+    Ok(Answers { made, cut: Vec::<Cut>::take(r)?.into() })
+}
+
 fn made_once(body: &Body, ids: &[EdgeId], r: &Rounding) -> Result<kernel::FilletMade, FilletRefusal> {
+    crate::once::warm();
     let size = [r.radius, r.tolerance];
     let known = MADE.with_borrow(|m| m.iter().find(|x| x.2 == size && x.3 == r.chain && x.1 == ids && x.0 == *body).map(|x| x.4.clone()));
     if let Some(f) = known {
         return Ok(f);
     }
-    let f = kernel::fillet_with(body, ids, r.radius, r.tolerance, r.chain)?;
+    let f = crate::times::of("fillet", || kernel::fillet_with(body, ids, r.radius, r.tolerance, r.chain))?;
     MADE.with_borrow_mut(|m| {
         m.push_front((body.clone(), ids.to_vec(), size, r.chain, f.clone()));
         m.truncate(KEPT);
@@ -819,12 +858,13 @@ thread_local! {
 }
 
 fn cut_once(body: &Body, ids: &[EdgeId], b: &Bevel, turned: &[EdgeId]) -> Result<kernel::ChamferMade, FilletRefusal> {
+    crate::once::warm();
     let how = (b.legs, turned.to_vec(), b.chain, b.tolerance);
     let known = CUT.with_borrow(|m| m.iter().find(|x| x.2 == how && x.1 == ids && x.0 == *body).map(|x| x.3.clone()));
     if let Some(c) = known {
         return Ok(c);
     }
-    let c = cut_edges(body, ids, b, turned)?;
+    let c = crate::times::of("chamfer", || cut_edges(body, ids, b, turned))?;
     CUT.with_borrow_mut(|m| {
         m.push_front((body.clone(), ids.to_vec(), how, c.clone()));
         m.truncate(KEPT);

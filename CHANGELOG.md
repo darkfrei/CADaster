@@ -2,6 +2,24 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.87
+
+### Added
+- **A start does not compute the working project again.** Beside `work\project.cadaster` lies `project-bodies.cdg`: the same project with its finished bodies, written 3 s after the last change and when the program is closed. The commands stay the truth: the copy is used only when its commands are the first ones of the project, line for line; after a crash the later commands are run on it, else all are. A turned housing with threads of 76 commands: first picture after 0.2 s instead of 18 to 23 s.
+- **The window comes first.** A project whose commands must be run (`.cdf`, a full file that does not serve, the working project without its copy) is built beside the window: the status line says `building cover.cdf: command 31 of 73, helix, 6 s`, finished parts appear, the view can be turned, moved and zoomed. Esc stops it and brings back what was open. Everything else waits until it is over.
+- `CADASTER_TIMES=1` with `--run "open file ..."` writes the seconds of every command and what they went into.
+
+### Changed
+- **A full file (`.cdg`) opens without computing whatever version wrote it**, as long as its inner form is known: all files since 0.0.76, also those with gears. The form has a number of its own now, and fields can be added to it without making old files unreadable. The note names the version whose bodies these are; to compute them anew save the project as `.cdf` and open that. Files of 0.0.72 to 0.0.75 are built from their formula as before.
+- Booleans, pulls, fillets and chamfers that were done are remembered: a part that is cut by seven tools in seven lines is no longer cut 28 times. The housing is computed in 12 s instead of 18 to 22 s, and an undo does no boolean again.
+
+### Fixed
+- After a file was opened in the window, sheet parts did not show their unfolding animation any more.
+
+### Not yet
+- A file that is added to an open project, `--open` and the command line compute without a progress line.
+- After a `.cdg` was opened, the first change of a part computes all steps of that part once.
+
 ## 0.0.86
 
 ### Added

@@ -413,6 +413,11 @@ fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)]) -
 }
 
 impl Settings {
+    /// the same settings for a program beside this one (building.rs)
+    pub(crate) fn same(&self) -> Settings {
+        Settings { values: self.values.clone(), derived: Default::default(), problem: self.problem.clone() }
+    }
+
     pub fn defaults() -> Settings {
         Settings { values: table().iter().map(|(k, v, _)| (k.to_string(), v.to_string())).collect(), derived: Default::default(), problem: None }
     }

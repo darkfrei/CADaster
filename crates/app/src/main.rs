@@ -32,6 +32,8 @@ mod keeping;
 #[cfg(test)]
 mod lean_tests;
 mod backdrop;
+mod building;
+mod home_copy;
 mod cap;
 mod look;
 mod tint;
@@ -81,6 +83,7 @@ mod names_tests;
 mod objects_tests;
 #[cfg(test)]
 mod copies_tests;
+mod once;
 mod one_window;
 mod paint;
 mod panel_head;
@@ -137,6 +140,7 @@ mod tables;
 mod deleting_tests;
 #[cfg(test)]
 mod window_tests;
+mod times;
 mod tree_view;
 mod view;
 
@@ -165,6 +169,8 @@ struct Win {
     asked: Option<std::sync::mpsc::Receiver<mcp::Asked>>,
     /// where other starts of the program hand their files over (one_window.rs)
     door: Option<one_window::Door>,
+    /// the file given at the start, while the working project it goes to is still built
+    later: Option<std::path::PathBuf>,
 }
 
 // a key by its place on the keyboard, so the russian or german layout changes nothing.
@@ -241,7 +247,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.86").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.87").with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -270,28 +276,54 @@ impl ApplicationHandler for Win {
     // while an animation plays the window draws again by a timer; else it sleeps until
     // something happens
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        // a project that is built beside the window (building.rs)
+        let (grown, built) = building::tick(&mut self.app);
+        if grown {
+            self.redraw();
+        }
         self.file_window();
+        self.asked();
         self.handed();
         let (draw, next) = addons::sheet::unfold_play::wake(&mut self.app, std::time::Instant::now());
         if draw {
             self.redraw();
         }
         // the meshes that fit the present zoom (screen.rs)
-        let (finer, look) = screen::wake(&mut self.app, std::time::Instant::now());
+        // (not for a project that is still built: its bodies are changed by the next command)
+        let (finer, look) = if built.is_some() { (false, None) } else { screen::wake(&mut self.app, std::time::Instant::now()) };
         if finer {
             self.redraw();
         }
-        if start_log::tick(&mut self.app, finer, look.is_some()) {
+        if start_log::tick(&mut self.app, finer, look.is_some() || built.is_some()) {
             self.redraw();
         }
-        let next = next.into_iter().chain(look).min();
+        // the working project with its bodies, for the next start (home_copy.rs)
+        let copy = home_copy::wake(&mut self.app, std::time::Instant::now());
+        let next = next.into_iter().chain(look).chain(built).chain(copy).min();
         el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     // woken by the listener of mcp.rs: a language model asks for something
     // or by the listener of one_window.rs: another start of the program hands a file over
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
+        self.asked();
         self.handed();
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+        // only what the person does in this window may open a file window
+        self.app.file_windows = cfg!(windows);
+        self.event(el, ev);
+        self.app.file_windows = false;
+    }
+}
+
+impl Win {
+    // what language models asked; not while a project is built: they wait until it is there
+    fn asked(&mut self) {
+        if self.app.building.is_some() {
+            return;
+        }
         let Some(asked) = &self.asked else { return };
         let mut any = false;
         while let Ok((line, answer)) = asked.try_recv() {
@@ -305,20 +337,16 @@ impl ApplicationHandler for Win {
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
-        // only what the person does in this window may open a file window
-        self.app.file_windows = cfg!(windows);
-        self.event(el, ev);
-        self.app.file_windows = false;
-    }
-}
-
-impl Win {
     // the files that other starts of the program were given open here, and the window comes to the front
     fn handed(&mut self) {
-        // (not while a button is down or a file window waits: they are taken after it)
-        if self.held {
+        // (not while a button is down, a file window waits or a project is built: they are taken after it)
+        if self.held || self.app.building.is_some() {
             return;
+        }
+        if let Some(p) = self.later.take() {
+            self.app.open_first(&p);
+            self.app.record("file given at the start");
+            self.redraw();
         }
         let files = self.door.as_ref().map(|d| d.post.take()).unwrap_or_default();
         if files.is_empty() {
@@ -545,11 +573,13 @@ fn open_instead(app: &mut App, file: &std::path::Path, home: std::path::PathBuf)
         start_log::mark(start_log::Kind::Files, "the given file was not opened", "the working project is read");
         return false;
     }
-    if !said.is_empty() {
+    app.building_says(&said);
+    if !said.is_empty() && app.building.is_none() {
         app.note = format!("{} | {said}", app.note);
     }
     app.record("file given at the start");
     let how = match () {
+        _ if app.building.is_some() => "its commands are run beside the window",
         _ if app.note.contains("built anew from the formula") => "built anew from its formula",
         _ if fullfile::ends(&start_log::file_name(file), &[".cdg"]) => "full file: its bodies taken, nothing replayed",
         _ => "its commands run",
@@ -646,6 +676,7 @@ fn main() {
         }
         let port = app.set.n("mcp.port") as u16;
         mcp::serve(&mut app, port, trouble);
+        home_copy::finish(&mut app);
         return;
     }
     if a.len() > 2 && a[1] == "--run" {
@@ -671,6 +702,7 @@ fn main() {
     // program opens as it was closed. With --open nothing is read or kept.
     // a project file given at the start takes the place of the working project: that one is not replayed only to be put aside
     // (it goes to project-old.cadaster as it is). Read it after all when the given file cannot be opened
+    app.builds_beside = true;
     let mut given = false;
     if let Some(p) = dropped.as_deref().filter(|p| takes_the_place(p, &places::project_file(&dir))) {
         given = open_instead(&mut app, p, places::project_file(&dir));
@@ -680,8 +712,11 @@ fn main() {
         // what the files said at the start stays in the status line after the project is read
         let said = std::mem::take(&mut app.note);
         app.open_home(home);
-        let blank = app.project.recipe().is_empty();
-        if !said.is_empty() {
+        // (while it is built the project of the window is a picture)
+        let beside = app.building.is_some();
+        app.building_says(&said);
+        let blank = !beside && app.project.recipe().is_empty();
+        if !said.is_empty() && !beside {
             app.note = if app.note.is_empty() { said } else { format!("{} | {said}", app.note) };
         }
         // a project nothing was done in yet takes the up axis of the settings
@@ -689,9 +724,11 @@ fn main() {
             app.up_from_settings();
         }
         app.record("project file read");
-        start_log::mark(Replay, "project in place", if blank { "empty" } else { "" });
+        start_log::mark(Replay, "project in place", if blank { "empty" } else if beside { "it is built beside the window" } else { "" });
     }
-    if let Some(p) = dropped.as_ref().filter(|_| !given) {
+    // (a file that is added to the working project waits until that is built)
+    let later = dropped.clone().filter(|_| !given && app.building.is_some());
+    if let Some(p) = dropped.as_ref().filter(|_| !given && later.is_none()) {
         // what lies in the working project is from the last time: the file takes its place, as project-old.cadaster it is kept
         start_log::doing("opening the file given at the start");
         app.open_first(p);
@@ -707,10 +744,11 @@ fn main() {
     }
     if !moved.is_empty() {
         let text = places::moved_note(&moved);
+        app.building_says(&text);
         app.note = if app.note.is_empty() { text } else { format!("{} | {text}", app.note) };
     }
     let port = app.set.n("mcp.port") as u16;
-    let mut win = Win { app, last_click: None, held: false, window: None, gpu: None, soft: None, asked: None, door };
+    let mut win = Win { app, last_click: None, held: false, window: None, gpu: None, soft: None, asked: None, door, later };
     start_log::doing("starting the event loop of the system");
     if let Ok(el) = EventLoop::new() {
         start_log::mark(Window, "event loop made", "");
@@ -736,5 +774,6 @@ fn main() {
         start_log::mark(Window, "local ports", "");
         let _ = el.run_app(&mut win);
     }
+    home_copy::finish(&mut win.app);
     start_log::end("until the window was closed");
 }

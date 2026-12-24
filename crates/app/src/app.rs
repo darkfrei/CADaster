@@ -222,6 +222,8 @@ pub struct App {
     pub lib: Library,
     /// the native project file: written after every command, read at the start; None: no file
     pub home: Option<std::path::PathBuf>,
+    /// the day of the first start and, in tests, today (about.rs)
+    pub(crate) clock: crate::about::Clock,
     started: std::time::Instant,
     /// the selected face: the node of its part and one of its triangles
     pub(crate) face: Option<(usize, usize)>,
@@ -317,6 +319,7 @@ impl App {
             log: None,
             lib: Library::defaults(),
             home: None,
+            clock: Default::default(),
             started: std::time::Instant::now(),
             face: None,
             size: (set.n("window.width") as usize, set.n("window.height") as usize),
@@ -743,7 +746,7 @@ impl App {
 
     /// the text of a project file: the head, every command, the view state as notes
     pub(crate) fn project_text(&self) -> String {
-        format!("{}\n{}\n{}", Self::FILE_HEAD, self.project.recipe().join("\n"), crate::addons::sheet::unfold_play::notes(self))
+        format!("{}\n{}{}\n{}", Self::FILE_HEAD, crate::about::head(&self.clock), self.project.recipe().join("\n"), crate::addons::sheet::unfold_play::notes(self))
     }
 
     // writes the project file: the head and every command that made the project
@@ -945,6 +948,14 @@ impl App {
                     false
                 }
             };
+        }
+        // `about`: a question (about.rs); `measure face|edge`: what a face or an edge is (face_info.rs)
+        if cmd.trim() == "about" {
+            self.note = self.about_words();
+            return true;
+        }
+        if matches!(cmd.split_whitespace().take(2).collect::<Vec<_>>()[..], ["measure", "face" | "edge"]) {
+            return self.measure_info(cmd);
         }
         // `measure ...`: a question (measure.rs), it needs the view and the settings; not logged, not undone
         if cmd.split_whitespace().next() == Some("measure") {
@@ -1518,19 +1529,6 @@ impl App {
             self.show_in_tree(new);
             self.note = format!("{}; drag an arrow, or click one and type the way in mm", self.note);
         }
-    }
-
-    /// what the edge under the mouse is, in words
-    pub(crate) fn edge_words(&self) -> Option<String> {
-        let (node, e) = self.hover_edge?;
-        if let Some(words) = crate::stepin::edge_words(self.part_of(node)?, e) {
-            return Some(words);
-        }
-        let (len, _, dia) = self.part_of(node)?.edge_facts(e);
-        Some(match dia {
-            Some(d) => format!("circle D{} mm, around {} mm", short(d), short((len * 100.0).round() / 100.0)),
-            None => format!("edge {} mm", short((len * 1000.0).round() / 1000.0)),
-        })
     }
 
     fn in_panel(&self, sx: f64, sy: f64) -> bool {
@@ -3460,6 +3458,7 @@ impl App {
                     self.set = Settings::load(&dir);
                     self.lib = Library::load(&dir, &self.set);
                     self.swin.files = true;
+                    self.clock.first = crate::about::first_start(&dir, self.clock.today());
                     self.note = self.set.problem.clone().or(self.lib.problem.clone()).map(|p| format!("! {p}")).unwrap_or_default();
                     crate::icons::load_files(self);
                     crate::ribbon::load_files(self);

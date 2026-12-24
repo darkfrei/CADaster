@@ -12,6 +12,10 @@
 // at a point. Two things of ONE part are compared in the coordinates its body was built in, so that the place
 // of the part in space adds no rounding; things of two parts are compared in space.
 use crate::app::{App, Mode, Sel, Tool};
+
+// what a face or an edge is: `measure face|edge`, and the words under the mouse
+#[path = "face_info.rs"]
+mod face_info;
 use crate::doc::short;
 use crate::fillet::FaceWord;
 use crate::model::{Frame, Part};
@@ -353,7 +357,7 @@ const DISTANCE: Form = Form {
 };
 
 /// what `measure` alone, or with a word it does not know, answers
-const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure lean (how far walls lean from the vertical: printing), measure off (takes the drawing away)";
+const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure lean (how far walls lean from the vertical: printing), measure face 3 and measure edge 8 (what it is), measure off (takes the drawing away)";
 
 /// the smallest number that is told as a difference along an edge (radians)
 const VARIES: f64 = 1e-9;

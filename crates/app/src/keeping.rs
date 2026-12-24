@@ -98,7 +98,8 @@ impl App {
             Ok(text) => match self.open_text(&text) {
                 Ok(n) => {
                     let new = self.project.refused_now() > 0;
-                    self.note = format!("{}{name} read: {n} commands{}", if new { "! " } else { "" }, self.refused_words());
+                    let maker = crate::about::maker_note(&text).map_or(String::new(), |m| format!("; {m}"));
+                    self.note = format!("{}{name} read: {n} commands{}{maker}", if new { "! " } else { "" }, self.refused_words());
                     if new {
                         // the lines stay in the project; the file as it was is kept besides
                         self.note += &copy_aside(&home).map_or_else(|e| format!("; no copy of the file could be made: {e}"), |k| format!("; the file as it was is kept as {k}"));

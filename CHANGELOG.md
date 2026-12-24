@@ -2,6 +2,15 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.82
+
+### Added
+- The mouse over a face says in one line what made it (fillet, chamfer, hole, thread, pull with its lean, bend, vase, gear; the numbers the step holds) and what it is: flat, cylinder, cone, ball, torus (main and minor radius), screw face, free-form. Edges: line, circle, arc with radius and angle. Setting `view.hover_info` off|short|full (short).
+- `measure face <face>` and `measure edge <id>`: the same words from a command; `about`.
+- Saved files (`.cdf`, `.cdg`, the working project) start with comment lines: version, fork, days since the first start, date of saving. A file of another fork or a newer version opens and says who wrote it.
+- The title strip shows the fork beside the version.
+- Kernel: `Body::area_of_face`.
+
 ## 0.0.81
 
 ### Added

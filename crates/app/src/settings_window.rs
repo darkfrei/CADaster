@@ -396,6 +396,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "sketch.typed_angle" => one_of(&["axis", "last"]),
         "measure.angle_unit" => one_of(&["deg", "deg_min_sec", "rad"]),
         "view.mouse" => one_of(&["middle_turns", "right_turns"]),
+        "view.hover_info" => one_of(&["off", "short", "full"]),
         "mouse.no_snap_while_held" => one_of(&["ctrl", "alt", "shift"]),
         "sheet.unfold_animation" | "sheet.edge_colors" => one_of(&["on", "off"]),
         "sheet.unfold_order" => one_of(&["together", "one_by_one"]),

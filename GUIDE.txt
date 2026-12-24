@@ -1,7 +1,15 @@
-CADaster 0.0.81   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.82   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.82: what a face is, and who wrote a file
+  Faces   Put the mouse over a face: what made it and its numbers. fillet, radius 3 (step 2); cylinder D6 (R3) ...
+          A ring-shaped face says its main radius (axis to the middle of the tube) and its minor radius (the tube).
+          An edge: line (length), circle, arc (radius, angle).   set view.hover_info off|short|full
+          The same in words: measure face 6   measure edge 3
+  Files   A saved file says in its first lines the version, the fork (an inner name), the days since the first start
+          and the date. No names of persons or computers. about says the same of the program.
 
 New in 0.0.81: files come together in one window, and smooth walls
   Open    A file opened while the project holds something is added: its parts stand in the tree beside the others, by

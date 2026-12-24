@@ -371,3 +371,11 @@ impl Body {
         Ok(())
     }
 }
+
+impl Body {
+    /// the area of one face (mm^2) by the measure of its kind, as `area` adds them up; None: there is no such face,
+    /// or its form is not known to the measure
+    pub fn area_of_face(&self, face: usize) -> Option<f64> {
+        self.faces.get(face).map(|f| self.face_area(f).abs()).filter(|a| a.is_finite())
+    }
+}

@@ -14,6 +14,10 @@ use crate::regions::Piece;
 use cadaster_sketch::{Rule, Sketch, Status};
 #[path = "doc_regions.rs"]
 mod doc_regions;
+// what made a face of the body
+#[path = "doc_face.rs"]
+mod doc_face;
+pub(crate) use doc_face::Replays;
 #[path = "doc_fillet.rs"]
 mod doc_fillet;
 #[path = "doc_lean.rs"]

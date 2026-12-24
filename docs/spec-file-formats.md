@@ -10,6 +10,25 @@
 `.cdf` is the text of the working project (`# CADaster project, format 2` in the first line). Older files `.cadaster` and `.txt`
 are the same text and go on opening. The first bytes of a file say what it is, not its name.
 
+## The head of the text (since 0.0.82)
+
+After the line of the format stand comment lines, which every version skips. They are in a `.cdf`, in the section `formula` of a
+`.cdg` and in the working project:
+
+    # CADaster project, format 2
+    # written by CADaster 0.0.82
+    # fork main
+    # days since first start 12
+    # saved 2026-12-24
+
+- `fork`: the inner name of this line of the program, the constant `FORK` in `crates/app/src/about.rs`. Who forks changes it.
+- `days since first start`: whole days (UTC) since the date in `settings/first-start.txt` beside the program. That file is
+  written at the first start of a version that records it, and never changed. `unknown`: the file cannot be read, the clock is
+  earlier than the date, or the run uses no files (`--run` without `files`).
+- Nothing names the person or the machine.
+- Opening: a file of another fork, or of a newer version, opens; the note ends with `written by fork X, version Y`. A `.cdg` of
+  another fork is built from its formula, as one of another version is. Files without the lines open as before.
+
 ## The container .cdg
 
 All numbers are little endian.
@@ -34,7 +53,7 @@ All numbers are little endian.
 
 | name | what |
 |---|---|
-| `info` | text lines: `program` (version), `formula` (checksum of the section formula, hex), `settings` (those a body depends on), `rows` |
+| `info` | text lines: `program` (version), `fork`, `formula` (checksum of the section formula, hex), `settings` (those a body depends on), `rows` |
 | `preview` | a PNG, setting `files.preview_size` (256 x 256), of all shown bodies as the view was turned; left out when nothing is shown or the setting is 0 |
 | `formula` | exactly the text a `.cdf` would be |
 | `state` | the rows, sketches and parts in the inner form |
@@ -66,6 +85,7 @@ The project is then built from the formula, and the note says `built anew from t
 | `version <a> wrote it and this is <b>` | no |
 | `it was made with other settings (fineness of round faces, holes of fasteners, tolerance of fillets)` | no |
 | `it holds no bodies` | no |
+| `fork <a> wrote it and this is <b>` | no |
 
 Refused, the open project stays as it was: no full file, a damaged table, another layout, an unknown section that is needed, no
 formula or a damaged one.

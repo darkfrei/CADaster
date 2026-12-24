@@ -141,6 +141,12 @@ pub(crate) fn read_section(path: &Path, name: &str) -> Result<Vec<u8>, String> {
     Ok(d)
 }
 
+/// the formula in the bytes of a full file; None: it is no full file or the formula cannot be had
+pub(crate) fn formula_of(b: &[u8]) -> Option<&str> {
+    let (all, _) = table(b).ok()?;
+    std::str::from_utf8(section(b, &all, "formula")?.ok()?).ok()
+}
+
 // ---------------------------------------------------------------- what stands in it
 
 /// pieces of different lengths as one: how many, their lengths, the pieces
@@ -195,7 +201,7 @@ impl App {
         let text = self.project_text();
         let mut w = Out::default();
         self.project.put_state(&mut w);
-        let info = format!("program {}\nformula {:016x}\nsettings {}\nrows {}\n", env!("CARGO_PKG_VERSION"), checksum(text.as_bytes()), made_with(&self.project), self.project.nodes.len());
+        let info = format!("program {}\nfork {}\nformula {:016x}\nsettings {}\nrows {}\n", env!("CARGO_PKG_VERSION"), crate::about::FORK, checksum(text.as_bytes()), made_with(&self.project), self.project.nodes.len());
         let mut all = vec![("info", 0, info.into_bytes())];
         // what is read first stands first: the picture, and the formula, which a file that is cut off still has
         let size = self.set.n("files.preview_size").clamp(0.0, 1024.0) as usize;
@@ -221,6 +227,11 @@ impl App {
         let (state, bodies) = (get("state")?, get("bodies")?);
         if word(&info, "program") != env!("CARGO_PKG_VERSION") {
             return Err(aside(false, format!("version {} wrote it and this is {}", word(&info, "program"), env!("CARGO_PKG_VERSION"))));
+        }
+        // (a file without the line is from before there were forks)
+        let fork = word(&info, "fork");
+        if !fork.is_empty() && fork != crate::about::FORK {
+            return Err(aside(false, format!("fork {fork} wrote it and this is {}", crate::about::FORK)));
         }
         if word(&info, "formula") != format!("{:016x}", checksum(text.as_bytes())) {
             return Err(aside(true, "its bodies belong to another formula"));
@@ -306,6 +317,8 @@ impl App {
                 self.read_beside(&mut |app| app.read_project(t).map(|_| None))
             }),
         });
+        // (read once more for the head only)
+        let maker = std::fs::read(path).ok().and_then(|b| crate::about::maker_note_of(&b));
         let done = read.and_then(|(sub, why)| {
             let refused = sub.refused_lines().len();
             self.project.add_project(name, sub).map(|said| (said, why, refused))
@@ -316,7 +329,8 @@ impl App {
                 let bad = refused > 0 || why.as_ref().is_some_and(|w| w.bad);
                 let built = why.map_or(String::new(), |w| format!("; built anew from the formula in it: {}", w.why));
                 let lines = if refused > 0 { format!("; {refused} line{} of it refused and kept in the project, marked", if refused == 1 { " was" } else { "s were" }) } else { String::new() };
-                format!("{}{said}{built}{lines}; undo takes it away", if bad { "! " } else { "" })
+                let maker = maker.map_or(String::new(), |m| format!("; {m}"));
+                format!("{}{said}{built}{lines}; undo takes it away{maker}", if bad { "! " } else { "" })
             }
             Err(e) => format!("! {name} was not added, the open project is as it was: {e}"),
         };
@@ -347,7 +361,8 @@ impl App {
                 self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
                 let bad = self.project.refused_now() > 0 || why.as_ref().is_some_and(|w| w.bad);
                 let built = why.map_or(String::new(), |w| format!(", built anew from the formula in it: {}", w.why));
-                format!("{}{name} opened: {n} commands{built}; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster{}", if bad { "! " } else { "" }, self.refused_words())
+                let maker = std::fs::read(path).ok().and_then(|b| crate::about::maker_note_of(&b)).map_or(String::new(), |m| format!("; {m}"));
+                format!("{}{name} opened: {n} commands{built}; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster{}{maker}", if bad { "! " } else { "" }, self.refused_words())
             }
             Err(e) => format!("! {name} was not opened, the open project is as it was: {e}"),
         };

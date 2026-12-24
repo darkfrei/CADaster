@@ -525,6 +525,9 @@ measure angle line <n> line <n>               two lines of the open sketch (numb
 measure angle point <x> <y> <z> point <x> <y> <z> point <x> <y> <z>   at the second point (in space)
 measure angle ... <id> \"<row>\"               another row than the active part (or the open sketch): measure angle face 3 \"A.1\" face 5 \"B.1\"; row \"<row>\" once for all. Parts are measured as they stand
 measure edgefaces [row <row>] [thickness <mm>]   a sheet part: every face across the thickness with its angle to the main surface, the slanted ones first, with all digits; what is not 90 within sheet.square_tolerance_deg (1e-9) is marked. In the view square ones are lighter than the part, slanted ones red. thickness: for a body that was not made as a sheet
+measure face <face> [\"<row>\"]             what a face is: what made it (fillet radius, chamfer size, hole, thread, pull, vase, gear; the numbers the step holds), then its kind and numbers (torus: main and minor radius). <face>: its number or 1 top, 1 side 0. A face of a body from STEP has no maker
+measure edge <id> [\"<row>\"]               what an edge is: line (length), circle, arc (radius, angle), other (length)
+about                                     the program, its fork, the days since its first start
 measure off                             takes the drawing away
 measure distance edge <id> [\"<row>\"] face <face> [\"<row>\"]   from the middle of an edge (the center of a circle) square to a flat face, in mm; the tool Measure sends the same line
 The numbers of edges and faces are those of the body as it is shown (the word edges lists the same ones as long as no other part cuts or drills it).

@@ -22,6 +22,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.mesh_pixels", "0.5", "so far, in pixels, the drawn triangles may lie off the true surface: smaller = smoother outlines and more triangles, 0.05 to 20"),
     ("view.mesh_most", "200000", "a part gets no finer triangles when it would have more than this many"),
     ("view.mesh_unseen", "wait", "wait: a part that is hidden or outside the window gets its triangles for the screen when it is seen; make: at once, in the background"),
+    ("view.hover_info", "short", "what stands beside the mouse over a face or an edge: off: nothing; short: what made it and its main numbers; full: also its number, part, area and direction. The same words: measure face <n>, measure edge <n>"),
     ("view.arrow_degrees", "5", "the arrow keys turn the view by this much"),
     ("view.mouse", "middle_turns", "middle_turns: a drag with the middle button turns the view, one with the right button moves it; right_turns: the other way round (as up to 0.0.55). A click on one spot stays what it is: middle accepts, right opens the menu"),
     ("view.zoom_percent", "25", "how much one notch of the wheel zooms"),

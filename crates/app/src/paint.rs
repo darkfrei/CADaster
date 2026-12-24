@@ -913,10 +913,11 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     c.line(self.view.at(&p.points[s[0] as usize], w, h), self.view.at(&p.points[s[1] as usize], w, h), self.col("hover_edge"), None, true);
                 }
             }
-            if let Some(text) = self.edge_words().filter(|_| self.project.visible(node)) {
+            if let Some(text) = self.hover_edge_words().filter(|_| self.project.visible(node)) {
                 c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &text, self.col("hover_edge"));
             }
         }
+        self.face_hover_paint(c);
         self.measure_paint(c);
         self.angle_paint(c);
     }

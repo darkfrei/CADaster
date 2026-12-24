@@ -91,6 +91,11 @@ impl App {
     pub(crate) fn fillet_open(&mut self, step: Option<usize>) {
         // a preview of another panel goes first: the edges are those of the written body
         panels::leave(self);
+        // the part that is selected, else the active one (through_panel.rs)
+        if let Err(e) = step.map_or_else(|| self.work_on_chosen("fillet"), |_| Ok(())) {
+            self.note = format!("! {e}");
+            return;
+        }
         let node = self.project.part;
         let edges = match self.project.has_part() && self.part_doc().part.is_some() {
             true => self.project.guard("fillet radius 1 edge 0").and_then(|_| self.part_doc().edge_rows(step)),
@@ -227,7 +232,8 @@ impl App {
     // the edge of the list that lies under the mouse in the view (hover_edge is what Measure takes)
     fn fillet_under(&self) -> Option<u32> {
         let (f, (node, _)) = (self.rounding()?, self.hover_edge?);
-        if node != f.node {
+        // (at every place of the model)
+        if self.project.owner(node) != self.project.owner(f.node) {
             return None;
         }
         self.edge_id_under(&f.rows)
@@ -465,6 +471,11 @@ impl App {
     /// opens the panel for the active part; `step`: the chamfer step to change (from 1)
     pub(crate) fn chamfer_open(&mut self, step: Option<usize>) {
         panels::leave(self);
+        // the part that is selected, else the active one (through_panel.rs)
+        if let Err(e) = step.map_or_else(|| self.work_on_chosen("chamfer"), |_| Ok(())) {
+            self.note = format!("! {e}");
+            return;
+        }
         let rows = match self.edges_to_tick("chamfer", "chamfer size 1 edge 0", step) {
             Ok(r) => r,
             Err(e) => {

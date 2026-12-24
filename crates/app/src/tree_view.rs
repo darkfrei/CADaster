@@ -264,6 +264,78 @@ impl App {
         };
     }
 
+    /// a click on a line of the tree. Plain: this line alone. Ctrl: it is added, or taken out when it is in. Shift: every line from the
+    /// one that was clicked last without Shift to this one, in the order the tree shows them. Ctrl + Shift: that range is added.
+    /// A folder that is folded stands for all rows it holds; of an open one the rows count that are in the range. A hidden row that
+    /// is listed counts. The right button changes nothing on a row that is selected already
+    pub(crate) fn tree_choose(&mut self, l: &Line, button: &str) {
+        let one = if matches!(l.what, What::Folder(_) | What::Body) { self.rows_of_line(l) } else { vec![l.row] };
+        let left = button == "left";
+        if !left && one.iter().all(|r| self.picks.contains(r)) {
+            return;
+        }
+        (self.face, self.chosen.faces) = (None, vec![]);
+        let from = Some(()).filter(|_| left && self.shift).and_then(|_| self.anchor_line());
+        let to = self.rows().iter().position(|m| m == l);
+        match (from, to) {
+            (Some(a), Some(b)) => {
+                let lines = self.rows();
+                let mut rows: Vec<usize> = if self.ctrl { self.picks.clone() } else { vec![] };
+                let mut add = |r: usize| if !rows.contains(&r) { rows.push(r) };
+                // (from the first one on: cut, fuse and negative take the row that was chosen first as the part)
+                let mut range: Vec<&Line> = lines[a.min(b)..=a.max(b)].iter().collect();
+                if b < a {
+                    range.reverse();
+                }
+                for m in range {
+                    match m.what {
+                        What::Row => add(m.row),
+                        What::Folder(_) if !self.is_unfolded(m) => self.rows_of_line(m).into_iter().for_each(&mut add),
+                        _ => {}
+                    }
+                }
+                one.iter().for_each(|&r| add(r));
+                self.picks = rows;
+                // (the row that was clicked is the chosen one)
+                self.picked = one.last().copied();
+            }
+            _ => {
+                if left && self.ctrl {
+                    match one.iter().all(|r| self.picks.contains(r)) {
+                        true => self.picks.retain(|r| !one.contains(r)),
+                        false => {
+                            let new: Vec<usize> = one.iter().copied().filter(|r| !self.picks.contains(r)).collect();
+                            self.picks.extend(new);
+                        }
+                    }
+                } else {
+                    self.picks = one;
+                }
+                self.picked = self.picks.last().copied();
+                self.pui.anchor = Some(self.project.nodes[l.row].name.clone());
+            }
+        }
+        if matches!(l.what, What::Folder(_) | What::Body) && !(left && (self.ctrl || self.shift)) {
+            self.note = match l.what {
+                What::Folder(_) => format!("selected: {} ({} rows)", self.line_text(l), self.picks.len()),
+                _ => format!("selected: every row on {}", self.line_text(l)),
+            };
+        } else if left && (self.ctrl || self.shift) {
+            self.note = match self.picks.len() {
+                0 => String::from("nothing is selected"),
+                1 => format!("selected {}", self.project.name_of(self.picks[0])),
+                n => format!("selected {n} rows"),
+            };
+        }
+        self.pull_follows();
+    }
+
+    // the line a range begins at: the row clicked last without Shift, else the one chosen last (in the view, by a command)
+    fn anchor_line(&self) -> Option<usize> {
+        let row = self.pui.anchor.as_ref().and_then(|n| self.project.at_label(n)).or(self.picked).filter(|r| *r < self.project.nodes.len())?;
+        self.line_of(row)
+    }
+
     /// a click in the tree on something that is no row: a folder, a body, the fold mark at the right edge. true: done
     pub(crate) fn tree_press(&mut self, sx: f64, sy: f64, button: &str) -> bool {
         let Some(l) = self.tree_at(sy) else { return false };
@@ -279,7 +351,7 @@ impl App {
         if button == "left" {
             match sx < 26.0 {
                 true => self.eye_of_line(&l, None),
-                false => self.choose_line(&l),
+                false => self.tree_choose(&l, button),
             }
             self.click = None;
         }

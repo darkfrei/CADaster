@@ -213,6 +213,9 @@ pub(crate) use added::{entries, is_added};
 #[path = "repeats.rs"]
 mod repeats;
 pub(crate) use repeats::{cut_rounded, line as repeats_line};
+#[path = "through.rs"]
+mod through;
+pub(crate) use through::AS_INSTANCE;
 pub use repeats::{Array, Way};
 #[path = "parts.rs"]
 mod parts;
@@ -235,6 +238,8 @@ pub struct Project {
     /// a pull that is only shown yet changes this part by one step more: the part, and which
     /// step of it was open before
     trial: Option<(usize, usize)>,
+    /// the same for a pull through rows (through.rs): the rows whose models are shown changed, and what they are
+    shown_only: Vec<(usize, Kind)>,
     /// the assembly that takes new parts and assemblies; None: the root
     pub home: Option<usize>,
     /// for new parts: the height and the quality of round faces
@@ -324,7 +329,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// every command that made this project, in order: running them again on an empty
@@ -737,7 +742,7 @@ impl Project {
 
     /// false: no part is active (the project has none)
     pub fn has_part(&self) -> bool {
-        matches!(self.nodes.get(self.part).map(|n| &n.kind), Some(Kind::Part(_) | Kind::Sharer(_)))
+        matches!(self.nodes.get(self.part).map(|n| &n.kind), Some(Kind::Part(_) | Kind::Sharer(_) | Kind::Instance(_)))
     }
 
     /// a sketch is open
@@ -786,7 +791,8 @@ impl Project {
     pub fn tied(&self, sketch: usize) -> Option<usize> {
         let Kind::Part(d) = &self.nodes.get(sketch)?.kind else { return None };
         let label = &d.face.as_ref()?.part;
-        self.nodes.iter().position(|n| n.name == *label && matches!(&n.kind, Kind::Part(p) if !p.free))
+        // (also an instance, or a part on a shared model: the sketch was begun on its face)
+        (0..self.nodes.len()).find(|&i| self.nodes[i].name == *label && self.is_place(i))
     }
 
     /// the part a revolve of a free sketch cuts into or adds to: the active one, when it has a body
@@ -821,6 +827,7 @@ impl Project {
         if let Some(e) = self.pull_locked() {
             return Err(e);
         }
+        self.end_through();
         let turned = m.how == crate::model::How::Turn && m.op != crate::doc::Op::New;
         let onto = self.sketch_open().then(|| self.tied(self.open).or(self.turn_target().filter(|_| turned))).flatten();
         // (the preview of before was shown on another part, or in the sketch)
@@ -857,6 +864,7 @@ impl Project {
     }
 
     fn end_trial(&mut self) {
+        self.end_through();
         let Some((t, at)) = self.trial.take() else { return };
         if let Some(Kind::Part(d)) = self.nodes.get_mut(t).map(|n| &mut n.kind) {
             d.cancel_preview();
@@ -866,7 +874,7 @@ impl Project {
 
     /// the part a preview is shown on: the one the open sketch lies on, else the sketch itself
     pub fn preview_doc(&self) -> &Doc {
-        match self.trial.and_then(|t| self.nodes.get(t.0)).map(|n| &n.kind) {
+        match self.trial.map(|t| t.0).or(self.shown_only.first().map(|t| t.0)).and_then(|t| self.nodes.get(t)).map(|n| &n.kind) {
             Some(Kind::Part(d)) => d,
             _ => self.doc(),
         }
@@ -1190,6 +1198,8 @@ impl Project {
         };
         let (cmd, follows) = follow_word(cmd);
         let (cmd, mut hide) = hide_word(cmd);
+        // the rows a pull goes through (through.rs)
+        let (cmd, through) = through::row_word(&cmd);
         let cmd = cmd.as_str();
         // the pair form with every value written out is what the log keeps
         let ctx = self.pair_ctx();
@@ -1226,6 +1236,8 @@ impl Project {
             Err(_) if self.replaying && !self.missing.is_empty() => canon,
             other => other?.0,
         };
+        let canon = self.active_form(canon);
+        let (canon, beside) = self.through_form(canon, through)?;
         // a protected standard part is not changed. A line of a file is run again: what was
         // possible when it was given stays as it is
         if !self.replaying {
@@ -1256,7 +1268,7 @@ impl Project {
         if !self.carried.is_empty() {
             said += &format!("; with {}: {}", if self.carried.len() == 1 { "its negative body" } else { "the negative bodies" }, self.carried.join(", "));
         }
-        for l in &self.left {
+        for l in self.left.iter().chain(&beside) {
             said += &format!("; note: {l}");
         }
         // the log keeps the name the row got
@@ -1452,8 +1464,8 @@ impl Project {
     /// (Doc::border_in). Not while a pull is only shown: the part has one step more then
     fn face_borders(&mut self) {
         let s = self.open;
-        let (true, Some(t), None) = (self.sketch_open(), self.tied(s), self.trial) else { return };
-        let (Kind::Part(sk), Kind::Part(part)) = (&self.nodes[s].kind, &self.nodes[t].kind) else { return };
+        let (true, Some(t), None, true) = (self.sketch_open(), self.tied(s), self.trial, self.shown_only.is_empty()) else { return };
+        let (Kind::Part(sk), Some(part)) = (&self.nodes[s].kind, self.doc_at(t)) else { return };
         let frame = frame_for(&self.pose_of(t), &self.pose_of(s), sk.frame());
         let was = sk.border();
         // (a sketch that was moved off its face has no border there any more: the place is a part of the mark)
@@ -1552,6 +1564,9 @@ impl Project {
                 }
             }
             return Ok(said.join("; "));
+        }
+        if let (line, Some(rows)) = through::row_word(cmd) {
+            return self.pull_through(&line, &rows);
         }
         // the pair form is read as the text the arms below read
         let ctx = self.pair_ctx();
@@ -1954,6 +1969,7 @@ impl Project {
                         let line = format!("activate row \"{}\"", a.source);
                         self.apply_line(&line)
                     }
+                    Kind::Instance(_) | Kind::Sharer(_) if w.get(2) == Some(&AS_INSTANCE) => Ok(self.activate_place(i)),
                     Kind::Instance(_) | Kind::Sharer(_) => {
                         let s = self.workable(i);
                         (self.part, self.open) = (s, NONE);
@@ -2038,6 +2054,12 @@ impl Project {
                 let name = self.numbered(&plain, &under);
                 self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Instance(src), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 });
                 Ok(format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"))
+            }
+            // an instance becomes a part of its own (through.rs)
+            Some("own") => {
+                let i = self.row(&w, 1)?;
+                let wish = crate::pairs::word_value(&canon_given, "name").map(|n| n.trim_matches('"').to_string());
+                self.own(i, crate::pairs::has_word(&canon_given, "sketches"), wish, exact)
             }
             Some(kind @ ("material" | "color" | "standard" | "threadform")) => {
                 // a property of a part: the row named (the active part by default); the part

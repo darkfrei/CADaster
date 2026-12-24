@@ -20,6 +20,9 @@ use std::time::Duration;
 const HELLO: &str = "cadaster-open";
 /// a window answers at once, its listener is a thread of its own
 const WAIT: Duration = Duration::from_millis(1500);
+/// a window on this machine takes a connection at once, also while it is busy: the system does it for its listener. Windows
+/// lets a connection to a port that nobody has run into the timeout: each file of a window that was ended by force costs this
+const CONNECT: Duration = Duration::from_millis(300);
 /// longer than this a start does not hold up another one
 const START: Duration = Duration::from_secs(4);
 
@@ -152,8 +155,9 @@ fn hand_over(base: &Path, file: &Path) -> bool {
         let text = std::fs::read_to_string(&at).unwrap_or_default();
         let mut words = text.split_whitespace();
         let (Some(word), pid) = (words.next(), words.next().and_then(|p| p.parse::<u32>().ok())) else { return false };
-        let done = tell(port, word, path, pid);
+        let done = tell_soon(port, word, path, pid);
         if done.is_none() {
+            crate::start_log::mark(crate::start_log::Kind::OneWindow, "a window that is gone", "nobody listens, its file is removed");
             // nobody is there any more
             let _ = std::fs::remove_file(&at);
         }
@@ -161,9 +165,9 @@ fn hand_over(base: &Path, file: &Path) -> bool {
     })
 }
 
-// Some(true): the window has it; Some(false): something else answered, or too late; None: nobody listens
-fn tell(port: u16, word: &str, path: &str, pid: Option<u32>) -> Option<bool> {
-    let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), WAIT).ok()?;
+// as `tell`, but the connection is waited for only CONNECT long
+fn tell_soon(port: u16, word: &str, path: &str, pid: Option<u32>) -> Option<bool> {
+    let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), CONNECT).ok()?;
     let _ = (s.set_read_timeout(Some(WAIT)), s.set_write_timeout(Some(WAIT)));
     // before the window is told: it may come to the front at once
     if let Some(pid) = pid {
@@ -294,7 +298,7 @@ mod tests {
         assert!(!gone.exists() && w.file.exists());
         // a wrong word is not listened to
         let port: u16 = w.file.file_stem().unwrap().to_str().unwrap().parse().unwrap();
-        assert_eq!(tell(port, "wrong", "/x/evil.cdf", None), Some(false));
+        assert_eq!(tell_soon(port, "wrong", "/x/evil.cdf", None), Some(false));
         assert!(w.post.take().is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }

@@ -361,10 +361,8 @@ impl App {
 
     /// the plate of the active part, when it is a flat sheet
     fn flange_plate(&self) -> Option<Plate> {
-        match &self.project.nodes.get(self.project.part)?.kind {
-            Kind::Part(d) => d.flange_plate(),
-            _ => None,
-        }
+        self.project.nodes.get(self.project.part)?;
+        self.project.doc_at(self.project.part)?.flange_plate()
     }
 
     /// does this row (a part or an instance of one) hold a flat sheet
@@ -375,7 +373,7 @@ impl App {
     /// every side of the plate of the active part, at every place the part is shown
     fn flange_sides(&self) -> Vec<Side> {
         let Some(plate) = self.flange_plate() else { return vec![] };
-        let part = self.project.part;
+        let part = self.project.owner(self.project.part);
         let n = plate.base.len();
         let mut out = vec![];
         for node in 0..self.project.nodes.len() {

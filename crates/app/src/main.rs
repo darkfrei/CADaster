@@ -66,6 +66,9 @@ mod luaml;
 mod mcp;
 mod measure;
 mod menus;
+mod through_panel;
+#[cfg(test)]
+mod through_tests;
 #[cfg(test)]
 mod measure_tests;
 mod model;
@@ -100,6 +103,7 @@ mod safe_tests;
 mod section;
 #[cfg(test)]
 mod section_tests;
+mod start_log;
 mod ribbon_addons;
 mod ribbon_core;
 mod ribbon_direct;
@@ -208,6 +212,7 @@ impl Win {
         let canvas = self.app.frame();
         if let Some(g) = &mut self.gpu {
             if g.draw(&canvas) {
+                start_log::first_picture(&self.app, canvas.solid.len() / 18);
                 return;
             }
         }
@@ -218,7 +223,9 @@ impl Win {
         }
         if let Ok(mut buf) = s.buffer_mut() {
             soft::paint(&canvas, &mut buf);
-            let _ = buf.present();
+            if buf.present().is_ok() {
+                start_log::first_picture(&self.app, canvas.solid.len() / 18);
+            }
         }
     }
 }
@@ -231,14 +238,25 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.83").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.85").with_inner_size(LogicalSize::new(w0, h0));
+        start_log::mark(start_log::Kind::Window, "event loop running", "");
+        start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
+        start_log::mark(start_log::Kind::Window, "window made", "");
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
         self.gpu = if forced_soft { None } else { gpu::Gpu::new(w.clone(), self.app.set.n("gpu.wait_for_screen") != 0.0, self.app.set.n("gpu.smooth_edges") as u32) };
         match &self.gpu {
             Some(g) => self.app.painter = g.name.clone(),
             None => self.soft = softbuffer::Context::new(w.clone()).and_then(|c| softbuffer::Surface::new(&c, w.clone())).ok(),
+        }
+        if start_log::on() {
+            let why = match () {
+                _ if self.gpu.is_some() => self.app.painter.clone(),
+                _ if forced_soft => String::from("the processor (CADASTER_SOFT)"),
+                _ => String::from("the processor (no video card can be used)"),
+            };
+            start_log::mark(start_log::Kind::Video, "painter chosen", &why);
         }
         self.window = Some(w);
         self.app.unfold.live = true;
@@ -258,6 +276,9 @@ impl ApplicationHandler for Win {
         // the meshes that fit the present zoom (screen.rs)
         let (finer, look) = screen::wake(&mut self.app, std::time::Instant::now());
         if finer {
+            self.redraw();
+        }
+        if start_log::tick(&mut self.app, finer, look.is_some()) {
             self.redraw();
         }
         let next = next.into_iter().chain(look).min();
@@ -502,6 +523,38 @@ fn words(a: Vec<String>) -> Result<Vec<String>, String> {
     })
 }
 
+/// a project file given at the start replaces the working project, when that one can be kept: it is a text this program
+/// reads (else it is set aside under another name, which only `open_home` does)
+fn takes_the_place(file: &std::path::Path, home: &std::path::Path) -> bool {
+    fullfile::ends(&start_log::file_name(file), &fullfile::PROJECTS) && std::fs::read_to_string(home).is_ok_and(|t| keeping::unreadable(&t).is_none())
+}
+
+/// opens the given project file in place of the working project without reading that one. false: it was not opened, and
+/// the app is as before
+fn open_instead(app: &mut App, file: &std::path::Path, home: std::path::PathBuf) -> bool {
+    let said = std::mem::take(&mut app.note);
+    app.home = Some(home);
+    start_log::doing("opening the file given at the start");
+    app.open_first(file);
+    if app.note.starts_with('!') && app.project.nodes.is_empty() {
+        app.home = None;
+        app.note = said;
+        start_log::mark(start_log::Kind::Files, "the given file was not opened", "the working project is read");
+        return false;
+    }
+    if !said.is_empty() {
+        app.note = format!("{} | {said}", app.note);
+    }
+    app.record("file given at the start");
+    let how = match () {
+        _ if app.note.contains("built anew from the formula") => "built anew from its formula",
+        _ if fullfile::ends(&start_log::file_name(file), &[".cdg"]) => "full file: its bodies taken, nothing replayed",
+        _ => "its commands run",
+    };
+    start_log::mark(start_log::Kind::Files, "file given at the start opened", &format!("{}, {how}; the last project was not replayed", start_log::file_name(file)));
+    true
+}
+
 /// opens the file of `--open`: a full file with its bodies, the commands of a text file as if they were typed
 fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), String> {
     if fullfile::ends(file, &[".cdg"]) {
@@ -522,6 +575,7 @@ fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), St
 }
 
 fn main() {
+    let t0 = std::time::Instant::now();
     let a = match words(std::env::args().collect()) {
         Ok(a) => a,
         Err(e) => {
@@ -534,6 +588,11 @@ fn main() {
     }
     // the settings file lies next to the program
     let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+    // every start of the window is logged, step by step (start_log.rs)
+    if !(a.len() > 1 && (a[1] == "--mcp" || (a.len() > 2 && a[1] == "--run"))) {
+        start_log::begin(&dir, t0, &a);
+    }
+    use start_log::Kind::{Files, OneWindow, Replay, Window};
     // the libraries of standard parts that are data lie in the folder addons (a script reads
     // files only when it says so)
     if !(a.len() > 2 && a[1] == "--run") || a[2].split(';').any(|c| c.trim() == "files") {
@@ -542,16 +601,37 @@ fn main() {
     let moved = if a.len() > 2 && a[1] == "--run" { vec![] } else { places::start(&dir) };
     let set = if a.len() > 2 && a[1] == "--run" { settings::Settings::defaults() } else { settings::Settings::load(&dir) };
     let mut app = App::new(set);
+    start_log::mark(Files, "folders and settings read", "");
+    // a file dropped on the program (or opened with it) comes as the only word
+    let dropped = (a.len() == 2 && !a[1].starts_with("--")).then(|| std::path::PathBuf::from(&a[1]));
+    // a window that is open already takes the file, and this start is over (one_window.rs). Before anything that takes time
+    let mut door = None;
+    if app.set.s("app.one_window") != "off" && (a.len() < 2 || dropped.is_some()) {
+        start_log::doing("the one-window check");
+        match one_window::start(&dir, dropped.as_deref()) {
+            one_window::Start::Handed => {
+                println!("{}: handed over to the window that is open (setting app.one_window)", a[1]);
+                start_log::mark(OneWindow, "one-window check", "found another window, the file is handed to it");
+                start_log::end("until the hand-over");
+                return;
+            }
+            one_window::Start::Window(d) => door = d,
+        }
+        start_log::mark(OneWindow, "one-window check", "no other window took a file, this start is a window");
+    }
     if !(a.len() > 2 && a[1] == "--run") {
         app.lib = library::Library::load(&dir, &app.set);
         app.swin.files = true;
+        start_log::mark(Files, "library tables read", "");
         app.clock.first = about::first_start(&dir, app.clock.today());
+        start_log::mark(Files, "first-start date", "");
         if let Some(p) = app.lib.problem.clone() {
             app.note = format!("! {p}");
         }
         icons::load_files(&mut app);
         ribbon::load_files(&mut app);
         ribbon::add_note(&mut app, addons::data::problems());
+        start_log::mark(Files, "icons and ribbon", "");
     }
     if a.len() > 1 && a[1] == "--mcp" {
         // speaks MCP on stdin and stdout; an open window does the work when there is one,
@@ -573,19 +653,6 @@ fn main() {
         }
         return;
     }
-    // a file dropped on the program (or opened with it) comes as the only word
-    let dropped = (a.len() == 2 && !a[1].starts_with("--")).then(|| std::path::PathBuf::from(&a[1]));
-    // a window that is open already takes the file, and this start is over (one_window.rs)
-    let mut door = None;
-    if app.set.s("app.one_window") != "off" && (a.len() < 2 || dropped.is_some()) {
-        match one_window::start(&dir, dropped.as_deref()) {
-            one_window::Start::Handed => {
-                println!("{}: handed over to the window that is open (setting app.one_window)", a[1]);
-                return;
-            }
-            one_window::Start::Window(d) => door = d,
-        }
-    }
     // the log of this run; the one of the run before is kept as cadaster-log-old.txt
     let log = places::log_file(&dir);
     let _ = std::fs::rename(&log, places::log_old(&dir));
@@ -599,7 +666,13 @@ fn main() {
     }
     // the project file next to the program: read now, written after every command, so the
     // program opens as it was closed. With --open nothing is read or kept.
-    if a.len() < 2 || dropped.is_some() {
+    // a project file given at the start takes the place of the working project: that one is not replayed only to be put aside
+    // (it goes to project-old.cadaster as it is). Read it after all when the given file cannot be opened
+    let mut given = false;
+    if let Some(p) = dropped.as_deref().filter(|p| takes_the_place(p, &places::project_file(&dir))) {
+        given = open_instead(&mut app, p, places::project_file(&dir));
+    }
+    if !given && (a.len() < 2 || dropped.is_some()) {
         let home = places::project_file(&dir);
         // what the files said at the start stays in the status line after the project is read
         let said = std::mem::take(&mut app.note);
@@ -613,17 +686,21 @@ fn main() {
             app.up_from_settings();
         }
         app.record("project file read");
+        start_log::mark(Replay, "project in place", if blank { "empty" } else { "" });
     }
-    if let Some(p) = &dropped {
+    if let Some(p) = dropped.as_ref().filter(|_| !given) {
         // what lies in the working project is from the last time: the file takes its place, as project-old.cadaster it is kept
+        start_log::doing("opening the file given at the start");
         app.open_first(p);
         app.record("file given at the start");
+        start_log::mark(Files, if app.note.starts_with('!') { "file given at the start, with a warning" } else { "file given at the start opened" }, &start_log::file_name(p));
     }
     // --open file: the commands of a text file are run, then the window shows the result
     if a.len() > 2 && a[1] == "--open" {
         if let Err(e) = open_given(&mut app, &a[2], &dir) {
             app.note = format!("! {e}");
         }
+        start_log::mark(Replay, "file of --open run", &start_log::file_name(std::path::Path::new(&a[2])));
     }
     if !moved.is_empty() {
         let text = places::moved_note(&moved);
@@ -631,7 +708,9 @@ fn main() {
     }
     let port = app.set.n("mcp.port") as u16;
     let mut win = Win { app, last_click: None, held: false, window: None, gpu: None, soft: None, asked: None, door };
+    start_log::doing("starting the event loop of the system");
     if let Ok(el) = EventLoop::new() {
+        start_log::mark(Window, "event loop made", "");
         if let Some(d) = &win.door {
             let proxy = el.create_proxy();
             // (a loop that is over cannot be woken: no matter then)
@@ -651,6 +730,8 @@ fn main() {
                 Err(e) => win.app.record(&e),
             }
         }
+        start_log::mark(Window, "local ports", "");
         let _ = el.run_app(&mut win);
     }
+    start_log::end("until the window was closed");
 }

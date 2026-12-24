@@ -111,7 +111,7 @@ Status: have = CADaster has a command for it today; soon = dimmed button.
 | Part & Assembly | New Assembly | F | | | have (macro) |
 | Part & Assembly | Copy | T v | copy; copy as instance; copies in a row / ring | | `copy`, `instance` have; row / ring soon |
 | Part & Assembly | Share | T | | selected rows become instances of one geometry | soon |
-| Part & Assembly | Unshare | T | | an instance gets its own geometry | soon |
+| Part & Assembly | Unshare | T | | an instance gets its own geometry | `own` (0.0.85) |
 | Part & Assembly | Mirror | T | | | have |
 | Part & Assembly | Position | T v | move; turn; lay; place | | have |
 | Part & Assembly | More | T v | rename; delete; hide; show; colour; material; move to another assembly; combine | | delete, hide, show, material have; rename, colour, move to, combine soon (commands exist, no panel) |

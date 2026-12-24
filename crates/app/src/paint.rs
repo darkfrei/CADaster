@@ -133,6 +133,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         "Copy (own parts)" => ("Copy (own parts)", "a new assembly with the same tree; its parts are own copies: later changes do not reach them"),
         "Instance (the same part once more)" => ("Instance", "the same part once more at another place: a change shows in all of them"),
         "Activate this part" | "Activate (make it the active part)" | "Activate its part" => ("Activate", "the tools that change a part work on this one; the open sketch is closed"),
+        crate::through_panel::OWN => ("Make own", "a part of its own: the same model and history, in the same place, no tie to the others any more"),
         "Hide this part" | "Hide" => ("Hide", "do not draw it (the eye at the left of its row does the same)"),
         "Show" => ("Show", "draw it again"),
         "Save STEP of this part" | "Save STEP" => ("Save STEP", "write it as a STEP file into the folder exports beside the program"),
@@ -670,7 +671,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
                 Kind::Array(a) => (format!("{ROW_MARK}{name}{numbers}  {} x", a.members()), words),
                 Kind::Instance(s) => {
-                    (format!("{ROW_MARK}{name}{numbers} -> {}", self.project.nodes[*s].name), words)
+                    (format!("{ROW_MARK}{name}{numbers} -> {}{}", self.project.nodes[*s].name, if part { "  active" } else { "" }), words)
                 }
             };
             if !self.project.visible(i) {
@@ -960,6 +961,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let shown = if self.pull_first() || p.how != How::Pull { p.h } else { p.h.abs() };
             c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(shown)), color);
         }
+        // the outline at every place that will change (through_panel.rs)
+        self.through_paint(c);
         // the panel (app_panels.rs)
         self.pull_panel_paint(c, p);
     }

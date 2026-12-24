@@ -19,7 +19,7 @@ pub(crate) fn changes(menu_line: &str) -> bool {
 
 impl Project {
     /// the line that refuses a change of this row (an instance: of its part); None: it may change
-    fn locked(&self, row: usize) -> Option<String> {
+    pub(crate) fn locked(&self, row: usize) -> Option<String> {
         let n = &self.nodes[self.owner(row)];
         let Kind::Part(d) = &n.kind else { return None };
         if !protected(d) {

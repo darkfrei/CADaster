@@ -11,6 +11,7 @@
 //               thicknesses), flange-presets.lua; for the libraries of standard parts
 //               (addons\fasteners\, addons\pins\) their settings and tables of sizes
 //   macros\     one text file per macro
+//   work\       start.log: the last ten starts, step by step with their seconds
 //   work\       project.cadaster (the working project), project-old.cadaster; a project
 //               file that could not be read: project.cadaster.unreadable-1, -2 ... (keeping.rs)
 //   projects\   saved projects (.cdf, .cdg, older .cadaster)      parts\  saved parts      examples\  the examples
@@ -146,6 +147,11 @@ pub fn project_broken(base: &Path) -> PathBuf {
 
 pub fn log_file(base: &Path) -> PathBuf {
     logs(base).join("cadaster-log.txt")
+}
+
+/// what every start of the window did and how long it took (start_log.rs)
+pub fn start_log(base: &Path) -> PathBuf {
+    work(base).join("start.log")
 }
 
 pub fn log_old(base: &Path) -> PathBuf {

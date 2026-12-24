@@ -242,7 +242,7 @@ pub(crate) fn structure(o: &mut Vec<Entry>) {
     ui_icon(o, t, g, "rows.copy", "Copy", copy, Row);
     with_menu(o, vec![ui_line("Copy", "rows.copy"), ui_line("Copy as instance", "rows.instance"), ui_line("Array", "rows.array"), line("Copy assembly (instances)", copy, "the selected assembly once more: the same tree, its parts are instances of the same parts (copy parts instances)", "copy parts instances"), line("Copy assembly (own parts)", copy, "the selected assembly once more: the same tree, its parts are own copies (copy parts copies)", "copy parts copies"), soon_line("Copies in a row", ic("struct.copy", "model.pattern_row"), "copies of the selected rows in a row"), soon_line("Copies in a ring", ic("struct.copy", "model.pattern_circle"), "copies of the selected rows round an axis")]);
     soon(o, t, g, "Share", ic("struct.share", "model.instance"), "the selected rows become instances of one geometry", Row);
-    soon(o, t, g, "Unshare", ic("struct.unshare", "model.copy"), "an instance gets a geometry of its own", Row);
+    run(o, t, g, "Unshare", ic("struct.unshare", "model.copy"), "the selected instances become parts of their own: the model with its whole history, in the same place, no tie to the others (own)", "own", Row);
     ui_icon(o, t, g, "combine.mirror", "Mirror", ic("struct.mirror", "combine.mirror"), Row);
     ui_icon(o, t, g, "model.move", "Position", ic("struct.position", "model.move"), Row);
     with_menu(o, position_lines());

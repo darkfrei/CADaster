@@ -183,12 +183,15 @@ impl Project {
         if !h.any || is_added(line) {
             return None;
         }
-        let s = self.seen(line);
+        let (line, through) = super::through::row_word(line);
+        let mut s = self.seen(&line);
+        // the rows a pull goes through (through.rs)
+        s.rows.extend(through.iter().flatten().filter_map(|r| self.find(r).ok()));
         let word = s.word.as_str();
         if OUTSIDE.contains(&word) {
             return None;
         }
-        let not_done = |i: usize| self.doubted(i).then(|| format!("{} is not complete: a line before this one was refused", self.nodes[i].name));
+        let not_done = |i: usize| (self.doubted(i) || self.doubted(self.owner(i))).then(|| format!("{} is not complete: a line before this one was refused", self.nodes[i].name));
         if let Some(why) = s.rows.iter().find_map(|&i| not_done(i)) {
             return Some(why);
         }
@@ -209,6 +212,9 @@ impl Project {
             // (it has a body in truth: the new one would go into the wrong part)
             Lost::No => self.empty_part().and_then(not_done),
         };
+        if through.is_some() {
+            return open();
+        }
         let named = s.name.is_some();
         // a vase whose section is the open sketch
         if ["vase.make", "vase.change"].iter().any(|w| s.canon.starts_with(w)) && crate::pairs::word_value(&s.canon, "section").as_deref() == Some("sketch") {
@@ -218,7 +224,7 @@ impl Project {
         }
         match word {
             "part" | "assembly" | "library.part" if named => None,
-            "part" | "assembly" | "library.part" | "copy" | "instance" | "flat" | "box" | "array" => count(),
+            "part" | "assembly" | "library.part" | "copy" | "instance" | "own" | "flat" | "box" | "array" => count(),
             "negative" if crate::pairs::has_word(&s.canon, "hole") => count(),
             "sketch" => {
                 let on = crate::pairs::has_word(&s.canon, "add") || crate::pairs::has_word(&s.canon, "cut");
@@ -317,8 +323,15 @@ impl Project {
 
     // what is not there, not complete or not known because this line was not run
     fn lose(&mut self, line: &str) -> Then {
-        let s = self.seen(line);
         let mut then = Then::default();
+        // a pull through rows changes their models and makes nothing new
+        if let (_, Some(rows)) = super::through::row_word(line) {
+            for i in rows.iter().filter_map(|r| self.find(r).ok()).collect::<Vec<_>>() {
+                self.doubt(self.owner(i));
+            }
+            return then;
+        }
+        let s = self.seen(line);
         let word = s.word.as_str();
         // the row a line changes stands first in it
         let first = s.rows.first().copied();
@@ -430,7 +443,7 @@ impl Project {
                 }
             }
             "tray" => self.lose_bodies(&mut then, Some(1)),
-            "copy" | "instance" | "flat" => self.held.count = true,
+            "copy" | "instance" | "own" | "flat" => self.held.count = true,
             // (a line that changes an array makes and takes away members: their numbers are not known)
             "array" => {
                 self.held.count = true;

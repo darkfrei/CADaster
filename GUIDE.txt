@@ -1,7 +1,30 @@
-CADaster 0.0.83   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.85   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.85: a tool works on what is selected, and an instance can part from its model
+  Model   An instance and its part are ONE model: a hole made in one is in all of them. The one you select only says
+          where the tool stands: the sketch is taken in its position.
+  Select  Draw the sketch, click the part or the instance (Shift + click: several), then Extrude. Two instances
+          selected: two holes in the model, each under the sketch where that instance stands. Nothing selected: the
+          active one. Before OK the outline is drawn on every instance that will change.
+  Tree    A click selects that row alone. Ctrl + click adds a row or takes it out. Shift + click selects every row from the
+          one clicked last to this one, as the tree shows them; Ctrl + Shift + click adds that range. A folded folder in
+          the range stands for all its rows, a hidden row that is listed counts too.
+  Free    A sketch on no part makes a new part. To change a part with it: select the part, Extrude, press Add or Cut.
+          The sketch has to lie in the plane of a flat face of the part.
+  Active  A double click on an instance in the tree makes the instance itself the active one.
+  Own     Right click an instance: "Make own". It keeps its history, place and material, gets the next
+          free number (Plate.1.1 becomes Plate.2) and does not follow the others any more. With all numbers: tab
+          Structure, Copy, "Make own".   own row Plate.1.1 sketches name Cover
+New in 0.0.84: a log of the start
+  Log     Every start writes work\start.log beside the program: each step with its seconds, the slow commands of
+          the project by number, the video card. The last 10 starts stay. File names only, no folders, no names.
+  Slow    A start longer than 3 seconds says so in the status line, with the two slowest things. about says it
+          again.   set app.start_slow_s 10   (0: never)
+  Hangs?  If a start takes very long, send work\start.log: its last lines show where it stood.
+  File    A double click on a project file no longer computes the last project first.
 
 New in 0.0.83: delete any face
   Delete  Click a face of a body and press Delete: the face goes, and the faces round it grow until they close the
@@ -1555,7 +1578,7 @@ New in 0.0.12
   Select several: Shift+click adds a part to the selected ones. Once two or
           more are selected, a plain click adds too. A click on a selected
           part takes it out. A click on nothing changes nothing; Esc empties
-          the selection. In the picture and in the tree alike.
+          the selection. This is the picture; in the tree see "New in 0.0.85".
   Turn:   the move tool (W) has three balls on quarter circles beside the
           arrows: drag a ball and the selected parts turn around that axis
           through their middle (the farther the mouse, the finer the step:

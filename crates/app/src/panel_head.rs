@@ -24,6 +24,10 @@ pub(crate) struct PanelUi {
     /// the field of the extrude / sheet panel that takes typed numbers (None: the first one
     /// of the tool, as before)
     pub pull_field: Option<usize>,
+    /// Extrude with a sketch that lies on no part: Add or Cut was chosen (through_panel.rs)
+    pub change: bool,
+    /// the row of the tree that was clicked last without Shift: a range begins there (tree_view.rs)
+    pub anchor: Option<String>,
     /// a run of lines that is being picked while a pull is open, and the line under the mouse (app_regions.rs)
     pub run: Option<crate::app::OpenRun>,
     pub line: Option<usize>,

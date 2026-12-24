@@ -226,6 +226,13 @@ pub struct OnFace {
     on: Option<(usize, Role)>,
 }
 
+impl OnFace {
+    /// a free sketch that is pulled through a row (through.rs): it adds or cuts, and follows no face
+    pub(crate) fn free(op: Op) -> OnFace {
+        OnFace { part: String::new(), op, on: None }
+    }
+}
+
 #[derive(Clone)]
 pub struct Doc {
     /// the name of the part, written into the STEP file

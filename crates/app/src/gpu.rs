@@ -121,9 +121,13 @@ impl Gpu {
     /// wait: wait for the screen before every picture; samples: 1 or 4 per pixel
     pub fn new(window: Arc<Window>, wait: bool, samples: u32) -> Option<Gpu> {
         let samples = if samples >= 4 { 4 } else { 1 };
+        use crate::start_log::{doing, mark, Kind};
         let size = window.inner_size();
+        doing("asking the system for the video card (instance and surface)");
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(window).ok()?;
+        mark(Kind::Video, "video instance and surface", "");
+        doing("asking for the video adapter");
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
@@ -132,11 +136,15 @@ impl Gpu {
         }))
         .ok()?;
         let info = adapter.get_info();
+        mark(Kind::Video, "video adapter", &format!("{} ({:?})", info.name, info.backend));
+        doing("making the video device");
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             ..Default::default()
         }))
         .ok()?;
+        mark(Kind::Video, "video device", "");
+        doing("building the shaders");
         let mut config = surface.get_default_config(&adapter, size.width.max(1), size.height.max(1))?;
         // our colors are ready for the screen: take the format that does not change them
         config.format = config.format.remove_srgb_suffix();
@@ -151,6 +159,7 @@ impl Gpu {
         let over = pipeline(&device, &shader, format, false, false, samples);
         let back = back_pipeline(&device, format, samples);
         let name = format!("{} ({:?})", info.name, info.backend);
+        mark(Kind::Video, "video surface and shaders", "");
         Some(Gpu { name, surface, device, queue, config, solid, lines, over, back, gradient: None, targets: None, bones: None, samples })
     }
 

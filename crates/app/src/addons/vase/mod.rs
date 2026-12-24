@@ -937,7 +937,7 @@ const LEAN_SAY_KEY: char = '\u{e044}';
 /// the colours by lean of row i: only of the active part, while `view.lean on` holds. `dark`: how bright it is drawn
 pub(crate) fn tint_of(app: &App, i: usize, dark: f64) -> Option<Tint> {
     let axis = ["x", "y", "z"].iter().position(|a| *a == app.set.s("vase.lean_view").trim())?;
-    if !super::is_on(app, "vase") || app.project.part >= app.project.nodes.len() || app.project.owner(i) != app.project.part {
+    if !super::is_on(app, "vase") || app.project.part >= app.project.nodes.len() || app.project.owner(i) != app.project.owner(app.project.part) {
         return None;
     }
     let mut z = [0.0; 3];

@@ -730,6 +730,11 @@ impl App {
         if cmd.split_whitespace().next() == Some("undo") {
             crate::panels::leave_bodies(self);
         }
+        // the selection decides on which part a fillet, a chamfer or a deleted face goes (through_panel.rs)
+        if let Err(e) = self.work_on_chosen(cmd) {
+            self.note = format!("! {e}");
+            return false;
+        }
         let names = crate::addons::sheet::unfold_play::before(self);
         let rows = self.project.nodes.len();
         let ok = self.run_quiet(cmd);
@@ -794,6 +799,11 @@ impl App {
 
     fn read_lines(&mut self, text: &str) -> usize {
         let mut n = 0;
+        if crate::start_log::on() {
+            crate::start_log::mark(crate::start_log::Kind::Files, "project file read", &format!("{} bytes, {} lines", text.len(), text.lines().count()));
+        }
+        // the number of a command among the commands of the file (for the start log)
+        let mut number = 0;
         self.project.held_begin();
         for line in &crate::project::entries(text) {
             if line.starts_with(crate::project::REFUSED) {
@@ -809,7 +819,11 @@ impl App {
                     continue;
                 }
                 let before = self.project.held_look();
-                if self.run_quiet(line) {
+                number += 1;
+                let timed = crate::start_log::command(number, line);
+                let ran = self.run_quiet(line);
+                drop(timed);
+                if ran {
                     self.project.held_went(line, before);
                     n += 1;
                 } else {
@@ -818,6 +832,7 @@ impl App {
                 }
             }
         }
+        crate::start_log::replayed();
         n
     }
 
@@ -955,6 +970,10 @@ impl App {
         // `about`: a question (about.rs); `measure face|edge`: what a face or an edge is (face_info.rs)
         if cmd.trim() == "about" {
             self.note = self.about_words();
+            // of the start of this window (the status line has one line: it follows on it)
+            if let Some(s) = crate::start_log::summary() {
+                self.note = format!("{}  |  {s}", self.note);
+            }
             return true;
         }
         if matches!(cmd.split_whitespace().take(2).collect::<Vec<_>>()[..], ["measure", "face" | "edge"]) {
@@ -1519,6 +1538,7 @@ impl App {
             None => self.picks = vec![n],
         }
         self.picked = self.picks.last().copied();
+        self.pull_follows();
     }
 
     // a copy or an instance of a row; it is selected and the move arrows come up
@@ -1736,7 +1756,9 @@ impl App {
                 match self.tree_row(sy) {
                     Some(None) => self.menu = Some((On::Root, at.0, at.1)),
                     Some(Some(node)) => {
-                        self.choose(Some(node), false);
+                        if let Some(l) = self.tree_at(sy) {
+                            self.tree_choose(&l, button);
+                        }
                         (self.face, self.chosen.faces) = (None, vec![]);
                         self.menu = Some((On::Node(node), at.0, at.1));
                     }
@@ -1979,7 +2001,8 @@ impl App {
                 if self.face_frame(node, tri).is_some() && !locked {
                     v.push(String::from(crate::hole_panel::HERE));
                 }
-                v.extend(own(&["Move", "Copy (a part of its own)", "Instance (the same part once more)", "Activate this part", "Hide this part"]));
+                v.extend(own(&["Move", "Copy (a part of its own)", crate::through_panel::OWN, "Instance (the same part once more)", "Activate this part", "Hide this part"]));
+                v.retain(|l| l != crate::through_panel::OWN || self.may_own(node));
                 v.extend(self.more_lines(node));
                 v.push(String::from(crate::deleting::MENU));
                 v.extend(own(&["Save STEP of this part", "Delete this part"]));
@@ -2025,7 +2048,8 @@ impl App {
             }
             Kind::Instance(_) if self.project.member_of(node).is_some() => own(&["Activate its part", crate::array_panel::SKIP, crate::array_panel::CHANGE, "Rename", eye]),
             Kind::Instance(_) => {
-                let mut v = own(&["Activate its part", "Move", "Instance (the same part once more)", "Rename", eye, "Delete"]);
+                let mut v = own(&["Activate (make it the active part)", "Move", crate::through_panel::OWN, "Instance (the same part once more)", "Rename", eye, "Delete"]);
+                v.retain(|l| l != crate::through_panel::OWN || self.may_own(node));
                 self.put_more(node, &mut v);
                 v
             }
@@ -2161,6 +2185,7 @@ impl App {
             ("Copy (instances)", Some(n)) => self.duplicate(n, "copy", "parts instances"),
             ("Copy (own parts)", Some(n)) => self.duplicate(n, "copy", "parts copies"),
             ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance", ""),
+            (crate::through_panel::OWN, Some(n)) => self.own_do(n),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {
                 self.run(&format!("hide row {}", self.project.name_of(n)));
@@ -2249,6 +2274,8 @@ impl App {
         // sketches selected (Shift) all of them are pulled. A sketch on a face of a part changes
         // that part. (with no sketch open the active part itself: the numbers of its last step)
         // (Revolve begins with a part of its own, whatever the sketch was used for before)
+        self.pui.change = false;
+        self.project.selection = self.selected_labels();
         self.pull_free = how == How::Pull && self.project.sketch_open() && self.project.tied(self.project.open).is_none();
         self.pull_rows = match self.pull_free {
             true => self.picks.iter().filter(|i| self.project.is_sketch(**i)).map(|i| self.project.name_of(*i)).collect(),
@@ -2316,7 +2343,7 @@ impl App {
     /// a step on one of its faces
     pub(crate) fn pull_first(&self) -> bool {
         match self.project.sketch_open() {
-            true => self.project.tied(self.project.open).is_none(),
+            true => self.project.tied(self.project.open).is_none() && !self.pui.change,
             false => self.doc().first(),
         }
     }
@@ -2331,7 +2358,7 @@ impl App {
     // tries a way to make the sketch; false: the body cannot be built so (the note says why).
     // The height of a straight pull has a side: the first body of a part grows to either
     // side of its sketch; on a face, above 0 adds material and below 0 cuts into the part.
-    fn pull_try(&mut self, mut want: Pull) -> bool {
+    pub(crate) fn pull_try(&mut self, mut want: Pull) -> bool {
         let first = self.pull_first();
         self.lean_hand(want.screw[0] == 0.0);
         match want.how {
@@ -2384,7 +2411,11 @@ impl App {
             return n > 0;
         }
         let h = if want.how == How::Pull && !first { want.h.abs() } else { want.h };
-        let tried = self.project.preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
+        // through the rows that are chosen (through_panel.rs), else on the part the sketch lies on
+        let tried = match self.preview_by_rows(want) {
+            Some(t) => t,
+            None => self.project.preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet }),
+        };
         self.project.settle();
         match tried {
             Ok(()) => {
@@ -2395,7 +2426,7 @@ impl App {
                         None => format!("body: volume {:.3} mm3, {} faces", p.volume, p.faces),
                     },
                     None => String::new(),
-                };
+                } + &self.pull_says();
                 true
             }
             Err(e) => {
@@ -2430,30 +2461,13 @@ impl App {
         let before = self.project.nodes.len();
         match accept {
             true => {
-                let angle = if p.angle == 0.0 { String::new() } else { format!(" angle {}", p.angle) };
                 self.project.doc_mut().end_region_choice();
                 // parts of their own are made beside the sketch: the body shown in it goes
                 if self.pull_free {
                     self.project.cancel_preview();
                 }
-                self.run(&match p.how {
-                    // the first body keeps the side in its height; on a face the word says it
-                    How::Pull if self.pull_first() && p.screw[0] != 0.0 => format!("extrude height {} twist {}{rg}", p.h, p.screw[0]),
-                    How::Pull if self.pull_free && !lean.is_empty() => format!("extrude height {}{angle}{lean}{rg}", p.h),
-                    // direct modeling: a sketch on its own gives new parts and stays
-                    How::Pull if self.pull_free => format!("make height {}{angle}{rg}{}", p.h, if self.pull_rows.is_empty() { String::new() } else { format!(" sketches{}", self.pull_rows.iter().map(|n| format!(" {n}")).collect::<String>()) }),
-                    How::Pull if self.pull_first() => format!("extrude height {}{angle}{lean}{rg}", p.h),
-                    How::Turn if p.screw[1] != 0.0 => format!("helix pitch {} turns {}", p.screw[0], p.screw[1]),
-                    How::Turn if p.op != Op::New => format!("revolve {}{rg}", p.op.word()),
-                    How::Pull => format!("extrude height {} {}{angle}{lean}{rg}", p.h.abs(), p.op.word()),
-                    How::Turn => format!("revolve{rg}"),
-                    How::Chamfer => format!("conecut angle {}", p.angle),
-                    How::Sheet => {
-                        let s = p.sheet.unwrap_or(self.sheet_of(self.set.n("sheet.default_thickness_mm"), false));
-                        let length = if self.doc().has_profile() { format!(" length {}", p.h) } else { String::new() };
-                        format!("{} thickness {} radius {} k {}{length}{}{rg}", if self.doc().has_profile() { "sheet.profile" } else { "sheet.plate" }, s.t, s.r, s.k, if s.flip { " flip" } else { "" })
-                    }
-                });
+                let line = self.pull_line(p, &rg, &lean);
+                self.run(&line);
                 // the parts that were made are selected, the last of them is the chosen one
                 if p.how == How::Pull && self.pull_free && !self.note.starts_with('!') && self.project.nodes.len() > before {
                     self.picks = (before..self.project.nodes.len()).collect();
@@ -2540,6 +2554,10 @@ impl App {
                 "cut" if p.how == How::Turn => self.turn_as(Op::Cut),
                 "new" if p.how == How::Turn => self.turn_as(Op::New),
                 "through" => self.pull_through(),
+                // (a sketch on no part: Add and Cut change the chosen rows, New body goes back)
+                "add" if self.pull_first() => self.pull_free_as(p, Op::Add),
+                "cut" if self.pull_first() => self.pull_free_as(p, Op::Cut),
+                "new" => self.pull_new_again(p),
                 "add" => self.pull_set(p.h.abs(), Op::Add),
                 "cut" => self.pull_set(-p.h.abs(), Op::Cut),
                 _ => true,
@@ -2632,6 +2650,8 @@ impl App {
             let c = p.triangles[tri].map(|i| p.points[i as usize]);
             [0, 1, 2].map(|k| (c[0][k] + c[1][k] + c[2][k]) / 3.0)
         });
+        // (an instance is worked on where it stands: it becomes the active row itself)
+        let row = if self.project.may_be_active(node) { node } else { self.project.owner(node) };
         let ((t, s), node) = (self.project.pose_of(node), self.project.owner(node));
         let inv = project::back(&t);
         let own = |p: [f64; 3]| project::apply(&inv, [0, 1, 2].map(|k| p[k] - s[k]));
@@ -2645,7 +2665,7 @@ impl App {
             Some((k, word)) => format!("on {k} face {word}"),
             None => crate::pairs::frame_text(&[own(f.o), project::apply(&inv, f.u), project::apply(&inv, f.v), project::apply(&inv, f.n)].iter().flatten().map(|v| format!("{v}")).collect::<Vec<String>>()),
         };
-        if self.run(&format!("activate row {}", self.project.name_of(node))) && self.run(&format!("sketch {} {place}", op.word())) {
+        if self.run(&format!("activate row {}", self.project.name_of(row))) && self.run(&format!("sketch {} {place}", op.word())) {
             self.sketch_begun(Tool::Rect);
         }
     }
@@ -2764,13 +2784,10 @@ impl App {
                     return;
                 }
             }
-            match self.tree_row(sy) {
-                Some(Some(node)) => {
-                    self.choose(Some(node), true);
-                    (self.face, self.chosen.faces) = (None, vec![]);
-                    self.grab = Some((node, sy, false));
-                }
-                _ => {}
+            // (Ctrl and Shift: tree_view.rs)
+            if let Some(l) = self.tree_at(sy) {
+                self.tree_choose(&l, button);
+                self.grab = Some((l.row, sy, false));
             }
             return;
         }
@@ -3521,6 +3538,7 @@ impl App {
                 "anim" => crate::addons::sheet::unfold_play::script(self, &w)?,
                 // shift on | off: the shift key is held (for clicks with Shift in scripts)
                 "shift" => self.shift = w.get(1) != Some(&"off"),
+                "ctrl" => self.ctrl = w.get(1) != Some(&"off"),
                 "wheel" => self.wheel(n(1)?),
                 "type" => self.text(&w[1..].join(" ")),
                 "key" => {

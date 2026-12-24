@@ -1112,7 +1112,7 @@ fn put_exact(p: &Pairs, o: &mut Out) {
 /// where the name of a new or renamed row stands in a line: the place of the word before it
 fn name_at(t: &[String]) -> Option<usize> {
     let key = match t.first()?.as_str() {
-        "part" | "assembly" | "newsketch" | "sketch" | "step.open" => "name",
+        "part" | "assembly" | "newsketch" | "sketch" | "step.open" | "own" => "name",
         "rename" => "to",
         w if crate::addons::makes_row(w) => "name",
         _ => return None,
@@ -1126,6 +1126,7 @@ fn name_end(t: &[String], at: usize) -> usize {
         "sketch" => &["xy", "xz", "yz", "add", "cut", "on", "face", "origin", "x_axis", "y_axis", "normal", EXACT],
         "step.open" => &["file", "as", EXACT],
         "rename" => &["row", EXACT],
+        "own" => &["row", "sketches", EXACT],
         "part" | "assembly" | "newsketch" => &[EXACT],
         w => return crate::addons::form_words(w).map_or(t.len(), |f| (at + 1..t.len()).find(|&i| is_name_of(f, &t[i])).unwrap_or(t.len())),
     };
@@ -1186,7 +1187,8 @@ pub(crate) fn text_need(f: &Form, p: &Pairs, name: &'static str, what: &str, o: 
 const ROW: &[(&str, usize)] = &[("row", REST)];
 const TEXT_ROW: &[&str] = &["row", "axis", "to", "by", "with", "on", "mark", "to_mark", "name", "plane", "file", "holes", "sinks", "hex", "pose"];
 
-const FORM_PICK: Form = Form { cmd: "activate", example: "activate row \"Part.1\"   or   activate root   (makes a part the one that is worked on: not the same as select)", names: &[("row", REST), ("root", 0)], repeat: NO, text: TEXT_ROW };
+const FORM_PICK: Form = Form { cmd: "activate", example: "activate row \"Part.1\"   or   activate root   (makes a part the one that is worked on: not the same as select)", names: &[("row", REST), ("root", 0), (crate::project::AS_INSTANCE, 0)], repeat: NO, text: TEXT_ROW };
+const FORM_OWN: Form = Form { cmd: "own", example: "own row \"Plate.1.1\"   or   own row \"Plate.1.1\" sketches name Cover   (an instance becomes a part of its own; the selected rows when row is left out; an assembly: every instance in it; sketches: the sketches of the part are copied too; the next free number when name is left out)", names: &[("row", REST), ("sketches", 0), ("name", REST), (EXACT, 0)], repeat: &["row"], text: TEXT_ROW };
 const FORM_RENAME: Form = Form { cmd: "rename", example: "rename row \"Part.1\" to \"Base\"   (the selected rows when row is left out)", names: &[("row", REST), ("to", REST), (EXACT, 0)], repeat: NO, text: TEXT_ROW };
 const FORM_DELETE: Form = Form { cmd: "delete", example: "delete row \"Part.1\"   (the selected rows when row is left out; apart: an array that repeats it is taken apart first)", names: &[("row", REST), ("apart", 0)], repeat: &["row"], text: TEXT_ROW };
 const FORM_HIDE: Form = Form { cmd: "hide", example: "hide row \"Part.1\"   (the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
@@ -1219,7 +1221,7 @@ const FORM_STL: Form = Form { cmd: "stl", example: "stl file a.stl row \"Part.1\
 const FORM_STLALL: Form = Form { cmd: "stlall", example: "stlall file all.stl   (the whole project)", names: &[("file", REST), ("anyway", 0)], repeat: NO, text: TEXT_ROW };
 
 /// the words of round two
-const ROUND_TWO: &[&str] = &["activate", "rename", "delete", "hide", "show", "move", "copy", "instance", "cut", "fuse", "common", "combine", "mirror", "lay", "up", "fix", "join", "material", "color", "edit", "eye", "clear", "part", "assembly", "newsketch"];
+const ROUND_TWO: &[&str] = &["activate", "rename", "delete", "hide", "show", "move", "copy", "instance", "own", "cut", "fuse", "common", "combine", "mirror", "lay", "up", "fix", "join", "material", "color", "edit", "eye", "clear", "part", "assembly", "newsketch"];
 
 fn form_two(cmd: &str) -> Option<&'static Form> {
     Some(match cmd {
@@ -1231,6 +1233,7 @@ fn form_two(cmd: &str) -> Option<&'static Form> {
         "move" => &FORM_MOVE,
         "copy" => &FORM_COPY,
         "instance" => &FORM_INSTANCE,
+        "own" => &FORM_OWN,
         "cut" => &FORM_CUT,
         "fuse" => &FORM_FUSE,
         "common" => &FORM_COMMON,
@@ -1325,7 +1328,25 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
             }
             let r = p.get("row").map(|v| quote(v)).ok_or_else(|| refuse(f, "row is missing: give row <name>, or root"))?;
             o.put("row", vec![r.clone()]);
+            if p.has(crate::project::AS_INSTANCE) {
+                o.put(crate::project::AS_INSTANCE, vec![]);
+                return Ok(o.finish(cmd, format!("pick {r} {}", crate::project::AS_INSTANCE)));
+            }
             Ok(o.finish(cmd, format!("pick {r}")))
+        }
+        "own" => {
+            let rows = rows_sel(f, &p, c, &mut o, false, false)?;
+            if p.has("sketches") {
+                o.put("sketches", vec![]);
+            }
+            if p.has("name") {
+                if o.get("row").len() > 1 {
+                    return Err(refuse(f, "name is for one row: leave it out, every part gets the next free number"));
+                }
+                text_need(f, &p, "name", "the name of the new part", &mut o)?;
+                put_exact(&p, &mut o);
+            }
+            Ok(o.finish(cmd, format!("own {}", rows[0])))
         }
         "delete" => {
             let r = rows_sel(f, &p, c, &mut o, false, false)?.remove(0);
@@ -2417,7 +2438,7 @@ mod through_the_program {
     }
 
     #[test]
-    fn geometry_still_goes_into_the_active_part_while_another_row_is_selected() {
+    fn a_pull_goes_into_the_selected_part_and_without_one_into_the_active() {
         let mut a = two_parts();
         // B is active; A is selected
         assert!(a.run("select row A"));
@@ -2425,7 +2446,10 @@ mod through_the_program {
             crate::project::Kind::Part(d) => d.part.as_ref().unwrap().volume,
             _ => 0.0,
         });
-        a.script("sketch on 1; rect from 21 1 to 22 2; extrude height 3").unwrap();
+        // the selected part decides (0.0.85, the owner's rule): the outline lies beside A, so nothing is changed
+        a.script("sketch on 1; rect from 21 1 to 22 2").unwrap();
+        assert!(!a.run("extrude height 3") && a.note.contains("at A.1"), "{}", a.note);
+        assert!(a.run("select off") && a.run("extrude height 3") && a.run("select row A"), "{}", a.note);
         let vol = |name: &str| match &a.project.nodes[a.project.find(name).unwrap()].kind { crate::project::Kind::Part(d) => d.part.as_ref().unwrap().volume, _ => 0.0 };
         assert!((vol("A") - before.unwrap()).abs() < 1e-9, "A is only selected: untouched");
         assert!(vol("B") > 500.0 + 1.0, "B is active: it got the new pull, {}", vol("B"));
@@ -2482,7 +2506,7 @@ mod through_the_program {
 
 /// the words that act on rows and take several at once: a line with more than one row
 /// is run once for every row (the log keeps the line as it is: one step for undo)
-const EACH_ROW: &[&str] = &["hide", "show", "delete", "copy", "instance", "move", "combine", "mirror", "lay", "material", "color", "fix", "join", "eye"];
+const EACH_ROW: &[&str] = &["hide", "show", "delete", "copy", "instance", "own", "move", "combine", "mirror", "lay", "material", "color", "fix", "join", "eye"];
 
 /// a line of a word that takes several rows, in canonical form, as one line per row;
 /// any other line comes back as it is

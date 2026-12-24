@@ -2,6 +2,40 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.85
+
+### Added
+- **An instance can be made a part of its own.** Right click it (in the tree or in the view): "Make own". Or the panel Copy (tab Structure), its tab "Make own", with the row, its sketches yes or no, and the name it will get, shown before OK. It keeps the model with the whole history, its place, material, strength, coating and article, and has no tie to the others any more: `Plate.1.1` becomes `Plate.2` and is counted apart in the parts list. Command `own [row <rows>] [sketches] [name <text>]`; an assembly: every instance in it. One undo takes it back. In the ribbon set `direct` the button Unshare does the same for the selected rows.
+- **A pull goes through what is selected, each where it lies.** An instance and its part are one model. With an instance selected the sketch is taken in ITS position: the hole lies under the sketch at that instance, and at the same place of the part everywhere else. Several selected: one step for each, in one undo. Parts of different models: each gets the step where it lies. Holds for Extrude, Revolve add/cut and Cone cut. The log says it: `extrude height 10 cut row "Plate.1" "Plate.1.1"`.
+- Before OK the outline of what will be cut or added is drawn on every instance that will change. Rows selected while the panel is open are followed.
+- Extrude with a sketch that lies on no part: the buttons Add and Cut work when a part or instance is selected or active. The sketch must lie in the plane of a flat face of it.
+
+### Changed
+- Selecting in the tree: a click selects that row alone, Ctrl + click adds a row or takes it out, Shift + click selects all rows from the one clicked last to this one, Ctrl + Shift + click adds that range. (Before, Shift added one row, Ctrl did nothing, and with two or more selected every click added.)
+- An instance can be the ACTIVE row itself (before: its part became active). What is done is done to the model and shows on all instances; a sketch on its face lies where it stands. The log says `activate row "Plate.1.1" as_instance`; the line without that word, in older files, means what it meant.
+- With nothing selected and another instance of the same model active, a pull goes through the active one.
+- Fillet, chamfer and `delete face` work on the selected part when it is not the active one (it becomes active); with parts of two models selected they are refused. Edges can be clicked on any instance.
+- A pull that makes a new part while a part is selected says that the selected one is not changed.
+- An empty field Row of a panel shows the selected rows by name.
+
+### Fixed
+- `extrude ... cut` with a sketch on no face was refused with a reason that did not fit ("this sketch lies on no face") although a part was active.
+
+### Not yet
+- A step made through another place than the one its sketch was drawn on keeps numbers, not the tie to the face: it does not follow when the face moves later. The Hole panel works at the instance that is clicked, one hole at a time. Sheet flanges, thread tags and cut / fuse with another part do not follow a selection of several instances.
+## 0.0.84
+
+### Added
+- **A log of every start: `work\start.log`.** One line per step with the seconds since the program began and the seconds of the step: settings, the one-window check, the project (every command that took more than 0.2 s, by its number and first word), icons, window, video adapter and shaders, the first frame. Written line by line, so a start that hangs shows where; after 5 s in one step a line `still ...` is added. The last 10 starts are kept. No paths and no names of persons: file names and the video card only.
+- After a slow start the status line says once how long it took and what was slowest (setting `app.start_slow_s`, 3 seconds; 0 = never). `about` says it for the running window.
+
+### Changed
+- A project file opened by a double click or dropped on the program file no longer replays the last project first: the last one goes to `project-old.cadaster` as it is, and the start is shorter by the whole time of that replay.
+- A start with a file is handed to an open window before icons and tables are read.
+
+### Fixed
+- A start with a file waited 1.5 s for every window that had been ended by force (Task Manager, shutdown) on a system that does not refuse the connection at once; now 0.3 s.
+
 ## 0.0.83
 
 ### Added

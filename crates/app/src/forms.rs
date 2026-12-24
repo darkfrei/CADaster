@@ -463,7 +463,7 @@ impl App {
             Kind::Row(_) => body.map(|b| vec![self.project.nodes[b.0].name.clone()]).ok_or("click a part"),
             Kind::Edge => self.hover_edge.map(|e| vec![format!("{} \"{}\"", e.1, self.project.nodes[e.0].name)]).ok_or("click an edge (it lights up under the mouse)"),
             Kind::Face => body.and_then(|(n, t)| Some(vec![format!("{} \"{}\"", self.part_of(n)?.face_of.get(t)?, self.project.nodes[n].name)])).ok_or("click a face"),
-            Kind::OwnFace => match body.filter(|b| self.project.owner(b.0) == self.project.part) {
+            Kind::OwnFace => match body.filter(|b| self.project.has_part() && self.project.owner(b.0) == self.project.owner(self.project.part)) {
                 Some((n, t)) if self.part_doc().untouched() => self.part_of(n).and_then(|p| p.face_of.get(t)).map(|f| vec![format!("face {f}")]).ok_or("click a face"),
                 Some(_) => Err("other parts have changed this body, so the numbers of its faces are not those of its steps: type the face as 1 top, 1 side 0, 2 circle 0"),
                 None => Err("click a face of the active part"),
@@ -547,11 +547,13 @@ impl App {
             c.letters(x as isize + 10, by as isize + 4, d.label, self.col("text"));
             let v = &f.values[f.mode][k];
             let marked = k == f.now;
+            let stands = self.form_stands_for(m.line, d.word, f.values[f.mode].first().map_or("", |r| r.trim()));
             let (text, color) = match d.kind {
                 Kind::Flag => (String::from(if v == "1" { "[x] yes" } else { "[ ] no" }), "text"),
                 Kind::Pick(list) => (format!("{} v", list[v.parse::<usize>().unwrap_or(0).min(list.len() - 1)].0), "text"),
                 Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::OwnFace | Kind::Row(true) if v.is_empty() => (String::from("click it"), "text_dim"),
-                Kind::Row(false) if v.is_empty() => (String::from("selected"), "text_dim"),
+                Kind::Row(false) if v.is_empty() => (stands.unwrap_or(String::from("selected")), "text_dim"),
+                Kind::Text(false) if v.is_empty() && stands.is_some() => (stands.unwrap_or_default(), "text_dim"),
                 _ if v.is_empty() && !marked => (String::from("-"), "text_dim"),
                 _ => (if marked { format!("{v}_") } else { v.clone() }, "text"),
             };

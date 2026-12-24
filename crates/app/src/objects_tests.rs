@@ -166,9 +166,11 @@ fn which_part_a_pull_goes_into() {
     let a = app("assembly name Frame; place row Frame dx 100; rect from 0 0 to 10 10; extrude height 2");
     assert_eq!(tree(&a), ["Sketch.1", "Frame.1", "  Part.1"]);
     assert!(a.project.placed[row(&a, "Part")].as_ref().unwrap().points.iter().all(|p| p[0] <= 10.0));
-    // a sketch on a face changes the part of that face, also when another part is active, and
-    // selecting changes nothing
-    let mut a = app(&format!("{BOX}; sketch add on 1 face top; rect from 1 1 to 6 6; part name Other; select row Other; activate row Sketch.2; extrude height 4"));
+    // a sketch on a face changes the part of that face, also when another part is active. What is SELECTED comes first (0.0.85, the
+    // owner's rule): a part without a body cannot take it, and that is said
+    let mut a = app(&format!("{BOX}; sketch add on 1 face top; rect from 1 1 to 6 6; part name Other; select row Other; activate row Sketch.2"));
+    assert!(!a.run("extrude height 4") && a.note.contains("Other.1 is selected or active and has no body"), "{}", a.note);
+    ok(&mut a, &["select off", "extrude height 4"]);
     assert!(near(volume(&a, "Part"), 1100.0), "{}", a.project.list());
     assert_eq!(a.part_doc().name, "Part.1");
     // with no sketch open a pull changes the numbers of the last step of the active part

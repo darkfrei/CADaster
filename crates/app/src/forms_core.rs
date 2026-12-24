@@ -77,10 +77,11 @@ pub(crate) static TOOLS: [FormTool; 17] = [
     },
     FormTool {
         id: "tool.copy", title: "Copy", icon: "model.copy", key: '\u{e0b4}', help: "copy", addon: "", stays: false,
-        tip: "copies in modes: a part of its own, the same part once more, a whole assembly",
+        tip: "copies in modes: a part of its own, the same part once more, an instance made a part of its own, a whole assembly",
         modes: &[
             FormMode { name: "Own part", line: "copy", about: "later changes of the first do not reach it", fields: &[ROW, f("sketches", "Its sketches", Flag)], ..PLAIN },
             FormMode { name: "Instance", line: "instance", about: "the same part once more: it follows every change", fields: &[ROW], ..PLAIN },
+            FormMode { name: "Make own", line: "own", about: "the instance becomes a part of its own: its model with the whole history, in the same place, no tie any more. Name: what it will be called", fields: &[ROW, f("sketches", "Its sketches", Flag), f("name", "New name", Text(false))], ..PLAIN },
             FormMode { name: "Assembly", line: "copy", about: "the same tree once more", fields: &[ROW, f("", "Its parts", Pick(&[("instances", "parts instances"), ("own copies", "parts copies")])), f("sketches", "Its sketches", Flag)], ..PLAIN },
             FormMode { name: "Some own", line: "copy", about: "instances, but these rows become copies of their own", fields: &[ROW, f("parts instances own", "Own copy", Row(true)), f("", "and", Row(false)), f("", "and", Row(false)), f("sketches", "Its sketches", Flag)], ..PLAIN },
         ],

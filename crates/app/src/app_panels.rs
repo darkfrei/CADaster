@@ -124,8 +124,8 @@ impl App {
     // the button Through: the depth that reaches the last point of the part behind the sketch
     pub(super) fn pull_through(&mut self) -> bool {
         let f = self.sketch_frame();
-        let Some(part) = self.pull_onto().and_then(|t| self.part_of(t)) else { return false };
-        let depth = part.points.iter().map(|q| -(0..3).map(|k| (q[k] - f.o[k]) * f.n[k]).sum::<f64>()).fold(0.0, f64::max);
+        let rows = self.pull_places();
+        let depth = rows.iter().filter_map(|&t| self.part_of(t)).flat_map(|p| &p.points).map(|q| -(0..3).map(|k| (q[k] - f.o[k]) * f.n[k]).sum::<f64>()).fold(0.0, f64::max);
         if depth < 1e-6 {
             self.note = String::from("! there is no material behind this sketch");
             return false;
@@ -372,6 +372,8 @@ impl App {
                 c.letters(x as isize + 10, y as isize + 168, "turns 0: one full turn", dim);
             }
         }
+        // (a sketch on no part can change the selected rows, or the active one)
+        let can = matches!(self.project.pull_rows_now(), Ok(Some(_)));
         for (bx, by, bw, bh, what) in self.pull_boxes_now() {
             let (label, on, off) = match what {
                 "minus" | "aminus" | "wminus" | "pminus" | "nminus" => ("-", false, false),
@@ -379,9 +381,9 @@ impl App {
                 "new" if p.how == How::Turn => ("New", p.op == Op::New, !first),
                 "add" | "cut" if p.how == How::Turn => (if what == "add" { "Add" } else { "Cut" }, p.op.word() == what, self.pull_onto().is_none() || p.screw[1] != 0.0),
                 "through" => ("Through", false, false),
-                "new" => ("New body", p.op == Op::New, !first),
-                "add" => ("Add", p.op == Op::Add, first),
-                "cut" => ("Cut", p.op == Op::Cut, first),
+                "new" => ("New body", p.op == Op::New, !first && !self.pui.change),
+                "add" => ("Add", p.op == Op::Add, first && !can),
+                "cut" => ("Cut", p.op == Op::Cut, first && !can),
                 _ => continue,
             };
             c.rect(bx, by, bw, bh, if on { hi } else { button });

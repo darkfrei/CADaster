@@ -43,7 +43,8 @@ Last change: 2026-12-25.
 - A tool whose outline is a chain of arcs gives a STEP that OpenCascade reads with a negative volume (looked at in tools point 1).
 - Delete on an applied cut refuses a ring out of the middle of a dimple and faces whose neighbours do not meet.
 - Four functions of the app were edited in place in 0.0.90 against the file rule (`cut_by_others`, `cut_once`, `unproved`, `export_gate`).
-- The background proof and the 3D handle have never been seen in a real window; nothing has been tried on Windows by the lead.
+- The background proof has never been seen in a real window. (The owner's screenshots of 0.0.90 show the program running on Windows, drawn by the video card through Vulkan, with the 3D handle and the boat of 194 commands.)
+- Ribbon set `direct`, seen on the owner's screen: the first tab open is Sheet Metal, not Modeling; in Modeling most buttons are grey (Arc, Spline, Fillet, Equidistance, Project, Overdraw, Radius, Trim, Boolean, Imprint, Shell, Cut, Copy, Paste, Align, Modify); the status line says "height 0.8 mm" for a boat 48 mm high.
 - `commands.md` says "Version 0.0.35" in its head; the Russian GUIDE and commands are far behind.
 
 ## Later (decided, no place yet)

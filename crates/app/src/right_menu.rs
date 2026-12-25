@@ -22,7 +22,7 @@ pub(crate) struct ToolMenu {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Button {
-    Scissors,
+    Cut,
     MoveFace,
     Pull,
     Sketch,
@@ -42,7 +42,7 @@ impl Button {
     /// its name, its picture, and what it does
     pub(crate) fn words(self) -> (&'static str, &'static str, &'static str) {
         match self {
-            Button::Scissors => ("Scissors", "edit.scissors", "delete what is selected (key Delete)"),
+            Button::Cut => ("Cut", "edit.scissors", "delete what is selected (key Delete)"),
             Button::MoveFace => ("Move", "model.move", "drag the arrow of the face, or click it and type how far"),
             Button::Pull => ("Pull", "model.pull", "type how far the face goes out; minus goes in"),
             Button::Sketch => ("Sketch on it", "sketch.on_face", "draw on this face"),
@@ -63,13 +63,13 @@ impl Button {
 // does one of these buttons do what this line of the old menu does? (on a face the lines that speak of the whole part stay)
 fn a_tool(line: &str, buttons: &[Button]) -> bool {
     let button = match line {
-        l if l == crate::deleting::MENU => Button::Scissors,
+        l if l == crate::deleting::MENU => Button::Cut,
         l if l == crate::through_panel::OWN => Button::Own,
         l if l == crate::menus::APPLY => Button::Apply,
         l if l == crate::addons::vase::CHANGE => Button::Vase,
         "Move" => Button::Place,
         "Hide" | "Hide this part" => Button::Hide,
-        // (Scissors on a whole part)
+        // (Cut on a whole part)
         "Delete" | "Delete this part" | "Delete (with all in it)" | "Delete (with the sketches in it)" => Button::Place,
         _ => return false,
     };
@@ -119,7 +119,7 @@ impl App {
     pub(crate) fn tool_buttons(&self) -> Vec<Button> {
         let Some(m) = self.tools_menu else { return vec![] };
         let (faces, whole) = self.selection_kinds();
-        let mut v = vec![Button::Scissors];
+        let mut v = vec![Button::Cut];
         if whole.is_empty() {
             v.push(Button::MoveFace);
             // (one arrow: the number has one meaning)
@@ -180,7 +180,7 @@ impl App {
         self.tools_menu = None;
         self.record(&format!("  tool: {}", button.words().0));
         match button {
-            Button::Scissors => self.key('\x7f'),
+            Button::Cut => self.key('\x7f'),
             Button::MoveFace => {
                 self.mode = Mode::Model;
                 self.tool(Tool::Select);

@@ -10,7 +10,8 @@ Last change: 2026-12-25.
 |---|---|---|
 | Missing tools, point 2: LOFT (a body through sections) | Opus | 0.0.9x |
 | Delete takes away a ledge between two slabs | Opus | 0.0.9x |
-| Selected faces outlined and filled orange, the last one yellow; the tool is Cut | Sonnet | 0.0.93 |
+| The tables of magic numbers, part B (step 1: the mechanism and the 220 sharp entries) | Sonnet | 0.0.9x |
+| 60 new vases as an atlas 12 x 5 (a test of the program, with a diary of every difficulty) | Sonnet | files for the owner |
 
 ## Next, in this order
 
@@ -62,6 +63,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| 0.0.93 | selected faces: each its own outline and a 5 % fill, orange, the last one yellow; the menu tool is Cut |
 | 0.0.92 | curves in sketches, exact in the kernel: spline, ellipse, parabola, conic; a true paraboloid; the STEP of a self-crossing torus was written with its side reversed (the negative volume): fixed |
 | 0.0.91 | 18 points that first-time users ran into; STL by two deviations (a hollow vase 4.4 MB instead of 39); the right click opens tools (scissors); width and brightness of the active and selected edges |
 | 0.0.90 | a cut can be applied; one tool at many places is one step; fuse and common in one pass; the whole proof behind the window |

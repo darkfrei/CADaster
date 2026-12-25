@@ -1001,7 +1001,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.screen_picture();
         let mut c = Canvas::new(w, h, self.look());
         let sketch = self.mode == Mode::Sketch;
-        // the bodies: the active part in its color, the others darker; all dark under a sketch
+        // the bodies: the active part in its color, the others darker; all dark under a sketch.
+        // The outlines of selected faces wait until all are drawn (picked_look.rs)
+        let mut rims = vec![];
         for (i, node) in self.project.nodes.iter().enumerate() {
             if !matches!(node.kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) {
                 continue;
@@ -1010,13 +1012,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let dark = self.brightness_of(i);
             let hovered = !sketch && self.hover.is_some_and(|h| h.0 == i);
             // what is selected or active keeps its colour under a thin layer of orange or green (selection.rs)
-            let marks = self.marks_of(i);
-            let edge = self.marked_edges(marks, hovered);
-            let chosen_face = self.face.filter(|f| f.0 == i).and_then(|f| p.face_of.get(f.1).copied());
-            // the other chosen faces of the body (deleting.rs)
-            let more_faces: Vec<u32> = self.chosen_faces(i).into_iter().filter(|f| Some(*f) != chosen_face).collect();
-            c.glow = self.layers_of(marks, chosen_face);
-            c.glow.extend(more_faces.iter().flat_map(|f| self.layers_of(crate::selection::Marks { selected: false, active: false }, Some(*f))));
+            let marks = self.marks_shown(i);
+            let edge = self.edges_shown(i, marks, hovered);
+            c.glow = self.layers_shown(i, marks);
             c.bold = self.bold_of(marks);
             // the face under the mouse
             let mut marked = vec![];
@@ -1072,8 +1070,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     let cut = p.cut_open(o, towards);
                     c.part(&cut.shell, &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
                     c.cap(&crate::cap::fill(&cut.rim, towards, 0.05 / self.view.scale(w, h).max(1e-9)), &self.view, self.col("section_face"));
-                    self.marks_paint(&mut c, marks, p, &cut.shell, chosen_face);
-                    more_faces.iter().for_each(|f| self.marks_paint(&mut c, crate::selection::Marks { selected: false, active: false }, p, &cut.shell, Some(*f)));
+                    self.marks_paint(&mut c, marks, p, &cut.shell, None);
+                    self.rims_of(&c, i, marks, p, &cut.shell, &mut rims);
                     // (none round a body that only touched the plane and is gone)
                     for l in cut.lines.iter().filter(|_| !cut.rim.is_empty()) {
                         c.line(self.view.at(&l[0], w, h), self.view.at(&l[1], w, h), self.col("section"), Some(self.set.n("model.edge_lift_pixels") * 2.0), true);
@@ -1081,8 +1079,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
                 false => {
                     c.part(threaded.as_ref().map_or(p, |t| &t.0), &self.view, shade(self.color_of(i), dark), edge, &marked, paint, self.seams_on());
-                    self.marks_paint(&mut c, marks, p, p, chosen_face);
-                    more_faces.iter().for_each(|f| self.marks_paint(&mut c, crate::selection::Marks { selected: false, active: false }, p, p, Some(*f)));
+                    self.marks_paint(&mut c, marks, p, p, None);
+                    self.rims_of(&c, i, marks, p, p, &mut rims);
                     self.mesh_lines_paint(&mut c, i, p);
                     // in a sketch the outline its plane cuts out of the body is a guide; it belongs
                     // to the sketch: with a hidden one it is not drawn
@@ -1125,6 +1123,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
             }
         }
+        self.rims_paint(&mut c, rims);
         // a sketch is its plane: that of the open sketch with its grid (none open: XY, while one is
         // about to be drawn), that of an empty sketch as a border
         let [below, above, margin, part] = self.plane_numbers();

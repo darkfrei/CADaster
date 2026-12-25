@@ -2,11 +2,15 @@
 // mark colour lies over the faces and the edges and the outline are drawn in that colour, a little
 // thicker than other edges. Selected: orange (settings colors.selected, view.selected_opacity);
 // active: green (colors.active, view.active_opacity, view.active_outline). A part that is both:
-// view.active_and_selected. Both painters draw what is put into the canvas here.
+// view.active_and_selected. Both painters draw what is put into the canvas here. Which face or part
+// is selected, and which last: picked_look.rs.
 use crate::app::{App, Mode};
 use crate::model::Part;
 use crate::view::{Canvas, Glow, View};
 use std::collections::HashMap;
+
+#[path = "picked_look.rs"]
+pub(crate) mod picked_look;
 
 /// the edges and the outline of a selected body are so many pixels wider than other edges; the
 /// ones of the face that was clicked wider again

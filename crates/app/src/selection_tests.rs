@@ -239,15 +239,15 @@ fn a_selected_part_keeps_its_colour_under_a_twentieth_of_orange_with_orange_edge
         let (top, other, edge) = ([20.0, 22.0, 20.0], [70.0, 22.0, 20.0], [10.0, 0.0, 20.0]);
         let plain = picture(&a);
         go(&mut a, "select row Part.1");
-        let (px, orange) = (picture(&a), a.col("selected"));
+        let (px, orange) = (picture(&a), a.col("selected_last"));
         assert_eq!(at(&a, &px, top), blend(at(&a, &plain, top), orange, 0.05), "{theme}");
         assert_ne!(at(&a, &px, top), at(&a, &plain, top));
         assert_eq!(at(&a, &px, edge), orange, "{theme}");
         assert_eq!(at(&a, &px, other), at(&a, &plain, other));
         // the opacity is a setting
-        go(&mut a, "set view.selected_opacity 0.5");
+        go(&mut a, "set view.selected_last_opacity 0.5");
         assert_eq!(at(&a, &picture(&a), top), blend(at(&a, &plain, top), orange, 0.5));
-        go(&mut a, "set view.selected_opacity 0");
+        go(&mut a, "set view.selected_last_opacity 0");
         assert_eq!(at(&a, &picture(&a), top), at(&a, &plain, top));
     }
 }
@@ -258,7 +258,7 @@ fn an_instance_and_what_lies_in_a_selected_assembly_look_selected() {
     let other = [70.0, 22.0, 20.0];
     let plain = picture(&a);
     go(&mut a, "select row Frame.1");
-    let orange = a.col("selected");
+    let orange = a.col("selected_last");
     assert_eq!(at(&a, &picture(&a), other), blend(at(&a, &plain, other), orange, 0.05));
     go(&mut a, "select off; instance row Part.1");
     let i = a.project.nodes.len() - 1;
@@ -271,7 +271,7 @@ fn an_instance_and_what_lies_in_a_selected_assembly_look_selected() {
 }
 
 #[test]
-fn a_clicked_face_has_one_layer_more_and_a_sketch_line_is_orange() {
+fn a_clicked_face_alone_has_the_layer_and_a_sketch_line_is_orange() {
     let mut a = two("set view.active_outline off; select off; key v");
     // (beside the arrow that stands in the middle of the face)
     let (top, front) = ([35.0, 4.0, 20.0], [20.0, 0.0, 8.0]);
@@ -279,13 +279,13 @@ fn a_clicked_face_has_one_layer_more_and_a_sketch_line_is_orange() {
     // the mouse goes away again: no hover colour
     go(&mut a, &format!("click {} {}; move 990 400", s[0], s[1]));
     assert!(a.face.is_some(), "{}", a.note);
-    let (px, orange) = (picture(&a), a.col("selected"));
+    let (px, yellow) = (picture(&a), a.col("selected_last"));
     (a.picked, a.face) = (None, None);
     a.picks.clear();
     let plain = picture(&a);
-    let one = |c: u32| blend(c, orange, 0.05);
-    assert_eq!(at(&a, &px, top), one(one(at(&a, &plain, top))));
-    assert_eq!(at(&a, &px, front), one(at(&a, &plain, front)));
+    // only the face has a layer, not the whole part
+    assert_eq!(at(&a, &px, top), blend(at(&a, &plain, top), yellow, 0.05));
+    assert_eq!(at(&a, &px, front), at(&a, &plain, front));
     // a line of the open sketch
     let mut a = app("rect from 0 0 to 40 30; view top; view fit; key v");
     let s = a.px([40.0, 15.0]);
@@ -300,7 +300,7 @@ fn a_selected_round_body_has_an_orange_outline_where_it_has_no_edge() {
     let mut a = app("circle at 0 0 radius 10; extrude height 30; hide row Sketch.1; view fit; select row Part.1");
     a.view.turn = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]];
     a.view.middle = [0.0, 0.0, 15.0];
-    let (px, orange) = (picture(&a), a.col("selected"));
+    let (px, orange) = (picture(&a), a.col("selected_last"));
     let k = a.view.scale(W, 700);
     for x in [-10.0, 10.0] {
         for z in 2..28 {
@@ -332,9 +332,9 @@ fn an_older_settings_file_gets_the_new_colour() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// the pixels of the drawing area in the two mark colours: selected, active
+/// the pixels of the drawing area in the mark colours: selected (the last one, in yellow), active
 fn marked(a: &App) -> (usize, usize) {
-    (count(a, a.col("selected")), count(a, a.col("active")))
+    (count(a, a.col("selected")) + count(a, a.col("selected_last")), count(a, a.col("active")))
 }
 
 #[test]
@@ -347,7 +347,7 @@ fn the_active_part_is_green_and_the_selected_one_orange() {
         assert_eq!(marked(&a), (0, 0), "{theme}");
         // nothing is selected: the active part is marked all the same
         go(&mut a, "set view.active_outline on");
-        let (px, green, orange) = (picture(&a), a.col("active"), a.col("selected"));
+        let (px, green, orange) = (picture(&a), a.col("active"), a.col("selected_last"));
         assert_eq!(at(&a, &px, top), blend(at(&a, &plain, top), green, 0.05), "{theme}");
         assert_eq!((at(&a, &px, edge), at(&a, &px, other)), (green, at(&a, &plain, other)), "{theme}");
         assert_eq!(marked(&a).0, 0);
@@ -375,7 +375,7 @@ fn a_part_that_is_active_and_selected_follows_the_setting() {
     let (top, edge) = ([20.0, 22.0, 20.0], [10.0, 0.0, 20.0]);
     let plain = picture(&a);
     go(&mut a, "set view.active_outline on; select row Part.1");
-    let (green, orange) = (a.col("active"), a.col("selected"));
+    let (green, orange) = (a.col("active"), a.col("selected_last"));
     // both (the default): orange, with a green rim round the outline, and one layer only
     let px = picture(&a);
     assert_eq!((at(&a, &px, edge), at(&a, &px, top)), (orange, blend(at(&a, &plain, top), orange, 0.05)));

@@ -351,6 +351,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         let x = v.replace(',', ".");
         return match x.parse::<f64>() {
             Ok(n) if key.ends_with("_edge_pixels") && !(0.0..=20.0).contains(&n) => Err(format!("{key}: pixels, 0 to 20 (0: one more than other edges)")),
+            Ok(n) if key.ends_with("_outline_pixels") && !(1.0..=20.0).contains(&n) => Err(format!("{key}: pixels, 1 to 20")),
             Ok(n) if key.ends_with("_edge_brightness") && !(0.0..=1.0).contains(&n) => Err(format!("{key}: a part, 0 to 1")),
             Ok(n) if key == "sheet.unfold_seconds" && !(0.1..=10.0).contains(&n) => Err(format!("{key}: seconds, 0.1 to 10")),
             Ok(n) if matches!(key, "sheet.edge_lighten" | "sheet.slanted_start") && !(0.0..=1.0).contains(&n) => Err(format!("{key}: a part, 0 to 1")),

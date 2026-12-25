@@ -1,4 +1,4 @@
-CADaster 0.0.92   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.93   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -10,7 +10,7 @@ I WANT TO ...                          -> READ
   move a face or a hole, undo a round  -> guides\change-a-part.md
   pick one thing or several            -> guides\select.md
   use the tools of the right click     -> New in 0.0.91
-  delete a face, a surface or a part   -> New in 0.0.91 (Scissors), New in 0.0.83
+  delete a face, a surface or a part   -> New in 0.0.91 (Cut), New in 0.0.83
   put several parts together, move     -> guides\several-parts.md
   draw exact sketches                  -> below: "Sketch:" ; docs\commands.md "Sketch"
   round or bevel edges                 -> New in 0.0.58 (fillets), New in 0.0.65 (chamfers)
@@ -28,6 +28,12 @@ I WANT TO ...                          -> READ
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
 
+New in 0.0.93: which face is selected
+  Faces   Every selected face has its own outline and a thin layer of orange; the one selected LAST is yellow.
+          A selected face does not light the rest of its part.
+  Parts   The same: all selected parts orange, the last one yellow. One thing alone is the last one, so it is yellow.
+  Set     colors.selected_last (#ffd800), view.selected_last_opacity (0.05), view.selected_outline_pixels (3).
+  Menu    The tool Scissors is now named Cut.
 New in 0.0.92: curves in sketches
   Spline  Sketch tab, group Draw, Spline: click the points, the curve goes THROUGH them. Enter ends it, a click on
           the first point closes it. spline points 0 0 10 6 25 4 40 12 start_angle 90
@@ -44,8 +50,8 @@ New in 0.0.92: curves in sketches
           other programs could read a negative volume. Such files must be written again.
   Not yet A wall over a curve cannot lean or twist.
 New in 0.0.91: what first-time users ran into, a menu of tools, and two STL settings
-  Menu    Right click on what is selected: TOOLS as buttons. Faces: Scissors (the key Delete), Move, Pull, Sketch on it,
-          Measure; on an edge also Fillet and Chamfer (that edge ticked). Parts: Scissors, Move / Place, Hide, Make own,
+  Menu    Right click on what is selected: TOOLS as buttons. Faces: Cut (the key Delete), Move, Pull, Sketch on it,
+          Measure; on an edge also Fillet and Chamfer (that edge ticked). Parts: Cut, Move / Place, Hide, Make own,
           Apply cuts, Change vase, Properties. The rest is under "More ...". The tools work on what is SELECTED, not on what
           is under the mouse; with nothing selected the thing under the mouse is selected first.
           set view.right_menu list    the menu of words as before

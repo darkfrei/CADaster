@@ -8,7 +8,7 @@ The guides under guides/ show 0.0.89 and were not edited. All pictures are 0.0.8
 - A tool that has cut (negative body, `cut` tool) is hidden.
 
 ## first-steps.md
-- Step 8 and picture 09-menu.png: the right click shows Scissors, Move / Place, Hide, Properties, More; if something else is
+- Step 8 and picture 09-menu.png: the right click shows Cut, Move / Place, Hide, Properties, More; if something else is
   selected, the tools are for that.
 
 ## first-part.md

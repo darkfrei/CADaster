@@ -2,6 +2,15 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.93
+
+### Changed
+- **Which face is selected is seen at once**: every selected face has its own outline and a 5 % layer of orange, the one selected last outline and layer of yellow. With whole parts the last part is yellow. A selected face no longer lights the edges of its whole part.
+- The tool of the right-click menu is named **Cut** (it was Scissors); its picture has the blades up.
+
+### Added
+- Settings `colors.selected_last` (#ffd800), `view.selected_last_opacity` (0.05), `view.selected_outline_pixels` (3).
+
 ## 0.0.92
 
 ### Added

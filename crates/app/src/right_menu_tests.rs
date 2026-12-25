@@ -46,7 +46,8 @@ fn a_right_click_on_a_face_opens_the_tools_of_that_face() {
     plate(&mut a);
     let top = place(&a, [12.0, 17.0, 10.0]);
     click(&mut a, "rclick", top);
-    assert_eq!(a.tool_buttons(), [Button::Scissors, Button::MoveFace, Button::Pull, Button::Sketch, Button::Measure, Button::More], "{}", a.note);
+    assert_eq!(a.tool_buttons(), [Button::Cut, Button::MoveFace, Button::Pull, Button::Sketch, Button::Measure, Button::More], "{}", a.note);
+    assert_eq!(Button::Cut.words().0, "Cut");
     press(&mut a, Button::Measure);
     assert!(a.note.contains("flat"), "{}", a.note);
     assert!(a.tool_buttons().is_empty());
@@ -70,7 +71,7 @@ fn the_tools_work_on_the_selection_and_not_on_what_is_under_the_mouse() {
 }
 
 #[test]
-fn scissors_do_what_the_key_delete_does() {
+fn cut_does_what_the_key_delete_does() {
     let mut a = app();
     plate(&mut a);
     let top = place(&a, [12.0, 17.0, 10.0]);
@@ -78,7 +79,7 @@ fn scissors_do_what_the_key_delete_does() {
     a.key('\x7f');
     let refusal = a.note.clone();
     click(&mut a, "rclick", top);
-    press(&mut a, Button::Scissors);
+    press(&mut a, Button::Cut);
     assert_eq!(a.note, refusal);
 }
 
@@ -94,7 +95,7 @@ fn an_edge_under_the_mouse_offers_fillet_with_that_edge_ticked() {
 }
 
 #[test]
-fn two_parts_get_the_tools_of_parts_and_scissors_take_both() {
+fn two_parts_get_the_tools_of_parts_and_cut_takes_both() {
     let mut a = app();
     plate(&mut a);
     run(&mut a, "copy row Part.1");
@@ -105,8 +106,8 @@ fn two_parts_get_the_tools_of_parts_and_scissors_take_both() {
     a.picked = a.picks.last().copied();
     let on = place(&a, [12.0, 17.0, 10.0]);
     click(&mut a, "rclick", on);
-    assert_eq!(a.tool_buttons(), [Button::Scissors, Button::Place, Button::Hide, Button::Properties, Button::More], "{}", a.note);
-    press(&mut a, Button::Scissors);
+    assert_eq!(a.tool_buttons(), [Button::Cut, Button::Place, Button::Hide, Button::Properties, Button::More], "{}", a.note);
+    press(&mut a, Button::Cut);
     assert!(volumes(&a).is_empty(), "{}", a.note);
 }
 
@@ -124,8 +125,8 @@ fn a_face_of_one_part_and_another_part_are_a_mix() {
     a.picks.push(second);
     a.picked = Some(second);
     click(&mut a, "rclick", first);
-    assert_eq!(a.tool_buttons(), [Button::Scissors, Button::Place, Button::Hide, Button::Measure, Button::More], "{}", a.note);
-    press(&mut a, Button::Scissors);
+    assert_eq!(a.tool_buttons(), [Button::Cut, Button::Place, Button::Hide, Button::Measure, Button::More], "{}", a.note);
+    press(&mut a, Button::Cut);
     assert!(a.note.contains("not both at once"), "{}", a.note);
 }
 

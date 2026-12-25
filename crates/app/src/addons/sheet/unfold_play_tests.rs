@@ -383,7 +383,7 @@ fn the_card_keeps_the_mesh_and_gets_only_the_places() {
     assert_eq!((&l[7][..3], l[7][3], l[8][0]), (&rgb(a.col("active"))[..], 0.05, -1.0));
     a.face = Some((row, 0));
     let l = at(&mut a, 0.4).moving.unwrap().look;
-    assert_eq!((&l[7][..3], l[8][1], &l[9][..3]), (&rgb(a.col("active"))[..], 0.05, &rgb(a.col("selected"))[..]));
+    assert_eq!((&l[7][..3], l[8][1], &l[9][..3]), (&rgb(a.col("active"))[..], 0.05, &rgb(a.col("selected_last"))[..]));
     a.face = None;
     // a changed part is another mesh
     assert!(a.run("sheet.flange side 1 height 30") && a.run("sheet.bend_anim"));

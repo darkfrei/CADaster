@@ -26,7 +26,7 @@ Last change: 2026-12-25.
 | 5 | Missing tools, point 5: `measure box`, `measure distance`, `measure compare` with a mesh | |
 | 6 | Missing tools, point 6: shell, offset of an outline | |
 | 7 | Missing tools, point 7: fillet over short edges and near-tangent chains | |
-| 8 | Missing tools, point 8: text on a face, in OUR OWN stroke font (letters as centre lines, the outline = their offset to both sides: segments beside segments, arcs round outer corners and ends, inner corners cut) | uses the offset of point 6 |
+| 8 | Missing tools, point 8: text on a face, in OUR OWN stroke font (letters as centre lines, the outline = their offset to both sides: segments beside segments, arcs round outer corners and ends, inner corners cut) | uses the offset of point 6. MANDATORY: letters pull straight (cylinders) and with a draft (cones), new, raised and cut; today the word `angle` refuses outlines with arcs or inner outlines though the per-side words work: mended first |
 | 9 | Missing tools, point 9: a sketch plane by a point and a direction (also "towards another point"); cylinder / tube from point to point; hole at a point along a direction | the axes of such a plane are turned so that U or V is level, upright or frontal |
 | 10 | Missing tools, point 10: every command answers; scripts fail with an exit code | |
 | 11 | The guides are gone through again after 0.0.91 (docs/guides-to-redo.md) and get new pictures | |

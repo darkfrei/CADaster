@@ -226,6 +226,9 @@ pub use repeats::{Array, Way};
 mod applying;
 pub(crate) use applying::{is_ours as is_applied, lay as lay_joined, line as applied_line, told as joined_words};
 pub use applying::Joining;
+#[path = "lofting.rs"]
+mod lofting;
+pub(crate) use lofting::{is_loft, line as loft_line};
 #[path = "parts.rs"]
 mod parts;
 pub(crate) use parts::{line as parts_line, replaced_by};
@@ -279,6 +282,9 @@ pub struct Project {
     /// setting model.keep_tool off: a new cut, fuse, common or sheet.box hides the other part.
     /// The log says it with the word hide_tool, so a line run again does not ask the setting
     pub hide_tools: bool,
+    /// what `loft` does when the line does not say (settings loft.between, loft.match)
+    pub loft_ruled: bool,
+    pub loft_by_length: bool,
     /// the running line has that word
     pub hiding: bool,
     /// setting model.delete_repeated = apart: deleting what an array repeats takes the array apart. The log says it
@@ -338,7 +344,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// the numbers and settings of the program that a project is built with, from another one
@@ -1252,6 +1258,16 @@ impl Project {
             }
             false => (cmd, vec![]),
         };
+        // a loft: its sketches and every choice are written out (lofting.rs)
+        let lofted;
+        let (cmd, applied_said) = match is_loft(cmd) && !self.replaying {
+            true => {
+                let (l, said) = self.loft_form(cmd)?;
+                lofted = l;
+                (lofted.as_str(), said)
+            }
+            false => (cmd, applied_said),
+        };
         // the pair form with every value written out is what the log keeps
         let ctx = self.pair_ctx();
         let (canon, mut defaults) = match crate::pairs::normalize(cmd, &ctx)? {
@@ -1622,6 +1638,9 @@ impl Project {
         }
         if is_applied(cmd) {
             return self.apply_tools(cmd);
+        }
+        if is_loft(cmd) {
+            return self.loft_run(cmd);
         }
         // the pair form is read as the text the arms below read
         let ctx = self.pair_ctx();
@@ -2814,7 +2833,7 @@ impl Project {
             // worked out from the rest when the state is taken (settle, note_stood)
             placed: _, stood: _, tie_trouble: _,
             // the settings of the program: it sets them before a project is read, or before every line
-            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
+            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
             // only while a line runs, a file is read, a panel is open or the mouse drags
             trial: _, shown_only: _, hiding: _, cuts_wait: _, following: _, carried: _, left: _, numbering: _, pinned: _, replaying: _, held: _,
             // of the window and the disk

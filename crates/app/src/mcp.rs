@@ -503,6 +503,8 @@ WHAT a pull takes from the sketch (extrude, make, revolve, sheet.plate; the word
 
 
 helix pitch <mm> turns <n>           a sketch that lies on no face: the closed outline of lines, to the right of the vertical line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch
+loft through <sketch> <sketch> ... [smooth|ruled] [match corners|length]   ONE solid through the closed outlines of sketches on planes, in this order (a hull through its stations): the sections may have different numbers of sides, lines, arcs, splines. smooth: even walls through all; ruled: straight from each to the next
+loft row <part> add|cut through <sketch> ...   the same, joined to a part or cut out of it, as a step. loft ... tie <x> <y> <x> <y>: these points belong together, one on each sketch
 revolve cut|add [regions|outline|run ..]   the same solid cut out of the active part, or joined to it (a groove, a collar)
 revolve [regions|outline|run ..]           a sketch that lies on no face: the closed outline (or the regions named) is turned a full turn around the vertical line x = 0 of the sketch: x is the radius, y the height. Lines give flat faces, cylinders, cones; an arc gives a torus, or a piece of a ball when its centre lies on x = 0; a circle beside that line gives a ring. The outline may touch x = 0 only with one straight side
 conecut [angle <deg>]                 a sketch on a face with ONE circle; everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads, nuts, shaft ends). A chamfer on edges is another thing: topic chamfer

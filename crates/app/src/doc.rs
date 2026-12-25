@@ -2025,7 +2025,7 @@ impl Doc {
         if self.vase.is_some() {
             return format!("{name} needs a sketch, and no sketch of {0} is open (it is a vase: vase.change row \"{0}\" ... changes its numbers): sketch on its flat top or foot (sketch cut on 1 face top)", self.name);
         }
-        format!("{name} needs a sketch, and no sketch of {} is open (its body was read from a STEP file): sketch on a flat face of it (double click the face), or draw in a part of its own (part)", self.name)
+        format!("{name} needs a sketch, and no sketch of {} is open (its body {}): sketch on a flat face of it (double click the face), or draw in a part of its own (part)", self.name, if self.read.as_ref().is_some_and(|r| r.file.starts_with("loft ")) { "is a loft" } else { "was read from a STEP file" })
     }
 
     fn apply(&mut self, name: &str, args: &[&str]) -> Result<String, String> {

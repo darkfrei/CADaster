@@ -550,6 +550,8 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
 ## Deleting faces (0.0.83)
 - Kernel defeature.rs (search, new body, proof), defeature_way.rs (the curves along which faces grow), defeature_words.rs (what a group is called). App: deleting.rs
   (names of faces, the command, clicks, frame, key Delete), doc_delete.rs (the step). A word for another kind of step: `Step.gone` shows every hook (grep).
+- Ledges (defeature_ledge.rs, a CHILD module of defeature.rs, so it sees the private `Gap`): a walk along two rows of faces, tried before the search. To see one, print `Path` before
+  `finish`. The window widens the selection (`with_whole_bands`), the command does not: the log names every face. defeature_hint.rs: what can be deleted instead.
 - `delete face ...` is `deface ...` inside (`Norm.pos`): `delete` alone stays the word for rows in every list that looks at the first word.
 - `App.chosen.faces` counts only while its row is in `picks`; `App.face` is the face that was clicked last (menus, texts).
 - Ladder: DF84_LADDER=<folder of STEP files> DF84_MOST=<faces per body> DF84_DUMP=<folder> cargo test --profile work --test defeature ladder -- --ignored: every face

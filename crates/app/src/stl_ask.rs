@@ -45,13 +45,18 @@ fn tightest(o: &Outline) -> f64 {
                         least = least.min((from[0] - center[0]).hypot(from[1] - center[1]));
                         from = *to;
                     }
-                    // a curve of a sketch: the tightest bend at a few places along it
+                    // a curve of a sketch: its tightest bend, found among 33 places and then between the neighbours of the best one
                     Side::Curve(c) => {
-                        for k in 0..=8 {
-                            let bend = c.curvature(k as f64 / 8.0).abs();
-                            if bend > 1e-12 {
-                                least = least.min(1.0 / bend);
-                            }
+                        let bend = |t: f64| c.curvature(t.clamp(0.0, 1.0)).abs();
+                        let best = (0..=32).map(|k| k as f64 / 32.0).max_by(|a, b| bend(*a).total_cmp(&bend(*b))).unwrap_or(0.0);
+                        let (mut lo, mut hi) = (best - 1.0 / 32.0, best + 1.0 / 32.0);
+                        for _ in 0..40 {
+                            let (p, q) = (lo + 0.382 * (hi - lo), lo + 0.618 * (hi - lo));
+                            if bend(p) >= bend(q) { hi = q } else { lo = p }
+                        }
+                        let most = bend(best).max(bend(0.5 * (lo + hi)));
+                        if most > 1e-12 {
+                            least = least.min(1.0 / most);
                         }
                         from = c.end();
                     }

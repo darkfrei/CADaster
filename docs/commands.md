@@ -199,6 +199,30 @@ Example (run) of `sketch`, `move`, `eye`: `rect from 0 0 to 40 40; extrude heigh
 
 A cut as deep as the material, or deeper, goes right through (since 0.0.77; before it was refused): the button Through in the Extrude panel, or a height that is large enough. A sketch on a SIDE face of a part may be pulled too, add or cut (since 0.0.77).
 
+### Loft (a body through sketches)
+
+`loft` makes ONE solid through the closed outlines of two or more sketches, each on its own plane: a boat's hull through its stations, a hood from a rectangle to a circle.
+
+| command | what it does |
+|---|---|
+| `loft through <sketch> <sketch> ...` | a new part (or the empty active part gets its body). The order is the one in which the body goes through the sketches. Without `through`: the selected sketches, in the order of the selection |
+| `... smooth\|ruled` | what lies between: `smooth` (default) = even walls through all sections, one wall from the first to the last; `ruled` = straight from each section to the next, with edges at every section. Setting `loft.between` |
+| `... match corners\|length` | which point goes to which: `corners` (default) = a corner goes to the corner of the next section that lies alike; `length` = one pair, and from there the length round the outline. Setting `loft.match` |
+| `... tie <x> <y> <x> <y> ...` | these points belong together: one point on each sketch, in the numbers of that sketch, in the order of `through`. Any number of ties |
+| `loft row <part> add through ...`, `loft row <part> cut through ...` | the same body joined to a part or cut out of it: a step of the part (`row` left out: the active part) |
+
+**The sections** need one closed outline each, of lines, arcs, splines and conics, with any number of sides; the planes need not be parallel. A corner without a partner in the next section goes to the place that lies between its neighbours in the same proportion; where two corners are equally near to one (a flat keel that runs out into a sharp one) none of them is taken, so that a symmetric body stays symmetric. Every corner of every section gives an edge along the body. Where a line runs smoothly into an arc or a curve there is no edge.
+
+**How exact.** Where every section has one line, arc or curve in a wall, the wall holds it exactly. Where lines, arcs and curves face each other the wall follows them within 0.00000001 mm; the answer says how many walls that are. Flat walls are planes; with straight walls between circles about one axis cylinders and cones. What lies BETWEEN the sections of a smooth loft is the choice of the program (a curve with even curvature): more sections say more.
+
+The body is free of its sketches: after a change of a sketch, undo the loft and make it again. It stands in the project where the sketches are; its own coordinates are those of the place new parts go to, not those of the first sketch. A hole in it: `sketch origin ...` and a pull with `cut anywhere`, or a second loft with `cut`.
+
+In the window: the arrow of the button Extrude (tabs Sketch and Model; in the button set `direct`: Pull), "Loft through sketches": a panel with the modes Selected, New part, Add, Cut. Select the sketches in the tree one after the other (Ctrl+click), then the mode Selected and OK. Ties by the command only.
+
+Refused, with the sketch and the reason: an outline with a hole in it, several outlines in one sketch; a section whose plane runs along the way to the next one; sections in an order that runs back; walls that would run through each other (sections too close together, turned too far, or a wrong pair of corners: `tie` them, or `ruled`). Not built: ending in a point, guide curves, a direction at the ends, a loft closed in itself.
+
+Example (run) of loft: `sketch xy name A; rect from -20 -20 to 20 20; sketch origin 0 0 30 name B; circle radius 8; loft through A B; list`
+
 ### Which part a pull goes into
 
 1. The sketch was made on a face of a part (`sketch add|cut ...`, a double click on a face): the pull changes THAT part, whichever part is active.
@@ -250,7 +274,11 @@ Takes faces out of the ACTIVE part (since 0.0.83). It is a step of the part like
 
 The hole of a counterbore: the counterbore stays as a pocket. The hole of a countersink: the cone closes in its tip; refused when the tip would come out on the other side. A floor: its walls go on to the next floor, or right through. Refused, and the part stays as it was: the faces round the gap do not meet (one side of a box, one wall of a pocket), something is in the way (the answer names the place), the body would fall into pieces, a free-form face or edge would have to grow.
 
+A ledge, the strip between two bodies that stand on each other (since 0.0.94): the walls above and below it grow on their own surfaces until they meet in a new edge; flat walls and cones, strips down to 0.005 mm, any number of them in one line, in any order. The command takes exactly the faces it names. In the window, with `set delete.takes_whole_band on` (the default), Delete and Scissors take all pieces of the same ledge round the body, name them all in the line of the log and say so; `off`: only what is selected. Refused: walls with the same lean (`... do not meet when they grow: their surfaces run beside each other, 0.498 apart`) and walls that would meet only past the end of one of them (`... are 0.5 apart at (0, -15.625, 10), and they would meet only 14.2 mm from there, but ... ends after 10.07`). Where something larger can go, a refusal ends with it: `What can be deleted: faces 6 to 10 together (a pocket of 5 faces)`; it was tried before it is named.
+
 Example: `rect from 0 0 to 40 30; extrude height 10; fillet radius 3 edge 7; delete face near 0.9 15 9.1`
+
+Example (run) of a ledge of 0.5 mm between two slabs: `rect from -20 -15 to 20 15; extrude height 10 angle 5; sketch add on 1 face top; rect from -18.625 -13.625 to 18.625 13.625; extrude height 10 add angle 20; delete face near 0 -13.8 10`. `examples/hull-without-ledges.cdf`: eight slabs, seven ledges in one line.
 
 ## Moving faces (since 0.0.88)
 

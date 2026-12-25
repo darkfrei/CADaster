@@ -31,7 +31,11 @@ const PLANE: [Field; 13] = plane_fields();
 /// is a cut applied (the tool is free after it) or live (the part follows the tool). Which of them the panel begins with: setting cut.keeps
 pub(crate) const KEEPS: &[(&str, &str)] = &[("applied", "apply"), ("live", "")];
 
-pub(crate) static TOOLS: [FormTool; 18] = [
+/// what a loft does between its sections, and which points of them belong together. The first of each: as the settings say
+const BETWEEN: &[(&str, &str)] = &[("as set", ""), ("smooth", "smooth"), ("ruled", "ruled")];
+const MATCH: &[(&str, &str)] = &[("as set", ""), ("corners", "match corners"), ("length", "match length")];
+
+pub(crate) static TOOLS: [FormTool; 19] = [
     FormTool {
         id: "tool.measure", title: "Measure", icon: "inspect.measure", key: '\u{e0b0}', help: "measure", addon: "", stays: true,
         tip: "measure in modes: a distance, an angle, how far walls lean over (print check), the edge faces of a sheet",
@@ -123,6 +127,16 @@ pub(crate) static TOOLS: [FormTool; 18] = [
             FormMode { name: "Parabola", line: "parabola", about: "its lowest point and its focus; how high it goes along its axis; halves are named as seen from the vertex to the focus", fields: &[f("vertex", "Vertex X", Flat), f("vertex", "Vertex Y", Flat), f("focus", "Focus X", Flat), f("focus", "Focus Y", Flat), f("height", "Height", Need("20")), f("half", "Half", Pick(&[("both", "half both"), ("right", "half right"), ("left", "half left")]))], ..PLAIN },
             FormMode { name: "Parabola 3 points", line: "parabola", about: "through three points that follow each other; the angle is the way its axis opens: 90 up", fields: &[f("through", "First X", Flat), f("through", "First Y", Flat), f("through ", "Second X", Flat), f("through ", "Second Y", Flat), f("through  ", "Third X", Flat), f("through  ", "Third Y", Flat), f("angle", "Axis deg", Need("90"))], ..PLAIN },
             FormMode { name: "Conic", line: "conic", about: "two ends and the point where their tangents meet; rho: 0.5 a parabola, less an ellipse, more a hyperbola", fields: &[f("from", "From X", Flat), f("from", "From Y", Flat), f("to", "To X", Flat), f("to", "To Y", Flat), f("apex", "Apex X", Flat), f("apex", "Apex Y", Flat), f("rho", "Rho", Need("0.5"))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.loft", title: "Loft", icon: "model.loft", key: '\u{e0c2}', help: "loft", addon: "", stays: false,
+        tip: "a body through the closed outlines of two or more sketches on planes: a hull, a hood, from a square to a circle; a new part, added to a part, or cut out of it",
+        modes: &[
+            FormMode { name: "Selected", line: "loft", about: "the sketches that are selected in the tree (Ctrl+click), in the order in which they were selected: any number", fields: &[f("", "Between", Pick(BETWEEN)), f("", "Goes by", Pick(MATCH))], ..PLAIN },
+            FormMode { name: "New part", line: "loft", about: "in the order in which the body goes through them; one closed outline in each. Click them in the tree", fields: &[f("through", "Sketch 1", Row(true)), f("", "Sketch 2", Row(true)), f("", "Sketch 3", Row(false)), f("", "Sketch 4", Row(false)), f("", "Sketch 5", Row(false)), f("", "Sketch 6", Row(false)), f("", "Sketch 7", Row(false)), f("", "Sketch 8", Row(false)), f("", "Between", Pick(BETWEEN)), f("", "Goes by", Pick(MATCH))], ..PLAIN },
+            FormMode { name: "Add", line: "loft", about: "the same, joined to a part as a step of it", fields: &[f("row", "Part", Row(true)), f("add through", "Sketch 1", Row(true)), f("", "Sketch 2", Row(true)), f("", "Sketch 3", Row(false)), f("", "Sketch 4", Row(false)), f("", "Sketch 5", Row(false)), f("", "Sketch 6", Row(false)), f("", "Sketch 7", Row(false)), f("", "Sketch 8", Row(false)), f("", "Between", Pick(BETWEEN)), f("", "Goes by", Pick(MATCH))], ..PLAIN },
+            FormMode { name: "Cut", line: "loft", about: "the same, cut out of a part as a step of it", fields: &[f("row", "Part", Row(true)), f("cut through", "Sketch 1", Row(true)), f("", "Sketch 2", Row(true)), f("", "Sketch 3", Row(false)), f("", "Sketch 4", Row(false)), f("", "Sketch 5", Row(false)), f("", "Sketch 6", Row(false)), f("", "Sketch 7", Row(false)), f("", "Sketch 8", Row(false)), f("", "Between", Pick(BETWEEN)), f("", "Goes by", Pick(MATCH))], ..PLAIN },
         ],
     },
     FormTool {

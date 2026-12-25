@@ -736,6 +736,24 @@ the booleans; `Meet { old, tool }` names two faces that are BOTH of the old body
   grow; it may lose a whole outline, though). No seam for a whole ring torus; corners where the gap touches a face at one point only may be refused.
 - Exact edges where `known_more` has one, else splines within 2e-7 (a leaning plane and a cone, two cylinders).
 - Tests: tests/defeature.rs (volumes by hand, each body also through STEP). DF84_DUMP=<folder> writes the results with the volumes they should have.
+### The ledge (defeature_ledge.rs, a child module of defeature.rs)
+- `delete_faces` tries it first where a group is no floor and holds a flat strip with outer edges on one side and inner edges on the other (or a face that is not flat).
+  The faces under it and over it are two ROWS. The new edge is a walk, no search: on one pair of faces along the curve of both surfaces up to where an edge of the lower
+  or the upper row comes through; there that row goes on to its next face. Closed band: once round. Strip: from tip to tip; a tip is a face that goes past the ledge on both
+  sides, an old edge between the rows, or an old corner (which may move with its two edges: `Gap::open`). An old edge between the rows with the ledge at both ends is a piece
+  of the seam (`isle`).
+- Where both rows turn near each other two mixed pairs of faces are possible: the one with the least added length of the old edges goes first (so every wall lies on one surface at
+  every height), the other is kept. Over a smooth edge (a flat side and its round corner) the seam goes on smoothly and the nearest place is the right one.
+- Tolerance: `SPOT` (1e-6; three of them make one corner), as in the search. Straight edges are made longer along the line of their two PLANES, not of their corners: the
+  corners of a leaning pull may lie 8e-6 off. No new magic number but: 0.01 (an edge comes from above or below the ledge), 1e-3 (a smooth edge of a row), 6 (a change so many
+  times larger than the least one is tried last), 0.05 (a narrow strip, only for words).
+- `ledge_band(&Body, &[FaceId]) -> Vec<FaceId>`: all pieces of the same ledge: flat strips in one plane that touch.
+- When the search fails a last try: any two faces round the gap as tips (`any_tips`): rings that a hole breaks.
+- Words: `too_far` (which two faces stay apart, by how much, what ends first); defeature_hint.rs (what can be deleted instead; tried first).
+- Not built: a wall that vanishes because its neighbours meet before it ends; free-form walls; a ring beside which one face would have to take over its whole border and meet
+  another one inside of it (the broken rings of the spiky amphora).
+- Tests: tests/defeature_ledge.rs: bands of 0.5, 0.05, 0.005 mm; 400 bands by chance (each side flush, touching, up or down), 72 with round corners, 40 stacks of 2 to 8 slabs
+  with 3 to 10 sides; volumes by hand, through STEP.
 ## Moving faces (defeature_move.rs, 0.0.88)
 `move_faces(&Body, &[FaceId], by) -> Result<Moved, Stop>`; `Moved { body, volume, what, beside }`. Faces, edges and vertices KEEP their numbers: the net of the body stays, only
 surfaces and places change. What a new net would need (a face used up, an outline over another one) is refused.
@@ -796,3 +814,16 @@ Refused: a curve in `twist`, in leaning walls and in the helix (`Unsupported`); 
 Beside a tip the angle turns by a third of a turn within a hair: `Skin::level` (boolean_any_trim.rs), `trace` and `settled` (spline_face.rs) seek the foot anew there. Tests: 80 places of a tip within 0.06 mm of a plane.
 Changed for it: `Carrier::level` (fillet_general_path.rs) seeks the start of the ball anew after a jump (rims that run all round).
 Tests: tests/curved.rs, span.rs.
+
+## Loft (loft.rs, loft_match.rs, 0.0.95)
+Takes: `loft(&[Section], &LoftAsk)`. `Section { outline, origin, x, y }`: one closed outline on a plane in space. `LoftAsk { between: Joining::{Smooth, Ruled}, by_length, ties }`.
+Gives: `Loft { body, fitted, walls, rails }`; `LoftStop { why, section, text }`: the section it is about (from 0) and the reason in words.
+Matching (loft_match.rs): a section is a ring measured by its length, seen in its own box (-1 .. 1; the axes turn as little as they can from plane to plane). Corners of neighbours are paired in order at the
+least cost (distance, corner outwards or inwards), a toss-up is no pair, the rest goes by proportion. Every corner of every section gives a track through all sections.
+Walls: along the section exactly, when each section has one curve there and all can be brought to one degree and one row of knots; else pieces of degree 5 by the length, within 1e-8 mm. Across: degree 1, or a
+C2 cubic with not-a-knot ends (three sections: a parabola). A section edge is always the exact line, arc or curve. Flat walls are `Plane`, coaxial arcs in straight walls `Cylinder` or `Cone`.
+Proof inside: `check`, `check_read` 1e-7, two closed meshes, no two triangles without a common corner run through each other (`crossing`), volume against an integral over the walls as they were made.
+Refused: under 2 or over 200 sections; a plane along the way; a way that runs back; corners within 1e-4 mm of each other; walls through each other.
+Not there: a section that is a point, holes in sections, end directions, guides, closed rows.
+Speed: a hull of 7 stations 0.1 s. Tests: tests/loft.rs (formulas, 8 x 8 kinds of sections, 120 random rows); LOFT_DUMP=<folder> writes every body as STEP.
+Opened inside the crate for it, not changed: `Part`, `Kind`, `Strand`, `parts`, `area` of curved.rs.

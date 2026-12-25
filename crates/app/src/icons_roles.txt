@@ -658,6 +658,7 @@ std.stud.c m+ m m
 std.threadform m+ a
 std.threadform.c m+ m a m m
 std.profile m+ l l l
+model.loft b+ b+ l l
 std.vase b+ l l
 std.gear m+ l^
 std.size_table l^ l

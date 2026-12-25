@@ -36,7 +36,7 @@ Legend: yes / part (only some positions or operations, see the note) / no.
 | Turn of any other curve | SURFACE_OF_REVOLUTION | no | no | no | no | |
 | Screw sweep of a line or arc (helicoid, thread flank, twisted prism wall) | none: written as a spline surface | yes | no | part | no | `helix`, `thread`, `extrude twist`. In the kernel it is exact (`Surface::Screw`); in STEP it goes out as a rational B-spline surface. Bodies with it can be moved only about and along Z, not combined |
 | Sweep of an outline along a path (pipe, rail) | none (splines) | no | no | no | no | |
-| Loft between outlines | none (splines) | no | no | no | no | |
+| Loft between outlines | none (splines; planes, cylinders and cones where the wall is one) | yes | part | yes | yes | `loft` (kernel loft.rs), sections with any numbers of sides |
 
 ## 3. Blends
 

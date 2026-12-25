@@ -335,6 +335,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
             line("Extrude with a draft of 5 deg", "model.extrude_angle", "the open sketch pulled to the default height, the walls leaning inward by 5 degrees (command extrude angle 5)", "extrude angle 5"),
             line("Extrude twisted by 30 deg", "model.extrude_twist", "the open sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
             ui_line("Revolve", "model.revolve"),
+            ui_line("Loft through sketches", "tool.loft"),
         ],
         // (the default window is 1200 wide: a button more in the tab Model would push Undo out)
         "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("By faces or a point", "tool.edges"), ui_line("Cone cut", "model.conecut")],

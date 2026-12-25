@@ -1,4 +1,4 @@
-CADaster 0.0.93   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.95   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -10,7 +10,7 @@ I WANT TO ...                          -> READ
   move a face or a hole, undo a round  -> guides\change-a-part.md
   pick one thing or several            -> guides\select.md
   use the tools of the right click     -> New in 0.0.91
-  delete a face, a surface or a part   -> New in 0.0.91 (Cut), New in 0.0.83
+  delete a face, a surface or a part   -> New in 0.0.94 (ledges), New in 0.0.91 (Cut), New in 0.0.83
   put several parts together, move     -> guides\several-parts.md
   draw exact sketches                  -> below: "Sketch:" ; docs\commands.md "Sketch"
   round or bevel edges                 -> New in 0.0.58 (fillets), New in 0.0.65 (chamfers)
@@ -18,6 +18,7 @@ I WANT TO ...                          -> READ
   make a gear                          -> New in 0.0.73
   use bolts, nuts, washers, bearings   -> guides\fasteners.md ; New in 0.0.57
   repeat holes in a row or on a circle -> New in 0.0.68 ; New in 0.0.90 (one tool, many places)
+  a body through sketches (a hull)     -> New in 0.0.95 (Loft)
   cut one part with another            -> New in 0.0.90 (Apply, Live)
   bend sheet metal, get the flat       -> guides\sheet-metal.md
   measure a distance, angle, size      -> docs\commands.md "Measuring"
@@ -27,6 +28,36 @@ I WANT TO ...                          -> READ
   make the lines thicker or calmer     -> New in 0.0.91 ; Settings
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
+
+New in 0.0.95: loft, a body through sketches
+  Loft    One body through the closed outlines of two or more sketches, each on its own plane: a boat's hull through its
+          stations, a hood from a square to a circle. Select the sketches in the tree one after the other (Ctrl+click),
+          then the arrow of the button Extrude, Loft through sketches, OK. Or: loft through "Station 1" "Station 2" ...
+  Sides   The sketches may have different numbers of sides, with lines, arcs and splines. A corner goes to the corner
+          that lies alike; one without a partner goes between its neighbours. If it guesses wrong, tie the points:
+          loft through A B tie -10 -10 10 -10        (one point on each sketch)
+  Between smooth: even walls through all sketches. ruled: straight from each to the next.
+          set loft.between ruled   makes that the rule.
+  Add/cut loft row Hull cut through "Well above" "Well floor"     a step of the part, like every cut
+  Example hull.cdf: a hull through seven stations, a well in its deck, a deckhouse from a rectangle to an ellipse.
+  Not yet It cannot end in a point, and it does not follow a sketch that is changed later: undo it and make it again.
+          A fillet along the edge between two free-form walls is often refused; a chamfer works.
+
+New in 0.0.94: Delete takes away the ledge between two bodies that stand on each other
+  Ledge   Two slabs with leaning sides, one on the other: a narrow strip is left between them. Click it and press Delete
+          (or Scissors): the walls above and below it grow, each on its own surface, until they meet in a new edge.
+          Strips of 0.5 mm go as well as slivers of 0.005 mm; flat walls and round corners (cones).
+  Many    Ctrl+click adds more strips; all go in one step, in any order. A strip too thin for the mouse: look from the
+          front (view front) and draw a frame from left to right round the joint: it takes only what lies wholly in it.
+  Band    Where the upper body stands in on one side and out on another the strip has several pieces, some look up and
+          some down. One is enough: the others round the body go with it, and the line at the top says so.
+          set delete.takes_whole_band off     only what is selected
+  No      Two walls with the same lean never meet: the answer names them and says how far apart they are. Two walls that
+          lean almost alike would meet too far off: it says where, and how much is there. Lean one more, or Move one.
+          Other refusals name what can be deleted instead (tried before it is named): "faces 6 to 10 together (a
+          pocket of 5 faces)".
+  Rings   One ring out of a dimple goes when its two neighbours meet.
+  Example hull-without-ledges.cdf
 
 New in 0.0.93: which face is selected
   Faces   Every selected face has its own outline and a thin layer of orange; the one selected LAST is yellow.
@@ -83,7 +114,7 @@ New in 0.0.90: a cut can be applied, and one tool cuts at many places in one ste
           cut row Plate by Pin at members of Array.1 apply          cut row Plate by Pin at points of Sketch.4 apply
           The word drop_tools at the end deletes the tool as well.
   Undo    Ctrl+Z takes the step back. Or click the faces of one place and press Delete: a hole or a dimple goes,
-          the rest stays. Select all faces of the dimple; one ring out of its middle is refused.
+          the rest stays. Select all faces of the dimple.
   Proof   The whole body of a part that was cut is proved behind the window while you work on. All is well: nothing
           is said. If not: the part is marked "! not sound" in the tree and the line at the bottom says which
           step and where; nothing is undone. set boolean.proof_behind off   prove row Plate   (asks for it now)

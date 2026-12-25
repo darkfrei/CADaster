@@ -8,8 +8,9 @@ Last change: 2026-12-25.
 
 | Work | Worker | Becomes |
 |---|---|---|
-| Missing tools, point 2: LOFT (a body through sections) | Opus | 0.0.9x |
-| The tables of magic numbers, part B (step 1: the mechanism and the 220 sharp entries) | Sonnet | 0.0.9x |
+| Missing tools: vase sections with curves, then point 3: SWEEP (a profile along a path) | Opus | 0.0.9x |
+| 56 more vases as an atlas 14 x 4, among them vases of two components (a left and a right spiral united) | Sonnet | files for the owner |
+| The tables of magic numbers, part B (step 1 done: the mechanism and 265 sharp entries, being merged; then the knobs, the test, the GUI survey) | Sonnet | 0.0.96 |
 
 ## Next, in this order
 
@@ -18,7 +19,6 @@ Last change: 2026-12-25.
 | 0c | The right-click menu by what is under the mouse: FACE -> extrusion, move, shift; EDGE or VERTEX -> move (edges and vertices selectable in the view); always "select": the part, its model, the assembly of this level and each higher one; the normal at the place later | follows the tool menu of 0.0.91 |
 | 0b | THE TABLES OF MAGIC NUMBERS: every threshold in the code becomes a named entry of a hierarchical table with comments; TWO tables in two settings files: geometry and GUI; values unchanged at first, every result identical. Order: the 220 sharp geometry entries, then the 851 knobs, then the GUI numbers (their survey is still to be made). The survey of geometry is done: docs/magic-numbers.md | Sonnet: the change after 0.0.91 is merged; it comes BEFORE 0a, which then ties the entries to the model's precision |
 | 0a | THE PRECISION OF ZERO of a model (one length per model: nearer points are one place; kept in the file and in STEP); the kernel's own thresholds led back to it; bodies 1e-6 to 1e-5 mm apart join | first a survey of the thresholds, then the change in steps; the second boat's stacked slabs are the test |
-| 2 | Missing tools, point 3: SWEEP (a profile along a path) | |
 | 3 | THE PICTURE RENDERER of parts (white background, grey shading, smoothed normals, fixed corner view, no interface) and what uses it: PREVIEWS of .cdg in the program (Open window, recent list) and as a thumbnail in the Windows explorer; EXPORT of a picture of a part and of an ATLAS of many parts at one scale with their names | owner: after point 3 of the tools; first promised "by 0.0.95"; the look is the atlas of the 60 vases |
 | 4 | Missing tools, point 4: mesh underlay (STL shown as a reference, section of the mesh into a sketch) | the reference is never copied into a project |
 | 5 | Missing tools, point 5: `measure box`, `measure distance`, `measure compare` with a mesh | |
@@ -38,6 +38,9 @@ Last change: 2026-12-25.
 | 19 | RELEASE BUILD at 0.0.99: Windows, Linux, macOS if it builds; installer, file types | the license changes at 0.0.100 |
 
 ## Known faults waiting for a place
+
+- Delete on a ledge (0.0.94), tried by the lead on the first boat: the wide ledges between its slabs are still refused, now with the reason: the walls above and below are 0.4 to 0.8 mm apart and would meet only far outside themselves. Growing the neighbours cannot close such a ledge; it needs another operation (a new wall from the edge above to the edge below), or a hull made by loft.
+- A fillet along an edge between two free-form walls (the deck edge of a lofted hull) is refused; a chamfer works.
 
 - Found by the 60 vases (0.0.92): `vase.make section sketch` refuses every outline with a spline, an ellipse, a parabola or a conic ("this shape on this face is not supported yet"; confirmed by the lead on 0.0.93): the curves of 0.0.92 do not reach the vase. In a script the commands after `open file` are refused while the file still builds, and there is no word to wait. No measure of the width of the foot. `view fit` cannot hold one scale over several shots; `view full on` leaves the row of tabs. `name X` makes "X.1" unless `exact_name` is said (the vase section does not say so). The inner radius of a star is measured at the first radius of the profile. A star of 24 points gives a 30 MB STL by default.
 
@@ -62,6 +65,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| 0.0.95 | LOFT: a body through sketches (different counts and kinds of sides, smooth or ruled, add and cut); a hull of 7 stations is 7 faces |
 | 0.0.94 | Delete takes away the ledge between two bodies that stand on each other (a whole band at once; refusals name a selection that can go) |
 | 0.0.93 | selected faces: each its own outline and a 5 % fill, orange, the last one yellow; the menu tool is Cut |
 | 0.0.92 | curves in sketches, exact in the kernel: spline, ellipse, parabola, conic; a true paraboloid; the STEP of a self-crossing torus was written with its side reversed (the negative volume): fixed |

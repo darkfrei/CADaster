@@ -2,6 +2,35 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.95
+
+### Added
+- **Loft**: `loft through <sketch> <sketch> ...` makes a solid through the outlines of two or more sketches on any planes; `smooth` or `ruled` between them. The sections may have different numbers and kinds of sides (lines, arcs, splines, conics). `tie` says which points belong together. `loft row <part> add|cut ...` joins it to a part or cuts it out.
+- In the window: the panel Loft behind the arrow of Extrude, also for the selected sketches.
+- Settings `loft.between smooth|ruled` and `loft.match corners|length`.
+- Example `hull.cdf`: a boat's hull through seven stations.
+
+### Changed
+- STL of a part by the angle: the tightest bend of a sketch curve is searched for, not only looked at in nine places.
+
+### Not yet
+- A loft cannot end in a point or follow guide curves, and it does not change with its sketches.
+
+## 0.0.94
+
+### Added
+- **Delete takes away the ledge between two bodies that stand on each other**: the walls above and below it grow until they meet in a new edge. Flat walls and cones, strips from 0.5 to 0.005 mm, all ledges of a hull in one step.
+- Setting `delete.takes_whole_band` (`on`): a piece of a ledge takes the other pieces round the body with it; the answer says so.
+- A refused Delete names what can be deleted instead; it is tried before it is named.
+- Example `hull-without-ledges.cdf`.
+
+### Changed
+- Faces that do not meet: the answer names the two and says how far apart they are, or where they would meet and what ends before.
+
+### Fixed
+- Deleting a ring of a dimple above a ball-shaped bottom could leave the whole ball as a hollow in the open air: refused now.
+- After some of several groups were deleted, a refusal named the faces of the rest by wrong numbers.
+
 ## 0.0.93
 
 ### Changed
@@ -10,7 +39,6 @@ All notable changes to CADaster, newest version first. Russian version: [CHANGEL
 
 ### Added
 - Settings `colors.selected_last` (#ffd800), `view.selected_last_opacity` (0.05), `view.selected_outline_pixels` (3).
-
 ## 0.0.92
 
 ### Added

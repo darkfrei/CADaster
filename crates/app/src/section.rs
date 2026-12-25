@@ -14,7 +14,7 @@ use crate::project::{self, Kind};
 use crate::view::Slope;
 
 /// the settings of this file and `model.keep_tool`: `set <key> <value>` checks and keeps them
-pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated", "negative.follow", "export.failed_cut", "export.tools", "sketch.over_edge", "cut.keeps", "boolean.way", "boolean.proof", "boolean.proof_behind", "move.cut", "stl.mesh", "view.mesh_lines", "stl.vase_mesh", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "export.up_axis"];
+pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.keep_tool", "files.dialog", "model.delete_repeated", "negative.follow", "export.failed_cut", "export.tools", "sketch.over_edge", "cut.keeps", "loft.between", "loft.match", "boolean.way", "boolean.proof", "boolean.proof_behind", "move.cut", "stl.mesh", "view.mesh_lines", "stl.vase_mesh", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "export.up_axis"];
 
 /// a sketch line is drawn this much nearer than the plane of its sketch: 0.02 mm, but at least
 /// 0.05 pixels (the depth buffer of the card and its places of 1/256 pixel are not finer). So a
@@ -183,6 +183,8 @@ impl App {
                 v => format!("STEP and STL of an assembly or the project are turned so that {} points up", v.to_uppercase()),
             },
             (Ok(v), "cut.keeps") => String::from(if v == "applied" { "Cut, Fuse and Common of the window are applied: the tool is free after them" } else { "Cut, Fuse and Common of the window stay live: the part follows the tool" }),
+            (Ok(v), "loft.between") => format!("a loft is {v} between its sections when its line does not say"),
+            (Ok(v), "loft.match") => format!("a loft goes by the {v} of its sections when its line does not say"),
             (Ok(v), "boolean.way") => String::from(if v == "many" { "the tools of a part are cut out of it in one pass" } else { "the tools of a part are cut out of it one after the other" }),
             (Ok(v), "boolean.proof_behind") => String::from(if v == "on" { "the whole body is proved behind the window after a change" } else { "the whole body is proved only at an export and by the command prove" }),
             (Ok(v), "boolean.proof") => String::from(if v == "near" { "after a cut what it made is proved, and the whole body when it is exported" } else { "after every cut the whole body is proved" }),

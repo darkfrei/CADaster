@@ -407,13 +407,31 @@ impl App {
         if self.project.part != part && self.project.part != node && !self.run(&format!("activate row {}", self.project.name_of(node))) {
             return true;
         }
+        let (own, more) = self.with_whole_bands(node, own);
         let list: Vec<String> = own.iter().map(|f| f.to_string()).collect();
         if self.run(&format!("delete face {}", list.join(" "))) {
-            let said = self.note.clone();
+            let mut said = self.note.clone();
+            if more > 0 {
+                said += &format!("; {more} more {} of the same ledge went with it (set delete.takes_whole_band off: only what is selected)", if more == 1 { "piece" } else { "pieces" });
+            }
             self.forget();
             self.note = said;
         }
         true
+    }
+
+    // Ledges between two bodies that stand on each other: with setting delete.takes_whole_band on, all pieces of the same ledge. The faces (the line in the
+    // log names them all: it does not ask the setting again) and how many came with those that were selected
+    fn with_whole_bands(&self, node: usize, own: Vec<u32>) -> (Vec<u32>, usize) {
+        if self.set.s("delete.takes_whole_band") == "off" {
+            return (own, 0);
+        }
+        let Kind::Part(d) = &self.project.nodes[self.project.owner(node)].kind else { return (own, 0) };
+        let Ok((body, _)) = d.bare_body() else { return (own, 0) };
+        let all = kernel::ledge_band(&body, &own.iter().map(|f| FaceId(*f)).collect::<Vec<_>>());
+        let new: Vec<u32> = all.iter().map(|f| f.0).filter(|f| !own.contains(f)).collect();
+        let more = new.len();
+        (own.into_iter().chain(new).collect(), more)
     }
 
     // the numbers of shown faces in the body that the steps of the part make (before a mirror, before what other parts do to it)

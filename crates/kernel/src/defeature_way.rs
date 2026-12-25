@@ -284,6 +284,17 @@ impl Way {
         if out.len() > 50 { Vec::new() } else { out }
     }
 
+    /// `hits`, for a straight way and a plane by the formula instead of 2000 steps (a body of some thousand faces asks this a million times)
+    pub fn meets(&self, s: &Surface) -> Vec<f64> {
+        let (Form::Line { d }, Surface::Plane { origin, normal }) = (&self.form, s) else { return self.hits(s) };
+        let v = self.sign * dot3(*d, *normal);
+        if v.abs() < 1e-12 {
+            return Vec::new();
+        }
+        let t = dot3(sub3(*origin, self.start), *normal) / v;
+        if t >= self.range[0] && t <= self.range[1] { vec![t] } else { Vec::new() }
+    }
+
     /// the nearest place to p within the range: its parameter and distance
     pub fn foot(&self, p: Vec3, [a, z]: [f64; 2]) -> (f64, f64) {
         let d = |t: f64| len3(sub3(self.at(t), p));

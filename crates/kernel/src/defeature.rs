@@ -28,6 +28,11 @@ use crate::spline::level;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
+#[path = "defeature_ledge.rs"]
+mod ledge;
+#[path = "defeature_hint.rs"]
+mod hint;
+
 /// what went with one connected group of the chosen faces
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeletedGroup {
@@ -67,7 +72,7 @@ pub fn delete_faces(body: &Body, faces: &[FaceId]) -> Result<Deleted, Stop> {
     let mut open = groups(body, &chosen);
     let mut done: Vec<DeletedGroup> = Vec::new();
     while !open.is_empty() {
-        let mut first: Option<Stop> = None;
+        let mut first: Option<(Stop, Vec<usize>)> = None;
         let mut left = Vec::new();
         let many = open.len();
         for g in open {
@@ -77,20 +82,28 @@ pub fn delete_faces(body: &Body, faces: &[FaceId]) -> Result<Deleted, Stop> {
                 continue;
             }
             let old = |k: usize| if let Source::Old(o) = now.faces[k] { FaceId(o) } else { FaceId(k as u32) };
-            match one_group(&now.body, &ids) {
+            match one_group_or_ledge(&now.body, &ids) {
                 Ok(made) => {
                     let group = DeletedGroup { faces: g.iter().map(|f| FaceId(*f as u32)).collect(), swallowed: made.swallowed.iter().map(|k| old(*k)).collect(), volume: made.volume, what: made.what, now: made.now };
                     now = after(&now, made.change);
                     done.push(group);
                 }
                 Err(e) => {
-                    first.get_or_insert(e);
+                    first.get_or_insert_with(|| (e, g.clone()));
                     left.push(g);
                 }
             }
         }
         if left.len() == many {
-            return Err(first.unwrap_or_else(|| cannot("the faces cannot be deleted")));
+            let Some((mut e, g)) = first else { return Err(cannot("the faces cannot be deleted")) };
+            // (the numbers in the words are those of the body as it was given)
+            if !done.is_empty() {
+                if let Err(x) = one_group_or_ledge(body, &g) {
+                    e = x;
+                }
+            }
+            e.text += &hint::instead(body, &g);
+            return Err(e);
         }
         open = left;
     }
@@ -183,6 +196,54 @@ pub(crate) fn edge_convex(at: &Around, e: EdgeId) -> Option<bool> {
     let (n, m) = (normal_at(&at.body.faces[f.0 as usize], p)?, normal_at(&at.body.faces[g.0 as usize], p)?);
     let s = dot3(unit3(t)?, cross3(n, m));
     (s.abs() > 0.02).then_some(s > 0.0)
+}
+
+/// A group of faces: a ledge between two rows of faces is walked along (defeature_ledge.rs), all else is searched. What the walk says about a ledge that
+/// cannot go is better than what the search says
+fn one_group_or_ledge(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
+    one_group_first(b, gone).or_else(|e| {
+        let at = Around::new(b);
+        let made = Gap::new(&at, gone).ok().and_then(|g| match ledge::close(&g, &mut None) {
+            Some(Ok(x)) => Some(x),
+            _ => ledge::any_tips(&g),
+        });
+        made.map(|(change, volume)| Closed { now: crate::defeature_words::stays(&at, gone, &change), change, swallowed: Vec::new(), volume, what: crate::defeature_words::gone(&at, gone) }).ok_or(e)
+    })
+}
+
+fn one_group_first(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
+    let at = Around::new(b);
+    // (a flat face with outer edges only is a side, a lid or a chamfer: what lies round it is no second row)
+    let flat = |f: &usize| matches!(b.faces[*f].surface, Surface::Plane { .. });
+    if gone.len() >= b.faces.len() || floor_of(&at, gone).is_some() || (gone.iter().all(flat) && !gone.iter().any(|f| ledge::is_ledge(&at, *f))) {
+        return one_group(b, gone);
+    }
+    let Ok(g) = Gap::new(&at, gone) else { return one_group(b, gone) };
+    let mut why = None;
+    let told = match ledge::close(&g, &mut why) {
+        Some(Ok((change, volume))) => {
+            let now = crate::defeature_words::stays(&at, gone, &change);
+            return Ok(Closed { change, swallowed: Vec::new(), volume, what: crate::defeature_words::gone(&at, gone), now });
+        }
+        Some(Err(l)) => l.text,
+        None => String::new(),
+    };
+    if !gone.iter().all(|f| ledge::is_ledge(&at, *f)) {
+        return one_group(b, gone);
+    }
+    let not = |refusal: Refusal, t: String| Stop { refusal, text: format!("{} cannot be deleted: {t}", crate::defeature_words::gone(&at, gone)) };
+    // (two faces that stay apart: no search finds a way round that)
+    if let Some(t) = g.too_far() {
+        return Err(not(Refusal::EdgeKind, t));
+    }
+    one_group(b, gone).map_err(|e| if e.refusal == Refusal::EdgeKind && !told.is_empty() { not(e.refusal, told) } else { e })
+}
+
+/// The whole band of a ledge: the faces, and for each of them that is a ledge (a flat strip with an outer edge on one side and an inner edge on the
+/// other) all ledges in the same plane that touch it, one after the other round the body
+pub fn ledge_band(body: &Body, faces: &[FaceId]) -> Vec<FaceId> {
+    let at = Around::new(body);
+    ledge::band(&at, faces)
 }
 
 struct Closed {
@@ -366,6 +427,8 @@ struct Gap<'a> {
     near: usize,
     /// ends that start at an old corner, their edge not there yet: the two faces' uses and the corner
     corners: Vec<(usize, usize, VertexId)>,
+    /// outlines (face, number) that do not touch the gap but are laid anew all the same: an old corner beside it moves (defeature_ledge.rs)
+    opened: Vec<(usize, usize)>,
 }
 
 struct Pairing {
@@ -399,7 +462,7 @@ impl<'a> Gap<'a> {
         if round.is_empty() {
             return Err(stop(Refusal::Empty, "nothing lies round these faces"));
         }
-        let mut g = Gap { at, b, gone, list: list.to_vec(), size, rep: Vec::new(), class: HashMap::new(), bare: Vec::new(), first: State { uses: Vec::new(), next: Vec::new(), ends: Vec::new(), ways: Vec::new(), points: Vec::new() }, near: usize::MAX, corners: Vec::new() };
+        let mut g = Gap { at, b, gone, list: list.to_vec(), size, rep: Vec::new(), class: HashMap::new(), bare: Vec::new(), first: State { uses: Vec::new(), next: Vec::new(), ends: Vec::new(), ways: Vec::new(), points: Vec::new() }, near: usize::MAX, corners: Vec::new(), opened: Vec::new() };
         for &f in &round {
             g.class_of(f);
         }
@@ -527,7 +590,7 @@ impl<'a> Gap<'a> {
         let mut why: Option<Stop> = None;
         let mut budget = 1500;
         // faces that do not lie round the gap, met by what grows
-        let mut me = Gap { at: self.at, b: self.b, gone: self.gone.clone(), list: self.list.clone(), size: self.size, rep: self.rep.clone(), class: self.class.clone(), bare: self.bare.clone(), first: self.first.clone(), near: self.rep.len(), corners: self.corners.clone() };
+        let mut me = Gap { at: self.at, b: self.b, gone: self.gone.clone(), list: self.list.clone(), size: self.size, rep: self.rep.clone(), class: self.class.clone(), bare: self.bare.clone(), first: self.first.clone(), near: self.rep.len(), corners: self.corners.clone(), opened: self.opened.clone() };
         if rule.far && !(me.first.ends.is_empty() && me.corners.is_empty()) {
             for f in 0..self.b.faces.len() {
                 if !me.gone[f] && !me.class.contains_key(&f) && grows(&self.b.faces[f].surface) {
@@ -586,7 +649,7 @@ impl<'a> Gap<'a> {
             if c == e.a || c == e.b || !grows(self.surface(c)) {
                 continue;
             }
-            for t in way.hits(self.surface(c)) {
+            for t in way.meets(self.surface(c)) {
                 if t < lo - eps || t > hi + eps || (e.old && t < lo + eps && lo < 0.0) || (c == e.third && t.abs() < 10.0 * eps) {
                     continue;
                 }
@@ -1203,7 +1266,7 @@ impl<'a> Gap<'a> {
             }
             let mut all: Vec<Loop> = Vec::new();
             for g in (f..n).filter(|g| lead[*g] == f) {
-                all.extend(loops_of(&self.b.faces[g]).filter(|l| !l.iter().any(border)).cloned());
+                all.extend(loops_of(&self.b.faces[g]).enumerate().filter(|(i, l)| !l.iter().any(border) && !self.opened.contains(&(g, *i))).map(|x| x.1.clone()));
                 all.extend(loops.get(&g).into_iter().flatten().cloned());
             }
             if all.is_empty() {
@@ -1351,6 +1414,18 @@ impl<'a> Gap<'a> {
             }
             if solid > 1 {
                 return Err(stop(Refusal::Pieces, "the body would fall into separate pieces"));
+            }
+            // a hollow that is new (a ball that lost its border and is whole now) lies in the material, not in the open
+            for g in now.iter().filter(|g| g.iter().any(|f| news.contains(&FaceId(*f as u32)))) {
+                let v: f64 = g.iter().filter_map(|f| r.face_flux_at(*f, from)).map(|x| x.0).sum();
+                if v < 0.0 {
+                    let rest: Vec<FaceId> = now.iter().filter(|h| *h != g).flatten().map(|f| FaceId(*f as u32)).collect();
+                    let m = r.mesh_part(chord, &rest).map_err(|_| bad("a face cannot be meshed"))?;
+                    let p = r.pos(r.edge_ends(r.faces[g[0]].outer[0].0, false).0);
+                    if !point_in_mesh(&m, p) {
+                        return Err(touching(format!("{} would be left as a hollow outside of the material at {}", words(r, g[0]), place(p))));
+                    }
+                }
             }
             // a hollow inside must not lie in what was taken away
             let chosen: Vec<&Vec<usize>> = now.iter().filter(|g| !g.iter().any(|f| news.contains(&FaceId(*f as u32)))).collect();

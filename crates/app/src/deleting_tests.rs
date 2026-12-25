@@ -311,3 +311,131 @@ fn mirrored_parts_and_faces_of_other_parts() {
     assert!(a.note.contains("made by another part"), "{}", a.note);
     assert_eq!(vol(&a), was);
 }
+
+// ---------------------------------------------------------------- the ledge between two slabs that stand on each other
+
+fn tan(d: f64) -> f64 {
+    d.to_radians().tan()
+}
+
+/// slabs 10 high on each other, from below: the half sides at the bottom of the first one, then for each slab its lean and how far its foot stands
+/// inside of the top of the one before (y low, x high, y high, x low; below 0: it stands out). `leans` are inwards
+fn slabs(first: [f64; 4], l: &[(f64, [f64; 4])]) -> String {
+    let mut at = first;
+    let mut out = String::new();
+    for (i, (lean, step)) in l.iter().enumerate() {
+        for k in 0..4 {
+            at[k] -= step[k];
+        }
+        if i > 0 {
+            out += "sketch add on 1 face top; ".replace(" 1 ", &format!(" {i} ")).as_str();
+        }
+        out += &format!("rect from {} {} to {} {}; extrude height 10 {}angle {lean}; ", -at[3], -at[0], at[1], at[2], if i > 0 { "add " } else { "" });
+        for x in &mut at {
+            *x -= 10.0 * tan(*lean);
+        }
+    }
+    // (an open sketch would take the clicks)
+    for i in 1..=l.len() {
+        out += &format!("delete row Sketch.{i}; ");
+    }
+    out
+}
+
+/// two slabs of 40 x 30 at the joint and the volume without the ledge: it goes where the walls meet, d under the joint
+fn two(w: f64) -> (String, f64) {
+    let (a, b) = (5.0, 20.0);
+    let (x, y) = (20.0 + 10.0 * tan(a), 15.0 + 10.0 * tan(a));
+    let d = w / (tan(b) - tan(a));
+    // (the lower one ends at 10 - d, the upper one begins there)
+    let part = |x: f64, y: f64, k: f64, h: f64| { let f = |z: f64| 4.0 * (x - k * z) * (y - k * z); h / 6.0 * (f(0.0) + 4.0 * f(h / 2.0) + f(h)) };
+    let low = part(x, y, tan(a), 10.0 - d);
+    let r = (10.0 - d) * tan(a);
+    (slabs([y, x, y, x], &[(a, [0.0; 4]), (b, [w; 4])]), low + part(x - r, y - r, tan(b), 10.0 + d))
+}
+
+#[test]
+fn a_ledge_goes_by_a_click_a_frame_and_the_scissors() {
+    use crate::app::right_menu::Button;
+    for w in [0.5, 0.05, 0.005] {
+        let (cmds, want) = two(w);
+        let mut a = app(&cmds);
+        let was = vol(&a);
+        assert!((was - want).abs() > 1e-4);
+        go(&mut a, "key esc; select off; ui view.fit");
+        let node = a.project.nodes.iter().position(|n| n.kind.part().is_some_and(|d| d.part.is_some())).unwrap();
+        // the middle of the strip, near enough to hit it
+        let p = [2.0, -(15.0 - w / 2.0), 10.0];
+        if w > 0.1 {
+            // (the first click takes the part, the second one the face)
+            click(&mut a, [0.0, 0.0, 20.0]);
+            click(&mut a, p);
+        } else {
+            // (too thin for the mouse from here: a frame round the joint, seen from the front)
+            go(&mut a, "view front");
+            frame(&mut a, &[[-20.1, -15.0, 9.99], [20.1, 15.0, 10.01]], false, "ledge-frame");
+        }
+        shot(&mut a, &format!("ledge-chosen-{w}"));
+        assert_eq!(a.chosen_faces(node).len(), 1, "{w}: {} {:?}", a.note, seen(&a, p));
+        if w == 0.05 {
+            let q = seen(&a, [5.0, -15.0, 9.0]);
+            go(&mut a, &format!("rclick {} {}", q[0], q[1]));
+            let r = a.tool_boxes().into_iter().find(|x| x.0 == Button::Cut).unwrap().1;
+            go(&mut a, &format!("click {} {}", r[0] + r[2] / 2.0, r[1] + r[3] / 2.0));
+        } else {
+            go(&mut a, DELETE);
+        }
+        assert!(a.note.contains("deleted 1 face"), "{w}: {}", a.note);
+        holds(&a, want);
+        shot(&mut a, &format!("ledge-gone-{w}"));
+        replays(&a);
+        ok(&mut a, "undo");
+        holds(&a, was);
+    }
+}
+
+#[test]
+fn a_piece_of_a_ledge_takes_the_whole_band() {
+    // the upper slab stands in on two sides and out on the other two: two pieces, one looks up and one down
+    let cmds = slabs([15.0, 20.0, 15.0, 20.0], &[(3.0, [0.0; 4]), (12.0, [0.5, 0.5, -0.5, -0.5])]);
+    let pieces = |a: &App| a.project.part_doc().part.as_ref().map_or(0, |p| p.faces);
+    for (set, left, text) in [("on", 10, "1 more piece of the same ledge went with it"), ("off", 11, "deleted 1 face")] {
+        let mut a = app(&cmds);
+        assert_eq!(pieces(&a), 12);
+        ok(&mut a, &format!("set delete.takes_whole_band {set}"));
+        go(&mut a, "key esc; select off; ui view.fit");
+        let y = -(15.0 - 10.0 * tan(3.0) - 0.25);
+        click(&mut a, [0.0, 0.0, 20.0]);
+        click(&mut a, [2.0, y, 10.0]);
+        go(&mut a, DELETE);
+        assert!(a.note.contains(text), "{}", a.note);
+        assert_eq!(pieces(&a), left);
+        replays(&a);
+    }
+}
+
+#[test]
+fn all_ledges_of_a_hull_in_one_step_and_walls_that_never_meet() {
+    // 26 slabs, each leans a little more than the one under it
+    let leans: Vec<(f64, [f64; 4])> = (0..26).map(|i| (f64::from(i) * 1.5 - 20.0, if i == 0 { [0.0; 4] } else { [0.03; 4] })).collect();
+    let mut a = app(&slabs([60.0, 100.0, 60.0, 100.0], &leans));
+    assert_eq!(a.project.part_doc().part.as_ref().unwrap().faces, 26 * 4 + 2 + 25);
+    let solid = a.project.part_doc().part.as_ref().unwrap().solid.clone();
+    let level: Vec<String> = (0..solid.faces.len()).filter(|f| matches!(&solid.faces[*f].surface, cadaster_kernel::Surface::Plane { origin, normal } if normal[2].abs() > 0.999 && origin[2] > 1.0 && origin[2] < 259.0)).map(|f| f.to_string()).collect();
+    assert_eq!(level.len(), 25);
+    let steps = a.project.recipe().len();
+    let now = std::time::Instant::now();
+    ok(&mut a, &format!("delete face {}", level.join(" ")));
+    eprintln!("25 ledges: {:?}", now.elapsed());
+    assert_eq!(a.project.recipe().len(), steps + 1);
+    assert_eq!(a.project.part_doc().part.as_ref().unwrap().faces, 26 * 4 + 2);
+    let v = vol(&a);
+    // the other order: the same body
+    ok(&mut a, "undo");
+    let back: Vec<String> = level.iter().rev().cloned().collect();
+    ok(&mut a, &format!("delete face {}", back.join(" ")));
+    assert!((vol(&a) - v).abs() < 1e-6, "{} {v}", vol(&a));
+    // walls of one lean stay apart: which ones, and how far
+    let mut a = app(&slabs([15.0, 20.0, 15.0, 20.0], &[(5.0, [0.0; 4]), (5.0, [0.5; 4])]));
+    no(&mut a, "delete face near 0 -13.9 10", "run beside each other, 0.498 apart");
+}

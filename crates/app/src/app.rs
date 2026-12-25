@@ -1158,6 +1158,8 @@ impl App {
         self.project.split_one = self.set.s("parts.on_one") != "all";
         self.tell_densities();
         self.project.hide_tools = self.set.s("model.keep_tool") == "off";
+        self.project.loft_ruled = self.set.s("loft.between") == "ruled";
+        self.project.loft_by_length = self.set.s("loft.match") == "length";
         self.project.over_edge = self.set.s("sketch.over_edge") != "refuse";
         self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";

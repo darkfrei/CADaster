@@ -32,23 +32,23 @@ pub(crate) fn has_curve(o: &Outline) -> bool {
 
 /// a stretch of an outline that becomes one wall
 #[derive(Clone, Debug)]
-enum Kind {
+pub(crate) enum Kind {
     Line,
     Arc(P2, bool),
     Curve(Strand),
 }
 
 #[derive(Clone, Debug)]
-struct Part {
-    from: P2,
-    to: P2,
-    kind: Kind,
+pub(crate) struct Part {
+    pub(crate) from: P2,
+    pub(crate) to: P2,
+    pub(crate) kind: Kind,
 }
 
 /// spans that are one smooth curve
 #[derive(Clone, Debug)]
-struct Strand {
-    spans: Vec<Span>,
+pub(crate) struct Strand {
+    pub(crate) spans: Vec<Span>,
 }
 
 // ---------------------------------------------------------------- the checked outline
@@ -91,7 +91,7 @@ fn end_of(s: &Side) -> P2 {
 }
 
 /// the checks of an outline with curves; its sides as spans
-fn checked(o: &Outline) -> Result<Vec<Vec<Span>>, Refusal> {
+pub(crate) fn checked(o: &Outline) -> Result<Vec<Vec<Span>>, Refusal> {
     if !crate::validate::finite(o) {
         return Err(Refusal::NotFinite);
     }
@@ -155,7 +155,7 @@ fn checked(o: &Outline) -> Result<Vec<Vec<Span>>, Refusal> {
     Ok(all)
 }
 
-fn area(s: &[Span]) -> f64 {
+pub(crate) fn area(s: &[Span]) -> f64 {
     let c = s[0].start();
     s.iter().map(|s| s.area(c)).sum()
 }
@@ -165,7 +165,7 @@ fn holds(s: &[Span], q: P2) -> bool {
 }
 
 // the outline running counter-clockwise (or the other way), as parts
-fn parts(o: &Outline, ccw: bool) -> Result<Vec<Part>, Refusal> {
+pub(crate) fn parts(o: &Outline, ccw: bool) -> Result<Vec<Part>, Refusal> {
     let flat: Vec<Span> = checked(o)?.concat();
     let (start, mut sides) = sides_of(o);
     let mut points = vec![start];
@@ -245,7 +245,7 @@ fn size_of(s: &Span) -> f64 {
 
 impl Strand {
     /// does the curve run on in `c` as the same curve: a cubic with the same curvature, a conic as the same conic
-    fn goes_on(&self, c: &Span) -> bool {
+    pub(crate) fn goes_on(&self, c: &Span) -> bool {
         let a = &self.spans[self.spans.len() - 1];
         if a.degree != c.degree || dist(a.end(), c.start()) > JOINT {
             return false;
@@ -287,12 +287,12 @@ impl Strand {
         Some(s)
     }
 
-    fn conic(&self) -> Option<Conic> {
+    pub(crate) fn conic(&self) -> Option<Conic> {
         conic_of(self.spans.iter().max_by(|a, b| size_of(a).total_cmp(&size_of(b)))?)
     }
 
     /// the whole curve: a conic made anew from its numbers in as few pieces as it takes, a spline with its own knots
-    fn curve(&self) -> Result<SplineCurve, Refusal> {
+    pub(crate) fn curve(&self) -> Result<SplineCurve, Refusal> {
         let (first, last) = (&self.spans[0], &self.spans[self.spans.len() - 1]);
         let mut c = if first.degree == 3 {
             self.spline()
@@ -374,7 +374,7 @@ impl Strand {
     }
 
     /// the edge along the curve, laid into space by `f` (which keeps lengths)
-    fn edge(&self, c: &SplineCurve, from: VertexId, to: VertexId, f: &dyn Fn(Vec3) -> Vec3) -> Result<Edge, Refusal> {
+    pub(crate) fn edge(&self, c: &SplineCurve, from: VertexId, to: VertexId, f: &dyn Fn(Vec3) -> Vec3) -> Result<Edge, Refusal> {
         if self.spans[0].degree == 2 {
             let o = f([0.0; 3]);
             let turned = |v: Vec3| crate::geom::sub3(f(v), o);

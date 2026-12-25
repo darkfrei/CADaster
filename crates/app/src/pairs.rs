@@ -1787,6 +1787,9 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if crate::project::is_applied(cmd) {
         return Ok(Some(crate::project::applied_line(cmd)));
     }
+    if name == "loft" {
+        return Ok(Some(crate::project::loft_line(cmd)));
+    }
     if name == "shiftface" || (name == "move" && crate::shifting::is_ours(args)) {
         return crate::shifting::line(args, c).map(Some);
     }

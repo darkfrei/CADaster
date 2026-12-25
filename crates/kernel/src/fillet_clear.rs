@@ -212,7 +212,7 @@ impl Flock {
         RAYS.iter().filter(|d| self.hits(p, **d) % 2 == 1).count() >= 2
     }
     /// how often a ray goes through them
-    fn hits(&self, p: Vec3, d: Vec3) -> usize {
+    pub(crate) fn hits(&self, p: Vec3, d: Vec3) -> usize {
         hits_in_tree(self.tree(), |i| self.tris[i].0, p, d)
     }
     pub fn triangles(&self) -> impl Iterator<Item = &Tri> {

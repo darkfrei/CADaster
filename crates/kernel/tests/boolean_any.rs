@@ -514,6 +514,63 @@ fn the_proof_sees_a_wrong_result() {
     }
 }
 
+/// the cut that looks only round itself (`cut_all`, `Proof::Near`) on the bodies and tools of `mixed`: it gives out nothing that the whole
+/// proof or the lines of `fault` refuse
+#[test]
+#[ignore = "long: tools of all kinds in 52 bodies"]
+fn near_on_mixed() {
+    use cadaster_kernel::{cut_all, proved_whole, Proof};
+    let mut all: BTreeMap<String, usize> = BTreeMap::new();
+    let mut bad = 0;
+    let (mut near, mut whole) = (0.0, 0.0);
+    for (i, (name, a)) in ladder_bodies().into_iter().enumerate() {
+        let mesh = mesh_of(&a, 0.05);
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        mesh.points.iter().for_each(|p| (0..3).for_each(|k| (lo[k], hi[k]) = (lo[k].min(p[k]), hi[k].max(p[k]))));
+        let size = sub(hi, lo).map(|x| x * x).iter().sum::<f64>().sqrt();
+        let mut d = Rng(9100 + i as u64);
+        for k in 0..5 {
+            let (p, n) = place_on(&mesh, &mut d);
+            let r = size * d.range(0.03, 0.12);
+            let z: Vec3 = std::array::from_fn(|i| -n[i] + d.range(-0.6, 0.6));
+            let o: Vec3 = std::array::from_fn(|i| p[i] - unit(z)[i] * r * 1.3);
+            let t = match k {
+                0 => rod(o, z, r, 6.0 * r),
+                1 => bar(o, z, 2.0 * r, 1.3 * r, 6.0 * r),
+                2 => ball(p, r),
+                3 => placed(revolve_outline(&Outline::Circle { center: [2.0 * r, 0.0], radius: 0.7 * r }).unwrap(), p, z),
+                _ => placed(revolve(&[[0.0, 0.0], [r, 0.0], [0.3 * r, 4.0 * r], [0.0, 4.0 * r]]).unwrap(), o, z),
+            };
+            let t0 = std::time::Instant::now();
+            let new = cut_all(&a, std::slice::from_ref(&t), Proof::Near).map(|c| c.change.body);
+            let t1 = std::time::Instant::now();
+            let old = combine_any(&a, &t, Combine::Cut).map(|c| c.body);
+            near += (t1 - t0).as_secs_f64();
+            whole += t1.elapsed().as_secs_f64();
+            if let Ok(b) = &new {
+                let f = proved_whole(b).err().map(|e| e.text).or_else(|| fault(&a, &t, b));
+                if let Some(f) = f {
+                    bad += 1;
+                    println!("NEAR WRONG {name} {k}: {f}");
+                }
+                if let Ok(o) = &old {
+                    let (x, y) = (volume(b), volume(o));
+                    if (x - y).abs() > 1e-7 * y + 1e-4 {
+                        bad += 1;
+                        println!("NEAR DIFFERS {name} {k}: {x} {y}");
+                    }
+                }
+            }
+            if let (Err(e), Ok(_)) = (&new, &old) {
+                println!("NEAR ONLY REFUSED {name} {k}: {:?} {e}", e.refusal);
+            }
+            *all.entry(format!("new {} old {}", new.is_ok(), old.is_ok())).or_default() += 1;
+        }
+    }
+    println!("NEAR TOTAL {all:?}, {near:.1} s against {whole:.1} s");
+    assert_eq!(bad, 0);
+}
+
 #[test]
 #[ignore = "long: larger tools of all kinds in 52 bodies, all operations"]
 fn mixed() {

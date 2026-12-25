@@ -933,6 +933,10 @@ impl Project {
             if new.is_none() && (tools.is_empty() || self.replaying) {
                 continue;
             }
+            // (one tool alone, and nothing is said of it: that it reaches the part was looked at when it was cut, by its number)
+            if new.is_none() && tools.len() == 1 && self.member_of(tools[0]).is_none() {
+                continue;
+            }
             // each by itself: which one cuts nothing, which one is refused
             let mut refused = vec![];
             if let (Ok((bare, frame)), None) = (d.bare_body(), &d.mirror) {

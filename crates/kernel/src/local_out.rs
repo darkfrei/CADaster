@@ -400,7 +400,7 @@ fn fans(b: &Body) -> bool {
 }
 
 // `fans` round the vertices of some faces: elsewhere the corners are those of the body before
-fn fans_at(at: &Around, faces: &[FaceId]) -> bool {
+pub(crate) fn fans_at(at: &Around, faces: &[FaceId]) -> bool {
     let b = at.body;
     let loops = |f: FaceId| { let f = &b.faces[f.0 as usize]; std::iter::once(&f.outer).chain(f.inner.iter()) };
     let mut of: HashMap<VertexId, Vec<[(u32, bool); 2]>> = HashMap::new();
@@ -436,7 +436,7 @@ fn fans_at(at: &Around, faces: &[FaceId]) -> bool {
 }
 
 // how many skins the faces of a body make
-fn skins(at: &Around) -> usize {
+pub(crate) fn skins(at: &Around) -> usize {
     let mut up: Vec<u32> = (0..at.body.faces.len() as u32).collect();
     fn top(up: &mut [u32], mut x: u32) -> u32 {
         while up[x as usize] != x {

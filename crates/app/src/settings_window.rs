@@ -379,6 +379,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "stl.vase_mesh" => one_of(&["regular", "faces"]),
         "stl.flat_faces" => one_of(&["even", "plain"]),
         "sketch.over_edge" => one_of(&["cut", "refuse"]),
+        "boolean.way" => one_of(&["many", "one"]),
+        "boolean.proof" => one_of(&["near", "whole"]),
         "export.failed_cut" => one_of(&["warn", "refuse"]),
         "move.cut" => one_of(&["release", "live"]),
         "section.side" => one_of(&["towards_viewer", "normal", "against"]),

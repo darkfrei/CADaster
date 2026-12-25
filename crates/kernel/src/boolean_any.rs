@@ -165,7 +165,7 @@ pub(crate) fn segs_near(p: Vec3, q: Vec3, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
 }
 
 // points where two triangles cross; when they do not, the place where they come within m of each other
-fn tris_meet(t: &[Vec3; 3], u: &[Vec3; 3], m: f64, out: &mut Vec<Vec3>) {
+pub(crate) fn tris_meet(t: &[Vec3; 3], u: &[Vec3; 3], m: f64, out: &mut Vec<Vec3>) {
     let (a, b) = (box_of(t), box_of(u));
     if boxes_apart((&a.0, &a.1), (&b.0, &b.1), m) {
         return;
@@ -304,7 +304,7 @@ impl<'a> Engine<'a> {
     }
 
     // finds the curves
-    fn curves(&mut self, pairs: &[(usize, usize, Vec<Vec3>)]) -> Result<(), Stop> {
+    pub(crate) fn curves(&mut self, pairs: &[(usize, usize, Vec<Vec3>)]) -> Result<(), Stop> {
         // the edges of each body through the faces of the other: every edge and face once
         let mut found: [HashMap<(u32, usize), Vec<usize>>; 2] = [HashMap::new(), HashMap::new()];
         for (f, g, _) in pairs {
@@ -470,7 +470,7 @@ impl<'a> Engine<'a> {
         })
     }
 
-    fn cut(&self, f: usize, g: usize, nodes: Vec<Node>, (from, to): (usize, usize), p: [Vec3; 2], on: [&Skin; 2], named: &dyn Fn() -> String) -> Result<Cut, Stop> {
+    pub(crate) fn cut(&self, f: usize, g: usize, nodes: Vec<Node>, (from, to): (usize, usize), p: [Vec3; 2], on: [&Skin; 2], named: &dyn Fn() -> String) -> Result<Cut, Stop> {
         let mut s = vec![0.0];
         for w in nodes.windows(2) {
             s.push(s[s.len() - 1] + len3(sub3(w[1].p, w[0].p)) * arc_over_chord(w[0].t, w[1].t));
@@ -641,7 +641,7 @@ impl<'a> Engine<'a> {
 }
 
 // which outlines bound one part of a face: the outer one first
-fn together(skin: &Skin, cycles: &[Vec<&[P2]>]) -> Option<Vec<Vec<usize>>> {
+pub(crate) fn together(skin: &Skin, cycles: &[Vec<&[P2]>]) -> Option<Vec<Vec<usize>>> {
     // every outline as one chain of places, its turns, and where the picture is seen from
     let mut chains: Vec<Vec<P2>> = Vec::new();
     let mut turns: Vec<[i64; 2]> = Vec::new();
@@ -741,6 +741,21 @@ pub fn combine_any(a: &Body, b: &Body, how: Combine) -> Result<Change, Stop> {
     let (a, b) = (without_screws(a), without_screws(b));
     let tools = vec![0..b.faces.len()];
     combined(&a, &b, &tools, how)
+}
+
+/// `combine_any` for a caller who has asked `combine` about the same two bodies and got `Unsupported` or `Touching`: where that went to the
+/// local boolean (`change`: a round face or a curved edge in one of them) its answer is known, and it is not asked again, neither
+/// here nor with the finer mesh. Else the same as `combine_any`
+pub fn combine_any_after(a: &Body, b: &Body, how: Combine) -> Result<Change, Stop> {
+    let known = !a.has_screw() && !b.has_screw() && (crate::round::needs_round(a) || crate::round::needs_round(b));
+    ASKED.with(|x| x.set(known));
+    let made = combine_any(a, b, how);
+    ASKED.with(|x| x.set(false));
+    made
+}
+thread_local! {
+    /// the answer of the local boolean is known: it refuses
+    static ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Cuts many tools out of a body in one go: the result of cutting them one after the other, but the body is meshed, split and
@@ -1016,7 +1031,7 @@ fn attempt(a: &Body, b: &Body, tools: &[std::ops::Range<usize>], how: Combine, c
     }
     clock(&mut time, "pairs");
     // nothing but planes, cylinders and cones: the older one, exact where it can be
-    if tools.len() == 1 && pairs.iter().all(|p| plain(a, p.0) && plain(b, p.1)) {
+    if tools.len() == 1 && !ASKED.with(|x| x.get()) && pairs.iter().all(|p| plain(a, p.0) && plain(b, p.1)) {
         match change(a, b, how) {
             Err(s) if matches!(s.refusal, Refusal::Touching | Refusal::Unsupported) => {}
             r => return r,
@@ -1290,7 +1305,7 @@ pub(crate) fn prune(c: &mut Change) {
 // ---------------------------------------------------------------------------------------
 // the proof
 
-fn unproven(text: String) -> Stop {
+pub(crate) fn unproven(text: String) -> Stop {
     touching(format!("the result could not be proved ({text})"))
 }
 
@@ -1388,7 +1403,7 @@ pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[
 // The faces of the first body that did not go through as they were, and those of the result in their place, as two bodies
 // for the measure alone. The flux through a spline face is a sum over its loops: a loop that is in both is left out of both (a
 // wall with fifty holes is not measured fifty times over)
-fn changed(a: &Body, made: &Change, same: &HashSet<usize>) -> (Body, Body) {
+pub(crate) fn changed(a: &Body, made: &Change, same: &HashSet<usize>) -> (Body, Body) {
     let r = &made.body;
     let only = |b: &Body| Body { vertices: b.vertices.clone(), edges: b.edges.clone(), faces: Vec::new(), caps: Vec::new() };
     let (mut was, mut now) = (only(a), only(r));

@@ -2,6 +2,24 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.89
+
+### Added
+- **Many tools are cut out in one pass.** All negative bodies and cutting tools of a part that follow each other are taken out of it at once, also when they go through each other. A cylinder with 500 blunt tools: 50 s instead of 42 minutes, with the same volume, area and 2323 faces; 100 tools 9 s instead of 150 s; 60 holes made by 60 lines in a plate 1.3 s instead of 38 s. One more tool goes on from the body before.
+- Setting `boolean.way many|one` (many): `one` cuts the tools one after the other as before.
+- Setting `boolean.proof near|whole` (near): after a cut only what it made, and where it joins the rest, is proved. `whole` proves the whole body after every cut.
+- STEP and STL: the whole body of a part that was cut in the general way is proved once before it is written; if that fails nothing is written and the answer says why (`anyway` writes it).
+- Kernel: `cut_all`, `CutAll`, `Proof`, `proved_whole`, `combine_any_after`.
+- `docs/speed-booleans.md`: where the time of a boolean goes, function by function, with calls and how it grows; which pairs of surfaces answer by a formula and which by steps.
+
+### Changed
+- A cut out of a large body with free-form walls takes about half the time: the older way is not asked a second time, only faces near the tool are meshed, and no second boolean is made to check the volume.
+- The bodies of some cuts in free-form walls differ from those of 0.0.88 in the last digits (3 parts in ten billion of the volume in the examples).
+
+### Not yet
+- Tools that end exactly in a face of the part, fuse, common and the holes of fasteners go one by one, as before.
+- After a cut the picture, the volume and the area are still made of the whole body: in large bodies this takes longer than the cut now.
+
 ## 0.0.88
 
 ### Added

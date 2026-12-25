@@ -5,6 +5,8 @@
 //   2. a hole with a rounded mouth (repeats.rs, cut_rounded);
 //   3. two bodies that stand on each other with one whole face each (kernel::stacked): the halves of an arrow gear;
 //   4. the general way (kernel::combine_any, cut_many): any walls, twisted and free-form ones too;
+//   (0. before all of them, since 0.0.89: tools that cut are taken out in ONE pass, kernel::cut_all: several at once, or one where a body has
+//       free-form walls or edges. What it leaves goes the ways 1 to 5, one after the other. Setting boolean.way)
 //   5. bodies that touch (kernel::combine_touching): faces in faces, edges and corners in faces, flush walls. It says in words when
 //      bodies touch only along a line, or are nearly but not quite flush.
 // The next one is asked only when the one before refused for a reason of geometry; where a tool comes near a free-form
@@ -15,9 +17,46 @@ use crate::app::App;
 use crate::model::Drill;
 use crate::project::{Kind, Project};
 use cadaster_kernel::{self as kernel, Body, Combine, Edge, Refusal, Source, Stop, Surface};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 type V3 = [f64; 3];
+
+thread_local! {
+    /// the settings boolean.way (many tools in one pass) and boolean.proof (only what a cut made is proved), as the program whose
+    /// commands run on this thread has them
+    static AT_ONCE: Cell<bool> = const { Cell::new(true) };
+    static NEAR: Cell<bool> = const { Cell::new(true) };
+}
+
+/// asked before every command (app.rs `run_quiet`)
+pub(crate) fn follow_settings(set: &crate::settings::Settings) {
+    AT_ONCE.set(set.s("boolean.way").trim() != "one");
+    NEAR.set(set.s("boolean.proof").trim() != "whole");
+}
+/// how much of a cut is proved when it is made
+pub(crate) fn proof() -> kernel::Proof {
+    if NEAR.get() { kernel::Proof::Near } else { kernel::Proof::Whole }
+}
+
+/// so many tools of plain walls go in one pass; fewer of them one after the other, which is as fast there and gives plain edges
+const AT_ONCE_FROM: usize = 4;
+
+/// the body has free-form or twisted walls, or a free-form edge
+pub(crate) fn bent(b: &Body) -> bool {
+    free_form(b) || twisted(b) || b.edges.iter().any(|e| matches!(e, Edge::Spline { .. }))
+}
+
+/// are these tools (all cut) taken out in one pass? `any`: the body has walls already that the older ways know only partly
+pub(crate) fn goes_at_once(a: &Body, tools: &[&Body], any: bool) -> bool {
+    AT_ONCE.get() && (tools.len() >= AT_ONCE_FROM || any || bent(a) || tools.iter().any(|t| bent(t)))
+}
+
+/// `kernel::cut_all`, counted as one general boolean
+pub(crate) fn at_once(a: &Body, tools: &[Body]) -> Result<kernel::CutAll, Stop> {
+    counted(0);
+    counted(2);
+    crate::times::of("cut at once", || kernel::cut_all(a, tools, proof()))
+}
 
 /// what combining cost in this test: [general booleans run, older ones run, results of the general one checked]
 #[cfg(test)]
@@ -156,7 +195,7 @@ pub(crate) fn combined(a: &Body, tool: &Body, how: char, checked: bool, quality:
     // on free-form walls the older way needs half a minute to say no: where one is touched the general one comes first
     let mut general_said = None;
     if free && general && (free_form(tool) || reaches_free_form(a, tool)) {
-        match remembered(a, tool, how) {
+        match remembered(a, tool, how, false) {
             Ok(b) => return Ok((b, true)),
             Err(s) if !matches!(s.refusal, Refusal::Touching | Refusal::Unsupported) => return Err(refused(s.refusal, Some(&s.text), a, tool)),
             Err(s) => general_said = Some(refused(s.refusal, Some(&s.text), a, tool)),
@@ -166,7 +205,7 @@ pub(crate) fn combined(a: &Body, tool: &Body, how: char, checked: bool, quality:
     let first = match crate::times::of("older way", || kernel::combine(a, tool, op)) {
         Ok(b) => {
             let fine = if checked || free {
-                crate::times::of("combined_well", || crate::stepin::combined_well(a, tool, how, &b, quality))
+                crate::times::of("combined_well", || if proof() == kernel::Proof::Near { crate::stepin::combined_near(a, tool, how, &b) } else { crate::stepin::combined_well(a, tool, how, &b, quality) })
             } else if twisted(a) || twisted(tool) {
                 crate::times::of("sound", || crate::stepin::sound(a, &b, None))
             } else {
@@ -195,7 +234,7 @@ pub(crate) fn combined(a: &Body, tool: &Body, how: char, checked: bool, quality:
     if !general {
         return Err(first);
     }
-    match remembered(a, tool, how) {
+    match remembered(a, tool, how, true) {
         Ok(b) => Ok((b, true)),
         // the words of a hole with a rounded mouth say more than those of the general way
         Err(s) if first.contains("mouth") => Err(format!("{first} ({})", s.text)),
@@ -233,10 +272,11 @@ thread_local! {
 }
 const REMEMBERED: usize = 32;
 
-fn remembered(a: &Body, tool: &Body, how: char) -> Result<Body, Stop> {
+// `refused`: the older way was asked before and refused
+fn remembered(a: &Body, tool: &Body, how: char, refused: bool) -> Result<Body, Stop> {
     let known = ANSWERS.with(|m| m.borrow().iter().find(|x| x.0 == how && x.1 == *a && x.2 == *tool).map(|x| x.3.clone()));
     known.unwrap_or_else(|| {
-        let made = crate::times::of("general", || in_general(a, tool, how));
+        let made = crate::times::of("general", || in_general(a, tool, how, refused));
         ANSWERS.with(|m| {
             let mut m = m.borrow_mut();
             if m.len() >= REMEMBERED {
@@ -265,15 +305,17 @@ pub(crate) fn touching(a: &Body, tools: &[Body], op: Combine, said: Stop) -> Res
 }
 
 // the ways 3 to 5, and the check of what they made
-fn in_general(a: &Body, tool: &Body, how: char) -> Result<Body, Stop> {
+fn in_general(a: &Body, tool: &Body, how: char, refused: bool) -> Result<Body, Stop> {
     counted(0);
+    // (its answer is not asked for a second time)
+    let any = if refused { kernel::combine_any_after } else { kernel::combine_any };
     let made = match how {
         'c' => {
             let tools = kernel::separate(tool);
-            if tools.len() > 1 { kernel::cut_many(a, &tools) } else { kernel::combine_any(a, tool, Combine::Cut) }.map(|c| c.body).or_else(|s| touching(a, &tools, Combine::Cut, s))
+            if tools.len() > 1 { kernel::cut_many(a, &tools) } else { any(a, tool, Combine::Cut) }.map(|c| c.body).or_else(|s| touching(a, &tools, Combine::Cut, s))
         }
-        'f' => kernel::stacked_apart(a, tool).or_else(|_| kernel::combine_any(a, tool, Combine::Fuse).map(|c| c.body)).or_else(|s| touching(a, std::slice::from_ref(tool), Combine::Fuse, s)),
-        _ => kernel::combine_any(a, tool, Combine::Common).map(|c| c.body).or_else(|s| touching(a, std::slice::from_ref(tool), Combine::Common, s)),
+        'f' => kernel::stacked_apart(a, tool).or_else(|_| any(a, tool, Combine::Fuse).map(|c| c.body)).or_else(|s| touching(a, std::slice::from_ref(tool), Combine::Fuse, s)),
+        _ => any(a, tool, Combine::Common).map(|c| c.body).or_else(|s| touching(a, std::slice::from_ref(tool), Combine::Common, s)),
     }?;
     proved(a, Some(tool), how, &made)?;
     Ok(made)
@@ -450,14 +492,8 @@ impl Project {
     /// of the parts an export of this row (None: the whole project) would write: those with a cut, a fuse or a hole that
     /// could not be made, and why
     pub(crate) fn failed_cuts(&self, node: Option<usize>, without: &[usize]) -> Vec<(String, String)> {
-        let part = |i: usize| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_));
-        let rows: Vec<usize> = match node {
-            Some(n) if part(n) => vec![n],
-            Some(n) => self.parts_in(n).into_iter().filter(|i| self.visible(*i) && !without.contains(i)).collect(),
-            None => (0..self.nodes.len()).filter(|i| part(*i) && self.visible(*i) && !without.contains(i)).collect(),
-        };
         let mut out: Vec<(String, String)> = vec![];
-        for i in rows {
+        for i in self.written_rows(node, without) {
             let k = self.owner(i);
             let Kind::Part(d) = &self.nodes[k].kind else { continue };
             let Some(e) = d.drill_problem.as_ref().filter(|_| d.part.is_some()) else { continue };
@@ -465,6 +501,46 @@ impl Project {
             if !out.iter().any(|o| o.0 == name) {
                 out.push((name, e.clone()));
             }
+        }
+        out
+    }
+
+    /// the rows that an export of this row (None: the whole project) writes
+    fn written_rows(&self, node: Option<usize>, without: &[usize]) -> Vec<usize> {
+        let part = |i: usize| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_));
+        match node {
+            Some(n) if part(n) => vec![n],
+            Some(n) => self.parts_in(n).into_iter().filter(|i| self.visible(*i) && !without.contains(i)).collect(),
+            None => (0..self.nodes.len()).filter(|i| part(*i) && self.visible(*i) && !without.contains(i)).collect(),
+        }
+    }
+
+    /// of these parts the ones that were cut by others in the general way: after each cut only what it made was proved (setting
+    /// boolean.proof), so the whole body is proved before a file of it is written, once for every state of it. The name and what is wrong
+    pub(crate) fn unproved(&self, node: Option<usize>, without: &[usize]) -> Vec<(String, String)> {
+        thread_local! {
+            static KNOWN: RefCell<Vec<(Body, Option<String>)>> = const { RefCell::new(vec![]) };
+        }
+        let mut out: Vec<(String, String)> = vec![];
+        let mut seen = vec![];
+        for i in self.written_rows(node, without) {
+            let k = self.owner(i);
+            let Kind::Part(d) = &self.nodes[k].kind else { continue };
+            let Some(p) = d.part.as_ref().filter(|p| !d.combined.is_empty() && p.read.is_some()) else { continue };
+            if seen.contains(&k) {
+                continue;
+            }
+            seen.push(k);
+            let known = KNOWN.with_borrow(|l| l.iter().find(|x| x.0 == p.solid).map(|x| x.1.clone()));
+            let said = known.unwrap_or_else(|| {
+                let e = crate::times::of("whole proof", || kernel::proved_whole(&p.solid)).err().map(|e| e.text);
+                KNOWN.with_borrow_mut(|l| {
+                    l.insert(0, (p.solid.clone(), e.clone()));
+                    l.truncate(8);
+                });
+                e
+            });
+            out.extend(said.map(|e| (self.nodes[k].name.clone(), e)));
         }
         out
     }
@@ -498,6 +574,10 @@ impl App {
     /// written with a warning that names it (Ok holds the words), or refused when export.failed_cut is refuse and the line does not
     /// say `anyway`
     pub(crate) fn export_gate(&self, node: Option<usize>, anyway: bool) -> Result<Option<String>, String> {
+        let wrong = self.project.unproved(node, &self.not_exported());
+        if let (false, Some((n, e))) = (anyway, wrong.first()) {
+            return Err(format!("{n} is not sound: {e}. Nothing is written: set boolean.proof whole and set boolean.way one, and make the part again (undo, redo); the word anyway at the end of the line writes it nevertheless"));
+        }
         let failed = self.project.failed_cuts(node, &self.not_exported());
         if failed.is_empty() {
             return Ok(None);

@@ -33,6 +33,8 @@ fn volume(a: &App) -> f64 {
 fn a_part_with_many_tools_asks_for_every_cut_once() {
     forget();
     let mut a = plate(5);
+    // (one after the other: in one pass four tools and more are one cut, see below)
+    assert!(a.script("set boolean.way one").is_ok());
     let whole = volume(&a);
     for k in 0..5 {
         let was = older();
@@ -50,6 +52,44 @@ fn a_part_with_many_tools_asks_for_every_cut_once() {
     assert!((volume(&a) - cut).abs() < 1e-12);
     line(&mut a, "place row T3 dz 1");
     assert_eq!(older() - was, 2);
+}
+
+/// general booleans that were run so far on this thread
+fn passes() -> usize {
+    crate::combining::WORK.with(|w| w.get()[0])
+}
+
+#[test]
+fn many_tools_are_one_pass_and_one_more_tool_goes_on_from_there() {
+    forget();
+    let mut a = plate(7);
+    let whole = volume(&a);
+    let (was, one) = (passes(), older());
+    line(&mut a, r#"negative row "T0.1" "T1.1" "T2.1" "T3.1" "T4.1" of Plate"#);
+    assert_eq!((passes() - was, older() - one), (1, 0), "five tools");
+    let cut = volume(&a);
+    assert!((whole - cut - 5.0 * 5.0 * 7.0 * 10.0).abs() < 1e-6, "{whole} {cut}");
+    line(&mut a, r#"negative row "T5.1" of Plate"#);
+    assert_eq!((passes() - was, older() - one), (2, 0), "one more: it alone is cut");
+    line(&mut a, "undo");
+    assert_eq!((passes() - was, volume(&a)), (2, cut));
+    // the same after a start, from the file of the answers
+    let (text, bytes) = (a.project_text(), put());
+    forget();
+    cold(bytes);
+    let was = passes();
+    let mut b = App::new(Settings::defaults());
+    b.load(&text).unwrap();
+    assert_eq!((passes() - was, volume(&b)), (0, cut));
+    // the other ways give the same body
+    for set in ["set boolean.way one", "set boolean.proof whole"] {
+        forget();
+        let mut b = App::new(Settings::defaults());
+        assert!(b.script(set).is_ok());
+        b.load(&text).unwrap();
+        assert!((volume(&b) - cut).abs() < 1e-6, "{set}");
+        assert_eq!(b.part_of(b.project.find("Plate").unwrap()).unwrap().faces, a.part_of(a.project.find("Plate").unwrap()).unwrap().faces);
+    }
 }
 
 #[test]

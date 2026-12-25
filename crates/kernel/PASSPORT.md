@@ -763,3 +763,17 @@ surfaces and places change. What a new net would need (a face used up, an outlin
 - Not even: a tip of a few degrees between two edges ends in one slender triangle (aspect up to 9); strips narrower than the chord are drawn together.
 - Tests: tests/regular_mesh.rs. REGULAR_FILES="a.step" REGULAR_OUT=<folder> `cargo test --profile work --test regular_mesh files -- --ignored --nocapture` measures STEP
   files; `faces`: triangles per face before and now. CADASTER_TRACE=1 names every face with its numbers.
+
+## Many tools in one pass, and the near proof (boolean_many.rs, boolean_proof.rs, 0.0.89)
+Takes: `cut_all(a, tools, Proof::{Near, Whole})`: a body and any number of tools, faces of every kind that `combine_any` takes, tools that go through each other too.
+Gives: `CutAll { change, left, passes }`: the body without the tools that could be cut, `Source` counting through all tools as in `cut_many`; `left`: the tools it could not
+cut and why (the body is not cut by them). An error when none could be cut. `proved_whole(body)`: the volume, or what is not sound (`Proof::Whole` and an export ask it). `combine_any_after`: `combine_any`
+for a caller whom `combine` refused with `Unsupported` or `Touching`; the older way is not asked again.
+How: body and tools side by side in one list; near faces from trees over boxes and triangles (two tools only where they meet inside the body); curves of every pair of bodies by `Engine::curves`,
+unchanged; points where three bodies meet found on each of the three curves apart (three times the same point, or the pair waits); a piece of an edge or curve stays when it is outside
+all other tools (and inside the body when it is one of the tools); outlines follow from the pieces, for at every new point one way goes in and one goes out of each face.
+A tool that clashes with another one waits for the next pass; a heap that is refused as a whole goes in halves.
+Refused (in `left`): what `combine_any` refuses, faces that lie on each other, a tool after which the body falls apart or is nothing. Nothing is decided nearer than 1e-5 mm.
+Tests: tests/boolean_many.rs (against one after the other; 1560 random heaps with `--include-ignored`), tests/boolean_any.rs `near_on_mixed`, boolean_many.rs `the_near_proof_refuses_a_spoilt_result`.
+What the near proof does not see: docs/speed-booleans.md. Speed: 40 crossing tools 0.4 s (one by one 19 s), 400 tools 7 s.
+Made visible inside the crate for it, not changed: `Engine::{curves, cut}`, `together`, `tris_meet`, `changed`, `unproven`, `Flock::hits`, `fans_at`, `skins`. `boolean_any.rs attempt` skips the older way when `combine_any_after` says so.

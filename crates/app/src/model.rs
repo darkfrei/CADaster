@@ -1,6 +1,8 @@
 // the body: closed outlines on the XY plane pulled along Z. our own kernel
 // (crates/kernel) is used only in this file
 use cadaster_kernel as kernel;
+use std::borrow::Cow;
+use std::collections::VecDeque;
 
 #[derive(Clone, Debug)]
 pub enum Outline {
@@ -972,7 +974,44 @@ pub struct Cut {
 pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Tool], drills: &[Drill], read: bool, quality: [f64; 2], general: bool) -> Cut {
     let (mut not_cut, mut changed, mut any, mut idle) = (None, false, false, vec![]);
     let bare = tools.iter().any(|t| t.0 == 'c').then(|| body.clone());
-    for (k, (how, tool, _)) in tools.iter().enumerate() {
+    // what is done one after the other: a number in the list of tools, and the tool (or what is left of it)
+    let mut next: VecDeque<(usize, char, Cow<kernel::Body>)> = tools.iter().enumerate().map(|(k, t)| (k, t.0, Cow::Borrowed(&t.1))).collect();
+    let mut tried = false;
+    while let Some((k, how, _)) = next.front().map(|x| (x.0, x.1, ())) {
+        // tools that cut and follow each other: all in one pass (combining.rs)
+        let run = if general && !tried { next.iter().take_while(|t| t.1 == 'c').count() } else { 0 };
+        if run > 0 && crate::combining::goes_at_once(body, &next.iter().take(run).map(|t| &*t.2).collect::<Vec<_>>(), read || any) {
+            let of: Vec<(usize, char, Cow<kernel::Body>)> = next.drain(..run).collect();
+            // (each solid of a tool by itself)
+            let solids: Vec<(usize, kernel::Body)> = of.iter().flat_map(|t| kernel::separate(&t.2).into_iter().map(|b| (t.0, b))).collect();
+            let mut made = crate::times::of("combine", || crate::once::cut_once(body, &solids.iter().map(|s| s.1.clone()).collect::<Vec<_>>()));
+            // plain walls, and most tools end flush with a face: all of them the older way, which begins better on its own body
+            if !any && !read && 2 * made.left.len() > solids.len() && !crate::combining::bent(&made.made) {
+                (made.left, made.idle) = ((0..solids.len()).collect(), vec![]);
+            }
+            for (i, at) in solids.iter().map(|s| s.0).enumerate().filter(|x| !made.left.contains(&x.0)) {
+                // (one that took nothing because another one took it all before still reaches the part)
+                let alone = !solids.iter().enumerate().any(|(j, s)| s.0 == at && j != i);
+                if made.idle.contains(&i) && alone && bare.as_ref().and_then(|b| crate::combining::meet(b, &solids[i].1)) == Some(false) {
+                    idle.push(at);
+                }
+            }
+            if made.left.len() < solids.len() {
+                changed = true;
+                if made.idle.len() + made.left.len() < solids.len() {
+                    // (plain walls with plain edges are what the older mesh and measure know as well)
+                    any |= read || crate::combining::bent(&made.made);
+                    *body = (*made.made).clone();
+                }
+            }
+            let rest: Vec<_> = solids.into_iter().enumerate().filter(|x| made.left.contains(&x.0)).map(|(_, (k, b))| (k, 'c', Cow::Owned(b))).collect();
+            tried = !rest.is_empty();
+            rest.into_iter().rev().for_each(|t| next.push_front(t));
+            continue;
+        }
+        let Some((_, _, tool)) = next.pop_front() else { break };
+        tried &= next.front().is_some_and(|t| matches!(t.2, Cow::Owned(_)));
+        let (how, tool) = (&how, &*tool);
         match crate::times::of("combine", || crate::once::combined_once(body, tool, *how, read || any, quality, general)) {
             Ok((b, g)) => {
                 // (one that took nothing because another one took it all before still reaches the part)
@@ -984,6 +1023,8 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
             Err(e) => not_cut = crate::combining::both(not_cut, Some(e)),
         }
     }
+    idle.sort_unstable();
+    idle.dedup();
     let tools_failed = not_cut.is_some();
     let whole = (!drills.is_empty()).then(|| std::sync::Arc::new(body.clone()));
     // the round negative bodies of other parts (bolts): each cuts its hole

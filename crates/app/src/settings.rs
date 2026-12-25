@@ -65,6 +65,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.keep_tool", "on", "on: after cut, fuse, common and sheet.box the other part stays shown; off: it is hidden, the line in the project then ends in hide_tool (set model.keep_tool on|off)"),
     ("model.delete_repeated", "refuse", "deleting the row an array repeats (or the part an array hangs on): refuse = nothing is deleted, the answer says what to do; apart = the array is taken apart first, its other members stay as rows of their own; the line in the project then ends in apart (set model.delete_repeated refuse|apart)"),
     ("negative.follow", "on", "on: a part that is moved or turned takes its negative bodies (the holes made with negative) along, as rows of their own that keep their place in it; the line in the project then ends in with_negatives; off: they stay where they are, and what they cut changes (set negative.follow on|off)"),
+    ("boolean.way", "many", "how the tools of a part are cut out of it: many = all tools that follow each other in one pass, also those that go through each other (one tool too, where a body has free-form walls); what that way refuses goes one by one. one = one after the other, as before 0.0.89: slow with many tools (set boolean.way many|one)"),
+    ("boolean.proof", "near", "what is proved after a cut before it is taken: near = what the cut made and where it joins the rest: its time goes with the cut; whole = the whole body as well, after every cut. An export proves the whole body once in either case (set boolean.proof near|whole)"),
     ("sketch.over_edge", "cut", "an outline on a face that touches the edge of the face or reaches over it, in a pull that adds or cuts: cut = a cut takes what lies in the material, an add adds the whole outline; refuse = the pull is refused. An outline that changes nothing at all is refused in either case (set sketch.over_edge cut|refuse)"),
     ("model.default_height_mm", "40", ""),
     ("names.number", "always", "a name you give to a row (part name, rename, assembly name ...): always = it always gets a number (\"Base\" makes Base.1, the next one Base.2); on_clash = a number only when the name is taken. Rows that are there keep their names (set names.number always|on_clash)"),
@@ -354,7 +356,7 @@ const LIGHT: &[(&str, &str)] = &[
 ];
 
 const MODELING: &[&str] = &[
-    "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
+    "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "boolean.way", "boolean.proof", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.chord_mm", "stl.mesh", "stl.grade", "stl.vase_mesh", "stl.edge_mm", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];

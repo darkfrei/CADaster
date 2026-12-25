@@ -966,6 +966,21 @@ pub fn combined_well(a: &Body, tool: &Body, how: char, made: &Body, quality: [f6
     if fits { Ok(()) } else { Err(String::from("refused: what the kernel made of the two bodies does not check (its volume does not fit)")) }
 }
 
+/// `combined_well` where the kernel has proved already what it made (its own checks look at the new faces, their mesh and along lines through the
+/// place of the cut): the body closes and its volume lies where the operation allows it. Not asked: what the two bodies have in
+/// common, as a second boolean, and the mesh of the whole (setting boolean.proof whole)
+pub fn combined_near(a: &Body, tool: &Body, how: char, made: &Body) -> Result<(), String> {
+    sound(a, made, None)?;
+    let (Ok(va), Ok(v)) = (a.volume_checked(), made.volume_checked()) else { return Ok(()) };
+    let hair = 1e-9 * va;
+    let fits = match how {
+        'c' => v < va + hair,
+        'f' => v > va - hair && tool.volume_checked().map_or(true, |vt| v < (va + vt) * (1.0 + 1e-9)),
+        _ => v < va + hair && tool.volume_checked().map_or(true, |vt| v < vt * (1.0 + 1e-9)),
+    };
+    if fits { Ok(()) } else { Err(String::from("refused: what the kernel made of the two bodies does not check (its volume does not fit)")) }
+}
+
 /// the hole of a fastener in a body where a file has part in: cut only where the way is clear,
 /// and checked after
 pub fn drilled(body: &mut Body, o: V3, dir: V3, d: &Drill, quality: [f64; 2]) -> Result<usize, String> {

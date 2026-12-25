@@ -1,7 +1,21 @@
-CADaster 0.0.88   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.89   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.89: many tools are cut out in one pass
+  Cut     All negative bodies and tools of a part are taken out of it at once, also when they go through each other.
+          Before, every tool was a cut of its own, and the whole part was looked at again after each.
+          500 blunt tools out of a cylinder: 50 s instead of 42 minutes, the same body. 60 holes made one by one
+          in a plate: 1.3 s instead of 38 s. One more tool in a large body with free-form walls: about half the time.
+          Small plain parts take as long as before.
+          set boolean.way one      the tools one after the other again, as before 0.0.89
+  Proof   After a cut the program proves what the cut made and where it joins the rest, not the whole body again.
+          Before a STEP or STL file of a part that was cut like that is written, the whole body is proved, once. If
+          that fails nothing is written, and the answer says why (the word anyway writes it nevertheless).
+          set boolean.proof whole  the whole body after every cut (slow)
+  Not yet A tool that ends exactly in a face of the part goes one by one, as before; so do fuse and common.
+  More    docs/speed-booleans.md: where the time went, function by function, and what goes by a formula.
 
 New in 0.0.88: faces and parts are selected together and dragged; a pull says whether it adds or takes away
   Select  Drag with the left button beside everything that is selected: a frame. From left to right: a part wholly in

@@ -1139,6 +1139,7 @@ impl App {
         self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
         self.project.follow = self.set.s("negative.follow") != "off";
+        crate::combining::follow_settings(&self.set);
         match self.project.run(&full) {
             Ok(m) => {
                 self.note = match window_defaults.is_empty() {

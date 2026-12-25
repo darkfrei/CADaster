@@ -138,8 +138,12 @@ mod chamfer_edges;
 pub use chamfer_edges::{chamfer, chamfer_sized, chamfer_with, ChamferMade, ChamferSize};
 mod boolean_any;
 mod boolean_any_trim;
-pub use boolean_any::{combine_any, cut_many, placed_any, separate, stacked};
+pub use boolean_any::{combine_any, combine_any_after, cut_many, placed_any, separate, stacked};
 mod boolean_touch;
+mod boolean_many;
+mod boolean_proof;
+pub use boolean_many::{cut_all, CutAll};
+pub use boolean_proof::{proved_whole, Proof};
 pub use boolean_touch::{combine_touching, stacked_apart, CLOSE, SAME};
 
 /// The first versions of what looks only at the neighbourhood now (docs/research-speed.md, `Look`): they look at the whole body at every step. Kept

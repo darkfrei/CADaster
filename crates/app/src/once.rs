@@ -3,6 +3,7 @@
 //
 //   combined_once   combining.rs `combined`, with its checks
 //   pulled_once     model.rs `pull_piece`
+//   cut_once        combining.rs `at_once`: many tools in one pass. A list that only grew at its end goes on from the answer before
 //
 // and fillet.rs keeps fillets and chamfers in the same way. Bodies are compared number for number, so an answer is never that of
 // another question. A body that stands in several answers is held once.
@@ -37,11 +38,27 @@ struct Pulled {
     made: Result<Arc<Body>, String>,
 }
 
+/// what many tools in one pass made of a body (`at_once`)
+#[derive(Clone)]
+pub(crate) struct Many {
+    a: Arc<Body>,
+    tools: Vec<Arc<Body>>,
+    near: bool,
+    pub made: Arc<Body>,
+    /// the tools that could not be cut in this way
+    pub left: Vec<usize>,
+    /// those that were, and of which no face is in the body
+    pub idle: Vec<usize>,
+}
+/// such answers that are kept (each holds all its tools)
+const KEPT_MANY: usize = 12;
+
 /// all answers of a thread
 #[derive(Default)]
 pub(crate) struct Answers {
     joined: VecDeque<Joined>,
     pulled: VecDeque<Pulled>,
+    many: VecDeque<Many>,
     edges: crate::fillet::Answers,
 }
 
@@ -56,7 +73,8 @@ impl Answers {
     fn share(&self, b: &Body) -> Arc<Body> {
         let joined = self.joined.iter().flat_map(|j| [Some(&j.a), Some(&j.tool), j.made.as_ref().ok().map(|m| &m.0)]);
         let pulled = self.pulled.iter().flat_map(|j| [Some(&j.a), Some(&j.piece), j.made.as_ref().ok()]);
-        let same = joined.chain(pulled).flatten().find(|k| ***k == *b).cloned();
+        let many = self.many.iter().flat_map(|j| [&j.a, &j.made].into_iter().chain(&j.tools).map(Some));
+        let same = joined.chain(pulled).chain(many).flatten().find(|k| ***k == *b).cloned();
         same.unwrap_or_else(|| Arc::new(b.clone()))
     }
 }
@@ -94,6 +112,48 @@ pub(crate) fn pulled_once(a: &Body, piece: &Body, cut: bool) -> Result<Body, Str
     made
 }
 
+/// the body without the tools (`kernel::cut_all`), as far as they can be cut in one pass
+pub(crate) fn cut_once(a: &Body, tools: &[Body]) -> Many {
+    warm();
+    let near = crate::combining::proof() == cadaster_kernel::Proof::Near;
+    // the longest beginning of the list that was cut out of this body before
+    let known = MINE.with_borrow(|m| {
+        let fits = |j: &&Many| j.near == near && j.tools.len() <= tools.len() && *j.a == *a && j.tools.iter().zip(tools).all(|(x, y)| **x == *y);
+        m.many.iter().filter(fits).max_by_key(|j| j.tools.len()).cloned()
+    });
+    if let Some(k) = known.as_ref().filter(|k| k.tools.len() == tools.len()) {
+        return k.clone();
+    }
+    let (from, start) = known.as_ref().map_or((0, a), |k| (k.tools.len(), &*k.made));
+    let (mut left, mut idle) = known.as_ref().map_or_else(Default::default, |k| (k.left.clone(), k.idle.clone()));
+    let made = match crate::combining::at_once(start, &tools[from..]) {
+        Ok(c) => {
+            left.extend(c.left.iter().map(|l| from + l.0));
+            // which tools have a face in it
+            let mut first = 0u32;
+            for (i, t) in tools[from..].iter().enumerate() {
+                let own = first..first + t.faces.len() as u32;
+                first = own.end;
+                if !c.left.iter().any(|l| l.0 == i) && !c.change.faces.iter().any(|s| matches!(s, cadaster_kernel::Source::Tool(k) if own.contains(k))) {
+                    idle.push(from + i);
+                }
+            }
+            c.change.body
+        }
+        Err(_) => {
+            left.extend(from..tools.len());
+            start.clone()
+        }
+    };
+    MINE.with_borrow_mut(|m| {
+        let (a, tools) = (m.share(a), tools.iter().map(|t| m.share(t)).collect());
+        let many = Many { a, tools, near, made: m.share(&made), left, idle };
+        m.many.push_front(many.clone());
+        m.many.truncate(KEPT_MANY);
+        many
+    })
+}
+
 // ---------------------------------------------------------------- from thread to thread, into a file and back
 
 /// the answers of this thread; it has none after it
@@ -107,9 +167,11 @@ pub(crate) fn take() -> Answers {
 pub(crate) fn give(all: Answers) {
     MINE.with_borrow_mut(|m| {
         // (the ones that come are the newest)
-        let (joined, pulled) = (std::mem::replace(&mut m.joined, all.joined), std::mem::replace(&mut m.pulled, all.pulled));
+        let (joined, pulled, many) = (std::mem::replace(&mut m.joined, all.joined), std::mem::replace(&mut m.pulled, all.pulled), std::mem::replace(&mut m.many, all.many));
         m.joined.extend(joined);
         m.pulled.extend(pulled);
+        m.many.extend(many);
+        m.many.truncate(KEPT_MANY);
         m.joined.truncate(KEPT);
         m.pulled.truncate(KEPT);
     });
@@ -141,9 +203,12 @@ fn read(pieces: &[&[u8]]) -> Option<Answers> {
     let joined = Vec::<((Arc<Body>, Arc<Body>), ((char, bool, bool), [f64; 2]), (Arc<Body>, bool))>::take(r).ok()?;
     let pulled = Vec::<((Arc<Body>, Arc<Body>), bool, Arc<Body>)>::take(r).ok()?;
     let edges = crate::fillet::read_answers(r).ok()?;
+    // (a file of a version before 0.0.89 has none)
+    let many = Vec::<((Arc<Body>, Vec<Arc<Body>>), (bool, Arc<Body>), (Vec<usize>, Vec<usize>))>::take(r).unwrap_or_default();
     Some(Answers {
         joined: joined.into_iter().map(|((a, tool), (how, quality), made)| Joined { a, tool, how, quality, made: Ok(made) }).collect(),
         pulled: pulled.into_iter().map(|((a, piece), cut, made)| Pulled { a, piece, cut, made: Ok(made) }).collect(),
+        many: many.into_iter().map(|((a, tools), (near, made), (left, idle))| Many { a, tools, near, made, left, idle }).collect(),
         edges,
     })
 }
@@ -162,6 +227,10 @@ pub(crate) fn put() -> Vec<u8> {
         pulled.put(&mut w);
     });
     crate::fillet::put_answers(&mut w);
+    MINE.with_borrow(|m| {
+        let many: Vec<_> = m.many.iter().map(|j| ((j.a.clone(), j.tools.clone()), (j.near, j.made.clone()), (j.left.clone(), j.idle.clone()))).collect();
+        many.put(&mut w);
+    });
     let mut pieces = vec![w.bytes];
     pieces.append(&mut w.blobs);
     crate::fullfile::join(&pieces)

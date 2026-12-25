@@ -585,7 +585,8 @@ fn examples(chord: f64) {
         assert!(n == count && closed, "{name}: {n} triangles, closed {closed}");
         assert!((v / said - 1.0).abs() < 1e-2, "{name}: {v} of {said}");
         let z = (0..n).flat_map(|k| (0..3).map(move |c| 84 + 50 * k + 12 + 12 * c + 8)).map(|at| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())).fold([f32::MAX, f32::MIN], |m, z| [m[0].min(z), m[1].max(z)]);
-        assert_eq!(z, [0.0, high], "{name}");
+        // (a corner that a cut made in the floor may lie a rounding off it)
+        assert!((z[0].abs() as f64) < 1e-9 && z[1] == high, "{name}: {z:?}");
     }
 }
 

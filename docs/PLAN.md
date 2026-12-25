@@ -10,12 +10,14 @@ Last change: 2026-12-25.
 |---|---|---|
 | What first-time users ran into: 16 points (sketch stays open after a pull, second rectangle in the old sketch, height reset, selection after a new bolt, Ctrl+click, status line, answers of `set` and `step file`, stray Rectangle panel, TWO STL settings reachable in the window, cutting tools hidden, warning when a cut opens a vase wall, missing `measure` questions, documentation) | Sonnet | 0.0.91 |
 | Missing tools, point 1: spline and conics in sketches, exact in the kernel | Opus | 0.0.92 |
+| The right click on a selection opens a menu of TOOLS (scissors = delete, and the tools that fit) | Sonnet, with the 16 points | 0.0.91 |
 | The boat without simplifications (a test of the program by a language model, not a part of the program) | Sonnet | a diary |
 
 ## Next, in this order
 
 | # | Work | Notes |
 |---|---|---|
+| 0 | DELETE FACES takes away a ledge between two slabs (neighbours grow until they meet in a new edge; a set of faces at once) | the owner could not delete such faces on the boat; starts when 0.0.91 hands back |
 | 1 | Missing tools, point 2: LOFT (a body through sections) | after point 1 |
 | 2 | Missing tools, point 3: SWEEP (a profile along a path) | |
 | 3 | PREVIEWS of .cdg: in the program (Open window, recent list) and as a thumbnail in the Windows explorer | owner: after point 3 of the tools; first promised "by 0.0.95" |

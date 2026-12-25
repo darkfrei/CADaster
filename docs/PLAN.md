@@ -16,6 +16,7 @@ Last change: 2026-12-25.
 
 | # | Work | Notes |
 |---|---|---|
+| 0a | THE PRECISION OF ZERO of a model (one length per model: nearer points are one place; kept in the file and in STEP); the kernel's own thresholds led back to it; bodies 1e-6 to 1e-5 mm apart join | first a survey of the thresholds, then the change in steps; the second boat's stacked slabs are the test |
 | 0 | DELETE FACES takes away a ledge between two slabs (neighbours grow until they meet in a new edge; a set of faces at once) | the owner could not delete such faces on the boat; starts when 0.0.91 hands back |
 | 1 | Missing tools, point 2: LOFT (a body through sections) | after point 1 |
 | 2 | Missing tools, point 3: SWEEP (a profile along a path) | |

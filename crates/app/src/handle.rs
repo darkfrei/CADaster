@@ -51,7 +51,7 @@ fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 fn unit(a: V3) -> V3 {
-    let l = dot(a, a).sqrt().max(1e-12);
+    let l = dot(a, a).sqrt().max(num!(guard.direction.solids));
     a.map(|x| x / l)
 }
 
@@ -67,7 +67,7 @@ impl Handle {
         if !self.leans || flat >= LEAST {
             return w;
         }
-        let (x, y) = if flat > 1e-3 { (w[0] / flat, w[1] / flat) } else { (0.0, if w[2] < 0.0 { -1.0 } else { 1.0 }) };
+        let (x, y) = if flat > num!(guard.direction.window) { (w[0] / flat, w[1] / flat) } else { (0.0, if w[2] < 0.0 { -1.0 } else { 1.0 }) };
         let deep = (1.0 - LEAST * LEAST).sqrt();
         [x * LEAST, y * LEAST, if w[2] < 0.0 { -deep } else { deep }]
     }
@@ -83,7 +83,7 @@ impl Handle {
         let (a, b) = self.ends(v, size);
         let one = |b: V3| {
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let t = (((m.0 - a[0]) * dx + (m.1 - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+            let t = (((m.0 - a[0]) * dx + (m.1 - a[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
             ((a[0] + dx * t - m.0).hypot(a[1] + dy * t - m.1), t)
         };
         let back = [2.0 * a[0] - b[0], 2.0 * a[1] - b[1], 0.0];
@@ -100,7 +100,7 @@ impl Handle {
     /// the way of the mouse (pixels) along the arrow, in mm
     pub fn along(&self, v: &View, size: (usize, usize), dx: f64, dy: f64) -> f64 {
         let w = [0, 1].map(|r| dot(v.turn[r], self.dir));
-        let k = v.scale(size.0, size.1).max(1e-12);
+        let k = v.scale(size.0, size.1).max(num!(guard.division.window));
         let flat = w[0].hypot(w[1]);
         match self.leans && flat < LEAST {
             // (as it is drawn: a pixel is a pixel)
@@ -108,7 +108,7 @@ impl Handle {
                 let w = self.way(v);
                 (dx * w[0] - dy * w[1]) / LEAST / k
             }
-            false if flat < 1e-3 => 0.0,
+            false if flat < num!(guard.direction.window) => 0.0,
             false => (dx * w[0] - dy * w[1]) / (flat * flat) / k,
         }
     }
@@ -162,7 +162,7 @@ pub(crate) fn turned(c: &mut Canvas, a: V3, w: V3, outline: &[(f64, f64)], color
     for l in outline.windows(2) {
         let ((s0, r0), (s1, r1)) = (l[0], l[1]);
         let (ds, dr) = (s1 - s0, r1 - r0);
-        let len = ds.hypot(dr).max(1e-12);
+        let len = ds.hypot(dr).max(num!(guard.direction.solids));
         let normal = |d: V3| [0, 1, 2].map(|i| d[i] * ds / len - w[i] * dr / len);
         for k in 0..N {
             let (d, e) = (round[k], round[k + 1]);

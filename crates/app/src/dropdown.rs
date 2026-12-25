@@ -522,7 +522,7 @@ impl App {
         if p.kind == "open" {
             let row = ((self.mouse.1 - p.y - head) / row_h).floor();
             let on = self.mouse.0 >= p.x && self.mouse.0 < p.x + w && row >= 0.0 && row < rows as f64;
-            self.list_picture(c, on.then(|| p.items.get(p.top + row as usize)).flatten().map(String::as_str), (p.x, p.x + w), p.y);
+            self.list_picture_or_sign(c, on.then(|| p.items.get(p.top + row as usize)).flatten().map(String::as_str), (p.x, p.x + w), p.y);
         }
         // the grips (a corner menu of the ribbon belongs to its button: no grips)
         if p.kind != "ribbon_menu" {

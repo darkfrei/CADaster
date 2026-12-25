@@ -38,7 +38,7 @@ impl Frame {
 }
 
 /// the numbers of a plane may be this far (a cosine) from square: what is typed has few places. They are squared up then
-const SQUARE: f64 = 1e-4;
+#[allow(dead_code)] const SQUARE: f64 = cadaster_kernel::numbers::DEFAULT.angle.square.model_square;
 
 /// a plane from the vectors that are given (x axis, y axis, normal), the others worked out square to them. The rule: a normal
 /// that is left out is x cross y, with one axis alone Z of the world without its part along that axis (Y of the world where
@@ -48,14 +48,14 @@ pub(crate) fn square_axes(x: Option<[f64; 3]>, y: Option<[f64; 3]>, n: Option<[f
     let named = [("x_axis", x), ("y_axis", y), ("normal", n)];
     let words = |v: [f64; 3]| format!("{} {} {}", v[0], v[1], v[2]);
     for (name, v) in named {
-        if let Some(v) = v.filter(|v| !v.iter().all(|a| a.is_finite()) || dot(*v, *v).sqrt() < 1e-9) {
+        if let Some(v) = v.filter(|v| !v.iter().all(|a| a.is_finite()) || dot(*v, *v).sqrt() < num!(guard.direction.boolean)) {
             return Err(format!("{name} {} has no length: it gives no direction", words(v)));
         }
     }
     for (i, j) in [(0, 2), (1, 2), (0, 1)] {
         if let (Some(a), Some(b)) = (named[i].1, named[j].1) {
             let c = dot(unit(a), unit(b));
-            if c.abs() > SQUARE {
+            if c.abs() > num!(angle.square.model_square) {
                 return Err(format!("{} {} and {} {} are not square to each other: the angle between them is {:.3} degrees. Leave out one of them and it is worked out", named[i].0, words(a), named[j].0, words(b), c.clamp(-1.0, 1.0).acos().to_degrees()));
             }
         }
@@ -63,9 +63,9 @@ pub(crate) fn square_axes(x: Option<[f64; 3]>, y: Option<[f64; 3]>, n: Option<[f
     // (numbers that are square to the last digits stay as they are: a line of the log gives the same plane again)
     let without = |v: [f64; 3], n: [f64; 3]| {
         let k = dot(v, n);
-        if k.abs() < 1e-14 { unit_kept(v) } else { unit([0, 1, 2].map(|i| v[i] - n[i] * k)) }
+        if k.abs() < num!(guard.direction.model) { unit_kept(v) } else { unit([0, 1, 2].map(|i| v[i] - n[i] * k)) }
     };
-    let away = |first: [f64; 3], second: [f64; 3], from: [f64; 3]| without(if dot(first, from).abs() < 0.9999 { first } else { second }, from);
+    let away = |first: [f64; 3], second: [f64; 3], from: [f64; 3]| without(if dot(first, from).abs() < num!(angle.parallel.model_square_axes) { first } else { second }, from);
     let (ex, ey, ez) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
     let n = match (n, x, y) {
         (Some(n), ..) => unit_kept(n),
@@ -80,7 +80,7 @@ pub(crate) fn square_axes(x: Option<[f64; 3]>, y: Option<[f64; 3]>, n: Option<[f
     };
     let v = match y {
         Some(y) if dot(cross2(n, u), y) < 0.0 => return Err(format!("x_axis {}, y_axis {} and normal {} are a left-handed set: the normal must be x cross y ({}); turn one of them round, or leave one out", words(u), words(y), words(n), words(cross2(u, unit(y)).map(|a| a + 0.0)))),
-        Some(y) if dot(unit_kept(y), n).abs() < 1e-14 && dot(unit_kept(y), u).abs() < 1e-14 => unit_kept(y),
+        Some(y) if dot(unit_kept(y), n).abs() < num!(guard.direction.model) && dot(unit_kept(y), u).abs() < num!(guard.direction.model) => unit_kept(y),
         _ => cross2(n, u),
     };
     // (no -0 in the log)
@@ -89,11 +89,11 @@ pub(crate) fn square_axes(x: Option<[f64; 3]>, y: Option<[f64; 3]>, n: Option<[f
 
 // a vector of length 1 as it is, another one brought to that length
 fn unit_kept(v: [f64; 3]) -> [f64; 3] {
-    if (dot(v, v) - 1.0).abs() < 1e-14 { v } else { unit(v) }
+    if (dot(v, v) - 1.0).abs() < num!(guard.direction.model) { v } else { unit(v) }
 }
 
 fn unit(v: [f64; 3]) -> [f64; 3] {
-    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(num!(guard.division.mesh));
     [v[0] / l, v[1] / l, v[2] / l]
 }
 
@@ -180,7 +180,7 @@ pub(crate) fn convert(o: &Outline) -> kernel::Outline {
 fn bent(w: &[crate::regions::Piece]) -> kernel::Outline {
     use crate::regions::Piece;
     if let [Piece::Arc { c, r, sweep, .. }] = w {
-        if *sweep >= std::f64::consts::TAU - 1e-9 {
+        if *sweep >= std::f64::consts::TAU - num!(angle.full_turn.solids) {
             return kernel::Outline::Circle { center: *c, radius: *r };
         }
     }
@@ -244,7 +244,7 @@ fn cross(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
 pub(crate) fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
     let flat: Vec<[f64; 3]> = m.triangles.iter().map(|t| cross(m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize])).collect();
     let unit = |v: [f64; 3]| {
-        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(num!(guard.division.mesh));
         [v[0] / l, v[1] / l, v[2] / l]
     };
     let mut around: std::collections::HashMap<(u32, u32), Vec<usize>> = std::collections::HashMap::new();
@@ -285,7 +285,7 @@ pub(crate) fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
 pub(crate) fn normals_sorted(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
     let flat: Vec<[f64; 3]> = m.triangles.iter().map(|t| cross(m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize])).collect();
     let unit = |v: [f64; 3]| {
-        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(num!(guard.division.mesh));
         [v[0] / l, v[1] / l, v[2] / l]
     };
     let turned: Vec<[f64; 3]> = flat.iter().map(|v| unit(*v)).collect();
@@ -430,7 +430,7 @@ fn bent_profile(p: &[[f64; 2]], sh: Sheet) -> Result<(kernel::Outline, f64, Vec<
     if n < 2 {
         return Err(String::from("a sheet profile needs at least one line"));
     }
-    if sh.t <= 0.0 || sh.r <= 1e-6 {
+    if sh.t <= 0.0 || sh.r <= num!(length.smallest_size.round) {
         return Err(String::from("sheet: the thickness and the inside bend radius must be above 0"));
     }
     let side = if sh.flip { -1.0 } else { 1.0 };
@@ -439,7 +439,7 @@ fn bent_profile(p: &[[f64; 2]], sh: Sheet) -> Result<(kernel::Outline, f64, Vec<
     for i in 0..n - 1 {
         let v = [p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]];
         let l = v[0].hypot(v[1]);
-        if l < 1e-9 {
+        if l < num!(length.zero_edge.solids) {
             return Err(String::from("two points of the sheet profile lie on one spot"));
         }
         d.push([v[0] / l, v[1] / l]);
@@ -460,7 +460,7 @@ fn bent_profile(p: &[[f64; 2]], sh: Sheet) -> Result<(kernel::Outline, f64, Vec<
     for i in 1..n - 1 {
         let (d1, d2) = (d[i - 1], d[i]);
         let angle = (d1[0] * d2[1] - d1[1] * d2[0]).atan2(d1[0] * d2[0] + d1[1] * d2[1]);
-        if angle.abs() < 1e-7 {
+        if angle.abs() < num!(angle.full_turn.model) {
             return Err(String::from("two lines of the sheet profile lie in one line: draw them as one line"));
         }
         if angle.abs() > 179.0_f64.to_radians() {
@@ -484,7 +484,7 @@ fn bent_profile(p: &[[f64; 2]], sh: Sheet) -> Result<(kernel::Outline, f64, Vec<
         let before = if j > 0 { bends[j - 1].tangent } else { 0.0 };
         let after = if j < n - 2 { bends[j].tangent } else { 0.0 };
         let s = len[j] - before - after;
-        if s < 1e-6 {
+        if s < num!(length.zero_edge.boolean) {
             return Err(format!("line {} of the sheet profile is too short for the bends at its ends: it needs more than {:.2} mm", j + 1, before + after));
         }
         straight.push(s);
@@ -662,14 +662,14 @@ fn other_side(s: &Shape) -> bool {
 fn turn_round(o: &Outline) -> Result<kernel::Body, String> {
     use crate::regions::Piece;
     let w: Vec<Piece> = match o {
-        Outline::Bent(w) => crate::regions::simplify(w, 1e-9),
+        Outline::Bent(w) => crate::regions::simplify(w, num!(length.same_point.model)),
         Outline::Circle(c, r) => vec![Piece::Arc { from: [c[0] + r, c[1]], to: [c[0] + r, c[1]], c: *c, r: *r, ccw: true, sweep: std::f64::consts::TAU }],
         Outline::Path(_) => return Err(String::from("revolve: an outline of lines")),
     };
     let (lo, hi) = w.iter().map(|p| p.bbox()).fold((f64::MAX, f64::MIN), |(l, h), b| (l.min(b[0]), h.max(b[2])));
-    if lo < -1e-7 && hi > 1e-7 {
-        let arc = w.iter().any(|p| matches!(p, Piece::Arc { .. }) && p.start()[0] * p.end()[0] >= 0.0 && p.bbox()[0] < -1e-7 && p.bbox()[2] > 1e-7);
-        if w.iter().any(|p| matches!(p, Piece::Curve(_)) && p.bbox()[0] < -1e-7 && p.bbox()[2] > 1e-7) {
+    if lo < -num!(length.lies_on.model_turn_round) && hi > num!(length.lies_on.model_turn_round) {
+        let arc = w.iter().any(|p| matches!(p, Piece::Arc { .. }) && p.start()[0] * p.end()[0] >= 0.0 && p.bbox()[0] < -num!(length.lies_on.model_turn_round) && p.bbox()[2] > num!(length.lies_on.model_turn_round));
+        if w.iter().any(|p| matches!(p, Piece::Curve(_)) && p.bbox()[0] < -num!(length.lies_on.model_turn_round) && p.bbox()[2] > num!(length.lies_on.model_turn_round)) {
             return Err(String::from("revolve: a curve of the outline reaches over the vertical line through the sketch origin; that line is the axis"));
         }
         return Err(String::from(match arc {
@@ -678,7 +678,7 @@ fn turn_round(o: &Outline) -> Result<kernel::Body, String> {
         }));
     }
     // to the right of the axis
-    let left = lo < -1e-7;
+    let left = lo < -num!(length.lies_on.model_turn_round);
     let m = |p: [f64; 2]| if left { [-p[0], p[1]] } else { p };
     let w: Vec<Piece> = w
         .iter()
@@ -690,7 +690,7 @@ fn turn_round(o: &Outline) -> Result<kernel::Body, String> {
                 // a centre meant on the axis (the numbers of the ends were rounded): the point of
                 // the axis that is as far from both ends, so that the face is a sphere
                 let z = (b[0] * b[0] + b[1] * b[1] - a[0] * a[0] - a[1] * a[1]) / (2.0 * (b[1] - a[1]));
-                if c[0].abs() <= 1e-5 && (z - c[1]).abs() <= 1e-4 {
+                if c[0].abs() <= num!(length.lies_on.model_side_along) && (z - c[1]).abs() <= num!(length.lies_on.model_turn_round_2) {
                     c = [0.0, z];
                 }
                 Piece::Arc { from: a, to: b, c, r, ccw: ccw != left, sweep }
@@ -723,7 +723,7 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
                 [_] => return Err(String::from("helix: the outline must be made of lines (arcs, circles and curves are not in the kernel yet for a thread)")),
                 _ => return Err(String::from("revolve needs one closed outline (holes in it are not there yet); choose one with regions")),
             };
-            let (left, right) = (p.iter().any(|q| q[0] < -1e-9), p.iter().any(|q| q[0] > 1e-9));
+            let (left, right) = (p.iter().any(|q| q[0] < -num!(length.lies_on.sheet_app)), p.iter().any(|q| q[0] > num!(length.lies_on.sheet_app)));
             if left && right {
                 return Err(String::from("revolve: the outline must lie on one side of the vertical line through the sketch origin; that line is the axis"));
             }
@@ -819,12 +819,12 @@ pub struct Drill {
 // body, or a pocket from the face where the cylinder ends inside. Any other direction is
 // the drill of the kernel.
 fn drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[f64; 2]], chamfer: f64) -> Result<usize, String> {
-    let plain = profile.len() == 2 && (profile[0][1] - profile[1][1]).abs() < 1e-12 && chamfer <= 0.0;
+    let plain = profile.len() == 2 && (profile[0][1] - profile[1][1]).abs() < num!(length.same_geometry.solids_screw_mesh) && chamfer <= 0.0;
     if !plain {
         return kernel_bore(body, o, dir, profile, chamfer);
     }
     let (r, from, to) = (profile[0][1], profile[0][0], profile[1][0]);
-    if dir[2].abs() < 1.0 - 1e-9 {
+    if dir[2].abs() < 1.0 - num!(angle.parallel.model) {
         return kernel_drill(body, o, dir, r, from, to);
     }
     // along the Z of the body the older tools are tried first on a copy; what they refuse
@@ -848,11 +848,11 @@ fn drill_along_z(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, fr
         let side = |p: [f64; 3], q: [f64; 3]| (q[0] - p[0]) * (o[1] - p[1]) - (q[1] - p[1]) * (o[0] - p[0]);
         let (s0, s1, s2) = (side(a, b), side(b, c), side(c, a));
         let sum = s0 + s1 + s2;
-        if sum.abs() < 1e-12 || !((s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0)) {
+        if sum.abs() < num!(relative.degenerate.round) || !((s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0)) {
             continue;
         }
         let z = (a[2] * s1 + b[2] * s2 + c[2] * s0) / sum;
-        if !cuts.iter().any(|x| (x - z).abs() < 1e-6) {
+        if !cuts.iter().any(|x| (x - z).abs() < num!(length.lies_on.model)) {
             cuts.push(z);
         }
     }
@@ -862,11 +862,11 @@ fn drill_along_z(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, fr
     }
     // the stretch of the cylinder along the Z of the body
     let (z0, z1) = if dir[2] > 0.0 { (o[2] + from, o[2] + to) } else { (o[2] - to, o[2] - from) };
-    let walls: Vec<(f64, f64)> = cuts.chunks(2).map(|w| (w[0], w[1])).filter(|w| w.1 > z0 + 1e-6 && w.0 < z1 - 1e-6).collect();
+    let walls: Vec<(f64, f64)> = cuts.chunks(2).map(|w| (w[0], w[1])).filter(|w| w.1 > z0 + num!(length.lies_on.model) && w.0 < z1 - num!(length.lies_on.model)).collect();
     let circle = kernel::Outline::Circle { center: [o[0], o[1]], radius: r };
     let mut done = 0;
     for (a, b) in walls {
-        let (low, high) = (z0 <= a + 1e-6, z1 >= b - 1e-6);
+        let (low, high) = (z0 <= a + num!(length.lies_on.model), z1 >= b - num!(length.lies_on.model));
         match (low, high) {
             // through the wall: when it is the only material on the axis, the proven hole
             (true, true) if cuts.len() == 2 => {
@@ -937,13 +937,13 @@ pub(crate) fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], p
         piece.push([b, radius(b)]);
         let room = b - a > 2.0 * chamfer + 1e-3;
         // the way in: only where the plain hole starts on the face (a countersink is its own chamfer)
-        if room && (piece[0][1] - r).abs() < 1e-9 && (radius(a + chamfer) - r).abs() < 1e-9 {
+        if room && (piece[0][1] - r).abs() < num!(length.same_geometry.solids) && (radius(a + chamfer) - r).abs() < num!(length.same_geometry.solids) {
             piece[0][1] = r + chamfer;
             piece.insert(1, [a + chamfer, r]);
         }
         // the way out: only when the hole really leaves the wall there
         let n = piece.len();
-        if room && b < last - 1e-6 && (piece[n - 1][1] - r).abs() < 1e-9 && (radius(b - chamfer) - r).abs() < 1e-9 {
+        if room && b < last - 1e-6 && (piece[n - 1][1] - r).abs() < num!(length.same_geometry.solids) && (radius(b - chamfer) - r).abs() < num!(length.same_geometry.solids) {
             piece[n - 1][1] = r + chamfer;
             piece.insert(n - 1, [b - chamfer, r]);
         }
@@ -1195,7 +1195,7 @@ pub(crate) fn pull_piece(body: &kernel::Body, piece: &kernel::Body, cut: bool) -
 /// a flat face of the body lies in the plane of the sketch and looks the way the sketch does
 fn on_flat(body: &kernel::Body, frame: &Frame, on: &Frame) -> bool {
     let (up, z) = (dot(on.n, frame.n), dot([0, 1, 2].map(|i| on.o[i] - frame.o[i]), frame.n));
-    body.faces.iter().any(|f| matches!(&f.surface, kernel::Surface::Plane { origin, normal } if normal[2] * up > 1.0 - 1e-9 && (origin[2] - z).abs() < 1e-5))
+    body.faces.iter().any(|f| matches!(&f.surface, kernel::Surface::Plane { origin, normal } if normal[2] * up > 1.0 - num!(angle.parallel.model) && (origin[2] - z).abs() < num!(length.lies_on.model_side_along)))
 }
 
 /// outline k of a pull as one piece, with its wall
@@ -1236,7 +1236,7 @@ fn tilted_step(body: &kernel::Body, frame: &Frame, s: &Shape, notes: &mut crate:
     let base = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
     let tidy = |v: [f64; 3]| v.map(|x| if x.abs() < 1e-13 { 0.0 } else if (x.abs() - 1.0).abs() < 1e-13 { x.signum() } else { x });
     let (o, x, y, z) = (base([0, 1, 2].map(|i| s.frame.o[i] - frame.o[i])), tidy(base(s.frame.u)), tidy(base(s.frame.v)), tidy(base(s.frame.n)));
-    if !body.faces.iter().any(|f| matches!(&f.surface, kernel::Surface::Plane { origin, normal } if dot(*normal, z) > 1.0 - 1e-9 && dot([0, 1, 2].map(|i| o[i] - origin[i]), z).abs() < 1e-5)) {
+    if !body.faces.iter().any(|f| matches!(&f.surface, kernel::Surface::Plane { origin, normal } if dot(*normal, z) > 1.0 - num!(angle.parallel.model) && dot([0, 1, 2].map(|i| o[i] - origin[i]), z).abs() < num!(length.lies_on.model_side_along))) {
         return Err(String::from("the outline does not lie on a flat face of this part"));
     }
     let volume = |b: &kernel::Body| b.volume_measured().map(|m| m.value).unwrap_or(f64::NAN);
@@ -1316,7 +1316,7 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape, n
             *body = turned_step(body, frame, s, false, [0.0, 0.01], notes)?;
             return Ok(());
         }
-        if dot(s.frame.n, frame.n).abs() < 1.0 - 1e-9 {
+        if dot(s.frame.n, frame.n).abs() < 1.0 - num!(angle.parallel.model) {
             if s.how == How::Pull {
                 *body = tilted_step(body, frame, s, notes)?;
                 return Ok(());
@@ -1413,7 +1413,7 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
     // a body of a STEP file cut into or joined onto this one brings faces the old mesh and
     // measure do not know
     // (so does the general way)
-    let foreign = tools.iter().filter_map(|t| t.2).chain(shapes.iter().filter_map(|s| s.joined.as_ref()?.loose)).chain((made.general || notes.met).then_some(crate::combining::MEETS)).reduce(f64::max);
+    let foreign = tools.iter().filter_map(|t| t.2).chain(shapes.iter().filter_map(|s| s.joined.as_ref()?.loose)).chain((made.general || notes.met).then_some(num!(length.contact.model_meets))).reduce(f64::max);
     if let (true, Some(uncertainty)) = (made.changed || notes.met, foreign) {
         let mut p = crate::times::of("foreign", || crate::stepin::foreign(&body, frame, quality, uncertainty));
         (p.holes, p.not_cut, p.rounds, p.flat) = (holes, not_cut, rounds, flat);
@@ -1515,7 +1515,7 @@ pub fn build_with(shapes: &[Shape], pieces: &[kernel::Body], name: &str, quality
         far += (hi[i] - lo[i]).powi(2);
     }
     (p.middle, p.reach) = ([0, 1, 2].map(|i| (lo[i] + hi[i]) / 2.0), far.sqrt() / 2.0);
-    p.step = kernel::write_step(&all, name, 1e-7);
+    p.step = kernel::write_step(&all, name, num!(length.same_point.local));
     Ok(p)
 }
 
@@ -1585,7 +1585,7 @@ impl Part {
             read: self.read.clone(),
             rounds: vec![],
         };
-        let tol = 1e-4 * self.reach.max(1.0);
+        let tol = num!(length.lies_on.model_turn_round_2) * self.reach.max(1.0);
         // where a point lies for a zone: along the axis and away from it
         let seen = |z: &Zone, p: [f64; 3]| {
             let d = [p[0] - z.start[0], p[1] - z.start[1], p[2] - z.start[2]];
@@ -1703,7 +1703,7 @@ impl Part {
         let (mut sum, mut count) = ([0.0; 3], 0.0);
         for (t, _) in self.triangles.iter().zip(&self.face_of).filter(|(_, f)| **f == face) {
             let m = normal(t);
-            if self.read.is_none() && (0..3).any(|i| (m[i] - n[i]).abs() > 1e-6) {
+            if self.read.is_none() && (0..3).any(|i| (m[i] - n[i]).abs() > num!(length.same_geometry.model)) {
                 return None;
             }
             for p in t {
@@ -1728,9 +1728,9 @@ impl Part {
     /// the same, with the lines that bound the face of the cut (cap.rs fills it)
     pub(crate) fn cut_open(&self, o: [f64; 3], n: [f64; 3]) -> crate::cap::Open {
         // a point this near lies ON the plane: a face of the body in the plane of a sketch on it
-        const ON: f64 = 1e-6;
+        #[allow(dead_code)] const ON: f64 = cadaster_kernel::numbers::DEFAULT.length.lies_on.model_on;
         let far = |p: [f64; 3]| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1] + (p[2] - o[2]) * n[2];
-        let d: Vec<f64> = self.points.iter().map(|p| far(*p)).map(|x| if x.abs() <= ON { 0.0 } else { x }).collect();
+        let d: Vec<f64> = self.points.iter().map(|p| far(*p)).map(|x| if x.abs() <= num!(length.lies_on.model_on) { 0.0 } else { x }).collect();
         let mut out = self.clone();
         (out.folds, out.screen, out.ridges) = (Default::default(), Default::default(), vec![]);
         (out.triangles, out.normals, out.face_of, out.edges) = (vec![], vec![], vec![], vec![]);
@@ -1833,7 +1833,7 @@ impl Part {
         let far = |p: [f64; 3]| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1] + (p[2] - o[2]) * n[2];
         let mut out: Vec<[f64; 3]> = vec![];
         let mut add = |p: [f64; 3]| {
-            if !out.iter().any(|q| (0..3).all(|k| (q[k] - p[k]).abs() < 1e-6)) {
+            if !out.iter().any(|q| (0..3).all(|k| (q[k] - p[k]).abs() < num!(length.same_point.model_find))) {
                 out.push(p);
             }
         };
@@ -1841,14 +1841,14 @@ impl Part {
             let (Some(first), Some(last)) = (e.first(), e.last()) else { continue };
             for end in [first, last] {
                 let p = self.points[*end as usize];
-                if far(p).abs() < 1e-7 {
+                if far(p).abs() < num!(length.lies_on.model_turn_round) {
                     add(p);
                 }
             }
             for s in e.windows(2) {
                 let (p, q) = (self.points[s[0] as usize], self.points[s[1] as usize]);
                 let (dp, dq) = (far(p), far(q));
-                if (dp < -1e-7 && dq > 1e-7) || (dp > 1e-7 && dq < -1e-7) {
+                if (dp < -num!(length.lies_on.model_turn_round) && dq > num!(length.lies_on.model_turn_round)) || (dp > num!(length.lies_on.model_turn_round) && dq < -num!(length.lies_on.model_turn_round)) {
                     let t = dp / (dp - dq);
                     add([0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t));
                 }
@@ -1903,7 +1903,7 @@ impl Part {
         let reach = |(a, b): ([f64; 3], [f64; 3])| {
             let d = [0, 1, 2].map(|i| b[i] - a[i]);
             let m = [0, 1, 2].map(|i| mid[i] - a[i]);
-            let k = (dot(m, d) / dot(d, d).max(1e-30)).clamp(0.0, 1.0);
+            let k = (dot(m, d) / dot(d, d).max(num!(square.zero.folded))).clamp(0.0, 1.0);
             far([0, 1, 2].map(|i| a[i] + d[i] * k))
         };
         let r = (0..edge.len()).filter(|i| group[*i] == outer).map(|i| reach(edge[i])).fold(f64::MAX, f64::min);
@@ -1915,12 +1915,12 @@ impl Part {
     pub fn edge_facts(&self, edge: usize) -> (f64, [f64; 3], Option<f64>) {
         let pts: Vec<[f64; 3]> = self.edges[edge].iter().map(|i| self.points[*i as usize]).collect();
         let d = |a: &[f64; 3], b: &[f64; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
-        let closed = pts.len() > 3 && d(&pts[0], &pts[pts.len() - 1]) < 1e-9;
+        let closed = pts.len() > 3 && d(&pts[0], &pts[pts.len() - 1]) < num!(length.same_point.model);
         if closed {
             let n = (pts.len() - 1) as f64;
             let c = [0, 1, 2].map(|i| pts[..pts.len() - 1].iter().map(|p| p[i]).sum::<f64>() / n);
             let r = d(&pts[0], &c);
-            if pts.iter().all(|p| (d(p, &c) - r).abs() < 1e-6 * r.max(1.0)) {
+            if pts.iter().all(|p| (d(p, &c) - r).abs() < num!(length.same_geometry.model) * r.max(1.0)) {
                 return (std::f64::consts::TAU * r, c, Some(2.0 * r));
             }
         }

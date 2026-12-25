@@ -8,7 +8,7 @@
 // - every body is proved before it is given out: faces closed, edges on their faces, the volume against that of the plane
 //   outline, two closed meshes.
 
-use crate::geom::{dist, TOL};
+use crate::geom::dist;
 use crate::model::*;
 use crate::outline::{Outline, Side};
 use crate::refusal::Refusal;
@@ -23,7 +23,7 @@ type P2 = [f64; 2];
 const SEAM: f64 = 2.399963229728653;
 
 /// two spans that end this near to each other end in one point (mm)
-const JOINT: f64 = 1e-9;
+#[allow(dead_code)] const JOINT: f64 = crate::numbers::DEFAULT.length.same_point.solids_joint;
 
 /// has the outline a side that is a curve (not a line or an arc of a circle)
 pub(crate) fn has_curve(o: &Outline) -> bool {
@@ -107,11 +107,11 @@ pub(crate) fn checked(o: &Outline) -> Result<Vec<Vec<Span>>, Refusal> {
     for s in &sides {
         let to = end_of(s);
         match s {
-            Side::Line(_) if dist(at, to) <= JOINT => return Err(Refusal::ZeroLengthSide),
+            Side::Line(_) if dist(at, to) <= num!(length.same_point.solids_joint) => return Err(Refusal::ZeroLengthSide),
             Side::Line(_) => {}
             Side::Arc { center, .. } => {
                 let (a, b) = (dist(*center, at), dist(*center, to));
-                if (a - b).abs() > TOL || a <= JOINT || dist(at, to) <= JOINT {
+                if (a - b).abs() > num!(length.same_geometry.geom_tol) || a <= num!(length.same_point.solids_joint) || dist(at, to) <= num!(length.same_point.solids_joint) {
                     return Err(Refusal::BadArc);
                 }
             }
@@ -119,7 +119,7 @@ pub(crate) fn checked(o: &Outline) -> Result<Vec<Vec<Span>>, Refusal> {
                 if !c.sound() {
                     return Err(Refusal::NotFinite);
                 }
-                if dist(c.start(), at) > JOINT {
+                if dist(c.start(), at) > num!(length.same_point.solids_joint) {
                     return Err(Refusal::NotClosed);
                 }
                 if c.looped() {
@@ -130,7 +130,7 @@ pub(crate) fn checked(o: &Outline) -> Result<Vec<Vec<Span>>, Refusal> {
         all.push(spans_of(at, s));
         at = to;
     }
-    if dist(at, start) > JOINT {
+    if dist(at, start) > num!(length.same_point.solids_joint) {
         return Err(Refusal::NotClosed);
     }
     let flat: Vec<Span> = all.iter().flatten().copied().collect();
@@ -138,18 +138,18 @@ pub(crate) fn checked(o: &Outline) -> Result<Vec<Vec<Span>>, Refusal> {
     for i in 0..n {
         // a side that turns straight back on the one before
         let (a, b) = (flat[i].way(true), flat[(i + 1) % n].way(false));
-        let l = (a[0].hypot(a[1]) * b[0].hypot(b[1])).max(1e-300);
-        if (a[0] * b[1] - a[1] * b[0]).abs() < 1e-9 * l && a[0] * b[0] + a[1] * b[1] < 0.0 {
+        let l = (a[0].hypot(a[1]) * b[0].hypot(b[1])).max(num!(guard.division.mesh));
+        if (a[0] * b[1] - a[1] * b[0]).abs() < num!(angle.parallel.model) * l && a[0] * b[0] + a[1] * b[1] < 0.0 {
             return Err(Refusal::SelfCrossing);
         }
         for j in i + 1..n {
-            let joint = |p: P2| (j == i + 1 && dist(p, flat[i].end()) <= 10.0 * TOL) || (i == 0 && j == n - 1 && dist(p, flat[0].start()) <= 10.0 * TOL);
-            if meets(&flat[i], &flat[j], TOL).iter().any(|m| !joint(flat[i].at(m[0]))) {
+            let joint = |p: P2| (j == i + 1 && dist(p, flat[i].end()) <= 10.0 * num!(length.same_point.geom_tol)) || (i == 0 && j == n - 1 && dist(p, flat[0].start()) <= 10.0 * num!(length.same_point.geom_tol));
+            if meets(&flat[i], &flat[j], num!(length.contact.geom_tol)).iter().any(|m| !joint(flat[i].at(m[0]))) {
                 return Err(Refusal::SelfCrossing);
             }
         }
     }
-    if area(&flat).abs() <= TOL * TOL {
+    if area(&flat).abs() <= num!(area.zero.geom_tol) * num!(area.zero.geom_tol) {
         return Err(Refusal::SelfCrossing);
     }
     Ok(all)
@@ -160,7 +160,7 @@ pub(crate) fn area(s: &[Span]) -> f64 {
     s.iter().map(|s| s.area(c)).sum()
 }
 
-fn holds(s: &[Span], q: P2) -> bool {
+pub(crate) fn holds(s: &[Span], q: P2) -> bool {
     (s.iter().map(|s| s.angle_from(q)).sum::<f64>() / TAU).round() != 0.0
 }
 
@@ -247,18 +247,18 @@ impl Strand {
     /// does the curve run on in `c` as the same curve: a cubic with the same curvature, a conic as the same conic
     pub(crate) fn goes_on(&self, c: &Span) -> bool {
         let a = &self.spans[self.spans.len() - 1];
-        if a.degree != c.degree || dist(a.end(), c.start()) > JOINT {
+        if a.degree != c.degree || dist(a.end(), c.start()) > num!(length.same_point.solids_joint) {
             return false;
         }
         let size = size_of(a).max(size_of(c));
         if a.degree == 2 {
             let Some(k) = self.conic() else { return false };
-            let on = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0].iter().all(|t| k.gap(up(c.at(*t))) <= 1e-9 * size.max(1.0));
+            let on = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0].iter().all(|t| k.gap(up(c.at(*t))) <= num!(length.same_geometry.solids) * size.max(1.0));
             // the same way round, and never more than a whole turn
             let sweep = |s: &Span| k.param(up(s.end())) - k.param(up(s.start()));
             return on
                 && match k {
-                    Conic::Ellipse { .. } => sweep(c).rem_euclid(TAU) < PI + 1e-9 && self.spans.iter().chain([c]).map(|s| sweep(s).rem_euclid(TAU)).sum::<f64>() <= TAU + 1e-6,
+                    Conic::Ellipse { .. } => sweep(c).rem_euclid(TAU) < PI + num!(angle.full_turn.solids) && self.spans.iter().chain([c]).map(|s| sweep(s).rem_euclid(TAU)).sum::<f64>() <= TAU + num!(angle.full_turn.boolean),
                     _ => sweep(c) > 0.0,
                 };
         }
@@ -267,12 +267,12 @@ impl Strand {
         }
         let ([_, d0, e0], [_, d1, e1]) = (a.jet(1.0), c.jet(0.0));
         let (l0, l1) = (d0[0].hypot(d0[1]), d1[0].hypot(d1[1]));
-        if l0 <= 1e-9 * size || l1 <= 1e-9 * size {
+        if l0 <= num!(length.zero_edge.solids) * size || l1 <= num!(length.zero_edge.solids) * size {
             return false;
         }
         // parameters stretched so that the speeds are the same
         let k = l1 / l0;
-        (0..2).all(|i| (d0[i] * k - d1[i]).abs() <= 1e-9 * l1 && (e0[i] * k * k - e1[i]).abs() <= 1e-7 * size)
+        (0..2).all(|i| (d0[i] * k - d1[i]).abs() <= 1e-9 * l1 && (e0[i] * k * k - e1[i]).abs() <= num!(length.same_geometry.round) * size)
     }
 
     /// this strand and the next one as one, when that is allowed
@@ -335,7 +335,7 @@ impl Strand {
         // the same curve: every span lies on it
         let far = self.spans.iter().map(size_of).fold(1.0, f64::max);
         let off = self.spans.iter().flat_map(|s| [0.0, 0.17, 0.5, 0.83].map(|t| c.nearest(up(s.at(t))).1)).fold(0.0, f64::max);
-        if !(off <= 2e-9 * far) {
+        if !(off <= num!(length.lies_on.solids_curve) * far) {
             return Err(Refusal::Unsupported);
         }
         Ok(c)
@@ -404,7 +404,7 @@ pub(crate) fn pulled(outer: &Outline, holes: &[Outline], height: f64) -> Result<
     }
     let out = checked(outer)?.concat();
     let ins = holes.iter().map(|h| checked(h).map(|v| v.concat())).collect::<Result<Vec<_>, _>>()?;
-    let clash = |a: &[Span], b: &[Span]| a.iter().any(|x| b.iter().any(|y| !meets(x, y, TOL).is_empty()));
+    let clash = |a: &[Span], b: &[Span]| a.iter().any(|x| b.iter().any(|y| !meets(x, y, num!(length.contact.geom_tol)).is_empty()));
     for (i, h) in ins.iter().enumerate() {
         if clash(&out, h) || !holds(&out, h[0].start()) {
             return Err(Refusal::HoleOutside);
@@ -483,26 +483,26 @@ pub(crate) fn turned(outline: &Outline) -> Result<Body, Refusal> {
     // nothing reaches over the axis, and nothing touches it but ends
     let mut near = 1.0f64;
     for s in &flat {
-        if s.start()[0] < -TOL {
+        if s.start()[0] < -num!(length.lies_on.geom_tol) {
             return Err(Refusal::NotPositive);
         }
         for t in s.turns(0) {
             // (a turning point that is an end of the span is judged with the ends)
             let q = s.at(t);
-            if dist(s.start(), q) > 1e-6 && dist(s.end(), q) > 1e-6 {
+            if dist(s.start(), q) > num!(length.same_point.model_find) && dist(s.end(), q) > num!(length.same_point.model_find) {
                 near = near.min(q[0]);
             }
         }
     }
-    if near <= TOL {
-        return Err(if near < -TOL { Refusal::NotPositive } else { Refusal::SelfCrossing });
+    if near <= num!(length.contact.geom_tol) {
+        return Err(if near < -num!(length.contact.geom_tol) { Refusal::NotPositive } else { Refusal::SelfCrossing });
     }
     let mut g = parts(outline, true)?;
     let n = g.len();
     // what lies within TOL of the axis is on the axis
     for s in g.iter_mut() {
         for p in [&mut s.from, &mut s.to] {
-            if p[0].abs() <= TOL {
+            if p[0].abs() <= num!(length.lies_on.geom_tol) {
                 p[0] = 0.0;
             }
         }
@@ -513,17 +513,17 @@ pub(crate) fn turned(outline: &Outline) -> Result<Body, Refusal> {
                 let d = c.spans[last].degree;
                 c.spans[last].p[d] = s.to;
             }
-            Kind::Arc(c, _) if c[0].abs() <= TOL => c[0] = 0.0,
+            Kind::Arc(c, _) if c[0].abs() <= num!(length.lies_on.geom_tol) => c[0] = 0.0,
             _ => {}
         }
     }
     for s in &g {
         // running out along the axis: the wall would end in a needle or in a hollow point
-        let along = |d: P2| d[0].abs() <= 1e-3 * d[0].hypot(d[1]);
+        let along = |d: P2| d[0].abs() <= num!(angle.parallel.solids_turned) * d[0].hypot(d[1]);
         let (a, z) = (s.from[0] == 0.0, s.to[0] == 0.0);
         let bad = match &s.kind {
             Kind::Curve(c) => a && along(c.spans[0].way(false)) || z && along(c.spans[c.spans.len() - 1].way(true)),
-            Kind::Arc(c, _) => (a || z) && (c[0] - 0.5 * (dist(*c, s.from) + dist(*c, s.to))).abs() <= 1e-6 * dist(*c, s.from).max(1.0),
+            Kind::Arc(c, _) => (a || z) && (c[0] - 0.5 * (dist(*c, s.from) + dist(*c, s.to))).abs() <= num!(length.same_geometry.model) * dist(*c, s.from).max(1.0),
             Kind::Line => false,
         };
         if bad {
@@ -541,11 +541,11 @@ pub(crate) fn turned(outline: &Outline) -> Result<Body, Refusal> {
         match (&a.kind, &b.kind) {
             (Kind::Line, Kind::Line) => {
                 let (d, e) = ([a.to[0] - a.from[0], a.to[1] - a.from[1]], [b.to[0] - b.from[0], b.to[1] - b.from[1]]);
-                if (d[0] * e[1] - d[1] * e[0]).abs() <= 1e-12 * d[0].hypot(d[1]) * e[0].hypot(e[1]) {
+                if (d[0] * e[1] - d[1] * e[0]).abs() <= num!(angle.parallel.solids) * d[0].hypot(d[1]) * e[0].hypot(e[1]) {
                     return Err(Refusal::Unsupported);
                 }
             }
-            (Kind::Arc(c, _), Kind::Arc(k, _)) if dist(*c, *k) <= TOL && (dist(*c, a.to) - dist(*k, b.to)).abs() <= TOL => return Err(Refusal::Unsupported),
+            (Kind::Arc(c, _), Kind::Arc(k, _)) if dist(*c, *k) <= num!(length.same_geometry.geom_tol) && (dist(*c, a.to) - dist(*k, b.to)).abs() <= num!(length.same_geometry.geom_tol) => return Err(Refusal::Unsupported),
             _ => {}
         }
     }
@@ -620,7 +620,7 @@ fn proved(b: Body, volume: f64) -> Result<Body, Refusal> {
         Refusal::Unsupported
     };
     b.check().map_err(|e| no(format!("check: {e:?}")))?;
-    crate::step_check::check_read(&b, 1e-7).map_err(|e| no(e.1))?;
+    crate::step_check::check_read(&b, num!(length.lies_on.model_turn_round)).map_err(|e| no(e.1))?;
     let v = b.volume_measured().map_err(|e| no(format!("volume: {e:?}")))?;
     if !((v.value - volume).abs() <= 1e-9 * volume + v.error) {
         return Err(no(format!("the volume {} is not that of the outline, {volume}", v.value)));

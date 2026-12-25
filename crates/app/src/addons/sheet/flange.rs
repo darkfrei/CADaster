@@ -77,7 +77,7 @@ fn cross(a: V3, b: V3) -> V3 {
 }
 fn unit(a: V3) -> V3 {
     let l = dot(a, a).sqrt();
-    if l < 1e-300 { a } else { mul(a, 1.0 / l) }
+    if l < num!(guard.direction.sheet_app) { a } else { mul(a, 1.0 / l) }
 }
 
 // one wall in space: s runs along the side from its first point, w up the wall from the end
@@ -126,7 +126,7 @@ fn apart(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
     let seg = |x: [f64; 2], u: [f64; 2], v: [f64; 2]| {
         let d = [v[0] - u[0], v[1] - u[1]];
         let l = d[0] * d[0] + d[1] * d[1];
-        let t = if l < 1e-300 { 0.0 } else { (((x[0] - u[0]) * d[0] + (x[1] - u[1]) * d[1]) / l).clamp(0.0, 1.0) };
+        let t = if l < num!(guard.division.mesh) { 0.0 } else { (((x[0] - u[0]) * d[0] + (x[1] - u[1]) * d[1]) / l).clamp(0.0, 1.0) };
         (u[0] + d[0] * t - x[0]).hypot(u[1] + d[1] * t - x[1])
     };
     let mut best = f64::MAX;
@@ -182,7 +182,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
             // without: the highest point of the end of the wall
             (true, false) => (a.size - up[2] - (-t * cos).max(0.0)) / sin,
         };
-        if !(w1 > 1e-6) {
+        if !(w1 > num!(length.smallest_size.round)) {
             return Err(format!("side {}: the height is too small for the bend{}", a.side, if a.rim > 0.0 { "s" } else { "" }));
         }
         let top = add(up, mul(ew, w1));
@@ -198,7 +198,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         }
         let (a, b) = (&walls[ia], &walls[ib]);
         let v = cross(a.n, b.n);
-        if dot(v, v).sqrt() < 1e-9 {
+        if dot(v, v).sqrt() < num!(length.zero_edge.solids) {
             continue;
         }
         let v = unit(v);
@@ -243,7 +243,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         let low = (lb.0 + back * (1.0 + lb.1 * lb.1).sqrt(), lb.1);
         // below this height one of the two is still in its bend
         let level = a.up[2].max(b.up[2]) + t;
-        let clear = |w: &Wall| ((level - w.up[2]) / w.ew[2].max(1e-9)).max(0.0);
+        let clear = |w: &Wall| ((level - w.up[2]) / w.ew[2].max(num!(guard.division.mesh_bend))).max(0.0);
         let (ca, cb) = (clear(a), clear(b));
         // the rims: both level with the plate; where they overlap in height they are
         // mitred along the line through the corners of their inner and outer edges
@@ -303,7 +303,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
                 pts.push(sub(add(w.rim_up, mul(w.o, along)), mul(z, down)));
             }
             let c = side * dot(other.n, w.e);
-            if c.abs() < 1e-9 {
+            if c.abs() < num!(angle.parallel.model) {
                 return None;
             }
             let mut best: Option<f64> = None;
@@ -352,7 +352,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         let (low_cut, high_cut) = (w.low.filter(|_| e_lo <= 0.0), w.high.filter(|_| e_hi <= 0.0));
         from = from.max(e_lo);
         to = to.min(w.len - e_hi);
-        if to - from < 1e-3 {
+        if to - from < num!(length.smallest_size.sheet_app) {
             return Err(format!("side {}: nothing is left of the flange between its neighbours", w.ask.side));
         }
         // one end of a flat piece: from the end of its joint up to the far edge, along the
@@ -362,7 +362,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
             let reach = if high { s - joint } else { joint - s };
             let turn = clear.max(reach).min(far);
             let mut pts = vec![];
-            if turn > 1e-6 && turn < far - 1e-6 {
+            if turn > num!(param.range_end.sheet_app) && turn < far - num!(param.range_end.sheet_app) {
                 pts.push([s + k * turn, turn]);
             }
             pts.push([s + k * far, far]);
@@ -371,7 +371,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         let hi = end(to, high_cut, w.clear[1], w.w1, true);
         let lo = end(from, low_cut, w.clear[0], w.w1, false);
         let (top_hi, top_lo) = (hi[hi.len() - 1][0], lo[lo.len() - 1][0]);
-        if top_hi - top_lo < 1e-3 {
+        if top_hi - top_lo < num!(length.smallest_size.sheet_app) {
             return Err(format!("side {}: the wall runs out between its neighbours before it reaches its height", w.ask.side));
         }
         // the top side of the wall runs from the high end back to the low end
@@ -389,7 +389,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
             let (rim_low, rim_high) = (w.rim_low.filter(|_| i_lo <= 0.0), w.rim_high.filter(|_| i_hi <= 0.0));
             r_lo = r_lo.max(top_lo + i_lo);
             r_hi = r_hi.min(top_hi - i_hi);
-            if r_hi - r_lo < 1e-3 {
+            if r_hi - r_lo < num!(length.smallest_size.sheet_app) {
                 return Err(format!("side {}: nothing is left of the rim between its ends", w.ask.side));
             }
             // beside a short rim the wall goes on straight, as high as the rim lies, with a
@@ -402,7 +402,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
             let slit = w.ask.slit;
             let tab = |end: &mut Vec<[f64; 2]>, joint: f64, inset: f64, rim_end: f64, high: bool| {
                 let room = if high { end[end.len() - 1][0] - rim_end } else { rim_end - end[end.len() - 1][0] };
-                if !(slit > 0.0 && inset > 0.0 && more > 1e-6 && room > slit + 1e-3) {
+                if !(slit > 0.0 && inset > 0.0 && more > num!(length.smallest_size.round) && room > slit + num!(length.smallest_size.sheet_app)) {
                     return;
                 }
                 // the end of the wall goes on in its line where that line draws back from the
@@ -410,7 +410,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
                 // neighbour may have a bend to its own rim, which lies nearer than its wall
                 let last = end[end.len() - 1];
                 let before = if end.len() >= 2 { end[end.len() - 2] } else { [joint, 0.0] };
-                let k = if (last[1] - before[1]).abs() > 1e-9 { (last[0] - before[0]) / (last[1] - before[1]) } else { 0.0 };
+                let k = if (last[1] - before[1]).abs() > num!(relative.degenerate.chamfer) { (last[0] - before[0]) / (last[1] - before[1]) } else { 0.0 };
                 let k = if high { k.min(0.0) } else { k.max(0.0) };
                 let n = end.len();
                 end[n - 1] = [last[0] + k * more, w.w1 + more];

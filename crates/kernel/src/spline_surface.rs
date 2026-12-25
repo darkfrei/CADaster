@@ -530,14 +530,14 @@ impl<'a> Patch<'a> {
                 (a, b, c) = (uu, dot3(j.u, j.v), vv);
             }
             // where a tangent vanishes (a side drawn together) that parameter stands still
-            let least = 1e-24 * ((self.size[0] / (self.hi[0] - self.lo[0])).powi(2) + (self.size[1] / (self.hi[1] - self.lo[1])).powi(2)) + 1e-300;
+            let least = num!(relative.degenerate.spline_foot) * ((self.size[0] / (self.hi[0] - self.lo[0])).powi(2) + (self.size[1] / (self.hi[1] - self.lo[1])).powi(2)) + num!(guard.division.mesh);
             let step = match (held[0] || a <= least, held[1] || c <= least) {
                 (true, true) => [0.0, 0.0],
                 (true, false) => [0.0, -g[1] / c],
                 (false, true) => [-g[0] / a, 0.0],
                 (false, false) => {
                     let det = a * c - b * b;
-                    if det > 1e-14 * a * c {
+                    if det > num!(relative.degenerate.boolean) * a * c {
                         [(b * g[1] - c * g[0]) / det, (b * g[0] - a * g[1]) / det]
                     } else {
                         [-g[0] / a / 2.0, -g[1] / c / 2.0]
@@ -553,27 +553,27 @@ impl<'a> Patch<'a> {
             loop {
                 let t = [0, 1].map(|i| (q[i] + k * step[i]).clamp(self.lo[i], self.hi[i]));
                 let moved = [0, 1].map(|i| (t[i] - q[i]).abs() / (self.hi[i] - self.lo[i]));
-                if moved[0].max(moved[1]) < 1e-15 {
+                if moved[0].max(moved[1]) < num!(iterate.param_still.boolean) {
                     done = true;
                     break;
                 }
                 let n = self.jet(t);
                 let d = dot3(sub3(n.p, p), sub3(n.p, p));
                 if d <= best {
-                    let small = moved[0] * self.size[0] + moved[1] * self.size[1] < 1e-13 * (self.size[0] + self.size[1]);
+                    let small = moved[0] * self.size[0] + moved[1] * self.size[1] < num!(iterate.residual.fillet) * (self.size[0] + self.size[1]);
                     q = t;
                     j = n;
-                    done = small || (best - d <= 1e-30 && moved[0].max(moved[1]) < 1e-9);
+                    done = small || (best - d <= num!(square.zero.folded) && moved[0].max(moved[1]) < num!(iterate.param_still.spline));
                     best = d;
                     break;
                 }
                 // at the level of rounding: the steps have settled
-                if moved[0].max(moved[1]) < 1e-9 || d - best <= 1e-14 * best {
+                if moved[0].max(moved[1]) < num!(iterate.param_still.spline) || d - best <= 1e-14 * best {
                     done = true;
                     break;
                 }
                 k /= 2.0;
-                if k < 1e-18 {
+                if k < num!(guard.division.spline) {
                     done = true;
                     break;
                 }
@@ -597,7 +597,7 @@ impl<'a> Patch<'a> {
         let part = [0, 1].map(|k| (self.size[k] / (self.hi[k] - self.lo[k])).powi(2));
         let det = a * c - b * b;
         // beside a point drawn together there is no such plane
-        if a < 1e-6 * part[0] || c < 1e-6 * part[1] || det < 1e-6 * a * c {
+        if a < num!(relative.degenerate.spline) * part[0] || c < num!(relative.degenerate.spline) * part[1] || det < num!(relative.degenerate.spline) * a * c {
             return q;
         }
         let (x, y) = (dot3(j.u, d), dot3(j.v, d));
@@ -622,14 +622,14 @@ impl<'a> Patch<'a> {
             fix == Some(k) || (q[k] <= self.lo[k] && g[k] > beyond) || (q[k] >= self.hi[k] && g[k] < -beyond)
         });
         let (x, y) = (dot3(j.u, dp), dot3(j.v, dp));
-        let least = [1e-20 * part[0] * part[0], 1e-20 * part[1] * part[1]];
+        let least = [num!(square.zero.spline) * part[0] * part[0], num!(square.zero.spline) * part[1] * part[1]];
         match (held[0] || a <= least[0], held[1] || c <= least[1]) {
             (true, true) => [0.0, 0.0],
             (true, false) => [0.0, y / c],
             (false, true) => [x / a, 0.0],
             (false, false) => {
                 let det = a * c - b * b;
-                if det > 1e-14 * a * c {
+                if det > num!(relative.degenerate.boolean) * a * c {
                     [(c * x - b * y) / det, (a * y - b * x) / det]
                 } else {
                     [0.0, 0.0]
@@ -753,7 +753,7 @@ impl<'a> Patch<'a> {
             q = [0, 1].map(|i| q[i] + k * ((self.lo[i] + self.hi[i]) / 2.0 - q[i]));
             let n = self.first(q).cross();
             let l = len(n);
-            if l > 1e-9 * self.unit_area() {
+            if l > num!(guard.direction.boolean) * self.unit_area() {
                 return [n[0] / l, n[1] / l, n[2] / l];
             }
         }

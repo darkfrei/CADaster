@@ -345,10 +345,10 @@ struct Rows {
 type P4 = [f64; 4];
 
 // one curve: degree, knots, points times weight with the weight behind
-struct Form {
-    degree: usize,
-    knots: Vec<f64>,
-    q: Vec<[f64; 3]>,
+pub(crate) struct Form {
+    pub(crate) degree: usize,
+    pub(crate) knots: Vec<f64>,
+    pub(crate) q: Vec<[f64; 3]>,
 }
 
 fn flat(knots: &[f64], degree: usize, inner: usize) -> Vec<f64> {
@@ -371,7 +371,7 @@ fn chain(spans: &[Span]) -> Form {
     Form { degree: d, knots: (0..=n).map(|k| k as f64 / n as f64).collect(), q }
 }
 
-fn form(p: &Part, pieces: usize) -> Option<Form> {
+pub(crate) fn form(p: &Part, pieces: usize) -> Option<Form> {
     Some(match &p.kind {
         Kind::Line => chain(&[Span::line(p.from, p.to)]),
         Kind::Arc(c, ccw) => {

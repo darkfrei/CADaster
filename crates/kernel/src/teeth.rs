@@ -204,7 +204,7 @@ fn arc_from(p: P2, t: P2, q: P2) -> Option<P2> {
     let (n, v) = ([-t[1], t[0]], [q[0] - p[0], q[1] - p[1]]);
     let (k, l) = (v[0] * n[0] + v[1] * n[1], v[0] * v[0] + v[1] * v[1]);
     // the height of the arc over its chord is about |k| / 4
-    (k.abs() > 4e-9).then(|| [p[0] + 0.5 * l / k * n[0], p[1] + 0.5 * l / k * n[1]])
+    (k.abs() > num!(guard.division.solids)).then(|| [p[0] + 0.5 * l / k * n[0], p[1] + 0.5 * l / k * n[1]])
 }
 
 // two arcs that leave p along t, meet smoothly and arrive in q along u
@@ -346,12 +346,12 @@ pub fn toothed(t: &Teeth) -> Result<Toothed, TeethFault> {
         return Err(TeethFault::Pointed { at: p[0] });
     }
     // (points of the root arc have one radius: a hair)
-    let ok = table.windows(2).all(|w| (w[1][0] - w[0][0]) * sign > -1e-9) && table.iter().skip(1).all(|p| p[1] > 0.0 && p[1] < half_pitch);
+    let ok = table.windows(2).all(|w| (w[1][0] - w[0][0]) * sign > -num!(length.contact.solids)) && table.iter().skip(1).all(|p| p[1] > 0.0 && p[1] < half_pitch);
     if std::env::var_os("CADASTER_TRACE").is_some() {
-        let bad = table.windows(2).position(|w| (w[1][0] - w[0][0]) * sign <= -1e-9);
+        let bad = table.windows(2).position(|w| (w[1][0] - w[0][0]) * sign <= -num!(length.contact.solids));
         eprintln!("teeth: error {error:e}, clean {ok}, first step back {bad:?} of {} {:?}, shortest side {:e}", table.len(), bad.map(|i| [table[i], table[i + 1]]), half.iter().map(|s| dist(s.from, s.to)).fold(f64::MAX, f64::min));
     }
-    if !ok || !(error <= t.tolerance) || half.iter().any(|s| dist(s.from, s.to) <= 1e-7) {
+    if !ok || !(error <= t.tolerance) || half.iter().any(|s| dist(s.from, s.to) <= num!(length.zero_edge.solids_toothed)) {
         return Err(TeethFault::Unproven);
     }
     let neck = table.iter().filter(|p| (r - p[0]) * sign > 0.0).map(|p| 2.0 * (half_pitch - p[1]) * p[0]).fold(2.0 * (0.25 * PI * t.module - 0.5 * t.thin), f64::min);
@@ -399,7 +399,7 @@ fn along(s: &Seg, k: f64) -> P2 {
 }
 
 fn root_arc(rho: f64, to: P2) -> Option<Seg> {
-    (angle_of(to) * rho > 1e-6).then_some(Seg { from: [rho, 0.0], to, arc: Some(([0.0; 2], true)) })
+    (angle_of(to) * rho > num!(length.zero_edge.boolean)).then_some(Seg { from: [rho, 0.0], to, arc: Some(([0.0; 2], true)) })
 }
 
 // the side of a gap between outer teeth
@@ -465,7 +465,7 @@ fn wheel_side(t: &Teeth, r: f64, base: f64, tip: f64, root: f64, half_pitch: f64
     if to <= from {
         return Err(TeethFault::ShiftTooLarge { most: 0.0 });
     }
-    if angle_of(cut.flank(to).0) >= half_pitch - 1e-9 {
+    if angle_of(cut.flank(to).0) >= half_pitch - num!(param.range_end.solids) {
         let at = root_of(&|x| angle_of(cut.flank(x).0) - half_pitch, from, to);
         return Err(TeethFault::Pointed { at: len2(cut.flank(at).0) });
     }
@@ -500,7 +500,7 @@ fn ring_side(t: &Teeth, r: f64, base: f64, tip: f64, root: f64, half_pitch: f64)
         (over(p), [-q[0], -q[1]])
     };
     let (inside, outside) = (-cut.at_radius(tip), -cut.at_radius(root));
-    if angle_of(flank(inside).0) >= half_pitch - 1e-9 {
+    if angle_of(flank(inside).0) >= half_pitch - num!(param.range_end.solids) {
         return Err(TeethFault::Pointed { at: tip });
     }
     // the corner circle: its centre lies its radius beside the flank and its radius inside the root
@@ -527,7 +527,7 @@ fn ring_side(t: &Teeth, r: f64, base: f64, tip: f64, root: f64, half_pitch: f64)
         lo
     };
     let (x, c) = corner(round);
-    if x >= inside - 1e-9 {
+    if x >= inside - num!(length.contact.solids) {
         return Err(TeethFault::GapPointed);
     }
     let a = angle_of(c);
@@ -548,7 +548,7 @@ fn ring_side(t: &Teeth, r: f64, base: f64, tip: f64, root: f64, half_pitch: f64)
 // neighbours share their corner to the last digit
 fn joined(half: &mut [Seg]) -> Result<(), TeethFault> {
     for i in 1..half.len() {
-        if dist(half[i - 1].to, half[i].from) > 1e-7 {
+        if dist(half[i - 1].to, half[i].from) > num!(length.same_point.local) {
             return Err(TeethFault::Unproven);
         }
         half[i].from = half[i - 1].to;
@@ -562,11 +562,11 @@ fn joined(half: &mut [Seg]) -> Result<(), TeethFault> {
 /// of a hole. `with_teeth` takes these three out of the numbering of the blank: what stood behind them moves up, the teeth come last
 pub fn round_wall(blank: &Body, wall: f64, height: f64, hole: bool) -> Option<(FaceId, [EdgeId; 2])> {
     let circle = |l: &Loop, z: f64| match l[..] {
-        [(e, _)] => matches!(&blank.edges[e.0 as usize], Edge::Circle { center, radius, .. } if center[0].hypot(center[1]) < 1e-9 && (center[2] - z).abs() < 1e-9 && (radius - wall).abs() < 1e-9).then_some(e),
+        [(e, _)] => matches!(&blank.edges[e.0 as usize], Edge::Circle { center, radius, .. } if center[0].hypot(center[1]) < num!(length.same_geometry.solids) && (center[2] - z).abs() < num!(length.same_geometry.solids) && (radius - wall).abs() < num!(length.same_geometry.solids)).then_some(e),
         _ => None,
     };
     blank.faces.iter().enumerate().find_map(|(i, f)| match &f.surface {
-        Surface::Cylinder { origin, axis, radius } if f.outward != hole && f.inner.len() == 1 && (radius - wall).abs() < 1e-9 && origin[0].hypot(origin[1]) < 1e-9 && axis[0].hypot(axis[1]) < 1e-12 => {
+        Surface::Cylinder { origin, axis, radius } if f.outward != hole && f.inner.len() == 1 && (radius - wall).abs() < num!(length.same_geometry.solids) && origin[0].hypot(origin[1]) < num!(length.same_geometry.solids) && axis[0].hypot(axis[1]) < num!(length.same_geometry.solids_screw_mesh) => {
             let up = |a: &Loop, b: &Loop| Some([circle(a, height)?, circle(b, 0.0)?]);
             up(&f.outer, &f.inner[0]).or_else(|| up(&f.inner[0], &f.outer)).map(|e| (FaceId(i as u32), e))
         }
@@ -584,7 +584,7 @@ pub fn with_teeth(blank: &Body, wall: f64, g: &Toothed, layers: &[[f64; 2]], end
     if layers.iter().flatten().any(|x| !x.is_finite()) || !wall.is_finite() {
         return Err(Refusal::NotFinite);
     }
-    if layers.len() < 2 || layers[0] != [0.0; 2] || layers.windows(2).any(|w| w[1][0] - w[0][0] <= TOL || (w[1][1] - w[0][1]).abs() > 3600.0) {
+    if layers.len() < 2 || layers[0] != [0.0; 2] || layers.windows(2).any(|w| w[1][0] - w[0][0] <= num!(length.zero_edge.geom_tol) || (w[1][1] - w[0][1]).abs() > 3600.0) {
         return Err(Refusal::NotPositive);
     }
     let height = layers[layers.len() - 1][0];
@@ -595,7 +595,7 @@ pub fn with_teeth(blank: &Body, wall: f64, g: &Toothed, layers: &[[f64; 2]], end
         }
         // it stays on the teeth, and in the first and the last layer
         let room = (layers[1][0] - layers[0][0]).min(height - layers[layers.len() - 2][0]) * if layers.len() == 2 { 0.5 } else { 1.0 };
-        if e.depth <= 1e-4 || !(e.angle > 0.5 && e.angle < 89.5) || e.depth >= (g.tip - g.root).abs() - 1e-3 || e.high() >= room - 1e-3 {
+        if e.depth <= num!(length.smallest_size.solids_with_teeth) || !(e.angle > 0.5 && e.angle < 89.5) || e.depth >= (g.tip - g.root).abs() - num!(length.smallest_size.sheet_app) || e.high() >= room - num!(length.smallest_size.sheet_app) {
             return Err(Refusal::TooDeep);
         }
     }
@@ -749,7 +749,7 @@ fn tooth_walls(b: &mut Body, g: &Toothed, layers: &[[f64; 2]], ends: Option<EndC
             let over = |k: f64| (len2(along(s, k)) - f) * if len2(s.from) < len2(s.to) { 1.0 } else { -1.0 };
             let k = root_of(&over, 0.0, 1.0);
             let p = along(s, k);
-            if dist(p, s.from) < 1e-6 || dist(p, s.to) < 1e-6 { vec![*s] } else { vec![Seg { to: p, ..*s }, Seg { from: p, ..*s }] }
+            if dist(p, s.from) < num!(length.same_point.model_find) || dist(p, s.to) < num!(length.same_point.model_find) { vec![*s] } else { vec![Seg { to: p, ..*s }, Seg { from: p, ..*s }] }
         }).collect();
     }
     let n = segs.len();
@@ -778,7 +778,7 @@ fn tooth_walls(b: &mut Body, g: &Toothed, layers: &[[f64; 2]], ends: Option<EndC
         let e = (0..n)
             .map(|i| {
                 let (s, from, to) = (&segs[i], v[i], v[(i + 1) % n]);
-                let round = s.arc.is_some_and(|(c, _)| len2(c) < 1e-9);
+                let round = s.arc.is_some_and(|(c, _)| len2(c) < num!(length.same_geometry.solids));
                 b.push_edge(match s.arc {
                     _ if end != 0.0 && high[i] && !round => {
                         let base = Seg { from: turned(s.from, a0), to: turned(s.to, a0), arc: s.arc.map(|(c, ccw)| (turned(c, a0), ccw)) };
@@ -837,7 +837,7 @@ fn tooth_walls(b: &mut Body, g: &Toothed, layers: &[[f64; 2]], ends: Option<EndC
     let bottom = close(b, 0.0, -1.0, &vb, &eb);
     for k in 0..count {
         let (z, rise, turn, a0) = layer(k);
-        let straight = turn.abs() < 1e-11;
+        let straight = turn.abs() < num!(angle.parallel.solids_tooth_walls);
         let (vt, et) = rim(b, z + rise, if k + 1 == count { 1.0 } else { 0.0 }, (z, rise, if straight { 0.0 } else { turn }, a0));
         let up: Vec<EdgeId> = (0..n)
             .map(|i| {
@@ -873,7 +873,7 @@ impl Body {
     fn screw_sides(&self, f: &Face) -> Option<[(EdgeId, bool); 4]> {
         let Surface::Screw { gen, angle, rise } = &f.surface else { return None };
         let level = gen.at(0.0)[2];
-        if f.outer.len() != 4 || !f.inner.is_empty() || (gen.at(1.0)[2] - level).abs() > 1e-12 {
+        if f.outer.len() != 4 || !f.inner.is_empty() || (gen.at(1.0)[2] - level).abs() > num!(length.same_geometry.solids_screw_mesh) {
             return None;
         }
         let climbs = |k: usize| matches!(self.edges[f.outer[k].0 .0 as usize], Edge::Helix { .. });
@@ -927,7 +927,7 @@ impl Body {
         let Some([low, top, ..]) = self.screw_sides(f) else { return true };
         let curved = |e: EdgeId| matches!(self.edges[e.0 as usize], Edge::Spline { .. });
         let [a, b] = self.screw_ends(f).map_or([0.0, 1.0], |e| e(0.0));
-        !curved(low.0) && !curved(top.0) && a.abs() < 1e-9 && (b - 1.0).abs() < 1e-9
+        !curved(low.0) && !curved(top.0) && a.abs() < num!(param.range_end.solids) && (b - 1.0).abs() < num!(param.range_end.solids)
     }
 
     /// flux and area of a screw wall between two curves over the parameter of its generator (measure.rs has the whole screw). None: it is a
@@ -1190,6 +1190,6 @@ pub fn axes_apart(a: &Teeth, b: &Teeth) -> Option<f64> {
     if a.shift == 0.0 && b.shift == 0.0 {
         return Some(plain);
     }
-    let aw = root_of(&|x| inv(x) - want, 0.0, FRAC_PI_2 - 1e-6);
+    let aw = root_of(&|x| inv(x) - want, 0.0, FRAC_PI_2 - num!(param.range_end.sheet_app));
     Some(plain * w.cos() / aw.cos())
 }

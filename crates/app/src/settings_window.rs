@@ -30,6 +30,8 @@ pub(crate) enum Page {
     Look,
     /// the switches of the add-ons
     Addons,
+    /// the magic numbers of the geometry (numbers_file.rs)
+    Numbers,
     /// the settings of one add-on
     Addon(&'static str),
 }
@@ -41,7 +43,7 @@ pub(crate) fn pages(app: &App) -> Vec<Page> {
     // (the files of executions, one per norm, stand at the end: they are many)
     let offers = crate::addons::library::is_offers;
     v.extend(on().flat_map(|a| a.files.iter().filter(|k| !offers(k)).map(|k| Page::Table(*k))));
-    v.extend([Page::Program, Page::Stl, Page::Ribbon, Page::Look, Page::Addons]);
+    v.extend([Page::Program, Page::Stl, Page::Ribbon, Page::Look, Page::Addons, Page::Numbers]);
     v.extend(on().filter(|a| a.settings_page.is_some()).map(|a| Page::Addon(a.name)));
     v.extend(on().flat_map(|a| a.files.iter().filter(|k| offers(k)).map(|k| Page::Table(*k))));
     v
@@ -63,6 +65,7 @@ enum Id {
     Addon(&'static str),
     /// .cdf and .cdg open with this program (associate.rs)
     Associate,
+    Thumbnails,
 }
 
 /// one line of the page
@@ -193,6 +196,7 @@ pub(crate) fn page_name(page: Page) -> &'static str {
         Page::Ribbon => "Ribbon",
         Page::Look => "Look",
         Page::Addons => "Add-ons",
+        Page::Numbers => "Numbers",
         Page::Addon(name) => crate::addons::find(name).and_then(|a| a.settings_page).unwrap_or(name),
     }
 }
@@ -267,6 +271,7 @@ pub(crate) fn refresh(app: &mut App) {
         Page::Program => program_lines(app, None),
         Page::Stl => stl_lines(app),
         Page::Addons => addon_lines(app),
+        Page::Numbers => number_lines(app),
         Page::Addon(name) => program_lines(app, Some(name)),
     };
     let most = lines.len().saturating_sub(1);
@@ -323,6 +328,7 @@ fn program_lines(app: &App, only: Option<&str>) -> Vec<Line> {
     // on top of the page: it is a switch, no value of a file (associate.rs)
     if only.is_none() {
         out.push(Line { text: String::from("open .cdf and .cdg files with this program by a double click (Windows)"), head: false, check: Some(crate::associate::is_on()), id: Id::Associate, removable: false, swatch: None });
+        out.push(Line { text: String::from("show previews of .cdg in the explorer (Windows)"), head: false, check: Some(crate::thumbnails::is_on()), id: Id::Thumbnails, removable: false, swatch: None });
     }
     for g in groups {
         let file = Settings::all().find(|d| group_of(d.0) == g).map_or(0, |d| crate::settings::file_index(d.0));
@@ -341,9 +347,49 @@ fn program_lines(app: &App, only: Option<&str>) -> Vec<Line> {
     out
 }
 
+// the tree of the magic numbers: a line for a class, one for a meaning with what it is for, one for every number
+fn number_lines(app: &App) -> Vec<Line> {
+    let plain = |text: String, head: bool| Line { text, head, check: None, id: Id::None, removable: false, swatch: None };
+    let width = (geo(app, &app.swin).w - geo(app, &app.swin).pane - 40.0).max(240.0) as usize / CHAR_W;
+    let mut out = vec![];
+    let (mut class, mut meaning) = ("", "");
+    for e in cadaster_kernel::numbers::ENTRIES {
+        let mut part = e.name.split('.');
+        let (c, m, p) = (part.next().unwrap_or(""), part.next().unwrap_or(""), part.next().unwrap_or(""));
+        if c != class {
+            out.push(plain(format!("{c}: {}", cadaster_kernel::numbers::class_about(c)), true));
+            meaning = "";
+        }
+        if m != meaning {
+            out.push(plain(format!("  {m} ({})", e.unit), true));
+            // what the numbers of this meaning are for, broken into lines that fit
+            let mut line = String::new();
+            for word in e.about.split(' ') {
+                if !line.is_empty() && line.len() + word.len() + 5 > width {
+                    out.push(plain(format!("    {line}"), false));
+                    line.clear();
+                }
+                line = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            }
+            out.push(plain(format!("    {line}"), false));
+        }
+        (class, meaning) = (c, m);
+        let key = format!("{}{}", crate::numbers_file::PREFIX, e.name);
+        let value = match app.swin.edit.as_ref().filter(|x| x.0 == key) {
+            Some((_, typed)) => format!("{typed}_"),
+            None => crate::numbers_file::shown(e.now()),
+        };
+        out.push(Line { text: format!("    {:<28} {:<12} {}", clip(p, 28), clip(&value, 12), e.place), head: false, check: None, id: Id::Key(key), removable: false, swatch: None });
+    }
+    out
+}
+
 // what may be typed for a setting; the text that is written, or why not
 pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<String, String> {
     let v = typed.trim();
+    if let Some(r) = crate::picture_export::check(key, typed) {
+        return r;
+    }
     if let Some(r) = crate::look::check(key, typed) {
         return r;
     }
@@ -397,6 +443,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "cut.keeps" => one_of(&["applied", "live"]),
         "loft.between" => one_of(&["smooth", "ruled"]),
         "loft.match" => one_of(&["corners", "length"]),
+        "sweep.seat" => one_of(&["drawn", "zero"]),
+        "sweep.keep" => one_of(&["square", "upright"]),
         "boolean.way" => one_of(&["many", "one"]),
         "boolean.proof" => one_of(&["near", "whole"]),
         "boolean.proof_behind" => one_of(&["on", "off"]),
@@ -563,6 +611,18 @@ fn submit_form(app: &mut App) {
 
 fn commit_edit(app: &mut App) {
     let Some((key, typed)) = app.swin.edit.take() else { return };
+    if key.starts_with("numbers.") {
+        let (dir, keep) = (dir_of(app), app.swin.files);
+        match crate::numbers_file::store(&dir, &key, &typed, keep) {
+            Ok(()) => say(app, format!("{key} = {} {}; counts for what is made from now on", typed.trim(), if keep { "written" } else { "set" })),
+            Err(e) => {
+                // the person may correct it
+                app.swin.edit = Some((key, typed));
+                say(app, format!("! {e}"));
+            }
+        }
+        return refresh(app);
+    }
     let default = Settings::all().find(|d| d.0 == key).map_or("", |d| d.1);
     let value = match check_value(&key, default, &typed) {
         Ok(v) => v,
@@ -861,6 +921,12 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
             let said = app.note.clone();
             say(app, said);
         }
+        (Id::Thumbnails, _) => {
+            crate::thumbnails::command(app, if line.check == Some(true) { "off" } else { "on" });
+            refresh(app);
+            let said = app.note.clone();
+            say(app, said);
+        }
         (Id::Row(i), Page::Table(kind)) => {
             if line.removable && inside(sx, sy, remove_button(&g, row_y)) {
                 remove(app, kind, *i);
@@ -869,7 +935,10 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
             }
         }
         (Id::Key(k), _) => {
-            let value = app.set.s(k).to_string();
+            let value = match k.strip_prefix(crate::numbers_file::PREFIX) {
+                Some(name) => cadaster_kernel::numbers::find(name).map_or_else(String::new, |e| crate::numbers_file::shown(e.now())),
+                None => app.set.s(k).to_string(),
+            };
             app.swin.edit = Some((k.clone(), value));
             refresh(app);
             say(app, format!("{k}: type the new value, Enter writes it, Esc cancels"));
@@ -965,6 +1034,7 @@ pub fn paint(app: &App, c: &mut Canvas) {
             let (on, off) = (s.lines.iter().filter(|l| l.check == Some(true)).count(), s.lines.iter().filter(|l| l.check == Some(false)).count());
             (k.0.head.to_string(), format!("{on} on, {off} off   ({})", k.place(&app.set)))
         }
+        Page::Numbers => (format!("   {:<28} {:<12} {}", "number", "value", "where it is read"), String::from("click a value, type (2e-5), Enter writes it, Esc cancels; counts for what is made from now on")),
         Page::Addons => (String::from("   add-on      what it is"), String::from("a click switches an add-on; its buttons, pages, tables and commands follow at once")),
         _ => (format!("   {:<30} {:<14} {}", "setting", "value", "what it does"), String::from("click a value, type, Enter writes it, Esc cancels")),
     };

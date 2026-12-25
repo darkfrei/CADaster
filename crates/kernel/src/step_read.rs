@@ -357,7 +357,7 @@ pub(crate) fn as_list(v: &Val) -> Option<&Vec<Val>> {
 
 fn unit3(v: Vec3) -> Option<Vec3> {
     let l = dot3(v, v).sqrt();
-    if l > 1e-12 && l.is_finite() {
+    if l > num!(guard.direction.solids) && l.is_finite() {
         Some([v[0] / l, v[1] / l, v[2] / l])
     } else {
         None
@@ -475,7 +475,7 @@ impl<'a> Rd<'a> {
         let x0 = match self.arg(id, p, 3)? {
             Val::Unset => {
                 // the standard's default: the x axis, or the y axis if z is along x
-                if z[0].abs() > 1.0 - 1e-9 && z[1].abs() < 1e-6 && z[2].abs() < 1e-6 {
+                if z[0].abs() > 1.0 - num!(angle.parallel.model) && z[1].abs() < num!(angle.parallel.boolean) && z[2].abs() < num!(angle.parallel.boolean) {
                     [0.0, 1.0, 0.0]
                 } else {
                     [1.0, 0.0, 0.0]

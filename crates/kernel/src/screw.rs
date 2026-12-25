@@ -11,7 +11,7 @@ pub(crate) const DEG: usize = 5;
 
 /// Error wanted of the rotation polynomials per unit of radius times the largest radius
 /// (mm). The spec asks for 1e-6; the pieces are made 100 times finer than that needs.
-const SPLINE_TARGET: f64 = 1e-8;
+#[allow(dead_code)] const SPLINE_TARGET: f64 = crate::numbers::DEFAULT.iterate.residual.solids_spline_target;
 
 // 8 point Gauss-Legendre rule (half of the nodes; the others are the mirror images)
 const GL_X: [f64; 4] = [0.18343464249564980, 0.52553240991632899, 0.79666647741362674, 0.96028985649753623];
@@ -132,7 +132,7 @@ pub(crate) fn helix_cross(start: Vec3, angle: f64, rise: f64, p0: Vec3) -> Vec3 
 /// axis: the quintic that matches value, slope and curvature of cos and sin at both ends of a
 /// piece of angle phi is off by at most phi^6 / 46080 (per unit of radius)
 pub(crate) fn pieces(angle: f64, rmax: f64) -> usize {
-    let phi = (46080.0 * SPLINE_TARGET / rmax.max(1.0)).powf(1.0 / 6.0).min(PI / 6.0);
+    let phi = (46080.0 * num!(iterate.residual.solids_spline_target) / rmax.max(1.0)).powf(1.0 / 6.0).min(PI / 6.0);
     ((angle.abs() / phi).ceil() as usize).clamp(1, 1_000_000)
 }
 

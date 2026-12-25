@@ -11,18 +11,18 @@ type P2 = [f64; 2];
 type P3 = [f64; 3];
 
 /// heights nearer than this are one (mm)
-const SAME: f64 = 1e-7;
+#[allow(dead_code)] const SAME: f64 = cadaster_kernel::numbers::DEFAULT.length.same_point.model_same;
 
 /// the filled region inside these lines as four-sided pieces with two level sides: low left, low
 /// right, high right, high left. A strip with an odd count of lines (the mesh is open there) is
 /// left out: a wrong pair would fill the outside
 fn strips(lines: &[[P2; 2]]) -> Vec<[P2; 4]> {
     // every line from its lower to its upper end; a level one bounds nothing
-    let mut up: Vec<[P2; 2]> = lines.iter().map(|l| if l[0][1] <= l[1][1] { *l } else { [l[1], l[0]] }).filter(|l| l[1][1] - l[0][1] > SAME).collect();
+    let mut up: Vec<[P2; 2]> = lines.iter().map(|l| if l[0][1] <= l[1][1] { *l } else { [l[1], l[0]] }).filter(|l| l[1][1] - l[0][1] > num!(length.same_point.model_same)).collect();
     up.sort_by(|a, b| a[0][1].total_cmp(&b[0][1]));
     let mut heights: Vec<f64> = up.iter().flatten().map(|p| p[1]).collect();
     heights.sort_by(f64::total_cmp);
-    heights.dedup_by(|a, b| *a - *b < SAME);
+    heights.dedup_by(|a, b| *a - *b < num!(length.same_point.model_same));
     let (mut out, mut passing, mut next) = (vec![], Vec::<[P2; 2]>::new(), 0);
     for h in heights.windows(2) {
         let mid = (h[0] + h[1]) / 2.0;
@@ -42,7 +42,7 @@ fn strips(lines: &[[P2; 2]]) -> Vec<[P2; 4]> {
             continue;
         }
         at.sort_by(|a, b| a[0].total_cmp(&b[0]));
-        for s in at.chunks_exact(2).filter(|s| s[1][0] - s[0][0] > SAME) {
+        for s in at.chunks_exact(2).filter(|s| s[1][0] - s[0][0] > num!(length.same_point.model_same)) {
             out.push([[s[0][1], h[0]], [s[1][1], h[0]], [s[1][2], h[1]], [s[0][2], h[1]]]);
         }
     }
@@ -61,7 +61,7 @@ pub(crate) fn fill(lines: &[[P3; 2]], n: P3, grow: f64) -> Vec<[P3; 3]> {
     let mut seed = [0.0; 3];
     seed[k] = 1.0;
     let u = cross(n, seed);
-    let l = dot(u, u).sqrt().max(1e-12);
+    let l = dot(u, u).sqrt().max(num!(guard.division.window));
     let u = u.map(|x| x / l);
     let v = cross(n, u);
     let flat: Vec<[P2; 2]> = lines.iter().map(|s| s.map(|p| [0, 1, 2].map(|i| p[i] - o[i])).map(|d| [dot(d, u), dot(d, v)])).collect();
@@ -95,7 +95,7 @@ impl App {
         let (o, n) = self.section_plane();
         let a = self.view.at(&o, self.size.0, self.size.1);
         let m = self.view.turn.map(|r| r[0] * n[0] + r[1] * n[1] + r[2] * n[2]);
-        (m[2].abs() > 1e-9).then(|| a[2] - ((sx - a[0]) * m[0] + (a[1] - sy) * m[1]) / m[2])
+        (m[2].abs() > num!(angle.parallel.model)).then(|| a[2] - ((sx - a[0]) * m[0] + (a[1] - sy) * m[1]) / m[2])
     }
 }
 

@@ -86,7 +86,7 @@ fn load(b: &Body, pool: &mut Pool) -> Result<Vec<PFace>, Refusal> {
         let d = sum / cnt;
         for l in &loops {
             for &v in l {
-                if (dot3(n, pool.pts[v as usize]) - d).abs() > 2.0 * SNAP {
+                if (dot3(n, pool.pts[v as usize]) - d).abs() > 2.0 * num!(length.lies_on.boolean_snap) {
                     return Err(Refusal::Unsupported);
                 }
             }
@@ -130,25 +130,25 @@ fn inside(faces: &[PFace], pts: &[V3], p: V3) -> Result<bool, Refusal> {
         for g in faces {
             let den = dot3(g.n, dir);
             let num = g.d - dot3(g.n, p);
-            if den.abs() < 1e-6 {
-                if num.abs() <= 1e-5 {
+            if den.abs() < num!(guard.division.boolean) {
+                if num.abs() <= num!(length.lies_on.model_side_along) {
                     continue 'dir;
                 }
                 continue;
             }
             let t = num / den;
-            if t < -1e-6 {
+            if t < -num!(param.range_end.sheet_app) {
                 continue;
             }
             let h = add3(p, scale3(dir, t.max(0.0)));
             if (0..3).any(|k| h[k] < g.lo[k] - 1e-6 || h[k] > g.hi[k] + 1e-6) {
                 continue;
             }
-            match g.locate(pts, h, 1e-6, 1e-6)? {
+            match g.locate(pts, h, num!(length.lies_on.model), num!(length.lies_on.model))? {
                 Loc::On => continue 'dir,
                 Loc::Out => {}
                 Loc::In => {
-                    if t <= 1e-6 {
+                    if t <= num!(param.range_end.sheet_app) {
                         continue 'dir;
                     }
                     count += 1;
@@ -162,7 +162,7 @@ fn inside(faces: &[PFace], pts: &[V3], p: V3) -> Result<bool, Refusal> {
 
 fn classify(p: &Piece, own: &Side, fi: usize, other: &Side, pts: &[V3]) -> Result<Class, Refusal> {
     for &(g, same) in &own.coplanar[fi] {
-        match other.faces[g].locate(pts, p.sample, SNAP, BAND)? {
+        match other.faces[g].locate(pts, p.sample, num!(length.same_point.boolean_snap), num!(length.contact.boolean_band))? {
             Loc::In => return Ok(if same { Class::OnSame } else { Class::OnOpp }),
             Loc::On => return Err(Refusal::Touching),
             Loc::Out => {}
@@ -293,7 +293,7 @@ pub(crate) fn combine_by(look: Look, a: &Body, b: &Body, how: Combine) -> Result
     let shells = shells_of(&faces);
     let vols: Vec<f64> = shells.iter().map(|s| shell_volume(&pool.pts, &faces, s)).collect();
     let big = vols.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-    let outer = vols.iter().filter(|&&v| v > 1e-9 * big.max(1e-300)).count();
+    let outer = vols.iter().filter(|&&v| v > 1e-9 * big.max(num!(guard.division.mesh))).count();
     if outer > 1 {
         return Err(Refusal::Pieces);
     }

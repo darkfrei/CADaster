@@ -67,7 +67,7 @@ pub(crate) fn interpolate(breaks: &[f64], p: usize, values: &[Vec<f64>]) -> Opti
     let mut x = values.to_vec();
     for i in 0..n {
         let d = m[i * wide + p];
-        if !(d.abs() > 1e-12) {
+        if !(d.abs() > num!(relative.degenerate.round)) {
             return None;
         }
         for r in i + 1..(i + p + 1).min(n) {

@@ -48,7 +48,7 @@ fn surface_words(body: &Body, id: usize, way: impl Fn(V3) -> V3, size: V3, full:
         Surface::Cone { origin, axis, radius, half_angle } => {
             let [mut a, b] = reach(&outline(body, face), *origin, *axis);
             // one circle only: the other end is the tip
-            if b - a < 1e-9 {
+            if b - a < num!(param.range_end.solids) {
                 a = -radius / half_angle.tan();
             }
             let mut r = [a, b].map(|t| (radius + t * half_angle.tan()).abs());
@@ -62,7 +62,7 @@ fn surface_words(body: &Body, id: usize, way: impl Fn(V3) -> V3, size: V3, full:
             let r = match gen {
                 Generator::Line { from, to } => {
                     let d = [to[0] - from[0], to[1] - from[1]];
-                    let t = (-(from[0] * d[0] + from[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-300)).clamp(0.0, 1.0);
+                    let t = (-(from[0] * d[0] + from[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
                     vec![from[0].hypot(from[1]), to[0].hypot(to[1]), (from[0] + d[0] * t).hypot(from[1] + d[1] * t)]
                 }
                 Generator::Arc { center, radius, start, sweep, .. } => (0..=64).map(|i| {

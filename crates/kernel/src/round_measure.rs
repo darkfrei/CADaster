@@ -44,7 +44,7 @@ impl Body {
         };
         let (Some(i0), true) = (f.inner.first(), f.outer.len() == 1) else { return true };
         let d = (ang(&f.outer) - ang(i0)).rem_euclid(TAU);
-        d < 1e-9 || d > TAU - 1e-9
+        d < num!(angle.full_turn.solids) || d > TAU - num!(angle.full_turn.solids)
     }
 
     // the integral of h dphi along an edge walked forward (h along the axis from `o`, phi the
@@ -54,15 +54,15 @@ impl Body {
         match &self.edges[e.0 as usize] {
             Edge::Line { from, to } => {
                 let d = unit(sub3(self.pos(*to), self.pos(*from)));
-                (cross3(d, a).iter().map(|v| v * v).sum::<f64>().sqrt() < 1e-9).then_some(0.0)
+                (cross3(d, a).iter().map(|v| v * v).sum::<f64>().sqrt() < num!(angle.parallel.model)).then_some(0.0)
             }
             Edge::Circle { center, axis, .. } => {
                 let n = unit(*axis);
-                (cross3(n, a).iter().map(|v| v * v).sum::<f64>().sqrt() < 1e-9).then(|| h_of(*center) * TAU * dot3(n, a).signum())
+                (cross3(n, a).iter().map(|v| v * v).sum::<f64>().sqrt() < num!(angle.parallel.model)).then(|| h_of(*center) * TAU * dot3(n, a).signum())
             }
             Edge::Arc { center, axis, .. } => {
                 let n = unit(*axis);
-                (cross3(n, a).iter().map(|v| v * v).sum::<f64>().sqrt() < 1e-9)
+                (cross3(n, a).iter().map(|v| v * v).sum::<f64>().sqrt() < num!(angle.parallel.model))
                     .then(|| h_of(*center) * self.arc_sweep(e) * dot3(n, a).signum())
             }
             Edge::Ellipse { center, major, minor, .. } | Edge::EllipseArc { center, major, minor, .. } => {
@@ -178,7 +178,7 @@ impl Body {
             let (pa, pb, pc) = (local[a], local[b], local[c]);
             let o = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
             let big = [(pb[0] - pa[0]).abs(), (pb[1] - pa[1]).abs(), (pc[0] - pa[0]).abs(), (pc[1] - pa[1]).abs()].iter().fold(0.0f64, |m, v| m.max(*v));
-            if o.abs() > 1e-9 * big * big {
+            if o.abs() > num!(area.zero.sheet_app) * big * big {
                 tris_loc.push(if o > 0.0 { [a, b, c] } else { [a, c, b] });
                 continue;
             }
@@ -353,7 +353,7 @@ impl Body {
             // floor point nearest to it in x
             let vertical = |a: f64, b: f64| -> bool {
                 let d = a - b;
-                (d - period * (d / period).round()).abs() < 1e-9
+                (d - period * (d / period).round()).abs() < num!(param.range_end.solids)
             };
             let mut cand: Vec<(f64, usize, usize)> = Vec::new();
             for k in 0..m {
@@ -485,7 +485,7 @@ fn robust_triangulate(local: &[[f64; 2]], starts: &[usize], accept: &dyn Fn(&[[u
     for (k, &st) in starts.iter().enumerate() {
         area += shoelace(local, st, starts.get(k + 1).copied().unwrap_or(n));
     }
-    let scale = local.iter().fold(0.0f64, |m, p| m.max(p[0].abs()).max(p[1].abs())).max(1e-300);
+    let scale = local.iter().fold(0.0f64, |m, p| m.max(p[0].abs()).max(p[1].abs())).max(num!(guard.division.mesh));
     for rot in [true, false] {
         for shear in [0.0, 1e-7, -1e-7, 3.1e-6, -3.1e-6, 1e-4] {
             let pts: Vec<[f64; 2]> = local.iter().map(|p| { let q = if rot { [-p[1], p[0]] } else { *p }; [q[0] + shear * q[1], q[1]] }).collect();

@@ -163,7 +163,7 @@ impl App {
             pts.windows(2).fold(f64::MAX, |m, w| {
                 let (a, b) = (self.px(w[0]), self.px(w[1]));
                 let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+                let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
                 m.min((a[0] + t * dx - sx).hypot(a[1] + t * dy - sy))
             })
         };
@@ -468,7 +468,7 @@ impl App {
         let taken = d.taken_region_ids();
         let hover = d.region_hover();
         let (w, h) = self.size;
-        let k = self.view.scale(w, h).max(1e-9);
+        let k = self.view.scale(w, h).max(num!(guard.division.mesh_bend));
         let gap = 7.0 / k;
         for id in d.region_ids() {
             let on = taken.contains(&id);

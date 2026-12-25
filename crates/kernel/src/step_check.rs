@@ -135,7 +135,7 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Where, Strin
                         };
                         let dt = if r { -dt } else { dt };
                         let nz = dot3(n, *axis);
-                        if nz.abs() < 1e-12 * len(n) {
+                        if nz.abs() < num!(angle.parallel.solids) * len(n) {
                             return bad("a curved edge in a plane along the cylinder axis".to_string());
                         }
                         let (t0, t1) = (theta(ps), theta(ps) + dt);
@@ -389,7 +389,7 @@ pub(crate) fn check_face(b: &Body, i: usize, tol: f64) -> Result<f64, (Where, St
                     };
                     let dt = if r { -dt } else { dt };
                     let nz = dot3(n, *axis);
-                    if nz.abs() < 1e-12 * len(n) {
+                    if nz.abs() < num!(angle.parallel.solids) * len(n) {
                         return bad("a curved edge in a plane along the cylinder axis".to_string());
                     }
                     let (t0, t1) = (theta(ps), theta(ps) + dt);

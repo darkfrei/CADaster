@@ -48,7 +48,7 @@ fn half(a: V3, b: V3) -> V3 {
 }
 fn unit(a: V3) -> Option<V3> {
     let l = len(a);
-    (l > 1e-300).then(|| a.map(|x| x / l))
+    (l > num!(guard.direction.sheet_app)).then(|| a.map(|x| x / l))
 }
 /// the angle between two directions, 0 to pi (sure to the last digits also near 0 and pi)
 fn between(a: V3, b: V3) -> f64 {
@@ -148,7 +148,7 @@ fn on_edge(body: &Body, edge: u32, points: &[V3], p: V3) -> (V3, V3) {
     let mut best = (f64::MAX, points[0], [0.0; 3]);
     for w in points.windows(2) {
         let d = sub(w[1], w[0]);
-        let t = (dot(sub(p, w[0]), d) / dot(d, d).max(1e-300)).clamp(0.0, 1.0);
+        let t = (dot(sub(p, w[0]), d) / dot(d, d).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
         let q = on(w[0], d, t);
         if len(sub(p, q)) < best.0 {
             best = (len(sub(p, q)), q, d);
@@ -293,7 +293,7 @@ pub(crate) struct Angles {
 
 /// two directions, the turn from one to the other as the arc is drawn
 fn arc(at: V3, a: V3, b: V3) -> (V3, V3, V3, f64) {
-    let side = unit(on(b, a, -dot(a, b))).filter(|_| len(cross(a, b)) > 1e-12).unwrap_or(square_to(a));
+    let side = unit(on(b, a, -dot(a, b))).filter(|_| len(cross(a, b)) > num!(angle.parallel.solids)).unwrap_or(square_to(a));
     (at, a, side, between(a, b))
 }
 
@@ -323,7 +323,7 @@ impl Place {
 fn meet(p: V3, d: V3, q: V3, e: V3) -> Option<[V3; 2]> {
     let n = cross(d, e);
     let l = dot(n, n);
-    if l < 1e-18 {
+    if l < num!(square.zero.model) {
         return None;
     }
     let w = sub(q, p);
@@ -360,7 +360,7 @@ const DISTANCE: Form = Form {
 const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure lean (how far walls lean from the vertical: printing), measure radius at 50 (of a vase at a height), measure size (of a part), measure face 3 and measure edge 8 (what it is), measure off (takes the drawing away)";
 
 /// the smallest number that is told as a difference along an edge (radians)
-const VARIES: f64 = 1e-9;
+#[allow(dead_code)] const VARIES: f64 = cadaster_kernel::numbers::DEFAULT.length.contact.model_varies;
 
 impl App {
     fn angle_words(&self, rad: f64) -> String {
@@ -608,7 +608,7 @@ impl App {
         let line = matches!(p.solid.edges[e.id as usize], Edge::Line { .. });
         let mut said = format!("{}: {} through the material, {} from outside ({side} edge between face {} and face {}", e.said, w(c.angle), w(2.0 * PI - c.angle), c.faces[0], c.faces[1]);
         let spread = edge_spread(&p.solid, faces, e.id).map_err(no)?;
-        let varies = spread[1].angle - spread[0].angle > VARIES;
+        let varies = spread[1].angle - spread[0].angle > num!(angle.same_direction.model_varies);
         match (at, varies) {
             (Some(g), _) => {
                 let far = len(sub(place.put(c.at), g));
@@ -702,7 +702,7 @@ impl App {
             }
         }
         let (n, m) = (a.way[1], b.way[1]);
-        let Some(d) = unit(cross(n, m)).filter(|_| len(cross(a.way[k], b.way[k])) > 1e-12) else {
+        let Some(d) = unit(cross(n, m)).filter(|_| len(cross(a.way[k], b.way[k])) > num!(angle.parallel.solids)) else {
             let how = if normals < 1.0 { "look the same way" } else { "look opposite ways" };
             return Ok((format!("parallel, they {how}: {} between their normals, 0 between the planes", w(normals)), arc(half(a.at, b.at), n, m)));
         };
@@ -727,12 +727,12 @@ impl App {
         let (n, mut d) = (f.way[1], l.way[1]);
         let what = if l.face { "the axis" } else { "the line" };
         let slope = dot(n, d);
-        let at = if slope.abs() < 1e-12 { half(f.at, l.at) } else { on(l.at, d, dot(sub(f.at, l.at), n) / slope) };
+        let at = if slope.abs() < num!(angle.parallel.solids) { half(f.at, l.at) } else { on(l.at, d, dot(sub(f.at, l.at), n) / slope) };
         // the leg points to the thing, the other one lies under it in the plane
         if dot(sub(l.at, at), d) < 0.0 {
             d = d.map(|x| -x);
         }
-        let foot = unit(on(d, n, -dot(d, n))).filter(|_| len(cross(n, d)) > 1e-9).unwrap_or(square_to(n));
+        let foot = unit(on(d, n, -dot(d, n))).filter(|_| len(cross(n, d)) > num!(angle.parallel.model)).unwrap_or(square_to(n));
         let at = Self::angle_near(at, f.at, l.at);
         (format!("{} between {what} and the plane, {} between {what} and the normal", self.angle_words(t), self.angle_words(PI / 2.0 - t)), arc(at, foot, d))
     }
@@ -759,7 +759,7 @@ impl App {
         } else {
             // away from where they meet, each towards its own middle
             for (t, d) in [(a, &mut x), (b, &mut y)] {
-                if dot(sub(t.at, at), *d) < -1e-9 {
+                if dot(sub(t.at, at), *d) < -num!(length.contact.solids) {
                     *d = d.map(|v| -v);
                     open = PI - open;
                 }
@@ -958,7 +958,7 @@ impl App {
         }
         let Some((at, a, side, turn)) = s.arc else { return };
         // the same size on the screen at every zoom
-        let mm = 1.0 / self.view.scale(w, h).max(1e-12);
+        let mm = 1.0 / self.view.scale(w, h).max(num!(guard.division.window));
         let put = |t: f64, px: f64| {
             let (s, k) = t.sin_cos();
             self.view.at(&on(on(at, a, k * px * mm), side, s * px * mm), w, h)

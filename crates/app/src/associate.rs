@@ -58,7 +58,7 @@ pub(crate) fn is_on() -> bool {
 }
 
 #[cfg(any(windows, test))]
-mod rules {
+pub(crate) mod rules {
     /// a value: its key under HKEY_CURRENT_USER, its name ("" is the default value of the key), its text
     pub type Value = (String, String, String);
 
@@ -133,7 +133,7 @@ mod rules {
 
 /// the registry of the person who is logged in. NEVER RUN so far: written on Linux and only compiled for Windows
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use crate::filedialog::{from_wide, wide};
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};

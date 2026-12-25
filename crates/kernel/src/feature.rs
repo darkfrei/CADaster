@@ -76,7 +76,7 @@ impl Body {
             // the wider of the two outlines must have room
             let wide = if delta < 0.0 { &far } else { o };
             match self.room_ahead(z0, -s, wide) {
-                Some(room) if len < room - TOL => {}
+                Some(room) if len < room - num!(length.contact.geom_tol) => {}
                 // no flat face ahead at all: the sloped or round one is found below
                 None if !self.upright() => {}
                 _ => return Err(Refusal::TooDeep),
@@ -86,7 +86,7 @@ impl Body {
         // against what stands in its way
         let z1 = if add { z0 + s * len } else { z0 - s * len };
         let wide = if delta < 0.0 { &far } else { o };
-        let doubt = !self.upright() || (add && self.room_ahead(z0, s, wide).map_or(false, |room| len >= room - TOL));
+        let doubt = !self.upright() || (add && self.room_ahead(z0, s, wide).map_or(false, |room| len >= room - num!(length.contact.geom_tol)));
         if doubt && !(if look == Look::Whole { self.column_free(face.0 as usize, wide, z0, z1) } else { self.column_free_near(face.0 as usize, wide, z0, z1) })? {
             return Err(Refusal::Unsupported);
         }
@@ -105,7 +105,7 @@ impl Body {
     fn check_wide_end(&self, face: &Face, wide: &Outline, z0: f64, s: f64, add: bool) -> Result<(), Refusal> {
         if add {
             // nothing of the body may lie beyond the base plane, in the growth direction
-            if self.vertices.iter().any(|v| s * (v[2] - z0) > TOL) {
+            if self.vertices.iter().any(|v| s * (v[2] - z0) > num!(length.lies_on.geom_tol)) {
                 return Err(Refusal::Unsupported);
             }
             return Ok(());
@@ -113,7 +113,7 @@ impl Body {
         // a pocket: the material under the face must be a straight column. no leaning wall
         // anywhere, and the wide end inside the face region
         let leaning = self.faces.iter().any(|f| match &f.surface {
-            Surface::Plane { normal, .. } => normal[2].abs() > 1e-12 && (normal[2].abs() - 1.0).abs() > 1e-12,
+            Surface::Plane { normal, .. } => normal[2].abs() > num!(angle.parallel.solids) && (normal[2].abs() - 1.0).abs() > num!(angle.parallel.solids),
             Surface::Cylinder { axis, .. } => axis[0] != 0.0 || axis[1] != 0.0,
             Surface::Cone { .. } | Surface::Screw { .. } | Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_) => true,
         });

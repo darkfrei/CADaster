@@ -165,6 +165,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Part", "file.insert_part", Row);
     ui(o, t, "Export", "file.save_step", Row);
     ui(o, t, "Export", "file.save_stl", Row);
+    ui(o, t, "Export", "file.save_picture", Row);
     ui(o, t, "Look", "look.theme", Row);
     ui(o, t, "Look", "look.settings", Row);
     // Modeling, Structure: the tabs of the pictures

@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// what is nearer than this (mm) counts as touching
-pub const GAP: f64 = 1e-3;
+#[allow(dead_code)] pub const GAP: f64 = crate::numbers::DEFAULT.length.contact.fillet_gap;
 
 /// an edge as a chain of points, and how far the curve may lie off the chain (0 for a line)
 pub(crate) fn chain(b: &Body, e: EdgeId) -> Option<(Vec<Vec3>, f64)> {
@@ -42,7 +42,7 @@ pub(crate) fn free_on_plane(b: &Body, f: FaceId, n: Vec3, poly: &[Vec3], skip: &
     let face = &b.faces[f.0 as usize];
     std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)).all(|&(e, _)| {
         let Some((pts, off)) = chain(b, e) else { return false };
-        let m = GAP + off;
+        let m = num!(length.margin.fillet_gap) + off;
         let pts: Vec<[f64; 2]> = pts.iter().map(flat).collect();
         if far(bounds(&pts), box_p, m) {
             return true;
@@ -72,7 +72,7 @@ pub(crate) fn free_on_plane_near(b: &Body, f: FaceId, n: Vec3, poly: &[Vec3], sk
     let mut skip = skip.to_vec();
     for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten() {
         let of = edge_box(b, e);
-        if apart(&of, &own, 1.01 * GAP + bulge(b, e, &of)) {
+        if apart(&of, &own, 1.01 * num!(length.contact.fillet_gap) + bulge(b, e, &of)) {
             skip.push(e);
         }
     }
@@ -87,7 +87,7 @@ pub(crate) fn edges_clear(b: &Body, f: FaceId, tris: &[Tri], more: f64, skip: &[
     let (face, flock) = (&b.faces[f.0 as usize], Flock::of(tris));
     for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)) {
         let (pts, off) = chain(b, e).ok_or(Refusal::Unsupported)?;
-        if pts.windows(2).any(|w| flock.meets_line(w[0], w[1], GAP + off + more) || tris.iter().any(|t| seg_hits_tri(w[0], w[1], t))) {
+        if pts.windows(2).any(|w| flock.meets_line(w[0], w[1], num!(length.contact.fillet_gap) + off + more) || tris.iter().any(|t| seg_hits_tri(w[0], w[1], t))) {
             return Ok(false);
         }
     }
@@ -172,7 +172,7 @@ pub(crate) fn rooms_free(body: &Body, mesh: &Mesh, chord: f64, rooms: &[Room]) -
         let hi: Vec3 = std::array::from_fn(|k| skin.iter().map(|t| t.2[k]).fold(f64::MIN, f64::max));
         let mut seen = std::collections::HashSet::new();
         for (t, &f) in all.iter().zip(&mesh.face_of) {
-            let m = r.slack + if flat[f as usize] { GAP } else { GAP + 2.0 * chord };
+            let m = r.slack + if flat[f as usize] { num!(length.margin.fillet_gap) } else { num!(length.margin.fillet_gap) + 2.0 * chord };
             if (0..3).any(|k| t.1[k] > hi[k] + m || t.2[k] < lo[k] - m) || r.beside.contains(&FaceId(f)) {
                 continue;
             }
@@ -186,7 +186,7 @@ pub(crate) fn rooms_free(body: &Body, mesh: &Mesh, chord: f64, rooms: &[Room]) -
         (0..i).all(|j| {
             !point_in_mesh(&rooms[i].skin, rooms[j].skin.points[0])
                 && !point_in_mesh(&rooms[j].skin, rooms[i].skin.points[0])
-                && skins[i].iter().all(|s| skins[j].iter().all(|t| !near(s, t, GAP + rooms[i].slack + rooms[j].slack)))
+                && skins[i].iter().all(|s| skins[j].iter().all(|t| !near(s, t, num!(length.contact.fillet_gap) + rooms[i].slack + rooms[j].slack)))
         })
     })
 }
@@ -287,7 +287,7 @@ pub(crate) fn rooms_free_near(fine: &Fine, rough: f64, rooms: &[Room]) -> Result
     let mut skins: Vec<Option<Flock>> = rooms.iter().map(|_| None).collect();
     let boxes = fine.at.boxes();
     for (i, r) in rooms.iter().enumerate() {
-        let m = r.slack + GAP + 2.0 * worst;
+        let m = r.slack + num!(length.margin.fillet_gap) + 2.0 * worst;
         for f in (0..boxes.len()).filter(|f| !apart(&boxes[*f], &bounds[i], m)).map(|f| FaceId(f as u32)).filter(|f| !r.beside.contains(f)) {
             let skin = skins[i].get_or_insert_with(|| Flock::new(&r.skin));
             if !skin.tree().any(&boxes[f.0 as usize], m + r.wide, |_| true) {
@@ -302,7 +302,7 @@ pub(crate) fn rooms_free_near(fine: &Fine, rough: f64, rooms: &[Room]) -> Result
             let (own, chord) = fine.face(f)?;
             let face = &body.faces[f.0 as usize];
             let flat = matches!(face.surface, Surface::Plane { .. }) && std::iter::once(&face.outer).chain(face.inner.iter()).flatten().all(|u| matches!(body.edges[u.0 .0 as usize], Edge::Line { .. }));
-            let m = r.slack + if flat { GAP } else { GAP + 2.0 * chord.max(rough) };
+            let m = r.slack + if flat { num!(length.margin.fillet_gap) } else { num!(length.margin.fillet_gap) + 2.0 * chord.max(rough) };
             let mut first = true;
             for t in own.tris.iter().filter(|t| !apart(&(t.1, t.2), &bounds[i], m)) {
                 // a face that crosses no triangle of the skin may still lie wholly inside: one point tells
@@ -316,14 +316,14 @@ pub(crate) fn rooms_free_near(fine: &Fine, rough: f64, rooms: &[Room]) -> Result
     let around = Tree::new(bounds.clone());
     for i in 0..rooms.len() {
         let mut others = Vec::new();
-        around.any(&bounds[i], GAP + rooms[i].slack + rooms.iter().fold(0.0, |m, r| f64::max(m, r.slack)), |j| {
+        around.any(&bounds[i], num!(length.contact.fillet_gap) + rooms[i].slack + rooms.iter().fold(0.0, |m, r| f64::max(m, r.slack)), |j| {
             if j < i {
                 others.push(j);
             }
             false
         });
         for j in others {
-            let m = GAP + rooms[i].slack + rooms[j].slack;
+            let m = num!(length.margin.fillet_gap) + rooms[i].slack + rooms[j].slack;
             if apart(&bounds[i], &bounds[j], m) {
                 continue;
             }
@@ -370,7 +370,7 @@ pub(crate) fn smooth_in(at: &Around, e: EdgeId, f: FaceId, g: FaceId) -> bool {
         None => normals(at.body, f, &p),
     };
     let (Some(m), Some(n)) = (normals(f), normals(g)) else { return false };
-    m.iter().zip(&n).all(|(m, n)| len3(crate::geom::cross3(*m, *n)).atan2(dot3(*m, *n)) < crate::fillet::SMOOTH)
+    m.iter().zip(&n).all(|(m, n)| len3(crate::geom::cross3(*m, *n)).atan2(dot3(*m, *n)) < num!(angle.same_direction.fillet_smooth))
 }
 
 /// do two faces run into each other along the whole edge, without a corner?
@@ -383,5 +383,5 @@ pub(crate) fn smooth(b: &Body, e: EdgeId, f: FaceId, g: FaceId) -> bool {
         p.remove(0);
     }
     let (Some(m), Some(n)) = (normals(b, f, &p), normals(b, g, &p)) else { return false };
-    m.iter().zip(&n).all(|(m, n)| len3(crate::geom::cross3(*m, *n)).atan2(dot3(*m, *n)) < crate::fillet::SMOOTH)
+    m.iter().zip(&n).all(|(m, n)| len3(crate::geom::cross3(*m, *n)).atan2(dot3(*m, *n)) < num!(angle.same_direction.fillet_smooth))
 }

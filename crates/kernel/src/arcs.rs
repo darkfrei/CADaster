@@ -36,7 +36,7 @@ impl Arc2 {
     /// is the direction `angle` inside the angular range (a hair of slack at both ends)
     pub fn on(&self, angle: f64) -> bool {
         let a = (angle - self.th0).rem_euclid(TAU);
-        a <= self.dth + 1e-12 || a >= TAU - 1e-12
+        a <= self.dth + num!(angle.full_turn.solids_on) || a >= TAU - num!(angle.full_turn.solids_on)
     }
 
     pub fn at(&self, th: f64) -> [f64; 2] {
@@ -46,10 +46,10 @@ impl Arc2 {
     /// distance from a point to the arc line
     pub fn point_dist(&self, q: [f64; 2]) -> f64 {
         let d = dist(self.c, q);
-        if d > 1e-12 && self.on(ang(self.c, q)) {
+        if d > num!(length.zero_edge.solids_way) && self.on(ang(self.c, q)) {
             (d - self.r).abs()
         } else {
-            dist(q, self.p0).min(dist(q, self.p1)).min(if d <= 1e-12 { self.r } else { f64::MAX })
+            dist(q, self.p0).min(dist(q, self.p1)).min(if d <= num!(length.smallest_size.solids_point_dist) { self.r } else { f64::MAX })
         }
     }
 
@@ -81,7 +81,7 @@ impl Arc2 {
         let mut cuts = vec![self.th0];
         for m in -3..=5 {
             let b = FRAC_PI_2 + PI * m as f64;
-            if b > self.th0 + 1e-12 && b < end - 1e-12 {
+            if b > self.th0 + num!(angle.full_turn.solids_on) && b < end - num!(angle.full_turn.solids_on) {
                 cuts.push(b);
             }
         }
@@ -149,7 +149,7 @@ fn seg_arc_hits(a: [f64; 2], b: [f64; 2], x: &Arc2) -> Vec<[f64; 2]> {
     }
     let sq = disc.sqrt();
     for t in [(-qb - sq) / (2.0 * qa), (-qb + sq) / (2.0 * qa)] {
-        if (-1e-12..=1.0 + 1e-12).contains(&t) {
+        if (-num!(param.range_end.boolean)..=1.0 + num!(param.range_end.boolean)).contains(&t) {
             let p = [a[0] + t * d[0], a[1] + t * d[1]];
             if x.on(ang(x.c, p)) {
                 out.push(p);
@@ -173,7 +173,7 @@ pub(crate) fn seg_arc_gap(a: [f64; 2], b: [f64; 2], x: &Arc2) -> f64 {
         let t = (((x.c[0] - a[0]) * d[0] + (x.c[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
         let q = [a[0] + t * d[0], a[1] + t * d[1]];
         let dq = dist(q, x.c);
-        if dq > 1e-12 && x.on(ang(x.c, q)) {
+        if dq > num!(length.zero_edge.solids_way) && x.on(ang(x.c, q)) {
             best = best.min((dq - x.r).abs());
         }
     }
@@ -184,7 +184,7 @@ pub(crate) fn seg_arc_gap(a: [f64; 2], b: [f64; 2], x: &Arc2) -> f64 {
 pub(crate) fn arc_arc_gap(x: &Arc2, y: &Arc2) -> f64 {
     let mut best = x.point_dist(y.p0).min(x.point_dist(y.p1)).min(y.point_dist(x.p0)).min(y.point_dist(x.p1));
     let d = dist(x.c, y.c);
-    if d <= 1e-9 {
+    if d <= num!(length.contact.solids) {
         // concentric: the radii differ by the same amount everywhere
         if x.on(y.th0) || y.on(x.th0) {
             best = best.min((x.r - y.r).abs());

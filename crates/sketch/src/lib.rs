@@ -8,6 +8,9 @@
 //!
 //! the solver never guesses: it says solved, conflict (with the rules that fight) or lost.
 
+// the table of the magic numbers; first, for its macro num!
+#[macro_use]
+pub mod numbers;
 mod chain;
 mod eq;
 mod newton;

@@ -1,6 +1,10 @@
 //! cadaster-kernel: prism bodies, through holes, boss and pocket, revolve, taper, screw shapes
 #![forbid(unsafe_code)]
 
+// the table of the magic numbers; first, for its macro num!
+#[macro_use]
+pub mod numbers;
+
 mod arcs;
 mod bent;
 mod boolean;
@@ -193,6 +197,11 @@ mod span;
 pub use span::{meets, Span};
 mod curved;
 mod loft_match;
+mod section_curve;
+mod sweep_path;
+mod sweep;
+pub use sweep::{profile_at, sweep, Swept};
+pub use sweep_path::{in_order, path_crossing, path_of_lines, path_of_sides, round_corners, Keep, PathCrossing, PathPiece, SweepStop};
 mod loft;
 pub use loft::{loft, Joining, Loft, LoftAsk, LoftStop, Section};
 mod turned_conic;

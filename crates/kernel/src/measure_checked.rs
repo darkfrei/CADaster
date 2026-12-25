@@ -167,7 +167,7 @@ impl Body {
         if !notes.of.borrow().contains_key(&i) {
             let f = &self.faces[i];
             let Surface::Spline(s) = &f.surface else { return None };
-            match self.trimmed(f, s, crate::spline_face::FAR) {
+            match self.trimmed(f, s, num!(length.contact.spline_far)) {
                 Ok(t) => notes.take(i, f, &t),
                 Err(_) => { notes.of.borrow_mut().insert(i, None); }
             }
@@ -477,9 +477,9 @@ impl Body {
                     Edge::Line { .. } => {
                         let d = sub3(self.pos(to), self.pos(from));
                         let off = dot3(cross3(d, z), cross3(d, z)).sqrt();
-                        if off > 1e-9 * dot3(d, d).sqrt().max(1.0) {
+                        if off > num!(length.lies_on.sheet_app) * dot3(d, d).sqrt().max(1.0) {
                             // not quite along the axis (within a file's uncertainty): as it runs
-                            if off > crate::spline_face::FAR {
+                            if off > num!(length.contact.spline_far) {
                                 return None;
                             }
                             let k = self.edge_curve(e)?;
@@ -517,7 +517,7 @@ impl Body {
                     _ => return None,
                 };
                 let nz = dot3(n, z);
-                if nz.abs() < 1e-12 * dot3(n, n).sqrt() {
+                if nz.abs() < num!(angle.parallel.solids) * dot3(n, n).sqrt() {
                     return None;
                 }
                 let (t0, d) = if rev { (theta(self.pos(to)), -dt) } else { (theta(self.pos(from)), dt) };

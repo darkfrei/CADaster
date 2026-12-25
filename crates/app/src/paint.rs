@@ -800,7 +800,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             _ if self.project.at() >= self.project.nodes.len() => String::from("nothing yet: draw, the sketch lies on XY"),
             true if self.project.sketch_open() => format!("sketch on {}, free moves: {}", self.doc().plane(), self.doc().freedom()),
             true => String::from("no sketch is open: drawing starts one on XY"),
-            false if self.doc().on_file() => String::from(if self.doc().missing.is_some() { "its STEP file is missing" } else if self.doc().vase.is_some() { "a vase" } else if self.doc().gear.is_some() { "a gear" } else if self.doc().read.as_ref().is_some_and(|r| r.file.starts_with("loft ")) { "a loft" } else { "read from a STEP file" }),
+            false if self.doc().on_file() => String::from(if self.doc().missing.is_some() { "its STEP file is missing" } else if self.doc().vase.is_some() { "a vase" } else if self.doc().gear.is_some() { "a gear" } else if self.doc().read.as_ref().is_some_and(|r| r.file.starts_with("loft ")) { "a loft" } else if self.doc().read.as_ref().is_some_and(|r| r.file.starts_with("sweep ")) { "a sweep" } else { "read from a STEP file" }),
             false if self.doc().free => format!("sketch on {}", self.doc().plane()),
             false => self.size_words(self.project.part).unwrap_or_else(|| String::from("no body yet")),
         };

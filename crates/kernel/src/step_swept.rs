@@ -72,10 +72,10 @@ fn alike(a: &SplineSurface, b: &SplineSurface) -> bool {
     let scale = a.weights.as_ref().map_or(1.0, |w| w[0]);
     a.points.len() == b.points.len()
         && (&a.knots, &a.mults, a.closed) == (&b.knots, &b.mults, b.closed)
-        && a.points.iter().zip(&b.points).all(|(p, q)| len(sub3(*p, *q)) <= 1e-11 * size)
+        && a.points.iter().zip(&b.points).all(|(p, q)| len(sub3(*p, *q)) <= num!(length.same_geometry.step) * size)
         && match (&a.weights, &b.weights) {
             (None, None) => true,
-            (Some(v), Some(w)) => v.iter().zip(w).all(|(v, w)| (v / scale - w / w0(b)).abs() <= 1e-12),
+            (Some(v), Some(w)) => v.iter().zip(w).all(|(v, w)| (v / scale - w / w0(b)).abs() <= num!(length.same_geometry.solids_screw_mesh)),
             _ => false,
         }
 }
@@ -99,7 +99,7 @@ fn is_revolved(s: &SplineSurface) -> Option<(SplineCurve, Vec3, Vec3)> {
     }
     let z = n.map(|x| x / len(n));
     // (an axis along one of the space, but for the dust of a turn, is that one)
-    let z = if z.iter().filter(|x| x.abs() < 1e-14).count() == 2 { z.map(|x| if x.abs() < 0.5 { 0.0 } else { x.signum() }) } else { z };
+    let z = if z.iter().filter(|x| x.abs() < num!(angle.parallel.step)).count() == 2 { z.map(|x| if x.abs() < 0.5 { 0.0 } else { x.signum() }) } else { z };
     let c = first_row(s);
     alike(s, &revolved(&c, o, z)).then_some((c, o, z))
 }
@@ -126,7 +126,7 @@ fn conic_of(c: &SplineCurve) -> Option<(Conic, f64, f64)> {
     let k = piece(0)?;
     let size = c.points.iter().map(|p| len(sub3(*p, c.points[0]))).fold(0.0, f64::max);
     let (a, b) = c.domain();
-    if (0..=8 * n).any(|i| k.gap(c.point(a + (b - a) * i as f64 / (8 * n) as f64)) > 1e-11 * size) {
+    if (0..=8 * n).any(|i| k.gap(c.point(a + (b - a) * i as f64 / (8 * n) as f64)) > num!(length.lies_on.boolean) * size) {
         return None;
     }
     let (t0, mut t1) = (k.param(c.points[0]), k.param(c.points[2 * n]));

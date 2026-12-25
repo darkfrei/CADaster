@@ -36,7 +36,7 @@ pub fn surface_normals(body: &Body, mesh: &Mesh) -> Vec<Option<[Vec3; 3]>> {
             Surface::Spline(s) => {
                 // from one triangle to the next the foot is near the one before: only the first point is looked for on the whole surface
                 let mut patch = Patch::new(s);
-                let far = 1e-3 * patch.size().max(1e-6);
+                let far = 1e-3 * patch.size().max(num!(length.smallest_size.round));
                 let (mut q, mut before) = ([f64::NAN; 2], [f64::NAN; 3]);
                 let mut feet: HashMap<u32, [f64; 2]> = HashMap::with_capacity(list.len());
                 for &t in list {
@@ -82,7 +82,7 @@ pub fn surface_normals(body: &Body, mesh: &Mesh) -> Vec<Option<[Vec3; 3]>> {
             // a triangle of a fine mesh looks nearly the way its corners do; a sliver may be turned by its own rounding
             let sum = [0, 1, 2].map(|k| n[0][k] + n[1][k] + n[2][k]);
             let side = if f.outward { 1.0 } else { -1.0 };
-            let agrees = side * dot3(sum, flat) >= 0.0 || area < 1e-3 * [(a, b), (b, c), (c, a)].iter().map(|(p, q)| { let d = sub3(*p, *q); dot3(d, d) }).fold(0.0, f64::max);
+            let agrees = side * dot3(sum, flat) >= 0.0 || area < num!(area.zero.solids) * [(a, b), (b, c), (c, a)].iter().map(|(p, q)| { let d = sub3(*p, *q); dot3(d, d) }).fold(0.0, f64::max);
             if agrees && n.iter().all(|v| (dot3(*v, *v) - 1.0).abs() < 1e-6) {
                 out[t] = Some(n.map(|v| v.map(|x| side * x)));
             }
@@ -93,7 +93,7 @@ pub fn surface_normals(body: &Body, mesh: &Mesh) -> Vec<Option<[Vec3; 3]>> {
 
 fn unit(v: Vec3) -> Option<Vec3> {
     let l = dot3(v, v).sqrt();
-    (l > 1e-12).then(|| v.map(|x| x / l))
+    (l > num!(guard.direction.solids)).then(|| v.map(|x| x / l))
 }
 
 // the normal of the surface itself (not of the body) near a point
@@ -111,11 +111,11 @@ fn plain(s: &Surface, p: Vec3) -> Option<Vec3> {
             let turn = |v: Vec3, a: f64| { let (s, c) = a.sin_cos(); [c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]] };
             let level = match gen {
                 Generator::Arc { z, .. } => Some(*z),
-                Generator::Line { from, to } => ((from[2] - to[2]).abs() < 1e-12 && rise.abs() > 1e-12).then_some(from[2]),
+                Generator::Line { from, to } => ((from[2] - to[2]).abs() < num!(length.same_geometry.solids_screw_mesh) && rise.abs() > num!(length.same_geometry.solids_screw_mesh)).then_some(from[2]),
             };
             // how far the generator is turned here, and the part of it
             let (a, u) = match level {
-                Some(z) if rise.abs() > 1e-12 => {
+                Some(z) if rise.abs() > num!(length.same_geometry.solids_screw_mesh) => {
                     let a = angle * (p[2] - z) / rise;
                     let q = turn(p, -a);
                     let u = match gen {
@@ -138,7 +138,7 @@ fn plain(s: &Surface, p: Vec3) -> Option<Vec3> {
                     let Generator::Line { from, to } = gen else { return None };
                     let r = |v: &Vec3| v[0].hypot(v[1]);
                     let (r0, r1) = (r(from), r(to));
-                    let u = if (r1 - r0).abs() > 1e-9 { (r(&p) - r0) / (r1 - r0) } else { 0.5 };
+                    let u = if (r1 - r0).abs() > num!(length.zero_edge.solids) { (r(&p) - r0) / (r1 - r0) } else { 0.5 };
                     let g = gen.at(u.clamp(0.0, 1.0));
                     (p[1].atan2(p[0]) - g[1].atan2(g[0]), u)
                 }

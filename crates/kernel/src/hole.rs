@@ -57,7 +57,7 @@ impl Body {
         }
         let mut bad = false;
         for (k, l) in std::iter::once(&f.outer).chain(f.inner.iter()).enumerate() {
-            if self.loop_gap(l, c, r) <= TOL {
+            if self.loop_gap(l, c, r) <= num!(length.contact.geom_tol) {
                 return Err(Refusal::TooCloseToEdge);
             }
             let inside = self.loop_contains(l, c);
@@ -93,7 +93,7 @@ impl Body {
                 Edge::EllipseArc { .. } => self.plan_poly(e).windows(2).map(|w| circle_seg_gap(c, r, w[0], w[1])).fold(f64::MAX, f64::min),
             };
             best = best.min(g);
-            if best <= TOL {
+            if best <= num!(length.contact.geom_tol) {
                 break;
             }
         }

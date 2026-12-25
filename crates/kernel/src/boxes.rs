@@ -51,7 +51,7 @@ pub(crate) fn edge_box(b: &Body, e: EdgeId) -> Box3 {
         for k in 0..3 {
             let (far, top) = (u[k].hypot(w[k]), w[k].atan2(u[k]));
             for (t, x) in [(top, c[k] + far), (top + PI, c[k] - far)] {
-                if (t - t0 + 1e-9).rem_euclid(TAU) <= sweep + 2e-9 {
+                if (t - t0 + num!(angle.full_turn.solids)).rem_euclid(TAU) <= sweep + num!(angle.full_turn.solids_edge_box) {
                     out.0[k] = out.0[k].min(x);
                     out.1[k] = out.1[k].max(x);
                 }
@@ -113,7 +113,7 @@ fn turns(b: &Body, l: &Loop, o: Vec3, z: Vec3) -> Option<i64> {
     let angle = |p: Vec3, q: Vec3| {
         let flat = |p: Vec3| -> Vec3 { let v = sub3(p, o); let h = dot3(v, z); std::array::from_fn(|i| v[i] - h * z[i]) };
         let (u, v) = (flat(p), flat(q));
-        (dot3(u, u) > 1e-12 && dot3(v, v) > 1e-12).then(|| dot3(cross3(u, v), z).atan2(dot3(u, v)))
+        (dot3(u, u) > num!(guard.direction.solids) && dot3(v, v) > num!(guard.direction.solids)).then(|| dot3(cross3(u, v), z).atan2(dot3(u, v)))
     };
     let mut all = 0.0;
     for &(e, back) in l {

@@ -20,11 +20,11 @@ pub fn revolve(profile: &[[f64; 2]]) -> Result<Body, Refusal> {
     if profile.len() < 3 {
         return Err(Refusal::TooFewPoints);
     }
-    if profile.iter().any(|p| p[0] < -TOL) {
+    if profile.iter().any(|p| p[0] < -num!(length.lies_on.geom_tol)) {
         return Err(Refusal::NotPositive);
     }
     // a point within TOL of the axis is on the axis
-    let mut pts: Vec<[f64; 2]> = profile.iter().map(|p| [if p[0] <= TOL { 0.0 } else { p[0] }, p[1]]).collect();
+    let mut pts: Vec<[f64; 2]> = profile.iter().map(|p| [if p[0] <= num!(length.lies_on.geom_tol) { 0.0 } else { p[0] }, p[1]]).collect();
     check_path(&Outline::Path(pts.clone()))?;
     let n = pts.len();
     let on_axis: Vec<usize> = (0..n).filter(|&i| pts[i][0] == 0.0).collect();
@@ -40,7 +40,7 @@ pub fn revolve(profile: &[[f64; 2]]) -> Result<Body, Refusal> {
         let (a, b, c) = (pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
         let (d, e) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
         let cross = d[0] * e[1] - d[1] * e[0];
-        if cross.abs() <= 1e-12 * (d[0].hypot(d[1]) * e[0].hypot(e[1])) && d[0] * e[0] + d[1] * e[1] > 0.0 {
+        if cross.abs() <= num!(angle.parallel.solids) * (d[0].hypot(d[1]) * e[0].hypot(e[1])) && d[0] * e[0] + d[1] * e[1] > 0.0 {
             return Err(Refusal::Unsupported);
         }
     }
@@ -81,7 +81,7 @@ pub fn revolve_outline(outline: &Outline) -> Result<Body, Refusal> {
             Side::Line(t) | Side::Arc { to: t, .. } => *t,
             Side::Curve(c) => c.end(),
         }));
-        if dist(start, p[p.len() - 1]) > 1e-9 {
+        if dist(start, p[p.len() - 1]) > num!(length.same_point.model) {
             return Err(Refusal::NotClosed);
         }
         p.pop();
@@ -90,17 +90,17 @@ pub fn revolve_outline(outline: &Outline) -> Result<Body, Refusal> {
     // a circle given as two arcs is the circle
     if let [Side::Arc { to: a, center: c, ccw }, Side::Arc { to: b, center: k, ccw: w }] = &sides[..] {
         let r = [start, *a, *b].map(|p| dist(*c, p));
-        if ccw == w && dist(*c, *k) <= TOL && dist(*b, start) <= 1e-9 && dist(start, *a) > TOL && r.iter().all(|x| (x - r[0]).abs() <= TOL) {
+        if ccw == w && dist(*c, *k) <= num!(length.same_point.geom_tol) && dist(*b, start) <= num!(length.same_point.model) && dist(start, *a) > num!(length.same_point.geom_tol) && r.iter().all(|x| (x - r[0]).abs() <= num!(length.same_point.geom_tol)) {
             return ring(*c, r[0]);
         }
     }
     check_path(outline)?;
     let mut g = segs(start, sides);
-    if g.iter().any(|s| s.from[0] < -TOL) {
+    if g.iter().any(|s| s.from[0] < -num!(length.lies_on.geom_tol)) {
         return Err(Refusal::NotPositive);
     }
     // what lies within TOL of the axis is on the axis
-    let snap = |p: [f64; 2]| [if p[0].abs() <= TOL { 0.0 } else { p[0] }, p[1]];
+    let snap = |p: [f64; 2]| [if p[0].abs() <= num!(length.lies_on.geom_tol) { 0.0 } else { p[0] }, p[1]];
     for s in g.iter_mut() {
         (s.from, s.to) = (snap(s.from), snap(s.to));
         s.arc = s.arc.map(|(c, ccw)| (snap(c), ccw));
@@ -112,14 +112,14 @@ pub fn revolve_outline(outline: &Outline) -> Result<Body, Refusal> {
         let low = c[0] - r;
         let ends_on_axis = s.from[0] == 0.0 || s.to[0] == 0.0;
         // running out along the axis (a horn torus, or nearly one)
-        if ends_on_axis && low.abs() <= 1e-6 * r.max(1.0) {
+        if ends_on_axis && low.abs() <= num!(length.lies_on.model) * r.max(1.0) {
             return Err(Refusal::Unsupported);
         }
         // the point nearest to the axis lies at the angle pi. (The arc of a sphere or an apple
         // that ends on the axis stops before it.)
         let (a, b) = if ccw { (s.from, s.to) } else { (s.to, s.from) };
-        if Arc2::new(a, b, c, true).on(PI) && low <= TOL {
-            return Err(if low < -TOL { Refusal::NotPositive } else { Refusal::SelfCrossing });
+        if Arc2::new(a, b, c, true).on(PI) && low <= num!(length.lies_on.geom_tol) {
+            return Err(if low < -num!(length.lies_on.geom_tol) { Refusal::NotPositive } else { Refusal::SelfCrossing });
         }
     }
     let on_axis: Vec<usize> = (0..n).filter(|&i| g[i].from[0] == 0.0).collect();
@@ -135,11 +135,11 @@ pub fn revolve_outline(outline: &Outline) -> Result<Body, Refusal> {
             (None, None) => {
                 let (d, e) = ([a.to[0] - a.from[0], a.to[1] - a.from[1]], [b.to[0] - b.from[0], b.to[1] - b.from[1]]);
                 let cross = d[0] * e[1] - d[1] * e[0];
-                if cross.abs() <= 1e-12 * (d[0].hypot(d[1]) * e[0].hypot(e[1])) && d[0] * e[0] + d[1] * e[1] > 0.0 {
+                if cross.abs() <= num!(angle.parallel.solids) * (d[0].hypot(d[1]) * e[0].hypot(e[1])) && d[0] * e[0] + d[1] * e[1] > 0.0 {
                     return Err(Refusal::Unsupported);
                 }
             }
-            (Some((c, _)), Some((k, _))) if dist(c, k) <= TOL && (a.radius() - b.radius()).abs() <= TOL => {
+            (Some((c, _)), Some((k, _))) if dist(c, k) <= num!(length.same_geometry.geom_tol) && (a.radius() - b.radius()).abs() <= num!(length.same_geometry.geom_tol) => {
                 return Err(Refusal::Unsupported);
             }
             _ => {}
@@ -164,13 +164,13 @@ fn sound(b: Body) -> Result<Body, Refusal> {
 
 // a circle beside the axis, turned: a whole torus, held with its two seams
 fn ring(c: [f64; 2], radius: f64) -> Result<Body, Refusal> {
-    if radius <= 0.0 || c[0] - radius < -TOL {
+    if radius <= 0.0 || c[0] - radius < -num!(length.lies_on.geom_tol) {
         return Err(Refusal::NotPositive);
     }
-    if radius <= TOL {
+    if radius <= num!(length.smallest_size.geom_tol) {
         return Err(Refusal::BadArc);
     }
-    if c[0] - radius <= TOL {
+    if c[0] - radius <= num!(length.lies_on.geom_tol) {
         return Err(Refusal::SelfCrossing);
     }
     let mut b = Body::empty();
@@ -232,12 +232,12 @@ pub(crate) fn turned(g: &[Seg]) -> Body {
             // the material on the left of a counter-clockwise arc is inside its circle
             let (outer, inner) = by_radius(ri > rj);
             Face { surface: round(c, g[i].radius()), outward: ccw, outer, inner }
-        } else if (zj - zi).abs() <= TOL {
+        } else if (zj - zi).abs() <= num!(length.zero_edge.geom_tol) {
             // flat disc or ring, normal up when the side runs inward
             let nz = if dr < 0.0 { 1.0 } else { -1.0 };
             let (outer, inner) = by_radius(ri > rj);
             Face { surface: Surface::Plane { origin: [0.0, 0.0, zi], normal: [0.0, 0.0, nz] }, outward: true, outer, inner }
-        } else if dr.abs() <= TOL {
+        } else if dr.abs() <= num!(length.same_geometry.geom_tol) {
             let (outer, inner) = by_radius(zi > zj);
             let surface = Surface::Cylinder { origin: [0.0, 0.0, zi.min(zj)], axis, radius: ri };
             Face { surface, outward: dz > 0.0, outer, inner }

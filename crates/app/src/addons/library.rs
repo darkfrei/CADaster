@@ -403,7 +403,7 @@ pub(crate) fn written_out(lib: &crate::library::Library, l: &PartLibrary, cmd: &
     Some((|| {
         let size = p.one(l.size_word).and_then(|s| size_number(l, s)).ok_or("no size")?;
         let key = l.key_of(size);
-        let same = |r: &&SizeRow| (l.size_of(r) - size).abs() < 1e-9;
+        let same = |r: &&SizeRow| (l.size_of(r) - size).abs() < num!(length.same_point.model);
         let tables = l.tables();
         let found = tables.iter().filter_map(|t| lib.sizes(t.0).iter().filter(same).min_by_key(|r| r.off).map(|r| (r, t.0))).min_by_key(|f| f.0.off);
         let place = format!("addons/{}/{}", l.name, found.map_or(l.sizes, |f| f.1).0.file);
@@ -614,12 +614,12 @@ pub(crate) fn toggle(app: &mut App, l: &'static PartLibrary) {
     let wish = app.set.n(&l.set_size());
     let tables = l.tables();
     // the first table that has the size, else the first one that has rows
-    let at = |t: &(Kind, &str)| app.lib.sizes_on(t.0).iter().any(|r| (l.size_of(r) - wish).abs() < 1e-9);
+    let at = |t: &(Kind, &str)| app.lib.sizes_on(t.0).iter().any(|r| (l.size_of(r) - wish).abs() < num!(length.same_point.model));
     let Some(series) = tables.iter().position(at).or_else(|| tables.iter().position(|t| !app.lib.sizes_on(t.0).is_empty())) else {
         app.note = format!("! {} has no rows", l.sizes.place(&app.set));
         return;
     };
-    let row = app.lib.sizes_on(tables[series].0).iter().position(|r| l.size_of(r) >= wish - 1e-9).unwrap_or(0);
+    let row = app.lib.sizes_on(tables[series].0).iter().position(|r| l.size_of(r) >= wish - num!(length.same_point.model)).unwrap_or(0);
     let len = app.set.n(&l.set_length());
     let mut choice = [0; CHOICES];
     for (c, at) in l.choices.iter().zip(&mut choice) {

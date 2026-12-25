@@ -211,7 +211,7 @@ fn at_words(pts: &[[f64; 2]]) -> String {
 /// a closed walk as an outline: a whole circle, a polygon, or lines and arcs
 pub(crate) fn outline_of(w: &[Piece]) -> Outline {
     if let [Piece::Arc { c, r, sweep, .. }] = w {
-        if *sweep >= std::f64::consts::TAU - 1e-9 {
+        if *sweep >= std::f64::consts::TAU - num!(angle.full_turn.solids) {
             return Outline::Circle(*c, *r);
         }
     }
@@ -605,7 +605,7 @@ impl Doc {
             for i in order {
                 let r = &a.regions[i];
                 let (o, h) = a.region_walks(i);
-                let arcs = o.iter().chain(h.iter().flatten()).any(|p| matches!(p, Piece::Arc { sweep, .. } if *sweep < std::f64::consts::TAU - 1e-9));
+                let arcs = o.iter().chain(h.iter().flatten()).any(|p| matches!(p, Piece::Arc { sweep, .. } if *sweep < std::f64::consts::TAU - num!(angle.full_turn.solids)));
                 out.push(format!("  {}: at {} {}, area {} mm2, bounded by {}{}{}{}", ids[i], num(r.inside[0]), num(r.inside[1]), short(r.area), names(&r.key), match h.len() {
                     0 => String::new(),
                     1 => String::from(", 1 hole"),
@@ -871,7 +871,7 @@ impl Step {
     pub(super) fn circle_taken(&self, circle: usize) -> Option<bool> {
         let take = self.regions.take.as_ref()?;
         let (c, r) = self.circle(circle);
-        let round = |o: &Outline| matches!(o, Outline::Circle(d, q) if (d[0] - c[0]).hypot(d[1] - c[1]) <= 1e-6 && (q - r).abs() <= 1e-6);
+        let round = |o: &Outline| matches!(o, Outline::Circle(d, q) if (d[0] - c[0]).hypot(d[1] - c[1]) <= num!(length.same_geometry.model) && (q - r).abs() <= num!(length.same_geometry.model));
         let islands = self.region_islands(take).ok()?;
         islands.iter().find_map(|(o, h)| if round(o) { Some(true) } else { h.iter().any(round).then_some(false) })
     }
@@ -892,7 +892,7 @@ pub(crate) fn face_border(body: &cadaster_kernel::Body, base: &Frame, f: &Frame)
     for face in &body.faces {
         let Surface::Plane { origin, normal } = &face.surface else { continue };
         let at = base.at(origin[0], origin[1], origin[2]);
-        if dot(turned(*normal), f.n) < 1.0 - 1e-9 || dot([0, 1, 2].map(|i| at[i] - f.o[i]), f.n).abs() > 1e-5 {
+        if dot(turned(*normal), f.n) < 1.0 - num!(angle.parallel.model) || dot([0, 1, 2].map(|i| at[i] - f.o[i]), f.n).abs() > num!(length.lies_on.model_side_along) {
             continue;
         }
         for l in std::iter::once(&face.outer).chain(&face.inner) {

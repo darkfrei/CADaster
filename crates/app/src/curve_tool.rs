@@ -22,11 +22,11 @@ impl App {
 
     /// a click of the tool at the point p
     pub(crate) fn spline_click(&mut self, p: [f64; 2]) {
-        if self.pending.len() >= 3 && dist(self.pending[0], p) < 1e-9 {
+        if self.pending.len() >= 3 && dist(self.pending[0], p) < num!(length.same_point.model) {
             let cmd = format!("spline points{} closed", self.spline_points());
             return self.spline_done(&cmd);
         }
-        if self.pending.last().is_some_and(|l| dist(*l, p) < 1e-9) {
+        if self.pending.last().is_some_and(|l| dist(*l, p) < num!(length.same_point.model)) {
             return;
         }
         let smooth = self.shift.then(|| self.spline_beside(p, !self.pending.is_empty()).map(|x| x.0)).flatten();
@@ -98,8 +98,8 @@ impl App {
     /// the curve up to the mouse, for drawing: through the points taken and m
     pub(crate) fn spline_walk(&self, m: [f64; 2]) -> Vec<[f64; 2]> {
         let mut p = self.pending.clone();
-        let closes = p.len() >= 3 && dist(p[0], m) < 1e-9;
-        if !closes && p.last().is_some_and(|l| dist(*l, m) > 1e-6) {
+        let closes = p.len() >= 3 && dist(p[0], m) < num!(length.same_point.model);
+        if !closes && p.last().is_some_and(|l| dist(*l, m) > num!(length.same_point.model_find)) {
             p.push(m);
         }
         let start = self.curve_ends[0].and_then(|i| self.sketch_doc().goes_on(i, *p.first()?, false));

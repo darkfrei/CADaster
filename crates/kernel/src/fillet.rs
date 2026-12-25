@@ -14,7 +14,7 @@
 
 use crate::boolean_pool::{add3, len3, scale3, unit3};
 use crate::fillet_chain::{Around, Spread};
-use crate::fillet_clear::{chain, free_on_plane, free_on_plane_near, rooms_free, rooms_free_near, smooth, Fine, Room, GAP};
+use crate::fillet_clear::{chain, free_on_plane, free_on_plane_near, rooms_free, rooms_free_near, smooth, Fine, Room};
 use crate::fillet_ring::{ring_of, Ring};
 use crate::clear::part_closes;
 use crate::geom::{cross3, dot3, sub3};
@@ -26,7 +26,7 @@ use std::f64::consts::{PI, TAU};
 /// smallest angle between the two faces, and between them and one flat face (1 degree)
 pub(crate) const MIN_ANGLE: f64 = PI / 180.0;
 /// two faces that meet at less than this along the edge run into each other (a tenth of a degree)
-pub(crate) const SMOOTH: f64 = PI / 1800.0;
+#[allow(dead_code)] pub(crate) const SMOOTH: f64 = crate::numbers::DEFAULT.angle.same_direction.fillet_smooth;
 /// sine of the smallest angle between the edge and its end face (3 degrees)
 const MIN_END: f64 = 0.0523;
 
@@ -112,7 +112,7 @@ pub(crate) fn fillet_edges_by(look: Look, body: &Body, edges: &[EdgeId], radius:
     if !radius.is_finite() || body.vertices.iter().flatten().any(|v| !v.is_finite()) {
         return Err(Refusal::NotFinite);
     }
-    if radius < GAP {
+    if radius < num!(length.smallest_size.fillet_gap) {
         return Err(Refusal::NotPositive);
     }
     look.check(body)?;
@@ -326,7 +326,7 @@ fn lay_of(b: &Body, e: EdgeId, f: FaceId, g: FaceId, at: Option<&Around>) -> Res
             let (Some((_, n1)), Some((_, n2))) = (plane_of(b, f), plane_of(b, g)) else { return Err(other()) };
             let c = cross3(n1, n2);
             let phi = len3(c).atan2(dot3(n1, n2));
-            if phi < SMOOTH {
+            if phi < num!(angle.same_direction.fillet_smooth) {
                 return Err(Refusal::EdgeSmooth);
             }
             if !(MIN_ANGLE * (1.0 - 1e-9)..=(PI - MIN_ANGLE) * (1.0 + 1e-12)).contains(&phi) {
@@ -334,7 +334,7 @@ fn lay_of(b: &Body, e: EdgeId, f: FaceId, g: FaceId, at: Option<&Around>) -> Res
             }
             let d = unit3(sub3(b.pos(*to), b.pos(*from))).ok_or(Refusal::EdgeLoose)?;
             let along = dot3(d, c) / len3(c);
-            if along.abs() < 1.0 - 1e-9 {
+            if along.abs() < 1.0 - num!(param.range_end.solids) {
                 return Err(Refusal::EdgeLoose);
             }
             Ok(Lay::Line(Bend { convex: along > 0.0, phi }))
@@ -494,7 +494,7 @@ impl Plan {
         let run = dot3(sub3(q, b.pos(v)), w) / l;
         // the new place must lie on the line of the edge
         let off = len3(sub3(sub3(q, b.pos(v)), scale3(w, run / l)));
-        (off <= 1e-4).then_some((l - run, run < 0.0))
+        (off <= num!(length.contact.fillet)).then_some((l - run, run < 0.0))
     }
     // the stretch of a face between the line through s of the section and the line through q
     fn strip(&self, s: Vec3, q: Vec3) -> Vec<Vec3> {
@@ -595,9 +595,9 @@ fn side_free(b: &Body, web: &Web, e: EdgeId, plan: &mut Plan, s: usize) -> Resul
     for k in 0..2 {
         let end = &plan.ends[k];
         let (left, grows) = plan.left(b, end.side[s], end.v, plan.lift(touch, k)).ok_or(Refusal::EdgeLoose)?;
-        if left < GAP {
+        if left < num!(length.smallest_size.fillet_gap) {
             // (a little beyond the line: one that lies on the far edge has left the face)
-            let on_by = scale3(sub3(touch, plan.p), GAP / len3(sub3(touch, plan.p)));
+            let on_by = scale3(sub3(touch, plan.p), num!(length.contact.fillet_gap) / len3(sub3(touch, plan.p)));
             let on = crosses_face(b, plan.faces[s], n, add3(strip[2], on_by), add3(strip[3], on_by));
             return Err(if on { Refusal::NeighbourTooShort } else { Refusal::RadiusTooLarge });
         }
@@ -606,7 +606,7 @@ fn side_free(b: &Body, web: &Web, e: EdgeId, plan: &mut Plan, s: usize) -> Resul
         }
     }
     plan.flat_ends.extend(flat);
-    if plan.long(touch) < GAP {
+    if plan.long(touch) < num!(length.smallest_size.fillet_gap) {
         return Err(Refusal::RadiusTooLarge);
     }
     if !web.free(b, plan.faces[s], n, &strip, &[e, plan.ends[0].side[s], plan.ends[1].side[s]]) {
@@ -639,7 +639,7 @@ fn used_up(b: &Body, web: &Web, e: EdgeId, faces: [FaceId; 2], back: bool, r: f6
     let h = gone.outer.iter().map(|u| u.0).find(|u| *u != e && !sides.contains(u)).ok_or_else(no)?;
     let v = [other_end(b, sides[0], plan.ends[0].v).ok_or_else(no)?, other_end(b, sides[1], plan.ends[1].v).ok_or_else(no)?];
     let run = unit3(sub3(b.pos(v[1]), b.pos(v[0]))).ok_or_else(no)?;
-    if line_ends(b, h).is_none() || len3(cross3(run, plan.d)) > 1e-9 {
+    if line_ends(b, h).is_none() || len3(cross3(run, plan.d)) > num!(angle.parallel.model) {
         return Err(no());
     }
     let behind = faces_at(web, h).into_iter().flatten().find(|f| *f != faces[1]).ok_or_else(no)?;
@@ -653,7 +653,7 @@ fn used_up(b: &Body, web: &Web, e: EdgeId, faces: [FaceId; 2], back: bool, r: f6
         far.side[k] = end.side[1];
     }
     // the second touch point lies beyond the far edge
-    if len3(sub3(far.h, plan.p)) > len3(sub3(plan.arc(plan.turn), plan.p)) - GAP {
+    if len3(sub3(far.h, plan.p)) > len3(sub3(plan.arc(plan.turn), plan.p)) - num!(length.contact.fillet_gap) {
         return Err(no());
     }
     // where the arc goes through the plane behind: once
@@ -661,7 +661,7 @@ fn used_up(b: &Body, web: &Web, e: EdgeId, faces: [FaceId; 2], back: bool, r: f6
     if z.abs() >= 1.0 {
         return Err(no());
     }
-    let slack = GAP / r;
+    let slack = num!(length.contact.fillet_gap) / r;
     let hits: Vec<f64> = [z.acos(), -z.acos()]
         .into_iter()
         .map(|t| (y.atan2(x) + t + slack).rem_euclid(TAU) - slack)
@@ -674,12 +674,12 @@ fn used_up(b: &Body, web: &Web, e: EdgeId, faces: [FaceId; 2], back: bool, r: f6
     side_free(b, web, e, &mut plan, 0)?;
     plan.turn = *t;
     let mark = plan.arc(*t);
-    if plan.long(mark) < GAP {
+    if plan.long(mark) < num!(length.smallest_size.fillet_gap) {
         return Err(no());
     }
     for k in 0..2 {
         let (left, _) = plan.left(b, far.side[k], v[k], plan.lift(mark, k)).ok_or_else(no)?;
-        if left < GAP {
+        if left < num!(length.smallest_size.fillet_gap) {
             return Err(no());
         }
     }
@@ -721,7 +721,7 @@ impl Plan {
         let axis = if up { a } else { scale3(a, -1.0) };
         let center = self.lift(self.c, k);
         let slant = cross3(a, n);
-        if len3(slant) < 1e-9 {
+        if len3(slant) < num!(length.zero_edge.solids) {
             return Ok(Edge::Arc { from, to, center, axis, radius: self.r });
         }
         let m = unit3(slant).ok_or(Refusal::EdgeEndSlanted)?;

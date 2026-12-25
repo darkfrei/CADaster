@@ -9,7 +9,7 @@ use crate::validate::{finite, validate};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-const EPS: f64 = 1e-9;
+#[allow(dead_code)] const EPS: f64 = crate::numbers::DEFAULT.length.same_point.folded_eps;
 
 /// a tray: `section` is the closed cross-section of one side in the plane (u, v): u points
 /// OUTWARD, square to the side, measured from the side of the rectangle; v is up (z).
@@ -72,7 +72,7 @@ fn side_min_u(s: &Seg) -> f64 {
 fn min_u_side(g: &[Seg]) -> Result<usize, Refusal> {
     let n = g.len();
     let m = g.iter().map(side_min_u).fold(f64::MAX, f64::min);
-    let low: Vec<usize> = (0..n).filter(|&j| g[j].from[0] < m + EPS).collect();
+    let low: Vec<usize> = (0..n).filter(|&j| g[j].from[0] < m + num!(length.lies_on.folded_eps)).collect();
     if low.len() != 2 {
         return Err(Refusal::Unsupported);
     }
@@ -84,12 +84,12 @@ fn min_u_side(g: &[Seg]) -> Result<usize, Refusal> {
         return Err(Refusal::Unsupported);
     };
     let s = &g[sv];
-    if s.arc.is_some() || (s.from[1] - s.to[1]).abs() <= EPS || s.to[0] >= m + EPS {
+    if s.arc.is_some() || (s.from[1] - s.to[1]).abs() <= num!(length.lies_on.folded_eps) || s.to[0] >= m + num!(length.lies_on.folded_eps) {
         return Err(Refusal::Unsupported);
     }
     // no other side may touch the smallest u (an arc whose tangent point is not at a joint)
     for (j, s) in g.iter().enumerate() {
-        if j != sv && s.arc.is_some() && side_min_u(s) < m + EPS && s.from[0] > m + EPS && s.to[0] > m + EPS {
+        if j != sv && s.arc.is_some() && side_min_u(s) < m + num!(length.lies_on.folded_eps) && s.from[0] > m + num!(length.lies_on.folded_eps) && s.to[0] > m + num!(length.lies_on.folded_eps) {
             return Err(Refusal::Unsupported);
         }
     }
@@ -105,7 +105,7 @@ fn merge_lines(g: Vec<Seg>) -> Vec<Seg> {
         }
         let (d, e) = (dir(a), dir(b));
         let (la, lb) = (d[0].hypot(d[1]), e[0].hypot(e[1]));
-        (d[0] * e[1] - d[1] * e[0]).abs() <= 1e-10 * la * lb && d[0] * e[0] + d[1] * e[1] > 0.0
+        (d[0] * e[1] - d[1] * e[0]).abs() <= num!(angle.parallel.round) * la * lb && d[0] * e[0] + d[1] * e[1] > 0.0
     };
     let Some(start) = (0..n).find(|&i| !joins(&g[(i + n - 1) % n], &g[i])) else { return g };
     let mut out: Vec<Seg> = Vec::new();
@@ -146,24 +146,24 @@ impl Tray {
         let mut pts: Vec<[f64; 2]> = g.iter().map(|s| s.from).collect();
         let arcs: Vec<Option<([f64; 2], bool, f64)>> = g.iter().map(|s| s.arc.map(|(c, ccw)| (c, ccw, s.radius()))).collect();
         let u0 = pts[sv][0].min(pts[(sv + 1) % n][0]);
-        if u0 > EPS {
+        if u0 > num!(length.zero_edge.folded_eps) {
             return Err(Refusal::Unsupported);
         }
         let mn = w.min(d);
         let len_min = mn + 2.0 * u0;
         let mut degenerate = false;
-        if len_min < -EPS {
+        if len_min < -num!(length.zero_edge.folded_eps) {
             return Err(Refusal::SelfOverlap);
-        } else if len_min <= EPS {
+        } else if len_min <= num!(length.zero_edge.folded_eps) {
             // the sides meet in the middle: fine for a square with a floor, else faces would
             // touch face to face (rectangle) or the walls of a frame would collapse
-            if (w - d).abs() > EPS || !floor {
+            if (w - d).abs() > num!(length.same_geometry.folded_eps) || !floor {
                 return Err(Refusal::SelfOverlap);
             }
             degenerate = true;
             pts[sv][0] = -0.5 * mn;
             pts[(sv + 1) % n][0] = -0.5 * mn;
-        } else if len_min < 1e-6 {
+        } else if len_min < num!(length.smallest_size.round) {
             return Err(Refusal::SelfOverlap);
         } else if u0 > 0.0 {
             pts[sv][0] = 0.0;
@@ -172,7 +172,7 @@ impl Tray {
         // a horizontal line is exactly horizontal
         for i in 0..n {
             let j = (i + 1) % n;
-            if arcs[i].is_none() && (pts[j][1] - pts[i][1]).abs() <= EPS {
+            if arcs[i].is_none() && (pts[j][1] - pts[i][1]).abs() <= num!(length.lies_on.folded_eps) {
                 pts[j][1] = pts[i][1];
             }
         }

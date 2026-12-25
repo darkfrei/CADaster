@@ -14,6 +14,7 @@ Read them in this order. Each one also works on its own, from the start state na
 | [Several parts](several-parts.md) | more than one part, moving them, one cut through two | 15 |
 | [Make a vase](vase.md) | a vase from a few numbers, hollow or solid | 15 |
 | [Open, save, export](open-save-export.md) | project files, STEP, STL and a smaller STL | 10 |
+| [Pictures of parts](pictures.md) | a picture of a part, an atlas of many, previews of files | 5 |
 | [Bolts, nuts and a bolt circle](fasteners.md) | standard parts and copies on a circle | 10 |
 | [Sheet metal](sheet-metal.md) | bent walls and the flat pattern | 10 |
 

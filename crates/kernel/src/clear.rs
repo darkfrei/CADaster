@@ -23,7 +23,7 @@ impl Body {
     /// arcs as edges: for such a body the flat faces alone tell where a column is free
     pub(crate) fn upright(&self) -> bool {
         self.faces.iter().all(|f| match &f.surface {
-            Surface::Plane { normal, .. } => normal[2].abs() < 1e-12 || (normal[2].abs() - 1.0).abs() < 1e-12,
+            Surface::Plane { normal, .. } => normal[2].abs() < num!(angle.parallel.solids) || (normal[2].abs() - 1.0).abs() < num!(angle.parallel.solids),
             Surface::Cylinder { axis, .. } => axis[0] == 0.0 && axis[1] == 0.0,
             _ => false,
         }) && self.edges.iter().all(|e| matches!(e, Edge::Line { .. } | Edge::Circle { .. } | Edge::Arc { .. }))
@@ -57,7 +57,7 @@ impl Body {
     pub(crate) fn bends_in_plan(&self, e: EdgeId) -> bool {
         match &self.edges[e.0 as usize] {
             // in an upright plane, opening along Z: seen from above it is its chord
-            Edge::Hyperbola { refdir, .. } => refdir[0].abs() > 1e-9 || refdir[1].abs() > 1e-9,
+            Edge::Hyperbola { refdir, .. } => refdir[0].abs() > num!(guard.direction.boolean) || refdir[1].abs() > num!(guard.direction.boolean),
             Edge::Parabola { .. } | Edge::Spline { .. } | Edge::Ellipse { .. } | Edge::EllipseArc { .. } => true,
             _ => false,
         }
@@ -126,14 +126,14 @@ impl Body {
     fn misses_column(&self, tris: impl Iterator<Item = ([Vec3; 3], u32)>, skip: usize, o: &Outline, z0: f64, z1: f64) -> bool {
         let s = if z1 > z0 { 1.0 } else { -1.0 };
         // heights along the column: from just off the first plane to just past the last
-        let (h0, h1) = (TOL, s * (z1 - z0) + TOL);
+        let (h0, h1) = (num!(length.margin.geom_tol), s * (z1 - z0) + num!(length.margin.geom_tol));
         let prims = o.prims();
         let b = o.bbox();
         for (t, fi) in tris {
             if fi as usize == skip {
                 continue;
             }
-            let margin = if matches!(self.faces[fi as usize].surface, Surface::Plane { .. }) { TOL } else { 2.0 * CHORD };
+            let margin = if matches!(self.faces[fi as usize].surface, Surface::Plane { .. }) { num!(length.margin.geom_tol) } else { 2.0 * CHORD };
             let p = t.map(|p| [p[0], p[1], s * (p[2] - z0)]);
             let off = (0..2).any(|i| p.iter().all(|q| q[i] < b[i] - margin) || p.iter().all(|q| q[i] > b[i + 2] + margin));
             if off || p.iter().all(|q| q[2] < h0) || p.iter().all(|q| q[2] > h1) {

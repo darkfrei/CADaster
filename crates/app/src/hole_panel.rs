@@ -161,7 +161,7 @@ fn cross(a: V3, b: V3) -> V3 {
 }
 fn unit(a: V3) -> Option<V3> {
     let l = dot(a, a).sqrt();
-    (l > 1e-12).then(|| a.map(|x| x / l))
+    (l > num!(guard.direction.solids)).then(|| a.map(|x| x / l))
 }
 /// a number as a command takes it: the dust of a turn goes away at the ninth decimal
 fn plain(v: f64) -> f64 {
@@ -234,7 +234,7 @@ impl App {
         let mut sides = self.straight_sides(node, tri, f.n);
         sides.sort_by(|a, b| a.far(p).abs().total_cmp(&b.far(p).abs()));
         let first = sides.first().copied();
-        let second = first.and_then(|a| sides.iter().find(|b| dot(a.along, b.along).abs() < 0.999).copied());
+        let second = first.and_then(|a| sides.iter().find(|b| dot(a.along, b.along).abs() < num!(angle.parallel.window)).copied());
         let middle = self.part_of(node).and_then(|b| b.face_round(tri)).map_or(p, |r| r.0);
         let (sides, edges) = match (first, second) {
             (Some(a), Some(b)) => ([a, b], true),
@@ -264,7 +264,7 @@ impl App {
         let Some(p) = self.part_of(node) else { return vec![] };
         let Some(face) = p.face_of.get(tri).copied() else { return vec![] };
         let own: Vec<[V3; 3]> = p.triangles.iter().zip(&p.face_of).filter(|t| *t.1 == face).map(|t| t.0.map(|k| p.points[k as usize])).collect();
-        let near = |a: V3, b: V3| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6);
+        let near = |a: V3, b: V3| (0..3).all(|k| (a[k] - b[k]).abs() < num!(length.lies_on.model));
         let mut out: Vec<Side> = vec![];
         for e in p.edges.iter().filter(|e| e.len() >= 2) {
             let (a, b) = (p.points[e[0] as usize], p.points[e[e.len() - 1] as usize]);
@@ -275,13 +275,13 @@ impl App {
                 let r = on(d, along, -dot(d, along));
                 dot(r, r).sqrt()
             };
-            if e.iter().any(|k| off(p.points[*k as usize]) > 1e-6) {
+            if e.iter().any(|k| off(p.points[*k as usize]) > num!(length.lies_on.model)) {
                 continue;
             }
             // a triangle of the face stands on it: its third corner says where the face is
             let third = own.iter().find_map(|t| (0..3).find_map(|k| {
                 let (q, r, s) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
-                (off(q) < 1e-6 && off(r) < 1e-6 && (near(q, a) || near(q, b) || near(r, a) || near(r, b)) && off(s) > 1e-6).then_some(s)
+                (off(q) < num!(length.lies_on.model) && off(r) < num!(length.lies_on.model) && (near(q, a) || near(q, b) || near(r, a) || near(r, b)) && off(s) > num!(length.lies_on.model)).then_some(s)
             }));
             let Some(third) = third else { continue };
             let Some(mut inward) = unit(cross(n, along)) else { continue };
@@ -289,7 +289,7 @@ impl App {
                 inward = inward.map(|x| -x);
             }
             // two pieces of one line are one line
-            if out.iter().all(|s| dot(s.along, along).abs() < 1.0 - 1e-9 || s.far(a).abs() > 1e-6) {
+            if out.iter().all(|s| dot(s.along, along).abs() < 1.0 - num!(angle.parallel.model) || s.far(a).abs() > num!(length.lies_on.model)) {
                 out.push(Side { at: a, along, inward });
             }
         }
@@ -307,7 +307,7 @@ impl App {
         // the point of the plane at these distances from the two lines
         let (g, d) = (dot(a.inward, b.inward), sub(b.at, a.at));
         let det = 1.0 - g * g;
-        if det < 1e-9 {
+        if det < num!(relative.degenerate.chamfer) {
             return;
         }
         // p = a.at + x a.inward + y b.inward

@@ -15,7 +15,7 @@ fn orient(a: P2, b: P2, c: P2) -> f64 {
     let (l, r) = ((b[0] - a[0]) * (c[1] - a[1]), (b[1] - a[1]) * (c[0] - a[0]));
     let d = l - r;
     // three subtractions, a product and a difference: under 4 units of rounding of l and r
-    if d.abs() > 4.5e-16 * (l.abs() + r.abs()) {
+    if d.abs() > num!(relative.degenerate.mesh_orient) * (l.abs() + r.abs()) {
         return d;
     }
     exact_orient(a, b, c)
@@ -71,7 +71,7 @@ fn incircle(a: P2, b: P2, c: P2, d: P2) -> f64 {
     let d = adx * (bdy * cd - bd * cdy) - ady * (bdx * cd - bd * cdx) + ad * (bdx * cdy - bdy * cdx);
     // four points on one circle but for rounding: neither diagonal is better, none is flipped
     let size = adx.abs() * ((bdy * cd).abs() + (bd * cdy).abs()) + ady.abs() * ((bdx * cd).abs() + (bd * cdx).abs()) + ad * ((bdx * cdy).abs() + (bdy * cdx).abs());
-    if d.abs() <= 1e-14 * size {
+    if d.abs() <= num!(relative.degenerate.boolean) * size {
         0.0
     } else {
         d
@@ -98,7 +98,7 @@ impl Cdt {
     /// a triangulation of the box [lo, hi] grown a lot, ready for points
     pub fn new(lo: P2, hi: P2) -> Cdt {
         let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
-        let d = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1e-9) * 50.0;
+        let d = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(num!(guard.division.mesh_bend)) * 50.0;
         let pts = vec![[c[0] - 2.0 * d, c[1] - d], [c[0] + 2.0 * d, c[1] - d], [c[0], c[1] + 2.0 * d]];
         Cdt { pts, tri: vec![[0, 1, 2]], nbr: vec![[NONE; 3]], cons: vec![[false; 3]], inside: vec![false], last: 0, of: vec![0; 3] }
     }

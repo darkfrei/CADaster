@@ -130,7 +130,7 @@ fn is_rect(p: &[[f64; 2]]) -> bool {
         && (0..4).all(|i| {
             let (a, b, c) = (p[i], p[(i + 1) % 4], p[(i + 2) % 4]);
             let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
-            (u[0] * v[0] + u[1] * v[1]).abs() <= 1e-9 * u[0].hypot(u[1]) * v[0].hypot(v[1])
+            (u[0] * v[0] + u[1] * v[1]).abs() <= num!(angle.square.round) * u[0].hypot(u[1]) * v[0].hypot(v[1])
         })
 }
 
@@ -153,9 +153,9 @@ impl Block {
         let d = [q[0] - f.o[0], q[1] - f.o[1], q[2] - f.o[2]];
         let (x, y, z) = (dot(d, f.u), dot(d, f.v), dot(d, f.n));
         let size = self.outline.iter().fold(self.h.abs(), |m, p| m.max(p[0].abs()).max(p[1].abs()));
-        let tol = 1e-6 * size.max(1.0);
+        let tol = num!(length.lies_on.model) * size.max(1.0);
         let along = dot(n, f.n);
-        if along.abs() > 0.999 {
+        if along.abs() > num!(angle.same_direction.sheet_app) {
             // a cap: on the sketch plane the bottom, at the height the top
             return if z.abs() < tol {
                 Some(Face::Bottom)
@@ -172,11 +172,11 @@ impl Block {
             let (a, b) = (self.outline[i], self.outline[(i + 1) % k]);
             let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
             let l = ex.hypot(ey);
-            if l < 1e-12 {
+            if l < num!(length.zero_edge.solids_way) {
                 continue;
             }
             // the side must face the way the normal points
-            if (ex * ny - ey * nx).abs() / l < 0.999 {
+            if (ex * ny - ey * nx).abs() / l < num!(angle.same_direction.sheet_app) {
                 continue;
             }
             let s = (((x - a[0]) * ex + (y - a[1]) * ey) / (l * l)).clamp(0.0, 1.0);
@@ -185,7 +185,7 @@ impl Block {
                 best = Some((dist, i));
             }
         }
-        best.filter(|bb| bb.0 < tol.max(1e-4)).map(|bb| Face::Side(bb.1))
+        best.filter(|bb| bb.0 < tol.max(num!(length.lies_on.model_turn_round_2))).map(|bb| Face::Side(bb.1))
     }
 }
 
@@ -223,7 +223,7 @@ pub fn block_of(p: &Project, row: usize) -> Result<Block, String> {
         [] => return no("has no closed outline"),
         _ => return no("has more than one outline, a hole or a circle"),
     };
-    if area(&path).abs() < 1e-9 {
+    if area(&path).abs() < num!(area.zero.sheet_app) {
         return no("has an outline without area");
     }
     let (turn, shift) = p.pose_of(row);
@@ -373,9 +373,9 @@ fn inset(poly: &[[f64; 2]], d: &[f64]) -> Result<Vec<[f64; 2]>, usize> {
         let a = [poly[i][0] + mi[0] * d[i], poly[i][1] + mi[1] * d[i]];
         let b = [poly[j][0] + mj[0] * d[j], poly[j][1] + mj[1] * d[j]];
         let c = ei[0] * ej[1] - ei[1] * ej[0];
-        if c.abs() < 1e-12 {
+        if c.abs() < num!(angle.parallel.solids) {
             // two sides in one line: the same offset keeps the point, another one cannot
-            if (d[i] - d[j]).abs() > 1e-12 || ei[0] * ej[0] + ei[1] * ej[1] < 0.0 {
+            if (d[i] - d[j]).abs() > num!(angle.parallel.solids) || ei[0] * ej[0] + ei[1] * ej[1] < 0.0 {
                 return Err(j);
             }
             out.push(b);
@@ -388,7 +388,7 @@ fn inset(poly: &[[f64; 2]], d: &[f64]) -> Result<Vec<[f64; 2]>, usize> {
         let (a, b) = (out[i], out[(i + 1) % n]);
         let e = dir(i);
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        if dx * e[0] + dy * e[1] < 1e-3 {
+        if dx * e[0] + dy * e[1] < num!(length.smallest_size.sheet_app) {
             return Err(i);
         }
     }
@@ -488,13 +488,13 @@ pub fn propose(inp: &Input) -> Result<Proposal, String> {
     walls.sort_by_key(|w| (w.rim > 0.0, w.side));
     if !carriers.is_empty() {
         let need = 2.0 * rt;
-        if h - need < 1e-3 {
+        if h - need < num!(length.smallest_size.sheet_app) {
             return Err(format!("box: the block is {} mm deep from the base, too little for a wall with a lid rim: it needs more than {} mm (two bends of inside radius + thickness)", short(h), short(need)));
         }
-        if let Some(w) = walls.iter().find(|w| w.rim > 0.0 && w.rim < 1e-3) {
+        if let Some(w) = walls.iter().find(|w| w.rim > 0.0 && w.rim < num!(length.smallest_size.sheet_app)) {
             return Err(format!("box: no room for the lid rim on {}: the plate is too narrow for the gap", w.face.word()));
         }
-    } else if h - rt - t < 1e-3 {
+    } else if h - rt - t < num!(length.smallest_size.sheet_app) {
         return Err(format!("box: the block is {} mm deep from the base, too little for a wall: it needs more than {} mm", short(h), short(rt + t)));
     }
     // what every edge of the block becomes

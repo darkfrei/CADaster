@@ -93,7 +93,7 @@ fn body_of(word: &str) -> Result<Body, String> {
 /// the turn that brings Z to n by the shortest way
 fn towards(n: V3) -> Turn {
     let [x, y, z] = n;
-    if z < -1.0 + 1e-12 {
+    if z < -1.0 + num!(angle.full_turn.solids_on) {
         return [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]];
     }
     let k = 1.0 / (1.0 + z);
@@ -120,7 +120,7 @@ impl Place {
         let normal = [p.0[0][2], p.0[1][2], p.0[2][2]];
         let r = mul(&back(&towards(normal)), &p.0);
         let turn = r[1][0].atan2(r[0][0]).to_degrees();
-        Place { at: p.1, normal, turn: if turn.abs() < 1e-12 { 0.0 } else { turn } }
+        Place { at: p.1, normal, turn: if turn.abs() < num!(angle.parallel.solids) { 0.0 } else { turn } }
     }
 
     fn words(&self) -> String {
@@ -215,7 +215,7 @@ fn read_places(w: &[String], i: &mut usize) -> Result<(Vec<Place>, Option<f64>, 
                 *i += 4;
             }
             "normal" => {
-                let n = three(*i + 1).filter(|n| n.iter().map(|v| v * v).sum::<f64>() > 1e-18).ok_or_else(|| wrong("normal needs a direction: x y z, not 0 0 0"))?;
+                let n = three(*i + 1).filter(|n| n.iter().map(|v| v * v).sum::<f64>() > num!(square.zero.model)).ok_or_else(|| wrong("normal needs a direction: x y z, not 0 0 0"))?;
                 places.last_mut().ok_or_else(|| wrong("normal belongs behind the point of its place"))?.normal = n;
                 *i += 4;
             }
@@ -396,7 +396,7 @@ impl Project {
     }
 
     /// the finished body of a row in the coordinates of that row, and how exact a file says it is
-    fn finished(&self, j: usize) -> Result<(Body, Option<f64>), String> {
+    pub(super) fn finished(&self, j: usize) -> Result<(Body, Option<f64>), String> {
         let name = &self.nodes[j].name;
         let k = self.owner(j);
         let Some(d) = self.doc_at(k).filter(|_| !self.is_sketch(k)) else { return Err(format!("apply: {name} is not a part: the tool is a body")) };

@@ -233,7 +233,7 @@ impl Project {
             let op = if pairs::has_word(cmd, "add") { crate::doc::Op::Add } else { crate::doc::Op::Cut };
             sk.face = Some(crate::doc::OnFace::free(op));
         }
-        let close = |a: &Frame, b: &Frame| [(a.o, b.o), (a.u, b.u), (a.v, b.v), (a.n, b.n)].iter().all(|(p, q)| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-9));
+        let close = |a: &Frame, b: &Frame| [(a.o, b.o), (a.u, b.u), (a.v, b.v), (a.n, b.n)].iter().all(|(p, q)| (0..3).all(|k| (p[k] - q[k]).abs() < num!(length.same_point.model)));
         let mut out: Vec<Changed> = vec![];
         for &r in rows {
             let h = self.owner(r);

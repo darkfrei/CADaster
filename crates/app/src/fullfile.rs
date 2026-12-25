@@ -205,7 +205,7 @@ impl App {
         let mut all = vec![("info", 0, info.into_bytes())];
         // what is read first stands first: the picture, and the formula, which a file that is cut off still has
         let size = self.set.n("files.preview_size").clamp(0.0, 1024.0) as usize;
-        if let Some((w, h, rgb)) = self.bodies_picture(size) {
+        if let Some((w, h, rgb)) = self.preview_picture(size) {
             all.push(("preview", 0, crate::mcp::png(w, h, &rgb)));
         }
         all.push(("formula", 0, text.into_bytes()));

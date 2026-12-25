@@ -206,7 +206,7 @@ impl App {
             let (a, b) = (self.view.at(&mid, w, h), self.view.at(&one, w, h));
             let (ax, ay) = (b[0] - a[0], b[1] - a[1]);
             let len2 = ax * ax + ay * ay;
-            if len2 > 1e-6 {
+            if len2 > num!(square.zero.window) {
                 self.mv.raw += (dx * ax + dy * ay) / len2;
             }
         } else {
@@ -253,7 +253,7 @@ impl App {
         // axis turns, like a wheel under the finger (the other way when the ball is behind it)
         let (sx, sy) = (t[0][axis], t[1][axis]);
         let ball = self.view.at(&Self::handle(self.mv.pivot, len, axis + 3), w, h);
-        let side = if ball[2] < c[2] - 1e-6 { -1.0 } else { 1.0 };
+        let side = if ball[2] < c[2] - num!(length.contact.sheet_app) { -1.0 } else { 1.0 };
         let way = ((to.0 - from.0) * sy + (to.1 - from.1) * sx) / sx.hypot(sy) * side;
         (way / lever(to).max(0.78 * self.set.n("model.move_arrow_pixels")).max(1.0)).to_degrees()
     }

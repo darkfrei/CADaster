@@ -33,6 +33,8 @@ pub(crate) enum Kind {
     /// an edge and a face of the shown body by their numbers, by a click
     Edge,
     Face,
+    /// one more edge; it may be empty
+    EdgeToo,
     /// an edge or face of the active part as fillet and chamfer name them
     OwnFace,
     /// a line and a circle of the open sketch, by a click
@@ -461,7 +463,7 @@ impl App {
                 _ => return false,
             },
             Kind::Row(_) => body.map(|b| vec![self.project.nodes[b.0].name.clone()]).ok_or("click a part"),
-            Kind::Edge => self.hover_edge.map(|e| vec![format!("{} \"{}\"", e.1, self.project.nodes[e.0].name)]).ok_or("click an edge (it lights up under the mouse)"),
+            Kind::Edge | Kind::EdgeToo => self.hover_edge.map(|e| vec![format!("{} \"{}\"", e.1, self.project.nodes[e.0].name)]).ok_or("click an edge (it lights up under the mouse)"),
             Kind::Face => body.and_then(|(n, t)| Some(vec![format!("{} \"{}\"", self.part_of(n)?.face_of.get(t)?, self.project.nodes[n].name)])).ok_or("click a face"),
             Kind::OwnFace => match body.filter(|b| self.project.has_part() && self.project.owner(b.0) == self.project.owner(self.project.part)) {
                 Some((n, t)) if self.part_doc().untouched() => self.part_of(n).and_then(|p| p.face_of.get(t)).map(|f| vec![format!("face {f}")]).ok_or("click a face"),
@@ -525,7 +527,7 @@ impl App {
         let [a, b, c] = p.triangles[tri].map(|k| p.points[k as usize]);
         let (sa, sb, sc) = (self.view.at(&a, w, h), self.view.at(&b, w, h), self.view.at(&c, w, h));
         let area = (sb[0] - sa[0]) * (sc[1] - sa[1]) - (sb[1] - sa[1]) * (sc[0] - sa[0]);
-        if area.abs() < 1e-9 {
+        if area.abs() < num!(area.zero.sheet_app) {
             return None;
         }
         let u = ((sb[0] - sx) * (sc[1] - sy) - (sb[1] - sy) * (sc[0] - sx)) / area;

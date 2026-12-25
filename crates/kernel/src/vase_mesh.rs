@@ -13,8 +13,7 @@ use crate::mesh::Mesh;
 use crate::model::*;
 use crate::outline::Outline;
 use crate::refusal::Refusal;
-use crate::twist::{corner, laws, moved_in, reach, rings, runs, Bow, Law, Run, Vase, VaseRefusal};
-use crate::validate::validate;
+use crate::twist::{corner, laws, moved_in, reach, rings, runs, valid, Bow, Law, Run, Vase, VaseRefusal};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 
@@ -56,11 +55,17 @@ struct Section {
 }
 
 fn length(r: &Run) -> f64 {
+    if let Some(b) = &r.bend {
+        return b.length();
+    }
     r.arc.map_or_else(|| (r.q[0] - r.p[0]).hypot(r.q[1] - r.p[1]), |a| a.r * a.sweep.abs())
 }
 
 // the nearest place of a side: distance and part of the way
 fn nearest(r: &Run, p: [f64; 2]) -> (f64, f64) {
+    if let Some(b) = &r.bend {
+        return b.nearest(p);
+    }
     let far = |x: f64| { let q = r.at(x); (q[0] - p[0]).hypot(q[1] - p[1]) };
     match r.arc {
         None => {
@@ -85,9 +90,9 @@ impl Section {
     fn new(outline: &Outline, v: &Vase) -> Result<Section, VaseRefusal> {
         let no = |why: Refusal, text: &str| VaseRefusal { why, z: None, text: text.into() };
         let (k, mut t) = laws(v)?;
-        validate(outline, &[], v.height).map_err(|why| no(why, "the section is not a closed outline that can be pulled"))?;
+        valid(outline, v.height).map_err(|why| no(why, "the section is not a closed outline that can be pulled"))?;
         let g = runs(outline);
-        if g[0].is_full() && g[0].arc.is_some_and(|a| a.c[0].hypot(a.c[1]) <= 1e-12) {
+        if g[0].is_full() && g[0].arc.is_some_and(|a| a.c[0].hypot(a.c[1]) <= num!(length.same_geometry.solids_screw_mesh)) {
             t = Law::still(v.height, 0.0);
         }
         let mut start = vec![0.0];
@@ -96,7 +101,7 @@ impl Section {
         }
         let (mut h, mut floor) = (None, 0.0);
         if let Some(w) = v.wall {
-            floor = if w.floor <= TOL { 0.0 } else { w.floor };
+            floor = if w.floor <= num!(length.smallest_size.geom_tol) { 0.0 } else { w.floor };
             let narrow = k.range_from(floor)[0][1];
             let scale = k.range();
             let inner = moved_in(&g, w.thickness / narrow).ok_or_else(|| no(Refusal::WallTooThick, "the wall does not fit"))?;
@@ -112,7 +117,7 @@ impl Section {
     // the side i of the section at the scale k, not turned
     fn side(&self, i: usize, inner: bool, k: f64) -> Run {
         let g = &self.g[i];
-        let by = |r: &Run| Run { p: r.p.map(|x| x * k), q: r.q.map(|x| x * k), arc: r.arc.map(|a| Bow { c: a.c.map(|x| x * k), r: a.r * k, ..a }) };
+        let by = |r: &Run| Run { p: r.p.map(|x| x * k), q: r.q.map(|x| x * k), arc: r.arc.map(|a| Bow { c: a.c.map(|x| x * k), r: a.r * k, ..a }), bend: r.bend.as_ref().map(|b| b.with(b.k * k, b.d * k)) };
         match &self.h {
             Some((h, part)) if inner => {
                 let h = &h[i];
@@ -123,7 +128,8 @@ impl Section {
                 let on = |a: f64, b: f64| k * a + part * (b - a);
                 let point = |a: [f64; 2], b: [f64; 2]| [on(a[0], b[0]), on(a[1], b[1])];
                 let arc = g.arc.zip(h.arc).map(|(a, b)| Bow { c: point(a.c, b.c), r: on(a.r, b.r), ..a });
-                Run { p: point(g.p, h.p), q: point(g.q, h.q), arc }
+                let bend = g.bend.as_ref().zip(h.bend.as_ref()).map(|(a, b)| a.with(k, part * b.d));
+                Run { p: point(g.p, h.p), q: point(g.q, h.q), arc, bend }
             }
             _ => by(g),
         }
@@ -184,18 +190,23 @@ fn columns(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
         // the polygon of an arc stays within the chord
         (2.0 * r * (1.0 - (1.0 - (chord / r).min(0.5)).powi(2)).sqrt()).min(edge)
     };
-    let own: Vec<f64> = s.g.iter().map(|r| r.arc.map_or(edge, |a| on_arc(a.r))).collect();
+    // (along a curve by its bend at the place)
+    let own_at = |i: usize, x: f64| match (&s.g[i].bend, s.g[i].arc) {
+        (Some(b), _) => { let k = b.bend(x).abs(); if k * chord * wide < 1e-9 { edge } else { on_arc(1.0 / k) } }
+        (_, a) => a.map_or(edge, |a| on_arc(a.r)),
+    };
+    let own: Vec<f64> = s.g.iter().enumerate().map(|(i, r)| r.bend.as_ref().map_or_else(|| own_at(i, 0.0), |b| b.places().map(|x| own_at(i, x)).fold(edge, f64::min))).collect();
     let least = own.iter().copied().fold(edge, f64::min);
     // beside a fine arc the rest is not left coarse: all columns share their rings
     let most = edge.min((2.5 * least).max(edge / 3.0));
     // the spacing in small steps along the section (lengths at the widest height)
     let steps = ((all * wide / least * 3.0) as usize).clamp(64 * n.min(64), 60_000);
     let step = all / steps as f64;
-    let mut size: Vec<f64> = (0..steps).map(|i| own[s.place((i as f64 + 0.5) * step).0].min(most)).collect();
+    let mut size: Vec<f64> = (0..steps).map(|i| { let (r, x) = s.place((i as f64 + 0.5) * step); own_at(r, x).min(most) }).collect();
     for r in 0..n {
         // an arc shorter than a step is not missed
         let i = ((0.5 * (s.start[r] + s.start[r + 1]) / step) as usize).min(steps - 1);
-        size[i] = size[i].min(own[r]);
+        size[i] = size[i].min(if s.g[r].bend.is_some() { own_at(r, 0.5) } else { own[r] });
     }
     let climb = 0.3 * step * wide;
     for i in 0..2 * steps {
@@ -232,7 +243,7 @@ fn columns(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
     let mut out = Vec::new();
     for (i, f) in fixed.iter().enumerate() {
         let (from, to) = (count(f.l), fixed.get(i + 1).map_or_else(|| total + count(fixed[0].l), |g| count(g.l)));
-        let m = ((to - from - 1e-3).ceil().max(1.0) as usize).max(if fixed.len() < 3 { 6 } else { 1 });
+        let m = ((to - from - num!(param.range_end.mesh)).ceil().max(1.0) as usize).max(if fixed.len() < 3 { 6 } else { 1 });
         out.push(*f);
         for j in 1..m {
             let l = place((from + (to - from) * j as f64 / m as f64).rem_euclid(total));
@@ -317,7 +328,7 @@ fn heights(s: &Section, c: &[Column], inner: bool, kinks: &[f64], chord: f64) ->
         for i in 0..looks {
             sum.push(sum[i] + 0.5 * grid * (1.0 / best[i] + 1.0 / best[i + 1]));
         }
-        let m = ((sum[looks] - 1e-6).ceil() as usize).max(1);
+        let m = ((sum[looks] - num!(param.range_end.sheet_app)).ceil() as usize).max(1);
         for r in 1..m {
             let x = sum[looks] * r as f64 / m as f64;
             let i = sum.partition_point(|v| *v <= x).clamp(1, looks) - 1;
@@ -663,8 +674,8 @@ impl Rest {
         for (class, e) in &out.borders {
             for &k in e.iter().flatten() {
                 let p = out.points[k as usize];
-                let level = |z: f64| (p[2] - z).abs() < 1e-5;
-                let near = |inner: bool| s.off([p[0], p[1], p[2].clamp(0.0, s.height)], inner, 0..s.g.len()) < 1e-5;
+                let level = |z: f64| (p[2] - z).abs() < num!(length.contact.mesh);
+                let near = |inner: bool| s.off([p[0], p[1], p[2].clamp(0.0, s.height)], inner, 0..s.g.len()) < num!(length.contact.mesh);
                 let bad = match *class {
                     OUTER => level(0.0) || level(s.height),
                     INNER => level(s.floor) || level(s.height),
@@ -938,7 +949,7 @@ fn patch(s: &Section, c: &[Column], k: &Skin, cells: &HashMap<(i64, usize), ()>,
                 at.push((z, number(id, l, z)));
             }
         }
-        for p in lines.iter().flat_map(|l| l.iter()).filter(|p| (p.2 - l).abs() * a < 1e-5) {
+        for p in lines.iter().flat_map(|l| l.iter()).filter(|p| (p.2 - l).abs() * a < num!(length.contact.mesh)) {
             at.push((p.1[1], number(p.0, p.2, p.1[1])));
         }
         at.sort_by(|x, y| x.0.total_cmp(&y.0));
@@ -992,12 +1003,12 @@ fn columns_joined(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
         let n = c.len();
         let k = c.partition_point(|x| x.l <= here);
         let (a, b) = ((k + n - 1) % n, k % n);
-        let gap = (c[b].l - c[a].l).rem_euclid(all).max(1e-12);
+        let gap = (c[b].l - c[a].l).rem_euclid(all).max(num!(guard.division.window));
         let (before, after) = ((here - c[a].l).rem_euclid(all) / gap, (c[b].l - here).rem_euclid(all) / gap);
         let made = Column { l: here, at: (i, 0.0), sharp: false };
         // the middle of an arc and the start of a side stay where they are
         let loose = |x: &Column| !x.sharp && x.at.1 != 0.0 && x.at.1 != 0.5;
-        if before < 1e-9 {
+        if before < num!(guard.division.mesh_bend) {
             c[a] = Column { sharp: c[a].sharp, ..made };
         } else if before < 0.4 && loose(&c[a]) {
             c[a] = made;
@@ -1018,6 +1029,25 @@ fn columns_free(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
     for i in 0..n {
         let (from, to) = (s.start[i], s.start[i + 1]);
         let long = (to - from) * wide;
+        let sharp = n > 1 && !corner(&s.g[(i + n - 1) % n], &s.g[i]).0;
+        if let Some(b) = &s.g[i].bend {
+            // as many as its bends ask for, close where it bends most
+            const LOOKS: usize = 256;
+            let mut sum = vec![0.0];
+            for k in 0..LOOKS {
+                let r = wide / b.bend((k as f64 + 0.5) / LOOKS as f64).abs().max(1e-12);
+                let turn = (2.0 * (1.0 - (chord / r).min(0.2)).acos()).min(0.8);
+                sum.push(sum[k] + (long / LOOKS as f64) * (1.0 / (r * turn)).max(1.0 / edge));
+            }
+            let m = sum[LOOKS].ceil().max(3.0) as usize;
+            out.extend((0..m).map(|j| {
+                let c = sum[LOOKS] * j as f64 / m as f64;
+                let k = sum.partition_point(|v| *v <= c).clamp(1, LOOKS) - 1;
+                let x = (k as f64 + (c - sum[k]) / (sum[k + 1] - sum[k])) / LOOKS as f64;
+                Column { l: from + (to - from) * x, at: (i, x), sharp: sharp && j == 0 }
+            }));
+            continue;
+        }
         let m = match s.g[i].arc {
             None => (long / edge).ceil().max(1.0) as usize,
             Some(a) => {
@@ -1057,7 +1087,7 @@ fn heights_free(s: &Section, c: &[Column], inner: bool, kinks: &[f64], chord: f6
             step = (2.0 * step).min(most);
             while !(turned(z + step.min(w[1] - z)) && holds(z, z + step.min(w[1] - z)) && holds(z, z + 0.5 * step.min(w[1] - z))) {
                 step *= 0.8;
-                if step < 1e-5 * s.height {
+                if step < num!(length.smallest_size.mesh) * s.height {
                     return Err(());
                 }
             }
@@ -1087,7 +1117,7 @@ impl Section {
         let (mut best, mut at) = (f64::INFINITY, (i, 0.0));
         for j in self.smooth_with(i).into_iter().flatten() {
             let (d, x) = nearest(&self.side(j, inner, k), p);
-            if d < best - 1e-9 {
+            if d < best - num!(iterate.residual.boolean) {
                 (best, at) = (d, (j, x));
             }
         }
@@ -1100,7 +1130,7 @@ impl Section {
         let up = [dk * (f[0] - e[0]) - dt * e[1], dk * (f[1] - e[1]) + dt * e[0]];
         let sign = if inner { -1.0 } else { 1.0 };
         let v = [sign * way[1], -sign * way[0], -sign * (way[1] * up[0] - way[0] * up[1])];
-        let l = dot3(v, v).sqrt().max(1e-300);
+        let l = dot3(v, v).sqrt().max(num!(guard.division.mesh));
         [(c * v[0] - s * v[1]) / l, (s * v[0] + c * v[1]) / l, v[2] / l]
     }
 }
@@ -1239,10 +1269,10 @@ pub fn vase_skin(outline: &Outline, v: &Vase, made: &Body, cut: Option<(&Body, &
                 // the two edges that go up
                 let up: Vec<u32> = now.faces[2 + r * n + i].outer.iter().map(|e| e.0 .0).filter(|e| {
                     let (a, b) = now.edge_ends(EdgeId(*e), false);
-                    (now.pos(a)[2] - now.pos(b)[2]).abs() > TOL
+                    (now.pos(a)[2] - now.pos(b)[2]).abs() > num!(length.lies_on.geom_tol)
                 }).collect();
                 let [a, b] = up[..] else { continue };
-                let line = z.iter().filter(|x| **x >= w[0] - TOL && **x <= w[1] + TOL).map(|x| {
+                let line = z.iter().filter(|x| **x >= w[0] - num!(length.margin.geom_tol) && **x <= w[1] + num!(length.margin.geom_tol)).map(|x| {
                     m.points.push(s.point((i, 0.5), false, *x));
                     m.points.len() as u32 - 1
                 }).collect();

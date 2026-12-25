@@ -72,8 +72,8 @@ pub fn count(r: &Rule) -> usize {
 
 fn unit(x: f64, y: f64) -> (f64, f64, f64) {
     let l = x.hypot(y);
-    if l < 1e-12 {
-        (1.0, 0.0, 1e-12)
+    if l < num!(guard.direction.solids) {
+        (1.0, 0.0, num!(guard.direction.solids))
     } else {
         (x / l, y / l, l)
     }

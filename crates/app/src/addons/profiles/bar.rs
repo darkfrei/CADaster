@@ -262,7 +262,7 @@ pub(crate) fn length_now(d: &Doc) -> Option<f64> {
     let mut a = [0.0, 0.0, 1.0];
     if let Some((_, n)) = d.mirror {
         let l = n.iter().map(|x| x * x).sum::<f64>();
-        let k = 2.0 * n[2] / l.max(1e-300);
+        let k = 2.0 * n[2] / l.max(num!(guard.division.mesh));
         a = [0, 1, 2].map(|i| a[i] - k * n[i]);
     }
     let (mut lo, mut hi) = (f64::MAX, f64::MIN);

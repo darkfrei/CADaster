@@ -25,7 +25,7 @@ fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
             dp = n as f64 * (x * p1 - p0) / (x * x - 1.0);
             let dx = p1 / dp;
             x -= dx;
-            if dx.abs() < 1e-16 {
+            if dx.abs() < num!(iterate.param_still.solids) {
                 break;
             }
         }
@@ -112,7 +112,7 @@ impl Body {
         let (na, ca) = self.arc_plane(a)?;
         let (nb, cb) = self.arc_plane(b)?;
         let (da, db) = (dot3(na, d), dot3(nb, d));
-        if da.abs() < 1e-12 || db.abs() < 1e-12 {
+        if da.abs() < num!(guard.division.window) || db.abs() < num!(guard.division.window) {
             return None;
         }
         let lam = |n: Vec3, c: Vec3, dn: f64, rho: Vec3| (dot3(n, sub3(c, *origin)) - dot3(n, rho)) / dn;
@@ -150,7 +150,7 @@ impl Body {
             [r[0] - k * d[0], r[1] - k * d[1], r[2] - k * d[2]]
         };
         let (r0, r1, rb0) = (radial(pa[0]), radial(*pa.last().unwrap_or(&pa[0])), radial(pb[0]));
-        let close = |p: Vec3, q: Vec3| dot3(sub3(p, q), sub3(p, q)) < 1e-12 * (1.0 + dot3(p, p));
+        let close = |p: Vec3, q: Vec3| dot3(sub3(p, q), sub3(p, q)) < num!(relative.degenerate.round) * (1.0 + dot3(p, p));
         if !close(r0, rb0) {
             if close(r1, rb0) || close(r0, radial(*pb.last().unwrap_or(&pb[0]))) {
                 pb.reverse();

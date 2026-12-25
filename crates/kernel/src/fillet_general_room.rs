@@ -9,7 +9,7 @@ use crate::boolean_pool::{add3, len3, scale3};
 use crate::drill::{point_tri_dist, seg_tri_dist};
 use crate::boxes::{self, edge_box};
 use crate::fillet::Look;
-use crate::fillet_clear::{bulge, chain, edges_clear, rooms_free, rooms_free_near, Fine, Flock, Room, GAP};
+use crate::fillet_clear::{bulge, chain, edges_clear, rooms_free, rooms_free_near, Fine, Flock, Room};
 use crate::fillet_general_path::{meet, Carrier, Cut, Pair, Path};
 use crate::geom::{dot3, sub3};
 use crate::mesh::Mesh;
@@ -114,16 +114,16 @@ impl Section {
     fn ray_to(&self, on: &Carrier, r: f64, dir: Vec3, angle: f64) -> Result<f64, Refusal> {
         let far = len3(sub3(self.e, self.cut.c));
         // as if the face were flat between foot and edge
-        let mut q = (r / angle.cos().max(0.05)).min(far);
+        let mut q = (r / angle.cos().max(num!(guard.division.fillet))).min(far);
         let mut last = f64::INFINITY;
         for _ in 0..40 {
             let (l, n) = on.level(add3(self.cut.c, scale3(dir, q))).ok_or_else(|| trace(Refusal::FilletPath, file!(), line!()))?;
             let slope = dot3(n, dir);
-            if l.abs() <= 1e-13 * (1.0 + len3(self.cut.c)) || (l.abs() < 1e-10 * r && l.abs() >= 0.5 * last) {
+            if l.abs() <= num!(iterate.residual.fillet) * (1.0 + len3(self.cut.c)) || (l.abs() < num!(iterate.residual.boolean_meet) * r && l.abs() >= num!(iterate.residual.fillet_ray_to) * last) {
                 return if q >= r * (1.0 - 1e-9) && q <= 4.0 * far { Ok(q.max(r)) } else { Err(trace(Refusal::FilletPath, file!(), line!())) };
             }
             last = l.abs();
-            if slope.abs() < 1e-3 {
+            if slope.abs() < num!(iterate.residual.defeature) {
                 break;
             }
             q = (q - (l / slope).clamp(-0.5 * far, 0.5 * far)).max(0.5 * r);
@@ -337,7 +337,7 @@ pub(crate) fn volume(path: &Path, ends: Option<&[Stop; 2]>) -> Result<(f64, f64)
 pub(crate) fn root(f: &dyn Fn(f64) -> Result<f64, Refusal>, a: f64, b: f64) -> Result<f64, Refusal> {
     let (mut a, mut b) = (a, b);
     let (mut fa, mut fb) = (f(a)?, f(b)?);
-    if fa.abs() < 1e-13 {
+    if fa.abs() < num!(iterate.residual.fillet) {
         return Ok(a);
     }
     if fa * fb > 0.0 {
@@ -346,7 +346,7 @@ pub(crate) fn root(f: &dyn Fn(f64) -> Result<f64, Refusal>, a: f64, b: f64) -> R
     // false position with halving of the value that stays (Illinois)
     let mut side = 0;
     for i in 0..100 {
-        if (b - a).abs() < 1e-14 * (1.0 + a.abs()) {
+        if (b - a).abs() < num!(iterate.param_still.boolean_locate) * (1.0 + a.abs()) {
             break;
         }
         let mut m = (fb * a - fa * b) / (fb - fa);
@@ -354,7 +354,7 @@ pub(crate) fn root(f: &dyn Fn(f64) -> Result<f64, Refusal>, a: f64, b: f64) -> R
             m = (a + b) / 2.0;
         }
         let fm = f(m)?;
-        if fm.abs() < 1e-13 {
+        if fm.abs() < num!(iterate.residual.fillet) {
             return Ok(m);
         }
         if fm * fb > 0.0 {
@@ -421,7 +421,7 @@ pub(crate) fn skin(path: &Path, ends: Option<&[Stop; 2]>, span: [f64; 2], beside
             let d: Vec3 = std::array::from_fn(|k| rings[i][j][k] - (rings[i - 1][j][k] + rings[i + 1][j][k]) / 2.0);
             // (not the way along the path)
             let along = sub3(rings[i + 1][j], rings[i - 1][j]);
-            let l2 = dot3(along, along).max(1e-300);
+            let l2 = dot3(along, along).max(num!(guard.division.mesh));
             off = off.max(len3(sub3(d, scale3(along, dot3(d, along) / l2))) / 2.0);
         }
     }
@@ -444,7 +444,7 @@ pub(crate) fn free(body: &Body, mesh: &Mesh, chord: f64, sk: &Skin, faces: [Face
         let face = &body.faces[f.0 as usize];
         for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)) {
             let (pts, off) = chain(body, e).ok_or(Refusal::Unsupported)?;
-            let m = GAP + off + sk.off;
+            let m = num!(length.margin.fillet_gap) + off + sk.off;
             for w in pts.windows(2) {
                 let (a, b): (Vec3, Vec3) = (std::array::from_fn(|k| w[0][k].min(w[1][k]) - m), std::array::from_fn(|k| w[0][k].max(w[1][k]) + m));
                 if (0..3).any(|k| a[k] > hi[k] || b[k] < lo[k]) {
@@ -485,11 +485,11 @@ pub(crate) fn free_near(fine: &Fine, chord: f64, sk: &Skin, faces: [FaceId; 2], 
         let face = &body.faces[f.0 as usize];
         for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)) {
             let of = edge_box(body, e);
-            if boxes::apart(&of, &skin.all(), 1.01 * GAP + bulge(body, e, &of) + sk.off) {
+            if boxes::apart(&of, &skin.all(), 1.01 * num!(length.contact.fillet_gap) + bulge(body, e, &of) + sk.off) {
                 continue;
             }
             let (pts, off) = chain(body, e).ok_or(Refusal::Unsupported)?;
-            if pts.windows(2).any(|w| skin.meets_line(w[0], w[1], GAP + off + sk.off)) {
+            if pts.windows(2).any(|w| skin.meets_line(w[0], w[1], num!(length.contact.fillet_gap) + off + sk.off)) {
                 return Err(trace(Refusal::RadiusTooLarge, file!(), line!()));
             }
         }
@@ -521,7 +521,7 @@ pub(crate) fn free_near(fine: &Fine, chord: f64, sk: &Skin, faces: [FaceId; 2], 
 pub(crate) fn apart(a: &Skin, b: &Skin) -> bool {
     let (s, t) = (boxes(&a.room.skin, None), boxes(&b.room.skin, None));
     let whole = |x: &[Boxed]| -> (Vec3, Vec3) { (std::array::from_fn(|k| x.iter().map(|t| t.1[k]).fold(f64::MAX, f64::min)), std::array::from_fn(|k| x.iter().map(|t| t.2[k]).fold(f64::MIN, f64::max))) };
-    let m = GAP + a.off + b.off;
+    let m = num!(length.margin.fillet_gap) + a.off + b.off;
     let clear = |x: &(Vec3, Vec3), y: &(Vec3, Vec3)| (0..3).any(|k| x.0[k] > y.1[k] + m || y.0[k] > x.1[k] + m);
     let (ba, bb) = (whole(&s), whole(&t));
     if clear(&ba, &bb) {
@@ -571,7 +571,7 @@ pub(crate) fn wall_free(look: Look, body: &Body, face: FaceId, path: &Path, end:
     let f = &body.faces[face.0 as usize];
     for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)) {
         let (pts, bulge) = chain(body, e).ok_or(Refusal::Unsupported)?;
-        let m = GAP + bulge + 2.0 * off;
+        let m = num!(length.margin.fillet_gap) + bulge + 2.0 * off;
         if pts.windows(2).any(|w| tris.iter().any(|t| seg_tri_dist(w[0], w[1], t) <= m)) {
             return Err(trace(Refusal::FilletBlocked, file!(), line!()));
         }

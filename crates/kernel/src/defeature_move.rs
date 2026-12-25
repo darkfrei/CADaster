@@ -8,13 +8,13 @@
 // circle stays a circle, to the last digit), stays where it is when the moved surface runs along the way, and is worked out anew else. What would
 // turn the net over (an edge that shrinks to nothing, a face that is overtaken) is refused, and every result is proved as in defeature.rs.
 
-use crate::boolean_any::{cannot, touching, FIT};
+use crate::boolean_any::{cannot, touching};
 use crate::boolean_any_trim::{with_ends, Skin};
 use crate::boolean_pool::{add3, len3, scale3, unit3};
 use crate::boxes::{box_of, join, Box3, NOWHERE};
 use crate::clear::part_closes;
 use crate::defeature::{crossing, loops_of, normal_at, place};
-use crate::defeature_way::{cut_back, followed, grows, Way, SPOT};
+use crate::defeature_way::{cut_back, followed, grows, Way};
 use crate::drill::point_in_mesh;
 use crate::fillet_chain::Around;
 use crate::fillet_general_path::solve3;
@@ -74,9 +74,9 @@ pub fn move_faces(body: &Body, faces: &[FaceId], by: Vec3) -> Result<Moved, Stop
 fn slides(s: &Surface, by: Vec3) -> bool {
     let l = len3(by);
     match s {
-        Surface::Plane { normal, .. } => dot3(*normal, by).abs() <= 1e-12 * (1.0 + l),
-        Surface::Cylinder { axis, .. } => len3(cross3(*axis, by)) <= 1e-12 * (1.0 + l),
-        _ => l <= 1e-15,
+        Surface::Plane { normal, .. } => dot3(*normal, by).abs() <= num!(angle.parallel.solids) * (1.0 + l),
+        Surface::Cylinder { axis, .. } => len3(cross3(*axis, by)) <= num!(angle.parallel.solids) * (1.0 + l),
+        _ => l <= num!(length.smallest_size.defeature),
     }
 }
 
@@ -127,7 +127,7 @@ impl<'a> Work<'a> {
             now.faces[f].surface = surface_by(&b.faces[f].surface, by).ok_or_else(|| cannot(format!("{} is a twisted wall", words(b, f))))?;
         }
         let whole = box_of(&b.vertices);
-        Ok(Work { at, b, by, moves, size: len3(sub3(whole.1, whole.0)).max(1e-3) + len3(by), now })
+        Ok(Work { at, b, by, moves, size: len3(sub3(whole.1, whole.0)).max(num!(length.smallest_size.sheet_app)) + len3(by), now })
     }
 
     // the faces at a vertex
@@ -162,7 +162,7 @@ impl<'a> Work<'a> {
         // a moved face that runs smoothly into a resting one cannot leave it
         let smooth = || go.iter().find_map(|f| {
             let n = normal_at(&self.b.faces[*f], p)?;
-            rest.iter().find(|g| normal_at(&self.b.faces[**g], p).is_some_and(|m| len3(cross3(n, m)) < 0.02 && dot3(n, m) > 0.0)).map(|g| (*f, *g))
+            rest.iter().find(|g| normal_at(&self.b.faces[**g], p).is_some_and(|m| len3(cross3(n, m)) < num!(angle.parallel.defeature) && dot3(n, m) > 0.0)).map(|g| (*f, *g))
         });
         let lost = |p: Vec3| if let Some((f, g)) = smooth() { self.apart(f, g, p) } else { touching(format!("the corner of {} at {} is lost: the faces do not meet there any more", self.named(&round), place(p))) };
         const STEPS: usize = 24;
@@ -175,7 +175,7 @@ impl<'a> Work<'a> {
         // every face of the corner holds it
         let on: Vec<Surface> = round.iter().map(|f| self.surface(*f, 1.0)).collect();
         let old = round.iter().map(|f| crate::step_check::surface_gap(&self.b.faces[*f].surface, p)).fold(0.0, f64::max);
-        if let Some(i) = on.iter().position(|s| crate::step_check::surface_gap(s, q) > 1.5 * old + 1e-7) {
+        if let Some(i) = on.iter().position(|s| crate::step_check::surface_gap(s, q) > 1.5 * old + num!(length.lies_on.model_turn_round)) {
             return Err(touching(format!("{} would come away from the corner at {} (more than three faces meet there, or one runs smoothly into the next: select that one too)", words(self.b, round[i]), place(q))));
         }
         Ok(q)
@@ -204,7 +204,7 @@ impl<'a> Work<'a> {
             }
         }
         let step = len3(self.by) / 8.0 + 0.02 * self.size;
-        if best.0 > 1e-3 {
+        if best.0 > num!(iterate.residual.defeature) {
             let three = best.1.map(|i| &on[i]);
             let mut x = q;
             for _ in 0..40 {
@@ -214,11 +214,11 @@ impl<'a> Work<'a> {
                 if len3(sub3(x, q)) > 4.0 * step || !x.iter().all(|c| c.is_finite()) {
                     return None;
                 }
-                if len3(d) < 1e-15 * (1.0 + len3(x)) {
+                if len3(d) < num!(iterate.residual.chamfer_along) * (1.0 + len3(x)) {
                     break;
                 }
             }
-            return (three.iter().all(|s| level(s, x).is_some_and(|l| l.0.abs() < 1e-10 * (1.0 + len3(x))))).then_some(x);
+            return (three.iter().all(|s| level(s, x).is_some_and(|l| l.0.abs() < num!(iterate.residual.boolean_meet) * (1.0 + len3(x))))).then_some(x);
         }
         // Two surfaces that run smoothly into each other: along their edge, which rests or goes as a whole, to the third
         for e in &self.at.at[v] {
@@ -301,12 +301,12 @@ impl<'a> Work<'a> {
             }
             // both ends went as the edge itself did
             let shift = sub3(p, t0.0);
-            let whole = len3(sub3(q, add3(t1.0, shift))) < 1e-9 && (len3(sub3(shift, self.by)) < 1e-9 || len3(shift) < 1e-9);
+            let whole = len3(sub3(q, add3(t1.0, shift))) < num!(length.same_point.model) && (len3(sub3(shift, self.by)) < num!(length.same_point.model) || len3(shift) < num!(length.same_point.model));
             return match &x {
                 Edge::Spline { .. } if !whole => self.spline(e, x, [f, g], &[far[from.0 as usize], far[to.0 as usize]]).map(Some),
                 Edge::Line { .. } => {
                     // (a straight edge between resting faces, or carried along, keeps its direction)
-                    if from != to && dot3(sub3(q, p), sub3(t1.0, t0.0)) <= 0.0 || len3(sub3(q, p)) < SPOT {
+                    if from != to && dot3(sub3(q, p), sub3(t1.0, t0.0)) <= 0.0 || len3(sub3(q, p)) < num!(length.same_point.defeature_spot) {
                         return Err(gone(p));
                     }
                     Ok(Some(Edge::Line { from, to }))
@@ -325,7 +325,7 @@ impl<'a> Work<'a> {
         }
         let side = |b: &Body, p: Vec3| -> Option<Vec3> { Some(cross3(normal_at(&b.faces[f], p)?, normal_at(&b.faces[g], p)?)) };
         let was = side(self.b, t0.0).map_or(0.0, |x| dot3(x, unit3(t0.1).unwrap_or([0.0; 3])));
-        if was.abs() < 1e-3 {
+        if was.abs() < num!(length.lies_on.chamfer) {
             let (go, rest) = if self.moves[f] { (f, g) } else { (g, f) };
             return Err(self.apart(go, rest, t0.0));
         }
@@ -336,7 +336,7 @@ impl<'a> Work<'a> {
             Some(x) => with_ends(x.clone(), from, to),
             None => followed(&self.now, [f, g], (from, p), (to, q), d, self.size)?,
         };
-        if matches!(made, Edge::Line { .. }) && (dot3(sub3(q, p), d) <= 0.0 || len3(sub3(q, p)) < SPOT) {
+        if matches!(made, Edge::Line { .. }) && (dot3(sub3(q, p), d) <= 0.0 || len3(sub3(q, p)) < num!(length.same_point.defeature_spot)) {
             return Err(gone(p));
         }
         self.turned(e, &made, gone(p))?;
@@ -352,7 +352,7 @@ impl<'a> Work<'a> {
         let sweep = |c: &crate::sphere_torus::EdgeCurve| (c.cuts[c.cuts.len() - 1] - c.cuts[0]).abs();
         let round = matches!(made, Edge::Arc { .. } | Edge::EllipseArc { .. } | Edge::Circle { .. } | Edge::Ellipse { .. });
         let long: f64 = now.samples(8).windows(2).map(|w| len3(sub3(w[1], w[0]))).sum();
-        if long < SPOT || (round && (sweep(&was) - sweep(&now)).abs() > PI) {
+        if long < num!(length.zero_edge.defeature_spot) || (round && (sweep(&was) - sweep(&now)).abs() > PI) {
             return Err(gone);
         }
         Ok(())
@@ -402,8 +402,8 @@ impl<'a> Work<'a> {
         if news.is_empty() {
             return Err(stop(Refusal::NotPositive, "nothing would change"));
         }
-        let old: f64 = news.iter().filter_map(|f| crate::step_check::check_face(b, f.0 as usize, crate::spline_face::FAR).ok()).fold(0.0, f64::max);
-        let tol = 1.5 * old + 20.0 * FIT;
+        let old: f64 = news.iter().filter_map(|f| crate::step_check::check_face(b, f.0 as usize, num!(length.contact.spline_far)).ok()).fold(0.0, f64::max);
+        let tol = 1.5 * old + 20.0 * num!(length.lies_on.boolean_fit);
         for f in &news {
             let f = f.0 as usize;
             if !matches!(r.faces[f].surface, Surface::Screw { .. }) {

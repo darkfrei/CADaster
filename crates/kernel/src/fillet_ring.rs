@@ -8,9 +8,9 @@
 
 use crate::boolean_pool::{len3, scale3, unit3};
 use crate::boxes::{edge_box, Box3};
-use crate::fillet::{Filleted, Look, MIN_ANGLE, SMOOTH};
+use crate::fillet::{Filleted, Look, MIN_ANGLE};
 use crate::fillet_chain::Spread;
-use crate::fillet_clear::{bulge, chain, Room, GAP};
+use crate::fillet_clear::{bulge, chain, Room};
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
@@ -163,7 +163,7 @@ pub(crate) fn ring_of(b: &Body, faces: [FaceId; 2], (center, axis, radius, verte
     let one = side_of(b, faces[0], center, n, p, true)?;
     let two = side_of(b, faces[1], center, n, p, false)?;
     let phi = cross(one.m, two.m).abs().atan2(dot(one.m, two.m));
-    if phi < SMOOTH {
+    if phi < num!(angle.same_direction.fillet_smooth) {
         return Some(Err(Refusal::EdgeSmooth));
     }
     if phi < MIN_ANGLE || phi > PI - MIN_ANGLE {
@@ -178,7 +178,7 @@ fn side_of(b: &Body, face: FaceId, center: Vec3, n: Vec3, p: P2, ccw: bool) -> O
     let out = if f.outward { 1.0 } else { -1.0 };
     // height of a point over the circle's plane, if it lies on the axis
     let on_axis = |o: Vec3| (len3(cross3(sub3(o, center), n)) < OFF).then(|| dot3(sub3(o, center), n));
-    let along = |a: Vec3| unit3(a).filter(|a| len3(cross3(*a, n)) < 1e-7).map(|a| dot3(a, n).signum());
+    let along = |a: Vec3| unit3(a).filter(|a| len3(cross3(*a, n)) < num!(angle.parallel.fillet)).map(|a| dot3(a, n).signum());
     let mut round = None;
     let m = match &f.surface {
         Surface::Plane { origin, normal } => {
@@ -237,7 +237,7 @@ impl Ring {
                 let (a, b) = if a.round.is_some() { (a, b) } else { (b, a) };
                 let (c, q, k) = a.round?;
                 let q = q + k * s;
-                if q < GAP {
+                if q < num!(length.smallest_size.fillet_gap) {
                     return None;
                 }
                 // the line that holds the centres: x . m = d from c
@@ -247,7 +247,7 @@ impl Ring {
                         let q2 = q2 + k2 * s;
                         let w = sub(c2, c);
                         let l = w[0].hypot(w[1]);
-                        if q2 < GAP || l < 1e-9 {
+                        if q2 < num!(length.smallest_size.fillet_gap) || l < num!(length.zero_edge.solids) {
                             return None;
                         }
                         ([w[0] / l, w[1] / l], (l * l + q * q - q2 * q2) / (2.0 * l))
@@ -267,11 +267,11 @@ impl Ring {
         let c = found.into_iter().min_by(|x, y| near(x).total_cmp(&near(y)))?;
         let touch = [self.sides[0].touch(c), self.sides[1].touch(c)];
         // the ball must not reach over the axis, nor its touch circles
-        let fits = c[0] >= GAP && touch.iter().all(|t| t[0] >= GAP);
+        let fits = c[0] >= num!(length.smallest_size.fillet_gap) && touch.iter().all(|t| t[0] >= num!(length.smallest_size.fillet_gap));
         // each touch point lies ahead on its face, less than half round a circle, short of the axis
         let ahead = self.sides.iter().zip(&touch).all(|(s, t)| {
             let l = s.along(*t);
-            l >= GAP && s.round.map_or(true, |x| l < PI * x.1) && s.piece(*t).points(0.01 * r).iter().all(|q| q[0] >= GAP)
+            l >= num!(length.smallest_size.fillet_gap) && s.round.map_or(true, |x| l < PI * x.1) && s.piece(*t).points(0.01 * r).iter().all(|q| q[0] >= num!(length.smallest_size.fillet_gap))
         });
         (fits && ahead).then_some((c, touch))
     }
@@ -290,7 +290,7 @@ impl Ring {
         let (c, touch) = self.ball(r).ok_or(Refusal::RadiusTooLarge)?;
         // each face must be free as far as its touch circle
         for (s, t) in self.sides.iter().zip(&touch) {
-            let need = s.along(*t) + GAP;
+            let need = s.along(*t) + num!(length.contact.fillet_gap);
             let face = &b.faces[s.face.0 as usize];
             for u in std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| u.0 != e) {
                 if look == Look::Near {

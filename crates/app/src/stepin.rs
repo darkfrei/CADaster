@@ -378,14 +378,14 @@ fn off_triangle(p: V3, [a, b, c]: [V3; 3]) -> f64 {
     // how far the point is from the side from x to y
     let side = |x: V3, y: V3| {
         let d = sub(y, x);
-        let t = (dot(sub(p, x), d) / dot(d, d).max(1e-300)).clamp(0.0, 1.0);
+        let t = (dot(sub(p, x), d) / dot(d, d).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
         let q = sub(sub(p, x), d.map(|v| v * t));
         dot(q, q)
     };
     let (u, v, w) = (sub(b, a), sub(c, a), sub(p, a));
     let (uu, uv, vv, wu, wv) = (dot(u, u), dot(u, v), dot(v, v), dot(w, u), dot(w, v));
     let det = uu * vv - uv * uv;
-    if det > 1e-12 * uu * vv {
+    if det > num!(relative.degenerate.round) * uu * vv {
         let (s, t) = ((vv * wu - uv * wv) / det, (uu * wv - uv * wu) / det);
         if s >= 0.0 && t >= 0.0 && s + t <= 1.0 {
             let q = [0, 1, 2].map(|i| w[i] - u[i] * s - v[i] * t);
@@ -415,10 +415,10 @@ impl Grid {
             }
         }
         let long = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
-        let size = (long / (l.len() as f64).sqrt().max(1.0)).max(2.0 * near).max(1e-9);
+        let size = (long / (l.len() as f64).sqrt().max(1.0)).max(2.0 * near).max(num!(length.smallest_size.solids));
         // a hair more than `near`: the rounding of off_triangle must not decide who is asked
         let far = (0..3).map(|k| lo[k].abs().max(hi[k].abs())).fold(0.0, f64::max);
-        let room = near * (1.0 + 1e-6) + 1e-9 * (1.0 + far);
+        let room = near * (1.0 + num!(length.lies_on.model)) + num!(length.lies_on.sheet_app) * (1.0 + far);
         let mut g = Grid { lo, size, cells: HashMap::new(), wide: vec![] };
         for (i, t) in l.iter().enumerate() {
             let a = g.cell([0, 1, 2].map(|k| t.iter().map(|p| p[k]).fold(f64::MAX, f64::min) - room));
@@ -700,7 +700,7 @@ impl ReadPart {
 
     /// the line of the history: what the part is made from
     pub fn line(&self) -> String {
-        if self.file.starts_with("loft ") {
+        if self.file.starts_with("loft ") || self.file.starts_with("sweep ") {
             return self.file.clone();
         }
         format!("STEP: {}, {} faces", self.file, self.part.faces.len())
@@ -857,7 +857,7 @@ fn changed(body: &Body, frame: &Frame, s: &Shape, o: &Outline, quality: [f64; 2]
         .faces
         .iter()
         .find_map(|f| match &f.surface {
-            Surface::Plane { origin, normal } if dot(*normal, n) > 1.0 - 1e-10 && dot([0, 1, 2].map(|i| at[i] - origin[i]), *normal).abs() < 1e-5 => Some(*normal),
+            Surface::Plane { origin, normal } if dot(*normal, n) > 1.0 - num!(angle.parallel.round) && dot([0, 1, 2].map(|i| at[i] - origin[i]), *normal).abs() < num!(length.lies_on.model_side_along) => Some(*normal),
             _ => None,
         })
         .ok_or("the outline does not lie on a flat face of this part")?;
@@ -888,16 +888,16 @@ fn changed(body: &Body, frame: &Frame, s: &Shape, o: &Outline, quality: [f64; 2]
         let d = [0, 1, 2].map(|i| q[i] - s.frame.o[i]);
         [dot(d, s.frame.u), dot(d, s.frame.v), dot(d, s.frame.n)]
     };
-    let hair = 1e-6 * (1.0 + s.height.abs());
+    let hair = num!(length.lies_on.model) * (1.0 + s.height.abs());
     // no edge of the body may run through the outline where it stands, and it stands on the face
     // (the kernel takes a curved edge of a file for the line between its ends)
     let edges = Mesh { points: mesh.points.clone(), triangles: mesh.edges.iter().flat_map(|e| e.windows(2).map(|s| [s[0], s[1], s[1]])).collect(), ..Mesh::default() };
     let shape = polygon(o);
     let stands = mesh.triangles.iter().any(|t| {
         let c = t.map(|i| local(mesh.points[i as usize]));
-        c.iter().all(|p| p[2].abs() < 1e-5) && holds(&c.map(|p| [p[0], p[1]]), shape[0])
+        c.iter().all(|p| p[2].abs() < num!(length.lies_on.model_side_along)) && holds(&c.map(|p| [p[0], p[1]]), shape[0])
     });
-    if !stands || in_the_way(&edges, &local, &shape, [-1e-5, 1e-5]) {
+    if !stands || in_the_way(&edges, &local, &shape, [-num!(length.lies_on.model_side_along), num!(length.lies_on.model_side_along)]) {
         return Err(String::from(AT_EDGE));
     }
     let slab = if s.cut { [-s.height - hair, -hair] } else { [hair, s.height + hair] };
@@ -999,7 +999,7 @@ pub fn drilled(body: &mut Body, o: V3, dir: V3, d: &Drill, quality: [f64; 2]) ->
         return Err(String::from("the hole of a fastener meets a round face or an edge of a part read from a STEP file: not supported yet"));
     }
     let mut b = body.clone();
-    let plain = d.profile.len() == 2 && (first[1] - last[1]).abs() < 1e-12 && d.chamfer <= 0.0;
+    let plain = d.profile.len() == 2 && (first[1] - last[1]).abs() < num!(length.same_geometry.solids_screw_mesh) && d.chamfer <= 0.0;
     let n = if plain { crate::model::kernel_drill(&mut b, o, dir, first[1], first[0], last[0])? } else { crate::model::kernel_bore(&mut b, o, dir, &d.profile, d.chamfer)? };
     if n > 0 {
         sound(body, &b, None)?;

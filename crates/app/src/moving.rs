@@ -131,7 +131,7 @@ fn spot_on(p: &Part, face: u32) -> Option<V3> {
     let inside = mine().any(|[a, b, c]| {
         let n = cross(sub(b, a), sub(c, a));
         let l = len(n);
-        l > 0.0 && (dot(sub(mid, a), n) / l).abs() < 1e-6 * (1.0 + len(sub(b, a))) && [(a, b), (b, c), (c, a)].iter().all(|(p, q)| dot(cross(sub(*q, *p), sub(mid, *p)), n) >= -1e-9 * l * l)
+        l > 0.0 && (dot(sub(mid, a), n) / l).abs() < num!(length.lies_on.model) * (1.0 + len(sub(b, a))) && [(a, b), (b, c), (c, a)].iter().all(|(p, q)| dot(cross(sub(*q, *p), sub(mid, *p)), n) >= -num!(length.lies_on.sheet_app) * l * l)
     });
     Some(if inside { mid } else { most.1 })
 }
@@ -143,11 +143,11 @@ fn axis_of(p: &Part, face: u32) -> Option<V3> {
     let b = *n.iter().max_by(|x, y| len(sub(**x, a)).total_cmp(&len(sub(**y, a))))?;
     let best = n.iter().map(|c| cross(sub(b, a), sub(*c, a))).max_by(|x, y| len(*x).total_cmp(&len(*y)))?;
     let l = len(best);
-    if l < 1e-4 {
+    if l < num!(length.zero_edge.defeature) {
         return None;
     }
     let axis = times(best, 1.0 / l);
-    n.iter().all(|c| dot(sub(*c, a), axis).abs() < 2e-3).then_some(axis)
+    n.iter().all(|c| dot(sub(*c, a), axis).abs() < num!(length.same_geometry.model_axis_of)).then_some(axis)
 }
 
 /// a plane square to `n` whose directions lie along those of the project as far as they can
@@ -156,7 +156,7 @@ fn square_to(o: V3, n: V3) -> Frame {
     let mut u = [0.0; 3];
     u[k] = 1.0;
     let u = sub(u, times(n, n[k]));
-    let u = times(u, 1.0 / len(u).max(1e-12));
+    let u = times(u, 1.0 / len(u).max(num!(guard.direction.solids)));
     Frame { o, u, v: cross(n, u), n }
 }
 
@@ -210,7 +210,7 @@ impl App {
                 let n = crate::deleting::mark(&p.solid, &p.base, f.1)?.dir;
                 Some(project::apply(&self.project.pose_of(f.0).0, n))
             };
-            let axis = axis_of(p, f.1).map(|n| exact().filter(|e| dot(*e, n).abs() > 0.9999).unwrap_or(n));
+            let axis = axis_of(p, f.1).map(|n| exact().filter(|e| dot(*e, n).abs() > num!(angle.same_direction.model)).unwrap_or(n));
             return match axis {
                 Some(n) => {
                     let plane = square_to(on, n);

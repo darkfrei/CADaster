@@ -81,7 +81,7 @@ fn norm(a: V3) -> f64 {
 }
 fn unit(a: V3) -> V3 {
     let l = norm(a);
-    if l < 1e-300 { a } else { mul(a, 1.0 / l) }
+    if l < num!(guard.direction.sheet_app) { a } else { mul(a, 1.0 / l) }
 }
 fn sub2(a: V2, b: V2) -> V2 {
     [a[0] - b[0], a[1] - b[1]]
@@ -121,7 +121,7 @@ fn centroid(p: &[V2]) -> V2 {
         cx += (u[0] + v[0]) * c;
         cy += (u[1] + v[1]) * c;
     }
-    if a.abs() < 1e-300 {
+    if a.abs() < num!(area.zero.sheet_app_centroid) {
         let k = 1.0 / n.max(1) as f64;
         return [p.iter().map(|q| q[0]).sum::<f64>() * k, p.iter().map(|q| q[1]).sum::<f64>() * k];
     }
@@ -156,7 +156,7 @@ fn inside(x: V2, p: &[V2]) -> bool {
 fn near_on_seg(x: V2, a: V2, b: V2) -> V2 {
     let d = sub2(b, a);
     let l = dot2(d, d);
-    let t = if l < 1e-300 { 0.0 } else { (dot2(sub2(x, a), d) / l).clamp(0.0, 1.0) };
+    let t = if l < num!(guard.division.mesh) { 0.0 } else { (dot2(sub2(x, a), d) / l).clamp(0.0, 1.0) };
     add2(a, mul2(d, t))
 }
 
@@ -175,7 +175,7 @@ fn clip_half(p: &[V2], a: V2, c: f64) -> Vec<V2> {
             out.push(add2(u, mul2(sub2(v, u), t)));
         }
     }
-    if out.len() < 3 || area(&out).abs() < 1e-12 { vec![] } else { out }
+    if out.len() < 3 || area(&out).abs() < num!(area.zero.boolean) { vec![] } else { out }
 }
 
 // exact sine and cosine for right angles, so that square walls stay square
@@ -239,7 +239,7 @@ fn child_frame(parent: &Frame, poly: &[V2], f: &Flange, t: f64, who: &str) -> Re
     }
     let (a2, b2) = (poly[f.side], poly[(f.side + 1) % n]);
     let l = dist2(a2, b2);
-    if !(l > 1e-12) {
+    if !(l > num!(length.zero_edge.solids_way)) {
         return Err(format!("{who} grows from a side of length 0"));
     }
     let e2 = mul2(sub2(b2, a2), 1.0 / l);
@@ -288,7 +288,7 @@ fn is_convex(p: &[V2]) -> bool {
     let s = area(p).signum();
     (0..n).all(|i| {
         let (a, b, c) = (p[i], p[(i + 1) % n], p[(i + 2) % n]);
-        cross2(sub2(b, a), sub2(c, b)) * s >= -1e-12 * dist2(a, b).max(1.0) * dist2(b, c).max(1.0)
+        cross2(sub2(b, a), sub2(c, b)) * s >= -num!(angle.parallel.solids) * dist2(a, b).max(1.0) * dist2(b, c).max(1.0)
     })
 }
 
@@ -302,7 +302,7 @@ fn drop_straight(p: &[V2]) -> Vec<V2> {
         for i in 0..n {
             let (a, b, c) = (q[(i + n - 1) % n], q[i], q[(i + 1) % n]);
             let l = dist2(a, c);
-            if dist2(a, b) < 1e-12 || (l > 0.0 && cross2(sub2(b, a), sub2(c, a)).abs() / l < 1e-10 && dot2(sub2(b, a), sub2(c, b)) >= 0.0) {
+            if dist2(a, b) < num!(square.zero.sheet_app) || (l > 0.0 && cross2(sub2(b, a), sub2(c, a)).abs() / l < num!(length.lies_on.model_draw_curves) && dot2(sub2(b, a), sub2(c, b)) >= 0.0) {
                 q.remove(i);
                 changed = true;
                 break;
@@ -323,7 +323,7 @@ fn triangulate(p: &[V2]) -> Vec<[V2; 3]> {
         let mut found = None;
         for i in 0..n {
             let (a, b, c) = (q[(i + n - 1) % n], q[i], q[(i + 1) % n]);
-            if cross2(sub2(b, a), sub2(c, b)) <= 1e-14 {
+            if cross2(sub2(b, a), sub2(c, b)) <= num!(area.zero.sheet_app_subtract_loops) {
                 continue;
             }
             let empty = (0..n).all(|j| {
@@ -367,7 +367,7 @@ fn convex_parts(p: &[V2]) -> Vec<Vec<V2>> {
         return vec![ccw(&q)];
     }
     let mut parts: Vec<Vec<V2>> = triangulate(&q).iter().map(|t| t.to_vec()).collect();
-    let same = |a: V2, b: V2| dist2(a, b) < 1e-12;
+    let same = |a: V2, b: V2| dist2(a, b) < num!(square.zero.sheet_app);
     loop {
         let mut merged = false;
         'outer: for i in 0..parts.len() {
@@ -473,21 +473,21 @@ fn seg_seg(p1: V3, q1: V3, p2: V3, q2: V3) -> (V3, V3) {
     let (d1, d2, r) = (sub(q1, p1), sub(q2, p2), sub(p1, p2));
     let (a, e, f) = (dot(d1, d1), dot(d2, d2), dot(d2, r));
     let (s, t);
-    if a <= 1e-300 && e <= 1e-300 {
+    if a <= num!(square.zero.sheet_app_seg_seg) && e <= num!(square.zero.sheet_app_seg_seg) {
         return (p1, p2);
     }
-    if a <= 1e-300 {
+    if a <= num!(square.zero.sheet_app_seg_seg) {
         s = 0.0;
         t = (f / e).clamp(0.0, 1.0);
     } else {
         let c = dot(d1, r);
-        if e <= 1e-300 {
+        if e <= num!(square.zero.sheet_app_seg_seg) {
             t = 0.0;
             s = (-c / a).clamp(0.0, 1.0);
         } else {
             let b = dot(d1, d2);
             let den = a * e - b * b;
-            let mut s0 = if den > 1e-300 * a * e { ((b * f - c * e) / den).clamp(0.0, 1.0) } else { 0.0 };
+            let mut s0 = if den > num!(square.zero.sheet_app_seg_seg) * a * e { ((b * f - c * e) / den).clamp(0.0, 1.0) } else { 0.0 };
             let mut t0 = (b * s0 + f) / e;
             if t0 < 0.0 {
                 t0 = 0.0;
@@ -516,7 +516,7 @@ fn seg_prism(a: V3, b: V3, pr: &Prism) -> (f64, V3, V3) {
     let n = pr.q.len();
     let mut limit = |num: f64, den: f64| {
         // keep den * t <= num
-        if den.abs() < 1e-300 {
+        if den.abs() < num!(guard.division.mesh) {
             if num < 0.0 {
                 meet = false;
             }
@@ -603,7 +603,7 @@ fn fill_notches(p: &[V2], eps: f64) -> Vec<V2> {
                 continue; // not concave
             }
             let l = dist2(a, c);
-            if l < 1e-12 {
+            if l < num!(length.zero_edge.solids_way) {
                 continue;
             }
             // every point that disappears between a and c stays within eps of the chord,
@@ -613,7 +613,7 @@ fn fill_notches(p: &[V2], eps: f64) -> Vec<V2> {
             gone.extend(dropped[i].iter().copied());
             let ok = gone.iter().all(|x| {
                 let s = cross2(sub2(c, a), sub2(*x, a)) / l;
-                s >= -1e-12 && s <= eps && dot2(sub2(*x, a), sub2(c, a)) >= 0.0 && dot2(sub2(*x, c), sub2(a, c)) >= 0.0
+                s >= -num!(param.range_end.boolean) && s <= eps && dot2(sub2(*x, a), sub2(c, a)) >= 0.0 && dot2(sub2(*x, c), sub2(a, c)) >= 0.0
             });
             if !ok {
                 continue;
@@ -626,12 +626,12 @@ fn fill_notches(p: &[V2], eps: f64) -> Vec<V2> {
                 }
                 let (d1, d2) = (sub2(c, a), sub2(v, u));
                 let den = cross2(d1, d2);
-                if den.abs() < 1e-300 {
+                if den.abs() < num!(guard.division.mesh) {
                     return false;
                 }
                 let t = cross2(sub2(u, a), d2) / den;
                 let w = cross2(sub2(u, a), d1) / den;
-                (-1e-12..=1.0 + 1e-12).contains(&t) && (-1e-12..=1.0 + 1e-12).contains(&w)
+                (-num!(param.range_end.boolean)..=1.0 + num!(param.range_end.boolean)).contains(&t) && (-num!(param.range_end.boolean)..=1.0 + num!(param.range_end.boolean)).contains(&w)
             });
             if crosses {
                 continue;
@@ -735,7 +735,7 @@ fn near_region(fa: &Frame, t: f64, pr: &Prism, g: f64) -> Option<(Vec<V2>, f64)>
     }
     let c = centre?;
     let f0 = f(c).0;
-    if !(f0 < g - 1e-9) {
+    if !(f0 < g - num!(length.contact.solids)) {
         return None;
     }
     let reach = corners.iter().map(|q| dist2(fa.local(*q), c)).fold(0.0, f64::max) + g + t + 1.0;
@@ -750,7 +750,7 @@ fn near_region(fa: &Frame, t: f64, pr: &Prism, g: f64) -> Option<(Vec<V2>, f64)>
         let b = add2(c, mul2(dir, hi));
         let gr = f(b).1;
         let l = len2(gr);
-        let m = if l > 1e-12 { mul2(gr, 1.0 / l) } else { dir };
+        let m = if l > num!(guard.direction.solids) { mul2(gr, 1.0 / l) } else { dir };
         (th, b, m)
     };
     // the corner between the tangent lines of two border points (two points when the lines
@@ -758,12 +758,12 @@ fn near_region(fa: &Frame, t: f64, pr: &Prism, g: f64) -> Option<(Vec<V2>, f64)>
     let corner = |s: &(f64, V2, V2), r: &(f64, V2, V2)| -> Vec<V2> {
         let (b0, m0, b1, m1) = (s.1, s.2, r.1, r.2);
         let det = cross2(m0, m1);
-        if det.abs() > 1e-6 && dot2(m0, m1) > -0.5 {
+        if det.abs() > num!(angle.parallel.boolean) && dot2(m0, m1) > -0.5 {
             let (c0, c1) = (dot2(m0, b0), dot2(m1, b1));
             vec![[(c0 * m1[1] - c1 * m0[1]) / det, (m0[0] * c1 - m1[0] * c0) / det]]
         } else {
             let p = add2(b1, mul2(m0, dot2(m0, sub2(b0, b1))));
-            if dist2(p, b1) < 1e-12 { vec![b1] } else { vec![p, b1] }
+            if dist2(p, b1) < num!(square.zero.sheet_app) { vec![b1] } else { vec![p, b1] }
         }
     };
     let tau = std::f64::consts::TAU;
@@ -778,7 +778,7 @@ fn near_region(fa: &Frame, t: f64, pr: &Prism, g: f64) -> Option<(Vec<V2>, f64)>
             if next.0 - s[k].0 < 1e-9 || n > 6000 {
                 continue;
             }
-            let wide = dot2(s[k].2, next.2) < 0.9;
+            let wide = dot2(s[k].2, next.2) < num!(angle.same_direction.boolean);
             let far = corner(&s[k], &next).iter().any(|v| f(*v).0 - g > ROUND);
             if wide || far {
                 out.push(border(0.5 * (s[k].0 + next.0)));
@@ -794,7 +794,7 @@ fn near_region(fa: &Frame, t: f64, pr: &Prism, g: f64) -> Option<(Vec<V2>, f64)>
     let mut poly: Vec<V2> = vec![];
     for k in 0..n {
         for v in corner(&s[k], &s[(k + 1) % n]) {
-            if poly.last().is_none_or(|l| dist2(*l, v) > 1e-12) {
+            if poly.last().is_none_or(|l| dist2(*l, v) > num!(square.zero.sheet_app)) {
                 poly.push(v);
             }
         }
@@ -808,11 +808,11 @@ fn near_region(fa: &Frame, t: f64, pr: &Prism, g: f64) -> Option<(Vec<V2>, f64)>
 
 // ---------------------------------------------------------------- polygon minus regions
 /// points closer than this are one point (mm)
-const TOL: f64 = 1e-7;
+#[allow(dead_code)] const TOL: f64 = cadaster_kernel::numbers::DEFAULT.length.lies_on.sheet_app_tol;
 /// a point nearer than this to a segment lies on it, segments nearer than this run along
 /// each other (mm); larger than TOL so that near copies of a line count as the same line
 /// everywhere the same way
-const ON: f64 = 5e-7;
+#[allow(dead_code)] const ON: f64 = cadaster_kernel::numbers::DEFAULT.length.lies_on.sheet_app_on;
 
 /// a polygon minus a set of regions (simple polygons): the closed loops of what is left,
 /// counter-clockwise for parts, clockwise for holes
@@ -829,7 +829,7 @@ fn subtract_loops(loops_in: &[Vec<V2>], cuts: &[Vec<V2>]) -> Result<Vec<Vec<V2>>
     let (x0, y0, x1, y1) = (pb[0] - 1.0, pb[1] - 1.0, pb[2] + 1.0, pb[3] + 1.0);
     let mut cuts: Vec<Vec<V2>> = cuts
         .iter()
-        .filter(|c| c.len() >= 3 && area(c).abs() > 1e-14)
+        .filter(|c| c.len() >= 3 && area(c).abs() > num!(area.zero.sheet_app_subtract_loops))
         .map(|c| {
             let c = ccw(c);
             let c = clip_half(&c, [1.0, 0.0], x1);
@@ -837,12 +837,12 @@ fn subtract_loops(loops_in: &[Vec<V2>], cuts: &[Vec<V2>]) -> Result<Vec<Vec<V2>>
             let c = clip_half(&c, [0.0, 1.0], y1);
             clip_half(&c, [0.0, -1.0], -y0)
         })
-        .filter(|c| c.len() >= 3 && area(c) > 1e-14)
+        .filter(|c| c.len() >= 3 && area(c) > num!(area.zero.sheet_app_subtract_loops))
         .collect();
     // a region that lies inside another one adds nothing (regions are convex up to rounding)
     let within = |a: &[V2], b: &[V2]| {
         let n = b.len();
-        a.iter().all(|x| (0..n).all(|i| cross2(sub2(b[(i + 1) % n], b[i]), sub2(*x, b[i])) >= -1e-9 * dist2(b[(i + 1) % n], b[i])))
+        a.iter().all(|x| (0..n).all(|i| cross2(sub2(b[(i + 1) % n], b[i]), sub2(*x, b[i])) >= -num!(length.lies_on.sheet_app) * dist2(b[(i + 1) % n], b[i])))
     };
     let mut k = 0;
     while k < cuts.len() {
@@ -860,7 +860,7 @@ fn subtract_loops(loops_in: &[Vec<V2>], cuts: &[Vec<V2>]) -> Result<Vec<Vec<V2>>
     for q in loops_in {
         for i in 0..q.len() {
             let (a, b) = (q[i], q[(i + 1) % q.len()]);
-            if dist2(a, b) > 1e-12 {
+            if dist2(a, b) > num!(square.zero.sheet_app) {
                 segs.push((a, b, 0));
             }
         }
@@ -868,7 +868,7 @@ fn subtract_loops(loops_in: &[Vec<V2>], cuts: &[Vec<V2>]) -> Result<Vec<Vec<V2>>
     for (k, q) in cuts.iter().enumerate() {
         for i in 0..q.len() {
             let (a, b) = (q[i], q[(i + 1) % q.len()]);
-            if dist2(a, b) > 1e-12 {
+            if dist2(a, b) > num!(square.zero.sheet_app) {
                 segs.push((a, b, k + 1));
             }
         }
@@ -892,23 +892,23 @@ fn subtract_loops(loops_in: &[Vec<V2>], cuts: &[Vec<V2>]) -> Result<Vec<Vec<V2>>
             let den = cross2(r, s);
             let snap = |x: V2| -> V2 {
                 for e in [a, b, c, d] {
-                    if dist2(x, e) < TOL {
+                    if dist2(x, e) < num!(length.same_point.sheet_app_tol) {
                         return e;
                     }
                 }
                 x
             };
-            if den.abs() > 1e-12 * rl * sl {
+            if den.abs() > num!(angle.parallel.solids) * rl * sl {
                 let t = cross2(sub2(c, a), s) / den;
                 let u = cross2(sub2(c, a), r) / den;
-                let (tt, tu) = (TOL / rl, TOL / sl);
+                let (tt, tu) = (num!(length.same_point.sheet_app_tol) / rl, num!(length.same_point.sheet_app_tol) / sl);
                 if t < -tt || t > 1.0 + tt || u < -tu || u > 1.0 + tu {
                     continue;
                 }
                 let x = snap(add2(a, mul2(r, t.clamp(0.0, 1.0))));
                 splits[i].push((param(&segs[i], x), x));
                 splits[j].push((param(&segs[j], x), x));
-            } else if cross2(sub2(c, a), r).abs() / rl < ON && cross2(sub2(d, a), r).abs() / rl < ON {
+            } else if cross2(sub2(c, a), r).abs() / rl < num!(length.lies_on.sheet_app_on) && cross2(sub2(d, a), r).abs() / rl < num!(length.lies_on.sheet_app_on) {
                 // on one line: each takes the ends of the other that lie inside it
                 for x in [c, d] {
                     let k = param(&segs[i], x);
@@ -935,7 +935,7 @@ fn subtract_loops(loops_in: &[Vec<V2>], cuts: &[Vec<V2>]) -> Result<Vec<Vec<V2>>
             for dy in -1..=1 {
                 if let Some(v) = grid.get(&(cx + dx, cy + dy)) {
                     for &i in v {
-                        if dist2(pool[i], x) < TOL {
+                        if dist2(pool[i], x) < num!(length.same_point.sheet_app_tol) {
                             return i;
                         }
                     }
@@ -956,13 +956,13 @@ fn subtract_loops(loops_in: &[Vec<V2>], cuts: &[Vec<V2>]) -> Result<Vec<Vec<V2>>
     let pts = pool.clone();
     for (k, sg) in segs.iter().enumerate() {
         let (a, b) = (sg.0, sg.1);
-        let (lx, hx, ly, hy) = (a[0].min(b[0]) - ON, a[0].max(b[0]) + ON, a[1].min(b[1]) - ON, a[1].max(b[1]) + ON);
+        let (lx, hx, ly, hy) = (a[0].min(b[0]) - num!(length.lies_on.sheet_app_on), a[0].max(b[0]) + num!(length.lies_on.sheet_app_on), a[1].min(b[1]) - num!(length.lies_on.sheet_app_on), a[1].max(b[1]) + num!(length.lies_on.sheet_app_on));
         for x in &pts {
             if x[0] < lx || x[0] > hx || x[1] < ly || x[1] > hy {
                 continue;
             }
             let t = param(sg, *x);
-            if t > 0.0 && t < 1.0 && dist2(*x, add2(a, mul2(sub2(b, a), t))) < ON {
+            if t > 0.0 && t < 1.0 && dist2(*x, add2(a, mul2(sub2(b, a), t))) < num!(length.lies_on.sheet_app_on) {
                 splits[k].push((t, *x));
             }
         }
@@ -1012,20 +1012,20 @@ fn subtract_loops(loops_in: &[Vec<V2>], cuts: &[Vec<V2>]) -> Result<Vec<Vec<V2>>
         let mut near = false;
         for (a, b) in segs {
             let d = dist2(m, near_on_seg(m, *a, *b));
-            if d > ON {
+            if d > num!(length.lies_on.sheet_app_on) {
                 continue;
             }
             near = true;
             let e = sub2(*b, *a);
             let el = len2(e);
-            if el > 0.0 && (cross2(dir, e) / el).abs() < 1e-3 && along.is_none_or(|x| d < x.0) {
+            if el > 0.0 && (cross2(dir, e) / el).abs() < num!(angle.parallel.solids_turned) && along.is_none_or(|x| d < x.0) {
                 along = Some((d, dot2(dir, e)));
             }
         }
         if let Some((_, s)) = along {
             return if s > 0.0 { At::Same } else { At::Opposite };
         }
-        let x = if near { add2(m, mul2([-dir[1], dir[0]], 0.3 * TOL)) } else { m };
+        let x = if near { add2(m, mul2([-dir[1], dir[0]], 0.3 * num!(length.lies_on.sheet_app_tol))) } else { m };
         if inside_b(x, segs) { At::In } else { At::Out }
     };
     let mut kept: Vec<(usize, usize)> = vec![];
@@ -1105,7 +1105,7 @@ fn subtract_loops(loops_in: &[Vec<V2>], cuts: &[Vec<V2>]) -> Result<Vec<Vec<V2>>
 /// remove points closer than 1e-7 to their neighbour and points on a straight line between
 /// their neighbours, but keep the points the polygon had before (`keep`)
 fn clean(p: &[V2], keep: &[V2]) -> Vec<V2> {
-    let orig = |x: V2| keep.iter().any(|q| dist2(*q, x) < 1e-12);
+    let orig = |x: V2| keep.iter().any(|q| dist2(*q, x) < num!(square.zero.sheet_app));
     let mut q = p.to_vec();
     let mut changed = true;
     while changed && q.len() > 3 {
@@ -1113,7 +1113,7 @@ fn clean(p: &[V2], keep: &[V2]) -> Vec<V2> {
         let n = q.len();
         for i in 0..n {
             let (a, b, c) = (q[(i + n - 1) % n], q[i], q[(i + 1) % n]);
-            if dist2(b, c) < 1e-7 {
+            if dist2(b, c) < num!(square.zero.sheet_app_clean) {
                 // drop the one that is new
                 let k = if orig(b) && !orig(c) { (i + 1) % n } else { i };
                 q.remove(k);
@@ -1122,8 +1122,8 @@ fn clean(p: &[V2], keep: &[V2]) -> Vec<V2> {
             }
             let l = dist2(a, c);
             let off = if l > 0.0 { cross2(sub2(b, a), sub2(c, a)).abs() / l } else { 0.0 };
-            let spike = off < 1e-9 && dot2(sub2(b, a), sub2(c, b)) < 0.0;
-            if spike || (off < 1e-9 && !orig(b)) {
+            let spike = off < num!(length.lies_on.sheet_app) && dot2(sub2(b, a), sub2(c, b)) < 0.0;
+            if spike || (off < num!(length.lies_on.sheet_app) && !orig(b)) {
                 q.remove(i);
                 changed = true;
                 break;
@@ -1140,9 +1140,9 @@ fn joint_stretches(p: &[V2], lo: f64, hi: f64) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = vec![];
     for i in 0..n {
         let (a, b) = (p[i], p[(i + 1) % n]);
-        if a[1].abs() < 1e-9 && b[1].abs() < 1e-9 {
+        if a[1].abs() < num!(length.lies_on.sheet_app) && b[1].abs() < num!(length.lies_on.sheet_app) {
             let (s0, s1) = (a[0].min(b[0]).max(lo), a[0].max(b[0]).min(hi));
-            if s1 - s0 > 1e-9 {
+            if s1 - s0 > num!(length.zero_edge.solids) {
                 out.push((s0, s1));
             }
         }
@@ -1152,7 +1152,7 @@ fn joint_stretches(p: &[V2], lo: f64, hi: f64) -> Vec<(f64, f64)> {
     let mut merged: Vec<(f64, f64)> = vec![];
     for s in out {
         match merged.last_mut() {
-            Some(m) if s.0 <= m.1 + 1e-9 => m.1 = m.1.max(s.1),
+            Some(m) if s.0 <= m.1 + num!(length.zero_edge.solids) => m.1 = m.1.max(s.1),
             _ => merged.push(s),
         }
     }
@@ -1163,8 +1163,8 @@ fn joint_stretches(p: &[V2], lo: f64, hi: f64) -> Vec<(f64, f64)> {
 /// children moved along. `old` is the outline before, `joint` its joint (for a flange).
 fn rebuild(old: &[V2], loops: Vec<Vec<V2>>, joint: Option<(f64, f64)>, children: &mut [Flange], path: &[usize], notes: &mut Vec<String>) -> Result<(Vec<V2>, Option<(f64, f64)>), String> {
     let who = name(path);
-    let parts: Vec<&Vec<V2>> = loops.iter().filter(|l| area(l) > 1e-10).collect();
-    let holes: Vec<&Vec<V2>> = loops.iter().filter(|l| area(l) < -1e-10).collect();
+    let parts: Vec<&Vec<V2>> = loops.iter().filter(|l| area(l) > num!(area.zero.sheet_app_rebuild)).collect();
+    let holes: Vec<&Vec<V2>> = loops.iter().filter(|l| area(l) < -num!(area.zero.sheet_app_rebuild)).collect();
     if parts.is_empty() {
         return Err(format!("nothing would be left of {who}; cut the other piece instead"));
     }
@@ -1172,7 +1172,7 @@ fn rebuild(old: &[V2], loops: Vec<Vec<V2>>, joint: Option<(f64, f64)>, children:
         Some((lo, hi)) => {
             let len = |l: &Vec<V2>| joint_stretches(l, lo, hi).iter().map(|s| s.1 - s.0).sum::<f64>();
             let k = (0..parts.len()).max_by(|&i, &j| len(parts[i]).total_cmp(&len(parts[j]))).unwrap_or(0);
-            if len(parts[k]) <= 1e-9 {
+            if len(parts[k]) <= num!(length.zero_edge.solids) {
                 return Err(format!("the cut would take away the whole joint of {who} (the side where it is bent from its parent); cut the other piece instead"));
             }
             k
@@ -1192,7 +1192,7 @@ fn rebuild(old: &[V2], loops: Vec<Vec<V2>>, joint: Option<(f64, f64)>, children:
     if (area(&q) > 0.0) != (area(old) > 0.0) {
         q.reverse();
     }
-    if q.len() < 3 || area(&q).abs() < 1e-9 {
+    if q.len() < 3 || area(&q).abs() < num!(area.zero.sheet_app) {
         return Err(format!("nothing would be left of {who}; cut the other piece instead"));
     }
     let mut new_joint = None;
@@ -1203,9 +1203,9 @@ fn rebuild(old: &[V2], loops: Vec<Vec<V2>>, joint: Option<(f64, f64)>, children:
         }
         let (f, t) = st[0];
         // the rules of `folded`: one whole side is the joint, every other point has w > 0
-        let on_joint = |x: &V2| x[1].abs() < 1e-9 && x[0] >= f - 1e-9 && x[0] <= t + 1e-9;
+        let on_joint = |x: &V2| x[1].abs() < num!(length.lies_on.sheet_app) && x[0] >= f - num!(length.lies_on.sheet_app) && x[0] <= t + num!(length.lies_on.sheet_app);
         let n_on = q.iter().filter(|x| on_joint(x)).count();
-        if n_on != 2 || q.iter().any(|x| !on_joint(x) && x[1] <= 1e-7) {
+        if n_on != 2 || q.iter().any(|x| !on_joint(x) && x[1] <= num!(length.lies_on.model_turn_round)) {
             return Err(format!("after the cut {who} would touch its bend line outside its joint; cut the other piece instead"));
         }
         for x in q.iter_mut() {
@@ -1213,7 +1213,7 @@ fn rebuild(old: &[V2], loops: Vec<Vec<V2>>, joint: Option<(f64, f64)>, children:
                 x[1] = 0.0;
             }
         }
-        if f > lo + 1e-9 || t < hi - 1e-9 {
+        if f > lo + num!(param.range_end.solids) || t < hi - num!(param.range_end.solids) {
             notes.push(format!("{who}: its bend is shorter now, it runs from {f:.3} to {t:.3} (was {lo:.3} to {hi:.3})"));
         }
         new_joint = Some((f, t));
@@ -1242,10 +1242,10 @@ fn remap_children(old: &[V2], new: &[V2], children: &mut [Flange], path: &[usize
         let mut found = vec![];
         for i in 0..m {
             let (p, q) = (new[i], new[(i + 1) % m]);
-            if off_line(p) < 1e-7 && off_line(q) < 1e-7 && dot2(sub2(q, p), e) > 0.0 {
+            if off_line(p) < num!(length.lies_on.model_turn_round) && off_line(q) < num!(length.lies_on.model_turn_round) && dot2(sub2(q, p), e) > 0.0 {
                 let (s0, s1) = (dot2(sub2(p, a), e), dot2(sub2(q, a), e));
                 let (lo, hi) = (s0.max(c.from), s1.min(c.to));
-                if hi - lo > 1e-9 {
+                if hi - lo > num!(length.zero_edge.solids) {
                     found.push((i, s0, s1, lo, hi));
                 }
             }
@@ -1259,10 +1259,10 @@ fn remap_children(old: &[V2], new: &[V2], children: &mut [Flange], path: &[usize
         let (i, s0, _, lo, hi) = found[0];
         let square = |p: V2, q: V2| {
             let d = sub2(q, p);
-            dot2(d, e).abs() / len2(d) < 1e-6
+            dot2(d, e).abs() / len2(d) < num!(angle.square.round_edge_seg)
         };
-        let cut_lo = lo > c.from + 1e-9;
-        let cut_hi = hi < c.to - 1e-9;
+        let cut_lo = lo > c.from + num!(param.range_end.solids);
+        let cut_hi = hi < c.to - num!(param.range_end.solids);
         if cut_lo && !square(new[(i + m - 1) % m], new[i]) || cut_hi && !square(new[(i + 1) % m], new[(i + 2) % m]) {
             return Err(format!("the cut would run across the bend of {who} at a slant (a bend can only end square); cut the other piece instead, or move {who} away from the cut"));
         }
@@ -1312,14 +1312,14 @@ fn apply(base: &mut Vec<V2>, flanges: &mut [Flange], t: f64, path: &[usize], reg
             let mut state = vec![ccw(&p.poly)];
             for c in &cuts {
                 let next = subtract_loops(&state, std::slice::from_ref(c))?;
-                state = next.iter().map(|l| clean(l, &p.poly)).filter(|l| l.len() >= 3 && area(l).abs() > 1e-10).collect();
+                state = next.iter().map(|l| clean(l, &p.poly)).filter(|l| l.len() >= 3 && area(l).abs() > num!(area.zero.sheet_app_rebuild)).collect();
             }
             state
         }
     };
     let before = area(&p.poly).abs();
     let left: f64 = loops.iter().map(|l| area(l)).sum();
-    if loops.len() == 1 && (left - before).abs() < 1e-9 {
+    if loops.len() == 1 && (left - before).abs() < num!(area.zero.sheet_app) {
         return Ok(false);
     }
     let mut children = match get_mut(flanges, path) {
@@ -1376,7 +1376,7 @@ fn bend_prisms(pf: &Frame, pp: &[V2], f: &Flange, t: f64) -> Vec<Prism> {
     }
     let (a2, b2) = (pp[f.side], pp[(f.side + 1) % n]);
     let l = dist2(a2, b2);
-    if !(l > 1e-12) {
+    if !(l > num!(length.zero_edge.solids_way)) {
         return vec![];
     }
     let e2 = mul2(sub2(b2, a2), 1.0 / l);
@@ -1432,7 +1432,7 @@ fn get_ref<'a>(list: &'a [Flange], path: &[usize]) -> Option<&'a Flange> {
 fn bends_clear(base: &[V2], t: f64, flanges: &[Flange], first: &[usize], second: &[usize]) -> Result<(), String> {
     let (a, b) = (locate(base, t, flanges, first)?, locate(base, t, flanges, second)?);
     let (ba, bb) = (bends_at(base, t, flanges, first)?, bends_at(base, t, flanges, second)?);
-    let hits = |xs: &[Prism], ys: &[Prism]| xs.iter().any(|x| ys.iter().any(|y| norm(sub(x.centre, y.centre)) - x.radius - y.radius < 1e-6 && prism_prism(x, y).0 < 1e-6));
+    let hits = |xs: &[Prism], ys: &[Prism]| xs.iter().any(|x| ys.iter().any(|y| norm(sub(x.centre, y.centre)) - x.radius - y.radius < num!(length.contact.sheet_app) && prism_prism(x, y).0 < num!(length.contact.sheet_app)));
     for (bends, other) in [(&ba, &b), (&bb, &a)] {
         let flat = prisms(other, t);
         for (who, sl) in bends.iter() {
@@ -1520,12 +1520,12 @@ fn both_lines(a: &Piece, b: &Piece, t: f64, g: f64) -> Result<(Half, Half, Strin
     let axis = cross(fa.n, fb.n);
     let (ha, hb);
     let how;
-    if norm(axis) < 1e-9 {
+    if norm(axis) < num!(guard.direction.boolean) {
         // parallel planes: Both only when they are one plane (the same slab)
         let h0 = dot(sub(fb.o, fa.o), fa.n);
         let h1 = h0 + t * dot(fb.n, fa.n);
         let (lo, hi) = (h0.min(h1), h0.max(h1));
-        if lo.abs() > 1e-6 || (hi - t).abs() > 1e-6 {
+        if lo.abs() > num!(length.lies_on.model) || (hi - t).abs() > num!(length.lies_on.model) {
             return Err(format!(
                 "{} and {} lie in parallel planes that are not the same plane: they cannot both be cut back from a common line; choose First (cut {}) or Second (cut {})",
                 name(&a.path), name(&b.path), name(&a.path), name(&b.path)
@@ -1540,7 +1540,7 @@ fn both_lines(a: &Piece, b: &Piece, t: f64, g: f64) -> Result<(Half, Half, Strin
                 let (p, q, r, s) = (pa[i], pa[(i + 1) % pa.len()], pb[j], pb[(j + 1) % pb.len()]);
                 let (d1, d2) = (sub2(q, p), sub2(s, r));
                 let den = cross2(d1, d2);
-                if den.abs() < 1e-14 {
+                if den.abs() < num!(angle.parallel.step) {
                     continue;
                 }
                 let u = cross2(sub2(r, p), d2) / den;
@@ -1561,7 +1561,7 @@ fn both_lines(a: &Piece, b: &Piece, t: f64, g: f64) -> Result<(Half, Half, Strin
         }
         let (ra, rb) = (anchor(a), fa.local(fb.at(anchor(b), 0.0)));
         let (m0, mut nm);
-        if far.0 > 1e-6 {
+        if far.0 > num!(length.contact.sheet_app) {
             m0 = mul2(add2(far.1, far.2), 0.5);
             let d = mul2(sub2(far.2, far.1), 1.0 / far.0);
             nm = [-d[1], d[0]];
@@ -1583,7 +1583,7 @@ fn both_lines(a: &Piece, b: &Piece, t: f64, g: f64) -> Result<(Half, Half, Strin
                     }
                 }
             }
-            if best.0 < 1e-12 {
+            if best.0 < num!(length.contact.sheet_app_both_lines) {
                 return Err(format!("{} and {} touch in a point: Both cannot find a line between them; choose First or Second", name(&a.path), name(&b.path)));
             }
             m0 = mul2(add2(best.1, best.2), 0.5);
@@ -1615,10 +1615,10 @@ fn both_lines(a: &Piece, b: &Piece, t: f64, g: f64) -> Result<(Half, Half, Strin
         let way = |f: &Frame, r: V3, p: &Piece| -> Result<V3, String> {
             let mut w = unit(cross(f.n, v));
             let mut s = dot(sub(r, x0), w);
-            if s.abs() < 1e-9 {
+            if s.abs() < num!(angle.parallel.model) {
                 s = dot(sub(f.at(centroid(&p.poly), t), x0), w);
             }
-            if s.abs() < 1e-9 {
+            if s.abs() < num!(angle.parallel.model) {
                 return Err(format!("{} lies across the line where the two pieces meet: Both cannot tell which side it keeps; choose First or Second", name(&p.path)));
             }
             if s < 0.0 {
@@ -1721,7 +1721,7 @@ pub fn trim(base: &[[f64; 2]], t: f64, flanges: &[Flange], first: &[usize], seco
     let b = locate(base, t, flanges, second)?;
     let mut notes = vec![];
     let (d0, _, _) = piece_distance(&a, &b, t);
-    if d0 >= gap - 1e-9 {
+    if d0 >= gap - num!(length.contact.solids) {
         notes.push(format!("{} and {} are already {:.4} mm apart (gap {gap}): nothing changed", name(first), name(second), d0));
         bends_clear(base, t, flanges, first, second)?;
         return Ok(Trimmed { base: base.to_vec(), flanges: flanges.to_vec(), notes });
@@ -1758,7 +1758,7 @@ pub fn trim(base: &[[f64; 2]], t: f64, flanges: &[Flange], first: &[usize], seco
                 apply(&mut tb, &mut tf, t, second, &rb, &mut tn)?;
                 let a2 = locate(&tb, t, &tf, first)?;
                 let b2 = locate(&tb, t, &tf, second)?;
-                if piece_distance(&a2, &b2, t).0 >= gap - 1e-7 {
+                if piece_distance(&a2, &b2, t).0 >= gap - num!(length.contact.spline) {
                     let fill = if a.poly.len() > 8 || b.poly.len() > 8 { FILL } else { 0.0 };
                     tn.push(format!("{} and {}: {how}; cut faces that follow a rounded border stand up to {:.6} mm away", name(first), name(second), gap + ea.max(eb) + fill));
                     if step > 1 {
@@ -1785,7 +1785,7 @@ pub fn trim(base: &[[f64; 2]], t: f64, flanges: &[Flange], first: &[usize], seco
     let a2 = locate(&nb, t, &nf, first)?;
     let b2 = locate(&nb, t, &nf, second)?;
     let (d1, _, _) = piece_distance(&a2, &b2, t);
-    if d1 < gap - 1e-7 {
+    if d1 < gap - num!(length.contact.spline) {
         return Err(format!("the cut could not keep {} and {} {gap} mm apart (they would be {d1:.6} mm apart); this is an error of the program, please report it", name(first), name(second)));
     }
     notes.push(format!("{} and {} are now {d1:.6} mm apart", name(first), name(second)));

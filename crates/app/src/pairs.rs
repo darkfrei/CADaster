@@ -303,7 +303,7 @@ fn line(args: &[String]) -> Result<Norm, String> {
 
 /// how far the two ends of an arc may differ in their distance from its centre (mm): numbers
 /// written with six decimals pass, a wrong centre does not
-pub(crate) const ARC_FIT: f64 = 2e-6;
+#[allow(dead_code)] pub(crate) const ARC_FIT: f64 = cadaster_kernel::numbers::DEFAULT.length.same_geometry.model_arc_fit;
 
 /// `poly` with arcs: `arc <x> <y> around <x> <y> [left|right]` goes on from the last point to
 /// the new one on a circle around the centre. The text for the sketch is x y bulge of every
@@ -335,15 +335,15 @@ fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
                 let (d, e) = ([a[0] - c[0], a[1] - c[1]], [b[0] - c[0], b[1] - c[1]]);
                 let (r0, r1) = (d[0].hypot(d[1]), e[0].hypot(e[1]));
                 let said = format!("the arc from {} {} to {} {} around {} {}", a[0], a[1], b[0], b[1], c[0], c[1]);
-                if (r0 - r1).abs() > ARC_FIT {
+                if (r0 - r1).abs() > num!(length.same_geometry.model_arc_fit) {
                     return Err(format!("poly: {said} fits no circle: its start is {} mm from the centre, its end {} mm (write the numbers with six decimals or more)", num_text(r0), num_text(r1)));
                 }
-                if r0 <= ARC_FIT || (a[0] - b[0]).hypot(a[1] - b[1]) <= ARC_FIT {
+                if r0 <= num!(length.same_geometry.model_arc_fit) || (a[0] - b[0]).hypot(a[1] - b[1]) <= num!(length.same_geometry.model_arc_fit) {
                     return Err(format!("poly: {said} has no size (a whole circle is circle at <x> <y> radius <mm>)"));
                 }
                 // counter-clockwise from the start to the end, in (0, 2 pi)
                 let turn = (d[0] * e[1] - d[1] * e[0]).atan2(d[0] * e[0] + d[1] * e[1]).rem_euclid(std::f64::consts::TAU);
-                let half = (turn - std::f64::consts::PI).abs() <= 1e-6;
+                let half = (turn - std::f64::consts::PI).abs() <= num!(angle.full_turn.boolean);
                 let side = match p.items.get(i).map(|x| x.0) {
                     Some(s @ ("left" | "right")) => {
                         i += 1;
@@ -367,7 +367,7 @@ fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
         }
     }
     // the last arc may end where the outline starts: it is the side that closes it
-    if at.len() > 2 && (0..2).all(|k| (at[0].0[k] - at[at.len() - 1].0[k]).abs() <= 1e-9) && at[at.len() - 2].1 != 0.0 {
+    if at.len() > 2 && (0..2).all(|k| (at[0].0[k] - at[at.len() - 1].0[k]).abs() <= num!(length.same_point.model)) && at[at.len() - 2].1 != 0.0 {
         at.pop();
     }
     if at.len() < 2 {
@@ -882,7 +882,7 @@ fn fillet(args: &[String], c: &Ctx) -> Result<Norm, String> {
     if ask.chain.is_none() && !ask.picks.is_empty() {
         items.push(("chain", vec![String::from("on")]));
     }
-    if let Some(t) = c.fillet_tolerance.filter(|t| matches!(ask.what, FilletDo::Add) && ask.tolerance.is_none() && *t != cadaster_kernel::GENERAL_TOLERANCE) {
+    if let Some(t) = c.fillet_tolerance.filter(|t| matches!(ask.what, FilletDo::Add) && ask.tolerance.is_none() && *t != num!(iterate.residual.fillet_general_tolerance)) {
         items.push(("tolerance", vec![format!("{t}")]));
         o.defaults.push(format!("tolerance {t}"));
     }
@@ -1789,6 +1789,9 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     }
     if name == "loft" {
         return Ok(Some(crate::project::loft_line(cmd)));
+    }
+    if name == "sweep" {
+        return Ok(Some(crate::project::sweep_line(cmd)));
     }
     if name == "shiftface" || (name == "move" && crate::shifting::is_ours(args)) {
         return crate::shifting::line(args, c).map(Some);

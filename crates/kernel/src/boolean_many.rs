@@ -274,7 +274,7 @@ fn follow_up(was: Change, c: Change, first: &[[u32; 3]], of: &[&Body]) -> Change
 fn size_of(b: &Body) -> f64 {
     let x = (0..b.edges.len() as u32).fold(NOWHERE, |x, e| join(&x, &edge_box(b, EdgeId(e))));
     let long = |x: &Box3| len3(sub3(x.1, x.0));
-    if x.0[0] <= x.1[0] && long(&x) > 1e-6 { long(&x) } else { long(&face_boxes(b).iter().fold(NOWHERE, |x, y| join(&x, y))) }
+    if x.0[0] <= x.1[0] && long(&x) > num!(length.smallest_size.round) { long(&x) } else { long(&face_boxes(b).iter().fold(NOWHERE, |x, y| join(&x, y))) }
 }
 
 /// a tool that waits: its number, why, and whether it was the body that refused it (else another tool)
@@ -578,7 +578,7 @@ impl<'j, 'a> Joining<'j, 'a> {
                 l.retain(|m| m.who == 0 || parts.iter().any(|p| p.1 && m.t > p.0[0] && m.t < p.0[1]));
             }
             for x in l.windows(2) {
-                if len3(sub3(spots[x[0].spot].0, spots[x[1].spot].0)) < NEAR {
+                if len3(sub3(spots[x[0].spot].0, spots[x[1].spot].0)) < num!(length.same_point.boolean_near) {
                     let own = w.edge_of[*e as usize];
                     let (i, j) = if x[0].who == x[1].who { (own, x[0].who) } else { (x[0].who, x[1].who) };
                     fails.push(self.blame(i, j, "an edge meets another edge"));
@@ -729,7 +729,7 @@ impl<'j, 'a> Joining<'j, 'a> {
                     if low.1 < 0.0 {
                         brackets.push([x.0, low.0]);
                         brackets.push([low.0, z.0]);
-                    } else if low.1 < NEAR && inside(c.guess(low.0).2)? != Loc::Out {
+                    } else if low.1 < num!(length.lies_on.boolean_near) && inside(c.guess(low.0).2)? != Loc::Out {
                         return Err(lost());
                     }
                 }
@@ -741,7 +741,7 @@ impl<'j, 'a> Joining<'j, 'a> {
             let (Some(mut x), Some(mut y)) = (exact(lo), exact(hi)) else { continue };
             if x.0 * y.0 > 0.0 {
                 // (the guess and the curve differ by a hair at one end)
-                if x.0.abs().min(y.0.abs()) < NEAR {
+                if x.0.abs().min(y.0.abs()) < num!(length.lies_on.boolean_near) {
                     let e = if x.0.abs() < y.0.abs() { &x } else { &y };
                     if inside(e.1.p)? != Loc::Out {
                         return Err(lost());
@@ -750,7 +750,7 @@ impl<'j, 'a> Joining<'j, 'a> {
                 continue;
             }
             for i in 0..60 {
-                if (hi - lo).abs() < 1e-13 * (1.0 + lo.abs()) || x.0.abs().min(y.0.abs()) < 1e-13 {
+                if (hi - lo).abs() < num!(iterate.param_still.boolean_through) * (1.0 + lo.abs()) || x.0.abs().min(y.0.abs()) < num!(iterate.param_still.boolean_through) {
                     break;
                 }
                 let m = if i % 3 == 2 { 0.5 * (lo + hi) } else { (y.0 * lo - x.0 * hi) / (y.0 - x.0) };
@@ -768,12 +768,12 @@ impl<'j, 'a> Joining<'j, 'a> {
                     break;
                 }
                 p = add3(p, step);
-                if len3(step) < 1e-13 * (1.0 + len3(p)) {
+                if len3(step) < num!(iterate.residual.fillet) * (1.0 + len3(p)) {
                     break;
                 }
             }
             let Some(f) = skin.level(p, None) else { continue };
-            if f.d.abs() > 1e-9 * (1.0 + len3(p)) || f.far > 1e-6 {
+            if f.d.abs() > num!(iterate.residual.boolean) * (1.0 + len3(p)) || f.far > num!(iterate.residual.boolean_nearest) {
                 continue;
             }
             match inside(p)? {
@@ -782,10 +782,10 @@ impl<'j, 'a> Joining<'j, 'a> {
                 Loc::In => {}
             }
             let up = dot3(z.1.t, f.n);
-            if up.abs() < 0.5 * FLAT || len3(sub3(p, z.1.p)) > NEAR {
+            if up.abs() < 0.5 * FLAT || len3(sub3(p, z.1.p)) > num!(length.contact.boolean_near) {
                 return Err(lost());
             }
-            if out.iter().all(|o| len3(sub3(o.1, p)) > 1e-9) {
+            if out.iter().all(|o| len3(sub3(o.1, p)) > num!(length.same_point.model)) {
                 out.push((s, p, up > 0.0));
             }
         }
@@ -804,7 +804,7 @@ impl<'j, 'a> Joining<'j, 'a> {
     fn triple(&self, spots: &mut Vec<(Vec3, Source)>, triples: &mut Triples, mut faces: [usize; 3], p: Vec3) -> usize {
         faces.sort_unstable();
         let l = triples.entry(faces).or_default();
-        if let Some(x) = l.iter_mut().find(|x| len3(sub3(x.0, p)) < 0.1 * NEAR) {
+        if let Some(x) = l.iter_mut().find(|x| len3(sub3(x.0, p)) < 0.1 * num!(length.same_point.boolean_near)) {
             x.2 += 1;
             return x.1;
         }
@@ -850,18 +850,18 @@ impl<'j, 'a> Joining<'j, 'a> {
         }
         marks.sort_by(|a, b| a.t.total_cmp(&b.t));
         for x in marks.windows(2) {
-            if len3(sub3(spots[x[0].spot].0, spots[x[1].spot].0)) < 10.0 * NEAR {
+            if len3(sub3(spots[x[0].spot].0, spots[x[1].spot].0)) < 10.0 * num!(length.same_point.boolean_near) {
                 return Err(self.blame(x[0].who.max(l.of[0]), if x[0].who == x[1].who { l.of[1] } else { x[1].who }, "four faces meet nearly in one point"));
             }
         }
-        if let Some(x) = marks.iter().find(|m| !closed && [0, 1].iter().any(|e| len3(sub3(spots[ends[*e].0].0, spots[m.spot].0)) < 10.0 * NEAR)) {
+        if let Some(x) = marks.iter().find(|m| !closed && [0, 1].iter().any(|e| len3(sub3(spots[ends[*e].0].0, spots[m.spot].0)) < 10.0 * num!(length.same_point.boolean_near))) {
             return Err(self.blame(x.who.max(l.of[0]), l.of[1], "an edge ends nearly on another tool"));
         }
         // all pieces, and which of them stay
         let mut ts: Vec<f64> = marks.iter().map(|m| m.t).collect();
         ts.insert(0, 0.0);
         ts.push(all);
-        let mut stay: Vec<bool> = ts.windows(2).map(|x| rooms.iter().any(|r| x[0] >= r[0] - 1e-12 && x[1] <= r[1] + 1e-12)).collect();
+        let mut stay: Vec<bool> = ts.windows(2).map(|x| rooms.iter().any(|r| x[0] >= r[0] - num!(param.range_end.boolean) && x[1] <= r[1] + num!(param.range_end.boolean))).collect();
         self.outside(&marks, &rooms, &ts, &mut stay, &l.of, closed && marks.is_empty(), &|t| c.guess(t).2)?;
         let n = stay.len();
         let named = || String::from("two faces");
@@ -954,7 +954,7 @@ impl<'j, 'a> Joining<'j, 'a> {
             let s = self.skin(self.w.first[who][0] + f)?;
             let l = s.level(p, None)?;
             let foot = sub3(p, scale3(l.n, l.d));
-            if l.d.abs() < 10.0 * NEAR || !matches!(s.locate(self.w.body, foot, l.uv), Ok(Loc::In)) {
+            if l.d.abs() < 10.0 * num!(length.lies_on.boolean_near) || !matches!(s.locate(self.w.body, foot, l.uv), Ok(Loc::In)) {
                 return None;
             }
             if best.map_or(true, |b| l.d.abs() < b.abs()) {
@@ -980,12 +980,12 @@ impl<'j, 'a> Joining<'j, 'a> {
                 false
             });
             for k in near {
-                if !ts.windows(2).zip(stay.iter()).any(|(x, s)| *s && x[0] >= r[0] - 1e-12 && x[1] <= r[1] + 1e-12) {
+                if !ts.windows(2).zip(stay.iter()).any(|(x, s)| *s && x[0] >= r[0] - num!(param.range_end.boolean) && x[1] <= r[1] + num!(param.range_end.boolean)) {
                     break;
                 }
                 let parts = self.sides(marks, k, *r, closed, at).map_err(|_| self.blame(k, *of.iter().max().unwrap_or(&k), "inside and outside at once"))?;
                 for (p, _) in parts.iter().filter(|p| p.1) {
-                    ts.windows(2).zip(stay.iter_mut()).filter(|(x, _)| x[0] >= p[0] - 1e-12 && x[1] <= p[1] + 1e-12).for_each(|x| *x.1 = false);
+                    ts.windows(2).zip(stay.iter_mut()).filter(|(x, _)| x[0] >= p[0] - num!(param.range_end.boolean) && x[1] <= p[1] + num!(param.range_end.boolean)).for_each(|x| *x.1 = false);
                 }
             }
         }
@@ -1046,7 +1046,7 @@ impl<'j, 'a> Joining<'j, 'a> {
         let mut ts: Vec<f64> = marks.iter().map(|m| m.t).collect();
         ts.insert(0, a);
         ts.push(z);
-        let mut stay: Vec<bool> = ts.windows(2).map(|x| rooms.iter().any(|r| x[0] >= r[0] - 1e-12 && x[1] <= r[1] + 1e-12)).collect();
+        let mut stay: Vec<bool> = ts.windows(2).map(|x| rooms.iter().any(|r| x[0] >= r[0] - num!(param.range_end.boolean) && x[1] <= r[1] + num!(param.range_end.boolean))).collect();
         self.outside(marks, &rooms, &ts, &mut stay, &[own], false, &at)?;
         debug_assert_eq!(stay.len(), n);
         Ok(stay)
@@ -1323,7 +1323,7 @@ fn short_cut((f, g): (usize, usize), nodes: Vec<Node>, (from, to): (usize, usize
     for w in nodes.windows(2) {
         s.push(s[s.len() - 1] + len3(sub3(w[1].p, w[0].p)) * arc_over_chord(w[0].t, w[1].t));
     }
-    if s[s.len() - 1] < 10.0 * NEAR {
+    if s[s.len() - 1] < 10.0 * num!(length.same_point.boolean_near) {
         return Err(touching("two faces meet in a curve too short to decide"));
     }
     let mut c = Cut { f, g, nodes, s, from, to, edge: Edge::Line { from: VertexId(0), to: VertexId(0) } };

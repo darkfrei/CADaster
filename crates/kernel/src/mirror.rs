@@ -43,13 +43,13 @@ impl Body {
             return Err(Refusal::NotFinite);
         }
         let len = dot3(normal, normal).sqrt();
-        if !(len > 1e-12) || !len.is_finite() {
+        if !(len > num!(length.zero_edge.solids_way)) || !len.is_finite() {
             return Err(Refusal::NotPositive);
         }
         let n = [normal[0] / len, normal[1] / len, normal[2] / len];
         let m = Mirror { o: origin, n };
-        let horizontal = n[0].abs() < 1e-12 && n[1].abs() < 1e-12;
-        let vertical = n[2].abs() < 1e-12 && dot3(origin, n).abs() < 1e-9;
+        let horizontal = n[0].abs() < num!(angle.parallel.solids) && n[1].abs() < num!(angle.parallel.solids);
+        let vertical = n[2].abs() < num!(angle.parallel.solids) && dot3(origin, n).abs() < num!(length.lies_on.sheet_app);
         if self.has_screw() && !(horizontal || vertical) {
             return Err(Refusal::Unsupported);
         }
@@ -200,7 +200,7 @@ impl Body {
         // top and bottom of the through-hole pairs: a horizontal mirror turns them over
         b.caps = if horizontal {
             self.caps.iter().map(|&(t, bo)| (bo, t)).collect()
-        } else if n[2].abs() < 1e-12 {
+        } else if n[2].abs() < num!(angle.parallel.solids) {
             self.caps.clone()
         } else {
             Vec::new()
@@ -208,7 +208,7 @@ impl Body {
         let _ = add;
         b.check().map_err(|_| Refusal::Unsupported)?;
         let (v0, v1, a0, a1) = (self.volume(), b.volume(), self.area(), b.area());
-        let close = |x: f64, y: f64| (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(1e-300);
+        let close = |x: f64, y: f64| (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(num!(guard.division.mesh));
         if !(v1 > 0.0) || !close(v0, v1) || !close(a0, a1) {
             return Err(Refusal::Unsupported);
         }

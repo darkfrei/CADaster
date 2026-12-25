@@ -325,7 +325,7 @@ impl Body {
         if let Some(had) = asked.as_ref().and_then(|a| a.look(|e| e.terms.iter().find(|x| x.0 == at && x.1 == area).map(|x| x.2))) {
             return Some(had);
         }
-        let t = self.trimmed_kept(f, s, crate::spline_face::FAR).ok()?.terms(c, f.outward, area);
+        let t = self.trimmed_kept(f, s, num!(length.contact.spline_far)).ok()?.terms(c, f.outward, area);
         let t = [t.flux, t.area, t.flux_err, t.area_err];
         if let Some(a) = asked {
             a.keep(Some(2), 8, |e| e.terms.push((at, area, t)));
@@ -340,7 +340,7 @@ impl Body {
         if let Some(had) = asked.as_ref().and_then(|a| a.look(|e| e.slits.iter().find(|x| x.0 == at).map(|x| x.1))) {
             return Some(had);
         }
-        let slits = self.trimmed_kept(f, s, crate::spline_face::FAR).ok()?.slits(c);
+        let slits = self.trimmed_kept(f, s, num!(length.contact.spline_far)).ok()?.slits(c);
         if let Some(a) = asked {
             // (not counted as work: it is a sum over the followed points)
             a.keep(None, 6, |e| e.slits.push((at, slits)));

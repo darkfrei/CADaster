@@ -21,7 +21,7 @@ pub(crate) fn check_draft(draft_deg: f64) -> Result<(), Refusal> {
 /// how far the far end moves inward; a draft that moves it by under 1e-9 counts as none
 pub(crate) fn shift(len: f64, draft_deg: f64) -> f64 {
     let d = len * draft_deg.to_radians().tan();
-    if d.abs() < 1e-9 {
+    if d.abs() < num!(length.smallest_size.solids) {
         0.0
     } else {
         d
@@ -34,7 +34,7 @@ pub(crate) fn far_outline(o: &Outline, delta: f64) -> Result<Outline, Refusal> {
     match o {
         Outline::Circle { center, radius } => {
             let r = radius - delta;
-            if r <= TOL {
+            if r <= num!(length.smallest_size.geom_tol) {
                 return Err(Refusal::TooSteep);
             }
             Ok(Outline::Circle { center: *center, radius: r })
@@ -73,7 +73,7 @@ pub(crate) fn offset_ccw(pts: &[[f64; 2]], delta: f64) -> Result<Vec<[f64; 2]>, 
         // (1 + n0 . n1)
         let (n0, n1) = ([-d0[1], d0[0]], [-d1[1], d1[0]]);
         let k = 1.0 + n0[0] * n1[0] + n0[1] * n1[1];
-        if k < 1e-9 {
+        if k < num!(guard.division.mesh_bend) {
             return Err(Refusal::TooSteep);
         }
         q.push([pts[i][0] + delta * (n0[0] + n1[0]) / k, pts[i][1] + delta * (n0[1] + n1[1]) / k]);
@@ -81,7 +81,7 @@ pub(crate) fn offset_ccw(pts: &[[f64; 2]], delta: f64) -> Result<Vec<[f64; 2]>, 
     for i in 0..n {
         let j = (i + 1) % n;
         let along = (q[j][0] - q[i][0]) * dirs[i][0] + (q[j][1] - q[i][1]) * dirs[i][1];
-        if along <= TOL {
+        if along <= num!(length.zero_edge.geom_tol) {
             return Err(Refusal::TooSteep);
         }
     }

@@ -256,7 +256,7 @@ pub fn write_said(project: &Project, node: Option<usize>, o: &Options) -> Result
     for t in &tris {
         let (a, b) = ([0, 1, 2].map(|k| t[1][k] - t[0][k]), [0, 1, 2].map(|k| t[2][k] - t[0][k]));
         let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-300);
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(num!(guard.division.mesh));
         for x in n {
             out.extend(((x / l) as f32).to_le_bytes());
         }

@@ -26,6 +26,8 @@ pub(crate) fn register(r: &mut Registry) {
         "write the selected part (or the active one) as a STEP file into the folder exports beside the program"));
     r.add(Action::new("file.save_stl", "Save STL", "file.save_stl", '$',
         "write the selected part (or the active one) as an STL file for printing into the folder exports beside the program; threaded standard parts get their real thread (settings: stl.*)"));
+    r.add(Action::new("file.save_picture", "Save picture", icon_or("file.save_picture", "view.shaded"), crate::picture_export::KEY,
+        "a picture of the selected parts (else of all that are shown) or an atlas of many parts with their names, as a PNG file into the folder exports (commands picture file, picture atlas file)"));
     r.add(Action::new("look.theme", "Theme", "look.theme", '~',
         "light or dark colors")
         .lit(|a: &App| a.set.s("view.theme") == "light"));
@@ -246,6 +248,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("File", "File", "file.open_step");
     r.place("File", "File", "file.save_step");
     r.place("File", "File", "file.save_stl");
+    r.place("File", "File", "file.save_picture");
     r.place("File", "Look", "look.theme");
     r.place("File", "Look", "look.settings");
     r.place_small("Sketch", "Sketch", "sketch.xy");
@@ -336,6 +339,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
             line("Extrude twisted by 30 deg", "model.extrude_twist", "the open sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
             ui_line("Revolve", "model.revolve"),
             ui_line("Loft through sketches", "tool.loft"),
+            ui_line("Sweep along a path", "tool.sweep"),
         ],
         // (the default window is 1200 wide: a button more in the tab Model would push Undo out)
         "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("By faces or a point", "tool.edges"), ui_line("Cone cut", "model.conecut")],

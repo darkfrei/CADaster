@@ -42,7 +42,7 @@ impl Body {
             std::array::from_fn(|i| d[i] - h * z[i])
         };
         let mut pts = self.vertices.clone();
-        let size = l.iter().map(|&(e, _)| flat(self.pos(self.edge_ends(e, false).0))).map(|v| dot3(v, v).sqrt()).fold(1e-3, f64::max);
+        let size = l.iter().map(|&(e, _)| flat(self.pos(self.edge_ends(e, false).0))).map(|v| dot3(v, v).sqrt()).fold(num!(length.smallest_size.sheet_app), f64::max);
         let mut turn = 0.0;
         for &(e, r) in l {
             let ids = self.sample_edge(e, &self.edges[e.0 as usize], 0.01 * size, (1, 1), &mut pts);
@@ -112,7 +112,7 @@ impl Body {
             crate::sphere_torus::unit(std::array::from_fn(|i| d[i] - h * axis[i]))
         };
         let (x, y) = (out(a), out(b));
-        if !(dot3(sub3(x, y), sub3(x, y)) < 1e-24) {
+        if !(dot3(sub3(x, y), sub3(x, y)) < num!(square.zero.step)) {
             return None;
         }
         let c = std::array::from_fn(|i| origin[i] + major * x[i]);

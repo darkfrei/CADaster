@@ -23,11 +23,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub(crate) type P2 = [f64; 2];
 
 /// how far a new spline edge may lie off its two surfaces (mm)
-pub(crate) const FIT: f64 = 2e-7;
+#[allow(dead_code)] pub(crate) const FIT: f64 = crate::numbers::DEFAULT.length.lies_on.boolean_fit;
 /// nothing is decided about points nearer together than this (mm)
-pub(crate) const NEAR: f64 = 1e-5;
+#[allow(dead_code)] pub(crate) const NEAR: f64 = crate::numbers::DEFAULT.length.contact.boolean_near;
 /// surfaces farther apart than this do not touch (mm)
-pub(crate) const APART: f64 = 1e-4;
+#[allow(dead_code)] pub(crate) const APART: f64 = crate::numbers::DEFAULT.length.contact.boolean_apart;
 /// a direction or a normal turns by no more than this in one step along a curve (radians)
 pub(crate) const TURN: f64 = 0.12;
 /// sine of the smallest angle at which two surfaces cross
@@ -74,8 +74,8 @@ pub(crate) fn without_screws(b: &Body) -> Body {
         let (angle, rise) = (*angle, *rise);
         let axis = [0.0, 0.0, 1.0];
         let wall = match gen {
-            Generator::Line { from, to } if (from[0] - to[0]).hypot(from[1] - to[1]) < 1e-12 && from[0].hypot(from[1]) > 1e-9 => Some((from[0].hypot(from[1]), to[2] < from[2])),
-            Generator::Arc { center, radius, sweep, .. } if center[0].hypot(center[1]) < 1e-12 => Some((*radius, *sweep > 0.0)),
+            Generator::Line { from, to } if (from[0] - to[0]).hypot(from[1] - to[1]) < num!(length.same_point.boolean) && from[0].hypot(from[1]) > num!(length.zero_edge.solids) => Some((from[0].hypot(from[1]), to[2] < from[2])),
+            Generator::Arc { center, radius, sweep, .. } if center[0].hypot(center[1]) < num!(length.same_point.boolean) => Some((*radius, *sweep > 0.0)),
             _ => None,
         };
         if let Some((radius, out_way)) = wall {
@@ -156,7 +156,7 @@ pub(crate) fn segs_near(p: Vec3, q: Vec3, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
     let (d1, d2, r) = (sub3(q, p), sub3(b, a), sub3(p, a));
     let (e, f, g, h, c) = (dot3(d1, d1), dot3(d2, d2), dot3(d1, d2), dot3(d1, r), dot3(d2, r));
     let den = e * f - g * g;
-    let mut s = if den > 1e-14 * e * f { ((g * c - h * f) / den).clamp(0.0, 1.0) } else { 0.5 };
+    let mut s = if den > num!(relative.degenerate.boolean) * e * f { ((g * c - h * f) / den).clamp(0.0, 1.0) } else { 0.5 };
     let t = if f > 0.0 { ((g * s + c) / f).clamp(0.0, 1.0) } else { 0.0 };
     if e > 0.0 {
         s = ((g * t - h) / e).clamp(0.0, 1.0);
@@ -335,7 +335,7 @@ impl<'a> Engine<'a> {
         for who in [0, 1] {
             for l in self.split[who].values_mut() {
                 l.sort_by(|a, b| a.0.total_cmp(&b.0));
-                if l.windows(2).any(|w| len3(sub3(self.spots[w[0].1].p, self.spots[w[1].1].p)) < NEAR) {
+                if l.windows(2).any(|w| len3(sub3(self.spots[w[0].1].p, self.spots[w[1].1].p)) < num!(length.same_point.boolean_near)) {
                     return Err(touching("an edge meets another edge"));
                 }
             }
@@ -417,12 +417,12 @@ impl<'a> Engine<'a> {
                 let out_of = |q: Vec3, uv: [P2; 2]| -> Result<bool, Stop> { Ok(on[0].beyond(q, uv[0]) || on[1].beyond(q, uv[1]) || on[0].locate(self.a[0], q, uv[0])? == Loc::Out || on[1].locate(self.a[1], q, uv[1])? == Loc::Out) };
                 let Some(n) = fall(on, *p, 4.0 * self.margin).filter(|n| n.sin >= FLAT) else {
                     let Some((d, q, uv)) = nearest(on, *p, 4.0 * self.margin) else { continue };
-                    if d > APART || known(q, 100.0 * NEAR) || out_of(q, uv)? {
+                    if d > num!(length.contact.boolean_apart) || known(q, 100.0 * num!(length.contact.boolean_near)) || out_of(q, uv)? {
                         continue;
                     }
                     return Err(lost());
                 };
-                if known(n.p, 2.0 * NEAR) || out_of(n.p, n.uv)? {
+                if known(n.p, 2.0 * num!(length.contact.boolean_near)) || out_of(n.p, n.uv)? {
                     continue;
                 }
                 if on[0].locate(self.a[0], n.p, n.uv[0])? == Loc::On || on[1].locate(self.a[1], n.p, n.uv[1])? == Loc::On {
@@ -475,7 +475,7 @@ impl<'a> Engine<'a> {
         for w in nodes.windows(2) {
             s.push(s[s.len() - 1] + len3(sub3(w[1].p, w[0].p)) * arc_over_chord(w[0].t, w[1].t));
         }
-        if s[s.len() - 1] < 10.0 * NEAR {
+        if s[s.len() - 1] < 10.0 * num!(length.same_point.boolean_near) {
             return Err(touching(format!("{} meet in a curve too short to decide", named())));
         }
         let mut c = Cut { f, g, nodes, s, from, to, edge: Edge::Line { from: VertexId(0), to: VertexId(0) } };
@@ -686,7 +686,7 @@ pub(crate) fn together(skin: &Skin, cycles: &[Vec<&[P2]>]) -> Option<Vec<Vec<usi
         }
         let area: f64 = c.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>() / 2.0;
         let long: f64 = c.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-        outer[i] = if round == 0 { area > 1e-12 * long * long } else { round < 0 };
+        outer[i] = if round == 0 { area > num!(area.zero.boolean) * long * long } else { round < 0 };
         if outer[i] {
             continue;
         }
@@ -773,7 +773,7 @@ pub fn cut_many(a: &Body, tools: &[Body]) -> Result<Change, Stop> {
     // batches of tools whose boxes are apart, each in the first batch where it fits behind the ones it meets
     let mut batch: Vec<usize> = Vec::new();
     for i in 0..tools.len() {
-        let k = (0..i).filter(|&j| !boxes_apart((&boxes[i].0, &boxes[i].1), (&boxes[j].0, &boxes[j].1), 0.01)).map(|j| batch[j] + 1).max().unwrap_or(0);
+        let k = (0..i).filter(|&j| !boxes_apart((&boxes[i].0, &boxes[i].1), (&boxes[j].0, &boxes[j].1), num!(length.contact.boolean))).map(|j| batch[j] + 1).max().unwrap_or(0);
         batch.push(k);
     }
     let count = |f: &dyn Fn(&Body) -> usize| -> Vec<u32> { plain_tools.iter().scan(0u32, |s, t| { let was = *s; *s += f(t) as u32; Some(was) }).collect() };
@@ -840,9 +840,9 @@ pub(crate) fn only(b: &Body, faces: &[usize]) -> Body {
 /// (`Unsupported`) when the bodies do not stand like that: `combine_any` is for all the rest.
 pub fn stacked(a: &Body, b: &Body) -> Result<Body, Stop> {
     // how far things that are the same may be apart (mm): more than the splines of twisted walls are off
-    const SAME: f64 = 1e-6;
+    #[allow(dead_code)] const SAME: f64 = crate::numbers::DEFAULT.length.same_geometry.boolean_any_same;
     let (a, b) = (without_screws(a), without_screws(b));
-    let near = |p: Vec3, q: Vec3| len3(sub3(p, q)) < SAME;
+    let near = |p: Vec3, q: Vec3| len3(sub3(p, q)) < num!(length.same_geometry.boolean_any_same);
     let uses = |f: &Face| -> Vec<EdgeId> { std::iter::once(&f.outer).chain(&f.inner).flatten().map(|u| u.0).collect() };
     let line = |x: &Body, e: EdgeId| x.edge_curve(e).map(|c| c.samples(4)).unwrap_or_default();
     // the edge of a that an edge of b lies on, and whether it runs the other way
@@ -851,7 +851,7 @@ pub fn stacked(a: &Body, b: &Body) -> Result<Body, Stop> {
         of.iter().find_map(|&g| {
             // two whole circles may begin in different points
             if let (Edge::Circle { center, axis, radius, .. }, Edge::Circle { center: c, axis: x, radius: r, .. }) = (&b.edges[e.0 as usize], &a.edges[g.0 as usize]) {
-                return (near(*center, *c) && (radius - r).abs() < SAME && dot3(*axis, *x).abs() > 1.0 - 1e-12).then_some((g, dot3(*axis, *x) < 0.0));
+                return (near(*center, *c) && (radius - r).abs() < num!(length.same_geometry.boolean_any_same) && dot3(*axis, *x).abs() > 1.0 - num!(angle.same_direction.boolean_stacked)).then_some((g, dot3(*axis, *x) < 0.0));
             }
             let q = line(&a, g);
             if p.is_empty() || p.len() != q.len() {
@@ -867,7 +867,7 @@ pub fn stacked(a: &Body, b: &Body) -> Result<Body, Stop> {
         let Surface::Plane { origin, normal } = f.surface else { continue };
         for (j, g) in b.faces.iter().enumerate() {
             let Surface::Plane { origin: o, normal: n } = g.surface else { continue };
-            if dot3(normal, n) > -1.0 + 1e-12 || dot3(sub3(o, origin), normal).abs() > SAME {
+            if dot3(normal, n) > -1.0 + num!(angle.same_direction.boolean_stacked) || dot3(sub3(o, origin), normal).abs() > num!(length.same_geometry.boolean_any_same) {
                 continue;
             }
             let (ea, eb) = (uses(f), uses(g));
@@ -881,10 +881,10 @@ pub fn stacked(a: &Body, b: &Body) -> Result<Body, Stop> {
     // the two sides of the plane
     for (x, side) in [(&a, 1.0), (&b, -1.0)] {
         let m = x.mesh_checked(0.02).map_err(|_| cannot("a face of a body cannot be meshed"))?;
-        if m.points.iter().any(|p| side * dot3(sub3(*p, origin), normal) > SAME) {
+        if m.points.iter().any(|p| side * dot3(sub3(*p, origin), normal) > num!(length.same_geometry.boolean_any_same)) {
             return Err(touching("the bodies share a face, and one reaches past it into the other"));
         }
-        if x.faces.iter().enumerate().any(|(k, f)| k != [i, j][usize::from(side < 0.0)] && matches!(f.surface, Surface::Plane { origin: o, normal: n } if dot3(n, normal).abs() > 1.0 - 1e-9 && dot3(sub3(o, origin), normal).abs() <= SAME)) {
+        if x.faces.iter().enumerate().any(|(k, f)| k != [i, j][usize::from(side < 0.0)] && matches!(f.surface, Surface::Plane { origin: o, normal: n } if dot3(n, normal).abs() > 1.0 - num!(angle.same_direction.boolean_stacked_2) && dot3(sub3(o, origin), normal).abs() <= num!(length.same_geometry.boolean_any_same))) {
             return Err(touching("the bodies share more than one face"));
         }
     }
@@ -1332,13 +1332,13 @@ pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[
         }
     }
     // the gaps: no larger than those of the two bodies and the fit
-    let (_, value) = match crate::step_check::check_read(r, 20.0 * FIT) {
+    let (_, value) = match crate::step_check::check_read(r, 20.0 * num!(length.lies_on.boolean_fit)) {
         Ok(x) => x,
         Err(_) => {
-            let old = en.a.iter().map(|b| crate::step_check::check_read(b, crate::spline_face::FAR).map_or(0.0, |g| g.0)).fold(0.0, f64::max);
+            let old = en.a.iter().map(|b| crate::step_check::check_read(b, num!(length.contact.spline_far)).map_or(0.0, |g| g.0)).fold(0.0, f64::max);
             // (a file may write a circle that is not quite a section of its cylinder: no better than the bodies were)
-            let mut loose = 1.1 * old + 20.0 * FIT;
-            while loose < crate::spline_face::FAR && en.a.iter().any(|b| crate::step_check::check_read(b, loose).is_err()) {
+            let mut loose = 1.1 * old + 20.0 * num!(length.lies_on.boolean_fit);
+            while loose < num!(length.contact.spline_far) && en.a.iter().any(|b| crate::step_check::check_read(b, loose).is_err()) {
                 loose *= 2.0;
             }
             crate::step_check::check_read(r, loose).map_err(|x| unproven(x.1))?

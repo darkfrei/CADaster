@@ -53,11 +53,11 @@ impl Body {
             let (a, b) = (f.outer[0].0 .0 as usize, f.inner[0][0].0 .0 as usize);
             if let (Edge::Circle { center: c0, axis: x0, .. }, Edge::Circle { center: c1, axis: x1, .. }) = (&self.edges[a], &self.edges[b]) {
                 // a ring has both circles in one plane about one centre; a cone, one axis
-                let same_axis = (0..3).all(|i| (x0[i] - x1[i]).abs() < 1e-12);
+                let same_axis = (0..3).all(|i| (x0[i] - x1[i]).abs() < num!(angle.parallel.solids));
                 let on_line = {
                     let dc = sub3(*c1, *c0);
                     let al = dot3(dc, *x0);
-                    (0..3).all(|i| (dc[i] - al * x0[i]).abs() < 1e-9)
+                    (0..3).all(|i| (dc[i] - al * x0[i]).abs() < num!(length.same_geometry.solids))
                 };
                 if same_axis && on_line {
                     let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
@@ -220,7 +220,7 @@ impl Body {
                 // for one read from a file
                 let d = sub3(self.pos(*vertex), *center);
                 let tv = (dot3(d, *minor) / dot3(*minor, *minor)).atan2(dot3(d, *major) / dot3(*major, *major));
-                let tv = if tv.abs() < 1e-9 { 0.0 } else { tv };
+                let tv = if tv.abs() < num!(length.zero_edge.solids) { 0.0 } else { tv };
                 let mut ids = vec![vertex.0];
                 for k in 1..n {
                     let (s, c) = (tv + std::f64::consts::TAU * k as f64 / n as f64).sin_cos();
@@ -317,7 +317,7 @@ impl Body {
         let mut high = edges[arcs[1].1 .0 as usize].clone();
         // both arcs of a wall run the same way, but do not rely on it
         let (p, q) = (points[low[0] as usize], points[high[0] as usize]);
-        if (p[0] - q[0]).abs() + (p[1] - q[1]).abs() > 1e-9 {
+        if (p[0] - q[0]).abs() + (p[1] - q[1]).abs() > num!(length.same_point.model) {
             high.reverse();
         }
         let n = low.len().min(high.len()) - 1;
@@ -480,7 +480,7 @@ impl Body {
             let g: Vec3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0 - origin[i]);
             let along = dot3(g, axis);
             let rad: Vec3 = std::array::from_fn(|i| g[i] - along * axis[i]);
-            let rl = dot3(rad, rad).sqrt().max(1e-300);
+            let rl = dot3(rad, rad).sqrt().max(num!(guard.division.mesh));
             let nd: Vec3 = std::array::from_fn(|i| ch * rad[i] / rl - sh * axis[i]);
             let want = if f.outward { dot3(nt, nd) } else { -dot3(nt, nd) };
             tris.push(if want >= 0.0 { t } else { [t[0], t[2], t[1]] });

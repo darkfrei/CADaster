@@ -85,7 +85,7 @@ fn counted(_k: usize) {
 }
 
 /// how exactly the faces meet in a body that the general way made (mm)
-pub(crate) const MEETS: f64 = 1e-6;
+#[allow(dead_code)] pub(crate) const MEETS: f64 = cadaster_kernel::numbers::DEFAULT.length.contact.model_meets;
 /// a hole goes this far (mm) past a face it begins or ends on, so that no face lies on a face
 const HAIR: f64 = 1e-3;
 
@@ -247,7 +247,7 @@ pub(crate) fn combined(a: &Body, tool: &Body, how: char, checked: bool, quality:
             if matches!(r, Refusal::NotFinite) || matches!(r, Refusal::Empty | Refusal::Pieces) && !free {
                 return Err(said);
             }
-            match (how == 'c' && !checked).then(|| crate::project::cut_rounded(a, tool, kernel::GENERAL_TOLERANCE)).flatten() {
+            match (how == 'c' && !checked).then(|| crate::project::cut_rounded(a, tool, num!(iterate.residual.fillet_general_tolerance))).flatten() {
                 Some(Ok(b)) => return Ok((b, false)),
                 Some(Err(e)) => e,
                 None => said,
@@ -393,7 +393,7 @@ pub(crate) fn drilled_any(body: &Body, o: V3, dir: V3, d: &Drill, quality: [f64;
         if p[n - 1][1] == p[n - 2][1] { p[n - 1][0] += HAIR } else { p.push([last[0] + HAIR, last[1]]) }
     }
     let mut turned: Vec<[f64; 2]> = vec![[0.0, p[0][0]]];
-    turned.extend(p.iter().filter(|q| q[1] > 1e-9).map(|q| [q[1], q[0]]));
+    turned.extend(p.iter().filter(|q| q[1] > num!(length.lies_on.sheet_app)).map(|q| [q[1], q[0]]));
     turned.push([0.0, p[p.len() - 1][0]]);
     turned.dedup();
     let seed = if dir[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
@@ -408,7 +408,7 @@ pub(crate) fn drilled_any(body: &Body, o: V3, dir: V3, d: &Drill, quality: [f64;
         other => other?,
     };
     // the wall of the shank; its pieces come from this face of the tool
-    let shank = tool.faces.iter().position(|f| matches!(f.surface, Surface::Cylinder { radius, .. } if (radius - last[1]).abs() < 1e-9));
+    let shank = tool.faces.iter().position(|f| matches!(f.surface, Surface::Cylinder { radius, .. } if (radius - last[1]).abs() < num!(length.same_geometry.solids)));
     let own = made.faces.iter().filter(|s| matches!(s, Source::Tool(_))).count();
     if own == 0 {
         return Ok((body.clone(), 0));

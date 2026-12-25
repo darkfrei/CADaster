@@ -106,7 +106,7 @@ pub(crate) fn mark(body: &Body, frame: &Frame, face: u32) -> Option<FaceMark> {
 
 impl FaceMark {
     fn like(&self, o: &FaceMark) -> bool {
-        self.sort == o.sort && len(sub(self.at, o.at)) < 1e-6 && (0..2).all(|i| (self.size[i] - o.size[i]).abs() < 1e-6) && (len(sub(self.dir, o.dir)) < 1e-9 || (self.sort != 0 && self.sort != 2 && len(sub(self.dir, o.dir.map(|x| -x))) < 1e-9))
+        self.sort == o.sort && len(sub(self.at, o.at)) < num!(length.same_point.model_find) && (0..2).all(|i| (self.size[i] - o.size[i]).abs() < num!(length.same_point.model_find)) && (len(sub(self.dir, o.dir)) < num!(length.same_point.model) || (self.sort != 0 && self.sort != 2 && len(sub(self.dir, o.dir.map(|x| -x))) < num!(length.same_point.model)))
     }
 }
 
@@ -128,12 +128,12 @@ pub(crate) fn find(body: &Body, frame: &Frame, pick: &FacePick) -> Result<u32, S
         FacePick::Id(id, None) => Err(format!("there is no face {id}: the faces of this part are 0 to {}", n.saturating_sub(1))),
         FacePick::Id(id, Some(was)) => {
             let here = |f: u32| mark(body, frame, f).filter(|m| was.like(m));
-            if was.faces == n && here(*id).is_some_and(|m| len(sub(m.middle, was.middle)) < 1e-6) {
+            if was.faces == n && here(*id).is_some_and(|m| len(sub(m.middle, was.middle)) < num!(length.same_point.model_find)) {
                 return Ok(*id);
             }
             // the numbers have moved: the face on the old surface in the old place, or the only one on that surface
             let same: Vec<(u32, f64)> = (0..n as u32).filter_map(|f| here(f).map(|m| (f, len(sub(m.middle, was.middle))))).collect();
-            let near: Vec<u32> = same.iter().filter(|x| x.1 < 1e-6).map(|x| x.0).collect();
+            let near: Vec<u32> = same.iter().filter(|x| x.1 < num!(length.same_point.model_find)).map(|x| x.0).collect();
             match (&near[..], &same[..]) {
                 ([f], _) | ([], [(f, _)]) => Ok(*f),
                 // a flat face that was moved along its normal (the part got thicker): the one that stands over the old place
@@ -155,7 +155,7 @@ pub(crate) fn find(body: &Body, frame: &Frame, pick: &FacePick) -> Result<u32, S
 fn over(body: &Body, frame: &Frame, was: &FaceMark) -> Vec<u32> {
     (0..body.faces.len() as u32).filter(|f| mark(body, frame, *f).is_some_and(|m| {
         let d = sub(m.middle, was.middle);
-        m.sort == 0 && len(sub(m.dir, was.dir)) < 1e-9 && len(sub(d, m.dir.map(|x| x * dot(d, m.dir)))) < 1e-6
+        m.sort == 0 && len(sub(m.dir, was.dir)) < num!(angle.parallel.model) && len(sub(d, m.dir.map(|x| x * dot(d, m.dir)))) < num!(length.lies_on.model)
     })).collect()
 }
 
@@ -179,17 +179,20 @@ fn off(p: V3, [a, b, c]: [V3; 3]) -> f64 {
     let (u, v, w) = (sub(b, a), sub(c, a), sub(p, a));
     let (uu, uv, vv, wu, wv) = (dot(u, u), dot(u, v), dot(v, v), dot(w, u), dot(w, v));
     let det = uu * vv - uv * uv;
-    if det > 1e-300 {
+    if det > num!(guard.division.mesh) {
         let (s, t) = ((vv * wu - uv * wv) / det, (uu * wv - uv * wu) / det);
-        if s >= 0.0 && t >= 0.0 && s + t <= 1.0 {
+        if s >= 0.0 && t >= 0.0 && s + t <= num!(guard.division.mesh_even_flats) {
             return len([0, 1, 2].map(|i| w[i] - s * u[i] - t * v[i]));
         }
     }
-    [(a, b), (b, c), (c, a)].into_iter().map(|(a, b)| {
-        let d = sub(b, a);
-        let t = (dot(sub(p, a), d) / dot(d, d).max(1e-300)).clamp(0.0, 1.0);
-        len(sub(p, [0, 1, 2].map(|i| a[i] + t * d[i])))
-    }).fold(f64::MAX, f64::min)
+    [(a, b), (b, c), (c, a)].into_iter().map(|(a, b)| off_line(p, a, b)).fold(f64::MAX, f64::min)
+}
+
+/// the distance of a point from a line between two points
+pub(crate) fn off_line(p: V3, a: V3, b: V3) -> f64 {
+    let d = sub(b, a);
+    let t = (dot(sub(p, a), d) / dot(d, d).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
+    len(sub(p, [0, 1, 2].map(|i| a[i] + t * d[i])))
 }
 
 // a place that the kernel names ("... at (1, 2, 3)") in the coordinates of the part
@@ -454,7 +457,7 @@ impl App {
             let (k, far) = nearest(&body, &frame, d.shown_point(mid))?;
             let sort = |b: &Body, f: u32| b.faces.get(f as usize).map(|f| std::mem::discriminant(&f.surface));
             // (the triangles of both bodies lie off a round face by their chord)
-            if far > 0.05 || sort(&body, k) != sort(&shown.solid, f) {
+            if far > num!(length.lies_on.model_own_faces) || sort(&body, k) != sort(&shown.solid, f) {
                 return Err(format!("this face of {name} was made by another part that cuts, joins or drills it: it is not one of its own; take that away (combine row {name} off, or delete the other part)"));
             }
             Ok(k)

@@ -197,7 +197,7 @@ impl<'a> Under<'a> {
             let n = cross3(u, v);
             let l = len(n);
             let (lu, lv) = (len(u), len(v));
-            if !(l > 1e-9 * lu * lv) || !(lu * lv > 0.0) {
+            if !(l > num!(area.zero.sheet_app) * lu * lv) || !(lu * lv > 0.0) {
                 return (0.0, 0.0, [0.0; 3]);
             }
             // in the frame u, n x u
@@ -211,7 +211,7 @@ impl<'a> Under<'a> {
             // the direction (c, s) of k2
             let t = if (xx - k2).abs() > (yy - k2).abs() { [-xy, xx - k2] } else { [yy - k2, -xy] };
             let m = t[0].hypot(t[1]);
-            if !(m > 1e-12) {
+            if !(m > num!(guard.direction.solids)) {
                 return (k1.abs(), k2.abs(), [0.0; 3]);
             }
             let y = cross3(n, u);
@@ -222,10 +222,10 @@ impl<'a> Under<'a> {
         match &self.kind {
             Kind::Flat | Kind::Disc => (0.0, 0.0, [0.0; 3]),
             Kind::Cylinder(r) => (1.0 / r, 0.0, self.z),
-            Kind::Cone(sa, ca) => (ca / (q[1] * sa).abs().max(1e-9), 0.0, round(*sa, *ca)),
+            Kind::Cone(sa, ca) => (ca / (q[1] * sa).abs().max(num!(guard.division.mesh_bend)), 0.0, round(*sa, *ca)),
             Kind::Ball(r) => (1.0 / r, 1.0 / r, [0.0; 3]),
             Kind::Ring(a, b) => {
-                let (tube, about) = (1.0 / b, q[1].cos().abs() / (a + b * q[1].cos()).abs().max(1e-9));
+                let (tube, about) = (1.0 / b, q[1].cos().abs() / (a + b * q[1].cos()).abs().max(num!(guard.division.mesh_bend)));
                 if tube >= about {
                     (tube, about, std::array::from_fn(|i| c * self.y[i] - s * self.x[i]))
                 } else {
@@ -281,11 +281,11 @@ impl Skin for Under<'_> {
             Kind::Cylinder(_) => (self.point([t, h]), [t, h], e.map(|x| k * x)),
             Kind::Cone(sa, ca) => {
                 let s = (h * ca + rho * sa).max(0.0);
-                let n = if s > 1e-9 { std::array::from_fn(|i| k * (ca * e[i] - sa * self.z[i])) } else { self.z.map(|x| -k * x) };
+                let n = if s > num!(length.zero_edge.solids) { std::array::from_fn(|i| k * (ca * e[i] - sa * self.z[i])) } else { self.z.map(|x| -k * x) };
                 (self.point([t, s]), [t, s], n)
             }
             Kind::Ball(r) => {
-                let l = len(d).max(1e-300);
+                let l = len(d).max(num!(guard.division.mesh));
                 ([0, 1, 2].map(|i| self.o[i] + d[i] * r / l), [t, h.atan2(rho)], d.map(|x| k * x / l))
             }
             Kind::Ring(major, _) => {
@@ -307,16 +307,16 @@ impl Skin for Under<'_> {
                     let Some((s, u, v, _)) = self.screw(q) else { break };
                     let r = sub3(p, s);
                     let (uu, uv, vv) = (dot3(u, u), dot3(u, v), dot3(v, v));
-                    let w = (uu * vv - uv * uv).max(1e-300);
+                    let w = (uu * vv - uv * uv).max(num!(guard.division.mesh));
                     let g = [dot3(r, u), dot3(r, v)];
                     let step = [(g[0] * vv - g[1] * uv) / w, (g[1] * uu - g[0] * uv) / w];
                     q = [q[0] + step[0], q[1] + step[1]];
-                    if step[0].abs() < 1e-13 && step[1].abs() < 1e-13 {
+                    if step[0].abs() < num!(iterate.param_still.boolean_through) && step[1].abs() < num!(iterate.param_still.boolean_through) {
                         break;
                     }
                 }
                 let (s, n) = self.screw(q).map_or((p, [0.0; 3]), |(s, u, v, _)| (s, cross3(u, v)));
-                let l = len(n).max(1e-300);
+                let l = len(n).max(num!(guard.division.mesh));
                 (s, q, n.map(|x| k * x / l))
             }
         }
@@ -592,7 +592,7 @@ impl<'a> Way<'a> {
                 let (a, b) = (i.saturating_sub(1), (i + 1).min(m - 1));
                 let (u, v) = (at[a].1, at[b].1);
                 let turn = len(cross3(u, v)).atan2(dot3(u, v));
-                if s[b] > s[a] && turn > 1e-9 { turn / (s[b] - s[a]) } else { 0.0 }
+                if s[b] > s[a] && turn > num!(guard.division.mesh_bend) { turn / (s[b] - s[a]) } else { 0.0 }
             })
             .collect();
         Some(Way { curve, t, s, k })
@@ -605,7 +605,7 @@ impl<'a> Way<'a> {
     // the parameter and the bend at a length
     fn find(&self, s: f64) -> (f64, f64) {
         let i = self.s.partition_point(|x| *x < s).clamp(1, self.s.len() - 1);
-        let w = ((s - self.s[i - 1]) / (self.s[i] - self.s[i - 1]).max(1e-300)).clamp(0.0, 1.0);
+        let w = ((s - self.s[i - 1]) / (self.s[i] - self.s[i - 1]).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
         (self.t[i - 1] + w * (self.t[i] - self.t[i - 1]), self.k[i - 1].max(self.k[i]))
     }
 
@@ -664,7 +664,7 @@ impl<'a> Plan<'a> {
             };
             under.push(Under::new(b, f, &ends));
             trims.push(match &f.surface {
-                Surface::Spline(s) => Some(b.trimmed(f, s, crate::spline_face::FAR).map_err(|_| bad!())?),
+                Surface::Spline(s) => Some(b.trimmed(f, s, num!(length.contact.spline_far)).map_err(|_| bad!())?),
                 _ => None,
             });
         }
@@ -838,7 +838,7 @@ impl<'a> Plan<'a> {
             }
             round.push(s);
         }
-        let cell = self.caps.flat.max(1e-6);
+        let cell = self.caps.flat.max(num!(length.smallest_size.round));
         let key = |p: V3| p.map(|x| (x / cell).floor() as i64);
         let mut cells: HashMap<[i64; 3], Vec<u32>> = HashMap::new();
         for (i, (_, _, a, b)) in list.iter().enumerate() {
@@ -863,10 +863,10 @@ impl<'a> Plan<'a> {
                         for &j in cells.get(&[c[0] + d[0], c[1] + d[1], c[2] + d[2]]).into_iter().flatten() {
                             let (lj, sj, a, b) = &list[j as usize];
                             let ab = sub3(*b, *a);
-                            let t = (dot3(sub3(x.1, *a), ab) / dot3(ab, ab).max(1e-300)).clamp(0.0, 1.0);
+                            let t = (dot3(sub3(x.1, *a), ab) / dot3(ab, ab).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
                             let q: V3 = std::array::from_fn(|i| a[i] + t * ab[i]);
                             let d = far(q, x.1);
-                            if d >= w || d < 1e-9 {
+                            if d >= w || d < num!(length.contact.solids) {
                                 continue;
                             }
                             if *lj == li {
@@ -903,7 +903,7 @@ impl<'a> Plan<'a> {
             let (mut least, mut most) = (h0, h0);
             let mut s = 0.0;
             while s < long && list.len() < 200_000 {
-                let d = (0.5 * h0).min(long / 8.0).max(long * 1e-5);
+                let d = (0.5 * h0).min(long / 8.0).max(long * num!(length.smallest_size.mesh));
                 let to = if s + 1.01 * d >= long { long } else { s + d };
                 let (t, k) = w.find(to);
                 let h1 = field.at((w.curve.at)(t).0).min(self.caps.line(k, flat));
@@ -935,7 +935,7 @@ impl<'a> Plan<'a> {
                     let want = part * list[list.len() - 1].1;
                     let j = list.partition_point(|x| x.1 < want).clamp(1, list.len() - 1);
                     let (a, b) = (list[j - 1], list[j]);
-                    a.0 + (b.0 - a.0) * ((want - a.1) / (b.1 - a.1).max(1e-300)).clamp(0.0, 1.0)
+                    a.0 + (b.0 - a.0) * ((want - a.1) / (b.1 - a.1).max(num!(guard.division.mesh))).clamp(0.0, 1.0)
                 };
                 points.push(match (even, edge) {
                     // (exact places on what turns evenly)
@@ -1026,7 +1026,7 @@ impl Net {
         let mut net = Net { at: lo, step: [0.0; 2], round: [0; 2] };
         for k in 0..2 {
             let h = *wishes[k].get(wishes[k].len() * 3 / 4)?;
-            let v = top[k].max(1e-12);
+            let v = top[k].max(num!(guard.division.window));
             let all = turns[k] > 0.0 && (whole[k] || hi[k] - lo[k] > 0.9 * turns[k]);
             net.step[k] = match best[k] {
                 Some((_, at, step)) => {
@@ -1105,7 +1105,7 @@ impl<'a> Plan<'a> {
                 _ => {
                     let mid = sides[0][0][sides[0][0].len() / 2];
                     let v = u.speed(mid);
-                    let k = v.map(|v| (v / caps.edge).max(1e-9));
+                    let k = v.map(|v| (v / caps.edge).max(num!(guard.division.mesh_bend)));
                     (k, false)
                 }
             };
@@ -1378,7 +1378,7 @@ impl Rows {
     fn new(l: &[Vec<P2>]) -> Rows {
         let (lo, hi) = l.iter().flatten().fold((f64::MAX, f64::MIN), |m, p| (m.0.min(p[1]), m.1.max(p[1])));
         let n = l.iter().map(Vec::len).sum::<usize>().clamp(1, 4096);
-        let step = ((hi - lo) / n as f64).max(1e-300);
+        let step = ((hi - lo) / n as f64).max(num!(guard.division.mesh));
         let mut rows = vec![Vec::new(); n + 1];
         for p in l {
             for i in 0..p.len() {
@@ -1448,7 +1448,7 @@ fn pocket(m: &mut Mesh, at: &mut [Vec<u32>], ring: [u32; 3], least: f64) -> Opti
             let n = cross3(sub3(q, p), sub3(r, p));
             let l = len(n);
             let long = far(p, q).max(far(q, r)).max(far(r, p));
-            if l > 1e-3 * long * long { (dot3(sub3(x, p), n) / l).abs() } else { [(p, q), (q, r), (r, p)].iter().map(|(a, b)| beside(x, *a, *b)).fold(f64::MAX, f64::min) }
+            if l > num!(relative.degenerate.mesh) * long * long { (dot3(sub3(x, p), n) / l).abs() } else { [(p, q), (q, r), (r, p)].iter().map(|(a, b)| beside(x, *a, *b)).fold(f64::MAX, f64::min) }
         };
         if points.iter().any(|x| off(m.points[*x as usize]) > least) {
             continue;
@@ -1469,7 +1469,7 @@ fn pocket(m: &mut Mesh, at: &mut [Vec<u32>], ring: [u32; 3], least: f64) -> Opti
 // the distance of x from the line piece a-b
 fn beside(x: V3, a: V3, b: V3) -> f64 {
     let d = sub3(b, a);
-    let t = (dot3(sub3(x, a), d) / dot3(d, d).max(1e-300)).clamp(0.0, 1.0);
+    let t = (dot3(sub3(x, a), d) / dot3(d, d).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
     far(x, std::array::from_fn(|i| a[i] + t * d[i]))
 }
 
@@ -1599,7 +1599,7 @@ fn threes_out(m: &mut Mesh, least: f64) -> usize {
         }
         let [u, v, w] = new.map(|k| m.points[k as usize]);
         let n = cross3(sub3(v, u), sub3(w, u));
-        if (dot3(sub3(m.points[x as usize], u), n) / len(n).max(1e-300)).abs() > least || at[p as usize].iter().any(|t| { let t = m.triangles[*t as usize]; t.contains(&q) && t.contains(&r) }) {
+        if (dot3(sub3(m.points[x as usize], u), n) / len(n).max(num!(guard.division.mesh))).abs() > least || at[p as usize].iter().any(|t| { let t = m.triangles[*t as usize]; t.contains(&q) && t.contains(&r) }) {
             continue;
         }
         m.triangles[a as usize] = new;
@@ -1632,7 +1632,7 @@ fn caps_turned(m: &mut Mesh, least: f64) -> usize {
         let normal = |t: [u32; 3], m: &Mesh| {
             let p = at(t, m);
             let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
-            n.map(|x| x / len(n).max(1e-300))
+            n.map(|x| x / len(n).max(num!(guard.division.mesh)))
         };
         let mut done = 0;
         let mut touched = std::collections::HashSet::new();
@@ -1699,7 +1699,7 @@ fn spread_out(m: &mut Mesh) {
                 let normal = |t: [u32; 3]| {
                     let p = t.map(|k| m.points[k as usize]);
                     let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
-                    n.map(|v| v / len(n).max(1e-300))
+                    n.map(|v| v / len(n).max(num!(guard.division.mesh)))
                 };
                 let n = normal(t);
                 if new.iter().any(|t| dot3(normal(*t), n) < 0.9) {

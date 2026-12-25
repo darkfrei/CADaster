@@ -6,7 +6,7 @@
 // lies beyond the line of one of its sides, for `folded_clashes`, which reports how near such a
 // tab comes to the bend beside it.
 
-use crate::folded::{Node, JOINT_TOL, MIN_CUT};
+use crate::folded::Node;
 use crate::folded_clear::triangles_of;
 
 /// position along side `side` (from its first point) and distance beyond its line (positive on
@@ -27,7 +27,7 @@ pub(crate) fn blocks_strip(n: &Node, side: usize, from: f64, to: f64) -> bool {
     for i in 0..m {
         let (s0, o0) = along_out(n, side, n.pts[i]);
         let (s1, o1) = along_out(n, side, n.pts[(i + 1) % m]);
-        if o0 <= JOINT_TOL && o1 <= JOINT_TOL {
+        if o0 <= num!(length.lies_on.folded_joint_tol) && o1 <= num!(length.lies_on.folded_joint_tol) {
             continue;
         }
         // the part of the edge with o >= 0
@@ -40,7 +40,7 @@ pub(crate) fn blocks_strip(n: &Node, side: usize, from: f64, to: f64) -> bool {
             (clip(s0, o0, s1, o1), s1)
         };
         let (lo, hi) = (pa.min(pb), pa.max(pb));
-        if !(lo.is_finite() && hi.is_finite()) || (hi > from - MIN_CUT && lo < to + MIN_CUT) {
+        if !(lo.is_finite() && hi.is_finite()) || (hi > from - num!(length.smallest_size.folded_min_cut) && lo < to + num!(length.smallest_size.folded_min_cut)) {
             return true;
         }
     }
@@ -52,14 +52,14 @@ pub(crate) fn blocks_strip(n: &Node, side: usize, from: f64, to: f64) -> bool {
 /// the line (the triangles at the side itself) are left out. Empty for a node that lies on one
 /// side of the line. None when the triangulation does not cover the polygon.
 pub(crate) fn beyond(n: &Node, side: usize) -> Option<Vec<Vec<[f64; 2]>>> {
-    if n.pts.iter().all(|&q| along_out(n, side, q).1 <= JOINT_TOL) {
+    if n.pts.iter().all(|&q| along_out(n, side, q).1 <= num!(length.lies_on.folded_joint_tol)) {
         return Some(Vec::new());
     }
     let tris = triangles_of(&n.pts)?;
     let mut out = Vec::new();
     for tr in tris {
         let poly: Vec<([f64; 2], f64)> = tr.iter().map(|&k| (n.pts[k], along_out(n, side, n.pts[k]).1)).collect();
-        if poly.iter().all(|p| p.1 <= JOINT_TOL) {
+        if poly.iter().all(|p| p.1 <= num!(length.lies_on.folded_joint_tol)) {
             continue;
         }
         // Sutherland-Hodgman against o >= 0

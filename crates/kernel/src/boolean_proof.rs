@@ -95,12 +95,12 @@ pub(crate) fn prove(q: &Asked, made: &Change, how: Proof) -> Result<(), Stop> {
     // the new faces on their surfaces: no looser than the faces of the body that were cut
     let mut loose = 0.0;
     for f in &new {
-        let tight = 20.0 * FIT;
+        let tight = 20.0 * num!(length.lies_on.boolean_fit);
         if crate::step_check::check_face(r, f.0 as usize, tight.max(loose)).is_ok() {
             continue;
         }
         if loose == 0.0 {
-            let far = crate::spline_face::FAR;
+            let far = num!(length.contact.spline_far);
             let old = (0..q.a.faces.len()).filter(|i| !same.contains(i)).map(|i| crate::step_check::check_face(q.a, i, far).unwrap_or(0.0)).fold(0.0, f64::max);
             loose = 1.1 * old + tight;
             while loose < far && (0..q.a.faces.len()).any(|i| !same.contains(&i) && crate::step_check::check_face(q.a, i, loose).is_err()) {
@@ -191,12 +191,12 @@ pub fn proved_whole(r: &Body) -> Result<f64, Stop> {
     let plain = without_screws(r);
     let r = &plain;
     r.check().map_err(|_| unproven("its edges do not pair".into()))?;
-    let mut loose = 20.0 * FIT;
+    let mut loose = 20.0 * num!(length.lies_on.boolean_fit);
     let value = loop {
         match crate::step_check::check_read(r, loose) {
             Ok((_, v)) => break v,
-            Err(x) if loose >= crate::spline_face::FAR => return Err(unproven(x.1)),
-            Err(_) => loose = (4.0 * loose).min(crate::spline_face::FAR),
+            Err(x) if loose >= num!(length.contact.spline_far) => return Err(unproven(x.1)),
+            Err(_) => loose = (4.0 * loose).min(num!(length.contact.spline_far)),
         }
     };
     if !(value > 0.0) {

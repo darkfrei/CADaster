@@ -31,7 +31,7 @@ impl Step {
         for i in 0..self.curve.len().min(self.lines.len()) {
             let Some(s) = self.curve[i] else { continue };
             let ((a, b), (p, q)) = (self.line(i), (s.start(), s.end()));
-            if (0..2).any(|k| ((b[k] - a[k]) - (q[k] - p[k])).abs() > 1e-9 * (1.0 + (q[k] - p[k]).abs())) {
+            if (0..2).any(|k| ((b[k] - a[k]) - (q[k] - p[k])).abs() > num!(length.same_geometry.solids) * (1.0 + (q[k] - p[k]).abs())) {
                 return Err(format!("refused: line {i} is a piece of a curve ({}), and this size would bend it. Draw the curve anew with other numbers, or leave its ends where they are", self.curve_word(i)));
             }
         }
@@ -92,7 +92,7 @@ impl Step {
             if closed {
                 // the last side ends in the first corner
                 let (a, b) = (corners[0], corners.pop().unwrap_or([f64::NAN; 2]));
-                if !((a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-6) {
+                if !((a[0] - b[0]).hypot(a[1] - b[1]) <= num!(length.same_point.model_find)) {
                     return Err(wrong());
                 }
                 if let Some((_, Some(s))) = sides.last_mut() {
@@ -109,7 +109,7 @@ impl Step {
                 return Err(format!("{name}: a piece of the curve has no size or makes a loop"));
             }
             // straight as a line is a line
-            if c.straight(1e-10) {
+            if c.straight(num!(length.lies_on.model_draw_curves)) {
                 *s = None;
             }
         }
@@ -152,7 +152,7 @@ impl Step {
             });
         }
         let s = self.side(n);
-        let near = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]) <= 1e-6;
+        let near = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]) <= num!(length.same_point.model_find);
         // away from the line where the curve starts, into it where it arrives
         let (d, k) = if near(s.end()) {
             (s.way(true), if arrives { -1.0 } else { 1.0 })
@@ -166,6 +166,27 @@ impl Step {
 }
 
 impl Doc {
+    /// the lines, arcs, curves and circles of the sketch that are no helpers, as the kernel takes the pieces of a path: start and side
+    pub(crate) fn path_lines(&self) -> Vec<([f64; 2], cadaster_kernel::Side)> {
+        use cadaster_kernel::Side;
+        let s = self.step();
+        let mut out: Vec<([f64; 2], Side)> = (0..s.lines.len())
+            .filter(|&i| s.aux_lines[i] == 0)
+            .map(|i| match s.side(i) {
+                Piece::Seg(a, b) => (a, Side::Line(b)),
+                Piece::Curve(c) => (c.start(), Side::Curve(c)),
+                p @ Piece::Arc { to, c, ccw, .. } => (p.start(), Side::Arc { to, center: c, ccw }),
+            })
+            .collect();
+        for i in (0..s.circles.len()).filter(|&i| s.aux_circles[i] == 0) {
+            let (c, r) = self.circle(i);
+            let (a, b) = ([c[0] + r, c[1]], [c[0] - r, c[1]]);
+            out.push((a, Side::Arc { to: b, center: c, ccw: true }));
+            out.push((b, Side::Arc { to: a, center: c, ccw: true }));
+        }
+        out
+    }
+
     pub fn is_straight(&self, i: usize) -> bool {
         self.step().straight(i)
     }

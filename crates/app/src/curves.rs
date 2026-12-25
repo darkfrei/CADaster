@@ -46,7 +46,7 @@ pub(crate) fn spline(p: &[P2], closed: bool, ends: [Option<f64>; 2], spacing: Sp
     }
     let count = if closed { n } else { n - 1 };
     let chord: Vec<P2> = (0..count).map(|i| sub(p[(i + 1) % n], p[i])).collect();
-    if let Some(i) = chord.iter().position(|c| len(*c) <= 1e-6) {
+    if let Some(i) = chord.iter().position(|c| len(*c) <= num!(length.same_point.model_find)) {
         return Err(format!("two points of the spline that follow each other lie on one spot: {} {}", num(p[i][0]), num(p[i][1])));
     }
     let h: Vec<f64> = chord.iter().map(|c| if spacing == Spacing::Chord { len(*c) } else { len(*c).sqrt() }).collect();
@@ -147,10 +147,10 @@ pub(crate) struct Ellipse {
 impl Ellipse {
     pub fn check(&self) -> Result<(), String> {
         let [a, b] = self.radii;
-        if !(a > 1e-6 && b > 1e-6) {
+        if !(a > num!(length.smallest_size.round) && b > num!(length.smallest_size.round)) {
             return Err(String::from("both radii of an ellipse must be above 0"));
         }
-        if (a - b).abs() <= 1e-9 * a {
+        if (a - b).abs() <= num!(length.same_geometry.solids) * a {
             return Err(format!("an ellipse with two radii of {} mm is a circle: draw that (circle at .. radius .., arc .. around ..)", num(a)));
         }
         Ok(())
@@ -202,10 +202,10 @@ impl Parabola {
     pub fn arc(&self, from: f64, to: f64) -> Result<Span, String> {
         let d = sub(self.focus, self.vertex);
         let f = len(d);
-        if !(f > 1e-9) {
+        if !(f > num!(length.smallest_size.solids)) {
             return Err(String::from("the focus of a parabola lies beside its vertex, not on it"));
         }
-        if (from - to).abs() <= 1e-6 {
+        if (from - to).abs() <= num!(length.same_point.model_find) {
             return Err(String::from("this piece of the parabola has no length"));
         }
         let (z, x) = ([d[0] / f, d[1] / f], [d[1] / f, -d[0] / f]);
@@ -229,7 +229,7 @@ impl Parabola {
             return Err(String::from("the three points of a parabola must follow each other across its axis (the direction angle): the second between the other two"));
         }
         let k = ((q[2][1] - q[1][1]) / d2 - (q[1][1] - q[0][1]) / d1) / d3;
-        if k.abs() * d3 * d3 <= 1e-9 * len(sub(p[2], p[0])) {
+        if k.abs() * d3 * d3 <= num!(length.lies_on.sheet_app) * len(sub(p[2], p[0])) {
             return Err(String::from("the three points lie on one line: no parabola goes through them"));
         }
         // the tangent in the first point, up to the middle
@@ -242,14 +242,14 @@ impl Parabola {
 /// the arc of a conic between two points whose tangents there meet in `apex`; `rho`: how far it goes from the chord towards that point,
 /// above 0 and below 1 (below 0.5 an ellipse, 0.5 a parabola, above a hyperbola)
 pub(crate) fn conic(a: P2, b: P2, apex: P2, rho: f64) -> Result<Span, String> {
-    if !(rho > 1e-3 && rho < 0.999) {
+    if !(rho > num!(length.smallest_size.sheet_app) && rho < 0.999) {
         return Err(format!("rho says how far the curve goes from the chord towards the apex: above 0 and below 1 (0.5 a parabola), not {}", num(rho)));
     }
     let (d, e) = (sub(b, a), sub(apex, a));
-    if len(d) <= 1e-6 {
+    if len(d) <= num!(length.zero_edge.boolean) {
         return Err(String::from("the two ends of a conic arc must not lie on one spot"));
     }
-    if (d[0] * e[1] - d[1] * e[0]).abs() <= 1e-9 * len(d) * len(d).max(len(e)) {
+    if (d[0] * e[1] - d[1] * e[0]).abs() <= num!(angle.parallel.model) * len(d) * len(d).max(len(e)) {
         return Err(String::from("the apex (where the tangents of both ends meet) lies on the line through the ends: the curve would be straight"));
     }
     Ok(Span::conic(a, apex, b, rho / (1.0 - rho)))

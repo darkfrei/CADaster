@@ -1,6 +1,6 @@
 // small 2d helpers shared by validation and hole insertion
 
-pub const TOL: f64 = 1e-7;
+#[allow(dead_code)] pub const TOL: f64 = crate::numbers::DEFAULT.length.same_point.geom_tol;
 
 pub fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()

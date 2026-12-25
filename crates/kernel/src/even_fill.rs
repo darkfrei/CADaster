@@ -29,7 +29,7 @@ pub(crate) fn aspect(p: [[f64; 3]; 3]) -> f64 {
     let [a, b, c] = [sub3(p[1], p[0]), sub3(p[2], p[1]), sub3(p[0], p[2])];
     let n = cross3(a, b);
     let long = dot3(a, a).max(dot3(b, b)).max(dot3(c, c));
-    long * 0.75f64.sqrt() / dot3(n, n).sqrt().max(1e-300)
+    long * num!(guard.division.mesh_aspect).sqrt() / dot3(n, n).sqrt().max(num!(guard.division.mesh))
 }
 
 /// the shape of these triangles (all, or those whose number `take` accepts)
@@ -342,10 +342,10 @@ pub fn even_flats(m: &mut Mesh, flat: &[Option<[f64; 3]>]) -> usize {
         let down = |p: [f64; 3]| { let d = sub3(p, o); [dot3(d, u), dot3(d, v)] };
         let points: Vec<P2> = keep.iter().map(|&k| down(m.points[k as usize])).collect();
         let reach = points.iter().fold(0.0f64, |r, p| r.max(p[0].hypot(p[1])));
-        if keep.iter().any(|&k| dot3(sub3(m.points[k as usize], o), n).abs() > 1e-9 * reach.max(1.0) + 1e-7) {
+        if keep.iter().any(|&k| dot3(sub3(m.points[k as usize], o), n).abs() > num!(length.lies_on.sheet_app) * reach.max(num!(guard.division.mesh_even_flats)) + num!(length.lies_on.model_turn_round)) {
             continue;
         }
-        let Some(made) = fill(&Region { points: &points, border: &border, ridges: &[], seeds: &[], most: reach.max(1e-9), grow: 0.6 }) else { continue };
+        let Some(made) = fill(&Region { points: &points, border: &border, ridges: &[], seeds: &[], most: reach.max(num!(length.smallest_size.solids)), grow: 0.6 }) else { continue };
         let at = m.points.len() as u32;
         let new: Vec<[f64; 3]> = made.added.iter().map(|q| std::array::from_fn(|i| o[i] + q[0] * u[i] + q[1] * v[i])).collect();
         let number = |k: u32| keep.get(k as usize).copied().unwrap_or_else(|| at + k - keep.len() as u32);

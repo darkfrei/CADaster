@@ -2,6 +2,31 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.96
+
+### Added
+- **Pictures of parts**: File > Save picture, `picture file x.png`: white ground, grey shading, smooth round walls and sharp edges, no interface.
+- **Atlases**: `picture atlas file x.png columns 12`: many parts in a grid at one scale, the name under each.
+- Settings `picture.*` (view, outline, colour, ground, sizes).
+- A thumbnail module for the Windows explorer (`cadaster_thumbs.dll`) and `files.thumbnails on|off|state|check`; also a switch in the settings window. **Not tried on Windows yet** (docs/thumbnails-test.md).
+- A file without a picture shows a sign and its name in the list of File > Open (files.dialog typed).
+
+### Changed
+- The preview kept in a `.cdg` is made by the picture renderer (setting `files.preview_look view`: as before). Older files keep their preview until saved again.
+
+### Added
+- **The magic numbers of the geometry are a setting**: the thresholds that decide equal / zero / parallel, stop an iteration or guard a division are a table grouped as class, meaning and place, each with a comment. File `settings/settings-numbers-geometry.lua`, page Numbers of the settings window, command `set numbers.geometry.<class>.<meaning>.<place> <value>`. The values are the ones the program had, so nothing is computed differently.
+
+### Added
+- **Sweep**: `sweep profile <sketch> along <sketch>`, `along edge ...|near ...|face ... of <part>`: a closed outline carried along a path, open or closed; a new part, or `row <part> add|cut`. Flat paths: exact walls along lines and arcs, sharp corners joined, also beside curves. Paths in space: square to the path, or `keep upright` with corners (a lip round the deck of a hull). `round <mm>` for bent pipes, holes in the profile for tubes.
+- In the window: the panel Sweep behind the arrow of Extrude. Settings `sweep.seat drawn|zero`, `sweep.keep square|upright`.
+- **Vases on curves**: `vase.make section sketch` takes outlines with splines, ellipses, parabolas and conics: radius and twist by height, wall and floor, the lean, the regular STL net, STEP.
+- Example `sweep.cdf`.
+
+### Not yet
+- A sweep does not change with its sketches; screw lines are no path; a closed path takes no profile with a hole.
+- A vase wall beside a sharp corner with a curve, when the radius changes with the height.
+
 ## 0.0.95
 
 ### Added
@@ -30,7 +55,6 @@ All notable changes to CADaster, newest version first. Russian version: [CHANGEL
 ### Fixed
 - Deleting a ring of a dimple above a ball-shaped bottom could leave the whole ball as a hollow in the open air: refused now.
 - After some of several groups were deleted, a refusal named the faces of the rest by wrong numbers.
-
 ## 0.0.93
 
 ### Changed

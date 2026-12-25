@@ -152,7 +152,7 @@ pub(crate) fn conic_of_piece(p: [Vec3; 3], w: [f64; 3]) -> Option<Conic> {
     let m = mul(add(p0, p2), 0.5);
     let chord = sub3(p2, p0);
     let n = cross3(sub3(p1, p0), chord);
-    if len(n) <= 1e-14 * len(chord) * len(sub3(p1, p0)).max(len(chord)) {
+    if len(n) <= num!(relative.degenerate.boolean) * len(chord) * len(sub3(p1, p0)).max(len(chord)) {
         return None;
     }
     if (w - 1.0).abs() <= 1e-12 {
@@ -319,7 +319,7 @@ pub(crate) fn spline_conic(rd: &Rd, id: u64, mm: f64, tol: f64) -> Result<Option
         if !forward {
             return Ok(None);
         }
-        if !matches!(conic, Conic::Ellipse { .. }) && k > 0 && a < last - 1e-9 {
+        if !matches!(conic, Conic::Ellipse { .. }) && k > 0 && a < last - num!(param.range_end.solids) {
             return Ok(None);
         }
         last = b;

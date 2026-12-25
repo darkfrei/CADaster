@@ -147,7 +147,7 @@ impl Place {
         Place { turn: [0, 1, 2].map(|i| [f.u[i], f.v[i], f.n[i]]), shift: f.o }
     }
     fn mirror(at: V3, normal: V3) -> Place {
-        let l = dot(normal, normal).sqrt().max(1e-300);
+        let l = dot(normal, normal).sqrt().max(num!(guard.division.mesh));
         let n = normal.map(|x| x / l);
         let d = 2.0 * dot(at, n);
         Place { turn: [0, 1, 2].map(|i| [0, 1, 2].map(|j| f64::from(i == j) - 2.0 * n[i] * n[j])), shift: n.map(|x| x * d) }
@@ -184,7 +184,7 @@ pub(crate) struct Unfolder {
 
 /// the face number of the cut faces between the walls of a tray (no face of the body)
 pub(crate) const SEAM_FACE: u32 = u32::MAX - 1;
-const EPS: f64 = 1e-7;
+#[allow(dead_code)] const EPS: f64 = cadaster_kernel::numbers::DEFAULT.length.contact.sheet_app_eps;
 const ID: Place = Place { turn: crate::project::ID, shift: [0.0; 3] };
 
 /// slow, quick, slow: 0 at 0, 1 at 1, level at both ends
@@ -214,7 +214,7 @@ impl Chain {
         let mut c = Chain { dir: vec![], start: vec![], straight: vec![], turn: vec![], setback: vec![0.0; n] };
         for i in 0..n - 1 {
             let v = [p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]];
-            let l = v[0].hypot(v[1]).max(1e-300);
+            let l = v[0].hypot(v[1]).max(num!(guard.division.mesh));
             c.dir.push([v[0] / l, v[1] / l]);
             c.straight.push(l);
         }
@@ -241,7 +241,7 @@ fn hang(zones: &mut Vec<Zone>, on: usize, pts: &[[f64; 2]], flanges: &[kernel::F
     for f in flanges {
         let number = priority(f.side);
         let (a, b) = (pts[f.side], pts[(f.side + 1) % pts.len()]);
-        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-300);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(num!(guard.division.mesh));
         let e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
         let out = if area > 0.0 { [e[1], -e[0]] } else { [-e[1], e[0]] };
         zones.push(Zone { what: What::Bend(Bend { angle: f.angle.abs().to_radians(), up: f.angle > 0.0, s: [f.from, f.to], priority: number }), on: Some(on), line: [a, e, out], side: None });
@@ -260,7 +260,7 @@ fn outside(poly: &[[f64; 2]], q: [f64; 2]) -> f64 {
             inside = !inside;
         }
         let d = [b[0] - a[0], b[1] - a[1]];
-        let k = (((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-300)).clamp(0.0, 1.0);
+        let k = (((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
         best = best.min((a[0] + d[0] * k - q[0]).hypot(a[1] + d[1] * k - q[1]));
     }
     if inside { 0.0 } else { best }
@@ -278,31 +278,31 @@ fn mid(a: &Corner, b: &Corner, k: f64) -> Corner {
 // a triangle or a line parted where `far` goes through 0; `cross` makes the new corner. None: it
 // lies on one side, or `real` refuses both crossings
 fn part_at<T: Clone>(piece: &[T], far: &[f64], cross: &dyn Fn(&T, &T, f64) -> T, real: &dyn Fn(&T) -> bool) -> Option<Vec<Vec<T>>> {
-    if !(far.iter().any(|d| *d > EPS) && far.iter().any(|d| *d < -EPS)) {
+    if !(far.iter().any(|d| *d > num!(length.contact.sheet_app_eps)) && far.iter().any(|d| *d < -num!(length.contact.sheet_app_eps))) {
         return None;
     }
     let n = piece.len();
     let (mut low, mut high, mut new) = (vec![], vec![], vec![]);
     for i in 0..if n == 2 { 1 } else { n } {
         let j = (i + 1) % n;
-        if far[i] <= EPS {
+        if far[i] <= num!(length.contact.sheet_app_eps) {
             low.push(piece[i].clone());
         }
-        if far[i] >= -EPS {
+        if far[i] >= -num!(length.contact.sheet_app_eps) {
             high.push(piece[i].clone());
         }
-        if (far[i] > EPS && far[j] < -EPS) || (far[i] < -EPS && far[j] > EPS) {
+        if (far[i] > num!(length.contact.sheet_app_eps) && far[j] < -num!(length.contact.sheet_app_eps)) || (far[i] < -num!(length.contact.sheet_app_eps) && far[j] > num!(length.contact.sheet_app_eps)) {
             let c = cross(&piece[i], &piece[j], far[i] / (far[i] - far[j]));
             new.push(c.clone());
             low.push(c.clone());
             high.push(c);
-        } else if far[i].abs() <= EPS {
+        } else if far[i].abs() <= num!(length.contact.sheet_app_eps) {
             new.push(piece[i].clone());
         }
     }
     if n == 2 {
-        if far[1] <= EPS { low.push(piece[1].clone()) }
-        if far[1] >= -EPS { high.push(piece[1].clone()) }
+        if far[1] <= num!(length.contact.sheet_app_eps) { low.push(piece[1].clone()) }
+        if far[1] >= -num!(length.contact.sheet_app_eps) { high.push(piece[1].clone()) }
         if !new.iter().any(real) {
             return None;
         }
@@ -343,7 +343,7 @@ impl Unfolder {
                 let c = Chain::new(chain, &rec.sheet)?;
                 // the base face is the longest flat piece; the bends hang on it both ways
                 let n = c.straight.len();
-                let base = (0..n).fold(0, |b, i| if c.straight[i] > c.straight[b] + 1e-9 { i } else { b });
+                let base = (0..n).fold(0, |b, i| if c.straight[i] > c.straight[b] + num!(length.contact.solids) { i } else { b });
                 let poly = |w: f64| vec![[0.0, 0.0], [*length, 0.0], [*length, w], [0.0, w]];
                 zones.push(Zone { what: What::Plate(poly(c.straight[base])), on: None, line: [[0.0; 2]; 3], side: None });
                 for ahead in [true, false] {
@@ -569,11 +569,11 @@ impl Unfolder {
         let score: Vec<f64> = (0..self.zones.len())
             .map(|z| {
                 let far = piece.iter().map(|c| self.miss(z, c.0, fr)).fold(0.0, f64::max);
-                (if far < 1e-6 { 0.0 } else { far }) + 1e-3 * self.miss(z, middle, fr)
+                (if far < num!(length.contact.sheet_app) { 0.0 } else { far }) + num!(length.contact.sheet_app_zones_of_2) * self.miss(z, middle, fr)
             })
             .collect();
         let least = score.iter().copied().fold(f64::MAX, f64::min);
-        (0..score.len()).filter(|z| score[*z] <= least + 1e-8).collect()
+        (0..score.len()).filter(|z| score[*z] <= least + num!(length.contact.sheet_app_zones_of)).collect()
     }
 
     // the planes between the zones of the folded body: a point, the normal
@@ -600,7 +600,7 @@ impl Unfolder {
     // already (nearly all do) stays whole: a new corner on a round face would lie on a chord
     fn parted(&self, piece: Vec<Corner>, cuts: &[(V3, V3, CutOf)], fr: &[Fr], tol: f64) -> Vec<Vec<Corner>> {
         let zone = self.zones_of(&piece, fr)[0];
-        if piece.iter().all(|c| self.miss(zone, c.0, fr) < 1e-6) {
+        if piece.iter().all(|c| self.miss(zone, c.0, fr) < num!(length.lies_on.model)) {
             return vec![piece];
         }
         let mut pieces = vec![piece];
@@ -666,7 +666,7 @@ impl Unfolder {
             let (m, half) = (t.sides[k].3 / 2.0, self.flat_half(s.zone, s.c, fr, shut));
             // the end of the wall goes to the end of the flat wall, all between stays
             let end = self.half(s.zone, s.c, s.h, fr, shut);
-            s.flat_s = m + if ((s.s - m).abs() - end).abs() < 1e-6 { half.copysign(s.s - m) } else { (s.s - m).clamp(-half, half) };
+            s.flat_s = m + if ((s.s - m).abs() - end).abs() < num!(param.range_end.sheet_app) { half.copysign(s.s - m) } else { (s.s - m).clamp(-half, half) };
         }
         s
     }
@@ -681,7 +681,7 @@ impl Unfolder {
             let m = t.sides[side].3 / 2.0;
             let end = |q: &Spot| {
                 let half = self.half(q.zone, q.c, q.h, fr, shut);
-                if (q.s - m - half).abs() < 1e-6 { 1 } else if (q.s - m + half).abs() < 1e-6 { -1 } else { 0 }
+                if (q.s - m - half).abs() < num!(param.range_end.sheet_app) { 1 } else if (q.s - m + half).abs() < num!(param.range_end.sheet_app) { -1 } else { 0 }
             };
             let (ea, eb) = (end(&a.0), end(&b.0));
             if ea != 0 && ea == eb {
@@ -724,7 +724,7 @@ impl Unfolder {
         let own = |p: V3| crate::project::apply(&back, sub(p, shift));
         let points: Vec<V3> = part.points.iter().map(|p| own(*p)).collect();
         // round faces are drawn a little inside of the true ones
-        let tol = 1e-5 + 0.02 * self.t;
+        let tol = num!(length.lies_on.model_side_along) + num!(length.lies_on.sheet_app_fill) * self.t;
         let mut seen: HashMap<[u64; 4], u32> = HashMap::new();
         let mut u = Unfilled { spots: vec![], tri: vec![], faces: vec![], normals: vec![], flat: vec![], from: vec![], edges: vec![] };
         for (n, tri) in part.triangles.iter().enumerate() {
@@ -768,7 +768,7 @@ impl Unfolder {
             let s = tri.map(|p| u.spots[p as usize]);
             let bend = matches!(self.zones[s[0].zone].what, What::Bend(_));
             for (h, up) in [(0.0, -1.0), (self.t, 1.0)] {
-                if bend && s.iter().all(|q| (q.h - h).abs() < 1e-6) {
+                if bend && s.iter().all(|q| (q.h - h).abs() < num!(length.lies_on.model)) {
                     u.flat[i] = [[0.0, 0.0, up]; 3];
                 }
             }
@@ -990,7 +990,7 @@ fn part_of_turn(m: &[[f64; 3]; 3], x: f64) -> [[f64; 3]; 3] {
     let sign = if q[0] < 0.0 { -1.0 } else { 1.0 };
     let v = [q[1] * sign, q[2] * sign, q[3] * sign];
     let l = dot(v, v).sqrt();
-    if l < 1e-300 {
+    if l < num!(guard.division.mesh) {
         return crate::project::ID;
     }
     let angle = 2.0 * l.atan2(q[0].abs()) * x;
@@ -1047,7 +1047,7 @@ pub(crate) struct SheetFaces {
 
 /// how near two surfaces must be to the thickness to be the two sides of a sheet (mm); finds the main surfaces only,
 /// the angles know no tolerance
-const SIDES: f64 = 1e-5;
+#[allow(dead_code)] const SIDES: f64 = cadaster_kernel::numbers::DEFAULT.length.same_geometry.sheet_app_sides;
 
 /// sorts the faces of a sheet body of this thickness. The main surfaces start at the largest flat face that has a
 /// face looking the other way one thickness under it, and run on over smooth edges (bends) and from side to side
@@ -1055,12 +1055,12 @@ pub(crate) fn edge_faces(body: &kernel::Body, thickness: f64) -> Result<SheetFac
     use kernel::Surface;
     let count = body.faces.len();
     let under = |f: usize, g: usize| match (&body.faces[f].surface, &body.faces[g].surface) {
-        (Surface::Plane { origin: o, normal: n }, Surface::Plane { origin: p, normal: m }) => dot(*n, *m) < -1.0 + 1e-9 && (dot(sub(*p, *o), *n) + thickness).abs() < SIDES,
+        (Surface::Plane { origin: o, normal: n }, Surface::Plane { origin: p, normal: m }) => dot(*n, *m) < -1.0 + num!(angle.parallel.model) && (dot(sub(*p, *o), *n) + thickness).abs() < num!(length.same_geometry.sheet_app_sides),
         (Surface::Cylinder { origin: o, axis: a, radius: r }, Surface::Cylinder { origin: p, axis: b, radius: s }) => {
             let (d, out) = (sub(*p, *o), [f, g].map(|k| body.faces[k].outward));
             let off = [0, 1, 2].map(|i| d[i] - a[i] * dot(d, *a));
             let step = if out[0] { r - s } else { s - r };
-            dot(*a, *b).abs() > 1.0 - 1e-9 && dot(off, off).sqrt() < SIDES && out[0] != out[1] && (step - thickness).abs() < SIDES
+            dot(*a, *b).abs() > 1.0 - num!(angle.parallel.model) && dot(off, off).sqrt() < num!(length.same_geometry.sheet_app_sides) && out[0] != out[1] && (step - thickness).abs() < num!(length.same_geometry.sheet_app_sides)
         }
         _ => false,
     };

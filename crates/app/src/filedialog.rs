@@ -23,6 +23,8 @@ pub(crate) enum What {
     Open,
     OpenStep,
     Insert,
+    /// the picture of the panel Save picture (picture_export.rs)
+    SavePicture,
 }
 
 /// everything a file window needs to know
@@ -134,6 +136,7 @@ impl App {
             What::SaveStl(n) | What::SaveStlPlaced(n) => (true, "Save STL as", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "exports", row(n)),
             What::Open => (false, "Open a project or an example", &[("CADaster project or example (*.cdf, *.cdg, *.cadaster, *.txt)", "*.cdf;*.cdg;*.cadaster;*.txt"), ALL], &crate::fullfile::PROJECTS, "projects", String::new()),
             What::OpenStep => (false, "Open a STEP file", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "import-step", String::new()),
+            What::SavePicture => (true, "Save picture as", &[("PNG picture (*.png)", "*.png"), ALL], &[".png"], "exports", self.picture_name()),
             What::Insert => (false, "Insert a saved part", &[("CADaster part (*.cadaster-part)", "*.cadaster-part"), ALL], &[".cadaster-part"], "parts", String::new()),
         };
         let name = if save { format!("{}{}", file_name(&name), endings[0]) } else { name };
@@ -161,6 +164,7 @@ impl App {
             What::OpenStep => self.step_path(path),
             What::Insert if !ends(&[".cadaster-part"]) => self.note = format!("! {name} is not a saved part (.cadaster-part)"),
             What::Insert => self.insert_part_file(path, &name),
+            What::SavePicture => self.save_picture_to(path),
         }
         // the font of the program has no other letters
         self.note = crate::stepin::ascii(&self.note);

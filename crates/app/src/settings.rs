@@ -76,6 +76,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("cut.keeps", "applied", "what Cut, Fuse and Common of the window begin with: applied = the result is a step of the part, which keeps the body of the tool; the tool is free after it (move, change or delete it: the part stays). live = the part follows the tool. The panel Combine has the switch for every single cut; a typed line is applied when it says apply. Negative bodies and the holes of fasteners are always live (set cut.keeps applied|live)"),
     ("loft.between", "smooth", "what loft does between its sections when the line does not say: smooth = even walls through all of them; ruled = straight from each section to the next. The line in the project always says it (set loft.between smooth|ruled)"),
     ("loft.match", "corners", "which point of a section goes to which of the next: corners = a corner goes to the corner that lies alike, one without a partner between its neighbours; length = one pair, and from there the length round the outline (set loft.match corners|length)"),
+    ("sweep.seat", "drawn", "where the profile of a sweep stands when the line does not say: drawn = where it was drawn, on a plane that the path goes squarely through; zero = the zero point of its sketch runs along the path, X to its right, Y up. The line in the project always says it (set sweep.seat drawn|zero)"),
+    ("sweep.keep", "square", "how the profile of a sweep is kept along a path that is not flat: square = square to the path, turning about it as little as it can; upright = always upright, corners of the path are joined (set sweep.keep square|upright)"),
     ("boolean.way", "many", "how the tools of a part are cut out of it: many = all tools that follow each other in one pass, also those that go through each other (one tool too, where a body has free-form walls); what that way refuses goes one by one. one = one after the other, as before 0.0.89: slow with many tools (set boolean.way many|one)"),
     ("boolean.proof", "near", "what is proved after a cut before it is taken: near = what the cut made and where it joins the rest: its time goes with the cut; whole = the whole body as well, after every cut. An export proves the whole body once in either case (set boolean.proof near|whole)"),
     ("boolean.proof_behind", "on", "on: with boolean.proof near the window proves the whole body behind you, in a thread, after every change; nothing is said when it is sound, else the part is marked in the tree and the status line says what is wrong and where. off: only an export and the command prove do it (set boolean.proof_behind on|off)"),
@@ -88,6 +90,19 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("app.start_slow_s", "3", "when the start of the window took longer than this (seconds) the status line says how long and what was slowest; 0 = never. Every start is written to work\\start.log either way"),
     ("files.default_kind", "cdf", "the kind of file Save as writes when the name has no ending: cdf = the formula (the commands, small, readable text); cdg = the full file: formula, finished bodies and a picture (larger, opens without building)"),
     ("files.preview_size", "256", "the picture in a .cdg file is this many pixels wide and high, 0 to 1024; 0 = no picture"),
+    ("files.preview_look", "render", "the picture in a .cdg file: render = made by the picture renderer (white ground, grey shading, the settings picture.*), view = as the view of the window is turned, in its colors (as before)"),
+    ("picture.view", "corner", "the view of exported pictures and of the preview of a .cdg: corner, front, back, left, right, top or bottom"),
+    ("picture.outline", "silhouette", "thin dark lines in a picture: silhouette = around a part and where one wall stands before another, edges = also along sharp edges, off = none"),
+    ("picture.colour", "grey", "grey = every part grey (good on a black-and-white printer), part = each in its color"),
+    ("picture.background", "#ffffff", "the ground of a picture"),
+    ("picture.smooth_deg", "32", "edges flatter than this many degrees are smoothed in a picture, sharper ones stay sharp"),
+    ("picture.supersample", "2", "a picture is drawn this many times larger and scaled down, for smooth outlines (1 to 4)"),
+    ("picture.size", "1024", "one picture: pixels wide and high (command picture file)"),
+    ("picture.atlas_cell", "430", "atlas: the height of one cell in pixels; its width follows"),
+    ("picture.atlas_columns", "12", "atlas: cells beside each other"),
+    ("picture.atlas_names", "on", "atlas: the name under each part: on or off"),
+    ("picture.atlas_scale", "one", "atlas: one = all parts at one scale (a tall part is tall), each = each fills its cell"),
+    ("picture.what", "one", "what the panel Save picture makes: one = one picture, atlas = a grid of parts"),
     ("model.up_axis", "y", "which axis of the world points up in a NEW project: y (the floor is the plane XZ) or z (the floor is the plane XY)"),
     ("import.ask_over_mb", "10", "a STEP file larger than this (MB) is opened in the window only after a question"),
     ("export.failed_cut", "warn", "STEP and STL of a part with a cut or a hole that could not be made (the list says NOT cut): warn = the file is written, and the answer and the status line name the part and what is wrong with it; refuse = no file is written, and the word anyway at the end of the line writes it nevertheless (set export.failed_cut warn|refuse)"),
@@ -374,7 +389,7 @@ const LIGHT: &[(&str, &str)] = &[
 ];
 
 const MODELING: &[&str] = &[
-    "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "cut.keeps", "loft.between", "loft.match", "boolean.way", "boolean.proof", "boolean.proof_behind", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
+    "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "cut.keeps", "loft.between", "loft.match", "sweep.seat", "sweep.keep", "boolean.way", "boolean.proof", "boolean.proof_behind", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.after_pull", "sketch.tool_at_start", "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.deviation_mm", "stl.angle_deg", "stl.warn_mb", "stl.chord_mm", "stl.mesh", "stl.grade", "stl.vase_mesh", "stl.edge_mm", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
@@ -677,7 +692,7 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
     /// model.fillet_tolerance; the kernel's own when a file was written by hand with something that cannot be
     pub fn fillet_tolerance(&self) -> f64 {
         let t = self.n("model.fillet_tolerance");
-        if t > 0.0 && t <= crate::pairs::FILLET_COARSEST { t } else { cadaster_kernel::GENERAL_TOLERANCE }
+        if t > 0.0 && t <= crate::pairs::FILLET_COARSEST { t } else { num!(iterate.residual.fillet_general_tolerance) }
     }
 
     /// a number; a value that is not a number counts as its default

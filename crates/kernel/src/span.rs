@@ -73,7 +73,7 @@ fn roots(c: &[f64]) -> Vec<f64> {
                     if (bern(c, t) > 0.0) == up { b = t } else { a = t }
                 }
             }
-            if b - a <= 1e-16 {
+            if b - a <= num!(iterate.param_still.solids) {
                 break;
             }
         }
@@ -115,7 +115,7 @@ impl Span {
     /// an arc of the ellipse center + x cos t + y sin t from t0 to t1 as pieces of a quarter turn at most (`x`, `y`: any two
     /// conjugate half diameters). A circle: two of one length that stand square to each other
     pub fn ellipse(center: P2, x: P2, y: P2, t0: f64, t1: f64) -> Vec<Span> {
-        let n = (((t1 - t0).abs() / std::f64::consts::FRAC_PI_2 - 1e-9).ceil() as usize).max(1);
+        let n = (((t1 - t0).abs() / std::f64::consts::FRAC_PI_2 - num!(angle.full_turn.solids)).ceil() as usize).max(1);
         let half = (t1 - t0) / n as f64 / 2.0;
         let at = |t: f64, k: f64| {
             let (s, c) = t.sin_cos();
@@ -152,7 +152,7 @@ impl Span {
         (1..=3).contains(&self.degree)
             && self.ctrl().iter().flatten().all(|x| x.is_finite())
             && self.w[..=self.degree].iter().all(|w| w.is_finite() && *w > 0.0)
-            && self.ctrl().iter().any(|q| len(sub(*q, self.p[0])) > 1e-9)
+            && self.ctrl().iter().any(|q| len(sub(*q, self.p[0])) > num!(length.same_point.model))
     }
 
     /// the point at t, the first and the second derivative
@@ -192,8 +192,8 @@ impl Span {
         let c = self.ctrl();
         let size = c.iter().map(|q| len(sub(*q, c[0]))).fold(0.0, f64::max);
         let found = match at_end {
-            false => c[1..].iter().map(|q| sub(*q, c[0])).find(|d| len(*d) > 1e-12 * size),
-            true => c[..self.degree].iter().rev().map(|q| sub(c[self.degree], *q)).find(|d| len(*d) > 1e-12 * size),
+            false => c[1..].iter().map(|q| sub(*q, c[0])).find(|d| len(*d) > num!(length.zero_edge.solids_way) * size),
+            true => c[..self.degree].iter().rev().map(|q| sub(c[self.degree], *q)).find(|d| len(*d) > num!(length.zero_edge.solids_way) * size),
         };
         found.unwrap_or([0.0; 2])
     }
@@ -201,7 +201,7 @@ impl Span {
     /// the curvature at t, above 0 where the curve turns left
     pub fn curvature(&self, t: f64) -> f64 {
         let [_, d, e] = self.jet(t);
-        cross(d, e) / len(d).powi(3).max(1e-300)
+        cross(d, e) / len(d).powi(3).max(num!(guard.division.mesh))
     }
 
     /// the two pieces beside t (de Casteljau: the same curve)
@@ -330,7 +330,7 @@ impl Span {
             let v: Vec<P2> = s.ctrl().iter().map(|p| sub(*p, q)).collect();
             // all control points on one side of a line through q: the curve too, and it goes the short way
             let m = v.iter().fold([0.0; 2], |a, b| {
-                let l = len(*b).max(1e-300);
+                let l = len(*b).max(num!(guard.division.mesh));
                 [a[0] + b[0] / l, a[1] + b[1] / l]
             });
             if depth > 60 || v.iter().all(|x| dot(*x, m) > 0.0) {
@@ -368,7 +368,7 @@ impl Span {
                 if g > 0.0 { b = t } else { a = t }
                 let s = t - g / h;
                 let next = if h > 0.0 && s >= a && s <= b { s } else { 0.5 * (a + b) };
-                if (next - t).abs() <= 1e-16 || b - a <= 1e-16 {
+                if (next - t).abs() <= num!(iterate.param_still.solids) || b - a <= num!(iterate.param_still.solids) {
                     break;
                 }
                 t = next;
@@ -403,7 +403,7 @@ impl Span {
     /// how far the legs of the control points turn in all: the curve turns no more
     pub fn turn(&self) -> f64 {
         let size = self.ctrl().iter().map(|q| len(sub(*q, self.p[0]))).fold(0.0, f64::max);
-        let legs: Vec<P2> = self.ctrl().windows(2).map(|w| sub(w[1], w[0])).filter(|d| len(*d) > 1e-12 * size).collect();
+        let legs: Vec<P2> = self.ctrl().windows(2).map(|w| sub(w[1], w[0])).filter(|d| len(*d) > num!(length.zero_edge.solids_way) * size).collect();
         legs.windows(2).map(|w| cross(w[0], w[1]).atan2(dot(w[0], w[1])).abs()).sum()
     }
 
@@ -411,14 +411,14 @@ impl Span {
     pub fn looped(&self) -> bool {
         fn go(s: &Span, depth: usize) -> bool {
             // less than half a turn: it cannot come back to itself
-            if s.degree < 3 || s.turn() < std::f64::consts::PI - 1e-9 {
+            if s.degree < 3 || s.turn() < std::f64::consts::PI - num!(angle.full_turn.solids) {
                 return false;
             }
             if depth > 24 {
                 return true;
             }
             let (a, b) = s.split(0.5);
-            let eps = 1e-9 * s.size();
+            let eps = num!(length.same_point.model) * s.size();
             let far = |x: &[f64; 2]| len(sub(a.at(x[0]), a.end())) > 10.0 * eps;
             meets(&a, &b, eps).iter().any(far) || go(&a, depth + 1) || go(&b, depth + 1)
         }
@@ -520,7 +520,7 @@ fn crossings(a: &Span, b: &Span, x: &Span, y: &Span, s: [f64; 2], u: [f64; 2], e
         return;
     }
     let (lx, ly) = (x.size(), y.size());
-    let least = 2e-5 * a.size().max(b.size()).max(eps);
+    let least = num!(length.zero_edge.solids_crossings) * a.size().max(b.size()).max(eps);
     let small = lx.max(ly) <= least;
     if small || one_crossing(x, y) {
         // Newton steps from the middle, on the whole curves
@@ -533,16 +533,16 @@ fn crossings(a: &Span, b: &Span, x: &Span, y: &Span, s: [f64; 2], u: [f64; 2], e
             let det = cross(da, db);
             let (la, lb) = (dot(da, da), dot(db, db));
             // side by side: the shortest step that brings them together (least squares)
-            let (dt, dv) = if det.abs() > 1e-6 * (la * lb).sqrt() { (cross(r, db) / det, cross(r, da) / det) } else { (0.5 * dot(r, da) / la, -0.5 * dot(r, db) / lb) };
+            let (dt, dv) = if det.abs() > num!(relative.degenerate.spline) * (la * lb).sqrt() { (cross(r, db) / det, cross(r, da) / det) } else { (0.5 * dot(r, da) / la, -0.5 * dot(r, db) / lb) };
             let (nt, nv) = ((t + dt).clamp(-0.1, 1.1), (v + dv).clamp(-0.1, 1.1));
             let step = (nt - t).abs().max((nv - v).abs());
             (t, v) = (nt, nv);
-            if step <= 1e-15 {
+            if step <= num!(iterate.param_still.boolean) {
                 settled = true;
                 break;
             }
         }
-        let slack = |r: [f64; 2]| 1e-9 + if small { r[1] - r[0] } else { 0.0 };
+        let slack = |r: [f64; 2]| num!(param.range_end.solids) + if small { r[1] - r[0] } else { 0.0 };
         let within = |t: f64, r: [f64; 2]| t >= r[0] - slack(r) && t <= r[1] + slack(r);
         let (ct, cv) = (t.clamp(0.0, 1.0), v.clamp(0.0, 1.0));
         if within(t, s) && within(v, u) && len(sub(a.at(ct), b.at(cv))) <= eps {

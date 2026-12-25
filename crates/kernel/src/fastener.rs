@@ -65,11 +65,11 @@ const F_FLAT: u8 = 3;
 const F_SOCKET: u8 = 4;
 const F_CHAMFER: u8 = 5;
 
-const TOL_Z: f64 = 1e-7;
+#[allow(dead_code)] const TOL_Z: f64 = crate::numbers::DEFAULT.length.same_geometry.solids_tol_z;
 const BIG: f64 = 1e9;
 // a chamfer circle of a hexagon is this fraction of the radius of the inscribed circle
 const CHAMFER_CIRCLE: f64 = 1.0;
-const MARGIN: f64 = 0.05;
+#[allow(dead_code)] const MARGIN: f64 = crate::numbers::DEFAULT.length.contact.solids_margin;
 
 // ---------------------------------------------------------------- the thread tooth
 
@@ -109,7 +109,7 @@ impl Tooth {
         let w = (t.pitch - t.crest_flat - t.root_flat) / 2.0;
         let crest = t.major / 2.0 + off;
         let root = crest - h;
-        if !(root > 1e-3) {
+        if !(root > num!(length.smallest_size.sheet_app)) {
             return Err(Refusal::NotPositive);
         }
         Ok(Tooth { p: t.pitch, cf: t.crest_flat, rf: t.root_flat, w, h, crest, root, sigma: if t.left_hand { -1.0 } else { 1.0 }, us: vec![0.0] })
@@ -152,7 +152,7 @@ impl Tooth {
 
     // the narrowest part of the tooth profile that gets at least one row
     fn min_elem(&self) -> f64 {
-        [self.cf, self.rf, self.flank_len()].iter().copied().filter(|&g| g > 1e-9).fold(self.flank_len(), f64::min)
+        [self.cf, self.rf, self.flank_len()].iter().copied().filter(|&g| g > num!(length.zero_edge.solids)).fold(self.flank_len(), f64::min)
     }
 
     fn rmean(&self) -> f64 {
@@ -167,7 +167,7 @@ impl Tooth {
     // rows across the tooth: cells about as long across as along the helix
     fn set_grid(&mut self, n: usize) {
         let step = self.step(n);
-        let rows = |len: f64| if len < 1e-9 { 0 } else { ((len / step).round() as usize).max(1) };
+        let rows = |len: f64| if len < num!(length.zero_edge.solids) { 0 } else { ((len / step).round() as usize).max(1) };
         let (rc, rfl, rr) = (rows(self.cf), rows(self.flank_len()), rows(self.rf));
         let mut us = Vec::new();
         let mut start = 0.0;
@@ -209,9 +209,9 @@ fn profile(
     snap: f64,
 ) -> Prof {
     let mut ks: Vec<f64> = vec![z0, z1];
-    ks.extend(kinks.iter().copied().filter(|&k| k > z0 + 1e-9 && k < z1 - 1e-9));
+    ks.extend(kinks.iter().copied().filter(|&k| k > z0 + num!(param.range_end.solids) && k < z1 - num!(param.range_end.solids)));
     ks.sort_by(|a, b| a.total_cmp(b));
-    ks.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    ks.dedup_by(|a, b| (*a - *b).abs() < num!(param.range_end.solids));
     let mut cand: Vec<(f64, u8)> = ks.iter().map(|&z| (z, if z == z0 || z == z1 { 3 } else { 2 })).collect();
     let (mut va, mut vb) = (vec![0.0; ncomp], vec![0.0; ncomp]);
     for w in ks.windows(2) {
@@ -226,7 +226,7 @@ fn profile(
                     let zc = w[0] + (w[1] - w[0]) * da / (da - db);
                     let mut vc = vec![0.0; ncomp];
                     comps(zc, &mut vc);
-                    if (comb(&vc) - vc[k]).abs() < 1e-9 {
+                    if (comb(&vc) - vc[k]).abs() < num!(length.same_geometry.solids) {
                         cand.push((zc, 1));
                     }
                 }
@@ -242,7 +242,7 @@ fn profile(
             comb(&v)
         })
         .collect();
-    let snap = snap.max(TOL_Z);
+    let snap = snap.max(num!(length.same_geometry.solids_tol_z));
     let mut order: Vec<usize> = (0..cand.len()).collect();
     order.sort_by(|&a, &b| cand[b].1.cmp(&cand[a].1).then(cand[a].0.total_cmp(&cand[b].0)));
     let mut acc: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
@@ -267,7 +267,7 @@ fn profile(
     for k in 1..z.len() - 1 {
         let (pz, pr) = (oz[oz.len() - 1], or_[or_.len() - 1]);
         let cross = (r[k] - pr) * (z[k + 1] - z[k]) - (r[k + 1] - r[k]) * (z[k] - pz);
-        if lab[k] == cur && prune(z[k], cur) && cross.abs() <= 1e-10 * (z[k + 1] - pz) {
+        if lab[k] == cur && prune(z[k], cur) && cross.abs() <= num!(angle.parallel.round) * (z[k + 1] - pz) {
             continue;
         }
         oz.push(z[k]);
@@ -343,7 +343,7 @@ impl Builder {
                 true
             } else {
                 let (ka, kb) = (self.z(a.idx[i + 1]) - offs.0, self.z(b.idx[j + 1]) - offs.1);
-                if (ka - kb).abs() < 1e-9 {
+                if (ka - kb).abs() < num!(length.same_geometry.solids) {
                     a.pref[i]
                 } else {
                     ka < kb
@@ -503,7 +503,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
                 return Err(Refusal::NotPositive);
             }
             let r0 = if chamfer_deg > 0.0 { CHAMFER_CIRCLE * across / 2.0 } else { across / 2.0 };
-            if !(r0 > crest + MARGIN) {
+            if !(r0 > crest + num!(length.smallest_size.solids_margin)) {
                 return Err(Refusal::TooCloseToEdge);
             }
             (HeadKind::Hex { a: across, height, ch: chamfer_deg.to_radians(), r0 }, across / 3f64.sqrt(), r0)
@@ -513,7 +513,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
             if !(diameter > 0.0 && height > 0.0) {
                 return Err(Refusal::NotPositive);
             }
-            if !(diameter / 2.0 > crest + MARGIN) {
+            if !(diameter / num!(length.contact.solids_screw_mesh) > crest + num!(length.smallest_size.solids_margin)) {
                 return Err(Refusal::TooCloseToEdge);
             }
             socket = s;
@@ -525,7 +525,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
                 return Err(Refusal::NotPositive);
             }
             let t = (angle_deg.to_radians() / 2.0).tan();
-            if !(diameter / 2.0 > crest + MARGIN) || !((diameter / 2.0 - crest) / t < len - MARGIN) {
+            if !(diameter / 2.0 > crest + num!(length.smallest_size.solids_margin)) || !((diameter / 2.0 - crest) / t < len - num!(length.smallest_size.solids_margin)) {
                 return Err(Refusal::TooCloseToEdge);
             }
             socket = s;
@@ -542,10 +542,10 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
         }
         let sc = sa / 3f64.sqrt();
         let ok = match &kind {
-            HeadKind::Cyl { d, height } => sc < d / 2.0 - MARGIN && sd < height - MARGIN,
+            HeadKind::Cyl { d, height } => sc < d / 2.0 - num!(length.contact.solids_margin) && sd < height - num!(length.contact.solids_margin),
             HeadKind::Csk { d, t } => {
                 let lim = if sd <= (d / 2.0 - crest) / t { d / 2.0 - sd * t } else { root };
-                sc + MARGIN < lim && sd < len - MARGIN
+                sc + num!(length.contact.solids_margin) < lim && sd < len - num!(length.contact.solids_margin)
             }
             _ => false,
         };
@@ -561,7 +561,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
     // the tip
     let tip_r = if spec.tip_chamfer > 0.0 { Some(crest - spec.tip_chamfer.max(tooth.h)) } else { None };
     if let Some(r) = tip_r {
-        if !(r > 1e-3) {
+        if !(r > num!(length.smallest_size.sheet_app)) {
             return Err(Refusal::NotPositive);
         }
     }
@@ -607,11 +607,11 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
         let comb = |o: &[f64]| o[0].max(o[1]).max(o[2]).min(o[3]);
         let label = |o: &[f64]| -> u8 {
             let m = o[0].max(o[1]).max(o[2]);
-            if o[3] < m - 1e-12 {
+            if o[3] < m - num!(length.same_geometry.solids_screw_mesh) {
                 F_CHAMFER
-            } else if o[2] > o[0].max(o[1]) + 1e-12 {
+            } else if o[2] > o[0].max(o[1]) + num!(length.same_geometry.solids_screw_mesh) {
                 F_SIDE
-            } else if o[1] >= o[0] - 1e-12 && o[1] >= crest - 1e-9 {
+            } else if o[1] >= o[0] - num!(length.same_geometry.solids_screw_mesh) && o[1] >= crest - num!(length.same_geometry.solids) {
                 F_SHANK
             } else {
                 F_THREAD
@@ -643,7 +643,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
                     o[1] = if *ch > 0.0 { r0 + (z + height) / ch.tan() } else { BIG };
                 };
                 let comb = |o: &[f64]| o[0].min(o[1]);
-                let label = |o: &[f64]| if o[1] < o[0] - 1e-12 { F_CHAMFER } else { F_SIDE };
+                let label = |o: &[f64]| if o[1] < o[0] - num!(length.same_geometry.solids_screw_mesh) { F_CHAMFER } else { F_SIDE };
                 let pr = profile(-height, 0.0, &[], 2, &comps, &comb, &label, &|_, _| true, snap);
                 heads.push(b.column(th, &pr, None));
             }
@@ -732,7 +732,7 @@ pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
     let chr = chd.to_radians();
     let r0 = if chd > 0.0 { CHAMFER_CIRCLE * a / 2.0 } else { a / 2.0 };
     let crest = tooth.crest; // the widest radius of the hole
-    if !(r0 > crest + 0.1) {
+    if !(r0 > crest + num!(length.contact.solids_nut_mesh)) {
         return Err(Refusal::TooCloseToEdge);
     }
     let n = columns(a / 3f64.sqrt(), chord, &tooth, hgt)?;
@@ -753,7 +753,7 @@ pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
             o[2] = if chd > 0.0 { r0 + (hgt - z) / chr.tan() } else { BIG };
         };
         let comb = |o: &[f64]| o[0].min(o[1]).min(o[2]);
-        let label = |o: &[f64]| if o[1].min(o[2]) < o[0] - 1e-12 { F_CHAMFER } else { F_SIDE };
+        let label = |o: &[f64]| if o[1].min(o[2]) < o[0] - num!(length.same_geometry.solids_screw_mesh) { F_CHAMFER } else { F_SIDE };
         let pr = profile(0.0, hgt, &[], 3, &comps, &comb, &label, &|_, _| true, snap);
         outer.push(b.column(th, &pr, None));
 
@@ -765,7 +765,7 @@ pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
             o[2] = if chd > 0.0 { crest - (hgt - z) * k_cs } else { -BIG };
         };
         let comb = |o: &[f64]| o[0].max(o[1]).max(o[2]);
-        let label = |o: &[f64]| if o[1].max(o[2]) > o[0] + 1e-12 { F_CHAMFER } else { F_THREAD };
+        let label = |o: &[f64]| if o[1].max(o[2]) > o[0] + num!(length.same_geometry.solids_screw_mesh) { F_CHAMFER } else { F_THREAD };
         let pr = profile(0.0, hgt, &kinks, 3, &comps, &comb, &label, &|_, l| l != F_THREAD, snap);
         inner.push(b.column(th, &pr, helix));
     }

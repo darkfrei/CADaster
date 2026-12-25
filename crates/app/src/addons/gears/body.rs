@@ -75,7 +75,7 @@ impl Core {
     // a sketch step that stays clear of the teeth
     fn step_clear(&self, frame: &Frame, s: &Shape) -> bool {
         // (the numbers of deleted faces belong to the whole gear)
-        s.gone.is_none() && s.shift.is_none() && s.joined.is_none() && (s.round.is_some() || s.bevel.is_some() || (s.how == How::Pull && !crate::doc::widens(s) && dot(s.frame.n, frame.n).abs() > 1.0 - 1e-9
+        s.gone.is_none() && s.shift.is_none() && s.joined.is_none() && (s.round.is_some() || s.bevel.is_some() || (s.how == How::Pull && !crate::doc::widens(s) && dot(s.frame.n, frame.n).abs() > 1.0 - num!(angle.parallel.model)
             && s.outlines.iter().chain(s.pieces.iter().flat_map(|p| std::iter::once(&p.outer).chain(&p.holes)).map(|w| &w.0)).all(|o| {
                 let p: Vec<[f64; 2]> = stepin::polygon(o).iter().map(|q| seen(frame, s.frame.at(q[0], q[1], 0.0))).map(|q| [q[0], q[1]]).collect();
                 self.beside(&p)
@@ -92,7 +92,7 @@ impl Core {
             let o = seen(frame, d.o);
             let wide = d.profile.iter().fold(0.0f64, |m, p| m.max(p[1])) + d.chamfer;
             let far = o[0].hypot(o[1]);
-            dot(d.dir, frame.n).abs() > 1.0 - 1e-9 && if self.inner() { far - wide > self.wall + 1e-3 } else { far + wide < self.wall - 1e-3 }
+            dot(d.dir, frame.n).abs() > 1.0 - num!(angle.parallel.model) && if self.inner() { far - wide > self.wall + 1e-3 } else { far + wide < self.wall - 1e-3 }
         })
     }
 

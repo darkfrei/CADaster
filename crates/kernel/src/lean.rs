@@ -118,7 +118,7 @@ pub struct Leaned {
 }
 
 // nearer than this (mm) things are the same
-const NEAR: f64 = 1e-7;
+#[allow(dead_code)] const NEAR: f64 = crate::numbers::DEFAULT.length.contact.lean_near;
 // two sides that meet under a smaller angle (its sine) run smoothly into each other
 const SMOOTH: f64 = 1e-3;
 
@@ -238,7 +238,7 @@ fn corner(sides: &[Moving], (a, b): (usize, usize), z: f64, p: P2, v: VertexId) 
     let none = || Err(LeanRefusal::here(LeanFault::NoCorner { sides: [a, b] }, z, p));
     let one_circle = match (x.arc, y.arc) {
         (None, None) => turn.abs() < 1e-9,
-        (Some((c, ..)), Some((e, ..))) => dist(c, e) < NEAR,
+        (Some((c, ..)), Some((e, ..))) => dist(c, e) < num!(length.same_geometry.lean_near),
         _ => false,
     };
     if one_circle || (x.arc.is_some() || y.arc.is_some()) && turn.abs() < SMOOTH {
@@ -250,7 +250,7 @@ fn corner(sides: &[Moving], (a, b): (usize, usize), z: f64, p: P2, v: VertexId) 
         }
     }
     // the first height after z where one of these is 0: values (at z = 0, change per mm)
-    let first = |f: &[(f64, f64)]| f.iter().filter(|f| f.1.abs() > 1e-12).map(|f| -f.0 / f.1).filter(|t| *t > z + 1e-9).fold(f64::INFINITY, f64::min);
+    let first = |f: &[(f64, f64)]| f.iter().filter(|f| f.1.abs() > num!(guard.division.window)).map(|f| -f.0 / f.1).filter(|t| *t > z + num!(guard.division.mesh_bend)).fold(f64::INFINITY, f64::min);
     match (x.arc, y.arc) {
         (None, None) => {
             // na . w = ka, nb . w = kb
@@ -337,7 +337,7 @@ impl Stage {
         let (mut was, mut sweep) = self.length(sides, i, z0, None);
         if sides[self.on[i]].arc.is_none() && self.at[i].straight() && self.at[j].straight() {
             let now = self.length(sides, i, z1, None).0;
-            return (now <= NEAR && now < was).then(|| z0 + (z1 - z0) * (was / (was - now)).min(1.0));
+            return (now <= num!(length.lies_on.lean_near) && now < was).then(|| z0 + (z1 - z0) * (was / (was - now)).min(1.0));
         }
         const STEPS: usize = 256;
         let mut low = z0;
@@ -354,7 +354,7 @@ impl Stage {
             }
             (low, sweep, was) = (z, turned, now);
         }
-        (was <= NEAR).then_some(z1)
+        (was <= num!(length.lies_on.lean_near)).then_some(z1)
     }
 
     // is p, which lies on side j at height z, between its ends
@@ -364,12 +364,12 @@ impl Stage {
         match m.arc {
             None => {
                 let t = dot(sub(p, a), m.d);
-                t > -NEAR && t < dot(sub(b, a), m.d) + NEAR
+                t > -num!(length.lies_on.lean_near) && t < dot(sub(b, a), m.d) + num!(length.lies_on.lean_near)
             }
             Some((c, r, s)) => {
                 let turn = |q: P2| (s * (ang(c, q) - ang(c, a))).rem_euclid(TAU);
                 let t = turn(p);
-                t <= turn(b) + NEAR / r || t >= TAU - NEAR / r
+                t <= turn(b) + num!(length.lies_on.lean_near) / r || t >= TAU - num!(length.lies_on.lean_near) / r
             }
         }
     }
@@ -383,7 +383,7 @@ impl Stage {
                 best = Some((z, s, p));
             }
         };
-        let inside = |z: f64| z > z0 + 1e-12 && z < z1 - NEAR;
+        let inside = |z: f64| z > z0 + num!(param.range_end.boolean) && z < z1 - num!(length.lies_on.lean_near);
         // a corner on a side that is not its own
         for c in 0..n {
             for j in (0..n).filter(|&j| j != c && j != (c + n - 1) % n) {
@@ -393,7 +393,7 @@ impl Stage {
                 let mut hits = vec![];
                 if self.at[c].straight() && m.arc.is_none() {
                     let (a, b) = (far(z0), far(z1));
-                    if a.abs() > 1e-9 && a * b < 0.0 {
+                    if a.abs() > num!(length.contact.solids) && a * b < 0.0 {
                         hits.push(z0 + (z1 - z0) * a / (a - b));
                     }
                 } else {
@@ -401,7 +401,7 @@ impl Stage {
                     for i in 1..=128 {
                         let z = z0 + (z1 - z0) * f64::from(i) / 128.0;
                         let now = far(z);
-                        if was.abs() > 1e-9 && was * now < 0.0 {
+                        if was.abs() > num!(length.contact.solids) && was * now < 0.0 {
                             let (mut lo, mut hi) = (low, z);
                             for _ in 0..60 {
                                 let mid = 0.5 * (lo + hi);
@@ -409,7 +409,7 @@ impl Stage {
                             }
                             hits.push(0.5 * (lo + hi));
                         }
-                        if now.abs() > 1e-9 {
+                        if now.abs() > num!(length.contact.solids) {
                             (low, was) = (z, now);
                         }
                     }
@@ -434,7 +434,7 @@ impl Stage {
                     (None, None) => continue,
                     (Some((c, r, s)), Some((e, q, t))) => {
                         let d = dist(c, e);
-                        if d < NEAR {
+                        if d < num!(length.lies_on.lean_near) {
                             // around one centre they meet all along: an end of one lies on the other then, see above
                             continue;
                         }
@@ -450,7 +450,7 @@ impl Stage {
                     }
                 };
                 for (f, g, u) in ways {
-                    if g.abs() <= 1e-12 || f.abs() < 1e-9 || !inside(-f / g) {
+                    if g.abs() <= num!(guard.division.window) || f.abs() < num!(length.contact.solids) || !inside(-f / g) {
                         continue;
                     }
                     let z = -f / g;
@@ -493,11 +493,11 @@ impl Work<'_> {
         let gap = |p: Vec3| on.iter().map(|s| level(s, p).map_or(f64::MAX, |l| l.0.abs())).fold(0.0, f64::max);
         let size = 1.0 + p0.iter().chain(&p1).fold(0.0f64, |m, v| m.max(v.abs()));
         let chord = |t: f64| -> Vec3 { std::array::from_fn(|i| p0[i] + t * (p1[i] - p0[i])) };
-        if c.straight() || (1..8).all(|i| gap(chord(f64::from(i) / 8.0)) < 1e-11 * size) {
+        if c.straight() || (1..8).all(|i| gap(chord(f64::from(i) / 8.0)) < num!(length.lies_on.boolean) * size) {
             return Ok(Edge::Line { from, to });
         }
         // (a corner that ends where its two sides part runs level there: its height is no measure of its way)
-        let ends_flat = z1 > c.apart - 1e-6;
+        let ends_flat = z1 > c.apart - num!(length.contact.sheet_app);
         let at = |t: f64| -> Vec3 {
             let z = if ends_flat { z1 - (z1 - z0) * (1.0 - t) * (1.0 - t) } else { z0 + (z1 - z0) * t };
             up(c.at(self.sides, z), z)
@@ -550,7 +550,7 @@ fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, f64), ends:
     let c = dot3(n, axis);
     let lie = add(axis, n, -c);
     let s = dot3(lie, lie).sqrt();
-    if s < 1e-10 {
+    if s < num!(angle.parallel.round) {
         return None;
     }
     let m = std::array::from_fn(|i| lie[i] / s);
@@ -559,7 +559,7 @@ fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, f64), ends:
         // every point: how far it is off the curve, and its parameter
         let size = 1.0 + ends.iter().flatten().fold(0.0f64, |m, v| m.max(v.abs()));
         let (t0, t1) = (f(ends[0]).1, f(ends[1]).1);
-        let good = some.iter().chain(&ends).all(|p| f(*p).0 < 1e-7 * size);
+        let good = some.iter().chain(&ends).all(|p| f(*p).0 < num!(length.lies_on.model_turn_round) * size);
         good.then_some((t0, t1))
     };
     // an ellipse around `mid`, half as long as rx along m and ry along w
@@ -585,7 +585,7 @@ fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, f64), ends:
     };
     if k == 0.0 {
         // the axis meets the plane in the middle
-        if c.abs() < 1e-9 {
+        if c.abs() < num!(relative.conic_coefficient.local) {
             return None;
         }
         let mid = add(tip, axis, dot3(d3(o, tip), n) / c);
@@ -594,10 +594,10 @@ fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, f64), ends:
     // the cone |q|^2 C = (q . axis)^2 with q = h n + x m + y w from the tip (as `plane_cone` of local.rs has it)
     let (h, big) = (dot3(n, d3(o, tip)), 1.0 / (1.0 + k * k));
     let (foot, d) = (add(tip, n, h), big - s * s);
-    if h.abs() < 1e-7 {
+    if h.abs() < num!(relative.conic_coefficient.lean) {
         return None;
     }
-    if d.abs() < 1e-11 {
+    if d.abs() < num!(relative.conic_coefficient.lean_conic) {
         let focal = h * c * s / (2.0 * big);
         let x: Vec3 = m.map(|v| v * focal.signum());
         let focal = focal.abs();
@@ -612,7 +612,7 @@ fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, f64), ends:
         let y: Vec3 = if t1 > t0 { w } else { w.map(|v| -v) };
         return Some(Edge::Parabola { from: v, to: v, apex, axis: cross3(x, y), refdir: x, focal });
     }
-    if d.abs() < 1e-7 {
+    if d.abs() < num!(relative.conic_coefficient.lean) {
         return None;
     }
     let mid = add(foot, m, h * c * s / d);
@@ -664,7 +664,7 @@ pub fn leaning(outline: &Outline, height: f64, leans: &[Lean]) -> Result<Leaned,
             Lean::Reach(r) => r / height,
         };
         // (what `tapered` calls no draft is none here)
-        if k.abs() >= 89.0f64.to_radians().tan() { Err(flat) } else { Ok(if (k * height).abs() < 1e-9 { 0.0 } else { k }) }
+        if k.abs() >= 89.0f64.to_radians().tan() { Err(flat) } else { Ok(if (k * height).abs() < num!(length.smallest_size.solids) { 0.0 } else { k }) }
     };
     let g: Vec<Seg> = match outline {
         Outline::Circle { center, radius } => {
@@ -672,7 +672,7 @@ pub fn leaning(outline: &Outline, height: f64, leans: &[Lean]) -> Result<Leaned,
                 return Err(LeanRefusal::new(LeanFault::Count(1)));
             }
             let k = rate(0)?;
-            if radius - k * height <= NEAR {
+            if radius - k * height <= num!(length.smallest_size.lean_near) {
                 return Err(LeanRefusal::here(LeanFault::Tip { side: 0 }, radius / k, *center));
             }
             let body = tapered(outline, height, k.atan().to_degrees()).map_err(input)?;
@@ -735,9 +735,9 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
         let ends: Vec<Option<f64>> = (0..m).map(|i| stage.end_of(&sides, i, z0, top)).collect();
         let mut z1 = ends.iter().flatten().fold(height, |a, b| a.min(*b));
         let mut all = false;
-        if part < z1 - 1e-9 || pair && part <= z1 + 1e-6 {
+        if part < z1 - num!(length.contact.solids) || pair && part <= z1 + num!(length.contact.sheet_app) {
             let c = stage.at.iter().min_by(|a, b| a.apart.total_cmp(&b.apart)).unwrap_or(&stage.at[0]);
-            let late = z0 + (part - z0) * (1.0 - 1e-9);
+            let late = z0 + (part - z0) * (1.0 - num!(param.range_end.solids));
             let small = |i: usize| stage.length(&sides, i, late, None).1 < std::f64::consts::PI;
             if !(pair && small(0) && small(1)) {
                 return Err(LeanRefusal::here(LeanFault::Apart { sides: [c.a, c.b] }, part, c.at(&sides, part)));
@@ -747,7 +747,7 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
         for &i in &stage.on {
             if let Some((c, r, s)) = sides[i].arc {
                 let tip = r / (s * sides[i].k);
-                if tip > z0 && tip <= z1 + NEAR {
+                if tip > z0 && tip <= z1 + num!(length.lies_on.lean_near) {
                     return Err(LeanRefusal::here(LeanFault::Tip { side: i }, tip, c));
                 }
             }
@@ -755,8 +755,8 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
         if let Some(e) = stage.clash(&sides, z0, z1) {
             return Err(e);
         }
-        let near = |z: f64| height - z <= NEAR;
-        let mut out: Vec<bool> = (0..m).map(|i| all || ends[i].is_some_and(|z| z <= z1 + NEAR) || stage.length(&sides, i, z1, None).0.min(1.0) <= NEAR).collect();
+        let near = |z: f64| height - z <= num!(length.lies_on.lean_near);
+        let mut out: Vec<bool> = (0..m).map(|i| all || ends[i].is_some_and(|z| z <= z1 + num!(length.lies_on.lean_near)) || stage.length(&sides, i, z1, None).0.min(1.0) <= num!(length.lies_on.lean_near)).collect();
         if near(z1) {
             z1 = height;
         }
@@ -810,10 +810,10 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
                 let (x, y) = (&sides[a], &sides[b]);
                 let same = match (x.arc, y.arc) {
                     (None, None) => dot(x.d, y.d) < 0.0,
-                    (Some((c, _, s)), Some((e, _, t))) => dist(c, e) < NEAR && s != t && (x.radius(z1) - y.radius(z1)).abs() < 1e-6,
+                    (Some((c, _, s)), Some((e, _, t))) => dist(c, e) < num!(length.same_geometry.lean_near) && s != t && (x.radius(z1) - y.radius(z1)).abs() < num!(length.same_geometry.model),
                     _ => false,
                 };
-                if !same || y.off(from, z1).abs() > 1e-6 || x.off(to, z1).abs() > 1e-6 {
+                if !same || y.off(from, z1).abs() > num!(length.same_point.model_find) || x.off(to, z1).abs() > num!(length.same_point.model_find) {
                     continue;
                 }
                 let way = |m: &Moving, p: P2, q: P2| match m.arc {
@@ -821,9 +821,9 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
                     Some((c, _, s)) => (s * (ang(c, q) - ang(c, p))).rem_euclid(TAU) * m.radius(z1),
                 };
                 let (long, back) = (way(x, from, p), way(y, p, to));
-                let even = (long - back).abs() <= 1e-6;
+                let even = (long - back).abs() <= num!(length.same_point.model_find);
                 // where the ridge ends: at the far end of the shorter one
-                let (keep, at) = if long < back + 1e-6 { (i, from) } else { (l, to) };
+                let (keep, at) = if long < back + num!(length.same_point.model_find) { (i, from) } else { (l, to) };
                 let mut stop = |w: &mut Work, k: usize| -> Result<VertexId, LeanRefusal> {
                     match rest[k].1 {
                         Node::New(v, _) => Ok(v),
@@ -854,10 +854,10 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
                 let e = w.b.push_edge(e);
                 w.right[a].push((e, false));
                 w.left[b].push((e, false));
-                if long <= back + 1e-6 {
+                if long <= back + num!(length.same_point.model_find) {
                     gone.push((a, z1));
                 }
-                if back <= long + 1e-6 {
+                if back <= long + num!(length.same_point.model_find) {
                     gone.push((b, z1));
                 }
                 let corner_now = Node::New(q, at);

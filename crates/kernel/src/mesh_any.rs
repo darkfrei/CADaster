@@ -58,13 +58,13 @@ fn touches(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
 fn along(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
     let (l, m) = (u[0] * u[0] + u[1] * u[1], v[0] * v[0] + v[1] * v[1]);
-    if (u[0] * v[1] - u[1] * v[0]).abs() > 1e-9 * (l * m).sqrt() {
+    if (u[0] * v[1] - u[1] * v[0]).abs() > num!(angle.parallel.model) * (l * m).sqrt() {
         return false;
     }
     let at = |p: [f64; 2]| ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / l;
     let off = |p: [f64; 2]| ((p[0] - a[0]) * u[1] - (p[1] - a[1]) * u[0]).abs() / l.sqrt();
     let (s, t) = (at(c).min(at(d)), at(c).max(at(d)));
-    off(c).max(off(d)) <= 1e-9 * l.sqrt().max(1e-3) && s < 1.0 - 1e-9 && t > 1e-9
+    off(c).max(off(d)) <= num!(angle.parallel.model) * l.sqrt().max(num!(length.lies_on.chamfer)) && s < 1.0 - num!(param.range_end.solids) && t > num!(param.range_end.solids)
 }
 
 fn inside(poly: &[Corner], q: [f64; 2]) -> bool {
@@ -141,7 +141,7 @@ fn snipped(ids: &[Vec<u32>], flat: &[Vec<P2>]) -> (Vec<Vec<u32>>, Vec<Vec<P2>>, 
                     // turning back on itself
                     let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - b[0], d[1] - b[1]]);
                     let (x, y) = (u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
-                    return y < 0.0 && x.abs() < 1e-6 * y.abs();
+                    return y < 0.0 && x.abs() < num!(angle.parallel.boolean) * y.abs();
                 }
                 crate::geom::seg_seg_dist(a, b, c, d) == 0.0
             };
@@ -910,7 +910,7 @@ impl Body {
                 slo = slo.min(c.prm[1]);
                 shi = shi.max(c.prm[1]);
             }
-            let tip = slo <= 1e-9 * scale;
+            let tip = slo <= num!(length.smallest_size.solids) * scale;
             chart.press(slo, shi, chord, tip);
         }
         for &(id, prm) in &new_points {
@@ -984,7 +984,7 @@ impl Body {
         }
         // flat charts that stretch have their own lengths: no smallest triangle there
         let stretched = chart.stretched();
-        let least = if stretched { 0.0 } else { 1e-18 * scale * scale };
+        let least = if stretched { 0.0 } else { num!(area.zero.mesh) * scale * scale };
         let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
         for q in flat.iter().flatten() {
             lo = [lo[0].min(q[0]), lo[1].min(q[1])];
@@ -1056,7 +1056,7 @@ impl Body {
                                 let t = (((q[0] - pa[0]) * d[0] + (q[1] - pa[1]) * d[1]) / ll).clamp(0.0, 1.0);
                                 (k, ((q[0] - pa[0] - t * d[0]).powi(2) + (q[1] - pa[1] - t * d[1]).powi(2)).sqrt())
                             })
-                            .filter(|x| x.1 < 1e-6 * ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt().max(1e-12))
+                            .filter(|x| x.1 < 1e-6 * ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt().max(num!(length.zero_edge.solids_way)))
                             .collect();
                         if let Some(path) = std::env::var_os("CADASTER_DUMP_FACE") {
                             let text: Vec<String> = flat.iter().map(|l| format!("[{}]", l.iter().map(|q| format!("[{:?},{:?}]", q[0], q[1])).collect::<Vec<_>>().join(","))).collect();

@@ -4,18 +4,18 @@
 use crate::boxes::{apart, Box3};
 use crate::drill::{
     add3, norm3, perp3, point_in_mesh, scale3, seg_axis_dist, seg_tri_dist, square_to, unit3, CHORD, LIMIT, MARGIN_FACTOR,
-    PARALLEL, SQUARE,
+    
 };
 use crate::fillet::{bulk, Look};
 use crate::fillet_chain::Around;
 use crate::fillet_clear::{point_in_body, Fine};
-use crate::geom::{cross3, dot3, sub3, TOL};
+use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
 use std::f64::consts::PI;
 
 // radii that differ by less than this are the same radius
-const RSNAP: f64 = 1e-9;
+#[allow(dead_code)] const RSNAP: f64 = crate::numbers::DEFAULT.length.same_geometry.solids_rsnap;
 
 // one piece of the profile with a length: radius r0 at t0, r1 at t1 (t0 < t1)
 #[derive(Clone, Copy)]
@@ -77,10 +77,10 @@ pub(crate) fn normalize(profile: &[[f64; 2]]) -> Result<Vec<[f64; 2]>, Refusal> 
         let mut p = p;
         if let Some(&last) = out.last() {
             if p[0] == last[0] {
-                if (p[1] - last[1]).abs() <= RSNAP {
+                if (p[1] - last[1]).abs() <= num!(length.same_geometry.solids_rsnap) {
                     continue;
                 }
-            } else if (p[1] - last[1]).abs() <= RSNAP {
+            } else if (p[1] - last[1]).abs() <= num!(length.same_geometry.solids_rsnap) {
                 p[1] = last[1];
             }
         }
@@ -105,7 +105,7 @@ pub(crate) fn normalize(profile: &[[f64; 2]]) -> Result<Vec<[f64; 2]>, Refusal> 
             i += 1;
         }
     }
-    if out.windows(2).any(|w| w[1][0] > w[0][0] && w[1][0] - w[0][0] <= TOL) {
+    if out.windows(2).any(|w| w[1][0] > w[0][0] && w[1][0] - w[0][0] <= num!(length.zero_edge.geom_tol)) {
         return Err(Refusal::Unsupported);
     }
     Ok(out)
@@ -150,7 +150,7 @@ impl Body {
         let big = dir.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         let d = unit3(scale3(dir, 1.0 / big));
         let r = pts.iter().fold(0.0f64, |m, p| m.max(p[1]));
-        let (from, to) = (pts[0][0] - TOL, pts[pts.len() - 1][0]);
+        let (from, to) = (pts[0][0] - num!(length.margin.geom_tol), pts[pts.len() - 1][0]);
         let hit = |t: &[Vec3; 3], f: usize| crate::drill::ray_tri(origin, d, t).filter(|t| *t >= from && *t <= to).map(|t| (t, f));
         let first = |hits: &mut dyn Iterator<Item = (f64, usize)>| hits.min_by(|a, b| a.0.total_cmp(&b.0));
         let (first, m) = if look == Look::Whole || self.has_screw() {
@@ -160,7 +160,7 @@ impl Body {
             // the faces that the stretch of the axis may meet, and then the edges of the first one
             let way = crate::boxes::box_of(&[from, to].map(|t| add3(origin, scale3(d, t))));
             let map = Around::new(self);
-            let some: Vec<FaceId> = (0..self.faces.len()).filter(|f| !apart(&map.boxes()[*f], &way, TOL)).map(|f| FaceId(f as u32)).collect();
+            let some: Vec<FaceId> = (0..self.faces.len()).filter(|f| !apart(&map.boxes()[*f], &way, num!(length.margin.geom_tol))).map(|f| FaceId(f as u32)).collect();
             let Ok(m) = self.mesh_part(CHORD, &some) else { return self.begins_well(Look::Whole, origin, dir, pts) };
             let first = first(&mut m.triangles.iter().zip(&m.face_of).filter_map(|(t, f)| hit(&t.map(|i| m.points[i as usize]), *f as usize)));
             (first, m)
@@ -197,7 +197,7 @@ impl Body {
                 while k + 1 < plan.pts.len() && plan.pts[k + 1][0] == t {
                     k += 1;
                 }
-                if t > ta + TOL && t < tb - TOL {
+                if t > ta + num!(length.same_point.geom_tol) && t < tb - num!(length.same_point.geom_tol) {
                     st.push(Station { t, lower: plan.pts[j][1], upper: plan.pts[k][1] });
                 }
                 j = k + 1;
@@ -239,7 +239,7 @@ impl Body {
                 let (t0, t1) = (st[k].t, st[k + 1].t);
                 let (r0, r1) = (st[k].upper, st[k + 1].lower);
                 lost += PI * (t1 - t0) * (r0 * r0 + r0 * r1 + r1 * r1) / 3.0;
-                let surface = if (r1 - r0).abs() <= RSNAP {
+                let surface = if (r1 - r0).abs() <= num!(length.same_geometry.solids_rsnap) {
                     Surface::Cylinder { origin: at(t0), axis: d, radius: r0 }
                 } else {
                     let half_angle = ((r1 - r0).abs() / (t1 - t0)).atan();
@@ -430,7 +430,7 @@ impl Body {
             // a body the mesher cannot take cannot be told clear of the hole
             return Err(Refusal::Unsupported);
         }
-        let margin = TOL + MARGIN_FACTOR * CHORD;
+        let margin = num!(length.margin.geom_tol) + MARGIN_FACTOR * CHORD;
         let at = |t: f64| add3(origin, scale3(d, t));
 
         // 1. round, conical and screw faces: the capsule round the axis, piece by piece, must
@@ -438,7 +438,7 @@ impl Body {
         let caps: Vec<(Vec3, Vec3, f64, Vec3, Vec3)> = segs
             .iter()
             .map(|s| {
-                let (a, b) = (at(s.t0 - TOL), at(s.t1 + TOL));
+                let (a, b) = (at(s.t0 - num!(length.margin.geom_tol)), at(s.t1 + num!(length.margin.geom_tol)));
                 let reach = s.rmax() + margin;
                 let lo: Vec3 = std::array::from_fn(|i| a[i].min(b[i]) - reach);
                 let hi: Vec3 = std::array::from_fn(|i| a[i].max(b[i]) + reach);
@@ -451,7 +451,7 @@ impl Body {
         let fine = Fine::new(&map, &[CHORD]);
         let near: Vec<bool> = match look {
             Look::Whole => vec![true; self.faces.len()],
-            Look::Near => map.boxes().iter().map(|b: &Box3| caps.iter().any(|c| !apart(b, &(c.3, c.4), TOL))).collect(),
+            Look::Near => map.boxes().iter().map(|b: &Box3| caps.iter().any(|c| !apart(b, &(c.3, c.4), num!(length.margin.geom_tol)))).collect(),
         };
         let some: Vec<FaceId> = (0..near.len()).filter(|f| near[*f]).map(|f| FaceId(f as u32)).collect();
         let round: Vec<FaceId> = some.iter().copied().filter(|f| !matches!(self.faces[f.0 as usize].surface, Surface::Plane { .. })).collect();
@@ -488,9 +488,9 @@ impl Body {
             let line = matches!(e, Edge::Line { .. });
             let poly = &m.edges[k];
             let near = segs.iter().any(|s| {
-                let need = s.rmax() + TOL + if line { 0.0 } else { MARGIN_FACTOR * CHORD };
+                let need = s.rmax() + num!(length.margin.geom_tol) + if line { 0.0 } else { MARGIN_FACTOR * CHORD };
                 poly.windows(2).any(|w| {
-                    seg_axis_dist(m.points[w[0] as usize], m.points[w[1] as usize], origin, d, s.t0 - TOL, s.t1 + TOL) <= need
+                    seg_axis_dist(m.points[w[0] as usize], m.points[w[1] as usize], origin, d, s.t0 - num!(length.margin.geom_tol), s.t1 + num!(length.margin.geom_tol)) <= need
                 })
             });
             if near {
@@ -503,7 +503,7 @@ impl Body {
         };
         let meets = |p: Vec3, n: Vec3| -> Option<f64> {
             let c = dot3(n, d);
-            (c.abs() >= PARALLEL).then(|| dot3(n, sub3(p, origin)) / c)
+            (c.abs() >= num!(angle.parallel.solids_parallel)).then(|| dot3(n, sub3(p, origin)) / c)
         };
         if !offending.is_empty() {
             for &k in &offending {
@@ -526,11 +526,11 @@ impl Body {
         for (fi, f) in self.faces.iter().enumerate().filter(|(i, _)| near[*i]) {
             let Some((p, n)) = plane_of(f) else { continue };
             let c = dot3(n, d);
-            if c.abs() < PARALLEL {
+            if c.abs() < num!(angle.parallel.solids_parallel) {
                 // the axis runs along the plane: a face that the cylinder meets is not supported
                 let dist = dot3(n, sub3(origin, p));
                 for s in &segs {
-                    if dist.abs() > s.rmax() + TOL {
+                    if dist.abs() > s.rmax() + num!(length.margin.geom_tol) {
                         continue;
                     }
                     let tp = if s.r0 == s.r1 {
@@ -550,21 +550,21 @@ impl Body {
             let tc = dot3(n, sub3(p, origin)) / c;
             let np = norm3(perp3(n, d));
             let exit = c > 0.0;
-            if np < SQUARE {
-                if tc < tf - TOL || tc > tl + TOL {
+            if np < num!(angle.square.solids_square) {
+                if tc < tf - num!(length.lies_on.geom_tol) || tc > tl + num!(length.lies_on.geom_tol) {
                     continue;
                 }
                 if !self.face_has_point(&m, f, n, at(tc)) {
                     continue;
                 }
                 // the profile ends on the face: from the material side nothing is cut
-                if (tc - tf).abs() <= TOL && exit {
+                if (tc - tf).abs() <= num!(length.lies_on.geom_tol) && exit {
                     continue;
                 }
-                if (tc - tl).abs() <= TOL && !exit {
+                if (tc - tl).abs() <= num!(length.lies_on.geom_tol) && !exit {
                     continue;
                 }
-                if steps.iter().any(|&ts| (ts - tc).abs() <= TOL) {
+                if steps.iter().any(|&ts| (ts - tc).abs() <= num!(length.lies_on.geom_tol)) {
                     return Err(Refusal::Unsupported);
                 }
                 crossings.push(Crossing { face: fi, normal: n, t: tc, exit, tilted: false, r: r_at(tc) });
@@ -581,7 +581,7 @@ impl Body {
                             best = (u(t), t);
                         }
                     }
-                    if best.0 >= -TOL {
+                    if best.0 >= -num!(length.lies_on.geom_tol) {
                         touching.push((i, best.1));
                     }
                 }
@@ -600,7 +600,7 @@ impl Body {
                 let ok = touching.len() == 1 && {
                     let s = &segs[touching[0].0];
                     let w = np * s.r0 / cabs;
-                    s.r0 == s.r1 && tc - w > s.t0 + TOL && tc + w < s.t1 - TOL
+                    s.r0 == s.r1 && tc - w > s.t0 + num!(length.contact.geom_tol) && tc + w < s.t1 - num!(length.contact.geom_tol)
                 };
                 if !ok {
                     return Err(Refusal::Unsupported);
@@ -609,7 +609,7 @@ impl Body {
             }
         }
         crossings.sort_by(|x, y| x.t.partial_cmp(&y.t).unwrap_or(std::cmp::Ordering::Equal));
-        if crossings.windows(2).any(|w| w[1].t - w[0].t <= TOL) {
+        if crossings.windows(2).any(|w| w[1].t - w[0].t <= num!(length.same_point.geom_tol)) {
             return Err(Refusal::Unsupported);
         }
 

@@ -239,7 +239,7 @@ impl Kept {
             between: Between::Smooth,
             wall: 0.0,
             floor: 0.0,
-            tolerance: kernel::GENERAL_TOLERANCE,
+            tolerance: num!(iterate.residual.fillet_general_tolerance),
         };
         k.with(&Ask { section: None, radius: None, height: None, radius_at: None, ..ask.clone() }, None)
     }
@@ -426,7 +426,7 @@ impl Kept {
             between: Some(self.between),
             wall: (self.wall > 0.0).then_some(self.wall),
             floor: (self.wall > 0.0).then_some(self.floor),
-            tolerance: (self.tolerance != kernel::GENERAL_TOLERANCE).then_some(self.tolerance),
+            tolerance: (self.tolerance != num!(iterate.residual.fillet_general_tolerance)).then_some(self.tolerance),
         }
     }
 
@@ -572,7 +572,7 @@ pub(crate) fn numbers(k: &Kept, d: &crate::doc::Doc) -> Option<(kernel::Outline,
 }
 
 fn lean_words(l: &VaseLean) -> String {
-    if l.degrees < 1e-4 {
+    if l.degrees < num!(angle.full_turn.addons) {
         return String::from("0 degrees: it is upright");
     }
     format!("{:.2} degrees {} at the height {:.1} mm", l.degrees, if l.outwards { "outwards" } else { "inwards" }, l.point[2])
@@ -581,7 +581,7 @@ fn lean_words(l: &VaseLean) -> String {
 /// the numbers of a vase as an answer says them
 pub(crate) fn says(k: &Kept, b: &Built) -> String {
     let wall = if k.wall > 0.0 { format!("wall {} mm (measured level), {}", short(k.wall), if k.floor > 0.0 { format!("floor {} mm", short(k.floor)) } else { String::from("no floor: a tube") }) } else { String::from("solid (what the vase mode of a slicer wants)") };
-    let radius = match (b.wide[1] - b.narrow[1]).abs() < 1e-9 {
+    let radius = match (b.wide[1] - b.narrow[1]).abs() < num!(length.same_geometry.solids) {
         true => format!("radius {}", short(b.wide[1])),
         false => format!("radius {} (at {}) to {} (at {})", short(b.narrow[1]), short(b.narrow[0]), short(b.wide[1]), short(b.wide[0])),
     };
@@ -591,9 +591,9 @@ pub(crate) fn says(k: &Kept, b: &Built) -> String {
 /// how it stands: its own axis Z is up in the STL of the part alone; `axis`: that axis in space, `up`: the up axis of the project
 pub(crate) fn stands(name: &str, axis: [f64; 3], up: char) -> String {
     let i = if up == 'y' { 1 } else { 2 };
-    let how = if axis[i] > 0.999_999 {
+    let how = if axis[i] > num!(angle.same_direction.addons) {
         String::new()
-    } else if i == 1 && axis[2] > 0.999_999 {
+    } else if i == 1 && axis[2] > num!(angle.same_direction.addons) {
         format!("; Y is up in this project, so it lies in the view: turn row \"{name}\" axis x angle -90 stands it up")
     } else {
         String::from("; it does not stand upright in the project")
@@ -613,7 +613,7 @@ What is left out is taken from the settings (page Vases).";
 const HELP: &str = "\
 # vase
 vase.make [section lobes <n> [depth <mm>] | star <n> [inner <mm>] [round <mm>] | polygon <n> [round <mm>] | circle | sketch] [height <mm>] [radius <mm>] [radius_at <z> <r> <z> <r> ...] [twist <deg>] [twist_at <z> <deg> ...] [between smooth|straight] [wall <mm> [floor <mm>]] [tolerance <mm>] [name <text>]   a vase: the section is pulled up along Z while it turns and grows or shrinks. It is an ordinary part, one solid on z = 0, its axis is +Z through the origin
-section sketch: the ONE closed outline of the open sketch, as extrude takes it; its middle is the zero point of the sketch, and the vase stands on the plane of the sketch
+section sketch: the ONE closed outline of the open sketch, as extrude takes it, also with splines, ellipses and other curves; its middle is the zero point of the sketch, and the vase stands on the plane of the sketch
 radius_at: pairs of a height and the largest radius of the section there: radius_at 0 34 60 46 130 26 180 36 (also written 0 34, 60 46, ..., or the word once per pair). The first height is 0, the last one the height of the vase. radius alone: the same radius everywhere. Both: depth, inner and round are meant at that radius, the size comes from radius_at. radius_from <sketch>: the profile is read from a drawn chain of lines (x is the radius, y the height); the log keeps the points
 twist: an even twist over the height, + counter-clockwise from above; twist_at 0 0 90 60 180 0 turns and comes back
 between smooth (when left out): a curve through the points, it swings a little past them, the answer says the true smallest and largest radius; straight: straight pieces with a ring at each point
@@ -679,17 +679,17 @@ fn profile(app: &App, row: &str) -> Result<Vec<[f64; 2]>, String> {
     for l in (0..d.line_count()).filter(|&l| !d.line_aux(l)) {
         let (a, b) = d.line(l);
         // the outline of a turned body closes along the axis and with level lines to it: those are no wall
-        if a[0].abs() < 1e-9 || b[0].abs() < 1e-9 {
+        if a[0].abs() < num!(length.lies_on.sheet_app) || b[0].abs() < num!(length.lies_on.sheet_app) {
             continue;
         }
         p.extend(d.line_points(l).iter().map(|q| [q[1], q[0]]));
     }
     p.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    p.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
+    p.dedup_by(|a, b| (a[0] - b[0]).abs() < num!(length.lies_on.sheet_app) && (a[1] - b[1]).abs() < num!(length.lies_on.sheet_app));
     if p.len() < 2 {
         return Err(format!("vase: {row} holds no profile: draw a chain of lines from the foot to the top, x is the radius, y the height (chain points 34 0 46 60 26 130 36 180)"));
     }
-    if let Some(w) = p.windows(2).find(|w| w[1][0] - w[0][0] < 1e-6) {
+    if let Some(w) = p.windows(2).find(|w| w[1][0] - w[0][0] < num!(length.smallest_size.round)) {
         return Err(format!("vase: the profile {row} has two radii at the height {} ({} and {}): one radius for each height, no level piece and no undercut", short(w[0][0]), short(w[0][1]), short(w[1][1])));
     }
     let low = p[0][0];
@@ -925,11 +925,11 @@ impl Tint {
         let dot = |a: [f64; 3]| (0..3).map(|i| a[i] * self.up[i]).sum::<f64>();
         let sin = dot(n).clamp(-1.0, 1.0);
         // flat faces: a top is calm and so is what lies on the bed; a ceiling hangs
-        if sin.abs() > 1.0 - 1e-9 {
-            return if sin < 0.0 && dot(p) > self.low + 1e-6 { self.over } else { self.calm };
+        if sin.abs() > 1.0 - num!(angle.same_direction.boolean_stacked_2) {
+            return if sin < 0.0 && dot(p) > self.low + num!(length.contact.sheet_app) { self.over } else { self.calm };
         }
         let lean = sin.abs().asin().to_degrees();
-        if lean > self.limit + 1e-6 { self.over } else { crate::view::blend(self.calm, self.warm, (lean / self.limit).powi(2)) }
+        if lean > self.limit + num!(length.contact.sheet_app) { self.over } else { crate::view::blend(self.calm, self.warm, (lean / self.limit).powi(2)) }
     }
 }
 

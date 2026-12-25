@@ -214,7 +214,7 @@ pub(crate) fn lies(body: &Body, frame: &Frame, face: u32, spot: &Spot) -> bool {
         (Spot::Id(n), _) => *n == face,
         (Spot::Cap(g, over), Surface::Plane { origin, normal }) => {
             let (o, n) = (put(frame, *origin), turned(frame, *normal));
-            if dot(n, g.n) < 1.0 - 1e-9 || dot(sub(o, g.o), g.n).abs() > 1e-6 {
+            if dot(n, g.n) < 1.0 - num!(angle.parallel.model) || dot(sub(o, g.o), g.n).abs() > num!(length.lies_on.model) {
                 return false;
             }
             // one corner over an outline is enough: a fillet or a cut moves corners inwards
@@ -225,8 +225,8 @@ pub(crate) fn lies(body: &Body, frame: &Frame, face: u32, spot: &Spot) -> bool {
         }
         (Spot::Wall { from, to, up }, Surface::Plane { origin, normal }) => {
             let (o, n) = (put(frame, *origin), turned(frame, *normal));
-            let (way, along) = (sub(*to, *from), |p: V3| dot(sub(p, *from), sub(*to, *from)) / dot(sub(*to, *from), sub(*to, *from)).max(1e-300));
-            dot(n, *up).abs() < 1.0 - 1e-9 && dot(sub(*from, o), n).abs() < 1e-6 && dot(way, n).abs() < 1e-6 && corners().any(|p| (-1e-6..=1.0 + 1e-6).contains(&along(p)))
+            let (way, along) = (sub(*to, *from), |p: V3| dot(sub(p, *from), sub(*to, *from)) / dot(sub(*to, *from), sub(*to, *from)).max(num!(guard.division.mesh)));
+            dot(n, *up).abs() < 1.0 - num!(angle.parallel.model) && dot(sub(*from, o), n).abs() < num!(length.lies_on.model) && dot(way, n).abs() < num!(length.lies_on.model) && corners().any(|p| (-num!(length.lies_on.model)..=1.0 + num!(length.lies_on.model)).contains(&along(p)))
         }
         // (a cone: the wall of a pull with a draft; it has the radius of the sketch in the plane of the sketch)
         (Spot::Round { at, axis, radius, arc }, Surface::Cylinder { origin, axis: a, radius: r } | Surface::Cone { origin, axis: a, radius: r, .. }) => {
@@ -247,7 +247,7 @@ pub(crate) fn lies(body: &Body, frame: &Frame, face: u32, spot: &Spot) -> bool {
                     })
                 })
             });
-            (r - radius).abs() < 1e-6 && len(cross(a, *axis)) < 1e-9 && len(cross(d, *axis)) < 1e-6 && around()
+            (r - radius).abs() < num!(length.same_geometry.model) && len(cross(a, *axis)) < num!(angle.parallel.model) && len(cross(d, *axis)) < num!(length.same_geometry.model) && around()
         }
         _ => false,
     }
@@ -256,9 +256,9 @@ pub(crate) fn lies(body: &Body, frame: &Frame, face: u32, spot: &Spot) -> bool {
 // the point lies in the outline or on it
 fn holds(o: &Outline, q: [f64; 2]) -> bool {
     use crate::regions::{winding, Piece};
-    let walk = |w: &[Piece]| w.iter().any(|p| p.dist(q) <= 1e-6) || winding(w, q) != 0;
+    let walk = |w: &[Piece]| w.iter().any(|p| p.dist(q) <= num!(length.lies_on.model)) || winding(w, q) != 0;
     match o {
-        Outline::Circle(c, r) => (q[0] - c[0]).hypot(q[1] - c[1]) <= r + 1e-6,
+        Outline::Circle(c, r) => (q[0] - c[0]).hypot(q[1] - c[1]) <= r + num!(length.lies_on.model),
         Outline::Bent(w) => walk(w),
         Outline::Path(p) => walk(&(0..p.len()).map(|i| Piece::Seg(p[i], p[(i + 1) % p.len()])).collect::<Vec<_>>()),
     }
@@ -374,7 +374,7 @@ fn find(body: &Body, frame: &Frame, pick: &(Pick, Option<[Spot; 2]>), said: &mut
             }
             // the numbers have moved: the edge that stands in the old place (the place first: it costs least). Two circles
             // may have one centre (the rim of a boss and of the hole in it): then the one of the old size
-            let there = |e: &u32| len(sub(put(frame, middle(body, *e)), was.middle)) < 1e-6;
+            let there = |e: &u32| len(sub(put(frame, middle(body, *e)), was.middle)) < num!(length.same_point.model_find);
             let mut same: Vec<(u32, f64)> = (0..count as u32).filter(there).filter_map(|e| here(e).map(|m| (e, m.long))).collect();
             if same.len() > 1 {
                 same.retain(|x| (x.1 - was.long).abs() < 1e-6 * was.long.max(1.0));
@@ -393,7 +393,7 @@ fn find(body: &Body, frame: &Frame, pick: &(Pick, Option<[Spot; 2]>), said: &mut
             let near: Vec<(f64, u32)> = near.into_iter().filter(|x| kernel::edge_faces_any(body, EdgeId(x.1)).is_ok()).take(2).collect();
             match near[..] {
                 [] => Err(String::from("this part has no edge that can take a fillet (all its edges are smooth, or lie on a screw face)")),
-                [a, b, ..] if b.0 - a.0 < 1e-6 => Err(format!("edge {} and edge {} are equally near to {} {} {}: give a point on the edge you mean, not on its end", a.1, b.1, short(p[0]), short(p[1]), short(p[2]))),
+                [a, b, ..] if b.0 - a.0 < num!(length.same_point.model_find) => Err(format!("edge {} and edge {} are equally near to {} {} {}: give a point on the edge you mean, not on its end", a.1, b.1, short(p[0]), short(p[1]), short(p[2]))),
                 [a, ..] => {
                     if a.0 > 0.01 {
                         said.push(format!("the nearest edge ({}) is {} mm away from the point", a.1, short(a.0)));
@@ -453,7 +453,7 @@ fn away(body: &Body, e: u32, q: V3) -> f64 {
 fn off(points: &[V3], q: V3) -> f64 {
     points.windows(2).map(|w| {
         let d = sub(w[1], w[0]);
-        let t = (dot(sub(q, w[0]), d) / dot(d, d).max(1e-300)).clamp(0.0, 1.0);
+        let t = (dot(sub(q, w[0]), d) / dot(d, d).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
         len(sub(q, [0, 1, 2].map(|i| w[0][i] + d[i] * t)))
     }).fold(f64::MAX, f64::min)
 }
@@ -670,7 +670,7 @@ fn chains(body: &Body, rows: &mut [EdgeRow]) {
     let mut asked = vec![false; rows.len()];
     for v in &at {
         for (k, d) in v {
-            let on = v.iter().any(|(o, g)| o != k && dot(*d, *g) < -0.9 * len(*d) * len(*g));
+            let on = v.iter().any(|(o, g)| o != k && dot(*d, *g) < -num!(angle.same_direction.boolean) * len(*d) * len(*g));
             if !on || std::mem::replace(&mut asked[*k], true) {
                 continue;
             }
@@ -1119,7 +1119,7 @@ pub(crate) fn chamfer_line(args: &[String], c: &Ctx) -> Result<Norm, String> {
     if ask.chain.is_none() && !ask.picks.is_empty() {
         items.push(("chain", vec![String::from("on")]));
     }
-    if let Some(t) = c.fillet_tolerance.filter(|t| matches!(ask.what, Do::Add) && ask.tolerance.is_none() && *t != cadaster_kernel::GENERAL_TOLERANCE) {
+    if let Some(t) = c.fillet_tolerance.filter(|t| matches!(ask.what, Do::Add) && ask.tolerance.is_none() && *t != num!(iterate.residual.fillet_general_tolerance)) {
         items.push(("tolerance", vec![format!("{t}")]));
         o.defaults.push(format!("tolerance {t}"));
     }

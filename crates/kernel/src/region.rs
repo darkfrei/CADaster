@@ -9,7 +9,7 @@ use crate::refusal::Refusal;
 pub(crate) fn flat_of(f: &Face) -> Option<(f64, f64)> {
     match &f.surface {
         Surface::Plane { origin, normal }
-            if normal[0].abs() < 1e-12 && normal[1].abs() < 1e-12 && (normal[2].abs() - 1.0).abs() < 1e-12 =>
+            if normal[0].abs() < num!(angle.parallel.solids) && normal[1].abs() < num!(angle.parallel.solids) && (normal[2].abs() - 1.0).abs() < num!(angle.parallel.solids) =>
         {
             Some((origin[2], normal[2].signum()))
         }
@@ -36,13 +36,13 @@ impl Body {
     // The result is only compared with TOL: pieces whose boxes are further apart than that
     // are skipped, so a larger answer means "clear", not a distance.
     pub(crate) fn bent_loop_gap(&self, l: &Loop, pre: &BentPre) -> f64 {
-        let near = |a: &[f64; 4], b: &[f64; 4]| !(a[0] > b[2] + TOL || b[0] > a[2] + TOL || a[1] > b[3] + TOL || b[1] > a[3] + TOL);
+        let near = |a: &[f64; 4], b: &[f64; 4]| !(a[0] > b[2] + num!(length.margin.geom_tol) || b[0] > a[2] + num!(length.margin.geom_tol) || a[1] > b[3] + num!(length.margin.geom_tol) || b[1] > a[3] + num!(length.margin.geom_tol));
         let mut best = f64::MAX;
         for &(e, _) in l {
             if self.bends_in_plan(e) {
                 let g = self.plan_gap(e, &|a, b| pre.prims.iter().map(|q| crate::arcs::prim_gap(&crate::arcs::Prim::Seg(a, b), q)).fold(f64::MAX, f64::min));
                 best = best.min(g);
-                if best <= TOL {
+                if best <= num!(length.contact.geom_tol) {
                     return best;
                 }
                 continue;
@@ -55,7 +55,7 @@ impl Body {
             for (q, qb) in pre.prims.iter().zip(&pre.boxes) {
                 if near(&eb, qb) {
                     best = best.min(crate::arcs::prim_gap(&pe, q));
-                    if best <= TOL {
+                    if best <= num!(length.contact.geom_tol) {
                         return best;
                     }
                 }
@@ -76,7 +76,7 @@ impl Body {
         for &(e, _) in l {
             if self.bends_in_plan(e) {
                 best = best.min(self.plan_gap(e, &|a, b| (0..n).map(|i| seg_seg_dist(c[i], c[(i + 1) % n], a, b)).fold(f64::MAX, f64::min)));
-                if best <= TOL {
+                if best <= num!(length.contact.geom_tol) {
                     return best;
                 }
                 continue;
@@ -93,7 +93,7 @@ impl Body {
                     Edge::EllipseArc { .. } => self.plan_poly(e).windows(2).map(|w| seg_seg_dist(a, b, w[0], w[1])).fold(f64::MAX, f64::min),
                 };
                 best = best.min(g);
-                if best <= TOL {
+                if best <= num!(length.contact.geom_tol) {
                     return best;
                 }
             }
@@ -111,7 +111,7 @@ impl Body {
                 Some(p) => self.bent_loop_gap(l, p),
                 None => self.outline_loop_gap(l, o),
             };
-            if gap <= TOL {
+            if gap <= num!(length.contact.geom_tol) {
                 return Err(Refusal::TooCloseToEdge);
             }
             let swallowed = self.loop_start(l).map_or(false, |p| o.contains(p));
@@ -125,7 +125,7 @@ impl Body {
 
     // do the outline and the area enclosed by a loop share any area (over-estimated)
     fn overlaps_loop(&self, l: &Loop, o: &Outline) -> bool {
-        self.outline_loop_gap(l, o) <= TOL
+        self.outline_loop_gap(l, o) <= num!(length.contact.geom_tol)
             || self.loop_contains(l, o.rep())
             || self.loop_start(l).map_or(false, |p| o.contains(p))
     }
@@ -137,7 +137,7 @@ impl Body {
         for f in &self.faces {
             let Some((z, _)) = flat_of(f) else { continue };
             let dz = dir * (z - z0);
-            if dz > TOL && dz < best && self.overlaps_loop(&f.outer, o) {
+            if dz > num!(length.lies_on.geom_tol) && dz < best && self.overlaps_loop(&f.outer, o) {
                 best = dz;
             }
         }

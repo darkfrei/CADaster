@@ -1,0 +1,19 @@
+[package]
+name = "cadaster-thumbs"
+version = "0.1.0"
+edition = "2021"
+description = "CADaster: the pictures of .cdg files in the Windows explorer (a thumbnail module)"
+license = "MIT OR Apache-2.0"
+
+# no dependencies: the few interfaces of COM it needs are written out in src/lib.rs
+[dependencies]
+
+[lib]
+name = "cadaster_thumbs"
+crate-type = ["cdylib"]
+
+# (panic stays "unwind": a fault is caught at the door of the module, it must not end the process of the shell)
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

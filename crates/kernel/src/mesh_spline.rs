@@ -33,7 +33,7 @@ impl Laid for Net<'_> {
         let j = self.patch.first(q);
         let (n, d) = (j.cross(), sub3(p, j.p));
         let l = dot3(n, n).sqrt();
-        if l > 1e-9 * self.patch.unit_area() && dot3(d, n).abs() <= limit * l {
+        if l > num!(angle.parallel.model) * self.patch.unit_area() && dot3(d, n).abs() <= limit * l {
             return dot3(d, n).abs() / l;
         }
         self.patch.foot(p, q, None).2
@@ -98,11 +98,11 @@ impl Body {
             };
         }
         // (the reader has checked the edges against the file's own uncertainty)
-        let Ok(t) = self.trimmed_kept(f, s, crate::spline_face::FAR) else { bad!() };
+        let Ok(t) = self.trimmed_kept(f, s, num!(length.contact.spline_far)) else { bad!() };
         seen(&t);
         let (bend, unit) = s.bends(&t.patch);
         let a = [0, 1].map(|k| {
-            let range = (t.patch.hi[k] - t.patch.lo[k]).max(1e-300);
+            let range = (t.patch.hi[k] - t.patch.lo[k]).max(num!(guard.division.mesh));
             let steps = (range * unit[k] * (bend[k] / (8.0 * chord)).sqrt()).clamp(1.0, 1e5);
             steps / range
         });

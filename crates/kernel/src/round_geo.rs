@@ -3,7 +3,7 @@
 // a chart (x, y) in which the face is traced, and the internal face record with its loops as
 // unwrapped polylines. Nothing here decides a boolean question by itself.
 
-use crate::boolean_pool::{add3, frame, len3, scale3, seg_dist, unit3, Loc, Pool, BAND, SNAP, V3};
+use crate::boolean_pool::{add3, frame, len3, scale3, seg_dist, unit3, Loc, Pool, V3};
 use crate::geom::{cross3, dot3, sub3};
 use crate::local_curve::Free;
 use crate::model::Surface;
@@ -14,9 +14,9 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 /// largest distance between a curve and the polyline that stands for it in decisions
-pub const SAG: f64 = 1e-5;
+#[allow(dead_code)] pub const SAG: f64 = crate::numbers::DEFAULT.length.contact.round_sag;
 /// a point nearer than this to a curved boundary cannot be told in from out by the polylines
-pub const AMB: f64 = 5e-5;
+#[allow(dead_code)] pub const AMB: f64 = crate::numbers::DEFAULT.length.contact.round_amb;
 
 #[derive(Clone, Debug)]
 pub enum Curve {
@@ -95,7 +95,7 @@ impl Curve {
     }
     pub fn is_circle(&self) -> bool {
         match self {
-            Curve::Conic { ex, ey, .. } => (len3(*ex) - len3(*ey)).abs() <= 1e-9 * len3(*ex).max(1.0),
+            Curve::Conic { ex, ey, .. } => (len3(*ex) - len3(*ey)).abs() <= num!(length.same_geometry.solids) * len3(*ex).max(1.0),
             Curve::Line { .. } | Curve::Free(_) => false,
         }
     }
@@ -128,7 +128,7 @@ pub struct Geo {
 
 impl Geo {
     pub fn new() -> Geo {
-        Geo { pool: Pool::new(), curves: Vec::new(), cache: RefCell::new(HashMap::new()), boxes: RefCell::default(), tol: 1e-6, pins: RefCell::default(), steps: RefCell::default() }
+        Geo { pool: Pool::new(), curves: Vec::new(), cache: RefCell::new(HashMap::new()), boxes: RefCell::default(), tol: num!(length.same_point.model_find), pins: RefCell::default(), steps: RefCell::default() }
     }
 
     pub fn p(&self, v: u32) -> V3 {
@@ -163,23 +163,23 @@ impl Geo {
                     let s = len3(cross3(*d, *d2));
                     let off = sub3(*p2, *p);
                     let perp = len3(sub3(off, scale3(*d, dot3(off, *d))));
-                    if s < 1e-9 && perp <= 1e-7 {
+                    if s < num!(length.same_geometry.solids) && perp <= num!(length.same_geometry.round) {
                         return (k as u32, dot3(*d, *d2) < 0.0);
                     }
                 }
                 (Curve::Conic { c: c1, ex: x1, ey: y1 }, Curve::Conic { c: c2, ex: x2, ey: y2 }) => {
-                    if len3(sub3(*c1, *c2)) > 1e-7 {
+                    if len3(sub3(*c1, *c2)) > num!(length.same_geometry.round) {
                         continue;
                     }
                     let (n1, n2) = (e.normal(), c.normal());
-                    if len3(cross3(n1, n2)) > 1e-9 {
+                    if len3(cross3(n1, n2)) > num!(angle.parallel.model) {
                         continue;
                     }
                     let (a1, b1, a2, b2) = (len3(*x1), len3(*y1), len3(*x2), len3(*y2));
-                    if (a1 - a2).abs() > 1e-7 || (b1 - b2).abs() > 1e-7 {
+                    if (a1 - a2).abs() > num!(length.same_geometry.round) || (b1 - b2).abs() > num!(length.same_geometry.round) {
                         continue;
                     }
-                    if !e.is_circle() && len3(cross3(*x1, *x2)) > 1e-8 * a1 * a2 {
+                    if !e.is_circle() && len3(cross3(*x1, *x2)) > num!(angle.parallel.round_intern) * a1 * a2 {
                         continue;
                     }
                     let _ = (y1, y2);
@@ -224,7 +224,7 @@ impl Geo {
                     (t0, t0 + TAU)
                 } else {
                     let mut sw = (c.param(self.p(s.b)) - t0).rem_euclid(TAU);
-                    if sw < 1e-12 {
+                    if sw < num!(angle.full_turn.solids_on) {
                         sw = TAU;
                     }
                     (t0, t0 + sw)
@@ -262,8 +262,8 @@ impl Geo {
             Curve::Conic { .. } => {
                 let (t0, t1) = self.range(s);
                 let sw = t1 - t0;
-                let amax = c.amax().max(1e-9);
-                let dt = (8.0 * SAG / amax).sqrt();
+                let amax = c.amax().max(num!(guard.division.mesh_bend));
+                let dt = (8.0 * num!(length.contact.round_sag) / amax).sqrt();
                 let n = ((sw / dt).ceil() as usize).clamp(4, 40_000);
                 let mut v = Vec::with_capacity(n + 1);
                 v.push(self.p(s.a));
@@ -285,7 +285,7 @@ impl Geo {
             return t.clone();
         }
         let (t0, t1) = self.range(s);
-        let v = Rc::new(f.steps(t0, t1, SAG));
+        let v = Rc::new(f.steps(t0, t1, num!(length.contact.round_sag)));
         self.steps.borrow_mut().insert(s, v.clone());
         v
     }
@@ -311,7 +311,7 @@ impl Geo {
                 let near = poly.windows(2).enumerate().map(|(i, w)| (i, seg_dist(q, w[0], w[1]).0)).min_by(|a, b| a.1.total_cmp(&b.1));
                 let Some((i, far)) = near else { return f64::MAX };
                 let ends = len3(sub3(self.p(s.a), q)).min(len3(sub3(self.p(s.b), q)));
-                if far > 100.0 * SAG {
+                if far > 100.0 * num!(length.contact.round_sag) {
                     return far.min(ends);
                 }
                 let d = |t: f64| len3(sub3(f.eval(t).0, q));
@@ -373,7 +373,7 @@ impl Geo {
                 hi[k] = hi[k].max(p[k]);
             }
         }
-        (std::array::from_fn(|k| lo[k] - 2.0 * SAG), std::array::from_fn(|k| hi[k] + 2.0 * SAG))
+        (std::array::from_fn(|k| lo[k] - 2.0 * num!(length.margin.round_sag)), std::array::from_fn(|k| hi[k] + 2.0 * num!(length.margin.round_sag)))
     }
 }
 
@@ -522,7 +522,7 @@ impl Surf {
         let q = sub3(p, self.o);
         let z = dot3(q, self.a);
         let perp: V3 = std::array::from_fn(|i| q[i] - z * self.a[i]);
-        let l = len3(perp).max(1e-300);
+        let l = len3(perp).max(num!(guard.division.mesh));
         let k = if self.kind == Kind::Cone { 1.0 / (1.0 + self.th * self.th).sqrt() } else { 1.0 };
         std::array::from_fn(|i| self.eps * k * (perp[i] / l - self.th * self.a[i]))
     }
@@ -535,7 +535,7 @@ impl Surf {
                 let q = sub3(p, self.o);
                 let z = dot3(q, self.a);
                 let perp: V3 = std::array::from_fn(|i| q[i] - z * self.a[i]);
-                let rl = len3(perp).max(1e-12);
+                let rl = len3(perp).max(num!(guard.division.window));
                 let w = cross3(self.a, scale3(perp, 1.0 / rl));
                 [self.eps * self.r * dot3(t, w) / rl, dot3(t, self.a)]
             }
@@ -549,7 +549,7 @@ impl Surf {
         match self.kind {
             Kind::Plane => {
                 let den = dot3(self.a, d);
-                if den.abs() < 1e-12 {
+                if den.abs() < num!(relative.degenerate.round) {
                     return None;
                 }
                 Some((vec![-dot3(self.a, q) / den], 1.0))
@@ -564,18 +564,18 @@ impl Surf {
                     let k = self.th * self.th;
                     (dot3(dp, dp) - k * da * da, 2.0 * (dot3(qp, dp) - k * qa * da), dot3(qp, qp) - k * qa * qa)
                 };
-                let scale = (a2.abs() + b2.abs() + c2.abs()).max(1e-300);
+                let scale = (a2.abs() + b2.abs() + c2.abs()).max(num!(guard.division.mesh));
                 let mut out = Vec::new();
                 let disc;
-                if a2.abs() < 1e-12 * scale {
-                    if b2.abs() < 1e-12 * scale {
+                if a2.abs() < num!(relative.degenerate.round) * scale {
+                    if b2.abs() < num!(relative.degenerate.round) * scale {
                         return None;
                     }
                     out.push(-c2 / b2);
                     disc = 1.0;
                 } else {
                     let dd = b2 * b2 - 4.0 * a2 * c2;
-                    disc = dd / (b2 * b2 + 4.0 * (a2 * c2).abs()).max(1e-300);
+                    disc = dd / (b2 * b2 + 4.0 * (a2 * c2).abs()).max(num!(guard.division.mesh));
                     if dd >= 0.0 {
                         let sq = dd.sqrt();
                         let qq = -0.5 * (b2 + if b2 >= 0.0 { sq } else { -sq });
@@ -750,20 +750,20 @@ impl RFace {
     /// where a point of the surface lies against the face. On: within SNAP of a boundary
     /// segment. Touching: nearer to the boundary than the polylines can tell.
     pub fn locate(&self, geo: &Geo, p: V3) -> Result<Loc, Refusal> {
-        if !self.in_box(p, BAND) {
+        if !self.in_box(p, num!(length.margin.boolean_band)) {
             return Ok(Loc::Out);
         }
         for &(s, _) in self.loops.iter().flatten() {
             let (a, b) = geo.bbox(s);
-            if (0..3).any(|k| p[k] < a[k] - AMB - self.loose || p[k] > b[k] + AMB + self.loose) {
+            if (0..3).any(|k| p[k] < a[k] - num!(length.contact.round_amb) - self.loose || p[k] > b[k] + num!(length.contact.round_amb) + self.loose) {
                 continue;
             }
             let d = geo.dist(s, p);
-            if d <= SNAP {
+            if d <= num!(length.same_point.boolean_snap) {
                 return Ok(Loc::On);
             }
             let line = matches!(geo.curves[s.curve as usize], Curve::Line { .. });
-            if d <= BAND || (!line && d <= AMB) || (self.loose > 0.0 && d <= 2.0 * self.loose) {
+            if d <= num!(length.contact.boolean_band) || (!line && d <= num!(length.contact.round_amb)) || (self.loose > 0.0 && d <= 2.0 * self.loose) {
                 return Err(Refusal::Touching);
             }
         }

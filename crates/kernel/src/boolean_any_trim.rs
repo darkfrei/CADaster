@@ -134,7 +134,7 @@ pub(crate) fn look_up(steps: &[Step], q: P2, span: P2, k: usize) -> Option<(f64,
         let down = du < 0.0;
         let better = match best {
             None => true,
-            Some(o) => up < o.0 - 1e-12 || (up <= o.0 + 1e-12 && down && !o.2),
+            Some(o) => up < o.0 - num!(param.range_end.boolean) || (up <= o.0 + num!(param.range_end.boolean) && down && !o.2),
         };
         if better {
             best = Some((up, s.of, down));
@@ -177,9 +177,9 @@ impl<'a> Skin<'a> {
             }
             Surface::Spline(sp) => {
                 let nu = sp.points.len() / sp.nv;
-                let one = |n: usize, at: &dyn Fn(usize) -> usize| (0..n).all(|i| len3(sub3(sp.points[at(i)], sp.points[at(0)])) < 1e-9);
+                let one = |n: usize, at: &dyn Fn(usize) -> usize| (0..n).all(|i| len3(sub3(sp.points[at(i)], sp.points[at(0)])) < num!(length.zero_edge.solids));
                 s.tip = [0, sp.nv - 1].iter().any(|j| one(nu, &|i| i * sp.nv + j)) || [0, nu - 1].iter().any(|i| one(sp.nv, &|j| i * sp.nv + j));
-                let t = b.trimmed_kept(f, sp, crate::spline_face::FAR).map_err(|x| cannot(format!("{}: {}", words(b, face), x.text)))?;
+                let t = b.trimmed_kept(f, sp, num!(length.contact.spline_far)).map_err(|x| cannot(format!("{}: {}", words(b, face), x.text)))?;
                 for l in &t.loops {
                     let mut out = Vec::new();
                     for w in l {
@@ -208,7 +208,7 @@ impl<'a> Skin<'a> {
                     s.round[k] = (0..9).all(|i| {
                         let x = p.lo[1 - k] + (p.hi[1 - k] - p.lo[1 - k]) * i as f64 / 8.0;
                         let at = |y: f64| p.at(if k == 0 { [y, x] } else { [x, y] }).p;
-                        len3(sub3(at(p.lo[k]), at(p.hi[k]))) < 1e-6
+                        len3(sub3(at(p.lo[k]), at(p.hi[k]))) < num!(length.zero_edge.boolean)
                     });
                 }
                 let per = [0, 1].map(|k| 16usize.div_ceil(sp.knots[k].len() - 1).max(if sp.knots[k].len() < 60 { 2 } else { 1 }));
@@ -268,7 +268,7 @@ impl<'a> Skin<'a> {
             Flat::Turn { o, x, y, z } => {
                 let d = sub3(p, o);
                 let (a, b) = (dot3(d, x), dot3(d, y));
-                if a.hypot(b) < 1e-9 {
+                if a.hypot(b) < num!(guard.direction.boolean) {
                     return None;
                 }
                 [b.atan2(a), dot3(d, z)]
@@ -276,7 +276,7 @@ impl<'a> Skin<'a> {
             Flat::Ring { o, x, y, z, major } => {
                 let d = sub3(p, o);
                 let (a, b) = (dot3(d, x), dot3(d, y));
-                if a.hypot(b) < 1e-6 {
+                if a.hypot(b) < num!(length.zero_edge.boolean) {
                     return None;
                 }
                 [b.atan2(a), dot3(d, z).atan2(a.hypot(b) - major)]
@@ -284,7 +284,7 @@ impl<'a> Skin<'a> {
             Flat::Ball { o, x, y, z, r } => {
                 let d = sub3(p, o);
                 let l = len3(d);
-                let q = 2.0 * r / (l - dot3(d, z)).max(1e-12 * l);
+                let q = 2.0 * r / (l - dot3(d, z)).max(num!(guard.division.window) * l);
                 // (y turned over: a loop that runs counter-clockwise seen from outside stays so)
                 [q * dot3(d, x), -q * dot3(d, y)]
             }
@@ -337,13 +337,13 @@ impl<'a> Skin<'a> {
         // beside a point drawn together (the tip of a turned face) a small way in space is a wide turn in the parameters: the steps from the
         // old place may stay stuck. Then from all around
         let slant = |q: P2, p: Vec3, far: f64| far - dot3(sub3(p, patch.spot(q)), patch.normal(q)).abs();
-        if self.tip && far < 0.05 * self.patch.as_ref().map_or(0.0, |s| s.size()) && slant(q, p, far) > 1e-10 {
+        if self.tip && far < 0.05 * self.patch.as_ref().map_or(0.0, |s| s.size()) && slant(q, p, far) > num!(relative.degenerate.boolean_level) {
             for i in 0..24 {
                 let k = usize::from(!self.round[0]);
                 let mut o = q;
                 o[k] = patch.lo[k] + (patch.hi[k] - patch.lo[k]) * (f64::from(i) + 0.5) / 24.0;
                 let (q1, j1, far1) = patch.foot(p, o, None);
-                if far1 < far - 1e-13 {
+                if far1 < far - num!(iterate.residual.fillet) {
                     (q, j, far) = (q1, j1, far1);
                 }
             }
@@ -354,7 +354,7 @@ impl<'a> Skin<'a> {
 
     /// does the surface end before p (its tangent plane goes on)
     pub(crate) fn beyond(&self, p: Vec3, uv: P2) -> bool {
-        self.level(p, Some(uv)).map_or(true, |f| f.far > f.d.abs() + NEAR)
+        self.level(p, Some(uv)).map_or(true, |f| f.far > f.d.abs() + num!(length.contact.boolean_near))
     }
 
     pub(crate) fn steps(&self) -> Vec<Step> {
@@ -394,24 +394,24 @@ impl<'a> Skin<'a> {
             }
         }
         if let (d, Some((r, i))) = best {
-            if d <= 4.0 * self.sag + 2.0 * NEAR {
+            if d <= 4.0 * self.sag + 2.0 * num!(length.contact.boolean_near) {
                 let c = b.edge_curve(EdgeId(r.edge)).ok_or_else(|| cannot("an edge that cannot be followed"))?;
                 let (lo, hi) = (r.ts[0], r.ts[r.ts.len() - 1]);
                 let mut t = r.ts[i - 1] + seg_dist(p, r.ps[i - 1], r.ps[i]).1.clamp(0.0, 1.0) * (r.ts[i] - r.ts[i - 1]);
                 for _ in 0..20 {
                     let (q, dq) = (c.at)(t);
-                    let go = (t + dot3(sub3(p, q), dq) / dot3(dq, dq).max(1e-300)).clamp(lo, hi);
-                    if (go - t).abs() < 1e-14 * (hi - lo) {
+                    let go = (t + dot3(sub3(p, q), dq) / dot3(dq, dq).max(num!(guard.division.mesh))).clamp(lo, hi);
+                    if (go - t).abs() < num!(iterate.param_still.boolean_locate) * (hi - lo) {
                         break;
                     }
                     t = go;
                 }
                 let (q, dq) = (c.at)(t);
                 let away = sub3(p, q);
-                if len3(away) <= NEAR {
+                if len3(away) <= num!(length.contact.boolean_near) {
                     return Ok(Loc::On);
                 }
-                if t > lo + 1e-9 * (hi - lo) && t < hi - 1e-9 * (hi - lo) && self.rims.iter().flatten().filter(|x| x.edge == r.edge).count() == 1 {
+                if t > lo + num!(param.range_end.solids) * (hi - lo) && t < hi - num!(param.range_end.solids) * (hi - lo) && self.rims.iter().flatten().filter(|x| x.edge == r.edge).count() == 1 {
                     let n = self.level(p, Some(uv)).ok_or_else(|| cannot("a point off its surface"))?.n;
                     let left = dot3(cross3(n, dq), away) * if r.rev { -1.0 } else { 1.0 };
                     return Ok(if left > 0.0 { Loc::In } else { Loc::Out });
@@ -439,7 +439,7 @@ impl<'a> Skin<'a> {
         }
         for s in copies.iter().step_by(1 + copies.len() / 7) {
             let d = [0.5 * (s.a[0] + s.b[0]) - uv[0], 0.5 * (s.a[1] + s.b[1]) - uv[1]];
-            let l = d[0].hypot(d[1]).max(1e-300);
+            let l = d[0].hypot(d[1]).max(num!(guard.division.mesh));
             // turned so that d points up
             let turn = |p: P2| -> P2 { let p = [p[0] - uv[0], p[1] - uv[1]]; [(p[0] * d[1] - p[1] * d[0]) / l, (p[0] * d[0] + p[1] * d[1]) / l] };
             let seen: Vec<Step> = copies.iter().map(|s| Step { a: turn(s.a), b: turn(s.b), of: 0 }).collect();
@@ -479,7 +479,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
     for i in 1..ts.len() {
         let x = box_of(&ps[i - 1..=i]);
         let long = len3(sub3(ps[i], ps[i - 1]));
-        if boxes_apart((&x.0, &x.1), (lo, hi), 0.1 * long + NEAR) {
+        if boxes_apart((&x.0, &x.1), (lo, hi), 0.1 * long + num!(length.margin.boolean_near)) {
             if run.len() > 1 {
                 runs.push(std::mem::take(&mut run));
             }
@@ -502,7 +502,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
         // a vertex on the face
         for i in [0, run.len() - 1] {
             if let (true, Some((d, f, p))) = (ends.contains(&run[i]), &at[i]) {
-                if d.abs() < NEAR && on_face(f, *p)? != Loc::Out {
+                if d.abs() < num!(length.lies_on.boolean_near) && on_face(f, *p)? != Loc::Out {
                     return Err(corner());
                 }
             }
@@ -535,7 +535,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
                 if low.1 * y.0 < 0.0 {
                     brackets.push((run[i - 1], low.0, x.1.uv, low.2));
                     brackets.push((low.0, run[i + 1], low.2, z.1.uv));
-                } else if low.1.abs() < NEAR {
+                } else if low.1.abs() < num!(length.lies_on.boolean_near) {
                     let Some((_, f, p)) = edge_level(&c, g, low.0, Some(low.2)) else { continue };
                     if on_face(&f, p)? != Loc::Out {
                         return Err(lost());
@@ -550,7 +550,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
             let mut best = if fa.abs() < fb.abs() { (a0, x) } else { (b0, y) };
             let mut kept = 0;
             for i in 0..80 {
-                if fa == fb || (b0 - a0).abs() < 1e-15 * (1.0 + a0.abs()) {
+                if fa == fb || (b0 - a0).abs() < num!(guard.division.model) * (1.0 + a0.abs()) {
                     break;
                 }
                 let m = if i % 6 == 5 { 0.5 * (a0 + b0) } else { (fb * a0 - fa * b0) / (fb - fa) };
@@ -559,7 +559,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
                 if fm.abs() < best.1 .0.abs() {
                     best = (m, z);
                 }
-                if fm.abs() < 1e-14 {
+                if fm.abs() < num!(iterate.residual.boolean_pierces) {
                     break;
                 }
                 if fm * fb > 0.0 {
@@ -578,7 +578,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
             }
             let (t, (d, f, p)) = best;
             // (a change of sides without a root: the foot jumped)
-            if d.abs() > 1e-9 * (1.0 + len3(p)) || f.far > 1e-6 {
+            if d.abs() > num!(iterate.residual.boolean) * (1.0 + len3(p)) || f.far > num!(length.lies_on.model) {
                 continue;
             }
             match on_face(&f, p)? {
@@ -590,16 +590,16 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
             if dot3(way, f.n).abs() < 0.5 * FLAT {
                 return Err(lost());
             }
-            if [ps[0], ps[ps.len() - 1]].iter().any(|v| len3(sub3(*v, p)) < NEAR) {
+            if [ps[0], ps[ps.len() - 1]].iter().any(|v| len3(sub3(*v, p)) < num!(length.same_point.boolean_near)) {
                 return Err(corner());
             }
-            if out.iter().all(|o| len3(sub3(o.p, p)) > 1e-9) {
+            if out.iter().all(|o| len3(sub3(o.p, p)) > num!(length.same_point.model)) {
                 out.push(Pierce { t, p });
             }
         }
     }
     out.sort_by(|a, b| a.t.total_cmp(&b.t));
-    if out.windows(2).any(|w| len3(sub3(w[0].p, w[1].p)) < NEAR) {
+    if out.windows(2).any(|w| len3(sub3(w[0].p, w[1].p)) < num!(length.same_point.boolean_near)) {
         return Err(lost());
     }
     Ok(out)
@@ -632,9 +632,9 @@ pub(crate) fn meet(on: [&Skin; 2], x: Vec3, t: Vec3, hint: [Option<P2>; 2], most
         let sin = len3(c);
         let last = best.as_ref().map_or(f64::INFINITY, |b| b.0);
         if off < last {
-            best = Some((off, Node { p: q, t: scale3(c, 1.0 / sin.max(1e-300)), sin, uv: [f.uv, g.uv], n: [f.n, g.n] }));
+            best = Some((off, Node { p: q, t: scale3(c, 1.0 / sin.max(num!(guard.division.mesh))), sin, uv: [f.uv, g.uv], n: [f.n, g.n] }));
         }
-        if off <= 1e-14 * size || (off >= 0.5 * last && last <= 1e-11 * size) {
+        if off <= num!(iterate.residual.boolean_pierces) * size || (off >= 0.5 * last && last <= num!(iterate.residual.chamfer) * size) {
             break;
         }
         let step = solve3([f.n, g.n, t], [-f.d, -g.d, -along])?;
@@ -645,7 +645,7 @@ pub(crate) fn meet(on: [&Skin; 2], x: Vec3, t: Vec3, hint: [Option<P2>; 2], most
         }
         h = [Some(f.uv), Some(g.uv)];
     }
-    best.filter(|b| b.0 <= 1e-10 * size).map(|b| b.1)
+    best.filter(|b| b.0 <= num!(iterate.residual.boolean_meet) * size).map(|b| b.1)
 }
 
 // Newton steps from anywhere near to the curve of both surfaces
@@ -657,10 +657,10 @@ pub(crate) fn fall(on: [&Skin; 2], p: Vec3, most: f64) -> Option<Node> {
         let c = dot3(f.n, g.n);
         let x = cross3(f.n, g.n);
         let det = dot3(x, x);
-        if f.d.abs().max(g.d.abs()) <= 1e-10 * (1.0 + len3(q)) {
-            return Some(Node { p: q, t: scale3(x, 1.0 / det.sqrt().max(1e-300)), sin: det.sqrt(), uv: [f.uv, g.uv], n: [f.n, g.n] });
+        if f.d.abs().max(g.d.abs()) <= num!(iterate.residual.boolean_meet) * (1.0 + len3(q)) {
+            return Some(Node { p: q, t: scale3(x, 1.0 / det.sqrt().max(num!(guard.division.mesh))), sin: det.sqrt(), uv: [f.uv, g.uv], n: [f.n, g.n] });
         }
-        if det < 1e-7 {
+        if det < num!(relative.degenerate.boolean_fall) {
             return None;
         }
         let (la, lb) = ((f.d - c * g.d) / det, (g.d - c * f.d) / det);
@@ -691,11 +691,11 @@ pub(crate) fn nearest(on: [&Skin; 2], p: Vec3, most: f64) -> Option<(f64, Vec3, 
         (h, n) = ([Some(f.uv), Some(g.uv)], [f.n, g.n]);
         let was = d;
         d = g.d.abs();
-        if d < 1e-9 || (was - d).abs() < 1e-6 * d {
+        if d < num!(iterate.residual.boolean) || (was - d).abs() < num!(iterate.residual.boolean_nearest) * d {
             break;
         }
     }
-    if d >= 1e-9 && len3(cross3(n[0], n[1])) < 0.3 {
+    if d >= num!(length.same_point.model) && len3(cross3(n[0], n[1])) < 0.3 {
         let (x, y) = frame(n[0]);
         let gap = |a: f64, b: f64, q: Vec3| -> Option<(f64, Vec3)> {
             let mut s = add3(q, add3(scale3(x, a), scale3(y, b)));
@@ -717,7 +717,7 @@ pub(crate) fn nearest(on: [&Skin; 2], p: Vec3, most: f64) -> Option<(f64, Vec3, 
             let mut step = [0.0; 2];
             for m in [[cs, sn], [-sn, cs]] {
                 let bend = aa * m[0] * m[0] + 2.0 * ab * m[0] * m[1] + bb * m[1] * m[1];
-                if bend.abs() > 1e-9 * e {
+                if bend.abs() > num!(guard.division.mesh_bend) * e {
                     let k = -(ga * m[0] + gb * m[1]) / bend * e;
                     let k = k.clamp(-most, most);
                     (step[0], step[1]) = (step[0] + k * m[0], step[1] + k * m[1]);
@@ -729,7 +729,7 @@ pub(crate) fn nearest(on: [&Skin; 2], p: Vec3, most: f64) -> Option<(f64, Vec3, 
             if len3(sub3(q, p)) > 40.0 * most {
                 return None;
             }
-            if far < 1e-9 {
+            if far < num!(iterate.residual.boolean) {
                 break;
             }
         }
@@ -779,7 +779,7 @@ pub(crate) fn follow(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, nam
         let ahead = add3(at.p, scale3(at.t, h));
         let hint = if nodes.len() > 1 {
             let was = nodes[nodes.len() - 2];
-            let k = h / len3(sub3(at.p, was.p)).max(1e-300);
+            let k = h / len3(sub3(at.p, was.p)).max(num!(guard.division.mesh));
             [0, 1].map(|i| Some([0, 1].map(|c| at.uv[i][c] + k.min(2.0) * (at.uv[i][c] - was.uv[i][c]))))
         } else {
             at.uv.map(Some)
@@ -800,11 +800,11 @@ pub(crate) fn follow(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, nam
         for (i, q) in goals.iter().enumerate() {
             let w = sub3(*q, at.p);
             let s = dot3(w, at.t);
-            if s <= 1e-9 || s > h * 1.000_001 || len3(sub3(w, scale3(at.t, s))) > 0.2 * s + 0.02 {
+            if s <= num!(iterate.residual.boolean) || s > h * 1.000_001 || len3(sub3(w, scale3(at.t, s))) > 0.2 * s + 0.02 {
                 continue;
             }
             if let Some(n) = meet(on, *q, at.t, hint, h) {
-                if len3(sub3(n.p, *q)) <= 0.02 && dot3(n.t, at.t) > 0.9 && found.as_ref().map_or(true, |f| s < f.0) {
+                if len3(sub3(n.p, *q)) <= 0.02 && dot3(n.t, at.t) > num!(angle.same_direction.boolean) && found.as_ref().map_or(true, |f| s < f.0) {
                     found = Some((s, i, n));
                 }
             }
@@ -829,7 +829,7 @@ pub(crate) fn arrive(s: &Skin, nodes: &[Node], n: Node, k: usize) -> P2 {
     let a = nodes[nodes.len() - 1].uv[k];
     let Some(patch) = &s.patch else { return s.beside(n.uv[k], a) };
     let (q, _, far) = patch.foot(n.p, [s.side * a[0], a[1]], None);
-    if far < 1e-6 { [s.side * q[0], q[1]] } else { n.uv[k] }
+    if far < num!(length.lies_on.model) { [s.side * q[0], q[1]] } else { n.uv[k] }
 }
 
 impl Cut {
@@ -896,11 +896,11 @@ pub(crate) fn known(a: &Surface, b: &Surface, p: Vec3, t: Vec3) -> Option<Edge> 
             _ => {
                 let (o, z) = turning(s)?;
                 let c = dot3(z, *normal);
-                if len3(cross3(z, *normal)) < 1e-12 {
+                if len3(cross3(z, *normal)) < num!(angle.parallel.solids) {
                     return on_axis(o, z);
                 }
                 let Surface::Cylinder { radius, .. } = s else { return None };
-                if c.abs() < 1e-12 {
+                if c.abs() < num!(guard.division.window) {
                     return Some(Edge::Line { from: v, to: v });
                 }
                 let center = add3(o, scale3(z, dot3(sub3(*origin, o), *normal) / c));
@@ -920,11 +920,11 @@ pub(crate) fn known(a: &Surface, b: &Surface, p: Vec3, t: Vec3) -> Option<Edge> 
         }
         (Surface::Sphere { origin: c, .. }, s) | (s, Surface::Sphere { origin: c, .. }) => {
             let (o, z) = turning(s)?;
-            (len3(cross3(sub3(*c, o), z)) < 1e-11 * (1.0 + len3(sub3(*c, o)))).then(|| on_axis(o, z))?
+            (len3(cross3(sub3(*c, o), z)) < num!(length.lies_on.boolean) * (1.0 + len3(sub3(*c, o)))).then(|| on_axis(o, z))?
         }
         (x, y) => {
             let ((o, z), (c, w)) = (turning(x)?, turning(y)?);
-            (len3(cross3(z, w)) < 1e-12 && len3(cross3(sub3(c, o), z)) < 1e-11 * (1.0 + len3(sub3(c, o)))).then(|| on_axis(o, z))?
+            (len3(cross3(z, w)) < num!(angle.parallel.solids) && len3(cross3(sub3(c, o), z)) < num!(length.lies_on.boolean) * (1.0 + len3(sub3(c, o)))).then(|| on_axis(o, z))?
         }
     }
 }
@@ -962,7 +962,7 @@ pub(crate) fn edge_for(c: &Cut, on: [&Skin; 2], p: [Vec3; 2], named: &dyn Fn() -
     let (a, z) = (&c.nodes[0], &c.nodes[c.nodes.len() - 1]);
     let off = [sub3(p[0], a.p), sub3(p[1], z.p)];
     let loose = len3(off[0]).max(len3(off[1]));
-    if loose < 1e-8 {
+    if loose < num!(length.smallest_size.boolean_edge_for) {
         if let Some(e) = known(on[0].surface, on[1].surface, a.p, a.t) {
             let mut b = Body::empty();
             let from = b.push_vertex(p[0]);
@@ -974,11 +974,11 @@ pub(crate) fn edge_for(c: &Cut, on: [&Skin; 2], p: [Vec3; 2], named: &dyn Fn() -
                 let (t0, t1) = (k.cuts[0], k.cuts[k.cuts.len() - 1]);
                 let ps: Vec<Vec3> = (0..=256).map(|i| (k.at)(t0 + (t1 - t0) * i as f64 / 256.0).0).collect();
                 let long: f64 = ps.windows(2).map(|w| len3(sub3(w[1], w[0]))).sum();
-                let sag = long * long / 256.0 / 256.0 / 2.0 / long.max(1e-9) * TAU;
+                let sag = long * long / 256.0 / 256.0 / 2.0 / long.max(num!(guard.division.mesh_bend)) * TAU;
                 let all = c.s[c.s.len() - 1];
                 (long / all - 1.0).abs() < 1e-3
-                    && c.nodes.iter().all(|n| ps.windows(2).map(|w| seg_dist(n.p, w[0], w[1]).0).fold(f64::MAX, f64::min) < sag + 1e-7)
-                    && ps.iter().all(|q| crate::fillet_general_lay::shared::gap_to(on[0].surface, *q).max(crate::fillet_general_lay::shared::gap_to(on[1].surface, *q)) < 1e-8 * (1.0 + len3(*q)))
+                    && c.nodes.iter().all(|n| ps.windows(2).map(|w| seg_dist(n.p, w[0], w[1]).0).fold(f64::MAX, f64::min) < sag + num!(length.lies_on.model_turn_round))
+                    && ps.iter().all(|q| crate::fillet_general_lay::shared::gap_to(on[0].surface, *q).max(crate::fillet_general_lay::shared::gap_to(on[1].surface, *q)) < num!(length.lies_on.boolean_edge_for) * (1.0 + len3(*q)))
             });
             if fits {
                 return Ok(b.edges.swap_remove(id.0 as usize));
@@ -1007,7 +1007,7 @@ pub(crate) fn edge_for(c: &Cut, on: [&Skin; 2], p: [Vec3; 2], named: &dyn Fn() -
 // about how long the curve runs while it turns by half a radian
 pub(crate) fn size_of_turn(c: &Cut) -> f64 {
     let turn: f64 = c.nodes.windows(2).map(|w| between(w[0].t, w[1].t)).sum();
-    c.s[c.s.len() - 1] * 0.5 / turn.max(0.25)
+    c.s[c.s.len() - 1] * 0.5 / turn.max(num!(guard.division.boolean_size_of_turn))
 }
 
 // a spline through the points at(x), x from 0 to 1, that `off` tells to be within FIT: pieces are halved where it is not
@@ -1024,8 +1024,8 @@ pub(crate) fn fitted(at: &dyn Fn(f64) -> Result<Vec3, Refusal>, off: &dyn Fn(Vec
                 let x = w[0] + k * (w[1] - w[0]);
                 bad = bad.max(off(ready(x).0, x)?);
             }
-            if bad > FIT {
-                let parts = if bad > 5e3 * FIT { 3 } else { 2 };
+            if bad > num!(iterate.residual.boolean_fit) {
+                let parts = if bad > 5e3 * num!(iterate.residual.boolean_fit) { 3 } else { 2 };
                 finer.extend((1..parts).map(|i| w[0] + (w[1] - w[0]) * f64::from(i) / f64::from(parts)));
             }
             finer.push(w[1]);

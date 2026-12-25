@@ -698,7 +698,7 @@ impl App {
         let up = std::mem::replace(&mut self.project.up, was);
         let turn = self.view.turn;
         self.corner();
-        let corner = (0..3).all(|r| (0..3).all(|k| (self.view.turn[r][k] - turn[r][k]).abs() < 1e-9));
+        let corner = (0..3).all(|r| (0..3).all(|k| (self.view.turn[r][k] - turn[r][k]).abs() < num!(angle.parallel.model)));
         self.project.up = up;
         match corner {
             true => self.corner(),
@@ -1160,6 +1160,8 @@ impl App {
         self.project.hide_tools = self.set.s("model.keep_tool") == "off";
         self.project.loft_ruled = self.set.s("loft.between") == "ruled";
         self.project.loft_by_length = self.set.s("loft.match") == "length";
+        self.project.sweep_zero = self.set.s("sweep.seat") == "zero";
+        self.project.sweep_upright = self.set.s("sweep.keep") == "upright";
         self.project.over_edge = self.set.s("sketch.over_edge") != "refuse";
         self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
@@ -1218,7 +1220,7 @@ impl App {
     pub(crate) fn snap(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
         let reach = self.set.n("sketch.snap_pixels");
         if !self.snapping || self.hold {
-            let r = self.set.n("sketch.free_round_mm").max(1e-6);
+            let r = self.set.n("sketch.free_round_mm").max(num!(length.smallest_size.round));
             return self.on_sketch(sx, sy).map(|p| [(p[0] / r).round() * r, (p[1] / r).round() * r]);
         }
         let near = |p: &[f64; 2]| {
@@ -1258,7 +1260,7 @@ impl App {
         let off = |(p, d): &([f64; 2], [f64; 2])| (raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0];
         let near: Vec<&([f64; 2], [f64; 2])> = self.sketch_doc().aux().iter().filter(|a| off(a).abs() * k <= reach).collect();
         let (p, d) = *near.first()?;
-        if let Some((q, e)) = near.iter().skip(1).find(|(_, e)| (d[0] * e[1] - d[1] * e[0]).abs() > 1e-6) {
+        if let Some((q, e)) = near.iter().skip(1).find(|(_, e)| (d[0] * e[1] - d[1] * e[0]).abs() > num!(angle.parallel.boolean)) {
             let t = ((q[0] - p[0]) * e[1] - (q[1] - p[1]) * e[0]) / (d[0] * e[1] - d[1] * e[0]);
             return Some([p[0] + d[0] * t, p[1] + d[1] * t]);
         }
@@ -1274,7 +1276,7 @@ impl App {
                 return None;
             }
             let (a, b) = self.sketch_doc().line(i);
-            let l = dist(a, b).max(1e-12);
+            let l = dist(a, b).max(num!(guard.division.window));
             return Some([(b[0] - a[0]) / l, (b[1] - a[1]) / l]);
         }
         let raw = self.on_sketch(sx, sy)?;
@@ -1329,7 +1331,7 @@ impl App {
         for (i, a, b) in self.sketch_lines() {
             let (a, b) = (self.view.at(&a, self.size.0, self.size.1), self.view.at(&b, self.size.0, self.size.1));
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+            let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
             let d = (a[0] + dx * t - sx).hypot(a[1] + dy * t - sy);
             if d < best.0 && !self.covered(a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t) {
                 best = (d, Some(i));
@@ -1348,7 +1350,7 @@ impl App {
             for w in self.sketch_doc().line_points(i).windows(2) {
                 let (a, b) = (self.px(w[0]), self.px(w[1]));
                 let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+                let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
                 let d = (a[0] + t * dx - sx).hypot(a[1] + t * dy - sy);
                 if d < best.0 && !self.covered(a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t) {
                     best = (d, Sel::Line(i));
@@ -1360,7 +1362,7 @@ impl App {
             let (c, r) = self.sketch_doc().circle(i);
             let d = (dist(m, c) - r).abs() * self.view.scale(self.size.0, self.size.1);
             // the point of the circle nearest to the mouse
-            let k = r / dist(m, c).max(1e-9);
+            let k = r / dist(m, c).max(num!(guard.division.mesh_bend));
             let q = self.px([c[0] + (m[0] - c[0]) * k, c[1] + (m[1] - c[1]) * k]);
             if d < best.0 && !self.covered(q[0], q[1], q[2]) {
                 best = (d, Sel::Circle(i));
@@ -1400,7 +1402,7 @@ impl App {
             for (n, t) in p.triangles.iter().enumerate() {
                 let (a, b, c) = (pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]);
                 let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-                if area.abs() < 1e-9 {
+                if area.abs() < num!(area.zero.sheet_app) {
                     continue;
                 }
                 let u = ((b[0] - sx) * (c[1] - sy) - (b[1] - sy) * (c[0] - sx)) / area;
@@ -1440,7 +1442,7 @@ impl App {
                 for s in line.windows(2) {
                     let (a, b) = (self.view.at(&p.points[s[0] as usize], w, h), self.view.at(&p.points[s[1] as usize], w, h));
                     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                    let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+                    let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
                     let d = (a[0] + t * dx - sx).hypot(a[1] + t * dy - sy);
                     if d < best.0 {
                         // a part of a STEP file has many edges: one that lies behind a face
@@ -1525,7 +1527,7 @@ impl App {
         let k = eye[0] * a[0] + eye[1] * a[1] + eye[2] * a[2];
         let mut n = [0, 1, 2].map(|i| eye[i] - a[i] * k);
         let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-        if l < 1e-6 {
+        if l < num!(length.zero_edge.boolean) {
             self.note = String::from("! you look along the axis: turn the view a little first, the plane is turned towards you");
             return;
         }
@@ -2023,7 +2025,7 @@ impl App {
     pub(crate) fn carried(&self) -> Option<[f64; 2]> {
         let (_, from) = self.carry?;
         let to = self.on_sketch(self.mouse.0, self.mouse.1)?;
-        let round = if !self.snapping || self.hold { self.set.n("sketch.free_round_mm").max(1e-6) } else { self.step() };
+        let round = if !self.snapping || self.hold { self.set.n("sketch.free_round_mm").max(num!(length.smallest_size.round)) } else { self.step() };
         Some([0, 1].map(|i| ((to[i] - from[i]) / round).round() * round))
     }
 
@@ -2498,7 +2500,7 @@ impl App {
             How::Turn if !first && want.op == Op::New => want.op = Op::Add,
             How::Turn if first && self.pull_onto().is_none() => want.op = Op::New,
             How::Turn => {}
-            How::Sheet => (want.h, want.op) = (want.h.max(0.01), Op::New),
+            How::Sheet => (want.h, want.op) = (want.h.max(num!(length.smallest_size.boolean)), Op::New),
         }
         let drag = self.pull().is_some_and(|p| p.drag);
         if want.how == How::Pull && want.h == 0.0 {
@@ -2709,7 +2711,7 @@ impl App {
         let foot = self.view.at(&base, self.size.0, self.size.1);
         let stand = arrow.ends(&self.view, self.size).0;
         let (dx, dy) = (stand[0] - foot[0], stand[1] - foot[1]);
-        let t = (((sx - foot[0]) * dx + (sy - foot[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+        let t = (((sx - foot[0]) * dx + (sy - foot[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
         let on_rod = (foot[0] + dx * t - sx).hypot(foot[1] + dy * t - sy) <= 9.0;
         if arrow.hit(&self.view, self.size, (sx, sy)).is_some() || on_rod || (stand[0] - sx).hypot(stand[1] - sy) <= 14.0 {
             if let Some(p) = self.pull_mut() {
@@ -3663,9 +3665,10 @@ impl App {
                     let moved = crate::places::start(&dir);
                     self.set = Settings::load(&dir);
                     self.lib = Library::load(&dir, &self.set);
+                    let numbers = crate::numbers_file::load(&dir);
                     self.swin.files = true;
                     self.clock.first = crate::about::first_start(&dir, self.clock.today());
-                    self.note = self.set.problem.clone().or(self.lib.problem.clone()).map(|p| format!("! {p}")).unwrap_or_default();
+                    self.note = self.set.problem.clone().or(self.lib.problem.clone()).or(numbers).map(|p| format!("! {p}")).unwrap_or_default();
                     crate::icons::load_files(self);
                     crate::ribbon::load_files(self);
                     crate::ribbon::add_note(self, crate::addons::data::problems());

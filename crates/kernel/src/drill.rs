@@ -9,9 +9,9 @@ use crate::model::*;
 pub(crate) const CHORD: f64 = 0.01;
 pub(crate) const MARGIN_FACTOR: f64 = 4.0;
 // a plane whose normal is this square to the axis counts as parallel to it
-pub(crate) const PARALLEL: f64 = 1e-9;
+#[allow(dead_code)] pub(crate) const PARALLEL: f64 = crate::numbers::DEFAULT.angle.parallel.solids_parallel;
 // a cut this square to the axis is a circle
-pub(crate) const SQUARE: f64 = 1e-10;
+#[allow(dead_code)] pub(crate) const SQUARE: f64 = crate::numbers::DEFAULT.angle.square.solids_square;
 pub(crate) const LIMIT: f64 = 1e9;
 
 pub(crate) fn add3(a: Vec3, b: Vec3) -> Vec3 {
@@ -38,7 +38,7 @@ pub(crate) fn perp3(v: Vec3, d: Vec3) -> Vec3 {
 // one fixed unit vector square to d (the same rule as the STEP writer)
 pub(crate) fn square_to(d: Vec3) -> Vec3 {
     let c = cross3([0.0, 0.0, 1.0], d);
-    if dot3(c, c) < 1e-12 {
+    if dot3(c, c) < num!(guard.direction.solids) {
         [1.0, 0.0, 0.0]
     } else {
         unit3(c)
@@ -48,7 +48,7 @@ pub(crate) fn square_to(d: Vec3) -> Vec3 {
 /// is the plan view (x, y) point q inside the plan view of an ellipse
 pub(crate) fn plan_ellipse_contains(c: Vec3, major: Vec3, minor: Vec3, q: [f64; 2]) -> bool {
     let det = major[0] * minor[1] - major[1] * minor[0];
-    if det.abs() < 1e-12 {
+    if det.abs() < num!(relative.degenerate.round) {
         return false;
     }
     let (dx, dy) = (q[0] - c[0], q[1] - c[1]);
@@ -93,7 +93,7 @@ pub(crate) fn seg_axis_dist(p: Vec3, q: Vec3, o: Vec3, d: Vec3, lo: f64, hi: f64
     let tq = dot3(sub3(q, o), d);
     let (mut s0, mut s1) = (0.0f64, 1.0f64);
     let dt = tq - tp;
-    if dt.abs() < 1e-300 {
+    if dt.abs() < num!(guard.division.mesh) {
         if tp < lo || tp > hi {
             return f64::INFINITY;
         }
@@ -117,20 +117,20 @@ fn seg_seg_dist3(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> f64 {
     let (d1, d2, r) = (sub3(a1, a0), sub3(b1, b0), sub3(a0, b0));
     let (a, e, f) = (dot3(d1, d1), dot3(d2, d2), dot3(d2, r));
     let (s, t);
-    if a <= 1e-300 && e <= 1e-300 {
+    if a <= num!(guard.division.mesh) && e <= num!(guard.division.mesh) {
         (s, t) = (0.0, 0.0);
-    } else if a <= 1e-300 {
+    } else if a <= num!(guard.division.mesh) {
         s = 0.0;
         t = (f / e).clamp(0.0, 1.0);
     } else {
         let c = dot3(d1, r);
-        if e <= 1e-300 {
+        if e <= num!(guard.division.mesh) {
             t = 0.0;
             s = (-c / a).clamp(0.0, 1.0);
         } else {
             let b = dot3(d1, d2);
             let den = a * e - b * b;
-            let mut ss = if den > 1e-300 { ((b * f - c * e) / den).clamp(0.0, 1.0) } else { 0.0 };
+            let mut ss = if den > num!(guard.division.mesh) { ((b * f - c * e) / den).clamp(0.0, 1.0) } else { 0.0 };
             let mut tt = (b * ss + f) / e;
             if tt < 0.0 {
                 tt = 0.0;
@@ -179,7 +179,7 @@ pub(crate) fn point_tri_dist(p: Vec3, t: &[Vec3; 3]) -> f64 {
                             add3(b, scale3(sub3(c, b), w))
                         } else {
                             let den = va + vb + vc;
-                            if den.abs() < 1e-300 {
+                            if den.abs() < num!(guard.division.mesh) {
                                 a
                             } else {
                                 let (v, w) = (vb / den, vc / den);
@@ -208,7 +208,7 @@ pub(crate) fn ray_tri(p: Vec3, dir: Vec3, t: &[Vec3; 3]) -> Option<f64> {
     let (e1, e2) = (sub3(t[1], t[0]), sub3(t[2], t[0]));
     let h = cross3(dir, e2);
     let a = dot3(e1, h);
-    if a.abs() < 1e-300 {
+    if a.abs() < num!(guard.division.mesh) {
         return None;
     }
     let f = 1.0 / a;

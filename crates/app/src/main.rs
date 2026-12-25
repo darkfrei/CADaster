@@ -6,6 +6,9 @@
 //   cadaster --open cover.cdf --run "stepall file cover.step"   (opens the file and runs the commands on it, no window)
 #![windows_subsystem = "windows"]
 
+// the magic numbers in the program; first, for its macro num!
+#[macro_use]
+mod numbers_file;
 #[macro_use]
 mod inner;
 mod app;
@@ -54,6 +57,11 @@ mod fillet_panel;
 #[cfg(test)]
 mod fillet_tests;
 mod fullfile;
+mod picture;
+mod picture_export;
+mod thumbnails;
+#[cfg(test)]
+mod picture_tests;
 mod associate;
 #[cfg(test)]
 mod formats_tests;
@@ -271,7 +279,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.95").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.96").with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -662,6 +670,8 @@ fn main() {
     }
     let moved = if a.len() > 2 && a[1] == "--run" { vec![] } else { places::start(&dir) };
     let set = if a.len() > 2 && a[1] == "--run" { settings::Settings::defaults() } else { settings::Settings::load(&dir) };
+    // the magic numbers (numbers_file.rs): read before anything is built
+    let numbers = if a.len() > 2 && a[1] == "--run" { None } else { numbers_file::load(&dir) };
     let mut app = App::new(set);
     start_log::mark(Files, "folders and settings read", "");
     // a file dropped on the program (or opened with it) comes as the only word
@@ -688,6 +698,9 @@ fn main() {
         app.clock.first = about::first_start(&dir, app.clock.today());
         start_log::mark(Files, "first-start date", "");
         if let Some(p) = app.lib.problem.clone() {
+            app.note = format!("! {p}");
+        }
+        if let Some(p) = numbers {
             app.note = format!("! {p}");
         }
         icons::load_files(&mut app);

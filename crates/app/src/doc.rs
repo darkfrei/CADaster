@@ -583,7 +583,7 @@ impl Step {
             "aux" => {
                 need(4)?;
                 let l = v[2].hypot(v[3]);
-                if l < 1e-9 {
+                if l < num!(length.smallest_size.solids) {
                     return Err(String::from("the helper line has no direction"));
                 }
                 self.aux.push(([v[0], v[1]], [v[2] / l, v[3] / l]));
@@ -827,7 +827,7 @@ impl Doc {
         let f = self.frame_of(k);
         // a hole: a cut, or in the first body a circle inside a larger outline
         let larger = s.outlines().iter().any(|o| match o {
-            Outline::Circle(_, other) => *other > r + 1e-9,
+            Outline::Circle(_, other) => *other > r + num!(length.same_geometry.solids),
             Outline::Path(_) | Outline::Bent(_) => true,
         });
         // (regions around the circle: a cut leaves a pin there, added material a hole)
@@ -905,7 +905,7 @@ impl Doc {
             for role in [Role::End, Role::Start] {
                 let Some(g) = self.face(k, role) else { continue };
                 let d = [0, 1, 2].map(|i| point[i] - g.o[i]);
-                if dot(g.n, normal) < 1.0 - 1e-9 || dot(d, g.n).abs() > 1e-6 {
+                if dot(g.n, normal) < 1.0 - num!(angle.parallel.model) || dot(d, g.n).abs() > num!(length.lies_on.model) {
                     continue;
                 }
                 // the point must lie over an outline of that sketch (a profile has none)
@@ -1276,7 +1276,7 @@ impl Doc {
         let face = sketch.face.as_ref();
         s.frame = frame;
         s.op = face.map_or(Op::Add, |f| f.op);
-        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-7);
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < num!(length.same_point.local));
         s.on = face.and_then(|f| f.on).filter(|(k, role)| *k < self.steps.len() && self.face(*k, *role).is_some_and(|g| near(g.o, frame.o) && near(g.u, frame.u) && near(g.v, frame.v)));
         let word = if s.op == Op::Cut { "cut" } else { "add" };
         self.history.push(match s.on {
@@ -1843,8 +1843,8 @@ impl Doc {
             lines.extend(bends.iter().map(|b| ([o[0] + out[0] * b, o[1] + out[1] * b], along)));
         }
         // points that fall on one spot are one point
-        outline.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
-        if outline.len() > 1 && (outline[0][0] - outline[outline.len() - 1][0]).hypot(outline[0][1] - outline[outline.len() - 1][1]) < 1e-6 {
+        outline.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < num!(length.same_point.model_find));
+        if outline.len() > 1 && (outline[0][0] - outline[outline.len() - 1][0]).hypot(outline[0][1] - outline[outline.len() - 1][1]) < num!(length.same_point.model_find) {
             outline.pop();
         }
         Some(Ok((outline, lines, sh, [w, dp])))
@@ -2025,7 +2025,7 @@ impl Doc {
         if self.vase.is_some() {
             return format!("{name} needs a sketch, and no sketch of {0} is open (it is a vase: vase.change row \"{0}\" ... changes its numbers): sketch on its flat top or foot (sketch cut on 1 face top)", self.name);
         }
-        format!("{name} needs a sketch, and no sketch of {} is open (its body {}): sketch on a flat face of it (double click the face), or draw in a part of its own (part)", self.name, if self.read.as_ref().is_some_and(|r| r.file.starts_with("loft ")) { "is a loft" } else { "was read from a STEP file" })
+        format!("{name} needs a sketch, and no sketch of {} is open (its body {}): sketch on a flat face of it (double click the face), or draw in a part of its own (part)", self.name, if self.read.as_ref().is_some_and(|r| r.file.starts_with("loft ")) { "is a loft" } else if self.read.as_ref().is_some_and(|r| r.file.starts_with("sweep ")) { "is a sweep" } else { "was read from a STEP file" })
     }
 
     fn apply(&mut self, name: &str, args: &[&str]) -> Result<String, String> {

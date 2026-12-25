@@ -7,7 +7,6 @@ use crate::clear::{closed, mesh_volume};
 use crate::geom::{cross3, sub3};
 use crate::local::Stop;
 use crate::model::*;
-use crate::spline_face::FAR;
 
 /// what is wrong with a body, and the middle of the corners of the face where it was found (None: no single face is to blame)
 #[derive(Clone, Debug, PartialEq)]
@@ -31,15 +30,15 @@ pub fn proved_whole_unless(r: &Body, stop: &dyn Fn() -> bool) -> Option<Result<f
     if r.check().is_err() {
         return no("its edges do not pair".into(), None);
     }
-    let mut loose = 20.0 * FIT;
+    let mut loose = 20.0 * num!(length.lies_on.boolean_fit);
     let value = loop {
         if stop() {
             return None;
         }
         match crate::step_check::check_read(r, loose) {
             Ok((_, v)) => break v,
-            Err(x) if loose >= FAR => return no(x.1, blame(&|i| crate::step_check::check_face(r, i, FAR).is_err())),
-            Err(_) => loose = (4.0 * loose).min(FAR),
+            Err(x) if loose >= num!(length.contact.spline_far) => return no(x.1, blame(&|i| crate::step_check::check_face(r, i, num!(length.contact.spline_far)).is_err())),
+            Err(_) => loose = (4.0 * loose).min(num!(length.contact.spline_far)),
         }
     };
     if !(value > 0.0) {

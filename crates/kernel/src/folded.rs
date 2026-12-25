@@ -144,11 +144,11 @@ pub(crate) struct Tree {
 
 const MAX_NODES: usize = 128;
 const MAX_COORD: f64 = 1e9;
-pub(crate) const JOINT_TOL: f64 = 1e-7;
-const SNAP: f64 = 1e-9;
-pub(crate) const MIN_CUT: f64 = 1e-6;
-const MIN_THICK: f64 = 1e-5;
-const MIN_ARC: f64 = 1e-4;
+#[allow(dead_code)] pub(crate) const JOINT_TOL: f64 = crate::numbers::DEFAULT.length.same_point.folded_joint_tol;
+#[allow(dead_code)] const SNAP: f64 = crate::numbers::DEFAULT.length.same_point.folded_snap;
+#[allow(dead_code)] pub(crate) const MIN_CUT: f64 = crate::numbers::DEFAULT.length.smallest_size.folded_min_cut;
+#[allow(dead_code)] const MIN_THICK: f64 = crate::numbers::DEFAULT.length.smallest_size.folded_min_thick;
+#[allow(dead_code)] const MIN_ARC: f64 = crate::numbers::DEFAULT.length.smallest_size.folded_min_arc;
 
 impl Node {
     pub fn side(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -236,7 +236,7 @@ impl Tree {
             check_path(&Outline::Path(pts.to_vec()))?;
         }
         // Unsupported
-        if thickness < MIN_THICK {
+        if thickness < num!(length.smallest_size.folded_min_thick) {
             return Err(Refusal::Unsupported);
         }
         let mut nodes: Vec<Node> = Vec::with_capacity(items.len());
@@ -255,7 +255,7 @@ impl Tree {
                     return Err(Refusal::Unsupported);
                 }
                 let alpha = deg.to_radians();
-                if alpha.abs() * f.radius < MIN_ARC {
+                if alpha.abs() * f.radius < num!(length.smallest_size.folded_min_arc) {
                     return Err(Refusal::Unsupported);
                 }
                 // the joint side of a piece is glued to its own bend: nothing grows from it
@@ -263,16 +263,16 @@ impl Tree {
                     return Err(Refusal::Unsupported);
                 }
                 let l = p.side_len(f.side);
-                if f.from < -SNAP || f.to > l + SNAP {
+                if f.from < -num!(length.lies_on.folded_snap) || f.to > l + num!(length.lies_on.folded_snap) {
                     return Err(Refusal::Unsupported);
                 }
                 let (from, to) = (f.from.max(0.0), f.to.min(l));
-                if to - from < MIN_CUT {
+                if to - from < num!(length.smallest_size.folded_min_cut) {
                     return Err(Refusal::Unsupported);
                 }
                 // the joint side of the outline
                 let m = pts.len();
-                let near = |q: [f64; 2], s: f64| (q[0] - s).abs() <= JOINT_TOL && q[1].abs() <= JOINT_TOL;
+                let near = |q: [f64; 2], s: f64| (q[0] - s).abs() <= num!(length.same_point.folded_joint_tol) && q[1].abs() <= num!(length.same_point.folded_joint_tol);
                 let mut joint = None;
                 for i in 0..m {
                     let (a, b) = (pts[i], pts[(i + 1) % m]);
@@ -285,7 +285,7 @@ impl Tree {
                 }
                 let Some(j) = joint else { return Err(Refusal::Unsupported) };
                 for (i, q) in pts.iter().enumerate() {
-                    if i != j && i != (j + 1) % m && q[1] <= JOINT_TOL {
+                    if i != j && i != (j + 1) % m && q[1] <= num!(length.lies_on.folded_joint_tol) {
                         return Err(Refusal::Unsupported);
                     }
                 }
@@ -330,7 +330,7 @@ impl Tree {
                 }
                 ivs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 for w in ivs.windows(2) {
-                    if w[1].0 < w[0].1 - SNAP {
+                    if w[1].0 < w[0].1 - num!(length.contact.folded_snap) {
                         return Err(Refusal::Unsupported);
                     }
                 }
@@ -343,7 +343,7 @@ impl Tree {
                 cuts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
                 for w in cuts.windows(2) {
                     let d = w[1] - w[0];
-                    if d > SNAP && d < MIN_CUT {
+                    if d > num!(length.same_point.folded_snap) && d < num!(length.smallest_size.folded_min_cut) {
                         return Err(Refusal::Unsupported);
                     }
                 }
@@ -368,7 +368,7 @@ impl Tree {
         c.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let mut out: Vec<f64> = Vec::new();
         for v in c {
-            if out.last().map_or(true, |&p| v - p > SNAP) {
+            if out.last().map_or(true, |&p| v - p > num!(length.same_point.folded_snap)) {
                 out.push(v);
             }
         }

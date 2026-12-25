@@ -4,7 +4,7 @@
 // geometry is different (round_geo, round_pair, round_arr).
 
 use crate::boolean::Combine;
-use crate::boolean_pool::{add3, len3, scale3, unit3, Loc, BAND, SNAP, V3};
+use crate::boolean_pool::{add3, len3, scale3, unit3, Loc, BAND, V3};
 use crate::boxes::{apart, join, Box3, Tree, NOWHERE};
 use crate::fillet::Look;
 use crate::fillet_chain::Around;
@@ -45,7 +45,7 @@ fn edge_seg(geo: &mut Geo, b: &Body, e: EdgeId, vmap: &HashMap<u32, u32>) -> Res
         Edge::Circle { center, axis, radius, vertex } => {
             let n = unit3(*axis).ok_or(Refusal::Unsupported)?;
             let ex = sub3(b.pos(*vertex), *center);
-            if (len3(ex) - radius).abs() > 1e-6 {
+            if (len3(ex) - radius).abs() > num!(length.same_geometry.model) {
                 return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
             }
             let (k, flip) = conic(geo, *center, ex, cross3(n, ex));
@@ -55,7 +55,7 @@ fn edge_seg(geo: &mut Geo, b: &Body, e: EdgeId, vmap: &HashMap<u32, u32>) -> Res
         Edge::Arc { from, to, center, axis, radius } => {
             let n = unit3(*axis).ok_or(Refusal::Unsupported)?;
             let ex = sub3(b.pos(*from), *center);
-            if (len3(ex) - radius).abs() > 1e-6 {
+            if (len3(ex) - radius).abs() > num!(length.same_geometry.model) {
                 return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
             }
             let (k, flip) = conic(geo, *center, ex, cross3(n, ex));
@@ -63,7 +63,7 @@ fn edge_seg(geo: &mut Geo, b: &Body, e: EdgeId, vmap: &HashMap<u32, u32>) -> Res
             Ok(if flip { (Seg { curve: k, a: c, b: a }, true) } else { (Seg { curve: k, a, b: c }, false) })
         }
         Edge::Ellipse { center, major, minor, vertex } => {
-            if dot3(*major, *minor).abs() > 1e-6 * len3(*major) * len3(*minor) {
+            if dot3(*major, *minor).abs() > num!(angle.square.round_edge_seg) * len3(*major) * len3(*minor) {
                 return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
             }
             let (k, flip) = conic(geo, *center, *major, *minor);
@@ -71,7 +71,7 @@ fn edge_seg(geo: &mut Geo, b: &Body, e: EdgeId, vmap: &HashMap<u32, u32>) -> Res
             Ok((Seg { curve: k, a: w, b: w }, flip))
         }
         Edge::EllipseArc { from, to, center, major, minor } => {
-            if dot3(*major, *minor).abs() > 1e-6 * len3(*major) * len3(*minor) {
+            if dot3(*major, *minor).abs() > num!(angle.square.round_edge_seg) * len3(*major) * len3(*minor) {
                 return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
             }
             let (k, flip) = conic(geo, *center, *major, *minor);
@@ -126,7 +126,7 @@ fn load(geo: &mut Geo, b: &Body) -> Result<Vec<RFace>, Refusal> {
         for l in &loops {
             for &(s, _) in l {
                 for p in geo.poly(s).iter().step_by(7) {
-                    if surf.g(*p).abs() > 1e-6 || !surf.on_sheet(*p) {
+                    if surf.g(*p).abs() > num!(length.lies_on.model) || !surf.on_sheet(*p) {
                         return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
                     }
                 }
@@ -171,20 +171,20 @@ fn inside(geo: &Geo, faces: &[RFace], p: V3) -> Result<bool, Refusal> {
         for f in faces {
             let Some((ts, disc)) = f.surf.ray(p, dir) else {
                 if f.surf.kind == Kind::Plane {
-                    if f.surf.g(p).abs() <= 1e-5 && f.in_box(p, 1e-4) {
+                    if f.surf.g(p).abs() <= num!(length.lies_on.model_side_along) && f.in_box(p, 1e-4) {
                         continue 'dir;
                     }
                     continue;
                 }
                 // a ray along the generators of a quadric: a miss unless it lies in the surface
-                if f.surf.g(p).abs() <= 1e-5 && f.in_box(p, 1e-4) {
+                if f.surf.g(p).abs() <= num!(length.lies_on.model_side_along) && f.in_box(p, 1e-4) {
                     continue 'dir;
                 }
                 continue;
             };
-            let grazing = f.surf.kind != Kind::Plane && disc.abs() < 1e-9;
+            let grazing = f.surf.kind != Kind::Plane && disc.abs() < num!(relative.grazing_ray.round);
             for t in ts {
-                if t < -1e-6 {
+                if t < -num!(param.range_end.sheet_app) {
                     continue;
                 }
                 let h = add3(p, scale3(dir, t.max(0.0)));
@@ -196,7 +196,7 @@ fn inside(geo: &Geo, faces: &[RFace], p: V3) -> Result<bool, Refusal> {
                     Ok(Loc::On) => continue 'dir,
                     Ok(Loc::Out) => {}
                     Ok(Loc::In) => {
-                        if t <= 1e-6 || grazing {
+                        if t <= num!(param.range_end.sheet_app) || grazing {
                             continue 'dir;
                         }
                         count += 1;
@@ -219,13 +219,13 @@ fn inside_by<'f>(geo: &Geo, face: &dyn Fn(usize) -> &'f RFace, tree: &Tree, p: V
         let mut count = 0u32;
         for f in met.into_iter().map(face) {
             let Some((ts, disc)) = f.surf.ray(p, dir) else {
-                if f.surf.g(p).abs() <= 1e-5 && f.in_box(p, 1e-4) {
+                if f.surf.g(p).abs() <= num!(length.lies_on.model_side_along) && f.in_box(p, 1e-4) {
                     continue 'dir;
                 }
                 continue;
             };
-            let grazing = f.surf.kind != Kind::Plane && disc.abs() < 1e-9;
-            for t in ts.into_iter().filter(|t| *t >= -1e-6) {
+            let grazing = f.surf.kind != Kind::Plane && disc.abs() < num!(relative.grazing_ray.round);
+            for t in ts.into_iter().filter(|t| *t >= -num!(param.range_end.sheet_app)) {
                 let h = add3(p, scale3(dir, t.max(0.0)));
                 if !f.in_box(h, 1e-6) {
                     continue;
@@ -233,7 +233,7 @@ fn inside_by<'f>(geo: &Geo, face: &dyn Fn(usize) -> &'f RFace, tree: &Tree, p: V
                 match f.locate(geo, h) {
                     Err(_) | Ok(Loc::On) => continue 'dir,
                     Ok(Loc::Out) => {}
-                    Ok(Loc::In) if t <= 1e-6 || grazing => continue 'dir,
+                    Ok(Loc::In) if t <= num!(param.range_end.sheet_app) || grazing => continue 'dir,
                     Ok(Loc::In) => count += 1,
                 }
             }
@@ -291,19 +291,19 @@ pub(crate) fn same_surf(a: &Surf, b: &Surf) -> bool {
         return false;
     }
     match a.kind {
-        Kind::Plane => dot3(a.a, b.a) > 1.0 - 1e-12 && dot3(a.a, sub3(b.o, a.o)).abs() <= 2.0 * SNAP,
+        Kind::Plane => dot3(a.a, b.a) > 1.0 - num!(angle.same_direction.boolean_stacked) && dot3(a.a, sub3(b.o, a.o)).abs() <= 2.0 * num!(length.same_geometry.boolean_snap),
         Kind::Cyl => {
             let off = sub3(b.o, a.o);
             a.eps == b.eps
-                && len3(cross3(a.a, b.a)) < 1e-9
-                && len3(sub3(off, scale3(a.a, dot3(off, a.a)))) <= 2.0 * SNAP
-                && (a.r - b.r).abs() <= SNAP
+                && len3(cross3(a.a, b.a)) < num!(angle.parallel.model)
+                && len3(sub3(off, scale3(a.a, dot3(off, a.a)))) <= 2.0 * num!(length.same_geometry.boolean_snap)
+                && (a.r - b.r).abs() <= num!(length.same_geometry.boolean_snap)
         }
         Kind::Cone => {
             a.eps == b.eps
-                && dot3(a.a, b.a) > 1.0 - 1e-12
-                && len3(sub3(a.o, b.o)) <= 2.0 * SNAP
-                && (a.th - b.th).abs() < 1e-9
+                && dot3(a.a, b.a) > 1.0 - num!(angle.same_direction.boolean_stacked)
+                && len3(sub3(a.o, b.o)) <= 2.0 * num!(length.same_geometry.boolean_snap)
+                && (a.th - b.th).abs() < num!(angle.parallel.model)
         }
     }
 }
@@ -419,7 +419,7 @@ pub(crate) fn merge_through(geo: &Geo, faces: &mut [OutFace], keep: &HashSet<u32
                 continue;
             }
             // the joint of a closed spline stays
-            if matches!(&geo.curves[first.curve as usize], Curve::Free(f) if f.period.is_some() && len3(sub3(f.eval(f.t0).0, geo.p(v))) < 1e-6) {
+            if matches!(&geo.curves[first.curve as usize], Curve::Free(f) if f.period.is_some() && len3(sub3(f.eval(f.t0).0, geo.p(v))) < num!(length.same_point.model_find)) {
                 continue;
             }
             let merged = Seg { curve: first.curve, a: first.a, b: second.b };
@@ -469,7 +469,7 @@ pub(crate) fn split_ellipses(geo: &mut Geo, faces: &mut [OutFace]) -> Result<(),
         for &(s, _) in f.loops.iter().flatten() {
             if s.a == s.b && !todo.contains(&s) {
                 if let Curve::Conic { c, ex, .. } = &geo.curves[s.curve as usize] {
-                    if !geo.curves[s.curve as usize].is_circle() && len3(sub3(geo.p(s.a), add3(*c, *ex))) > 1e-9 {
+                    if !geo.curves[s.curve as usize].is_circle() && len3(sub3(geo.p(s.a), add3(*c, *ex))) > num!(length.same_point.model) {
                         todo.push(s);
                     }
                 }
@@ -725,11 +725,11 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
     let groups = body.shell_groups();
     let vols: Vec<f64> = groups.iter().map(|g| g.iter().map(|&i| body.face_volume(&body.faces[i])).sum()).collect();
     let big = vols.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-    let outer = vols.iter().filter(|&&v| v > 1e-9 * big.max(1e-300)).count();
+    let outer = vols.iter().filter(|&&v| v > num!(volume.zero.round_combine_known_2) * big.max(num!(volume.zero.round))).count();
     if outer > 1 {
         return Err(crate::refusal::trace(Refusal::Pieces, file!(), line!()));
     }
-    if outer == 0 || vols.iter().any(|&v| v.abs() <= 1e-12 * big) {
+    if outer == 0 || vols.iter().any(|&v| v.abs() <= num!(volume.zero.round_combine_known) * big) {
         return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
     }
     let (va, vb, vr) = (a.volume(), b.volume(), body.volume());
@@ -756,7 +756,7 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
             let base = [2, 3, 5][k];
             lo[k] + (hi[k] - lo[k]) * halton(i, base)
         });
-        let beside = |f: &RFace| f.surf.g(p).abs() < 1e-3 && f.in_box(p, 1e-2);
+        let beside = |f: &RFace| f.surf.g(p).abs() < num!(length.lies_on.chamfer) && f.in_box(p, 1e-2);
         let known = if near {
             if [&fa, &fb].into_iter().zip(&trees).any(|(f, t)| t.any(&(p, p), 1e-2, |i| beside(&f[i]))) {
                 continue;

@@ -40,6 +40,9 @@ The same rule for the second and third names: `rename row A to B`, `move row A t
 
 In a form, `<x>` is a value you give, `[x]` is optional, `a|b` is one of the words.
 
+## Magic numbers (since 0.0.96)
+- `set numbers.geometry.<class>.<meaning>.<place> <value>` puts another value into the table of the magic numbers of the geometry (thresholds: equal, zero, parallel, when an iteration stops, guards), for example `set numbers.geometry.length.contact.boolean_close 2e-5`. Without a value the command says the value, its unit, the starting value, what it is for and where it is read. All names are on the page Numbers of the settings window and in `settings/settings-numbers-geometry.lua`. A value is a number of 0 or more. Typed in the window it is written into the file; a script (`--run`, a macro of a test) keeps it for its run only. It counts for what is made after it.
+
 ## Project and files
 
 The project is written to `project.cadaster` next to the program after every command (one command per line). Files, the settings window and the ribbon are used with the mouse; the commands of this group work on the whole project.
@@ -51,6 +54,9 @@ The project is written to `project.cadaster` next to the program after every com
 | `save file <name>.cdf\|.cdg` | writes the project as a file (since 0.0.72; interface, not logged). The kind follows the ending: `.cdf` the formula (the text of `project.cadaster`), `.cdg` the full file: formula, bodies, picture ([spec-file-formats.md](spec-file-formats.md)); `.cadaster` for older programs. No ending: the setting `files.default_kind` (`cdf`). A name without a folder goes into the folder `projects` beside the program. A file of that name is written over. A preview of an open panel is closed first |
 | `open file <name>` | opens `.cdf`, `.cdg`, `.cadaster`, `.txt`. An empty project is replaced; to one that holds something the file is ADDED (since 0.0.81; setting `files.open_into`): one entry `file.add` of the log with the lines of the file behind it, each after `\| ` (written by the program, not typed; [spec-file-formats.md](spec-file-formats.md)), one `undo` takes it away. With `replace` it takes the place of the open project, which is kept as `project-old.cadaster`. A name without a folder is looked for in `projects`, `examples`, then where the program was started; the ending may be left out |
 | `files associate on\|off` | Windows: a double click on `.cdf` and `.cdg` opens THIS program file, for the user who is logged in (`HKEY_CURRENT_USER\Software\Classes`). `off` takes away what `on` wrote, and gives an ending back to the program that had it before. The same as the first line of the page Program of the settings window. On other systems it only says that it is for Windows |
+| `picture file <x.png> [row A B ...] [size 1024] [view corner\|front\|back\|left\|right\|top\|bottom]` | one PNG picture of the named rows, else of the selected ones, else of all shown parts: white ground, grey shading, no interface (not a picture of the window: that is `shot`). One part stands as its STL would (`stl.pose`), several at their places; the up axis of the project is up. A name with blanks in quotes, `.png` is added. Not a step of the project. Settings `picture.*` |
+| `picture atlas file <x.png> [rows A B ...] [columns 12] [names on\|off] [scale one\|each] [size 430] [view ...]` | many parts in a grid, in the order given or of the tree (instances only when named or selected), all at one scale (`each`: every part fills its cell), the name under each. `size` is the height of one cell; its width is 250/430 of that. An assembly stands for the parts in it, a cell each |
+| `files.thumbnails on\|off\|state\|check` | Windows: the explorer shows the pictures of `.cdg` files. `on` registers `cadaster_thumbs.dll`, which must lie beside the program, for the user who is logged in (`HKEY_CURRENT_USER\Software\Classes`); `off` takes away what `on` wrote; `check` says every key and whether the module is there. Each writes a line into `work\start.log`. The same as the second line of the page Program of the settings window. Not tried on Windows ([thumbnails-test.md](thumbnails-test.md)) |
 | `list` | the tree as text: names, kinds, volumes, the history of every part |
 | `detail [holes on\|off] [sinks on\|off] [chamfer <mm>]` | switches of the program (not steps of the project), any of the three in any order (`detail holes=off sinks=off`): `holes`: negative bodies cut their holes or not; `sinks`: the same for countersinks and counterbores; `chamfer`: a chamfer of this width on every hole edge, 0 to 10. Without a name it only says the state |
 
@@ -222,6 +228,37 @@ In the window: the arrow of the button Extrude (tabs Sketch and Model; in the bu
 Refused, with the sketch and the reason: an outline with a hole in it, several outlines in one sketch; a section whose plane runs along the way to the next one; sections in an order that runs back; walls that would run through each other (sections too close together, turned too far, or a wrong pair of corners: `tie` them, or `ruled`). Not built: ending in a point, guide curves, a direction at the ends, a loft closed in itself.
 
 Example (run) of loft: `sketch xy name A; rect from -20 -20 to 20 20; sketch origin 0 0 30 name B; circle radius 8; loft through A B; list`
+
+### Sweep (an outline carried along a path)
+
+`sweep` carries the closed outline of one sketch (holes in it: a pipe) along a path: a lip round a hull, a frame round a window, a rail, a bent tube.
+
+| command | what it does |
+|---|---|
+| `sweep profile <sketch> along <sketch>` | the path: the lines, arcs, curves and circles of the second sketch that are no helpers, in any order; they must make one line from end to end, open or closed. A new part (or the empty active part gets its body) |
+| `... along edge <n> [<n> ...] of <part>` | along edges of a part, by the numbers that `edges` lists |
+| `... along near <x> <y> <z> [near ...] of <part>` | along the edge nearest to a point, in the coordinates of the part |
+| `... along face <n> [hole <k>] of <part>`, `... along face near <x> <y> <z> [hole <k>] of <part>` | along the outer outline of a face, or of its k-th hole |
+| `... chain on\|off` | `on` (default): an edge takes those along that it runs on into smoothly |
+| `... seat drawn\|zero` | `drawn` (default): the profile stands where it was drawn, on a plane that the path goes through squarely. `zero`: the zero point of its sketch runs along the path, its X to the right of the path, its Y up. Setting `sweep.seat` |
+| `... keep square\|upright` | `square` (default): square to the path. `upright`: the profile stays upright while the path climbs. Setting `sweep.keep` |
+| `... up <x> <y> <z>` | which way is up (left out: the up axis of the project); for a flat path only which of its two sides |
+| `... round <mm>` | the corners between two lines of the path are made round first (a bent pipe) |
+| `sweep row <part> add\|cut profile ...` | the same body joined to a part or cut out of it: a step of the part (`row` left out: the active part) |
+
+**Which way.** A closed path runs counter-clockwise seen from above, whatever way it was drawn: the right side of the path, the X of `seat zero`, is OUTSIDE. An open path runs as its first line was drawn.
+
+**Flat paths** keep the profile square to them. Along lines and arcs the walls are exact planes, cylinders, cones and tori. Sharp corners are joined as a mitre: both walls end where they meet, also between a line and a curve.
+
+**Paths in space.** `square` turns the profile as little as it can and needs a path without sharp corners. `upright` takes sharp corners too: the section stands upright, square to the path as it is seen from above. That is the way for a lip round a deck that climbs to the bow.
+
+Walls along curves follow the true ones within 0.00000002 mm; the answer says how many. The body is free of its sketches and edges: after a change undo the sweep and make it again.
+
+In the window: the arrow of the button Extrude (tabs Sketch and Model; in the button set `direct`: Pull), "Sweep along a path": a panel with the modes Along a sketch, Along edges, Round a face.
+
+Refused, with the place and the reason: a path that branches or does not hang together; a bend whose radius is smaller than the profile reaches on its inside; a piece of the path between two corners shorter than the profile is wide; a path that turns back on itself; a sharp corner of a path in space with `square`; a path that climbs nearly straight up with `upright`; a closed path for a profile with a hole; a body that would run through itself; screw lines (the edge of a thread) as a path.
+
+Example (run) of sweep: `sketch xy name Path; poly points 0 0 60 0 arc 60 40 around 60 20 left points 0 40; sketch xy name Bar; rect from -2 -1 to 2 1; sweep profile Bar along Path seat zero; list`
 
 ### Which part a pull goes into
 
@@ -680,7 +717,7 @@ vase.change row Vase.1 wall 2
 | `vase.make section star <n> [inner <mm>] [round <mm>] ...` | a star of `n` points; `inner`: the radius of its inner corners (0.8 of the radius when left out); `round` rounds all corners |
 | `vase.make section polygon <n> [round <mm>] ...` | a regular polygon, its corners on the radius |
 | `vase.make section circle ...` | a round vase |
-| `vase.make section sketch ...` | the ONE closed outline of the open sketch, as `extrude` takes it. Its middle is the zero point of the sketch, the vase stands on the plane of the sketch. The outline is kept: the sketch may be changed or deleted afterwards |
+| `vase.make section sketch ...` | the ONE closed outline of the open sketch, as `extrude` takes it, also with splines, ellipses and other curves. Its middle is the zero point of the sketch, the vase stands on the plane of the sketch. The outline is kept: the sketch may be changed or deleted afterwards |
 | `... height <mm>` | the height. Left out: that of the last point of `radius_at`, else the setting |
 | `... radius <mm>` | the largest distance of the section from the axis, the same at every height (for a sketch left out: as drawn) |
 | `... radius_at <z> <r> <z> <r> ...` | the LARGEST radius of the section at these heights (the tips of the lobes or points, the corners of a polygon; not the smallest and not a mean), in mm: `radius_at 0 34 60 46 130 26 180 36`. Also written with commas (`0 34, 60 46`) or with the word once for each pair. The first height is 0, the last one is the height of the vase |

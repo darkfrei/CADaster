@@ -3,7 +3,7 @@
 // the order of their directions in the chart), regions made of the cycles (also on the periodic
 // surfaces, where a cycle may wind once round the axis), a sample point inside every region.
 
-use crate::boolean_pool::{len3, seg_dist, Loc, BAND, SNAP, V3};
+use crate::boolean_pool::{len3, seg_dist, Loc, V3};
 use crate::boxes::Tree;
 use crate::geom::sub3;
 use crate::refusal::Refusal;
@@ -35,15 +35,15 @@ pub fn split_segs_at(geo: &Geo, segs: &[Seg], at: Option<&HashSet<u32>>) -> Resu
             if i == s.a || i == s.b || at.is_some_and(|l| !l.contains(&i)) {
                 continue;
             }
-            if (0..3).any(|k| p[k] < lo[k] - BAND || p[k] > hi[k] + BAND) {
+            if (0..3).any(|k| p[k] < lo[k] - num!(length.margin.boolean_band) || p[k] > hi[k] + num!(length.margin.boolean_band)) {
                 continue;
             }
             let d = geo.dist(s, p);
-            if d <= SNAP {
+            if d <= num!(length.same_point.boolean_snap) {
                 let t = geo.param_of(s.curve, i);
                 let rel = cv.beyond(t, t0);
                 on.push((rel, i));
-            } else if d <= BAND {
+            } else if d <= num!(length.contact.boolean_band) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
         }
@@ -65,7 +65,7 @@ pub(crate) fn split_segs_near(geo: &Geo, pool: &Tree, segs: &[Seg]) -> Result<Ve
     let mut out: HashSet<Seg> = HashSet::new();
     for &s in segs {
         let mut near: Vec<u32> = Vec::new();
-        pool.any(&geo.bbox(s), 2.0 * BAND, |i| {
+        pool.any(&geo.bbox(s), 2.0 * num!(length.margin.boolean_band), |i| {
             near.push(i as u32);
             false
         });
@@ -160,7 +160,7 @@ fn chart_clearance(polys: &[&Poly], period: Option<f64>, q: [f64; 2]) -> f64 {
 }
 
 /// the smallest clearance a sample point must have from the sides of its region
-const CLEAR: f64 = 2e-4;
+#[allow(dead_code)] const CLEAR: f64 = crate::numbers::DEFAULT.length.contact.round_clear;
 
 /// a point inside the region bounded by the loops, far from all of them
 pub fn interior_sample(polys: &[&Poly], period: Option<f64>) -> Option<[f64; 2]> {
@@ -175,7 +175,7 @@ pub fn interior_sample_over(polys: &[&Poly], period: Option<f64>, floor: Option<
         let thin = |p: &&Poly| Poly { pts: p.pts.iter().step_by((p.pts.len() / 48).max(1)).copied().collect(), nu: p.nu, span: p.span };
         let thin: Vec<Poly> = polys.iter().map(thin).collect();
         if let Some(q) = interior_sample_full(&thin.iter().collect::<Vec<_>>(), period, floor) {
-            if winding(polys, period, q) == 1 && chart_clearance(polys, period, q) >= CLEAR {
+            if winding(polys, period, q) == 1 && chart_clearance(polys, period, q) >= num!(length.contact.round_clear) {
                 return Some(q);
             }
         }
@@ -192,7 +192,7 @@ fn interior_sample_full(polys: &[&Poly], period: Option<f64>, floor: Option<f64>
     let wraps = polys.iter().any(|p| p.nu != 0);
     let (x0, x1) = if wraps { (xs[0], xs[0] + period.unwrap_or(0.0)) } else { (xs[0], xs[xs.len() - 1]) };
     let mut cols: Vec<f64> = (0..32).map(|k| x0 + (x1 - x0) * (k as f64 + 0.5) / 32.0).collect();
-    xs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    xs.dedup_by(|a, b| (*a - *b).abs() < num!(length.same_point.model));
     if xs.len() <= 64 {
         for w in xs.windows(2) {
             cols.push(0.5 * (w[0] + w[1]));
@@ -205,7 +205,7 @@ fn interior_sample_full(polys: &[&Poly], period: Option<f64>, floor: Option<f64>
         ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
         for w in ys.windows(2) {
             let gap = w[1] - w[0];
-            if gap > 2.0 * CLEAR {
+            if gap > 2.0 * num!(length.contact.round_clear) {
                 let q = [xq, 0.5 * (w[0] + w[1])];
                 // only the gaps that are inside the region (a wide hole must not crowd out a thin ring)
                 if winding(polys, period, q) == 1 {
@@ -222,7 +222,7 @@ fn interior_sample_full(polys: &[&Poly], period: Option<f64>, floor: Option<f64>
             best = Some((c, q));
         }
     }
-    best.filter(|b| b.0 >= CLEAR).map(|b| b.1)
+    best.filter(|b| b.0 >= num!(length.contact.round_clear)).map(|b| b.1)
 }
 
 /// does `interior_sample` find a point? It looks for the best of 24 places, here the first good one of the same places ends the search, and
@@ -240,7 +240,7 @@ pub(crate) fn has_sample(polys: &[&Poly], period: Option<f64>) -> bool {
     let wraps = polys.iter().any(|p| p.nu != 0);
     let (x0, x1) = if wraps { (xs[0], xs[0] + period.unwrap_or(0.0)) } else { (xs[0], xs[xs.len() - 1]) };
     let mut cols: Vec<f64> = (0..32).map(|k| x0 + (x1 - x0) * (k as f64 + 0.5) / 32.0).collect();
-    xs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    xs.dedup_by(|a, b| (*a - *b).abs() < num!(length.same_point.model));
     if xs.len() <= 64 {
         cols.extend(xs.windows(2).map(|w| 0.5 * (w[0] + w[1])));
     }
@@ -248,10 +248,10 @@ pub(crate) fn has_sample(polys: &[&Poly], period: Option<f64>) -> bool {
     for xq in cols {
         let mut ys = crossings_at(polys, period, xq);
         ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-        cands.extend(ys.windows(2).filter(|w| w[1] - w[0] > 2.0 * CLEAR).map(|w| (w[1] - w[0], [xq, 0.5 * (w[0] + w[1])])));
+        cands.extend(ys.windows(2).filter(|w| w[1] - w[0] > 2.0 * num!(length.contact.round_clear)).map(|w| (w[1] - w[0], [xq, 0.5 * (w[0] + w[1])])));
     }
     cands.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
-    cands.into_iter().filter(|c| winding(polys, period, c.1) == 1).take(24).any(|c| chart_clearance(polys, period, c.1) >= CLEAR)
+    cands.into_iter().filter(|c| winding(polys, period, c.1) == 1).take(24).any(|c| chart_clearance(polys, period, c.1) >= num!(length.contact.round_clear))
 }
 
 // a point of a loop that is not at the x of a vertex of another loop with the same sampling
@@ -346,9 +346,9 @@ pub fn faces_of_cycles_tip(geo: &Geo, surf: &Surf, cycles: Vec<Vec<Use>>, tip: b
     let mut wrapping: Vec<usize> = Vec::new();
     for (i, c) in cycs.iter().enumerate() {
         if c.poly.nu == 0 {
-            if c.area > 1e-12 {
+            if c.area > num!(area.zero.boolean) {
                 regions.push(Region { outers: vec![i], holes: vec![], area: c.area, comp: Some(i) });
-            } else if c.area < -1e-12 {
+            } else if c.area < -num!(area.zero.boolean) {
                 holes.push((i, Some(i)));
             } else {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
@@ -389,7 +389,7 @@ pub fn faces_of_cycles_tip(geo: &Geo, surf: &Surf, cycles: Vec<Vec<Use>>, tip: b
 }
 
 /// two curvatures (1/mm) closer than this are not told apart
-const MIN_BEND: f64 = 1e-3;
+#[allow(dead_code)] const MIN_BEND: f64 = crate::numbers::DEFAULT.length.smallest_size.round_min_bend;
 
 // how much a segment turns to the left where it leaves its start (or, walked backward, its end):
 // the signed curvature, on flat faces and for lines, circles and ellipses only
@@ -465,16 +465,16 @@ pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal
             let j = (i + 1) % n;
             let (da, db) = (dir(&l[i]), dir(&l[j]));
             let (la, lb) = ((da[0] * da[0] + da[1] * da[1]).sqrt(), (db[0] * db[0] + db[1] * db[1]).sqrt());
-            if la < 1e-12 || lb < 1e-12 {
+            if la < num!(length.zero_edge.solids_way) || lb < num!(length.zero_edge.solids_way) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
             // (with two segments only, a cusp of the outline: no order to decide)
-            let same = cross2(da, db).abs() < 1e-7 * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0;
+            let same = cross2(da, db).abs() < num!(angle.parallel.fillet) * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0;
             if same && (n > 2 || !f.eased) {
                 // two that leave the vertex the same way (a cut along the touch line of a round): the
                 // one that turns more to the left comes later. Three such are not put in order
                 match (bend(geo, surf, l[i]), bend(geo, surf, l[j])) {
-                    (Some(a), Some(b)) if n > 2 && !bent && (a - b).abs() > MIN_BEND && !(j == 0 && first_bent) => {
+                    (Some(a), Some(b)) if n > 2 && !bent && (a - b).abs() > num!(length.smallest_size.round_min_bend) && !(j == 0 && first_bent) => {
                         if a > b {
                             l.swap(i, j);
                         }
@@ -545,9 +545,9 @@ pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal
     for (i, c) in cycs.iter().enumerate() {
         match c.poly.nu {
             0 => {
-                if c.area > 1e-12 {
+                if c.area > num!(area.zero.boolean) {
                     regions.push(Region { outers: vec![i], holes: vec![], area: c.area, comp: Some(comps[i]) });
-                } else if c.area < -1e-12 {
+                } else if c.area < -num!(area.zero.boolean) {
                     holes.push((i, Some(comps[i])));
                     *cw_count.entry(comps[i]).or_default() += 1;
                 } else {

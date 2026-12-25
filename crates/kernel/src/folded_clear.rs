@@ -13,7 +13,7 @@ use crate::geom::signed_area;
 use crate::refusal::Refusal;
 use crate::triangulate::triangulate;
 
-pub(crate) const CLEAR: f64 = 1e-6;
+#[allow(dead_code)] pub(crate) const CLEAR: f64 = crate::numbers::DEFAULT.length.contact.folded_clear;
 pub(crate) const SLICE: f64 = 10.0 * std::f64::consts::PI / 180.0;
 
 pub(crate) struct Convex {
@@ -86,7 +86,7 @@ pub(crate) fn separated(a: &Convex, b: &Convex, eps: f64) -> bool {
         for &eb in &b.edges {
             let c = cross(ea, eb);
             let l = len(c);
-            if l > 1e-9 && test(mul(c, 1.0 / l)) {
+            if l > num!(guard.direction.boolean) && test(mul(c, 1.0 / l)) {
                 return true;
             }
         }
@@ -112,7 +112,7 @@ pub(crate) fn triangles_of(pts: &[[f64; 2]]) -> Option<Vec<[usize; 3]>> {
         })
         .sum();
     let area = signed_area(&p);
-    if !(total.is_finite() && (total - area).abs() <= 1e-9 * area.abs().max(1e-12)) {
+    if !(total.is_finite() && (total - area).abs() <= 1e-9 * area.abs().max(num!(area.zero.boolean))) {
         return None;
     }
     Some(tris.iter().map(|t| [idx[t[0] as usize], idx[t[1] as usize], idx[t[2] as usize]]).collect())
@@ -161,7 +161,7 @@ pub(crate) fn check_clear(tree: &Tree, geo: &Geo, t: f64) -> Result<(), Refusal>
             }
             for a in &parts[i] {
                 for b in &parts[j] {
-                    if !separated(a, b, CLEAR) {
+                    if !separated(a, b, num!(length.contact.folded_clear)) {
                         return Err(Refusal::SelfOverlap);
                     }
                 }

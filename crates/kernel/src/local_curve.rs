@@ -128,14 +128,14 @@ impl Free {
     /// the same curve (within 1e-7), and whether it runs the other way
     pub fn same(&self, o: &Free) -> Option<bool> {
         let near = |a: V3, b: V3, m: f64| len3(sub3(a, b)) <= m;
-        let along = |a: V3, b: V3| len3(cross3(a, b)) < 1e-9;
+        let along = |a: V3, b: V3| len3(cross3(a, b)) < num!(angle.parallel.model);
         match (&self.form, &o.form) {
             (Form::Hyperbola { c, x, y, a, b }, Form::Hyperbola { c: c2, x: x2, y: y2, a: a2, b: b2 }) => {
-                let ok = near(*c, *c2, 1e-7) && near(*x, *x2, 1e-9) && along(*y, *y2) && (a - a2).abs() <= 1e-7 && (b - b2).abs() <= 1e-7;
+                let ok = near(*c, *c2, num!(length.same_point.local)) && near(*x, *x2, num!(length.same_point.model)) && along(*y, *y2) && (a - a2).abs() <= num!(length.same_point.local) && (b - b2).abs() <= num!(length.same_point.local);
                 ok.then(|| dot3(*y, *y2) < 0.0)
             }
             (Form::Parabola { c, x, y, f }, Form::Parabola { c: c2, x: x2, y: y2, f: f2 }) => {
-                let ok = near(*c, *c2, 1e-7) && near(*x, *x2, 1e-9) && along(*y, *y2) && (f - f2).abs() <= 1e-9 * f.abs().max(1.0);
+                let ok = near(*c, *c2, num!(length.same_point.local)) && near(*x, *x2, num!(length.same_point.model)) && along(*y, *y2) && (f - f2).abs() <= 1e-9 * f.abs().max(1.0);
                 ok.then(|| dot3(*y, *y2) < 0.0)
             }
             (Form::Spline { curve, .. }, Form::Spline { curve: c2, .. }) => (self.t0 == o.t0 && self.t1 == o.t1 && self.period == o.period && curve == c2).then_some(false),
@@ -150,7 +150,7 @@ impl Free {
             Form::Parabola { c, x, y, f } => Edge::Parabola { from, to, apex: *c, axis: cross3(*x, *y), refdir: *x, focal: *f },
             Form::Spline { curve, meet } => {
                 // a piece of a closed spline over its joint cannot be written as one range
-                if tb > self.t1 + 1e-12 * (self.t1 - self.t0) {
+                if tb > self.t1 + num!(param.range_end.boolean) * (self.t1 - self.t0) {
                     return None;
                 }
                 Edge::Spline { from, to, curve: curve.clone(), range: [ta, tb.min(self.t1)], meet: meet.clone() }

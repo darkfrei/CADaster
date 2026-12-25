@@ -28,14 +28,14 @@ fn along(a: V3, b: V3, k: f64) -> V3 {
     [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
 }
 fn parallel(a: V3, b: V3) -> bool {
-    dot(a, b).abs() > 1.0 - 1e-9
+    dot(a, b).abs() > 1.0 - num!(angle.parallel.model)
 }
 /// how far the point lies from the line through `o` along `d` (length 1)
 fn off_line(p: V3, o: V3, d: V3) -> f64 {
     let v = sub(p, o);
     len(along(v, d, -dot(v, d)))
 }
-const NEAR: f64 = 1e-6;
+#[allow(dead_code)] const NEAR: f64 = cadaster_kernel::numbers::DEFAULT.length.same_geometry.model_near;
 
 /// a surface in the coordinates of the part
 enum Geo<'a> {
@@ -89,15 +89,15 @@ fn seen<'a>(body: &'a Body, frame: &Frame, face: usize, mirror: Mirror) -> Seen<
 
 fn same(a: &Seen, b: &Seen) -> bool {
     let surface = match (&a.geo, &b.geo) {
-        (Geo::Plane(p, n), Geo::Plane(q, m)) => dot(*n, *m) > 1.0 - 1e-9 && dot(sub(*p, *q), *n).abs() < NEAR,
-        (Geo::Cylinder(p, d, r), Geo::Cylinder(q, e, s)) => parallel(*d, *e) && off_line(*q, *p, *d) < NEAR && (r - s).abs() < NEAR,
-        (Geo::Cone(p, d, h), Geo::Cone(q, e, k)) => dot(*d, *e) > 1.0 - 1e-9 && len(sub(*p, *q)) < 1e-5 && (h - k).abs() < 1e-9,
-        (Geo::Ball(p, r), Geo::Ball(q, s)) => len(sub(*p, *q)) < NEAR && (r - s).abs() < NEAR,
-        (Geo::Torus(p, d, r, t), Geo::Torus(q, e, s, u)) => parallel(*d, *e) && len(sub(*p, *q)) < NEAR && (r - s).abs() < NEAR && (t - u).abs() < NEAR,
+        (Geo::Plane(p, n), Geo::Plane(q, m)) => dot(*n, *m) > 1.0 - num!(angle.parallel.model) && dot(sub(*p, *q), *n).abs() < num!(length.same_geometry.model_near),
+        (Geo::Cylinder(p, d, r), Geo::Cylinder(q, e, s)) => parallel(*d, *e) && off_line(*q, *p, *d) < num!(length.same_geometry.model_near) && (r - s).abs() < num!(length.same_geometry.model_near),
+        (Geo::Cone(p, d, h), Geo::Cone(q, e, k)) => dot(*d, *e) > 1.0 - num!(angle.parallel.model) && len(sub(*p, *q)) < num!(length.same_geometry.model_same) && (h - k).abs() < num!(angle.parallel.model),
+        (Geo::Ball(p, r), Geo::Ball(q, s)) => len(sub(*p, *q)) < num!(length.same_geometry.model_near) && (r - s).abs() < num!(length.same_geometry.model_near),
+        (Geo::Torus(p, d, r, t), Geo::Torus(q, e, s, u)) => parallel(*d, *e) && len(sub(*p, *q)) < num!(length.same_geometry.model_near) && (r - s).abs() < num!(length.same_geometry.model_near) && (t - u).abs() < num!(length.same_geometry.model_near),
         (Geo::Other(s), Geo::Other(t)) => s == t,
         _ => false,
     };
-    surface && (0..3).all(|i| a.box_of[0][i] <= b.box_of[1][i] + 1e-5 && b.box_of[0][i] <= a.box_of[1][i] + 1e-5)
+    surface && (0..3).all(|i| a.box_of[0][i] <= b.box_of[1][i] + num!(length.same_geometry.model_same) && b.box_of[0][i] <= a.box_of[1][i] + num!(length.same_geometry.model_same))
 }
 
 // a face of a hole that another part drills: the words of that hole
@@ -106,15 +106,15 @@ fn drilled(s: &Seen, frame: &Frame, drills: &[Drill]) -> Option<String> {
         let way = |v: V3| [0, 1, 2].map(|i| frame.u[i] * v[0] + frame.v[i] * v[1] + frame.n[i] * v[2]);
         let (o, dir) = (frame.at(d.o[0], d.o[1], d.o[2]), way(d.dir));
         let l = len(dir);
-        let dir = dir.map(|x| x / l.max(1e-300));
+        let dir = dir.map(|x| x / l.max(num!(guard.division.mesh)));
         let small = d.profile.last()?[1];
         let large = d.profile.iter().map(|p| p[1]).fold(small, f64::max);
-        let on_axis = |p: V3| off_line(p, o, dir) < NEAR;
+        let on_axis = |p: V3| off_line(p, o, dir) < num!(length.lies_on.model_near);
         let hit = match &s.geo {
-            Geo::Cylinder(p, e, r) => parallel(*e, dir) && on_axis(*p) && d.profile.iter().any(|x| (x[1] - r).abs() < NEAR),
+            Geo::Cylinder(p, e, r) => parallel(*e, dir) && on_axis(*p) && d.profile.iter().any(|x| (x[1] - r).abs() < num!(length.lies_on.model_near)),
             Geo::Cone(p, e, _) => parallel(*e, dir) && on_axis(*p),
             // the floor of a counterbore
-            Geo::Plane(p, n) => large > small && d.profile.len() == 4 && parallel(*n, dir) && (dot(sub(*p, o), dir) - d.profile[2][0]).abs() < NEAR && (0..3).all(|i| (s.box_of[0][i] + s.box_of[1][i]) / 2.0 - o[i] <= large + d.profile[2][0].abs() + NEAR) && off_line([0, 1, 2].map(|i| (s.box_of[0][i] + s.box_of[1][i]) / 2.0), o, dir) < NEAR,
+            Geo::Plane(p, n) => large > small && d.profile.len() == 4 && parallel(*n, dir) && (dot(sub(*p, o), dir) - d.profile[2][0]).abs() < num!(length.lies_on.model_near) && (0..3).all(|i| (s.box_of[0][i] + s.box_of[1][i]) / 2.0 - o[i] <= large + d.profile[2][0].abs() + num!(length.lies_on.model_near)) && off_line([0, 1, 2].map(|i| (s.box_of[0][i] + s.box_of[1][i]) / 2.0), o, dir) < num!(length.lies_on.model_near),
             _ => false,
         };
         if !hit {
@@ -157,7 +157,7 @@ impl Doc {
         let mirror: Mirror = self.mirror.map(|(o, n)| {
             let f = &part.base;
             let w = [0, 1, 2].map(|i| f.u[i] * n[0] + f.v[i] * n[1] + f.n[i] * n[2]);
-            let l = len(w).max(1e-300);
+            let l = len(w).max(num!(guard.division.mesh));
             (f.at(o[0], o[1], o[2]), w.map(|x| x / l))
         });
         // the face as the body before the mirror has it
@@ -211,7 +211,7 @@ impl Doc {
             }
             How::Sheet => {
                 return s.sheet.map(|sh| match &s_face.geo {
-                    Geo::Cylinder(_, _, r) if (r - sh.r).abs() < NEAR || (r - sh.r - sh.t).abs() < NEAR => format!("bend, radius {} (step {n}, sheet {})", short(sh.r), short(sh.t)),
+                    Geo::Cylinder(_, _, r) if (r - sh.r).abs() < num!(length.same_geometry.model_near) || (r - sh.r - sh.t).abs() < num!(length.same_geometry.model_near) => format!("bend, radius {} (step {n}, sheet {})", short(sh.r), short(sh.t)),
                     _ => format!("sheet, thickness {} (step {n})", short(sh.t)),
                 })
             }
@@ -226,11 +226,11 @@ impl Doc {
             for c in 0..s.circles.len() {
                 let Some((o, axis, _, r, hole)) = self.round(k, c) else { continue };
                 let here = match &s_face.geo {
-                    Geo::Cylinder(_, _, own) => (own - r).abs() < NEAR,
-                    Geo::Cone(tip, _, h) => ((dot(sub(o, *tip), *d).abs() * h.tan()) - r).abs() < NEAR,
+                    Geo::Cylinder(_, _, own) => (own - r).abs() < num!(length.same_geometry.model_near),
+                    Geo::Cone(tip, _, h) => ((dot(sub(o, *tip), *d).abs() * h.tan()) - r).abs() < num!(length.same_geometry.model_near),
                     _ => false,
                 };
-                if !(parallel(*d, axis) && off_line(*p, o, axis) < 1e-5 && here) {
+                if !(parallel(*d, axis) && off_line(*p, o, axis) < num!(length.same_geometry.model_same) && here) {
                     continue;
                 }
                 let tag = s.threads.iter().find(|t| t.0 == c).map_or(String::new(), |t| format!(", thread M{} x {}", short(t.1), short(t.2)));

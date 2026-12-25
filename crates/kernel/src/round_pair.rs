@@ -3,7 +3,7 @@
 // edge of one face pierces the surface of the other, and the stretches that lie in both faces
 // become segments of both faces.
 
-use crate::boolean_pool::{add3, len3, scale3, unit3, Loc, BAND, SNAP, V3};
+use crate::boolean_pool::{add3, len3, scale3, unit3, Loc, V3};
 use crate::geom::{cross3, dot3, sub3};
 use crate::refusal::Refusal;
 use crate::round_geo::*;
@@ -49,14 +49,14 @@ fn plane_range(geo: &Geo, pl: &Surf, f: &RFace) -> (f64, f64) {
                     lo = lo.min(v);
                     hi = hi.max(v);
                 }
-                lo -= SAG;
-                hi += SAG;
+                lo -= num!(length.margin.round_sag);
+                hi += num!(length.margin.round_sag);
             }
         } else if let Curve::Free(_) = &geo.curves[s.curve as usize] {
             for p in geo.poly(s).iter() {
                 let v = pl.g(*p);
-                lo = lo.min(v - SAG);
-                hi = hi.max(v + SAG);
+                lo = lo.min(v - num!(length.margin.round_sag));
+                hi = hi.max(v + num!(length.margin.round_sag));
             }
         }
     }
@@ -64,7 +64,7 @@ fn plane_range(geo: &Geo, pl: &Surf, f: &RFace) -> (f64, f64) {
 }
 
 fn boxes_apart(f: &RFace, g: &RFace) -> bool {
-    (0..3).any(|k| f.lo[k] > g.hi[k] + BAND || g.lo[k] > f.hi[k] + BAND)
+    (0..3).any(|k| f.lo[k] > g.hi[k] + num!(length.margin.boolean_band) || g.lo[k] > f.hi[k] + num!(length.margin.boolean_band))
 }
 
 pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
@@ -77,7 +77,7 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
     for (pl, o) in [(sf, g), (sg, f)] {
         if pl.kind == Plane && o.surf.kind != Plane {
             let (lo, hi) = plane_range(geo, pl, o);
-            if lo > BAND || hi < -BAND {
+            if lo > num!(length.contact.boolean_band) || hi < -num!(length.contact.boolean_band) {
                 return Ok(Rel::Apart);
             }
         }
@@ -86,17 +86,17 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
         (Plane, Plane) => {
             let c = cross3(sf.a, sg.a);
             let s = len3(c);
-            if s < 1e-9 {
+            if s < num!(angle.parallel.model) {
                 let delta = dot3(sf.a, sub3(sg.o, sf.o)).abs();
-                return if delta <= SNAP {
+                return if delta <= num!(length.same_point.boolean_snap) {
                     Ok(Rel::Same(dot3(sf.a, sg.a) > 0.0))
-                } else if delta <= BAND {
+                } else if delta <= num!(length.contact.boolean_band) {
                     Err(crate::refusal::trace(Refusal::Touching, file!(), line!()))
                 } else {
                     Ok(Rel::Apart)
                 };
             }
-            if s < 1e-6 {
+            if s < num!(angle.parallel.boolean) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
             let (df, dg) = (dot3(sf.a, sf.o), dot3(sg.a, sg.o));
@@ -108,9 +108,9 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
             let (p, c, face) = if sf.kind == Plane { (sf, sg, g) } else { (sg, sf, f) };
             // a plane along the touch line of a fillet: the round face only ends there. Where the flat
             // faces beside that line fall together their own outlines give what the cut needs
-            if dot3(p.a, c.a).abs() < 1e-9 {
+            if dot3(p.a, c.a).abs() < num!(angle.square.round) {
                 let d = dot3(p.a, sub3(c.o, p.o));
-                if (d.abs() - c.r).abs() <= SNAP && ends_at(face, add3(c.o, scale3(p.a, -c.r * d.signum()))) {
+                if (d.abs() - c.r).abs() <= num!(length.lies_on.boolean_snap) && ends_at(face, add3(c.o, scale3(p.a, -c.r * d.signum()))) {
                     return Ok(Rel::Apart);
                 }
             }
@@ -119,11 +119,11 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
         (Plane, Cone) | (Cone, Plane) => {
             let (p, k) = if sf.kind == Plane { (sf, sg) } else { (sg, sf) };
             let den = dot3(p.a, k.a);
-            if len3(cross3(p.a, k.a)) < 1e-10 {
+            if len3(cross3(p.a, k.a)) < num!(angle.parallel.round) {
                 let z = dot3(p.a, sub3(p.o, k.o)) / den;
                 let rho = z * k.th;
-                if z <= 0.0 || rho <= 1e-6 {
-                    return if rho.abs() <= 1e-6 && z.abs() <= 1e-6 { Err(crate::refusal::trace(Refusal::Touching, file!(), line!())) } else { Ok(Rel::Apart) };
+                if z <= 0.0 || rho <= num!(length.smallest_size.round) {
+                    return if rho.abs() <= num!(length.smallest_size.round) && z.abs() <= num!(length.smallest_size.round) { Err(crate::refusal::trace(Refusal::Touching, file!(), line!())) } else { Ok(Rel::Apart) };
                 }
                 let c = add3(k.o, scale3(k.a, z));
                 return Ok(Rel::Curves(vec![circle(c, k.a, rho, k.u0)]));
@@ -131,30 +131,30 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
             Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()))
         }
         (Cyl, Cyl) => {
-            if len3(cross3(sf.a, sg.a)) >= 1e-9 {
+            if len3(cross3(sf.a, sg.a)) >= num!(angle.parallel.model) {
                 return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
             }
             let off = sub3(sg.o, sf.o);
             let perp = sub3(off, scale3(sf.a, dot3(off, sf.a)));
             let d = len3(perp);
             let (r1, r2) = (sf.r, sg.r);
-            if d <= SNAP {
+            if d <= num!(length.same_point.boolean_snap) {
                 let dr = (r1 - r2).abs();
-                return if dr <= SNAP {
+                return if dr <= num!(length.same_geometry.boolean_snap) {
                     Ok(Rel::Same(sf.eps == sg.eps))
-                } else if dr <= BAND {
+                } else if dr <= num!(length.contact.boolean_band) {
                     Err(crate::refusal::trace(Refusal::Touching, file!(), line!()))
                 } else {
                     Ok(Rel::Apart)
                 };
             }
-            if d <= BAND {
+            if d <= num!(length.contact.boolean_band) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
-            if d > r1 + r2 + BAND || d < (r1 - r2).abs() - BAND {
+            if d > r1 + r2 + num!(length.contact.boolean_band) || d < (r1 - r2).abs() - num!(length.contact.boolean_band) {
                 return Ok(Rel::Apart);
             }
-            if (d - (r1 + r2)).abs() <= BAND || (d - (r1 - r2).abs()).abs() <= BAND {
+            if (d - (r1 + r2)).abs() <= num!(length.contact.boolean_band) || (d - (r1 - r2).abs()).abs() <= num!(length.contact.boolean_band) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
             let e = scale3(perp, 1.0 / d);
@@ -172,12 +172,12 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
             ]))
         }
         (Cyl, Cone) | (Cone, Cyl) | (Cone, Cone) => {
-            if len3(cross3(sf.a, sg.a)) >= 1e-9 {
+            if len3(cross3(sf.a, sg.a)) >= num!(angle.parallel.model) {
                 return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
             }
             // coaxial: the apex or axis point of g lies on the axis of f
             let off = sub3(sg.o, sf.o);
-            if len3(sub3(off, scale3(sf.a, dot3(off, sf.a)))) > SNAP {
+            if len3(sub3(off, scale3(sf.a, dot3(off, sf.a)))) > num!(length.same_geometry.boolean_snap) {
                 return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
             }
             // radius as a function of the coordinate s along sf.a (from sf.o)
@@ -198,9 +198,9 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
                     let (o1, o2) = (0.0 + s_of(sf.o), s_of(sg.o));
                     let (k1, k2) = (sf.th * s1, sg.th * s2);
                     let coef = k1 - k2;
-                    if coef.abs() < 1e-9 {
+                    if coef.abs() < num!(relative.grazing_ray.round) {
                         // same slope: the same cone (same apex, same way) or never meeting
-                        return if (o1 - o2).abs() <= SNAP && s2 > 0.0 {
+                        return if (o1 - o2).abs() <= num!(length.same_geometry.boolean_snap) && s2 > 0.0 {
                             Ok(Rel::Same(sf.eps == sg.eps))
                         } else {
                             Ok(Rel::Apart)
@@ -208,11 +208,11 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
                     }
                     let s = (k1 * o1 - k2 * o2) / coef;
                     let (z1, z2) = (s1 * (s - o1), s2 * (s - o2));
-                    if z1 <= 1e-9 || z2 <= 1e-9 {
+                    if z1 <= num!(length.smallest_size.solids) || z2 <= num!(length.smallest_size.solids) {
                         return Ok(Rel::Apart);
                     }
                     let r = rho(sf, o1, s1, s);
-                    if r <= 1e-6 {
+                    if r <= num!(length.smallest_size.round) {
                         return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
                     }
                     let c = add3(sf.o, scale3(sf.a, s));
@@ -231,7 +231,7 @@ fn ends_at(face: &RFace, q: V3) -> bool {
     let polys: Vec<&crate::round_geo::Poly> = face.polys.iter().collect();
     let mut ys: Vec<f64> = polys.iter().flat_map(|p| p.pts.iter().map(|q| q[1])).collect();
     ys.sort_by(f64::total_cmp);
-    ys.dedup_by(|a, b| *a - *b < 1e-9);
+    ys.dedup_by(|a, b| *a - *b < num!(length.same_point.model));
     let on = |x: f64, y: f64| crate::round_geo::winding(&polys, face.surf.period(), [x, y]) == 1;
     !face.tip && ys.windows(2).all(|w| {
         let y = (w[0] + w[1]) / 2.0;
@@ -244,19 +244,19 @@ fn plane_cyl(p: &Surf, c: &Surf) -> Result<Rel, Refusal> {
     let a = c.a;
     let cosv = dot3(n, a).abs();
     let sinv = len3(cross3(n, a));
-    if sinv < 1e-10 {
+    if sinv < num!(angle.parallel.round) {
         let t = dot3(n, sub3(p.o, c.o)) / dot3(n, a);
         let ctr = add3(c.o, scale3(a, t));
         return Ok(Rel::Curves(vec![circle(ctr, a, c.r, c.u0)]));
     }
-    if cosv < 1e-9 {
+    if cosv < num!(angle.square.round) {
         // the plane is parallel to the axis
         let dist = dot3(n, sub3(c.o, p.o));
         let r = c.r;
-        if dist.abs() > r + BAND {
+        if dist.abs() > r + num!(length.contact.boolean_band) {
             return Ok(Rel::Apart);
         }
-        if (dist.abs() - r).abs() <= BAND {
+        if (dist.abs() - r).abs() <= num!(length.contact.boolean_band) {
             return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
         }
         let foot = sub3(c.o, scale3(n, dist));
@@ -267,7 +267,7 @@ fn plane_cyl(p: &Surf, c: &Surf) -> Result<Rel, Refusal> {
             Curve::Line { p: add3(foot, scale3(w, -s)), d: a },
         ]));
     }
-    if cosv < 1e-3 {
+    if cosv < num!(angle.square.round_plane_cyl) {
         return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
     }
     let t = dot3(n, sub3(p.o, c.o)) / dot3(n, a);
@@ -309,7 +309,7 @@ fn roots_near(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64, near: &dyn Fn(V3) -> boo
     };
     let tk = |k: usize| t0 + sw * k as f64 / n as f64;
     let f: Vec<f64> = (0..=n).map(|k| g(c.at(tk(k)))).collect();
-    if f.iter().all(|v| v.abs() <= SNAP) {
+    if f.iter().all(|v| v.abs() <= num!(length.lies_on.boolean_snap)) {
         return Ok(Roots::Whole);
     }
     let maxabs = f.iter().fold(0.0f64, |m, v| m.max(v.abs()));
@@ -365,7 +365,7 @@ fn roots_near(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64, near: &dyn Fn(V3) -> boo
         if sgn(fm) != sgn(b) {
             ts.push(bisect(tk(k - 1), tm));
             ts.push(bisect(tm, tk(k + 1)));
-        } else if fm.abs() <= BAND && near(c.at(tm)) {
+        } else if fm.abs() <= num!(length.contact.boolean_band) && near(c.at(tm)) {
             return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
         }
     }
@@ -404,9 +404,9 @@ fn edge_hits(geo: &Geo, x: &RFace, y: &RFace) -> Result<Vec<Hit>, Refusal> {
                 continue;
             }
             let d = g(p).abs();
-            if d <= SNAP && y.surf.on_sheet(p) {
+            if d <= num!(length.lies_on.boolean_snap) && y.surf.on_sheet(p) {
                 out.push(Hit { p, vid: Some(v) });
-            } else if d > SNAP && d <= BAND {
+            } else if d > num!(length.same_point.boolean_snap) && d <= num!(length.contact.boolean_band) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
         }
@@ -441,12 +441,12 @@ fn grazing(geo: &Geo, s: Seg, y: &RFace) -> Option<V3> {
     let square = |v: V3| sub3(v, scale3(y.surf.a, dot3(v, y.surf.a)));
     let (w, e) = (square(sub3(*p, y.surf.o)), square(*d));
     let k = dot3(e, e);
-    if k < 1e-6 {
+    if k < num!(length.smallest_size.round) {
         return None;
     }
     let t = -dot3(w, e) / k;
     let (t0, t1) = geo.range(s);
-    (t > t0 && t < t1 && (len3(add3(w, scale3(e, t))) - y.surf.r).abs() <= SNAP).then(|| add3(*p, scale3(*d, t)))
+    (t > t0 && t < t1 && (len3(add3(w, scale3(e, t))) - y.surf.r).abs() <= num!(length.lies_on.boolean_snap)).then(|| add3(*p, scale3(*d, t)))
 }
 
 fn on_curve(c: &Curve, p: V3, tol: f64) -> bool {
@@ -481,13 +481,13 @@ fn finish(geo: &mut Geo, k: u32, mut cands: Vec<Cand>, faces: &[&RFace]) -> Resu
     for c in cands {
         if let Some(r) = reps.last_mut() {
             let d = len3(sub3(r.p, c.p));
-            if d <= SNAP {
+            if d <= num!(length.same_point.boolean_snap) {
                 if r.vid.is_none() && c.vid.is_some() {
                     *r = c;
                 }
                 continue;
             }
-            if d <= BAND {
+            if d <= num!(length.contact.boolean_band) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
         }
@@ -496,12 +496,12 @@ fn finish(geo: &mut Geo, k: u32, mut cands: Vec<Cand>, faces: &[&RFace]) -> Resu
     if closed && reps.len() > 1 {
         let (a, b) = (&reps[0], &reps[reps.len() - 1]);
         let d = len3(sub3(a.p, b.p));
-        if d <= SNAP {
+        if d <= num!(length.same_point.boolean_snap) {
             let last = reps.pop().unwrap_or(Cand { t: 0.0, p: [0.0; 3], vid: None });
             if reps[0].vid.is_none() && last.vid.is_some() {
                 reps[0] = last;
             }
-        } else if d <= BAND {
+        } else if d <= num!(length.contact.boolean_band) {
             return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
         }
     }
@@ -580,7 +580,7 @@ fn implicit_on(surf: &Surf, c: &Curve) -> Result<Box<dyn Fn(V3) -> f64>, Refusal
         (Kind::Plane, Curve::Conic { c: ctr, ex, ey }) => {
             let (ctr, ex, ey) = (*ctr, *ex, *ey);
             let (a, b) = (len3(ex), len3(ey));
-            if (a - b).abs() <= 1e-9 * a {
+            if (a - b).abs() <= num!(length.same_geometry.solids) * a {
                 Ok(Box::new(move |q| len3(sub3(q, ctr)) - a))
             } else {
                 Ok(Box::new(move |q| {
@@ -591,7 +591,7 @@ fn implicit_on(surf: &Surf, c: &Curve) -> Result<Box<dyn Fn(V3) -> f64>, Refusal
             }
         }
         (Kind::Cyl, Curve::Line { p, d }) => {
-            if len3(cross3(*d, surf.a)) > 1e-9 {
+            if len3(cross3(*d, surf.a)) > num!(angle.parallel.model) {
                 return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
             }
             let rad = perp_unit(sub3(*p, surf.o), surf.a).ok_or(Refusal::Unsupported)?;
@@ -631,9 +631,9 @@ pub fn clip_same(geo: &mut Geo, f: &RFace, g: &RFace) -> Result<Vec<Seg>, Refusa
         for &v in &gverts {
             let p = geo.p(v);
             let d = geo.dist(e, p);
-            if d <= SNAP {
+            if d <= num!(length.same_point.boolean_snap) {
                 cands.push(Cand { t: cv.param(p), p, vid: Some(v) });
-            } else if d <= BAND {
+            } else if d <= num!(length.contact.boolean_band) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
         }
@@ -701,14 +701,14 @@ fn finish_on_seg(geo: &mut Geo, e: Seg, mut cands: Vec<Cand>, g: &RFace) -> Resu
     let turn = cv.period().unwrap_or(TAU);
     cands.retain(|c| {
         let r = rel(c.t);
-        r <= len + 1e-9 || (closed_full && r >= turn - 1e-9) || r >= turn - 1e-9
+        r <= len + num!(param.range_end.solids) || (closed_full && r >= turn - num!(param.range_end.solids)) || r >= turn - num!(param.range_end.solids)
     });
     for c in cands.iter_mut() {
         c.t = rel(c.t);
         if c.t > len {
             c.t = if closed_full { 0.0 } else { len.min(c.t) };
         }
-        if closed_full && c.t >= turn - 1e-9 {
+        if closed_full && c.t >= turn - num!(param.range_end.solids) {
             c.t = 0.0;
         }
     }
@@ -717,13 +717,13 @@ fn finish_on_seg(geo: &mut Geo, e: Seg, mut cands: Vec<Cand>, g: &RFace) -> Resu
     for c in cands {
         if let Some(r) = reps.last_mut() {
             let d = len3(sub3(r.p, c.p));
-            if d <= SNAP {
+            if d <= num!(length.same_point.boolean_snap) {
                 if r.vid.is_none() && c.vid.is_some() {
                     *r = c;
                 }
                 continue;
             }
-            if d <= BAND {
+            if d <= num!(length.contact.boolean_band) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
         }
@@ -731,7 +731,7 @@ fn finish_on_seg(geo: &mut Geo, e: Seg, mut cands: Vec<Cand>, g: &RFace) -> Resu
     }
     if closed_full && reps.len() > 1 {
         let d = len3(sub3(reps[0].p, reps[reps.len() - 1].p));
-        if d <= SNAP {
+        if d <= num!(length.same_point.boolean_snap) {
             let last = reps.pop();
             if let Some(l) = last {
                 if reps[0].vid.is_none() && l.vid.is_some() {

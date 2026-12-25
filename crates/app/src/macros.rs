@@ -29,6 +29,9 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         "save" | "open" => Some(app.file_command(word, rest.trim())),
         // files associate on|off: a double click on .cdf and .cdg opens this program (associate.rs)
         "files" if rest.split_whitespace().next() == Some("associate") => Some(crate::associate::command(app, rest.split_whitespace().nth(1).unwrap_or(""))),
+        // pictures of parts and atlases (picture_export.rs); the pictures of .cdg in the Windows explorer (thumbnails.rs)
+        "picture" => Some(crate::picture_export::command(app, rest.trim())),
+        "files.thumbnails" => Some(crate::thumbnails::command(app, rest.trim())),
         // the lines of the project file that were refused when it was opened (keeping.rs)
         "refused" if rest.trim().is_empty() => {
             app.note = app.refused_list();
@@ -52,6 +55,9 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
 impl App {
     /// `set <key>`: the value of a setting now, its starting value and what it does
     fn setting_word(&mut self, key: &str) -> bool {
+        if key.starts_with("numbers.") {
+            return crate::numbers_file::word(self, key, "");
+        }
         if let Some(line) = crate::addons::refused_setting(self, key) {
             self.note = line;
             return false;

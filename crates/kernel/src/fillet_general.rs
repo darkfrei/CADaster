@@ -9,7 +9,6 @@
 use crate::boolean_pool::{add3, len3, scale3, unit3};
 use crate::fillet::{EdgeFaces, Filleted, Look};
 use crate::fillet_chain::{leaves, Around, Chain, Knot, NEARLY};
-use crate::fillet_clear::GAP;
 use crate::fillet_general_lay::{lay, End, Seg};
 use crate::fillet_general_path::{Carrier, Cut, Pair, Path};
 use crate::fillet_general_room::{root, Lean, Section, Stop, Wall};
@@ -21,13 +20,13 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 /// the tolerance (mm) to use when there is no reason for another one
-pub const GENERAL_TOLERANCE: f64 = 1e-6;
+#[allow(dead_code)] pub const GENERAL_TOLERANCE: f64 = crate::numbers::DEFAULT.iterate.residual.fillet_general_tolerance;
 /// sine of the smallest angle between the path and the end face (3 degrees)
 const MIN_END: f64 = 0.0523;
 /// sine of the smallest angle between the two faces along the edge (1 degree)
 const MIN_ANGLE: f64 = 0.01745;
 /// largest angle (radians) between the normals of two faces that a fillet runs over without a corner
-const OVER: f64 = 0.0035;
+#[allow(dead_code)] const OVER: f64 = crate::numbers::DEFAULT.length.contact.fillet_over;
 
 /// what is known about one general fillet
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,7 +61,7 @@ pub fn fillet_edges_general_fit(body: &Body, edges: &[EdgeId], radius: f64, tole
     if !radius.is_finite() || !tolerance.is_finite() || body.vertices.iter().flatten().any(|v| !v.is_finite()) {
         return Err(Refusal::NotFinite);
     }
-    if radius < GAP || tolerance <= 0.0 {
+    if radius < num!(length.smallest_size.fillet_gap) || tolerance <= 0.0 {
         return Err(Refusal::NotPositive);
     }
     body.check()?;
@@ -244,7 +243,7 @@ struct Ball {
 fn joint(b: &Body, knot: &Knot, a: &Pair, next: &Pair, t: Vec3) -> Result<[Ball; 2], Refusal> {
     let lost = || trace(Refusal::EdgeRunsOn, file!(), line!());
     let (x, y) = (joint_of(b, knot, a, t)?, joint_of(b, knot, next, t)?);
-    if (0..2).any(|k| dot3(x.a[k], y.a[k]) < 0.0 || len3(cross3(x.a[k], y.a[k])) > OVER) || dot3(x.t, y.t) < 0.0 || dot3(x.t, t) < 0.0 {
+    if (0..2).any(|k| dot3(x.a[k], y.a[k]) < 0.0 || len3(cross3(x.a[k], y.a[k])) > num!(angle.parallel.fillet_over)) || dot3(x.t, y.t) < 0.0 || dot3(x.t, t) < 0.0 {
         return Err(lost());
     }
     Ok([x, y].map(|q| Ball { c: q.c, t: q.t }))
@@ -283,7 +282,7 @@ fn joint_of(b: &Body, knot: &Knot, a: &Pair, t: Vec3) -> Result<Cut, Refusal> {
         [] => a.blow_up(b.pos(knot.v), t).ok_or_else(|| trace(Refusal::RadiusTooLarge, file!(), line!()))?.c,
         [c] => c,
         // both faces change: only where the ball meets both edges at once
-        [c, d, ..] if len3(sub3(c, d)) < 1e-5 => c,
+        [c, d, ..] if len3(sub3(c, d)) < num!(length.same_point.fillet) => c,
         _ => return Err(trace(Refusal::EdgeEndCrowded, file!(), line!())),
     };
     let cut = a.cut(c, t).ok_or_else(|| trace(Refusal::RadiusTooLarge, file!(), line!()))?;
@@ -373,7 +372,7 @@ fn follow<'a>(at: &Around<'a>, chain: &Chain, i: usize, pair: Pair<'a>, goals: O
     let mut reach = [f64::INFINITY; 2];
     for (g, reach) in goals.iter().zip(&mut reach) {
         if let Goal::Out(End { wall: Wall::Round { on, .. }, v, .. }) = g {
-            let k = on.bend(b.pos(*v)).iter().fold(0.0f64, |m, k| m.max(k.abs())).max(1e-9);
+            let k = on.bend(b.pos(*v)).iter().fold(0.0f64, |m, k| m.max(k.abs())).max(num!(guard.division.mesh_bend));
             most = most.min(0.25 / k).max(long / 2000.0);
             *reach = 4.0 * r + 2.0 / k;
         }
@@ -422,7 +421,7 @@ fn follow<'a>(at: &Around<'a>, chain: &Chain, i: usize, pair: Pair<'a>, goals: O
         }
         let sec = Section::of_corner(c, at, r)?;
         for q in sec.outline(pair, fine(&end.wall))? {
-            if end.wall.off(q)? <= 1e-3 * r {
+            if end.wall.off(q)? <= num!(length.lies_on.chamfer) * r {
                 return Ok(false);
             }
         }
@@ -556,7 +555,7 @@ fn follows(b: &Body, e: EdgeId, path: &Path, stops: Option<&[Stop; 2]>, long: f6
     for i in 0..=n {
         let q = Section::of(path, path.at(lo + (hi - lo) * i as f64 / n as f64)?)?.e;
         let near = pts.windows(2).map(|w| crate::boolean_pool::seg_dist(q, w[0], w[1]).0).fold(f64::INFINITY, f64::min);
-        if joints != [false; 2] && [pts[0], pts[pts.len() - 1]].iter().any(|e| len3(sub3(q, *e)) < near + 1e-9 * (1.0 + near)) {
+        if joints != [false; 2] && [pts[0], pts[pts.len() - 1]].iter().any(|e| len3(sub3(q, *e)) < near + num!(length.same_point.model) * (1.0 + near)) {
             last = None;
             continue;
         }

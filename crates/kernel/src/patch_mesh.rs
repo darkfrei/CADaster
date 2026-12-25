@@ -206,7 +206,7 @@ impl<'a> Work<'a> {
     fn cot(&self, o: u32, a: u32, b: u32) -> f64 {
         let [p, q, r] = [o, a, b].map(|k| self.p[k as usize]);
         let l = [sub3(q, p), sub3(r, p), sub3(r, q)].map(|d| self.metric([o, a, b], d));
-        (l[0] + l[1] - l[2]) / (4.0 * area_of(l)).max(1e-300)
+        (l[0] + l[1] - l[2]) / (4.0 * area_of(l)).max(num!(guard.division.mesh))
     }
 
     // does the side of two points of the net rise with both parameters: the way all its diagonals run
@@ -475,7 +475,7 @@ impl<'a> Work<'a> {
                 continue;
             }
             let d = b[0] * c[1] - b[1] * c[0];
-            if !(d.abs() > 1e-300) {
+            if !(d.abs() > num!(guard.division.mesh)) {
                 continue;
             }
             let p = v.map(|k| self.p[k as usize]);
@@ -485,7 +485,7 @@ impl<'a> Work<'a> {
             let range = |i: usize| {
                 let (lo, hi) = (0f64.min(b[i]).min(c[i]), 0f64.max(b[i]).max(c[i]));
                 let s = g.step[i] * every as f64;
-                (((a[i] + lo - g.at[i]) / s - 1e-9).ceil() as i64, ((a[i] + hi - g.at[i]) / s + 1e-9).floor() as i64)
+                (((a[i] + lo - g.at[i]) / s - num!(param.range_end.solids)).ceil() as i64, ((a[i] + hi - g.at[i]) / s + num!(param.range_end.solids)).floor() as i64)
             };
             let (ri, rj) = (range(0), range(1));
             if ri.1 < ri.0 || rj.1 < rj.0 || (ri.1 - ri.0 + 1) as f64 * (rj.1 - rj.0 + 1) as f64 > 4e6 {
@@ -499,7 +499,7 @@ impl<'a> Work<'a> {
                     let e = [q[0] - a[0], q[1] - a[1]];
                     let (y, z) = ((e[0] * c[1] - e[1] * c[0]) / d, (b[0] * e[1] - b[1] * e[0]) / d);
                     let w = [1.0 - y - z, y, z];
-                    if w.iter().any(|x| *x < -1e-9) {
+                    if w.iter().any(|x| *x < -num!(param.range_end.solids)) {
                         continue;
                     }
                     let key = [0, 1].map(|k| if g.round[k] > 0 { ij[k].rem_euclid(g.round[k]) } else { ij[k] });

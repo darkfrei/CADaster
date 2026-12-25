@@ -12,6 +12,9 @@ fn shown(v: &str) -> String {
 pub(crate) fn set(app: &mut App, rest: &str) -> bool {
     let (key, value) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
     let value = value.trim();
+    if key.starts_with("numbers.") {
+        return crate::numbers_file::word(app, key, value);
+    }
     // (the old name of the deviation; what is set under it is set under the new one)
     if key == "stl.chord_mm" {
         let ok = set(app, &format!("stl.deviation_mm {value}"));

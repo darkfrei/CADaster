@@ -15,7 +15,7 @@ impl Body {
         let q = [point[0], point[1]];
         for (i, f) in self.faces.iter().enumerate() {
             let Some((z, _)) = flat_of(f) else { continue };
-            if (point[2] - z).abs() > TOL || !self.holds(&f.outer, q, true) {
+            if (point[2] - z).abs() > num!(length.lies_on.geom_tol) || !self.holds(&f.outer, q, true) {
                 continue;
             }
             if f.inner.iter().all(|l| self.holds(l, q, false)) {
@@ -27,7 +27,7 @@ impl Body {
 
     // outer loop: on or inside; inner loop: on or outside (`want_inside` false)
     fn holds(&self, l: &Loop, q: [f64; 2], want_inside: bool) -> bool {
-        self.loop_dist(l, q) <= TOL || self.loop_contains(l, q) == want_inside
+        self.loop_dist(l, q) <= num!(length.lies_on.geom_tol) || self.loop_contains(l, q) == want_inside
     }
 
     fn loop_dist(&self, l: &Loop, q: [f64; 2]) -> f64 {

@@ -8,9 +8,9 @@ use crate::sky::{self, Sky};
 use crate::{Report, Sketch, Status};
 
 /// a rule holds when no point has to move more than this (mm), for a sketch up to 1 m
-const TOL: f64 = 1e-10;
+#[allow(dead_code)] const TOL: f64 = crate::numbers::DEFAULT.iterate.residual.solver_tol;
 // a rule is dead when this much of it is new (the square of the sine)
-const DEAD: f64 = 1e-11;
+#[allow(dead_code)] const DEAD: f64 = crate::numbers::DEFAULT.relative.degenerate.solver_dead;
 const STEPS: usize = 40;
 const PARTS: usize = 10;
 
@@ -35,7 +35,7 @@ struct Job<'a> {
 pub fn solve(s: &mut Sketch) -> Report {
     let nr = s.xy.len();
     let size = s.xy.iter().fold(0.0f64, |a, b| a.max(b.abs()));
-    let tol = TOL * (size / 1000.0).max(1.0);
+    let tol = num!(iterate.residual.solver_tol) * (size / 1000.0).max(1.0);
     let mut o = chain::run(s, tol * 10.0);
     let mut all: Vec<f64> = s.xy.iter().chain(s.radii.iter()).copied().collect();
     let sides = sides(s);
@@ -91,7 +91,7 @@ pub fn solve(s: &mut Sketch) -> Report {
 // how far the nearest solution of one equation is
 fn miss_mm(r: &Row) -> f64 {
     let g: f64 = r.slope[..r.n].iter().map(|x| x * x).sum();
-    r.miss.abs() / g.sqrt().max(1e-300)
+    r.miss.abs() / g.sqrt().max(num!(guard.division.mesh))
 }
 
 // the side of the line on which a touching circle lies now
@@ -229,7 +229,7 @@ impl Job<'_> {
             }
         }
         let g = l.slope[..l.n].iter().map(|v| v * v).sum::<f64>().sqrt();
-        if g > 1e-9 * (1.0 + r.slope[0].abs()) {
+        if g > num!(relative.degenerate.chamfer) * (1.0 + r.slope[0].abs()) {
             l.miss /= g;
             l.slope[..l.n].iter_mut().for_each(|v| *v /= g);
         } else {
@@ -373,7 +373,7 @@ impl<'a> Walk<'a> {
                 }
             }
         }
-        self.sky.split(DEAD);
+        self.sky.split(num!(relative.degenerate.solver_dead));
     }
 
     // true: every equation holds (or misses by the part that is allowed now)
@@ -411,12 +411,12 @@ impl<'a> Walk<'a> {
                 self.write(x, all);
                 self.job.lines(self.isle, all, &mut self.lines);
                 let c = self.cost(&want);
-                if c < cost * (1.0 - 1e-4 * t) || c <= (self.job.tol * self.job.tol) {
+                if c < cost * (1.0 - num!(relative.degenerate.boolean_edge_on_edge) * t) || c <= (self.job.tol * self.job.tol) {
                     cost = c;
                     break;
                 }
                 t /= 2.0;
-                if t < 1e-3 {
+                if t < num!(relative.degenerate.mesh) {
                     // it does not get better: done when all is within a little more
                     return (0..m).all(|e| (self.lines[e].miss - want(e)).abs() <= self.job.tol * 10.0);
                 }

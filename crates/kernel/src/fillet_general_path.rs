@@ -18,16 +18,16 @@ const TURN: f64 = 0.06;
 /// the offset of a face is stretched to this part of the face at least; less counts as a fold
 pub(crate) const FOLD: f64 = 0.01;
 /// cosine of the largest angle of the arc of the ball between its feet (175 degrees)
-const WIDE: f64 = -0.9962;
+#[allow(dead_code)] const WIDE: f64 = -crate::numbers::DEFAULT.angle.same_direction.fillet_wide;
 /// cosine of the smallest one (0.5 degrees)
-const NARROW: f64 = 0.99996;
+#[allow(dead_code)] const NARROW: f64 = crate::numbers::DEFAULT.angle.same_direction.fillet_narrow;
 
 /// the solution of three equations rows[i] . x = b[i]
 pub(crate) fn solve3(rows: [Vec3; 3], b: Vec3) -> Option<Vec3> {
     let [r0, r1, r2] = rows;
     let (c0, c1, c2) = (cross3(r1, r2), cross3(r2, r0), cross3(r0, r1));
     let det = dot3(r0, c0);
-    if det.abs() < 1e-9 {
+    if det.abs() < num!(relative.degenerate.chamfer) {
         return None;
     }
     Some(std::array::from_fn(|i| (b[0] * c0[i] + b[1] * c1[i] + b[2] * c2[i]) / det))
@@ -61,7 +61,7 @@ impl<'a> Held<'a> {
             *r = (0..9).all(|i| {
                 let x = p.lo[1 - k] + (p.hi[1 - k] - p.lo[1 - k]) * i as f64 / 8.0;
                 let at = |y: f64| p.spot(if k == 0 { [y, x] } else { [x, y] });
-                len3(sub3(at(p.lo[k]), at(p.hi[k]))) < 1e-6
+                len3(sub3(at(p.lo[k]), at(p.hi[k]))) < num!(length.zero_edge.boolean)
             });
         }
         Held { patch: Rc::new(p), round }
@@ -123,7 +123,7 @@ impl<'a> Carrier<'a> {
             Surface::Torus { origin, axis, major, minor } if major < minor => {
                 let v = sub3(p, *origin);
                 let rho = len3(cross3(v, *axis));
-                if rho - d * dot3(n, sub3(v, scale3(*axis, dot3(v, *axis)))) / rho.max(1e-300) <= 0.0 {
+                if rho - d * dot3(n, sub3(v, scale3(*axis, dot3(v, *axis)))) / rho.max(num!(guard.division.mesh)) <= 0.0 {
                     return None;
                 }
             }
@@ -139,9 +139,9 @@ impl<'a> Carrier<'a> {
             Surface::Plane { .. } | Surface::Screw { .. } => [0.0; 2],
             Surface::Cylinder { radius, .. } => [1.0 / radius, 0.0],
             Surface::Sphere { radius, .. } => [1.0 / radius; 2],
-            Surface::Cone { origin, axis, half_angle, .. } => [half_angle.cos() / len3(cross3(sub3(q, *origin), *axis)).max(1e-300), 0.0],
+            Surface::Cone { origin, axis, half_angle, .. } => [half_angle.cos() / len3(cross3(sub3(q, *origin), *axis)).max(num!(guard.division.mesh)), 0.0],
             Surface::Torus { origin, axis, major, minor } => {
-                let rho = len3(cross3(sub3(q, *origin), *axis)).max(1e-300);
+                let rho = len3(cross3(sub3(q, *origin), *axis)).max(num!(guard.division.mesh));
                 [1.0 / minor, (rho - major) / minor / rho]
             }
             Surface::Spline(_) => {
@@ -151,7 +151,7 @@ impl<'a> Carrier<'a> {
                 let (e, f, g) = (dot3(j.u, j.u), dot3(j.u, j.v), dot3(j.v, j.v));
                 let (l, m, o) = (dot3(j.uu, n), dot3(j.uv, n), dot3(j.vv, n));
                 let det = e * g - f * f;
-                if !(det > 1e-20 * e * g) {
+                if !(det > num!(relative.degenerate.fillet) * e * g) {
                     return [f64::INFINITY, f64::NEG_INFINITY];
                 }
                 let mean = (e * o - 2.0 * f * m + g * l) / det / 2.0;
@@ -217,7 +217,7 @@ fn angle(a: Vec3, b: Vec3) -> f64 {
 // length of a smooth arc over its chord when its direction turns by `a`
 fn arc_over_chord(a: f64) -> f64 {
     let h = a / 2.0;
-    if h < 1e-4 {
+    if h < num!(param.range_end.fillet) {
         1.0 + h * h / 6.0
     } else {
         h / h.sin()
@@ -237,7 +237,7 @@ pub(crate) fn meet(on: [&Carrier; 2], r: f64, x: Vec3, t: Vec3, d: f64) -> Optio
         if better || best.is_some_and(|b| off < b.0) {
             best = Some((off, q, [n0, n1]));
         }
-        if off <= 1e-14 * size || (!better && best.is_some_and(|b| b.0 <= 1e-11 * size)) {
+        if off <= num!(iterate.residual.boolean_pierces) * size || (!better && best.is_some_and(|b| b.0 <= num!(iterate.residual.chamfer) * size)) {
             break;
         }
         let step = solve3([n0, n1, t], [d - l0, d - l1, -h])?;
@@ -249,7 +249,7 @@ pub(crate) fn meet(on: [&Carrier; 2], r: f64, x: Vec3, t: Vec3, d: f64) -> Optio
             return None;
         }
     }
-    best.filter(|b| b.0 <= 1e-11 * size).map(|b| (b.1, b.2))
+    best.filter(|b| b.0 <= num!(iterate.residual.chamfer) * size).map(|b| (b.1, b.2))
 }
 
 impl<'a> Pair<'a> {
@@ -316,7 +316,7 @@ impl<'a> Pair<'a> {
                 return Err(trace(Refusal::FilletFolds, file!(), line!()));
             }
         }
-        if c.cos() > NARROW || c.cos() < WIDE {
+        if c.cos() > num!(angle.same_direction.fillet_narrow) || c.cos() < (-num!(angle.same_direction.fillet_wide)) {
             return Err(trace(Refusal::FilletPath, file!(), line!()));
         }
         Ok(())
@@ -355,7 +355,7 @@ impl<'a> Pair<'a> {
                 if x < 0.0 && y >= 0.0 && len3(sub3(start.c, at.c)) < 1.5 * h {
                     // the last piece must lead to the start itself
                     let to = self.cut(start.c, start.t).ok_or_else(lost)?;
-                    if len3(sub3(to.c, start.c)) > 1e-9 * (1.0 + s) || angle(at.t, start.t) > 2.0 * TURN {
+                    if len3(sub3(to.c, start.c)) > num!(length.same_point.model) * (1.0 + s) || angle(at.t, start.t) > 2.0 * TURN {
                         return Err(lost());
                     }
                     let rest = len3(sub3(start.c, at.c));
@@ -380,7 +380,7 @@ impl<'a> Pair<'a> {
             }
             last_t = Some((at.t, step));
             at = n;
-            h = (h * (0.7 * TURN / turned.max(1e-9)).clamp(0.3, 1.6)).min(most);
+            h = (h * (0.7 * TURN / turned.max(num!(guard.division.mesh_bend))).clamp(0.3, 1.6)).min(most);
         }
     }
 
@@ -486,7 +486,7 @@ impl Path<'_> {
         let mut cut = self.at(s)?;
         for _ in 0..12 {
             let h = dot3(sub3(q, cut.c), cut.t);
-            if h.abs() <= 1e-13 * (1.0 + len3(cut.c)) {
+            if h.abs() <= num!(iterate.residual.fillet) * (1.0 + len3(cut.c)) {
                 break;
             }
             cut = self.pair.cut(add3(cut.c, scale3(cut.t, h)), cut.t).ok_or_else(|| trace(Refusal::FilletPath, file!(), line!()))?;

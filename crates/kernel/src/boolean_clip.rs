@@ -17,11 +17,11 @@ fn band_check(f: &PFace, g: &PFace, pts: &[V3]) -> Result<(), Refusal> {
     for l in &f.loops {
         for &v in l {
             let p = pts[v as usize];
-            if (0..3).any(|k| p[k] < g.lo[k] - BAND || p[k] > g.hi[k] + BAND) {
+            if (0..3).any(|k| p[k] < g.lo[k] - num!(length.margin.boolean_band) || p[k] > g.hi[k] + num!(length.margin.boolean_band)) {
                 continue;
             }
             let dd = (dot3(g.n, p) - g.d).abs();
-            if dd > SNAP && dd <= BAND {
+            if dd > num!(length.same_point.boolean_snap) && dd <= num!(length.contact.boolean_band) {
                 return Err(Refusal::Touching);
             }
         }
@@ -31,24 +31,24 @@ fn band_check(f: &PFace, g: &PFace, pts: &[V3]) -> Result<(), Refusal> {
 
 pub fn relation(f: &PFace, g: &PFace, pts: &[V3]) -> Result<Rel, Refusal> {
     for k in 0..3 {
-        if f.lo[k] > g.hi[k] + BAND || g.lo[k] > f.hi[k] + BAND {
+        if f.lo[k] > g.hi[k] + num!(length.margin.boolean_band) || g.lo[k] > f.hi[k] + num!(length.margin.boolean_band) {
             return Ok(Rel::Apart);
         }
     }
     band_check(f, g, pts)?;
     band_check(g, f, pts)?;
     let s = len3(cross3(f.n, g.n));
-    if s < 1e-9 {
+    if s < num!(guard.direction.boolean) {
         let Some(&v) = g.loops.first().and_then(|l| l.first()) else { return Err(Refusal::Unsupported) };
         let delta = (dot3(f.n, pts[v as usize]) - f.d).abs();
-        if delta <= SNAP {
+        if delta <= num!(length.same_point.boolean_snap) {
             Ok(Rel::Coplanar(dot3(f.n, g.n) > 0.0))
-        } else if delta <= BAND {
+        } else if delta <= num!(length.contact.boolean_band) {
             Err(Refusal::Touching)
         } else {
             Ok(Rel::Apart)
         }
-    } else if s < 1e-6 {
+    } else if s < num!(length.zero_edge.boolean) {
         Err(Refusal::Touching)
     } else {
         Ok(Rel::Cross)
@@ -64,9 +64,9 @@ struct Cand {
 // -1, 0 (on), 1; the band is refused
 fn side(g: f64) -> Result<i8, Refusal> {
     let a = g.abs();
-    if a <= SNAP {
+    if a <= num!(length.same_point.boolean_snap) {
         Ok(0)
-    } else if a <= BAND {
+    } else if a <= num!(length.contact.boolean_band) {
         Err(Refusal::Touching)
     } else if g > 0.0 {
         Ok(1)
@@ -113,14 +113,14 @@ fn finish(pool: &mut Pool, mut cands: Vec<Cand>, faces: &[&PFace]) -> Result<Vec
     for c in cands {
         let gap = c.t - last_t;
         if let Some(r) = reps.last_mut() {
-            if gap <= SNAP {
+            if gap <= num!(length.same_point.boolean_snap) {
                 if r.2.is_none() && c.id.is_some() {
                     *r = (c.t, c.p, c.id);
                 }
                 last_t = c.t;
                 continue;
             }
-            if gap <= BAND {
+            if gap <= num!(length.contact.boolean_band) {
                 return Err(Refusal::Touching);
             }
         }
@@ -132,7 +132,7 @@ fn finish(pool: &mut Pool, mut cands: Vec<Cand>, faces: &[&PFace]) -> Result<Vec
         let m = mid3(reps[k].1, reps[k + 1].1);
         let mut inside = true;
         for f in faces {
-            if f.locate(&pool.pts, m, SNAP, BAND)? == Loc::Out {
+            if f.locate(&pool.pts, m, num!(length.same_point.boolean_snap), num!(length.contact.boolean_band))? == Loc::Out {
                 inside = false;
                 break;
             }
@@ -182,7 +182,7 @@ pub fn clip_edge(pool: &mut Pool, ia: u32, ib: u32, f: &PFace) -> Result<Vec<(u3
     let (a, b) = (pool.pts[ia as usize], pool.pts[ib as usize]);
     let dv = sub3(b, a);
     let len = len3(dv);
-    if len <= BAND {
+    if len <= num!(length.contact.boolean_band) {
         return Err(Refusal::Touching);
     }
     let u = scale3(dv, 1.0 / len);
@@ -196,10 +196,10 @@ pub fn clip_edge(pool: &mut Pool, ia: u32, ib: u32, f: &PFace) -> Result<Vec<(u3
         // class: 0 on the line, +-1 off it, 9 near but out of the stretch (ignored)
         let class = |s: f64, t: f64| -> Result<i8, Refusal> {
             let x = s.abs();
-            if x <= SNAP {
+            if x <= num!(length.same_point.boolean_snap) {
                 Ok(0)
-            } else if x <= BAND {
-                if in_range(t, BAND) {
+            } else if x <= num!(length.contact.boolean_band) {
+                if in_range(t, num!(length.contact.boolean_band)) {
                     Err(Refusal::Touching)
                 } else {
                     Ok(9)
@@ -211,10 +211,10 @@ pub fn clip_edge(pool: &mut Pool, ia: u32, ib: u32, f: &PFace) -> Result<Vec<(u3
             }
         };
         let (ca, cb) = (class(sa, ta)?, class(sb, tb)?);
-        if ca == 0 && in_range(ta, SNAP) {
+        if ca == 0 && in_range(ta, num!(length.same_point.boolean_snap)) {
             cands.push(Cand { t: ta, p: pa, id: Some(ja) });
         }
-        if cb == 0 && in_range(tb, SNAP) {
+        if cb == 0 && in_range(tb, num!(length.same_point.boolean_snap)) {
             cands.push(Cand { t: tb, p: pb, id: Some(jb) });
         }
         if ca * cb == -1 {
@@ -227,6 +227,6 @@ pub fn clip_edge(pool: &mut Pool, ia: u32, ib: u32, f: &PFace) -> Result<Vec<(u3
         }
     }
     // candidates outside [0, len] by up to SNAP are folded into the ends by the merge
-    cands.retain(|c| c.t >= -SNAP && c.t <= len + SNAP);
+    cands.retain(|c| c.t >= -num!(length.same_point.boolean_snap) && c.t <= len + num!(length.same_point.boolean_snap));
     finish(pool, cands, &[f])
 }

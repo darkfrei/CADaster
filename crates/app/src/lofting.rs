@@ -119,15 +119,7 @@ impl Project {
         }
         let mut out = String::from("loft");
         if let Some((row, how)) = &a.onto {
-            let i = match row {
-                Some(r) => self.find(r).map_err(|e| format!("loft: {e}"))?,
-                None if self.has_part() => self.part,
-                None => return Err(cannot("no part is active to add to or to cut: name it (row <part>)")),
-            };
-            let word = if *how == 'f' { "add" } else { "cut" };
-            if !matches!(self.nodes[self.owner(i)].kind, Kind::Part(_)) || self.is_sketch(i) || self.doc_at(i).is_none_or(|d| d.empty()) {
-                return Err(cannot(&format!("{} has no body: {word} changes a part that has one", self.nodes[i].name)));
-            }
+            let (i, word) = self.made_onto("loft", row.as_deref(), *how)?;
             out += &format!(" row \"{}\" {word}", self.nodes[i].name);
         }
         out += " through";
@@ -191,14 +183,35 @@ impl Project {
             let near = if l.fitted > 0 { format!(", {} of them within 0.00000001 mm of the sketches (lines, arcs and curves face each other there)", l.fitted) } else { String::new() };
             format!("{kind}, {} walls{near}", l.walls)
         };
-        let Some((Some(row), how)) = a.onto.clone() else {
+        self.made_goes("loft", &format!("through {list}"), &format!("loft {kind} through {list}"), a.onto.clone(), &|p, base| p.loft_body(&a, &rows, base).map(|l| { let said = walls(&l); (l.body, said) }))
+    }
+
+    /// the part that a `<word> row P add|cut` changes, and how that is written
+    pub(super) fn made_onto(&self, cmd: &str, row: Option<&str>, how: char) -> Result<(usize, &'static str), String> {
+        let i = match row {
+            Some(r) => self.find(r).map_err(|e| format!("{cmd}: {e}"))?,
+            None if self.has_part() => self.part,
+            None => return Err(format!("{cmd}: no part is active to add to or to cut: name it (row <part>)")),
+        };
+        let word = if how == 'f' { "add" } else { "cut" };
+        if !matches!(self.nodes[self.owner(i)].kind, Kind::Part(_)) || self.is_sketch(i) || self.doc_at(i).is_none_or(|d| d.empty()) {
+            return Err(format!("{cmd}: {} has no body: {word} changes a part that has one", self.nodes[i].name));
+        }
+        Ok((i, word))
+    }
+
+    /// a body that a tool made from sketches becomes a new part (or the body of the empty one that waits), or a step of the part it is
+    /// added to or cut out of. `what`: "through A, B"; `file`: what the history of a new part says; `make`: the body in the
+    /// coordinates of what stands at a place, and words about it
+    #[allow(clippy::type_complexity)]
+    pub(super) fn made_goes(&mut self, cmd: &str, what: &str, file: &str, onto: Option<(Option<String>, char)>, make: &dyn Fn(&Project, &Pose) -> Result<(kernel::Body, String), String>) -> Result<String, String> {
+        let Some((Some(row), how)) = onto else {
             // a new part, in the place where new parts go (or the empty part that waits for its body)
             let to = self.empty_part();
             let base = to.map_or_else(|| self.home.map_or((ID, [0.0; 3]), |h| self.pose_of(h)), |t| self.pose_of(t));
-            let made = self.loft_body(&a, &rows, &base)?;
-            let said = walls(&made);
-            let v = made.body.volume_measured().map_err(|e| format!("loft: {}", crate::model::why(e)))?;
-            let read = ReadPart::made(&format!("loft {kind} through {list}"), made.body, v.value, 1e-6, self.quality);
+            let (body, said) = make(self, &base)?;
+            let v = body.volume_measured().map_err(|e| format!("{cmd}: {}", crate::model::why(e)))?;
+            let read = ReadPart::made(file, body, v.value, 1e-6, self.quality);
             let name = match to {
                 Some(t) => self.nodes[t].name.clone(),
                 None => self.numbered("Part", &[]),
@@ -208,31 +221,30 @@ impl Project {
             let faces = doc.part.as_ref().map_or(0, |p| p.faces);
             let name = self.seat(to, doc, base);
             self.open = NONE;
-            return Ok(format!("{}{name}: loft through {list}: {said}; body: volume {:.3} mm3, {faces} faces; the sketches stay as they are and are free of it", if to.is_some() { "" } else { "new part " }, v.value));
+            return Ok(format!("{}{name}: {cmd} {what}: {said}; body: volume {:.3} mm3, {faces} faces; the sketches stay as they are and are free of it", if to.is_some() { "" } else { "new part " }, v.value));
         };
         // a step of a part
         if self.replaying {
             self.settle();
         }
-        let seen = self.find(&row).map_err(|e| format!("loft: {e}"))?;
+        let seen = self.find(&row).map_err(|e| format!("{cmd}: {e}"))?;
         let i = self.owner(seen);
-        let made = self.loft_body(&a, &rows, &self.pose_of(seen))?;
-        let said = walls(&made);
+        let (body, said) = make(self, &self.pose_of(seen))?;
         let part = self.nodes[i].name.clone();
         let was = self.was();
         let size = |p: &Project| p.doc_at(i).and_then(|d| d.part.as_ref()).map(|p| (p.volume, p.faces));
         let before = size(self);
         let done = match &mut self.nodes[i].kind {
-            Kind::Part(d) => d.join_steps(vec![(how, format!("a loft ({list})"), made.body, None, vec![(ID, [0.0; 3])])]).map(|_| ()),
-            _ => Err(format!("loft: {part} is not a part")),
+            Kind::Part(d) => d.join_steps(vec![(how, format!("a {cmd} ({})", what.trim_start_matches("through ")), body, None, vec![(ID, [0.0; 3])])]).map(|_| ()),
+            _ => Err(format!("{cmd}: {part} is not a part")),
         };
         let fine = done.and_then(|_| {
             self.settle();
             let now = size(self).ok_or(format!("{part} has no body any more"))?;
             if !self.replaying && before.is_some_and(|b| b.1 == now.1 && (b.0 - now.0).abs() <= 1e-9 * b.0.abs()) {
                 return Err(match how {
-                    'c' => format!("loft: nothing is cut: there is no material of {part} there. {part} stays as it is"),
-                    _ => format!("loft: nothing is joined: the loft lies wholly inside {part}, which stays as it is"),
+                    'c' => format!("{cmd}: nothing is cut: there is no material of {part} there. {part} stays as it is"),
+                    _ => format!("{cmd}: nothing is joined: the {cmd} lies wholly inside {part}, which stays as it is"),
                 });
             }
             Ok(now)
@@ -240,7 +252,7 @@ impl Project {
         match fine {
             Ok(now) => {
                 self.open = NONE;
-                Ok(format!("{part}: {} a loft through {list} ({said}): {:.3} mm3, {} faces; the sketches stay as they are and are free of it", if how == 'c' { "cut by" } else { "joined with" }, now.0, now.1))
+                Ok(format!("{part}: {} a {cmd} {what} ({said}): {:.3} mm3, {} faces; the sketches stay as they are and are free of it", if how == 'c' { "cut by" } else { "joined with" }, now.0, now.1))
             }
             Err(e) => {
                 self.put_back(was);

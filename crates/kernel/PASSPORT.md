@@ -827,3 +827,26 @@ Refused: under 2 or over 200 sections; a plane along the way; a way that runs ba
 Not there: a section that is a point, holes in sections, end directions, guides, closed rows.
 Speed: a hull of 7 stations 0.1 s. Tests: tests/loft.rs (formulas, 8 x 8 kinds of sections, 120 random rows); LOFT_DUMP=<folder> writes every body as STEP.
 Opened inside the crate for it, not changed: `Part`, `Kind`, `Strand`, `parts`, `area` of curved.rs.
+## The table of the magic numbers (numbers.rs, 0.0.96)
+
+Every threshold that decides "equal", "zero" or "parallel", stops an iteration or guards a division is an entry of `numbers.rs`, grouped class . meaning . place, with a comment for its meaning. The code reads it with `num!(class.meaning.place)` (no `use` line is needed: `numbers` is the first module of lib.rs); a constant declared as `numbers::DEFAULT.…` holds the starting value only, so code that must follow a changed number reads `num!`, not the constant. `numbers::NOW` holds the values that count, `numbers::ENTRIES` lists them, `numbers::set(name, value)` puts one in. A read is one relaxed atomic load (on x86-64 an ordinary load), no lock. The solver (crates/sketch) has its own numbers.rs with the entries it reads; the program puts a number into both. The values are one set for the whole process: a test that puts in another value changes it for every test that runs beside it.
+
+
+## Vases on curves (section_curve.rs, 0.0.96)
+`vase`, `wall_lean`, `reach`, `vase_mesh`, `vase_mesh_cut`, `vase_skin`, `vase_surface_distance` take sections with `Side::Curve`. A side that is a curve is kept as `k C + d N` (`Bend`: scaled by k, moved by d to its left),
+which is linear in both like the rest of a vase. Outside the wall holds the curve exactly; inside it is followed by splines of degree 5 within the tolerance (`Bend::followed`).
+Refused: as before, and WallCorner for a wall beside a corner with a curve that is turned inwards, or beside any sharp corner with a curve when the radius changes; `inset` of an outline with curves (moved, it is no curve an `Outline` has).
+Tests: tests/vase_curves.rs (42 vases against slices).
+
+## Sweep (sweep.rs, sweep_path.rs, 0.0.96)
+Takes: `sweep(outline, holes, pieces, closed, up, keep)`: the outline in (right of the path, up), a path of `PathPiece::{Line, Arc, Curve}`. `Keep::{Square, Upright}`.
+Gives: `Swept { body, walls, fitted, flat, closed, corners }`; `SweepStop { why, at, text }`.
+Paths: `Body::path_along(edges)`, `path_of_sides`, `path_of_lines` (a drawing in any order), `in_order`, `round_corners`. `path_crossing` + `profile_at`: a profile that was drawn on a plane across the path.
+Frames: flat path: its normal is up. Upright: up is fixed, the path is walked as seen along it. Square in space: least turn (double reflection), what is left over of a closed path spread along it.
+Walls: along lines and arcs of a flat path `Plane`, `Cylinder`, `Cone`, `Torus` or a pulled spline, exactly; else the outline exactly times splines of degree 5 along the path; beside a sharp corner a spline of degree 5 both ways, within 2e-8 mm.
+Corners: a point that stands l to the left goes along the path moved by l; J(l) is where the moved paths of both sides cross (Newton; a curve goes on beyond its end). In an upright sweep the height goes by the same parameter for every l,
+so both sides reach the corner at one height; near a corner of a climbing path the section therefore stands a little askew.
+Proof inside: `check`, `check_read` 1e-7, two closed meshes, `crossing`, volume against the fine mesh.
+Refused: a bend tighter than the profile reaches inwards; pieces too short between corners; corners over 149 degrees; a corner in space with `Square`; steeper than 84 degrees with `Upright`; holes on a closed path; helices.
+Tests: tests/sweep.rs (Pappus, half an ellipse with its chord, a spring, a lip fused to a lofted hull).
+Opened inside the crate: `Ring`, `sweep_of` (loft_match.rs), `form`, `crossing` (loft.rs), `checked`, `holds` (curved.rs).

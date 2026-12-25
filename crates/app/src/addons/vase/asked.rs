@@ -16,7 +16,7 @@ fn walls(k: &Kept, quality: [f64; 2]) -> Result<Vec<([V3; 3], V3, bool)>, String
         let (a, b) = ([0, 1, 2].map(|i| p[1][i] - p[0][i]), [0, 1, 2].map(|i| p[2][i] - p[0][i]));
         let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
         let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-        if len < 1e-12 {
+        if len < num!(length.zero_edge.solids_way) {
             return None;
         }
         let n = n.map(|x| x / len);
@@ -67,7 +67,7 @@ fn section(k: &Kept, quality: [f64; 2], z: f64) -> Result<[Option<[f64; 2]>; 2],
         // the far end of the piece, and its nearest point to the axis
         let (a, b) = (cut[0], cut[1]);
         let d = [b[0] - a[0], b[1] - a[1]];
-        let t = (-(a[0] * d[0] + a[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-18)).clamp(0.0, 1.0);
+        let t = (-(a[0] * d[0] + a[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(num!(guard.division.spline))).clamp(0.0, 1.0);
         let near = (a[0] + t * d[0]).hypot(a[1] + t * d[1]);
         let far = a[0].hypot(a[1]).max(b[0].hypot(b[1]));
         let slot = &mut out[inside as usize];

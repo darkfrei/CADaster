@@ -3,12 +3,12 @@
 // pieces: the edges shared by two pieces (the joints) cancel, the rest is the outline.
 
 use crate::folded::*;
-use crate::folded_clear::{triangles_of, CLEAR};
+use crate::folded_clear::triangles_of;
 use crate::geom::{dist, signed_area};
 use crate::refusal::Refusal;
 use std::collections::HashMap;
 
-const POOL_TOL: f64 = 1e-8;
+#[allow(dead_code)] const POOL_TOL: f64 = crate::numbers::DEFAULT.length.same_point.folded_flat_pool_tol;
 const CELL: f64 = 1e-6;
 
 struct Pool2 {
@@ -23,7 +23,7 @@ impl Pool2 {
             for dy in -1..=1 {
                 if let Some(v) = self.grid.get(&(k.0 + dx, k.1 + dy)) {
                     for &i in v {
-                        if dist(self.pts[i as usize], p) <= POOL_TOL {
+                        if dist(self.pts[i as usize], p) <= num!(length.same_point.folded_flat_pool_tol) {
                             return i;
                         }
                     }
@@ -43,7 +43,7 @@ fn separated(a: &[[f64; 2]], b: &[[f64; 2]], eps: f64) -> bool {
         for i in 0..n {
             let (p, q) = (poly[i], poly[(i + 1) % n]);
             let l = dist(p, q);
-            if l < 1e-12 {
+            if l < num!(guard.direction.solids) {
                 continue;
             }
             let ax = [(q[1] - p[1]) / l, -(q[0] - p[0]) / l];
@@ -111,7 +111,7 @@ pub(crate) fn develop(tree: &Tree, t: f64, k: f64) -> Result<Blank, Refusal> {
             }
             for a in &parts[i] {
                 for b in &parts[j] {
-                    if !separated(a, b, CLEAR) {
+                    if !separated(a, b, num!(length.contact.folded_clear)) {
                         return Err(Refusal::SelfOverlap);
                     }
                 }
@@ -204,7 +204,7 @@ pub(crate) fn develop(tree: &Tree, t: f64, k: f64) -> Result<Blank, Refusal> {
             let (u, v) = ([c[0] - p[0], c[1] - p[1]], [q[0] - c[0], q[1] - c[1]]);
             let (lu, lv) = ((u[0] * u[0] + u[1] * u[1]).sqrt(), (v[0] * v[0] + v[1] * v[1]).sqrt());
             let cr = u[0] * v[1] - u[1] * v[0];
-            if cr.abs() <= 1e-9 * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0 {
+            if cr.abs() <= num!(angle.parallel.model) * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0 {
                 drop = Some(i);
                 break;
             }

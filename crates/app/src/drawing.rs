@@ -78,7 +78,7 @@ pub(crate) struct Way {
 fn centre(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<[f64; 2]> {
     let (p, q) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
     let det = 2.0 * (p[0] * q[1] - p[1] * q[0]);
-    if det.abs() < 1e-9 * (1.0 + dist(a, b) * dist(a, c)) {
+    if det.abs() < num!(relative.degenerate.chamfer) * (1.0 + dist(a, b) * dist(a, c)) {
         return None;
     }
     let (pp, qq) = (p[0] * p[0] + p[1] * p[1], q[0] * q[0] + q[1] * q[1]);
@@ -312,17 +312,17 @@ impl App {
                 if self.way.line > 0 {
                     return self.arc_to(p);
                 }
-                if points >= 3 && dist(self.pending[0], p) < 1e-9 {
+                if points >= 3 && dist(self.pending[0], p) < num!(length.same_point.model) {
                     return self.close();
                 }
-                match self.pending.last().is_some_and(|l| dist(*l, p) < 1e-9) {
+                match self.pending.last().is_some_and(|l| dist(*l, p) < num!(length.same_point.model)) {
                     true => self.note = String::from("! this line has no length: type it (Length), or move the mouse"),
                     false => self.pending.push(p),
                 }
                 return;
             }
-            Tool::Rect if (p[0] - first[0]).abs() < 1e-9 || (p[1] - first[1]).abs() < 1e-9 => {
-                self.note = format!("! the {} is missing: Tab and type it, or move the mouse", if (p[0] - first[0]).abs() < 1e-9 { "width" } else { "height" });
+            Tool::Rect if (p[0] - first[0]).abs() < num!(length.smallest_size.solids) || (p[1] - first[1]).abs() < num!(length.smallest_size.solids) => {
+                self.note = format!("! the {} is missing: Tab and type it, or move the mouse", if (p[0] - first[0]).abs() < num!(length.smallest_size.solids) { "width" } else { "height" });
                 return;
             }
             Tool::Rect => {
@@ -335,7 +335,7 @@ impl App {
                 return;
             }
             Tool::Circle if self.way.circle > 0 => match self.draw_ring(first, p) {
-                Some((c, r)) if r > 1e-9 => format!("circle at {} {} radius {}", clean(c[0]), clean(c[1]), clean(r)),
+                Some((c, r)) if r > num!(length.smallest_size.solids) => format!("circle at {} {} radius {}", clean(c[0]), clean(c[1]), clean(r)),
                 _ => {
                     self.note = String::from("! these points make no circle (they lie in one line, or on one spot)");
                     return;
@@ -516,7 +516,7 @@ impl App {
             None => [b[0] - a[0], b[1] - a[1]],
         };
         let l = d[0].hypot(d[1]);
-        (l > 1e-12).then(|| [d[0] / l, d[1] / l])
+        (l > num!(guard.direction.solids)).then(|| [d[0] / l, d[1] / l])
     }
 
     // the arc from the last point to p in the mode that is on: its centre and does it turn left; None: a straight piece
@@ -528,7 +528,7 @@ impl App {
                 let (d, n) = ([p[0] - from[0], p[1] - from[1]], [-t[1], t[0]]);
                 let side = d[0] * n[0] + d[1] * n[1];
                 let long = d[0] * d[0] + d[1] * d[1];
-                (side.abs() > 1e-6 * long.sqrt()).then(|| ([from[0] + n[0] * long / (2.0 * side), from[1] + n[1] * long / (2.0 * side)], side > 0.0))
+                (side.abs() > num!(angle.parallel.boolean) * long.sqrt()).then(|| ([from[0] + n[0] * long / (2.0 * side), from[1] + n[1] * long / (2.0 * side)], side > 0.0))
             }
             2 => {
                 let end = self.way.end?;
@@ -541,7 +541,7 @@ impl App {
 
     // a point of a line in one of the arc modes
     fn arc_to(&mut self, p: [f64; 2]) {
-        if dist(self.pending[self.pending.len() - 1], p) < 1e-9 {
+        if dist(self.pending[self.pending.len() - 1], p) < num!(length.same_point.model) {
             self.note = String::from("! this arc has no length: click another point");
             return;
         }
@@ -556,7 +556,7 @@ impl App {
         }
         let arc = self.arc_of(p);
         let end = self.way.end.take().unwrap_or(p);
-        let closes = self.pending.len() >= 2 && dist(self.pending[0], end) < 1e-9;
+        let closes = self.pending.len() >= 2 && dist(self.pending[0], end) < num!(length.same_point.model);
         if let Some((c, left)) = arc {
             let n = self.pending.len();
             self.way.arcs.retain(|a| a.0 < n);
@@ -575,7 +575,7 @@ impl App {
         let mut plain = true;
         let n = self.pending.len();
         // the last point is the first one again: an arc may end there, a line closes by itself
-        let again = n >= 3 && dist(self.pending[0], self.pending[n - 1]) < 1e-9;
+        let again = n >= 3 && dist(self.pending[0], self.pending[n - 1]) < num!(length.same_point.model);
         for (k, p) in self.pending.iter().enumerate() {
             match self.way.arcs.iter().find(|a| a.0 == k) {
                 Some((_, c, left)) => {

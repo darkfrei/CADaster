@@ -8,9 +8,9 @@ use std::collections::HashMap;
 pub type V3 = [f64; 3];
 
 /// two points nearer than this are one vertex
-pub const SNAP: f64 = 1e-7;
+#[allow(dead_code)] pub const SNAP: f64 = crate::numbers::DEFAULT.length.same_point.boolean_snap;
 /// contacts between SNAP and BAND are neither "on" nor "apart": refused as Touching
-pub const BAND: f64 = 4e-7;
+#[allow(dead_code)] pub const BAND: f64 = crate::numbers::DEFAULT.length.contact.boolean_band;
 const CELL: f64 = 4e-6;
 
 pub fn add3(a: V3, b: V3) -> V3 {
@@ -81,8 +81,8 @@ impl Pool {
             }
         }
         match best {
-            Some((d, i)) if d <= SNAP => Ok(Some(i)),
-            Some((d, _)) if d <= BAND => Err(Refusal::Touching),
+            Some((d, i)) if d <= num!(length.same_point.boolean_snap) => Ok(Some(i)),
+            Some((d, _)) if d <= num!(length.contact.boolean_band) => Err(Refusal::Touching),
             _ => Ok(None),
         }
     }

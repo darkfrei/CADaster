@@ -46,7 +46,7 @@ impl Part {
                 let [a, b, c] = t.map(|i| self.points[i as usize]);
                 let (d, e) = ([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| c[k] - a[k]));
                 let n = [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]];
-                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-300);
+                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(num!(guard.division.mesh));
                 n.map(|x| x / l)
             }).collect();
             let mut open: HashMap<(Spot, Spot), u32> = HashMap::with_capacity(self.triangles.len());

@@ -35,7 +35,7 @@ pub fn triangulate(pts: &[P], starts: &[usize]) -> Vec<[u32; 3]> {
             let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
             let (lu, lv) = ((u[0] * u[0] + u[1] * u[1]).sqrt(), (v[0] * v[0] + v[1] * v[1]).sqrt());
             let cr = u[0] * v[1] - u[1] * v[0];
-            if lu > 0.0 && lv > 0.0 && cr.abs() <= 1e-12 * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0 {
+            if lu > 0.0 && lv > 0.0 && cr.abs() <= num!(angle.parallel.solids) * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0 {
                 straight[i] = true;
                 any = true;
             }
@@ -309,7 +309,7 @@ impl Sweep<'_> {
         let mut best = (f64::MAX, lo);
         for s in lo..hi {
             let mut d = (back - ang(to[s] as usize)).rem_euclid(two_pi);
-            if d < 1e-12 {
+            if d < num!(length.zero_edge.solids_way) {
                 d = two_pi;
             }
             if d < best.0 {

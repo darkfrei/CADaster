@@ -27,7 +27,7 @@ fn len(v: Vec3) -> f64 {
 
 /// how far from the surface an edge is still followed where the file's uncertainty is not at hand (mm);
 /// the reader has held it to that uncertainty before
-pub(crate) const FAR: f64 = 0.05;
+#[allow(dead_code)] pub(crate) const FAR: f64 = crate::numbers::DEFAULT.length.contact.spline_far;
 
 /// why a face on a spline surface is not taken
 #[derive(Clone, Debug)]
@@ -107,7 +107,7 @@ impl Side<'_> {
                 if k == 0 || k + 1 == points.len() {
                     at = if k == 0 { 0 } else { n - 1 };
                 }
-                patch.beside(*p, settled(patch, *p, self.uv[at], 2.0 * self.gap + 1e-7))
+                patch.beside(*p, settled(patch, *p, self.uv[at], 2.0 * self.gap + num!(iterate.residual.spline)))
             })
             .collect()
     }
@@ -205,7 +205,7 @@ impl Body {
         let nearest = starts.first().map_or(0.0, |x| x.1);
         for (q, d) in starts {
             worst = worst.min(d);
-            if d > tol || d > 3.0 * nearest + 1e-6 {
+            if d > tol || d > 3.0 * nearest + num!(length.contact.sheet_app) {
                 continue;
             }
             let Some(uv) = trace(patch, &points, m, q, tol, None, &mut worst) else { continue };
@@ -215,7 +215,7 @@ impl Body {
             let mut uv = uv;
             let mut fix = None;
             // (as near sideways as the file is loose; a sharp file is held to 1e-6 of the patch)
-            let near = (3.0 * gap0).max((100.0 * gap0).min(0.01)).max(1e-6 * (patch.size[0] + patch.size[1])).min(tol.min(0.01));
+            let near = (3.0 * gap0).max((100.0 * gap0).min(0.01)).max(num!(length.contact.sheet_app) * (patch.size[0] + patch.size[1])).min(tol.min(0.01));
             for k in 0..2 {
                 for end in [patch.lo[k], patch.hi[k]] {
                     let range = patch.hi[k] - patch.lo[k];
@@ -275,15 +275,15 @@ fn trace(patch: &Patch, points: &[Vec3], m: usize, q: P2, tol: f64, fix: Option<
             let ahead = [0, 1].map(|k| 2.0 * one[k] - two[k]);
             let (mut f, _, mut d) = patch.foot(points[i], ahead, fix);
             // farther off than the edge was so far: perhaps the steps went astray
-            if d > 2.0 * wide + 1e-7 {
+            if d > 2.0 * wide + num!(length.contact.spline) {
                 let (g, _, e) = patch.foot(points[i], one, fix);
                 if e < d {
                     (f, d) = (g, e);
                 }
-                if d > 2.0 * wide + 1e-7 {
+                if d > 2.0 * wide + num!(length.contact.spline) {
                     // on a seam the point has two places, equally near: the one the edge comes to by the shorter turn (beside a pole
                     // the angle may go round by a third of a turn from one point to the next)
-                    let feet = patch.feet_soon(points[i], 1e-7);
+                    let feet = patch.feet_soon(points[i], num!(iterate.residual.spline));
                     if let Some(x) = feet.into_iter().min_by(|a, b| step(patch, a.0, one).total_cmp(&step(patch, b.0, one))) {
                         // another place only when it is clearly the right one, and when the surface between
                         // the two stays beside the edge (over a pole). Else the edge would go on at the other
@@ -349,11 +349,11 @@ fn choose<'a>(patch: &Patch, mut ways: Vec<Vec<Side<'a>>>, tol: f64, outward: bo
         if tries > 1 {
             let poly: Vec<P2> = (0..n).flat_map(|i| ways[i][pick[i]].walked()).collect();
             let whole = (0..2).map(|k| patch.hi[k] - patch.lo[k]).product::<f64>();
-            if shoelace(&poly) * if outward { 1.0 } else { -1.0 } <= 1e-9 * whole {
+            if shoelace(&poly) * if outward { 1.0 } else { -1.0 } <= num!(area.zero.sheet_app) * whole {
                 sum += 1e6;
             }
         }
-        if best.as_ref().map_or(true, |b| sum < b.0 - 1e-9) {
+        if best.as_ref().map_or(true, |b| sum < b.0 - num!(iterate.residual.boolean)) {
             best = Some((sum, pick));
         }
     }
@@ -394,7 +394,7 @@ impl Trimmed<'_> {
         let areas: Vec<f64> = polys.iter().map(|p| side * shoelace(p)).collect();
         let k = (0..areas.len()).max_by(|&a, &b| areas[a].abs().total_cmp(&areas[b].abs())).unwrap_or(0);
         let whole = (0..2).map(|k| self.patch.hi[k] - self.patch.lo[k]).product::<f64>();
-        if !(areas[k] > 1e-12 * whole) {
+        if !(areas[k] > num!(area.zero.boolean) * whole) {
             return fault(None, "its outer loop does not run the way its side (same_sense) says, or encloses nothing");
         }
         if areas.iter().enumerate().any(|(i, a)| i != k && *a >= 0.0) {
@@ -425,7 +425,7 @@ impl Trimmed<'_> {
                 let jet = p.first(q);
                 let n = jet.cross();
                 let l = len(n);
-                if !(l > 1e-9 * len(jet.u) * len(jet.v)) || l < 1e-10 * p.unit_area() {
+                if !(l > num!(relative.degenerate.chamfer) * len(jet.u) * len(jet.v)) || l < num!(relative.degenerate.boolean_level) * p.unit_area() {
                     return fault(None, format!("its normal vanishes inside the face, near ({:.4}, {:.4}, {:.4})", jet.p[0], jet.p[1], jet.p[2]));
                 }
                 let n: Vec3 = std::array::from_fn(|i| n[i] / l);
@@ -623,7 +623,7 @@ impl Trimmed<'_> {
         cuts.sort_by(f64::total_cmp);
         let range = cuts[cuts.len() - 1] - cuts[0];
         let last = cuts[cuts.len() - 1];
-        cuts.dedup_by(|b, a| *b - *a < 1e-9 * range);
+        cuts.dedup_by(|b, a| *b - *a < num!(param.range_end.solids) * range);
         if let Some(x) = cuts.last_mut() {
             *x = last;
         }

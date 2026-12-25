@@ -601,3 +601,27 @@ fn the_examples_have_their_volumes_and_a_closed_stl_that_stands_upright() {
 fn the_examples_as_the_program_writes_their_stl() {
     examples(Settings::defaults().n("stl.deviation_mm"));
 }
+
+#[test]
+fn a_section_with_curves() {
+    // an ellipse, straight up and turning, with a belly and a wall; the last with a hole through its wall
+    let mut a = app();
+    a.script("sketch xy; ellipse at 0 0 radii 30 20; vase.make section sketch height 100").unwrap();
+    let want = PI * 600.0 * 100.0;
+    assert!((volume(&a, "Vase.1") / want - 1.0).abs() < 1e-9);
+    a.script("activate row Sketch.1; vase.make section sketch radius_at 0 30 60 46 100 30 twist 90 wall 2 floor 2").unwrap();
+    assert!(a.note.contains("7 faces") && volume(&a, "Vase.2") > 40_000.0, "{}", a.note);
+    // the lines of the file make the same bodies again
+    let text = a.project_text();
+    let mut b = app();
+    b.load(&text).unwrap();
+    assert_eq!((volume(&b, "Vase.1"), volume(&b, "Vase.2")), (volume(&a, "Vase.1"), volume(&a, "Vase.2")));
+    // lines, an arc and a spline, turned; other numbers later
+    a.script("sketch xy; poly points -20 -20 20 -20 spline 36 0 20 20 smooth start points -20 20 arc -20 -20 around -20 0 left; vase.make section sketch height 80 twist 45").unwrap();
+    let solid = volume(&a, "Vase.3");
+    ok(&mut a, "vase.change row Vase.3 twist 120");
+    assert!((volume(&a, "Vase.3") / solid - 1.0).abs() < 1e-6);
+    // a wall beside its two corners with the spline and the arc: not when the radius changes
+    no(&mut a, "vase.change row Vase.3 radius_at 0 40 80 50 wall 1.5", "ound that corner");
+    ok(&mut a, "vase.change row Vase.3 wall 1.5 floor 2");
+}

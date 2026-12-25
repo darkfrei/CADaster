@@ -9,7 +9,7 @@ fn ok_frame(x: Vec3, y: Vec3, z: Vec3) -> Result<(), Refusal> {
     if !all.iter().all(|v| v.iter().all(|c| c.is_finite())) {
         return Err(Refusal::NotFinite);
     }
-    let near = |a: f64, b: f64| (a - b).abs() <= 1e-9;
+    let near = |a: f64, b: f64| (a - b).abs() <= num!(length.same_point.model);
     let unit = all.iter().all(|v| near(dot3(*v, *v), 1.0));
     let square = near(dot3(x, y), 0.0) && near(dot3(y, z), 0.0) && near(dot3(x, z), 0.0);
     if !unit || !square || dot3(cross3(x, y), z) < 0.0 {

@@ -12,7 +12,7 @@ use crate::spline::level;
 use std::f64::consts::TAU;
 
 /// nearer than this is the same place (mm)
-pub(crate) const SPOT: f64 = 1e-6;
+#[allow(dead_code)] pub(crate) const SPOT: f64 = crate::numbers::DEFAULT.length.same_point.defeature_spot;
 
 #[derive(Clone, Debug)]
 enum Form {
@@ -77,7 +77,7 @@ impl Way {
             _ => {
                 let mut t = 0.0;
                 while t < 40.0 && len3(sub3(way.at(t), start)) < long {
-                    t += 0.05 * long / (len3(way.slope(t)) + 1e-9).max(0.05 * long);
+                    t += 0.05 * long / (len3(way.slope(t)) + num!(guard.division.mesh_bend)).max(0.05 * long);
                 }
                 t
             }
@@ -144,7 +144,7 @@ impl Way {
             // (a form that does not fit is not taken)
             let off = |q: Vec3| on.iter().map(|s| crate::step_check::surface_gap(s, q)).fold(0.0, f64::max);
             let span = way.range[1].min(TAU);
-            if (0..9).all(|k| off(way.at(span * f64::from(k) / 9.0)) < SPOT) {
+            if (0..9).all(|k| off(way.at(span * f64::from(k) / 9.0)) < num!(length.lies_on.defeature_spot)) {
                 return Some(way);
             }
         }
@@ -161,7 +161,7 @@ impl Way {
             let next = settle(on, add3(at, scale3(t, h))).filter(|q| {
                 let w = sub3(q.0, at);
                 let u = if dot3(q.1, t) < 0.0 { scale3(q.1, -1.0) } else { q.1 };
-                len3(w) > 0.3 * h && len3(w) < 2.0 * h && dot3(u, t) > 0.997
+                len3(w) > num!(angle.same_direction.defeature) * h && len3(w) < 2.0 * h && dot3(u, t) > num!(angle.same_direction.defeature_free)
             });
             let Some((q, u)) = next else {
                 h /= 2.0;
@@ -173,7 +173,7 @@ impl Way {
             t = if dot3(u, t) < 0.0 { scale3(u, -1.0) } else { u };
             let l = s[s.len() - 1] + len3(sub3(q, at));
             // come round to the start
-            if p.len() > 6 && crate::boolean_pool::seg_dist(start, at, q).0 < 0.5 * h && dot3(t, d) > 0.9 {
+            if p.len() > 6 && crate::boolean_pool::seg_dist(start, at, q).0 < 0.5 * h && dot3(t, d) > num!(angle.same_direction.boolean) {
                 p.push(start);
                 let l = s[s.len() - 1] + len3(sub3(start, at));
                 s.push(l);
@@ -252,7 +252,7 @@ impl Way {
                 last = None;
                 continue;
             };
-            if y.abs() < 1e-9 {
+            if y.abs() < num!(length.lies_on.sheet_app) {
                 out.push(t);
                 last = None;
                 continue;
@@ -271,14 +271,14 @@ impl Way {
                 }
                 let t = 0.5 * (a + b);
                 // (a jump is no crossing)
-                if f(t).is_some_and(|v| v.abs() < SPOT) {
+                if f(t).is_some_and(|v| v.abs() < num!(length.lies_on.defeature_spot)) {
                     out.push(t);
                 }
             }
             last = Some((t, y));
         }
         // (a stop on the surface and the crossing beside it are one)
-        let near = |a: f64, b: f64| len3(sub3(self.at(a), self.at(b))) < SPOT && (a - b).abs() < 0.5 * (self.range[1] - self.range[0]);
+        let near = |a: f64, b: f64| len3(sub3(self.at(a), self.at(b))) < num!(length.same_point.defeature_spot) && (a - b).abs() < 0.5 * (self.range[1] - self.range[0]);
         out.dedup_by(|a, b| near(*a, *b));
         // a way that lies in the surface does not go through it
         if out.len() > 50 { Vec::new() } else { out }
@@ -303,7 +303,7 @@ impl Way {
             return (t, d(t));
         }
         if let Form::Round { c, u, w, t0, hyper: false } = &self.form {
-            if (len3(*u) - len3(*w)).abs() < 1e-12 * len3(*u) {
+            if (len3(*u) - len3(*w)).abs() < num!(length.same_geometry.solids_screw_mesh) * len3(*u) {
                 // a circle: the angle, a whole turn up or down where that lies in the range
                 let v = sub3(p, *c);
                 let t = self.sign * (dot3(v, *w).atan2(dot3(v, *u)) - t0);
@@ -316,8 +316,8 @@ impl Way {
         let mut t = t;
         for _ in 0..30 {
             let v = self.slope(t);
-            let go = (t + dot3(sub3(p, self.at(t)), v) / dot3(v, v).max(1e-300)).clamp(a, z);
-            if (go - t).abs() < 1e-15 * (1.0 + t.abs()) {
+            let go = (t + dot3(sub3(p, self.at(t)), v) / dot3(v, v).max(num!(guard.division.mesh))).clamp(a, z);
+            if (go - t).abs() < num!(iterate.param_still.boolean) * (1.0 + t.abs()) {
                 break;
             }
             t = go;
@@ -342,7 +342,7 @@ fn settle(on: [&Surface; 2], p: Vec3) -> Option<(Vec3, Vec3)> {
         if det < FLAT * FLAT {
             return None;
         }
-        if f.abs().max(g.abs()) < 1e-13 * (1.0 + len3(q)) {
+        if f.abs().max(g.abs()) < num!(iterate.residual.fillet) * (1.0 + len3(q)) {
             return Some((q, scale3(x, 1.0 / det.sqrt())));
         }
         let (a, b) = ((f - c * g) / det, (g - c * f) / det);
@@ -350,7 +350,7 @@ fn settle(on: [&Surface; 2], p: Vec3) -> Option<(Vec3, Vec3)> {
     }
     let ((f, n), (g, m)) = (level(on[0], q)?, level(on[1], q)?);
     let x = unit3(cross3(n, m))?;
-    (f.abs().max(g.abs()) < 1e-9).then_some((q, x))
+    (f.abs().max(g.abs()) < num!(iterate.residual.boolean)).then_some((q, x))
 }
 
 // the same curve run the other way
@@ -374,16 +374,16 @@ pub(crate) fn grows(s: &Surface) -> bool {
 
 /// do both hold the same surface, with the body on the same side
 pub(crate) fn one_surface(a: &Face, b: &Face, size: f64) -> bool {
-    let near = |p: Vec3, q: Vec3| len3(sub3(p, q)) < SPOT;
-    let square = |a: Vec3, b: Vec3| len3(cross3(a, b)) * size < SPOT;
-    let on_axis = |o: Vec3, z: Vec3, p: Vec3| len3(cross3(sub3(p, o), z)) < SPOT;
-    let same = |r: f64, s: f64| (r - s).abs() < SPOT;
+    let near = |p: Vec3, q: Vec3| len3(sub3(p, q)) < num!(length.same_point.defeature_spot);
+    let square = |a: Vec3, b: Vec3| len3(cross3(a, b)) * size < num!(length.same_geometry.defeature_spot);
+    let on_axis = |o: Vec3, z: Vec3, p: Vec3| len3(cross3(sub3(p, o), z)) < num!(length.same_geometry.defeature_spot);
+    let same = |r: f64, s: f64| (r - s).abs() < num!(length.same_geometry.defeature_spot);
     let alike = a.outward == b.outward;
     match (&a.surface, &b.surface) {
-        (Surface::Plane { origin: o, normal: n }, Surface::Plane { origin: p, normal: m }) => (dot3(*n, *m) > 0.0) == alike && square(*n, *m) && dot3(sub3(*p, *o), *n).abs() < SPOT,
+        (Surface::Plane { origin: o, normal: n }, Surface::Plane { origin: p, normal: m }) => (dot3(*n, *m) > 0.0) == alike && square(*n, *m) && dot3(sub3(*p, *o), *n).abs() < num!(length.lies_on.defeature_spot),
         (Surface::Cylinder { origin: o, axis: z, radius: r }, Surface::Cylinder { origin: p, axis: w, radius: s }) => alike && square(*z, *w) && on_axis(*o, *z, *p) && same(*r, *s),
         (Surface::Cone { origin: o, axis: z, radius: r, half_angle: h }, Surface::Cone { origin: p, axis: w, radius: s, half_angle: k }) => {
-            alike && square(*z, *w) && dot3(*z, *w) > 0.0 && (h - k).abs() * size < SPOT && on_axis(*o, *z, *p) && same(r + dot3(sub3(*p, *o), *z) * h.tan(), *s)
+            alike && square(*z, *w) && dot3(*z, *w) > 0.0 && (h - k).abs() * size < num!(length.same_geometry.defeature_spot) && on_axis(*o, *z, *p) && same(r + dot3(sub3(*p, *o), *z) * h.tan(), *s)
         }
         (Surface::Sphere { origin: o, radius: r, .. }, Surface::Sphere { origin: p, radius: s, .. }) => alike && near(*o, *p) && same(*r, *s),
         (Surface::Torus { origin: o, axis: z, major: r, minor: k }, Surface::Torus { origin: p, axis: w, major: s, minor: l }) => alike && near(*o, *p) && square(*z, *w) && same(*r, *s) && same(*k, *l),
@@ -424,7 +424,7 @@ pub(crate) fn cut_back(b: &Body, e: EdgeId, p: Vec3, at_end: bool) -> Option<Edg
     let mut t = (0..=n).map(|k| a + (z - a) * f64::from(k) / f64::from(n)).min_by(|x, y| far(*x).total_cmp(&far(*y)))?;
     for _ in 0..30 {
         let (q, v) = (c.at)(t);
-        t = (t + dot3(sub3(p, q), v) / dot3(v, v).max(1e-300)).clamp(a, z);
+        t = (t + dot3(sub3(p, q), v) / dot3(v, v).max(num!(guard.division.mesh))).clamp(a, z);
     }
-    (far(t) < 1e-5).then(|| if at_end { piece_of(&b.edges[e.0 as usize], a, t) } else { piece_of(&b.edges[e.0 as usize], t, z) })
+    (far(t) < num!(length.contact.mesh)).then(|| if at_end { piece_of(&b.edges[e.0 as usize], a, t) } else { piece_of(&b.edges[e.0 as usize], t, z) })
 }

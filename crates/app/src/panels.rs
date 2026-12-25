@@ -17,7 +17,7 @@ use crate::view::Canvas;
 use std::any::Any;
 
 /// every panel: ONE line here registers it. The order does not matter
-pub(crate) static PANELS: [&Panel; 13] = [
+pub(crate) static PANELS: [&Panel; 14] = [
     &crate::app::app_panels::PANEL,
     &crate::move_tool::PANEL,
     &crate::fillet_panel::PANEL,
@@ -31,6 +31,7 @@ pub(crate) static PANELS: [&Panel; 13] = [
     &crate::addons::gears::panel::PANEL,
     &crate::addons::sheet::panel::PANEL,
     &crate::addons::sheet::boxpanel::PANEL,
+    &crate::picture_export::PANEL,
 ];
 
 /// the width every panel has (with its frame)

@@ -29,7 +29,7 @@ pub(crate) fn band(at: &Around, f: usize) -> Option<(bool, f64)> {
         _ => None,
     };
     if let Some(r) = round {
-        let soft: Vec<_> = sides.iter().filter(|s| len3(cross3(s.2, s.3)) < 0.02 && dot3(s.2, s.3) > 0.0).collect();
+        let soft: Vec<_> = sides.iter().filter(|s| len3(cross3(s.2, s.3)) < num!(angle.parallel.defeature) && dot3(s.2, s.3) > 0.0).collect();
         let turned = soft.iter().any(|x| soft.iter().any(|y| x.0 != y.0 && dot3(x.2, y.2) < 0.995 && dot3(x.2, y.2) > -0.996));
         return turned.then_some((true, r));
     }
@@ -104,7 +104,7 @@ pub(crate) fn gone(at: &Around, faces: &[usize]) -> String {
     if fillets > 0 && faces.iter().zip(&bands).all(|(f, x)| x.is_some_and(|x| x.0) || matches!(b.faces[*f].surface, Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_))) {
         let mut r: Vec<f64> = bands.iter().flatten().map(|x| x.1).filter(|x| *x > 0.0).collect();
         r.sort_by(f64::total_cmp);
-        r.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        r.dedup_by(|a, b| (*a - *b).abs() < num!(param.range_end.sheet_app));
         let of = if r.is_empty() { String::new() } else { format!(" of radius {}", list(&r)) };
         return if n == 1 { format!("the fillet{of}") } else { format!("a chain of {n} fillets{of}") };
     }
@@ -116,21 +116,21 @@ pub(crate) fn gone(at: &Around, faces: &[usize]) -> String {
     let flat: Vec<usize> = faces.iter().copied().filter(|f| matches!(b.faces[*f].surface, Surface::Plane { .. })).collect();
     if let Some(&(first, o, z)) = round.first() {
         let one_axis = round.len() + flat.len() == n
-            && round.iter().all(|x| len3(cross3(x.2, z)) < 1e-9 && len3(cross3(sub3(x.1, o), z)) < 1e-6)
-            && flat.iter().all(|f| matches!(&b.faces[*f].surface, Surface::Plane { normal, .. } if len3(cross3(*normal, z)) < 1e-9));
+            && round.iter().all(|x| len3(cross3(x.2, z)) < num!(angle.parallel.model) && len3(cross3(sub3(x.1, o), z)) < num!(length.lies_on.model))
+            && flat.iter().all(|f| matches!(&b.faces[*f].surface, Surface::Plane { normal, .. } if len3(cross3(*normal, z)) < num!(angle.parallel.model)));
         if one_axis {
             // (all the way round, not a rounded corner or half a hole)
             let full = round.iter().any(|x| {
                 let f = &b.faces[x.0];
                 let Surface::Cylinder { radius, .. } = &f.surface else { return true };
                 let r = extent(b, f, z);
-                let same: f64 = round.iter().filter(|y| matches!(&b.faces[y.0].surface, Surface::Cylinder { radius: s, .. } if (s - radius).abs() < 1e-6)).map(|y| area_of(b, y.0)).sum();
-                same > 4.5 * radius * (r[1] - r[0]).max(1e-9) * if b.faces[x.0].inner.is_empty() { 1.0 } else { 0.6 }
+                let same: f64 = round.iter().filter(|y| matches!(&b.faces[y.0].surface, Surface::Cylinder { radius: s, .. } if (s - radius).abs() < num!(length.same_geometry.model))).map(|y| area_of(b, y.0)).sum();
+                same > 4.5 * radius * (r[1] - r[0]).max(num!(guard.division.mesh_bend)) * if b.faces[x.0].inner.is_empty() { 1.0 } else { 0.6 }
             });
             let hollow = if full { round.iter().filter(|x| !b.faces[x.0].outward).count() } else { usize::MAX };
             let mut d: Vec<f64> = round.iter().filter_map(|x| if let Surface::Cylinder { radius, .. } = &b.faces[x.0].surface { Some(2.0 * radius) } else { None }).collect();
             d.sort_by(f64::total_cmp);
-            d.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+            d.dedup_by(|a, b| (*a - *b).abs() < num!(param.range_end.sheet_app));
             let wide = 2.0 * widest(b, &b.faces[first]);
             if hollow == round.len() {
                 if d.is_empty() {
@@ -233,7 +233,7 @@ pub(crate) fn stays(at: &Around, gone: &[usize], made: &Change) -> String {
                     continue;
                 }
                 let through = loops_of(is).flatten().filter(|u| !matches!(new.edges[u.0 .0 as usize], Edge::Line { .. })).all(|u| edge_convex(&now, u.0) == Some(true));
-                if told.iter().any(|t| (t.0 - radius).abs() < 1e-9) {
+                if told.iter().any(|t| (t.0 - radius).abs() < num!(length.same_geometry.solids)) {
                     continue;
                 }
                 told.push((*radius, through));

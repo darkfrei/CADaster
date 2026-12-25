@@ -31,11 +31,16 @@ const PLANE: [Field; 13] = plane_fields();
 /// is a cut applied (the tool is free after it) or live (the part follows the tool). Which of them the panel begins with: setting cut.keeps
 pub(crate) const KEEPS: &[(&str, &str)] = &[("applied", "apply"), ("live", "")];
 
+/// what a sweep becomes, where its profile stands, how it is kept along the path. The first of the last two: as the settings say
+const SWEPT: &[(&str, &str)] = &[("a new part", ""), ("added", "add"), ("cut out", "cut")];
+const SEAT: &[(&str, &str)] = &[("as set", ""), ("as drawn", "seat drawn"), ("zero point on the path", "seat zero")];
+const KEEP: &[(&str, &str)] = &[("as set", ""), ("square", "keep square"), ("upright", "keep upright")];
+
 /// what a loft does between its sections, and which points of them belong together. The first of each: as the settings say
 const BETWEEN: &[(&str, &str)] = &[("as set", ""), ("smooth", "smooth"), ("ruled", "ruled")];
 const MATCH: &[(&str, &str)] = &[("as set", ""), ("corners", "match corners"), ("length", "match length")];
 
-pub(crate) static TOOLS: [FormTool; 19] = [
+pub(crate) static TOOLS: [FormTool; 20] = [
     FormTool {
         id: "tool.measure", title: "Measure", icon: "inspect.measure", key: '\u{e0b0}', help: "measure", addon: "", stays: true,
         tip: "measure in modes: a distance, an angle, how far walls lean over (print check), the edge faces of a sheet",
@@ -137,6 +142,15 @@ pub(crate) static TOOLS: [FormTool; 19] = [
             FormMode { name: "New part", line: "loft", about: "in the order in which the body goes through them; one closed outline in each. Click them in the tree", fields: &[f("through", "Sketch 1", Row(true)), f("", "Sketch 2", Row(true)), f("", "Sketch 3", Row(false)), f("", "Sketch 4", Row(false)), f("", "Sketch 5", Row(false)), f("", "Sketch 6", Row(false)), f("", "Sketch 7", Row(false)), f("", "Sketch 8", Row(false)), f("", "Between", Pick(BETWEEN)), f("", "Goes by", Pick(MATCH))], ..PLAIN },
             FormMode { name: "Add", line: "loft", about: "the same, joined to a part as a step of it", fields: &[f("row", "Part", Row(true)), f("add through", "Sketch 1", Row(true)), f("", "Sketch 2", Row(true)), f("", "Sketch 3", Row(false)), f("", "Sketch 4", Row(false)), f("", "Sketch 5", Row(false)), f("", "Sketch 6", Row(false)), f("", "Sketch 7", Row(false)), f("", "Sketch 8", Row(false)), f("", "Between", Pick(BETWEEN)), f("", "Goes by", Pick(MATCH))], ..PLAIN },
             FormMode { name: "Cut", line: "loft", about: "the same, cut out of a part as a step of it", fields: &[f("row", "Part", Row(true)), f("cut through", "Sketch 1", Row(true)), f("", "Sketch 2", Row(true)), f("", "Sketch 3", Row(false)), f("", "Sketch 4", Row(false)), f("", "Sketch 5", Row(false)), f("", "Sketch 6", Row(false)), f("", "Sketch 7", Row(false)), f("", "Sketch 8", Row(false)), f("", "Between", Pick(BETWEEN)), f("", "Goes by", Pick(MATCH))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.sweep", title: "Sweep", icon: "model.sweep", key: '\u{e0c3}', help: "sweep", addon: "", stays: false,
+        tip: "a closed outline carried along a path: a lip round a hull, a frame round a window, a rail, a bent pipe; along a sketch, along edges, or round a face",
+        modes: &[
+            FormMode { name: "Along a sketch", line: "sweep", about: "the path: the lines, arcs and curves of the second sketch, one line from end to end, open or closed. Changes the active part, or makes a new one", fields: &[f("profile", "Profile", Row(true)), f("along", "Path", Row(true)), f("", "The result", Pick(SWEPT)), f("", "Stands", Pick(SEAT)), f("", "Is kept", Pick(KEEP)), f("round", "Round corners", Num(""))], ..PLAIN },
+            FormMode { name: "Along edges", line: "sweep", about: "click the edges; one that runs on smoothly into others takes them along", fields: &[f("profile", "Profile", Row(true)), f("along edge", "Edge 1", Edge), f("edge", "Edge 2", EdgeToo), f("edge", "Edge 3", EdgeToo), f("edge", "Edge 4", EdgeToo), f("", "The result", Pick(SWEPT)), f("", "Stands", Pick(SEAT)), f("", "Is kept", Pick(KEEP)), f("round", "Round corners", Num(""))], ..PLAIN },
+            FormMode { name: "Round a face", line: "sweep", about: "the outline of a face: click it. Hole 1 is its first hole; 0 or empty: the outer outline", fields: &[f("profile", "Profile", Row(true)), f("along face", "Face", Face), f("hole", "Hole", Num("")), f("", "The result", Pick(SWEPT)), f("", "Stands", Pick(SEAT)), f("", "Is kept", Pick(KEEP)), f("round", "Round corners", Num(""))], ..PLAIN },
         ],
     },
     FormTool {

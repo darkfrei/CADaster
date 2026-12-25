@@ -10,7 +10,7 @@ use crate::model::*;
 use crate::refusal::Refusal;
 use std::collections::HashMap;
 
-const POOL_TOL: f64 = 1e-8;
+#[allow(dead_code)] const POOL_TOL: f64 = crate::numbers::DEFAULT.length.same_point.folded_build_pool_tol;
 const CELL: f64 = 1e-6;
 
 struct Pool {
@@ -27,7 +27,7 @@ impl Pool {
                     if let Some(v) = self.grid.get(&(k.0 + dx, k.1 + dy, k.2 + dz)) {
                         for &i in v {
                             let q = self.pts[i as usize];
-                            if len(sub(p, q)) <= POOL_TOL {
+                            if len(sub(p, q)) <= num!(length.same_point.folded_build_pool_tol) {
                                 return i;
                             }
                         }
@@ -215,7 +215,7 @@ impl Builder {
                 let (c0, c1) = (w[0], w[1]);
                 let covered = kids.iter().any(|&bi| {
                     let bd = &tree.bends[bi];
-                    bd.from <= c0 + 2e-9 && c1 <= bd.to + 2e-9
+                    bd.from <= c0 + num!(param.range_end.folded) && c1 <= bd.to + num!(param.range_end.folded)
                 });
                 if covered {
                     continue;
@@ -284,7 +284,7 @@ impl Builder {
 
     fn coplanar(&self, a: &EFace, b: &EFace) -> bool {
         let (Some((oa, na)), Some((ob, nb))) = (a.plane, b.plane) else { return false };
-        (0..3).all(|k| (na[k] - nb[k]).abs() <= 1e-9) && dot(na, sub(ob, oa)).abs() <= 1e-8
+        (0..3).all(|k| (na[k] - nb[k]).abs() <= num!(angle.parallel.model)) && dot(na, sub(ob, oa)).abs() <= num!(length.lies_on.boolean_edge_for)
     }
 
     fn loop_points(&self, lp: &[(usize, bool)]) -> Vec<V3> {
@@ -517,7 +517,7 @@ pub(crate) fn build(tree: &Tree, geo: &Geo, t: f64) -> Result<Body, Refusal> {
     let body = b.finish();
     // the safety net: never hand out a body that is not closed or whose volume is wrong
     let expected = expected_volume(tree, t);
-    if body.check().is_err() || !((body.volume() - expected).abs() <= 1e-8 * expected.abs().max(1e-12)) {
+    if body.check().is_err() || !((body.volume() - expected).abs() <= 1e-8 * expected.abs().max(num!(area.zero.boolean))) {
         return Err(Refusal::Unsupported);
     }
     Ok(body)

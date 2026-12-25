@@ -39,7 +39,7 @@ fn area_vec(pts: &[V3], l: &[u32]) -> V3 {
 }
 
 fn same_plane(a: &RFace, b: &RFace) -> bool {
-    len3(cross3(a.n, b.n)) < 1e-9 && dot3(a.n, b.n) > 0.0 && (a.d - b.d).abs() <= 2.0 * SNAP
+    len3(cross3(a.n, b.n)) < num!(angle.parallel.model) && dot3(a.n, b.n) > 0.0 && (a.d - b.d).abs() <= 2.0 * num!(length.same_geometry.boolean_snap)
 }
 
 fn in_poly(poly: &[[f64; 2]], q: [f64; 2]) -> bool {
@@ -121,7 +121,7 @@ pub fn merge_coplanar(pts: &[V3], faces: Vec<RFace>) -> Result<Vec<RFace>, Refus
                 (0..n).map(|i| p[i][0] * p[(i + 1) % n][1] - p[i][1] * p[(i + 1) % n][0]).sum::<f64>() * 0.5
             })
             .collect();
-        if areas.iter().any(|a| a.abs() < 1e-12) {
+        if areas.iter().any(|a| a.abs() < num!(area.zero.boolean)) {
             return Err(Refusal::Touching);
         }
         let mut holes: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -176,7 +176,7 @@ pub fn drop_straight(pts: &[V3], faces: &mut [RFace]) {
                 continue;
             }
             let (d, t) = seg_dist(pts[v as usize], pts[a as usize], pts[b as usize]);
-            if d <= SNAP && t > 0.0 && t < 1.0 {
+            if d <= num!(length.same_point.boolean_snap) && t > 0.0 && t < 1.0 {
                 target = Some((v, a, b));
                 break;
             }

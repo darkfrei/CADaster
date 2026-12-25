@@ -12,7 +12,7 @@
 // Strict rule (the owner): only the chosen faces go. One thing goes with them: where the FLOOR of a hollow is deleted its walls grow on
 // into the material, and a narrower hole in that floor lies inside of what they take away.
 
-use crate::boolean_any::{cannot, prune, touching, FIT};
+use crate::boolean_any::{cannot, prune, touching};
 use crate::boolean_any_trim::{with_ends, Loc, Skin};
 use crate::boolean_pool::{add3, len3, scale3, seg_dist, unit3};
 use crate::boxes::{apart, box_of};
@@ -455,7 +455,7 @@ impl<'a> Gap<'a> {
         let mut gone = vec![false; b.faces.len()];
         list.iter().for_each(|f| gone[*f] = true);
         let whole = box_of(&b.vertices);
-        let size = len3(sub3(whole.1, whole.0)).max(1e-3);
+        let size = len3(sub3(whole.1, whole.0)).max(num!(length.smallest_size.sheet_app));
         let mut round: Vec<usize> = list.iter().flat_map(|f| loops_of(&b.faces[*f]).flatten()).flat_map(|u| at.uses[u.0 .0 as usize]).flatten().map(|f| f.0 as usize).filter(|f| !gone[*f]).collect();
         round.sort_unstable();
         round.dedup();
@@ -643,7 +643,7 @@ impl<'a> Gap<'a> {
         let lo = if e.old && rule.back { way.range[0] } else { 0.0 };
         // (once round a circle, less what is there of it)
         let hi = way.turn.map_or(way.range[1], |t| if e.old { t + way.range[0] } else { t });
-        let eps = SPOT / len3(way.slope(0.0)).max(1e-9);
+        let eps = num!(length.same_point.defeature_spot) / len3(way.slope(0.0)).max(1e-9);
         let mut out = Vec::new();
         for c in 0..self.rep.len() {
             if c == e.a || c == e.b || !grows(self.surface(c)) {
@@ -674,7 +674,7 @@ impl<'a> Gap<'a> {
         let p = s.points[start];
         let Some((n, m)) = self.normal(a, p).zip(self.normal(b, p)) else { return false };
         let x = if convex { cross3(n, m) } else { cross3(m, n) };
-        if len3(x) < 1e-4 {
+        if len3(x) < num!(length.zero_edge.defeature) {
             return false;
         }
         let Some(d) = unit3(x) else { return false };
@@ -705,7 +705,7 @@ impl<'a> Gap<'a> {
         let far = |e: &End| e.curve.turn.map_or(e.curve.range[1], |t| if e.old { t + e.curve.range[0] } else { t });
         let ahead = |x: &End, y: &End, range: [f64; 2]| -> Option<f64> {
             let (t, d) = x.curve.foot(y.curve.start, range);
-            (d < 3.0 * SPOT && dot3(x.curve.slope(t), y.curve.slope(0.0)) < 0.0).then_some(t)
+            (d < 3.0 * num!(length.same_point.defeature_spot) && dot3(x.curve.slope(t), y.curve.slope(0.0)) < 0.0).then_some(t)
         };
         let long = |e: &End, t: f64| t.signum() * e.curve.length(0.0, t);
         if let Some(t) = ahead(x, y, [0.0, far(x)]) {
@@ -746,7 +746,7 @@ impl<'a> Gap<'a> {
             let taken: Vec<f64> = go.iter().map(|x| x.0).collect();
             for &(t, c) in e.hits.iter() {
                 let l = t.signum() * e.curve.length(0.0, t);
-                if !taken.iter().any(|x| (x - l).abs() < 10.0 * SPOT) {
+                if !taken.iter().any(|x| (x - l).abs() < 10.0 * num!(length.same_point.defeature_spot)) {
                     go.push((l, Go::Hit(t, c)));
                 }
             }
@@ -792,7 +792,7 @@ impl<'a> Gap<'a> {
                     for &(ca, cb) in sides {
                         let mut n = s.clone();
                         let e = n.ends.remove(i);
-                        let q = n.points.iter().position(|q| len3(sub3(*q, p)) < SPOT).unwrap_or_else(|| {
+                        let q = n.points.iter().position(|q| len3(sub3(*q, p)) < num!(length.same_point.defeature_spot)).unwrap_or_else(|| {
                             n.points.push(p);
                             n.points.len() - 1
                         });
@@ -949,7 +949,7 @@ impl<'a> Gap<'a> {
                 let d = scale3(dir, sign);
                 if let Some(w) = Way::line(&e, p, d, 3.0 * self.size) {
                     // (a hit at the start: the two meet there already)
-                    at.extend(w.hits(sg).into_iter().filter(|t| *t > -SPOT && (sign > 0.0 || *t > SPOT)).map(|t| (t + if sign < 0.0 { 10.0 * self.size } else { 0.0 }, w.at(t))));
+                    at.extend(w.hits(sg).into_iter().filter(|t| *t > -num!(length.same_point.defeature_spot) && (sign > 0.0 || *t > num!(length.same_point.defeature_spot))).map(|t| (t + if sign < 0.0 { 10.0 * self.size } else { 0.0 }, w.at(t))));
                 }
             }
         } else if let Some(q) = Way::onto([sf, sg], p) {
@@ -959,7 +959,7 @@ impl<'a> Gap<'a> {
         at.into_iter()
             .filter_map(|(_, p)| {
                 let (n, m) = (normal_at(&self.b.faces[f], p)?, normal_at(&self.b.faces[g], p)?);
-                let d = unit3(cross3(n, m)).filter(|_| len3(cross3(n, m)) > 1e-4)?;
+                let d = unit3(cross3(n, m)).filter(|_| len3(cross3(n, m)) > num!(angle.parallel.defeature_rings))?;
                 // (the face lies to the left of its outline, and grows to the right)
                 let d = if dot3(cross3(d, n), grow) < 0.0 { scale3(d, -1.0) } else { d };
                 let curve = Way::between([sf, sg], p, d, 8.0 * self.size)?;
@@ -1032,7 +1032,7 @@ impl<'a> Gap<'a> {
         }
         for (k, p) in s.points.iter().enumerate() {
             // (an old corner of the kept edges that is in the same place stays the corner)
-            let old = s.uses.iter().filter_map(|u| if let Tag::Old(e) = u.tag { Some(self.b.edge_ends(e, false)) } else { None }).flat_map(|x| [x.0, x.1]).find(|v| len3(sub3(self.b.pos(*v), *p)) < 1e-9);
+            let old = s.uses.iter().filter_map(|u| if let Tag::Old(e) = u.tag { Some(self.b.edge_ends(e, false)) } else { None }).flat_map(|x| [x.0, x.1]).find(|v| len3(sub3(self.b.pos(*v), *p)) < num!(length.same_point.model));
             let v = old.unwrap_or_else(|| {
                 c.vertices.push(of_point.get(&k).copied().unwrap_or(Source::Meet { old: 0, tool: 0 }));
                 b.push_vertex(*p)
@@ -1141,7 +1141,7 @@ impl<'a> Gap<'a> {
                 Fate::With(j, t) => (s.ways[j].start, t),
                 Fate::Open => return Err(cannot("an edge stays open")),
             };
-            if w.curve.length(0.0, t) < SPOT || (to == w.start && w.curve.turn.map_or(true, |x| (t - x).abs() > 1e-6)) {
+            if w.curve.length(0.0, t) < num!(length.zero_edge.defeature_spot) || (to == w.start && w.curve.turn.map_or(true, |x| (t - x).abs() > num!(param.range_end.sheet_app))) {
                 // nothing long: a corner of more than three faces
                 dead[k] = true;
                 if points[&to] != points[&w.start] {
@@ -1343,8 +1343,8 @@ impl<'a> Gap<'a> {
         }).map(|i| FaceId(i as u32)).collect();
         let was: Vec<FaceId> = (0..self.b.faces.len()).filter(|f| self.class.contains_key(f) || self.gone[*f] || kept.get(f).map_or(true, |i| news.contains(&FaceId(*i as u32)))).map(|f| FaceId(f as u32)).collect();
         // edges on surfaces, no worse than they were
-        let old: f64 = was.iter().filter_map(|f| crate::step_check::check_face(self.b, f.0 as usize, crate::spline_face::FAR).ok()).fold(0.0, f64::max);
-        let tol = 1.5 * old + 20.0 * FIT;
+        let old: f64 = was.iter().filter_map(|f| crate::step_check::check_face(self.b, f.0 as usize, num!(length.contact.spline_far)).ok()).fold(0.0, f64::max);
+        let tol = 1.5 * old + 20.0 * num!(length.lies_on.boolean_fit);
         for f in &news {
             if !matches!(r.faces[f.0 as usize].surface, Surface::Screw { .. }) {
                 crate::step_check::check_face(r, f.0 as usize, tol).map_err(|x| bad(&x.1))?;
@@ -1383,7 +1383,7 @@ impl<'a> Gap<'a> {
         let mut room = self.list.iter().map(|f| self.at.boxes()[*f]).fold(crate::boxes::NOWHERE, |a, b| crate::boxes::join(&a, &b));
         for (i, s) in c.edges.iter().enumerate() {
             let x = crate::boxes::edge_box(r, EdgeId(i as u32));
-            let same = matches!(s, Source::Old(o) if { let y = crate::boxes::edge_box(self.b, EdgeId(*o)); (0..3).all(|k| (x.0[k] - y.0[k]).abs() < 1e-9 && (x.1[k] - y.1[k]).abs() < 1e-9) });
+            let same = matches!(s, Source::Old(o) if { let y = crate::boxes::edge_box(self.b, EdgeId(*o)); (0..3).all(|k| (x.0[k] - y.0[k]).abs() < num!(length.same_point.model) && (x.1[k] - y.1[k]).abs() < num!(length.same_point.model)) });
             if !same {
                 room = crate::boxes::join(&room, &x);
             }
@@ -1525,8 +1525,8 @@ pub(crate) fn crossing(at: &Around, news: &[FaceId], room: &crate::boxes::Box3, 
             };
             // two faces in one plane do not cross, they lie on each other
             if let (Surface::Plane { origin: o, normal: n }, Surface::Plane { origin: q, normal: m }) = (&b.faces[f.0 as usize].surface, &b.faces[g].surface) {
-                if len3(cross3(*n, *m)) < 1e-9 {
-                    if dot3(sub3(*q, *o), *n).abs() < SPOT {
+                if len3(cross3(*n, *m)) < num!(angle.parallel.model) {
+                    if dot3(sub3(*q, *o), *n).abs() < num!(length.lies_on.defeature_spot) {
                         for (x, y) in [(f.0 as usize, g), (g, f.0 as usize)] {
                             let s = Skin::new(b, x, &[]).ok()?;
                             for p in loops_of(&b.faces[y]).flatten().filter_map(|u| b.edge_curve(u.0)).flat_map(|c| c.samples(4)) {
@@ -1570,11 +1570,11 @@ pub(crate) fn crossing(at: &Around, news: &[FaceId], room: &crate::boxes::Box3, 
 fn through(p: Vec3, q: Vec3, t: &[Vec3; 3]) -> Option<Vec3> {
     let n = cross3(sub3(t[1], t[0]), sub3(t[2], t[0]));
     let l = len3(n);
-    if l < 1e-14 {
+    if l < num!(length.zero_edge.defeature_through) {
         return None;
     }
     let (a, b) = (dot3(sub3(p, t[0]), n) / l, dot3(sub3(q, t[0]), n) / l);
-    if a.abs() < 1e-9 || b.abs() < 1e-9 || (a > 0.0) == (b > 0.0) {
+    if a.abs() < num!(length.lies_on.sheet_app) || b.abs() < num!(length.lies_on.sheet_app) || (a > 0.0) == (b > 0.0) {
         return None;
     }
     let x = add3(p, scale3(sub3(q, p), a / (a - b)));

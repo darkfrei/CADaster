@@ -138,7 +138,7 @@ impl Ring {
     }
     fn at_tip(&self, p: Vec3) -> bool {
         let d = sub3(p, self.o);
-        tip_angle(self.major, self.minor).is_some() && dot3(d, self.x).hypot(dot3(d, self.y)) <= 1e-6 * self.minor
+        tip_angle(self.major, self.minor).is_some() && dot3(d, self.x).hypot(dot3(d, self.y)) <= num!(length.lies_on.model) * self.minor
     }
 }
 
@@ -479,7 +479,7 @@ impl Body {
                 if back {
                     du = -(at[0] - next).rem_euclid(TAU);
                 }
-                if wrap(du).abs() < 1e-9 {
+                if wrap(du).abs() < num!(angle.full_turn.solids) {
                     du = 0.0;
                 }
                 let v = if top { v } else { -v };

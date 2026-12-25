@@ -214,7 +214,7 @@ impl SplineCurve {
         let (lo, hi) = (t0.min(t1), t0.max(t1));
         let mut cuts = vec![lo];
         // (not a knot beside an end: a piece of no length)
-        let hair = 1e-10 * (hi - lo);
+        let hair = num!(param.range_end.spline) * (hi - lo);
         cuts.extend(self.knots.iter().copied().filter(|k| *k > lo + hair && *k < hi - hair));
         cuts.push(hi);
         let mut out = vec![lo];
@@ -388,7 +388,7 @@ pub(crate) fn gauss(n: usize) -> Vec<(f64, f64)> {
             dp = n as f64 * (x * p1 - p0) / (x * x - 1.0);
             let dx = p1 / dp;
             x -= dx;
-            if dx.abs() < 1e-16 {
+            if dx.abs() < num!(iterate.param_still.solids) {
                 break;
             }
         }
@@ -472,20 +472,20 @@ impl Ready<'_> {
         let size = p.iter().fold(1.0f64, |m, x| m.max(x.abs()));
         for _ in 0..30 {
             let ((fa, na), (fb, nb)) = (self.0.level(q)?, self.1.level(q)?);
-            if fa.abs().max(fb.abs()) <= 1e-14 * size {
+            if fa.abs().max(fb.abs()) <= num!(iterate.residual.boolean_pierces) * size {
                 return Some(q);
             }
             let c = dot3(na, nb);
             let x = cross3(na, nb);
             let det = dot3(x, x);
-            if det < 1e-8 {
+            if det < num!(relative.degenerate.spline_near) {
                 return None;
             }
             let (la, lb) = ((fa - c * fb) / det, (fb - c * fa) / det);
             q = std::array::from_fn(|i| q[i] - la * na[i] - lb * nb[i]);
         }
         let (fa, fb) = (self.0.level(q)?.0, self.1.level(q)?.0);
-        (fa.abs().max(fb.abs()) <= 1e-12 * size).then_some(q)
+        (fa.abs().max(fb.abs()) <= num!(iterate.residual.boolean_edge_through) * size).then_some(q)
     }
 }
 

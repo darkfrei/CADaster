@@ -4,7 +4,6 @@
 
 use crate::fillet::{fillet_checked, fillet_edges_by, Filleted, Look};
 use crate::fillet_chain::{Around, Chain};
-use crate::fillet_clear::GAP;
 use crate::fillet_general::{round_chain, FilletFit};
 use crate::model::*;
 use crate::refusal::Refusal;
@@ -68,7 +67,7 @@ pub(crate) fn fillet_with_by(look: Look, body: &Body, edges: &[EdgeId], radius: 
     if !radius.is_finite() || !tolerance.is_finite() || body.vertices.iter().flatten().any(|v| !v.is_finite()) {
         return Err(all(Refusal::NotFinite));
     }
-    if radius < GAP || tolerance <= 0.0 {
+    if radius < num!(length.smallest_size.fillet_gap) || tolerance <= 0.0 {
         return Err(all(Refusal::NotPositive));
     }
     look.check(body).map_err(all)?;

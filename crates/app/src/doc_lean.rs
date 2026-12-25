@@ -113,7 +113,7 @@ fn walk(o: &Outline) -> Vec<Piece> {
 
 // the side of the drawing that a side of an outline lies on: the one with a lean of its own first
 fn under<'a>(p: &Piece, s: &'a Shape) -> Option<&'a SideOn> {
-    let on = |l: &&SideOn| matches!((p, &l.piece), (Piece::Seg(..), Piece::Seg(..)) | (Piece::Arc { .. }, Piece::Arc { .. }) | (Piece::Curve(_), Piece::Curve(_))) && [p.start(), p.middle(), p.end()].iter().all(|q| l.piece.dist(*q) <= 2e-6);
+    let on = |l: &&SideOn| matches!((p, &l.piece), (Piece::Seg(..), Piece::Seg(..)) | (Piece::Arc { .. }, Piece::Arc { .. }) | (Piece::Curve(_), Piece::Curve(_))) && [p.start(), p.middle(), p.end()].iter().all(|q| l.piece.dist(*q) <= num!(length.lies_on.model_under));
     s.leans.iter().filter(on).find(|l| l.lean.is_some()).or_else(|| s.leans.iter().find(on))
 }
 
@@ -307,7 +307,7 @@ impl Doc {
     /// after a pull: that it ends in a ridge or a point, and where
     pub(super) fn closed_words(&self) -> String {
         let (Some(z), Some(h)) = (self.closed_at(self.at), self.step().height) else { return String::new() };
-        match z < h.abs() - 1e-6 {
+        match z < h.abs() - num!(length.smallest_size.round) {
             true => format!("; the sides meet at height {}, below the {} asked for: the pull ends there in a ridge or a point", crate::pairs::num_text((z * 1e6).round() / 1e6), short(h.abs())),
             false => String::from("; the sides meet at the full height: a ridge or a point instead of a flat top"),
         }
@@ -325,7 +325,7 @@ impl Doc {
         if let kernel::Surface::Plane { normal, .. } = &face.surface {
             // (the top and the face the sketch lies on have edges there too)
             let n = [0, 1, 2].map(|i| p.base.u[i] * normal[0] + p.base.v[i] * normal[1] + p.base.n[i] * normal[2]);
-            if (n[0] * f.n[0] + n[1] * f.n[1] + n[2] * f.n[2]).abs() > 1.0 - 1e-9 {
+            if (n[0] * f.n[0] + n[1] * f.n[1] + n[2] * f.n[2]).abs() > 1.0 - num!(angle.parallel.model) {
                 return None;
             }
         }
@@ -334,7 +334,7 @@ impl Doc {
                 let w = p.base.at(q[0], q[1], q[2]);
                 let d = [0, 1, 2].map(|i| w[i] - f.o[i]);
                 let by = |a: [f64; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
-                (by(f.n).abs() < 1e-5).then(|| [by(f.u), by(f.v)])
+                (by(f.n).abs() < num!(angle.parallel.model_side_of_face)).then(|| [by(f.u), by(f.v)])
             }).collect();
             on.and_then(|q| self.side_along(&q))
         })
@@ -343,7 +343,7 @@ impl Doc {
     // the line or circle of the open sketch on which all these points lie
     fn side_along(&self, points: &[[f64; 2]]) -> Option<(bool, usize)> {
         let s = self.step();
-        let on = |p: &Piece| points.iter().all(|q| p.dist(*q) <= 1e-5);
+        let on = |p: &Piece| points.iter().all(|q| p.dist(*q) <= num!(length.lies_on.model_side_along));
         (0..s.lines.len()).find(|&i| s.aux_lines.get(i).is_none_or(|a| *a == 0) && on(&s.side(i))).map(|i| (false, i)).or_else(|| {
             (0..s.circles.len()).find(|&i| {
                 let (c, r) = s.circle(i);

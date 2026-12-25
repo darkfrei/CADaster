@@ -183,11 +183,11 @@ fn ellipse(args: &[String]) -> Result<Norm, String> {
                 e.toward([e.at[0] + c, e.at[1] + s]).0
             };
             let sweep = value(b) - value(a);
-            if sweep.abs() < 1e-9 || sweep.abs() >= 360.0 {
+            if sweep.abs() < num!(length.smallest_size.solids) || sweep.abs() >= 360.0 {
                 return Err(refuse(f, "from_angle and to_angle are two directions from the centre, less than a turn apart (the whole ellipse: leave both out)"));
             }
             let (t0, mut t1) = (ray(a), ray(b));
-            while t1 <= t0 + 1e-12 {
+            while t1 <= t0 + num!(param.range_end.boolean) {
                 t1 += std::f64::consts::TAU;
             }
             (false, e.arc(t0, t1))
@@ -422,7 +422,7 @@ pub(crate) fn poly(args: &[String]) -> Result<Norm, String> {
     let start = start.ok_or_else(|| refuse(f, "the outline has no point to start from"))?;
     // the last side may end where the outline starts; else a line closes it
     let last = ways.last().map_or(start, |w| w.end());
-    if (last[0] - start[0]).hypot(last[1] - start[1]) > 1e-9 {
+    if (last[0] - start[0]).hypot(last[1] - start[1]) > num!(length.same_point.model) {
         ways.push(Way::Line(start));
     }
     if ways.len() < 2 && !matches!(ways.first(), Some(Way::Spline(..))) {
@@ -475,13 +475,13 @@ fn ellipse_side(e: &Ellipse, a: P2, b: P2, left: Option<bool>) -> Result<(Vec<Sp
     let (p, q) = (own(a), own(b));
     let det = p[0] * q[1] - p[1] * q[0];
     let r = [(q[1] - p[1]) / det, (p[0] - q[0]) / det].map(|x: f64| 1.0 / x.sqrt());
-    let near = (0..2).all(|k| (r[k] - e.radii[k]).abs() <= 1e-4 * e.radii[k]);
+    let near = (0..2).all(|k| (r[k] - e.radii[k]).abs() <= num!(length.same_geometry.model_ellipse_side) * e.radii[k]);
     let e = if near { Ellipse { radii: r, ..*e } } else { *e };
     let (t0, t1) = (e.toward(a).0, e.toward(b).0);
     let turn = (t1 - t0).rem_euclid(std::f64::consts::TAU);
     let left = match left {
         Some(l) => l,
-        None if (turn - std::f64::consts::PI).abs() <= 1e-6 => return Err(String::from("poly: this arc is half an ellipse: say on which side it goes: left (it turns left, counter-clockwise) or right")),
+        None if (turn - std::f64::consts::PI).abs() <= num!(angle.full_turn.boolean) => return Err(String::from("poly: this arc is half an ellipse: say on which side it goes: left (it turns left, counter-clockwise) or right")),
         None => turn < std::f64::consts::PI,
     };
     let mut v = match left {

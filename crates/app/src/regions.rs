@@ -223,9 +223,9 @@ impl Piece {
     pub fn points(&self, step: f64) -> Vec<[f64; 2]> {
         match *self {
             Piece::Seg(a, b) => vec![a, b],
-            Piece::Curve(s) => s.places(step.max(1e-3)).into_iter().map(|t| s.at(t)).collect(),
+            Piece::Curve(s) => s.places(step.max(num!(guard.division.drawing))).into_iter().map(|t| s.at(t)).collect(),
             Piece::Arc { from, to, c, r, ccw, sweep } => {
-                let n = ((sweep / step.max(1e-3)).ceil() as usize).clamp(2, 720);
+                let n = ((sweep / step.max(num!(guard.division.drawing))).ceil() as usize).clamp(2, 720);
                 let start = (from[1] - c[1]).atan2(from[0] - c[0]);
                 let dir = if ccw { 1.0 } else { -1.0 };
                 let mut v: Vec<[f64; 2]> = (0..n).map(|k| start + dir * sweep * k as f64 / n as f64).map(|t| [c[0] + r * t.cos(), c[1] + r * t.sin()]).collect();
@@ -303,7 +303,7 @@ pub fn simplify(w: &[Piece], eps: f64) -> Vec<Piece> {
             }
             (Piece::Arc { from, c, r, ccw, sweep, .. }, Piece::Arc { to: t2, c: c2, r: r2, ccw: w2, sweep: s2, .. }) => {
                 let same = (c[0] - c2[0]).hypot(c[1] - c2[1]) <= eps && (r - r2).abs() <= eps && ccw == w2;
-                (same && sweep + s2 <= TAU + 1e-9).then_some(Piece::Arc { from, to: t2, c, r, ccw, sweep: (sweep + s2).min(TAU) })
+                (same && sweep + s2 <= TAU + num!(angle.full_turn.solids)).then_some(Piece::Arc { from, to: t2, c, r, ccw, sweep: (sweep + s2).min(TAU) })
             }
             _ => None,
         }
@@ -327,7 +327,7 @@ pub fn simplify(w: &[Piece], eps: f64) -> Vec<Piece> {
     }
     // a whole circle made of arcs
     if let [Piece::Arc { c, r, ccw, sweep, .. }] = v[..] {
-        if sweep >= TAU - 1e-9 {
+        if sweep >= TAU - num!(angle.full_turn.solids) {
             let p = [c[0] + r, c[1]];
             return vec![Piece::Arc { from: p, to: p, c, r, ccw, sweep: TAU }];
         }
@@ -573,7 +573,7 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
     if !scale.is_finite() {
         scale = 1.0;
     }
-    let eps = 1e-6 * (scale / 1000.0).max(1.0);
+    let eps = num!(length.same_geometry.model) * (scale / 1000.0).max(1.0);
     let mut out = Arrangement { eps, ..Default::default() };
     // the input, cleaned: no zero lines, nothing twice
     let mut segs: Vec<(Vec<Src>, [f64; 2], [f64; 2])> = vec![];
@@ -641,7 +641,7 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
             let r = [b[0] - a[0], b[1] - a[1]];
             let s = [d[0] - c[0], d[1] - c[1]];
             let den = r[0] * s[1] - r[1] * s[0];
-            if den.abs() <= 1e-12 * (r[0].hypot(r[1]) * s[0].hypot(s[1])) {
+            if den.abs() <= num!(angle.parallel.solids) * (r[0].hypot(r[1]) * s[0].hypot(s[1])) {
                 continue; // parallel: the ends that lie on the other line are found below
             }
             let w = [c[0] - a[0], c[1] - a[1]];
@@ -721,7 +721,7 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
                 continue;
             }
             // a piece of a circle that another one covers too is one edge
-            let same = |e: &Edge| e.u == u && e.v == v && matches!(e.geo, Geo::Arc { c: k, r: q, sweep: s } if dist(k, *c) <= eps && (q - r).abs() <= eps && (s - sweep).abs() <= 1e-3);
+            let same = |e: &Edge| e.u == u && e.v == v && matches!(e.geo, Geo::Arc { c: k, r: q, sweep: s } if dist(k, *c) <= eps && (q - r).abs() <= eps && (s - sweep).abs() <= num!(length.same_geometry.drawing));
             match edges.iter_mut().find(|e| same(e)) {
                 Some(e) => e.srcs.extend(srcs.iter().copied()),
                 None => edges.push(Edge { u, v, geo: Geo::Arc { c: *c, r: *r, sweep }, srcs: srcs.clone() }),
@@ -766,15 +766,15 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
         }
         let (t, k) = tangent(&out, h);
         let mut a = t[1].atan2(t[0]);
-        if a > PI - 1e-9 {
+        if a > PI - num!(angle.full_turn.solids) {
             a -= TAU;
         }
         around[out.tail(h)].push((a, k, h));
     }
     for list in around.iter_mut() {
-        list.sort_by(|x, y| if (x.0 - y.0).abs() > 1e-9 {
+        list.sort_by(|x, y| if (x.0 - y.0).abs() > num!(angle.parallel.model) {
             x.0.total_cmp(&y.0)
-        } else if (x.1 - y.1).abs() > 1e-9 || ![x, y].iter().any(|h| matches!(out.edges[h.2 / 2].geo, Geo::Curve(_))) {
+        } else if (x.1 - y.1).abs() > num!(angle.parallel.model) || ![x, y].iter().any(|h| matches!(out.edges[h.2 / 2].geo, Geo::Curve(_))) {
             x.1.total_cmp(&y.1)
         } else {
             // side by side with one curvature: who turns left first
@@ -912,7 +912,7 @@ fn left_of(a: &Arrangement, g: usize, h: usize) -> std::cmp::Ordering {
         let l = x.points(0.01);
         l.windows(2).find(|w| dist(o, w[1]) >= d).map_or(x.end(), |w| {
             let (r, s) = (dist(o, w[0]), dist(o, w[1]));
-            let t = (d - r) / (s - r).max(1e-300);
+            let t = (d - r) / (s - r).max(num!(guard.division.mesh));
             [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]
         })
     };
@@ -1190,7 +1190,7 @@ pub fn arrange_on_face(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize,
     for (k, p) in border.iter().flatten().enumerate() {
         match *p {
             Piece::Seg(x, y) => l.push((BORDER + k, x, y)),
-            Piece::Arc { c: m, r, sweep, .. } if sweep >= TAU - 1e-9 => c.push((BORDER + k, m, r)),
+            Piece::Arc { c: m, r, sweep, .. } if sweep >= TAU - num!(angle.full_turn.solids) => c.push((BORDER + k, m, r)),
             arc => a.push((BORDER + k, arc)),
         }
     }
@@ -1279,7 +1279,7 @@ impl Net {
     pub fn new(lines: &[(usize, [f64; 2], [f64; 2])], arcs: &[(usize, Piece)]) -> Net {
         let all: Vec<(usize, Piece)> = lines.iter().map(|&(i, a, b)| (i, Piece::Seg(a, b))).chain(arcs.iter().copied()).collect();
         let far = all.iter().flat_map(|p| p.1.bbox()).fold(1.0f64, |m, x| m.max(x.abs()));
-        let eps = 1e-6 * (far / 1000.0).max(1.0);
+        let eps = num!(length.same_geometry.model) * (far / 1000.0).max(1.0);
         let mut net = Net { lines: vec![], twins: vec![], corners: vec![] };
         for (i, p) in all {
             if dist(p.start(), p.end()) <= eps {

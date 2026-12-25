@@ -5,7 +5,7 @@ use crate::boolean_pool::{add3, len3, scale3, unit3};
 use crate::clear::part_closes;
 use crate::fillet::{bulk, FilletWarning, Filleted, Look};
 use crate::fillet_chain::{Around, Chain, Link};
-use crate::fillet_clear::{free_on_plane, free_on_plane_near, Fine, GAP};
+use crate::fillet_clear::{free_on_plane, free_on_plane_near, Fine};
 use crate::fillet_general::{clock, FilletFit};
 use crate::fillet_general_fit::{canal, curve, sites, Canal, ALONG};
 use crate::fillet_general_path::{Carrier, Cut, Path};
@@ -18,7 +18,7 @@ use crate::spline_surface::Patch;
 use std::collections::HashMap;
 
 /// largest angle (radians) allowed between the fillet and a face along their touch curve (0.05 degrees)
-const KINK: f64 = 8.7e-4;
+#[allow(dead_code)] const KINK: f64 = crate::numbers::DEFAULT.angle.same_direction.fillet_kink;
 
 /// one end of an open edge
 pub(crate) struct End<'a> {
@@ -75,9 +75,9 @@ pub(crate) fn on_edge(b: &Body, e: EdgeId, v: VertexId, q: Vec3) -> Option<(f64,
     let mut t = ts[i];
     for _ in 0..30 {
         let (p, d) = (c.at)(t);
-        let step = dot3(sub3(q, p), d) / dot3(d, d).max(1e-300);
+        let step = dot3(sub3(q, p), d) / dot3(d, d).max(num!(guard.division.mesh));
         let next = (t + step).clamp(z0, z1);
-        if (next - t).abs() <= 1e-15 * (z1 - z0) {
+        if (next - t).abs() <= num!(iterate.param_still.boolean) * (z1 - z0) {
             break;
         }
         t = next;
@@ -153,7 +153,7 @@ impl Seg<'_> {
         let cuts: Vec<Cut> = (0..=16).map(|k| path.at(l * k as f64 / 16.0)).collect::<Result<_, _>>()?;
         let c0 = cuts[0];
         let size = 1e-10 * (1.0 + l + self.path.pair.r);
-        if !path.closed && cuts.iter().all(|c| (0..2).all(|k| len3(sub3(c.a[k], c0.a[k])) < 1e-9 && len3(cross3(sub3(c.p[k], c0.p[k]), c0.t)) < size)) {
+        if !path.closed && cuts.iter().all(|c| (0..2).all(|k| len3(sub3(c.a[k], c0.a[k])) < num!(length.same_point.model) && len3(cross3(sub3(c.p[k], c0.p[k]), c0.t)) < size)) {
             return Ok(Shape::Line);
         }
         let ring = || -> Result<Option<Shape>, Refusal> {
@@ -162,7 +162,7 @@ impl Seg<'_> {
             let (u, w) = (sub3(y, x), sub3(z, x));
             let nn = cross3(u, w);
             let n2 = dot3(nn, nn);
-            if n2 < 1e-12 * dot3(u, u) * dot3(w, w) {
+            if n2 < num!(relative.degenerate.round) * dot3(u, u) * dot3(w, w) {
                 return Ok(None);
             }
             let k = add3(scale3(cross3(nn, u), dot3(w, w)), scale3(cross3(w, nn), dot3(u, u)));
@@ -178,18 +178,18 @@ impl Seg<'_> {
             let same = cuts.iter().all(|c| {
                 let (h, v) = flat(c.c);
                 let e = scale3(v, 1.0 / len3(v));
-                h.abs() < small && (len3(v) - major).abs() < small && len3(cross3(axis, e)) > 0.0 && len3(sub3(cross3(axis, e), c.t)) < 1e-8 && (0..2).all(|k| {
+                h.abs() < small && (len3(v) - major).abs() < small && len3(cross3(axis, e)) > 0.0 && len3(sub3(cross3(axis, e), c.t)) < num!(angle.same_direction.fillet) && (0..2).all(|k| {
                     let (h, v) = flat(c.p[k]);
                     (h - foot[k].0).abs() < small && len3(sub3(v, scale3(e, foot[k].1))) < small
                 })
             });
-            if !same || major < 1e-6 {
+            if !same || major < num!(length.smallest_size.round) {
                 return Ok(None);
             }
             // the whole arc on its own side of the axis
             let sec = Section::of(path, c0)?;
             let e = scale3(sub3(c0.c, center), 1.0 / major);
-            if (0..=32).any(|k| dot3(sub3(add3(c0.c, scale3(sec.dir(sec.full * k as f64 / 32.0), self.path.pair.r)), center), e) < GAP) {
+            if (0..=32).any(|k| dot3(sub3(add3(c0.c, scale3(sec.dir(sec.full * k as f64 / 32.0), self.path.pair.r)), center), e) < num!(length.contact.fillet_gap)) {
                 return Err(trace(Refusal::RadiusTooLarge, file!(), line!()));
             }
             Ok(Some(Shape::Ring { center, axis, major }))
@@ -201,7 +201,7 @@ impl Seg<'_> {
                     None => true,
                     Some(st) => st.iter().all(|s| {
                         let (Shape::Ring { center, axis, .. }, Wall::Flat { o, n }) = (&x, &s.wall) else { return false };
-                        dot3(*n, *axis).abs() < 1e-9 && dot3(sub3(*center, *o), *n).abs() < 1e-9 * (1.0 + l)
+                        dot3(*n, *axis).abs() < num!(angle.parallel.model) && dot3(sub3(*center, *o), *n).abs() < num!(angle.parallel.model) * (1.0 + l)
                     }),
                 };
                 if square {
@@ -306,7 +306,7 @@ impl Seg<'_> {
                 let center = sub3(c.c, scale3(c.t, dot3(sub3(c.c, *o), *n) / dot3(c.t, *n)));
                 let axis = unit3(cross3(c.a[0], c.a[1])).ok_or(Refusal::EdgeAngle)?;
                 let slant = cross3(axis, *n);
-                if len3(slant) < 1e-9 {
+                if len3(slant) < num!(length.zero_edge.solids) {
                     return arc(&Cut { c: center, ..c });
                 }
                 let m = unit3(slant).ok_or(Refusal::EdgeEndSlanted)?;
@@ -336,7 +336,7 @@ impl Seg<'_> {
             (Shape::Canal(canal), wall) => {
                 // square to the plane there: an arc
                 if let Wall::Flat { n, .. } = wall {
-                    if len3(cross3(near.t, *n)) < 1e-9 && (tip.v[0] - tip.v[1]).abs() < 1e-9 * self.path.pair.r {
+                    if len3(cross3(near.t, *n)) < num!(angle.parallel.model) && (tip.v[0] - tip.v[1]).abs() < num!(length.same_geometry.solids) * self.path.pair.r {
                         return arc(&near);
                     }
                 }
@@ -436,9 +436,9 @@ pub(crate) fn lay(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, se
     }
     clock(&mut time, "fit");
     let old_gap = match look {
-        Look::Whole => crate::step_check::check_read(old, crate::spline_face::FAR).map(|x| x.0),
+        Look::Whole => crate::step_check::check_read(old, num!(length.contact.spline_far)).map(|x| x.0),
         // of the faces that the fillet lies on and ends in: what the others are like is no matter of the fillet
-        Look::Near => crate::step_check::check_faces(old, &faces_of(chain, ends.as_ref()), crate::spline_face::FAR),
+        Look::Near => crate::step_check::check_faces(old, &faces_of(chain, ends.as_ref()), num!(length.contact.spline_far)),
     }
     .map_err(|x| {
         if std::env::var_os("CADASTER_TRACE").is_some() {
@@ -508,7 +508,7 @@ pub(crate) fn lay(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, se
             let used = taken.entry(x).or_insert(0.0);
             *used += run.max(0.0);
             // the far end of the edge beside, or a place off it (a spline ends at its vertex, the others go on)
-            if long - *used < GAP || (!line && run < GAP) {
+            if long - *used < num!(length.smallest_size.fillet_gap) || (!line && run < num!(length.smallest_size.fillet_gap)) {
                 return Err(short(line!()));
             }
             if slack.over(off) {
@@ -692,7 +692,7 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, segs: &[Seg], s
             Shape::Canal(c) => (c.error, c.kink, c.surface.knots[1].len() - 1),
             _ => (0.0, 0.0, 0),
         };
-        if kink > KINK {
+        if kink > num!(angle.same_direction.fillet_kink) {
             return Err(at(trace(Refusal::FilletTolerance, file!(), line!())));
         }
         // the links before and after touch this one in the joints

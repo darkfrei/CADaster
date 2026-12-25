@@ -92,7 +92,7 @@ pub(crate) fn second(lib: &Library, cmd: &str) -> Option<Result<String, String>>
             let s = all.iter().find(|s| s.name == name.trim_matches('"')).ok_or_else(|| pairs::refuse(f, &format!("series is {}, not {name}", all.iter().map(|s| s.name).collect::<Vec<_>>().join(", "))))?;
             let d = p.one("d").filter(|d| pairs::is_number(d)).map(pairs::value).ok_or_else(|| pairs::refuse(f, "series needs the bore with it: d 20 series 62"))?;
             let rows = lib.sizes_on(s.sizes);
-            let row = rows.iter().find(|r| (r.n("d") - d).abs() < 1e-9).ok_or_else(|| format!("series {} has no bore of {d} mm (it has {})", s.name, rows.iter().map(|r| r.n("d").to_string()).collect::<Vec<_>>().join(", ")))?;
+            let row = rows.iter().find(|r| (r.n("d") - d).abs() < num!(length.same_point.model)).ok_or_else(|| format!("series {} has no bore of {d} mm (it has {})", s.name, rows.iter().map(|r| r.n("d").to_string()).collect::<Vec<_>>().join(", ")))?;
             Ok(rest(format!("{} designation {}", f.cmd, row.n("designation")), &["d", "series"]))
         })());
     }

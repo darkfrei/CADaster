@@ -39,14 +39,14 @@ pub fn cross_points(pool: &mut Pool, f: &PFace, segs: &[(u32, u32)]) -> Result<(
                 continue;
             }
             let (pc, pd) = (pts[c as usize], pts[d as usize]);
-            if (0..3).any(|k| pa[k].min(pb[k]) > pc[k].max(pd[k]) + BAND || pc[k].min(pd[k]) > pa[k].max(pb[k]) + BAND) {
+            if (0..3).any(|k| pa[k].min(pb[k]) > pc[k].max(pd[k]) + num!(length.margin.boolean_band) || pc[k].min(pd[k]) > pa[k].max(pb[k]) + num!(length.margin.boolean_band)) {
                 continue;
             }
             let ends = [seg_dist(pa, pc, pd).0, seg_dist(pb, pc, pd).0, seg_dist(pc, pa, pb).0, seg_dist(pd, pa, pb).0];
-            if ends.iter().any(|&x| x > SNAP && x <= BAND) {
+            if ends.iter().any(|&x| x > num!(length.same_point.boolean_snap) && x <= num!(length.contact.boolean_band)) {
                 return Err(Refusal::Touching);
             }
-            if ends.iter().any(|&x| x <= SNAP) {
+            if ends.iter().any(|&x| x <= num!(length.same_point.boolean_snap)) {
                 continue;
             }
             let (ua, ub, uc, ud) = (f.uv(pa), f.uv(pb), f.uv(pc), f.uv(pd));
@@ -62,7 +62,7 @@ pub fn cross_points(pool: &mut Pool, f: &PFace, segs: &[(u32, u32)]) -> Result<(
             let rxs = cross2(r, s);
             let lr = (r[0] * r[0] + r[1] * r[1]).sqrt();
             let ls = (s[0] * s[0] + s[1] * s[1]).sqrt();
-            if rxs.abs() < 1e-6 * lr * ls {
+            if rxs.abs() < num!(angle.parallel.boolean) * lr * ls {
                 return Err(Refusal::Touching);
             }
             let t = cross2([uc[0] - ua[0], uc[1] - ua[1]], s) / rxs;
@@ -86,13 +86,13 @@ pub fn split_all(pts: &[V3], segs: &[(u32, u32)]) -> Result<Vec<(u32, u32)>, Ref
             if i == a || i == b {
                 continue;
             }
-            if (0..3).any(|k| p[k] < pa[k].min(pb[k]) - BAND || p[k] > pa[k].max(pb[k]) + BAND) {
+            if (0..3).any(|k| p[k] < pa[k].min(pb[k]) - num!(length.margin.boolean_band) || p[k] > pa[k].max(pb[k]) + num!(length.margin.boolean_band)) {
                 continue;
             }
             let (d, t) = seg_dist(p, pa, pb);
-            if d <= SNAP {
+            if d <= num!(length.same_point.boolean_snap) {
                 on.push((t, i));
-            } else if d <= BAND {
+            } else if d <= num!(length.contact.boolean_band) {
                 return Err(Refusal::Touching);
             }
         }
@@ -155,11 +155,11 @@ fn dist2seg(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 fn interior_point(loops: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
     let mut ys: Vec<f64> = loops.iter().flatten().map(|p| p[1]).collect();
     ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-    ys.dedup_by(|a, b| (*a - *b).abs() <= BAND);
+    ys.dedup_by(|a, b| (*a - *b).abs() <= num!(length.contact.boolean_band));
     let mut cands: Vec<(f64, [f64; 2])> = Vec::new();
     for w in ys.windows(2) {
         let gap = w[1] - w[0];
-        if gap <= 4.0 * BAND {
+        if gap <= 4.0 * num!(length.contact.boolean_band) {
             continue;
         }
         let y = 0.5 * (w[0] + w[1]);
@@ -188,7 +188,7 @@ fn interior_point(loops: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
                 clear = clear.min(dist2seg(p, l[i], l[(i + 1) % l.len()]));
             }
         }
-        if clear >= 2.0 * BAND {
+        if clear >= 2.0 * num!(length.contact.boolean_band) {
             return Some(p);
         }
     }
@@ -233,7 +233,7 @@ pub fn arrange(f: &PFace, pts: &[V3], edges: &[(u32, u32)]) -> Result<Vec<Piece>
         for i in 0..n {
             let (da, db) = (dir(l[i]), dir(l[(i + 1) % n]));
             let (la, lb) = ((da[0] * da[0] + da[1] * da[1]).sqrt(), (db[0] * db[0] + db[1] * db[1]).sqrt());
-            if n > 1 && cross2(da, db).abs() < 1e-9 * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0 {
+            if n > 1 && cross2(da, db).abs() < num!(angle.parallel.model) * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0 {
                 return Err(Refusal::Touching);
             }
         }
@@ -307,7 +307,7 @@ pub fn arrange(f: &PFace, pts: &[V3], edges: &[(u32, u32)]) -> Result<Vec<Piece>
     let polys: Vec<Vec<[f64; 2]>> = cycles.iter().map(|c| c.iter().map(|&v| uv(v)).collect()).collect();
     let areas: Vec<f64> = polys.iter().map(|p| area2(p)).collect();
     let cyc_comp: Vec<u32> = cycles.iter().map(|c| root(&mut comp, c[0])).collect();
-    if areas.iter().any(|a| a.abs() < 1e-12) {
+    if areas.iter().any(|a| a.abs() < num!(area.zero.boolean)) {
         return Err(Refusal::Touching);
     }
     let outers: Vec<usize> = (0..cycles.len()).filter(|&i| areas[i] > 0.0).collect();
@@ -343,7 +343,7 @@ pub fn arrange(f: &PFace, pts: &[V3], edges: &[(u32, u32)]) -> Result<Vec<Piece>
         let flat: Vec<Vec<[f64; 2]>> = ids.iter().map(|&i| polys[i].clone()).collect();
         let Some(q) = interior_point(&flat) else { return Err(Refusal::Touching) };
         let sample = add3(add3(scale3(f.e1, q[0]), scale3(f.e2, q[1])), scale3(f.n, f.d));
-        match f.locate(pts, sample, SNAP, BAND)? {
+        match f.locate(pts, sample, num!(length.same_point.boolean_snap), num!(length.contact.boolean_band))? {
             Loc::In => {}
             Loc::Out => continue,
             Loc::On => return Err(Refusal::Touching),

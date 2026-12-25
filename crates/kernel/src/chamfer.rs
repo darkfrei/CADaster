@@ -65,7 +65,7 @@ impl Body {
         let rep = o.rep();
         let mut bad = false;
         for (k, l) in std::iter::once(&f.outer).chain(f.inner.iter()).enumerate() {
-            if self.outline_loop_gap(l, &o) <= TOL {
+            if self.outline_loop_gap(l, &o) <= num!(length.contact.geom_tol) {
                 return Err(Refusal::TooCloseToEdge);
             }
             if k == 0 {
@@ -99,13 +99,13 @@ impl Body {
     fn plan_shaft(&self, outer: &Loop, c: [f64; 2], r0: f64, tan_a: f64, z0: f64, s: f64) -> Result<Vec<Corner>, Refusal> {
         let (e, rev) = outer[0];
         let Edge::Circle { center, axis, radius, vertex } = &self.edges[e.0 as usize] else { return Err(Refusal::Unsupported) };
-        if dist([center[0], center[1]], c) > TOL || axis[0].abs() > 1e-12 || axis[1].abs() > 1e-12 {
+        if dist([center[0], center[1]], c) > num!(length.same_geometry.geom_tol) || axis[0].abs() > num!(angle.parallel.solids) || axis[1].abs() > num!(angle.parallel.solids) {
             return Err(Refusal::Unsupported);
         }
         let w = self.neighbour(e, rev, usize::MAX).ok_or(Refusal::Unsupported)?;
         let wf = &self.faces[w];
         let other = match &wf.surface {
-            Surface::Cylinder { radius: cr, .. } if wf.outward && (cr - radius).abs() <= TOL => {
+            Surface::Cylinder { radius: cr, .. } if wf.outward && (cr - radius).abs() <= num!(length.same_geometry.geom_tol) => {
                 // the other circle of the cylinder
                 std::iter::once(&wf.outer).chain(wf.inner.iter()).flat_map(|l| l.iter()).find(|&&(x, _)| x != e).map(|&(x, _)| x)
             }
@@ -113,11 +113,11 @@ impl Body {
         };
         let Some(Edge::Circle { center: oc, .. }) = other.map(|x| &self.edges[x.0 as usize]) else { return Err(Refusal::Unsupported) };
         let length = s * (z0 - oc[2]);
-        if length <= TOL {
+        if length <= num!(length.zero_edge.geom_tol) {
             return Err(Refusal::Unsupported);
         }
         let depth = (radius - r0) * tan_a;
-        if depth >= length - TOL {
+        if depth >= length - num!(length.lies_on.geom_tol) {
             return Err(Refusal::TooDeep);
         }
         Ok(vec![Corner { vertex: *vertex, depth }])
@@ -131,16 +131,16 @@ impl Body {
         for &(e, rev) in outer {
             let Edge::Line { from, to } = &self.edges[e.0 as usize] else { return Err(Refusal::Unsupported) };
             let (pa, pb) = (self.pos(*from), self.pos(*to));
-            if (pa[2] - z0).abs() > TOL || (pb[2] - z0).abs() > TOL {
+            if (pa[2] - z0).abs() > num!(length.lies_on.geom_tol) || (pb[2] - z0).abs() > num!(length.lies_on.geom_tol) {
                 return Err(Refusal::Unsupported);
             }
-            if segment_line_dist(self.xy(*from), self.xy(*to), c) <= TOL {
+            if segment_line_dist(self.xy(*from), self.xy(*to), c) <= num!(length.lies_on.geom_tol) {
                 return Err(Refusal::Unsupported);
             }
             let w = self.neighbour(e, rev, usize::MAX).ok_or(Refusal::Unsupported)?;
             let wf = &self.faces[w];
             match &wf.surface {
-                Surface::Plane { normal, .. } if normal[2].abs() <= 1e-9 => {}
+                Surface::Plane { normal, .. } if normal[2].abs() <= num!(angle.square.round) => {}
                 _ => return Err(Refusal::Unsupported),
             }
             if wf.outer.len() != 4 || !wf.inner.is_empty() {
@@ -157,11 +157,11 @@ impl Body {
                     return Err(Refusal::Unsupported);
                 }
                 let (pt, pl) = (self.pos(top), self.pos(low));
-                if dist([pt[0], pt[1]], [pl[0], pl[1]]) > TOL {
+                if dist([pt[0], pt[1]], [pl[0], pl[1]]) > num!(length.same_point.geom_tol) {
                     return Err(Refusal::Unsupported);
                 }
                 let down = s * (pt[2] - pl[2]);
-                if down <= TOL {
+                if down <= num!(length.zero_edge.geom_tol) {
                     return Err(Refusal::Unsupported);
                 }
                 room.push((top, down));
@@ -179,7 +179,7 @@ impl Body {
         // the vertical edges must be longer than the cone is deep at their top
         for &(v, len) in &room {
             let d = corners.iter().find(|k| k.vertex == v).map(|k| k.depth).ok_or(Refusal::Unsupported)?;
-            if d >= len - TOL {
+            if d >= len - num!(length.same_point.geom_tol) {
                 return Err(Refusal::TooDeep);
             }
         }
@@ -189,8 +189,8 @@ impl Body {
     // nothing but the faces we change may lie in the removed zone above the cone
     #[allow(clippy::too_many_arguments)]
     fn check_zone_free(&self, fi: usize, outer: &Loop, c: [f64; 2], r0: f64, tan_a: f64, z0: f64, s: f64, plan: &[Corner]) -> Result<(), Refusal> {
-        let inside = |p: [f64; 2]| self.loop_contains(outer, p) || self.loop_dist_xy(outer, p) <= TOL;
-        let in_zone = |depth: f64, rho: f64| depth >= -TOL && rho > r0 && depth < (rho - r0) * tan_a + TOL;
+        let inside = |p: [f64; 2]| self.loop_contains(outer, p) || self.loop_dist_xy(outer, p) <= num!(length.lies_on.geom_tol);
+        let in_zone = |depth: f64, rho: f64| depth >= -num!(length.lies_on.geom_tol) && rho > r0 && depth < (rho - r0) * tan_a + num!(length.lies_on.geom_tol);
         for (i, p) in self.vertices.iter().enumerate() {
             if plan.iter().any(|k| k.vertex.0 as usize == i) {
                 continue;
@@ -234,7 +234,7 @@ impl Body {
                 let cc = [center[0], center[1]];
                 let rho = dist(cc, c) + ext;
                 let depth = s * (z0 - center[2]);
-                if inside(cc) && rho > r0 && depth + ext >= -TOL && depth - ext < (rho - r0) * tan_a + TOL {
+                if inside(cc) && rho > r0 && depth + ext >= -num!(length.lies_on.geom_tol) && depth - ext < (rho - r0) * tan_a + num!(length.lies_on.geom_tol) {
                     return Err(Refusal::Unsupported);
                 }
             }
@@ -255,7 +255,7 @@ impl Body {
             }
         }
         let far = [[lo[0], lo[1]], [lo[0], hi[1]], [hi[0], lo[1]], [hi[0], hi[1]]].iter().map(|p| dist(*p, c)).fold(0.0, f64::max);
-        let deep = (far - r0).max(0.0) * tan_a + TOL;
+        let deep = (far - r0).max(0.0) * tan_a + num!(length.margin.geom_tol);
         if self.drill_walls_in_box([lo[0], lo[1], hi[0], hi[1]], z0, z0 - s * deep) {
             return Err(Refusal::Unsupported);
         }

@@ -57,7 +57,7 @@ impl Room {
                     odd = !odd;
                 }
                 let d = [b[0] - a[0], b[1] - a[1]];
-                let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-300)).clamp(0.0, 1.0);
+                let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
                 near = near.min((a[0] + t * d[0] - p[0]).hypot(a[1] + t * d[1] - p[1]));
             }
         }
@@ -78,10 +78,10 @@ impl Room {
                 let (p, q) = (o[i], o[(i + 1) % o.len()]);
                 let e = [q[0] - p[0], q[1] - p[1]];
                 let det = d[0] * e[1] - d[1] * e[0];
-                if det.abs() > 1e-15 {
+                if det.abs() > num!(guard.division.model) {
                     let w = [p[0] - a[0], p[1] - a[1]];
                     let (t, s) = ((w[0] * e[1] - w[1] * e[0]) / det, (w[0] * d[1] - w[1] * d[0]) / det);
-                    if t > 0.0 && t < 1.0 && (-1e-9..=1.0 + 1e-9).contains(&s) {
+                    if t > 0.0 && t < 1.0 && (-num!(param.range_end.solids)..=1.0 + num!(param.range_end.solids)).contains(&s) {
                         at.push(t);
                     }
                 }
@@ -154,7 +154,7 @@ fn within(q: &[[f64; 2]], p: [f64; 2]) -> bool {
 fn over(t: &[V3; 3], p: [f64; 2]) -> Option<f64> {
     let [a, b, c] = *t;
     let det = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-    if det.abs() < 1e-15 {
+    if det.abs() < num!(guard.division.model) {
         return None;
     }
     let u = ((p[0] - a[0]) * (c[1] - a[1]) - (p[1] - a[1]) * (c[0] - a[0])) / det;

@@ -18,8 +18,8 @@ pub(crate) enum Quadric {
 pub(crate) fn quadric(s: &SplineSurface) -> Option<Quadric> {
     let (k, o, z) = crate::step_swept::turned_conic(s)?;
     let size = s.points.iter().map(|p| len3(sub3(*p, s.points[0]))).fold(0.0, f64::max);
-    let on_axis = |p: Vec3| len3(cross3(sub3(p, o), z)) <= 1e-11 * size;
-    let along = |v: Vec3| len3(cross3(v, z)) <= 1e-11 * len3(v).max(1e-300);
+    let on_axis = |p: Vec3| len3(cross3(sub3(p, o), z)) <= num!(length.lies_on.boolean) * size;
+    let along = |v: Vec3| len3(cross3(v, z)) <= num!(angle.parallel.solids_tooth_walls) * len3(v).max(num!(guard.division.mesh));
     match k {
         Conic::Parabola { apex, refdir, focal, .. } if on_axis(apex) && along(refdir) => Some(Quadric::Paraboloid { apex, z: refdir, focal }),
         Conic::Ellipse { center, major, minor } if on_axis(center) => match (along(major), along(minor)) {
@@ -45,12 +45,12 @@ pub(crate) fn plane_cut(origin: Vec3, normal: Vec3, s: &SplineSurface, p: Vec3, 
     // a closed conic from its centre and two half axes, the way that t goes
     let round = |center: Vec3, x: Vec3, y: Vec3| -> Option<Edge> {
         let (a, b) = (len3(x), len3(y));
-        if !(a > 1e-9 && b > 1e-9) {
+        if !(a > num!(length.smallest_size.solids) && b > num!(length.smallest_size.solids)) {
             return None;
         }
         let turn = dot3(cross3(cross3(x, y), sub3(p, center)), t);
         let y = if turn < 0.0 { scale3(y, -1.0) } else { y };
-        if (a - b).abs() <= 1e-12 * a {
+        if (a - b).abs() <= num!(length.same_geometry.solids_screw_mesh) * a {
             let n = unit3(cross3(x, y))?;
             return Some(Edge::Circle { center, axis: n, radius: a, vertex: v });
         }
@@ -58,7 +58,7 @@ pub(crate) fn plane_cut(origin: Vec3, normal: Vec3, s: &SplineSurface, p: Vec3, 
         let (major, minor) = if a > b { (x, y) } else { (y, scale3(x, -1.0)) };
         Some(Edge::Ellipse { center, major, minor, vertex: v })
     };
-    if c.abs() < 1e-12 {
+    if c.abs() < num!(angle.parallel.solids) {
         // the plane stands along the axis, at the distance d from it
         let m = unit3(flat)?;
         let foot = add3(o, scale3(m, d));
@@ -78,7 +78,7 @@ pub(crate) fn plane_cut(origin: Vec3, normal: Vec3, s: &SplineSurface, p: Vec3, 
     }
     // the height of the plane over the place x beside the axis: h = k - g along u
     let (k, g) = (d / c, len3(flat) / c.abs());
-    let u = if g > 1e-14 { scale3(unit3(flat)?, c.signum()) } else { crate::sphere_torus::frame(z).0 };
+    let u = if g > num!(angle.parallel.step) { scale3(unit3(flat)?, c.signum()) } else { crate::sphere_torus::frame(z).0 };
     let w = cross3(z, u);
     match q {
         Quadric::Paraboloid { focal: f, .. } => {

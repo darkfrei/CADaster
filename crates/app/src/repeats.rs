@@ -82,7 +82,7 @@ fn len(a: V3) -> f64 {
 }
 fn unit(a: V3) -> Option<V3> {
     let l = len(a);
-    (l > 1e-12).then(|| a.map(|x| x / l))
+    (l > num!(guard.direction.solids)).then(|| a.map(|x| x / l))
 }
 
 /// first `b`, then `a`
@@ -142,7 +142,7 @@ impl Array {
         match step {
             true => angle,
             // a full circle: the last one does not lie on the first
-            false if (angle.abs() - 360.0).abs() < 1e-9 => angle / self.count as f64,
+            false if (angle.abs() - 360.0).abs() < num!(angle.full_turn.solids) => angle / self.count as f64,
             false => angle / (self.count.max(2) - 1) as f64,
         }
     }
@@ -265,16 +265,16 @@ impl<'a> Run<'a> {
     fn walk(&self, far: f64) -> (V3, V3) {
         let far = if self.back { self.long - far } else { far }.clamp(0.0, self.long);
         let s = match self.table.is_empty() {
-            true => far / self.long.max(1e-300),
+            true => far / self.long.max(num!(guard.division.mesh)),
             false => {
                 let k = self.table.partition_point(|l| *l <= far).clamp(1, PIECES) - 1;
                 let from = k as f64 / PIECES as f64;
                 let mut s = from;
                 for _ in 0..30 {
                     let off = far - self.table[k] - self.stretch(from, s);
-                    let step = off / len((self.at)(s).1).max(1e-300);
+                    let step = off / len((self.at)(s).1).max(num!(guard.division.mesh));
                     s = (s + step).clamp(0.0, 1.0);
-                    if step.abs() < 1e-15 {
+                    if step.abs() < num!(iterate.param_still.boolean) {
                         break;
                     }
                 }
@@ -331,7 +331,7 @@ fn screw_normal(gen: &kernel::Generator, angle: f64, rise: f64, outward: bool, p
         let (s, c) = a.sin_cos();
         [v[0] * c - v[1] * s, v[0] * s + v[1] * c]
     };
-    if rise.abs() < 1e-12 {
+    if rise.abs() < num!(angle.parallel.solids) {
         return None;
     }
     // where on the generator, and how far along the screw: the point turned back lies on the generator
@@ -343,7 +343,7 @@ fn screw_normal(gen: &kernel::Generator, angle: f64, rise: f64, outward: bool, p
                 let q = turned(-angle * at(u), [p[0], p[1]]);
                 (q[0] - from[0] - u * d[0]).hypot(q[1] - from[1] - u * d[1])
             };
-            let s = match d[2].abs() < 1e-12 {
+            let s = match d[2].abs() < num!(angle.parallel.solids) {
                 true => at(0.0),
                 false => {
                     let k = (0..=200).min_by(|a, b| off(*a as f64 / 200.0).total_cmp(&off(*b as f64 / 200.0))).unwrap_or(0) as f64 / 200.0;
@@ -835,7 +835,7 @@ impl Project {
             }
             let mut goes = vec![];
             for (t, parts) in of {
-                let still = |p: &Project, r: usize| p.stood.get(&p.nodes[r].name).map(|was| close(was, &p.pose_of(r), 1e-9));
+                let still = |p: &Project, r: usize| p.stood.get(&p.nodes[r].name).map(|was| close(was, &p.pose_of(r), num!(length.same_point.model)));
                 if still(self, t) != Some(true) || !parts.iter().any(|&i| still(self, i) == Some(false)) {
                     continue;
                 }
@@ -848,7 +848,7 @@ impl Project {
                     top = a;
                 }
                 let tied = self.nodes[top].fixed.is_some() || !self.nodes[top].joined.is_empty() || matches!(self.array_of(top).map(|a| &a.way), Some(Way::Along { .. }));
-                if tied || !ways.iter().all(|w| close(w, &ways[0], 1e-6)) {
+                if tied || !ways.iter().all(|w| close(w, &ways[0], num!(length.same_point.model_find))) {
                     let others: Vec<String> = parts.iter().map(|&i| self.nodes[i].name.clone()).collect();
                     let text = format!("the negative body {} stays where it is: {}", self.nodes[t].name, if tied { String::from("it is tied to another row") } else { format!("it cuts {}, and they did not move together (a copy of it for each part would follow)", others.join(" and ")) });
                     if !self.left.contains(&text) {
@@ -1091,7 +1091,7 @@ fn core_of(tool: &Body) -> Option<Core> {
             _ => return None,
         };
         let d = sub(origin, r.0);
-        (len(cross(d, r.1)) < 1e-7 && len(cross(axis, r.1)) < 1e-9).then_some(())?;
+        (len(cross(d, r.1)) < num!(angle.parallel.fillet) && len(cross(axis, r.1)) < num!(angle.parallel.model)).then_some(())?;
         match f.surface {
             Surface::Cylinder { radius, .. } => Some((radius, 0.0)),
             Surface::Cone { half_angle, .. } => Some((0.0, half_angle)),
@@ -1111,8 +1111,8 @@ fn core_of(tool: &Body) -> Option<Core> {
             [a, b].map(|v| dot(sub(tool.vertices[v.0 as usize], r.0), r.1))
         }).fold((f64::MAX, f64::MIN), |m, x| (m.0.min(x), m.1.max(x)));
         let mine: Vec<(&kernel::Face, (f64, f64))> = tool.faces.iter().filter_map(|f| Some((f, round(f, r)?))).collect();
-        let shank = mine.iter().find(|m| (m.1 .0 - hole).abs() < 1e-9)?;
-        let collar = mine.iter().find(|m| (m.1 .0 - wide).abs() < 1e-9)?;
+        let shank = mine.iter().find(|m| (m.1 .0 - hole).abs() < num!(length.same_geometry.solids))?;
+        let collar = mine.iter().find(|m| (m.1 .0 - wide).abs() < num!(length.same_geometry.solids))?;
         let cone = mine.iter().find(|m| m.1 .1 > 0.0);
         used += 1 + mine.len();
         let (low, high) = (reach(shank.0), reach(collar.0));
@@ -1175,7 +1175,7 @@ fn mouths_rounded(body: &Body, cut: &Body, core: &Core) -> Option<Body> {
     }
     let mut b = cut.clone();
     for (at, out, r, f) in &core.mouths {
-        let e = b.edges.iter().position(|e| matches!(e, Edge::Circle { center, radius, .. } if len(sub(*center, *at)) < 1e-6 && (radius - r).abs() < 1e-6))?;
+        let e = b.edges.iter().position(|e| matches!(e, Edge::Circle { center, radius, .. } if len(sub(*center, *at)) < num!(length.same_geometry.model) && (radius - r).abs() < num!(length.same_geometry.model)))?;
         let Edge::Circle { center, axis, radius, vertex } = b.edges[e].clone() else { return None };
         let [Some(p), Some(q)] = crate::fillet::uses(&b)[e] else { return None };
         // the flat face and the wall
@@ -1225,7 +1225,7 @@ pub(crate) fn cut_rounded(body: &Body, tool: &Body, tolerance: f64) -> Option<Re
     for size in sizes {
         let mut edges = vec![];
         for (at, _, r, _) in core.mouths.iter().filter(|m| m.3 == size) {
-            let found = b.edges.iter().position(|e| matches!(e, Edge::Circle { center, radius, .. } if len(sub(*center, *at)) < 1e-6 && (radius - r).abs() < 1e-6));
+            let found = b.edges.iter().position(|e| matches!(e, Edge::Circle { center, radius, .. } if len(sub(*center, *at)) < num!(length.same_geometry.model) && (radius - r).abs() < num!(length.same_geometry.model)));
             match found {
                 Some(e) => edges.push(EdgeId(e as u32)),
                 None => return Some(Err(String::from("a hole with a rounded mouth must start on a flat face, square to it, with its mouth in that face"))),
@@ -1471,7 +1471,7 @@ impl Project {
                     }
                     *second = Some(([0, 1, 2].map(|k| two[k].unwrap_or(old.0[k])), count2.unwrap_or(old.1)));
                 }
-                if (a.count > 1 && len(*by) < 1e-9) || second.is_some_and(|s| s.1 > 1 && len(s.0) < 1e-9) {
+                if (a.count > 1 && len(*by) < num!(length.smallest_size.solids)) || second.is_some_and(|s| s.1 > 1 && len(s.0) < num!(length.smallest_size.solids)) {
                     return Err(String::from("array: the members would all stand in one place: give a step (dx, dy, dz) or the whole way (to <x> <y> <z>)"));
                 }
             }
@@ -1489,7 +1489,7 @@ impl Project {
                 if let Some(v) = number(p, "step") {
                     (*angle, *step) = (v, true);
                 }
-                if a.count > 1 && (*angle % 360.0 == 0.0 && (*step || *angle == 0.0) || !*step && angle.abs() > 360.0 + 1e-9) {
+                if a.count > 1 && (*angle % 360.0 == 0.0 && (*step || *angle == 0.0) || !*step && angle.abs() > 360.0 + num!(angle.full_turn.solids)) {
                     return Err(String::from("array: angle is all together, up to 360 deg; step goes from one to the next and is not 0 or a full turn"));
                 }
             }
@@ -1994,7 +1994,7 @@ impl Project {
             let q = apply(&t, *q);
             -dot(sub([0, 1, 2].map(|k| q[k] + s[k]), at), v)
         }).fold(0.0, f64::max);
-        match far > 1e-6 {
+        match far > num!(length.contact.sheet_app) {
             true => Ok((far * 1e3).ceil() / 1e3 + 1.0),
             false => Err(format!("negative hole: there is no material of {} behind its mouth: is the normal the way OUT of the hole?", self.nodes[part].name)),
         }

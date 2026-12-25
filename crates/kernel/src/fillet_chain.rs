@@ -15,7 +15,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 /// sine of the largest angle between two edges that count as running on smoothly (a fifth of a degree)
-const ON: f64 = 0.0035;
+#[allow(dead_code)] const ON: f64 = crate::numbers::DEFAULT.length.lies_on.fillet_on;
 /// more than that, but less than this (3 degrees), and the edge is neither a corner nor smooth
 pub(crate) const NEARLY: f64 = 0.0523;
 
@@ -105,7 +105,7 @@ pub(crate) fn loosely<T>(look: Look, out: &mut Filleted, at: &Around, first: Edg
     if look == Look::Whole || !at.asked.get() || at.loose.get().is_some() {
         return made;
     }
-    let all = crate::step_check::check_read(at.body, crate::spline_face::FAR).map_err(|_| (crate::refusal::trace(Refusal::Unsupported, file!(), line!()), first))?.0;
+    let all = crate::step_check::check_read(at.body, num!(length.contact.spline_far)).map_err(|_| (crate::refusal::trace(Refusal::Unsupported, file!(), line!()), first))?.0;
     at.loose.set(Some(all));
     out.body = at.body.clone();
     out.faces.truncate(faces);
@@ -220,7 +220,7 @@ impl<'a> Around<'a> {
                 continue;
             }
             nearly = true;
-            if turn > ON {
+            if turn > num!(angle.same_direction.fillet_on) {
                 continue;
             }
             if allowed.is_some_and(|s| !s.contains(&k)) {

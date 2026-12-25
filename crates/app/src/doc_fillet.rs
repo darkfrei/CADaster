@@ -37,7 +37,7 @@ impl Doc {
     /// a point of the part as the body before the mirror has it (and back: the same)
     fn unmirrored(&self, p: [f64; 3]) -> [f64; 3] {
         let Some((o, n)) = self.mirror else { return p };
-        let l = n.iter().map(|x| x * x).sum::<f64>().max(1e-300);
+        let l = n.iter().map(|x| x * x).sum::<f64>().max(num!(guard.division.mesh));
         // the plane is given in the coordinates of the body
         let f = self.shapes_to(1).first().map(model::base_frame).unwrap_or(self.steps[0].frame);
         let d = [0, 1, 2].map(|i| p[i] - f.o[i]);
@@ -251,7 +251,7 @@ impl Doc {
         let k = match ask.what {
             FilletDo::Add => {
                 let mut s = Step::new(self.steps[0].frame, "", Op::Add);
-                s.fillet = Some(FilletStep { radius: ask.radius.unwrap_or(0.0), chain: ask.chain.unwrap_or(true), tolerance: ask.tolerance.unwrap_or(cadaster_kernel::GENERAL_TOLERANCE), picks: ask.picks, off: false });
+                s.fillet = Some(FilletStep { radius: ask.radius.unwrap_or(0.0), chain: ask.chain.unwrap_or(true), tolerance: ask.tolerance.unwrap_or(num!(iterate.residual.fillet_general_tolerance)), picks: ask.picks, off: false });
                 self.steps.push(s);
                 let k = self.steps.len() - 1;
                 made(self, k, true)?;
@@ -429,7 +429,7 @@ impl Doc {
         let k = match ask.what {
             FilletDo::Add => {
                 let mut s = Step::new(self.steps[0].frame, "", Op::Add);
-                s.bevel = Some(ChamferStep { legs: ask.legs.unwrap_or(Legs::Equal(0.0)), flip: ask.flip.unwrap_or(false), chain: ask.chain.unwrap_or(true), tolerance: ask.tolerance.unwrap_or(cadaster_kernel::GENERAL_TOLERANCE), picks: ask.picks, other: vec![], off: false });
+                s.bevel = Some(ChamferStep { legs: ask.legs.unwrap_or(Legs::Equal(0.0)), flip: ask.flip.unwrap_or(false), chain: ask.chain.unwrap_or(true), tolerance: ask.tolerance.unwrap_or(num!(iterate.residual.fillet_general_tolerance)), picks: ask.picks, other: vec![], off: false });
                 self.steps.push(s);
                 let k = self.steps.len() - 1;
                 // (a step that is not made yet has no number for the person)

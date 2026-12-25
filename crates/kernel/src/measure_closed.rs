@@ -97,7 +97,7 @@ impl Body {
                 (*origin, v, e)
             }
             Surface::Spline(s) => {
-                let t = self.trimmed_kept(f, s, crate::spline_face::FAR).ok()?;
+                let t = self.trimmed_kept(f, s, num!(length.contact.spline_far)).ok()?;
                 let (m, (v, e, a, w)) = (t.terms(c, f.outward, false), t.strips(c));
                 return Some((m.flux + v, m.flux_err + e, a, w));
             }
@@ -131,7 +131,7 @@ impl Body {
                         // the change of the normal along the edge: only its square with the gap counts
                         let speed = len(dp);
                         let mut bend = 0.0;
-                        if gap.abs() > 1e-9 && speed > 0.0 {
+                        if gap.abs() > num!(length.zero_edge.solids) && speed > 0.0 {
                             let h = 1e-5 / speed;
                             let at = |k: f64| level(&f.surface, std::array::from_fn(|i| p[i] + k * h * dp[i])).map(|x| x.1);
                             if let (Some(a), Some(b)) = (at(-1.0), at(1.0)) {

@@ -17,7 +17,7 @@ pub fn validate(outer: &Outline, holes: &[Outline], height: f64) -> Result<(), R
         check_path(o)?;
     }
     for h in holes {
-        if outer.gap(h) <= TOL || !outer.contains(h.rep()) {
+        if outer.gap(h) <= num!(length.contact.geom_tol) || !outer.contains(h.rep()) {
             return Err(Refusal::HoleOutside);
         }
     }
@@ -57,7 +57,7 @@ pub(crate) fn check_path(o: &Outline) -> Result<(), Refusal> {
     if n < 3 {
         return Err(Refusal::TooFewPoints);
     }
-    if (0..n).any(|i| dist(p[i], p[(i + 1) % n]) <= TOL) {
+    if (0..n).any(|i| dist(p[i], p[(i + 1) % n]) <= num!(length.zero_edge.geom_tol)) {
         return Err(Refusal::ZeroLengthSide);
     }
     for i in 0..n {
@@ -67,7 +67,7 @@ pub(crate) fn check_path(o: &Outline) -> Result<(), Refusal> {
             }
         }
     }
-    if signed_area(p).abs() <= TOL * TOL {
+    if signed_area(p).abs() <= num!(area.zero.geom_tol) * num!(area.zero.geom_tol) {
         return Err(Refusal::SelfCrossing);
     }
     Ok(())
@@ -79,16 +79,16 @@ fn segments_clash(p: &[[f64; 2]], i: usize, j: usize) -> bool {
     let (a, b) = (p[i], p[(i + 1) % n]);
     let (c, d) = (p[j], p[(j + 1) % n]);
     if j == i + 1 {
-        return seg_point_dist(a, b, d) <= TOL || seg_point_dist(c, d, a) <= TOL;
+        return seg_point_dist(a, b, d) <= num!(length.contact.geom_tol) || seg_point_dist(c, d, a) <= num!(length.contact.geom_tol);
     }
     if i == 0 && j == n - 1 {
-        return seg_point_dist(a, b, c) <= TOL || seg_point_dist(c, d, b) <= TOL;
+        return seg_point_dist(a, b, c) <= num!(length.contact.geom_tol) || seg_point_dist(c, d, b) <= num!(length.contact.geom_tol);
     }
-    seg_seg_dist(a, b, c, d) <= TOL
+    seg_seg_dist(a, b, c, d) <= num!(length.contact.geom_tol)
 }
 
 fn conflict(a: &Outline, b: &Outline) -> bool {
-    a.gap(b) <= TOL || a.contains(b.rep()) || b.contains(a.rep())
+    a.gap(b) <= num!(length.contact.geom_tol) || a.contains(b.rep()) || b.contains(a.rep())
 }
 
 fn overlap(a: &[f64; 4], b: &[f64; 4]) -> bool {
@@ -105,7 +105,7 @@ fn check_holes_apart(holes: &[Outline]) -> Result<(), Refusal> {
         .iter()
         .map(|h| {
             let b = h.bbox();
-            [b[0] - TOL, b[1] - TOL, b[2] + TOL, b[3] + TOL]
+            [b[0] - num!(length.margin.geom_tol), b[1] - num!(length.margin.geom_tol), b[2] + num!(length.margin.geom_tol), b[3] + num!(length.margin.geom_tol)]
         })
         .collect();
     let grid = Grid::new(&boxes);
@@ -146,8 +146,8 @@ impl Grid {
             hi = [hi[0].max(b[2]), hi[1].max(b[3])];
             ext += (b[2] - b[0]).max(b[3] - b[1]);
         }
-        let (w, h) = ((hi[0] - lo[0]).max(1e-9), (hi[1] - lo[1]).max(1e-9));
-        let cell = (2.0 * ext / n as f64).max((w * h / (4.0 * n as f64 + 16.0)).sqrt()).max(1e-9);
+        let (w, h) = ((hi[0] - lo[0]).max(num!(length.smallest_size.solids)), (hi[1] - lo[1]).max(num!(length.smallest_size.solids)));
+        let cell = (2.0 * ext / n as f64).max((w * h / (4.0 * n as f64 + 16.0)).sqrt()).max(num!(length.smallest_size.solids));
         let nx = ((w / cell) as usize + 1).min(1 << 12);
         let ny = ((h / cell) as usize + 1).min(1 << 12);
         let mut g = Grid { min: lo, cell, nx, ny, start: vec![0; nx * ny + 1], list: Vec::new() };

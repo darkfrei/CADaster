@@ -13,9 +13,9 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 /// how far the spline may lie off the true curve
-const FIT: f64 = 3e-8;
+#[allow(dead_code)] const FIT: f64 = crate::numbers::DEFAULT.iterate.residual.local_fit;
 /// surfaces that cross at a smaller angle (its sine) are taken as touching
-const FLAT: f64 = 1e-4;
+#[allow(dead_code)] const FLAT: f64 = crate::numbers::DEFAULT.length.contact.local_flat;
 
 struct Walk<'a> {
     f: &'a Surf,
@@ -28,7 +28,7 @@ struct Walk<'a> {
 impl Walk<'_> {
     fn tangent(&self, p: V3) -> Result<V3, Refusal> {
         let c = cross3(self.f.normal_at(p), self.g.normal_at(p));
-        if len3(c) < FLAT {
+        if len3(c) < num!(length.contact.local_flat) {
             return Err(Refusal::Touching);
         }
         unit3(c).ok_or(Refusal::Touching)
@@ -46,7 +46,7 @@ impl Walk<'_> {
             // the last step ends where the walk began
             let back = sub3(p0, p);
             let near = len3(back);
-            let last = gone > 3.0 * near && near > 0.0 && near < 1.3 * h && dot3(back, d) > 0.9 * near && dot3(d, d0) > 0.8;
+            let last = gone > 3.0 * near && near > 0.0 && near < 1.3 * h && dot3(back, d) > num!(angle.same_direction.boolean) * near && dot3(d, d0) > num!(angle.same_direction.local);
             let q = if last { p0 } else { self.meet.point_near(add3(p, scale3(d, h))).ok_or(Refusal::Touching)? };
             let e = if last { d0 } else { scale3(self.tangent(q)?, sign) };
             let chord = len3(sub3(q, p));
@@ -59,11 +59,11 @@ impl Walk<'_> {
                     let m = at(s);
                     off = off.max(self.meet.point_near(m).map_or(1.0, |t| len3(sub3(t, m))));
                 }
-                off <= FIT
+                off <= num!(iterate.residual.local_fit)
             };
             if !good {
                 h *= 0.6;
-                if h < 1e-6 {
+                if h < num!(length.smallest_size.round) {
                     return Err(Refusal::Touching);
                 }
                 continue;

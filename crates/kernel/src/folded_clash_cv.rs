@@ -6,7 +6,7 @@
 
 use crate::folded::{add, cross, dot, len, mul, sub, unit, V3};
 
-pub(crate) const PEN: f64 = 1e-9;
+#[allow(dead_code)] pub(crate) const PEN: f64 = crate::numbers::DEFAULT.length.contact.folded_pen;
 
 pub(crate) struct Cv {
     pub v: Vec<V3>,
@@ -119,14 +119,14 @@ pub(crate) fn box_gap(a: &Cv, b: &Cv) -> f64 {
 /// do the two share volume (no axis separates them or lets them touch within PEN)
 pub(crate) fn penetrates(a: &Cv, b: &Cv) -> bool {
     for k in 0..3 {
-        if a.lo[k] > b.hi[k] - PEN || b.lo[k] > a.hi[k] - PEN {
+        if a.lo[k] > b.hi[k] - num!(length.contact.folded_pen) || b.lo[k] > a.hi[k] - num!(length.contact.folded_pen) {
             return false;
         }
     }
     let apart = |ax: V3| -> bool {
         let (al, ah) = a.span(ax);
         let (bl, bh) = b.span(ax);
-        bl - ah >= -PEN || al - bh >= -PEN
+        bl - ah >= -num!(length.contact.folded_pen) || al - bh >= -num!(length.contact.folded_pen)
     };
     for (n, _) in a.planes.iter().chain(b.planes.iter()) {
         if apart(*n) {
@@ -137,7 +137,7 @@ pub(crate) fn penetrates(a: &Cv, b: &Cv) -> bool {
         for &db in &b.dirs {
             let c = cross(da, db);
             let l = len(c);
-            if l > 1e-9 && apart(mul(c, 1.0 / l)) {
+            if l > num!(guard.direction.boolean) && apart(mul(c, 1.0 / l)) {
                 return false;
             }
         }
@@ -153,21 +153,21 @@ fn seg_seg(p1: V3, q1: V3, p2: V3, q2: V3) -> (V3, V3) {
     let e = dot(d2, d2);
     let f = dot(d2, r);
     let (mut s, mut t);
-    if a <= 1e-30 && e <= 1e-30 {
+    if a <= num!(square.zero.folded) && e <= num!(square.zero.folded) {
         return (p1, p2);
     }
-    if a <= 1e-30 {
+    if a <= num!(square.zero.folded) {
         s = 0.0;
         t = (f / e).clamp(0.0, 1.0);
     } else {
         let c = dot(d1, r);
-        if e <= 1e-30 {
+        if e <= num!(square.zero.folded) {
             t = 0.0;
             s = (-c / a).clamp(0.0, 1.0);
         } else {
             let b = dot(d1, d2);
             let denom = a * e - b * b;
-            s = if denom > 1e-12 * a * e { ((b * f - c * e) / denom).clamp(0.0, 1.0) } else { 0.0 };
+            s = if denom > num!(relative.degenerate.round) * a * e { ((b * f - c * e) / denom).clamp(0.0, 1.0) } else { 0.0 };
             t = (b * s + f) / e;
             if t < 0.0 {
                 t = 0.0;
@@ -224,7 +224,7 @@ pub(crate) fn distance(a: &Cv, b: &Cv) -> (f64, V3, V3) {
                     continue;
                 }
                 let q = sub(p, mul(n, d));
-                if in_face(y, fi, q, 1e-12) {
+                if in_face(y, fi, q, num!(length.lies_on.folded)) {
                     if swap {
                         consider(d, q, p);
                     } else {
@@ -245,10 +245,10 @@ fn clip(c: &Cv, p0: V3, p1: V3) -> Option<(V3, V3)> {
         let d1 = dot(*n, p1) - off;
         let den = d1 - d0;
         if den > 0.0 {
-            tmax = tmax.min((PEN - d0) / den);
+            tmax = tmax.min((num!(length.contact.folded_pen) - d0) / den);
         } else if den < 0.0 {
-            tmin = tmin.max((PEN - d0) / den);
-        } else if d0 > PEN {
+            tmin = tmin.max((num!(length.contact.folded_pen) - d0) / den);
+        } else if d0 > num!(length.contact.folded_pen) {
             return None;
         }
         if tmin > tmax {

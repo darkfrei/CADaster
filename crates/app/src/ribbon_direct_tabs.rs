@@ -145,6 +145,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             ui_line("Straight (extrude)", "model.extrude"),
             ui_line("Turned (revolve)", "model.revolve"),
             ui_line("Through sketches (loft)", "tool.loft"),
+            ui_line("Along a path (sweep)", "tool.sweep"),
             line("With a draft of 5 deg", "model.extrude_angle", "the open sketch pulled to the default height, the walls leaning inward by 5 degrees (command extrude angle 5)", "extrude angle 5"),
             line("Twisted by 30 deg", "model.extrude_twist", "the open sketch pulled to the default height, turning by 30 degrees (command extrude twist 30)", "extrude twist 30"),
             soon_line("Add / cut / new body", ic("model.pull", "model.extrude_both"), "choose before the pull whether it adds, cuts or makes a new body"),

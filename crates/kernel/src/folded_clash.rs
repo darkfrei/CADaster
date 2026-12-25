@@ -6,7 +6,7 @@
 
 use crate::folded::*;
 use crate::folded_clash_cv::{box_gap, common_point, distance, penetrates, Cv};
-use crate::folded_clear::{separated, triangles_of, Convex, CLEAR, SLICE};
+use crate::folded_clear::{separated, triangles_of, Convex, SLICE};
 use crate::refusal::Refusal;
 
 const MAX_ENTRIES: usize = 200;
@@ -185,7 +185,7 @@ fn clashes(tree: &Tree, geo: &Geo, t: f64, clearance: f64, paths: &[Vec<usize>])
             (lo, hi)
         })
         .collect();
-    let margin = clearance.max(CLEAR) * 1.0000001 + 1e-9;
+    let margin = clearance.max(num!(length.contact.folded_clear)) * 1.0000001 + num!(length.contact.solids);
     let joined = |i: usize, j: usize| -> bool {
         let (lo, hi) = (i.min(j), i.max(j));
         if lo < nn && hi >= nn {
@@ -233,7 +233,7 @@ fn clashes(tree: &Tree, geo: &Geo, t: f64, clearance: f64, paths: &[Vec<usize>])
                 continue;
             }
             // would `folded` refuse the pair
-            let flagged = coarse[i].iter().any(|a| coarse[j].iter().any(|b| !separated(a, b, CLEAR)));
+            let flagged = coarse[i].iter().any(|a| coarse[j].iter().any(|b| !separated(a, b, num!(length.contact.folded_clear))));
             let thresh = if flagged { f64::INFINITY } else { clearance };
             for k in [i, j] {
                 if k >= nn && fine[k - nn].is_none() {

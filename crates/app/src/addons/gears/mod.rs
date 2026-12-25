@@ -740,7 +740,7 @@ fn fill(set: &Settings, mut ask: Ask, old: Option<&Kept>, misfit: usize) -> Resu
     let m = kept.module;
     // material between bore and teeth
     let wall = set.n("gears.wall_least_modules");
-    if !kept.inner && kept.bore > 0.0 && g.root - 0.5 * kept.bore < wall * m - 1e-9 {
+    if !kept.inner && kept.bore > 0.0 && g.root - 0.5 * kept.bore < wall * m - num!(length.smallest_size.solids) {
         let most = ((2.0 * (g.root - wall * m)) * 100.0).floor() / 100.0;
         match misfit {
             1 if most > 0.0 => {

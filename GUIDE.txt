@@ -1,4 +1,4 @@
-CADaster 0.0.95   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.96   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -18,6 +18,7 @@ I WANT TO ...                          -> READ
   make a gear                          -> New in 0.0.73
   use bolts, nuts, washers, bearings   -> guides\fasteners.md ; New in 0.0.57
   repeat holes in a row or on a circle -> New in 0.0.68 ; New in 0.0.90 (one tool, many places)
+  carry an outline along a path        -> New in 0.0.96 (Sweep)
   a body through sketches (a hull)     -> New in 0.0.95 (Loft)
   cut one part with another            -> New in 0.0.90 (Apply, Live)
   bend sheet metal, get the flat       -> guides\sheet-metal.md
@@ -28,6 +29,55 @@ I WANT TO ...                          -> READ
   make the lines thicker or calmer     -> New in 0.0.91 ; Settings
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
+  pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.96: sweep; vases on curves; pictures and previews; the magic numbers of the geometry are a setting
+  [pictures of parts, atlases, previews of .cdg files]
+  Picture File > Save picture: what (one picture, or an atlas), size, view, outline, colour; OK asks for the name.
+          White ground, grey shading, no interface in it. It shows the selected parts, else all that are shown.
+          picture file x.png row "Plate" size 2048 view front
+  Atlas   Many parts in a grid, all at ONE scale (a tall part is tall), the name under each.
+          picture atlas file x.png columns 12 names on scale one        (scale each: every part fills its cell)
+          picture atlas file x.png rows "A" "B" "C" size 860            (size: the height of one cell)
+  Pose    A part alone stands as its STL would (setting stl.pose), the up axis of the project up. Several parts in one
+          picture stand at their places.
+  Preview A .cdg now keeps a picture made the same way (set files.preview_look view: the old one, as the view is
+          turned). Files written before keep their picture until they are saved again. In the list of File > Open
+          (files.dialog typed) a file without a picture, such as a .cdf, shows a sheet sign and its name.
+  Windows File > Settings > Program, "show previews of .cdg in the explorer" (files.thumbnails on|off|state|check):
+          the explorer and the file window of Windows show these pictures. It needs cadaster_thumbs.dll beside
+          cadaster.exe. NOT TRIED ON WINDOWS yet: docs\thumbnails-test.md says how to try it.
+  Set     picture.outline silhouette|edges|off, picture.colour grey|part, picture.background, picture.view,
+          picture.size, picture.atlas_columns, picture.smooth_deg, picture.supersample.
+  [the magic numbers of the geometry are a setting]
+  Every number that decides "equal", "zero" or "parallel", stops a
+  calculation or guards a division stands in one table, with what it
+  is for. Nothing is computed differently: the starting values are
+  the ones the program always had.
+  - Settings window, page Numbers: the tree of numbers; click a value
+    to type another one (2e-5 means 0.00002).
+  - File settings\settings-numbers-geometry.lua (written at the first
+    start).
+  - Command: set numbers.geometry.length.contact.boolean_close 2e-5
+    (set with the name alone says the value and what it is for).
+  A number counts for what is made after it is put in. A wrong number
+  can make sound bodies refused or broken: to get the starting values
+  back, delete the file and start the program again.
+  [sweep, an outline along a path; vases on curves]
+  Sweep   The closed outline of a sketch carried along a path: a lip round a hull, a frame round a window, a rail.
+          The arrow of the button Extrude, Sweep along a path: along a sketch, along edges you click, or round a face.
+          sweep profile Bar along Path                     (two sketches)
+          sweep row Wall add profile Bead along near 0 -8 6 of Wall     (the edge nearest to a point, and what it runs into)
+          sweep row Hull add profile Lip along face near 30 0 9 of Hull seat zero keep upright
+  Stands  seat drawn: the profile stands where you drew it; its plane must lie square across the path.
+          seat zero: the zero point of its sketch runs along the path, X to the right, Y up. Of a closed path the right
+          side is outside.
+  Corners Sharp corners of a flat path are joined where the walls meet. round 5 makes the corners between lines round.
+          A path that climbs (a deck) with sharp corners needs keep upright.
+  Vase    vase.make section sketch takes splines, ellipses, parabolas and conics in the outline, with twist, wall and floor.
+          Refused is a wall beside a sharp corner with a curve when the radius changes: round that corner.
+  Example sweep.cdf: a hull with a lip, a house with a window frame and a rail.
+  Not yet A sweep does not follow its sketches when they are changed later. A screw line is no path yet.
 
 New in 0.0.95: loft, a body through sketches
   Loft    One body through the closed outlines of two or more sketches, each on its own plane: a boat's hull through its
@@ -58,7 +108,6 @@ New in 0.0.94: Delete takes away the ledge between two bodies that stand on each
           pocket of 5 faces)".
   Rings   One ring out of a dimple goes when its two neighbours meet.
   Example hull-without-ledges.cdf
-
 New in 0.0.93: which face is selected
   Faces   Every selected face has its own outline and a thin layer of orange; the one selected LAST is yellow.
           A selected face does not light the rest of its part.

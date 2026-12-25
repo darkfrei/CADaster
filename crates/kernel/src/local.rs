@@ -395,7 +395,7 @@ pub(crate) fn words(b: &Body, i: usize) -> String {
 fn surf_of(f: &Face, far: f64) -> Result<Surf, Refusal> {
     let mut s = f.surface.clone();
     if let Surface::Cone { origin, axis, radius, half_angle } = &mut s {
-        if *radius <= 1e-9 {
+        if *radius <= num!(length.smallest_size.solids) {
             // held by its tip: any other cross-section does as well
             *origin = std::array::from_fn(|i| origin[i] + axis[i] * (far - *radius) / half_angle.tan());
             *radius = far;
@@ -497,7 +497,7 @@ fn load_face(geo: &mut Geo, s: &mut Side, i: usize) -> Result<(), Stop> {
     let surf = surf_of(f, far).map_err(why)?;
     if surf.kind == Kind::Cone {
         // a loop through the tip has no picture in the unrolled face
-        if s.vmap.iter().any(|(&v, _)| len3(sub3(b.vertices[v as usize], surf.o)) < 1e-5 && loops.iter().flatten().any(|u| s.vmap[&v] == u.0.a || s.vmap[&v] == u.0.b)) {
+        if s.vmap.iter().any(|(&v, _)| len3(sub3(b.vertices[v as usize], surf.o)) < num!(length.lies_on.model_side_along) && loops.iter().flatten().any(|u| s.vmap[&v] == u.0.a || s.vmap[&v] == u.0.b)) {
             return Err(stop(Refusal::Unsupported, format!("{} is cut at its tip", words(b, i))));
         }
     }
@@ -549,10 +549,10 @@ fn plane_cone(p: &Surf, k: &Surf) -> Result<Rel, Refusal> {
     let along = sub3(k.a, scale3(n, c));
     let s = len3(along);
     let foot = add3(k.o, scale3(n, h));
-    if s < 1e-10 {
+    if s < num!(angle.parallel.round) {
         // square to the axis
         let z = h / c;
-        return if z.abs() <= 1e-6 {
+        return if z.abs() <= num!(relative.conic_coefficient.local_plane_cone) {
             Err(Refusal::Touching)
         } else if z < 0.0 {
             Ok(Rel::Apart)
@@ -564,12 +564,12 @@ fn plane_cone(p: &Surf, k: &Surf) -> Result<Rel, Refusal> {
     let m = scale3(along, 1.0 / s);
     let w = cross3(n, m);
     let d = big - s * s;
-    if h.abs() <= 1e-7 {
+    if h.abs() <= num!(relative.conic_coefficient.lean) {
         // through the tip: two straight lines, or the tip alone
-        if d > 1e-9 {
+        if d > num!(relative.conic_coefficient.local) {
             return Ok(Rel::Apart);
         }
-        if d > -1e-9 {
+        if d > -num!(relative.conic_coefficient.local) {
             return Err(Refusal::Touching);
         }
         let t = (-d / big).sqrt();
@@ -577,14 +577,14 @@ fn plane_cone(p: &Surf, k: &Surf) -> Result<Rel, Refusal> {
         return Ok(Rel::Curves(vec![line(t)?, line(-t)?]));
     }
     let free = |form: Form| Curve::Free(Rc::new(Free::new(form, None, f64::NEG_INFINITY, f64::INFINITY)));
-    if d.abs() < 1e-11 {
+    if d.abs() < num!(relative.conic_coefficient.lean_conic) {
         if h * c <= 0.0 {
             return Ok(Rel::Apart);
         }
         let x0 = h * (big - c * c) / (2.0 * c * s);
         return Ok(Rel::Curves(vec![free(Form::Parabola { c: add3(foot, scale3(m, x0)), x: m, y: w, f: h * c * s / (2.0 * big) })]));
     }
-    if d.abs() < 1e-7 {
+    if d.abs() < num!(relative.conic_coefficient.lean) {
         return Err(Refusal::Unsupported);
     }
     let mid = add3(foot, scale3(m, h * c * s / d));
@@ -676,7 +676,7 @@ fn place_piece(geo: &Geo, own: &Side, i: usize, loops: &[Vec<Use>], sample: V3, 
                 continue;
             }
             let x = dot3(left, o.surf.normal_at(p));
-            if x.abs() < 1e-5 {
+            if x.abs() < num!(length.lies_on.model_side_along) {
                 continue;
             }
             let c = if x > 0.0 { Class::Out } else { Class::In };

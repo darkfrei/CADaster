@@ -155,9 +155,9 @@ impl Slope {
         // brought down again, to 0 at the edge
         const STEEP: f64 = 6.0;
         let side = n[0].hypot(n[1]);
-        let m = side / n[2].abs().max(1e-12);
+        let m = side / n[2].abs().max(num!(guard.division.window));
         let k = if m > STEEP { STEEP * STEEP / m } else { m };
-        let (x, y) = if side < 1e-12 { (0.0, 0.0) } else { (n[0] / side * k * n[2].signum(), n[1] / side * k * n[2].signum()) };
+        let (x, y) = if side < num!(guard.division.window) { (0.0, 0.0) } else { (n[0] / side * k * n[2].signum(), n[1] / side * k * n[2].signum()) };
         Slope { dx: -x, dy: y, step, at: [0.0; 3] }
     }
 
@@ -242,7 +242,7 @@ impl Canvas {
             return;
         }
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let l = dx.hypot(dy).max(1e-9);
+        let l = dx.hypot(dy).max(num!(guard.division.mesh_bend));
         let half = if thick { self.look.thick } else { self.look.thin + self.bold } / 2.0;
         let (nx, ny) = (-dy / l * half, dx / l * half);
         // half a pixel longer at both ends, so joined lines leave no gap
@@ -349,7 +349,7 @@ impl Canvas {
             for e in &part.edges {
                 let (a, b) = (pts[e[0] as usize], pts[e[1] as usize]);
                 let l = (b[0] - a[0]).hypot(b[1] - a[1]);
-                let at = |s: f64| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * s / l.max(1e-9));
+                let at = |s: f64| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * s / l.max(num!(guard.division.mesh_bend)));
                 for (from, to) in crate::dash::spans(&[8.0, 6.0], 0.0, 0.0, l.min(4.0 * (w + h) as f64)) {
                     self.line(at(from), at(to), edge, lift, true);
                 }

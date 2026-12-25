@@ -229,6 +229,9 @@ pub use applying::Joining;
 #[path = "lofting.rs"]
 mod lofting;
 pub(crate) use lofting::{is_loft, line as loft_line};
+#[path = "sweeping.rs"]
+mod sweeping;
+pub(crate) use sweeping::{is_sweep, line as sweep_line};
 #[path = "parts.rs"]
 mod parts;
 pub(crate) use parts::{line as parts_line, replaced_by};
@@ -285,6 +288,9 @@ pub struct Project {
     /// what `loft` does when the line does not say (settings loft.between, loft.match)
     pub loft_ruled: bool,
     pub loft_by_length: bool,
+    /// the same for `sweep` (settings sweep.seat, sweep.keep)
+    pub sweep_zero: bool,
+    pub sweep_upright: bool,
     /// the running line has that word
     pub hiding: bool,
     /// setting model.delete_repeated = apart: deleting what an array repeats takes the array apart. The log says it
@@ -344,7 +350,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: cadaster_kernel::GENERAL_TOLERANCE, detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// the numbers and settings of the program that a project is built with, from another one
@@ -592,7 +598,7 @@ impl Project {
                     let n = self.mark_in_space(other, theirs).map_or([0.0, 0.0, 1.0], |m| m.1);
                     let along = (a[0] - b[0]) * n[0] + (a[1] - b[1]) * n[1] + (a[2] - b[2]) * n[2];
                     let off = (off * off - along * along).max(0.0).sqrt();
-                    if off > 1e-6 {
+                    if off > num!(length.lies_on.model) {
                         self.tie_trouble.push(format!("{name}: mark {own} is {off:.3} mm away from mark {theirs} of {other} (the first pair of marks decides the place; the parts are not turned)"));
                     }
                 }
@@ -1268,6 +1274,16 @@ impl Project {
             }
             false => (cmd, applied_said),
         };
+        // a sweep the same way (sweeping.rs)
+        let swept;
+        let (cmd, applied_said) = match is_sweep(cmd) && !self.replaying {
+            true => {
+                let (l, said) = self.sweep_form(cmd)?;
+                swept = l;
+                (swept.as_str(), said)
+            }
+            false => (cmd, applied_said),
+        };
         // the pair form with every value written out is what the log keeps
         let ctx = self.pair_ctx();
         let (canon, mut defaults) = match crate::pairs::normalize(cmd, &ctx)? {
@@ -1642,6 +1658,9 @@ impl Project {
         if is_loft(cmd) {
             return self.loft_run(cmd);
         }
+        if is_sweep(cmd) {
+            return self.sweep_run(cmd);
+        }
         // the pair form is read as the text the arms below read
         let ctx = self.pair_ctx();
         let norm = crate::pairs::normalize(cmd, &ctx)?;
@@ -1808,7 +1827,7 @@ impl Project {
                         if v.len() != 12 {
                             return Err(String::from("sketch needs 12 numbers: origin, U, V, N"));
                         }
-                        if !self.replaying && [&v[3..6], &v[6..9], &v[9..12]].iter().any(|d| d.iter().map(|x| x * x).sum::<f64>() < 1e-12) {
+                        if !self.replaying && [&v[3..6], &v[6..9], &v[9..12]].iter().any(|d| d.iter().map(|x| x * x).sum::<f64>() < num!(square.zero.sheet_app)) {
                             return Err(String::from("sketch: the normal (or an axis) of the plane has no length: normal 0 0 1 looks up"));
                         }
                         let frame = Frame { o: [v[0], v[1], v[2]], u: [v[3], v[4], v[5]], v: [v[6], v[7], v[8]], n: [v[9], v[10], v[11]] };
@@ -2833,7 +2852,7 @@ impl Project {
             // worked out from the rest when the state is taken (settle, note_stood)
             placed: _, stood: _, tie_trouble: _,
             // the settings of the program: it sets them before a project is read, or before every line
-            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
+            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, sweep_zero: _, sweep_upright: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
             // only while a line runs, a file is read, a panel is open or the mouse drags
             trial: _, shown_only: _, hiding: _, cuts_wait: _, following: _, carried: _, left: _, numbering: _, pinned: _, replaying: _, held: _,
             // of the window and the disk

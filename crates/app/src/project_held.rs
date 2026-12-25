@@ -150,6 +150,8 @@ impl Project {
             // (onto a part: it names the row whose body it changes)
             "loft" if canon.starts_with("loft row ") => "vase.change",
             "loft" => "tray",
+            "sweep" if canon.starts_with("sweep row ") => "vase.change",
+            "sweep" => "tray",
             "file.add" => "step.open",
             // a word of an add-on that changes the active part (fasteners.thread)
             w if known => w,

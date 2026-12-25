@@ -62,7 +62,7 @@ impl Body {
                     // the seam's ends are the poles
                     let (a, b) = (points[chain[0] as usize], points[chain[chain.len() - 1] as usize]);
                     let mid: Vec3 = std::array::from_fn(|i| (a[i] + b[i]) / 2.0 - origin[i]);
-                    if dot3(mid, mid).sqrt() > 1e-6 * radius {
+                    if dot3(mid, mid).sqrt() > num!(length.lies_on.model) * radius {
                         bad!();
                     }
                     return self.two_halves(f, (*origin, unit(sub3(b, a)), 0.0, *radius), &chain, chord, scale, points, tris, how);
@@ -76,7 +76,7 @@ impl Body {
                     let s = l.iter().fold([0.0; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]);
                     let n = (0..l.len()).map(|i| cross3(l[i], l[(i + 1) % l.len()])).fold([0.0; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]);
                     for v in [s, n] {
-                        if dot3(v, v) > 1e-24 {
+                        if dot3(v, v) > num!(guard.direction.mesh) {
                             from.extend([unit(v), unit([-v[0], -v[1], -v[2]])]);
                         }
                     }
@@ -95,7 +95,7 @@ impl Body {
                     .collect();
                 rated.sort_by(|a, b| b.0.total_cmp(&a.0));
                 for (room, q) in rated {
-                    if room < 1e-16 {
+                    if room < num!(area.zero.mesh_mesh_face_curved) {
                         break;
                     }
                     let (x, y) = frame(q);
@@ -106,7 +106,7 @@ impl Body {
                         // all its given points close together
                         let mut free = Vec::new();
                         for d in spread(32) {
-                            let clear = on.iter().flatten().all(|e| dot3(sub3(*e, d), sub3(*e, d)) > 0.1);
+                            let clear = on.iter().flatten().all(|e| dot3(sub3(*e, d), sub3(*e, d)) > num!(length.contact.solids_nut_mesh));
                             let p: Vec3 = std::array::from_fn(|i| origin[i] + radius * d[i]);
                             let at = chart.flat(chart.param(p));
                             if clear && flat.iter().filter(|l| inside(l, at)).count() % 2 == 1 {
@@ -230,7 +230,7 @@ impl Body {
                         lift[j].iter_mut().for_each(|p| p[s] += moved);
                         let (mid, range) = middle(lift[i].iter().chain(lift[j].iter()).map(|p| p[s]));
                         let k = if t == 0 { wide / round } else { round / wide };
-                        let chart = Chart::torus(geo, TorusFlat::Ring { about: t, k: k.min(25.0 / range.max(1e-9)), mid });
+                        let chart = Chart::torus(geo, TorusFlat::Ring { about: t, k: k.min(25.0 / range.max(num!(guard.division.mesh_bend))), mid });
                         // the holes: moved across until they lie between the two
                         let ring: Vec<Vec<P2>> = [i, j].iter().map(|&k| lift[k].iter().map(|p| chart.flat(*p)).collect()).collect();
                         for (m, l) in lift.iter_mut().enumerate() {

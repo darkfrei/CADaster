@@ -21,7 +21,7 @@ pub(crate) struct Fine {
 
 fn normal(p: [V3; 3]) -> V3 {
     let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
-    n.map(|x| x / len(n).max(1e-300))
+    n.map(|x| x / len(n).max(num!(guard.division.mesh)))
 }
 
 // the point of a triangle nearest to q
@@ -37,7 +37,7 @@ fn nearest([a, b, c]: [V3; 3], q: V3) -> V3 {
     }
     let on = |a: V3, b: V3| -> V3 {
         let d = sub3(b, a);
-        let t = (dot3(sub3(q, a), d) / dot3(d, d).max(1e-300)).clamp(0.0, 1.0);
+        let t = (dot3(sub3(q, a), d) / dot3(d, d).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
         std::array::from_fn(|i| a[i] + t * d[i])
     };
     [on(a, b), on(b, c), on(c, a)].into_iter().min_by(|x, y| far(*x, q).total_cmp(&far(*y, q))).unwrap_or(a)
@@ -68,7 +68,7 @@ impl Fine {
     /// the bend round Z
     pub fn bend(&self, t: usize) -> f64 {
         let p = self.middle(t);
-        1.0 / p[0].hypot(p[1]).max(1e-9)
+        1.0 / p[0].hypot(p[1]).max(num!(guard.division.mesh_bend))
     }
 
     /// the nearest point, walking on from triangle `t`: point, triangle, normal
@@ -87,7 +87,7 @@ impl Fine {
                 for &n in &self.at[k as usize] {
                     let x = nearest(self.corners(n as usize), q);
                     let e = far(x, q);
-                    if e < d - 1e-12 {
+                    if e < d - num!(length.lies_on.folded) {
                         (d, p, to) = (e, x, Some(n as usize));
                     }
                 }
@@ -100,13 +100,13 @@ impl Fine {
         // the normals change softly from one triangle to the next: those round the place, the near ones more
         let mut n = self.n[t].map(|x| x * 1e-9);
         for k in self.t[t] {
-            let w = 1.0 / (far(self.p[k as usize], p) + 1e-9);
+            let w = 1.0 / (far(self.p[k as usize], p) + num!(guard.division.mesh_bend));
             for x in &self.at[k as usize] {
                 let m = self.n[*x as usize];
                 n = std::array::from_fn(|i| n[i] + w * m[i]);
             }
         }
-        (p, t, n.map(|x| x / len(n).max(1e-300)))
+        (p, t, n.map(|x| x / len(n).max(num!(guard.division.mesh))))
     }
 }
 
@@ -118,19 +118,19 @@ fn known(m: &Mesh, list: &[usize]) -> Option<Under<'static>> {
     let best = list.iter().copied().max_by(|a, b| area(*a).total_cmp(&area(*b)))?;
     let (n, o) = (normal(corners(best)), corners(best)[0]);
     let size = points.iter().map(|p| far(*p, o)).fold(0.0, f64::max);
-    let near = 1e-7 * size + 1e-9;
+    let near = num!(length.lies_on.model_turn_round) * size + num!(length.lies_on.sheet_app);
     if points.iter().all(|p| dot3(sub3(*p, o), n).abs() < near) {
         return Some(Under::plain(Kind::Flat, 1.0, o, n));
     }
     let rho = |p: &V3| p[0].hypot(p[1]);
     let (a, b) = (points.iter().copied().min_by(|a, b| a[2].total_cmp(&b[2]))?, points.iter().copied().max_by(|a, b| a[2].total_cmp(&b[2]))?);
     let slope = if b[2] - a[2] > near { (rho(&b) - rho(&a)) / (b[2] - a[2]) } else { return None };
-    if points.iter().any(|p| (rho(&a) + slope * (p[2] - a[2]) - rho(p)).abs() > near) || rho(&a).min(rho(&b)) < 1e-6 {
+    if points.iter().any(|p| (rho(&a) + slope * (p[2] - a[2]) - rho(p)).abs() > near) || rho(&a).min(rho(&b)) < num!(length.smallest_size.round) {
         return None;
     }
     let c = m.triangles[best].map(|k| m.points[k as usize]);
     let out = if (0..3).map(|i| c[i][0] * n[0] + c[i][1] * n[1]).sum::<f64>() > 0.0 { 1.0 } else { -1.0 };
-    if slope.abs() < 1e-9 {
+    if slope.abs() < num!(guard.division.mesh_bend) {
         return Some(Under::plain(Kind::Cylinder(rho(&a)), out, [0.0; 3], [0.0, 0.0, 1.0]));
     }
     let tip = a[2] - rho(&a) / slope;
@@ -162,7 +162,7 @@ pub fn mesh_evened(fine: &Mesh, ask: &RegularAsk) -> Result<Mesh, Refusal> {
     let thin: Vec<bool> = m.triangles.iter().map(|t| {
         let p = t.map(|k| m.points[k as usize]);
         let top = far(p[0], p[1]).max(far(p[1], p[2])).max(far(p[2], p[0]));
-        let high = len(cross3(sub3(p[1], p[0]), sub3(p[2], p[0]))) / top.max(1e-300);
+        let high = len(cross3(sub3(p[1], p[0]), sub3(p[2], p[0]))) / top.max(num!(guard.division.mesh));
         high < 1.2 * ask.chord || (high < 4.0 * ask.chord && top > 60.0 * high)
     }).collect();
     let mut piece = vec![usize::MAX; m.triangles.len()];

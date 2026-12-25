@@ -138,14 +138,14 @@ pub(crate) fn check(start: [f64; 2], sides: &[Side]) -> Result<(), Refusal> {
     for s in sides {
         match s {
             Side::Line(t) => {
-                if dist(cur, *t) <= 1e-9 {
+                if dist(cur, *t) <= num!(length.same_point.model) {
                     return Err(Refusal::ZeroLengthSide);
                 }
                 cur = *t;
             }
             Side::Arc { to, center, .. } => {
                 let (r0, r1) = (dist(*center, cur), dist(*center, *to));
-                if (r0 - r1).abs() > 1e-7 || 0.5 * (r0 + r1) <= 1e-9 || dist(cur, *to) <= 1e-9 {
+                if (r0 - r1).abs() > num!(length.same_geometry.round) || 0.5 * (r0 + r1) <= num!(length.same_point.model) || dist(cur, *to) <= num!(length.smallest_size.solids) {
                     return Err(Refusal::BadArc);
                 }
                 cur = *to;
@@ -153,7 +153,7 @@ pub(crate) fn check(start: [f64; 2], sides: &[Side]) -> Result<(), Refusal> {
             Side::Curve(c) => cur = c.end(),
         }
     }
-    if dist(cur, start) > 1e-9 {
+    if dist(cur, start) > num!(length.same_point.model) {
         return Err(Refusal::NotClosed);
     }
     let g = segs(start, sides);
@@ -161,7 +161,7 @@ pub(crate) fn check(start: [f64; 2], sides: &[Side]) -> Result<(), Refusal> {
     for i in 0..n {
         let (a, b) = (&g[i], &g[(i + 1) % n]);
         let (ta, tb) = (a.tangent(true), b.tangent(false));
-        if (ta[0] * tb[1] - ta[1] * tb[0]).abs() < 1e-9 && ta[0] * tb[0] + ta[1] * tb[1] < 0.0 {
+        if (ta[0] * tb[1] - ta[1] * tb[0]).abs() < num!(angle.parallel.model) && ta[0] * tb[0] + ta[1] * tb[1] < 0.0 {
             return Err(Refusal::SelfCrossing);
         }
     }
@@ -175,12 +175,12 @@ pub(crate) fn check(start: [f64; 2], sides: &[Side]) -> Result<(), Refusal> {
                 if adjacent_clash(&g[j], &g[i], g[i].from, None) {
                     return Err(Refusal::SelfCrossing);
                 }
-            } else if prim_gap(&g[i].prim(), &g[j].prim()) <= TOL {
+            } else if prim_gap(&g[i].prim(), &g[j].prim()) <= num!(length.contact.geom_tol) {
                 return Err(Refusal::SelfCrossing);
             }
         }
     }
-    if area(&g).abs() <= TOL * TOL {
+    if area(&g).abs() <= num!(area.zero.geom_tol) * num!(area.zero.geom_tol) {
         return Err(Refusal::SelfCrossing);
     }
     Ok(())
@@ -190,14 +190,14 @@ pub(crate) fn check(start: [f64; 2], sides: &[Side]) -> Result<(), Refusal> {
 // `other`, the second shared end of a two-sided outline)? The second common point of a
 // line or circle through `e` is computed directly, so a tangent joint is no trouble.
 fn adjacent_clash(a: &Seg, b: &Seg, e: [f64; 2], other: Option<[f64; 2]>) -> bool {
-    let allowed = |p: [f64; 2]| dist(p, e) <= TOL || other.map_or(false, |o| dist(p, o) <= TOL);
+    let allowed = |p: [f64; 2]| dist(p, e) <= num!(length.same_point.geom_tol) || other.map_or(false, |o| dist(p, o) <= num!(length.same_point.geom_tol));
     match (a.prim(), b.prim()) {
-        (Prim::Seg(a0, _), Prim::Seg(_, b1)) => seg_point_dist(b.from, b1, a0) <= TOL || seg_point_dist(a0, a.to, b1) <= TOL,
+        (Prim::Seg(a0, _), Prim::Seg(_, b1)) => seg_point_dist(b.from, b1, a0) <= num!(length.contact.geom_tol) || seg_point_dist(a0, a.to, b1) <= num!(length.contact.geom_tol),
         (Prim::Seg(far, _), Prim::Arc(x)) | (Prim::Arc(x), Prim::Seg(_, far)) => {
             let l = dist(far, e);
             let u = [(far[0] - e[0]) / l, (far[1] - e[1]) / l];
             let t = -2.0 * (u[0] * (e[0] - x.c[0]) + u[1] * (e[1] - x.c[1]));
-            if t <= TOL || t > l + TOL {
+            if t <= num!(length.same_point.geom_tol) || t > l + num!(length.same_point.geom_tol) {
                 return false;
             }
             let p = [e[0] + t * u[0], e[1] + t * u[1]];
@@ -205,15 +205,15 @@ fn adjacent_clash(a: &Seg, b: &Seg, e: [f64; 2], other: Option<[f64; 2]>) -> boo
         }
         (Prim::Arc(x), Prim::Arc(y)) => {
             let d = dist(x.c, y.c);
-            if d <= 1e-9 {
+            if d <= num!(length.contact.solids) {
                 // one circle: fine only when both go on the same way and do not wrap round
-                return a.arc.map(|v| v.1) != b.arc.map(|v| v.1) || a.sweep().abs() + b.sweep().abs() >= TAU - 1e-9;
+                return a.arc.map(|v| v.1) != b.arc.map(|v| v.1) || a.sweep().abs() + b.sweep().abs() >= TAU - num!(angle.full_turn.solids);
             }
             let u = [(y.c[0] - x.c[0]) / d, (y.c[1] - x.c[1]) / d];
             let proj = (e[0] - x.c[0]) * u[0] + (e[1] - x.c[1]) * u[1];
             let foot = [x.c[0] + proj * u[0], x.c[1] + proj * u[1]];
             let p = [2.0 * foot[0] - e[0], 2.0 * foot[1] - e[1]];
-            dist(p, e) > TOL && x.on(ang(x.c, p)) && y.on(ang(y.c, p)) && !allowed(p)
+            dist(p, e) > num!(length.same_point.geom_tol) && x.on(ang(x.c, p)) && y.on(ang(y.c, p)) && !allowed(p)
         }
     }
 }

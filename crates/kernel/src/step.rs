@@ -101,7 +101,7 @@ fn unit(v: Vec3) -> Vec3 {
 // any unit vector perpendicular to n
 fn perpendicular(n: Vec3) -> Vec3 {
     let c = cross3([0.0, 0.0, 1.0], n);
-    if dot3(c, c) < 1e-12 {
+    if dot3(c, c) < num!(square.zero.sheet_app) {
         [1.0, 0.0, 0.0]
     } else {
         unit(c)
@@ -356,10 +356,10 @@ impl Body {
     // pieces along the screw, built from the control points of the helices of its corners.
     fn step_screw(&self, w: &mut Writer, f: &Face, gen: &Generator, angle: f64, rise: f64) -> (usize, bool) {
         let cylinder = match gen {
-            Generator::Line { from, to } if (from[0] - to[0]).abs() < 1e-12 && (from[1] - to[1]).abs() < 1e-12 && from[0].hypot(from[1]) > 1e-9 => {
+            Generator::Line { from, to } if (from[0] - to[0]).abs() < num!(angle.parallel.solids) && (from[1] - to[1]).abs() < num!(angle.parallel.solids) && from[0].hypot(from[1]) > num!(length.zero_edge.solids) => {
                 Some((from[0].hypot(from[1]), to[2] < from[2]))
             }
-            Generator::Arc { center, radius, sweep, .. } if center[0].hypot(center[1]) < 1e-12 => Some((*radius, *sweep > 0.0)),
+            Generator::Arc { center, radius, sweep, .. } if center[0].hypot(center[1]) < num!(length.same_geometry.solids_screw_mesh) => Some((*radius, *sweep > 0.0)),
             _ => None,
         };
         if let Some((radius, radial_out)) = cylinder {

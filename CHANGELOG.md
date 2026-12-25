@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.90
+
+### Added
+- **Cuts can be applied.** `cut|fuse|common ... apply` is a step of the part that keeps the finished body of the tool and where it stood; the tool is free afterwards (hidden, or deleted with `drop_tools`). Move, change or delete it: the part stays.
+- **One tool at many places is one step**: `at <x> <y> <z> [normal ..] [turn ..]`, any number of times, `at members of <array>`, `at points of <sketch>`. All places go in one pass.
+- `apply row <part> [tools ..] [drop_tools]`: live cuts, fuses, commons and negative bodies become steps. In the window: right click on the part, "Apply cuts".
+- Setting `cut.keeps applied|live` (applied) and a switch in the panel Combine: what the buttons Cut, Fuse and Common do. Commands without `apply` stay live.
+- **The whole proof runs behind the window.** After a cut only the place is proved at once; the whole body is proved in a thread. A fault marks the part in the tree and names the step and the place. Setting `boolean.proof_behind on|off` (on), command `prove [row <part>]`.
+- Delete on the faces of an applied cut takes a hole or a dimple out again.
+- Example `spiky-amphora.cdf`: one tool at 500 places, 2323 faces; the file is 41 KB.
+- Kernel: `fuse_all`, `common_all`, `proved_whole_unless`.
+
+### Changed
+- The buttons Cut, Fuse and Common of the window apply; before they were live (`set cut.keeps live`).
+- Fuse and common with several tools go in one pass: 60 slanted pins fused to a plate 0.3 s instead of 1.7 s.
+
+### Not yet
+- On a part with a live fuse or common an applied step is refused until these are applied too.
+- Tools that end exactly in a face of the part and the holes of fasteners go one by one, as before.
+
 ## 0.0.89
 
 ### Added

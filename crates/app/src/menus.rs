@@ -23,6 +23,7 @@ pub(crate) const SAVE_FULL_KEY: char = '\u{e02c}';
 pub(crate) const ARRAY: &str = "Array (in a line, around an axis, on a helix, along an edge)";
 pub(crate) const NEGATIVE: &str = "Make negative of ...";
 pub(crate) const NEGATIVE_OFF: &str = "End negative";
+pub(crate) const APPLY: &str = "Apply cuts (the tools are free then)";
 pub(crate) const FIX: &str = "Fix on a mark ...";
 pub(crate) const FIX_OFF: &str = "Fix off";
 pub(crate) const JOIN: &str = "Join to a mark ...";
@@ -37,6 +38,7 @@ pub(crate) fn words(line: &str) -> Option<(&'static str, &'static str)> {
         ARRAY => ("Array ...", "repeat it in a line, a grid, around an axis, on a helix or along an edge; count and steps can be changed later"),
         NEGATIVE => ("Make negative of ..", "it takes material away from another part from now on and stays a row that can be moved, changed and repeated"),
         NEGATIVE_OFF => ("End negative", "it cuts nothing any more and is an ordinary part again; what it cut is whole again"),
+        APPLY => ("Apply cuts", "its live cuts, fuses and commons become steps of the part; the tools can then be moved, changed or deleted and the part stays"),
         FIX => ("Fix on a mark ...", "its origin goes onto a named point of another part (tool Mark of the Sketch tab) and follows that part from then on"),
         FIX_OFF => ("Fix off", "it is free again and stays where it is"),
         JOIN => ("Join to a mark ...", "it is moved so that one of its marks lies on the axis through a mark of another part, and follows that part"),
@@ -49,6 +51,11 @@ pub(crate) fn words(line: &str) -> Option<(&'static str, &'static str)> {
 }
 
 impl App {
+    /// does a cut, fuse or common made in the window become a step of the part at once (setting cut.keeps)
+    pub(crate) fn applies(&self) -> bool {
+        self.set.s("cut.keeps").trim() != "live"
+    }
+
     fn has_body(&self, i: usize) -> bool {
         !self.project.is_sketch(i) && self.part_of(i).is_some()
     }
@@ -86,6 +93,9 @@ impl App {
             v.push(NEGATIVE_OFF);
         } else if !member && others && (array || assembly || self.has_body(node)) {
             v.push(NEGATIVE);
+        }
+        if self.project.doc_at(self.project.owner(node)).is_some_and(|d| !d.combined.is_empty()) && !member && !array {
+            v.push(APPLY);
         }
         if !array && !member {
             if n.fixed.is_some() {
@@ -129,6 +139,9 @@ impl App {
             }
             NEGATIVE_OFF => {
                 self.run(&format!("negative row {name} off"));
+            }
+            APPLY => {
+                self.run(&format!("apply row {name}"));
             }
             FIX => {
                 (self.picked, self.picks) = (Some(n), vec![n]);

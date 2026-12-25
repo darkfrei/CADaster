@@ -523,6 +523,8 @@ pub struct Shape {
     pub gone: Option<crate::deleting::Removal>,
     /// faces that are moved
     pub shift: Option<crate::shifting::Shifting>,
+    /// a kept body that cuts, joins or crosses it (applying.rs)
+    pub joined: Option<crate::project::Joining>,
     /// a pull that goes where its height says, wherever its sketch lies (pulling.rs)
     pub anywhere: bool,
     pub outlines: Vec<Outline>,
@@ -978,13 +980,17 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
     let mut next: VecDeque<(usize, char, Cow<kernel::Body>)> = tools.iter().enumerate().map(|(k, t)| (k, t.0, Cow::Borrowed(&t.1))).collect();
     let mut tried = false;
     while let Some((k, how, _)) = next.front().map(|x| (x.0, x.1, ())) {
-        // tools that cut and follow each other: all in one pass (combining.rs)
-        let run = if general && !tried { next.iter().take_while(|t| t.1 == 'c').count() } else { 0 };
+        // tools that cut and follow each other: all in one pass (combining.rs); so for tools that are joined; what is common, one by one
+        let run = match general && !tried {
+            true if how == 'm' => 1,
+            true => next.iter().take_while(|t| t.1 == how).count(),
+            false => 0,
+        };
         if run > 0 && crate::combining::goes_at_once(body, &next.iter().take(run).map(|t| &*t.2).collect::<Vec<_>>(), read || any) {
             let of: Vec<(usize, char, Cow<kernel::Body>)> = next.drain(..run).collect();
             // (each solid of a tool by itself)
-            let solids: Vec<(usize, kernel::Body)> = of.iter().flat_map(|t| kernel::separate(&t.2).into_iter().map(|b| (t.0, b))).collect();
-            let mut made = crate::times::of("combine", || crate::once::cut_once(body, &solids.iter().map(|s| s.1.clone()).collect::<Vec<_>>()));
+            let solids: Vec<(usize, kernel::Body)> = of.iter().flat_map(|t| if how == 'm' { vec![t.2.clone().into_owned()] } else { kernel::separate(&t.2) }.into_iter().map(|b| (t.0, b))).collect();
+            let mut made = crate::times::of("combine", || crate::once::cut_once(body, &solids.iter().map(|s| s.1.clone()).collect::<Vec<_>>(), how));
             // plain walls, and most tools end flush with a face: all of them the older way, which begins better on its own body
             if !any && !read && 2 * made.left.len() > solids.len() && !crate::combining::bent(&made.made) {
                 (made.left, made.idle) = ((0..solids.len()).collect(), vec![]);
@@ -992,7 +998,7 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
             for (i, at) in solids.iter().map(|s| s.0).enumerate().filter(|x| !made.left.contains(&x.0)) {
                 // (one that took nothing because another one took it all before still reaches the part)
                 let alone = !solids.iter().enumerate().any(|(j, s)| s.0 == at && j != i);
-                if made.idle.contains(&i) && alone && bare.as_ref().and_then(|b| crate::combining::meet(b, &solids[i].1)) == Some(false) {
+                if how == 'c' && made.idle.contains(&i) && alone && bare.as_ref().and_then(|b| crate::combining::meet(b, &solids[i].1)) == Some(false) {
                     idle.push(at);
                 }
             }
@@ -1004,7 +1010,7 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
                     *body = (*made.made).clone();
                 }
             }
-            let rest: Vec<_> = solids.into_iter().enumerate().filter(|x| made.left.contains(&x.0)).map(|(_, (k, b))| (k, 'c', Cow::Owned(b))).collect();
+            let rest: Vec<_> = solids.into_iter().enumerate().filter(|x| made.left.contains(&x.0)).map(|(_, (k, b))| (k, how, Cow::Owned(b))).collect();
             tried = !rest.is_empty();
             rest.into_iter().rev().for_each(|t| next.push_front(t));
             continue;
@@ -1099,6 +1105,10 @@ pub(crate) fn raw_noted(shapes: &[Shape], notes: &mut crate::combining::Notes) -
         }
         if let Some(m) = &s.shift {
             rounds.push(crate::shifting::lay(&mut body, &frame, m, s.step).map_err(|e| format!("move face (step {}): {e}", s.step + 1))?);
+            continue;
+        }
+        if let Some(j) = &s.joined {
+            crate::project::lay_joined(&mut body, &frame, j, s.step, [0.0, 0.01], notes).map_err(|e| format!("{} (step {}): {e}", crate::project::joined_words(j.how, &j.name, j.places.len()), s.step + 1))?;
             continue;
         }
         // on a body with fillets the person must know which step does not stand any more
@@ -1374,7 +1384,7 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
     // a body of a STEP file cut into or joined onto this one brings faces the old mesh and
     // measure do not know
     // (so does the general way)
-    let foreign = tools.iter().filter_map(|t| t.2).chain((made.general || notes.met).then_some(crate::combining::MEETS)).reduce(f64::max);
+    let foreign = tools.iter().filter_map(|t| t.2).chain(shapes.iter().filter_map(|s| s.joined.as_ref()?.loose)).chain((made.general || notes.met).then_some(crate::combining::MEETS)).reduce(f64::max);
     if let (true, Some(uncertainty)) = (made.changed || notes.met, foreign) {
         let mut p = crate::times::of("foreign", || crate::stepin::foreign(&body, frame, quality, uncertainty));
         (p.holes, p.not_cut, p.rounds, p.flat) = (holes, not_cut, rounds, flat);

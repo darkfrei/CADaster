@@ -35,9 +35,10 @@ fn app(cmds: &str) -> App {
     a
 }
 
+/// (spiky-amphora.cdf takes half a minute each time: it has a slow test of its own in applying_tests.rs)
 fn examples() -> Vec<(String, String)> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let mut all: Vec<(String, String)> = [base.clone(), base.join("sheets")].iter().flat_map(|d| std::fs::read_dir(d).unwrap().flatten()).filter(|e| e.path().extension().is_some_and(|x| x == "cdf")).map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(e.path()).unwrap())).collect();
+    let mut all: Vec<(String, String)> = [base.clone(), base.join("sheets")].iter().flat_map(|d| std::fs::read_dir(d).unwrap().flatten()).filter(|e| e.path().extension().is_some_and(|x| x == "cdf") && e.file_name() != "spiky-amphora.cdf").map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(e.path()).unwrap())).collect();
     all.sort();
     assert!(all.len() >= 37, "{}", all.len());
     all
@@ -601,7 +602,7 @@ fn open_and_run_go_together() {
 #[test]
 fn files_of_older_versions_open_without_building() {
     let d = Dir::new("versions");
-    for (name, file, rows) in [("a.cdg", &include_bytes!("fixtures/form-0-by-0.0.76.cdg")[..], 2), ("b.cdg", &include_bytes!("fixtures/form-0-by-0.0.80.cdg")[..], 3), ("c.cdg", &include_bytes!("fixtures/form-1.cdg")[..], 2)] {
+    for (name, file, rows) in [("a.cdg", &include_bytes!("fixtures/form-0-by-0.0.76.cdg")[..], 2), ("b.cdg", &include_bytes!("fixtures/form-0-by-0.0.80.cdg")[..], 3), ("c.cdg", &include_bytes!("fixtures/form-1.cdg")[..], 2), ("d.cdg", &include_bytes!("fixtures/form-1-by-0.0.89.cdg")[..], 3)] {
         std::fs::write(d.at(name), file).unwrap();
         let (mut a, built, _) = open(&d.at(name));
         assert!(built == 0 && a.note.contains(" opened: ") && !a.note.contains("anew"), "{name}: {}", a.note);

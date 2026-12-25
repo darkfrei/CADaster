@@ -28,6 +28,9 @@ const fn plane_fields() -> [Field; 13] {
 }
 const PLANE: [Field; 13] = plane_fields();
 
+/// is a cut applied (the tool is free after it) or live (the part follows the tool). Which of them the panel begins with: setting cut.keeps
+pub(crate) const KEEPS: &[(&str, &str)] = &[("applied", "apply"), ("live", "")];
+
 pub(crate) static TOOLS: [FormTool; 17] = [
     FormTool {
         id: "tool.measure", title: "Measure", icon: "inspect.measure", key: '\u{e0b0}', help: "measure", addon: "", stays: true,
@@ -88,11 +91,13 @@ pub(crate) static TOOLS: [FormTool; 17] = [
     },
     FormTool {
         id: "tool.combine", title: "Combine", icon: "combine.fuse", key: '\u{e0b5}', help: "cut", addon: "", stays: false,
-        tip: "two bodies: cut, fuse, common, negative body; or take all of it back",
+        tip: "two bodies: cut, fuse, common, negative body; at many places; apply live cuts; or take all of it back",
         modes: &[
-            FormMode { name: "Cut", line: "cut", about: "the tool is cut out of the part", fields: &[f("row", "Part", Row(true)), f("by", "Tool", Row(true))], ..PLAIN },
-            FormMode { name: "Fuse", line: "fuse", about: "the tool is joined to the part", fields: &[f("row", "Part", Row(true)), f("with", "Tool", Row(true))], ..PLAIN },
-            FormMode { name: "Common", line: "common", about: "what both hold stays", fields: &[f("row", "Part", Row(true)), f("with", "Tool", Row(true))], ..PLAIN },
+            FormMode { name: "Cut", line: "cut", about: "the tool is cut out of the part", fields: &[f("row", "Part", Row(true)), f("by", "Tool", Row(true)), f("", "The result", Pick(KEEPS))], ..PLAIN },
+            FormMode { name: "Fuse", line: "fuse", about: "the tool is joined to the part", fields: &[f("row", "Part", Row(true)), f("with", "Tool", Row(true)), f("", "The result", Pick(KEEPS))], ..PLAIN },
+            FormMode { name: "Common", line: "common", about: "what both hold stays", fields: &[f("row", "Part", Row(true)), f("with", "Tool", Row(true)), f("", "The result", Pick(KEEPS))], ..PLAIN },
+            FormMode { name: "Many places", line: "cut", about: "one tool at every member of an array, or at every mark (else circle) of a sketch: one applied step", fields: &[f("row", "Part", Row(true)), f("by", "Tool", Row(true)), f("at members of", "Array", Row(false)), f("at points of", "or Sketch", Row(false)), f("drop_tools", "Delete the tool", Flag), f("", "The result", Pick(&[("applied", "apply")]))], ..PLAIN },
+            FormMode { name: "Apply", line: "apply", about: "the live cuts of the part become steps of it; the tools are free then", fields: &[f("row", "Part", Row(true)), f("tools", "This tool only", Row(false)), f("drop_tools", "Delete the tools", Flag)], ..PLAIN },
             FormMode { name: "Negative", line: "negative", about: "the tool takes material away and is no material itself: bolts do not drill it, it is not exported", fields: &[f("row", "Tool", Row(true)), f("of", "Part", Row(true))], ..PLAIN },
             FormMode { name: "End negative", line: "negative off", about: "it cuts nothing any more", fields: &[f("row", "Tool", Row(false))], ..PLAIN },
             FormMode { name: "Take back", line: "combine", about: "every cut, fuse and common of the part is taken back", fields: &[f("row", "Part", Row(false))], ..PLAIN },

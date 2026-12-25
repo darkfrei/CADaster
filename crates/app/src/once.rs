@@ -44,6 +44,8 @@ pub(crate) struct Many {
     a: Arc<Body>,
     tools: Vec<Arc<Body>>,
     near: bool,
+    /// c cut, f fuse, m common (one tool)
+    how: char,
     pub made: Arc<Body>,
     /// the tools that could not be cut in this way
     pub left: Vec<usize>,
@@ -113,12 +115,12 @@ pub(crate) fn pulled_once(a: &Body, piece: &Body, cut: bool) -> Result<Body, Str
 }
 
 /// the body without the tools (`kernel::cut_all`), as far as they can be cut in one pass
-pub(crate) fn cut_once(a: &Body, tools: &[Body]) -> Many {
+pub(crate) fn cut_once(a: &Body, tools: &[Body], how: char) -> Many {
     warm();
     let near = crate::combining::proof() == cadaster_kernel::Proof::Near;
     // the longest beginning of the list that was cut out of this body before
     let known = MINE.with_borrow(|m| {
-        let fits = |j: &&Many| j.near == near && j.tools.len() <= tools.len() && *j.a == *a && j.tools.iter().zip(tools).all(|(x, y)| **x == *y);
+        let fits = |j: &&Many| j.how == how && j.near == near && j.tools.len() <= tools.len() && *j.a == *a && j.tools.iter().zip(tools).all(|(x, y)| **x == *y);
         m.many.iter().filter(fits).max_by_key(|j| j.tools.len()).cloned()
     });
     if let Some(k) = known.as_ref().filter(|k| k.tools.len() == tools.len()) {
@@ -126,7 +128,19 @@ pub(crate) fn cut_once(a: &Body, tools: &[Body]) -> Many {
     }
     let (from, start) = known.as_ref().map_or((0, a), |k| (k.tools.len(), &*k.made));
     let (mut left, mut idle) = known.as_ref().map_or_else(Default::default, |k| (k.left.clone(), k.idle.clone()));
-    let made = match crate::combining::at_once(start, &tools[from..]) {
+    let made = if how != 'c' {
+        match crate::combining::joined_at_once(start, &tools[from..], how) {
+            Ok((b, l, i)) => {
+                left.extend(l.iter().map(|k| from + k));
+                idle.extend(i.iter().map(|k| from + k));
+                b
+            }
+            Err(_) => {
+                left.extend(from..tools.len());
+                start.clone()
+            }
+        }
+    } else { match crate::combining::at_once(start, &tools[from..]) {
         Ok(c) => {
             left.extend(c.left.iter().map(|l| from + l.0));
             // which tools have a face in it
@@ -144,10 +158,10 @@ pub(crate) fn cut_once(a: &Body, tools: &[Body]) -> Many {
             left.extend(from..tools.len());
             start.clone()
         }
-    };
+    } };
     MINE.with_borrow_mut(|m| {
         let (a, tools) = (m.share(a), tools.iter().map(|t| m.share(t)).collect());
-        let many = Many { a, tools, near, made: m.share(&made), left, idle };
+        let many = Many { a, tools, near, how, made: m.share(&made), left, idle };
         m.many.push_front(many.clone());
         m.many.truncate(KEPT_MANY);
         many
@@ -208,7 +222,7 @@ fn read(pieces: &[&[u8]]) -> Option<Answers> {
     Some(Answers {
         joined: joined.into_iter().map(|((a, tool), (how, quality), made)| Joined { a, tool, how, quality, made: Ok(made) }).collect(),
         pulled: pulled.into_iter().map(|((a, piece), cut, made)| Pulled { a, piece, cut, made: Ok(made) }).collect(),
-        many: many.into_iter().map(|((a, tools), (near, made), (left, idle))| Many { a, tools, near, made, left, idle }).collect(),
+        many: many.into_iter().map(|((a, tools), (near, made), (left, idle))| Many { a, tools, near, how: 'c', made, left, idle }).collect(),
         edges,
     })
 }
@@ -228,7 +242,7 @@ pub(crate) fn put() -> Vec<u8> {
     });
     crate::fillet::put_answers(&mut w);
     MINE.with_borrow(|m| {
-        let many: Vec<_> = m.many.iter().map(|j| ((j.a.clone(), j.tools.clone()), (j.near, j.made.clone()), (j.left.clone(), j.idle.clone()))).collect();
+        let many: Vec<_> = m.many.iter().filter(|j| j.how == 'c').map(|j| ((j.a.clone(), j.tools.clone()), (j.near, j.made.clone()), (j.left.clone(), j.idle.clone()))).collect();
         many.put(&mut w);
     });
     let mut pieces = vec![w.bytes];

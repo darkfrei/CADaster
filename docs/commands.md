@@ -539,6 +539,21 @@ The tool stays a part and stays shown (`hide row <tool>` to see the cut, or `set
 
 A line that does nothing is refused, and the part stays as it is (since 0.0.71): `! nothing is cut: there is no material of Part.1 where Part.2 stands. Part.1 stays as it is`; `! nothing is joined: ... lies wholly inside ...`. When a LATER line moves a tool away until it does not touch its part any more, the part says so in `list` (`NOT cut: Part.2 cuts nothing out of it`). `common` with a body that holds the whole part is no fault: the answer says "the whole of it". A body that is the tool of a `cut` (or `negative`) is never drilled by bolts and pins, `list` says so; the part it cuts gets every one of these holes itself. A pin across a split leaves a hole and no peg; for two halves that both need it, cut each with a tool of its own. For a left and a right part: `copy` the part first, then mirror the copy. A thread or helix mirrors only in planes along or square to its axis.
 
+**Applied cuts (since 0.0.90).** With `apply` at its end a cut, fuse or common is not a tie to the tool but a step of the part: it keeps the finished body of the tool and where it stood. The tool is free afterwards and hidden: move, change or delete it, the part stays. Without `apply` the command is live, as described above.
+
+| command | what it does |
+|---|---|
+| `cut row <part> by <tool> [<tool> ...] apply [drop_tools]` | an applied cut; `drop_tools` deletes the tools. Also `fuse row <part> with ...` and `common row <part> with ...` |
+| `cut row <part> by <tool> at <x> <y> <z> [normal <x> <y> <z>] [turn <deg>] [at ...] apply` | one tool at any number of places, one step, one undo. `at`: where the origin of the tool goes; `normal`: where its Z axis goes (default 0 0 1); `turn`: its turn about that axis |
+| `... at members of <array> apply` | at the places of the members of an array |
+| `... at points of <sketch> apply` | at the points of a sketch, Z along the normal of the sketch |
+| `apply row <part> [tools <tool> ...] [drop_tools]` | what is live (cuts, fuses, commons, negative bodies) becomes steps; all when `tools` is left out |
+| `prove [row <part> ...]` | the whole proof of these bodies, now; says what is not sound and where. Nothing is changed |
+
+The log holds the places as numbers and the body of the tool as one word, so a project opens without the tool: 500 places are about 40 KB, the tool 3 KB. A place that reaches nothing is named. All instances of a model get the step. Refused: an applied step on a part that has a live fuse or common (apply these first), some of the tools only when their order counts, a tool or part of several bodies. Faces of an applied cut can be deleted (`delete face`, the key Delete): all faces of a hole or dimple together; one ring out of the middle of a dimple is refused.
+
+Example (run): `part name Plate; rect from 0 0 to 60 40; extrude height 10; part name Pin; circle at 0 0 radius 3; extrude height 30; cut row Plate by Pin at 10 10 -5 at 30 20 -5 at 50 30 -5 normal 0.2 0 1 apply drop_tools`
+
 Example (run): `part name Plate; rect from 0 0 to 60 40; extrude height 10; part name Tool; rect from 10 10 to 20 20; extrude height 20; cut row Plate by Tool; combine row Plate; fuse row Plate with Tool; combine row Plate; common row Plate with Tool`
 
 Example (run) with a round tool: `part name Pin; circle at 20 20 radius 5; extrude height 30; part name Block; rect from 0 0 to 40 40; extrude height 10; cut row Block by Pin`
@@ -870,6 +885,8 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `set section.side towards_viewer\|normal\|against` | the half a new section takes away: the one nearer to you (default; it follows the view), the one the normal of the sketch points to, or the other one | `set section.side normal` |
 | `set boolean.way many\|one` | (since 0.0.89) how the tools of a part (`cut`, `negative`) are cut out of it. `many` (default): tools that follow each other in one pass, also those that go through each other: from four tools on, and any number where the part or a tool has free-form or twisted walls or edges; what that way refuses goes one by one. `one`: one after the other, as before |
 | `set boolean.proof near\|whole` | (since 0.0.89) what is proved after a cut before it is taken. `near` (default): the faces that the cut made, their edges, where they join the rest, and lines through the place. `whole`: the whole body after every cut. `step`, `stepall`, `stl` and `stlall` prove the whole body of every part that was cut in the general way once in either case and write nothing when it fails (`anyway` writes it nevertheless) |
+| `set boolean.proof_behind on\|off` | (since 0.0.90) the window proves the whole body of a part that was cut in a thread, while the work goes on (default `on`). A fault marks the part in the tree and names the step and the place; nothing is undone. A newer change of the part starts it anew. An export takes the finished answer, or proves and waits. `--run` has no such thread: use `prove` |
+| `set cut.keeps applied\|live` | (since 0.0.90) what the buttons Cut, Fuse and Common and their panel do. `applied` (default): the part keeps the cut, the tool is free. `live`: the part follows the tool. Commands say it themselves with `apply` |
 | `set sketch.over_edge cut\|refuse` | an outline on a face that touches the edge of the face or reaches over it: `cut` (default): a cut takes what lies in the material, an add adds the whole outline; `refuse`: the pull is refused. Asked for new lines only, never for the lines of a file (since 0.0.74) | `set sketch.over_edge refuse` |
 | `set export.tools off\|on` | `off` (default): negative bodies and cutting tools are left out of the STEP or STL file of an assembly or the project (since 0.0.74) | `set export.tools on` |
 | `set sketch.inner_outlines holes\|ignore` | an outline inside a picked one (`outline 1`, `run ...`) is a hole in it (default), or only those named after `hole` are. The log line says `inner holes` or `inner ignore` | `set sketch.inner_outlines ignore` |

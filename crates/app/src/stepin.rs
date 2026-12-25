@@ -742,7 +742,9 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
     let traces = !read.part.faces.is_empty() || !read.part.face_colours.is_empty();
     let old = (!same && traces).then(|| was.mesh_checked_rel(chord_of(was, quality), kernel::MESH_REL).unwrap_or_default());
     let file = (same || traces).then(|| (&read.part, old.as_ref().map(|m| (was, m))));
-    let mut p = finish(&body, frame, quality, file, read.uncertainty);
+    // (a kept tool out of a file may say it less exactly)
+    let uncertainty = shapes.iter().filter_map(|s| s.joined.as_ref()?.loose).fold(read.uncertainty, f64::max);
+    let mut p = finish(&body, frame, quality, file, uncertainty);
     if let (false, Some(why), None) = (shapes.is_empty(), p.read.as_ref().and_then(|r| r.boxed.clone()), read.ready.read.as_ref().and_then(|r| r.boxed.as_ref())) {
         return Err(format!("refused: the changed body cannot be drawn: {why}"));
     }
@@ -780,6 +782,10 @@ pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f6
         }
         if let Some(m) = &s.shift {
             rounds.push(crate::shifting::lay(&mut body, frame, m, s.step).map_err(|e| format!("move face (step {}): {e}", s.step + 1))?);
+            continue;
+        }
+        if let Some(j) = &s.joined {
+            crate::project::lay_joined(&mut body, frame, j, s.step, quality, notes).map_err(|e| format!("{} (step {}): {e}", crate::project::joined_words(j.how, &j.name, j.places.len()), s.step + 1))?;
             continue;
         }
         if s.outlines.is_empty() {

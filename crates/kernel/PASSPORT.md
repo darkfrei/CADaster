@@ -777,3 +777,10 @@ Refused (in `left`): what `combine_any` refuses, faces that lie on each other, a
 Tests: tests/boolean_many.rs (against one after the other; 1560 random heaps with `--include-ignored`), tests/boolean_any.rs `near_on_mixed`, boolean_many.rs `the_near_proof_refuses_a_spoilt_result`.
 What the near proof does not see: docs/speed-booleans.md. Speed: 40 crossing tools 0.4 s (one by one 19 s), 400 tools 7 s.
 Made visible inside the crate for it, not changed: `Engine::{curves, cut}`, `together`, `tris_meet`, `changed`, `unproven`, `Flock::hits`, `fans_at`, `skins`. `boolean_any.rs attempt` skips the older way when `combine_any_after` says so.
+
+## Many tools joined or shared in one pass, and a proof that can be stopped (boolean_both.rs, boolean_behind.rs, 0.0.90)
+Takes: `fuse_all(a, tools, Proof)`: a body and any number of tools. `common_all(a, tool, Proof)`: a body and one tool.
+Gives: `fuse_all`: `FuseAll { body, left, idle }`: `left` = tools that could not be joined (flush, only touching) and why, `idle` = tools that lie wholly inside. `common_all`: the body, or the error.
+How: a fused with tools = a room without (the room without a, and without the tools); a in common with t = a without (a room without t). `cut_all` does the work and the proof.
+`proved_whole_unless(body, stop)`: `proved_whole` that asks `stop` between its parts; `None` when it was stopped, else the volume or `Unsound { stop, at }` with the place.
+Tests: tests/boolean_many.rs, 424 random heaps against `combine_any` one after the other: the same body, none refused by the whole proof.

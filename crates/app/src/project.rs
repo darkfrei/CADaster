@@ -160,7 +160,7 @@ pub(crate) const HIDE_TOOL: &str = "hide_tool";
 
 // a command that leaves another part behind, and does change something
 fn hides(cmd: &str) -> bool {
-    matches!(cmd.split_whitespace().next(), Some("cut" | "fuse" | "common" | "sheet.box")) && !crate::pairs::has_word(cmd, "propose")
+    matches!(cmd.split_whitespace().next(), Some("cut" | "fuse" | "common" | "sheet.box")) && !crate::pairs::has_word(cmd, "propose") && !is_applied(cmd)
 }
 
 // the line without the word hide_tool, and whether it was there
@@ -217,6 +217,10 @@ pub(crate) use repeats::{cut_rounded, line as repeats_line};
 mod through;
 pub(crate) use through::AS_INSTANCE;
 pub use repeats::{Array, Way};
+#[path = "applying.rs"]
+mod applying;
+pub(crate) use applying::{is_ours as is_applied, lay as lay_joined, line as applied_line, told as joined_words};
+pub use applying::Joining;
 #[path = "parts.rs"]
 mod parts;
 pub(crate) use parts::{line as parts_line, replaced_by};
@@ -1227,12 +1231,23 @@ impl Project {
         // the rows a pull goes through (through.rs)
         let (cmd, through) = through::row_word(&cmd);
         let cmd = cmd.as_str();
+        // a cut that is applied: the places as numbers and the body of the tool come into the line (applying.rs)
+        let applied;
+        let (cmd, applied_said) = match is_applied(cmd) && !self.replaying {
+            true => {
+                let (l, said) = self.applied_form(cmd)?;
+                applied = l;
+                (applied.as_str(), said)
+            }
+            false => (cmd, vec![]),
+        };
         // the pair form with every value written out is what the log keeps
         let ctx = self.pair_ctx();
         let (canon, mut defaults) = match crate::pairs::normalize(cmd, &ctx)? {
             Some(n) => (n.canon, [n.defaults, line.1].concat()),
             None => (cmd.trim().to_string(), vec![]),
         };
+        defaults.extend(applied_said);
         // regions named by ids are logged as points inside them (doc_regions.rs)
         let canon = {
             let (line, said) = self.repeats_form(&canon)?;
@@ -1593,6 +1608,9 @@ impl Project {
         }
         if let (line, Some(rows)) = through::row_word(cmd) {
             return self.pull_through(&line, &rows);
+        }
+        if is_applied(cmd) {
+            return self.apply_tools(cmd);
         }
         // the pair form is read as the text the arms below read
         let ctx = self.pair_ctx();

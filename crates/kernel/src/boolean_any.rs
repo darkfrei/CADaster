@@ -813,7 +813,7 @@ pub fn separate(b: &Body) -> Vec<Body> {
 }
 
 // a body of these faces of b alone
-fn only(b: &Body, faces: &[usize]) -> Body {
+pub(crate) fn only(b: &Body, faces: &[usize]) -> Body {
     let mut out = Body::empty();
     let (mut vs, mut es): (HashMap<u32, VertexId>, HashMap<u32, EdgeId>) = Default::default();
     for &i in faces {

@@ -143,6 +143,10 @@ mod boolean_touch;
 mod boolean_many;
 mod boolean_proof;
 pub use boolean_many::{cut_all, CutAll};
+mod boolean_both;
+mod boolean_behind;
+pub use boolean_behind::{proved_whole_unless, Unsound};
+pub use boolean_both::{common_all, fuse_all, FuseAll};
 pub use boolean_proof::{proved_whole, Proof};
 pub use boolean_touch::{combine_touching, stacked_apart, CLOSE, SAME};
 

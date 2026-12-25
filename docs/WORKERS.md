@@ -580,6 +580,13 @@ The lines `inner_fields!` / `inner_enum!` are what lies in the files of people. 
   was added, put a file of the version before it there (small, made by yourself: `set files.preview_size 0; open file ..; save file ..`).
 - /home/claude/work/frozen/<version>/cadaster are the old programs: with them the .cdg files of 42 examples of 0.0.76 to 0.0.86 were compared.
 
+## Applied cuts and the proof behind the window (0.0.90)
+- applying.rs: the words (`ask`), the canonical line of the log (`Project::applied_form`: all places as numbers, the body of the tool as `form:checksum:base64url`),
+  the run (`apply_tools`). doc_join.rs: the step `JoinStep` and `Doc::joining`. model.rs `lay_joined` lays it. The log line never asks for the tool: undo and opening work without it.
+- An applied step comes before the live fuses and commons of the part, so with one of these it is refused: do not relax this without an order of all steps.
+- behind.rs: `tick` (called by the window only) starts, stops and reads the proof; one per part. `settle` is what an export asks. A test calls `tick` by hand after every change.
+- examples/spiky-amphora.cdf takes half a minute: the tests over all examples leave it out, `the_spiky_amphora` (ignored, slow) has it.
+
 ## Opening and starting (0.0.87)
 - once.rs `combined_once`, `pulled_once`: call these, not `combining::combined`, `model::pull_piece`. The answers are per thread (`take`, `give`); tests that
   count work begin with `once::forget()`.

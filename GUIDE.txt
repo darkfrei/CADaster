@@ -1,7 +1,28 @@
-CADaster 0.0.89   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.90   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.90: a cut can be applied, and one tool cuts at many places in one step
+  Apply   Cut, Fuse and Common of the window are APPLIED now: the part keeps what was cut, as a step of its own,
+          and the tool is free. Move it and cut again, change it, delete it: the part stays as it is.
+          The tool is hidden, not deleted. The step stands in the history: "cut by Tool at 3 places".
+  Live    The switch Applied | Live in the panel Combine. Live is what it was before: move the tool and the part
+          follows. set cut.keeps live makes it the rule for the buttons too.
+          Negative bodies and the holes of fasteners stay live.
+  Later   Right click on a part with live cuts: Apply cuts. Or: apply row Plate
+  Many    One tool, many places, one step:
+          cut row Plate by Pin at 10 10 0 at 30 10 0 at 50 10 0 normal 0.2 0 1 apply
+          cut row Plate by Pin at members of Array.1 apply          cut row Plate by Pin at points of Sketch.4 apply
+          The word drop_tools at the end deletes the tool as well.
+  Undo    Ctrl+Z takes the step back. Or click the faces of one place and press Delete: a hole or a dimple goes,
+          the rest stays. Select all faces of the dimple; one ring out of its middle is refused.
+  Proof   The whole body of a part that was cut is proved behind the window while you work on. All is well: nothing
+          is said. If not: the part is marked "! not sound" in the tree and the line at the bottom says which
+          step and where; nothing is undone. set boolean.proof_behind off   prove row Plate   (asks for it now)
+  Speed   Fuse and common with many tools go in one pass too: 60 slanted pins on a plate 0.3 s instead of 1.7 s.
+  Example spiky-amphora.cdf: one tool, 500 places, one step, about half a minute.
+  Not yet An applied step is refused on a part with a live fuse or common: apply that first (apply row Plate).
 
 New in 0.0.89: many tools are cut out in one pass
   Cut     All negative bodies and tools of a part are taken out of it at once, also when they go through each other.

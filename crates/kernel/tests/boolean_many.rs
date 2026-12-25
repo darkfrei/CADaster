@@ -1,7 +1,7 @@
 // many tools out of one body in one pass (`cut_all`), and the proof that looks only at what the cut made. The judge is the older way: the
 // tools one after the other through `combine_any`, each cut proved as a whole.
 mod common;
-use cadaster_kernel::{combine_any, cut_all, prism, proved_whole, revolve, revolve_outline, twisted, Body, Combine, Outline, Proof, Refusal, Side, Source, Surface, Vec3};
+use cadaster_kernel::{combine_any, common_all, cut_all, fuse_all, prism, proved_whole, revolve, revolve_outline, twisted, Body, Combine, Outline, Proof, Refusal, Side, Source, Surface, Vec3};
 use common::{circle, Rng};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -230,4 +230,79 @@ fn heaps_of_tools() {
 #[ignore = "long: 1500 heaps"]
 fn heaps_of_tools_many() {
     drawn(60..1560);
+}
+
+/// fuse and common by the cut of many tools: the bodies of `combine_any`, and the sums of the volumes hold
+fn both_drawn(seeds: std::ops::Range<u64>) {
+    let mut told: BTreeMap<String, usize> = BTreeMap::new();
+    let (mut new, mut old) = (0.0, 0.0);
+    for seed in seeds {
+        let mut d = Rng(seed * 104_729 + 7);
+        let (a, lo, hi) = match seed % 4 {
+            0 => (block(), [0.0, 0.0, 0.0], [60.0, 40.0, 20.0]),
+            1 => (prism(&circle(0.0, 0.0, 25.0), &[circle(0.0, 0.0, 15.0)], 40.0).unwrap(), [-25.0, -25.0, 0.0], [25.0, 25.0, 40.0]),
+            2 => (ball([0.0; 3], 25.0), [-20.0; 3], [20.0; 3]),
+            _ => (vase(), [-28.0, -28.0, 5.0], [28.0, 28.0, 60.0]),
+        };
+        let tools: Vec<Body> = (0..1 + seed % 4)
+            .map(|_| {
+                let p: Vec3 = std::array::from_fn(|k| d.range(lo[k], hi[k]));
+                let z = [d.range(-1.0, 1.0), d.range(-1.0, 1.0), d.range(-1.0, 1.0) + 0.01];
+                let (r, l) = (d.range(1.5, 7.0), d.range(8.0, 60.0));
+                match (d.range(0.0, 4.0)) as usize {
+                    0 => rod(p, z, r, l),
+                    1 => bar(p, z, 2.0 * r, 1.4 * r, l),
+                    2 => cone(p, z, r, l),
+                    _ => ball(p, r),
+                }
+            })
+            .collect();
+        let t0 = std::time::Instant::now();
+        let f = fuse_all(&a, &tools, Proof::Near);
+        let c = common_all(&a, &tools[0], Proof::Near);
+        let t1 = std::time::Instant::now();
+        let mut g = Some(a.clone());
+        for t in &tools {
+            g = g.and_then(|b| combine_any(&b, t, Combine::Fuse).ok().map(|c| c.body));
+        }
+        let h = combine_any(&a, &tools[0], Combine::Common);
+        new += (t1 - t0).as_secs_f64();
+        old += t1.elapsed().as_secs_f64();
+        let word = |w: &str, x: bool, y: bool| format!("{w} new {x} old {y}");
+        *told.entry(word("fuse", f.as_ref().is_ok_and(|f| f.left.is_empty()), g.is_some())).or_default() += 1;
+        *told.entry(word("common", c.is_ok(), h.is_ok())).or_default() += 1;
+        if let Ok(f) = &f {
+            proved_whole(&f.body).unwrap_or_else(|e| panic!("{seed}: fuse: {e}"));
+            if let (Some(g), true) = (&g, f.left.is_empty()) {
+                assert!((volume(&f.body) - volume(g)).abs() < 1e-7 * volume(g) + 2e-4, "{seed}: fuse {} {}", volume(&f.body), volume(g));
+            }
+        }
+        if let Ok(c) = &c {
+            proved_whole(c).unwrap_or_else(|e| panic!("{seed}: common: {e}"));
+            // (cut and common are the two parts of the body)
+            if let Ok(rest) = cut_all(&a, &tools[..1], Proof::Near) {
+                assert!((volume(c) + volume(&rest.change.body) - volume(&a)).abs() < 1e-7 * volume(&a) + 2e-4, "{seed}: common");
+            }
+        }
+    }
+    println!("{told:?}, {new:.1} s against {old:.1} s");
+}
+
+#[test]
+fn fuse_and_common_turned_inside_out() {
+    let b = block();
+    let f = fuse_all(&b, &[rod([20.0, 20.0, 15.0], [0.1, 0.2, 1.0], 4.0, 40.0), rod([22.0, 22.0, 15.0], [-0.1, 0.2, 1.0], 4.0, 40.0), ball([40.0, 20.0, 10.0], 3.0)], Proof::Whole).unwrap();
+    assert_eq!((f.left.len(), f.idle), (0, vec![2]));
+    // one that does not reach it
+    assert_eq!(fuse_all(&b, &[ball([90.0, 20.0, 10.0], 3.0)], Proof::Near).unwrap_err().refusal, Refusal::Pieces);
+    assert_eq!(common_all(&b, &ball([90.0, 20.0, 10.0], 3.0), Proof::Near).unwrap_err().refusal, Refusal::Empty);
+    // the whole of it
+    assert!((volume(&common_all(&b, &ball([30.0, 20.0, 10.0], 90.0), Proof::Near).unwrap()) - 48000.0).abs() < 1e-6);
+    both_drawn(0..24);
+}
+
+#[test]
+#[ignore = "long: 400 heaps"]
+fn fuse_and_common_many() {
+    both_drawn(24..424);
 }

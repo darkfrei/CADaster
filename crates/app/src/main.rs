@@ -32,6 +32,7 @@ mod keeping;
 #[cfg(test)]
 mod lean_tests;
 mod backdrop;
+mod behind;
 mod building;
 mod home_copy;
 mod cap;
@@ -253,7 +254,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.89").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.90").with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -287,6 +288,11 @@ impl ApplicationHandler for Win {
         if grown {
             self.redraw();
         }
+        // the whole proof of what was cut (behind.rs)
+        let (marked, proves) = behind::tick(&mut self.app);
+        if marked {
+            self.redraw();
+        }
         self.file_window();
         self.asked();
         self.handed();
@@ -305,7 +311,7 @@ impl ApplicationHandler for Win {
         }
         // the working project with its bodies, for the next start (home_copy.rs)
         let copy = home_copy::wake(&mut self.app, std::time::Instant::now());
-        let next = next.into_iter().chain(look).chain(built).chain(copy).min();
+        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(copy).min();
         el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 

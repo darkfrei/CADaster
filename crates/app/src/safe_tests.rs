@@ -18,11 +18,12 @@ fn state(a: &App) -> String {
     format!("{}\n--\n{}\n--\n{volumes:?}\n{:?}\n{}", a.project.recipe().join("\n"), a.project.list(), (&a.picked, &a.picks), a.project.inner())
 }
 
+/// (spiky-amphora.cdf takes half a minute each time: it has a slow test of its own in applying_tests.rs)
 fn examples() -> Vec<(String, String)> {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let mut all = vec![];
     for dir in [base.clone(), base.join("sheets")] {
-        for e in std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "cdf")) {
+        for e in std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "cdf") && e.file_name() != "spiky-amphora.cdf") {
             all.push((e.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(e.path()).unwrap()));
         }
     }

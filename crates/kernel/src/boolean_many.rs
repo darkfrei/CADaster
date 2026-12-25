@@ -154,7 +154,7 @@ struct World<'a> {
     tools: Tree,
 }
 
-fn beside(bodies: &[&Body]) -> (Body, Vec<[usize; 3]>) {
+pub(crate) fn beside(bodies: &[&Body]) -> (Body, Vec<[usize; 3]>) {
     let mut all = Body::empty();
     let mut first = Vec::new();
     for b in bodies {

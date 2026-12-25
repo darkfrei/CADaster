@@ -679,6 +679,11 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             if !self.project.visible(i) {
                 color = self.col("text_hidden");
             }
+            // the whole proof refused its body (behind.rs)
+            if !self.behind.bad.is_empty() && self.behind.bad.contains(&self.project.nodes[self.project.owner(i)].name) {
+                text += "  ! not sound";
+                color = self.col("warning");
+            }
             // the color of the part as a small square before its name
             if matches!(node.kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) && y >= bar && y < bottom && self.part_of(i).is_some() {
                 let sx = 28.0 + (depth + 1) as f64 * indent - slide_x - 12.0;

@@ -181,7 +181,7 @@ fn every_example_is_added_to_itself() {
     files.sort();
     for f in files {
         let name = f.file_name().unwrap().to_string_lossy().into_owned();
-        if ["vase-beads", "vase-ornament", "vase-ribs", "vase-with-holes", "gear-h", "gear-pair"].iter().any(|n| name.starts_with(n)) {
+        if ["vase-beads", "vase-ornament", "vase-ribs", "vase-with-holes", "gear-h", "gear-pair", "spiky-amphora"].iter().any(|n| name.starts_with(n)) {
             continue;
         }
         let mut a = App::new(Settings::defaults());

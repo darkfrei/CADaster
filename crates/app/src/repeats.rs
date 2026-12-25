@@ -56,7 +56,7 @@ pub struct Array {
     /// the members that are switched off
     pub skip: BTreeSet<Key>,
     /// the label of the row that repeats this row (its label) in this member; also of members that are not there now
-    labels: BTreeMap<(Key, String), String>,
+    pub(super) labels: BTreeMap<(Key, String), String>,
     /// the place the first member has by the array itself (along an edge): the source stands there, moved by what
     /// the person moved it
     first: Pose,
@@ -86,7 +86,7 @@ fn unit(a: V3) -> Option<V3> {
 }
 
 /// first `b`, then `a`
-fn after(a: &Pose, b: &Pose) -> Pose {
+pub(super) fn after(a: &Pose, b: &Pose) -> Pose {
     if *a == (ID, [0.0; 3]) {
         return *b;
     }
@@ -94,7 +94,7 @@ fn after(a: &Pose, b: &Pose) -> Pose {
     (mul(&a.0, &b.0), on(p, a.1, 1.0))
 }
 
-fn inverse(a: &Pose) -> Pose {
+pub(super) fn inverse(a: &Pose) -> Pose {
     let m = back(&a.0);
     let p = apply(&m, a.1);
     (m, p.map(|x| -x))
@@ -452,7 +452,7 @@ fn node(name: String, parent: Option<usize>, kind: Kind, pose: Pose) -> Node {
 }
 
 /// everything a refused line has to put back
-type Was = (Vec<Node>, usize, usize, Option<usize>, usize, HashMap<String, (String, Vec<u32>)>, HashMap<String, u32>, Vec<Item>);
+pub(super) type Was = (Vec<Node>, usize, usize, Option<usize>, usize, HashMap<String, (String, Vec<u32>)>, HashMap<String, u32>, Vec<Item>);
 
 /// the part is cut by it: `cut` (c) or `negative` (n)
 fn takes(how: char) -> bool {
@@ -881,11 +881,11 @@ impl Project {
         any
     }
 
-    fn was(&self) -> Was {
+    pub(super) fn was(&self) -> Was {
         (self.nodes.clone(), self.part, self.open, self.home, self.tints, self.names.clone(), self.counts.clone(), self.items.clone())
     }
 
-    fn put_back(&mut self, was: Was) {
+    pub(super) fn put_back(&mut self, was: Was) {
         (self.nodes, self.part, self.open, self.home, self.tints, self.names, self.counts, self.items) = was;
         // (everything is put back at once: nothing is carried along)
         self.note_stood();

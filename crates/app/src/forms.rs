@@ -166,7 +166,7 @@ impl App {
         panels::leave(self);
         let values = tool.modes.iter().map(|m| m.fields.iter().map(|f| match f.kind {
             Kind::Num(v) | Kind::Need(v) | Kind::Raw(v) => v.to_string(),
-            Kind::Pick(_) => String::from("0"),
+            Kind::Pick(l) => String::from(if l == crate::forms_core::KEEPS && !self.applies() { "1" } else { "0" }),
             _ => String::new(),
         }).collect()).collect();
         panels::open(self, &PANEL, Filling { tool, mode, values, now: 0, fresh: true });

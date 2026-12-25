@@ -234,6 +234,8 @@ pub struct App {
     pub(crate) building: Option<Box<crate::building::Building>>,
     /// this program has a window: a file whose commands must be run is built beside it
     pub(crate) builds_beside: bool,
+    /// the whole proof of changed parts, in a thread behind the window (behind.rs)
+    pub(crate) behind: crate::behind::Behind,
     /// this is the program that builds, in a thread: who watches it
     pub(crate) watch: Option<std::sync::Arc<crate::building::Watch>>,
     /// commands of files that were run in this program so far
@@ -307,6 +309,7 @@ impl App {
             copy: Default::default(),
             building: None,
             builds_beside: false,
+            behind: Default::default(),
             watch: None,
             replayed: 0,
             picked: None,
@@ -745,6 +748,9 @@ impl App {
         if let Some(line) = crate::addons::refused(self, cmd) {
             self.note = line;
             return false;
+        }
+        if let Some(ok) = crate::behind::command(self, cmd) {
+            return ok;
         }
         // ui <id> and macro <name> are commands of the interface: not model, not logged
         if let Some(ok) = crate::macros::interface_command(self, cmd) {
@@ -3360,10 +3366,11 @@ impl App {
                 match (rows.first(), rows.last()) {
                     (Some(a), Some(b)) if a != b && rows.len() == 2 => {
                         let (a, b) = (self.project.name_of(*a), self.project.name_of(*b));
+                        let keeps = if self.applies() { " apply" } else { "" };
                         let ok = self.run(&match c {
-                            'C' => format!("cut row {a} by {b}"),
-                            'F' => format!("fuse row {a} with {b}"),
-                            _ => format!("common row {a} with {b}"),
+                            'C' => format!("cut row {a} by {b}{keeps}"),
+                            'F' => format!("fuse row {a} with {b}{keeps}"),
+                            _ => format!("common row {a} with {b}{keeps}"),
                         });
                         if ok {
                             self.forget();

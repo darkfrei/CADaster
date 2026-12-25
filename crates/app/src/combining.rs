@@ -58,6 +58,17 @@ pub(crate) fn at_once(a: &Body, tools: &[Body]) -> Result<kernel::CutAll, Stop> 
     crate::times::of("cut at once", || kernel::cut_all(a, tools, proof()))
 }
 
+/// the same for tools that are all joined to it (`kernel::fuse_all`), or for what it has in common with one: the body, the tools that are
+/// left over, those that changed nothing
+pub(crate) fn joined_at_once(a: &Body, tools: &[Body], how: char) -> Result<(Body, Vec<usize>, Vec<usize>), Stop> {
+    counted(0);
+    counted(2);
+    crate::times::of("fuse or common at once", || match how {
+        'f' => kernel::fuse_all(a, tools, proof()).map(|f| (f.body, f.left.iter().map(|l| l.0).collect(), f.idle)),
+        _ => kernel::common_all(a, &tools[0], proof()).map(|b| (b, vec![], vec![])),
+    })
+}
+
 /// what combining cost in this test: [general booleans run, older ones run, results of the general one checked]
 #[cfg(test)]
 thread_local! {
@@ -518,28 +529,17 @@ impl Project {
     /// of these parts the ones that were cut by others in the general way: after each cut only what it made was proved (setting
     /// boolean.proof), so the whole body is proved before a file of it is written, once for every state of it. The name and what is wrong
     pub(crate) fn unproved(&self, node: Option<usize>, without: &[usize]) -> Vec<(String, String)> {
-        thread_local! {
-            static KNOWN: RefCell<Vec<(Body, Option<String>)>> = const { RefCell::new(vec![]) };
-        }
         let mut out: Vec<(String, String)> = vec![];
         let mut seen = vec![];
         for i in self.written_rows(node, without) {
             let k = self.owner(i);
             let Kind::Part(d) = &self.nodes[k].kind else { continue };
-            let Some(p) = d.part.as_ref().filter(|p| !d.combined.is_empty() && p.read.is_some()) else { continue };
+            let Some(p) = crate::behind::wants_proof(d) else { continue };
             if seen.contains(&k) {
                 continue;
             }
             seen.push(k);
-            let known = KNOWN.with_borrow(|l| l.iter().find(|x| x.0 == p.solid).map(|x| x.1.clone()));
-            let said = known.unwrap_or_else(|| {
-                let e = crate::times::of("whole proof", || kernel::proved_whole(&p.solid)).err().map(|e| e.text);
-                KNOWN.with_borrow_mut(|l| {
-                    l.insert(0, (p.solid.clone(), e.clone()));
-                    l.truncate(8);
-                });
-                e
-            });
+            let said = crate::behind::proved(&p.solid).map(|u| crate::behind::words(&u, p));
             out.extend(said.map(|e| (self.nodes[k].name.clone(), e)));
         }
         out
@@ -573,7 +573,8 @@ impl App {
     /// may this row be written (None: the whole project)? A part with a cut that failed is a wrong part: it is
     /// written with a warning that names it (Ok holds the words), or refused when export.failed_cut is refuse and the line does not
     /// say `anyway`
-    pub(crate) fn export_gate(&self, node: Option<usize>, anyway: bool) -> Result<Option<String>, String> {
+    pub(crate) fn export_gate(&mut self, node: Option<usize>, anyway: bool) -> Result<Option<String>, String> {
+        crate::behind::settle(self);
         let wrong = self.project.unproved(node, &self.not_exported());
         if let (false, Some((n, e))) = (anyway, wrong.first()) {
             return Err(format!("{n} is not sound: {e}. Nothing is written: set boolean.proof whole and set boolean.way one, and make the part again (undo, redo); the word anyway at the end of the line writes it nevertheless"));

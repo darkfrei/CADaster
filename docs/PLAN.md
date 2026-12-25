@@ -53,7 +53,7 @@ Last change: 2026-12-25.
 
 ## Later (decided, no place yet)
 
-STL to STEP inside the program; bolted joint as a ghost object, automatic bolt length; welded assemblies; library
+LIVE sketches (an offset, a text outline, a tangent element follow the line they were made from: after the release 0.0.99); STL to STEP inside the program; bolted joint as a ghost object, automatic bolt length; welded assemblies; library
 tables; multi-fillet; hatch patterns; named parameters and formulas; drawings; parametric mirror; the add-on for printed
 housings; a one-way handle (a point with one arrow); selection modes for the left button; splitting the oversized files
 (app.rs, project.rs, doc.rs, pairs.rs); OBJ export with quads only if asked.

@@ -1,0 +1,62 @@
+# The plan
+
+What is planned, in the order it is done. The lead keeps this file up to date: a row moves to "Done" with its version when
+it is merged; a new wish of the owner is entered here the same turn it is decided. The reasons are in DECISIONS.md.
+Last change: 2026-12-25.
+
+## Running now
+
+| Work | Worker | Becomes |
+|---|---|---|
+| What first-time users ran into: 16 points (sketch stays open after a pull, second rectangle in the old sketch, height reset, selection after a new bolt, Ctrl+click, status line, answers of `set` and `step file`, stray Rectangle panel, TWO STL settings reachable in the window, cutting tools hidden, warning when a cut opens a vase wall, missing `measure` questions, documentation) | Sonnet | 0.0.91 |
+| Missing tools, point 1: spline and conics in sketches, exact in the kernel | Opus | 0.0.92 |
+| The boat without simplifications (a test of the program by a language model, not a part of the program) | Sonnet | a diary |
+
+## Next, in this order
+
+| # | Work | Notes |
+|---|---|---|
+| 1 | Missing tools, point 2: LOFT (a body through sections) | after point 1 |
+| 2 | Missing tools, point 3: SWEEP (a profile along a path) | |
+| 3 | PREVIEWS of .cdg: in the program (Open window, recent list) and as a thumbnail in the Windows explorer | owner: after point 3 of the tools; first promised "by 0.0.95" |
+| 4 | Missing tools, point 4: mesh underlay (STL shown as a reference, section of the mesh into a sketch) | the reference is never copied into a project |
+| 5 | Missing tools, point 5: `measure box`, `measure distance`, `measure compare` with a mesh | |
+| 6 | Missing tools, point 6: shell, offset of an outline | |
+| 7 | Missing tools, point 7: fillet over short edges and near-tangent chains | |
+| 8 | Missing tools, point 8: text on a face | |
+| 9 | Missing tools, point 9: a sketch plane by a point and a direction (also "towards another point"); cylinder / tube from point to point; hole at a point along a direction | |
+| 10 | Missing tools, point 10: every command answers; scripts fail with an exit code | |
+| 11 | The guides are gone through again after 0.0.91 (docs/guides-to-redo.md) and get new pictures | |
+| 12 | Ribbon: the set `direct` brought up to date, tab MODELING open first by default | |
+| 13 | A layout of many places declared by its LAW (on a wall by phyllotaxis, rings and columns, along a spiral), the depth by a law too; feeds arrays and "one tool at many places" | then the amphora and the dimpled vase are re-made in a few lines, with a true paraboloid |
+| 14 | Live tools of a part in a TOOL ASSEMBLY of their own (can be an instance in several assemblies) | applied tools stay outside and are not needed by the part |
+| 15 | The vase panel gets an editor of the PROFILE curve (points dragged, each smooth or a corner) | |
+| 16 | Thread command with finished ends (relief groove, runout, chamfer at an end face) | test: the owner's gauge parts |
+| 17 | The new command syntax `space:verb { name = value }` (LuaML, data only, Polish formulas), with a converter of old files | the largest piece; the window does not need it |
+| 18 | Booleans: closed forms for more pairs (slanted plane with cone; quadric pairs by Levin's method); what still goes one by one (tools flush with a face, fastener holes) | docs/speed-booleans.md |
+| 19 | RELEASE BUILD at 0.0.99: Windows, Linux, macOS if it builds; installer, file types | the license changes at 0.0.100 |
+
+## Known faults waiting for a place
+
+- A tool whose outline is a chain of arcs gives a STEP that OpenCascade reads with a negative volume (looked at in tools point 1).
+- Delete on an applied cut refuses a ring out of the middle of a dimple and faces whose neighbours do not meet.
+- Four functions of the app were edited in place in 0.0.90 against the file rule (`cut_by_others`, `cut_once`, `unproved`, `export_gate`).
+- The background proof and the 3D handle have never been seen in a real window; nothing has been tried on Windows by the lead.
+- `commands.md` says "Version 0.0.35" in its head; the Russian GUIDE and commands are far behind.
+
+## Later (decided, no place yet)
+
+STL to STEP inside the program; bolted joint as a ghost object, automatic bolt length; welded assemblies; library
+tables; multi-fillet; hatch patterns; named parameters and formulas; drawings; parametric mirror; the add-on for printed
+housings; a one-way handle (a point with one arrow); selection modes for the left button; splitting the oversized files
+(app.rs, project.rs, doc.rs, pairs.rs); OBJ export with quads only if asked.
+
+## Done lately
+
+| Version | What |
+|---|---|
+| 0.0.90 | a cut can be applied; one tool at many places is one step; fuse and common in one pass; the whole proof behind the window |
+| 0.0.89 | booleans are fast: many tools in one pass, the proof near the cut, boxes instead of meshes |
+| 0.0.88 | faces and parts selected together and dragged; move faces; the handle as a model; one pull that adds or takes away |
+| 0.0.87 | a project opens fast |
+| guides | nine lessons with pictures in guides/ |

@@ -9,7 +9,6 @@ Last change: 2026-12-25.
 | Work | Worker | Becomes |
 |---|---|---|
 | Missing tools: vase sections with curves, then point 3: SWEEP (a profile along a path) | Opus | 0.0.9x |
-| 56 more vases as an atlas 14 x 4, among them vases of two components (a left and a right spiral united) | Sonnet | files for the owner |
 | The tables of magic numbers, part B (step 1 done: the mechanism and 265 sharp entries, being merged; then the knobs, the test, the GUI survey) | Sonnet | 0.0.96 |
 
 ## Next, in this order
@@ -38,6 +37,8 @@ Last change: 2026-12-25.
 | 19 | RELEASE BUILD at 0.0.99: Windows, Linux, macOS if it builds; installer, file types | the license changes at 0.0.100 |
 
 ## Known faults waiting for a place
+
+- Found by the 56 vases (0.0.93): a union of a left-twisted and a right-twisted vase works (28 made), but two parts of the SAME size are refused ("the bodies only touch, or meet too closely to decide ... move one a little"): one had to be made larger by 0.15 % to 0.8 %, so the halves are not exact mirror images; the refusal names no amount and the order of the two matters. This is the precision-of-zero case again (plan 0a). A union takes 5 s to 5 min with no progress; a twist of 360 degrees gave no answer in 500 s. `measure lean` on a united vase tells only the first part. A .cdf of a union embeds the tool body (60-80 kB). The STL of 8 unions has tiny near-flat triangles near foot or rim.
 
 - Delete on a ledge (0.0.94), tried by the lead on the first boat: the wide ledges between its slabs are still refused, now with the reason: the walls above and below are 0.4 to 0.8 mm apart and would meet only far outside themselves. Growing the neighbours cannot close such a ledge; it needs another operation (a new wall from the edge above to the edge below), or a hull made by loft.
 - A fillet along an edge between two free-form walls (the deck edge of a lofted hull) is refused; a chamfer works.

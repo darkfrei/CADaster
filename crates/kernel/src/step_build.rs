@@ -89,6 +89,12 @@ pub(crate) fn build_solid(rd: &Rd, sid: u64, mm: f64, rad: Option<f64>, tol: f64
     Ok(Built { body, name, faces: b.faces, edges, vertices, seams, gap: b.gap.max(b.tip_gap), spline_conics: b.spline_conics })
 }
 
+// is the file one of our own from before the sense of the lemon was turned to that of the standard (both system names are the kernel's)
+fn written_before_the_turn(rd: &Rd) -> bool {
+    let own = |v: Option<&Val>| matches!(v, Some(Val::Str(s)) if s == "cadaster-kernel");
+    rd.p.header.iter().any(|(n, v)| n == "FILE_NAME" && own(v.get(4)) && own(v.get(5)))
+}
+
 // a CLOSED_SHELL, or an ORIENTED_CLOSED_SHELL around one: (closed shell, faces flipped)
 fn shell_of(rd: &Rd, id: u64) -> Result<(u64, bool), StepRefusal> {
     let (kind, p) = rd.simple(id, &["CLOSED_SHELL", "ORIENTED_CLOSED_SHELL"])?;
@@ -421,7 +427,7 @@ impl<'a, 'b> Build<'a, 'b> {
         let bounds = rd.refs_at(id, p, 1)?;
         let surf = rd.ref_at(id, p, 2)?;
         let same = rd.bool_at(id, p, 3)?;
-        if crate::step_spline::is_spline_surface(rd.ent(surf)?) {
+        if crate::step_spline::is_spline_surface(rd.ent(surf)?) || crate::step_swept::is_swept(rd.ent(surf)?) {
             return self.spline_face(id, surf, bounds, same != flip, flip);
         }
         let (sk, sp) = rd.simple(
@@ -470,6 +476,10 @@ impl<'a, 'b> Build<'a, 'b> {
                 (Surface::Cone { origin: fr.o, axis: fr.z, radius, half_angle }, along)
             }
         };
+        // the normal of the standard on the lemon is dS/du x dS/dv, which points towards the circle of the tube there; the
+        // kernel's points away from it. (Files of ours up to 0.0.91 were written without that turn)
+        let turned = |major: f64| major < 0.0 && !written_before_the_turn(rd);
+        let mut outward = outward != matches!(surface, Surface::Torus { major, .. } if turned(major));
         let mut loops = Vec::new();
         let mut marked = Vec::new();
         let mut lone = Vec::new();
@@ -509,6 +519,7 @@ impl<'a, 'b> Build<'a, 'b> {
                     points.map(|p| crate::step_check::surface_gap(&s, p)).fold(0.0, f64::max)
                 };
                 if far(-major) < far(*major) {
+                    outward = outward != turned(-major);
                     surface = Surface::Torus { origin: *origin, axis: *axis, major: -major, minor: *minor };
                 }
             }
@@ -556,7 +567,10 @@ impl<'a, 'b> Build<'a, 'b> {
 
     // a face on a spline surface: loops and seams as the file has them
     fn spline_face(&mut self, id: u64, surf: u64, bounds: Vec<u64>, outward: bool, flip: bool) -> Result<(), StepRefusal> {
-        let s = crate::step_spline::spline_surface(self.rd, surf, self.mm)?;
+        let s = match crate::step_swept::is_swept(self.rd.ent(surf)?) {
+            true => crate::step_swept::swept_surface(self.rd, surf, self.mm, self.rad)?,
+            false => crate::step_spline::spline_surface(self.rd, surf, self.mm)?,
+        };
         let (mut loops, mut k) = (Vec::new(), None);
         for b in bounds {
             let (l, outer, point) = self.bound(b, flip)?;

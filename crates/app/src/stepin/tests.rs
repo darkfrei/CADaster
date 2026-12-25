@@ -383,8 +383,8 @@ fn a_refused_file_says_what_and_how_many_and_changes_nothing() {
     };
     // (sphere and torus are read since kernel stage 6, so the example is a free-form face)
     assert_eq!(said("t.step", &turned(&["BEZIER_SURFACE", "BEZIER_SURFACE"])).split(" are not").next().unwrap().split_once(": ").unwrap().1, "BEZIER_SURFACE: 2 faces: free-form faces");
-    let two = said("s.step", &turned(&["OFFSET_SURFACE", "SURFACE_OF_REVOLUTION"]));
-    assert!(two.contains("OFFSET_SURFACE: 1 face: ") && two.contains("; SURFACE_OF_REVOLUTION: 1 face: ") && !two.contains('\n'), "{two}");
+    let two = said("s.step", &turned(&["OFFSET_SURFACE", "RECTANGULAR_TRIMMED_SURFACE"]));
+    assert!(two.contains("OFFSET_SURFACE: 1 face: ") && two.contains("; RECTANGULAR_TRIMMED_SURFACE: 1 face: ") && !two.contains('\n'), "{two}");
     assert!(said("odd.step", &turned(&["SOME_NEW_THING"])).contains("SOME_NEW_THING: 1 time: the program does not know this kind"));
     assert!(said("no.step", "hello").contains("is not a STEP file, or a damaged one"));
     let empty = T::default().done();

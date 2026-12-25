@@ -204,6 +204,11 @@ const SHAPE: &[(&str, u32)] = &[
     ("B_SPLINE_SURFACE", 7),
     ("RATIONAL_B_SPLINE_SURFACE", 7),
     ("BOUNDED_SURFACE", 7),
+    // (step_swept.rs says which curves in them)
+    ("SURFACE_OF_REVOLUTION", 7),
+    ("SURFACE_OF_LINEAR_EXTRUSION", 7),
+    ("TRIMMED_CURVE", 7),
+    ("AXIS1_PLACEMENT", 7),
     ("CURVE", 0),
     ("SURFACE", 0),
 ];

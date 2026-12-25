@@ -471,6 +471,11 @@ poly points <x> <y> <x> <y> ...        a closed outline through these points
 poly points <x> <y> ... arc <x> <y> around <x> <y> [left|right] points <x> <y> ...   the same with ARCS: arc goes on from the last point to the new one, around is its centre (both ends equally far from it: write six decimals or more); left = counter-clockwise, right = clockwise, left out: the shorter way (half a circle needs the word); an arc back to the first point closes the outline. Example, a button with a rounded edge: poly points 0 0 5 0 5 4 arc 3 6 around 3 4 points 0 6 / revolve
 ngon [at <x> <y>] [sides <n>] across <mm> [turn <deg>]   a regular polygon: ngon at 0 0 sides 6 across 30 turn 30 is a hexagon 30 across flats (at 0 0, sides 6, turn 0 when left out)
 circle [at <x> <y>] radius <mm>      a circle (diameter <mm> instead of radius also works; at 0 0 when left out)
+spline points <x> <y> ... [start_angle <deg>] [end_angle <deg>] [closed]   a smooth curve THROUGH the points; start_along line <n> / end_along line <n>: tangent to a line of the sketch
+ellipse [at <x> <y>] radii <a> <b> [angle <deg>] [from_angle <deg> to_angle <deg>]   an ellipse, or an arc of it counter-clockwise
+parabola vertex <x> <y> focus <x> <y> height <mm> [half right|left]   or parabola through <x> <y> <x> <y> <x> <y> angle 90 (three points, where its axis opens to)
+conic from <x> <y> to <x> <y> apex <x> <y> rho 0.5   a conic arc; apex: where the end tangents meet
+poly also takes these as SIDES, going on from the last point: spline <x> <y> ... smooth start|end|both; parabola <x> <y> apex <x> <y>; conic <x> <y> apex <x> <y> rho <r>; ellipse <x> <y> around <x> <y> radii <a> <b>. poly points 0 0 parabola 20 40 apex 10 0 points 0 40, then revolve = a true paraboloid
 chain points <x> <y> <x> <y> ...      an OPEN chain of lines: the profile of a bent sheet
 An outline inside a larger one becomes a hole when extruded.
 len line <n> length <mm>   dia circle <n> diameter <mm>   set the length of a line or the diameter of a circle (numbers from 0, in drawing order)

@@ -184,7 +184,7 @@ fn a_button_that_is_not_built_yet_is_dim_and_only_says_so() {
 fn the_set_default_is_the_ribbon_of_before() {
     let pinned = [
         ("File", "New project | Open | Save as | Save part | Insert | Open STEP | Save STEP | Save STL | Theme | Settings"),
-        ("Sketch", "XY | XZ | YZ | New | To XY | To YZ | To XZ | Select | Line | Rectangle | Circle | Polygon | Parallel | Square | At angle | Auxiliary | Mark | Grid | Snap | Extrude | Revolve | Look at | Section | Undo | Clear"),
+        ("Sketch", "XY | XZ | YZ | New | To XY | To YZ | To XZ | Select | Line | Rectangle | Circle | Polygon | Spline | Parallel | Square | At angle | Auxiliary | Mark | Grid | Snap | Extrude | Revolve | Look at | Section | Undo | Clear"),
         ("Model", "New | Extrude | Revolve | Chamfer | Fillet | Hole | Fuse | Cut | Common | Mirror | Material | Move | Measure | Measure | Angle | Section | Undo"),
         ("Sheet", "Sheet | From block | Flange L | Flange Z | Flat | Unfold view | Bend Anim | By numbers | Material | Undo"),
         ("Structure", "Part | Assembly | Standard | Bearings | Profiles | Vase | Gear | Pins | Move | Array | Copy | Negative | End negative | Fix | Join | Place | Properties | Replace"),

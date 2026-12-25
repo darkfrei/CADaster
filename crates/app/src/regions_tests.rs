@@ -449,3 +449,55 @@ fn runs_turn_only_at_shared_ends() {
     let stuck = net.go_on(&run, 1).unwrap();
     assert!(net.go_on(&stuck, 3).unwrap_err().contains("may not cross itself"));
 }
+
+/// closed splines, ellipses, circles and lines at random: every place of a grid lies in just the region that says so, and the areas are
+/// those of the grid
+#[test]
+fn random_curves_cut_the_plane_into_its_pieces() {
+    use crate::curves::{spline, Ellipse, Spacing};
+    let mut k = 5u64;
+    let mut draw = move |a: f64, b: f64| {
+        k = k.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        a + (b - a) * (k >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut seen = 0;
+    for round in 0..14 {
+        let mut arcs: Vec<(usize, Piece)> = vec![];
+        let mut closed: Vec<Vec<Piece>> = vec![];
+        for n in 0..3 {
+            let spans = if (round + n) % 2 == 0 {
+                let c = [draw(-20.0, 20.0), draw(-20.0, 20.0)];
+                let p: Vec<[f64; 2]> = (0..6).map(|i| (draw(12.0, 20.0), i as f64 / 6.0 * 2.0 * PI)).map(|(r, a)| [c[0] + r * a.cos(), c[1] + r * a.sin()]).collect();
+                spline(&p, true, [None; 2], Spacing::Chord).unwrap()
+            } else {
+                Ellipse { at: [draw(-20.0, 20.0), draw(-20.0, 20.0)], radii: [draw(5.0, 30.0), draw(5.0, 30.0)], angle: draw(0.0, 180.0) }.whole()
+            };
+            let w: Vec<Piece> = spans.into_iter().map(Piece::Curve).collect();
+            for p in &w {
+                arcs.push((arcs.len(), *p));
+            }
+            closed.push(w);
+        }
+        let lines = [(100, [draw(-60.0, -40.0), draw(-20.0, 20.0)], [draw(40.0, 60.0), draw(-20.0, 20.0)])];
+        let circles = [(0, [draw(-20.0, 20.0), draw(-20.0, 20.0)], draw(5.0, 20.0))];
+        let a = arrange_arcs(&lines, &circles, &arcs);
+        let mut count = vec![0usize; a.regions.len()];
+        let step = 2.0;
+        for i in -30..30 {
+            for j in -30..30 {
+                let q = [(i as f64 + 0.37) * step, (j as f64 + 0.41) * step];
+                let near = closed.iter().flatten().any(|p| p.dist(q) < 1e-6);
+                let held = closed.iter().any(|w| winding(w, q) != 0) || (q[0] - circles[0].1[0]).hypot(q[1] - circles[0].1[1]) < circles[0].2;
+                let of: Vec<usize> = (0..a.regions.len()).filter(|&r| a.contains(r, q)).collect();
+                // (three things that meet outside of each other enclose a piece that is in none of them)
+                assert!(near || of.len() == 1 || of.is_empty() && !held, "round {round}: {q:?} lies in {of:?}");
+                of.iter().for_each(|r| count[*r] += 1);
+            }
+        }
+        for (r, n) in a.regions.iter().zip(&count) {
+            assert!((r.area - *n as f64 * step * step).abs() < 0.12 * r.area + 60.0, "round {round}: area {} over {n} places", r.area);
+        }
+        seen += a.regions.len();
+    }
+    assert!(seen > 140, "{seen}");
+}

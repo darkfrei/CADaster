@@ -263,8 +263,8 @@ fn plain_kind(kind: &str) -> (&'static str, &'static str) {
         ("SPHERICAL_SURFACE", "faces", "ball faces and rounded corners are not read yet"),
         ("B_SPLINE_SURFACE", "faces", "free-form faces are not read yet"),
         ("BEZIER_SURFACE", "faces", "free-form faces are not read yet"),
-        ("SURFACE_OF_REVOLUTION", "faces", "faces made by turning a curve are not read yet"),
-        ("SURFACE_OF_LINEAR_EXTRUSION", "faces", "faces made by pulling a curve are not read yet"),
+        ("SURFACE_OF_REVOLUTION", "faces", "faces made by turning a curve of this kind are not read yet"),
+        ("SURFACE_OF_LINEAR_EXTRUSION", "faces", "faces made by pulling a curve of this kind are not read yet"),
         ("OFFSET_SURFACE", "faces", "faces at a distance from another face are not read yet"),
         ("RECTANGULAR_TRIMMED_SURFACE", "faces", "cut-out pieces of a face are not read yet"),
         ("CYLINDRICAL_SURFACE", "faces", "round walls are not read yet"),
@@ -1022,6 +1022,7 @@ pub(crate) fn polygon(o: &Outline) -> Vec<[f64; 2]> {
             .iter()
             .flat_map(|p| match *p {
                 Piece::Seg(a, _) => vec![a],
+                Piece::Curve(s) => s.places(0.05).into_iter().map(|t| s.at(t)).filter(|q| *q != s.end()).collect(),
                 Piece::Arc { from, c, r, ccw, sweep, .. } => round(c, r, (from[1] - c[1]).atan2(from[0] - c[0]), if ccw { sweep } else { -sweep }),
             })
             .collect(),

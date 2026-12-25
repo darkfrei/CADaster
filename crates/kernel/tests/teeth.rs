@@ -22,6 +22,7 @@ fn polygon(o: &Outline, n: usize) -> Vec<[f64; 2]> {
                 out.push(at);
                 at = *to;
             }
+            Side::Curve(_) => unreachable!("no curves here"),
             Side::Arc { to, center: c, ccw } => {
                 let (a, b) = ((at[1] - c[1]).atan2(at[0] - c[0]), (to[1] - c[1]).atan2(to[0] - c[0]));
                 let r = (at[0] - c[0]).hypot(at[1] - c[1]);

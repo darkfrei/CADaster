@@ -24,6 +24,7 @@ fn formula(start: [f64; 2], sides: &[Side]) -> (f64, f64) {
                 a += PI * (p[0] + q[0]) * (q[0] - p[0]).hypot(q[1] - p[1]);
                 p = q;
             }
+            Side::Curve(_) => unreachable!("no curves here"),
             Side::Arc { to, center: c, ccw } => {
                 let r = (p[0] - c[0]).hypot(p[1] - c[1]);
                 let t0 = (p[1] - c[1]).atan2(p[0] - c[0]);
@@ -74,9 +75,10 @@ fn good(start: [f64; 2], sides: &[Side]) -> Body {
     whole(&b, v, a);
     // the same outline walked the other way gives the same body
     let mut pts = vec![start];
-    pts.extend(sides.iter().map(|s| match s { Side::Line(t) | Side::Arc { to: t, .. } => *t }));
+    pts.extend(sides.iter().map(|s| match s { Side::Line(t) | Side::Arc { to: t, .. } => *t, Side::Curve(c) => c.end() }));
     let back: Vec<Side> = (0..sides.len()).rev().map(|i| match sides[i] {
         Side::Line(_) => Side::Line(pts[i]),
+        Side::Curve(_) => unreachable!("no curves here"),
         Side::Arc { center, ccw, .. } => Side::Arc { to: pts[i], center, ccw: !ccw },
     }).collect();
     near(revolve_outline(&bent(start, &back)).unwrap().volume(), v, 1e-12);

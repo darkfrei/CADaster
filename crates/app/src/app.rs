@@ -37,6 +37,8 @@ pub(crate) enum Tool {
     Circle,
     /// a regular polygon
     Hex,
+    /// a smooth curve through points (curve_tool.rs)
+    Spline,
     /// distance from an edge to a face (3d mode)
     Measure,
     /// the angle between two things (3d mode, measure.rs)
@@ -103,6 +105,8 @@ pub struct App {
     pub(crate) tool: Tool,
     /// points of the shape that is being drawn
     pub(crate) pending: Vec<[f64; 2]>,
+    /// the spline that is being drawn: the lines its two ends go on from without a corner (curve_tool.rs)
+    pub(crate) curve_ends: [Option<usize>; 2],
     /// what was typed for the shape that is being drawn (drawing.rs)
     pub(crate) draw: crate::drawing::Drawing,
     /// the modes of the drawing tools and the arcs of the line that is drawn (drawing.rs)
@@ -280,6 +284,7 @@ impl App {
             mode: Mode::Sketch,
             tool: if set.s("sketch.tool_at_start") == "rect" { Tool::Rect } else { Tool::Select },
             pending: vec![],
+            curve_ends: [None; 2],
             draw: Default::default(),
             way: Default::default(),
             cline: Default::default(),
@@ -1121,7 +1126,7 @@ impl App {
         let (mut cmd_filled, mut window_defaults) = crate::addons::window_defaults(self, cmd);
         // in the auxiliary mode a drawn thing gets the word aux (the log keeps it, so a replay
         // does not depend on the mode)
-        if self.aux_mode && matches!(w.first(), Some(&"rect" | &"line" | &"poly" | &"ngon" | &"circle" | &"chain")) && !w.contains(&"aux") {
+        if self.aux_mode && matches!(w.first(), Some(&"rect" | &"line" | &"poly" | &"ngon" | &"circle" | &"chain" | &"spline" | &"ellipse" | &"parabola" | &"conic")) && !w.contains(&"aux") {
             cmd_filled += " aux";
         }
         let cmd = cmd_filled.as_str();
@@ -1263,7 +1268,7 @@ impl App {
     fn pick_direction(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
         if let Sel::Line(i) = self.pick_sketch(sx, sy) {
             // an arc has no direction
-            if self.sketch_doc().arc_radius(i).is_some() {
+            if !self.sketch_doc().is_straight(i) {
                 return None;
             }
             let (a, b) = self.sketch_doc().line(i);
@@ -2988,6 +2993,9 @@ impl App {
         if self.tool == Tool::Mark {
             return self.mark_at(p);
         }
+        if self.tool == Tool::Spline {
+            return self.spline_click(p);
+        }
         if self.draw_click(p) {
             return;
         }
@@ -3264,7 +3272,7 @@ impl App {
         if crate::addons::sheet::unfold_play::key(self, c) {
             return;
         }
-        if self.draw_key(c) {
+        if self.draw_key(c) || self.spline_key(c) {
             return;
         }
         let sketch = self.mode == Mode::Sketch;
@@ -3312,7 +3320,7 @@ impl App {
                 self.measured = None;
                 self.note = String::from("measure: click an edge (its middle or center is taken), then a face");
             }
-            'v' | 'l' | 'r' | 'c' | 'y' | 'q' | 'w' | 't' | crate::drawing::MARK_KEY => {
+            'v' | 'l' | 'r' | 'c' | 'y' | 'q' | 'w' | 't' | crate::drawing::MARK_KEY | crate::curve_tool::SPLINE_KEY => {
                 self.mode = Mode::Sketch;
                 self.tool(match c {
                     'y' => Tool::Hex,
@@ -3323,6 +3331,7 @@ impl App {
                     'r' => Tool::Rect,
                     'c' => Tool::Circle,
                     crate::drawing::MARK_KEY => Tool::Mark,
+                    crate::curve_tool::SPLINE_KEY => Tool::Spline,
                     _ => Tool::Select,
                 });
             }

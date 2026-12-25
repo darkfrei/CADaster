@@ -45,6 +45,16 @@ fn tightest(o: &Outline) -> f64 {
                         least = least.min((from[0] - center[0]).hypot(from[1] - center[1]));
                         from = *to;
                     }
+                    // a curve of a sketch: the tightest bend at a few places along it
+                    Side::Curve(c) => {
+                        for k in 0..=8 {
+                            let bend = c.curvature(k as f64 / 8.0).abs();
+                            if bend > 1e-12 {
+                                least = least.min(1.0 / bend);
+                            }
+                        }
+                        from = c.end();
+                    }
                 }
             }
             least

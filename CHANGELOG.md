@@ -2,6 +2,21 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.92
+
+### Added
+- **Curves in sketches**: `spline` through points (directions at its ends, closed), `ellipse` and its arc, `parabola` (vertex and focus, or three points and the axis), `conic`. Each is also a side of `poly`; `smooth` joins a spline to its neighbours without a corner. Exact in the body and in the STEP file: a turned parabola is a true paraboloid.
+- In the window: Spline in Sketch > Draw, the panel Curves behind the arrow of the group.
+- STEP: SURFACE_OF_REVOLUTION and SURFACE_OF_LINEAR_EXTRUSION over B-splines and conics are written and read.
+- A plane cuts a paraboloid or an ellipsoid of revolution in a true circle, ellipse or parabola.
+- Example `curves.cdf`.
+
+### Fixed
+- **STEP: a face turned from an arc whose circle reaches over the axis (DEGENERATE_TOROIDAL_SURFACE, the inner sheet) had the wrong sense.** OpenCascade read a negative volume. The writer and the reader now follow the standard; files written by versions before 0.0.92 are still read as they were meant.
+- Fillets and chamfers all round a curved rim were refused as too large.
+
+### Not yet
+- A wall over a curve cannot lean or twist. A true paraboloid at 500 places takes 2 minutes, the same tool of cones half a minute.
 ## 0.0.91
 
 ### Added

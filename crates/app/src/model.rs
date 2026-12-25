@@ -163,6 +163,11 @@ pub fn area(o: &Outline) -> f64 {
     }
 }
 
+/// has the outline a side that is a piece of a curve (not a line, not an arc of a circle)
+pub(crate) fn has_curve(o: &Outline) -> bool {
+    matches!(o, Outline::Bent(w) if w.iter().any(|p| matches!(p, crate::regions::Piece::Curve(_))))
+}
+
 pub(crate) fn convert(o: &Outline) -> kernel::Outline {
     match o {
         Outline::Path(p) => kernel::Outline::Path(p.clone()),
@@ -184,6 +189,7 @@ fn bent(w: &[crate::regions::Piece]) -> kernel::Outline {
         .map(|p| match *p {
             Piece::Seg(_, b) => kernel::Side::Line(b),
             Piece::Arc { to, c, ccw, .. } => kernel::Side::Arc { to, center: c, ccw },
+            Piece::Curve(s) => kernel::Side::Curve(s),
         })
         .collect();
     kernel::Outline::Bent { start: w.first().map_or([0.0; 2], |p| p.start()), sides }
@@ -192,6 +198,7 @@ fn bent(w: &[crate::regions::Piece]) -> kernel::Outline {
 // a draft angle on an outline with arcs: the kernel has no tapered arc walls yet
 fn arc_draft(o: &Outline, e: kernel::Refusal) -> String {
     match (o, e) {
+        (o, kernel::Refusal::Unsupported) if has_curve(o) => String::from("refused: a wall over a spline, an ellipse, a parabola or a hyperbola cannot lean (moved inwards such a curve is no curve of its kind any more); extrude it without an angle"),
         (Outline::Bent(_), kernel::Refusal::Unsupported) => String::from("refused: a draft angle on an outline with arcs is not in the kernel yet (only lines and whole circles lean); extrude it without an angle"),
         (_, e) => why(e),
     }
@@ -615,6 +622,7 @@ pub(crate) fn into_base(o: &Outline, f: &Frame, base: &Frame) -> (kernel::Outlin
                 .map(|p| match *p {
                     Piece::Seg(a, b) => Piece::Seg(flat(a), flat(b)),
                     Piece::Arc { from, to, c, r, ccw, sweep } => Piece::Arc { from: flat(from), to: flat(to), c: flat(c), r, ccw: ccw == keep, sweep },
+                    Piece::Curve(s) => Piece::Curve(s.mapped(flat)),
                 })
                 .collect();
             (bent(&moved), local(w.first().map_or([0.0; 2], |p| p.start())))
@@ -634,6 +642,7 @@ pub(crate) fn mirrored(o: &Outline) -> Outline {
             Outline::Bent(w.iter().map(|p| match *p {
                 Piece::Seg(a, b) => Piece::Seg(m(a), m(b)),
                 Piece::Arc { from, to, c, r, ccw, sweep } => Piece::Arc { from: m(from), to: m(to), c: m(c), r, ccw: !ccw, sweep },
+                Piece::Curve(s) => Piece::Curve(s.mapped(m)),
             }).collect())
         }
     }
@@ -660,6 +669,9 @@ fn turn_round(o: &Outline) -> Result<kernel::Body, String> {
     let (lo, hi) = w.iter().map(|p| p.bbox()).fold((f64::MAX, f64::MIN), |(l, h), b| (l.min(b[0]), h.max(b[2])));
     if lo < -1e-7 && hi > 1e-7 {
         let arc = w.iter().any(|p| matches!(p, Piece::Arc { .. }) && p.start()[0] * p.end()[0] >= 0.0 && p.bbox()[0] < -1e-7 && p.bbox()[2] > 1e-7);
+        if w.iter().any(|p| matches!(p, Piece::Curve(_)) && p.bbox()[0] < -1e-7 && p.bbox()[2] > 1e-7) {
+            return Err(String::from("revolve: a curve of the outline reaches over the vertical line through the sketch origin; that line is the axis"));
+        }
         return Err(String::from(match arc {
             true => "revolve: an arc of the outline reaches over the vertical line through the sketch origin; that line is the axis (its round face would cut itself)",
             false => "revolve: the outline must lie on one side of the vertical line through the sketch origin; that line is the axis",
@@ -672,6 +684,7 @@ fn turn_round(o: &Outline) -> Result<kernel::Body, String> {
         .iter()
         .map(|p| match *p {
             Piece::Seg(a, b) => Piece::Seg(m(a), m(b)),
+            Piece::Curve(s) => Piece::Curve(s.mapped(m)),
             Piece::Arc { from, to, c, r, ccw, sweep } => {
                 let (a, b, mut c) = (m(from), m(to), m(c));
                 // a centre meant on the axis (the numbers of the ends were rounded): the point of
@@ -687,7 +700,7 @@ fn turn_round(o: &Outline) -> Result<kernel::Body, String> {
     cone::revolve_outline(&bent(&w)).map_err(|e| match e {
         kernel::Refusal::SelfCrossing => String::from("refused: the outline crosses or touches itself, or it touches the axis (the line x = 0) other than with one straight side lying on it"),
         kernel::Refusal::NotPositive => String::from("refused: the outline reaches over the axis (the line x = 0)"),
-        kernel::Refusal::Unsupported => String::from("refused: an arc runs out along the axis (the line x = 0), or a side is too small to make a face"),
+        kernel::Refusal::Unsupported => String::from("refused: an arc or a curve runs out along the axis (the line x = 0), or a side is too small to make a face"),
         e => why(e),
     })
 }
@@ -707,7 +720,7 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
             let p = match &s.outlines[..] {
                 [Outline::Path(p)] => p,
                 [o] if s.screw[1] == 0.0 => return turn_round(o),
-                [_] => return Err(String::from("helix: the outline must be made of lines (arcs and circles are not in the kernel yet for a thread)")),
+                [_] => return Err(String::from("helix: the outline must be made of lines (arcs, circles and curves are not in the kernel yet for a thread)")),
                 _ => return Err(String::from("revolve needs one closed outline (holes in it are not there yet); choose one with regions")),
             };
             let (left, right) = (p.iter().any(|q| q[0] < -1e-9), p.iter().any(|q| q[0] > 1e-9));
@@ -772,6 +785,9 @@ fn base_body(s: &Shape) -> Result<kernel::Body, String> {
             let holes: Vec<kernel::Outline> = order[1..].iter().map(|&i| convert(&outlines[i])).collect();
             // seen from the other side the same turn runs the other way
             let twist = if other_side(s) { -s.screw[0] } else { s.screw[0] };
+            if outlines.iter().any(has_curve) {
+                return Err(String::from("refused: an outline with a spline, an ellipse, a parabola or a hyperbola cannot be pulled with a twist yet; pull it straight, or draw it with lines and arcs"));
+            }
             return kernel::twisted(&convert(&outlines[order[0]]), &holes, height, twist).map_err(why);
         }
         How::Pull => {}
@@ -1327,6 +1343,19 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape, n
         for (k, o) in s.outlines.iter().enumerate() {
             let (outline, on) = into_base(o, &s.frame, frame);
             let on_face = s.how == How::Pull && on_flat(body, frame, &s.frame);
+            // an outline with a curve: as a piece of its own that is joined or cut out
+            if s.how == How::Pull && has_curve(o) {
+                if !on_face {
+                    return Err(String::from("the outline does not lie on a flat face of this part"));
+                }
+                let made = match crate::once::pulled_once(body, &piece_noted(&whole_piece(s, k), s, frame, notes)?, s.cut) {
+                    Err(_) if s.cut && s.angle == 0.0 && s.leans.is_empty() => cut_through(body, s, k, frame, notes)?,
+                    made => made?,
+                };
+                notes.look(s.step, o, s.cut, body, &made);
+                *body = made;
+                continue;
+            }
             let Some(face) = body.face_at(on) else {
                 if !on_face {
                     return Err(String::from("the outline does not lie on a flat face of this part"));

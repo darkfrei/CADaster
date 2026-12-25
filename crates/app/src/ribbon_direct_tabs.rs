@@ -78,8 +78,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     soon(o, t, g, "Arc", arc, "an arc of the sketch", Row);
     with_menu(o, vec![soon_line("Centre, start, end", arc, "an arc by its centre and two ends"), soon_line("Three points", arc, "an arc through three points"), soon_line("Tangent", arc, "an arc tangent to the line it starts on")]);
     let spline = ic("draw.spline", "sketch.chain");
-    soon(o, t, g, "Spline", spline, "a smooth curve of the sketch", Row);
-    with_menu(o, vec![soon_line("Through points", spline, "a smooth curve through the points that are clicked"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);
+    ui_icon(o, t, g, "sketch.spline", "Spline", spline, Row);
+    with_menu(o, vec![ui_line("Through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);
     let project = ic("draw.project", "sketch.on_face");
     soon(o, t, g, "Project", project, "3D geometry laid onto the sketch as lines", Row);
     with_menu(o, vec![soon_line("Edges of a body", project, "edges of a body as lines of the sketch"), soon_line("Outline of a face", project, "the outline of a face as lines of the sketch"), soon_line("Outline of a body", project, "the outline of a whole body seen along the sketch normal")]);

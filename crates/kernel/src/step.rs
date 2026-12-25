@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 // shortest text that reads back to the same f64, always with a dot
-fn real(v: f64) -> String {
+pub(crate) fn real(v: f64) -> String {
     let s = format!("{:?}", v);
     match s.split_once('e') {
         Some((m, e)) => {
@@ -74,7 +74,7 @@ impl Writer {
         format!("({})", ids.iter().map(|i| format!("#{}", i)).collect::<Vec<_>>().join(","))
     }
 
-    fn direction(&mut self, d: Vec3) -> usize {
+    pub(crate) fn direction(&mut self, d: Vec3) -> usize {
         if d == [1.0, 0.0, 0.0] {
             return self.dir_x;
         }
@@ -179,25 +179,8 @@ impl Body {
             }
             Edge::Spline { from, to, curve, range, .. } => {
                 // the file's own spline, with the edge's sense when it runs against it
-                let ids: Vec<String> = curve.points.iter().map(|&p| format!("#{}", w.point(p))).collect();
-                let flag = if curve.closed { ".T." } else { ".F." };
-                let (pts, mults, knots) = (ids.join(","), ints(&curve.mults), reals(&curve.knots));
-                let c = match &curve.weights {
-                    None => w.add(&format!(
-                        "B_SPLINE_CURVE_WITH_KNOTS('',{},({}),.UNSPECIFIED.,{},.F.,({}),({}),.UNSPECIFIED.)",
-                        curve.degree, pts, flag, mults, knots
-                    )),
-                    Some(ws) => w.add(&format!(
-                        "( BOUNDED_CURVE() B_SPLINE_CURVE({},({}),.UNSPECIFIED.,{},.F.) B_SPLINE_CURVE_WITH_KNOTS(({}),({}),.UNSPECIFIED.) \
-                         CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(({})) REPRESENTATION_ITEM('') )",
-                        curve.degree,
-                        pts,
-                        flag,
-                        mults,
-                        knots,
-                        reals(ws)
-                    )),
-                };
+                let text = spline_curve_text(curve, &mut |p| w.point(p));
+                let c = w.add(&text);
                 let sense = if range[1] > range[0] { ".T." } else { ".F." };
                 w.add(&format!("EDGE_CURVE('',#{},#{},#{},{})", verts[from.0 as usize], verts[to.0 as usize], c, sense))
             }
@@ -336,7 +319,7 @@ impl Body {
                 w.add(&format!("CONICAL_SURFACE('',#{},{},{})", pl, real(*radius), real(*half_angle)))
             }
             Surface::Spline(s) => {
-                let text = crate::step_spline::surface_text(s, &mut |p| w.point(p), &reals);
+                let text = crate::step_swept::swept_text(s, w).unwrap_or_else(|| crate::step_spline::surface_text(s, &mut |p| w.point(p), &reals));
                 w.add(&text)
             }
             Surface::Sphere { origin, axis, radius } => {
@@ -358,6 +341,9 @@ impl Body {
         };
         let list: Vec<String> = bounds.iter().map(|b| format!("#{}", b)).collect();
         let same = screw_sense.unwrap_or(f.outward || matches!(f.surface, Surface::Plane { .. }));
+        // on the lemon (major + minor cos v < 0) the normal dS/du x dS/dv of the standard points towards the tube's circle:
+        // the other way than the one the kernel counts
+        let same = same != matches!(f.surface, Surface::Torus { major, .. } if major < 0.0);
         let sense = if same { ".T." } else { ".F." };
         w.add(&format!("ADVANCED_FACE('',({}),#{},{})", list.join(","), surf, sense))
     }
@@ -418,10 +404,30 @@ impl Body {
     }
 }
 
+/// the entity of a B-spline curve; `point` writes a control point and gives its number
+pub(crate) fn spline_curve_text(curve: &crate::spline::SplineCurve, point: &mut dyn FnMut(Vec3) -> usize) -> String {
+    let ids: Vec<String> = curve.points.iter().map(|&p| format!("#{}", point(p))).collect();
+    let flag = if curve.closed { ".T." } else { ".F." };
+    let (pts, mults, knots) = (ids.join(","), ints(&curve.mults), reals(&curve.knots));
+    match &curve.weights {
+        None => format!("B_SPLINE_CURVE_WITH_KNOTS('',{},({}),.UNSPECIFIED.,{},.F.,({}),({}),.UNSPECIFIED.)", curve.degree, pts, flag, mults, knots),
+        Some(ws) => format!(
+            "( BOUNDED_CURVE() B_SPLINE_CURVE({},({}),.UNSPECIFIED.,{},.F.) B_SPLINE_CURVE_WITH_KNOTS(({}),({}),.UNSPECIFIED.) \
+             CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(({})) REPRESENTATION_ITEM('') )",
+            curve.degree,
+            pts,
+            flag,
+            mults,
+            knots,
+            reals(ws)
+        ),
+    }
+}
+
 pub(crate) fn header(name: &str) -> String {
     format!(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('cadaster kernel'),'2;1');\n\
-         FILE_NAME('{}.step','2000-01-01T00:00:00',('cadaster'),(''),'cadaster-kernel','cadaster-kernel','');\n\
+         FILE_NAME('{}.step','2000-01-01T00:00:00',('cadaster'),(''),'cadaster-kernel','CADaster','');\n\
          FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n",
         name
     )

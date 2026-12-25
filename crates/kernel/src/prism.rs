@@ -14,6 +14,9 @@ struct Rim {
 }
 
 pub fn prism(outer: &Outline, holes: &[Outline], height: f64) -> Result<Body, Refusal> {
+    if std::iter::once(outer).chain(holes).any(crate::curved::has_curve) {
+        return crate::curved::pulled(outer, holes, height);
+    }
     validate(outer, holes, height)?;
     let mut b = Body::empty();
     let top = b.push_face(plane_face([0.0, 0.0, height], [0.0, 0.0, 1.0]));

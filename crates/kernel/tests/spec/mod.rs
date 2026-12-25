@@ -146,6 +146,7 @@ impl Spec {
                 S::Plane(o, z) | S::Cyl(o, z, _) | S::Ball(o, z, _) | S::Torus(o, z, ..) | S::Sheet(o, z, ..) => (*o, *z),
             };
             let f = frame(&mut add, o, z);
+            let lemon = matches!(s, S::Sheet(.., false));
             let s = add(match s {
                 S::Patch(_) => String::new(),
                 S::Plane(..) => format!("PLANE('',#{})", f),
@@ -154,7 +155,8 @@ impl Spec {
                 S::Torus(_, _, a, b) => format!("TOROIDAL_SURFACE('',#{},{:?},{:?})", f, a, b),
                 S::Sheet(_, _, a, b, k) => format!("DEGENERATE_TOROIDAL_SURFACE('',#{},{:?},{:?},{})", f, a, b, tf(*k)),
             });
-            faces.push(add(format!("ADVANCED_FACE('',({}),#{},{})", list(&bounds), s, tf(*same))));
+            // (on the lemon the normal of the standard points towards the circle of the tube)
+            faces.push(add(format!("ADVANCED_FACE('',({}),#{},{})", list(&bounds), s, tf(*same != lemon))));
         }
         let sh = add(format!("CLOSED_SHELL('',({}))", list(&faces)));
         let solid = add(format!("MANIFOLD_SOLID_BREP('',#{})", sh));

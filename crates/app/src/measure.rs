@@ -538,7 +538,13 @@ impl App {
         let (turn, shift) = self.project.pose_of(node);
         let place = Place { frame: d.frame(), turn, shift };
         let flat = [b[0] - a[0], b[1] - a[1], 0.0];
-        let sort = if d.arc_radius(id as usize).is_some() { Sort::None("an arc has no one direction") } else { Sort::Line };
+        let sort = if d.arc_radius(id as usize).is_some() {
+            Sort::None("an arc has no one direction")
+        } else if !d.is_straight(id as usize) {
+            Sort::None("a curve has no one direction")
+        } else {
+            Sort::Line
+        };
         let ends = [a, b].map(|p| place.put([p[0], p[1], 0.0]));
         let own = unit(flat).ok_or("measure angle: the line has no length")?;
         Ok(Thing { node, id, face: false, sort, way: [own, place.way(own)], at: half(ends[0], ends[1]), ends, said: format!("line {id} of {name}") })

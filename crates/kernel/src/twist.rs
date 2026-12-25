@@ -658,6 +658,7 @@ pub fn scaled(outline: &Outline, factor: f64) -> Outline {
             let side = |s: &Side| match s {
                 Side::Line(t) => Side::Line(f(t)),
                 Side::Arc { to, center, ccw } => Side::Arc { to: f(to), center: f(center), ccw: *ccw },
+                Side::Curve(c) => Side::Curve(c.mapped(|p| f(&p))),
             };
             Outline::Bent { start: f(start), sides: sides.iter().map(side).collect() }
         }

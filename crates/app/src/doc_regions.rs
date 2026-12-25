@@ -251,11 +251,11 @@ impl Step {
     fn region_input(&self) -> (Vec<(usize, [f64; 2], [f64; 2])>, Vec<(usize, [f64; 2], f64)>, Vec<(usize, Piece)>) {
         // auxiliary and centre things bound no region (doc.rs: aux_lines, aux_circles)
         let real = || (0..self.lines.len()).filter(|&i| self.aux_lines.get(i).is_none_or(|s| *s == 0));
-        let lines = real().filter(|&i| self.bulge[i] == 0.0).map(|i| {
+        let lines = real().filter(|&i| self.straight(i)).map(|i| {
             let (a, b) = self.line(i);
             (i, a, b)
         });
-        let arcs = real().filter(|&i| self.bulge[i] != 0.0).map(|i| (i, self.side(i)));
+        let arcs = real().filter(|&i| !self.straight(i)).map(|i| (i, self.side(i)));
         let circles = (0..self.circles.len()).filter(|&i| self.aux_circles.get(i).is_none_or(|s| *s == 0)).map(|i| {
             let (c, r) = self.circle(i);
             (i, c, r)
@@ -610,7 +610,12 @@ impl Doc {
                     0 => String::new(),
                     1 => String::from(", 1 hole"),
                     n => format!(", {n} holes"),
-                }, if arcs { ", with arcs" } else { "" }, if dflt.contains(&i) { ", taken by default" } else { "" }));
+                }, match (arcs, o.iter().chain(h.iter().flatten()).any(|p| matches!(p, Piece::Curve(_)))) {
+                    (true, true) => ", with arcs and curves",
+                    (true, false) => ", with arcs",
+                    (false, true) => ", with curves",
+                    _ => "",
+                }, if dflt.contains(&i) { ", taken by default" } else { "" }));
             }
         }
         if !a.unused.is_empty() {
@@ -638,6 +643,7 @@ pub(crate) fn sketch_commands(outer: &Outline, holes: &[Outline]) -> (Vec<String
                     match *p {
                         Piece::Seg(a, b) => cmds.push(format!("chain points {} {} {} {}", a[0], a[1], b[0], b[1])),
                         Piece::Arc { c, r, .. } => cmds.push(format!("circle at {} {} radius {}", c[0], c[1], r)),
+                        Piece::Curve(s) => cmds.push(crate::curve_words::span_command(&s)),
                     }
                 }
             }
@@ -892,6 +898,11 @@ pub(crate) fn face_border(body: &cadaster_kernel::Body, base: &Frame, f: &Frame)
         for l in std::iter::once(&face.outer).chain(&face.inner) {
             let mut walk = vec![];
             for &(e, back) in l {
+                if !matches!(body.edges[e.0 as usize], Edge::Line { .. } | Edge::Circle { .. } | Edge::Arc { .. }) {
+                    let v = body.edge_spans(e, back, &flat).ok_or("an edge of it is a curve that is no row of spans (a thread, or a spline of a high degree)")?;
+                    walk.extend(v.into_iter().map(Piece::Curve));
+                    continue;
+                }
                 let (a, b) = body.edge_ends(e, back);
                 let (a, b) = (flat(body.vertices[a.0 as usize]), flat(body.vertices[b.0 as usize]));
                 walk.push(match &body.edges[e.0 as usize] {
@@ -903,7 +914,7 @@ pub(crate) fn face_border(body: &cadaster_kernel::Body, base: &Frame, f: &Frame)
                         let sweep = if ccw { ang(b) - ang(a) } else { ang(a) - ang(b) }.rem_euclid(std::f64::consts::TAU);
                         Piece::Arc { from: a, to: b, c, r: *radius, ccw, sweep }
                     }
-                    _ => return Err(String::from("an edge of it is a curve other than a line or a circle")),
+                    _ => return Err(String::from("an edge of it is a curve of an unknown kind")),
                 });
             }
             if !walk.is_empty() {

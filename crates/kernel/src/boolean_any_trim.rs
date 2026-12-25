@@ -56,6 +56,8 @@ pub(crate) struct Skin<'a> {
     /// places all over a spline surface, from which the foot of a point is looked for
     pub grid: Vec<(P2, Vec3)>,
     pub round: [bool; 2],
+    /// a closed spline surface of which a side is drawn together to a point
+    pub tip: bool,
     /// lengths of a full turn in the flat picture (0: not closed that way)
     pub span: P2,
     pub rims: Vec<Vec<Rim>>,
@@ -147,7 +149,7 @@ impl<'a> Skin<'a> {
         let f = &b.faces[face];
         let lost = || cannot(format!("the outline of {} is not understood", words(b, face)));
         let side = if f.outward { 1.0 } else { -1.0 };
-        let mut s = Skin { surface: &f.surface, side, flat: Flat::Net, patch: None, grid: Vec::new(), round: [false; 2], span: [0.0; 2], rims: Vec::new(), sag: 0.0 };
+        let mut s = Skin { surface: &f.surface, side, flat: Flat::Net, patch: None, grid: Vec::new(), round: [false; 2], tip: false, span: [0.0; 2], rims: Vec::new(), sag: 0.0 };
         let loops: Vec<&'a Loop> = std::iter::once(&f.outer).chain(f.inner.iter()).collect();
         match &f.surface {
             Surface::Plane { origin, normal } => {
@@ -174,6 +176,9 @@ impl<'a> Skin<'a> {
                 s.flat = Flat::Ball { o: *origin, x, y, z, r: *radius };
             }
             Surface::Spline(sp) => {
+                let nu = sp.points.len() / sp.nv;
+                let one = |n: usize, at: &dyn Fn(usize) -> usize| (0..n).all(|i| len3(sub3(sp.points[at(i)], sp.points[at(0)])) < 1e-9);
+                s.tip = [0, sp.nv - 1].iter().any(|j| one(nu, &|i| i * sp.nv + j)) || [0, nu - 1].iter().any(|i| one(sp.nv, &|j| i * sp.nv + j));
                 let t = b.trimmed_kept(f, sp, crate::spline_face::FAR).map_err(|x| cannot(format!("{}: {}", words(b, face), x.text)))?;
                 for l in &t.loops {
                     let mut out = Vec::new();
@@ -325,6 +330,20 @@ impl<'a> Skin<'a> {
                 let (q1, j1, far1) = patch.foot(p, o, None);
                 // (on the seam itself both sides are as near: the side that was asked for stays)
                 if far1 < far - 1e-9 {
+                    (q, j, far) = (q1, j1, far1);
+                }
+            }
+        }
+        // beside a point drawn together (the tip of a turned face) a small way in space is a wide turn in the parameters: the steps from the
+        // old place may stay stuck. Then from all around
+        let slant = |q: P2, p: Vec3, far: f64| far - dot3(sub3(p, patch.spot(q)), patch.normal(q)).abs();
+        if self.tip && far < 0.05 * self.patch.as_ref().map_or(0.0, |s| s.size()) && slant(q, p, far) > 1e-10 {
+            for i in 0..24 {
+                let k = usize::from(!self.round[0]);
+                let mut o = q;
+                o[k] = patch.lo[k] + (patch.hi[k] - patch.lo[k]) * (f64::from(i) + 0.5) / 24.0;
+                let (q1, j1, far1) = patch.foot(p, o, None);
+                if far1 < far - 1e-13 {
                     (q, j, far) = (q1, j1, far1);
                 }
             }
@@ -873,6 +892,7 @@ pub(crate) fn known(a: &Surface, b: &Surface, p: Vec3, t: Vec3) -> Option<Edge> 
         (Surface::Plane { .. }, Surface::Plane { .. }) => Some(Edge::Line { from: v, to: v }),
         (Surface::Plane { origin, normal }, s) | (s, Surface::Plane { origin, normal }) => match s {
             Surface::Sphere { origin: o, .. } => circle(sub3(*o, scale3(*normal, dot3(sub3(*o, *origin), *normal))), *normal),
+            Surface::Spline(s) => crate::turned_conic::plane_cut(*origin, *normal, s, p, t),
             _ => {
                 let (o, z) = turning(s)?;
                 let c = dot3(z, *normal);

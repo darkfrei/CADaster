@@ -49,6 +49,7 @@ fn reversed(o: &Outline) -> Outline {
     for s in sides {
         v.push(match s {
             Side::Line(t) => *t,
+            Side::Curve(_) => unreachable!("no curves here"),
             Side::Arc { to, .. } => *to,
         });
     }
@@ -57,6 +58,7 @@ fn reversed(o: &Outline) -> Outline {
         .rev()
         .map(|i| match &sides[i] {
             Side::Line(_) => Side::Line(v[i]),
+            Side::Curve(_) => unreachable!("no curves here"),
             Side::Arc { center, ccw, .. } => Side::Arc { to: v[i], center: *center, ccw: !ccw },
         })
         .collect();
@@ -401,6 +403,7 @@ fn turned(o: &Outline, a: f64) -> Outline {
         .iter()
         .map(|x| match x {
             Side::Line(t) => Side::Line(r(*t)),
+            Side::Curve(_) => unreachable!("no curves here"),
             Side::Arc { to, center, ccw } => Side::Arc { to: r(*to), center: r(*center), ccw: *ccw },
         })
         .collect();

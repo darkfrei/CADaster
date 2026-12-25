@@ -1,4 +1,4 @@
-CADaster 0.0.91   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.92   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -28,6 +28,21 @@ I WANT TO ...                          -> READ
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
 
+New in 0.0.92: curves in sketches
+  Spline  Sketch tab, group Draw, Spline: click the points, the curve goes THROUGH them. Enter ends it, a click on
+          the first point closes it. spline points 0 0 10 6 25 4 40 12 start_angle 90
+  More    The arrow of the group Draw opens the panel Curves: ellipse, arc of an ellipse, parabola (vertex and focus,
+          or three points), conic arc.
+          ellipse at 0 0 radii 20 8 angle 30   parabola vertex 0 0 focus 0 3 height 200 half right
+  Poly    Curves are sides of an outline too, with lines and arcs; smooth joins without a corner:
+          poly points 0 0 30 0 spline 34 6 28 14 30 20 smooth start points 0 20
+          poly points 0 0 parabola 48.98979486 200 apex 24.49489743 0 points 0 200   then revolve: a paraboloid
+  Exact   The body has the curve itself, not a chain of short pieces, and the STEP file too. Holes, cuts, fillets and
+          chamfers work on such bodies.
+  Example curves.cdf: a knob from a spline with 20 dimples cut by a paraboloid, a plate with an elliptic pocket.
+  STEP    The faces of a tool turned from an arc whose circle reaches over the axis were written the wrong way round:
+          other programs could read a negative volume. Such files must be written again.
+  Not yet A wall over a curve cannot lean or twist.
 New in 0.0.91: what first-time users ran into, a menu of tools, and two STL settings
   Menu    Right click on what is selected: TOOLS as buttons. Faces: Scissors (the key Delete), Move, Pull, Sketch on it,
           Measure; on an edge also Fillet and Chamfer (that edge ticked). Parts: Scissors, Move / Place, Hide, Make own,

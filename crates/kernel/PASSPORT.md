@@ -784,3 +784,15 @@ Gives: `fuse_all`: `FuseAll { body, left, idle }`: `left` = tools that could not
 How: a fused with tools = a room without (the room without a, and without the tools); a in common with t = a without (a room without t). `cut_all` does the work and the proof.
 `proved_whole_unless(body, stop)`: `proved_whole` that asks `stop` between its parts; `None` when it was stopped, else the volume or `Unsound { stop, at }` with the place.
 Tests: tests/boolean_many.rs, 424 random heaps against `combine_any` one after the other: the same body, none refused by the whole proof.
+
+## Curves in outlines (span.rs, curved.rs, step_swept.rs, turned_conic.rs, 0.0.92)
+Takes: `Side::Curve(Span)` in an outline; `Span { degree, p, w }`: one rational Bezier piece of degree 1 to 3 (`line`, `cubic`, `conic`, `ellipse`). `meets(a, b, eps)`: where two of them cross.
+Gives: `prism` and `revolve_outline` make spline surfaces from them: exact, one wall per smooth curve (a closed smooth curve: two halves). `Body::edge_spans`: an edge of a body as spans in a plane.
+The seam of a turned body lies at an odd angle (`SEAM`), so that it is not in a plane a part is likely to be cut by.
+Proof inside: `check`, `check_read`, volume against the formula of the outline, two closed meshes; else an error and no body.
+STEP: a turned curve is a SURFACE_OF_REVOLUTION, a pulled conic a SURFACE_OF_LINEAR_EXTRUSION over a TRIMMED_CURVE (ELLIPSE, PARABOLA, HYPERBOLA), else over a B-spline. Read back to the same surfaces.
+Plane with a paraboloid or ellipsoid of revolution: `turned_conic.rs` gives a `Circle`, `Ellipse` or `Parabola`, not a spline.
+Refused: a curve in `twist`, in leaning walls and in the helix (`Unsupported`); a curve that crosses the axis or itself.
+Beside a tip the angle turns by a third of a turn within a hair: `Skin::level` (boolean_any_trim.rs), `trace` and `settled` (spline_face.rs) seek the foot anew there. Tests: 80 places of a tip within 0.06 mm of a plane.
+Changed for it: `Carrier::level` (fillet_general_path.rs) seeks the start of the ball anew after a jump (rims that run all round).
+Tests: tests/curved.rs, span.rs.

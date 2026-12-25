@@ -42,6 +42,8 @@ pub(crate) struct Carrier<'a> {
     // a spline surface that comes back to its start: along u, along v
     round: [bool; 2],
     last: Cell<Option<[f64; 2]>>,
+    /// the point that place was asked for
+    asked: Cell<Vec3>,
 }
 
 /// a spline surface ready for a carrier: its seeds are worked out once for all that ask (`Around::held`)
@@ -79,7 +81,7 @@ impl<'a> Carrier<'a> {
             return None;
         }
         let round = held.as_ref().map_or([false; 2], |h| h.round);
-        Some(Carrier { surface, side: if outward { 1.0 } else { -1.0 }, patch: held.map(|h| h.patch), round, last: Cell::new(None) })
+        Some(Carrier { surface, side: if outward { 1.0 } else { -1.0 }, patch: held.map(|h| h.patch), round, last: Cell::new(None), asked: Cell::new([0.0; 3]) })
     }
 
     pub fn is_spline(&self) -> bool {
@@ -93,7 +95,9 @@ impl<'a> Carrier<'a> {
     pub fn level(&self, p: Vec3) -> Option<(f64, Vec3)> {
         let (d, n) = match (&self.patch, self.surface) {
             (Some(patch), _) => {
-                let start = self.last.get().or_else(|| patch.feet_soon(p, 0.0).first().map(|x| x.0))?;
+                // (a jump to another part of the wall begins anew: from the old place the steps may end at a wrong end of it)
+                let jump = len3(sub3(p, self.asked.replace(p))) > 0.03 * patch.size();
+                let start = self.last.get().filter(|_| !jump).or_else(|| patch.feet_soon(p, 0.0).first().map(|x| x.0))?;
                 let (mut q, mut j, mut far) = patch.foot(p, start, None);
                 // over the seam of a closed surface
                 for k in 0..2 {

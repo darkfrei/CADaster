@@ -71,7 +71,7 @@ struct Seen {
     rows: Vec<usize>,
 }
 
-const DRAW: &[&str] = &["rect", "line", "poly", "polyarc", "ngon", "circle", "chain", "aux"];
+const DRAW: &[&str] = &["rect", "line", "poly", "polyarc", "ngon", "circle", "chain", "aux", "curves", "spline", "ellipse", "parabola", "conic"];
 const REDRAW: &[&str] = &["len", "dia", "moveline", "movecircle", "clear", "auxline", "auxcircle", "auxhelper"];
 const PULL: &[&str] = &["extrude", "revolve", "helix", "sheet", "conecut"];
 /// these change a row from outside: they fit a row that is not complete as well

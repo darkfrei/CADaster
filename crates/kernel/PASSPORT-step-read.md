@@ -525,6 +525,15 @@ Two corrections to earlier stages: a straight edge on a cone is now judged by it
 how far its extension misses the tip; the distance of a point beyond a cone's tip is that to the tip
 (it was that to the origin, which could blow up `closing`).
 
+## Swept surfaces, and the sense of a lemon (0.0.92)
+
+SURFACE_OF_REVOLUTION and SURFACE_OF_LINEAR_EXTRUSION are read over B-spline curves and over a TRIMMED_CURVE of an ellipse, parabola
+or hyperbola: they become spline surfaces, exactly (step_swept.rs). Over a line, a circle or an untrimmed conic: refused, named.
+
+DEGENERATE_TOROIDAL_SURFACE with select_outer .F. (the lemon): its normal from the parameters points the other way than ours. Before 0.0.92 both
+writer and reader had it wrong, so our own files came back right and others read them inside out. Now both follow the standard; a file of our own from
+before (told by its header: originating system) is read by the old rule.
+
 ## Not covered yet
 
 The swapped-relationship and MAPPED_ITEM branches, unit

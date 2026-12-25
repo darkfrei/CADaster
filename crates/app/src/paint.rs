@@ -326,6 +326,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let tone = |set: bool| if set { self.col("size_set") } else { self.col("text_dim") };
         for i in 0..self.sketch_doc().line_count() {
             let (a, b) = self.sketch_doc().line(i);
+            if self.sketch_doc().curve_kind(i).is_some() {
+                continue;
+            }
             let size = self.sketch_doc().arc_radius(i).map_or_else(|| short(dist(a, b)), |r| format!("R{}", short(r)));
             self.label(c, self.sketch_doc().line_middle(i), &size, tone(self.sketch_doc().line_sized(i)));
         }
@@ -349,7 +352,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // where the next point will lie, in the mm of the sketch, beside the mouse; with a
         // point set before also how far it is from that one
         let mut at = format!("{}, {}", short(m[0]), short(m[1]));
-        if let Some(last) = &(if self.tool == Tool::Line { self.pending.last().copied() } else { self.draw_first() }) {
+        if let Some(last) = &(if matches!(self.tool, Tool::Line | Tool::Spline) { self.pending.last().copied() } else { self.draw_first() }) {
             at += &format!("   d {}, {}   {} mm", short(m[0] - last[0]), short(m[1] - last[1]), short((m[0] - last[0]).hypot(m[1] - last[1])));
         }
         c.text(q[0] as isize + 14, q[1] as isize + 12, &at, pre);
@@ -368,6 +371,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 self.chain(c, &self.draw_walk(m), pre, false);
                 let last = self.pending[self.pending.len() - 1];
                 self.label(c, [(last[0] + m[0]) / 2.0, (last[1] + m[1]) / 2.0], &short(dist(last, m)), pre);
+            }
+            Tool::Spline => {
+                self.chain(c, &self.spline_walk(m), pre, false);
+                for p in &self.pending {
+                    let q = self.px(*p);
+                    c.rect(q[0] - 2.0, q[1] - 2.0, 4.0, 4.0, pre);
+                }
             }
             Tool::Rect => {
                 let first = &self.draw_corner(*first, m);
@@ -826,6 +836,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let hint = match (sketch, self.tool, self.sel) {
             (true, Tool::Line, _) if !self.pending.is_empty() => "click the next point, or type its length (Tab: angle, X, Y) and press Enter; Enter alone closes the outline, Esc ends it open",
             (true, Tool::Line | Tool::Rect | Tool::Circle, _) if self.pending.is_empty() => "click the first point, or type its X, Tab, its Y and Enter",
+            (true, Tool::Spline, _) if self.pending.is_empty() => "click the first point of the curve; Shift + click on the end of a line: the curve goes on from it without a corner",
+            (true, Tool::Spline, _) => "next points; the first point: close, Enter: end it open, Backspace: one back; Shift + click on the end of a line: end smoothly in it",
             (true, Tool::Rect, _) => "click the opposite corner, or type the width, Tab, the height (Tab: X and Y of the first corner) and press Enter",
             (true, Tool::Circle, _) => "click a point of the rim, or type the size (Tab: X and Y of the centre) and press Enter",
             (true, Tool::Mark, _) => "click where the named point goes; bolts and parts are tied to it (right click a part: Fix, Join)",
@@ -926,7 +938,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             Sel::Line(i) if i < self.sketch_doc().line_count() => {
                 let (a, b) = self.sketch_doc().line(i);
                 self.chain(c, &self.sketch_doc().line_points(i), self.col("hover_edge"), true);
-                Some(self.sketch_doc().arc_radius(i).map_or_else(|| format!("line {} mm", short(dist(a, b))), |r| format!("arc R{} mm", short(r))))
+                Some(self.sketch_doc().curve_kind(i).map(|k| format!("line {i}: a piece of a curve ({k})")).unwrap_or_else(|| self.sketch_doc().arc_radius(i).map_or_else(|| format!("line {} mm", short(dist(a, b))), |r| format!("arc R{} mm", short(r)))))
             }
             Sel::Circle(i) if i < self.sketch_doc().circle_count() => {
                 let r = self.sketch_doc().circle(i).1;

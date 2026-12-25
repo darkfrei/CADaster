@@ -271,7 +271,7 @@ const CHAIN: Form = Form { cmd: "chain", example: "chain points 0 0 0 20 30 20  
 
 /// `aux` after a drawing command: the thing it draws is auxiliary. Written into the canonical
 /// line; the text that goes to the sketch gets the same word at its end
-fn aux_flag(p: &Pairs, o: &mut Out) -> Result<&'static str, String> {
+pub(crate) fn aux_flag(p: &Pairs, o: &mut Out) -> Result<&'static str, String> {
     if p.has("aux") && p.has("centre") {
         return Err(String::from("aux and centre together: give one of them"));
     }
@@ -303,7 +303,7 @@ fn line(args: &[String]) -> Result<Norm, String> {
 
 /// how far the two ends of an arc may differ in their distance from its centre (mm): numbers
 /// written with six decimals pass, a wrong centre does not
-const ARC_FIT: f64 = 2e-6;
+pub(crate) const ARC_FIT: f64 = 2e-6;
 
 /// `poly` with arcs: `arc <x> <y> around <x> <y> [left|right]` goes on from the last point to
 /// the new one on a circle around the centre. The text for the sketch is x y bulge of every
@@ -378,8 +378,16 @@ fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
     Ok(o.finish("poly", pos))
 }
 
+/// `poly` with arcs alone, for the reader of outlines with curves
+pub(crate) fn points_of_poly(args: &[String]) -> Result<Norm, String> {
+    poly_arcs(&POLY, &parse(&POLY, args)?)
+}
+
 fn points(cmd: &'static str, args: &[String]) -> Result<Norm, String> {
     let f = if cmd == "poly" { &POLY } else { &CHAIN };
+    if cmd == "poly" && args.iter().any(|a| crate::curve_words::SIDES.contains(&a.split('=').next().unwrap_or(""))) {
+        return crate::curve_words::poly(args);
+    }
     let p = parse(f, args)?;
     if ["arc", "around", "left", "right"].iter().any(|n| p.has(n)) {
         return poly_arcs(f, &p);
@@ -1792,7 +1800,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if name == "revolve" && args.iter().any(|a| a == "add" || a == "cut") {
         return revolve(args).map(Some);
     }
-    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
+    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "spline" | "ellipse" | "parabola" | "conic" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
     if !known {
         return Ok(None);
     }
@@ -1807,6 +1815,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "chain" => points("chain", args),
         "ngon" => ngon(args),
         "circle" => circle(args),
+        "spline" | "ellipse" | "parabola" | "conic" => crate::curve_words::normalize(name, args),
         "aux" => aux(args),
         "len" => size_of("len", args),
         "dia" => size_of("dia", args),

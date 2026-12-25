@@ -44,6 +44,7 @@ fn sheet(chain: &[[f64; 2]], t: f64, r: f64) -> Outline {
     // upper chain walked backwards: from the shifted end to the shifted start
     let lo = |s: &Side| match s {
         Side::Line(p) => *p,
+        Side::Curve(_) => unreachable!("no curves here"),
         Side::Arc { to, .. } => *to,
     };
     let mut pts = vec![chain[0]];
@@ -62,6 +63,7 @@ fn sheet(chain: &[[f64; 2]], t: f64, r: f64) -> Outline {
                 let dir = if k / 2 < m { d[k / 2] } else { d[m - 1] };
                 up.push(Side::Line(add(from_pt, left(dir), t)));
             }
+            Side::Curve(_) => unreachable!("no curves here"),
             Side::Arc { center, ccw, .. } => {
                 let dir = d[k / 2];
                 up.push(Side::Arc { to: add(from_pt, left(dir), t), center: *center, ccw: !*ccw });
@@ -90,6 +92,7 @@ fn moments(o: &Outline) -> (f64, f64) {
     for s in sides {
         pts.push(match s {
             Side::Line(p) => *p,
+            Side::Curve(_) => unreachable!("no curves here"),
             Side::Arc { to, .. } => *to,
         });
     }

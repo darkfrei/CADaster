@@ -6,7 +6,7 @@ inner_enum!(FacePick { 0 Id(n, mark), 1 Near(p), 2 Edge(n) }
 inner_enum!(FaceWord { 0 Top(n), 1 Bottom(n), 2 Side(n, i), 3 Circle(n, i), 4 Id(n) }
 inner_enum!(FilletWarning { 0 FaceUsedUp { edge, face }, 1 FlatEnd { edge, face } }
 inner_enum!(Generator { 0 Line { from, to }, 1 Arc { center, z, radius, start, sweep } }
-inner_enum!(Geo { 0 Seg, 1 Arc { c, r, sweep } }
+inner_enum!(Geo { 0 Seg, 1 Arc { c, r, sweep }, 2 Curve(s) }
 inner_enum!(How { 0 Pull, 1 Turn, 2 Chamfer, 3 Sheet }
 inner_enum!(Kind { 0 Assembly, 1 Part(d), 2 Instance(n), 3 Array(a), 4 Sharer(n) }
 inner_enum!(Legs { 0 Equal(a), 1 Two(a, b), 2 Angle(a, b) }
@@ -16,11 +16,11 @@ inner_enum!(Outline { 0 Path(p), 1 Circle { center, radius }, 2 Bent { start, si
 inner_enum!(Outline { 0 Path(p), 1 Circle(c, r), 2 Bent(w) }
 inner_enum!(Pick { 0 Edge(n, m), 1 Near(p), 2 Between(f) }
 inner_enum!(Pick { 0 Id(s), 1 At(p), 2 Outline(n), 3 Run(l) }
-inner_enum!(Piece { 0 Seg(a, b), 1 Arc { from, to, c, r, ccw, sweep } }
+inner_enum!(Piece { 0 Seg(a, b), 1 Arc { from, to, c, r, ccw, sweep }, 2 Curve(s) }
 inner_enum!(Print { 0 Screw { d, pitch, length, head, a, b, socket }, 1 Nut { d, pitch, across, height } }
 inner_enum!(Role { 0 End, 1 Start }
 inner_enum!(Rule { 0 Fix(p, x, y), 1 Same(a, b), 2 Level(a, b), 3 Plumb(a, b), 4 StepX(a, b, d), 5 StepY(a, b, d), 6 Dist(a, b, d), 7 Parallel(l), 8 Square(l), 9 Angle(l, d), 10 EqualLen(l), 11 OnLine(p, l), 12 Offset(p, l, d), 13 Middle(p, l), 14 Mirror(p, l), 15 Radius(c, r), 16 EqualRadius(a, b), 17 OnCircle(p, m, c), 18 Touch(p, c, l) }
-inner_enum!(Side { 0 Line(to), 1 Arc { to, center, ccw } }
+inner_enum!(Side { 0 Line(to), 1 Arc { to, center, ccw }, 2 Curve(s) }
 inner_enum!(Sink { 0 None, 1 Cone { dia, angle }, 2 Step { dia, depth } }
 inner_enum!(Src { 0 Line(n), 1 Circle(n), 2 Face(n) }
 inner_enum!(Surface { 0 Plane { origin, normal }, 1 Cylinder { origin, axis, radius }, 2 Cone { origin, axis, radius, half_angle }, 3 Sphere { origin, axis, radius }, 4 Torus { origin, axis, major, minor }, 5 Spline(s), 6 Screw { gen, angle, rise } }
@@ -65,9 +65,10 @@ inner_fields!(Round { step, picks, edges, named, faces, said, care, other, turne
 inner_fields!(Sheet { t, r, k, flip }
 inner_fields!(SideLean { circle, n, value, reach }
 inner_fields!(SketchRegions { ids, take, made_of, border ; saved, hover, chosen, whole, out, flat }
+inner_fields!(Span { degree, p, w }
 inner_fields!(SplineCurve { degree, points, weights, knots, mults, closed }
 inner_fields!(SplineSurface { degree, nv, points, weights, knots, mults, closed }
-inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None } was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, next_aux, leans_was, leans_tried } was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, next_aux, leans_was, leans_tried }
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None, curve = vec![] } was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, curve, next_aux, leans_was, leans_tried } was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, curve, next_aux, leans_was, leans_tried }
 inner_fields!(StepPart { body, brep, name, faces, edges, vertices, seams, colour, face_colours, volume, angle_unit, spline_conics }
 inner_fields!(Wish { picks, holes, inner }
 inner_fields!(Words { material, density, strength, coating, article, color }

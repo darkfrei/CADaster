@@ -84,6 +84,7 @@ fn area(o: &Outline) -> f64 {
         // Green: half the integral of x dy - y dx
         let to = match s {
             Side::Line(q) => *q,
+            Side::Curve(_) => unreachable!("no curves here"),
             Side::Arc { to, center: c, ccw } => {
                 let (r, a, b) = ((at[0] - c[0]).hypot(at[1] - c[1]), (at[1] - c[1]).atan2(at[0] - c[0]), (to[1] - c[1]).atan2(to[0] - c[0]));
                 let turn = if *ccw { (b - a).rem_euclid(TAU) } else { -(a - b).rem_euclid(TAU) };

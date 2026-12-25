@@ -91,6 +91,7 @@ impl Doc {
                     let m = f.at(c[0] + d[0] * k - d[1] * s, c[1] + d[0] * s + d[1] * k, 0.0);
                     Spot::Round { at: f.at(c[0], c[1], 0.0), axis: f.n, radius: r, arc: Some((m, half)) }
                 }
+                Piece::Curve(_) => Spot::None(format!("line {i} of step {n} is a piece of a curve ({}): name its edges by number (edges) or with near <x> <y> <z>", s.curve_word(*i))),
             },
             FaceWord::Circle(_, i) if *i < s.circles.len() => {
                 let (c, r) = s.circle(*i);
@@ -525,6 +526,7 @@ fn seen(o: &Outline, f: &Frame, g: &Frame) -> Outline {
         Outline::Circle(c, r) => Outline::Circle(to(*c), *r),
         Outline::Bent(w) => Outline::Bent(w.iter().map(|p| match *p {
             Piece::Seg(a, b) => Piece::Seg(to(a), to(b)),
+            Piece::Curve(s) => Piece::Curve(s.mapped(to)),
             Piece::Arc { from, to: end, c, r, ccw, sweep } => Piece::Arc { from: to(from), to: to(end), c: to(c), r, ccw: ccw != turn, sweep },
         }).collect()),
     }

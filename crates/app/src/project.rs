@@ -1713,7 +1713,8 @@ impl Project {
                     };
                     if islands.is_empty() {
                         let why = sk.no_outline().map_or(String::new(), |w| format!(": {w}, and such a thing makes no outline (aux line N off makes it real again)"));
-                        return Err(format!("{} has no closed outline to pull{why}", self.nodes[row].name));
+                        let there = sk.enclosed().map_or(String::new(), |t| format!(": {t}"));
+                        return Err(format!("{} has no closed outline to pull{why}{there}", self.nodes[row].name));
                     }
                     // one outline: the part keeps the sketch as it is now, with its sizes and marks
                     let whole = take.is_none() && islands.len() == 1 && !sk.has_profile();
@@ -2408,7 +2409,7 @@ impl Project {
                 self.part_doc_mut().run(line)
             }
             // drawing goes into the open sketch; with none open it starts one on XY at the root
-            Some(word) if matches!(word, "rect" | "line" | "poly" | "polyarc" | "ngon" | "circle" | "chain" | "aux") || (word == "mark" && (self.sketch_open() || !self.has_part() || self.empty_part().is_some())) => {
+            Some(word) if matches!(word, "rect" | "line" | "poly" | "polyarc" | "ngon" | "circle" | "chain" | "aux" | "curves" | "spline" | "ellipse" | "parabola" | "conic") || (word == "mark" && (self.sketch_open() || !self.has_part() || self.empty_part().is_some())) => {
                 if self.sketch_open() {
                     let said = self.doc_mut().run(cmd_given)?;
                     return Ok(self.show_drawn(said));

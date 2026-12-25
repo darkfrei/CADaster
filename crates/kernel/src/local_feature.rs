@@ -28,6 +28,7 @@ fn turned(o: &Outline) -> Outline {
                 .map(|s| match s {
                     Side::Line(p) => Side::Line(t(*p)),
                     Side::Arc { to, center, ccw } => Side::Arc { to: t(*to), center: t(*center), ccw: !ccw },
+                    Side::Curve(c) => Side::Curve(c.mapped(|p| t(p))),
                 })
                 .collect(),
         },

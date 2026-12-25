@@ -60,6 +60,9 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("sketch.polygon", "Polygon", "sketch.polygon", 'y',
         "click the center, then a corner; or type the size across the flat sides and press Enter")
         .lit(|a: &App| a.tool == Tool::Hex));
+    r.add(Action::new("sketch.spline", "Spline", "draw.spline", crate::curve_tool::SPLINE_KEY,
+        "a smooth curve: click its points; the first point again closes it, Enter ends it open; Shift + click on the end of a line goes on from it without a corner. Ellipse, parabola and conic: the corner of the button, or the command")
+        .lit(|a: &App| a.tool == Tool::Spline));
     r.add(Action::new("helper.parallel", "Parallel", "helper.parallel", 'q',
         "click a line, then the point a parallel helper line goes through")
         .lit(|a: &App| a.tool == Tool::Parallel));
@@ -256,7 +259,8 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("Sketch", "Draw", "sketch.line");
     r.place("Sketch", "Draw", "sketch.rect");
     r.place("Sketch", "Draw", "sketch.circle");
-    r.place("Sketch", "Draw", "sketch.polygon");
+    r.place_small("Sketch", "Draw", "sketch.polygon");
+    r.place_small("Sketch", "Draw", "sketch.spline");
     r.place_small("Sketch", "Helper lines", "helper.parallel");
     r.place_small("Sketch", "Helper lines", "helper.square");
     r.place_small("Sketch", "Helper lines", "helper.angle");
@@ -336,6 +340,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("By faces or a point", "tool.edges"), ui_line("Cone cut", "model.conecut")],
         "ui model.fillet" => vec![ui_line("On edges", "model.fillet"), ui_line("By faces or a point", "tool.edges")],
         "ui sketch.new" => vec![ui_line("New sketch", "sketch.new"), ui_line("On a plane by numbers", "tool.plane")],
+        "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves")],
         "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), ui_line("Level, upright, centre lines", "tool.helper")],
         "ui file.open_step" => vec![ui_line("Open STEP", "file.open_step"), ui_line("With a name, one part or tree", "tool.step")],
         "ui fasteners.panel" => vec![ui_line("Standard part", "fasteners.panel"), ui_line("Thread tag", "tool.thread")],

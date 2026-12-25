@@ -64,6 +64,9 @@ pub fn revolve(profile: &[[f64; 2]]) -> Result<Body, Refusal> {
 /// circle are taken as the circle); an arc that runs out along the axis (`Unsupported`).
 /// Otherwise as `revolve` and `prism` of a `Bent` outline.
 pub fn revolve_outline(outline: &Outline) -> Result<Body, Refusal> {
+    if crate::curved::has_curve(outline) {
+        return crate::curved::turned(outline);
+    }
     if !finite(outline) {
         return Err(Refusal::NotFinite);
     }
@@ -76,6 +79,7 @@ pub fn revolve_outline(outline: &Outline) -> Result<Body, Refusal> {
         let mut p = vec![start];
         p.extend(sides.iter().map(|s| match s {
             Side::Line(t) | Side::Arc { to: t, .. } => *t,
+            Side::Curve(c) => c.end(),
         }));
         if dist(start, p[p.len() - 1]) > 1e-9 {
             return Err(Refusal::NotClosed);
@@ -182,7 +186,7 @@ fn ring(c: [f64; 2], radius: f64) -> Result<Body, Refusal> {
 
 // the body of a checked profile, counter-clockwise in the (r, z) plane, with every point of
 // the axis at exactly r = 0
-fn turned(g: &[Seg]) -> Body {
+pub(crate) fn turned(g: &[Seg]) -> Body {
     let n = g.len();
     let mut b = Body::empty();
     let axis = [0.0, 0.0, 1.0];

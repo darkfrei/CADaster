@@ -15,6 +15,7 @@
 //    which is a hole of the smallest region around it (or of none).
 // A tangent is a touch: one point, the curves are not cut into a crossing there.
 
+use cadaster_kernel::{meets, Span};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// a line or a circle of the sketch, by its number
@@ -43,6 +44,8 @@ pub enum Piece {
     /// an arc from `from` to `to` around `c`; `ccw`: it runs counter-clockwise; `sweep` in
     /// (0, 2 pi]; a full circle has from == to and sweep 2 pi
     Arc { from: [f64; 2], to: [f64; 2], c: [f64; 2], r: f64, ccw: bool, sweep: f64 },
+    /// a piece of a spline, an ellipse, a parabola or a hyperbola, as it runs (curves.rs)
+    Curve(Span),
 }
 
 impl Piece {
@@ -63,12 +66,14 @@ impl Piece {
         match self {
             Piece::Seg(a, _) => *a,
             Piece::Arc { from, .. } => *from,
+            Piece::Curve(s) => s.start(),
         }
     }
     pub fn end(&self) -> [f64; 2] {
         match self {
             Piece::Seg(_, b) => *b,
             Piece::Arc { to, .. } => *to,
+            Piece::Curve(s) => s.end(),
         }
     }
     /// the angle where the arc starts when it is read counter-clockwise
@@ -84,6 +89,19 @@ impl Piece {
                 let t = Piece::ccw_start(c, from, to, ccw) + sweep / 2.0;
                 [c[0] + r * t.cos(), c[1] + r * t.sin()]
             }
+            Piece::Curve(s) => s.at(0.5),
+        }
+    }
+    /// the direction it runs in, at its start or at its end (not of length 1)
+    pub fn way(&self, at_end: bool) -> [f64; 2] {
+        match *self {
+            Piece::Seg(a, b) => [b[0] - a[0], b[1] - a[1]],
+            Piece::Arc { from, to, c, ccw, .. } => {
+                let p = if at_end { to } else { from };
+                let k = if ccw { 1.0 } else { -1.0 };
+                [k * (c[1] - p[1]), k * (p[0] - c[0])]
+            }
+            Piece::Curve(s) => s.way(at_end),
         }
     }
     /// the signed area between the piece and the origin (the shoelace term)
@@ -95,6 +113,7 @@ impl Piece {
                 let seg = r * r / 2.0 * (sweep - sweep.sin());
                 chord(from, to) + if ccw { seg } else { -seg }
             }
+            Piece::Curve(s) => s.area([0.0; 2]),
         }
     }
     /// the angle the piece sweeps seen from q (q not on it)
@@ -105,6 +124,7 @@ impl Piece {
         };
         match *self {
             Piece::Seg(a, b) => sub(a, b),
+            Piece::Curve(s) => s.angle_from(q),
             Piece::Arc { from, to, c, r, ccw, sweep } => {
                 // pieces of at most a quarter turn: the chord, plus a whole turn when q lies
                 // between the chord and the arc
@@ -145,6 +165,7 @@ impl Piece {
                     out.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
                 }
             }
+            Piece::Curve(s) => out.extend(s.cross_y(y).into_iter().map(|t| s.at(t)[0])),
             Piece::Arc { from, to, c, r, ccw, sweep } => {
                 let dy = y - c[1];
                 if dy.abs() >= r {
@@ -167,6 +188,7 @@ impl Piece {
     pub fn dist(&self, q: [f64; 2]) -> f64 {
         match *self {
             Piece::Seg(a, b) => seg_dist(a, b, q).0,
+            Piece::Curve(s) => s.nearest(q).1,
             Piece::Arc { from, to, c, r, ccw, sweep } => {
                 let d = dist(q, c);
                 let a = ((q[1] - c[1]).atan2(q[0] - c[0]) - Piece::ccw_start(c, from, to, ccw)).rem_euclid(TAU);
@@ -180,6 +202,9 @@ impl Piece {
     }
     /// [min x, min y, max x, max y]
     pub(crate) fn bbox(&self) -> [f64; 4] {
+        if let Piece::Curve(s) = self {
+            return s.bbox();
+        }
         let (a, b) = (self.start(), self.end());
         let mut bb = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])];
         if let Piece::Arc { from, to, c, r, ccw, sweep } = *self {
@@ -198,6 +223,7 @@ impl Piece {
     pub fn points(&self, step: f64) -> Vec<[f64; 2]> {
         match *self {
             Piece::Seg(a, b) => vec![a, b],
+            Piece::Curve(s) => s.places(step.max(1e-3)).into_iter().map(|t| s.at(t)).collect(),
             Piece::Arc { from, to, c, r, ccw, sweep } => {
                 let n = ((sweep / step.max(1e-3)).ceil() as usize).clamp(2, 720);
                 let start = (from[1] - c[1]).atan2(from[0] - c[0]);
@@ -314,6 +340,8 @@ enum Geo {
     Seg,
     /// runs counter-clockwise from u (angle th0) by sweep to v
     Arc { c: [f64; 2], r: f64, sweep: f64 },
+    /// runs from u to v
+    Curve(Span),
 }
 
 #[derive(Clone, Debug)]
@@ -368,6 +396,20 @@ fn seg_dist(a: [f64; 2], b: [f64; 2], q: [f64; 2]) -> (f64, f64) {
     (dist(q, [a[0] + t * d[0], a[1] + t * d[1]]), t)
 }
 
+// an edge as a piece of a boundary, forward or back
+fn edge_piece(pts: &[[f64; 2]], e: &Edge, fwd: bool) -> Piece {
+    let (a, b) = (pts[e.u], pts[e.v]);
+    match e.geo {
+        Geo::Seg if fwd => Piece::Seg(a, b),
+        Geo::Seg => Piece::Seg(b, a),
+        Geo::Arc { c, r, sweep } => {
+            let (from, to) = if fwd { (a, b) } else { (b, a) };
+            Piece::Arc { from, to, c, r, ccw: fwd, sweep }
+        }
+        Geo::Curve(s) => Piece::Curve(if fwd { s } else { s.reversed() }),
+    }
+}
+
 impl Arrangement {
     fn tail(&self, h: usize) -> usize {
         let e = &self.edges[h / 2];
@@ -380,17 +422,7 @@ impl Arrangement {
 
     /// the half edge as a piece of a boundary
     pub fn piece(&self, h: usize) -> Piece {
-        let e = &self.edges[h / 2];
-        let (a, b) = (self.pts[e.u], self.pts[e.v]);
-        let fwd = h % 2 == 0;
-        match e.geo {
-            Geo::Seg if fwd => Piece::Seg(a, b),
-            Geo::Seg => Piece::Seg(b, a),
-            Geo::Arc { c, r, sweep } => {
-                let (from, to) = if fwd { (a, b) } else { (b, a) };
-                Piece::Arc { from, to, c, r, ccw: fwd, sweep }
-            }
-        }
+        edge_piece(&self.pts, &self.edges[h / 2], h % 2 == 0)
     }
 
     fn walk(&self, hs: &[usize]) -> Vec<Piece> {
@@ -502,6 +534,18 @@ impl Round {
             Some((a, _, _)) => (ang(p) - ang(a)).rem_euclid(TAU),
         }
     }
+    /// the part (or the whole circle) as spans
+    fn spans(&self) -> Vec<Span> {
+        let r = self.r;
+        let (t0, sweep) = self.part.map_or((0.0, TAU), |(a, _, sweep)| ((a[1] - self.c[1]).atan2(a[0] - self.c[0]), sweep));
+        let mut v = Span::ellipse(self.c, [r, 0.0], [0.0, r], t0, t0 + sweep);
+        if let Some((a, b, _)) = self.part {
+            let n = v.len();
+            v[0].p[0] = a;
+            v[n - 1].p[2] = b;
+        }
+        v
+    }
     /// does the point of the circle lie on the part
     fn holds(&self, p: [f64; 2], eps: f64) -> bool {
         self.part.is_none_or(|(_, _, sweep)| self.along(p, eps) <= sweep)
@@ -558,7 +602,20 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
             None => circs.push(Round { srcs: vec![Src::Circle(i)], c, r, part: None }),
         }
     }
+    let mut curves: Vec<(Vec<Src>, Span)> = vec![];
     for &(i, p) in arcs {
+        if let Piece::Curve(s) = p {
+            if !s.sound() || dist(s.start(), s.end()) <= eps {
+                out.zero.push(Src::Line(i));
+                continue;
+            }
+            let same = |t: &Span| (dist(t.start(), s.start()) <= eps && dist(t.end(), s.end()) <= eps || dist(t.start(), s.end()) <= eps && dist(t.end(), s.start()) <= eps) && [0.25, 0.5, 0.75].iter().all(|k| t.nearest(s.at(*k)).1 <= eps);
+            match curves.iter_mut().find(|c| same(&c.1)) {
+                Some(c) => c.0.push(Src::Line(i)),
+                None => curves.push((vec![Src::Line(i)], s)),
+            }
+            continue;
+        }
         let Piece::Arc { from, to, c, r, ccw, sweep } = p else { continue };
         if !(c[0].is_finite() && c[1].is_finite() && r.is_finite()) || dist(from, to) <= eps {
             out.zero.push(Src::Line(i));
@@ -606,6 +663,15 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
         for j in i + 1..circs.len() {
             let (x, y) = (&circs[i], &circs[j]);
             raw.extend(circle_circle(x.c, x.r, y.c, y.r, eps).into_iter().filter(|p| x.holds(*p, eps) && y.holds(*p, eps)));
+        }
+    }
+    // curves with everything
+    let mut others: Vec<Vec<Span>> = segs.iter().map(|s| vec![Span::line(s.1, s.2)]).collect();
+    others.extend(circs.iter().map(|r| r.spans()));
+    for (i, (_, s)) in curves.iter().enumerate() {
+        raw.extend([s.start(), s.end()]);
+        for o in others.iter().flatten().chain(curves[..i].iter().map(|c| &c.1)) {
+            raw.extend(meets(s, o, eps).into_iter().map(|m| s.at(m[0])));
         }
     }
     // one point for every place (the first one found stands for the others)
@@ -662,10 +728,32 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
             }
         }
     }
+    for (srcs, s) in &curves {
+        let mut on: Vec<(f64, usize)> = pts.iter().enumerate().filter_map(|(k, p)| {
+            let (t, d) = s.nearest(*p);
+            let t = if dist(*p, s.start()) <= eps { 0.0 } else if dist(*p, s.end()) <= eps { 1.0 } else { t };
+            (d <= eps).then_some((t, k))
+        }).collect();
+        on.sort_by(|x, y| x.0.total_cmp(&y.0));
+        on.dedup_by(|x, y| x.1 == y.1);
+        for w in on.windows(2) {
+            let ((t0, u), (t1, v)) = (w[0], w[1]);
+            if u == v || t1 - t0 <= 1e-12 {
+                continue;
+            }
+            let part = s.part(t0, t1).with_ends(pts[u], pts[v]);
+            // a piece that another thing covers too is one edge
+            let along = |e: &Edge| ((e.u == u && e.v == v) || (e.u == v && e.v == u)) && [0.25, 0.5, 0.75].iter().all(|k| edge_piece(&pts, e, true).dist(part.at(*k)) <= eps);
+            match edges.iter_mut().find(|e| along(e)) {
+                Some(e) => e.srcs.extend(srcs.iter().copied()),
+                None => edges.push(Edge { u, v, geo: Geo::Curve(part), srcs: srcs.clone() }),
+            }
+        }
+    }
     out.pts = pts;
     // edges with the same face on both sides (bridges of the graph) bound nothing
     let bridge = bridges(out.pts.len(), &edges);
-    let all: Vec<Src> = segs.iter().flat_map(|s| s.0.clone()).chain(circs.iter().flat_map(|c| c.srcs.clone())).collect();
+    let all: Vec<Src> = segs.iter().flat_map(|s| s.0.clone()).chain(circs.iter().flat_map(|c| c.srcs.clone())).chain(curves.iter().flat_map(|c| c.0.clone())).collect();
     out.alive = (0..2 * edges.len()).map(|h| !bridge[h / 2]).collect();
     out.edges = edges;
     // the half edges round every point, counter-clockwise; one direction: by the angle of
@@ -684,7 +772,14 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
         around[out.tail(h)].push((a, k, h));
     }
     for list in around.iter_mut() {
-        list.sort_by(|x, y| if (x.0 - y.0).abs() <= 1e-9 { x.1.total_cmp(&y.1) } else { x.0.total_cmp(&y.0) });
+        list.sort_by(|x, y| if (x.0 - y.0).abs() > 1e-9 {
+            x.0.total_cmp(&y.0)
+        } else if (x.1 - y.1).abs() > 1e-9 || ![x, y].iter().any(|h| matches!(out.edges[h.2 / 2].geo, Geo::Curve(_))) {
+            x.1.total_cmp(&y.1)
+        } else {
+            // side by side with one curvature: who turns left first
+            left_of(&out, x.2, y.2)
+        });
     }
     out.around = around.into_iter().map(|l| l.into_iter().map(|x| x.2).collect()).collect();
     let nh = 2 * out.edges.len();
@@ -800,7 +895,36 @@ fn tangent(a: &Arrangement, h: usize) -> ([f64; 2], f64) {
             let d = [p[0] - c[0], p[1] - c[1]];
             if fwd { ([-d[1], d[0]], 1.0 / r) } else { ([d[1], -d[0]], -1.0 / r) }
         }
+        Geo::Curve(s) => {
+            let s = if fwd { s } else { s.reversed() };
+            (s.way(false), s.curvature(0.0))
+        }
     }
+}
+
+// two half edges that leave a point the same way with the same curvature: where each of them is at one distance from the point, the first
+// distance at which that differs
+fn left_of(a: &Arrangement, g: usize, h: usize) -> std::cmp::Ordering {
+    let (p, q) = (a.piece(g), a.piece(h));
+    let o = p.start();
+    let far = dist(o, p.end()).min(dist(o, q.end()));
+    let at = |x: &Piece, d: f64| {
+        let l = x.points(0.01);
+        l.windows(2).find(|w| dist(o, w[1]) >= d).map_or(x.end(), |w| {
+            let (r, s) = (dist(o, w[0]), dist(o, w[1]));
+            let t = (d - r) / (s - r).max(1e-300);
+            [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]
+        })
+    };
+    for k in [0.1, 0.3, 0.6, 0.9] {
+        let (x, y) = (at(&p, k * far), at(&q, k * far));
+        let c = (x[0] - o[0]) * (y[1] - o[1]) - (x[1] - o[1]) * (y[0] - o[0]);
+        if c.abs() > a.eps * far * k {
+            // y lies to the left of x: x comes first
+            return 0.0f64.total_cmp(&c);
+        }
+    }
+    g.cmp(&h)
 }
 
 // the edges whose removal splits their group (iterative search of the lowest reachable point)
@@ -1362,6 +1486,7 @@ impl Net {
                 (true, p) => p,
                 (_, Piece::Seg(a, b)) => Piece::Seg(b, a),
                 (_, Piece::Arc { from, to, c, r, ccw, sweep }) => Piece::Arc { from: to, to: from, c, r, ccw: !ccw, sweep },
+                (_, Piece::Curve(s)) => Piece::Curve(s.reversed()),
             });
         }
         out
@@ -1387,7 +1512,7 @@ impl Net {
 }
 
 // the inner form (inner.rs)
-inner_enum!(Geo { 0 Seg, 1 Arc { c, r, sweep } });
+inner_enum!(Geo { 0 Seg, 1 Arc { c, r, sweep }, 2 Curve(s) });
 inner_fields!(Edge { u, v, geo, srcs });
 inner_fields!(Region { outer, holes, area, key, inside, bbox });
 inner_fields!(Arrangement { pts, edges, face, alive, around, regions, unused, zero, eps });

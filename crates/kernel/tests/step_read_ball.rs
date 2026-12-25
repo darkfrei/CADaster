@@ -148,7 +148,7 @@ fn rounded_bar(a: f64, h: f64, r: f64, sheet: bool) -> Spec {
     } else {
         let v2 = s.v([0.0, 0.0, h - r + (r * r - big * big).sqrt()]);
         let m = s.e(v1, v2, C::Circle(c, minus(Y), r));
-        s.face(t, true, vec![vec![(c1, true), (m, true), (m, false)]]);
+        s.face(t, sheet, vec![vec![(c1, true), (m, true), (m, false)]]);
     }
     s
 }

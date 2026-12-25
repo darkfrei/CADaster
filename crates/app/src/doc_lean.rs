@@ -113,7 +113,7 @@ fn walk(o: &Outline) -> Vec<Piece> {
 
 // the side of the drawing that a side of an outline lies on: the one with a lean of its own first
 fn under<'a>(p: &Piece, s: &'a Shape) -> Option<&'a SideOn> {
-    let on = |l: &&SideOn| matches!((p, &l.piece), (Piece::Seg(..), Piece::Seg(..)) | (Piece::Arc { .. }, Piece::Arc { .. })) && [p.start(), p.middle(), p.end()].iter().all(|q| l.piece.dist(*q) <= 2e-6);
+    let on = |l: &&SideOn| matches!((p, &l.piece), (Piece::Seg(..), Piece::Seg(..)) | (Piece::Arc { .. }, Piece::Arc { .. }) | (Piece::Curve(_), Piece::Curve(_))) && [p.start(), p.middle(), p.end()].iter().all(|q| l.piece.dist(*q) <= 2e-6);
     s.leans.iter().filter(on).find(|l| l.lean.is_some()).or_else(|| s.leans.iter().find(on))
 }
 

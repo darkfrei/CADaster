@@ -34,6 +34,7 @@ pub(crate) fn finite(o: &Outline) -> bool {
                 && sides.iter().all(|s| match s {
                     Side::Line(t) => ok(t),
                     Side::Arc { to, center, .. } => ok(to) && ok(center),
+                    Side::Curve(c) => c.ctrl().iter().all(ok) && c.w.iter().all(|w| w.is_finite()),
                 })
         }
     }

@@ -21,6 +21,9 @@ pub enum Side {
     /// an arc of a circle to this point around `center`; `ccw`: it runs counterclockwise
     /// seen from +Z. The arc is shorter than a full turn.
     Arc { to: [f64; 2], center: [f64; 2], ccw: bool },
+    /// a span of a spline, an ellipse, a parabola or a hyperbola: it starts where the side before it ends
+    /// (curved.rs; `prism` and `revolve_outline` take it, everything else refuses it as `Unsupported`)
+    Curve(crate::span::Span),
 }
 
 impl Outline {

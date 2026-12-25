@@ -66,6 +66,8 @@ pub(crate) fn segs(start: [f64; 2], sides: &[Side]) -> Vec<Seg> {
         let (to, arc) = match s {
             Side::Line(t) => (*t, None),
             Side::Arc { to, center, ccw } => (*to, Some((*center, *ccw))),
+            // (never built: `check` refuses it; curved.rs is for outlines with curves)
+            Side::Curve(c) => (c.end(), None),
         };
         let to = if i + 1 == n { start } else { to };
         out.push(Seg { from: cur, to, arc });
@@ -83,6 +85,8 @@ pub(crate) fn contains(start: [f64; 2], sides: &[Side], q: [f64; 2]) -> bool {
         let (to, arc) = match s {
             Side::Line(t) => (*t, None),
             Side::Arc { to, center, ccw } => (*to, Some((*center, *ccw))),
+            // (never built: `check` refuses it; curved.rs is for outlines with curves)
+            Side::Curve(c) => (c.end(), None),
         };
         let to = if i + 1 == n { start } else { to };
         if prim_crossed(&Seg { from: cur, to, arc }.prim(), q) {
@@ -123,6 +127,9 @@ pub(crate) fn bbox(g: &[Seg]) -> [f64; 4] {
 
 /// all structure checks of a Bent outline (the numbers are known to be finite)
 pub(crate) fn check(start: [f64; 2], sides: &[Side]) -> Result<(), Refusal> {
+    if sides.iter().any(|s| matches!(s, Side::Curve(_))) {
+        return Err(Refusal::Unsupported);
+    }
     let n = sides.len();
     if n < 2 || (n == 2 && sides.iter().all(|s| matches!(s, Side::Line(_)))) {
         return Err(Refusal::TooFewPoints);
@@ -143,6 +150,7 @@ pub(crate) fn check(start: [f64; 2], sides: &[Side]) -> Result<(), Refusal> {
                 }
                 cur = *to;
             }
+            Side::Curve(c) => cur = c.end(),
         }
     }
     if dist(cur, start) > 1e-9 {

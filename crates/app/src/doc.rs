@@ -26,6 +26,8 @@ mod doc_delete;
 mod doc_join;
 #[path = "doc_lean.rs"]
 mod doc_lean;
+#[path = "doc_curves.rs"]
+mod doc_curves;
 pub(crate) use doc_regions::{read_takes, sketch_commands as region_sketch, takes_in, Name, Pick, TAKES};
 pub(crate) use doc_lean::{curved, first_body, lean_words, piece as lean_piece, read_leans, widens, SideLean, SideOn, LEANS};
 
@@ -187,6 +189,9 @@ struct Step {
     joined: Option<doc_join::JoinStep>,
     /// a pull whose height counts along the normal of its sketch, wherever that lies (pulling.rs)
     anywhere: bool,
+    /// per line (same numbers; a line behind the end of the list has none): the piece of a curve it runs along, in the place where it
+    /// was drawn (doc_curves.rs). Its bulge is 0 then
+    curve: Vec<Option<cadaster_kernel::Span>>,
 }
 
 /// the hidden negative body of a part: a round hole along the axis of the part, with what
@@ -358,7 +363,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None, shift: None, joined: None, anywhere: false }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None, shift: None, joined: None, anywhere: false, curve: vec![] }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -366,9 +371,12 @@ impl Step {
         ([a.0, a.1], [b.0, b.1])
     }
 
-    /// line i as it runs: straight, or an arc
+    /// line i as it runs: straight, an arc, or a piece of a curve
     fn side(&self, i: usize) -> Piece {
         let (a, b) = self.line(i);
+        if let Some(s) = self.curve_of(i) {
+            return Piece::Curve(s);
+        }
         Piece::bulged(a, b, self.bulge[i])
     }
 
@@ -390,7 +398,7 @@ impl Step {
             .iter()
             .filter_map(|c| match c {
                 Closed::Path(p) if self.lines_of(p).iter().any(|&l| self.aux_lines[l] != 0) => None,
-                Closed::Path(p) if self.lines_of(p).iter().any(|&l| self.bulge[l] != 0.0) => Some(Outline::Bent(self.lines_of(p).iter().map(|&l| self.side(l)).collect())),
+                Closed::Path(p) if self.lines_of(p).iter().any(|&l| !self.straight(l)) => Some(Outline::Bent(self.lines_of(p).iter().map(|&l| self.side(l)).collect())),
                 Closed::Path(p) => Some(Outline::Path(p.iter().map(|&i| self.sk.at(i)).map(|q| [q.0, q.1]).collect())),
                 Closed::Circle(i) if self.aux_circles[*i] != 0 => None,
                 Closed::Circle(i) => {
@@ -427,6 +435,7 @@ impl Step {
     // part of it: the first run of real lines is taken
     fn profile(&self) -> Option<Vec<[f64; 2]>> {
         self.closed.iter().find_map(|c| match c {
+            Closed::Open(p) if self.lines_of(p).iter().any(|&l| !self.straight(l)) => None,
             Closed::Open(p) => {
                 let flags: Vec<bool> = self.lines_of(p).iter().map(|&l| self.aux_lines[l] != 0).collect();
                 let from = flags.iter().position(|a| !a)?;
@@ -618,6 +627,9 @@ impl Step {
                 if v[1] <= 0.0 {
                     return Err(String::from("a size must be above 0"));
                 }
+                if name == "len" && self.curve_of(i).is_some() {
+                    return Err(format!("line {i} is a piece of a curve ({}): it has no length to set. Draw the curve anew with other numbers", self.curve_word(i)));
+                }
                 if name == "len" && self.bulge[i] != 0.0 {
                     return Err(format!("line {i} is an arc: it has no length to set. Set the lines beside it (it keeps its angle and follows), or draw the outline anew"));
                 }
@@ -631,6 +643,7 @@ impl Step {
                 }
                 format!("{name} {} = {} mm", i, short(v[1]))
             }
+            "curves" | "spline" => self.draw_curves(name, v)?,
             _ => return Err(format!("unknown command: {name}")),
         };
         let r = self.sk.solve();
@@ -640,6 +653,7 @@ impl Step {
             Status::Lost => return Err(String::from("refused: no shape fits these sizes")),
         }
         self.freedom = r.freedom;
+        self.curves_kept()?;
         self.refresh_regions()?;
         Ok(said)
     }
@@ -1424,7 +1438,7 @@ impl Doc {
     pub fn arc_radius(&self, i: usize) -> Option<f64> {
         match self.step().side(i) {
             Piece::Arc { r, .. } => Some(r),
-            Piece::Seg(..) => None,
+            Piece::Seg(..) | Piece::Curve(_) => None,
         }
     }
 
@@ -1574,6 +1588,8 @@ impl Doc {
         let mut out = vec![[0.0, 0.0]];
         out.extend(s.lines.iter().map(|l| s.sk.at(l[0])).map(|p| [p.0, p.1]));
         out.extend(s.circles.iter().map(|c| s.sk.at(c.0)).map(|p| [p.0, p.1]));
+        // (the last point of an open curve begins no line)
+        out.extend((0..s.lines.len()).filter(|&i| s.curve_of(i).is_some()).map(|i| s.line(i).1));
         out
     }
 
@@ -2065,6 +2081,7 @@ impl Doc {
                 if first && op.is_some_and(|o| o != Op::New) {
                     return Err(String::from("this sketch lies on no face: it makes a part of its own; add and cut need a sketch on a face of a part (sketch add on 1 face top)"));
                 }
+                self.named_regions(&take, "extrude")?;
                 self.take_regions(take, "extrude")?;
                 self.rebuild()?;
                 Ok(format!("{}{}{}", self.about(), self.closed_words(), gone.map_or(String::new(), |g| format!("; {g}"))))
@@ -2225,6 +2242,7 @@ impl Doc {
                 };
                 let s = self.step_mut();
                 (s.height, s.op, s.how, s.angle, s.screw) = (Some(0.0), op, How::Turn, 0.0, [0.0; 2]);
+                self.named_regions(&take, "revolve")?;
                 self.take_regions(take, "revolve")?;
                 self.rebuild()?;
                 Ok(self.about())
@@ -2513,9 +2531,9 @@ impl Doc {
 
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
 inner_fields!(OnFace { part, op, on });
-inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None }
-    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, next_aux, leans_was, leans_tried }
-    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, next_aux, leans_was, leans_tried });
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None, curve = vec![] }
+    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, curve, next_aux, leans_was, leans_tried }
+    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, curve, next_aux, leans_was, leans_tried });
 inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges });
 
 impl Doc {

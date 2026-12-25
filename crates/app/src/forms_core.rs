@@ -31,7 +31,7 @@ const PLANE: [Field; 13] = plane_fields();
 /// is a cut applied (the tool is free after it) or live (the part follows the tool). Which of them the panel begins with: setting cut.keeps
 pub(crate) const KEEPS: &[(&str, &str)] = &[("applied", "apply"), ("live", "")];
 
-pub(crate) static TOOLS: [FormTool; 17] = [
+pub(crate) static TOOLS: [FormTool; 18] = [
     FormTool {
         id: "tool.measure", title: "Measure", icon: "inspect.measure", key: '\u{e0b0}', help: "measure", addon: "", stays: true,
         tip: "measure in modes: a distance, an angle, how far walls lean over (print check), the edge faces of a sheet",
@@ -112,6 +112,17 @@ pub(crate) static TOOLS: [FormTool; 17] = [
             FormMode { name: "Adds to part", line: "sketch add", about: "the same in the coordinates of the active part: a pull adds to it", fields: &PLANE, ..PLAIN },
             FormMode { name: "Cuts part", line: "sketch cut", about: "the same: a pull cuts into the active part", fields: &PLANE, ..PLAIN },
             FormMode { name: "On a step", line: "sketch", about: "a face that step n of the active part made", fields: &[f("", "A pull", Pick(&[("adds", "add"), ("cuts", "cut")])), f("on", "Step", Need("1")), f("", "Its face", Pick(&[("top", "face top"), ("bottom", "face bottom"), ("floor of a cut", "face floor")])), f("name", "Name", Text(false))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.curves", title: "Curves", icon: "draw.spline", key: '\u{e0c1}', help: "ellipse", addon: "", stays: true,
+        tip: "an ellipse or an arc of it, a parabola, any conic, by numbers and clicks in the open sketch; exact, not cut into arcs",
+        modes: &[
+            FormMode { name: "Ellipse", line: "ellipse", about: "its centre and two radii; the angle turns the first of them from the X axis", fields: &[f("at", "Centre X", Flat), f("at", "Centre Y", Flat), f("radii", "Radius 1", Need("20")), f("radii", "Radius 2", Need("10")), f("angle", "Angle deg", Num("0")), f("", "It is", Pick(&[("real", ""), ("auxiliary", "aux")]))], ..PLAIN },
+            FormMode { name: "Ellipse arc", line: "ellipse", about: "from one direction seen from the centre to the other, counter-clockwise from the X axis", fields: &[f("at", "Centre X", Flat), f("at", "Centre Y", Flat), f("radii", "Radius 1", Need("20")), f("radii", "Radius 2", Need("10")), f("angle", "Angle deg", Num("0")), f("from_angle", "From deg", Need("0")), f("to_angle", "To deg", Need("90"))], ..PLAIN },
+            FormMode { name: "Parabola", line: "parabola", about: "its lowest point and its focus; how high it goes along its axis; halves are named as seen from the vertex to the focus", fields: &[f("vertex", "Vertex X", Flat), f("vertex", "Vertex Y", Flat), f("focus", "Focus X", Flat), f("focus", "Focus Y", Flat), f("height", "Height", Need("20")), f("half", "Half", Pick(&[("both", "half both"), ("right", "half right"), ("left", "half left")]))], ..PLAIN },
+            FormMode { name: "Parabola 3 points", line: "parabola", about: "through three points that follow each other; the angle is the way its axis opens: 90 up", fields: &[f("through", "First X", Flat), f("through", "First Y", Flat), f("through ", "Second X", Flat), f("through ", "Second Y", Flat), f("through  ", "Third X", Flat), f("through  ", "Third Y", Flat), f("angle", "Axis deg", Need("90"))], ..PLAIN },
+            FormMode { name: "Conic", line: "conic", about: "two ends and the point where their tangents meet; rho: 0.5 a parabola, less an ellipse, more a hyperbola", fields: &[f("from", "From X", Flat), f("from", "From Y", Flat), f("to", "To X", Flat), f("to", "To Y", Flat), f("apex", "Apex X", Flat), f("apex", "Apex Y", Flat), f("rho", "Rho", Need("0.5"))], ..PLAIN },
         ],
     },
     FormTool {

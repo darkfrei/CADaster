@@ -522,7 +522,7 @@ mod of_kernel {
     inner_fields!(SplineCurve { degree, points, weights, knots, mults, closed });
     inner_fields!(SplineSurface { degree, nv, points, weights, knots, mults, closed });
     inner_enum!(Outline { 0 Path(p), 1 Circle { center, radius }, 2 Bent { start, sides } });
-    inner_enum!(Side { 0 Line(to), 1 Arc { to, center, ccw } });
+    inner_enum!(Side { 0 Line(to), 1 Arc { to, center, ccw }, 2 Curve(s) });
     inner_fields!(Meet { a, b });
     inner_fields!(Measured { value, error, closing });
     inner_enum!(Between { 0 Smooth, 1 Straight });
@@ -565,6 +565,7 @@ mod of_program {
     use crate::model::{Drill, Flat, Frame, How, Outline, Sheet};
     use crate::project::{Kind, Node, Way};
     use crate::regions::{Piece, Src};
+    use cadaster_kernel::Span;
     use crate::stepin::Read;
     inner_enum!(Outline { 0 Path(p), 1 Circle(c, r), 2 Bent(w) });
     inner_fields!(Frame { o, u, v, n });
@@ -572,7 +573,8 @@ mod of_program {
     inner_fields!(Sheet { t, r, k, flip });
     inner_fields!(Flat { sheet, width, length, bends });
     inner_fields!(Drill { o, dir, profile, chamfer });
-    inner_enum!(Piece { 0 Seg(a, b), 1 Arc { from, to, c, r, ccw, sweep } });
+    inner_enum!(Piece { 0 Seg(a, b), 1 Arc { from, to, c, r, ccw, sweep }, 2 Curve(s) });
+    inner_fields!(Span { degree, p, w });
     inner_enum!(Src { 0 Line(n), 1 Circle(n), 2 Face(n) });
     inner_enum!(Op { 0 New, 1 Add, 2 Cut });
     inner_enum!(Role { 0 End, 1 Start });

@@ -8,7 +8,9 @@ Last change: 2026-12-25.
 
 | Work | Worker | Becomes |
 |---|---|---|
-| Missing tools, point 1: spline and conics in sketches, exact in the kernel | Opus | 0.0.92 |
+| Missing tools, point 2: LOFT (a body through sections) | Opus | 0.0.9x |
+| Delete takes away a ledge between two slabs | Opus | 0.0.9x |
+| Selected faces outlined and filled orange, the last one yellow; the tool is Cut | Sonnet | 0.0.93 |
 
 ## Next, in this order
 
@@ -17,8 +19,7 @@ Last change: 2026-12-25.
 | 0c | The right-click menu by what is under the mouse: FACE -> extrusion, move, shift; EDGE or VERTEX -> move (edges and vertices selectable in the view); always "select": the part, its model, the assembly of this level and each higher one; the normal at the place later | follows the tool menu of 0.0.91 |
 | 0b | THE TABLES OF MAGIC NUMBERS: every threshold in the code becomes a named entry of a hierarchical table with comments; TWO tables in two settings files: geometry and GUI; values unchanged at first, every result identical. Order: the 220 sharp geometry entries, then the 851 knobs, then the GUI numbers (their survey is still to be made). The survey of geometry is done: docs/magic-numbers.md | Sonnet: the change after 0.0.91 is merged; it comes BEFORE 0a, which then ties the entries to the model's precision |
 | 0a | THE PRECISION OF ZERO of a model (one length per model: nearer points are one place; kept in the file and in STEP); the kernel's own thresholds led back to it; bodies 1e-6 to 1e-5 mm apart join | first a survey of the thresholds, then the change in steps; the second boat's stacked slabs are the test |
-| 0 | DELETE FACES takes away a ledge between two slabs (neighbours grow until they meet in a new edge; a set of faces at once) | the owner could not delete such faces on the boat; starts when 0.0.91 hands back |
-| 1 | Missing tools, point 2: LOFT (a body through sections) | after point 1 |
+| - | (running) DELETE FACES takes away a ledge between two slabs (neighbours grow until they meet in a new edge; a set of faces at once) | the owner could not delete such faces on the boat; starts when 0.0.91 hands back |
 | 2 | Missing tools, point 3: SWEEP (a profile along a path) | |
 | 3 | PREVIEWS of .cdg: in the program (Open window, recent list) and as a thumbnail in the Windows explorer | owner: after point 3 of the tools; first promised "by 0.0.95" |
 | 4 | Missing tools, point 4: mesh underlay (STL shown as a reference, section of the mesh into a sketch) | the reference is never copied into a project |
@@ -44,7 +45,6 @@ Last change: 2026-12-25.
 - Fillet on long curved chains of tangent edges is refused ("radius too large", "needle"); more than 3 edges at a corner are refused.
 - `step file ... row` writes the part in the frame of its sketch without saying so; `view fit` fits the active part only; a build of 150 kB cannot be given to `--run` (the limit of the system; `--open file` works).
 
-- A tool whose outline is a chain of arcs gives a STEP that OpenCascade reads with a negative volume (looked at in tools point 1).
 - Delete on an applied cut refuses a ring out of the middle of a dimple and faces whose neighbours do not meet.
 - Four functions of the app were edited in place in 0.0.90 against the file rule (`cut_by_others`, `cut_once`, `unproved`, `export_gate`).
 - The background proof has never been seen in a real window. (The owner's screenshots of 0.0.90 show the program running on Windows, drawn by the video card through Vulkan, with the 3D handle and the boat of 194 commands.)
@@ -62,6 +62,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| 0.0.92 | curves in sketches, exact in the kernel: spline, ellipse, parabola, conic; a true paraboloid; the STEP of a self-crossing torus was written with its side reversed (the negative volume): fixed |
 | 0.0.91 | 18 points that first-time users ran into; STL by two deviations (a hollow vase 4.4 MB instead of 39); the right click opens tools (scissors); width and brightness of the active and selected edges |
 | 0.0.90 | a cut can be applied; one tool at many places is one step; fuse and common in one pass; the whole proof behind the window |
 | 0.0.89 | booleans are fast: many tools in one pass, the proof near the cut, boxes instead of meshes |

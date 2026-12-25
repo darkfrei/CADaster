@@ -107,7 +107,7 @@ impl Side<'_> {
                 if k == 0 || k + 1 == points.len() {
                     at = if k == 0 { 0 } else { n - 1 };
                 }
-                patch.beside(*p, patch.foot(*p, self.uv[at], None).0)
+                patch.beside(*p, settled(patch, *p, self.uv[at], 2.0 * self.gap + 1e-7))
             })
             .collect()
     }
@@ -243,6 +243,26 @@ impl Body {
     }
 }
 
+// the foot of a point from the place `from`. Beside a pole the angle turns by a third of a turn within a hair, and the way to the foot can
+// end at the side of the range: where it is farther off than `most`, it is sought anew from places all round, as far from the pole
+fn settled(patch: &Patch, p: Vec3, from: P2, most: f64) -> P2 {
+    let (mut f, _, mut d) = patch.foot(p, from, None);
+    if d <= most {
+        return f;
+    }
+    for k in 0..2 {
+        for i in 0..24 {
+            let mut q = from;
+            q[k] = patch.lo[k] + (patch.hi[k] - patch.lo[k]) * (i as f64 + 0.5) / 24.0;
+            let (g, _, e) = patch.foot(p, q, None);
+            if e < 0.5 * d {
+                (f, d) = (g, e);
+            }
+        }
+    }
+    f
+}
+
 // the feet of points along an edge, followed from the place m, whose foot is q, to both ends
 fn trace(patch: &Patch, points: &[Vec3], m: usize, q: P2, tol: f64, fix: Option<usize>, worst: &mut f64) -> Option<Vec<P2>> {
     let mut uv = vec![q; points.len()];
@@ -261,7 +281,10 @@ fn trace(patch: &Patch, points: &[Vec3], m: usize, q: P2, tol: f64, fix: Option<
                     (f, d) = (g, e);
                 }
                 if d > 2.0 * wide + 1e-7 {
-                    if let Some(x) = patch.feet_soon(points[i], 0.0).into_iter().next() {
+                    // on a seam the point has two places, equally near: the one the edge comes to by the shorter turn (beside a pole
+                    // the angle may go round by a third of a turn from one point to the next)
+                    let feet = patch.feet_soon(points[i], 1e-7);
+                    if let Some(x) = feet.into_iter().min_by(|a, b| step(patch, a.0, one).total_cmp(&step(patch, b.0, one))) {
                         // another place only when it is clearly the right one, and when the surface between
                         // the two stays beside the edge (over a pole). Else the edge would go on at the other
                         // side of a seam

@@ -11,7 +11,6 @@ Last change: 2026-12-25.
 | What first-time users ran into: 16 points (sketch stays open after a pull, second rectangle in the old sketch, height reset, selection after a new bolt, Ctrl+click, status line, answers of `set` and `step file`, stray Rectangle panel, TWO STL settings reachable in the window, cutting tools hidden, warning when a cut opens a vase wall, missing `measure` questions, documentation) | Sonnet | 0.0.91 |
 | Missing tools, point 1: spline and conics in sketches, exact in the kernel | Opus | 0.0.92 |
 | The right click on a selection opens a menu of TOOLS (scissors = delete, and the tools that fit) | Sonnet, with the 16 points | 0.0.91 |
-| The boat without simplifications (a test of the program by a language model, not a part of the program) | Sonnet | a diary |
 
 ## Next, in this order
 
@@ -39,6 +38,10 @@ Last change: 2026-12-25.
 | 19 | RELEASE BUILD at 0.0.99: Windows, Linux, macOS if it builds; installer, file types | the license changes at 0.0.100 |
 
 ## Known faults waiting for a place
+
+- TOLERANT BOOLEANS (the second boat's diary): the top corners of a pull with leaning sides are up to 8e-6 mm off, and bodies that differ by 1e-6 to 1e-5 mm refuse to fuse again and again; the builder had to shift outlines by 0.002 mm on purpose. Needs a rule for what counts as the same place.
+- Fillet on long curved chains of tangent edges is refused ("radius too large", "needle"); more than 3 edges at a corner are refused.
+- `step file ... row` writes the part in the frame of its sketch without saying so; `view fit` fits the active part only; a build of 150 kB cannot be given to `--run` (the limit of the system; `--open file` works).
 
 - A tool whose outline is a chain of arcs gives a STEP that OpenCascade reads with a negative volume (looked at in tools point 1).
 - Delete on an applied cut refuses a ring out of the middle of a dimple and faces whose neighbours do not meet.

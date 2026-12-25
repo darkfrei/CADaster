@@ -33,7 +33,7 @@ fn at(a: &App, px: &[u32], p: [f64; 3]) -> u32 {
 
 /// pixels of a colour in the drawing area
 fn count(a: &App, color: u32) -> usize {
-    let (left, top) = (a.tree_w() as usize, a.bar_h() as usize + 45);
+    let (left, top) = (a.tree_w() as usize, a.bar_h() as usize + 100);
     picture(a).chunks(W).skip(top).take(700 - top - 70).map(|r| r[left..].iter().filter(|p| **p == color).count()).sum()
 }
 
@@ -196,7 +196,7 @@ fn a_hidden_open_sketch_leaves_nothing_in_the_picture() {
     }
     // and the picture right after loading is the one after switching everything off and on
     go(&mut a, "show row \"Sketch.1\"; section on; section off; hide row \"Button 100.1\"; show row \"Button 100.1\"");
-    let (again, top) = (picture(&a), a.bar_h() as usize + 45);
+    let (again, top) = (picture(&a), a.bar_h() as usize + 100);
     let area = |px: &[u32]| px.chunks(W).skip(top).flat_map(|r| r[a.tree_w() as usize..].to_vec()).collect::<Vec<_>>();
     assert!(area(&first) == area(&again));
 }
@@ -400,8 +400,11 @@ fn the_active_part_is_not_marked_in_an_open_sketch_nor_under_one_colour_for_all_
     let mut a = two("select off; key v");
     assert!(marked(&a).1 > 300);
     go(&mut a, "set view.lines #000000");
+    a.note.clear();
     let px = picture(&a);
     go(&mut a, "set view.active_outline off");
+    // (the answer of `set` is a line of the picture too)
+    a.note.clear();
     assert!(px == picture(&a));
     go(&mut a, "set view.active_outline on; set view.lines theme");
     assert!(marked(&a).1 > 300);
@@ -510,7 +513,7 @@ fn the_corner_view_keeps_the_up_axis() {
 fn a_hidden_part_is_not_drawn() {
     let mut a = app("rect from 0 0 to 40 30; extrude height 20; part name Other; key tab; view corner; view fit; hide row \"Sketch.1\" \"Part.1\"; select off");
     let middle = |a: &App| {
-        let (left, top) = (a.tree_w() as usize, a.bar_h() as usize + 45);
+        let (left, top) = (a.tree_w() as usize, a.bar_h() as usize + 100);
         picture(a).chunks(W).skip(top).take(700 - top - 70).flat_map(|r| r[left..].to_vec()).collect::<Vec<u32>>()
     };
     let nothing = middle(&a);

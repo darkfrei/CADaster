@@ -60,6 +60,7 @@ pub(crate) static PANEL: Panel = Panel {
         // (the list under the numbers first: pull_press takes every other click on the panel)
         // (while a run of lines is picked the lines come before the arrow that lies over them)
         let run = app.pui.run.is_some() && !panels::over(app, sx, sy);
+        app.typed_before_action(sx, sy);
         let used = app.lean_block_press(sx, sy) || app.take_press(sx, sy) || run && app.region_press(sx, sy) || app.pull_press(sx, sy);
         if used {
             app.pull_raw = None;
@@ -135,6 +136,20 @@ impl App {
     }
 
     // Esc and Cancel: the preview goes, and a number that was typed with it
+    /// a number that was typed and not yet entered goes into its field before a click on Add, Take away, New part or
+    /// Through: the click would forget it
+    fn typed_before_action(&mut self, sx: f64, sy: f64) {
+        let action = self.pull_boxes().into_iter().any(|b| matches!(b.4, "add" | "cut" | "new" | "through") && sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
+        if !action || self.typed.is_empty() || self.pull().is_none_or(|p| p.how != How::Pull) {
+            return;
+        }
+        let text = std::mem::take(&mut self.typed);
+        let field = self.pull_fields_all().get(self.pull_field_now()).map_or("height", |f| f.0);
+        if let Ok(v) = text.parse::<f64>() {
+            self.pull_put(field, &text, v);
+        }
+    }
+
     fn pull_cancel(&mut self) {
         self.typed.clear();
         self.pull_end(false);
@@ -504,7 +519,7 @@ mod tests {
         assert_eq!(a.pull_fields()[a.pull_field_now()].0, "twist");
         a.script("key 4; key 5; key enter").unwrap();
         assert!(a.pull().is_none());
-        assert_eq!(a.project.recipe().last().unwrap(), "extrude height 30 twist 45");
+        assert_eq!(a.project.last_step(), "extrude height 30 twist 45");
         // the first body: Add and Cut stand under New body (dimmed block)
         a.script("sketch add on 1; rect from 5 5 to 10 10; key e").unwrap();
         let new = a.pull_boxes().into_iter().find(|b| b.4 == "new").unwrap();

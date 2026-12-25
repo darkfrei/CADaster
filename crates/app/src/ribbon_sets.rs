@@ -230,6 +230,7 @@ pub(crate) fn command(app: &mut App, rest: &str) -> bool {
         ["less", word] => app.ribbon_less_word(word),
         ["fold", word] => app.ribbon_fold_word(word),
         ["reset", name] => reset(app, name),
+        ["tab", ref name @ ..] => tab(app, &name.join(" ")),
         ["next"] => {
             let all = names(app);
             let at = all.iter().position(|n| *n == app.ribbon.name).map_or(0, |p| (p + 1) % all.len().max(1));
@@ -239,7 +240,29 @@ pub(crate) fn command(app: &mut App, rest: &str) -> bool {
             }
         }
         _ => {
-            app.note = String::from("! ribbon: ribbon (the list), ribbon set <name>, ribbon next, ribbon less on|off|switch, ribbon fold on|off|switch, ribbon reset <built-in set>");
+            app.note = String::from("! ribbon: ribbon (the list), ribbon set <name>, ribbon next, ribbon less on|off|switch, ribbon fold on|off|switch, ribbon tab [<name>], ribbon reset <built-in set>");
+            false
+        }
+    }
+}
+
+/// `ribbon tab` says which tab is open; `ribbon tab <name>` opens one
+fn tab(app: &mut App, name: &str) -> bool {
+    let tabs = app.ribbon.layout.tabs.clone();
+    let now = app.tab_now();
+    let all = tabs.join(", ");
+    if name.is_empty() {
+        app.note = format!("open tab: {} (the tabs: {all})", tabs.get(now).map_or("none", String::as_str));
+        return true;
+    }
+    match tabs.iter().position(|t| t.eq_ignore_ascii_case(name.trim_matches('"'))) {
+        Some(i) => {
+            app.tab = i;
+            app.note = format!("open tab: {}", tabs[i]);
+            true
+        }
+        None => {
+            app.note = format!("! ribbon tab: there is no tab {name}; the tabs: {all}");
             false
         }
     }

@@ -8,14 +8,13 @@ Last change: 2026-12-25.
 
 | Work | Worker | Becomes |
 |---|---|---|
-| What first-time users ran into: 16 points (sketch stays open after a pull, second rectangle in the old sketch, height reset, selection after a new bolt, Ctrl+click, status line, answers of `set` and `step file`, stray Rectangle panel, TWO STL settings reachable in the window, cutting tools hidden, warning when a cut opens a vase wall, missing `measure` questions, documentation) | Sonnet | 0.0.91 |
 | Missing tools, point 1: spline and conics in sketches, exact in the kernel | Opus | 0.0.92 |
-| The right click on a selection opens a menu of TOOLS (scissors = delete, and the tools that fit) | Sonnet, with the 16 points | 0.0.91 |
 
 ## Next, in this order
 
 | # | Work | Notes |
 |---|---|---|
+| 0c | The right-click menu by what is under the mouse: FACE -> extrusion, move, shift; EDGE or VERTEX -> move (edges and vertices selectable in the view); always "select": the part, its model, the assembly of this level and each higher one; the normal at the place later | follows the tool menu of 0.0.91 |
 | 0b | THE TABLES OF MAGIC NUMBERS: every threshold in the code becomes a named entry of a hierarchical table with comments; TWO tables in two settings files: geometry and GUI; values unchanged at first, every result identical. Order: the 220 sharp geometry entries, then the 851 knobs, then the GUI numbers (their survey is still to be made). The survey of geometry is done: docs/magic-numbers.md | Sonnet: the change after 0.0.91 is merged; it comes BEFORE 0a, which then ties the entries to the model's precision |
 | 0a | THE PRECISION OF ZERO of a model (one length per model: nearer points are one place; kept in the file and in STEP); the kernel's own thresholds led back to it; bodies 1e-6 to 1e-5 mm apart join | first a survey of the thresholds, then the change in steps; the second boat's stacked slabs are the test |
 | 0 | DELETE FACES takes away a ledge between two slabs (neighbours grow until they meet in a new edge; a set of faces at once) | the owner could not delete such faces on the boat; starts when 0.0.91 hands back |
@@ -63,6 +62,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| 0.0.91 | 18 points that first-time users ran into; STL by two deviations (a hollow vase 4.4 MB instead of 39); the right click opens tools (scissors); width and brightness of the active and selected edges |
 | 0.0.90 | a cut can be applied; one tool at many places is one step; fuse and common in one pass; the whole proof behind the window |
 | 0.0.89 | booleans are fast: many tools in one pass, the proof near the cut, boxes instead of meshes |
 | 0.0.88 | faces and parts selected together and dragged; move faces; the handle as a model; one pull that adds or takes away |

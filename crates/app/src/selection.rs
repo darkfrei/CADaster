@@ -25,13 +25,6 @@ pub(crate) struct Marks {
     pub active: bool,
 }
 
-impl Marks {
-    /// the edges that `Canvas::part` draws for this body are so much wider
-    pub(crate) fn bold(self) -> f64 {
-        if self.selected || self.active { BODY_PIXELS } else { 0.0 }
-    }
-}
-
 type Spot = [i64; 3];
 
 /// points at the same place have one key: two faces of a mesh need not share their points
@@ -106,6 +99,15 @@ impl Part {
     }
 }
 
+// `part` of the way from one colour to the other
+fn mixed(from: u32, to: u32, part: f64) -> u32 {
+    let one = |s: u32| {
+        let (a, b) = (((from >> s) & 255) as f64, ((to >> s) & 255) as f64);
+        ((a + (b - a) * part).round() as u32) << s
+    };
+    one(16) | one(8) | one(0)
+}
+
 impl App {
     /// this row is selected, or lies in an assembly that is
     pub(crate) fn is_chosen(&self, node: usize) -> bool {
@@ -125,14 +127,33 @@ impl App {
         }
     }
 
-    /// the colour of the edges of a body: the selection counts first, then the mouse
-    pub(crate) fn edge_color(&self, m: Marks, hovered: bool) -> u32 {
-        self.col(match (m, hovered) {
-            (Marks { selected: true, .. }, _) => "selected",
-            (_, true) => "hover_face",
-            (Marks { active: true, .. }, _) => "active",
-            _ => "edge",
-        })
+    // settings view.active_edge_* or view.selected_edge_*: the width in pixels (0: one more than other edges), and how much of the
+    // mark colour the edges inside the outline carry
+    fn edge_setting(&self, kind: &str) -> (f64, f64) {
+        let thin = self.set.n("sketch.thin_line_pixels");
+        let wide = self.set.n(&format!("view.{kind}_edge_pixels"));
+        let wide = if wide > 0.0 { wide } else { thin + BODY_PIXELS };
+        (wide - thin, self.set.n(&format!("view.{kind}_edge_brightness")).clamp(0.0, 1.0))
+    }
+
+    /// the edges that `Canvas::part` draws for this body are so much wider than other edges
+    pub(crate) fn bold_of(&self, m: Marks) -> f64 {
+        match m {
+            Marks { selected: true, .. } => self.edge_setting("selected").0,
+            Marks { active: true, .. } => self.edge_setting("active").0,
+            _ => 0.0,
+        }
+    }
+
+    /// the colour of the edges of a body inside its outline: the selection counts first, then the mouse
+    pub(crate) fn marked_edges(&self, m: Marks, hovered: bool) -> u32 {
+        let marked = |kind: &str| mixed(self.col("edge"), self.col(kind), self.edge_setting(kind).1);
+        match (m, hovered) {
+            (Marks { selected: true, .. }, _) => marked("selected"),
+            (_, true) => self.col("hover_face"),
+            (Marks { active: true, .. }, _) => marked("active"),
+            _ => self.col("edge"),
+        }
     }
 
     /// the layers over the faces of a body: one when it is marked (never two: orange over green
@@ -178,8 +199,9 @@ impl App {
         let (w, h, lift) = (c.w, c.h, c.look.lift);
         if m.selected || m.active {
             let lines = self.silhouette(whole);
-            let under = if m.selected { RIM_PIXELS } else { BODY_PIXELS };
-            for (color, wider) in [(m.active, ("active", under)), (m.selected, ("selected", BODY_PIXELS))].into_iter().filter(|x| x.0).map(|x| x.1) {
+            let chosen = self.edge_setting("selected").0;
+            let under = if m.selected { chosen + RIM_PIXELS - BODY_PIXELS } else { self.edge_setting("active").0 };
+            for (color, wider) in [(m.active, ("active", under)), (m.selected, ("selected", chosen))].into_iter().filter(|x| x.0).map(|x| x.1) {
                 c.bold = wider;
                 for [a, b] in &lines {
                     c.line(self.view.at(a, w, h), self.view.at(b, w, h), self.col(color), Some(lift + LIFT), false);
@@ -187,7 +209,7 @@ impl App {
             }
         }
         if let Some(f) = face {
-            c.bold = FACE_PIXELS;
+            c.bold = self.edge_setting("selected").0 + FACE_PIXELS - BODY_PIXELS;
             for [a, b] in shown.face_border(f) {
                 c.line(self.view.at(&shown.points[a as usize], w, h), self.view.at(&shown.points[b as usize], w, h), self.col("selected"), Some(lift), false);
             }

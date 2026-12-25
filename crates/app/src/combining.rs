@@ -177,6 +177,21 @@ impl Notes {
     }
 }
 
+/// `idle_now`, and when several outlines of that step do nothing every one of them is named
+pub(crate) fn idle_now_all(was: Option<&crate::model::Part>, now: Option<&crate::model::Part>, edge: bool) -> Result<(), String> {
+    idle_now(was, now, edge).map_err(|refusal| {
+        let Some(p) = now else { return refusal };
+        // (the middle of the outline, "100 10", stands between these words)
+        let at = |why: &str| why.split_once("the outline around ").and_then(|x| x.1.split_once(" of the sketch")).map(|x| x.0.to_string());
+        let Some(first) = p.notes.idle.iter().find(|i| refusal.contains(&i.1)) else { return refusal };
+        let others: Vec<String> = p.notes.idle.iter().filter(|i| i.0 == first.0 && i.1 != first.1).filter_map(|i| at(&i.1)).collect();
+        match others.is_empty() {
+            true => refusal,
+            false => format!("{refusal}. The same holds for the outlines around {}: take all of them out of the sketch or move them onto the material, then the line is taken", others.join(" and around ")),
+        }
+    })
+}
+
 /// a step that was pulled or changed now and does not do what its words say (the reason in words). `was`: the part before the
 /// line. A step of an older file that never did anything is no news. `edge`: outlines over the edge of a face are taken
 pub(crate) fn idle_now(was: Option<&crate::model::Part>, now: Option<&crate::model::Part>, edge: bool) -> Result<(), String> {
@@ -483,7 +498,7 @@ impl Project {
     pub(crate) fn did_it(&self, was: Option<&crate::doc::Doc>, now: &crate::doc::Doc) -> Result<(), String> {
         match self.replaying {
             true => Ok(()),
-            false => idle_now(was.and_then(|d| d.part.as_ref()), now.part.as_ref(), self.over_edge),
+            false => idle_now_all(was.and_then(|d| d.part.as_ref()), now.part.as_ref(), self.over_edge),
         }
     }
 

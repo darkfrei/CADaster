@@ -233,7 +233,7 @@ impl App {
     /// the mouse went somewhere: does another arrow light up
     pub(crate) fn hand_hover(&mut self) -> bool {
         let m = self.mouse;
-        let free = !self.in_panel(m.0, m.1) && self.menu.is_none() && !self.swin.open;
+        let free = !self.in_panel(m.0, m.1) && self.menu.is_none() && self.tools_menu.is_none() && !self.swin.open;
         let over = if !free {
             None
         } else if let Some(h) = self.pull_handle() {
@@ -511,6 +511,47 @@ impl App {
             }
         }
         h.on
+    }
+
+    /// a number typed with faces chosen and no arrow taken: the way of a flat face along its arrow. false: no face is chosen
+    pub(crate) fn typed_on_face(&mut self, text: &str) -> bool {
+        if self.chosen.faces.is_empty() || !self.hand_free() {
+            return false;
+        }
+        let (arrows, plane) = self.arrows();
+        if arrows.len() != 1 || plane.is_some() {
+            self.note = String::from("! this face can move several ways: click one of its arrows first, then type how far");
+            return true;
+        }
+        self.hold_first(arrows);
+        self.typed = text.to_string();
+        self.hold_key('\n');
+        true
+    }
+
+    // the first arrow is taken without the mouse: it waits for a number
+    fn hold_first(&mut self, arrows: Vec<Handle>) {
+        let (faces, parts) = self.held_things();
+        let at = self.mouse;
+        self.hand.hold = Some(Hold { grip: Grip::Arrow(0), down: false, on: false, last: at, raw: [0.0; 2], by: [0.0; 3], arrows, plane: crate::model::WORLD, faces, parts, grab: vec![], lines: vec![], own: Ok(vec![]), tried: None, slow: false, shown: vec![] });
+        self.hold_begin();
+    }
+
+    /// the chosen faces have one way to go (one arrow)
+    pub(crate) fn one_way(&self) -> bool {
+        let (arrows, plane) = self.arrows();
+        arrows.len() == 1 && plane.is_none()
+    }
+
+    /// the tool Pull: the arrow of the chosen face waits for the number
+    pub(crate) fn take_the_arrow(&mut self) {
+        let (arrows, plane) = self.arrows();
+        if arrows.len() != 1 || plane.is_some() {
+            return;
+        }
+        self.hold_first(arrows);
+        self.typed.clear();
+        self.note = String::from("pull: type how far in mm and Enter (minus goes in); Esc leaves it");
     }
 
     /// a key while something is held or an arrow waits. true: used

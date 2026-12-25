@@ -317,11 +317,11 @@ fn view_mouse_says_which_button_turns_the_view_and_clicks_stay_clicks() {
         let b = a.part_of(p).unwrap().middle;
         let q = a.view.at(&b, a.size.0, a.size.1);
         a.script(&format!("rdrag {} {} {} {}", q[0], q[1], q[0] + 3.0, q[1])).unwrap();
-        assert!(a.menu.is_some(), "{value}: {}", a.note);
+        assert!(!a.tool_buttons().is_empty(), "{value}: {}", a.note);
         // the menu is closed by a middle click, nothing else happens
         let n = log(&a).len();
         click(&mut a, FREE, "middle");
-        assert!(a.menu.is_none() && log(&a).len() == n);
+        assert!(a.menu.is_none() && a.tool_buttons().is_empty() && log(&a).len() == n);
         assert!(a.view.turn == t && a.view.middle == m, "{value}");
         // a drag that comes back is no click: the tool stays on
         a.script("ui model.move").unwrap();

@@ -1218,3 +1218,4 @@ print.pose p b+ a a
 vase.lean p b+ p a
 vase.measure_lean p p b a
 file.save_full l+ l b+ b
+edit.scissors r+ r+ r r

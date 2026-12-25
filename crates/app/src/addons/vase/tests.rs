@@ -599,5 +599,5 @@ fn the_examples_have_their_volumes_and_a_closed_stl_that_stands_upright() {
 #[test]
 #[ignore = "slow"]
 fn the_examples_as_the_program_writes_their_stl() {
-    examples(Settings::defaults().n("stl.chord_mm"));
+    examples(Settings::defaults().n("stl.deviation_mm"));
 }

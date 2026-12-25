@@ -64,7 +64,7 @@ fn hole_at(a: &App, name: &str, x: f64) -> bool {
 }
 
 fn last(a: &App) -> &str {
-    a.project.recipe().last().unwrap()
+    a.project.last_step()
 }
 
 /// the project made again from its log is the same
@@ -263,7 +263,7 @@ fn the_three_rows_by_clicks() {
         assert!(near(vol(&a, "Plate.1"), v) && a.project.recipe().len() == log, "{rows:?}: {}", a.note);
         assert!(a.note.contains("shown on 2 instances"), "{}", a.note);
         a.script("key enter").unwrap();
-        assert!(near(vol(&a, "Plate.1"), v) && a.project.recipe().len() == log + 1, "{rows:?}: {}", a.note);
+        assert!(near(vol(&a, "Plate.1"), v) && a.project.recipe().len() == log + 2, "{rows:?}: {}", a.note);
         assert!(x.is_nan() || hole_at(&a, "Plate.1", x), "{rows:?}");
         again(&a);
         // Esc leaves nothing behind
@@ -466,9 +466,18 @@ fn make_own_in_the_window() {
             }
             false => tree_click(&mut a, "Plate.1.1", "rclick"),
         }
-        let on = a.menu.unwrap().0;
-        assert!(a.menu_items(on).iter().any(|l| l == crate::through_panel::OWN), "{:?}", a.menu_items(on));
-        a.menu_do(on, crate::through_panel::OWN);
+        // (a part selected as a whole has the button, a face of it has the line under More)
+        let find = |a: &App, b| a.tool_boxes().into_iter().find(|x| x.0 == b).map(|x| x.1);
+        use crate::app::right_menu::Button;
+        if let Some(r) = find(&a, Button::Own) {
+            a.script(&format!("click {} {}", r[0] + 20.0, r[1] + 10.0)).unwrap();
+        } else {
+            let r = find(&a, Button::More).unwrap_or_else(|| panic!("{}", a.note));
+            a.script(&format!("click {} {}", r[0] + 20.0, r[1] + 10.0)).unwrap();
+            let on = a.menu.unwrap().0;
+            assert!(a.menu_shown(on).iter().any(|l| l == crate::through_panel::OWN), "{:?}", a.menu_shown(on));
+            a.menu_do(on, crate::through_panel::OWN);
+        }
         assert!(a.project.at_label("Plate.2").is_some(), "{}", a.note);
         assert!(!a.menu_items(crate::app::On::Node(row(&a, "Plate.2"))).iter().any(|l| l == crate::through_panel::OWN));
     }
@@ -526,12 +535,12 @@ fn ctrl_adds_one_row_and_shift_a_range() {
     assert!((0..a.project.nodes.len()).filter(|&i| a.marks_of(i).selected).count() == 2);
     go(&mut a, "hide");
     assert_eq!(last(&a), "hide row \"D.1\" \"E.1\"");
-    // the right button keeps several selected rows, and takes another row alone
+    // the right button keeps what is selected, on any row: the tools work on the selection (0.0.91)
     tree_click(&mut a, "D.1", "rclick");
     assert_eq!(chosen(&a), ["D.1", "E.1"]);
     a.menu = None;
     tree_click(&mut a, "A.1", "rclick");
-    assert_eq!(chosen(&a), ["A.1"]);
+    assert_eq!(chosen(&a), ["D.1", "E.1"]);
 }
 
 #[test]

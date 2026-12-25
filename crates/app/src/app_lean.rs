@@ -346,7 +346,7 @@ mod tests {
         assert!((deg - 59.0362).abs() < 1e-3 && mm == 20.0);
         a.script("key enter").unwrap();
         assert!(a.pull().is_none() && !a.note.starts_with('!'), "{}", a.note);
-        assert_eq!(a.project.recipe().last().unwrap(), "extrude height 12 lean_line 3 -18.1 reach_line 0 20");
+        assert_eq!(a.project.last_step(), "extrude height 12 lean_line 3 -18.1 reach_line 0 20");
         assert!((a.part_doc().part.as_ref().unwrap().volume - 1280.0).abs() < 0.01);
     }
 
@@ -382,14 +382,14 @@ mod tests {
         button(&mut a, "rplus");
         assert!(a.lean_of((false, i)).unwrap().reach);
         a.script("key enter").unwrap();
-        let last = a.project.recipe().last().unwrap().clone();
+        let last = a.project.last_step().to_string();
         assert!(last.starts_with(&format!("extrude height 20 add reach_line {i} ")), "{last}");
         // the step keeps its numbers: the panel opened on it shows them, and changes one
         a.script("activate row P; edit sketch 2; key e").unwrap();
         assert_eq!(a.pui.lean.leans.len(), 1, "{}", a.note);
         a.lean_choose((false, i));
         a.script("key 1; key 0; key enter").unwrap();
-        assert_eq!(a.project.recipe().last().unwrap(), &format!("extrude height 20 add reach_line {i} 10"), "{}", a.note);
+        assert_eq!(a.project.last_step(), &format!("extrude height 20 add reach_line {i} 10"), "{}", a.note);
         assert!((vol(&a) - (before - 0.5 * 10.0 * 20.0 * 30.0)).abs() < 1e-6, "{} {}", vol(&a), a.note);
         // Esc leaves the step as it is
         a.script("key e").unwrap();
@@ -416,6 +416,6 @@ mod tests {
         assert_eq!(a.lean_text(), " lean_line 1 45");
         assert!((vol(&a) - (12000.0 - 1500.0)).abs() < 1e-6);
         a.script("key enter").unwrap();
-        assert_eq!(a.project.recipe().last().unwrap(), "extrude height 10 lean_line 1 45 outline line 0 inner holes", "{}", a.note);
+        assert_eq!(a.project.last_step(), "extrude height 10 lean_line 1 45 outline line 0 inner holes", "{}", a.note);
     }
 }

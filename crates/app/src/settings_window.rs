@@ -22,6 +22,8 @@ pub(crate) enum Page {
     /// a file of rows
     Table(Kind),
     Program,
+    /// the settings of the STL export
+    Stl,
     /// ribbon_page.rs
     Ribbon,
     /// the tint and the background (look_page.rs)
@@ -39,7 +41,7 @@ pub(crate) fn pages(app: &App) -> Vec<Page> {
     // (the files of executions, one per norm, stand at the end: they are many)
     let offers = crate::addons::library::is_offers;
     v.extend(on().flat_map(|a| a.files.iter().filter(|k| !offers(k)).map(|k| Page::Table(*k))));
-    v.extend([Page::Program, Page::Ribbon, Page::Look, Page::Addons]);
+    v.extend([Page::Program, Page::Stl, Page::Ribbon, Page::Look, Page::Addons]);
     v.extend(on().filter(|a| a.settings_page.is_some()).map(|a| Page::Addon(a.name)));
     v.extend(on().flat_map(|a| a.files.iter().filter(|k| offers(k)).map(|k| Page::Table(*k))));
     v
@@ -187,6 +189,7 @@ pub(crate) fn page_name(page: Page) -> &'static str {
     match page {
         Page::Table(k) => k.label(),
         Page::Program => "Program",
+        Page::Stl => "STL",
         Page::Ribbon => "Ribbon",
         Page::Look => "Look",
         Page::Addons => "Add-ons",
@@ -262,6 +265,7 @@ pub(crate) fn refresh(app: &mut App) {
         Page::Table(kind) => library_lines(app, kind),
         Page::Ribbon | Page::Look => vec![],
         Page::Program => program_lines(app, None),
+        Page::Stl => stl_lines(app),
         Page::Addons => addon_lines(app),
         Page::Addon(name) => program_lines(app, Some(name)),
     };
@@ -288,6 +292,11 @@ fn library_lines(app: &App, kind: Kind) -> Vec<Line> {
 
 fn group_of(key: &str) -> &str {
     key.split('.').next().unwrap_or(key)
+}
+
+// what an STL file is made with: the group stl of the Program page, on a page of its own
+fn stl_lines(app: &App) -> Vec<Line> {
+    program_lines(app, None).into_iter().skip_while(|l| !(l.head && l.text.starts_with("stl "))).enumerate().take_while(|(i, l)| *i == 0 || !l.head).map(|x| x.1).collect()
 }
 
 // one line per add-on: its switch, and what it is
@@ -341,6 +350,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
     if default.parse::<f64>().is_ok() {
         let x = v.replace(',', ".");
         return match x.parse::<f64>() {
+            Ok(n) if key.ends_with("_edge_pixels") && !(0.0..=20.0).contains(&n) => Err(format!("{key}: pixels, 0 to 20 (0: one more than other edges)")),
+            Ok(n) if key.ends_with("_edge_brightness") && !(0.0..=1.0).contains(&n) => Err(format!("{key}: a part, 0 to 1")),
             Ok(n) if key == "sheet.unfold_seconds" && !(0.1..=10.0).contains(&n) => Err(format!("{key}: seconds, 0.1 to 10")),
             Ok(n) if matches!(key, "sheet.edge_lighten" | "sheet.slanted_start") && !(0.0..=1.0).contains(&n) => Err(format!("{key}: a part, 0 to 1")),
             Ok(n) if key == "sheet.square_tolerance_deg" && !(0.0..=45.0).contains(&n) => Err(format!("{key}: degrees, 0 to 45")),
@@ -370,8 +381,11 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "profiles.off" | "profiles.on" if v.is_empty() => Ok(String::new()),
         "view.theme" => one_of(&["dark", "light"]),
         "view.seams" | "view.active_outline" => one_of(&["on", "off"]),
+        "view.right_menu" => one_of(&["tools", "list"]),
         "view.active_and_selected" => one_of(&["both", "selected", "active"]),
         "sketch.through" | "model.keep_tool" | "negative.follow" => one_of(&["on", "off"]),
+        "sketch.after_pull" => one_of(&["close", "stay"]),
+        "sketch.tool_at_start" => one_of(&["none", "rect"]),
         "sketch.inner_outlines" => one_of(&["holes", "ignore"]),
         "model.delete_repeated" => one_of(&["refuse", "apart"]),
         "export.tools" => one_of(&["off", "on"]),

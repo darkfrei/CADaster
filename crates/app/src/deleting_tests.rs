@@ -198,7 +198,8 @@ fn delete_on_a_clicked_face() {
     go(&mut a, DELETE);
     assert!(a.note.starts_with('!') && a.note.contains("do not meet") && a.note.contains("The part stays as it was"), "{}", a.note);
     assert_eq!(vol(&a), was);
-    // the menu of a face
+    // the menu of a face (the list of words)
+    a.set.put_quiet("view.right_menu", "list");
     let q = seen(&a, [15.0, 25.5, 8.0]);
     go(&mut a, &format!("rclick {} {}", q[0], q[1]));
     let (on, ..) = a.menu.unwrap();

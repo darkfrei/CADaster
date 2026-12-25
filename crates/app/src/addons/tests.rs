@@ -113,7 +113,7 @@ fn windows(app: &mut App, mask: usize, at: &str) {
     let mut want = vec!["Materials"];
     let files = |offers: bool| ADDONS.iter().filter(move |a| on(mask, a.name)).flat_map(|a| a.files.iter()).filter(move |k| super::library::is_offers(k) == offers).map(|k| k.label());
     want.extend(files(false));
-    want.extend(["Program", "Ribbon", "Look", "Add-ons"]);
+    want.extend(["Program", "STL", "Ribbon", "Look", "Add-ons"]);
     want.extend(ADDONS.iter().filter(|a| on(mask, a.name)).filter_map(|a| a.settings_page));
     // (the executions, a file per norm, stand at the end)
     want.extend(files(true));

@@ -7,8 +7,10 @@ use crate::app::App;
 use crate::project::{apply, Kind, Project};
 
 pub struct Options {
-    /// the largest distance between the triangles and the true surface, mm
+    /// the largest distance between the triangles and the true surface, mm (stl.deviation_mm)
     pub chord: f64,
+    /// the largest angle between neighbouring facets along a curve, degrees; 0: none (stl_ask.rs)
+    pub angle: f64,
     /// threaded standard parts get their real thread
     pub threads: bool,
     /// a printed thread is made thinner (screws) or wider (nuts) by this much, mm
@@ -188,9 +190,14 @@ fn soup_regular(d: &Doc, o: &Options, said: &mut Vec<String>) -> Result<(Soup, b
     }
 }
 
+// as `soup_regular`, with the distance and the edge that stl.deviation_mm and stl.angle_deg give this part (stl_ask.rs)
+fn soup_asked(d: &Doc, o: &Options, said: &mut Vec<String>) -> Result<(Soup, bool), String> {
+    soup_regular(d, &crate::stl_ask::asked(d, o), said)
+}
+
 /// the triangles of one part in its own coordinates, as a file gets them
 pub(crate) fn own_net(d: &Doc, o: &Options) -> Result<Soup, String> {
-    soup_regular(d, o, &mut vec![]).map(|x| x.0)
+    soup_asked(d, o, &mut vec![]).map(|x| x.0)
 }
 
 /// what was said of the vases, for the answer: the first few
@@ -228,7 +235,7 @@ pub fn write_said(project: &Project, node: Option<usize>, o: &Options) -> Result
         }
         let ((points, triangles), threaded) = match known.entry(project.owner(i)) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(e) => e.insert(soup_regular(d, o, &mut said)?),
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(soup_asked(d, o, &mut said)?),
         };
         real += *threaded as usize;
         let own = alone.is_some() && !o.placed;
@@ -283,7 +290,7 @@ impl App {
         let file = crate::app::plain_file_name(&name);
         let to = path.map_or(crate::places::export_file(&dir, &format!("{file}.stl")), std::path::PathBuf::from);
         let options = Options { placed: placed.unwrap_or(self.stl_placed()), ..self.stl_options() };
-        let made = write_said(&self.project, node, &options).and_then(|(bytes, n, real, said)| std::fs::write(&to, bytes).map(|_| (n, real, said)).map_err(|e| e.to_string()));
+        let made = write_said(&self.project, node, &options).and_then(|(bytes, n, real, said)| std::fs::write(&to, &bytes).map(|_| (n, real, said, crate::stl_ask::size_said(bytes.len() as u64, &self.set))).map_err(|e| e.to_string()));
         let alone = node.is_some_and(|n| matches!(self.project.nodes[n].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)));
         let pose = match (alone, options.placed) {
             (true, true) => "; as it stands in the project (stl.pose project)",
@@ -292,7 +299,7 @@ impl App {
             _ => "",
         };
         self.note = match &made {
-            Ok((n, real, said)) => format!("saved {}: {n} triangles{}{}{pose}", to.display(), if *real > 0 { format!(", {real} with a real thread") } else { String::new() }, few(said)),
+            Ok((n, real, said, (size, large))) => format!("saved {} ({size}): {n} triangles{}{}{pose}{large}", to.display(), if *real > 0 { format!(", {real} with a real thread") } else { String::new() }, few(said)),
             Err(e) => format!("! not saved: {e}"),
         };
         if made.is_ok() {

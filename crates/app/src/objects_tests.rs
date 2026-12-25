@@ -102,7 +102,7 @@ fn the_three_base_sketches() {
     // the three buttons of the ribbon do the same
     for (id, line) in [("sketch.xy", "sketch xy"), ("sketch.xz", "sketch xz"), ("sketch.yz", "sketch yz")] {
         assert!(a.run(&format!("ui {id}")), "{}", a.note);
-        assert_eq!(a.project.recipe().last().unwrap(), line);
+        assert_eq!(a.project.last_step(), line);
     }
     // a plane of its own; there is no other word for a plane
     ok(&mut a, &["sketch origin 0 0 7 name Top", "rect from 0 0 to 4 4"]);
@@ -238,7 +238,7 @@ fn the_folder_sketches_and_the_eyes() {
     let click = |a: &mut App, n: usize| {
         let y = a.bar_h() + 8.0 + (n as f64 + 1.5) * a.row_h();
         a.script(&format!("click 12 {y}")).unwrap();
-        a.project.recipe().last().unwrap().clone()
+        a.project.last_step().to_string()
     };
     assert_eq!(click(&mut a, 2), "eye sketches off row \"Part.1\"");
     assert_eq!(click(&mut a, 2), "eye sketches on row \"Part.1\"");
@@ -311,7 +311,7 @@ fn the_window_shows_a_pull_on_a_face_and_takes_it_back() {
     assert!(near(volume(&a, "Part"), 1000.0) && a.project.recipe() == log);
     // accepted: one line; the sketch stays
     a.script("key e; key 4; key enter").unwrap();
-    assert_eq!(a.project.recipe().last().unwrap(), "extrude height 4 add");
+    assert_eq!(a.project.last_step(), "extrude height 4 add");
     assert!(near(a.project.placed[part].as_ref().unwrap().volume, 1100.0) && drawn(&a, "Sketch.2"));
     // a step of the history from the menu of the part: its panel has its numbers
     let on = crate::app::On::Node(part);

@@ -85,7 +85,7 @@ impl App {
 
     fn mesh_options(&self) -> (Options, String) {
         let o = self.stl_options();
-        let key = format!("{} {} {} {} {} {} {} {}", o.chord, o.threads, o.clearance, o.vase_net, o.edge, o.even_flats, o.regular, o.grade);
+        let key = format!("{} {} {} {} {} {} {} {} {}", o.angle, o.chord, o.threads, o.clearance, o.vase_net, o.edge, o.even_flats, o.regular, o.grade);
         (o, key)
     }
 
@@ -146,7 +146,7 @@ impl App {
         let (w, h) = self.size;
         let body = crate::view::shade(self.color_of(i), self.brightness_of(i));
         // the net lies within its chord of the body, and so does the picture: the lines stand that far in front
-        let lift = 1.0 + 2.0 * self.set.n("stl.chord_mm").max(0.0) * self.view.scale(w, h);
+        let lift = 1.0 + 2.0 * crate::stl_ask::deviation(&self.set) * self.view.scale(w, h);
         let mut lines = |s: &Shown, at: &[[f64; 3]]| {
             let q: Vec<[f64; 3]> = at.iter().map(|p| self.view.at(p, w, h)).collect();
             // the sides towards the eye (y goes down on the screen)

@@ -499,6 +499,7 @@ fn a_sketch_on_a_face_changes_the_body_or_is_refused_and_then_nothing_changed() 
 fn cut_and_fuse_with_a_read_part_check_or_leave_everything() {
     let d = folder("combine");
     let mut a = app();
+    assert!(a.run("set model.keep_tool on"));
     for l in [file(&d, "cube.step", &cube_text().0).as_str(), "part name Pin", "rect from 6 6 to 14 14", "extrude height 20"] {
         assert!(a.run(l), "{l}: {}", a.note);
     }

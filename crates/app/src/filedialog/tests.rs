@@ -214,7 +214,7 @@ fn a_typed_name_has_a_framed_field() {
         crate::soft::paint(&c, &mut px);
         let (x, y) = (a.tree_w() as usize, a.bar_h() as usize);
         let mark = a.col("active_mark");
-        let framed = (y..y + 56).flat_map(|r| px[r * c.w + x..(r + 1) * c.w].to_vec()).filter(|p| *p == mark).count();
+        let framed = (y..y + 80).flat_map(|r| px[r * c.w + x..(r + 1) * c.w].to_vec()).filter(|p| *p == mark).count();
         (framed, px)
     };
     let none = picture(&mut a).0;

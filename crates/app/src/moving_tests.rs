@@ -198,7 +198,7 @@ fn a_hole_and_a_pocket_wall_go() {
     drag(&mut a, p, [3.0, 10.0, 0.0]);
     a.release("left");
     holds(&a, "Plate", v);
-    assert!(log(&a).last().unwrap().contains(" by 3 10 0 "), "{:?}", log(&a).last());
+    assert!(a.project.last_step().contains(" by 3 10 0 "), "{:?}", log(&a).last());
     let axis = a.part_of(row(&a, "Plate")).unwrap().solid.faces.iter().find_map(|f| match &f.surface { cadaster_kernel::Surface::Cylinder { origin, .. } => Some(*origin), _ => None }).unwrap();
     assert!((axis[0] - 18.0).abs() < 1e-9 && (axis[1] - 30.0).abs() < 1e-9, "{axis:?}");
     shot(&mut a, "hole-moved");
@@ -452,9 +452,12 @@ fn a_pull_proposes_adding_or_taking_away() {
     assert_eq!((p.op, p.h), (Op::Cut, 8.0), "{}", a.note);
     go(&mut a, "key enter");
     holds(&a, "Plate", 24000.0 - 36.0 * PI * 3.0);
-    assert_eq!(log(&a).last().unwrap(), "extrude height 8 cut anywhere row \"Plate.1\"");
+    assert_eq!(a.project.last_step(), "extrude height 8 cut anywhere row \"Plate.1\"");
     replays(&a);
     // the same sketch keeps the choice, a new one asks again
+    // (the pull closed its sketch: it is opened again)
+    let used = a.project.nodes.iter().rev().find(|n| n.kind.part().is_some_and(|d| d.free)).unwrap().name.clone();
+    ok(&mut a, &format!("activate row \"{used}\""));
     go(&mut a, "key e");
     assert!(a.pui.proposal.held.is_some());
     go(&mut a, "key esc");
@@ -462,7 +465,7 @@ fn a_pull_proposes_adding_or_taking_away() {
     go(&mut a, "key e");
     assert!(a.pui.proposal.held.is_none());
     go(&mut a, "key 5; key enter");
-    assert_eq!(log(&a).last().unwrap(), "make height 5", "{}", a.note);
+    assert_eq!(a.project.last_step(), "make height 5", "{}", a.note);
 }
 
 #[test]
@@ -486,7 +489,7 @@ fn holes_through_the_selected_parts() {
     holds(&a, "A", 12000.0 - gone);
     holds(&a, "B", 12000.0);
     holds(&a, "C", 12000.0 - gone);
-    assert_eq!(log(&a).last().unwrap(), "extrude height 40 cut anywhere row \"A.1\" \"C.1\"");
+    assert_eq!(a.project.last_step(), "extrude height 40 cut anywhere row \"A.1\" \"C.1\"");
     replays(&a);
     ok(&mut a, "undo");
     holds(&a, "C", 12000.0);
@@ -517,7 +520,7 @@ fn a_sketch_on_a_face_and_the_switches() {
     assert!(a.note.starts_with("! this sketch lies on a face"), "{}", a.note);
     go(&mut a, "key enter");
     holds(&a, "Plate", 24000.0 + 600.0);
-    assert_eq!(log(&a).last().unwrap(), "extrude height 6 add");
+    assert_eq!(a.project.last_step(), "extrude height 6 add");
     // a free sketch: Add makes a part, with New part off it joins the plate
     ok(&mut a, "sketch origin 0 0 -5 normal 0 0 1; rect from 30 10 to 40 20");
     look(&mut a);

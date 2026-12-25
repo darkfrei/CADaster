@@ -249,7 +249,7 @@ fn a_long_name_ends_before_the_section_switch() {
 #[test]
 fn the_settings_are_checked_and_listed() {
     let mut a = app("");
-    for (key, first, other) in [("sketch.through", "off", "on"), ("section.side", "towards_viewer", "normal"), ("model.keep_tool", "on", "off")] {
+    for (key, first, other) in [("sketch.through", "off", "on"), ("section.side", "towards_viewer", "normal"), ("model.keep_tool", "off", "on")] {
         assert_eq!(a.set.s(key), first);
         assert!(Settings::all().any(|d| d.0 == key && d.1 == first && d.2.contains(&format!("set {key} "))));
         a.script(&format!("set {key} {other}")).unwrap();

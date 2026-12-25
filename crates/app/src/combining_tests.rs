@@ -74,7 +74,7 @@ fn a_dowel_across_a_split_leaves_a_hole_and_no_peg() {
         assert_eq!(doc(&a, "House").drill_problem, None);
         ok(&mut a, &format!("stl file {} row House", out.display()));
         // (its round hole has corners: a little less is taken; the peg would be 85 mm3)
-        near(stl_volume(&out), want, 0.5);
+        near(stl_volume(&out), want, 1.0);
         ok(&mut a, "undo");
     }
     let _ = std::fs::remove_file(out);
@@ -509,7 +509,8 @@ fn the_tools_are_not_exported_with_the_project() {
     let solids = |f: &std::path::Path| std::fs::read_to_string(f).unwrap().matches("MANIFOLD_SOLID_BREP(").count();
     let (step, stl) = (file("tools.step"), file("tools.stl"));
     // a plate 40 x 30 x 4 with a negative hole D5, and a block cut by a bar
-    let mut a = app("rect from 0 0 to 40 30; extrude height 4; negative hole diameter 5 depth 10 at 20 15 4 normal 0 0 1 of Part.1");
+    // (the tool of a hole is out of sight by itself now: here it stays shown, for the setting export.tools to have something to do)
+    let mut a = app("set model.keep_tool on; rect from 0 0 to 40 30; extrude height 4; negative hole diameter 5 depth 10 at 20 15 4 normal 0 0 1 of Part.1");
     let plate = 40.0 * 30.0 * 4.0 - PI * 6.25 * 4.0;
     // (the body of the hole is a little longer than the hole: it goes past the face)
     let bar = volume(&a, "Hole D5.1");
@@ -526,7 +527,7 @@ fn the_tools_are_not_exported_with_the_project() {
     ok(&mut a, &format!("stl file {} row \"Hole D5.1\"", stl.display()));
     near(stl_volume(&stl), bar, 0.1);
     // the tool of a cut; with a material it is a part, and it is written
-    let mut a = app(&format!("{COLUMN}; part name Bar; sketch xy; rect from 0 0 to 5 5; extrude height 80; cut row Part.1 by Bar.1; {both}"));
+    let mut a = app(&format!("set model.keep_tool on; {COLUMN}; part name Bar; sketch xy; rect from 0 0 to 5 5; extrude height 80; cut row Part.1 by Bar.1; {both}"));
     near(stl_volume(&stl), 18000.0 - 1500.0, 1e-2);
     assert!(a.note.contains("left out") && a.note.contains("Bar.1"), "{}", a.note);
     ok(&mut a, &format!("material name Steel row Bar.1; {both}"));

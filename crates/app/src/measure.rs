@@ -357,7 +357,7 @@ const DISTANCE: Form = Form {
 };
 
 /// what `measure` alone, or with a word it does not know, answers
-const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure lean (how far walls lean from the vertical: printing), measure face 3 and measure edge 8 (what it is), measure off (takes the drawing away)";
+const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure lean (how far walls lean from the vertical: printing), measure radius at 50 (of a vase at a height), measure size (of a part), measure face 3 and measure edge 8 (what it is), measure off (takes the drawing away)";
 
 /// the smallest number that is told as a difference along an edge (radians)
 const VARIES: f64 = 1e-9;
@@ -381,6 +381,7 @@ impl App {
                 .and_then(|p| self.angle_edge_faces(p.one("row"), p.one("thickness").and_then(|t| t.replace(',', ".").parse().ok())))
                 .map(|(text, shown)| (text, Some(shown), None)),
             Some("distance") => pairs::parse(&DISTANCE, args).and_then(|p| self.distance_answer(&p)).map(|(text, way)| (text, None, Some(way))),
+            Some("size") => self.size_answer(args).map(|text| (text, None, None)),
             Some("off") if args.is_empty() => Ok((String::from("the measurement is no longer drawn"), None, None)),
             Some("off") => Err(String::from("measure off stands alone")),
             Some(w) => Err(format!("measure: there is no measurement \"{w}\"; {FORMS}")),
@@ -399,6 +400,18 @@ impl App {
                 false
             }
         }
+    }
+
+    // `measure size [row <name>]`: the extent of a body along x, y and z
+    fn size_answer(&self, args: &[String]) -> Result<String, String> {
+        let i = match args {
+            [] if self.project.has_part() => self.project.part,
+            [w, n] if w == "row" => self.project.find(n.trim_matches('"'))?,
+            _ => return Err(String::from("measure size: it is: measure size (the active part) or measure size row \"Vase.1\"")),
+        };
+        let name = &self.project.nodes[i].name;
+        let words = self.size_words(i).ok_or(format!("measure size: {name} has no body"))?;
+        Ok(format!("{name}: {words} (along x, y and z of the project)"))
     }
 
     /// from the middle of an edge (the center of a circle) square to a flat face: the words, and what is drawn

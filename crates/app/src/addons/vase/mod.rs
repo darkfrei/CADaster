@@ -8,6 +8,7 @@
 // A vase is an ORDINARY part. It keeps the numbers it was made from (`Kept`), as a part keeps the numbers of a fillet
 // step, and is made again from them. Its body is held like the solid of a STEP file (doc.rs `set_vase`, `read`): its
 // walls are free-form faces as those of a file are, and later steps, cuts and holes go the way that is checked for them.
+mod asked;
 pub(crate) mod panel;
 
 use super::profiles::bar::Full;
@@ -353,7 +354,7 @@ impl Kept {
     }
 
     /// the section as the kernel takes it: the foot
-    fn outline(&self) -> Result<Outline, VaseRefusal> {
+    pub(crate) fn outline(&self) -> Result<Outline, VaseRefusal> {
         let made = match self.kind {
             0 => kernel::lobes(self.count, self.size, self.depth),
             1 => kernel::star(self.count, self.size, self.inner, self.round),
@@ -369,7 +370,7 @@ impl Kept {
         Ok(if (by - 1.0).abs() < 1e-12 { o } else { kernel::scaled(&o, by) })
     }
 
-    fn laws(&self) -> kernel::Vase {
+    pub(crate) fn laws(&self) -> kernel::Vase {
         let mut twist = self.twist.clone();
         // An even twist alone is a body of screw faces in the kernel (the twisted pull): no later cut, no fillet. Turned by a
         // billionth of a degree at the foot (1e-9 mm at a radius of 50) it goes the way of all other vases
@@ -813,6 +814,7 @@ fn interface(app: &mut App, word: &str, rest: &str) -> Option<bool> {
         "view.lean" => lean_switch(app, &args),
         // the other measurements are those of the core
         "measure" if args.first().is_some_and(|a| a == "lean") => measure_lean(app, &args[1..]),
+        "measure" if args.first().is_some_and(|a| a == "radius") => asked::radius(app, &args[1..]),
         _ => return None,
     };
     let ok = done.is_ok();
@@ -875,7 +877,8 @@ fn measure_lean(app: &App, args: &[String]) -> Result<String, String> {
     let over = |d: f64| if d > limit { format!("; more than {} degrees (vase.lean_limit_deg): it prints with overhang", short(limit)) } else { format!("; within {} degrees (vase.lean_limit_deg)", short(limit)) };
     if let (Some(k), 2) = (kept_at(&app.project, i), axis) {
         let l = k.lean()?;
-        return Ok(format!("{name}: the outside leans at most {}{} (by the formula of the vase)", lean_words(&l), over(l.degrees)));
+        let inside = asked::inner_lean(k, app.project.quality).map_or(String::new(), |w| format!("; {w}"));
+        return Ok(format!("{name}: the outside leans at most {}{} (by the formula of the vase){inside}", lean_words(&l), over(l.degrees)));
     }
     let part = app.part_of(i).ok_or(format!("measure lean: {name} has no body"))?;
     let (turn, shift) = app.project.pose_of(i);

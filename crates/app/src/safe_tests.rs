@@ -450,6 +450,6 @@ fn set_with_a_key_alone_says_the_value() {
     assert!(a.run("set view.mouse") && a.note.starts_with("view.mouse is right_turns (the starting value is middle_turns)"), "{}", a.note);
     assert!(!a.run("set view.mice") && a.note.contains("there is no setting view.mice"), "{}", a.note);
     // with a value, typed: true words, not "there is no part"
-    assert!(!a.run("set view.mouse middle_turns") && !a.note.contains("part"), "{}", a.note);
+    assert!(a.run("set view.mouse middle_turns") && a.note.starts_with("view.mouse: right_turns -> middle_turns"), "{}", a.note);
     assert_eq!(state(&a), was);
 }

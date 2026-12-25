@@ -1,7 +1,53 @@
-CADaster 0.0.90   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.91   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+I WANT TO ...                          -> READ
+(guides\ = short lessons with pictures; "New in X" = a section of this file, newest first)
+  see the program for the first time   -> guides\first-steps.md
+  draw, pull up, cut a hole, save      -> guides\first-part.md
+  move a face or a hole, undo a round  -> guides\change-a-part.md
+  pick one thing or several            -> guides\select.md
+  use the tools of the right click     -> New in 0.0.91
+  delete a face, a surface or a part   -> New in 0.0.91 (Scissors), New in 0.0.83
+  put several parts together, move     -> guides\several-parts.md
+  draw exact sketches                  -> below: "Sketch:" ; docs\commands.md "Sketch"
+  round or bevel edges                 -> New in 0.0.58 (fillets), New in 0.0.65 (chamfers)
+  make a vase                          -> guides\vase.md ; by commands: docs\commands.md "Vases"
+  make a gear                          -> New in 0.0.73
+  use bolts, nuts, washers, bearings   -> guides\fasteners.md ; New in 0.0.57
+  repeat holes in a row or on a circle -> New in 0.0.68 ; New in 0.0.90 (one tool, many places)
+  cut one part with another            -> New in 0.0.90 (Apply, Live)
+  bend sheet metal, get the flat       -> guides\sheet-metal.md
+  measure a distance, angle, size      -> docs\commands.md "Measuring"
+  export STL for a printer, STEP       -> guides\open-save-export.md ; New in 0.0.91 (STL)
+  make the STL file smaller or finer   -> New in 0.0.91 (STL), Settings page STL
+  open a STEP file of another program  -> New in 0.0.47
+  make the lines thicker or calmer     -> New in 0.0.91 ; Settings
+  change keys, colours, the look       -> New in 0.0.41 ; File > Settings
+  work by typed commands or scripts    -> docs\commands.md
+
+New in 0.0.91: what first-time users ran into, a menu of tools, and two STL settings
+  Menu    Right click on what is selected: TOOLS as buttons. Faces: Scissors (the key Delete), Move, Pull, Sketch on it,
+          Measure; on an edge also Fillet and Chamfer (that edge ticked). Parts: Scissors, Move / Place, Hide, Make own,
+          Apply cuts, Change vase, Properties. The rest is under "More ...". The tools work on what is SELECTED, not on what
+          is under the mouse; with nothing selected the thing under the mouse is selected first.
+          set view.right_menu list    the menu of words as before
+  STL     Two settings: stl.deviation_mm (0.1: how far a triangle may lie from the true surface) and stl.angle_deg
+          (20: the largest angle between neighbouring triangles round a curve). The regular net is kept and goes first.
+          Settings > page STL, or in the command line: set stl.deviation_mm 0.3. A hollow twisted vase 160 high:
+          4.4 MB (was 39 MB). Above stl.warn_mb (30) the answer warns. stl.chord_mm is the old name of deviation_mm.
+  Pull    After Extrude the sketch is closed (set sketch.after_pull stay: as before). A number typed on a clicked face
+          moves that face. Add and Take away keep the typed height.
+  Select  Ctrl+click adds one by one in the view too. A new bolt, nut or part takes over the selection.
+  Tools   A tool that has cut is hidden (negative body, cut, array of them). set model.keep_tool on: it stays shown.
+          A settings file written by an older version holds "on": set it once.
+  Edges   view.active_edge_pixels, view.active_edge_brightness, view.selected_edge_pixels, view.selected_edge_brightness.
+  Answers set says what changed (old -> new); step file names the file, its size and content; long status lines wrap;
+          all tools or members that miss are named at once, with the line that is taken.
+  Vase    measure radius at 60, measure size, the lean of the inner wall, and a warning when a cut opens the wall.
+  Ribbon  ribbon tab (says the open tab), ribbon tab Model (opens one).
 
 New in 0.0.90: a cut can be applied, and one tool cuts at many places in one step
   Apply   Cut, Fuse and Common of the window are APPLIED now: the part keeps what was cut, as a step of its own,

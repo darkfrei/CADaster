@@ -163,7 +163,7 @@ fn the_panel_shows_and_takes_it() {
     assert!(a.part_doc().part.is_none() && a.project.preview_doc().part.is_none());
     a.key('d');
     a.script("key enter").unwrap();
-    assert_eq!(a.project.recipe().last().map(String::as_str), Some("revolve"));
+    assert_eq!(Some(a.project.last_step()), Some("revolve"));
     is(&a, button());
 }
 

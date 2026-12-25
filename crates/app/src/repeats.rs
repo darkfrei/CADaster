@@ -939,6 +939,8 @@ impl Project {
             }
             // each by itself: which one cuts nothing, which one is refused
             let mut refused = vec![];
+            // (every one that reaches nothing is named, not the first alone)
+            let mut missed: Vec<(Option<usize>, String)> = vec![];
             if let (Ok((bare, frame)), None) = (d.bare_body(), &d.mirror) {
                 for r in tools {
                     let Some((tool, _)) = self.tool_body(r, i, &frame) else { continue };
@@ -961,9 +963,12 @@ impl Project {
                         }
                     };
                     if nothing {
-                        return Some(format!("{who} would cut nothing out of {}: it does not reach it. Nothing is changed; other numbers, or skip it", self.nodes[i].name));
+                        missed.push((self.member_of(r).map(|m| m.1), who.clone()));
                     }
                 }
+            }
+            if !missed.is_empty() {
+                return Some(missed_said(&mut missed, &self.nodes[i].name));
             }
             if let Some(e) = new {
                 let who = if refused.is_empty() { String::new() } else { format!("{}: ", refused.iter().take(4).cloned().collect::<Vec<_>>().join(", ")) };
@@ -971,6 +976,11 @@ impl Project {
             }
         }
         None
+    }
+
+    // `proved` for a line `array ...`: members that reach nothing are all named, and the line that is taken is written out
+    fn proved_array(&mut self, was: Was, before: &HashMap<String, String>, label: &str, canon: &str) -> Result<(), String> {
+        self.proved(was, before, label).map_err(|e| line_that_works(e, canon))
     }
 
     /// the body of a row in the coordinates the body of part `i` is built in (`frame`), and how exact a file says it is
@@ -982,6 +992,53 @@ impl Project {
         let (m, t) = after(&inverse(&here), &after(&self.pose_of(r), &of(&part.base)));
         Some((kernel::placed_any(&part.solid, t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]).ok()?, part.read.as_ref().map(|r| r.uncertainty)))
     }
+}
+
+const LEAVE_OUT: &str = "or leave them out: skip";
+
+// the refusal for the tools that reach nothing: (the number of a member, how it is called)
+fn missed_said(missed: &mut [(Option<usize>, String)], part: &str) -> String {
+    missed.sort();
+    let one = missed.len() == 1;
+    let who = missed.iter().take(8).map(|m| m.1.as_str()).collect::<Vec<_>>().join(", ");
+    let more = if missed.len() > 8 { format!(" and {} more", missed.len() - 8) } else { String::new() };
+    let numbers: Vec<String> = missed.iter().filter_map(|m| m.0).map(|n| n.to_string()).collect();
+    let out = if numbers.is_empty() { String::new() } else { format!(", {LEAVE_OUT} {}", numbers.join(" ")) };
+    format!("{who}{more} would cut nothing out of {part}: {} not reach it. Nothing is changed; other numbers{out}", if one { "it does" } else { "they do" })
+}
+
+// such a refusal of an array gets the whole line that is taken: the line that was given, with the members left out
+fn line_that_works(refusal: String, canon: &str) -> String {
+    let Some((_, numbers)) = refusal.split_once(LEAVE_OUT) else { return refusal };
+    let mut words = vec![];
+    let mut skipped: BTreeSet<usize> = numbers.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+    let mut skipping = false;
+    for w in pairs::tokens(canon) {
+        match (w.as_str(), w.parse::<usize>()) {
+            ("skip", _) => skipping = true,
+            (_, Ok(n)) if skipping => {
+                skipped.insert(n);
+            }
+            _ => {
+                skipping = false;
+                words.push(w);
+            }
+        }
+    }
+    format!("{refusal}. This line is taken: {} skip {}", words.join(" "), skipped.iter().map(usize::to_string).collect::<Vec<_>>().join(" "))
+}
+
+// a refusal of `negative row ... of P` for tools that reach nothing gets the line with the others alone
+fn negative_that_works(refusal: String, given: &[String], part: &str) -> String {
+    if !refusal.contains(" cuts nothing") && !refusal.contains(" would cut nothing") {
+        return refusal;
+    }
+    let named = |g: &str| [format!("{g} cuts nothing"), format!("\"{g}\" would cut"), format!("{g} would cut")].iter().any(|w| refusal.contains(w.as_str()));
+    let others: Vec<String> = given.iter().filter(|g| !named(g)).map(|g| format!("\"{g}\"")).collect();
+    if others.is_empty() || others.len() == given.len() {
+        return refusal;
+    }
+    format!("{refusal}. This line is taken: negative row {} of \"{part}\"", others.join(" "))
 }
 
 // ---------------------------------------------------------------- many tools as one, and holes with a rounded mouth
@@ -1530,7 +1587,7 @@ impl Project {
             }
             self.array_numbers(&mut a, &p)?;
             self.nodes[i].kind = Kind::Array(Box::new(a));
-            self.proved(was, &before, &label)?;
+            self.proved_array(was, &before, &label, canon)?;
             return Ok(self.array_said(&label));
         };
         if self.is_sketch(i) {
@@ -1572,8 +1629,20 @@ impl Project {
                 self.nodes[i].turn = ID;
             }
         }
-        self.proved(was, &before, &name)?;
-        Ok(self.array_said(&name))
+        self.proved_array(was, &before, &name, canon)?;
+        let hidden = self.array_of_a_hidden_tool(i, at);
+        Ok(self.array_said(&name) + &hidden)
+    }
+
+    // a tool that cuts and is out of sight is repeated: the array is what is hidden then (one `show` brings all of it back)
+    fn array_of_a_hidden_tool(&mut self, source: usize, array: usize) -> String {
+        let tool = self.nodes[source].name.clone();
+        let cuts = self.nodes.iter().any(|n| matches!(&n.kind, Kind::Part(d) if d.combined.iter().any(|c| matches!(c.0, 'n' | 'c') && c.1 == tool)));
+        if self.nodes[source].shown || !cuts {
+            return String::new();
+        }
+        (self.nodes[source].shown, self.nodes[array].shown) = (true, false);
+        format!("; the tools are out of sight, they cut (show row \"{}\" shows them)", self.nodes[array].name)
     }
 
     // a new array of the row i with the numbers of the line
@@ -1885,12 +1954,15 @@ impl Project {
         }
         let labels: Vec<String> = rows.iter().map(|&r| self.nodes[r].name.clone()).collect();
         let given: Vec<String> = tools.iter().map(|&t| self.nodes[t].name.clone()).collect();
-        self.proved(was.clone(), before, "")?;
+        self.proved(was.clone(), before, "").map_err(|e| negative_that_works(e, &given, &name))?;
         for l in &labels {
             // each tool by itself: one that cuts nothing
             if let (false, Some(e)) = (self.replaying, self.fault(before, l)) {
+                // (the others are asked too, so that all of them are named)
+                let later = labels.iter().skip_while(|x| *x != l).skip(1).filter_map(|x| self.fault(before, x));
+                let all = std::iter::once(e).chain(later).collect::<Vec<_>>().join(" | ");
                 self.put_back(was);
-                return Err(e);
+                return Err(negative_that_works(all, &given, &name));
             }
         }
         let volume = self.at_label(&name).map_or(0.0, |i| match &self.nodes[i].kind {
@@ -1898,7 +1970,16 @@ impl Project {
             _ => 0.0,
         });
         let one = given.len() == 1;
-        Ok(format!("{} take{} material away from {name} now: {volume:.3} mm3 are left of it; {} still {}: move, change, repeat or hide {}, and {name} follows (negative row \"{}\" off ends it)", given.join(", "), if one { "s" } else { "" }, if one { "it is" } else { "they are" }, if one { "a row of its own" } else { "rows of their own" }, if one { "it" } else { "them" }, given[0]))
+        let hidden = match self.hiding {
+            true => {
+                for &t in tools {
+                    self.nodes[t].shown = false;
+                }
+                format!("; out of sight (show row \"{}\" shows {})", given[0], if one { "it" } else { "it, and so on for each" })
+            }
+            false => String::new(),
+        };
+        Ok(format!("{} take{} material away from {name} now: {volume:.3} mm3 are left of it; {} still {}: move, change or repeat {}, and {name} follows (negative row \"{}\" off ends it){hidden}", given.join(", "), if one { "s" } else { "" }, if one { "it is" } else { "they are" }, if one { "a row of its own" } else { "rows of their own" }, if one { "it" } else { "them" }, given[0]))
     }
 
     /// how far a hole goes that leaves the part on its other side: past the last point of the body along its way

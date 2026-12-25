@@ -676,7 +676,7 @@ mod tests {
         assert!(a.pull_set(10.0, crate::doc::Op::New));
         assert!(near(a.project.preview_doc().part.as_ref().unwrap().volume, 1000.0 * PI), "{}", a.note);
         a.pull_end(true);
-        let last = a.project.recipe().last().unwrap().clone();
+        let last = a.project.last_step().to_string();
         assert!(last.starts_with("make height 10 regions at 50 "), "{last}");
         assert!(near(vol(&a), 1000.0 * PI));
         // a choice equal to the old rule writes no regions word; Esc forgets a choice
@@ -685,7 +685,7 @@ mod tests {
         click_region(&mut a, "2");
         a.pull_set(10.0, crate::doc::Op::New);
         a.pull_end(true);
-        assert_eq!(a.project.recipe().last().unwrap(), "make height 10");
+        assert_eq!(a.project.last_step(), "make height 10");
         let mut a = app("rect from 0 0 to 100 60; circle at 50 30 radius 10; key e");
         click_region(&mut a, "2");
         a.pull_end(false);
@@ -816,7 +816,7 @@ mod tests {
         }
         // the log names them by a line, and says what outlines inside are
         let a = app(&format!("{CROSS}; extrude height 10 outline 2"));
-        assert_eq!(a.project.recipe().last().unwrap(), "extrude height 10 outline line 4 inner holes");
+        assert_eq!(a.project.last_step(), "extrude height 10 outline line 4 inner holes");
         // one part each, the overlap in both
         let a = app(&format!("{CROSS}; make height 10 outline 1 outline 2"));
         assert_eq!(vols(&a).iter().map(|v| v.round()).collect::<Vec<_>>(), [12000.0, 20000.0], "{}", a.note);
@@ -915,7 +915,7 @@ mod tests {
     fn done(a: &mut App, h: f64) -> String {
         assert!(a.pull_set(h, crate::doc::Op::New));
         a.pull_end(true);
-        a.project.recipe().last().unwrap().clone()
+        a.project.last_step().to_string()
     }
 
     #[test]
@@ -1011,7 +1011,7 @@ mod tests {
         assert_eq!(a.doc().taken_region_ids(), ["rest"]);
         a.script("key -; key 3; key enter").unwrap();
         assert!((vol(&a) - PI * (400.0 * 6.0 + 324.0 * 3.0)).abs() < 1e-8, "{} {}", vol(&a), a.note);
-        assert!(a.project.recipe().last().unwrap().starts_with("extrude height 3 cut regions at "));
+        assert!(a.project.last_step().starts_with("extrude height 3 cut regions at "));
     }
 
     /// pictures for the docs: CADASTER_SHOTS=<folder> cargo test --release regions_pictures

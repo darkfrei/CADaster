@@ -2,6 +2,31 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.91
+
+### Added
+- **A right click on what is selected opens a menu of tools** (buttons with icons): Scissors, Move, Pull, Sketch on it, Fillet, Chamfer, Measure; for parts Scissors, Move / Place, Hide, Make own, Apply cuts, Change vase, Properties; the rest under More. Setting `view.right_menu tools|list`.
+- STL settings `stl.deviation_mm` (0.1), `stl.angle_deg` (20), `stl.warn_mb` (30), a page STL in the settings window.
+- `view.active_edge_pixels`, `view.active_edge_brightness`, `view.selected_edge_pixels`, `view.selected_edge_brightness`.
+- `measure radius at <height>`, `measure size`, the lean of the inner wall of a vase, `ribbon tab [<name>]`.
+- A warning when a cut opens the wall of a vase.
+- Settings `sketch.after_pull`, `sketch.tool_at_start`.
+
+### Changed
+- **BREAKING** A tool that has cut is hidden (`model.keep_tool` is `off`); hidden rows are not exported.
+- **BREAKING** The right click shows tools, and they work on what is selected, not on what is under the mouse.
+- **BREAKING** STL files are much coarser by default (a hollow vase 160 high: 4.4 MB instead of 39 MB). `stl.chord_mm` is now the old name of `stl.deviation_mm`; the value 0.01 counts as not set.
+- **BREAKING** `set` answers `key: old -> new`, refuses an unknown key, and works from the command line of the window.
+- After a pull of the window the sketch is closed.
+- `step file` and `stepall` answer what they wrote.
+- All tools or members that reach nothing are named at once, with the line that is taken.
+
+### Fixed
+- A number typed on a clicked face pulled an old sketch; a second rectangle went into the old sketch.
+- Add / Take away set the typed height to 0.
+- A new bolt or nut did not take over the selection; Ctrl+click did not add in the view; an empty click left "selected" standing.
+- Long status messages were cut off; a Rectangle panel was open unasked; "height 40 mm" for a part 180 high.
+
 ## 0.0.90
 
 ### Added

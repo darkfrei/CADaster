@@ -347,6 +347,8 @@ The words of 0.0.64 (`angle ...`, `angle edgefaces`, `angle off`) are refused, a
 | `measure face <face> ["<row>"]` | what a face is, in one line: what MADE it and the numbers that step holds (`fillet, radius 3 (step 2)`, `chamfer, size 1 (step 2)`, `hole, diameter 6 (step 1: pull, height 10)`, `... thread M8 x 1.25`, `vase "Tulip.1" ...`, `bend, radius 10 ...`, `cut, depth 4, lean 5 deg (step 2)`), then what it is as a surface: flat (area, normal), cylinder (D, R, length), cone (half angle, radii, length), ball, torus (main radius, minor radius), screw face (pitch, radii), free-form (box size). A face of a body read from STEP has no maker. The same words stand beside the mouse: setting `view.hover_info` off\|short\|full; full adds area and axis |
 | `measure edge <id> ["<row>"]` | line (length), circle, arc (radius, angle, length), other (length); an edge of a STEP file by its number there |
 | `about` | version, fork, whole days since the first start of this installation (`unknown` in a `--run` without `files`) |
+| `measure radius at <height> [row <part>]` | (since 0.0.91) of a vase: how far the wall lies from the axis at this height, outside (and inside, when hollow): smallest to largest |
+| `measure size [row <part>]` | (since 0.0.91) the size of the part along x, y and z of the project; `row` left out: the active part |
 | `measure off` | takes the drawing away |
 
 The numbers of faces and edges are those of the body as it is shown. `edges` gives the same numbers as long as no other part or bolt cuts it. Flat faces, cylinders, cones, balls and tori: computed from the numbers of the surface (exact but for rounding). Free-form faces: measured at a point, and the answer says so. Along a curved edge the smallest and largest are looked for at about 130 places.
@@ -535,7 +537,7 @@ Example (run) of a bearing on a mark: `part name Plate; rect from 0 0 to 60 60; 
 | `combine [row <part>]` | takes back every cut, fuse and common of the part |
 | `mirror plane xy\|xz\|yz [row <row>]` | the part becomes its mirror image in that plane of the world; `mirror off [row <row>]` takes it back (`plane` has no default) |
 
-The tool stays a part and stays shown (`hide row <tool>` to see the cut, or `set model.keep_tool off`: then it is hidden and the log line ends in `hide_tool`): move it and the part follows. Flat bodies, and bodies with cylinders and cones (a pin through a block, coaxial tubes and shafts, a cylinder cut by a flat body at any angle, cylinders with parallel axes) are cut by the older way of the kernel, which is fast; what it refuses goes to the general one (since 0.0.71): cylinders that cross, slanted cones, twisted and free-form walls. Two bodies that stand on each other with one whole flat face of the same outline (the halves of an arrow gear) are fused too. Refused with a message that names the faces: walls that touch without crossing, an edge that runs through an edge or a corner (move one a little), a result in several pieces.
+The tool stays a part and, since 0.0.91, is hidden once it has cut (the log line ends in `hide_tool`; `set model.keep_tool on`: it stays shown): move it and the part follows. Flat bodies, and bodies with cylinders and cones (a pin through a block, coaxial tubes and shafts, a cylinder cut by a flat body at any angle, cylinders with parallel axes) are cut by the older way of the kernel, which is fast; what it refuses goes to the general one (since 0.0.71): cylinders that cross, slanted cones, twisted and free-form walls. Two bodies that stand on each other with one whole flat face of the same outline (the halves of an arrow gear) are fused too. Refused with a message that names the faces: walls that touch without crossing, an edge that runs through an edge or a corner (move one a little), a result in several pieces.
 
 A line that does nothing is refused, and the part stays as it is (since 0.0.71): `! nothing is cut: there is no material of Part.1 where Part.2 stands. Part.1 stays as it is`; `! nothing is joined: ... lies wholly inside ...`. When a LATER line moves a tool away until it does not touch its part any more, the part says so in `list` (`NOT cut: Part.2 cuts nothing out of it`). `common` with a body that holds the whole part is no fault: the answer says "the whole of it". A body that is the tool of a `cut` (or `negative`) is never drilled by bolts and pins, `list` says so; the part it cuts gets every one of these holes itself. A pin across a split leaves a hole and no peg; for two halves that both need it, cut each with a tool of its own. For a left and a right part: `copy` the part first, then mirror the copy. A thread or helix mirrors only in planes along or square to its axis.
 
@@ -562,6 +564,8 @@ Example (run) of `mirror`: `part name A; rect from 0 0 to 30 20; extrude height 
 
 ## Arrays and negative bodies (since 0.0.68)
 
+Since 0.0.91 a tool is hidden once it has cut (setting `model.keep_tool`), and when several tools or members reach nothing all are named, with the line that is taken (`... skip 4 5 6`). A cut that opens the wall of a hollow vase is made and the answer warns.
+
 One thing in many places. An ARRAY is one row of the tree: it holds the row it repeats (the first one, member 1) and the members, and says how they stand. The members are INSTANCES: a change of the first one shows in all of them. Count and steps are numbers that can be changed later; the row stays the same and so do the names of the members that stay. The log keeps the line `array ...` and nothing about single members.
 
 A NEGATIVE BODY is an ordinary part that takes material away from another part and stays a row that can be moved, changed, hidden and repeated. When what is repeated cuts a part (`negative`, `cut`, a bolt with its hole, a part with `hole`), every member cuts too.
@@ -580,7 +584,7 @@ A NEGATIVE BODY is an ordinary part that takes material away from another part a
 | `negative [row <tool> ...] [of <part>]` | the tool is a negative body of the part (the active part when `of` is left out). The tool: a part, an instance, an array (all its members cut), an assembly (every part in it) |
 | (moving) | a part that is moved or turned, by whatever, takes its negative bodies along (since 0.0.71; setting `negative.follow` on or off). The log line then ends in `with_negatives`; the lines of older projects do what they did. An array goes as a whole. A negative body that cuts another part as well stays, and one tied to another row too: the answer says so. While the mouse holds an arrow or a ball of the Move tool, the cuts wait and are made once when the button is let go (since 0.0.74; setting `move.cut`: `release`, the default, or `live`, which cuts at every step) |
 | `negative [row <tool> ...] off` | it cuts nothing any more and stays a part |
-| `negative hole diameter <mm> depth <mm>\|through [mouth fillet <mm> \| mouth chamfer <mm> \| countersink_diameter <mm> countersink_angle <deg> \| counterbore_diameter <mm> counterbore_depth <mm>] [bottom flat \| bottom cone <deg>] [at <x> <y> <z>] [normal <x> <y> <z>] [of <part>]` | makes a negative body from numbers: a hole with a plain, rounded or chamfered mouth, or with a countersink or counterbore (since 0.0.77). `through` (since 0.0.77): right through the part; the depth is worked out from the body as it is when the line runs. `at`: the middle of the mouth; `normal`: the way out of the hole (0 0 1 when left out). Without `at`: the last mark (else the last circle) of the open sketch, and its plane. The part is called `Hole D6.1` |
+| `negative hole diameter <mm> depth <mm>\|through [mouth fillet <mm> \| mouth chamfer <mm> \| countersink_diameter <mm> countersink_angle <deg> \| counterbore_diameter <mm> counterbore_depth <mm>] [bottom flat \| bottom cone <deg>] [at <x> <y> <z>] [normal <x> <y> <z>] [of <part>]` | makes a negative body from numbers: a hole with a plain, rounded or chamfered mouth, or with a countersink or counterbore (since 0.0.77). `through` (since 0.0.77): right through the part; the depth is worked out from the body as it is when the line runs. `at`: the mouth point, the middle of the mouth; `normal`: the way OUT of the hole (0 0 1 when left out). `depth` counts from `at` inwards, against `normal`; the tool reaches 1 mm outwards past `at`, so that it starts clear of the face. `at` may lie a little outside a curved wall: the depth then counts from there, so add that gap to it. Without `at`: the last mark (else the last circle) of the open sketch, and its plane. The part is called `Hole D6.1` |
 
 The numbers `at`, `dx` ... of a new array are those of space. When the row of the array is moved or turned, all of it moves, and its numbers count from its own zero point.
 
@@ -608,6 +612,19 @@ Example (run) of pegs on the ridge of a twisted prism: `part name Vase; ngon at 
 
 A vase is a section (lobes, a star, a polygon, a circle, or any closed outline you draw) that is pulled up while it turns and grows or shrinks: belly, neck, lip. Every level cut through it is the section, scaled and turned. It is one solid with a flat foot and a flat top, an ORDINARY part: move, colour, copy, repeat it like any other. It keeps the numbers it was made from, so they can be changed later. Switch: `set addons.vase off`.
 
+**A vase by commands** (a hollow, twisted vase 160 mm high, from nothing to the printer file). One command per line in a `.cdf` text file, or one after another with `;` after `--run`:
+
+```
+vase.make section lobes 8 depth 4 height 160 radius_at 0 35 60 50 120 28 160 36 wall 1.6 floor 2 twist 90 name Vase
+measure radius at 60 row Vase.1
+measure lean
+stl file vase.stl row Vase.1
+step file vase.step row Vase.1
+vase.change row Vase.1 wall 2
+```
+
+`radius_at 0 35 60 50 ...` reads "at the height 0 the radius is 35, at the height 60 it is 50". The answers name the volume, the largest lean of the wall and the size of each file (about 5 MB of STL here). For the vase mode of a slicer leave out `wall` and `floor`: the vase is then solid.
+
 | Form | What it does |
 |---|---|
 | `vase.make section lobes <n> [depth <mm>] ...` | `n` smooth waves outwards. Left out: 6 lobes, a depth of 0.2 of the radius |
@@ -617,7 +634,7 @@ A vase is a section (lobes, a star, a polygon, a circle, or any closed outline y
 | `vase.make section sketch ...` | the ONE closed outline of the open sketch, as `extrude` takes it. Its middle is the zero point of the sketch, the vase stands on the plane of the sketch. The outline is kept: the sketch may be changed or deleted afterwards |
 | `... height <mm>` | the height. Left out: that of the last point of `radius_at`, else the setting |
 | `... radius <mm>` | the largest distance of the section from the axis, the same at every height (for a sketch left out: as drawn) |
-| `... radius_at <z> <r> <z> <r> ...` | the largest radius at these heights, in mm: `radius_at 0 34 60 46 130 26 180 36`. Also written with commas (`0 34, 60 46`) or with the word once for each pair. The first height is 0, the last one is the height of the vase |
+| `... radius_at <z> <r> <z> <r> ...` | the LARGEST radius of the section at these heights (the tips of the lobes or points, the corners of a polygon; not the smallest and not a mean), in mm: `radius_at 0 34 60 46 130 26 180 36`. Also written with commas (`0 34, 60 46`) or with the word once for each pair. The first height is 0, the last one is the height of the vase |
 | `... radius <mm> radius_at ...` | both: `depth`, `inner` and `round` are meant at that `radius`; how large the vase is says `radius_at` |
 | `... radius_from <sketch>` | the profile is read from a drawn sketch: a chain of lines, x is the radius, y the height (or the outline of a turned body: its axis and level lines are left out). The log keeps the points as `radius_at` |
 | `... twist <deg>` | an even twist from foot to top, + counter-clockwise seen from above |
@@ -635,7 +652,7 @@ A vase is a section (lobes, a star, a polygon, a circle, or any closed outline y
 
 **Printing.** The answer names the largest lean of the wall; more than the limit (45 degrees) prints with overhang, and the answer warns. The STL of the PART ALONE always stands upright (its Z is up), whatever the settings: select it and File > Save STL. In the STL of the whole PROJECT it stands as it stands in the project. With Z up (`up axis z`) that is upright. With Y up (what a new project starts with) a vase on XY lies in the view: `turn row "Vase.1" axis x angle -90` stands it up, or draw its section on XZ; then `export.up_axis z` is right as well.
 
-**What it takes afterwards.** Its flat top is `1 top`, its foot `1 bottom`: `sketch cut on 1 face top`, `sketch add on 1 face top`, holes in the floor, bodies on the rim, arrays along its ridges (`array ... along edge`). Cuts THROUGH the free-form wall are refused by the kernel today, and the answer says so. Fillets on rim and foot work on smooth sections (lobes; a sketch of tangent arcs) and take from 17 seconds to more than a minute.
+**What it takes afterwards.** Its flat top is `1 top`, its foot `1 bottom`: `sketch cut on 1 face top`, `sketch add on 1 face top`, holes in the floor, bodies on the rim, arrays along its ridges (`array ... along edge`). Cuts THROUGH the free-form wall are made like any other cut (since 0.0.71; see "Arrays and negative bodies"); a tool that only grazes the wall is refused with the reason. A hole through the wall of a hollow vase is technically allowed but not done in vases: the vase mode of a slicer breaks there, and since 0.0.91 the answer warns ("the wall of Vase.1 is open here"). Fillets on rim and foot work on smooth sections (lobes; a sketch of tangent arcs) and take from 17 seconds to more than a minute.
 
 **What is refused** says the height and what to change: points that do not rise from 0 to the height; a radius that falls to 0 (also between two points of a smooth curve); a twist too fast; a wall too thick (the answer names the thickest that fits); a sharp corner between an arc and its neighbour under a wall while the size changes; round corners that do not fit.
 
@@ -752,6 +769,8 @@ Example (run): `part name Plate; rect from 0 0 to 60 40; mark name A at 15 20; e
 
 ## Export
 
+Since 0.0.91 `step file` and `stepall` answer with the file, its size and what is in it; `stl file` names the size too. In the window the STL settings are on the page STL of the settings window.
+
 STEP and STL are written by the ribbon (File > Save STEP, Save STL) and by the MCP tools `cad_save_step` and `cad_save_stl`. In a script the words are:
 
 | Form | What it does |
@@ -769,15 +788,18 @@ STEP and STL are written by the ribbon (File > Save STEP, Save STL) and by the M
 |---|---|---|
 | `stl.mesh` | `regular` (default), `faces` | regular nets on every body, or the triangles that the faces need (long and thin, small files) |
 | `stl.grade` | 2 (default), 1.2 to 3 | how many times longer a side may be than the one beside it |
+| `stl.deviation_mm` | 0.1 (default) | (since 0.0.91) the largest distance of a triangle from the true surface |
+| `stl.angle_deg` | 20 (default) | (since 0.0.91) the largest angle between neighbouring triangles along a curved direction; 0: only the distance counts |
+| `stl.warn_mb` | 30 (default) | (since 0.0.91) the answer of `stl file` warns when the file is larger |
 | `stl.edge_mm` | 0 (default) or mm | the longest side; 0: a thirtieth of the size of the body (flat faces a tenth). Vases: below |
 | `view.mesh_lines` | `off` (default), `stl`, `screen` | draws the triangles over the bodies: those an STL file gets now, or those of the picture; the button Mesh in View > Show goes through the three |
 
-**Triangles in the STL of a vase** (since 0.0.77). `stl.chord_mm` (0.01): the largest distance from the true surface. A vase is written as a regular net made from its numbers: rings with the same number of points each, ridges kept as lines of the net, foot and top filled evenly; the answer says `a regular net, 148 rings of 174 points, spacing at most 1.56 mm`. Holes, dimples and other cuts are joined into it (`joined to 48 cuts`). A cut that reaches the foot or the rim, or cuts that form a ring around the vase, get regular nets on the faces instead (since 0.0.82); the answer says `not as one net of rings:` and why.
+**Triangles in the STL of a vase** (since 0.0.77). `stl.deviation_mm` (0.1) is the largest distance from the true surface and `stl.angle_deg` (20) the largest angle between neighbouring triangles; the regular net goes before meeting the two numbers exactly. `stl.chord_mm` is the old name of `stl.deviation_mm`; its old starting value 0.01 counts as not set. A vase is written as a regular net made from its numbers: rings with the same number of points each, ridges kept as lines of the net, foot and top filled evenly; the answer says `a regular net, 148 rings of 174 points, spacing at most 1.56 mm`. Holes, dimples and other cuts are joined into it (`joined to 48 cuts`). A cut that reaches the foot or the rim, or cuts that form a ring around the vase, get regular nets on the faces instead (since 0.0.82); the answer says `not as one net of rings:` and why.
 
 | Setting | Values | What it does |
 |---|---|---|
 | `stl.vase_mesh` | `regular` (default), `faces` | the regular net, or the triangles of the faces as before |
-| `stl.edge_mm` | 0 (default) or mm | the longest spacing of the net at the widest place; 0: a hundredth of the height or width, with a wall at most 3 times its thickness. The chord makes it finer where it must |
+| `stl.edge_mm` | 0 (default) or mm | the longest spacing of the net at the widest place; 0: an eightieth of the height or width, with a wall at most 3 times its thickness (coarser with a deviation above 0.1). The deviation makes it finer where it must |
 | `stl.flat_faces` | `even` (default), `plain` | with `stl.mesh faces`: the flat faces of every body with well shaped triangles and points inside, or with as few triangles as possible |
 Setting `stl.pose` = `own` \| `project`: how the STL of one part is written when the line says nothing (since 0.0.77; the button Print > As placed).
 
@@ -807,7 +829,8 @@ These words drive the window without a screen and are not part of a project (the
 | `log` | prints every command of the project so far, one per line |
 | `shot <file.ppm>` | a picture of the window (`shot "my part.ppm"`: blanks need quotes, without them the line is refused) |
 | `set <key>` | says the value of the setting now, its starting value and what it does (since 0.0.60; also typed, in macros and over MCP) |
-| `set <key> <value>` | a setting for this run only (written to its file with `files`). The keys of the look are checked: `view.theme dark\|light`, `view.tint_hue 0..360`, `view.tint_strength 0..100`, `view.accent #rrggbb`, `view.background theme \| #c1 \| #c1 #c2 \| #c1 #c2 #c3`, `view.background_middle 0..100`, `view.background_angle 0..360`; a wrong text is refused and the old value stays. For the mouse: `view.mouse middle_turns\|right_turns` (which button turns the view when dragged, the other one moves it), `move.turn_step_px 4` (the tool Move: the step of a turn, 15, 5, 1, 0.5 or 0.1 degrees, is the finest that is this many pixels of way or more at the distance of the mouse from the pivot), `move.shift_step_px 8` (the step of a shift, 100 to 0.01 mm, is the finest that is this many pixels or more at the zoom of the moment), `layout.tree_width 250` (pixels, 80 up to half of the window) |
+| `shift on\|off`, `ctrl on\|off` | the key is held (or let go) for the clicks that follow |
+| `set <key> <value>` | a setting; in a script for this run only (written to its file with `files`), typed in the window it is kept. Since 0.0.91 every setting can be set from the command line of the window, and the answer says `key: old -> new`. The keys of the look are checked: `view.theme dark\|light`, `view.tint_hue 0..360`, `view.tint_strength 0..100`, `view.accent #rrggbb`, `view.background theme \| #c1 \| #c1 #c2 \| #c1 #c2 #c3`, `view.background_middle 0..100`, `view.background_angle 0..360`; a wrong text is refused and the old value stays. For the mouse: `view.mouse middle_turns\|right_turns` (which button turns the view when dragged, the other one moves it), `move.turn_step_px 4` (the tool Move: the step of a turn, 15, 5, 1, 0.5 or 0.1 degrees, is the finest that is this many pixels of way or more at the distance of the mouse from the pivot), `move.shift_step_px 8` (the step of a shift, 100 to 0.01 mm, is the finest that is this many pixels or more at the zoom of the moment), `layout.tree_width 250` (pixels, 80 up to half of the window) |
 | `files` | the run reads and writes the settings and library files beside the program (copy the program to an empty folder first); without it a run uses built-in texts and writes nothing |
 | `list` | see "Project and files" |
 
@@ -830,6 +853,7 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `ribbon` | lists the ribbon sets (every file of settings\ribbons) and marks the one shown (since 0.0.43) | `ribbon` |
 | `ribbon set <name>` | shows that set and keeps its name in the setting `view.ribbon`; an unknown name is refused with the list of the names | `ribbon set direct` |
 | `ribbon next` | shows the next set of the list (round) | `ribbon next` |
+| `ribbon tab [<name>]` | (since 0.0.91) says which tab is open and the tabs there are; with a name, opens it | `ribbon tab Model` |
 | `ribbon less on\|off\|switch` | the ribbon shows only its main tools: full-height buttons and rows with `level = "main"` (the button Less of the set direct; setting `view.ribbon_less`; since 0.0.45) | `ribbon less on` |
 | `ribbon fold on\|off\|switch` | folds the ribbon away: only the tabs stay, a click on a tab shows its buttons over the view until a tool is chosen (the button at the right end of the tabs; setting `view.ribbon_folded`; since 0.0.45) | `ribbon fold switch` |
 | `ribbon reset <set>` | writes the built-in layout of a built-in set into its file and keeps the file before as `ribbons\<set>.old.lua` (since 0.0.45). A `direct.lua` you never changed is replaced at the start anyway; a changed one is kept and a status line names this command | `ribbon reset direct` |
@@ -891,7 +915,11 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `set export.tools off\|on` | `off` (default): negative bodies and cutting tools are left out of the STEP or STL file of an assembly or the project (since 0.0.74) | `set export.tools on` |
 | `set sketch.inner_outlines holes\|ignore` | an outline inside a picked one (`outline 1`, `run ...`) is a hole in it (default), or only those named after `hole` are. The log line says `inner holes` or `inner ignore` | `set sketch.inner_outlines ignore` |
 | `set model.delete_repeated refuse\|apart` | deleting what an array repeats (or the part an array hangs on): `refuse` (default) or `apart`: the array is taken apart first. The log line then ends in the word `apart` | `set model.delete_repeated apart` |
-| `set model.keep_tool on\|off` | `on` (default): after `cut`, `fuse`, `common` and `sheet.box` the other part stays shown; `off`: it is hidden. The log line then ends in the word `hide_tool`, so a project gives the same picture whatever the setting is | `set model.keep_tool off` |
+| `set model.keep_tool on\|off` | `off` (default since 0.0.91): a tool that has cut (`cut`, `negative`, their arrays) and the other part of `fuse`, `common`, `sheet.box` is hidden; `on`: it stays shown. A hidden row is not exported. A settings file of an older version holds `on` | `set model.keep_tool on` |
+| `set view.right_menu tools\|list` | (since 0.0.91) the right click on what is selected: a menu of tools (buttons), or the menu of words | `set view.right_menu list` |
+| `set sketch.after_pull close\|stay`, `set sketch.tool_at_start none\|rect` | (since 0.0.91) a pull of the window closes its sketch (`close`); no drawing tool is on unless chosen (`none`) | `set sketch.after_pull stay` |
+| `set view.active_edge_pixels`, `view.selected_edge_pixels` | (since 0.0.91) width of the edges of the active part and of what is selected; 0: one pixel more than other edges | `set view.active_edge_pixels 1.5` |
+| `set view.active_edge_brightness`, `view.selected_edge_brightness` | (since 0.0.91) 0 to 1: how much of the mark colour the edges inside the outline carry (1) | `set view.active_edge_brightness 0.3` |
 | `set files.open_into add\|replace\|ask` | a file opened into a project that is not empty is added (default), takes its place, or a list asks; a typed line is never asked: added (since 0.0.81) | `set files.open_into ask` |
 | `set app.one_window on\|off` | a start with a file hands it to the window that is open (since 0.0.81; `on`) | `set app.one_window off` |
 | `set app.start_slow_s <seconds>` | when the start of the window took longer than this (`3`), the status line says how long and the two slowest things; `0`: never. Every start is written to `work\start.log` (since 0.0.84) | `set app.start_slow_s 10` |

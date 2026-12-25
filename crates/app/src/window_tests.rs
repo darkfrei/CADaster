@@ -140,8 +140,12 @@ fn enter(a: &mut App, text: &str) {
 
 /// a right click at a point in space or on a row, then the line with this label
 fn menu(a: &mut App, line: &str) {
+    // (the menu of tools holds these lines under More)
+    if let Some((_, r)) = a.tool_boxes().into_iter().find(|x| x.0 == crate::app::right_menu::Button::More) {
+        go(a, &format!("click {} {}", r[0] + 20.0, r[1] + 10.0));
+    }
     let (on, x, y) = a.menu.unwrap_or_else(|| panic!("no menu is open for {line}: {}", a.note));
-    let items = a.menu_items(on);
+    let items = a.menu_shown(on);
     let k = items.iter().position(|l| App::menu_words(l).0 == line).unwrap_or_else(|| panic!("no line {line}: {items:?}"));
     go(a, &format!("click {} {}", x + 20.0, y + (k as f64 + 0.5) * a.row_h()));
 }
@@ -199,18 +203,18 @@ fn numbers_typed_while_drawing_make_the_exact_shape() {
     number(&mut a, "3.25");
     enter(&mut a, "-4");
     good(&a);
-    assert_eq!(a.project.recipe().last().unwrap(), "rect from 3.25 -4 to 83.75 46");
+    assert_eq!(a.project.last_step(), "rect from 3.25 -4 to 83.75 46");
     // circles: the diameter alone, and with a typed centre
     button(&mut a, "Sketch", "Circle");
     at(&mut a, 20.0, 20.0);
     enter(&mut a, "8.5");
     good(&a);
-    assert_eq!(a.project.recipe().last().unwrap(), "circle at 20 20 radius 4.25");
+    assert_eq!(a.project.last_step(), "circle at 20 20 radius 4.25");
     at(&mut a, 60.0, 20.0);
     number(&mut a, "6");
     number(&mut a, "61.3");
     enter(&mut a, "22.7");
-    assert_eq!(a.project.recipe().last().unwrap(), "circle at 61.3 22.7 radius 3");
+    assert_eq!(a.project.last_step(), "circle at 61.3 22.7 radius 3");
     // nothing was pulled by the numbers (the fault of 0.0.74)
     assert!(vols(&a).is_empty(), "{:?}", a.project.recipe());
     button(&mut a, "Sketch", "Extrude");
@@ -252,7 +256,7 @@ fn a_line_with_typed_lengths_angles_and_points() {
     assert_eq!(a.pending.len(), 4);
     go(&mut a, "key enter");
     good(&a);
-    assert_eq!(a.project.recipe().last().unwrap(), "poly points 5 2.5 35 2.5 35 22.5 5 12.5");
+    assert_eq!(a.project.last_step(), "poly points 5 2.5 35 2.5 35 22.5 5 12.5");
     // a typed length and a click: the click gives the direction
     let mut a = app();
     go(&mut a, "key l");
@@ -269,7 +273,7 @@ fn a_line_with_typed_lengths_angles_and_points() {
     assert_eq!(a.pending[2], [12.5, 10.0]);
     // Esc with nothing typed ends the chain open, as before
     go(&mut a, "key esc");
-    assert!(a.project.recipe().last().unwrap().starts_with("chain points 0 0 12.5 0 12.5 10"), "{:?} {}", a.project.recipe(), a.note);
+    assert!(a.project.last_step().starts_with("chain points 0 0 12.5 0 12.5 10"), "{:?} {}", a.project.recipe(), a.note);
 }
 
 #[test]
@@ -279,13 +283,13 @@ fn a_polygon_with_typed_numbers_and_wrong_ones() {
     at(&mut a, 10.0, 0.0);
     enter(&mut a, "30");
     // across alone: as before 0.0.77
-    assert_eq!(a.project.recipe().last().unwrap(), "ngon at 10 0 sides 6 across 30 turn 30");
+    assert_eq!(a.project.last_step(), "ngon at 10 0 sides 6 across 30 turn 30");
     at(&mut a, 60.0, 0.0);
     number(&mut a, "20");
     number(&mut a, "0");
     shot(&mut a, "01-polygon-typed");
     enter(&mut a, "8");
-    assert_eq!(a.project.recipe().last().unwrap(), "ngon at 60 0 sides 8 across 20 turn 0");
+    assert_eq!(a.project.last_step(), "ngon at 60 0 sides 8 across 20 turn 0");
     // a size of 0, too few sides: said, nothing is drawn, the shape waits
     let n = a.project.recipe().len();
     go(&mut a, "key c");
@@ -296,7 +300,7 @@ fn a_polygon_with_typed_numbers_and_wrong_ones() {
     // a radius (setting)
     a.set.put_quiet("sketch.circle_typed", "radius");
     enter(&mut a, "7");
-    assert_eq!(a.project.recipe().last().unwrap(), "circle at 0 50 radius 7");
+    assert_eq!(a.project.last_step(), "circle at 0 50 radius 7");
     // a rectangle without a height, the mouse on the first corner: said
     go(&mut a, "key r");
     at(&mut a, 0.0, 0.0);
@@ -356,7 +360,7 @@ fn a_hole_by_a_click_and_typed_distances() {
         go(&mut a, "key enter");
         good(&a);
         assert!(panels::now(&a).is_none());
-        let line = a.project.recipe().last().unwrap().clone();
+        let line = a.project.last_step().to_string();
         assert!(line.starts_with("negative hole diameter 6.6 through"), "{line}");
         let b = by_commands(&format!("rect from 0 0 to 80 50; extrude height 8; negative hole diameter 6.6 through{words} at 10 12.5 8 normal 0 0 1 of Part.1"));
         same(&a, &b);
@@ -426,13 +430,13 @@ fn a_hole_the_part_carries_into_others() {
     shot(&mut a, "02-hole-into-others");
     go(&mut a, "key enter");
     good(&a);
-    assert_eq!(a.project.recipe().last().unwrap(), "hole diameter 6.4 from -1 to 21");
+    assert_eq!(a.project.last_step(), "hole diameter 6.4 from -1 to 21");
     button(&mut a, "Model", "Hole");
     let (x, y) = a.hole_box("Into others");
     go(&mut a, &format!("click {x} {y}"));
     let (x, y) = a.hole_box("No hole any more");
     go(&mut a, &format!("click {x} {y}"));
-    assert_eq!(a.project.recipe().last().unwrap(), "hole off");
+    assert_eq!(a.project.last_step(), "hole off");
 }
 
 #[test]
@@ -455,7 +459,7 @@ fn a_cut_right_through_from_the_panel_extrude() {
         enter(&mut a, &format!("-{depth}"));
         good(&a);
         assert!((vol(&a, "Part.1") - (32000.0 - 25.0 * PI * 8.0 - 240.0 * 8.0)).abs() < 1e-6, "{depth}: {} {}", vol(&a, "Part.1"), a.note);
-        assert_eq!(a.project.recipe().last().unwrap(), &format!("extrude height {depth} cut"));
+        assert_eq!(a.project.last_step(), &format!("extrude height {depth} cut"));
         replays(&a);
     }
     // the button Through
@@ -726,7 +730,7 @@ fn revolve_cuts_into_a_part_and_adds_to_one() {
         shot(&mut a, &format!("05-revolve-{op}{}", if want.is_nan() { "-round" } else { "" }));
         go(&mut a, "key enter");
         good(&a);
-        assert_eq!(a.project.recipe().last().unwrap(), &format!("revolve {op}"));
+        assert_eq!(a.project.last_step(), &format!("revolve {op}"));
         assert_eq!(vols(&a).len(), 1, "no part more: {:?}", vols(&a));
         let v = vol(&a, "Shaft");
         match want.is_nan() {
@@ -800,7 +804,7 @@ fn the_lean_colours_go_on_and_off_and_the_up_axis_is_a_button() {
     let was = a.project.up;
     button(&mut a, "Print", "Z is up");
     good(&a);
-    assert!(a.project.up != was && a.project.recipe().last().unwrap().starts_with("up axis"), "{}", a.note);
+    assert!(a.project.up != was && a.project.last_step().starts_with("up axis"), "{}", a.note);
     button(&mut a, "Print", "Z is up");
     assert_eq!(a.project.up, was);
 }
@@ -815,7 +819,7 @@ fn marks_fix_and_join_by_clicks() {
     button(&mut a, "Sketch", "Mark");
     at(&mut a, 15.0, 20.0);
     good(&a);
-    assert_eq!(a.project.recipe().last().unwrap(), "mark name M1 at 15 20");
+    assert_eq!(a.project.last_step(), "mark name M1 at 15 20");
     shot(&mut a, "07-mark");
     go(&mut a, "extrude height 10; part name Cover; rect from 0 0 to 60 40; ui sketch.mark");
     at(&mut a, 45.0, 20.0);
@@ -840,7 +844,7 @@ fn marks_fix_and_join_by_clicks() {
     good(&a);
     row(&mut a, "Bolt M8x30.1", "click");
     button(&mut a, "Structure", "Fix");
-    assert!(a.project.recipe().last().unwrap().ends_with("off"), "{:?}", a.project.recipe().last());
+    assert!(a.project.last_step().ends_with("off"), "{:?}", a.project.recipe().last());
 }
 
 #[test]
@@ -895,7 +899,7 @@ fn a_helix_by_its_first_press_and_by_typed_numbers() {
     shot(&mut a, "08-helix-typed");
     go(&mut a, "key enter");
     good(&a);
-    assert_eq!(a.project.recipe().last().unwrap(), "helix pitch 3.5 turns 4.25");
+    assert_eq!(a.project.last_step(), "helix pitch 3.5 turns 4.25");
     same(&a, &by_commands(&format!("{outline}; helix pitch 3.5 turns 4.25")));
     // turns first: the pitch comes by itself
     let mut a = app();
@@ -903,7 +907,7 @@ fn a_helix_by_its_first_press_and_by_typed_numbers() {
     button(&mut a, "Model", "Revolve");
     go(&mut a, "key tab");
     enter(&mut a, "3");
-    assert_eq!(a.project.recipe().last().unwrap(), "helix pitch 2.5 turns 3", "{}", a.note);
+    assert_eq!(a.project.last_step(), "helix pitch 2.5 turns 3", "{}", a.note);
 }
 
 // ---------------------------------------------------------------- 9. the command line
@@ -1046,7 +1050,7 @@ fn model_2_a_turned_shaft() {
     shot(&mut a, "10-model-2-profile");
     go(&mut a, "key enter");
     good(&a);
-    assert_eq!(a.project.recipe().last().unwrap(), "poly points 0 0 15 0 15 20 10 20 10 45 8 45 8 59 7 60 0 60");
+    assert_eq!(a.project.last_step(), "poly points 0 0 15 0 15 20 10 20 10 45 8 45 8 59 7 60 0 60");
     button(&mut a, "Model", "Revolve");
     go(&mut a, "key enter");
     good(&a);
@@ -1194,7 +1198,7 @@ fn arcs_are_drawn_by_clicks() {
     at(&mut a, 0.0, 0.0);
     at(&mut a, -10.0, 10.0);
     good(&a);
-    assert_eq!(a.project.recipe().last().unwrap(), "poly points 0 0 40 0 arc 40 20 around 40 10 left points 0 20 arc 0 0 around 0 10 left");
+    assert_eq!(a.project.last_step(), "poly points 0 0 40 0 arc 40 20 around 40 10 left points 0 20 arc 0 0 around 0 10 left");
     button(&mut a, "Model", "Extrude");
     enter(&mut a, "5");
     good(&a);
@@ -1222,18 +1226,18 @@ fn rectangles_from_the_centre_and_circles_by_points() {
     at(&mut a, 10.0, 10.0);
     number(&mut a, "30");
     enter(&mut a, "20");
-    assert_eq!(a.project.recipe().last().unwrap(), "rect from -5 0 to 25 20");
+    assert_eq!(a.project.last_step(), "rect from -5 0 to 25 20");
     button(&mut a, "Sketch", "Circle");
     tab(&mut a, "2 points");
     at(&mut a, 40.0, 0.0);
     at(&mut a, 60.0, 0.0);
-    assert_eq!(a.project.recipe().last().unwrap(), "circle at 50 0 radius 10");
+    assert_eq!(a.project.last_step(), "circle at 50 0 radius 10");
     tab(&mut a, "3 points");
     at(&mut a, 0.0, 40.0);
     at(&mut a, 20.0, 40.0);
     shot(&mut a, "11-circle-3-points");
     at(&mut a, 10.0, 50.0);
-    assert_eq!(a.project.recipe().last().unwrap(), "circle at 10 40 radius 10", "{}", a.note);
+    assert_eq!(a.project.last_step(), "circle at 10 40 radius 10", "{}", a.note);
 }
 
 #[test]
@@ -1312,7 +1316,7 @@ fn forms_by_clicks_do_what_the_commands_do() {
     shot(&mut a, "12-properties");
     go(&mut a, "key enter");
     good(&a);
-    assert!(a.project.recipe().last().unwrap().contains("#3a9a4a"), "{:?}", a.project.recipe());
+    assert!(a.project.last_step().contains("#3a9a4a"), "{:?}", a.project.recipe());
     // a fillet between two faces, clicked
     let mut a = app();
     go(&mut a, "rect from 0 0 to 40 20; extrude height 10; key esc; key esc; view corner; view fit");
@@ -1357,7 +1361,7 @@ fn forms_by_clicks_do_what_the_commands_do() {
     }
     go(&mut a, "key enter");
     good(&a);
-    assert!(a.project.recipe().last().unwrap().starts_with("sketch origin 0 0 25") && a.project.find("Roof").is_ok(), "{:?}", a.project.recipe());
+    assert!(a.project.last_step().starts_with("sketch origin 0 0 25") && a.project.find("Roof").is_ok(), "{:?}", a.project.recipe());
 }
 
 #[test]

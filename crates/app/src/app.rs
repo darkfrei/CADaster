@@ -7,6 +7,8 @@ mod app_regions;
 mod app_lean;
 pub(crate) use app_lean::LeanUi;
 pub(crate) use app_regions::OpenRun;
+#[path = "right_menu.rs"]
+pub(crate) mod right_menu;
 #[path = "app_panels.rs"]
 pub(crate) mod app_panels;
 #[path = "app_step.rs"]
@@ -136,6 +138,9 @@ pub struct App {
     pub ctrl: bool,
     /// the chosen faces and the frame that is being drawn (deleting.rs)
     pub(crate) chosen: crate::deleting::Chosen,
+    /// the menu of tools of a right click (right_menu.rs), and whether the list shown is its More
+    pub(crate) tools_menu: Option<right_menu::ToolMenu>,
+    pub(crate) menu_rest: Vec<right_menu::Button>,
     /// what the mouse moves of the selection, and the arrow under it (moving.rs)
     pub(crate) hand: crate::moving::Hand,
     pub shift: bool,
@@ -172,6 +177,8 @@ pub struct App {
     pub(crate) hover_sel: Sel,
     /// all rows that are selected (Ctrl+click adds one); picked is the last of them
     pub(crate) picks: Vec<usize>,
+    /// a command of a script is running (first_use.rs)
+    pub(crate) scripted: bool,
     /// the tool Move: the handle that is dragged, what was done since it was opened (move_tool.rs)
     pub(crate) mv: crate::move_tool::MoveTool,
     /// the border of the tree is dragged: how far from it the mouse took it
@@ -271,7 +278,7 @@ impl App {
             project: Project::new(),
             view: View::front(),
             mode: Mode::Sketch,
-            tool: Tool::Rect,
+            tool: if set.s("sketch.tool_at_start") == "rect" { Tool::Rect } else { Tool::Select },
             pending: vec![],
             draw: Default::default(),
             way: Default::default(),
@@ -292,6 +299,8 @@ impl App {
             far: false,
             ctrl: false,
             chosen: Default::default(),
+            tools_menu: None,
+            menu_rest: vec![],
             hand: Default::default(),
             shift: false,
             hover: None,
@@ -317,6 +326,7 @@ impl App {
             section_by: None,
             section_side: None,
             hover_sel: Sel::None,
+            scripted: false,
             picks: vec![],
             mv: Default::default(),
             tree_drag: None,
@@ -767,7 +777,9 @@ impl App {
         }
         let names = crate::addons::sheet::unfold_play::before(self);
         let rows = self.project.nodes.len();
+        let was = self.before_command();
         let ok = self.run_quiet(cmd);
+        self.after_command(was);
         self.section_follow(rows);
         crate::addons::sheet::unfold_play::after(self, cmd, ok, &names);
         self.record(&format!("  command: {cmd}"));
@@ -968,7 +980,7 @@ impl App {
         }
         self.forget();
         self.mode = Mode::Sketch;
-        self.tool(Tool::Rect);
+        self.tool(self.first_tool());
         self.corner();
     }
 
@@ -1146,6 +1158,7 @@ impl App {
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
         self.project.follow = self.set.s("negative.follow") != "off";
         crate::combining::follow_settings(&self.set);
+        let open_before = crate::wall_open::openings(&self.project);
         match self.project.run(&full) {
             Ok(m) => {
                 self.note = match window_defaults.is_empty() {
@@ -1155,6 +1168,7 @@ impl App {
                 if let Some(t) = warning {
                     self.note = format!("{}   ! {t}", self.note);
                 }
+                self.note += &crate::wall_open::warning(&open_before, &self.project);
                 // a hole of a fastener that could not be cut is said at once
                 if let Some(t) = self.project.trouble().first() {
                     self.note = format!("{}   ! {t}", self.note);
@@ -1586,7 +1600,7 @@ impl App {
                 self.picks.remove(at);
             }
             Some(_) => {}
-            None if self.shift || self.picks.len() >= 2 => self.picks.push(n),
+            None if self.shift || self.ctrl || self.picks.len() >= 2 => self.picks.push(n),
             None => self.picks = vec![n],
         }
         self.picked = self.picks.last().copied();
@@ -1680,7 +1694,7 @@ impl App {
                 }
                 // what lies under the mouse: an edge first, else a face
                 let (was, was_edge) = (self.hover, self.hover_edge);
-                let seen = !self.in_panel(sx, sy) && self.menu.is_none();
+                let seen = !self.in_panel(sx, sy) && self.menu.is_none() && self.tools_menu.is_none();
                 let free = self.mode == Mode::Model && seen;
                 // in a sketch its own lines and circles come first, then the edges of bodies
                 let was_sel = self.hover_sel;
@@ -1691,7 +1705,7 @@ impl App {
                     return true;
                 }
                 let changed = was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
-                return lit || edge || changed || self.hover_edge.is_some() || self.menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
+                return lit || edge || changed || self.hover_edge.is_some() || self.menu.is_some() || self.tools_menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
             }
         }
         true
@@ -1719,6 +1733,12 @@ impl App {
         let fresh = self.face.and_then(|f| self.face_id(f).map(|id| (f.0, id)));
         let same = fresh.is_some_and(|f| self.chosen.faces == [f]);
         let more = toggle && (self.ctrl || self.shift);
+        // (a click in empty space lets everything go; with Ctrl or Shift held the selection stays)
+        if self.face.is_none() && cut.is_none() && !(self.ctrl || self.shift) {
+            (self.picked, self.picks) = (None, vec![]);
+            self.chosen.faces.clear();
+            self.pull_follows();
+        }
         let stays = fresh.is_some_and(|f| self.picks.contains(&f.0) && (more || !same));
         self.choose(self.face.map(|f| f.0).or(cut), toggle && !stays);
         let picks = &self.picks;
@@ -1755,7 +1775,8 @@ impl App {
             }
             None => match cut {
                 Some(n) if self.picks.contains(&n) => format!("selected: {} (its cut face: no face of the body)", self.project.nodes[n].name),
-                _ => String::from("nothing selected"),
+                _ if self.picks.is_empty() => String::from("nothing selected"),
+                _ => format!("selected: {} (unchanged)", self.selected_words()),
             },
         };
     }
@@ -1804,6 +1825,7 @@ impl App {
                 return;
             }
             let at = (sx.min(self.size.0 as f64 - self.set.n("layout.menu_width")), sy);
+            (self.menu_rest, self.tools_menu) = (vec![], None);
             if sx < self.tree_w() && sy >= self.bar_h() {
                 if let Some(on) = self.tree_menu(sy) {
                     self.menu = Some((on, at.0, at.1));
@@ -1812,11 +1834,18 @@ impl App {
                 match self.tree_row(sy) {
                     Some(None) => self.menu = Some((On::Root, at.0, at.1)),
                     Some(Some(node)) => {
+                        // the tools of what is selected (a sketch keeps its own menu)
+                        if !self.project.is_sketch(node) && (!self.picks.is_empty() || self.picked.is_some()) && self.tools_open((sx, sy), (sx, sy), Some(On::Node(node)), None) {
+                            return;
+                        }
+                        let fresh = self.picks.is_empty() && !self.project.is_sketch(node);
                         if let Some(l) = self.tree_at(sy) {
                             self.tree_choose(&l, button);
                         }
                         (self.face, self.chosen.faces) = (None, vec![]);
-                        self.menu = Some((On::Node(node), at.0, at.1));
+                        if !(fresh && self.tools_open((sx, sy), (sx, sy), Some(On::Node(node)), None)) {
+                            self.menu = Some((On::Node(node), at.0, at.1));
+                        }
                     }
                     None => {}
                 }
@@ -1829,7 +1858,16 @@ impl App {
                     return;
                 }
                 self.mode = Mode::Model;
+                let edge = self.pick_edge(sx, sy);
+                // on a body, with something selected already: that stays, the tools are for it
+                let there = self.pick_body(sx, sy).is_some() || self.pick_front(sx, sy).is_some() || edge.is_some();
+                if there && (!self.picks.is_empty() || self.picked.is_some()) && self.tools_open((sx, sy), (sx, sy), None, edge) {
+                    return;
+                }
                 self.select_at(sx, sy, false);
+                if self.tools_open((sx, sy), (sx, sy), None, edge) {
+                    return;
+                }
                 if let Some((node, tri)) = self.face {
                     self.menu = Some((On::Face(node, tri), at.0, at.1));
                 } else if let Some((_, node, _)) = self.pick_front(sx, sy) {
@@ -2282,6 +2320,7 @@ impl App {
         self.picks.clear();
         (self.mv.axis, self.mv.drag) = (None, false);
         (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
+        self.tools_menu = None;
         (self.measure_from, self.measured) = (None, None);
         self.angle_clear(true);
         self.pending.clear();
@@ -2568,6 +2607,7 @@ impl App {
                     self.run(&format!("material name {} row {}", self.sheet_material, self.project.name_of(self.project.part)));
                     self.note = format!("{said}; {}", self.sheet_material);
                 }
+                self.close_pulled();
             }
             false => {
                 self.project.cancel_preview();
@@ -2797,10 +2837,14 @@ impl App {
         if self.popup_press(sx, sy, button) {
             return;
         }
+        if self.tools_press(sx, sy, button) {
+            self.click = None;
+            return;
+        }
         if let Some((on, mx, my)) = self.menu.take() {
             let n = ((sy - my) / self.row_h()).floor();
             if button == "left" && sx >= mx && sx < mx + self.set.n("layout.menu_width") * 0.62 && n >= 0.0 {
-                if let Some(what) = self.menu_items(on).get(n as usize).cloned() {
+                if let Some(what) = self.menu_shown(on).get(n as usize).cloned() {
                     self.menu_do(on, &what);
                 }
             }
@@ -3030,8 +3074,20 @@ impl App {
         match self.sel {
             Sel::Line(i) => self.run(&format!("len line {i} length {v}")),
             Sel::Circle(i) => self.run(&format!("dia circle {i} diameter {v}")),
-            Sel::None => self.extrude(&v),
+            Sel::None => self.typed_height(&v),
         };
+    }
+
+    // a typed number with no line and no circle selected: the way of a chosen face, else the height of the open sketch
+    fn typed_height(&mut self, v: &str) -> bool {
+        match () {
+            () if self.typed_on_face(v) => true,
+            () if !self.project.sketch_open() => {
+                self.note = String::from("! no sketch is open: click a flat face and type how far it moves, or double click a sketch in the tree to pull it");
+                false
+            }
+            () => self.extrude(v),
+        }
     }
 
     fn extrude(&mut self, height: &str) -> bool {
@@ -3040,6 +3096,7 @@ impl App {
             self.mode = Mode::Model;
             self.tool = Tool::Select;
             self.pending.clear();
+            self.close_pulled();
         }
         ok
     }
@@ -3196,7 +3253,7 @@ impl App {
             self.note = line;
             return;
         }
-        self.menu = None;
+        (self.menu, self.tools_menu) = (None, None);
         if self.hold_key(c) {
             return;
         }
@@ -3213,6 +3270,8 @@ impl App {
         let sketch = self.mode == Mode::Sketch;
         match c {
             '0'..='9' | '.' => self.typed.push(c),
+            // a face moves either way
+            '-' if self.typed.is_empty() && !self.chosen.faces.is_empty() && self.mode == Mode::Model => self.typed.push(c),
             '\x08' => {
                 self.typed.pop();
             }
@@ -3476,7 +3535,7 @@ impl App {
     }
 
     pub(crate) fn stl_options(&self) -> crate::stl::Options {
-        crate::stl::Options { chord: self.set.n("stl.chord_mm").max(1e-4), threads: self.set.n("stl.fastener_threads") != 0.0, clearance: self.set.n("stl.thread_clearance_mm"), turn: self.export_turn(), without: self.not_exported(), vase_net: self.set.s("stl.vase_mesh").trim() != "faces", edge: self.set.n("stl.edge_mm").max(0.0), even_flats: self.set.s("stl.flat_faces").trim() != "plain", regular: self.set.s("stl.mesh").trim() != "faces", grade: self.set.n("stl.grade"), placed: self.stl_placed() }
+        crate::stl::Options { chord: crate::stl_ask::deviation(&self.set), angle: self.set.n("stl.angle_deg").max(0.0), threads: self.set.n("stl.fastener_threads") != 0.0, clearance: self.set.n("stl.thread_clearance_mm"), turn: self.export_turn(), without: self.not_exported(), vase_net: self.set.s("stl.vase_mesh").trim() != "faces", edge: self.set.n("stl.edge_mm").max(0.0), even_flats: self.set.s("stl.flat_faces").trim() != "plain", regular: self.set.s("stl.mesh").trim() != "faces", grade: self.set.n("stl.grade"), placed: self.stl_placed() }
     }
 
     /// writes an STL: the row alone, or with None the whole project; next to the program or to the path given (stl.rs)
@@ -3655,25 +3714,13 @@ impl App {
                     px.iter().for_each(|p| out.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
                     std::fs::write(file, out).map_err(|e| e.to_string())?;
                 }
-                // set <key> <value>: a setting for this run only (tests)
-                "set" if w.len() >= 3 && crate::look::check(w[1], "").is_some() => {
-                    // the keys of the look are checked: a wrong text is refused and the old value stays
-                    let value = crate::look::check(w[1], &w[2..].join(" ")).ok_or("set: not a key")??;
-                    self.store_setting(w[1], &value)?;
-                }
-                // a setting of an add-on that is off, or one that has a new name
-                "set" if w.len() >= 2 && crate::addons::refused_setting(self, w[1]).is_some() => self.note = crate::addons::refused_setting(self, w[1]).unwrap_or_default(),
-                "set" if w.len() == 3 && !w[1].starts_with("addons.") && w[1] != "view.seams" && w[1] != "names.number" && !crate::section::SWITCHES.contains(&w[1]) => self.set.put_quiet(w[1], w[2]),
                 "stepall" => {
                     let file = crate::pairs::file_of(cmd)?;
                     let failed = self.export_gate(None, crate::pairs::has_word(cmd, "anyway"))?;
                     let left = self.left_out(None);
                     let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn()).map_err(|e| left.as_ref().map_or(e.clone(), |l| format!("{e}; {l}")))?;
-                    std::fs::write(&file, text).map_err(|e| e.to_string())?;
-                    if failed.is_some() || left.is_some() {
-                        self.note = format!("saved {file}{}{}", left.map_or(String::new(), |l| format!("; {l}")), failed.map_or(String::new(), |w| format!("   ! {w}")));
-                        println!("{cmd} -> {}", self.note);
-                    }
+                    std::fs::write(&file, &text).map_err(|e| e.to_string())?;
+                    self.note = crate::export_said::step(&file, "every part that is shown", &text) + &left.map_or(String::new(), |l| format!("; {l}")) + &failed.map_or(String::new(), |w| format!("   ! {w}"));
                 }
                 "stlall" => {
                     let file = crate::pairs::file_of(cmd)?;
@@ -3693,19 +3740,28 @@ impl App {
                         }
                     } else {
                         let node = self.project.leader(node);
-                        if let Some(w) = self.export_gate(Some(node), anyway)? {
-                            self.note = format!("saved {file}   ! {w}");
-                            println!("{cmd} -> {}", self.note);
-                        }
+                        let warning = self.export_gate(Some(node), anyway)?;
                         let text = crate::step_paint::step_text(&self.project, node, &self.lib, &self.set, &self.project.nodes[node].name).ok_or("step: the row has no body")?;
-                        std::fs::write(file, text).map_err(|e| e.to_string())?;
+                        std::fs::write(&file, &text).map_err(|e| e.to_string())?;
+                        self.note = crate::export_said::step(&file, &self.project.nodes[node].name, &text) + &warning.map_or(String::new(), |w| format!("   ! {w}"));
+                    }
+                }
+                // a value of the look that is wrong stops the script
+                "set" if w.len() >= 3 && crate::look::check(w[1], "").is_some() => {
+                    self.scripted = true;
+                    let ok = self.run(cmd);
+                    self.scripted = false;
+                    if !ok {
+                        return Err(self.note.clone());
                     }
                 }
                 _ => {
+                    self.scripted = true;
                     self.run(cmd);
+                    self.scripted = false;
                 }
             }
-            if !["shot", "step", "stepall", "size", "move"].contains(&w[0]) || w.get(1).is_some_and(|x| w[0] == "move" && x.starts_with("face")) {
+            if !["shot", "size", "move"].contains(&w[0]) || w.get(1).is_some_and(|x| w[0] == "move" && x.starts_with("face")) {
                 println!("{cmd} -> {}", self.note);
             }
         }

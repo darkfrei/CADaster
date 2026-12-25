@@ -238,7 +238,7 @@ fn a_copy_is_an_ordinary_part_and_an_instance_is_not() {
     assert!(line.contains("2 (Bolt M8x30.1, Bolt M8x30.1.1)"), "{line}");
     // the copy can be changed; an STL file then has the body as it is, not the mesh of the bolt
     let was = volume(&a, "Bolt M8x30.2");
-    let stl = |a: &App, n: &str| crate::stl::write(&a.project, Some(row(a, n)), &crate::stl::Options { placed: false, chord: 0.05, threads: true, clearance: 0.1, turn: a.export_turn(), without: vec![], ..a.stl_options() }).unwrap().2;
+    let stl = |a: &App, n: &str| crate::stl::write(&a.project, Some(row(a, n)), &crate::stl::Options { placed: false, chord: 0.05, angle: 0.0, threads: true, clearance: 0.1, turn: a.export_turn(), without: vec![], ..a.stl_options() }).unwrap().2;
     assert_eq!((stl(&a, "Bolt M8x30.1"), stl(&a, "Bolt M8x30.2")), (1, 1));
     all(&mut a, "activate row \"Bolt M8x30.2\"; sketch cut on 1 face top; circle at 0 0 radius 2; extrude height 3 cut");
     assert!(volume(&a, "Bolt M8x30.2") < was - 1.0, "{}", a.note);

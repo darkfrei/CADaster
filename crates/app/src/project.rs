@@ -163,9 +163,14 @@ fn hides(cmd: &str) -> bool {
     matches!(cmd.split_whitespace().next(), Some("cut" | "fuse" | "common" | "sheet.box")) && !crate::pairs::has_word(cmd, "propose") && !is_applied(cmd)
 }
 
+// as `hides`, and a negative body: its tool is out of sight too once it cuts (0.0.91)
+fn hides_a_tool(cmd: &str) -> bool {
+    hides(cmd) || cmd.split_whitespace().next() == Some("negative") && !crate::pairs::has_word(cmd, "off")
+}
+
 // the line without the word hide_tool, and whether it was there
 fn hide_word(cmd: &str) -> (String, bool) {
-    if !hides(cmd) || !crate::pairs::has_word(cmd, HIDE_TOOL) {
+    if !hides_a_tool(cmd) || !crate::pairs::has_word(cmd, HIDE_TOOL) {
         return (cmd.to_string(), false);
     }
     (crate::pairs::tokens(cmd).into_iter().filter(|w| w != HIDE_TOOL).collect::<Vec<_>>().join(" "), true)
@@ -1169,6 +1174,12 @@ impl Project {
         }
     }
 
+    /// the last line that changed something: `activate` only chooses, as `undo` sees it (tests)
+    #[cfg(test)]
+    pub(crate) fn last_step(&self) -> &str {
+        self.log.iter().rev().find(|c| !c.starts_with("activate ")).map_or("", String::as_str)
+    }
+
     pub fn run(&mut self, cmd: &str) -> Result<String, String> {
         self.end_trial();
         if cmd.trim() == "undo" {
@@ -1285,7 +1296,7 @@ impl Project {
             self.guard(&canon)?;
         }
         // whether the other part is hidden is settled now, not when the line is run again
-        hide |= self.hide_tools && !self.replaying && hides(&canon);
+        hide |= self.hide_tools && !self.replaying && hides_a_tool(&canon);
         let canon = if hide { format!("{canon} {HIDE_TOOL}") } else { canon };
         // a line of a file is run again: its names are what the file says, not what the setting
         // is today

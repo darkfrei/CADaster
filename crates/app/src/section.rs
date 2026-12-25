@@ -187,8 +187,8 @@ impl App {
             (Ok(v), "boolean.proof_behind") => String::from(if v == "on" { "the whole body is proved behind the window after a change" } else { "the whole body is proved only at an export and by the command prove" }),
             (Ok(v), "boolean.proof") => String::from(if v == "near" { "after a cut what it made is proved, and the whole body when it is exported" } else { "after every cut the whole body is proved" }),
             (Ok(v), "sketch.over_edge") => String::from(if v == "cut" { "an outline over the edge of its face cuts what lies in the material" } else { "an outline that touches the edge of its face or reaches over it is refused" }),
-            (Ok(v), _) if v == "off" => String::from("after cut, fuse, common and sheet.box the other part is hidden (show row brings it back)"),
-            (Ok(_), _) => String::from("after cut, fuse, common and sheet.box the other part stays shown"),
+            (Ok(v), _) if v == "off" => String::from("after cut, fuse, common, sheet.box and negative the other part is hidden (show row brings it back)"),
+            (Ok(_), _) => String::from("after cut, fuse, common, sheet.box and negative the other part stays shown"),
         };
         done.is_ok()
     }

@@ -747,7 +747,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     fn menu(&self, c: &mut Canvas) {
         let Some((on, x, y)) = self.menu else { return };
         let (w, row_h) = (self.set.n("layout.menu_width") * 0.62, self.row_h());
-        let items = self.menu_items(on);
+        let items = self.menu_shown(on);
         c.rect(x - 1.0, y - 1.0, w + 2.0, items.len() as f64 * row_h + 2.0, self.col("highlight"));
         c.rect(x, y, w, items.len() as f64 * row_h, self.col("panel"));
         let mut tip = None;
@@ -792,7 +792,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             true => String::from("no sketch is open: drawing starts one on XY"),
             false if self.doc().on_file() => String::from(if self.doc().missing.is_some() { "its STEP file is missing" } else if self.doc().vase.is_some() { "a vase" } else if self.doc().gear.is_some() { "a gear" } else { "read from a STEP file" }),
             false if self.doc().free => format!("sketch on {}", self.doc().plane()),
-            false => format!("height {} mm", short(self.doc().height())),
+            false => self.size_words(self.project.part).unwrap_or_else(|| String::from("no body yet")),
         };
         let part = if self.project.has_part() { self.project.nodes[self.project.part].name.as_str() } else { "none" };
         // cuts of the active sheet part that are not square
@@ -807,13 +807,21 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         };
         // both lines end before a panel that is open at the right
         let room = self.size.0 as isize - left - if crate::panels::shown(self) { 270 } else { 8 };
-        let text: String = text.chars().take((room.max(0) as usize) / CHAR_W).collect();
-        c.text(left, top, &text, words);
+        // (a line that is too long goes on below: status_lines.rs)
+        let letters = (room.max(0) as usize) / CHAR_W;
+        let mut top = top;
+        for line in crate::status_lines::wrap(&text, letters, 2) {
+            c.text(left, top, &line, words);
+            top += 18;
+        }
         // the answer of the program
-        let shown: String = self.note.chars().take((room.max(0) as usize) / CHAR_W).collect();
         match &self.asking {
-            Some((what, typed)) => self.asking_paint(c, left, top + 18, room, what, typed),
-            None => c.text(left, top + 18, &shown, if self.note.starts_with('!') { self.col("warning") } else { words }),
+            Some((what, typed)) => self.asking_paint(c, left, top, room, what, typed),
+            None => {
+                for (k, line) in crate::status_lines::wrap(&self.note, letters, 4).iter().enumerate() {
+                    c.text(left, top + 18 * k as isize, line, if self.note.starts_with('!') { self.col("warning") } else { words });
+                }
+            }
         }
         let hint = match (sketch, self.tool, self.sel) {
             (true, Tool::Line, _) if !self.pending.is_empty() => "click the next point, or type its length (Tab: angle, X, Y) and press Enter; Enter alone closes the outline, Esc ends it open",
@@ -829,6 +837,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (false, Tool::Move, _) => "drag an arrow or a ball, or type a number   Enter, middle click: done   Esc, right click: all back",
             (false, Tool::Measure, _) => "measure: click an edge, then a flat face; Esc ends",
             (false, Tool::MeasureAngle, _) => "angle: click an edge, or two things (edge, face, sketch line), or three corners; one more click starts over; Esc ends",
+            (true, Tool::Select, Sel::None) if !self.project.sketch_open() => "choose a drawing tool (Sketch tab; R rectangle, C circle, L line), or click a body",
             (true, Tool::Select, Sel::None) => "click a line or a circle to set its size; or type a height and press Enter to extrude",
             (true, Tool::Select, Sel::Line(_)) => "type the length in mm and press Enter",
             (true, Tool::Select, Sel::Circle(_)) => "type the diameter in mm and press Enter",
@@ -990,13 +999,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let hovered = !sketch && self.hover.is_some_and(|h| h.0 == i);
             // what is selected or active keeps its colour under a thin layer of orange or green (selection.rs)
             let marks = self.marks_of(i);
-            let edge = self.edge_color(marks, hovered);
+            let edge = self.marked_edges(marks, hovered);
             let chosen_face = self.face.filter(|f| f.0 == i).and_then(|f| p.face_of.get(f.1).copied());
             // the other chosen faces of the body (deleting.rs)
             let more_faces: Vec<u32> = self.chosen_faces(i).into_iter().filter(|f| Some(*f) != chosen_face).collect();
             c.glow = self.layers_of(marks, chosen_face);
             c.glow.extend(more_faces.iter().flat_map(|f| self.layers_of(crate::selection::Marks { selected: false, active: false }, Some(*f))));
-            c.bold = marks.bold();
+            c.bold = self.bold_of(marks);
             // the face under the mouse
             let mut marked = vec![];
             marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
@@ -1161,6 +1170,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.cline_paint(&mut c);
         self.tip(&mut c);
         self.menu(&mut c);
+        self.tools_paint(&mut c);
         crate::settings_window::paint(self, &mut c);
         // a list that was opened from the settings window lies on top of it
         self.popup_paint(&mut c);

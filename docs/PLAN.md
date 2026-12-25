@@ -11,7 +11,6 @@ Last change: 2026-12-25.
 | Missing tools, point 2: LOFT (a body through sections) | Opus | 0.0.9x |
 | Delete takes away a ledge between two slabs | Opus | 0.0.9x |
 | The tables of magic numbers, part B (step 1: the mechanism and the 220 sharp entries) | Sonnet | 0.0.9x |
-| 60 new vases as an atlas 12 x 5 (a test of the program, with a diary of every difficulty) | Sonnet | files for the owner |
 
 ## Next, in this order
 
@@ -41,6 +40,8 @@ Last change: 2026-12-25.
 | 19 | RELEASE BUILD at 0.0.99: Windows, Linux, macOS if it builds; installer, file types | the license changes at 0.0.100 |
 
 ## Known faults waiting for a place
+
+- Found by the 60 vases (0.0.92): `vase.make section sketch` refuses every outline with a spline, an ellipse, a parabola or a conic ("this shape on this face is not supported yet"; confirmed by the lead on 0.0.93): the curves of 0.0.92 do not reach the vase. In a script the commands after `open file` are refused while the file still builds, and there is no word to wait. No measure of the width of the foot. `view fit` cannot hold one scale over several shots; `view full on` leaves the row of tabs. `name X` makes "X.1" unless `exact_name` is said (the vase section does not say so). The inner radius of a star is measured at the first radius of the profile. A star of 24 points gives a 30 MB STL by default.
 
 - TOLERANT BOOLEANS (the second boat's diary): the top corners of a pull with leaning sides are up to 8e-6 mm off, and bodies that differ by 1e-6 to 1e-5 mm refuse to fuse again and again; the builder had to shift outlines by 0.002 mm on purpose. Needs a rule for what counts as the same place.
 - Fillet on long curved chains of tangent edges is refused ("radius too large", "needle"); more than 3 edges at a corner are refused.

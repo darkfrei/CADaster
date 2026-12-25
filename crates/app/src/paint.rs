@@ -5,6 +5,8 @@ use crate::doc::short;
 use crate::icons;
 use crate::model::{Frame, How};
 use crate::project::Kind;
+use crate::handle::{Handle, State};
+use crate::moving::Over;
 use crate::view::{shade, Canvas, Look, CHAR_W};
 
 /// a button of the ribbon: pressing it is pressing its key
@@ -767,6 +769,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let (top, left) = (self.bar_h() as isize + 6, self.tree_w() as isize + 8);
         let (words, dim) = (self.col("text"), self.col("text_dim"));
         let chosen = match (self.picked, self.face) {
+            _ if (self.picks.len() > 1 || self.chosen.faces.len() > 1) && self.picks.iter().all(|i| *i < self.project.nodes.len()) => self.selected_words(),
             (Some(i), Some(_)) => format!("a face of {}", self.project.nodes[i].name),
             (Some(i), None) => match self.mass_of(i) {
                 Some((grams, material)) if grams >= 1000.0 => format!("{} ({material}, {:.3} kg)", self.project.nodes[i].name, grams / 1000.0),
@@ -835,7 +838,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         c.text(left, self.size.1 as isize - 22, &mouse, dim);
         // (some panels show it in their field)
-        if !self.typed.is_empty() && self.draw_fields().is_empty() && !crate::panels::now(self).is_some_and(|p| p.shows_typed) {
+        if !self.typed.is_empty() && self.hand.hold.is_none() && self.draw_fields().is_empty() && !crate::panels::now(self).is_some_and(|p| p.shows_typed) {
             let what = match self.sel {
                 _ if self.tool == Tool::Angle => String::from("angle in degrees"),
                 _ if self.tool == Tool::Hex => String::from("size across the flat sides"),
@@ -857,13 +860,18 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         for k in 0..6 {
             let b = self.view.at(&App::handle(mid, len, k), w, h);
             let on = self.mv.axis == Some(k);
-            let r = if on { 8.0 } else { 6.0 };
+            let state = match on {
+                true if self.mv.drag => State::Held,
+                true => State::Hover,
+                _ if self.hand.over == Some(Over::Move(k)) => State::Hover,
+                _ => State::Plain,
+            };
             let color = colors[k % 3];
             let label = self.move_label(k);
             if k < 3 {
-                c.line(a, b, color, None, true);
-                c.line([a[0] + 1.0, a[1] + 1.0, a[2]], [b[0] + 1.0, b[1] + 1.0, b[2]], color, None, true);
-                c.rect(b[0] - r, b[1] - r, 2.0 * r, 2.0 * r, color);
+                let mut way = [0.0; 3];
+                way[k] = 1.0;
+                Handle { long: self.set.n("model.move_arrow_pixels"), leans: false, state, ..Handle::new(mid, way, color) }.paint(c, &self.view);
                 c.text(b[0] as isize + 12, b[1] as isize - 8, &label, color);
             } else {
                 // a quarter circle around the axis from one neighbour axis to the other, and
@@ -880,10 +888,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     })
                     .collect();
                 for s in arc.windows(2) {
-                    c.line(s[0], s[1], color, None, true);
+                    crate::handle::rod(c, s[0], s[1], 2.2, color);
                 }
-                c.rect(b[0] - r, b[1] - r, 2.0 * r, 2.0 * r, self.col("panel"));
-                c.rect(b[0] - r + 2.0, b[1] - r + 2.0, 2.0 * r - 4.0, 2.0 * r - 4.0, color);
+                crate::handle::ball(c, b, if state == State::Plain { 7.0 } else { 9.0 }, match state {
+                    State::Held => crate::view::blend(color, 0xffee99, 0.55),
+                    State::Hover => crate::view::blend(color, 0xffffff, 0.4),
+                    State::Plain => color,
+                });
                 // (while it is dragged that stands beside the mouse)
                 if on && self.mv.drag {
                     self.move_lever_paint(c, color);
@@ -932,35 +943,14 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     pub(crate) fn pulling(&self, c: &mut Canvas) {
         let Some(p) = self.pull() else { return };
         let (w, h) = self.size;
-        if let Some((base, dir)) = self.pull_arrow() {
-            let tip3 = [0, 1, 2].map(|i| base[i] + dir[i] * p.h);
-            let (a, b) = (self.view.at(&base, w, h), self.view.at(&tip3, w, h));
-            let color = self.col("measure");
-            c.line(a, b, color, None, true);
-            // the head: two short strokes back from the tip
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let l = dx.hypot(dy).max(1e-9);
-            let (ux, uy) = (dx / l, dy / l);
-            for s in [-1.0, 1.0] {
-                c.line(b, [b[0] - ux * 14.0 + uy * 7.0 * s, b[1] - uy * 14.0 - ux * 7.0 * s, 0.0], color, None, true);
-            }
-            c.rect(b[0] - 5.0, b[1] - 5.0, 10.0, 10.0, color);
-            // nothing pulled yet: two arrows show that the sketch can go either way
-            if p.how == How::Pull && p.h == 0.0 {
-                let reach = self.plane_half().max(20.0) * 0.25;
-                for way in [-1.0, 1.0] {
-                    let far = self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i] * reach * way), w, h);
-                    let (dx, dy) = (far[0] - a[0], far[1] - a[1]);
-                    let l = dx.hypot(dy).max(1e-9);
-                    // at least 46 pixels long, also when the view looks along the arrow
-                    let (ux, uy) = if l > 4.0 { (dx / l, dy / l) } else { (0.0, -way) };
-                    let tip = [a[0] + ux * l.max(46.0), a[1] + uy * l.max(46.0), 0.0];
-                    c.line(a, tip, color, None, true);
-                    for s in [-1.0, 1.0] {
-                        c.line(tip, [tip[0] - ux * 14.0 + uy * 7.0 * s, tip[1] - uy * 14.0 - ux * 7.0 * s, 0.0], color, None, true);
-                    }
-                }
-            }
+        if let Some((base, _)) = self.pull_arrow() {
+            let foot = self.view.at(&base, w, h);
+            let Some(arrow) = self.pull_handle() else { return };
+            let (stand, b) = arrow.ends(&self.view, self.size);
+            let color = arrow.color;
+            // from the sketch to the place the arrow stands on
+            crate::handle::rod(c, foot, stand, 1.6, color);
+            arrow.paint(c, &self.view);
             // on a face the buttons Add and Cut tell the side; the first body shows it as a sign
             let shown = if self.pull_first() || p.how != How::Pull { p.h } else { p.h.abs() };
             c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(shown)), color);
@@ -1013,7 +1003,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             // (a vase whose numbers are being changed: the new one)
             let unfolding = crate::addons::sheet::unfold_play::picture(self, i);
             let unfolds = unfolding.is_some();
-            let unfolding = unfolding.or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i));
+            let unfolding = unfolding.or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i)).or_else(|| self.hold_picture(i));
             c.lean = crate::addons::vase::tint_of(self, i, dark);
             let p = unfolding.as_deref().unwrap_or(p);
             if !unfolds && !self.in_window(i) {
@@ -1149,6 +1139,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         c.on = None;
         self.pointing(&mut c);
         self.moving(&mut c);
+        self.hand_paint(&mut c);
         // the open tool panel, and what it shows in the view
         crate::panels::paint(self, &mut c);
         self.preview(&mut c);
@@ -1171,6 +1162,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // the help box, the row editor and the question of a table list (panel_head.rs)
         self.frame_paint(&mut c);
         self.overlay_paint(&mut c);
+        c.ghosts_in_order();
         c
     }
 }

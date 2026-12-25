@@ -1,7 +1,38 @@
-CADaster 0.0.87   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.88   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
+
+New in 0.0.88: faces and parts are selected together and dragged; a pull says whether it adds or takes away
+  Select  Drag with the left button beside everything that is selected: a frame. From left to right: a part wholly in
+          it is selected as a part, of the other parts the faces wholly in it. From right to left: also the faces it
+          touches. It takes everything that is shown, not only the active part. Ctrl or Shift adds.
+          The line at the bottom counts: selected: 2 parts, 5 faces of Plate.1
+  Turn    The left button never turns the view any more, in no tool. The middle button does.
+          (The setting mouse.left_rotates_in_3d is gone.)
+  Drag    Press ON something selected, or on the arrow that stands on it, and drag.
+          Faces:  their part changes, the faces round them follow. A flat face goes along its arrow; a hole or a
+                  round pin goes freely square to its axis, or along one of its two arrows.
+          Parts:  only their place changes: freely in the plane of the screen, or along X, Y or Z by an arrow.
+          Both:   all go together along the arrow of the first flat face.
+          A number typed meanwhile (or after a click on an arrow) and Enter: exactly so many mm, minus is the other
+          way. Esc puts all back. One drag is one step back (Z). Ctrl held: no steps.
+          When a face cannot go, nothing goes, and the line at the bottom says why.
+          A face of an instance is a face of its model: all instances show it. A bought part (a bolt) goes as a whole.
+  Typed   move face 6 7 by 0 0 5      move face near 20 15 5 by 2 0 0 row "Plate.1"
+          The numbers are the way in the coordinates of the part. Works on bodies from STEP files too.
+  Refused "runs smoothly into face 9, which does not go along": a face with a fillet beside it: select the fillet
+          too (Ctrl + click). Free-form faces and threads do not go.
+  Arrow   All arrows look like a model now: a round shaft, a cone, a disc. Always as large on the screen, dimmed
+          where a body hides them. Tool Move has them too; its turn balls sit on round rings.
+  Extrude Two buttons, Add and Take away. The tool proposes one: is there any material of the selected parts (else of
+          the active one) in the way of the pull, even a little, it takes away; else it adds. Drag to the other side
+          and it looks again. The arrow is green or red. One click on the other button changes it, and that holds
+          until you pull another sketch.
+          Under them two switches: New part (Add makes a part of its own; off: it is added to the selected parts)
+          and Through (as deep as the last material). The line below says what is changed.
+          Holes through several parts: draw the circles in one sketch, select the parts, Extrude, drag through them.
+          Parts that are not reached stay as they are. The sketch may lie anywhere, also in the air.
 
 New in 0.0.87: a project opens fast
   Start   The program no longer computes the last project again. It keeps a copy with the finished bodies beside it
@@ -44,7 +75,8 @@ New in 0.0.85: a tool works on what is selected, and an instance can part from i
   Tree    A click selects that row alone. Ctrl + click adds a row or takes it out. Shift + click selects every row from the
           one clicked last to this one, as the tree shows them; Ctrl + Shift + click adds that range. A folded folder in
           the range stands for all its rows, a hidden row that is listed counts too.
-  Free    A sketch on no part makes a new part. To change a part with it: select the part, Extrude, press Add or Cut.
+  Free    A sketch on no part makes a new part, or takes away from the selected parts where there is material in its way
+          (since 0.0.88 the tool proposes it; Add and Take away change it).
           The sketch has to lie in the plane of a flat face of the part.
   Active  A double click on an instance in the tree makes the instance itself the active one.
   Own     Right click an instance: "Make own". It keeps its history, place and material, gets the next
@@ -1691,7 +1723,8 @@ Mouse
   right click          menu of the thing under the mouse (face, tree row)
   double click a face  new sketch on that face; its extrude adds to that part
   middle click         done: accepts the open panel or tool, like Enter
-  middle button drag   turn the view      (in 3D the left button drag turns too)
+  middle button drag   turn the view
+  left button drag     a frame that selects; on something selected: moves it
   right button drag    move the view      (the other way round: view.mouse right_turns)
   wheel                zoom at the mouse
   arrow keys           turn the view by 5 degrees
@@ -1714,7 +1747,7 @@ of the part; the new outline must lie inside the face, not touching its edges.
 Extrude (E): a panel opens at the top right and an arrow stands on the sketch.
   drag the arrow       the height follows the mouse (rounded to 0.5 mm)
   - and +, or typing   exact height
-  New body / Add / Cut what the extrude does
+  Add / Take away      what the extrude does; switches New part and Through
   Enter accepts, Esc cancels. The body is shown while you pull.
 
 Measure (M, or hold Ctrl+Shift): click an edge (its middle is taken, for a

@@ -556,6 +556,14 @@ a second form of the command (`second`) and OK that makes the part (`ok`). Every
   deleted by itself. `tools/exloop.sh` writes such a folder from the examples.
 
 
+## Selection, dragging, the handle, the proposal of a pull (0.0.88)
+- moving.rs: the frame (`frame_taken`), the hold (`Hold`: press on something selected; `hold_moved`, `hold_release`, `hold_key`, `hold_commit`). A part in `picks` without a face in `chosen.faces` is
+  selected WHOLE. Hooks in App: press, moved, release, key, and `hold_picture` in the list of pictures of paint.rs.
+- shifting.rs: `move face` is `shiftface` inside; `Step.shift` shows every hook. `with_before` joins a line to the one before for undo (`joined_from`).
+- handle.rs: everything in pixels after the view. Canvas lists `model` (own depth) and `ghost` (only where hidden; before `model`, else it hides itself). gpu.rs has one more pipeline for it.
+- pulling.rs: `pull_decided` settles Add / Cut / New for every pull of an open sketch, before anything is shown; `pull_reaches` asks the triangles of the bodies WITHOUT the preview (kept in `Room`,
+  its key is sketch, rows, length of the log, regions). `Step.anywhere`: the height has a sign, `free_step` makes it.
+
 ## Delivering to the owner's computer: check the size (2026-12-24)
 
 A file copied into the outputs folder and written to his disk seconds later can arrive as the OLD stored copy: the tool answers "written" all the same. It cost him an evening (0.0.83 stayed on his disk as 0.0.85, without the start log he was asked to read). After copying wait about a minute, and after writing list the file on his disk and compare its size with the one built here.

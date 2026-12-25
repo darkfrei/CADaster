@@ -136,6 +136,8 @@ pub struct App {
     pub ctrl: bool,
     /// the chosen faces and the frame that is being drawn (deleting.rs)
     pub(crate) chosen: crate::deleting::Chosen,
+    /// what the mouse moves of the selection, and the arrow under it (moving.rs)
+    pub(crate) hand: crate::moving::Hand,
     pub shift: bool,
     /// the face under the mouse (node, triangle) and the edge under it (node, edge)
     pub(crate) hover: Option<(usize, usize)>,
@@ -288,6 +290,7 @@ impl App {
             far: false,
             ctrl: false,
             chosen: Default::default(),
+            hand: Default::default(),
             shift: false,
             hover: None,
             hover_edge: None,
@@ -1642,9 +1645,10 @@ impl App {
             }
             return true;
         }
-        if self.chosen.from.is_some() {
+        if self.chosen.from.is_some() || self.hold_moved() {
             return true;
         }
+        let lit = self.drag == Drag::None && self.hand_hover();
         if self.drag == Drag::None && crate::panels::moved(self, sx, sy) {
             return true;
         }
@@ -1680,7 +1684,7 @@ impl App {
                     return true;
                 }
                 let changed = was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
-                return edge || changed || self.hover_edge.is_some() || self.menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
+                return lit || edge || changed || self.hover_edge.is_some() || self.menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
             }
         }
         true
@@ -1775,8 +1779,11 @@ impl App {
         if self.tree_drag.take().is_some() {
             return self.tree_keep();
         }
+        if self.hold_release(button) {
+            return;
+        }
         let click = self.click.take().filter(|_| !self.far);
-        if self.frame_release() {
+        if self.frame_taken() {
             return;
         }
         let grab = self.grab.take();
@@ -1911,7 +1918,7 @@ impl App {
             return;
         }
         // (a fast second click on a panel is a click of its own too)
-        if self.move_holds(sx, sy) || crate::panels::over(self, sx, sy) {
+        if self.move_holds(sx, sy) || self.hold_waits() || crate::panels::over(self, sx, sy) {
             return self.press(sx, sy, "left");
         }
         if self.mode == Mode::Model && !self.in_panel(sx, sy) {
@@ -2263,7 +2270,8 @@ impl App {
 
     // forgets everything that points at rows of the tree (their numbers have changed)
     pub(crate) fn forget(&mut self) {
-        self.chosen = Default::default();
+        self.hold_end();
+        (self.chosen, self.hand) = (Default::default(), Default::default());
         self.picks.clear();
         (self.mv.axis, self.mv.drag) = (None, false);
         (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
@@ -2324,6 +2332,7 @@ impl App {
         // (Revolve begins with a part of its own, whatever the sketch was used for before)
         self.pui.change = false;
         self.project.selection = self.selected_labels();
+        self.proposal_begins();
         self.pull_free = how == How::Pull && self.project.sketch_open() && self.project.tied(self.project.open).is_none();
         self.pull_rows = match self.pull_free {
             true => self.picks.iter().filter(|i| self.project.is_sketch(**i)).map(|i| self.project.name_of(*i)).collect(),
@@ -2354,6 +2363,7 @@ impl App {
         // counts below 0).
         let h = match how {
             How::Sheet => d.sheet().map_or(self.set.n("sheet.default_length_mm"), |s| s.1),
+            How::Pull if same && d.pulls_anywhere() => d.height(),
             How::Pull if same && d.op() == Op::Cut => -d.height(),
             How::Pull if same => d.height(),
             How::Pull => 0.0,
@@ -2406,11 +2416,26 @@ impl App {
     // tries a way to make the sketch; false: the body cannot be built so (the note says why).
     // The height of a straight pull has a side: the first body of a part grows to either
     // side of its sketch; on a face, above 0 adds material and below 0 cuts into the part.
-    pub(crate) fn pull_try(&mut self, mut want: Pull) -> bool {
+    pub(crate) fn pull_try(&mut self, want: Pull) -> bool {
+        let good = self.pull_tried(want, false);
+        // the cut that was proposed would take all of the part (the sketch it was made of is pulled once more): then it adds
+        match !good && self.pui.proposal.proposed && self.note.contains("nothing would be left") {
+            true => self.pull_tried(want, true),
+            false => good,
+        }
+    }
+
+    fn pull_tried(&mut self, mut want: Pull, none: bool) -> bool {
+        // a pull of the open sketch: does it add or take away, and which rows (pulling.rs)
+        let decided = want.how == How::Pull && self.project.sketch_open();
+        if decided {
+            want = self.pull_decided(want, none);
+        }
         let first = self.pull_first();
         self.lean_hand(want.screw[0] == 0.0);
         match want.how {
             How::Pull if first => want.op = Op::New,
+            How::Pull if decided || self.pui.proposal.anywhere => {}
             How::Pull if want.h > 0.0 => want.op = Op::Add,
             How::Pull if want.h < 0.0 => want.op = Op::Cut,
             How::Pull if want.op == Op::New => want.op = Op::Add,
@@ -2430,7 +2455,7 @@ impl App {
             self.pull_new(Pull { drag, ..want });
             self.note = String::from(match first {
                 true => "height 0: drag the arrow to either side of the sketch, or type a height (minus = the other side); Enter accepts",
-                false => "height 0: drag the arrow out of the face to add material, into it to cut; or type a depth; Enter accepts",
+                false => "height 0: drag the arrow: where there is material it takes away, else it adds; or type a depth; Enter accepts",
             });
             return true;
         }
@@ -2443,7 +2468,7 @@ impl App {
             self.project.cancel_preview();
             let mut tried = Ok(());
             if want.h != 0.0 {
-                tried = self.project.preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet });
+                tried = self.project.preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere });
             }
             self.project.settle();
             // sides with a lean of their own make one part of one outline: what the preview refuses the command would refuse too
@@ -2454,15 +2479,15 @@ impl App {
             self.pull_new(Pull { drag, ..want });
             self.note = match n {
                 0 => String::from("! the sketch has no closed outline to pull"),
-                _ => format!("{} mm: Enter makes {n} new part{} of the outline{} of this sketch{}; the sketch stays", short(want.h), if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if self.pull_rows.is_empty() { String::new() } else { format!(" and of the other {} selected sketches", self.pull_rows.len() - 1) }),
+                _ => format!("{} mm: Enter makes {n} new part{} of the outline{} of this sketch{}; the sketch stays", short(want.h), if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if self.pull_rows.is_empty() { String::new() } else { format!(" and of the other {} selected sketches", self.pull_rows.len() - 1) }) + &self.pull_reason(want),
             };
             return n > 0;
         }
-        let h = if want.how == How::Pull && !first { want.h.abs() } else { want.h };
+        let h = if want.how == How::Pull && !first && !self.pui.proposal.anywhere { want.h.abs() } else { want.h };
         // through the rows that are chosen (through_panel.rs), else on the part the sketch lies on
         let tried = match self.preview_by_rows(want) {
             Some(t) => t,
-            None => self.project.preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet }),
+            None => self.project.preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere }),
         };
         self.project.settle();
         match tried {
@@ -2474,7 +2499,7 @@ impl App {
                         None => format!("body: volume {:.3} mm3, {} faces", p.volume, p.faces),
                     },
                     None => String::new(),
-                } + &self.pull_says();
+                } + &self.pull_says() + &self.pull_reason(want);
                 true
             }
             Err(e) => {
@@ -2484,8 +2509,10 @@ impl App {
         }
     }
 
-    fn pull_set(&mut self, h: f64, op: Op) -> bool {
+    pub(crate) fn pull_set(&mut self, h: f64, op: Op) -> bool {
         let Some(p) = self.pull() else { return false };
+        // (another height than the one that reaches all the way)
+        self.pui.proposal.through = None;
         self.pull_try(Pull { h, op, ..p })
     }
 
@@ -2514,8 +2541,14 @@ impl App {
                 if self.pull_free {
                     self.project.cancel_preview();
                 }
-                let line = self.pull_line(p, &rg, &lean);
+                let mut line = self.pull_line(p, &rg, &lean);
+                // (a cut names the rows it reaches when that is not all of them; `anywhere` names them always)
+                if p.how == How::Pull && !self.pull_free && self.project.sketch_open() && (self.pui.proposal.anywhere || self.pui.proposal.rows.is_some()) && self.pui.change | self.project.tied(self.project.open).is_some() {
+                    let rows = self.pui.proposal.rows.clone().unwrap_or_else(|| self.project.pull_wants());
+                    line += &format!(" row {}", rows.iter().map(|&r| self.project.name_of(r)).collect::<Vec<_>>().join(" "));
+                }
                 self.run(&line);
+                (self.pui.proposal.anywhere, self.pui.proposal.rows) = (false, None);
                 // the parts that were made are selected, the last of them is the chosen one
                 if p.how == How::Pull && self.pull_free && !self.note.starts_with('!') && self.project.nodes.len() > before {
                     self.picks = (before..self.project.nodes.len()).collect();
@@ -2601,11 +2634,13 @@ impl App {
                 "add" if p.how == How::Turn => self.turn_as(Op::Add),
                 "cut" if p.how == How::Turn => self.turn_as(Op::Cut),
                 "new" if p.how == How::Turn => self.turn_as(Op::New),
+                // (with no sketch open the numbers of a step are changed: pulling.rs asks nothing there)
+                "through" | "new" | "add" | "cut" if !self.project.sketch_open() && self.pull_first() => true,
+                "through" if self.project.sketch_open() => self.pull_all_through(p),
                 "through" => self.pull_through(),
-                // (a sketch on no part: Add and Cut change the chosen rows, New body goes back)
-                "add" if self.pull_first() => self.pull_free_as(p, Op::Add),
-                "cut" if self.pull_first() => self.pull_free_as(p, Op::Cut),
-                "new" => self.pull_new_again(p),
+                "new" => self.pull_parts(p),
+                "add" if self.project.sketch_open() => self.pull_acts(p, Op::Add),
+                "cut" if self.project.sketch_open() => self.pull_acts(p, Op::Cut),
                 "add" => self.pull_set(p.h.abs(), Op::Add),
                 "cut" => self.pull_set(-p.h.abs(), Op::Cut),
                 _ => true,
@@ -2615,31 +2650,18 @@ impl App {
         if crate::panels::over(self, sx, sy) {
             return true;
         }
-        let Some((base, dir)) = self.pull_arrow() else { return false };
-        let tip = self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i] * p.h), self.size.0, self.size.1);
-        // the whole arrow can be grabbed, not only its tip; at height 0 both arrows that
-        // point to the two sides of the sketch (drawn at least 46 pixels long)
+        // the whole arrow can be grabbed, at height 0 both of its heads, and the rod from the sketch to it
+        let (Some(arrow), Some((base, _))) = (self.pull_handle(), self.pull_arrow()) else { return false };
         let foot = self.view.at(&base, self.size.0, self.size.1);
-        let mut ends = vec![(foot, tip)];
-        if p.how == How::Pull && p.h == 0.0 {
-            let reach = self.plane_half().max(20.0) * 0.25;
-            for way in [-1.0, 1.0] {
-                let far = self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i] * reach * way), self.size.0, self.size.1);
-                let (dx, dy) = (far[0] - foot[0], far[1] - foot[1]);
-                let l = dx.hypot(dy).max(1e-9);
-                let (ux, uy) = if l > 4.0 { (dx / l, dy / l) } else { (0.0, -way) };
-                ends.push((foot, [foot[0] + ux * l.max(46.0), foot[1] + uy * l.max(46.0), 0.0]));
-            }
-        }
-        let near = |a: [f64; 3], b: [f64; 3]| {
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let t = if dx * dx + dy * dy < 1e-9 { 0.0 } else { (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0) };
-            (a[0] + dx * t - sx).hypot(a[1] + dy * t - sy)
-        };
-        if (tip[0] - sx).hypot(tip[1] - sy) <= 14.0 || ends.iter().any(|(a, b)| near(*a, *b) <= 9.0) {
+        let stand = arrow.ends(&self.view, self.size).0;
+        let (dx, dy) = (stand[0] - foot[0], stand[1] - foot[1]);
+        let t = (((sx - foot[0]) * dx + (sy - foot[1]) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+        let on_rod = (foot[0] + dx * t - sx).hypot(foot[1] + dy * t - sy) <= 9.0;
+        if arrow.hit(&self.view, self.size, (sx, sy)).is_some() || on_rod || (stand[0] - sx).hypot(stand[1] - sy) <= 14.0 {
             if let Some(p) = self.pull_mut() {
                 p.drag = true;
             }
+            (self.hover, self.hover_edge) = (None, None);
             return true;
         }
         false
@@ -2647,20 +2669,15 @@ impl App {
 
     // the mouse drags the arrow: its move along the arrow on the screen changes the height
     fn pull_drag(&mut self, dx: f64, dy: f64) {
-        let (Some(p), Some((base, dir))) = (self.pull(), self.pull_arrow()) else { return };
-        let (w, h) = self.size;
-        let (a, b) = (self.view.at(&base, w, h), self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i]), w, h));
-        let (ax, ay) = (b[0] - a[0], b[1] - a[1]);
-        let len2 = ax * ax + ay * ay;
-        if len2 < 1e-6 {
-            return;
-        }
+        let (Some(p), Some((base, dir)), Some(arrow)) = (self.pull(), self.pull_arrow(), self.pull_handle()) else { return };
         // the height kept exact while dragging, shown rounded
-        let raw = p.h + (dx * ax + dy * ay) / len2;
+        let raw = p.h + crate::handle::Handle::new(base, dir, 0).along(&self.view, self.size, dx, dy);
         let round = if self.hold { 0.0 } else { self.set.n("model.drag_round_mm") };
         self.pull_raw = Some(self.pull_raw.unwrap_or(p.h) + (raw - p.h));
         let want = self.pull_raw.unwrap_or(raw);
-        self.pull_set(if round > 0.0 { (want / round).round() * round } else { want }, p.op);
+        let want = if round > 0.0 { (want / round).round() * round } else { want };
+        // (a way the arrow does not allow holds it at the sketch)
+        self.pull_set(if arrow.ways[0] { want } else { want.max(0.0) }, p.op);
     }
 
     // the cone cut of the selected flat face: a cut sketch with a circle around the
@@ -2730,6 +2747,9 @@ impl App {
         }
         self.mouse = (sx, sy);
         self.tip_off = self.tip_spot();
+        if button == "left" && self.hold_waits() {
+            self.hold_end();
+        }
         // a click ends a playing animation; the left one does nothing else
         if crate::addons::sheet::unfold_play::finish(self) && button == "left" {
             return;
@@ -2866,13 +2886,8 @@ impl App {
             self.mode = Mode::Model;
             self.sel = Sel::None;
         }
-        if self.frame_press(sx, sy) {
-            return;
-        }
-        if self.mode == Mode::Model {
-            if self.set.n("mouse.left_rotates_in_3d") != 0.0 {
-                self.drag = Drag::Turn;
-            }
+        // on something selected a drag moves it, beside it a drag draws a frame. The left button never turns the view
+        if self.hold_press(sx, sy) || self.frame_press(sx, sy) || self.mode == Mode::Model {
             return;
         }
         if self.tool == Tool::Select {
@@ -3175,6 +3190,9 @@ impl App {
             return;
         }
         self.menu = None;
+        if self.hold_key(c) {
+            return;
+        }
         // the tool panels: the button that opens one, and every key for the open one (panels.rs)
         if crate::panels::key(self, c) {
             return;
@@ -3387,7 +3405,7 @@ impl App {
                 self.forget();
             }
             '\x7f' => {
-                if self.delete_chosen() {
+                if self.delete_picked() || self.delete_chosen() {
                     // faces first; a part goes when it was picked in the tree
                 } else if let Some(n) = self.picked {
                     self.delete(n);
@@ -3679,7 +3697,7 @@ impl App {
                     self.run(cmd);
                 }
             }
-            if !["shot", "step", "stepall", "size", "move"].contains(&w[0]) {
+            if !["shot", "step", "stepall", "size", "move"].contains(&w[0]) || w.get(1).is_some_and(|x| w[0] == "move" && x.starts_with("face")) {
                 println!("{cmd} -> {}", self.note);
             }
         }

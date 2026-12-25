@@ -421,6 +421,12 @@ impl Doc {
         r.take = Some(pts);
     }
 
+    /// the outlines a pull takes, with what the mouse has chosen (of a copy: the choice is taken over)
+    pub(super) fn taken(&mut self) -> Vec<Outline> {
+        self.apply_chosen_regions();
+        self.step().outlines()
+    }
+
     /// the choice made with the mouse, for the part a preview is shown on (Project::preview)
     pub fn region_choice(&self) -> Choice {
         let r = &self.step().regions;

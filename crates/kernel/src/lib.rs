@@ -178,3 +178,5 @@ mod defeature;
 mod defeature_way;
 mod defeature_words;
 pub use defeature::{delete_faces, face_of_edge, Deleted, DeletedGroup};
+mod defeature_move;
+pub use defeature_move::{move_faces, Moved};

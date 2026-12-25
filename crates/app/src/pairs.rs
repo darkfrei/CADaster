@@ -619,7 +619,7 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
 
 // ---------------------------------------------------------------- bodies
 
-const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   or, a lean for single lines: extrude height 12 lean_line 0 45 3 -18   (pairs of a line and its degrees; the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("lean_line", REST), ("reach_line", REST), ("lean_circle", REST), ("reach_circle", REST), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
+const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   or, a lean for single lines: extrude height 12 lean_line 0 45 3 -18   (pairs of a line and its degrees; the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("anywhere", 0), ("lean_line", REST), ("reach_line", REST), ("lean_circle", REST), ("reach_circle", REST), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
 
 /// `regions 1,3` or `region 2`: the regions of the sketch a tool takes (doc_regions.rs);
 /// written as `regions <ids>` in the log and in the positional text
@@ -684,6 +684,10 @@ fn extrude(args: &[String], c: &Ctx) -> Result<Norm, String> {
     for op in ops {
         o.put(op, vec![]);
         pos += &format!(" {op}");
+    }
+    if p.has("anywhere") {
+        o.put("anywhere", vec![]);
+        pos += " anywhere";
     }
     for n in ["angle", "twist"] {
         if let Some(v) = p.one(n) {
@@ -1771,6 +1775,9 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     // faces of a body, not rows of the tree (deleting.rs)
     if name == "deface" || (name == "delete" && crate::deleting::is_ours(args)) {
         return crate::deleting::line(args).map(Some);
+    }
+    if name == "shiftface" || (name == "move" && crate::shifting::is_ours(args)) {
+        return crate::shifting::line(args, c).map(Some);
     }
     if ROUND_TWO.contains(&name.as_str()) {
         // `move <x> <y>` with two bare numbers is the mouse of the script, never a command here

@@ -273,7 +273,8 @@ fn an_instance_and_what_lies_in_a_selected_assembly_look_selected() {
 #[test]
 fn a_clicked_face_has_one_layer_more_and_a_sketch_line_is_orange() {
     let mut a = two("set view.active_outline off; select off; key v");
-    let (top, front) = ([20.0, 22.0, 20.0], [20.0, 0.0, 8.0]);
+    // (beside the arrow that stands in the middle of the face)
+    let (top, front) = ([35.0, 4.0, 20.0], [20.0, 0.0, 8.0]);
     let s = a.view.at(&top, W, 700);
     // the mouse goes away again: no hover colour
     go(&mut a, &format!("click {} {}; move 990 400", s[0], s[1]));

@@ -354,7 +354,7 @@ fn a_panel_that_only_shows_something_is_not_saved() {
     let mut a = app("sketch xy; rect from 0 0 to 20 10; extrude height 5; sketch xy; rect from 50 0 to 60 10");
     let was = state(&a);
     a.key('e');
-    a.project.preview(crate::doc::Make { h: 12.0, op: crate::doc::Op::New, how: crate::model::How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None }).unwrap();
+    a.project.preview(crate::doc::Make { h: 12.0, op: crate::doc::Op::New, how: crate::model::How::Pull, angle: 0.0, screw: [0.0; 2], sheet: None, anywhere: false }).unwrap();
     a.project.settle();
     // (the body that is only shown is there now)
     assert!(a.pull().is_some() && state(&a) != was, "{}", a.note);

@@ -231,6 +231,26 @@ The hole of a counterbore: the counterbore stays as a pocket. The hole of a coun
 
 Example: `rect from 0 0 to 40 30; extrude height 10; fillet radius 3 edge 7; delete face near 0.9 15 9.1`
 
+## Moving faces (since 0.0.88)
+
+Moves faces of a part; the faces round them grow or shrink, each on its own surface, until they meet again. A step of the part like `delete face`, on every body, also one read from a STEP file.
+
+| command | what it does |
+|---|---|
+| `move face <id> [<id> ...] by <dx> <dy> <dz>` | moves these faces by a way in mm, in the coordinates of the part. The names of the faces are those of `delete face`: numbers, `near <x> <y> <z>`, `edge <id>` |
+| `... row "<part>"` | whose faces: an instance stands for its model. Left out: the selected row, else the active part; the log always has it. Which part is active stays as it was |
+| `... with_before` | written by the window when one drag moved parts and faces: `undo` takes the line before it back too |
+
+What a move means: a FLAT face is an offset by the part of the way along its normal (within its own plane nothing would change: refused); the wall of a HOLE or PIN goes to another place, its radius stays (along its own axis nothing would change: refused); a FILLET, ball or ring travels as it is; all faces of a pocket, rib or pin together: the whole thing travels. Refused, and the part stays as it was: a face beside it would be used up or turned over, an outline would run over another one, the hole would leave its face, the face would run into another part of the body, a face runs smoothly into one that does not go along (the answer names it: move both), free-form and screw faces, all faces of the body (move the part).
+
+Example (run): `rect from 0 0 to 60 40; circle at 20 20 radius 4; extrude height 10; move face near 30 30 10 by 0 0 5; move face near 24 20 5 by 10 0 0`
+
+## Pulls that lie anywhere (since 0.0.88)
+
+`extrude height <mm> add|cut anywhere [row "<part>" ...]`: the piece stands where the open sketch lies, whatever is there; the height counts along the normal of the sketch, minus is against it. Without the word a sketch must lie on a flat face, `add` grows out of it and `cut` goes into it. The window writes it when that is not enough. An outline beside the material does nothing; refused when none of them does anything. Not for the first body of a part.
+
+Example (run): `rect from 0 0 to 60 40; extrude height 10; sketch origin 0 0 -5 normal 0 0 1; circle at 20 20 radius 3; circle at 40 20 radius 3; extrude height 30 cut anywhere row "Part.1"`
+
 ## Fillets (since 0.0.58)
 
 A fillet rounds edges of the ACTIVE part. It is a step of the part with numbers of its own: which edges, and the radius. The body under it stays what it was; the fillet can be changed or taken away later, and the steps after it are made again.

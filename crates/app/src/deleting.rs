@@ -1,6 +1,6 @@
 // deleting faces: the basic way to edit any body, also one read from a file. The command `delete face <id> ...` (a step of the part like a
 // fillet: doc_delete.rs), how a step finds its faces again when the body under it is made anew, which faces are selected in the window (a click,
-// Ctrl or Shift for more, a frame drawn with the mouse), and the key Delete. The geometry is the kernel's (`delete_faces`).
+// Ctrl or Shift for more, a frame drawn with the mouse: moving.rs takes it), and the key Delete. The geometry is the kernel's (`delete_faces`).
 //
 // A face is named by its number in the body the step works on; that number is safe in the log, as the same lines always make the same body. When an
 // EARLIER step is changed later the numbers may move: so the step remembers what the face was (FaceMark) and is refused rather than
@@ -32,7 +32,7 @@ pub struct FaceMark {
     /// its sort (0 flat, 1 cylinder, 2 cone, 3 ball, 4 ring, 5 free form)
     sort: u8,
     /// the normal of a flat one, the axis of a round one
-    dir: V3,
+    pub(crate) dir: V3,
     /// the point of the plane or axis nearest to the origin, the centre of a ball or ring
     at: V3,
     /// radius (a ring: both), and the lean of a cone
@@ -121,7 +121,7 @@ impl FacePick {
 }
 
 // the face a pick means in this body
-fn find(body: &Body, frame: &Frame, pick: &FacePick) -> Result<u32, String> {
+pub(crate) fn find(body: &Body, frame: &Frame, pick: &FacePick) -> Result<u32, String> {
     let n = body.faces.len();
     match pick {
         FacePick::Id(id, None) if (*id as usize) < n => Ok(*id),
@@ -193,7 +193,7 @@ fn off(p: V3, [a, b, c]: [V3; 3]) -> f64 {
 }
 
 // a place that the kernel names ("... at (1, 2, 3)") in the coordinates of the part
-fn placed(text: &str, frame: &Frame) -> String {
+pub(crate) fn placed(text: &str, frame: &Frame) -> String {
     let Some(a) = text.find("at (") else { return text.to_string() };
     let Some(z) = text[a..].find(')').map(|z| a + z) else { return text.to_string() };
     let n: Vec<f64> = text[a + 4..z].split(',').filter_map(|x| x.trim().parse().ok()).collect();
@@ -342,40 +342,8 @@ impl App {
         true
     }
 
-    /// the button went up: takes the faces in the frame. False: it was a click
-    pub(crate) fn frame_release(&mut self) -> bool {
-        let Some(from) = self.chosen.from.take().filter(|_| self.far) else { return false };
-        let node = self.project.part;
-        if self.part_of(node).filter(|_| self.project.visible(node)).is_none() {
-            self.note = String::from("! the frame takes faces of the active part: activate one that is shown first");
-            return true;
-        }
-        let to = self.mouse;
-        let touch = to.0 < from.0 && self.set.s("mouse.frame_rule") != "inside";
-        let found = self.framed(node, from, to, touch);
-        let add = self.shift && self.set.s("mouse.frame") != "shift";
-        if !add {
-            self.chosen.faces.clear();
-        }
-        for f in found {
-            if !self.chosen.faces.contains(&(node, f)) {
-                self.chosen.faces.push((node, f));
-            }
-        }
-        let n = self.chosen.faces.len();
-        self.face = self.chosen.faces.last().and_then(|(n, f)| Some((*n, self.part_of(*n)?.face_of.iter().position(|x| x == f)?)));
-        let how = if touch { "in or on the frame" } else { "wholly inside the frame" };
-        if n == 0 {
-            self.note = format!("nothing selected: no face of {} lies {how}", self.project.nodes[node].name);
-            return true;
-        }
-        (self.picked, self.picks) = (Some(node), vec![node]);
-        self.note = format!("selected: {n} {} of {}, {how} (Delete takes them out)", if n == 1 { "face" } else { "faces" }, self.project.nodes[node].name);
-        true
-    }
-
     // the faces of a part in a frame on the screen, those behind too; `touch`: also those that are only partly in it
-    fn framed(&self, node: usize, a: (f64, f64), b: (f64, f64), touch: bool) -> Vec<u32> {
+    pub(crate) fn framed(&self, node: usize, a: (f64, f64), b: (f64, f64), touch: bool) -> Vec<u32> {
         let Some(p) = self.part_of(node) else { return vec![] };
         let (lo, hi) = ([a.0.min(b.0), a.1.min(b.1)], [a.0.max(b.0), a.1.max(b.1)]);
         let at: Vec<[f64; 3]> = p.points.iter().map(|q| self.view.at(q, self.size.0, self.size.1)).collect();
@@ -449,7 +417,7 @@ impl App {
     }
 
     // the numbers of shown faces in the body that the steps of the part make (before a mirror, before what other parts do to it)
-    fn own_faces(&self, node: usize, ids: &[u32]) -> Result<Vec<u32>, String> {
+    pub(crate) fn own_faces(&self, node: usize, ids: &[u32]) -> Result<Vec<u32>, String> {
         let name = &self.project.nodes[node].name;
         let Kind::Part(d) = &self.project.nodes[self.project.owner(node)].kind else { return Err(format!("{name} has no faces of its own")) };
         if d.untouched() {

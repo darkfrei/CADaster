@@ -53,6 +53,7 @@ inner_fields!(Kept { teeth, module, width, profile, angle, roll, shift, helix, h
 inner_fields!(Mark { edges, kind, outer, faces, middle, long }
 inner_fields!(Measured { value, error, closing }
 inner_fields!(Meet { a, b }
+inner_fields!(MoveStep { picks, by, what }
 inner_fields!(Negative { dia, from, to, sink }
 inner_fields!(Node { name, parent, kind, shown, shift, turn, fixed, joined, folder, item }
 inner_fields!(OnFace { part, op, on }
@@ -65,7 +66,7 @@ inner_fields!(SideLean { circle, n, value, reach }
 inner_fields!(SketchRegions { ids, take, made_of, border ; saved, hover, chosen, whole, out, flat }
 inner_fields!(SplineCurve { degree, points, weights, knots, mults, closed }
 inner_fields!(SplineSurface { degree, nv, points, weights, knots, mults, closed }
-inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, next_aux, leans_was, leans_tried } was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, next_aux, leans_was, leans_tried }
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false } was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, next_aux, leans_was, leans_tried } was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, next_aux, leans_was, leans_tried }
 inner_fields!(StepPart { body, brep, name, faces, edges, vertices, seams, colour, face_colours, volume, angle_unit, spline_conics }
 inner_fields!(Wish { picks, holes, inner }
 inner_fields!(Words { material, density, strength, coating, article, color }

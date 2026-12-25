@@ -25,6 +25,7 @@ impl App {
             How::Pull if self.pull_first() => format!("extrude height {}{angle}{lean}{rg}", p.h),
             How::Turn if p.screw[1] != 0.0 => format!("helix pitch {} turns {}", p.screw[0], p.screw[1]),
             How::Turn if p.op != Op::New => format!("revolve {}{rg}", p.op.word()),
+            How::Pull if self.pui.proposal.anywhere => format!("extrude height {} {} {}{angle}{lean}{rg}", p.h, p.op.word(), crate::doc::ANYWHERE),
             How::Pull => format!("extrude height {} {}{angle}{lean}{rg}", p.h.abs(), p.op.word()),
             How::Turn => format!("revolve{rg}"),
             How::Chamfer => format!("conecut angle {}", p.angle),
@@ -53,24 +54,59 @@ impl App {
         self.project.selection = self.selected_labels();
         let rg = if self.region_tool() { self.doc().region_words() } else { String::new() };
         let lean = self.lean_text();
-        let line = self.pull_line(want, &rg, &lean);
-        match self.project.preview_through(&line) {
+        let only = self.pui.proposal.rows.clone();
+        // the old form first where it can say it; what it refuses may go with the word `anywhere`
+        let straight = want.how == How::Pull;
+        self.pui.proposal.anywhere = straight && !Self::pull_plainly(want);
+        let mut tried = Ok(false);
+        if !self.pui.proposal.anywhere {
+            tried = self.preview_line(&self.pull_line(want, &rg, &lean), only.clone());
+            if matches!(tried, Ok(false)) && straight {
+                // (the part the sketch lies on: Project::preview shows it)
+                let m = crate::doc::Make { h: want.h.abs(), op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: false };
+                tried = self.project.preview(m).map(|_| true);
+            }
+        }
+        if straight && (self.pui.proposal.anywhere || tried.is_err()) {
+            self.pui.proposal.anywhere = true;
+            let rows = only.clone().unwrap_or_else(|| self.project.pull_wants());
+            let again = self.preview_line(&self.pull_line(want, &rg, &lean), Some(rows));
+            tried = match (tried, again) {
+                (_, Ok(b)) => Ok(b),
+                // (where the sketch lies on no face the second answer is the one that says something)
+                (Err(e), Err(_)) if !e.contains("does not lie on a flat face") => Err(e),
+                (_, Err(e)) => Err(e),
+            };
+        }
+        match tried {
             Ok(false) => None,
             Ok(true) => Some(Ok(())),
             Err(e) => {
                 // the last numbers that worked are shown on
+                self.project.cancel_preview();
+                self.pui.proposal.anywhere = false;
                 if let Some(p) = self.pull().filter(|p| self.pull_changes(*p) && (p.h != 0.0 || p.how != How::Pull)) {
+                    self.pui.proposal.anywhere = straight && !Self::pull_plainly(p);
                     let line = self.pull_line(p, &rg, &lean);
-                    let _ = self.project.preview_through(&line);
+                    let rows = only.or_else(|| Some(self.project.pull_wants()).filter(|_| self.pui.proposal.anywhere));
+                    let _ = self.preview_line(&line, rows);
                 }
                 Some(Err(e))
             }
         }
     }
 
+    fn preview_line(&mut self, line: &str, rows: Option<Vec<usize>>) -> Result<bool, String> {
+        match rows {
+            Some(r) => self.project.preview_on(line, &r).map(|_| true),
+            None => self.project.preview_through(line),
+        }
+    }
+
     /// the rows the open pull goes through; empty: it makes a part of its own
     pub(crate) fn pull_places(&self) -> Vec<usize> {
         match self.pull() {
+            Some(p) if self.pull_changes(p) && self.pui.proposal.rows.is_some() => self.pui.proposal.rows.clone().unwrap_or_default(),
             Some(p) if self.pull_changes(p) => self.project.pull_rows_now().ok().flatten().or_else(|| self.pull_onto().map(|t| vec![t])).unwrap_or_default(),
             _ => vec![],
         }
@@ -83,44 +119,6 @@ impl App {
             0 | 1 => String::new(),
             _ => format!("; changes {}", self.project.through_words(&rows)),
         }
-    }
-
-    /// Add or Cut in the panel of a sketch that lies on no part: it changes the selected rows, else the active one
-    pub(crate) fn pull_free_as(&mut self, p: Pull, op: Op) -> bool {
-        self.project.selection = self.selected_labels();
-        match self.project.pull_rows_now() {
-            Err(e) => {
-                self.note = format!("! {e}");
-                return false;
-            }
-            Ok(None) => {
-                self.note = String::from("! nothing to change: select the part or the instance first (or make it the active one)");
-                return false;
-            }
-            Ok(Some(_)) => {}
-        }
-        let was = self.pull_free;
-        self.project.cancel_preview();
-        (self.pui.change, self.pull_free) = (true, false);
-        let h = if op == Op::Cut { -p.h.abs() } else { p.h.abs() };
-        if self.pull_try(Pull { h, op, ..p }) {
-            return true;
-        }
-        let said = std::mem::take(&mut self.note);
-        (self.pui.change, self.pull_free) = (false, was);
-        self.pull_try(p);
-        self.note = said;
-        false
-    }
-
-    /// New body in that panel after Add or Cut
-    pub(crate) fn pull_new_again(&mut self, p: Pull) -> bool {
-        if !self.pui.change {
-            return true;
-        }
-        self.project.cancel_preview();
-        (self.pui.change, self.pull_free) = (false, p.how == How::Pull);
-        self.pull_try(Pull { op: Op::New, ..p })
     }
 
     /// other rows were selected while a pull is open: it is shown through them

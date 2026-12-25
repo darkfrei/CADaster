@@ -519,6 +519,10 @@ pub struct Shape {
     pub bevel: Option<crate::fillet::Bevel>,
     /// faces that are deleted
     pub gone: Option<crate::deleting::Removal>,
+    /// faces that are moved
+    pub shift: Option<crate::shifting::Shifting>,
+    /// a pull that goes where its height says, wherever its sketch lies (pulling.rs)
+    pub anywhere: bool,
     pub outlines: Vec<Outline>,
     /// a pull on a face whose region has holes or lies at the border of the face: `outlines` as pieces (else empty)
     pub pieces: Vec<FacePiece>,
@@ -1052,6 +1056,10 @@ pub(crate) fn raw_noted(shapes: &[Shape], notes: &mut crate::combining::Notes) -
             rounds.push(r);
             continue;
         }
+        if let Some(m) = &s.shift {
+            rounds.push(crate::shifting::lay(&mut body, &frame, m, s.step).map_err(|e| format!("move face (step {}): {e}", s.step + 1))?);
+            continue;
+        }
         // on a body with fillets the person must know which step does not stand any more
         next_body(&mut body, first, &frame, s, notes).map_err(|e| match rounds.is_empty() {
             true => e,
@@ -1232,6 +1240,10 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape, n
     {
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
+        }
+        if s.anywhere && s.how == How::Pull {
+            *body = crate::pulling::free_step(body, frame, s, false, [0.0, 0.01], notes)?;
+            return Ok(());
         }
         if s.how == How::Turn {
             *body = turned_step(body, frame, s, false, [0.0, 0.01], notes)?;

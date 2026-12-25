@@ -174,6 +174,10 @@ pub struct Canvas {
     pub solid: Vec<f32>,
     pub lines: Vec<f32>,
     pub over: Vec<f32>,
+    /// round things like the handle (handle.rs), after the lines: hidden by what is nearer; and the same in dim colours, seen only where a
+    /// body hides them
+    pub model: Vec<f32>,
+    pub ghost: Vec<f32>,
     /// what is drawn now lies on a plane and is hidden by the faces (lines, not over)
     pub on: Option<Slope>,
     /// thin lines are drawn this many pixels wider (the edges of a selected thing)
@@ -220,14 +224,14 @@ pub fn shade(c: u32, k: f64) -> u32 {
     f(16) << 16 | f(8) << 8 | f(0)
 }
 
-fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
+pub(crate) fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
     let f = |s: u32| ((color >> s) & 255) as f32 / 255.0;
     list.extend_from_slice(&[p[0] as f32, p[1] as f32, p[2] as f32, f(16), f(8), f(0)]);
 }
 
 impl Canvas {
     pub fn new(w: usize, h: usize, look: Look) -> Canvas {
-        Canvas { solid: vec![], lines: vec![], over: vec![], on: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look }
+        Canvas { solid: vec![], lines: vec![], over: vec![], model: vec![], ghost: vec![], on: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look }
     }
 
     /// lift: how far in front of the body the line is drawn; None draws over everything, or on

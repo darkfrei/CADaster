@@ -1297,18 +1297,20 @@ impl<'a> Gap<'a> {
         } else if !part_closes(&near, &news, chord) {
             return Err(bad("its triangles do not close"));
         }
-        // the formulas against the triangles
+        // the formulas against the triangles (each face seen from a place of its own: far from it a hair of a round border counts for much)
+        let own = |f: u32| r.pos(r.edge_ends(r.faces[f as usize].outer[0].0, false).0);
         let from = r.pos(r.edge_ends(r.faces[news[0].0 as usize].outer[0].0, false).0);
         let flat = r.mesh_part(chord, &news).map_err(|_| bad("a face cannot be meshed"))?;
         let mut flux: HashMap<u32, (f64, f64)> = HashMap::new();
         for (t, f) in flat.triangles.iter().zip(&flat.face_of) {
-            let [p, q, s] = t.map(|i| sub3(flat.points[i as usize], from));
+            let c = own(*f);
+            let [p, q, s] = t.map(|i| sub3(flat.points[i as usize], c));
             let x = cross3(sub3(q, p), sub3(s, p));
             let e = flux.entry(*f).or_default();
             *e = (e.0 + dot3(p, x) / 6.0, e.1 + 0.5 * len3(x));
         }
         for f in &news {
-            let Some((v, _)) = r.face_flux_at(f.0 as usize, from) else { continue };
+            let Some((v, _)) = r.face_flux_at(f.0 as usize, own(f.0)) else { continue };
             let m = flux.get(&f.0).copied().unwrap_or_default();
             if (v / 3.0 - m.0).abs() > 2.0 * chord * m.1 + 1e-6 {
                 return Err(bad(&format!("{} is not bounded as it should be", words(r, f.0 as usize))));
@@ -1415,7 +1417,7 @@ fn aspect(s: &Skin, k: usize) -> Option<(i32, f64)> {
 }
 
 // Where a changed face goes through another face in this room, away from their common edges and corners
-fn crossing(at: &Around, news: &[FaceId], room: &crate::boxes::Box3, chord: f64) -> Option<(usize, usize, Vec3)> {
+pub(crate) fn crossing(at: &Around, news: &[FaceId], room: &crate::boxes::Box3, chord: f64) -> Option<(usize, usize, Vec3)> {
     let b = at.body;
     let boxes = at.boxes();
     let mut held: HashMap<u32, Rc<(Vec<[Vec3; 3]>, crate::boxes::Tree)>> = HashMap::new();

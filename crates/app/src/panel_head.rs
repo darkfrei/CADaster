@@ -26,6 +26,8 @@ pub(crate) struct PanelUi {
     pub pull_field: Option<usize>,
     /// Extrude with a sketch that lies on no part: Add or Cut was chosen (through_panel.rs)
     pub change: bool,
+    /// Extrude: add or take away, proposed or clicked (pulling.rs)
+    pub proposal: crate::pulling::Proposal,
     /// the row of the tree that was clicked last without Shift: a range begins there (tree_view.rs)
     pub anchor: Option<String>,
     /// a run of lines that is being picked while a pull is open, and the line under the mouse (app_regions.rs)

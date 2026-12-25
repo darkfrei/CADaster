@@ -60,7 +60,12 @@ pub struct Make {
     pub screw: [f64; 2],
     /// Sheet: thickness, bend radius, K and side
     pub sheet: Option<Sheet>,
+    /// Pull: h counts along the normal of the sketch, wherever that lies
+    pub anywhere: bool,
 }
+
+/// the word of `extrude` for that
+pub(crate) const ANYWHERE: &str = "anywhere";
 
 /// the largest turn between two drawn points of an arc of a sketch (radians)
 const ARC_STEP: f64 = 0.13;
@@ -174,6 +179,10 @@ struct Step {
     bevel: Option<doc_fillet::ChamferStep>,
     /// the same for faces that are deleted (doc_delete.rs)
     gone: Option<doc_delete::DeleteStep>,
+    /// the same for faces that are moved
+    shift: Option<doc_delete::MoveStep>,
+    /// a pull whose height counts along the normal of its sketch, wherever that lies (pulling.rs)
+    anywhere: bool,
 }
 
 /// the hidden negative body of a part: a round hole along the axis of the part, with what
@@ -311,7 +320,7 @@ pub struct Doc {
     /// the project's copy of the STEP file cannot be read: why (the row stays, without a body)
     pub missing: Option<String>,
     /// the height and kind the last step had before a preview changed them
-    before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2])>,
+    before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2], bool)>,
     /// the flanges and their gap the first sketch had before a flange preview changed them
     before_flanges: Option<(Vec<crate::addons::sheet::flange::Ask>, f64)>,
     /// the name the body was last made under; None: the last try to make it failed, so the
@@ -345,7 +354,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None, shift: None, anywhere: false }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -708,6 +717,7 @@ impl Doc {
             _ if s.fillet.is_some() => s.fillet.as_ref().map(|f| f.words()).unwrap_or_default(),
             _ if s.bevel.is_some() => s.bevel.as_ref().map(|c| c.words()).unwrap_or_default(),
             _ if s.gone.is_some() => s.gone.as_ref().map(|c| c.words()).unwrap_or_default(),
+            _ if s.shift.is_some() => s.shift.as_ref().map(|c| c.words()).unwrap_or_default(),
             (_, None) => String::from("not made into a body yet"),
             (How::Turn, _) if s.screw[1] != 0.0 => format!("helix, pitch {} mm, {} turns", short(s.screw[0]), short(s.screw[1])),
             (How::Turn, _) if s.op == Op::New => String::from("revolve"),
@@ -752,6 +762,7 @@ impl Doc {
         let s = &self.steps[k];
         let h = s.height?;
         match (s.how, s.op) {
+            (How::Pull, _) if s.anywhere => Some(h),
             (How::Pull, Op::Cut) => Some(-h),
             (How::Pull, _) => Some(h),
             (How::Sheet, _) => match (s.profile().is_some(), s.sheet) {
@@ -770,7 +781,11 @@ impl Doc {
         let (s, f) = (&self.steps[k], self.frame_of(k));
         let way = self.way(k)?;
         let moved = |by: f64, side: f64| Frame { o: [0, 1, 2].map(|i| f.o[i] + f.n[i] * by), u: f.u, v: f.v.map(|x| x * side), n: f.n.map(|x| x * side) };
-        let side = if way < 0.0 && s.op != Op::Cut { -1.0 } else { 1.0 };
+        let side = match s.anywhere && s.op == Op::Cut {
+            // (the floor looks back at the sketch)
+            true => if way > 0.0 { -1.0 } else { 1.0 },
+            false => if way < 0.0 && s.op != Op::Cut { -1.0 } else { 1.0 },
+        };
         match role {
             // (a pull whose sides meet in a ridge or a point leaves no flat end)
             Role::End if self.closed_at(k).is_some() => None,
@@ -1607,7 +1622,7 @@ impl Doc {
 
     // the same from the first `count` steps
     fn shapes_to(&self, count: usize) -> Vec<Shape> {
-        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || (self.vase.is_none() && self.gear.is_none())).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).or(s.gone.as_ref().map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), gone: self.removal(k), outlines: s.outlines(), pieces: s.lean_pieces(), walls: s.outline_walls(), over: s.over_edge() || s.lean_over(), leans: s.sides_on(), height: h, frame: self.frame_of(k), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
+        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || (self.vase.is_none() && self.gear.is_none())).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).or(s.gone.as_ref().map(|_| 0.0)).or(s.shift.as_ref().map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), gone: self.removal(k), shift: self.shifting(k), outlines: s.outlines(), pieces: s.lean_pieces(), walls: s.outline_walls(), over: s.over_edge() || s.lean_over(), leans: s.sides_on(), height: h, frame: self.frame_of(k), anywhere: s.anywhere, cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -1880,16 +1895,16 @@ impl Doc {
         self.apply_chosen_regions();
         let good = self.apply_tried_leans(m.how);
         let s = self.step();
-        let was = (s.height, s.op, s.how, s.angle, s.sheet, s.screw);
+        let was = (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere);
         if self.before_preview.is_none() {
             self.before_preview = Some(was);
         }
         let s = self.step_mut();
-        (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle, m.sheet, if first { m.screw } else { [0.0; 2] });
+        (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle, m.sheet, if first { m.screw } else { [0.0; 2] }, m.anywhere && !first);
         let made = self.rebuild();
         if made.is_err() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere) = was;
             s.leans = good;
             let _ = self.rebuild();
         }
@@ -1905,7 +1920,7 @@ impl Doc {
         self.restore_leans();
         if let Some(was) = self.before_preview.take() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle, s.sheet, s.screw) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere) = was;
             let _ = self.rebuild();
         }
     }
@@ -1949,7 +1964,7 @@ impl Doc {
             return Ok(String::from("undone"));
         }
         // a read part has no first sketch: what draws in one or makes a body of one is refused
-        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit" | "fillet" | "chamfer" | "deface") {
+        if self.on_file() && !matches!(*name, "material" | "color" | "standard" | "threadform" | "hole" | "sketch" | "edit" | "fillet" | "chamfer" | "deface" | "shiftface") {
             return Err(self.no_sketch(name));
         }
         if self.read.is_some() && *name == "edit" && w.get(1) == Some(&"1") {
@@ -1997,6 +2012,7 @@ impl Doc {
             "extrude" => {
                 let h = nums(&args[..args.len().min(1)])?;
                 let (mut op, mut angle, mut twist, mut i) = (None, 0.0, 0.0, 1);
+                let mut anywhere = false;
                 let mut take = None;
                 let mut leans = vec![];
                 while i < args.len() {
@@ -2014,6 +2030,9 @@ impl Doc {
                         let (t, n) = read_takes(&args[i..])?;
                         take = Some(t);
                         i += n;
+                    } else if args[i] == ANYWHERE {
+                        anywhere = true;
+                        i += 1;
                     } else {
                         op = Some(Op::read(args[i]).ok_or(format!("extrude: new, add, cut, angle <degrees> or twist <degrees>, not {}", args[i]))?);
                         i += 1;
@@ -2029,9 +2048,13 @@ impl Doc {
                 if twist != 0.0 && !leans.is_empty() {
                     return Err(String::from("twist and sides with a lean of their own together are not there: one of them"));
                 }
+                if anywhere && first {
+                    return Err(format!("extrude: {ANYWHERE} is for a sketch that changes a part that is there: the first body of a part goes along its sketch anyway"));
+                }
                 let gone = self.take_leans(leans)?;
                 let s = self.step_mut();
                 s.height = Some(*h.first().ok_or("extrude needs a height")?);
+                s.anywhere = anywhere;
                 s.op = if first { Op::New } else { op.unwrap_or(s.op) };
                 (s.how, s.angle, s.sheet, s.screw) = (How::Pull, angle, None, [twist, 0.0]);
                 if first && op.is_some_and(|o| o != Op::New) {
@@ -2363,11 +2386,15 @@ impl Doc {
                 if self.steps[n - 1].gone.is_some() {
                     return Err(format!("step {n} deletes faces: it has no numbers to change (undo takes it back)"));
                 }
+                if self.steps[n - 1].shift.is_some() {
+                    return Err(format!("step {n} moves faces: move them once more, or take it back with undo"));
+                }
                 self.at = n - 1;
                 Ok(format!("step {n} of the history is chosen: with no sketch open a pull changes its numbers"))
             }
             "fillet" => self.fillet_words(args),
             "deface" => self.delete_words(args),
+            "shiftface" => self.move_words(args),
             "clear" => {
                 let old = self.step().clone();
                 *self.step_mut() = Step::new(old.frame, &old.plane, old.op);
@@ -2465,11 +2492,22 @@ impl Doc {
 
 // ---------------------------------------------------------------- the inner form (inner.rs): what a .cdg file keeps of a part
 
+impl Doc {
+    pub(crate) fn taken_outlines(&mut self) -> Vec<Outline> {
+        self.taken()
+    }
+
+    /// the step that is changed now is a pull with the word `anywhere`
+    pub(crate) fn pulls_anywhere(&self) -> bool {
+        self.step().anywhere
+    }
+}
+
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
 inner_fields!(OnFace { part, op, on });
-inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried }
-    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, next_aux, leans_was, leans_tried }
-    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, next_aux, leans_was, leans_tried });
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false }
+    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, next_aux, leans_was, leans_tried }
+    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, next_aux, leans_was, leans_tried });
 inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges });
 
 impl Doc {

@@ -44,12 +44,12 @@ fn shot(a: &mut App, name: &str) {
         go(a, &format!("shot {dir}/{name}.ppm"));
     }
 }
-/// a frame round these points, drawn from the left top to the right bottom (or the other way), Ctrl held
+/// a frame round these points, drawn from the left top to the right bottom (or the other way), beside what was selected
 fn frame(a: &mut App, points: &[[f64; 3]], back: bool, name: &str) {
     let q: Vec<[f64; 3]> = points.iter().map(|p| seen(a, *p)).collect();
     let (lo, hi) = ([0, 1].map(|k| q.iter().map(|p| p[k]).fold(f64::MAX, f64::min) - 4.0), [0, 1].map(|k| q.iter().map(|p| p[k]).fold(f64::MIN, f64::max) + 4.0));
     let (s, e) = if back { (hi, lo) } else { (lo, hi) };
-    a.ctrl = true;
+    a.forget();
     a.moved(s[0], s[1]);
     a.press(s[0], s[1], "left");
     a.moved((s[0] + e[0]) / 2.0, (s[1] + e[1]) / 2.0);
@@ -58,7 +58,6 @@ fn frame(a: &mut App, points: &[[f64; 3]], back: bool, name: &str) {
         shot(a, name);
     }
     a.release("left");
-    a.ctrl = false;
 }
 fn replays(a: &App) {
     let mut b = App::new(Settings::defaults());
@@ -243,11 +242,11 @@ fn a_frame_takes_the_faces_in_it() {
     a.script("set mouse.frame off").unwrap();
     frame(&mut a, &rim, false, "");
     assert!(a.chosen.from.is_none());
-    // a plain drag turns the view as before
+    // a plain drag never turns the view (up to 0.0.87 it did with this setting)
     a.script("set mouse.frame ctrl").unwrap();
     let was = format!("{:?}", a.view.turn);
     go(&mut a, "drag 700 400 800 450");
-    assert_ne!(format!("{:?}", a.view.turn), was);
+    assert_eq!(format!("{:?}", a.view.turn), was);
     replays(&a);
 }
 

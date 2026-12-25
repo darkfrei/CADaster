@@ -46,6 +46,8 @@ pub struct Gpu {
     solid: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     over: wgpu::RenderPipeline,
+    /// what is seen dimmed through the bodies that hide it
+    ghost: wgpu::RenderPipeline,
     back: wgpu::RenderPipeline,
     /// the texture of the gradient as a bind group, and what it was made for
     gradient: Option<(u64, wgpu::BindGroup)>,
@@ -57,6 +59,10 @@ pub struct Gpu {
 }
 
 fn pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::TextureFormat, test: bool, write: bool, samples: u32) -> wgpu::RenderPipeline {
+    pipeline_by(device, shader, format, if test { wgpu::CompareFunction::Less } else { wgpu::CompareFunction::Always }, write, samples)
+}
+
+fn pipeline_by(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::TextureFormat, compare: wgpu::CompareFunction, write: bool, samples: u32) -> wgpu::RenderPipeline {
     let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: None,
@@ -77,7 +83,7 @@ fn pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::Te
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH,
             depth_write_enabled: Some(write),
-            depth_compare: Some(if test { wgpu::CompareFunction::Less } else { wgpu::CompareFunction::Always }),
+            depth_compare: Some(compare),
             stencil: Default::default(),
             bias: Default::default(),
         }),
@@ -157,10 +163,11 @@ impl Gpu {
         let solid = pipeline(&device, &shader, format, true, true, samples);
         let lines = pipeline(&device, &shader, format, true, false, samples);
         let over = pipeline(&device, &shader, format, false, false, samples);
+        let ghost = pipeline_by(&device, &shader, format, wgpu::CompareFunction::Greater, false, samples);
         let back = back_pipeline(&device, format, samples);
         let name = format!("{} ({:?})", info.name, info.backend);
         mark(Kind::Video, "video surface and shaders", "");
-        Some(Gpu { name, surface, device, queue, config, solid, lines, over, back, gradient: None, targets: None, bones: None, samples })
+        Some(Gpu { name, surface, device, queue, config, solid, lines, over, ghost, back, gradient: None, targets: None, bones: None, samples })
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -253,7 +260,7 @@ impl Gpu {
         let Some((color, depth)) = &self.targets else { return false };
         let view = frame.texture.create_view(&Default::default());
         let (w, h) = (c.w as f32, c.h as f32);
-        let lists = [to_card(&c.solid, w, h), to_card(&c.lines, w, h), to_card(&c.over, w, h)];
+        let lists = [to_card(&c.solid, w, h), to_card(&c.lines, w, h), to_card(&c.ghost, w, h), to_card(&c.model, w, h), to_card(&c.over, w, h)];
         let buffers: Vec<wgpu::Buffer> = lists
             .iter()
             .map(|l| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(l), usage: wgpu::BufferUsages::VERTEX }))
@@ -286,7 +293,7 @@ impl Gpu {
                 pass.set_bind_group(0, group, &[]);
                 pass.draw(0..3, 0..1);
             }
-            for (i, p) in [&self.solid, &self.lines, &self.over].into_iter().enumerate() {
+            for (i, p) in [&self.solid, &self.lines, &self.ghost, &self.solid, &self.over].into_iter().enumerate() {
                 let n = (lists[i].len() / 6) as u32;
                 if n > 0 {
                     pass.set_pipeline(p);

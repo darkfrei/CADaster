@@ -140,6 +140,8 @@ impl Project {
             // (other words of a part, another part in its place: the row itself stays)
             "part" if canon.starts_with("part set ") => "material",
             "replace" => "material",
+            // (it names the row whose body it changes, as this one does)
+            "shiftface" => "vase.change",
             "sheet.flange" | "sheet.clashes" | "step.open" | "library.part" => word,
             // a new row like a part of a library
             "vase.make" | "gears.make" => "library.part",

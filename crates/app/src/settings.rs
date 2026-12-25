@@ -12,12 +12,11 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("window.height", "800", ""),
     ("gpu.wait_for_screen", "0", "1: wait for the screen before every picture (no tearing, but the picture follows the mouse later)"),
     ("gpu.smooth_edges", "4", "samples per pixel: 1 (off) or 4"),
-    ("mouse.left_rotates_in_3d", "1", "1: outside a sketch the left button turns the view too"),
     ("mouse.no_snap_while_held", "ctrl", "holding this key switches snap off for a moment: ctrl, alt or shift"),
     ("mouse.rotate_degrees_per_pixel", "0.45", ""),
     ("mouse.double_click_ms", "400", ""),
     ("mouse.edge_pixels", "7", "how near the mouse must be to an edge of a body to point at it"),
-    ("mouse.frame", "left", "left: a plain drag with the left button draws a frame round faces of the active part (the left button does not turn the view: the middle one does); ctrl: only with Ctrl held, a plain left drag turns the view as up to 0.0.83; shift; off"),
+    ("mouse.frame", "left", "left: a plain drag with the left button draws a frame that selects: a part wholly in it as a part, of the others the faces in it; Ctrl or Shift adds to what is selected; on something selected the drag moves that. ctrl, shift: only with that key held; off. The left button never turns the view, the middle one does"),
     ("mouse.frame_rule", "direction", "direction: drawn from left to right it takes the faces wholly inside, from right to left also those it touches; inside: always wholly inside"),
     ("mouse.click_pixels", "5", "a press that moves less than this is a click, more is a drag"),
     ("view.mesh_adaptive", "on", "on: every part is drawn with triangles that fit its size on the screen: finer when it is near, coarser when it is small, chosen when the mouse rests; off: always the ones of its own size. Only the picture: STL, STEP, volumes and picking do not change"),
@@ -87,7 +86,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("model.chamfer_circle_part", "0.93", "the circle of a cone cut made from the face menu: this part of the largest circle that fits the face"),
     ("move.cut", "release", "the tool Move, while the mouse holds an arrow or a ball and something that cuts goes with it (a negative body, a bolt, the tool of a cut or fuse) or the part such a thing cuts: release = the picture moves at once and the cuts stay as they were until the button is let go, then they are made once; live = they are made again at every step, which takes seconds on a vase (set move.cut release|live)"),
     ("move.turn_step_px", "4", "the tool Move: the step of a turn (15, 5, 1, 0.5 or 0.1 degrees) is the finest that is still this many pixels of way for the mouse; the farther the mouse is from the pivot, the finer the step"),
-    ("move.shift_step_px", "8", "the tool Move: the step of a shift (100, 50, 10, 5, 1, 0.5, 0.1, 0.05 or 0.01 mm) is the finest that is still this many pixels long at the zoom of this moment"),
+    ("move.shift_step_px", "8", "the tool Move: the step of a shift (100, 50, 10, 5, 1, 0.5, 0.1, 0.05 or 0.01 mm) is the finest that is still this many pixels long at the zoom of this moment; a drag of what is selected with the Select tool also has the steps 0.02, 0.2, 2 and 20, half as many pixels long"),
     ("model.move_arrow_pixels", "90", "the length of the move arrows on the screen"),
     ("model.drag_round_mm", "1", "a height dragged with the arrow is rounded to this (not while the no-snap key is held)"),
     ("model.chord_part_of_size", "0.0004", "round faces are cut into flat pieces; the error is this part of the body size"),
@@ -186,6 +185,9 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.hover_face", "#4f7fb8", "the face and the edge under the mouse"),
     ("colors.hover_edge", "#ffe066", ""),
     ("colors.measure", "#ff66cc", ""),
+    ("colors.handle", "#f2a33a", "the arrow that faces and parts are dragged by"),
+    ("colors.handle_add", "#4fc36a", "the arrow of a pull that adds material"),
+    ("colors.handle_cut", "#e8604a", "the arrow of a pull that takes material away"),
     ("colors.section", "#ffd24a", "the lines where the plane of the sketch cuts a body"),
     ("colors.section_face", "#5c4d33", "the face of the cut in a section"),
     ("colors.sheet_slanted", "#ff2020", "an edge face of a sheet part that is not square to its main surface: the more slanted, the more of this color (sheet.slanted_start, sheet.slanted_full_deg)"),
@@ -336,6 +338,9 @@ const LIGHT: &[(&str, &str)] = &[
     ("colors.hover_face", "#6f9fd8"),
     ("colors.hover_edge", "#b07a00"),
     ("colors.measure", "#c0208a"),
+    ("colors.handle", "#d98200"),
+    ("colors.handle_add", "#1f9a42"),
+    ("colors.handle_cut", "#cc3a22"),
     ("colors.section", "#b06a00"),
     ("colors.section_face", "#ead9b8"),
     ("colors.sheet_slanted", "#e01010"),
@@ -482,7 +487,7 @@ impl Settings {
                         self.forget();
                     }
                     // settings of earlier versions that are gone: dropped without a word
-                    false if matches!(full.as_str(), "sketch.plane_margin" | "sketch.plane_round_mm" | "model.turn_round_deg" | "mouse.rotate" | "mouse.pan") => {}
+                    false if matches!(full.as_str(), "sketch.plane_margin" | "sketch.plane_round_mm" | "model.turn_round_deg" | "mouse.rotate" | "mouse.pan" | "mouse.left_rotates_in_3d") => {}
                     // up to 0.0.53 two colors, white in every file that was never changed; now one,
                     // green. A color the person chose for the edges goes on as that one
                     false if full == "colors.sketch_selected" => {}

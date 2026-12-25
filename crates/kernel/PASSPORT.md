@@ -736,6 +736,16 @@ the booleans; `Meet { old, tool }` names two faces that are BOTH of the old body
   grow; it may lose a whole outline, though). No seam for a whole ring torus; corners where the gap touches a face at one point only may be refused.
 - Exact edges where `known_more` has one, else splines within 2e-7 (a leaning plane and a cone, two cylinders).
 - Tests: tests/defeature.rs (volumes by hand, each body also through STEP). DF84_DUMP=<folder> writes the results with the volumes they should have.
+## Moving faces (defeature_move.rs, 0.0.88)
+`move_faces(&Body, &[FaceId], by) -> Result<Moved, Stop>`; `Moved { body, volume, what, beside }`. Faces, edges and vertices KEEP their numbers: the net of the body stays, only
+surfaces and places change. What a new net would need (a face used up, an outline over another one) is refused.
+- Meaning: a plane is an offset by the part of `by` along its normal; cylinder, cone, ball, ring go as they are. Several faces together: a whole feature travels.
+- Method: every corner is followed in 24 small steps on its three surfaces (Newton; tangent pairs along their common edge; corners of closed edges on the curve of both faces), so that it
+  takes the right one of several meetings. Edges between two moved faces are carried, the others are made anew from their two faces (`Way`).
+- Proof as for `delete_faces`, and beside it: loops of a face do not cross, its holes lie in it, no face turned over, no crossing with near faces, one solid, hollows inside.
+- Refused: NotPositive (nothing would change), Touching (used up, turned over, runs into, comes apart from a smooth neighbour: named), Unsupported (all faces; free-form and screw faces).
+- Tests: tests/defeature_move.rs (volumes by hand). `ladder` (ignored; DF84_LADDER=<folder of STEP files>, MF88_DUMP=<folder>): every face of every body both ways; of the examples
+  740 moves, all valid for OpenCascade with the volume the kernel says (worst 1e-7).
 ## Regular meshes of any body: patch_mesh.rs, regular_mesh.rs, regular_soup.rs (0.0.82)
 - `Body::mesh_regular(&RegularAsk { chord, edge, grade }) -> Result<(Mesh, RegularMade), Refusal>`: closed, `face_of` and `edges` as elsewhere. `edge` 0: size / 30, flat
   faces size / 10. Refused (Unsupported) where a spline face cannot be followed or the result does not close; then `mesh_checked` may still do it.

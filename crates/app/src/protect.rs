@@ -62,6 +62,7 @@ impl Project {
                     let row = pairs::word_value(&line, "row").and_then(|r| self.find(r.trim_matches('"')).ok());
                     row.filter(|&i| matches!(&self.nodes[self.owner(i)].kind, Kind::Part(d) if d.library.is_some())).and_then(|i| self.locked(i))
                 }
+                Some("shiftface") => named(pairs::word_value(&line, "row")),
                 Some("sketch") if is(1, "add") || is(1, "cut") => active(),
                 Some("chamfer") => active(),
                 Some("revolve") if self.sketch_open() && self.tied(self.open).is_none() && (is(1, "add") || is(1, "cut")) => active(),

@@ -258,7 +258,6 @@ impl App {
         let row = |top: f64, less: &'static str, more: &'static str| [(x + 96.0, y + top, 26.0, 22.0, less), (x + 214.0, y + top, 26.0, 22.0, more)];
         let mut v = Self::head_boxes(x, y, Self::PULL_PANEL.0 - 2.0);
         let Some(p) = self.pull() else { return v };
-        let first = self.pull_first();
         match p.how {
             How::Sheet => {
                 let profile = self.doc().has_profile();
@@ -288,16 +287,9 @@ impl App {
                     };
                     v.extend(row(*top, less, more));
                 }
+                // the two actions, under them the two switches
                 let ops = 30.0 + 28.0 * fields.len() as f64;
-                // the live way of the body, then (dimmed, under "not used now") the others
-                let dead = ops + 30.0 + 18.0 + if first { 0.0 } else { 22.0 };
-                let (live, gone): (&[Box5], &[Box5]) = if first {
-                    (&[(x + 10.0, y + ops, 230.0, 22.0, "new")], &[(x + 10.0, y + dead, 112.0, 22.0, "add"), (x + 128.0, y + dead, 112.0, 22.0, "cut")])
-                } else {
-                    (&[(x + 10.0, y + ops, 74.0, 22.0, "add"), (x + 88.0, y + ops, 74.0, 22.0, "cut"), (x + 166.0, y + ops, 74.0, 22.0, "through")], &[(x + 10.0, y + dead, 230.0, 22.0, "new")])
-                };
-                v.extend_from_slice(live);
-                v.extend_from_slice(gone);
+                v.extend([(x + 10.0, y + ops, 112.0, 24.0, "add"), (x + 128.0, y + ops, 112.0, 24.0, "cut"), (x + 10.0, y + ops + 28.0, 112.0, 20.0, "new"), (x + 128.0, y + ops + 28.0, 112.0, 20.0, "through")]);
             }
         }
         v
@@ -343,13 +335,9 @@ impl App {
                         _ => field(c, "twist", "Twist deg", *top, p.screw[0]),
                     }
                 }
-                // the block of what is not used now
+                // what is changed
                 let ops = 30.0 + 28.0 * fields.len() as f64;
-                c.rect(x + 10.0, y + ops + 27.0, 230.0, 1.0, col("tab_strip"));
-                c.letters(x as isize + 10, (y + ops + 30.0) as isize, "not used now:", gone);
-                if !first {
-                    c.letters(x as isize + 10, (y + ops + 50.0) as isize, "Twist deg (first body only)", gone);
-                }
+                c.letters(x as isize + 10, (y + ops + 52.0) as isize, &self.pull_target_words(p).chars().take(28).collect::<String>(), dim);
             }
             How::Chamfer => {
                 field(c, "angle", "Angle deg", 30.0, p.angle);
@@ -372,21 +360,36 @@ impl App {
                 c.letters(x as isize + 10, y as isize + 168, "turns 0: one full turn", dim);
             }
         }
-        // (a sketch on no part can change the selected rows, or the active one)
-        let can = matches!(self.project.pull_rows_now(), Ok(Some(_)));
+        // (with no sketch open the first body of a part has nothing to be added to; a sketch on a face makes no new part)
+        let (open, tied) = (self.project.sketch_open(), self.project.tied(self.project.open).is_some());
+        let can = !self.project.pull_wants().is_empty() && open;
         for (bx, by, bw, bh, what) in self.pull_boxes_now() {
             let (label, on, off) = match what {
                 "minus" | "aminus" | "wminus" | "pminus" | "nminus" => ("-", false, false),
                 "plus" | "aplus" | "wplus" | "pplus" | "nplus" => ("+", false, false),
                 "new" if p.how == How::Turn => ("New", p.op == Op::New, !first),
                 "add" | "cut" if p.how == How::Turn => (if what == "add" { "Add" } else { "Cut" }, p.op.word() == what, self.pull_onto().is_none() || p.screw[1] != 0.0),
-                "through" => ("Through", false, false),
-                "new" => ("New body", p.op == Op::New, !first && !self.pui.change),
-                "add" => ("Add", p.op == Op::Add, first && !can),
-                "cut" => ("Cut", p.op == Op::Cut, first && !can),
+                "through" => ("Through", self.pui.proposal.through.is_some(), !can && !tied),
+                "new" => ("New part", p.op == Op::New, !can || tied),
+                "add" => ("Add", p.op != Op::Cut, false),
+                "cut" => ("Take away", p.op == Op::Cut, first && !can),
                 _ => continue,
             };
+            // a switch: a box with a mark in it, and its name
+            if p.how == How::Pull && matches!(what, "new" | "through") {
+                c.rect(bx, by + 3.0, 14.0, 14.0, button);
+                if on {
+                    c.rect(bx + 3.0, by + 6.0, 8.0, 8.0, hi);
+                }
+                c.letters(bx as isize + 20, by as isize + 2, label, if off { gone } else { words });
+                continue;
+            }
+            // the action that is on has the colour of the arrow under it
+            let main = p.how == How::Pull && matches!(what, "add" | "cut");
             c.rect(bx, by, bw, bh, if on { hi } else { button });
+            if main && on {
+                c.rect(bx, by + bh - 3.0, bw, 3.0, col(if what == "cut" { "handle_cut" } else { "handle_add" }));
+            }
             c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, if off { gone } else { words });
         }
     }

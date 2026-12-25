@@ -14,6 +14,8 @@ enum Depth {
     Keep,
     /// hidden by what is nearer, leaves the buffer as it is
     Test,
+    /// only where something nearer hides it, leaves the buffer as it is
+    Behind,
     /// on top
     Off,
 }
@@ -43,7 +45,7 @@ fn triangle(px: &mut [u32], depth: &mut [f32], how: Depth, w: usize, h: usize, v
             let i = y as usize * w + x as usize;
             if how != Depth::Off {
                 let z = (u * a[2] + s * b[2] + t * c[2]) as f32;
-                if z <= depth[i] {
+                if (how != Depth::Behind && z <= depth[i]) || (how == Depth::Behind && z >= depth[i]) {
                     continue;
                 }
                 if how == Depth::Keep {
@@ -63,7 +65,7 @@ pub fn paint(c: &Canvas, px: &mut [u32]) {
         None => px.fill(c.look.back),
     }
     let mut depth = vec![f32::NEG_INFINITY; c.w * c.h];
-    for (list, how) in [(&c.solid, Depth::Keep), (&c.lines, Depth::Test), (&c.over, Depth::Off)] {
+    for (list, how) in [(&c.solid, Depth::Keep), (&c.lines, Depth::Test), (&c.ghost, Depth::Behind), (&c.model, Depth::Keep), (&c.over, Depth::Off)] {
         for v in list.chunks_exact(18) {
             triangle(px, &mut depth, how, c.w, c.h, v);
         }

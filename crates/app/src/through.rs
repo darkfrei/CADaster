@@ -317,6 +317,11 @@ impl Project {
     /// holds and `preview` shows it. End it with a command or cancel_preview
     pub(crate) fn preview_through(&mut self, cmd: &str) -> Result<bool, String> {
         let Some(rows) = self.pull_rows_now()? else { return Ok(false) };
+        self.preview_on(cmd, &rows).map(|_| true)
+    }
+
+    /// the same through these rows
+    pub(crate) fn preview_on(&mut self, cmd: &str, rows: &[usize]) -> Result<(), String> {
         self.end_trial();
         self.doc_mut().cancel_preview();
         if let Some(e) = rows.iter().find_map(|&r| self.locked(r)) {
@@ -324,11 +329,11 @@ impl Project {
         }
         let canon = pairs::normalize(cmd, &self.pair_ctx())?.map_or_else(|| cmd.to_string(), |n| n.canon);
         let canon = self.takes_form(&canon)?.0;
-        for c in self.pulled_through(&canon, &rows)? {
+        for c in self.pulled_through(&canon, rows)? {
             let was = std::mem::replace(&mut self.nodes[c.holder].kind, Kind::Part(c.doc));
             self.shown_only.push((c.holder, was));
         }
-        Ok(true)
+        Ok(())
     }
 
     /// the bodies as they were before `preview_through`

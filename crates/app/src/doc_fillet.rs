@@ -60,6 +60,9 @@ impl Doc {
         if s.fillet.is_some() {
             return Spot::None(format!("step {n} is a fillet"));
         }
+        if s.shift.is_some() {
+            return Spot::None(format!("step {n} moves faces"));
+        }
         if s.gone.is_some() {
             return Spot::None(format!("step {n} deletes faces"));
         }

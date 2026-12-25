@@ -778,8 +778,16 @@ pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f6
             rounds.push(r);
             continue;
         }
+        if let Some(m) = &s.shift {
+            rounds.push(crate::shifting::lay(&mut body, frame, m, s.step).map_err(|e| format!("move face (step {}): {e}", s.step + 1))?);
+            continue;
+        }
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
+        }
+        if s.anywhere && s.how == How::Pull {
+            body = crate::pulling::free_step(&body, frame, s, true, quality, notes)?;
+            continue;
         }
         if s.how == How::Turn {
             body = crate::model::turned_step(&body, frame, s, true, quality, notes)?;

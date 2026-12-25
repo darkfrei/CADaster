@@ -2,6 +2,30 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.88
+
+### Added
+- **The frame takes parts and faces of everything that is shown.** A part wholly in it is selected as a part, of the others the faces wholly in it (left to right) or touched by it (right to left). Ctrl or Shift adds. The status line counts: `selected: 2 parts, 5 faces of Plate.1`.
+- **What is selected is dragged with the mouse.** Faces change the geometry of their part (the faces round them follow), parts selected whole only change their place, both in one drag and one undo step. A number typed meanwhile gives the exact way, Esc puts all back. When a face cannot go nothing goes, with the reason. The body is shown while it is dragged.
+- Command `move face <id> ... by <dx> <dy> <dz> [row "<part>"]`: a step of the part, also on bodies from STEP files. Example `move-faces`.
+- Kernel: `move_faces`: faces go by a vector, their neighbours follow on their own surfaces, the result is proved or refused with the place.
+- **The arrows look like a model**: disc, round shaft, cone, with the light of the bodies, one size on the screen at every zoom, lighter under the mouse, yellow while held, dimmed where a body hides them. One handle for pulls, dragged faces and parts and the tool Move. Colours `colors.handle`, `colors.handle_add`, `colors.handle_cut`.
+- **Extrude proposes to add or to take away**: any material of the selected parts (else of the active one) in the way, however little, and it takes away; else it adds. It asks again at every height, on both sides of the sketch. One click changes it and holds until another sketch is pulled. A cut through several selected parts leaves out those it does not reach.
+- `extrude ... anywhere`: a pull whose sketch lies on no face, or that goes to the other side of it.
+
+### Changed
+- The left mouse button never turns the view, in no tool and with no setting; `mouse.left_rotates_in_3d` is gone.
+- The panel of Extrude: two actions, Add and Take away; under them the switches New part and Through, and a line that says what is changed. The block "not used now" is gone from it.
+- A sketch on no part that meets the active part proposes to cut it; before it always made a new part.
+- Delete with several whole parts selected in the view deletes all of them.
+
+### Fixed
+- Kernel: `delete_faces` could refuse a face far from the origin of the part because of the rounding of its own check.
+
+### Not yet
+- No arrow for a thing that may go one way only is shown anywhere (the handle can do it).
+- No ring for turning on the selection: the tool Move has it.
+
 ## 0.0.87
 
 ### Added

@@ -1171,7 +1171,9 @@ impl Project {
             // choosing a row is not a change: it goes together with the change before it
             // (a refused line of a file is kept: it did nothing that could be undone)
             let Some(at) = self.log.iter().rposition(|c| !c.starts_with("activate ") && !held::is_mark(c)) else { return Err(String::from("nothing to undo")) };
-            let gone = self.log[at].clone();
+            // (what one drag wrote in several lines goes back as one: shifting.rs)
+            let (last, at) = (at, crate::shifting::joined_from(&self.log, at));
+            let gone = self.log[last].clone();
             // all of it is done with copies: a line that cannot be run again changes nothing
             let log: Vec<String> = self.log.iter().enumerate().filter(|(i, c)| *i < at || held::is_mark(c)).map(|(_, c)| c.clone()).collect();
             let mut fresh = Project::new();
@@ -2414,6 +2416,7 @@ impl Project {
                 true => self.change_part(cmd_given),
                 false => Err(String::from("there is no active part: activate the part whose faces are to go (activate row \"Part.1\")")),
             },
+            Some("shiftface") => self.shift_faces(cmd_given),
             Some("chamfer") => match self.has_part() {
                 true => self.change_part(cmd_given),
                 false => Err(String::from("there is no part: chamfer needs a part (draw a sketch and pull it)")),

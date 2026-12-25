@@ -91,7 +91,7 @@ impl Part {
     }
 
     /// the border of one face: the lines that only one of its triangles has
-    fn face_border(&self, face: u32) -> Vec<[u32; 2]> {
+    pub(crate) fn face_border(&self, face: u32) -> Vec<[u32; 2]> {
         let mut once: HashMap<(Spot, Spot), Option<[u32; 2]>> = HashMap::new();
         for (t, _) in self.triangles.iter().zip(&self.face_of).filter(|(_, f)| **f == face) {
             for k in 0..3 {

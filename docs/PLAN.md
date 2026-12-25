@@ -9,7 +9,6 @@ Last change: 2026-12-25.
 | Work | Worker | Becomes |
 |---|---|---|
 | Missing tools, point 2: LOFT (a body through sections) | Opus | 0.0.9x |
-| Delete takes away a ledge between two slabs | Opus | 0.0.9x |
 | The tables of magic numbers, part B (step 1: the mechanism and the 220 sharp entries) | Sonnet | 0.0.9x |
 
 ## Next, in this order
@@ -19,9 +18,8 @@ Last change: 2026-12-25.
 | 0c | The right-click menu by what is under the mouse: FACE -> extrusion, move, shift; EDGE or VERTEX -> move (edges and vertices selectable in the view); always "select": the part, its model, the assembly of this level and each higher one; the normal at the place later | follows the tool menu of 0.0.91 |
 | 0b | THE TABLES OF MAGIC NUMBERS: every threshold in the code becomes a named entry of a hierarchical table with comments; TWO tables in two settings files: geometry and GUI; values unchanged at first, every result identical. Order: the 220 sharp geometry entries, then the 851 knobs, then the GUI numbers (their survey is still to be made). The survey of geometry is done: docs/magic-numbers.md | Sonnet: the change after 0.0.91 is merged; it comes BEFORE 0a, which then ties the entries to the model's precision |
 | 0a | THE PRECISION OF ZERO of a model (one length per model: nearer points are one place; kept in the file and in STEP); the kernel's own thresholds led back to it; bodies 1e-6 to 1e-5 mm apart join | first a survey of the thresholds, then the change in steps; the second boat's stacked slabs are the test |
-| - | (running) DELETE FACES takes away a ledge between two slabs (neighbours grow until they meet in a new edge; a set of faces at once) | the owner could not delete such faces on the boat; starts when 0.0.91 hands back |
 | 2 | Missing tools, point 3: SWEEP (a profile along a path) | |
-| 3 | PREVIEWS of .cdg: in the program (Open window, recent list) and as a thumbnail in the Windows explorer | owner: after point 3 of the tools; first promised "by 0.0.95" |
+| 3 | THE PICTURE RENDERER of parts (white background, grey shading, smoothed normals, fixed corner view, no interface) and what uses it: PREVIEWS of .cdg in the program (Open window, recent list) and as a thumbnail in the Windows explorer; EXPORT of a picture of a part and of an ATLAS of many parts at one scale with their names | owner: after point 3 of the tools; first promised "by 0.0.95"; the look is the atlas of the 60 vases |
 | 4 | Missing tools, point 4: mesh underlay (STL shown as a reference, section of the mesh into a sketch) | the reference is never copied into a project |
 | 5 | Missing tools, point 5: `measure box`, `measure distance`, `measure compare` with a mesh | |
 | 6 | Missing tools, point 6: shell, offset of an outline | |
@@ -64,6 +62,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| 0.0.94 | Delete takes away the ledge between two bodies that stand on each other (a whole band at once; refusals name a selection that can go) |
 | 0.0.93 | selected faces: each its own outline and a 5 % fill, orange, the last one yellow; the menu tool is Cut |
 | 0.0.92 | curves in sketches, exact in the kernel: spline, ellipse, parabola, conic; a true paraboloid; the STEP of a self-crossing torus was written with its side reversed (the negative volume): fixed |
 | 0.0.91 | 18 points that first-time users ran into; STL by two deviations (a hollow vase 4.4 MB instead of 39); the right click opens tools (scissors); width and brightness of the active and selected edges |

@@ -702,6 +702,7 @@ Tip, Meet (no neighbours), Folds, Unproven. Every body is checked and its volume
 ## Bodies that touch (2026-12-23)
 `combine_touching(&a, &b, Combine) -> Result<Change, Stop>` (src/boolean_touch.rs). For what `combine`, `change` and `combine_any` refuse as
 `Touching`: faces in faces, walls in walls, edges and corners in faces, tangent faces. It takes any other pair as well, but it is asked last.
+- (Since 0.0.99 `SAME` and `CLOSE` are one length, the precision of zero of the model, 1e-5 mm: see the end of this file. What follows is how it was.)
 - Tolerance: `SAME` = 1e-6 mm is the same place (corners, edges, surfaces); `CLOSE` = 1e-5 mm and more is apart; between them `NearlySame`,
   the text names the distance and both numbers. Why 1e-6: a fitted edge of the kernel may be 2e-7 off, a fitted fillet 1e-6 (GENERAL_TOLERANCE), a STEP
   file 1e-6; nobody draws 1e-6 mm. Why 1e-5: NEAR, below which the general boolean decides nothing about points. The older booleans keep
@@ -884,3 +885,45 @@ Takes: `read_stl(bytes)` -> `Net { points, triangles, empty }` (binary or text; 
 `roll_over(body, edges, Over::{Round, Chamfer})`: bars with the section of the round, one along every chain of edges with a common face (`sweep`, mitred), longer past free ends, short edges between outer corners left out; cut out of the body. Outer edges, straight or arcs, one angle along a chain. Refused: a step left behind, material in the way past an end, more taken away than lies beside the edges. `along_small_corners(body, edges, limit)`: the edges a chain runs on into with small corners.
 Not made: a round (torus) over an arc whose chain has corners: the cut finds the torus "nearly the same" as the flat face it touches.
 Tests: tests/outline_offset.rs, tests/offset_body.rs, tests/fillet_over.rs.
+
+## Strokes pulled with a draft (ridge.rs, stroke_net.rs, stroke_roof.rs, 0.0.99 pre 1)
+`to_ridge(outer, holes, height, degrees) -> Option<Ridged { body, height }>`: an outline all of whose walls meet at one distance: the net of lines there is the ridge. `leaning` ends in a flat top or a single ridge only.
+`to_roof(outer, holes, height, degrees)`: the outline of strokes of one width with round ends. The middle lines are found again (`strokes_of`: every side goes inwards by the half width, gaps under crossing strokes are bridged, ends go on to the next stroke; the pen along them must give the outline back). The section at every height is the same strokes with a thinner pen; between the heights where its corners change each corner runs along the conic of its two walls, at a change corners end and begin in one vertex. Walls that come out only higher up (the stem beside the bowl of an n) are found this way. None: no strokes, or a body that `proved_whole` does not accept.
+Both give planes and cones; edges are lines, arcs and conics (`lean::conic`).
+Not made: a neck between two separate strokes that breaks on the way; mixed widths.
+Tests: tests/ridge.rs, tests/roof.rs (volume against the area of the strokes at 400 heights). Every letter of the font of the app at 2 widths, straight, 10 and 30 degrees, new, added and cut (2772 bodies) is valid in OpenCascade.
+## A closed mesh as a body (recognise.rs, 0.0.99 pre 1)
+
+`recognise_net(&Net, &NetAsk) -> Result<Recognised, NetStop>`: a closed net of triangles becomes one body (or several) with flat N-sided faces.
+
+- **Asked**: `kinds` (`NetKind::Flat`), `angle_deg`, `within` (mm), `shell` (`Only`, `One(n)`, `All`). **Given**: per solid the `Body`, the volume of the net and of the body, `off` (how far a corner of the net lies off its face), `gap` (how far a corner of the body lies off one of its faces).
+- **Stages**, each a function of `recognise_stages`: `shortest_numbers` (0.1 and not 0.100000001490116), `weld_near`, `find_twins` (closed? else `NetFaults` with every hole as data), `turn_caps`, `part_shells`, `group_solids` (hollows by winding number), `claim_flat`, `trace_outlines`, `lay_points`, `keep_corners`, `settle_points`, `flat_triangles`, `net_crossings`, `flat_body`.
+- **Corners where more than three planes meet** (a ball of quads): points and planes give way together, least squares by conjugate gradients on "every face stays flat"; planes along x, y, z are held. Where that cannot be done to the last digit `gap` says what is left (never more than the file itself is rounded, in what was tried).
+- **Finely curved walls**: regions that were flat only within `within` and do not fit together are taken again as flat as the digits of the file (`take_back`).
+- **Refused** (`NetStop`): open, crowded or turned sides, triangles without a height that nothing takes up, several solids (when one is asked), a loose hollow, a surface that touches itself in a point, crossings (all places, 1000 at most), a region without one outer border. Proved before it is given: outline of every face simple, no two faces meet but in their common edges and corners, `check_quick`, volume.
+- **Another kind** (cylinders, rounds, chamfers): a finder like `claim_flat`, asked before it, that takes triangles and adds a `RegionKind`; the stages up to `trace_outlines` stay as they are.
+- `net_trouble(&Net)`: all faults and crossings of a net. `flat_bytes`, `flat_from_bytes`: a body with flat faces and straight edges as bytes and back; the planes are fitted again from the corners.
+- **Time** (225,000 triangles, 2 cores shared with other work): 3 to 11 s; numbers under `relative.degenerate.recognise_*`, `relative.factor_on_tolerance.recognise_*`, `steps.retries.recognise_*`.
+## The precision of zero and the numbers of a model (0.0.99, src/numbers.rs, src/zero.rs)
+- `numbers::now()` is the table that counts for this thread: that of the program (`NOW`), or while a `Scope` lives the one of a model
+  (`Numbers::made(zero, own)`, one kept for every different set, about 10 KB). `num!` and `int!` read through it. A scope cannot reach another
+  thread, and it ends with its block, also at a panic.
+- `ZERO` = 1e-5 mm, `ZERO_LEAST` 1e-6, `ZERO_MOST` 1e-3. `DERIVED` lists the entries that follow from it: value = zero x factor, at least the floor:
+  snap, band, touch_same, close x 1; near x 1 (at least 2e-6); apart x 10; the cells of the vertex pool x 2 (a cell must not be smaller than the
+  snap length, or neighbours are missed); the uncertainty of a STEP file x 1. NOT derived: solver stops, guards, angles, parameters, chords, counts.
+- `SAME` = `CLOSE` = zero leaves no refused band of distances. `NearlySame` remains for one thing that is the same in one place and not in the
+  next (an edge that runs beside another one at 0.9 and 1.1 times zero).
+- `zero.rs` writes down what was joined: `joined_so_far() -> Joined { places, gap }`, `joined_again`. The proof of a result allows a corner to stand off
+  its face by the largest gap that was closed, and a volume to differ by a layer of that thickness: nothing joined, nothing allowed.
+- What lies in the middle of a piece is judged finer (`boolean_sample` 1e-7 and 4e-7, not derived): a strip just wider than zero has its middle only half
+  of that from its edges. With the joint length there, flat overlaps of 1 to 2.4 times zero were refused.
+- `zero::slack()`: how far an end of a curve may stand off its place = the largest gap REALLY closed in this boolean, at least 1e-6. The order of
+  edges round a corner and the check of plain curves use it, not zero: a cut that leans by 0.001 degrees is seen as sharply as before.
+- Open cases, smallest examples (height 20, `radius_at 0 15 20 15`, twist 20 and -20, united):
+  - outline `poly points 14 3 arc -14 3 around 0 -7.5 left arc -14 -3 around -10 0 left arc 14 -3 around 0 7.5 left arc 14 3 around 10 0 left` unites (14 faces);
+    with its two small arcs split at (15, 0) and (-15, 0) it is refused ("a curve that starts at a corner was not found"). At the peak both walls are
+    tangent at the bottom, and there the two walls have only a wedge in common, whose tip is a corner of both: `level_place` finds no saddle there
+    (it looks to both sides), so the curve in the mirror plane has no start. A saddle at a corner is what is missing.
+  - `poly points 12 9 arc -12 9 around 0 0 left points -12 -9 arc 12 -9 around 0 0 left` is refused: the arcs have their middle on the axis, the twisted walls
+    lie in each other over an area with different nets of control points (`between_surfaces` compares nets only).
+- Not joined at any zero: contact along a line or at a point (`LineContact`), walls that lie nearly in each other over a stretch (`Touching`).

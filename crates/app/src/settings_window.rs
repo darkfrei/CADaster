@@ -404,7 +404,7 @@ fn number_lines(app: &App) -> Vec<Line> {
             Some((_, typed)) => format!("{typed}_"),
             None => crate::numbers_file::shown(e.now()),
         };
-        out.push(Line { text: format!("    {:<28} {:<12} {}", clip(p, 28), clip(&value, 12), e.place), head: false, check: None, id: Id::Key(key), removable: false, swatch: None });
+        out.push(Line { text: format!("    {:<28} {:<12} {}", clip(p, 28), clip(&value, 12), format!("{}{}", e.place, crate::numbers_file::from_zero(e.name))), head: false, check: None, id: Id::Key(key), removable: false, swatch: None });
     }
     out
 }
@@ -428,7 +428,10 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
             Ok(n) if matches!(key, "sheet.edge_lighten" | "sheet.slanted_start") && !(0.0..=1.0).contains(&n) => Err(format!("{key}: a part, 0 to 1")),
             Ok(n) if key == "sheet.square_tolerance_deg" && !(0.0..=45.0).contains(&n) => Err(format!("{key}: degrees, 0 to 45")),
             Ok(n) if key == "sheet.slanted_full_deg" && !(n > 0.0 && n <= 90.0) => Err(format!("{key}: degrees, above 0, 90 at most")),
-            Ok(n) if matches!(key, "mesh.within_mm" | "measure.compare_within_mm" | "measure.compare_chord_mm") && !(n > 0.0 && n <= 100.0) => Err(format!("{key}: mm, above 0, 100 at most")),
+            Ok(n) if key == "text.stroke" && !(n > 0.0 && n <= 0.5) => Err(String::from("text.stroke: in heights of a capital, above 0, 0.5 at most")),
+            Ok(n) if key == "text.spacing" && !(-0.2..=2.0).contains(&n) => Err(String::from("text.spacing: in heights of a capital, -0.2 to 2")),
+            Ok(n) if matches!(key, "mesh.within_mm" | "recognise.within_mm" | "measure.compare_within_mm" | "measure.compare_chord_mm") && !(n > 0.0 && n <= 100.0) => Err(format!("{key}: mm, above 0, 100 at most")),
+            Ok(n) if key == "recognise.angle_deg" && !(n > 0.0 && n < 45.0) => Err(format!("{key}: degrees, above 0, below 45")),
             Ok(n) if key == "measure.angle_digits" && (n.fract() != 0.0 || !(0.0..=12.0).contains(&n)) => Err(format!("{key}: a whole number, 0 to 12")),
             Ok(n) if key == "files.preview_size" && (n.fract() != 0.0 || !(0.0..=1024.0).contains(&n)) => Err(format!("{key}: whole pixels, 0 to 1024")),
             Ok(n) if key == "layout.tree_width" && n < gn!(window.tree_least) => Err(format!("{key}: pixels, {} or more", gn!(window.tree_least))),
@@ -471,13 +474,22 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "loft.match" => one_of(&["corners", "length"]),
         "sweep.seat" => one_of(&["drawn", "zero"]),
         "sweep.keep" => one_of(&["square", "upright"]),
+        "sketch.direction_axes" => one_of(&["nearest", "horizontal"]),
+        "run.refused" => one_of(&["fail", "ignore", "stop"]),
         "offset.corners" => one_of(&["round", "sharp"]),
         "shell.side" => one_of(&["in", "out"]),
         "mesh.path" => one_of(&["relative", "full", "name"]),
+        "recognise.kinds" => one_of(crate::project::recognising::KIND_NAMES),
+        "recognise.several" => one_of(&["refuse", "all"]),
         "mesh.fit" => one_of(&["arcs", "lines", "spline"]),
         "boolean.way" => one_of(&["many", "one"]),
         "boolean.proof" => one_of(&["near", "whole"]),
         "boolean.proof_behind" => one_of(&["on", "off"]),
+        "boolean.zero_between" => one_of(&["coarser", "finer", "part"]),
+        "model.precision_zero" => match v.replace(',', ".").parse::<f64>() {
+            Ok(z) => crate::built_with::allowed(z).map(|_| crate::built_with::mm(z)).map_err(|e| format!("{key}: {e}")),
+            Err(_) => Err(format!("{key}: a length in mm, such as 0.00001")),
+        },
         "export.failed_cut" => one_of(&["warn", "refuse"]),
         "move.cut" => one_of(&["release", "live"]),
         "section.side" => one_of(&["towards_viewer", "normal", "against"]),
@@ -648,7 +660,10 @@ fn commit_edit(app: &mut App) {
             false => crate::numbers_file::store(&dir, &key, &typed, keep),
         };
         match stored {
-            Ok(()) => say(app, format!("{key} = {} {}; counts for what is made from now on", typed.trim(), if keep { "written" } else { "set" })),
+            Ok(()) => {
+                crate::built_with::typed(app, &key);
+                say(app, format!("{key} = {} {}; counts for what is made from now on", typed.trim(), if keep { "written" } else { "set" }))
+            }
             Err(e) => {
                 // the person may correct it
                 app.swin.edit = Some((key, typed));

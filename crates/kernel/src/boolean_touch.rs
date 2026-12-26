@@ -42,7 +42,12 @@ use std::f64::consts::TAU;
 type Use = (u32, bool);
 
 fn nearly(what: String, d: f64) -> Stop {
-    stop(Refusal::NearlySame, format!("{what} are {d:.1e} mm apart, more than what counts as the same ({SAME:.0e} mm) and less than what counts as apart ({CLOSE:.0e} mm): move one onto the other, or farther away"))
+    let (same, close) = (num!(length.lies_on.boolean_touch_same), num!(length.contact.boolean_close));
+    if same < close {
+        return stop(Refusal::NearlySame, format!("{what} are {d:.1e} mm apart, more than what counts as the same ({same:.0e} mm) and less than what counts as apart ({close:.0e} mm): move one onto the other, or farther away"));
+    }
+    // (nothing lies between the two lengths: here one thing is the same for one face and another one for the next)
+    stop(Refusal::NearlySame, format!("{what} are {d:.1e} mm apart, and something as thin as the precision of zero of the model ({close:.0e} mm) would be left there: move one onto the other or farther away, or give the model another precision"))
 }
 
 fn by_a_line(how: Combine, p: Vec3) -> Stop {
@@ -328,6 +333,7 @@ impl<'a> Work<'a> {
         for i in first..self.spots.len() {
             let d = len3(sub3(self.spots[i].p, p));
             if d <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.lies_on.boolean_touch_same) {
+                crate::zero::join_fitted(d);
                 return Ok(i);
             }
             if d < num!(length.contact.boolean_close) {
@@ -357,6 +363,7 @@ impl<'a> Work<'a> {
             for &w in &near[0] {
                 let d = len3(sub3(self.a[1].vertices[v as usize], self.a[0].vertices[w as usize]));
                 if d <= num!(length.lies_on.boolean_touch_same) {
+                    crate::zero::join_fitted(d);
                     self.at[1][v as usize] = self.at[0][w as usize];
                 } else if d < num!(length.contact.boolean_close) {
                     return Err(nearly(format!("a corner of the part and a corner of the tool near {:.4?}", self.a[0].vertices[w as usize]), d));
@@ -380,6 +387,7 @@ impl<'a> Work<'a> {
                     }
                     let (t, d) = ed.way.foot(p);
                     if d <= num!(length.lies_on.boolean_touch_same) {
+                        crate::zero::join_fitted(d);
                         found.push((*e, t, s));
                     } else if d < num!(length.contact.boolean_close) {
                         return Err(nearly(format!("a corner {} and {}", Self::whose(1 - who), self.edge_name(who, *e)), d));
@@ -519,6 +527,7 @@ impl<'a> Work<'a> {
                 }
                 let p = a.at(s);
                 if !out.iter().any(|o| len3(sub3(o.2, p)) <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.same_point.boolean_touch_same)) {
+                    crate::zero::join_fitted(d);
                     out.push((s, t, p));
                 }
             }
@@ -551,6 +560,7 @@ impl<'a> Work<'a> {
                     if l.far > num!(length.lies_on.boolean_touch_same) {
                         return Err(nearly(format!("a corner {} and {}", Self::whose(who), self.face_name(1 - who, g)), l.far));
                     }
+                    crate::zero::join_fitted(l.far);
                     self.inn[1 - who].entry(g).or_default().insert(s);
                 }
             }
@@ -582,6 +592,7 @@ impl<'a> Work<'a> {
                     if d > num!(length.lies_on.boolean_touch_same) {
                         return Err(nearly(format!("the tip of {} and {}", self.face_name(who, own), self.face_name(1 - who, other)), d));
                     }
+                    crate::zero::join_fitted(d);
                     seen.push(c);
                 }
             }
@@ -899,9 +910,9 @@ fn edge_near(c: &Cut, on: [&Skin; 2], p: [Vec3; 2], named: &dyn Fn() -> String) 
             let long: f64 = w.ps.windows(2).map(|x| len3(sub3(x[1], x[0]))).sum();
             let all = c.s[c.s.len() - 1];
             (long / all - 1.0).abs() < num!(relative.result_check.boolean_lines_agree)
-                && len3(sub3(w.ps[w.ps.len() - 1], p[1])) < num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.lies_on.boolean_touch_same)
-                && c.nodes.iter().all(|n| w.foot(n.p).1 < num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.lies_on.boolean_touch_same))
-                && w.ps.iter().all(|q| gap(on[0].surface, *q).max(gap(on[1].surface, *q)) < num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.lies_on.boolean_touch_same) + num!(relative.factor_on_tolerance.boolean_edge_near_2) * len3(*q))
+                && len3(sub3(w.ps[w.ps.len() - 1], p[1])) < num!(relative.factor_on_tolerance.boolean_edge_near) * crate::zero::slack()
+                && c.nodes.iter().all(|n| w.foot(n.p).1 < num!(relative.factor_on_tolerance.boolean_edge_near) * crate::zero::slack())
+                && w.ps.iter().all(|q| gap(on[0].surface, *q).max(gap(on[1].surface, *q)) < num!(relative.factor_on_tolerance.boolean_edge_near) * crate::zero::slack() + num!(relative.factor_on_tolerance.boolean_edge_near_2) * len3(*q))
         });
         if fits {
             return Ok(b.edges.swap_remove(id.0 as usize));
@@ -935,11 +946,11 @@ fn follow_until(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, leave: &
         for (i, q) in goals.iter().enumerate() {
             let w = sub3(*q, at.p);
             let s = dot3(w, at.t);
-            if s <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.contact.boolean_close).min(num!(relative.result_check.boolean_follow_until) * h) || s > h * num!(relative.factor_on_tolerance.boolean_follow) || len3(sub3(w, scale3(at.t, s))) > num!(relative.result_check.boolean_follow) * s + 3.0 * num!(length.same_point.boolean_touch_same) {
+            if s <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.contact.boolean_close).min(num!(relative.result_check.boolean_follow_until) * h) || s > h * num!(relative.factor_on_tolerance.boolean_follow) || len3(sub3(w, scale3(at.t, s))) > num!(relative.result_check.boolean_follow) * s + 3.0 * crate::zero::slack() {
                 continue;
             }
             if let Some(n) = meet(on, *q, at.t, [None; 2], h) {
-                if len3(sub3(n.p, *q)) <= num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.same_point.boolean_touch_same) / n.sin.max(num!(guard.division.drawing)) && dot3(n.t, at.t) > num!(angle.same_direction.boolean) && found.as_ref().map_or(true, |f| s < f.0) {
+                if len3(sub3(n.p, *q)) <= num!(relative.factor_on_tolerance.boolean_edge_near) * crate::zero::slack() / n.sin.max(num!(guard.division.drawing)) && dot3(n.t, at.t) > num!(angle.same_direction.boolean) && found.as_ref().map_or(true, |f| s < f.0) {
                     found = Some((s, i, n));
                 }
             }
@@ -1017,6 +1028,7 @@ impl<'a> Work<'a> {
                                 if off > num!(length.lies_on.boolean_touch_same) {
                                     return Err(nearly(format!("{} and an edge of the part", self.edge_name(who, k as u32)), off));
                                 }
+                                crate::zero::wide(off);
                                 out.shared.insert(x);
                                 own.push((x, back));
                                 continue;
@@ -1068,14 +1080,20 @@ impl<'a> Work<'a> {
                         continue;
                     }
                     let mut seen = [0; 3];
-                    for k in [0.31, 0.5, 0.77] {
-                        let p = w.share(k);
+                    let along = [0.31, 0.5, 0.77].map(|k| w.share(k));
+                    for p in along {
                         let Some(l) = skin.level(p, None).filter(|l| l.far <= num!(relative.factor_on_tolerance.boolean_edge_on_edge) * num!(length.lies_on.boolean_touch_same)) else { continue };
                         seen[match within(skin, self.a[1 - who], p, l.uv)? { Loc::In => 0, Loc::On => 1, Loc::Out => 2 }] += 1;
                     }
                     match seen {
                         [3, 0, 0] => new.push(x),
-                        [_, n, _] if n > 0 => return Err(nearly(format!("an edge {} and an edge of {}", Self::whose(who), self.face_name(1 - who, other)), num!(length.contact.boolean_close))),
+                        [_, n, _] if n > 0 => {
+                            // (here within the precision of zero of an outline and there not: how far it goes off)
+                            let rims: BTreeSet<u32> = skin.rims.iter().flatten().map(|r| r.edge).collect();
+                            let ways = rims.into_iter().map(|e| Track::new(self.a[1 - who], e)).collect::<Result<Vec<_>, _>>()?;
+                            let off = along.iter().map(|p| ways.iter().map(|x| x.foot(*p).1).fold(f64::MAX, f64::min)).fold(0.0, f64::max);
+                            return Err(nearly(format!("an edge {} runs beside an edge of {}; in places they", Self::whose(who), self.face_name(1 - who, other)), off));
+                        }
                         _ => {}
                     }
                 }
@@ -1143,7 +1161,7 @@ impl<'a> Work<'a> {
                 if covered {
                     continue;
                 }
-                let n = meet(on, p, t, [None; 2], num!(march.reach.boolean_curves) * size).filter(|n| len3(sub3(n.p, p)) < num!(march.reach.boolean_sections) * num!(length.same_point.boolean_touch_same) / n.sin).ok_or_else(|| touching(format!("{} meet too flatly at a corner", named())))?;
+                let n = meet(on, p, t, [None; 2], num!(march.reach.boolean_curves) * size).filter(|n| len3(sub3(n.p, p)) < num!(march.reach.boolean_sections) * crate::zero::slack() / n.sin).ok_or_else(|| touching(format!("{} meet too flatly at a corner", named())))?;
                 let mut inside = false;
                 let mut leave = |n: &Node| -> Result<bool, Stop> {
                     let l = state(n.p, n.uv.map(Some))?;
@@ -1204,7 +1222,7 @@ impl<'a> Work<'a> {
                     goals.push(n.p);
                     let (nodes, i) = follow_until(on, n, &goals, size, &mut |_| Ok(false), &named)?.ok_or_else(|| touching("a curve left"))?;
                     if i + 1 != goals.len() {
-                        return Err(touching(format!("{}: a curve that starts at a corner was not found", named())));
+                        return Err(touching(format!("{}: a curve that starts at a corner was not found: it goes through {:.4?} and comes to {:.4?}", named(), n.p, goals[i])));
                     }
                     let x = self.spots.len() + starts.len();
                     let c = self.curve(*f, *g, nodes, (x, x), [n.p; 2], on, &named)?;
@@ -1434,9 +1452,9 @@ fn around(ps: &Body, uses: &[Use], v: u32, normal: &dyn Fn(Vec3) -> Option<Vec3>
         }
         let mut r = 0.5 * a.way.room().min(b.way.room());
         let mut said = None;
-        while r > num!(march.nudge.boolean_around) * num!(length.contact.boolean_touch_same) {
+        while r > num!(march.nudge.boolean_around) * crate::zero::slack() {
             let d = wrap(angle(b.way.off_end(b.end, r)) - angle(a.way.off_end(a.end, r)));
-            if d.abs() * r < num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.lies_on.boolean_touch_same) {
+            if d.abs() * r < num!(relative.factor_on_tolerance.boolean_edge_near) * crate::zero::slack() {
                 break;
             }
             said = Some(d > 0.0);
@@ -1860,12 +1878,20 @@ pub fn combine_touching(a: &Body, b: &Body, how: Combine) -> Result<Change, Stop
     }
 }
 
+// one try, with the list of what it joined
+fn attempt(a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, Stop> {
+    let trial = crate::zero::Trial::begin();
+    let made = attempted(a, b, how, chord)?;
+    trial.went();
+    Ok(made)
+}
+
 fn unchanged(b: &Body, tool: bool) -> Change {
     let of = |n: usize| -> Vec<Source> { (0..n as u32).map(|i| if tool { Source::Tool(i) } else { Source::Old(i) }).collect() };
     Change { faces: of(b.faces.len()), edges: of(b.edges.len()), vertices: of(b.vertices.len()), body: Body { caps: Vec::new(), ..b.clone() } }
 }
 
-fn attempt(a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, Stop> {
+fn attempted(a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, Stop> {
     let mut time = std::time::Instant::now();
     let solids = [Solid::new(a, chord)?, Solid::new(b, chord)?];
     let margin = num!(mesh.heuristic.boolean_attempt) * chord + num!(length.margin.boolean_close);

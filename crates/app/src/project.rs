@@ -236,8 +236,14 @@ mod sweeping;
 pub(crate) use sweeping::{is_sweep, line as sweep_line};
 #[path = "underlay.rs"]
 pub(crate) mod underlay;
+#[path = "recognising.rs"]
+pub(crate) mod recognising;
 #[path = "sketch_offset.rs"]
 pub(crate) mod sketch_offset;
+#[path = "sketch_text.rs"]
+pub(crate) mod sketch_text;
+#[path = "pointing.rs"]
+pub(crate) mod pointing;
 #[path = "shelling.rs"]
 pub(crate) mod shelling;
 #[path = "parts.rs"]
@@ -301,9 +307,16 @@ pub struct Project {
     pub sweep_upright: bool,
     /// how `mesh.section` draws what it finds, and how near (settings mesh.fit, mesh.within_mm)
     pub mesh_fit: (crate::mesh_outline::Fit, f64),
+    /// what `mesh.recognise` does when the line does not say (settings recognise.*)
+    pub recognising: recognising::Recognising,
     /// the corners of an offset, the side of a shell when their lines do not say (settings offset.corners, shell.side)
     pub offset_sharp: bool,
     pub shell_out: bool,
+    /// a plane by a point and a direction: U is always horizontal (setting sketch.direction_axes)
+    pub point_level: bool,
+    /// a text in a sketch when its line does not say: stroke and gap in heights of a capital (settings text.stroke, text.spacing)
+    pub text_stroke: f64,
+    pub text_gap: f64,
     /// the running line has that word
     pub hiding: bool,
     /// setting model.delete_repeated = apart: deleting what an array repeats takes the array apart. The log says it
@@ -359,11 +372,22 @@ pub struct Project {
     /// for every row with a body: the body at its place in space (what is drawn and picked);
     /// made again by settle after every change
     pub placed: Vec<Option<Part>>,
+    /// the numbers models are made with from here on (built_with.rs), and what the lines of the log say of them
+    pub(crate) with: crate::built_with::With,
+    pub(crate) logged: crate::built_with::With,
+    /// the precision of zero the script started with (the head of its file)
+    pub(crate) began: f64,
+    /// it was read from a file: the numbers of the program do not count for it
+    pub(crate) of_file: bool,
+    /// numbers a file names and this version does not know
+    pub(crate) unknown: Vec<String>,
+    /// the section "numbers" of the full file that is being read
+    pub(crate) with_read: Option<String>,
 }
 
 impl Project {
     pub fn new() -> Project {
-        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, mesh_fit: (crate::mesh_outline::Fit::Arcs, 0.02), offset_sharp: false, shell_out: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, mesh_fit: (crate::mesh_outline::Fit::Arcs, 0.02), recognising: Default::default(), offset_sharp: false, shell_out: false, point_level: false, text_stroke: 0.125, text_gap: 0.15, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![], with: Default::default(), logged: Default::default(), began: cadaster_kernel::numbers::ZERO, of_file: false, unknown: vec![], with_read: None }
     }
 
     /// the numbers and settings of the program that a project is built with, from another one
@@ -380,6 +404,7 @@ impl Project {
         (p.nodes, p.items, p.placed) = (self.nodes.clone(), self.items.clone(), self.placed.clone());
         (p.part, p.open, p.home, p.up) = (self.part, self.open, self.home, self.up);
         (p.names, p.counts, p.tints) = (self.names.clone(), self.counts.clone(), self.tints);
+        (p.with, p.logged, p.began, p.of_file) = (self.with.clone(), self.logged.clone(), self.began, self.of_file);
         p
     }
 
@@ -392,6 +417,11 @@ impl Project {
     /// project gives the same project. This list IS the native file (see app.rs, keep).
     pub fn recipe(&self) -> &[String] {
         &self.log
+    }
+
+    /// lines that say with what numbers the next one was run (built_with.rs)
+    pub(crate) fn log_more(&mut self, lines: Vec<String>) {
+        self.log.extend(lines);
     }
 
     /// a line put into the log without running it (tests: a line that cannot be run again)
@@ -523,6 +553,7 @@ impl Project {
             // every such hole itself
             let drilled = !crate::addons::library::protected(d) && d.negative.is_none() && !negatives.contains(&i);
             let (mut tools, mut names, mut lost, mut ways) = (vec![], vec![], vec![], vec![]);
+            let mut zeros = vec![];
             for (how, name) in &d.combined {
                 // (a negative body cuts like any other tool)
                 let how = &if *how == 'n' { 'c' } else { *how };
@@ -536,6 +567,7 @@ impl Project {
                 for j in rows {
                     let Kind::Part(other) = &self.nodes[self.owner(j)].kind else { continue };
                     let Some(part) = other.part.as_ref() else { continue };
+                    zeros.push(other.with.zero);
                     if other.body_count() > 1 {
                         lost.push(format!("{name} has {} bodies; such a part cannot be the tool yet", other.body_count()));
                         continue;
@@ -561,6 +593,7 @@ impl Project {
             }
             self.ways.extend(ways);
             if let Kind::Part(d) = &mut self.nodes[i].kind {
+                d.meet(&zeros);
                 d.set_tools(tools, names, (!lost.is_empty()).then(|| lost.join(" | ")));
             }
         }
@@ -1213,7 +1246,7 @@ impl Project {
         if cmd.trim() == "undo" {
             // choosing a row is not a change: it goes together with the change before it
             // (a refused line of a file is kept: it did nothing that could be undone)
-            let Some(at) = self.log.iter().rposition(|c| !c.starts_with("activate ") && !held::is_mark(c)) else { return Err(String::from("nothing to undo")) };
+            let Some(at) = self.log.iter().rposition(|c| !c.starts_with("activate ") && !held::is_mark(c) && !crate::built_with::is_line(c)) else { return Err(String::from("nothing to undo")) };
             // (what one drag wrote in several lines goes back as one: shifting.rs)
             let (last, at) = (at, crate::shifting::joined_from(&self.log, at));
             let gone = self.log[last].clone();
@@ -1223,6 +1256,8 @@ impl Project {
             (fresh.height, fresh.quality, fresh.detail, fresh.fillet_tolerance) = (self.height, self.quality, self.detail, self.fillet_tolerance);
             (fresh.imports, fresh.replaying, fresh.number_names) = (self.imports.clone(), true, self.number_names);
             (fresh.densities, fresh.split_one) = (self.densities.clone(), self.split_one);
+            // (as the file begins; the lines of the log say the rest)
+            (fresh.began, fresh.with.zero, fresh.logged.zero, fresh.of_file) = (self.began, self.began, self.began, self.of_file);
             for c in &log {
                 if held::is_mark(c) {
                     fresh.run_mark(c);
@@ -1238,6 +1273,8 @@ impl Project {
             (fresh.replaying, fresh.follow) = (self.replaying, self.follow);
             fresh.log = log;
             fresh.settle();
+            // (what was set since then counts for what comes)
+            (fresh.with, fresh.unknown) = (self.with.clone(), std::mem::take(&mut self.unknown));
             *self = fresh;
             return Ok(format!("undone: {}", gone.split_whitespace().next().unwrap_or("")));
         }
@@ -1246,6 +1283,24 @@ impl Project {
             let said = self.apply(cmd)?;
             self.settle();
             self.log.push(cmd.to_string());
+            return Ok(said);
+        }
+        // with what numbers the script goes on, and the precision of a model (built_with.rs)
+        if crate::built_with::is_line(cmd) {
+            let said = self.number_line(cmd)?;
+            self.log.push(cmd.trim().to_string());
+            return Ok(said);
+        }
+        if crate::built_with::is_precision(cmd) {
+            if cmd.split_whitespace().count() == 1 {
+                return Ok(self.precision_words());
+            }
+            let had = self.gaps();
+            let (line, mut said) = self.precision_line(cmd)?;
+            self.settle();
+            self.log_numbers();
+            self.log.push(line);
+            said += &self.new_gaps(&had);
             return Ok(said);
         }
         if !self.replaying {
@@ -1304,6 +1359,34 @@ impl Project {
             }
             _ => (cmd, applied_said),
         };
+        // a point and a direction become a plane in numbers (pointing.rs)
+        let aimed;
+        let (cmd, applied_said) = match if self.replaying { None } else { self.aimed_form(cmd)? } {
+            Some((l, said)) => {
+                aimed = l;
+                (aimed.as_str(), said)
+            }
+            None => (cmd, applied_said),
+        };
+        let rod;
+        let (cmd, applied_said) = match pointing::is_rod(cmd) && !self.replaying {
+            true => {
+                let (l, said) = self.rod_form(cmd)?;
+                rod = l;
+                (rod.as_str(), said)
+            }
+            false => (cmd, applied_said),
+        };
+        // a text: the outlines of its strokes (sketch_text.rs)
+        let letters;
+        let (cmd, applied_said) = match sketch_text::is_text(cmd) && !self.replaying {
+            true => {
+                let (l, said) = self.text_form(cmd)?;
+                letters = l;
+                (letters.as_str(), said)
+            }
+            false => (cmd, applied_said),
+        };
         // the section of a mesh: what the plane cuts is found and written out (underlay.rs)
         let cut_mesh;
         let (cmd, applied_said) = match underlay::is_section(cmd) && !self.replaying {
@@ -1311,6 +1394,16 @@ impl Project {
                 let (l, said) = self.mesh_form(cmd)?;
                 cut_mesh = l;
                 (cut_mesh.as_str(), said)
+            }
+            false => (cmd, applied_said),
+        };
+        // a mesh that becomes a part: the body is found and written out (recognising.rs)
+        let recognised;
+        let (cmd, applied_said) = match recognising::is_recognise(cmd) && !self.replaying {
+            true => {
+                let (l, said) = self.recognise_form(cmd)?;
+                recognised = l;
+                (recognised.as_str(), said)
             }
             false => (cmd, applied_said),
         };
@@ -1378,6 +1471,7 @@ impl Project {
         let was = (self.names.clone(), self.counts.clone());
         (self.carried, self.left) = (vec![], vec![]);
         let was_following = std::mem::replace(&mut self.following, follows);
+        let had = if self.replaying { vec![] } else { self.gaps() };
         let said = self.apply(&canon);
         if said.is_err() {
             (self.names, self.counts) = was;
@@ -1395,6 +1489,9 @@ impl Project {
         for l in self.left.iter().chain(&beside) {
             said += &format!("; note: {l}");
         }
+        if !self.replaying {
+            said += &self.new_gaps(&had);
+        }
         // the log keeps the name the row got
         let canon = match self.pinned.take() {
             Some(label) => crate::pairs::with_exact_name(&canon, &label),
@@ -1402,6 +1499,7 @@ impl Project {
         };
         // asking for the list changes nothing: it is not written down
         if !matches!(cmd.trim(), "list" | "regions") && cmd.split_whitespace().next() != Some("edges") {
+            self.log_numbers();
             self.log.push(canon);
         }
         Ok(match defaults.is_empty() {
@@ -1629,6 +1727,14 @@ impl Project {
         if is_added(cmd) {
             return self.add_again(cmd);
         }
+        if crate::built_with::is_line(cmd) {
+            return self.number_line(cmd);
+        }
+        if crate::built_with::is_precision(cmd) {
+            return self.precision_line(cmd).map(|x| x.1);
+        }
+        // (what this line makes and changes is made with the numbers of the script)
+        let _numbers = crate::built_with::runs(&self.with);
         let (line, follows) = follow_word(cmd);
         let was_following = self.following;
         if follows {
@@ -1704,8 +1810,17 @@ impl Project {
         if underlay::is_section(cmd) {
             return self.mesh_run(cmd);
         }
+        if recognising::is_recognise(cmd) {
+            return self.recognise_run(cmd);
+        }
         if sketch_offset::is_offset(cmd) {
             return self.offset_run(cmd);
+        }
+        if pointing::is_rod(cmd) {
+            return self.rod_run(cmd);
+        }
+        if sketch_text::is_text(cmd) {
+            return self.text_run(cmd);
         }
         if shelling::is_shell(cmd) {
             return self.shell_run(cmd);
@@ -1812,26 +1927,35 @@ impl Project {
                             None => (self.numbered("Part", &[]), world),
                         };
                         let frame = frame_for(&pose, &world, sk.frame());
-                        let (doc, regions) = match whole {
-                            true => (sk.snapshot(&name, frame), String::new()),
+                        let pull = |mut doc: Doc, regions: String| -> Result<Doc, String> {
+                            doc.run(&if angle == 0.0 { format!("extrude height {h}{regions}") } else { format!("extrude height {h} angle {angle}{regions}") }).map_err(|e| format!("{name}: {e}"))?;
+                            Ok(doc)
+                        };
+                        let fresh = |cmds: &[String]| -> Result<Doc, String> {
+                            let mut doc = Doc::new(&name, frame, &sk.plane_name());
+                            (doc.default_height, doc.quality) = (self.height, self.quality);
+                            for c in cmds.iter().chain(&sk.mark_lines()) {
+                                doc.run(c)?;
+                            }
+                            Ok(doc)
+                        };
+                        let doc = match whole {
+                            true => pull(sk.snapshot(&name, frame), String::new())?,
                             false => {
-                                let mut doc = Doc::new(&name, frame, &sk.plane_name());
-                                (doc.default_height, doc.quality) = (self.height, self.quality);
                                 // lines and arcs: the part gets the lines and the whole circles, and
                                 // its extrude takes the regions that lie in the piece
                                 let (cmds, choose) = crate::doc::region_sketch(&outer, &holes);
-                                for c in cmds.iter().chain(&sk.mark_lines()) {
-                                    doc.run(c)?;
+                                let old = fresh(&cmds).and_then(|doc| {
+                                    let regions = if choose { format!(" regions {}", doc.regions_at_inside(&outer, &holes)) } else { String::new() };
+                                    pull(doc, regions)
+                                });
+                                match old {
+                                    // (whole circles that cross each other many times, as in the letters of a text: the outline as it is)
+                                    Err(e) if choose => fresh(&sketch_text::as_they_are(&outer, &holes)).and_then(|doc| pull(doc, String::new())).map_err(|_| e)?,
+                                    d => d?,
                                 }
-                                let regions = match choose {
-                                    true => format!(" regions {}", doc.regions_at_inside(&outer, &holes)),
-                                    false => String::new(),
-                                };
-                                (doc, regions)
                             }
                         };
-                        let mut doc = doc;
-                        doc.run(&if angle == 0.0 { format!("extrude height {h}{regions}") } else { format!("extrude height {h} angle {angle}{regions}") }).map_err(|e| format!("{name}: {e}"))?;
                         made.push((to, doc, world));
                     }
                 }
@@ -2349,6 +2473,7 @@ impl Project {
                 };
                 let before = state(self);
                 if let Kind::Part(d) = &mut self.nodes[i].kind {
+                    d.take_script();
                     d.combined.push((how, tool.clone()));
                 }
                 self.settle();
@@ -2550,8 +2675,8 @@ impl Project {
             Some(word @ ("extrude" | "revolve" | "helix" | "sheet" | "conecut")) if !self.has_part() || self.empty_part().is_some() => Err(format!("{word}: no sketch is open: draw one, or open one (activate row \"Sketch.1\")")),
             // everything else changes the active part (a pull with no sketch open: the numbers of
             // the step of its history that was made last, or that `edit sketch <n>` chose)
-            Some(word) if !self.has_part() => Err(format!("there is no part: {word} needs a part (draw a sketch and pull it)")),
-            _ => self.change_part(cmd_given),
+            Some(word) if !self.has_part() => Err(crate::answers::plain(word, format!("there is no part: {word} needs a part (draw a sketch and pull it)"))),
+            word => self.change_part(cmd_given).map_err(|e| crate::answers::plain(word.unwrap_or(""), e)),
         }
     }
 
@@ -2911,11 +3036,13 @@ impl Project {
             // worked out from the rest when the state is taken (settle, note_stood)
             placed: _, stood: _, tie_trouble: _,
             // the settings of the program: it sets them before a project is read, or before every line
-            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, sweep_zero: _, sweep_upright: _, mesh_fit: _, offset_sharp: _, shell_out: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
+            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, sweep_zero: _, sweep_upright: _, mesh_fit: _, recognising: _, offset_sharp: _, shell_out: _, point_level: _, text_stroke: _, text_gap: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
             // only while a line runs, a file is read, a panel is open or the mouse drags
             trial: _, shown_only: _, hiding: _, cuts_wait: _, following: _, carried: _, left: _, numbering: _, pinned: _, replaying: _, held: _,
             // of the window and the disk
             selection: _, imports: _, blank: _,
+            // the numbers it was built with: a section of its own in the file (built_with.rs `put_with`)
+            with: _, logged: _, began: _, of_file: _, unknown: _, with_read: _,
             #[cfg(test)]
             refuse_at: _,
         } = self;
@@ -2983,6 +3110,9 @@ impl Project {
         (self.up, self.tints, self.nodes, self.part, self.open, self.home) = (up, tints, nodes, part, open, home);
         (self.missing, self.waiting, self.names, self.counts, self.log) = (missing, waiting, names, counts, log);
         self.items = items;
+        if let Some(t) = self.with_read.take() {
+            self.take_with(&t);
+        }
         self.ways = ways.into_iter().collect();
         self.sync_items();
         // where the parts with negative bodies stand now is what the next move is compared with (repeats.rs, carry)

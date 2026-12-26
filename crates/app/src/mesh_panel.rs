@@ -19,6 +19,11 @@ impl App {
         (fit, Some(self.set.n("mesh.within_mm")).filter(|v| *v > 0.0).unwrap_or(0.02))
     }
 
+    /// the settings text.stroke and text.spacing
+    pub(crate) fn text_sizes(&self) -> (f64, f64) {
+        (Some(self.set.n("text.stroke")).filter(|v| *v > 0.0 && *v <= 0.5).unwrap_or(0.125), Some(self.set.n("text.spacing")).filter(|v| (-0.2..=2.0).contains(v)).unwrap_or(0.15))
+    }
+
     /// File > Mesh for reference, where there is no file window: the STL files of the folder import-stl
     pub(crate) fn mesh_list(&mut self) {
         let items: Vec<String> = self.files_in("import-stl", &[".stl", ".STL"]).iter().map(|f| crate::stepin::ascii(f)).collect();

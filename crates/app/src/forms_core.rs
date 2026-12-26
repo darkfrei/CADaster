@@ -42,7 +42,7 @@ const OFFSET_CORNERS: &[(&str, &str)] = &[("as set", ""), ("round", "corners rou
 const BETWEEN: &[(&str, &str)] = &[("as set", ""), ("smooth", "smooth"), ("ruled", "ruled")];
 const MATCH: &[(&str, &str)] = &[("as set", ""), ("corners", "match corners"), ("length", "match length")];
 
-pub(crate) static TOOLS: [FormTool; 24] = [
+pub(crate) static TOOLS: [FormTool; 27] = [
     FormTool {
         id: "tool.measure", title: "Measure", icon: "inspect.measure", key: '\u{e0b0}', help: "measure", addon: "", stays: true,
         tip: "measure in modes: a distance, an angle, how far walls lean over (print check), the edge faces of a sheet",
@@ -60,7 +60,7 @@ pub(crate) static TOOLS: [FormTool; 24] = [
     },
     FormTool {
         id: "tool.properties", title: "Properties", icon: "model.material", key: '\u{e0b1}', help: "part", addon: "", stays: true,
-        tip: "what a part is beside its shape: colour, strength, coating, article number, density, standard part, printed thread",
+        tip: "what a part is beside its shape: colour, strength, coating, article number, density, standard part, printed thread, precision of zero",
         modes: &[
             FormMode { name: "Colour", line: "color", about: "a colour of its own for the selected parts", fields: &[ROW, f("hex", "Colour", Pick(&[("red", "hex #c03030"), ("orange", "hex #e07a20"), ("yellow", "hex #e0c020"), ("green", "hex #3a9a4a"), ("blue", "hex #3060c0"), ("violet", "hex #8040b0"), ("brown", "hex #7a5230"), ("white", "hex #f0f0f0"), ("grey", "hex #909090"), ("black", "hex #202020"), ("no own colour", "off")]))], ..PLAIN },
             FormMode { name: "Own colour", line: "color", about: "red, green, blue as two hex digits each: #c04020", fields: &[ROW, f("hex", "Colour", Raw("#c04020"))], ..PLAIN },
@@ -69,6 +69,7 @@ pub(crate) static TOOLS: [FormTool; 24] = [
             FormMode { name: "Standard", line: "fasteners.standard", about: "bought as it is: not cut by bolts, protected", fields: &[ROW, f("name", "Name", Text(true))], ..PLAIN },
             FormMode { name: "Not standard", line: "fasteners.standard off", about: "an ordinary part again", fields: &[ROW], ..PLAIN },
             FormMode { name: "Thread angle", line: "fasteners.threadform", about: "the printed thread (STL): 60 is metric, 90 prints without supports; 20 to 120", fields: &[ROW, f("angle", "Angle deg", Need("90"))], ..PLAIN },
+            FormMode { name: "Precision", line: "precision", about: "the precision of zero of the model: places nearer together than this are one place for cut, fuse and common; 0.000001 to 0.001 mm. It is written with the model into the file", fields: &[ROW, f("value", "Zero is mm", Need("0.00001"))], ..PLAIN },
         ],
     },
     FormTool {
@@ -120,6 +121,8 @@ pub(crate) static TOOLS: [FormTool; 24] = [
         modes: &[
             FormMode { name: "Origin plane", line: "sketch", about: "a plane of the world", fields: &[f("", "Plane", Pick(&[("XY", "xy"), ("XZ", "xz"), ("YZ", "yz")])), f("name", "Name", Text(false))], ..PLAIN },
             FormMode { name: "Free plane", line: "sketch", about: "the origin is needed; directions left empty are worked out (normal 0 0 1: like XY). A click gives a point", fields: &PLANE, ..PLAIN },
+            FormMode { name: "Direction", line: "sketch", about: "square to a direction through a point. The axes turn to the nearest axis of the project (setting sketch.direction_axes)", fields: &[f("at", "Point X", Space), f("at", "Point Y", Space), f("at", "Point Z", Space), f("direction", "Direction X", Space), f("direction", "Direction Y", Space), f("direction", "Direction Z", Space), f("name", "Name", Text(false))], ..PLAIN },
+            FormMode { name: "Towards", line: "sketch", about: "the same: at the first point, looking to the second one. Two clicks", fields: &[f("at", "Point X", Space), f("at", "Point Y", Space), f("at", "Point Z", Space), f("towards", "Towards X", Space), f("towards", "Towards Y", Space), f("towards", "Towards Z", Space), f("name", "Name", Text(false))], ..PLAIN },
             FormMode { name: "Adds to part", line: "sketch add", about: "the same in the coordinates of the active part: a pull adds to it", fields: &PLANE, ..PLAIN },
             FormMode { name: "Cuts part", line: "sketch cut", about: "the same: a pull cuts into the active part", fields: &PLANE, ..PLAIN },
             FormMode { name: "On a step", line: "sketch", about: "a face that step n of the active part made", fields: &[f("", "A pull", Pick(&[("adds", "add"), ("cuts", "cut")])), f("on", "Step", Need("1")), f("", "Its face", Pick(&[("top", "face top"), ("bottom", "face bottom"), ("floor of a cut", "face floor")])), f("name", "Name", Text(false))], ..PLAIN },
@@ -205,12 +208,37 @@ pub(crate) static TOOLS: [FormTool; 24] = [
         ],
     },
     FormTool {
+        id: "tool.recognise", title: "Part from a mesh", icon: "tree.mesh", key: '\u{e0c9}', help: "mesh.recognise", addon: "", stays: false,
+        tip: "a closed STL mesh becomes a part: every flat region of it is one face, to select, cut, round and export as STEP; what keeps a mesh from it, with the places",
+        modes: &[
+            FormMode { name: "Of a mesh", line: "mesh.recognise", about: "every flat region becomes one face; a round wall stays as many narrow faces. Angle and Within: when triangles count as one plane. Body: when the mesh holds several, 1 is the largest, or all", fields: &[f("row", "Mesh", Row(false)), f("angle", "Angle, deg", Num("")), f("within", "Within", Num("")), f("shell", "Body", Raw("")), f("name", "Name", Text(false))], ..PLAIN },
+            FormMode { name: "Of a file", about: "OK opens the list of STL files. The part does not need the file afterwards", go: Some(|app, _| { app.key('\u{e0ca}'); !app.note.starts_with('!') }), ..PLAIN },
+            FormMode { name: "Faults", line: "mesh.holes", about: "what keeps a mesh from becoming a part: every hole, every crossing, with its place", fields: &[f("row", "Mesh", Row(false))], ..PLAIN },
+        ],
+    },
+    FormTool {
         id: "tool.offset", title: "Offset", icon: "sketch.offset", key: '\u{e0c7}', help: "offset", addon: "", stays: true,
         tip: "the line beside drawn ones at a distance: the outline of a stroke with round ends, or an outline farther out or in",
         modes: &[
             FormMode { name: "Outline", line: "offset", about: "beside closed outlines of the open sketch. Line: only the outline that this line belongs to; empty: all", fields: &[f("distance", "Distance", Need("2")), f("", "Side", Pick(&[("outwards", "side out"), ("inwards", "side in")])), f("", "Corners", Pick(OFFSET_CORNERS)), f("line", "Line", Num("")), f("circle", "or Circle", Num(""))], ..PLAIN },
             FormMode { name: "Stroke", line: "offset", about: "both sides of lines and arcs with round ends, as wide as twice the distance; what crosses or touches becomes one outline. The lines themselves become auxiliary", fields: &[f("distance", "Half width", Need("1")), f("", "Side", Pick(&[("both", "side around")])), f("", "The lines", Pick(&[("auxiliary", "source aux"), ("stay", "source keep")])), f("line", "Line", Num(""))], ..PLAIN },
             FormMode { name: "One side", line: "offset", about: "to the left or right of a line as it was drawn", fields: &[f("distance", "Distance", Need("2")), f("", "Side", Pick(&[("left", "side left"), ("right", "side right")])), f("", "Corners", Pick(OFFSET_CORNERS)), f("line", "Line", Num(""))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.text", title: "Text", icon: "sketch.text", key: '\u{e0c9}', help: "text", addon: "", stays: true,
+        tip: "a text in the open sketch, in the stroke font of the program: outlines that are pulled straight or with a draft, or only the middle lines",
+        modes: &[
+            FormMode { name: "Text", line: "text", about: "Latin and Cyrillic letters, digits, signs; \\n: a new line. Height: of a capital letter. Stroke and spacing: empty = as set. The outlines are ordinary lines and arcs after that", fields: &[f("", "Text", Letters), f("height", "Height", Need("10")), f("stroke", "Stroke", Num("")), f("spacing", "Spacing", Num("")), f("at", "At X", Flat), f("at", "At Y", Flat), f("", "Stands", Pick(&[("from there", "align left"), ("about it", "align center"), ("up to it", "align right")])), f("angle", "Angle deg", Num("")), f("", "Drawn as", Pick(&[("outlines", ""), ("middle lines", "form lines")]))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.along", title: "Point to point", icon: "draw.cylinder", key: '\u{e0ca}', help: "cylinder", addon: "", stays: true,
+        tip: "a rod or a tube from one point to another; a hole at a point along a direction or to another point",
+        modes: &[
+            FormMode { name: "Cylinder", line: "cylinder", about: "two clicks give the points. A sketch and a pull, ordinary rows after that", fields: &[f("from", "From X", Space), f("from", "From Y", Space), f("from", "From Z", Space), f("to", "To X", Space), f("to", "To Y", Space), f("to", "To Z", Space), f("diameter", "Diameter", Need("10")), f("inner", "Inner (tube)", Num("")), f("name", "Name", Text(false))], ..PLAIN },
+            FormMode { name: "Hole along", line: "negative hole", about: "it begins square to the direction at the point. For a depth choose as below", fields: &[f("diameter", "Diameter", Need("5")), f("", "Depth", Pick(&[("through", "through"), ("as below", "")])), f("depth", "Depth", Num("")), f("at", "Point X", Space), f("at", "Point Y", Space), f("at", "Point Z", Space), f("direction", "Direction X", Space), f("direction", "Direction Y", Space), f("direction", "Direction Z", Space), f("of", "Part", Row(false))], ..PLAIN },
+            FormMode { name: "Hole to point", line: "negative hole", about: "from the first point to the second one: as deep as it is to there, or the depth", fields: &[f("diameter", "Diameter", Need("5")), f("depth", "Depth", Num("")), f("at", "From X", Space), f("at", "From Y", Space), f("at", "From Z", Space), f("towards", "To X", Space), f("towards", "To Y", Space), f("towards", "To Z", Space), f("of", "Part", Row(false))], ..PLAIN },
         ],
     },
     FormTool {

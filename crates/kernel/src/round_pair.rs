@@ -89,6 +89,7 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
             if s < num!(angle.parallel.model) {
                 let delta = dot3(sf.a, sub3(sg.o, sf.o)).abs();
                 return if delta <= num!(length.same_point.boolean_snap) {
+                    crate::zero::wide(delta);
                     Ok(Rel::Same(dot3(sf.a, sg.a) > 0.0))
                 } else if delta <= num!(length.contact.boolean_band) {
                     Err(crate::refusal::trace(Refusal::Touching, file!(), line!()))
@@ -141,6 +142,7 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
             if d <= num!(length.same_point.boolean_snap) {
                 let dr = (r1 - r2).abs();
                 return if dr <= num!(length.same_geometry.boolean_snap) {
+                    crate::zero::wide(d.max(dr));
                     Ok(Rel::Same(sf.eps == sg.eps))
                 } else if dr <= num!(length.contact.boolean_band) {
                     Err(crate::refusal::trace(Refusal::Touching, file!(), line!()))

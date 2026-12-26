@@ -42,6 +42,7 @@ pub fn relation(f: &PFace, g: &PFace, pts: &[V3]) -> Result<Rel, Refusal> {
         let Some(&v) = g.loops.first().and_then(|l| l.first()) else { return Err(Refusal::Unsupported) };
         let delta = (dot3(f.n, pts[v as usize]) - f.d).abs();
         if delta <= num!(length.same_point.boolean_snap) {
+            crate::zero::wide(delta);
             Ok(Rel::Coplanar(dot3(f.n, g.n) > 0.0))
         } else if delta <= num!(length.contact.boolean_band) {
             Err(Refusal::Touching)

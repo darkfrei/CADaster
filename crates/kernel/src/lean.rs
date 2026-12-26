@@ -542,7 +542,7 @@ fn cone_or_plane(s: &Surface) -> Option<Wall3> {
 
 // the curve in which a plane cuts an upright cone (or cylinder), between the points `ends`; `some`: points of it in
 // between, which it must go through. None where the numbers do not hold it (a parabola but for the last digits)
-fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, f64), ends: [Vec3; 2], some: &[Vec3]) -> Option<Edge> {
+pub(crate) fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, f64), ends: [Vec3; 2], some: &[Vec3]) -> Option<Edge> {
     use crate::geom::{cross3, dot3};
     let v = VertexId(0);
     let add = |a: Vec3, b: Vec3, t: f64| -> Vec3 { std::array::from_fn(|i| a[i] + t * b[i]) };

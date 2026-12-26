@@ -25,6 +25,8 @@ pub(crate) enum What {
     /// an STL file to model over (underlay.rs)
     OpenMesh,
     Insert,
+    /// an STL file that becomes a part (recognising.rs)
+    OpenMeshPart,
     /// the picture of the panel Save picture (picture_export.rs)
     SavePicture,
 }
@@ -138,6 +140,7 @@ impl App {
             What::SaveStl(n) | What::SaveStlPlaced(n) => (true, "Save STL as", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "exports", row(n)),
             What::Open => (false, "Open a project or an example", &[("CADaster project or example (*.cdf, *.cdg, *.cadaster, *.txt)", "*.cdf;*.cdg;*.cadaster;*.txt"), ALL], &crate::fullfile::PROJECTS, "projects", String::new()),
             What::OpenStep => (false, "Open a STEP file", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "import-step", String::new()),
+            What::OpenMeshPart => (false, "Make a part of a closed STL file", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "import-stl", String::new()),
             What::OpenMesh => (false, "Show an STL file as a reference", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "import-stl", String::new()),
             What::SavePicture => (true, "Save picture as", &[("PNG picture (*.png)", "*.png"), ALL], &[".png"], "exports", self.picture_name()),
             What::Insert => (false, "Insert a saved part", &[("CADaster part (*.cadaster-part)", "*.cadaster-part"), ALL], &[".cadaster-part"], "parts", String::new()),
@@ -166,6 +169,7 @@ impl App {
             What::Open => self.open_project_file(path, &name),
             What::OpenStep => self.step_path(path),
             What::OpenMesh => self.mesh_path(path),
+            What::OpenMeshPart => self.mesh_part_path(path),
             What::Insert if !ends(&[".cadaster-part"]) => self.note = format!("! {name} is not a saved part (.cadaster-part)"),
             What::Insert => self.insert_part_file(path, &name),
             What::SavePicture => self.save_picture_to(path),

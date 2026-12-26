@@ -18,6 +18,7 @@ use crate::app::App;
 use crate::model::Drill;
 use crate::project::{Kind, Project};
 use cadaster_kernel::{self as kernel, Body, Combine, Edge, Refusal, Source, Stop, Surface};
+use cadaster_kernel::zero::{joined_again, joined_so_far, Joined};
 use std::cell::{Cell, RefCell};
 
 type V3 = [f64; 3];
@@ -269,6 +270,14 @@ pub(crate) fn combined(a: &Body, tool: &Body, how: char, checked: bool, quality:
     }
 }
 
+/// two bodies that stand a hair apart look as if they touched: how far it is, and what the model takes as nothing
+fn hair_apart(a: &Body, tool: &Body) -> String {
+    match kernel::apart(kernel::Thing::Body(a), kernel::Thing::Body(tool)) {
+        Ok(d) if d.far > 0.0 && d.far < num!(length.contact.boolean) => format!(": the bodies stand {}{:.1e} mm apart, more than the precision of zero of the model ({} mm)", if [a, tool].iter().all(|b| b.faces.iter().all(|f| matches!(f.surface, Surface::Plane { .. }))) { "" } else { "at most " }, d.far, crate::built_with::mm(num!(length.contact.boolean_close))),
+        _ => String::new(),
+    }
+}
+
 /// a refusal in words; `text`: what stopped the general way
 fn refused(r: Refusal, text: Option<&str>, a: &Body, tool: &Body) -> String {
     let round = match r {
@@ -278,7 +287,7 @@ fn refused(r: Refusal, text: Option<&str>, a: &Body, tool: &Body) -> String {
     };
     let words = match (r, text) {
         (Refusal::Empty, _) => String::from("nothing would be left of the part"),
-        (Refusal::Pieces, _) => String::from("the part would fall into separate pieces"),
+        (Refusal::Pieces, _) => format!("the part would fall into separate pieces{}", hair_apart(a, tool)),
         (Refusal::Touching, None) => String::from("the bodies only touch, or meet too closely to decide: move one a little"),
         (Refusal::Touching, Some(t)) => format!("the bodies only touch, or meet too closely to decide ({t}): move one a little"),
         (Refusal::Unsupported, None) => String::from("the two bodies cannot be combined in this position yet"),
@@ -291,7 +300,8 @@ fn refused(r: Refusal, text: Option<&str>, a: &Body, tool: &Body) -> String {
     format!("{words}{round}")
 }
 
-type Asked = (char, Body, Body, Result<Body, Stop>);
+/// the question, the answer, the numbers it was found with (numbers_file.rs `table_now`), and what it joined below the precision of zero
+type Asked = (char, Body, Body, Result<Body, Stop>, usize, Joined);
 thread_local! {
     /// the last answers of the general way: it takes a second where the older one takes a millisecond, and a part is made
     /// again (for an export, an undo, a change beside it) with the same bodies
@@ -301,18 +311,32 @@ const REMEMBERED: usize = 32;
 
 // `refused`: the older way was asked before and refused
 fn remembered(a: &Body, tool: &Body, how: char, refused: bool) -> Result<Body, Stop> {
-    let known = ANSWERS.with(|m| m.borrow().iter().find(|x| x.0 == how && x.1 == *a && x.2 == *tool).map(|x| x.3.clone()));
-    known.unwrap_or_else(|| {
-        let made = crate::times::of("general", || in_general(a, tool, how, refused));
+    let table = crate::numbers_file::table_now();
+    let known = ANSWERS.with(|m| m.borrow().iter().find(|x| x.0 == how && x.4 == table && x.1 == *a && x.2 == *tool).map(|x| (x.3.clone(), x.5)));
+    if let Some((made, joined)) = known {
+        joined_again(joined);
+        return made;
+    }
+    {
+        let (made, joined) = joining(|| crate::times::of("general", || in_general(a, tool, how, refused)));
         ANSWERS.with(|m| {
             let mut m = m.borrow_mut();
             if m.len() >= REMEMBERED {
                 let _ = m.remove(0);
             }
-            m.push((how, a.clone(), tool.clone(), made.clone()));
+            m.push((how, a.clone(), tool.clone(), made.clone(), table, joined));
         });
         made
-    })
+    }
+}
+
+/// `work`, and what the kernel joined below the precision of zero in it. It stays in the list of the thread as well
+pub(crate) fn joining<T>(work: impl FnOnce() -> T) -> (T, Joined) {
+    let before = joined_so_far();
+    let made = work();
+    let joined = joined_so_far();
+    joined_again(before.and(joined));
+    (made, joined)
 }
 
 /// the way 5 for what the general way refused with `said`: each tool by itself. Where it does not know better, `said` stays
@@ -342,12 +366,13 @@ pub(crate) fn touching_or_crossing(a: &Body, tools: &[Body], op: Combine, said: 
     let mut now = a.clone();
     for t in tools {
         let made = match kernel::combine_touching(&now, t, op) {
-            Err(s) if unsure(&s) => kernel::combine_crossing(&now, t, op),
+            // (the way that came farthest knows what stands in the way; the general one says only that the bodies touch somewhere)
+            Err(s) if unsure(&s) => kernel::combine_crossing(&now, t, op).map_err(|c| if unsure(&c) && c.text.starts_with("no two walls") { s } else { c }),
             other => other,
         };
         now = match made {
             Ok(c) => c.body,
-            Err(s) if unsure(&s) => return Err(said),
+            Err(s) if unsure(&s) && tools.len() > 1 => return Err(said),
             Err(s) => return Err(s),
         };
     }
@@ -359,20 +384,26 @@ fn in_general(a: &Body, tool: &Body, how: char, refused: bool) -> Result<Body, S
     counted(0);
     // (its answer is not asked for a second time)
     let any = if refused { kernel::combine_any_after } else { kernel::combine_any };
-    let made = match how {
+    let (made, joined) = joining(|| match how {
         'c' => {
             let tools = kernel::separate(tool);
             if tools.len() > 1 { kernel::cut_many(a, &tools) } else { any(a, tool, Combine::Cut) }.map(|c| c.body).or_else(|s| touching_or_crossing(a, &tools, Combine::Cut, s))
         }
         'f' => kernel::stacked_apart(a, tool).or_else(|_| any(a, tool, Combine::Fuse).map(|c| c.body)).or_else(|s| touching_or_crossing(a, std::slice::from_ref(tool), Combine::Fuse, s)),
         _ => any(a, tool, Combine::Common).map(|c| c.body).or_else(|s| touching_or_crossing(a, std::slice::from_ref(tool), Combine::Common, s)),
-    }?;
-    proved(a, Some(tool), how, &made)?;
+    });
+    let made = made?;
+    proved_with(a, Some(tool), how, &made, joined)?;
     Ok(made)
 }
 
 /// the kernel's own check of a body the general way made, and a volume that the two bodies allow
 fn proved(a: &Body, tool: Option<&Body>, how: char, made: &Body) -> Result<f64, Stop> {
+    proved_with(a, tool, how, made, Joined::default())
+}
+
+/// the same; what was joined below the precision of zero leaves a layer of that thickness between the bodies or takes one away
+fn proved_with(a: &Body, tool: Option<&Body>, how: char, made: &Body, joined: Joined) -> Result<f64, Stop> {
     counted(2);
     let bad = |text: String| Stop { refusal: Refusal::Unsupported, text };
     made.check().map_err(|_| bad(String::from("the faces of the result do not close")))?;
@@ -380,7 +411,7 @@ fn proved(a: &Body, tool: Option<&Body>, how: char, made: &Body) -> Result<f64, 
     let of = |b: &Body| b.volume_measured().map(|m| m.value).map_err(|_| bad(String::from("a body cannot be measured")));
     let va = of(a)?;
     let vt = tool.map(of).transpose()?.unwrap_or(f64::MAX);
-    let hair = num!(relative.result_check.model_proved_2) * va;
+    let hair = num!(relative.result_check.model_proved_2) * va + tool.map_or(0.0, |t| joined.layer(a, t));
     let fits = match how {
         'c' => m.value <= va + hair && m.value >= va - vt - hair,
         'f' => m.value >= va.max(vt) - hair && m.value <= va + vt + hair,

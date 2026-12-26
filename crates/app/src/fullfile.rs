@@ -211,6 +211,7 @@ impl App {
         all.push(("formula", 0, text.into_bytes()));
         all.push(("state", 0, w.bytes));
         all.push(("bodies", 0, join(&w.blobs)));
+        all.push(("numbers", 0, self.project.put_with().into_bytes()));
         pack(&all)
     }
 
@@ -219,7 +220,7 @@ impl App {
         let text = self.project_text();
         let mut w = Out::default();
         self.project.put_state(&mut w);
-        let mut all = vec![("info", 0, self.info_of(&text).into_bytes()), ("formula", 0, text.into_bytes()), ("state", 0, w.bytes), ("bodies", 0, join(&w.blobs)), ("answers", 0, crate::once::put())];
+        let mut all = vec![("info", 0, self.info_of(&text).into_bytes()), ("formula", 0, text.into_bytes()), ("state", 0, w.bytes), ("bodies", 0, join(&w.blobs)), ("answers", 0, crate::once::put()), ("numbers", 0, self.project.put_with().into_bytes())];
         if let Some(s) = &self.copy.source {
             all.push(("source", 0, s.clone().into_bytes()));
         }
@@ -299,6 +300,12 @@ impl App {
         let log = Project::log_of(text);
         let n = log.iter().filter(|l| !l.starts_with('#')).count();
         let up = self.project.up;
+        // (a file from before 0.0.99 has none: the starting values)
+        self.project.of_file = true;
+        self.project.with_read = match section(b, all, "numbers") {
+            Some(Ok(t)) => Some(String::from_utf8_lossy(t).into_owned()),
+            _ => None,
+        };
         let read = self.project.take_state(&mut In::of_form(state, blobs, form), log);
         read.map_err(|e| match other {
             // (the checksums are right: another version kept something in another way)
@@ -452,14 +459,15 @@ impl App {
             Ok((n, why)) => {
                 self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
                 self.project.meshes_beside(path.parent().unwrap_or(Path::new("")));
-                let bad = self.project.refused_now() > 0 || why.as_ref().is_some_and(|w| w.bad);
+                let trouble = self.unfinished();
+                let bad = self.project.refused_now() > 0 || !trouble.is_empty() || why.as_ref().is_some_and(|w| w.bad);
                 let bytes = std::fs::read(path).ok();
                 let built = match &why {
                     Some(w) => format!(", built anew from the formula in it: {}", w.why),
                     None => bytes.as_deref().and_then(made_by).map_or(String::new(), |v| format!(" with the bodies version {v} made")),
                 };
                 let maker = bytes.and_then(|b| crate::about::maker_note_of(&b)).map_or(String::new(), |m| format!("; {m}"));
-                format!("{}{name} opened: {n} commands{built}; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster{}{maker}", if bad { "! " } else { "" }, self.refused_words())
+                format!("{}{name} opened: {n} commands{built}; it is the working project now (project.cadaster); the one before is kept as project-old.cadaster{}{trouble}{}{maker}", if bad { "! " } else { "" }, self.refused_words(), crate::built_with::brought(&self.project))
             }
             Err(e) => format!("! {name} was not opened, the open project is as it was: {e}"),
         };

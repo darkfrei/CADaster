@@ -40,6 +40,11 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         // set <key> <value>: any setting (set_word.rs)
         "set" if rest.split_whitespace().count() >= 2 => Some(crate::set_word::set(app, rest.trim())),
         // set <key> without a value says the value (settings.rs)
+        // set alone: all of them (answers.rs)
+        "set" if rest.trim().is_empty() => {
+            app.note = app.settings_said();
+            Some(true)
+        }
         "set" if rest.split_whitespace().count() == 1 => Some(app.setting_word(rest.trim())),
         // the drawings of the buttons are read again from their files
         "icons" if rest.trim() == "reload" => Some(crate::icons::reload(app)),

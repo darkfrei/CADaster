@@ -429,7 +429,8 @@ fn t14_grid_contacts() {
 }
 
 // near contacts: a face, an edge or a corner a little off the other body. Any answer is
-// either a refusal or a body that obeys the identities; never a panic.
+// either a refusal or a body that obeys the identities; never a panic. (What lies nearer than the precision of zero, 1e-5, is joined
+// since 0.0.99: the volume may then differ by the layer of that thickness between the two)
 #[test]
 fn t15_near_contacts() {
     let a = boxb(0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
@@ -453,11 +454,12 @@ fn t15_near_contacts() {
                             ok += 1;
                             x.check().unwrap();
                             let (va, vb, vr) = (a.volume(), t.volume(), x.volume());
-                            assert!(vr > 0.0 && vr <= (va + vb) * (1.0 + 1e-9), "d {} {:?} vr {} va {} vb {}", d, how, vr, va, vb);
+                            let layer = delta * a.area().min(t.area());
+                            assert!(vr > 0.0 && vr <= (va + vb) * (1.0 + 1e-9) + layer, "d {} {:?} vr {} va {} vb {}", d, how, vr, va, vb);
                             if how == Combine::Cut {
                                 let c = combine(&a, t, Combine::Common);
                                 if let Ok(c) = c {
-                                    assert!(rel(vr + c.volume(), va) < 1e-6, "delta {} {} {}", d, vr, c.volume());
+                                    assert!(rel(vr + c.volume(), va) < 1e-6 + layer / va, "delta {} {} {}", d, vr, c.volume());
                                 }
                             }
                         }

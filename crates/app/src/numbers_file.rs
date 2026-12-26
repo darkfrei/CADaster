@@ -9,16 +9,16 @@ use std::path::Path;
 
 macro_rules! num {
     ($class:ident . $meaning:ident . $place:ident) => {
-        cadaster_kernel::numbers::NOW.$class.$meaning.$place.get()
+        cadaster_kernel::numbers::now().$class.$meaning.$place.get()
     };
 }
 
 macro_rules! int {
     ($class:ident . $meaning:ident . $place:ident) => {
-        cadaster_kernel::numbers::Whole::of(cadaster_kernel::numbers::NOW.$class.$meaning.$place.get())
+        cadaster_kernel::numbers::Whole::of(cadaster_kernel::numbers::now().$class.$meaning.$place.get())
     };
     ($class:ident . $meaning:ident . $place:ident, $type:ty) => {
-        cadaster_kernel::numbers::NOW.$class.$meaning.$place.get() as $type
+        cadaster_kernel::numbers::now().$class.$meaning.$place.get() as $type
     };
 }
 
@@ -44,7 +44,13 @@ fn put_in(name: &str, v: f64) -> bool {
     kernel || solver
 }
 
-fn parse(name: &str, typed: &str) -> Result<f64, String> {
+/// which table of numbers counts for this thread: 0 that of the program, else that of a model (an answer found with one is no answer for
+/// the other: once.rs, combining.rs, fillet.rs)
+pub(crate) fn table_now() -> usize {
+    table::scoped().map_or(0, |t| std::ptr::from_ref(t) as usize)
+}
+
+pub(crate) fn parse(name: &str, typed: &str) -> Result<f64, String> {
     match typed.trim().parse::<f64>() {
         Ok(v) if v.is_finite() && v >= 0.0 => Ok(v),
         _ => Err(format!("{name}: a number, 0 or more, such as 2e-5; \"{}\" is not one", typed.trim())),
@@ -59,6 +65,8 @@ pub(crate) fn text() -> String {
          -- set numbers.geometry.<class>.<meaning>.<place> <value>\n\
          -- A number that is taken out of this file is written again with its starting value at the next start.\n",
     );
+    out.push_str(TUNED);
+    out.push('\n');
     let (mut class, mut meaning) = ("", "");
     for e in table::ENTRIES {
         let mut part = e.name.split('.');
@@ -77,21 +85,39 @@ pub(crate) fn text() -> String {
             out.push_str(&format!("  -- {} ({})\n  {m} = {{\n", e.about, e.unit));
         }
         (class, meaning) = (c, m);
-        out.push_str(&format!("    {p} = {}, -- {}\n", shown(e.now()), e.place));
+        out.push_str(&format!("    {p} = {}, -- {}\n", shown(e.now()), format!("{}{}", e.place, from_zero(e.name))));
     }
     out.push_str("  },\n},\n");
     out
 }
 
+/// Starting values that were tuned in 0.0.99 (all follow from the precision of zero, built_with.rs): a file written before holds the old ones, as it
+/// holds every number. One that is still at its old starting value was not chosen by anybody: it gets the new one
+const FORMER: [(&str, f64); 10] = [
+    ("length.same_point.boolean_snap", 1e-7),
+    ("length.lies_on.boolean_snap", 1e-7),
+    ("length.same_geometry.boolean_snap", 1e-7),
+    ("length.contact.boolean_band", 4e-7),
+    ("length.margin.boolean_band", 4e-7),
+    ("length.same_point.boolean_touch_same", 1e-6),
+    ("length.lies_on.boolean_touch_same", 1e-6),
+    ("length.same_geometry.boolean_touch_same", 1e-6),
+    ("length.contact.boolean_touch_same", 1e-6),
+    ("samples.grid.boolean_cell", 4e-6),
+];
+/// what a file says that was written since then
+const TUNED: &str = "-- starting values of 0.0.99";
+
 /// names of 0.0.96 that nothing read: a file written then still holds them; they are left out without a word
 const RETIRED: [&str; 5] = ["length.contact.fillet_over", "length.contact.lean_near", "length.contact.model_varies", "length.lies_on.fillet_on", "length.same_point.folded_eps"];
 
 // the numbers of a read file; what is not understood is told
-fn take(t: &Table, path: &str, wrong: &mut Vec<String>) {
+fn take(t: &Table, path: &str, tuned: bool, wrong: &mut Vec<String>) {
     for (k, v) in &t.named {
         let name = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
         match v {
-            Value::Table(inner) => take(inner, &name, wrong),
+            Value::Table(inner) => take(inner, &name, tuned, wrong),
+            Value::Num(n) if !tuned && FORMER.iter().any(|f| f.0 == name && f.1 == *n) => {}
             Value::Num(n) if n.is_finite() && *n >= 0.0 && table::find(&name).is_some() => {
                 put_in(&name, *n);
             }
@@ -116,7 +142,7 @@ pub(crate) fn load(dir: &Path) -> Option<String> {
             Err(e) => return Some(format!("{FILE}: {e}; the starting values are used and the file is left as it is")),
         };
         let mut wrong = vec![];
-        take(&t, "", &mut wrong);
+        take(&t, "", old.contains(TUNED), &mut wrong);
         if !wrong.is_empty() {
             return Some(format!("{FILE}: no such number or not a number of 0 or more: {}", wrong.join(", ")));
         }
@@ -145,6 +171,11 @@ pub(crate) fn store(dir: &Path, key: &str, typed: &str, keep: bool) -> Result<()
     Ok(())
 }
 
+/// how an entry follows from the precision of zero, in words
+pub(crate) fn from_zero(name: &str) -> String {
+    table::of_zero(name).map_or(String::new(), |d| format!(", from the precision of zero x {}, at least {}", d.factor, shown(d.floor)))
+}
+
 /// `set numbers.…`: with a value it is put in, without one it is said
 pub(crate) fn word(app: &mut App, key: &str, value: &str) -> bool {
     let Some(e) = key.strip_prefix(PREFIX).and_then(table::find) else {
@@ -153,13 +184,14 @@ pub(crate) fn word(app: &mut App, key: &str, value: &str) -> bool {
     };
     let old = shown(e.now());
     if value.is_empty() {
-        app.note = format!("{key} = {old} {} (starting value {}): {}; read in {}", e.unit, shown(e.value), e.about, e.place);
+        app.note = format!("{key} = {old} {} (starting value {}{}): {}; read in {}", e.unit, shown(e.value), from_zero(e.name), e.about, e.place);
         return true;
     }
     let keep = !app.scripted && app.swin.files;
     let dir = crate::settings_window::dir_of(app);
     match store(&dir, key, value, keep) {
         Ok(()) => {
+            crate::built_with::typed(app, key);
             app.note = format!("{key}: {old} -> {}", shown(e.now()));
             true
         }
@@ -173,6 +205,19 @@ pub(crate) fn word(app: &mut App, key: &str, value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_from_before_the_tuning_gets_the_new_starting_values() {
+        let full = text();
+        let old = full.replace(TUNED, "--").replace("boolean_snap = 1e-5", "boolean_snap = 1e-7");
+        assert_ne!(old, full);
+        let mut wrong = vec![];
+        take(&crate::luaml::read(&old).unwrap(), "", old.contains(TUNED), &mut wrong);
+        assert!(wrong.is_empty() && table::changed().is_empty(), "{wrong:?} {:?}", table::changed());
+        for f in FORMER {
+            assert!(table::of_zero(f.0).is_some() && table::find(f.0).unwrap().value != f.1, "{}", f.0);
+        }
+    }
 
     // (the numbers are one for the whole process: no test changes one that another test reads)
     #[test]

@@ -1337,7 +1337,8 @@ pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[
         Err(_) => {
             let old = en.a.iter().map(|b| crate::step_check::check_read(b, num!(length.contact.spline_far)).map_or(0.0, |g| g.0)).fold(0.0, f64::max);
             // (a file may write a circle that is not quite a section of its cylinder: no better than the bodies were)
-            let mut loose = num!(relative.factor_on_tolerance.boolean_prove) * old + 20.0 * num!(length.lies_on.boolean_fit);
+            // (and what was joined may stand off by the gap that it closed: zero.rs)
+            let mut loose = num!(relative.factor_on_tolerance.boolean_prove) * (old + crate::zero::gap()) + 20.0 * num!(length.lies_on.boolean_fit);
             while loose < num!(length.contact.spline_far) && en.a.iter().any(|b| crate::step_check::check_read(b, loose).is_err()) {
                 loose *= 2.0;
             }
@@ -1392,7 +1393,7 @@ pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[
         (x.0 - y.0 + if how == Combine::Fuse { vb } else { 0.0 }, x.1 + y.1)
     };
     // (a file's faces may stand a little apart along their edges)
-    let slack = slack + err + num!(relative.result_check.boolean_prove) * value;
+    let slack = slack + crate::zero::gap() * area_of(&b.mesh) + err + num!(relative.result_check.boolean_prove) * value;
     if (both - common).abs() > num!(relative.result_check.boolean_prove_3) * common + slack || both < -slack || both > vb + slack {
         return Err(unproven(format!("the bodies share {common:.5} along lines, {both:.5} by the faces")));
     }

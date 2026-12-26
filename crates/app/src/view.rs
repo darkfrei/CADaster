@@ -300,7 +300,25 @@ impl Canvas {
         self.write(x, y, text, color, true);
     }
 
+    /// letters that the font of the window does not have (Cyrillic, umlauts): with the strokes of stroke_font.rs, each in one cell
+    fn write_any(&mut self, x: isize, y: isize, text: &str, color: u32, bold: bool) {
+        for (n, c) in text.chars().enumerate() {
+            let at = x + (n * CHAR_W) as isize;
+            if c.is_ascii() {
+                self.write(at, y, c.encode_utf8(&mut [0; 4]), color, bold);
+                continue;
+            }
+            for [a, b] in crate::project::sketch_text::in_cell(c, CHAR_W as f64 - 2.0, 9.0) {
+                let p = |q: [f64; 2]| [at as f64 + 1.0 + q[0], y as f64 + 12.0 - q[1], 0.0];
+                self.line(p(a), p(b), color, None, bold);
+            }
+        }
+    }
+
     fn write(&mut self, x: isize, y: isize, text: &str, color: u32, bold: bool) {
+        if !text.is_ascii() {
+            return self.write_any(x, y, text, color, bold);
+        }
         let (x, y) = (x as f64, y as f64);
         for (n, ch) in text.bytes().enumerate() {
             for (row, bits) in glyph(ch, bold).iter().enumerate() {

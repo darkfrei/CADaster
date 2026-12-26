@@ -1,4 +1,4 @@
-CADaster 0.0.98   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.99 pre 1   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -16,6 +16,8 @@ I WANT TO ...                          -> READ
   round or bevel edges                 -> New in 0.0.58 (fillets), New in 0.0.65 (chamfers)
   make a vase                          -> guides\vase.md ; by commands: docs\commands.md "Vases"
   join a vase with its mirror image    -> New in 0.0.98
+  write a text, raised or cut in       -> New in 0.0.99 pre 1 (Text)
+  a rod, a hole from point to point    -> New in 0.0.99 pre 1 (Rod)
   make a gear                          -> New in 0.0.73
   use bolts, nuts, washers, bearings   -> guides\fasteners.md ; New in 0.0.57
   repeat holes in a row or on a circle -> New in 0.0.68 ; New in 0.0.90 (one tool, many places)
@@ -27,11 +29,71 @@ I WANT TO ...                          -> READ
   export STL for a printer, STEP       -> guides\open-save-export.md ; New in 0.0.91 (STL)
   make the STL file smaller or finer   -> New in 0.0.91 (STL), Settings page STL
   open a STEP file of another program  -> New in 0.0.47
+  make a part of an STL file           -> New in 0.0.99 pre 1
   model over an STL file, compare      -> New in 0.0.97 (mesh)
   make the lines thicker or calmer     -> New in 0.0.91 ; Settings
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.99 pre 1: text in the program's own stroke font; a part from a closed STL mesh; every model has its precision of zero; scripts fail with an exit code
+  [text in a sketch; a draft over letters and arcs; planes, rods and holes from point to point; answers and exit codes]
+  Text    Sketch > arrow of Spline > Text (set direct: Spline > Text). Latin and Cyrillic letters, digits, signs, in a stroke font of the
+          program's own: every letter is lines and arcs, its outline is as wide as you say.
+          text "Hello" height 10                        (in the open sketch; without one a sketch on XY is begun)
+          text "M8 x 1" at 5 12 height 8 stroke 1.2 spacing 1 align center angle 90
+          Height: of a capital. Stroke: the width of the strokes (empty: an eighth of the height, setting text.stroke). Spacing: between
+          two letters (setting text.spacing). Align left|center|right: where the point lies. \n in the text begins a new line.
+          Drawn as middle lines (form lines): open lines, for engraving with a tool. What is drawn is ordinary; the line keeps the text.
+          On a face: pull it with add (raised) or cut, straight or with a draft. Pulled as a new body every letter is a part of its own.
+          Letters the font does not have are named and refused. Names of rows with such letters are drawn in the window too.
+  Draft   angle works over outlines with arcs and over outlines with holes now: extrude height 2 add angle 20. Where the two walls of a
+          stroke meet before the height is reached the pull ends in a ridge there; the answer says at which height.
+          An outline that lies whole inside another one is its hole now also when a sketch on a face is pulled without saying what.
+  Plane   New sketch > On a plane by numbers > Direction, Towards: a point and a direction, or a second point to look at.
+          sketch at 10 0 5 direction 1 0 1       sketch at 10 0 5 towards 40 0 35       (add|cut: in the coordinates of the part)
+          The plane is square to it. Its axes turn to the axis of the project that lies nearest to the plane, so X or Y of the sketch is
+          horizontal, vertical or frontal, and Y points up (set sketch.direction_axes horizontal: X is always horizontal).
+  Rod     Model > arrow of Fillet > Rod, tube, hole by points (set direct: Remove > arrow, Feature > More).
+          cylinder from 0 0 0 to 30 0 40 diameter 10             a rod        ... inner 6 name Rail             a tube
+          negative hole diameter 5 depth 12 at 48 0 50 direction -1 0 0 of Vase
+          negative hole diameter 5 at 0 0 0 towards 0 0 20       as deep as it is to that point
+          The hole begins square to its direction at the point: on a slanted face let it begin a little outside of the part.
+  Scripts Every command of a script answers for itself ("done" when it has nothing to say); a word nobody knows is "unknown command".
+          cadaster --run "..." ends with the exit code 1 when a line was refused, and lists these lines at the end. As before (always 0):
+          --refused ignore, or set run.refused ignore in the script. To stop at the first one: --run-strict "...", or --refused stop.
+          set alone lists all settings.
+  [a closed STL mesh becomes a part]
+  Part    Click the row of a mesh with the right button > Make a part. Or: File > arrow of Open STEP > Part from a closed mesh.
+          Every flat region of the mesh becomes one flat face, with its holes. Then it is a part like any other: select faces, cut,
+          round, save as STEP. The mesh stays in the tree, hidden.
+          mesh.recognise                                (the selected mesh, or the only one)
+          mesh.recognise file "C:\meshes\holder.stl"
+          mesh.recognise row "Boat.1" shell all         (a mesh with several separate bodies: a part of each)
+  Round   A round wall stays a row of narrow flat faces for now.
+  Refused A mesh with holes, or one that runs through itself. The answer says where. mesh.holes lists all places.
+          The mesh must be put right first.
+  File    The project does not need the STL file for the part: the body is kept in the project. (The hidden mesh row still looks
+          for its file.)
+  Set     recognise.kinds flat, recognise.angle_deg 0.1, recognise.within_mm 0.001 (when triangles count as one plane; a rough
+          file needs more), recognise.several refuse|all.
+  Example recognised.cdf: an angle with a slot that came out of a mesh, with a round and a hole made afterwards.
+  [every model has its precision of zero; a project remembers the numbers it was built with]
+  Zero    Two places nearer together than 0.00001 mm are one place when bodies are cut, fused or crossed; what is farther apart
+          stays apart. Nothing between the two is refused any more. The answer says how many gaps were closed and the largest.
+          precision 0.0001 row "Part.1"                 (a coarser zero for this model; it is built again)
+          precision new 0.0001                          (for models made from now on)
+          precision                                     (what every model has)
+          In the window: Model > Properties > Precision. From 0.000001 to 0.001 mm.
+  Two     Where models with different precisions meet the coarser one counts:  precision between coarser|finer|part
+  File    The precision of every model stands in the project file, and so do the numbers of the geometry table that were not at
+          their starting values. They count again when the file is opened, for its models only; your own numbers stay.
+  Open    A project with a refused step says WHAT IS SHOWN IS UNFINISHED, which step and why.
+  Set     model.precision_zero, boolean.zero_between.
+  Example precision.cdf: two boxes with a gap of 0.000005 mm become one, two with 0.00002 mm stay two.
+  Not yet Bodies that touch only along a line or at a point are not joined at any precision.
+          A twisted vase with its mirror image: draw the peak of a lobe as one arc, not as two that meet there, and no arc with its
+          middle on the axis; else the union is still refused.
 
 New in 0.0.98: shell and offset; rounds over corners; mirrored bodies unite; the numbers of the interface are a table
   [a body and its mirror image]
@@ -74,12 +136,7 @@ New in 0.0.97: a mesh for reference (STL underlay); distances, box, compare; all
   an inner mesh is. The starting values are unchanged.
   Take care: a count of 0, or a very large one, can refuse sound bodies or
   make the program seem to hang.
-  Two boxes 0.000005 mm apart are refused. They fuse into one after all of:
-    set numbers.geometry.length.same_point.boolean_snap 2e-5
-    set numbers.geometry.length.same_point.boolean_touch_same 2e-5
-    set numbers.geometry.length.lies_on.boolean_touch_same 2e-5
-    set numbers.geometry.relative.result_check.model_proved_2 2e-6
-  One number is not enough: each of these steps has its own.
+  (Two boxes 0.000005 mm apart fuse by themselves since 0.0.99.)
   [a mesh to model over; distances, box, comparison]
   Mesh    An STL file shown as a reference, a row of its own: File > arrow of Open STEP > Mesh for reference, or drag the file
           onto the window. It is no part: it cannot be cut, joined or exported. Its eye, name, moving and turning work.
@@ -1171,7 +1228,7 @@ New in 0.0.42: regions - choose what a tool takes
              little; a region that is cut in two becomes 3.1 and 3.2; numbers are never
              given twice. A change that takes away a region a body is made of is refused.
   Arcs       Regions bounded by pieces of circles are pulled exactly (lens, crescent, slot).
-             Not yet: a draft angle on such a region, flanges on a plate with arcs.
+             Not yet: flanges on a plate with arcs.
 
 New in 0.0.41: the LOOK of the program (File > Settings > Look)
   Tint     view.tint_hue (0..360 degrees, starts at 218 = the blue-grey it has always had) and

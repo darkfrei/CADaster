@@ -81,7 +81,10 @@ impl Pool {
             }
         }
         match best {
-            Some((d, i)) if d <= num!(length.same_point.boolean_snap) => Ok(Some(i)),
+            Some((d, i)) if d <= num!(length.same_point.boolean_snap) => {
+                crate::zero::join(d);
+                Ok(Some(i))
+            }
             Some((d, _)) if d <= num!(length.contact.boolean_band) => Err(Refusal::Touching),
             _ => Ok(None),
         }

@@ -335,6 +335,12 @@ pub struct Doc {
     /// the name the body was last made under; None: the last try to make it failed, so the
     /// body that is kept may be an older one
     built_as: Option<String>,
+    /// the numbers the body is made with, every time (built_with.rs): the precision of zero of the model and what else was not at its starting value
+    pub(crate) with: crate::built_with::With,
+    /// the precision that counts where its tools meet it, when they have different ones
+    pub(crate) meets: Option<f64>,
+    /// what was nearer together than that and was taken as one place when the body was made last
+    pub(crate) joined: cadaster_kernel::zero::Joined,
 }
 
 #[cfg(test)]
@@ -661,7 +667,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [num!(mesh.heuristic.model_new), num!(mesh.heuristic.model_new_2)], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, body: None, model: None, norm: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [num!(mesh.heuristic.model_new), num!(mesh.heuristic.model_new_2)], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, body: None, model: None, norm: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None, with: crate::built_with::script(), meets: None, joined: Default::default() }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -1648,6 +1654,7 @@ impl Doc {
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
     pub fn fine(&self, chord: f64) -> Result<Option<Part>, String> {
+        let _numbers = crate::built_with::makes(&self.with, self.meets.unwrap_or(self.with.zero));
         let shapes = self.shapes();
         if let Some(r) = &self.read {
             let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, [0.0, chord.max(num!(mesh.chord.model_fine))], &self.drills, &self.tools, self.mirror)?;
@@ -1684,6 +1691,32 @@ impl Doc {
         self.rebuild()
     }
 
+    /// what the script says now counts for this model from here on, but for its precision of zero, which is its own
+    pub(crate) fn take_script(&mut self) {
+        let now = crate::built_with::script();
+        (self.with.own, self.with.between) = (now.own, now.between);
+    }
+
+    /// another precision of zero: the body is made again with it. An error: it cannot be, and the caller puts the old model back
+    pub(crate) fn take_zero(&mut self, zero: f64) -> Result<(), String> {
+        self.with.zero = zero;
+        // (what counts with its tools is found again when they are handed to it: `meet`)
+        self.meets = None;
+        self.tools.clear();
+        if self.part.is_some() { self.rebuild() } else { Ok(()) }
+    }
+
+    /// the precisions of the models that are its tools: when another one counts now, the body is made again (`set_tools`, which follows)
+    pub(crate) fn meet(&mut self, others: &[f64]) {
+        let was = self.meets.unwrap_or(self.with.zero);
+        let m = self.with.meets(others.iter().copied());
+        // (said also where it is its own that counts: two different ones have met)
+        self.meets = others.iter().any(|z| *z != self.with.zero).then_some(m);
+        if m != was {
+            self.tools.clear();
+        }
+    }
+
     /// how many bodies the part has
     pub(crate) fn body_count(&self) -> usize {
         usize::from(self.part.is_some()) + self.pieces.len()
@@ -1693,8 +1726,17 @@ impl Doc {
         #[cfg(test)]
         REBUILDS.with(|n| n.set(n.get() + 1));
         self.built_as = None;
+        // (with its own numbers, whatever the program or another model has: built_with.rs)
+        let _numbers = crate::built_with::makes(&self.with, self.meets.unwrap_or(self.with.zero));
         self.borders_after()?;
-        crate::times::of("make_body", || self.make_body())?;
+        let (made, joined) = crate::combining::joining(|| crate::times::of("make_body", || self.make_body()));
+        made?;
+        self.joined = joined;
+        // (a STEP file says how far its corners may lie apart)
+        let zero = self.meets.unwrap_or(self.with.zero);
+        if let Some(r) = self.part.as_mut().and_then(|p| p.read.as_mut()).filter(|r| r.uncertainty < zero) {
+            std::sync::Arc::make_mut(r).uncertainty = zero;
+        }
         // a fillet keeps what its edges are: later it is laid on the same ones or refused
         for r in self.part.iter().flat_map(|p| &p.rounds) {
             if let Some(f) = &mut self.steps[r.step].fillet {
@@ -1975,6 +2017,7 @@ impl Doc {
             let mut fresh = Doc::new(&self.name, first.frame, &first.plane);
             (fresh.quality, fresh.default_height, fresh.free) = (self.quality, self.default_height, self.free);
             fresh.tint = self.tint;
+            (fresh.with, fresh.meets) = (self.with.clone(), self.meets);
             *self = fresh;
             for c in h {
                 if let Err(e) = self.run(&c) {
@@ -1992,6 +2035,10 @@ impl Doc {
             return Err(format!("edit: the first line of this part is not a sketch ({})", self.sketches().0[0]));
         }
         let before = crate::times::of("copy of the part", || self.clone());
+        // (words of a part do not make its body again)
+        if !matches!(*name, "material" | "color" | "standard" | "threadform") {
+            self.take_script();
+        }
         // regions named by ids are kept as points inside them, outlines by a line of them (doc_regions.rs)
         let canon = self.takes_form(&canon, true)?.0;
         match self.apply(name, &w[1..]) {
@@ -2534,7 +2581,7 @@ inner_fields!(OnFace { part, op, on });
 inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None, curve = vec![] }
     was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, curve, next_aux, leans_was, leans_tried }
     was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, curve, next_aux, leans_was, leans_tried });
-inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges });
+inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges, with, meets, joined });
 
 impl Doc {
     /// a part that was read from a file: do its numbers name only what is there (else drawing it would stop the program)

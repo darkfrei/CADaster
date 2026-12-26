@@ -130,6 +130,11 @@ pub struct App {
     /// the number the person is typing
     pub(crate) typed: String,
     pub note: String,
+    /// the lines of scripts that were refused, with the reason; what is done about them (None: the setting run.refused); is this a run
+    /// of `--run` (answers.rs)
+    pub(crate) refused: Vec<String>,
+    pub(crate) refusals: Option<crate::answers::Refused>,
+    pub(crate) scripts_stop: bool,
     pub(crate) mouse: (f64, f64),
     /// the tip of the ribbon is gone until the mouse leaves this button (a click or a key)
     pub(crate) tip_off: Option<(i64, i64)>,
@@ -297,7 +302,7 @@ impl App {
             snapping: set.n("sketch.snap") != 0.0,
             hold: false,
             typed: String::new(),
-            note: String::new(),
+            note: String::new(), refused: vec![], refusals: None, scripts_stop: false,
             mouse: (0.0, 0.0),
             tip_off: None,
             drag: Drag::None,
@@ -482,6 +487,7 @@ impl App {
             "step_open" => self.step_chosen(item),
             "step_big" => self.step_answer(item),
             "stl_open" => self.mesh_chosen(item),
+            "stl_part" => self.mesh_part_chosen(item),
             "open_into" => self.open_answer(item),
             "sketch" => self.new_sketch(item),
             "material" => {
@@ -804,7 +810,7 @@ impl App {
 
     /// the text of a project file: the head, every command, the view state as notes
     pub(crate) fn project_text(&self) -> String {
-        format!("{}\n{}{}\n{}", Self::FILE_HEAD, crate::about::head(&self.clock), self.project.recipe().join("\n"), crate::addons::sheet::unfold_play::notes(self))
+        format!("{}\n{}{}{}\n{}", Self::FILE_HEAD, crate::about::head(&self.clock), crate::built_with::head(&self.project), self.project.recipe().join("\n"), crate::addons::sheet::unfold_play::notes(self))
     }
 
     // writes the project file: the head and every command that made the project
@@ -869,11 +875,17 @@ impl App {
         // the number of a command among the commands of the file (for the start log)
         let mut number = 0;
         self.project.held_begin();
+        self.project.begins(text);
         for line in &crate::project::entries(text) {
             if line.starts_with(crate::project::REFUSED) {
                 self.project.keep_mark(line);
             } else if line.starts_with('#') {
                 // a note
+            } else if crate::built_with::is_line(line) {
+                // (the numbers of the script: never those of the program, and nothing waits for them)
+                if let Err(why) = self.project.run(line) {
+                    self.project.hold(line, &why);
+                }
             } else if let Some(why) = self.project.waits(line) {
                 self.project.hold(line, &why);
             } else {
@@ -1050,6 +1062,11 @@ impl App {
         if matches!(cmd.split_whitespace().take(2).collect::<Vec<_>>()[..], ["measure", "face" | "edge"]) {
             return self.measure_info(cmd);
         }
+        // `mesh.holes`: a question (recognising.rs)
+        if cmd.split_whitespace().next() == Some("mesh.holes") {
+            (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
+            return self.mesh_holes(cmd);
+        }
         // `measure ...`: a question (measure.rs), it needs the view and the settings; not logged, not undone
         if cmd.split_whitespace().next() == Some("measure") {
             return self.measure_command(cmd);
@@ -1153,7 +1170,7 @@ impl App {
         let full = front.map_or(full.clone(), |f| format!("{f} {full}"));
         let opens = w.first() == Some(&"step.open");
         let count = self.project.nodes.len();
-        if opens || w.first() == Some(&"stl.open") {
+        if opens || matches!(w.first(), Some(&"stl.open" | &"mesh.recognise")) {
             // the copies of the files lie beside the program; a script without `files` writes none
             (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
         }
@@ -1166,13 +1183,21 @@ impl App {
         self.project.sweep_zero = self.set.s("sweep.seat") == "zero";
         self.project.sweep_upright = self.set.s("sweep.keep") == "upright";
         self.project.mesh_fit = self.mesh_fit();
+        self.project.recognising = self.recognising();
         self.project.offset_sharp = self.set.s("offset.corners") == "sharp";
+        (self.project.text_stroke, self.project.text_gap) = self.text_sizes();
+        self.project.point_level = self.set.s("sketch.direction_axes") == "horizontal";
         self.project.shell_out = self.set.s("shell.side") == "out";
         self.project.over_edge = self.set.s("sketch.over_edge") != "refuse";
         self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
         self.project.follow = self.set.s("negative.follow") != "off";
         crate::combining::follow_settings(&self.set);
+        crate::built_with::follow_settings(&self.set);
+        // (a new script begins with what the program has; one of a file with what stands in it)
+        if self.project.recipe().is_empty() && !self.project.replaying && !self.project.of_file {
+            self.project.with = crate::built_with::With::program();
+        }
         let open_before = crate::wall_open::openings(&self.project);
         match self.project.run(&full) {
             Ok(m) => {
@@ -2159,7 +2184,7 @@ impl App {
                 v.retain(|l| crate::addons::menu_on(self, l));
                 v
             }
-            Kind::Mesh(_) => own(&[crate::mesh_panel::SECTION, "Move", "Rename", eye, "Delete"]),
+            Kind::Mesh(_) => own(&[crate::project::recognising::MENU, crate::mesh_panel::SECTION, "Move", "Rename", eye, "Delete"]),
             Kind::Array(_) => {
                 let mut v = own(&[crate::array_panel::CHANGE, crate::array_panel::AGAIN, crate::array_panel::APART, "Move", "Copy (with a first one of its own)", "Rename", eye, "Save STEP", "Delete (the first one stays)"]);
                 self.put_more(node, &mut v);
@@ -2305,6 +2330,7 @@ impl App {
             ("Copy (own parts)", Some(n)) => self.duplicate(n, "copy", "parts copies"),
             ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance", ""),
             (crate::through_panel::OWN, Some(n)) => self.own_do(n),
+            (crate::project::recognising::MENU, Some(n)) => self.mesh_recognise(&[n]),
             (crate::mesh_panel::SECTION, Some(n)) => self.mesh_section(n),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {
@@ -3375,6 +3401,8 @@ impl App {
             '\u{e038}' if self.wants_file(What::OpenStep) => {}
             '\u{e0c4}' if self.wants_file(What::OpenMesh) => {}
             '\u{e0c4}' => self.mesh_list(),
+            '\u{e0ca}' if self.wants_file(What::OpenMeshPart) => {}
+            '\u{e0ca}' => self.mesh_part_list(),
             '}' if self.wants_file(What::Insert) => {}
             '[' => {
                 let mut items = self.files_in("projects", &crate::fullfile::PROJECTS[..3]);
@@ -3392,6 +3420,7 @@ impl App {
             }
             '{' if self.part_doc().vase.is_some() => self.note = String::from("! a vase is saved with the project, as STEP or as STL; the command vase.list says the line that makes it again"),
             '{' if self.part_doc().gear.is_some() => self.note = String::from("! a gear is saved with the project, as STEP or as STL; the command gears.list says the line that makes it again"),
+            '{' if self.part_doc().read.as_ref().is_some_and(|r| r.file.starts_with("recognised ")) => self.note = String::from("! a part made of a mesh is saved with the project (Save as: the body is in the file, the STL file is not needed), as STEP or as STL"),
             '{' if self.part_doc().read.is_some() => self.note = String::from("! a part read from a STEP file is saved with Save STEP; Save part writes the commands of a part, and this one is not made of commands"),
             '{' if !self.project.has_part() => self.note = String::from("! no part is active: there is nothing to save"),
             ']' if self.wants_file(What::SaveProject) => {}
@@ -3641,156 +3670,170 @@ impl App {
     /// drag x y x y, rdrag, mdrag, wheel n, type text, move x y,
     /// key <l|enter|tab|esc|back|...>, shot file.ppm, step file.step
     pub fn script(&mut self, text: &str) -> Result<(), String> {
+        use crate::answers::Refused;
         for cmd in crate::pairs::commands_of(text).into_iter().map(str::trim).filter(|c| !c.is_empty()) {
-            let w: Vec<&str> = cmd.split_whitespace().collect();
-            let n = |i: usize| w.get(i).and_then(|s| s.parse::<f64>().ok()).ok_or(format!("{cmd}: a number is missing"));
-            match w[0] {
-                "size" => self.sized(n(1)? as usize, n(2)? as usize),
-                // the mouse moves to x y; with names it is the command of the tree
-                "move" if w.len() == 3 && w[1].parse::<f64>().is_ok() && w[2].parse::<f64>().is_ok() => {
-                    self.moved(n(1)?, n(2)?);
-                }
-                "click" => {
-                    self.moved(n(1)?, n(2)?);
-                    self.press(n(1)?, n(2)?, "left");
-                    self.release("left");
-                }
-                "rclick" => {
-                    self.moved(n(1)?, n(2)?);
-                    self.press(n(1)?, n(2)?, "right");
-                    self.release("right");
-                }
-                "dclick" => {
-                    self.moved(n(1)?, n(2)?);
-                    self.double(n(1)?, n(2)?);
-                }
-                "drag" | "rdrag" | "mdrag" => {
-                    let b = ["left", "right", "middle"][["drag", "rdrag", "mdrag"].iter().position(|k| *k == w[0]).unwrap_or(0)];
-                    self.moved(n(1)?, n(2)?);
-                    self.press(n(1)?, n(2)?, b);
-                    self.moved(n(3)?, n(4)?);
-                    self.release(b);
-                }
-                // files: this run reads and writes the settings and library files of the folder
-                // of the program (without it a run uses the built-in values and no files)
-                "files" if w.len() == 1 => {
-                    let dir = self.folder();
-                    let moved = crate::places::start(&dir);
-                    self.set = Settings::load(&dir);
-                    self.lib = Library::load(&dir, &self.set);
-                    let numbers = crate::numbers_file::load(&dir);
-                    let numbers = numbers.into_iter().chain(crate::gui_numbers::load(&dir)).next();
-                    self.swin.files = true;
-                    self.clock.first = crate::about::first_start(&dir, self.clock.today());
-                    self.note = self.set.problem.clone().or(self.lib.problem.clone()).or(numbers).map(|p| format!("! {p}")).unwrap_or_default();
-                    crate::icons::load_files(self);
-                    crate::ribbon::load_files(self);
-                    crate::ribbon::add_note(self, crate::addons::data::problems());
-                    let text = crate::places::moved_note(&moved);
-                    if !text.is_empty() {
-                        self.note = if self.note.is_empty() { text } else { format!("{} | {text}", self.note) };
-                    }
-                }
-                // icons dump f.lua: every built-in picture in the format of settings\icons.lua
-                "icons" if w.get(1) == Some(&"dump") => {
-                    let file = crate::pairs::bare_file(cmd, 2)?;
-                    let r = std::fs::write(&file, crate::icons::dump_text());
-                    self.note = r.map_or_else(|e| format!("! {e}"), |_| format!("icons written to {file}"));
-                }
-                // icons sheet <folder>: the contact sheets of all pictures (dark, light, black on white)
-                "icons" if w.get(1) == Some(&"sheet") => {
-                    let names = crate::icons_sheet::write_all(self, &crate::pairs::bare_file(cmd, 2)?)?;
-                    self.note = format!("{} pages: {}", names.len(), names.join(" "));
-                }
-                // anim ...: the unfolding animation (addons/sheet/unfold_play.rs)
-                "anim" => crate::addons::sheet::unfold_play::script(self, &w)?,
-                // shift on | off: the shift key is held (for clicks with Shift in scripts)
-                "shift" => self.shift = w.get(1) != Some(&"off"),
-                "ctrl" => self.ctrl = w.get(1) != Some(&"off"),
-                "wheel" => self.wheel(n(1)?),
-                "type" => self.text(&w[1..].join(" ")),
-                "key" => {
-                    let k = *w.get(1).ok_or("key: which one")?;
-                    self.key(match k {
-                        "enter" => '\n',
-                        "tab" => '\t',
-                        "esc" => '\x1b',
-                        "back" => '\x08',
-                        "f1" => crate::panel_head::HELP_KEY,
-                        "up" => crate::command_line::UP,
-                        "down" => crate::command_line::DOWN,
-                        "left" => crate::command_line::LEFT,
-                        "right" => crate::command_line::RIGHT,
-                        // u+e004: a key by its number (the buttons that have no letter)
-                        _ if k.starts_with("u+") => u32::from_str_radix(&k[2..], 16).ok().and_then(char::from_u32).ok_or("key: u+ needs a hex number")?,
-                        _ => k.chars().next().unwrap_or(' '),
-                    });
-                }
-                // log: every command of the project so far, one per line (tests)
-                "log" => {
-                    self.note = self.project.recipe().join("\n");
-                }
-                "shot" => {
-                    let file = crate::pairs::bare_file(cmd, 1)?;
-                    let since = std::time::Instant::now();
-                    self.screen_now(&self.view, self.size);
-                    let c = self.frame();
-                    crate::screen::told("picture with the meshes it lacked", &c, since);
-                    let mut px = vec![0u32; c.w * c.h];
-                    soft::paint(&c, &mut px);
-                    let mut out = format!("P6 {} {} 255\n", c.w, c.h).into_bytes();
-                    px.iter().for_each(|p| out.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
-                    std::fs::write(file, out).map_err(|e| e.to_string())?;
-                }
-                "stepall" => {
-                    let file = crate::pairs::file_of(cmd)?;
-                    let failed = self.export_gate(None, crate::pairs::has_word(cmd, "anyway"))?;
-                    let left = self.left_out(None);
-                    let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn()).map_err(|e| left.as_ref().map_or(e.clone(), |l| format!("{e}; {l}")))?;
-                    std::fs::write(&file, &text).map_err(|e| e.to_string())?;
-                    self.note = crate::export_said::step(&file, "every part that is shown", &text) + &left.map_or(String::new(), |l| format!("; {l}")) + &failed.map_or(String::new(), |w| format!("   ! {w}"));
-                }
-                "stlall" => {
-                    let file = crate::pairs::file_of(cmd)?;
-                    if !self.save_stl(None, Some(&file), crate::pairs::has_word(cmd, "anyway")) {
-                        return Err(self.note.clone());
-                    }
-                }
-                // one row: the one named, else the selected one (not the active part)
-                "stl" | "step" => {
-                    let (file, row) = crate::pairs::file_and_row(cmd, &self.selected_labels())?;
-                    let node = self.project.find(&row)?;
-                    let anyway = crate::pairs::has_word(cmd, "anyway");
-                    if w[0] == "stl" {
-                        let placed = crate::pairs::pose_of(cmd)?;
-                        if !self.save_stl_posed(Some(node), Some(&file), anyway, placed) {
-                            return Err(self.note.clone());
-                        }
-                    } else {
-                        let node = self.project.leader(node);
-                        let warning = self.export_gate(Some(node), anyway)?;
-                        let text = crate::step_paint::step_text(&self.project, node, &self.lib, &self.set, &self.project.nodes[node].name).ok_or("step: the row has no body")?;
-                        std::fs::write(&file, &text).map_err(|e| e.to_string())?;
-                        self.note = crate::export_said::step(&file, &self.project.nodes[node].name, &text) + &warning.map_or(String::new(), |w| format!("   ! {w}"));
-                    }
-                }
-                // a value of the look that is wrong stops the script
-                "set" if w.len() >= 3 && crate::look::check(w[1], "").is_some() => {
-                    self.scripted = true;
-                    let ok = self.run(cmd);
-                    self.scripted = false;
-                    if !ok {
-                        return Err(self.note.clone());
-                    }
-                }
-                _ => {
-                    self.scripted = true;
-                    self.run(cmd);
-                    self.scripted = false;
+            let (done, said) = self.answered(|a| a.script_line(cmd));
+            let said = match &done { Err(e) => format!("! {}", e.trim_start_matches("! ")), _ => said };
+            println!("{cmd} -> {said}");
+            if said.starts_with('!') {
+                self.refused.push(format!("{cmd} -> {said}"));
+                if self.refusals == Some(Refused::Stop) || (self.scripts_stop && self.on_refusal() == Refused::Stop) {
+                    return Err(done.err().unwrap_or_else(|| said.trim_start_matches("! ").to_string()));
                 }
             }
-            if !["shot", "size", "move"].contains(&w[0]) || w.get(1).is_some_and(|x| w[0] == "move" && x.starts_with("face")) {
-                println!("{cmd} -> {}", self.note);
+            done?;
+        }
+        Ok(())
+    }
+
+    // one line of a script; Err: the script ends here (a number, a file)
+    fn script_line(&mut self, cmd: &str) -> Result<(), String> {
+        let w: Vec<&str> = cmd.split_whitespace().collect();
+        let n = |i: usize| w.get(i).and_then(|s| s.parse::<f64>().ok()).ok_or(format!("{cmd}: a number is missing"));
+        match w[0] {
+            "size" => self.sized(n(1)? as usize, n(2)? as usize),
+            // the mouse moves to x y; with names it is the command of the tree
+            "move" if w.len() == 3 && w[1].parse::<f64>().is_ok() && w[2].parse::<f64>().is_ok() => {
+                self.moved(n(1)?, n(2)?);
+            }
+            "click" => {
+                self.moved(n(1)?, n(2)?);
+                self.press(n(1)?, n(2)?, "left");
+                self.release("left");
+            }
+            "rclick" => {
+                self.moved(n(1)?, n(2)?);
+                self.press(n(1)?, n(2)?, "right");
+                self.release("right");
+            }
+            "dclick" => {
+                self.moved(n(1)?, n(2)?);
+                self.double(n(1)?, n(2)?);
+            }
+            "drag" | "rdrag" | "mdrag" => {
+                let b = ["left", "right", "middle"][["drag", "rdrag", "mdrag"].iter().position(|k| *k == w[0]).unwrap_or(0)];
+                self.moved(n(1)?, n(2)?);
+                self.press(n(1)?, n(2)?, b);
+                self.moved(n(3)?, n(4)?);
+                self.release(b);
+            }
+            // files: this run reads and writes the settings and library files of the folder
+            // of the program (without it a run uses the built-in values and no files)
+            "files" if w.len() == 1 => {
+                let dir = self.folder();
+                let moved = crate::places::start(&dir);
+                self.set = Settings::load(&dir);
+                self.lib = Library::load(&dir, &self.set);
+                let numbers = crate::numbers_file::load(&dir);
+                let numbers = numbers.into_iter().chain(crate::gui_numbers::load(&dir)).next();
+                self.swin.files = true;
+                self.clock.first = crate::about::first_start(&dir, self.clock.today());
+                self.note = self.set.problem.clone().or(self.lib.problem.clone()).or(numbers).map(|p| format!("! {p}")).unwrap_or_default();
+                crate::icons::load_files(self);
+                crate::ribbon::load_files(self);
+                crate::ribbon::add_note(self, crate::addons::data::problems());
+                let text = crate::places::moved_note(&moved);
+                if !text.is_empty() {
+                    self.note = if self.note.is_empty() { text } else { format!("{} | {text}", self.note) };
+                }
+            }
+            // icons dump f.lua: every built-in picture in the format of settings\icons.lua
+            "icons" if w.get(1) == Some(&"dump") => {
+                let file = crate::pairs::bare_file(cmd, 2)?;
+                let r = std::fs::write(&file, crate::icons::dump_text());
+                self.note = r.map_or_else(|e| format!("! {e}"), |_| format!("icons written to {file}"));
+            }
+            // icons sheet <folder>: the contact sheets of all pictures (dark, light, black on white)
+            "icons" if w.get(1) == Some(&"sheet") => {
+                let names = crate::icons_sheet::write_all(self, &crate::pairs::bare_file(cmd, 2)?)?;
+                self.note = format!("{} pages: {}", names.len(), names.join(" "));
+            }
+            // anim ...: the unfolding animation (addons/sheet/unfold_play.rs)
+            "anim" => crate::addons::sheet::unfold_play::script(self, &w)?,
+            // shift on | off: the shift key is held (for clicks with Shift in scripts)
+            "shift" => self.shift = w.get(1) != Some(&"off"),
+            "ctrl" => self.ctrl = w.get(1) != Some(&"off"),
+            "wheel" => self.wheel(n(1)?),
+            "type" => self.text(&w[1..].join(" ")),
+            "key" => {
+                let k = *w.get(1).ok_or("key: which one")?;
+                self.key(match k {
+                    "enter" => '\n',
+                    "tab" => '\t',
+                    "esc" => '\x1b',
+                    "back" => '\x08',
+                    "f1" => crate::panel_head::HELP_KEY,
+                    "up" => crate::command_line::UP,
+                    "down" => crate::command_line::DOWN,
+                    "left" => crate::command_line::LEFT,
+                    "right" => crate::command_line::RIGHT,
+                    // u+e004: a key by its number (the buttons that have no letter)
+                    _ if k.starts_with("u+") => u32::from_str_radix(&k[2..], 16).ok().and_then(char::from_u32).ok_or("key: u+ needs a hex number")?,
+                    _ => k.chars().next().unwrap_or(' '),
+                });
+            }
+            // log: every command of the project so far, one per line (tests)
+            "log" => {
+                self.note = self.project.recipe().join("\n");
+            }
+            "shot" => {
+                let file = crate::pairs::bare_file(cmd, 1)?;
+                let since = std::time::Instant::now();
+                self.screen_now(&self.view, self.size);
+                let c = self.frame();
+                crate::screen::told("picture with the meshes it lacked", &c, since);
+                let mut px = vec![0u32; c.w * c.h];
+                soft::paint(&c, &mut px);
+                let mut out = format!("P6 {} {} 255\n", c.w, c.h).into_bytes();
+                px.iter().for_each(|p| out.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
+                std::fs::write(&file, out).map_err(|e| format!("{file}: {e}"))?;
+                self.note = format!("saved {file}, {} x {}", c.w, c.h);
+            }
+            "stepall" => {
+                let file = crate::pairs::file_of(cmd)?;
+                let failed = self.export_gate(None, crate::pairs::has_word(cmd, "anyway"))?;
+                let left = self.left_out(None);
+                let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn()).map_err(|e| left.as_ref().map_or(e.clone(), |l| format!("{e}; {l}")))?;
+                std::fs::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
+                self.note = crate::export_said::step(&file, "every part that is shown", &text) + &left.map_or(String::new(), |l| format!("; {l}")) + &failed.map_or(String::new(), |w| format!("   ! {w}"));
+            }
+            "stlall" => {
+                let file = crate::pairs::file_of(cmd)?;
+                if !self.save_stl(None, Some(&file), crate::pairs::has_word(cmd, "anyway")) {
+                    return Err(self.note.clone());
+                }
+            }
+            // one row: the one named, else the selected one (not the active part)
+            "stl" | "step" => {
+                let (file, row) = crate::pairs::file_and_row(cmd, &self.selected_labels())?;
+                let node = self.project.find(&row)?;
+                let anyway = crate::pairs::has_word(cmd, "anyway");
+                if w[0] == "stl" {
+                    let placed = crate::pairs::pose_of(cmd)?;
+                    if !self.save_stl_posed(Some(node), Some(&file), anyway, placed) {
+                        return Err(self.note.clone());
+                    }
+                } else {
+                    let node = self.project.leader(node);
+                    let warning = self.export_gate(Some(node), anyway)?;
+                    let text = crate::step_paint::step_text(&self.project, node, &self.lib, &self.set, &self.project.nodes[node].name).ok_or("step: the row has no body")?;
+                    std::fs::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
+                    self.note = crate::export_said::step(&file, &self.project.nodes[node].name, &text) + &warning.map_or(String::new(), |w| format!("   ! {w}"));
+                }
+            }
+            // a value of the look that is wrong stops the script
+            "set" if w.len() >= 3 && crate::look::check(w[1], "").is_some() => {
+                self.scripted = true;
+                let ok = self.run(cmd);
+                self.scripted = false;
+                if !ok {
+                    return Err(self.note.clone());
+                }
+            }
+            _ => {
+                self.scripted = true;
+                self.run(cmd);
+                self.scripted = false;
             }
         }
         Ok(())

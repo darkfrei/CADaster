@@ -12,6 +12,7 @@
 // into the copy of the working project (`put`, `cold`: home_copy.rs). There they are read when the first of them is asked for: a start does
 // not wait for them.
 use crate::inner::{In, Inner, Out};
+use cadaster_kernel::zero::{joined_again, Joined as Gaps};
 use cadaster_kernel::Body;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -28,6 +29,8 @@ struct Joined {
     how: (char, bool, bool),
     quality: [f64; 2],
     made: Result<(Arc<Body>, bool), String>,
+    /// the numbers it was found with (numbers_file.rs `table_now`), and what was joined below the precision of zero
+    with: (usize, Gaps),
 }
 
 #[derive(Clone)]
@@ -36,6 +39,7 @@ struct Pulled {
     piece: Arc<Body>,
     cut: bool,
     made: Result<Arc<Body>, String>,
+    with: (usize, Gaps),
 }
 
 /// what many tools in one pass made of a body (`at_once`)
@@ -51,6 +55,7 @@ pub(crate) struct Many {
     pub left: Vec<usize>,
     /// those that were, and of which no face is in the body
     pub idle: Vec<usize>,
+    with: (usize, Gaps),
 }
 /// such answers that are kept (each holds all its tools)
 const KEPT_MANY: usize = 12;
@@ -84,15 +89,17 @@ impl Answers {
 pub(crate) fn combined_once(a: &Body, tool: &Body, how: char, checked: bool, quality: [f64; 2], general: bool) -> Result<(Body, bool), String> {
     warm();
     let key = (how, checked, general);
-    let known = MINE.with_borrow(|m| m.joined.iter().find(|j| j.how == key && j.quality == quality && *j.tool == *tool && *j.a == *a).map(|j| j.made.clone()));
-    if let Some(made) = known {
+    let table = crate::numbers_file::table_now();
+    let known = MINE.with_borrow(|m| m.joined.iter().find(|j| j.how == key && j.with.0 == table && j.quality == quality && *j.tool == *tool && *j.a == *a).map(|j| (j.made.clone(), j.with.1)));
+    if let Some((made, gaps)) = known {
+        joined_again(gaps);
         return made.map(|(b, g)| ((*b).clone(), g));
     }
-    let made = crate::combining::combined(a, tool, how, checked, quality, general);
+    let (made, gaps) = crate::combining::joining(|| crate::combining::combined(a, tool, how, checked, quality, general));
     MINE.with_borrow_mut(|m| {
         let (a, tool) = (m.share(a), m.share(tool));
         let made = made.as_ref().map(|(b, g)| (m.share(b), *g)).map_err(String::clone);
-        m.joined.push_front(Joined { a, tool, how: key, quality, made });
+        m.joined.push_front(Joined { a, tool, how: key, quality, made, with: (table, gaps) });
         m.joined.truncate(KEPT);
     });
     made
@@ -100,15 +107,17 @@ pub(crate) fn combined_once(a: &Body, tool: &Body, how: char, checked: bool, qua
 
 pub(crate) fn pulled_once(a: &Body, piece: &Body, cut: bool) -> Result<Body, String> {
     warm();
-    let known = MINE.with_borrow(|m| m.pulled.iter().find(|j| j.cut == cut && *j.piece == *piece && *j.a == *a).map(|j| j.made.clone()));
-    if let Some(made) = known {
+    let table = crate::numbers_file::table_now();
+    let known = MINE.with_borrow(|m| m.pulled.iter().find(|j| j.cut == cut && j.with.0 == table && *j.piece == *piece && *j.a == *a).map(|j| (j.made.clone(), j.with.1)));
+    if let Some((made, gaps)) = known {
+        joined_again(gaps);
         return made.map(|b| (*b).clone());
     }
-    let made = crate::model::pull_piece(a, piece, cut);
+    let (made, gaps) = crate::combining::joining(|| crate::model::pull_piece(a, piece, cut));
     MINE.with_borrow_mut(|m| {
         let (a, piece) = (m.share(a), m.share(piece));
         let made = made.as_ref().map(|b| m.share(b)).map_err(String::clone);
-        m.pulled.push_front(Pulled { a, piece, cut, made });
+        m.pulled.push_front(Pulled { a, piece, cut, made, with: (table, gaps) });
         m.pulled.truncate(KEPT);
     });
     made
@@ -118,17 +127,21 @@ pub(crate) fn pulled_once(a: &Body, piece: &Body, cut: bool) -> Result<Body, Str
 pub(crate) fn cut_once(a: &Body, tools: &[Body], how: char) -> Many {
     warm();
     let near = crate::combining::proof() == cadaster_kernel::Proof::Near;
+    let table = crate::numbers_file::table_now();
     // the longest beginning of the list that was cut out of this body before
     let known = MINE.with_borrow(|m| {
-        let fits = |j: &&Many| j.how == how && j.near == near && j.tools.len() <= tools.len() && *j.a == *a && j.tools.iter().zip(tools).all(|(x, y)| **x == *y);
+        let fits = |j: &&Many| j.how == how && j.with.0 == table && j.near == near && j.tools.len() <= tools.len() && *j.a == *a && j.tools.iter().zip(tools).all(|(x, y)| **x == *y);
         m.many.iter().filter(fits).max_by_key(|j| j.tools.len()).cloned()
     });
     if let Some(k) = known.as_ref().filter(|k| k.tools.len() == tools.len()) {
+        joined_again(k.with.1);
         return k.clone();
     }
     let (from, start) = known.as_ref().map_or((0, a), |k| (k.tools.len(), &*k.made));
     let (mut left, mut idle) = known.as_ref().map_or_else(Default::default, |k| (k.left.clone(), k.idle.clone()));
-    let made = if how != 'c' {
+    let had = known.as_ref().map_or_else(Gaps::default, |k| k.with.1);
+    joined_again(had);
+    let (made, gaps) = crate::combining::joining(|| if how != 'c' {
         match crate::combining::joined_at_once(start, &tools[from..], how) {
             Ok((b, l, i)) => {
                 left.extend(l.iter().map(|k| from + k));
@@ -158,10 +171,10 @@ pub(crate) fn cut_once(a: &Body, tools: &[Body], how: char) -> Many {
             left.extend(from..tools.len());
             start.clone()
         }
-    } };
+    } });
     MINE.with_borrow_mut(|m| {
         let (a, tools) = (m.share(a), tools.iter().map(|t| m.share(t)).collect());
-        let many = Many { a, tools, near, how, made: m.share(&made), left, idle };
+        let many = Many { a, tools, near, how, made: m.share(&made), left, idle, with: (table, had.and(gaps)) };
         m.many.push_front(many.clone());
         m.many.truncate(KEPT_MANY);
         many
@@ -220,9 +233,9 @@ fn read(pieces: &[&[u8]]) -> Option<Answers> {
     // (a file of a version before 0.0.89 has none)
     let many = Vec::<((Arc<Body>, Vec<Arc<Body>>), (bool, Arc<Body>), (Vec<usize>, Vec<usize>))>::take(r).unwrap_or_default();
     Some(Answers {
-        joined: joined.into_iter().map(|((a, tool), (how, quality), made)| Joined { a, tool, how, quality, made: Ok(made) }).collect(),
-        pulled: pulled.into_iter().map(|((a, piece), cut, made)| Pulled { a, piece, cut, made: Ok(made) }).collect(),
-        many: many.into_iter().map(|((a, tools), (near, made), (left, idle))| Many { a, tools, near, how: 'c', made, left, idle }).collect(),
+        joined: joined.into_iter().map(|((a, tool), (how, quality), made)| Joined { a, tool, how, quality, made: Ok(made), with: Default::default() }).collect(),
+        pulled: pulled.into_iter().map(|((a, piece), cut, made)| Pulled { a, piece, cut, made: Ok(made), with: Default::default() }).collect(),
+        many: many.into_iter().map(|((a, tools), (near, made), (left, idle))| Many { a, tools, near, how: 'c', made, left, idle, with: Default::default() }).collect(),
         edges,
     })
 }
@@ -235,14 +248,14 @@ pub(crate) fn put() -> Vec<u8> {
     }
     let mut w = Out::default();
     MINE.with_borrow(|m| {
-        let joined: Vec<_> = m.joined.iter().filter_map(|j| Some(((j.a.clone(), j.tool.clone()), (j.how, j.quality), j.made.clone().ok()?))).collect();
-        let pulled: Vec<_> = m.pulled.iter().filter_map(|j| Some(((j.a.clone(), j.piece.clone()), j.cut, j.made.clone().ok()?))).collect();
+        let joined: Vec<_> = m.joined.iter().filter(|j| j.with.0 == 0).filter_map(|j| Some(((j.a.clone(), j.tool.clone()), (j.how, j.quality), j.made.clone().ok()?))).collect();
+        let pulled: Vec<_> = m.pulled.iter().filter(|j| j.with.0 == 0).filter_map(|j| Some(((j.a.clone(), j.piece.clone()), j.cut, j.made.clone().ok()?))).collect();
         joined.put(&mut w);
         pulled.put(&mut w);
     });
     crate::fillet::put_answers(&mut w);
     MINE.with_borrow(|m| {
-        let many: Vec<_> = m.many.iter().filter(|j| j.how == 'c').map(|j| ((j.a.clone(), j.tools.clone()), (j.near, j.made.clone()), (j.left.clone(), j.idle.clone()))).collect();
+        let many: Vec<_> = m.many.iter().filter(|j| j.how == 'c' && j.with.0 == 0).map(|j| ((j.a.clone(), j.tools.clone()), (j.near, j.made.clone()), (j.left.clone(), j.idle.clone()))).collect();
         many.put(&mut w);
     });
     let mut pieces = vec![w.bytes];

@@ -4,8 +4,11 @@
 //! `num!(class.meaning.place)`; the values of this file are the starting values, a settings file
 //! or the command `set` may put others in while the program runs ([set]).
 //!
-//! A read is one relaxed load of an atomic 64 bit word: on x86-64 the same instruction as a read
-//! of a plain variable; no lock, nothing to wait for.
+//! Two layers. [NOW] is the table of the PROGRAM. A model that was built with other numbers is worked on with a table of
+//! its own ([Numbers::made]), which counts for this thread while a [Scope] lives and for nobody else: another model, another
+//! thread and the program's own table never see it. The code asks [now] and does not know which of the two it reads.
+//!
+//! A read is a look at one word of the thread and one relaxed load of an atomic 64 bit word; no lock, nothing to wait for.
 // (names of the table are written as they are typed in the settings file)
 #![allow(non_camel_case_types, dead_code)]
 
@@ -14,17 +17,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// the value of an entry that counts now: `num!(class.meaning.place)`
 macro_rules! num {
     ($class:ident . $meaning:ident . $place:ident) => {
-        $crate::numbers::NOW.$class.$meaning.$place.get()
+        $crate::numbers::now().$class.$meaning.$place.get()
     };
 }
 
 /// a whole number of the table (a count): `int!(class.meaning.place)`, the type is the one the place needs
 macro_rules! int {
     ($class:ident . $meaning:ident . $place:ident) => {
-        crate::numbers::Whole::of(crate::numbers::NOW.$class.$meaning.$place.get())
+        crate::numbers::Whole::of(crate::numbers::now().$class.$meaning.$place.get())
     };
     ($class:ident . $meaning:ident . $place:ident, $type:ty) => {
-        crate::numbers::NOW.$class.$meaning.$place.get() as $type
+        crate::numbers::now().$class.$meaning.$place.get() as $type
     };
 }
 
@@ -75,12 +78,19 @@ pub struct Entry {
     /// the starting value
     pub value: f64,
     number: &'static Num,
+    /// the same entry in any table
+    of: fn(&Numbers<Num>) -> &Num,
 }
 
 impl Entry {
     /// the value that counts now
     pub fn now(&self) -> f64 {
         self.number.get()
+    }
+
+    /// the value in this table
+    pub fn in_table(&self, t: &Numbers<Num>) -> f64 {
+        (self.of)(t).get()
     }
 }
 
@@ -113,6 +123,13 @@ macro_rules! table {
             $($class: groups::$class::Class { $($meaning: groups::$class::$meaning { $($place: Num::new($value),)* },)* },)*
         };
 
+        /// a table with the starting values
+        fn starting() -> Numbers<Num> {
+            Numbers {
+                $($class: groups::$class::Class { $($meaning: groups::$class::$meaning { $($place: Num::new($value),)* },)* },)*
+            }
+        }
+
         /// all numbers, in the order of the table
         pub static ENTRIES: &[Entry] = &[
             $($($(Entry {
@@ -122,6 +139,7 @@ macro_rules! table {
                 place: $at,
                 value: $value,
                 number: &NOW.$class.$meaning.$place,
+                of: |t| &t.$class.$meaning.$place,
             },)*)*)*
         ];
 
@@ -150,6 +168,129 @@ pub fn set(name: &str, value: f64) -> bool {
         _ => false,
     }
 }
+
+thread_local! {
+    // the table of the model this thread works on; None: that of the program
+    static MODEL: std::cell::Cell<Option<&'static Numbers<Num>>> = const { std::cell::Cell::new(None) };
+}
+
+/// the table that counts for this thread
+#[inline(always)]
+pub fn now() -> &'static Numbers<Num> {
+    MODEL.get().unwrap_or(&NOW)
+}
+
+/// while it lives this thread works with the table it was made for; then with the one before
+#[must_use]
+pub struct Scope(Option<&'static Numbers<Num>>);
+
+/// this thread works with this table from here on (None: with that of the program)
+pub fn scope(t: Option<&'static Numbers<Num>>) -> Scope {
+    Scope(MODEL.replace(t))
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        MODEL.set(self.0);
+    }
+}
+
+/// the table a scope of this thread gives, to hand it to another thread
+pub fn scoped() -> Option<&'static Numbers<Num>> {
+    MODEL.get()
+}
+
+/// the numbers of a model: its precision of zero (mm) and the entries that differ from what follows from it
+pub type Own = (f64, Vec<(&'static str, f64)>);
+
+impl Numbers<Num> {
+    /// The table of a model: the starting values, those that follow from its precision of zero ([DERIVED]), and its own
+    /// entries. One table is made for every different set of numbers and kept to the end of the program (about 10 KB each).
+    pub fn made(zero: f64, own: &[(&str, f64)]) -> &'static Numbers<Num> {
+        type Kept = Vec<(Own, &'static Numbers<Num>)>;
+        static MADE: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
+        let own: Vec<(&'static str, f64)> = own.iter().filter_map(|(n, v)| find(n).map(|e| (e.name, *v))).collect();
+        let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = made.iter().find(|m| m.0 .0.to_bits() == zero.to_bits() && m.0 .1 == own) {
+            return t.1;
+        }
+        let t = starting();
+        for d in DERIVED {
+            if let Some(e) = find(d.name) {
+                (e.of)(&t).put(d.at(zero));
+            }
+        }
+        for (n, v) in &own {
+            if let Some(e) = find(n) {
+                (e.of)(&t).put(*v);
+            }
+        }
+        let t: &'static Numbers<Num> = Box::leak(Box::new(t));
+        made.push(((zero, own), t));
+        t
+    }
+}
+
+/// the entries of the program's table that are not at their starting values
+pub fn changed() -> Vec<(&'static str, f64)> {
+    ENTRIES.iter().filter(|e| e.now().to_bits() != e.value.to_bits()).map(|e| (e.name, e.now())).collect()
+}
+
+/// THE PRECISION OF ZERO (mm) that a model has when nothing is said: two places nearer together than it are one place
+pub const ZERO: f64 = 1e-5;
+/// the smallest and the largest a model can be given. Below: the edges the kernel fits itself lie up to 1e-6 mm off their
+/// faces. Above: the marches along curves and the smallest steps of the older boolean are no longer small against it
+pub const ZERO_LEAST: f64 = 1e-6;
+pub const ZERO_MOST: f64 = 1e-3;
+
+/// an entry that follows from the precision of zero z of the model: z times `factor`, never below `floor`
+pub struct OfZero {
+    pub name: &'static str,
+    pub factor: f64,
+    pub floor: f64,
+}
+
+impl OfZero {
+    /// its value at this precision; at the usual one it is the starting value to the last bit
+    pub fn at(&self, zero: f64) -> f64 {
+        match find(self.name) {
+            Some(e) if zero == ZERO => e.value,
+            _ => (zero * self.factor).max(self.floor),
+        }
+    }
+}
+
+/// does this entry follow from the precision of zero
+pub fn of_zero(name: &str) -> Option<&'static OfZero> {
+    DERIVED.iter().find(|d| d.name == name)
+}
+
+const fn follows(name: &'static str, factor: f64, floor: f64) -> OfZero {
+    OfZero { name, factor, floor }
+}
+
+/// the entries that follow from the precision of zero. A starting value in the table below is what the factor gives at [ZERO]
+pub static DERIVED: &[OfZero] = &[
+    follows("length.same_point.boolean_snap", 1.0, 1e-7),
+    follows("length.lies_on.boolean_snap", 1.0, 1e-7),
+    follows("length.same_geometry.boolean_snap", 1.0, 1e-7),
+    follows("length.contact.boolean_band", 1.0, 1e-7),
+    follows("length.margin.boolean_band", 1.0, 1e-7),
+    follows("length.same_point.boolean_touch_same", 1.0, 1e-6),
+    follows("length.lies_on.boolean_touch_same", 1.0, 1e-6),
+    follows("length.same_geometry.boolean_touch_same", 1.0, 1e-6),
+    follows("length.contact.boolean_touch_same", 1.0, 1e-6),
+    follows("length.contact.boolean_close", 1.0, 1e-6),
+    follows("length.margin.boolean_close", 1.0, 1e-6),
+    follows("length.contact.boolean_near", 1.0, 2e-6),
+    follows("length.lies_on.boolean_near", 1.0, 2e-6),
+    follows("length.same_point.boolean_near", 1.0, 2e-6),
+    follows("length.margin.boolean_near", 1.0, 2e-6),
+    follows("length.margin.boolean_attempt", 1.0, 1e-5),
+    follows("length.contact.boolean_apart", 10.0, 1e-4),
+    follows("samples.grid.boolean_cell", 2.0, 4e-6),
+    follows("output.rounding.step_zero", 1.0, 1e-7),
+];
 
 table! {
     angle "directions and angles" {
@@ -256,6 +397,7 @@ table! {
             model_step = 0.08, "const STEP";
         }
         parallel "sine" "Two directions are parallel (cross product, component or determinant of unit vectors). Larger: slightly tilted faces count as parallel. Smaller: computed parallels are seen as crossing." {
+            roof = 1e-05, "stroke_roof:smooth (two walls run on into each other)";
             boolean = 1e-06, "boolean_arr:cross_points, boolean_touch:joined, chamfer_edges:across, mesh_any:snipped, +6 more";
             defeature = 0.02, "defeature_move:corner, defeature_words:band";
             defeature_ahead = 0.0001, "defeature_ledge:ahead, defeature_ledge:onward";
@@ -411,6 +553,8 @@ table! {
             spline = 1e-09, "spline_surface:foot";
         }
         residual "mm" "An iteration is converged (distance left), or a result this far off is rejected. Larger: rough points accepted. Smaller: good points rejected, loops run full." {
+            roof = 1e-11, "stroke_roof:settled";
+            recognise_flatten = 1e-5, "recognise:flatten_walks (a part of what there was)";
             boolean = 1e-09, "boolean_any_trim:pierces, boolean_any_trim:nearest, boolean_any_trim:follow, boolean_many:through, +5 more";
             boolean_edge_through = 1e-12, "boolean_touch:edge_through, boolean_touch:dip, boolean_touch:depth, spline:near, +1 more";
             boolean_edge_through_2 = 1e-08, "boolean_touch:edge_through";
@@ -443,12 +587,16 @@ table! {
             fillet_over = 0.0001, "fillet_over:free (the least reach that is looked past an end)";
             boolean = 0.01, "boolean_any:cut_many";
             offset = 1e-07, "outline_offset:offset_lines (a piece at the distance itself stays)";
+            offset_touch = 1e-09, "outline_offset:meets (lines and circles so deep in each other only touch)";
             boolean_apart = 0.0001, "const APART, APART in boolean_any";
-            boolean_band = 4e-07, "const BAND, BAND in boolean, BAND in boolean_arr, BAND in boolean_clip, +4 more";
+            boolean_band = 1e-05, "const BAND, BAND in boolean, BAND in boolean_arr, BAND in boolean_clip, +4 more";
             boolean_close = 1e-05, "const CLOSE, CLOSE in boolean_touch";
             boolean_near = 1e-05, "const NEAR, NEAR in boolean_any, NEAR in boolean_any_trim, NEAR in boolean_many, +1 more";
             boolean_side = 0.95, "boolean_touch:side";
-            boolean_touch_same = 1e-06, "SAME in boolean_touch";
+            boolean_touch_same = 1e-05, "SAME in boolean_touch";
+            boolean_sample = 4e-07, "boolean_arr:interior_point, boolean:classify, round:classify (a place in the middle of a piece, against the edges round it: a strip is at least the precision of zero wide, its middle half of that away from them)";
+            zero_fitted = 1e-06, "zero:join_fitted (what the edges that the kernel fits lie off their walls is no gap)";
+            zero_told = 5e-08, "zero:join (a rounding error is no gap)";
             fillet = 0.0001, "fillet:left";
             fillet_gap = 0.001, "const GAP, GAP in chamfer_edges, GAP in fillet, GAP in fillet_clear, +3 more";
             folded_clear = 1e-06, "const CLEAR, CLEAR in folded_clash, CLEAR in folded_clear, CLEAR in folded_flat";
@@ -476,12 +624,13 @@ table! {
             spline_far = 0.05, "const FAR, FAR in boolean_any, FAR in boolean_any_trim, FAR in boolean_behind, +11 more";
         }
         lies_on "mm" "A point lies on a line, plane, surface or axis. Larger: near misses count as contact. Smaller: points computed to lie there are reported off it." {
+            roof = 1e-06, "stroke_net (a point on a middle line, a stroke within an outline)";
             boolean = 1e-11, "boolean_any_trim:known, lean:track, step_swept:conic_of, turned_conic:quadric";
             boolean_edge_for = 1e-08, "boolean_any_trim:edge_for, folded_build:coplanar";
             boolean_fit = 2e-07, "const FIT, FIT in boolean_any, FIT in boolean_behind, FIT in boolean_proof, +2 more";
             boolean_near = 1e-05, "NEAR in boolean_any_trim, NEAR in boolean_many";
-            boolean_snap = 1e-07, "SNAP in boolean, SNAP in round_pair";
-            boolean_touch_same = 1e-06, "SAME in boolean_touch";
+            boolean_snap = 1e-05, "SNAP in boolean, SNAP in round_pair";
+            boolean_touch_same = 1e-05, "SAME in boolean_touch";
             chamfer = 0.001, "chamfer_edges:through, defeature_move:edge, fillet_general:follow, mesh_any:along, +1 more";
             defeature = 0.0001, "defeature_ledge:ahead";
             defeature_spot = 1e-06, "SPOT in defeature, SPOT in defeature_way";
@@ -513,7 +662,7 @@ table! {
         margin "mm" "Margin added round a box, sheet or interval before asking \"inside / near\". Larger: more candidates, slower. Smaller: a candidate on the rim is missed." {
             addons_section = 0.001, "addons/vase/asked:section";
             boolean_attempt = 1e-05, "boolean_any:attempt, boolean_many:pass, boolean_proof:prove";
-            boolean_band = 4e-07, "BAND in boolean_arr, BAND in boolean_clip, BAND in round_arr, BAND in round_geo, +1 more";
+            boolean_band = 1e-05, "BAND in boolean_arr, BAND in boolean_clip, BAND in round_arr, BAND in round_geo, +1 more";
             boolean_close = 1e-05, "CLOSE in boolean_touch";
             boolean_inside = 1e-06, "boolean:inside";
             boolean_level = 1e-09, "boolean_any_trim:level";
@@ -549,8 +698,8 @@ table! {
         }
         same_geometry "mm" "Two radii, offsets, centres or boxes are the same: faces and edges are treated as one geometry. Larger: distinct surfaces are merged. Smaller: equal surfaces stay two, the boolean refuses." {
             boolean_any_same = 1e-06, "const SAME, SAME in boolean_any";
-            boolean_snap = 1e-07, "SNAP in boolean_asm, SNAP in round, SNAP in round_pair";
-            boolean_touch_same = 1e-06, "const SAME, SAME in boolean_touch";
+            boolean_snap = 1e-05, "SNAP in boolean_asm, SNAP in round, SNAP in round_pair";
+            boolean_touch_same = 1e-05, "const SAME, SAME in boolean_touch";
             defeature_spot = 1e-06, "SPOT in defeature_way";
             drawing = 0.001, "regions:arrange_arcs";
             folded_eps = 1e-09, "EPS in tray";
@@ -576,10 +725,12 @@ table! {
             step = 1e-11, "step_swept:alike";
         }
         same_point "mm" "Two points (or ends) nearer than this are one point. Larger: separate vertices are glued, small features vanish. Smaller: one corner computed twice stays two, loops do not close." {
+            roof = 1e-06, "stroke_net, stroke_roof (ends of middle lines, corners that begin or end in one place)";
             boolean = 1e-12, "boolean_any:without_screws, twist:lay_walls";
             boolean_near = 1e-05, "NEAR in boolean_any, NEAR in boolean_any_trim, NEAR in boolean_many";
-            boolean_snap = 1e-07, "const SNAP, SNAP in boolean, SNAP in boolean_arr, SNAP in boolean_asm, +5 more";
-            boolean_touch_same = 1e-06, "SAME in boolean_touch";
+            boolean_sample = 1e-07, "boolean_arr:arrange, boolean:classify, round:classify (see length.contact.boolean_sample)";
+            boolean_snap = 1e-05, "const SNAP, SNAP in boolean, SNAP in boolean_arr, SNAP in boolean_asm, +5 more";
+            boolean_touch_same = 1e-05, "SAME in boolean_touch";
             boolean_triple = 0.1, "boolean_many:triple";
             defeature_spot = 1e-06, "const SPOT, SPOT in defeature, SPOT in defeature_move, SPOT in defeature_way";
             fillet = 1e-05, "fillet_general:joint_of";
@@ -657,6 +808,8 @@ table! {
             solids_limit = 1000000000.0, "const LIMIT";
         }
         most "count" "Cap of depth, nodes, triangles or list length; beyond it the work stops or is refused." {
+            ridge = 24.0, "ridge:guesses (distances that are tried)";
+            recognise_places = 1000.0, "recognise:solid_body, recognise:net_trouble (so many crossings are looked for)";
             offset_gone = 40.0, "offset_body:thickened (faces that may vanish one after the other)";
             boolean_fitted = 300.0, "boolean_any_trim:fitted";
             boolean_follow = 20000.0, "boolean_any_trim:follow, boolean_touch:follow_until";
@@ -751,6 +904,7 @@ table! {
             sheet_app_subtract_loops = 0.3, "addons/sheet/trim:subtract_loops";
         }
         reach "mm|factor" "How far a found point may be from the asked one and still be taken (loose match / search radius)." {
+            roof = 0.01, "stroke_roof (corners that begin and end at one change: how far apart)";
             boolean_curves = 0.05, "boolean_any:curves, boolean_any_trim:level, boolean_any_trim:off, boolean_touch:sections";
             boolean_fall = 40.0, "boolean_any_trim:fall, boolean_any_trim:nearest, boolean_any_trim:follow";
             boolean_follow = 0.02, "boolean_any_trim:follow, boolean_any:curves";
@@ -781,6 +935,8 @@ table! {
             window_edge_id_under = 0.01, "fillet_panel:edge_id_under";
         }
         step "mm|factor" "Step length of a marcher or probe: the start, growth, shrink, smallest step, or a small offset tried." {
+            roof_end = 0.001, "stroke_roof (the last section below a ridge, part of the half width)";
+            roof_event = 1e-08, "stroke_roof:events (a change of the section is known so near)";
             fillet_over = 0.2, "fillet_over:free (a part of the reach)";
             addons_beside = 0.002, "addons/gears/body:beside";
             addons_made = 0.05, "addons/gears/mod:made";
@@ -1034,6 +1190,7 @@ table! {
             model_handles = 100000.0, "wall_open:handles";
             model_mm = 0.0005, "face_info:mm, face_info:surface_words, fillet:text, measure:distance_answer, +1 more";
             solids_vase = 1000.0, "twist:vase";
+            step_zero = 1e-05, "step:step_text (the uncertainty a STEP file states: the precision of zero of the model)";
             step_load = 1e-07, "step_read:load, step_many:write_step";
             window_clean = 1000000.0, "move_tool:clean";
             window_form_click = 1000.0, "forms:form_click, hole_panel:hole_preview";
@@ -1133,6 +1290,13 @@ table! {
             fillet = 1e-20, "fillet_general_path:bend";
             mesh = 0.001, "regular_mesh:pocket, newton:go";
             stl_digits = 3e-7, "underlay:mesh_form (an STL file writes 7 digits)";
+            // recognise.rs: a part of the largest coordinate of a mesh
+            recognise_weld = 5e-7, "recognise:net_noise (corners nearer than half of this are one point, a triangle lower than this has no height; an STL file writes 7 digits)";
+            recognise_settled = 1e-11, "recognise:solid_body (so far a corner may be left off its planes; else the planes are fitted again)";
+            recognise_touch = 1e-10, "recognise:net_crossings (triangles nearer than this meet)";
+            recognise_told = 0.01, "recognise:told_once (crossing places nearer to each other are told as one)";
+            recognise_rank = 1e-7, "recognise:way_onto (planes at a smaller angle, squared, are one plane)";
+            recognise_fold = 1e-7, "recognise:net_crossings (neighbours at a smaller angle lie on each other)";
             net_plane = 1e-12, "net:section (a corner lies in the plane)";
             mesh_orient = 4.5e-16, "cdt:orient";
             round = 1e-12, "drill:plan_ellipse_contains, fillet_general_fit:interpolate, fillet_general_lay:shape, folded_clash_cv:seg_seg, +4 more";
@@ -1144,6 +1308,9 @@ table! {
             spline_near = 1e-08, "spline:near";
         }
         factor_on_tolerance "factor" "A multiple (or part) of another tolerance. It must keep its ratio to that tolerance." {
+            recognise_give = 0.003, "recognise:flatten_walks (how much a corner may rather stay off its plane than go far; made up for by the next round)";
+            recognise_go = 8.0, "recognise:solid_body (a corner goes at most so many times as far as the corners lie off their planes)";
+            recognise_guess = 4.0, "recognise:claim_flat (the plane of the first triangle of a region is asked so much more loosely)";
             apart_leap = 10000.0, "apart:walked (a walk is carried on by so many of its last steps at most)";
             fillet_over_off = 0.06, "fillet_over:touches (so far, in reaches, the touching line may lie beside a next facet)";
             fillet_over_hair = 0.08, "fillet_over:free, fillet_over:touches (a part of the reach of the round)";
@@ -1231,6 +1398,7 @@ table! {
             round = 1e-09, "round:inside, round:inside_by, round_pair:relation";
         }
         result_check "rel" "A result (volume, area, length, uniformity) agrees with what was expected within this. Larger: wrong bodies pass. Smaller: sound bodies are refused." {
+            recognise_area = 1e-9, "recognise:flat_triangles (the triangles of a face fill its outline)";
             fillet_over = 1.02, "fillet_over:roll_over (how much more than the bars may go)";
             addons_fill = 0.01, "addons/profiles/bar:fill";
             addons_fill_2 = 0.05, "addons/profiles/bar:fill";
@@ -1330,6 +1498,9 @@ table! {
     }
     samples "how many places are looked at" {
         along "count" "Places sampled along a curve, face or list. More: finds smaller features, slower." {
+            roof = 40.0, "stroke_roof (sections that are compared for a change)";
+            roof_path = 6.0, "stroke_roof, stroke_net (places on the way of a corner, of a stroke)";
+            ridge = 16.0, "ridge:corner (steps in which a corner is followed)";
             fillet_over = 12.0, "fillet_over:touches";
             boolean_curves = 8.0, "boolean_any:curves, boolean_arr:interior_point, boolean_touch:edge_on_edge, boolean_touch:edge_through";
             boolean_dip = 120.0, "boolean_touch:dip";
@@ -1437,7 +1608,7 @@ table! {
         grid "count" "Size of a search or ray grid, or a cell." {
             offset_wall = 4000.0, "offset_body:shell_skin (places at which the wall is measured)";
             boolean_across = 32.0, "const ACROSS";
-            boolean_cell = 4e-06, "const CELL";
+            boolean_cell = 2e-05, "const CELL";
             boolean_most = 320.0, "const MOST";
             exchange_new = 512.0, "stepin:new";
             folded_cell = 1e-06, "const CELL";
@@ -1469,6 +1640,7 @@ table! {
     }
     steps "how many steps at most" {
         bisection "count" "Most bisection, golden-section or walking steps." {
+            roof = 60.0, "stroke_roof:events";
             boolean_edge_through = 70.0, "boolean_touch:edge_through";
             boolean_edge_through_2 = 100.0, "boolean_touch:edge_through";
             boolean_pierces = 60.0, "boolean_any_trim:pierces, boolean_many:through, boolean_touch:edge_on_edge";
@@ -1495,6 +1667,8 @@ table! {
             spline_nearest = 80.0, "spline:nearest";
         }
         newton "count" "Most Newton (or secant, fixed point) steps." {
+            roof = 30.0, "stroke_roof:settled";
+            recognise_axes = 12.0, "recognise:own_axes (sweeps over a matrix of 3 x 3; five are enough)";
             boolean_fall = 40.0, "boolean_any_trim:fall, boolean_touch:edge_on_edge";
             boolean_locate = 20.0, "boolean_any_trim:locate, boolean_touch:within";
             boolean_meet = 30.0, "boolean_any_trim:meet, boolean_touch:foot";
@@ -1525,6 +1699,10 @@ table! {
             spline_near = 30.0, "spline:near";
         }
         retries "count" "Most rounds, passes or retries of a repair or search." {
+            recognise_caps = 12.0, "recognise:turn_caps (triangles without a height that lie beside each other)";
+            recognise_settle = 80.0, "recognise:flatten_walks (steps of the conjugate gradients; stopping early keeps points near where they were)";
+            recognise_take_back = 5.0, "recognise:solid_body (rounds in which regions of a finely curved wall are taken again more strictly)";
+            recognise_flatten = 6.0, "recognise:flatten_walks (rounds; two are enough)";
             fillet_over = 150.0, "fillet_over:free (steps past an end)";
             boolean_depth = 3.0, "boolean_touch:depth";
             boolean_drop_straight = 10000.0, "boolean_asm:drop_straight";

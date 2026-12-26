@@ -175,7 +175,7 @@ fn a_file_whose_bodies_do_not_fit_is_built_from_its_formula_and_says_why() {
     let d = Dir::new("fit");
     let mut a = block();
     let good = a.full_bytes();
-    assert_eq!(table(&good).unwrap().0.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["info", "preview", "formula", "state", "bodies"]);
+    assert_eq!(table(&good).unwrap().0.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["info", "preview", "formula", "state", "bodies", "numbers"]);
     let try_it = |change: &dyn Fn(&mut Vec<(String, u64, Vec<u8>)>)| {
         let mut s = sections(&good);
         change(&mut s);

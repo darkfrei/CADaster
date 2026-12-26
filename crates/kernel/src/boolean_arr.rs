@@ -155,11 +155,11 @@ fn dist2seg(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 fn interior_point(loops: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
     let mut ys: Vec<f64> = loops.iter().flatten().map(|p| p[1]).collect();
     ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-    ys.dedup_by(|a, b| (*a - *b).abs() <= num!(length.contact.boolean_band));
+    ys.dedup_by(|a, b| (*a - *b).abs() <= num!(length.contact.boolean_sample));
     let mut cands: Vec<(f64, [f64; 2])> = Vec::new();
     for w in ys.windows(2) {
         let gap = w[1] - w[0];
-        if gap <= num!(relative.factor_on_tolerance.boolean_curves) * num!(length.contact.boolean_band) {
+        if gap <= num!(relative.factor_on_tolerance.boolean_curves) * num!(length.contact.boolean_sample) {
             continue;
         }
         let y = 0.5 * (w[0] + w[1]);
@@ -188,7 +188,7 @@ fn interior_point(loops: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
                 clear = clear.min(dist2seg(p, l[i], l[(i + 1) % l.len()]));
             }
         }
-        if clear >= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.contact.boolean_band) {
+        if clear >= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.contact.boolean_sample) {
             return Some(p);
         }
     }
@@ -343,7 +343,7 @@ pub fn arrange(f: &PFace, pts: &[V3], edges: &[(u32, u32)]) -> Result<Vec<Piece>
         let flat: Vec<Vec<[f64; 2]>> = ids.iter().map(|&i| polys[i].clone()).collect();
         let Some(q) = interior_point(&flat) else { return Err(Refusal::Touching) };
         let sample = add3(add3(scale3(f.e1, q[0]), scale3(f.e2, q[1])), scale3(f.n, f.d));
-        match f.locate(pts, sample, num!(length.same_point.boolean_snap), num!(length.contact.boolean_band))? {
+        match f.locate(pts, sample, num!(length.same_point.boolean_sample), num!(length.contact.boolean_sample))? {
             Loc::In => {}
             Loc::Out => continue,
             Loc::On => return Err(Refusal::Touching),

@@ -68,7 +68,7 @@ struct Places<'a> {
 }
 
 /// the part of a path behind its last bar (the path may be one of another computer)
-fn file_name(path: &str) -> &str {
+pub(super) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
@@ -190,6 +190,18 @@ impl Underlay {
             }
             Err(why) => format!("mesh for reference, no part: not shown: {why}. Only its path is kept in a project: put the file there, or into the folder import-stl beside the program, and open the project again"),
         }
+    }
+}
+
+/// the triangles of a file, looked for as `stl.open` does (recognising.rs)
+pub(super) fn file_net(path: &str, p: &Project) -> Result<Net, String> {
+    read(path, p.mesh_places()).map(|r| r.net.clone())
+}
+
+impl Underlay {
+    /// the triangles as they are in the file, and the size factor
+    pub(crate) fn net(&self) -> Result<(&Net, f64), String> {
+        self.read.as_ref().map(|r| (&r.net, self.scale)).map_err(String::clone)
     }
 }
 

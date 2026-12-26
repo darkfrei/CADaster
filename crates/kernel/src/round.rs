@@ -268,7 +268,7 @@ fn plain(b: &Body, f: &Face) -> bool {
 
 fn classify(geo: &Geo, sample: V3, co: &[(usize, bool)], other: &[RFace]) -> Result<Class, Refusal> {
     for &(g, same) in co {
-        match other[g].locate(geo, sample)? {
+        match other[g].locate_sample(geo, sample)? {
             Loc::In => return Ok(if same { Class::OnSame } else { Class::OnOpp }),
             Loc::On => return Err(crate::refusal::trace(Refusal::Touching, file!(), line!())),
             Loc::Out => {}
@@ -671,7 +671,7 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
             return Ok(Class::Out);
         }
         for &(g, same) in co {
-            match faces[g].locate(&geo, sample)? {
+            match faces[g].locate_sample(&geo, sample)? {
                 Loc::In => return Ok(if same { Class::OnSame } else { Class::OnOpp }),
                 Loc::On => return Err(crate::refusal::trace(Refusal::Touching, file!(), line!())),
                 Loc::Out => {}
@@ -733,7 +733,7 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
         return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
     }
     let (va, vb, vr) = (a.volume(), b.volume(), body.volume());
-    let eps = num!(relative.factor_on_tolerance.round_mesh_cyl_general) * (va.abs() + vb.abs());
+    let eps = num!(relative.factor_on_tolerance.round_mesh_cyl_general) * (va.abs() + vb.abs()) + crate::zero::layer(a, b);
     let fine = match how {
         Combine::Cut => vr <= va + eps && vr > 0.0,
         Combine::Common => vr <= va.min(vb) + eps && vr > 0.0,

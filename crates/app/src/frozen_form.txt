@@ -34,7 +34,7 @@ inner_fields!(ChamferMade { chamfered, edges, fits }
 inner_fields!(ChamferStep { legs, flip, chain, tolerance, picks, other, off }
 inner_fields!(DeleteStep { picks, what }
 inner_fields!(Detail { holes, sinks, chamfer }
-inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges }
+inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges, with, meets, joined }
 inner_fields!(Drill { o, dir, profile, chamfer }
 inner_fields!(Edge { u, v, geo, srcs }
 inner_fields!(Face { surface, outward, outer, inner }

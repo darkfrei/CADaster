@@ -162,7 +162,7 @@ fn inside(faces: &[PFace], pts: &[V3], p: V3) -> Result<bool, Refusal> {
 
 fn classify(p: &Piece, own: &Side, fi: usize, other: &Side, pts: &[V3]) -> Result<Class, Refusal> {
     for &(g, same) in &own.coplanar[fi] {
-        match other.faces[g].locate(pts, p.sample, num!(length.same_point.boolean_snap), num!(length.contact.boolean_band))? {
+        match other.faces[g].locate(pts, p.sample, num!(length.same_point.boolean_sample), num!(length.contact.boolean_sample))? {
             Loc::In => return Ok(if same { Class::OnSame } else { Class::OnOpp }),
             Loc::On => return Err(Refusal::Touching),
             Loc::Out => {}
@@ -187,6 +187,14 @@ pub fn combine(a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
 }
 
 pub(crate) fn combine_by(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
+    // (what is joined below the precision of zero is written down: zero.rs)
+    let trial = crate::zero::Trial::begin();
+    let made = combined_by(look, a, b, how)?;
+    trial.went();
+    Ok(made)
+}
+
+fn combined_by(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, Refusal> {
     // block 11: a body with a round face or edge goes through the round pipeline
     if crate::round::needs_round(a) || crate::round::needs_round(b) {
         return crate::round::combine_round(look, a, b, how);
@@ -304,7 +312,7 @@ pub(crate) fn combine_by(look: Look, a: &Body, b: &Body, how: Combine) -> Result
     body.check().map_err(|_| Refusal::Touching)?;
     // a last guard: the volume must lie where the operation allows it
     let (va, vb, vr) = (a.volume(), b.volume(), body.volume());
-    let eps = num!(relative.result_check.boolean_prove) * (va.abs() + vb.abs());
+    let eps = num!(relative.result_check.boolean_prove) * (va.abs() + vb.abs()) + crate::zero::layer(a, b);
     let fine = match how {
         Combine::Cut => vr <= va + eps && vr > 0.0,
         Combine::Common => vr <= va.min(vb) + eps && vr > 0.0,

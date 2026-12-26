@@ -82,12 +82,22 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("shell.side", "in", "to which side the wall of a hollow part goes when the line does not say: in = the outside stays; out = the inside stays (set shell.side in|out)"),
     ("mesh.fit", "arcs", "what mesh.section draws where the plane of the open sketch cuts a mesh, when the line does not say: arcs = lines, arcs and circles; lines = lines only; spline = curves between the sharp corners. The line in the project always says it (set mesh.fit arcs|lines|spline)"),
     ("mesh.path", "relative", "how a saved project keeps the path of a mesh (stl.open): relative = seen from the folder of the project file when the mesh lies there or below, else the whole path; full = always the whole path (it shows the names of your folders); name = only the name of the file. A mesh is looked for by the kept path, then beside the project file, then in the folder import-stl beside the program (set mesh.path relative|full|name)"),
+    ("sketch.direction_axes", "nearest", "how the axes of a plane given by a point and a direction are turned: nearest = the axis of the project that lies nearest to the plane is laid into it, so X or Y of the sketch is horizontal, vertical or frontal; horizontal = X of the sketch is always horizontal (set sketch.direction_axes nearest|horizontal)"),
+    ("run.refused", "fail", "what cadaster --run does when a line is refused: fail = the rest is run, the exit code is 1; ignore = the exit code stays 0 (as before 0.0.99 pre 1); stop = nothing is run after it, the exit code is 1. The words --refused fail|ignore|stop and --run-strict of the program come before it (set run.refused fail|ignore|stop)"),
+    ("text.stroke", "0.125", "how wide the strokes of a text in a sketch are when its line does not say, in heights of a capital: 0.125 = an eighth (set text.stroke 0.1)"),
+    ("text.spacing", "0.15", "the gap between two letters of a text when its line does not say, in heights of a capital"),
     ("mesh.within_mm", "0.02", "how far, in mm, what mesh.section draws may pass the points of the mesh, when the line does not say"),
+    ("recognise.kinds", "flat", "what mesh.recognise looks for in a closed mesh, when the line does not say: flat = every flat region becomes one flat face, a round wall as many narrow ones. More kinds follow. The line in the project always says it (set recognise.kinds flat)"),
+    ("recognise.angle_deg", "0.1", "triangles of a mesh count as one flat face when their directions differ by no more than this, in degrees; larger: slightly bent walls become flat; smaller: a rough mesh falls into more faces"),
+    ("recognise.within_mm", "0.001", "and when their corners lie no farther than this from the plane, in mm"),
+    ("recognise.several", "refuse", "a mesh that holds several separate bodies, when the line does not say which (shell 1, shell all): refuse = nothing is made, the answer says how many there are; all = a part of each (set recognise.several refuse|all)"),
     ("measure.compare_within_mm", "0.1", "measure compare tells how much of the area lies farther off than this, in mm, when the line does not say (within)"),
     ("measure.compare_chord_mm", "0.002", "a body is compared as triangles that lie within this of its surface, in mm (never finer than a hundred thousandth of its size)"),
     ("boolean.way", "many", "how the tools of a part are cut out of it: many = all tools that follow each other in one pass, also those that go through each other (one tool too, where a body has free-form walls); what that way refuses goes one by one. one = one after the other, as before 0.0.89: slow with many tools (set boolean.way many|one)"),
     ("boolean.proof", "near", "what is proved after a cut before it is taken: near = what the cut made and where it joins the rest: its time goes with the cut; whole = the whole body as well, after every cut. An export proves the whole body once in either case (set boolean.proof near|whole)"),
     ("boolean.proof_behind", "on", "on: with boolean.proof near the window proves the whole body behind you, in a thread, after every change; nothing is said when it is sound, else the part is marked in the tree and the status line says what is wrong and where. off: only an export and the command prove do it (set boolean.proof_behind on|off)"),
+    ("model.precision_zero", "0.00001", "THE PRECISION OF ZERO of new models, in mm: two places nearer together than this are one place for a cut, a fuse and a common; what is farther apart stays apart. From 0.000001 to 0.001. Every model keeps its own and it is written with it into the file; that of one model is changed with the command precision 0.0001 row \"Part.1\" (set model.precision_zero 0.00001)"),
+    ("boolean.zero_between", "coarser", "two models with different precisions of zero meet in a cut, fuse or common: coarser = the larger length counts there; finer = the smaller one; part = that of the part that is changed. For new projects; an open one: precision between finer (set boolean.zero_between coarser|finer|part)"),
     ("sketch.over_edge", "cut", "an outline on a face that touches the edge of the face or reaches over it, in a pull that adds or cuts: cut = a cut takes what lies in the material, an add adds the whole outline; refuse = the pull is refused. An outline that changes nothing at all is refused in either case (set sketch.over_edge cut|refuse)"),
     ("model.default_height_mm", "40", ""),
     ("names.number", "always", "a name you give to a row (part name, rename, assembly name ...): always = it always gets a number (\"Base\" makes Base.1, the next one Base.2); on_clash = a number only when the name is taken. Rows that are there keep their names (set names.number always|on_clash)"),
@@ -336,7 +346,7 @@ fn addon_of(file: usize) -> Option<&'static Addon> {
 }
 
 // every setting, the ones of a section together, sections in the order they first come in
-fn table() -> &'static [Setting] {
+pub(crate) fn table() -> &'static [Setting] {
     static T: std::sync::OnceLock<Vec<Setting>> = std::sync::OnceLock::new();
     T.get_or_init(|| {
         let all = DEFAULTS.iter().copied().chain(ADDONS.iter().map(|a| a.switch)).chain(ADDONS.iter().flat_map(|a| a.settings.iter().copied()));
@@ -398,7 +408,7 @@ const LIGHT: &[(&str, &str)] = &[
 ];
 
 const MODELING: &[&str] = &[
-    "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "cut.keeps", "loft.between", "loft.match", "sweep.seat", "sweep.keep", "offset.corners", "shell.side", "mesh.fit", "mesh.path", "mesh.within_mm", "boolean.way", "boolean.proof", "boolean.proof_behind", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
+    "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "cut.keeps", "loft.between", "loft.match", "sweep.seat", "sweep.keep", "offset.corners", "model.precision_zero", "boolean.zero_between", "run.refused", "sketch.direction_axes", "text.stroke", "text.spacing", "shell.side", "mesh.fit", "mesh.path", "mesh.within_mm", "recognise.kinds", "recognise.angle_deg", "recognise.within_mm", "recognise.several", "boolean.way", "boolean.proof", "boolean.proof_behind", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.after_pull", "sketch.tool_at_start", "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.deviation_mm", "stl.angle_deg", "stl.warn_mb", "stl.chord_mm", "stl.mesh", "stl.grade", "stl.vase_mesh", "stl.edge_mm", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];

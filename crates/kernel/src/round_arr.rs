@@ -596,7 +596,7 @@ pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal
         let floor = (f.tip && r.outers.len() == 1 && cycs[r.outers[0]].poly.nu != 0).then_some(0.0);
         let Some(q) = interior_sample_over(&outer_polys, period, floor) else { return Err(crate::refusal::trace(Refusal::Touching, file!(), line!())) };
         let sample = surf.unchart(q);
-        match f.locate(geo, sample)? {
+        match f.locate_sample(geo, sample)? {
             Loc::In => {}
             Loc::Out => continue,
             Loc::On => return Err(crate::refusal::trace(Refusal::Touching, file!(), line!())),

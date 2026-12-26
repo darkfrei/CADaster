@@ -17,6 +17,7 @@ fn base_sketches(o: &mut Vec<Entry>, t: &str, g: &str, others: bool) {
         ui_line("XZ at the origin", "sketch.xz"),
         ui_line("YZ at the origin", "sketch.yz"),
         ui_line("On a face, through an axis", "sketch.new"),
+        ui_line("By numbers, a direction", "tool.plane"),
         soon_line("Parallel at a distance", p, "a sketch parallel to another at a distance"),
         soon_line("Through 3 points", p, "a sketch through three points"),
     ];
@@ -79,7 +80,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     with_menu(o, vec![soon_line("Centre, start, end", arc, "an arc by its centre and two ends"), soon_line("Three points", arc, "an arc through three points"), soon_line("Tangent", arc, "an arc tangent to the line it starts on")]);
     let spline = ic("draw.spline", "sketch.chain");
     ui_icon(o, t, g, "sketch.spline", "Spline", spline, Row);
-    with_menu(o, vec![ui_line("Through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);
+    with_menu(o, vec![ui_line("Through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves"), ui_line("Text", "tool.text"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);
     let project = ic("draw.project", "sketch.on_face");
     soon(o, t, g, "Project", project, "3D geometry laid onto the sketch as lines", Row);
     with_menu(o, vec![soon_line("Edges of a body", project, "edges of a body as lines of the sketch"), soon_line("Outline of a face", project, "the outline of a face as lines of the sketch"), soon_line("Outline of a body", project, "the outline of a whole body seen along the sketch normal")]);
@@ -161,6 +162,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             soon_line("Through everything", remove, "the sketch cuts through the whole part"),
             line("To a depth", remove, "the open sketch on a face cuts into the part to the default height (command extrude cut)", "extrude cut"),
             ui_line("Hole ...", "model.hole"),
+            ui_line("Rod, tube, hole by points", "tool.along"),
             line("Hole 6 mm, 20 deep", "model.hole", "the active part gets a hole of 6 mm, 20 mm deep, along the normal of its first outline through its origin (command hole diameter 6 to 20)", "hole diameter 6 to 20"),
         ],
     );

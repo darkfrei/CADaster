@@ -1262,12 +1262,14 @@ fn every_mode_of_every_tool_opens_and_is_read_by_its_command() {
                     Kind::Row(_) => String::from("Part.1"),
                     Kind::Edge | Kind::EdgeToo | Kind::Face | Kind::FaceToo => String::from("1 \"Part.1\""),
                     Kind::OwnFace => String::from("face 1"),
-                    Kind::Text(_) => String::from("abc"),
+                    Kind::Text(_) | Kind::Letters => String::from("abc"),
                     // (a bearing has a designation, the threaded ones a size, a dowel a diameter)
                     Kind::Raw(_) if d.label == "Size" && m.name == "By a library part" => String::new(),
                     Kind::Num(_) if matches!(d.word, "diameter" | "length") && m.name == "By a library part" => String::new(),
                     Kind::Raw(_) if d.word == "designation" => String::from("6204"),
                     Kind::Raw(v) if !v.is_empty() => v.to_string(),
+                    // (two points are not one, a tube has a wall)
+                    _ if t.id == "tool.along" && matches!(d.word, "diameter" | "to") || d.word == "towards" => String::from("6"),
                     _ if d.word == "tolerance" && t.id == "tool.edges" => String::from("0.005"),
                     _ if t.id == "tool.gears" && d.word == "teeth" => String::from("20"),
                     _ if t.id == "tool.gears" && matches!(d.word, "round" | "endangle" | "endchamfer") => String::new(),

@@ -354,14 +354,6 @@ impl Step {
     /// the regions the old rule takes: inside an odd number of closed outlines
     fn default_regions(&self) -> Vec<usize> {
         let all = self.plain_outlines();
-        let holds = |o: &Outline, q: [f64; 2]| match o {
-            Outline::Circle(c, r) => (q[0] - c[0]).hypot(q[1] - c[1]) < *r,
-            Outline::Path(p) => {
-                let w: Vec<Piece> = (0..p.len()).map(|i| Piece::Seg(p[i], p[(i + 1) % p.len()])).collect();
-                regions::winding(&w, q) != 0
-            }
-            Outline::Bent(w) => regions::winding(w, q) != 0,
-        };
         let arr = &self.regions.ids.arr;
         (0..arr.regions.len()).filter(|&i| all.iter().filter(|o| holds(o, arr.regions[i].inside)).count() % 2 == 1).collect()
     }
@@ -652,6 +644,18 @@ pub(crate) fn sketch_commands(outer: &Outline, holes: &[Outline]) -> (Vec<String
     (cmds, choose)
 }
 
+/// does this point lie inside the outline
+fn holds(o: &Outline, q: [f64; 2]) -> bool {
+    match o {
+        Outline::Circle(c, r) => (q[0] - c[0]).hypot(q[1] - c[1]) < *r,
+        Outline::Path(p) => {
+            let w: Vec<Piece> = (0..p.len()).map(|i| Piece::Seg(p[i], p[(i + 1) % p.len()])).collect();
+            regions::winding(&w, q) != 0
+        }
+        Outline::Bent(w) => regions::winding(w, q) != 0,
+    }
+}
+
 /// a closed outline as a walk
 fn walk_of(o: &Outline) -> Vec<Piece> {
     match o {
@@ -828,11 +832,33 @@ impl Step {
         Ok(out.join(" "))
     }
 
+    /// nothing was chosen, and an outline lies whole inside another one (the bowl of a letter): the inside of it is a hole, as in a new body.
+    /// (Up to 0.0.98 such a pull was refused: the inner outline added or took away nothing.) Outlines that cross: None, each is pulled
+    fn nested(&self) -> Option<Vec<usize>> {
+        let (arr, all) = (&self.regions.ids.arr, self.plain_outlines());
+        // (with a border of the face the rest of the face is a region too)
+        let inside: Vec<usize> = arr.regions.iter().map(|r| all.iter().filter(|o| holds(o, r.inside)).count()).collect();
+        if all.len() < 2 || inside.iter().filter(|n| **n > 0).count() != all.len() {
+            return None;
+        }
+        let idx: Vec<usize> = (0..inside.len()).filter(|&i| inside[i] % 2 == 1).collect();
+        arr.union(&idx).iter().any(|i| !i.1.is_empty()).then_some(idx)
+    }
+
     /// the regions taken as pieces of a pull on a face, with which of their walls lie on its border. Empty: only
     /// cells without holes that keep clear of the border (every one is a boss or a pocket of its own)
     pub(super) fn face_pieces(&self) -> Vec<model::FacePiece> {
-        let (Some(take), true) = (&self.regions.take, self.op != Op::New && self.how == How::Pull) else { return vec![] };
-        let (idx, arr) = (self.indices_at(take).unwrap_or_default(), &self.regions.ids.arr);
+        if self.op == Op::New || self.how != How::Pull {
+            return vec![];
+        }
+        let arr = &self.regions.ids.arr;
+        let idx = match &self.regions.take {
+            Some(take) => self.indices_at(take).unwrap_or_default(),
+            None => match self.nested() {
+                Some(idx) => idx,
+                None => return vec![],
+            },
+        };
         let border = self.regions.border.as_ref().map_or(&[][..], |b| &b.walks[..]);
         let islands = arr.union(&idx);
         if islands.iter().all(|i| i.1.is_empty()) && !idx.iter().any(|&i| arr.meets(i, border)) {

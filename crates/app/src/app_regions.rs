@@ -584,13 +584,13 @@ mod tests {
         // a cut on a face with a lens
         let a = app("rect from -20 -20 to 30 20; extrude height 10; sketch cut on 1 face top; circle at 0 0 radius 10; circle at 10 0 radius 10; extrude height 3 cut regions 1.2");
         assert!(near(vol(&a), 50.0 * 40.0 * 10.0 - 3.0 * lens), "{}", vol(&a));
-        // sheet.plate and twist with a crescent; a draft angle on arcs is refused in words
+        // sheet.plate and twist with a crescent; a draft angle on arcs too (since 0.0.99 pre 1)
         let a = app(&format!("{circles}; sheet.plate thickness 2 radius 2 k 0.33 regions 2"));
         assert!(near(vol(&a), 2.0 * (PI * r * r - lens)), "{} {}", vol(&a), a.note);
         let a = app(&format!("{circles}; extrude height 5 regions 2 twist 30"));
         assert!(near(vol(&a), 5.0 * (PI * r * r - lens)));
         let a = app(&format!("{circles}; extrude height 5 regions 2 angle 5"));
-        assert!(a.note.contains("draft angle on an outline with arcs"), "{}", a.note);
+        assert!(!a.note.starts_with('!') && vol(&a) < 5.0 * (PI * r * r - lens) && vol(&a) > 4.0 * (PI * r * r - lens), "{}", a.note);
         // revolve: a region of lines, and one with arcs (half a disc cut off a disc beside the axis)
         let a = app("rect from 10 0 to 20 10; chain points 15 -5 15 15; revolve regions 1.2");
         assert!(near(vol(&a), 2.0 * PI * 17.5 * 50.0), "{}", vol(&a));

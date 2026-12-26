@@ -1953,6 +1953,7 @@ impl Project {
                 self.put_back(was);
                 return Err(format!("{tool} cuts {name} already"));
             }
+            d.take_script();
             d.combined.push(('n', tool));
         }
         let labels: Vec<String> = rows.iter().map(|&r| self.nodes[r].name.clone()).collect();

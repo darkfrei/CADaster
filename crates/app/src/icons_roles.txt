@@ -215,6 +215,8 @@ sketch.extend s# s# a# a^
 sketch.extend.a s s a a
 sketch.extend.b s s a a a
 sketch.extend.c s s s s s s
+draw.cylinder s s s s
+sketch.text s s a+ a+ a+
 sketch.offset s a+
 sketch.offset.c s a+
 sketch.mirror p p p p s+ a+

@@ -4,8 +4,11 @@
 //! `num!(class.meaning.place)`; the values of this file are the starting values, a settings file
 //! or the command `set` may put others in while the program runs ([set]).
 //!
-//! A read is one relaxed load of an atomic 64 bit word: on x86-64 the same instruction as a read
-//! of a plain variable; no lock, nothing to wait for.
+//! Two layers. [NOW] is the table of the PROGRAM. A model that was built with other numbers is worked on with a table of
+//! its own ([Numbers::made]), which counts for this thread while a [Scope] lives and for nobody else: another model, another
+//! thread and the program's own table never see it. The code asks [now] and does not know which of the two it reads.
+//!
+//! A read is a look at one word of the thread and one relaxed load of an atomic 64 bit word; no lock, nothing to wait for.
 // (names of the table are written as they are typed in the settings file)
 #![allow(non_camel_case_types, dead_code)]
 
@@ -14,17 +17,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// the value of an entry that counts now: `num!(class.meaning.place)`
 macro_rules! num {
     ($class:ident . $meaning:ident . $place:ident) => {
-        $crate::numbers::NOW.$class.$meaning.$place.get()
+        $crate::numbers::now().$class.$meaning.$place.get()
     };
 }
 
 /// a whole number of the table (a count): `int!(class.meaning.place)`, the type is the one the place needs
 macro_rules! int {
     ($class:ident . $meaning:ident . $place:ident) => {
-        crate::numbers::Whole::of(crate::numbers::NOW.$class.$meaning.$place.get())
+        crate::numbers::Whole::of(crate::numbers::now().$class.$meaning.$place.get())
     };
     ($class:ident . $meaning:ident . $place:ident, $type:ty) => {
-        crate::numbers::NOW.$class.$meaning.$place.get() as $type
+        crate::numbers::now().$class.$meaning.$place.get() as $type
     };
 }
 
@@ -75,12 +78,19 @@ pub struct Entry {
     /// the starting value
     pub value: f64,
     number: &'static Num,
+    /// the same entry in any table
+    of: fn(&Numbers<Num>) -> &Num,
 }
 
 impl Entry {
     /// the value that counts now
     pub fn now(&self) -> f64 {
         self.number.get()
+    }
+
+    /// the value in this table
+    pub fn in_table(&self, t: &Numbers<Num>) -> f64 {
+        (self.of)(t).get()
     }
 }
 
@@ -113,6 +123,13 @@ macro_rules! table {
             $($class: groups::$class::Class { $($meaning: groups::$class::$meaning { $($place: Num::new($value),)* },)* },)*
         };
 
+        /// a table with the starting values
+        fn starting() -> Numbers<Num> {
+            Numbers {
+                $($class: groups::$class::Class { $($meaning: groups::$class::$meaning { $($place: Num::new($value),)* },)* },)*
+            }
+        }
+
         /// all numbers, in the order of the table
         pub static ENTRIES: &[Entry] = &[
             $($($(Entry {
@@ -122,6 +139,7 @@ macro_rules! table {
                 place: $at,
                 value: $value,
                 number: &NOW.$class.$meaning.$place,
+                of: |t| &t.$class.$meaning.$place,
             },)*)*)*
         ];
 
@@ -148,6 +166,54 @@ pub fn set(name: &str, value: f64) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+thread_local! {
+    // the table of the model this thread works on; None: that of the program
+    static MODEL: std::cell::Cell<Option<&'static Numbers<Num>>> = const { std::cell::Cell::new(None) };
+}
+
+/// the table that counts for this thread
+#[inline(always)]
+pub fn now() -> &'static Numbers<Num> {
+    MODEL.get().unwrap_or(&NOW)
+}
+
+/// while it lives this thread works with the table it was made for; then with the one before
+#[must_use]
+pub struct Scope(Option<&'static Numbers<Num>>);
+
+/// this thread works with this table from here on (None: with that of the program)
+pub fn scope(t: Option<&'static Numbers<Num>>) -> Scope {
+    Scope(MODEL.replace(t))
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        MODEL.set(self.0);
+    }
+}
+
+impl Numbers<Num> {
+    /// the table of a model with these entries of its own; one is made for every different set and kept
+    pub fn made(own: &[(&str, f64)]) -> &'static Numbers<Num> {
+        type Kept = Vec<(Vec<(&'static str, f64)>, &'static Numbers<Num>)>;
+        static MADE: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
+        let own: Vec<(&'static str, f64)> = own.iter().filter_map(|(n, v)| find(n).map(|e| (e.name, *v))).collect();
+        let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = made.iter().find(|m| m.0 == own) {
+            return t.1;
+        }
+        let t = starting();
+        for (n, v) in &own {
+            if let Some(e) = find(n) {
+                (e.of)(&t).put(*v);
+            }
+        }
+        let t: &'static Numbers<Num> = Box::leak(Box::new(t));
+        made.push((own, t));
+        t
     }
 }
 

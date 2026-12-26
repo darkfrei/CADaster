@@ -991,6 +991,8 @@ pub struct Cut {
 /// older ways refuse goes to the general one (combining.rs)
 pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Tool], drills: &[Drill], read: bool, quality: [f64; 2], general: bool) -> Cut {
     let (mut not_cut, mut changed, mut any, mut idle) = (None, false, false, vec![]);
+    // (two models with different precisions of zero: built_with.rs)
+    let meeting = crate::built_with::meeting();
     let bare = tools.iter().any(|t| t.0 == 'c').then(|| body.clone());
     // what is done one after the other: a number in the list of tools, and the tool (or what is left of it)
     let mut next: VecDeque<(usize, char, Cow<kernel::Body>)> = tools.iter().enumerate().map(|(k, t)| (k, t.0, Cow::Borrowed(&t.1))).collect();
@@ -1045,6 +1047,7 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
             Err(e) => not_cut = crate::combining::both(not_cut, Some(e)),
         }
     }
+    drop(meeting);
     idle.sort_unstable();
     idle.dedup();
     let tools_failed = not_cut.is_some();

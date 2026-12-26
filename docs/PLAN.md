@@ -6,11 +6,7 @@ Last change: 2026-12-25.
 
 ## Running now
 
-| Work | Worker | Becomes |
-|---|---|---|
-| RECOGNITION OF CLOSED STL, step 1: flat N-gons (setting `recognise.kinds flat`); step 2 later: cylinders, rounds, chamfers | Opus (second) | 0.0.99 |
-| PRECISION OF ZERO of a model (row 0a): one length per model, written with the model in the file, driving the joint tolerances together; proof on the six mirrored vases still refused and the two boxes 5e-6 mm apart | Opus (third) | 0.0.99 |
-| Missing tools, points 8, 9, 10: text in the own stroke font (straight and draft pulls mandatory), a sketch plane by point + direction, answers and exit codes | Opus | 0.0.99 |
+Nothing runs. Next to start (no more than two at a time): the check of every ribbon (row 0), then the vase mode 'two spirals' (15b) and the right-click menu (0c).
 
 ## Next, in this order
 
@@ -18,7 +14,6 @@ Last change: 2026-12-25.
 |---|---|---|
 | 0 | WHEN THE THREE RUNNING WORKS ARE MERGED: check EVERY ribbon of the interface (each ribbon set, each tab, each button and each arrow menu): is every tool reachable, does every button do something, which are grey and why; a table button by button, the faults mended before 0.0.99 | owner 2026-12-26 |
 | 0c | The right-click menu by what is under the mouse: FACE -> extrusion, move, shift; EDGE or VERTEX -> move (edges and vertices selectable in the view); always "select": the part, its model, the assembly of this level and each higher one; the normal at the place later | follows the tool menu of 0.0.91 |
-| 0a | THE PRECISION OF ZERO of a model (one length per model: nearer points are one place; kept in the file and in STEP); the kernel's own thresholds led back to it; bodies 1e-6 to 1e-5 mm apart join | first a survey of the thresholds, then the change in steps; the second boat's stacked slabs are the test |
 | 11 | The guides are gone through again after 0.0.91 (docs/guides-to-redo.md) and get new pictures | |
 | 12 | Ribbon: the set `direct` brought up to date, tab MODELING open first by default | |
 | 13 | A layout of many places declared by its LAW (on a wall by phyllotaxis, rings and columns, along a spiral), the depth by a law too; feeds arrays and "one tool at many places" | then the amphora and the dimpled vase are re-made in a few lines, with a true paraboloid |
@@ -28,7 +23,7 @@ Last change: 2026-12-25.
 | 16 | Thread command with finished ends (relief groove, runout, chamfer at an end face) | test: the owner's gauge parts |
 | 17 | The new command syntax `space:verb { name = value }` (LuaML, data only, Polish formulas), with a converter of old files | the largest piece; the window does not need it |
 | 18 | Booleans: closed forms for more pairs (slanted plane with cone; quadric pairs by Levin's method); what still goes one by one (tools flush with a face, fastener holes) | docs/speed-booleans.md |
-| 18b | RECOGNITION OF CLOSED STL with QUADS: a watertight STL becomes a body; flat regions become faces, triangle pairs become quads, then (as far as it holds) cylinders, cones, balls; an open or self-crossing mesh is refused with the place; the mesh underlay (`stl.open`) is the entrance: 'recognise this mesh' | owner 2026-12-26, for 0.0.99 |
+| 18b | RECOGNITION OF STL, step 2: cylinders and holes, then straight rounds, then tori; chamfers as a label (a guess that fails stays flat; checked against the mesh by the sagitta) | step 1 done in 0.0.99 pre 1 |
 | 18c | TUNE THE NUMBERS before the release: the defaults of the table are set so that all examples, all delivered vases (also the six mirrored pairs refused in 0.0.98) and the known hard cases build with them; each changed default with its reason and the cases it was tried on; a file must never need private numbers | owner 2026-12-26; after the precision of zero |
 | 19 | RELEASE BUILD at 0.0.99: Windows, Linux, macOS if it builds; installer, file types | the license changes at 0.0.100 |
 
@@ -73,6 +68,13 @@ Last change: 2026-12-25.
 
 - Found by the over-detailed vases (0.0.98): `tools/check_step.py` prints a volume 2.5 to 7 % off on a vase whose wall is ONE spline face with fine ripples (OpenCascade's plain integration); the program's volume agrees with the STL to 1e-4. The STL of such a vase is large (a spline of 320 points with a twist of 150 deg: 58 MB at the default settings, 38 MB with stl.angle_deg 0 and stl.deviation_mm 0.15); making takes 30 to 80 s against 2 to 6 s for the same count of straight sides.
 
+- 0.0.99 pre 1: `picture file` ignores `view top` (it has its own look); a text pulled as a new body makes one part per separate piece (17 parts for a short line; the dot of an i too); an open text sketch shows a size label on every side; a hole's mouth is square to its direction (on a slanted face start it a little outside); a draft over splines or ellipses is refused; `--open` alone (the window) sets no exit code.
+- 0.0.98 and later CRASH (parts.rs:321): `rect ..; extrude ..; select row Part.1; undo; shot x.ppm`: the command `undo` does not clear the selection of the removed row (the window's undo key does). Found by the STL worker, not mended.
+- STL recognition: parts that touch, exported together with `stlall`, are refused as one mesh; where more than three flat faces meet a corner may lie up to 0.00003 mm off its faces (booleans and fillets on such parts not tried); a part of 214,596 faces writes 5.8 MB into its log line.
+
+- MIRRORED VASES STILL REFUSED after the precision of zero (the real causes, found on small examples; kernel PASSPORT): 77, 81, 82 (and 80): the outline has two arcs meeting exactly at the PEAK of a lobe; the place where both walls are tangent is then a corner of both, and the search for such places misses it (an oval with one arc over the peak unites, with the arc split there it is refused). 78: its arcs are centred on the axis, so the twisted walls lie IN each other over an area. 80 at 1e-5: the two top outlines really are 1.7e-5 mm apart. Still refused at any precision: contact only along a line or at a point; flat overlaps of 1.1 to 2 z beside round walls.
+- `measure distance` says 0.000036 mm for a box and a cylinder that stand 0.000005 mm apart (old fault, found by the precision worker). The background whole-body proof uses the program's table, not the model's.
+
 ## Later (decided, no place yet)
 
 CUT A PART BY A PLANE, and MIRROR IN ANY PLANE (today only xy, xz, yz): owner 2026-12-26, after the release 0.0.99.
@@ -90,6 +92,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| 0.0.99 pre 1 | TEXT in the program's own stroke font (Latin, Cyrillic, umlauts, digits, signs; `text ".." height ..`; pulls straight and with a draft, raised and cut: 2790 bodies valid in OpenCascade); `sketch at P direction\|towards Q`, `cylinder from P to Q`, a hole at a point along a direction; every script line answers, `--run` exits 1 after a refusal; PRECISION OF ZERO of a model (`precision`, default 0.00001 mm, written in the file with the numbers that differed from the defaults; no refused band between 'the same' and 'apart'; tuned defaults: boolean_snap, boolean_band, boolean_touch_same 1e-5, boolean_cell 2e-5; a refused step on opening says WHAT IS SHOWN IS UNFINISHED); A PART FROM A CLOSED STL (`mesh.recognise`, flat faces with N sides, the body kept in the log line; `mesh.holes` lists the faults as data) |
 | vases | Twelve OVER-DETAILED vases (201 to 212: ragged, curtain, saw, Koch, coral, comb, fern, torn, pleats, bark, flame, lace), made by the lead on 0.0.98 from sketched outlines of 170 to 400 points (straight sides or one closed spline), atlas 6 x 2 on a sheet of 2 to 1; all 12 STEP valid in OpenCascade, lean 9 to 35 degrees |
 | vases | The six refused mirrored vases (72, 77, 78, 80, 81, 82): the owner's way 1 (cut off half by a symmetry plane, boolean, mirror) was refused on all six (2 planes x 2 sides each; the union of the two cut halves is refused by the same texts), so all six are delivered by way 2 as a PAIR: one .cdf, one STEP and one STL with two bodies (`stepall`, `stlall`), each body valid, mirror test passed |
 | vases | The two-component vases 61 to 88 again with EQUAL halves on 0.0.98: 22 of 28 made (20 true mirror pairs), all valid in OpenCascade, union + common = 2 x one half within 2e-7; six refused and left out (72, 77, 78, 80, 81, 82), their build files kept by the lead as cases for the precision of zero |

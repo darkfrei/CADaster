@@ -15,6 +15,7 @@ mod numbers_file;
 mod inner;
 mod app;
 mod about;
+mod answers;
 #[cfg(test)]
 mod about_tests;
 #[cfg(test)]
@@ -29,6 +30,7 @@ mod aux_tests;
 #[cfg(test)]
 mod colour_tests;
 mod combining;
+mod built_with;
 mod command_line;
 #[cfg(test)]
 mod combining_tests;
@@ -149,6 +151,7 @@ mod settings;
 mod settings_window;
 mod soft;
 mod stepin;
+mod stroke_font;
 mod protect;
 mod step_paint;
 mod stepasm;
@@ -283,7 +286,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.98").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.99 pre 1").with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -579,7 +582,7 @@ fn words(a: Vec<String>) -> Result<Vec<String>, String> {
         let slot = match a[i].as_str() {
             "--run" => &mut run,
             "--open" => &mut open,
-            other => return Err(format!("{other} is not understood after {}. It is: cadaster [--open file] [--run \"commands\"]", a[i - 1])),
+            other => return Err(format!("{other} is not understood after {}. It is: cadaster [--open file] [--run \"commands\"|--run-strict \"commands\"] [--refused fail|ignore|stop]", a[i - 1])),
         };
         if slot.is_some() {
             return Err(format!("{} is given twice", a[i]));
@@ -629,7 +632,8 @@ fn open_instead(app: &mut App, file: &std::path::Path, home: std::path::PathBuf)
     true
 }
 
-/// opens the file of `--open`: a full file with its bodies, the commands of a text file as if they were typed
+/// opens the file of `--open`: a full file with its bodies, the commands of a text file as if they were typed; and says what it brought
+/// with it. An error also when a step of it was refused: what is shown is unfinished then
 fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), String> {
     if fullfile::ends(file, &[".cdg"]) {
         app.open_any(std::path::Path::new(file));
@@ -639,19 +643,46 @@ fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), St
     let now = file.strip_suffix(".txt").map_or(file.to_string(), |n| format!("{n}.cdf"));
     let text = std::fs::read_to_string(file).or_else(|_| std::fs::read_to_string(dir.join(file))).or_else(|_| std::fs::read_to_string(dir.join(&now))).map_err(|e| format!("{file}: {e}"))?;
     app.project.imports.beside = std::path::Path::new(file).parent().and_then(|p| std::path::absolute(p).ok());
+    let lines: Vec<String> = project::entries(&text).into_iter().filter(|l| !l.starts_with('#')).collect();
+    let mut refused: Vec<(usize, String, String)> = vec![];
+    app.project.begins(&text);
     // (an added file is one entry of several lines: it is run whole)
-    let done = project::entries(&text).iter().filter(|l| !l.starts_with('#')).try_for_each(|l| match project::is_added(l) {
-        true if !app.run(l) => Err(app.note.clone()),
-        true => Ok(()),
-        false => app.script(l),
+    let done = lines.iter().enumerate().try_for_each(|(k, l)| {
+        app.note.clear();
+        let ran = match project::is_added(l) {
+            // (the numbers of the file count for its models, never for the program: built_with.rs)
+            _ if built_with::is_line(l) => {
+                app.note = app.project.run(l).unwrap_or_else(|e| format!("! {e}"));
+                println!("{l} -> {}", app.note);
+                Ok(())
+            }
+            true if !app.run(l) => Err(app.note.clone()),
+            true => Ok(()),
+            false => app.script(l),
+        };
+        if app.note.starts_with('!') {
+            refused.push((k + 1, l.lines().next().unwrap_or("").to_string(), app.note.trim_start_matches("! ").to_string()));
+        }
+        ran
     });
     app.fit();
-    done
+    done?;
+    let brought = built_with::brought(&app.project);
+    if let Some((k, line, why)) = refused.first() {
+        let n = refused.len();
+        return Err(format!("{file}: WHAT IS SHOWN IS UNFINISHED: {n} of its {} steps {} refused. {}tep {k}, \"{line}\": {why}{brought}", lines.len(), if n == 1 { "was" } else { "were" }, if n == 1 { "S" } else { "The first is s" }));
+    }
+    if !brought.is_empty() {
+        app.note = format!("{file} opened{brought}");
+        println!("{}", app.note);
+    }
+    Ok(())
 }
 
 fn main() {
     let t0 = std::time::Instant::now();
-    let a = match words(std::env::args().collect()) {
+    let mut given: Vec<String> = std::env::args().collect();
+    let (a, refusals) = match answers::switch(&mut given).and_then(|r| words(given).map(|a| (a, r))) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}");
@@ -729,9 +760,26 @@ fn main() {
         return;
     }
     if a.len() > 2 && a[1] == "--run" {
+        (app.refusals, app.scripts_stop) = (refusals, true);
         let opened = a.get(3).map_or(Ok(()), |f| open_given(&mut app, f, &dir));
-        if let Err(e) = opened.and_then(|_| app.script(&a[2])) {
+        // (a file with a refused step: the commands are run on what there is, but it is no success)
+        if let Err(e) = &opened {
+            eprintln!("! {e}");
+        }
+        if opened.is_err() && app.project.recipe().is_empty() {
+            std::process::exit(1);
+        }
+        if let Err(e) = app.script(&a[2]) {
             eprintln!("{e}");
+            std::process::exit(1);
+        }
+        if opened.is_err() {
+            std::process::exit(1);
+        }
+        // a refused line is a failed run (answers.rs)
+        if !app.refused.is_empty() && app.on_refusal() != answers::Refused::Ignore {
+            eprintln!("{} refused, exit code 1 (set run.refused ignore, or --refused ignore: 0 as before):", if app.refused.len() == 1 { String::from("1 line was") } else { format!("{} lines were", app.refused.len()) });
+            app.refused.iter().for_each(|l| eprintln!("  {}", l.lines().next().unwrap_or("")));
             std::process::exit(1);
         }
         return;

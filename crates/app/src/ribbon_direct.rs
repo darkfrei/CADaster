@@ -159,7 +159,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Project", "file.new", Large);
     ui(o, t, "Project", "file.open", Large);
     ui(o, t, "Project", "file.open_step", Large);
-    with_menu(o, vec![ui_line("Open STEP", "file.open_step"), ui_line("Mesh for reference (STL)", "tool.mesh")]);
+    with_menu(o, vec![ui_line("Open STEP", "file.open_step"), ui_line("Mesh for reference (STL)", "tool.mesh"), ui_line("Part from a closed mesh (STL)", "tool.recognise")]);
     ui(o, t, "Project", "file.save_as", Large);
     with_menu(o, vec![ui_line("Save as", "file.save_as"), ui_line("Save part", "file.save_part"), ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl")]);
     ui(o, t, "Part", "file.save_part", Row);
@@ -181,6 +181,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui_as(o, t, "Edges", "model.fillet", "Blend", Row);
     soon(o, t, "Edges", "Taper", "model.extrude_angle", "tilt faces by an angle", Row);
     ui(o, t, "More", "tool.shell", Row);
+    ui(o, t, "More", "tool.along", Row);
     ui_as(o, t, "More", "rows.array", "Pattern", Row);
     soon(o, t, "More", "Hole", "model.hole", "a drilled hole on a face", Row);
     with_menu(o, vec![soon_line("Drilled", "model.hole", "a drilled hole"), soon_line("Countersunk", "model.countersink", "a countersunk hole"), soon_line("Counterbored", "model.counterbore", "a counterbored hole")]);

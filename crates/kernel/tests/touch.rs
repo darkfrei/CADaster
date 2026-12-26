@@ -234,9 +234,63 @@ fn tangent_faces() {
     expect("ball-under-the-top", &a, &ball([10.0, 10.0, 6.0], 4.0), Common, Ok((4.0 / 3.0 * PI * 64.0, 1)));
 }
 
+/// the four joint numbers of this boolean as they were up to 0.0.98: a model can still be given them, and then all is as it was
+fn as_before() -> cadaster_kernel::numbers::Scope {
+    use cadaster_kernel::numbers::{scope, Numbers, ZERO};
+    scope(Some(Numbers::made(ZERO, &["same_point", "lies_on", "same_geometry", "contact"].map(|m| (["length.", m, ".boolean_touch_same"].concat(), 1e-6)).each_ref().map(|x| (x.0.as_str(), x.1)))))
+}
+
+/// one length is the precision of zero: nearer is the same, farther is apart, and nothing is refused between
+#[test]
+fn nothing_lies_between_the_same_and_apart() {
+    assert_eq!((SAME, CLOSE), (1e-5, 1e-5));
+    let a = block([0.0; 3], [10.0, 10.0, 10.0]);
+    for (gap, joins) in [(1e-7, true), (3e-6, true), (8e-6, true), (9.9e-6, true), (1.5e-5, false), (3e-5, false), (1e-4, false)] {
+        for d in [gap, -gap] {
+            // faces, edges and corners flush but for d: what touches joins; what is farther apart leaves two, or two walls where d is a step
+            let beside = block([10.0 + d, 0.0, 0.0], [20.0, 10.0, 10.0]);
+            let stepped = block([10.0, d, 0.0], [20.0, 10.0 + d, 10.0]);
+            let slot = block([d, 3.0, 6.0], [4.0, 7.0, 12.0]);
+            let plate = prism(&common::rect(20.0, 20.0), &[circle(10.0, 10.0, 3.0)], 5.0).unwrap();
+            let pin = rod([10.0, 10.0, 0.0], [0.0, 0.0, 1.0], 3.0 + d, 9.0);
+            // (the older boolean knows the same length: snap and band; what it is not sure of it leaves to the one above: Touching)
+            let older = combine(&a, &beside, Fuse);
+            let sure = |faces: usize| match &older { Ok(b) => b.faces.len() == faces, Err(e) => *e == Refusal::Touching };
+            let newer = combine_touching(&a, &beside, Fuse);
+            // (this one has no place in a strip narrower than about twice zero that is clear of both its edges: refused, never guessed)
+            let kept = |c: Result<Change, cadaster_kernel::Stop>, n: usize| match c { Ok(c) => c.body.faces.len() == n, Err(e) => gap < 2.5e-5 && e.refusal == Refusal::Touching };
+            match (joins, d > 0.0) {
+                (true, _) => {
+                    assert!(sure(6), "{d:e}");
+                    assert_eq!(newer.unwrap().body.faces.len(), 6, "{d:e}");
+                    assert_eq!(combine_touching(&a, &stepped, Fuse).unwrap_or_else(|e| panic!("{d:e} {e:?}")).body.faces.len(), 6, "{d:e}");
+                    // (the older one may leave a corner beside a corner to the one above, as it says: Touching)
+                    assert!(match combine(&a, &stepped, Fuse) { Ok(b) => b.faces.len() == 6, Err(e) => e == Refusal::Touching }, "{d:e}");
+                    assert_eq!(combine_touching(&a, &slot, Cut).unwrap_or_else(|e| panic!("{d:e} {e:?}")).body.faces.len(), 10, "{d:e}");
+                    assert_eq!(combine_touching(&plate, &pin, Fuse).unwrap_or_else(|e| panic!("{d:e} {e:?}")).body.faces.len(), 8, "{d:e}");
+                }
+                (false, true) => {
+                    assert_eq!((older.unwrap_err(), newer.unwrap_err().refusal), (Refusal::Pieces, Refusal::Pieces), "{d:e}");
+                    assert!(kept(combine_touching(&a, &stepped, Fuse), 10), "{d:e}: the step is there");
+                    assert_eq!(combine(&a, &stepped, Fuse).unwrap().faces.len(), 10, "{d:e}: the step is there");
+                    assert!(kept(combine_touching(&a, &slot, Cut), 11), "{d:e}: the thin wall is there");
+                }
+                (false, false) => {
+                    // (as above: the strips that overlap are narrower than twice zero; the older boolean, asked first, does it)
+                    let v = older.unwrap();
+                    assert!((volume(&v) - 2000.0).abs() < 1e-6, "{d:e}");
+                    assert!(kept(newer, 6), "{d:e}");
+                    // a pin with room round it does not hold the plate
+                    assert_eq!(combine_touching(&plate, &pin, Fuse).unwrap_err().refusal, Refusal::Pieces, "{d:e}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn nearly_the_same() {
-    assert!(SAME < CLOSE);
+    let _numbers = as_before();
     let a = block([0.0; 3], [10.0, 10.0, 10.0]);
     for (gap, snaps) in [(0.0, true), (1e-9, true), (1e-7, true), (5e-7, true), (3e-6, false), (8e-6, false)] {
         for s in [1.0, -1.0] {
@@ -272,7 +326,7 @@ fn nearly_the_same() {
     assert_eq!(c.body.faces.len(), 11);
 }
 
-/// a lying rod that reaches a hair into the plate: a groove from 1e-4 mm on, nothing below SAME, refused between
+/// a lying rod that reaches a hair into the plate: a groove from 1e-4 mm on, nothing below SAME; with the numbers of before refused between
 #[test]
 fn a_hair_deep() {
     let a = block([0.0; 3], [20.0, 20.0, 10.0]);
@@ -284,7 +338,11 @@ fn a_hair_deep() {
     assert_eq!(c.body.faces.len(), 8);
     let m = combine_touching(&a, &rod_at(h), Common).unwrap();
     assert!((sound("sliver", &m) / (20.0 * area) - 1.0).abs() < 1e-5);
-    expect("deep-3e-6", &a, &rod_at(3e-6), Cut, Err(Refusal::NearlySame));
+    expect("deep-3e-6", &a, &rod_at(3e-6), Cut, Ok((4000.0, 6)));
+    {
+        let _numbers = as_before();
+        expect("deep-3e-6-before", &a, &rod_at(3e-6), Cut, Err(Refusal::NearlySame));
+    }
     expect("deep-1e-7", &a, &rod_at(1e-7), Cut, Ok((4000.0, 6)));
     expect("deep-1e-7", &a, &rod_at(1e-7), Fuse, Err(Refusal::LineContact));
 }
@@ -434,4 +492,16 @@ fn random_pairs() {
     eprintln!("random pairs {n}: {good} bodies, WRONG {}, refused {said:?}", bad.len());
     eprintln!("against combine: {gained} more, other faces or volume {differ:#?}, refused only here {only_old:#?}");
     assert!(bad.is_empty() && differ.is_empty(), "{bad:#?} {differ:#?}");
+}
+
+/// a cut that leans by a hair: the wedge it takes is three times the precision of zero thick at its end, and it is taken as sharply as before
+#[test]
+fn a_wedge_of_a_few_hundred_thousandths() {
+    let a = block([0.0; 3], [60.0, 40.0, 2.0]);
+    let v: f64 = 0.001f64.to_radians();
+    let mut tool = block([0.0, -10.0, 0.0], [90.0, 50.0, 30.0]);
+    turned(&mut tool, [60.0, 0.0, 0.0], [v.cos(), 0.0, v.sin()], [0.0, 1.0, 0.0], [-v.sin(), 0.0, v.cos()]);
+    let c = combine_touching(&a, &tool, Cut).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(c.body.faces.len(), 6);
+    assert!((sound("wedge", &c) - (4800.0 - 40.0 * 0.5 * 2.0 * 2.0 * v.tan())).abs() < 1e-6, "{}", volume(&c.body));
 }

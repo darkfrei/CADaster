@@ -2,6 +2,57 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.99 pre 1
+
+### Added
+- **Text in sketches**: `text "Hello" height 10 [at x y] [stroke] [spacing] [align] [angle] [form lines]`, in a stroke font of the program's own (Latin, Cyrillic, German letters, digits, signs), drawn from nothing. Outlines of lines and arcs. Settings `text.stroke`, `text.spacing`. Window: Sketch > Spline > Text.
+- **A draft over arcs and holes**: `extrude ... angle` for outlines with arcs and for bodies with inner outlines; strokes whose walls meet end in a ridge, a circle in a point.
+- **A plane by a point and a direction**: `sketch at x y z direction|towards x y z`; the axes turn to the nearest axis of the project. Setting `sketch.direction_axes nearest|horizontal`.
+- **Rods, tubes, holes from point to point**: `cylinder from ... to ... diameter 10 [inner 6]`, `negative hole ... at ... direction|towards ...`.
+- `cadaster --run-strict "..."` stops at the first refused line; `--refused fail|ignore|stop`; setting `run.refused`. `set` alone lists the settings.
+- The window draws names and answers with Cyrillic letters and umlauts.
+- Examples `text.cdf`, `rods.cdf`.
+
+### Changed
+- **`cadaster --run` ends with the exit code 1 when a line was refused** (before: 0). `--refused ignore` or `set run.refused ignore`: as before.
+- Every line of a script has an answer of its own; unknown words answer `unknown command` whether there is a part or not.
+- In a sketch on a face an outline that lies whole inside another one is a hole of it when nothing else is said (before: the pull was refused).
+
+### Fixed
+- `offset ... side around`: where an arc leaves a stroke along its tangent, slivers could become a whole circle or an outline of no size.
+
+### Limits
+- The mouth of a hole along a direction is square to it. At a few odd sizes and steep drafts a letter is refused.
+- **A closed STL mesh becomes a part**: `mesh.recognise [row <mesh> | file "x.stl"]`. Every flat region becomes one flat face with its holes; collinear pieces of an edge are one edge. The part can be cut, rounded and exported as STEP. The body is kept in the line, so a project does not need the STL file. In the window: right click on a mesh row > Make a part, and Part from a closed mesh behind the arrow of Open STEP.
+- `mesh.holes`: every hole, crossing and other fault of a mesh with its size and place.
+- Settings `recognise.kinds` (`flat`), `recognise.angle_deg`, `recognise.within_mm`, `recognise.several refuse|all`.
+- Example `recognised.cdf`.
+
+### Limits
+- Round walls stay facetted: only flat faces are recognised for now.
+- A mesh that is not closed or runs through itself is refused, with the places. Nothing is repaired but triangles without a height and corners that differ in the last digits.
+
+### Added
+- **The precision of zero of a model**: one length, 0.00001 mm unless you say otherwise. Two places nearer together than it are one place for `cut`, `fuse` and `common`; what is farther apart stays apart, and nothing between the two is refused any more (distances of 0.000001 to 0.00001 mm were). `precision 0.0001 row "Part.1"`, `precision new 0.0001` (models made from now on), `precision` (what every model has); in the window Properties, Precision. Setting `model.precision_zero` for new projects.
+- The answer of a boolean says when it closed gaps (how many places, the largest one), and how far apart two bodies stand that nearly touch and are not joined.
+- Two models with different precisions: the coarser one counts where they meet. Setting `boolean.zero_between coarser|finer|part`, in an open project `precision between ...`.
+- **A project remembers the numbers it was built with**: the precision of zero, and the numbers of the geometry table that were not at their starting values, stand in the file (`.cdf`; in a `.cdg` too) as ordinary lines and count again when it is opened, for its models only. The numbers of the program are not changed by it. Opening says how many a file brings and which. A name this version does not know is left out, and said.
+- A STEP file states the precision of zero of the model as its uncertainty.
+- Example `precision.cdf`.
+
+### Changed
+- Ten starting values of the geometry table follow from the precision of zero (0.00001 mm) and are larger than before: `boolean_snap` 1e-7, `boolean_band` 4e-7, `boolean_touch_same` 1e-6 are all 1e-5 now, `samples.grid.boolean_cell` 4e-6 is 2e-5. A settings file that still holds the old starting values gets the new ones.
+- `fuse` and `cut` name what really stopped them (the last way that was tried), not the first reason.
+
+### Fixed
+- A project with a refused step opened as if nothing were missing. The message says now WHAT IS SHOWN IS UNFINISHED with the step and the reason, and `cadaster --open file --run ...` ends with exit code 1.
+
+### Limits
+- 0.000001 mm is the finest precision (edges on round and free-form walls lie up to that far off them), 0.001 mm the coarsest.
+- Bodies that would hang together only along a line or at a point stay refused at any precision.
+- Bodies with round walls that overlap by 1.1 to 2 times the precision of zero in a flat strip stay refused, as before.
+- A twisted vase and its mirror image: refused when an arc of the outline is split exactly at the peak of a lobe (draw it as one arc), and when an arc has its middle on the axis (the walls then lie in each other).
+
 ## 0.0.98
 
 ### Fixed

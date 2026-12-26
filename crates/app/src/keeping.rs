@@ -120,8 +120,9 @@ impl App {
         match read {
             Ok(n) => {
                 let new = self.project.refused_now() > 0;
+                let trouble = self.unfinished();
                 let maker = crate::about::maker_note(text).map_or(String::new(), |m| format!("; {m}"));
-                self.note = format!("{}{name} read: {n} commands{}{maker}", if new { "! " } else { "" }, self.refused_words());
+                self.note = format!("{}{name} read: {n} commands{}{trouble}{}{maker}", if new || !trouble.is_empty() { "! " } else { "" }, self.refused_words(), crate::built_with::brought(&self.project));
                 if new {
                     // the lines stay in the project; the file as it was is kept besides
                     self.note += &copy_aside(&home).map_or_else(|e| format!("; no copy of the file could be made: {e}"), |k| format!("; the file as it was is kept as {k}"));
@@ -224,9 +225,14 @@ impl App {
         let all = self.project.refused_lines();
         match &all[..] {
             [] => String::new(),
-            [(line, why)] => format!("; 1 line was refused and is kept in the project, marked: \"{line}\" ({why})"),
-            [(line, why), ..] => format!("; {} lines were refused and are kept in the project, marked (the command refused lists them), the first: \"{line}\" ({why})", all.len()),
+            [(line, why)] => format!("; WHAT IS SHOWN IS UNFINISHED: 1 line was refused and is kept in the project, marked: \"{line}\" ({why})"),
+            [(line, why), ..] => format!("; WHAT IS SHOWN IS UNFINISHED: {} lines were refused and are kept in the project, marked (the command refused lists them), the first: \"{line}\" ({why})", all.len()),
         }
+    }
+
+    /// what of an opened project could not be built though its lines were run (a cut that is refused inside a part): in words, or nothing
+    pub(crate) fn unfinished(&self) -> String {
+        self.project.trouble().first().map_or(String::new(), |t| format!("; WHAT IS SHOWN IS UNFINISHED: {t}"))
     }
 
     /// the command `refused`: the marked lines of the project, one per line

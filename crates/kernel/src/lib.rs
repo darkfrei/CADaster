@@ -4,6 +4,8 @@
 // the table of the magic numbers; first, for its macro num!
 #[macro_use]
 pub mod numbers;
+// what was nearer together than the precision of zero and became one place
+pub mod zero;
 
 mod arcs;
 mod bent;
@@ -218,3 +220,14 @@ mod offset_body;
 pub use offset_body::{shell_skin, thickened, Thickened};
 mod fillet_over;
 pub use fillet_over::{along_small_corners, roll_over, Over, RolledOver};
+mod ridge;
+mod stroke_net;
+mod stroke_roof;
+pub use stroke_roof::to_roof;
+pub use ridge::{to_ridge, Ridged};
+mod recognise;
+pub use recognise::{flat_bytes, flat_from_bytes, net_trouble, recognise_net, NetAsk, NetBody, NetFaults, NetHole, NetKind, NetShell, NetStop, Recognised};
+/// the single stages of `recognise_net` (recognise.rs), for tests and for finders of other kinds
+pub mod recognise_stages {
+    pub use crate::recognise::{claim_flat, find_twins, flat_body, flat_triangles, group_solids, keep_corners, net_crossings, net_ready, open_lines, part_shells, piece_of, settle_points, shortest_numbers, touching_point, trace_outlines, turn_caps, weld_near, FlatPlane, NetRegions, NetTwins, RegionKind};
+}

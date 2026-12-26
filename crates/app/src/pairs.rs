@@ -544,7 +544,7 @@ fn mark(args: &[String]) -> Result<Norm, String> {
 
 const SKETCH: Form = Form {
     cmd: "sketch",
-    example: "sketch xy name Base   (xy, xz or yz: at the origin; xy when left out)   or   sketch origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1   (a plane of its own)   or, on a face of the active part:   sketch cut on 1 face floor   or   sketch add origin 0 0 0 ...   (add and face top when left out)",
+    example: "sketch xy name Base   (xy, xz or yz: at the origin; xy when left out)   or   sketch origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1   (a plane of its own)   or   sketch at 0 0 10 direction 1 0 1   or   sketch at 0 0 10 towards 40 0 50   or, on a face of the active part:   sketch cut on 1 face floor   or   sketch add origin 0 0 0 ...   (add and face top when left out)",
     names: &[("xy", 0), ("xz", 0), ("yz", 0), ("add", 0), ("cut", 0), ("on", 1), ("face", 1), ("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3), ("name", REST), (EXACT, 0)],
     repeat: NO,
     text: &["face", "name"],
@@ -1124,7 +1124,7 @@ fn put_exact(p: &Pairs, o: &mut Out) {
 /// where the name of a new or renamed row stands in a line: the place of the word before it
 fn name_at(t: &[String]) -> Option<usize> {
     let key = match t.first()?.as_str() {
-        "part" | "assembly" | "newsketch" | "sketch" | "step.open" | "stl.open" | "own" => "name",
+        "part" | "assembly" | "newsketch" | "sketch" | "step.open" | "stl.open" | "mesh.recognise" | "own" | "cylinder" => "name",
         "rename" => "to",
         w if crate::addons::makes_row(w) => "name",
         _ => return None,
@@ -1138,7 +1138,9 @@ fn name_end(t: &[String], at: usize) -> usize {
         "sketch" => &["xy", "xz", "yz", "add", "cut", "on", "face", "origin", "x_axis", "y_axis", "normal", EXACT],
         "step.open" => &["file", "as", EXACT],
         "stl.open" => &["file", "scale", EXACT],
+        "mesh.recognise" => &["row", "file", "scale", "kinds", "angle", "within", "shell", "pose", "as", EXACT],
         "rename" => &["row", EXACT],
+        "cylinder" => &["from", "to", "diameter", "inner", EXACT],
         "own" => &["row", "sketches", EXACT],
         "part" | "assembly" | "newsketch" => &[EXACT],
         w => return crate::addons::form_words(w).map_or(t.len(), |f| (at + 1..t.len()).find(|&i| is_name_of(f, &t[i])).unwrap_or(t.len())),
@@ -1154,7 +1156,7 @@ pub(crate) fn with_exact_name(canon: &str, label: &str) -> String {
     let end = name_end(&t, at);
     let key = t[at].split('=').next().unwrap_or("name").to_string();
     // step.open, profiles.bar and vase.make write their name in quotes always (a line read again must be the same line)
-    let name = if matches!(t[0].as_str(), "step.open" | "stl.open" | "profiles.bar" | "vase.make" | "gears.make") { format!("\"{label}\"") } else { nice(&[label.to_string()]) };
+    let name = if matches!(t[0].as_str(), "step.open" | "stl.open" | "mesh.recognise" | "profiles.bar" | "vase.make" | "gears.make") { format!("\"{label}\"") } else { nice(&[label.to_string()]) };
     t.splice(at..end, [key, name]);
     if !t.iter().any(|w| w == EXACT) {
         t.insert(at + 2, EXACT.to_string());
@@ -1755,6 +1757,12 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if crate::project::sketch_offset::is_offset(cmd) {
         return Ok(Some(crate::project::sketch_offset::line(cmd)));
     }
+    if crate::project::pointing::is_rod(cmd) {
+        return Ok(Some(crate::project::pointing::line(cmd)));
+    }
+    if crate::project::sketch_text::is_text(cmd) {
+        return Ok(Some(crate::project::sketch_text::line(cmd)));
+    }
     if crate::project::shelling::is_shell(cmd) {
         return Ok(Some(crate::project::shelling::line(cmd)));
     }
@@ -1763,6 +1771,9 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     }
     if crate::project::underlay::is_section(cmd) {
         return Ok(Some(crate::project::underlay::section_line(cmd)));
+    }
+    if crate::project::recognising::is_recognise(cmd) {
+        return Ok(Some(crate::project::recognising::line(cmd)));
     }
     if name == "step.open" {
         return step_open(args).map(Some);

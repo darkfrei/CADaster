@@ -75,7 +75,7 @@ const DRAW: &[&str] = &["rect", "line", "poly", "polyarc", "ngon", "circle", "ch
 const REDRAW: &[&str] = &["len", "dia", "moveline", "movecircle", "clear", "auxline", "auxcircle", "auxhelper"];
 const PULL: &[&str] = &["extrude", "revolve", "helix", "sheet", "conecut"];
 /// these change a row from outside: they fit a row that is not complete as well
-const OUTSIDE: &[&str] = &["pick", "hide", "show", "eye", "place", "turn", "color", "material", "standard", "threadform", "rename", "move", "delete", "up"];
+const OUTSIDE: &[&str] = &["pick", "hide", "show", "eye", "place", "turn", "color", "material", "standard", "threadform", "rename", "move", "delete", "up", "precision"];
 
 /// `revolve add|cut` changes the active part, also with a sketch that lies on no face
 fn turned_onto(canon: &str) -> bool {
@@ -146,7 +146,7 @@ impl Project {
             // a new row like a part of a library
             "vase.make" | "gears.make" => "library.part",
             // two new rows, the second is the active part
-            "gears.pair" => "box",
+            "gears.pair" | "cylinder" => "box",
             // (onto a part: it names the row whose body it changes)
             "loft" if canon.starts_with("loft row ") => "vase.change",
             "loft" => "tray",
@@ -154,7 +154,9 @@ impl Project {
             "sweep" => "tray",
             // (a row of its own; the active part and the open sketch stay)
             "stl.open" => "assembly",
-            "mesh.section" | "offset" => "poly",
+            "mesh.section" | "offset" | "text" => "poly",
+            // (one new row or several, the last is the active part; its body stands in the line)
+            "mesh.recognise" => "library.part",
             // (it names the row whose body it changes)
             "shell" => "vase.change",
             "file.add" => "step.open",

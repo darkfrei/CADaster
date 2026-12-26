@@ -702,7 +702,7 @@ impl ReadPart {
 
     /// the line of the history: what the part is made from
     pub fn line(&self) -> String {
-        if self.file.starts_with("loft ") || self.file.starts_with("sweep ") {
+        if self.file.starts_with("loft ") || self.file.starts_with("sweep ") || self.file.starts_with("recognised ") {
             return self.file.clone();
         }
         format!("STEP: {}, {} faces", self.file, self.part.faces.len())

@@ -43,6 +43,16 @@ In a form, `<x>` is a value you give, `[x]` is optional, `a|b` is one of the wor
 ## Magic numbers (since 0.0.96)
 - `set numbers.geometry.<class>.<meaning>.<place> <value>` puts another value into the table of the magic numbers of the geometry (thresholds: equal, zero, parallel, when an iteration stops, guards), for example `set numbers.geometry.length.contact.boolean_close 2e-5`. Without a value the command says the value, its unit, the starting value, what it is for and where it is read. All names are on the page Numbers of the settings window and in `settings/settings-numbers-geometry.lua`. Since 0.0.97 the table also holds sample, step and retry counts and inner mesh chords; a count of 0 or a very large one can refuse sound bodies or make a command run very long. One tolerance of a joint is often several entries, one for each stage that reads it. A value is a number of 0 or more. Typed in the window it is written into the file; a script (`--run`, a macro of a test) keeps it for its run only. It counts for what is made after it.
 
+## The precision of zero, and the numbers a model was built with (since 0.0.99)
+- `precision <mm> [row <part> ...]` gives models their precision of zero (the selected rows when none is named) and builds them again with it. Two places nearer together than it are ONE place for `cut`, `fuse`, `common` and for pulls that add or cut; what is farther apart stays apart. 0.00001 when nothing is said; from 0.000001 to 0.001. Finer is refused: edges on round and free-form walls lie up to 0.000001 mm off them.
+- `precision new <mm>`: models made from now on. `precision between coarser|finer|part`: which one counts where two models with different precisions meet (coarser). `precision` alone: what every model has, and how many gaps were closed in it. Settings for new projects: `model.precision_zero`, `boolean.zero_between`.
+- The answer says what was closed: `4 places up to 5.0e-6 mm apart were taken as one (precision of zero 0.00001 mm)`. Two bodies that stand a hair apart and are not joined are refused with their distance.
+- Entries of the geometry table that follow from it say so (`from the precision of zero x 1`). Such an entry can still be set by hand; then it no longer follows.
+- **A project remembers its numbers.** Each just before the first command that was run with it: `precision new 0.0001`, `set numbers.geometry.length.same_point.geom_tol 2e-7` (`... default`: the starting value again). In a project file these lines count for its models only; the numbers of the program and other projects do not change. A project file without them is built with the starting values, also when the program has others. The head of the file says the precision of every model as notes. Opening says how many numbers a file brings and which. A name that this version does not know is left out, and said; its line stays in the file.
+- What cannot be joined at any precision: bodies that would hang together only along a line or at a point; walls that run nearly in each other over a stretch; bodies with round walls that overlap in a flat strip of 1.1 to 2 times the precision (as before); a twisted vase with its mirror image when an arc of the outline is split exactly at the peak of a lobe or has its middle on the axis.
+
+Example (run): `precision new 0.0001; rect from 0 0 to 10 10; extrude height 10; sketch xy; rect from 10.00005 0 to 20 10; extrude height 10; fuse row Part.1 with Part.2; precision`
+
 ## Numbers of the interface (since 0.0.98)
 - `set numbers.gui.<area>.<name> <value>` puts another number into the table of the interface (waiting times, pick distances, sizes of panels, rows, menus, ribbon and drag arrows), for example `set numbers.gui.panel.width 320` or `set numbers.gui.handle.held_colour 0xff8800`. Without a value the command says the value, its unit, the starting value and what it does. A value outside the range of the number is refused. Page Interface numbers of the settings window; file `settings/settings-numbers-gui.lua`. As with the other numbers, a script keeps it for its run only.
 
@@ -77,7 +87,23 @@ The project is written to `project.cadaster` next to the program after every com
 
 The corners of an STL file lie on the surface it was made from, its flat pieces beside it: a round hole comes back as a circle with its own radius. The log keeps the elements that were found in the line itself, behind `as`, with the mesh, `fit` and `within` they came from: the line runs again without the file. A plane that lies in a flat face of the mesh gives the border of that face. Outlines that do not close (the mesh has gaps) are drawn open and the answer says so.
 
-**A file with lines that are refused** (since 0.0.60). Opening goes on after a refused line. The line stays in the project at its place, marked: `# refused: fillet radius 50 edge 3 ## <why> ## then ...`. It is not run, and `undo` never takes it away. What was built on it waits too and is marked as well: later steps of the same part, lines that name a row that is not there. The part itself stands as it was before the refused line; its place, colour and name still change. Other parts are read as always and keep their names and numbers (the words after `then` hold the numbers free). The message at opening says how many lines were refused and the first one, `refused` lists them. To try a line again, take the mark, and everything from the first `##` on, away in the file with a text editor. For the working project the file as it was is kept as `project.cadaster.unreadable-1` (the next free number).
+**A closed mesh becomes a part** (since 0.0.99 pre 1). `mesh.recognise` makes a real part of a closed STL mesh: every flat region of it, however many triangles it has, is ONE flat face with as many sides as it has and with its holes; the edges are the straight lines where two regions meet. Faces can be selected, cuts, fillets, STEP work as on any part. A round wall stays facetted for now: a cylinder of 64 sides has 64 narrow faces.
+
+| Form | What it does |
+|---|---|
+| `mesh.recognise [row <mesh>]` | a mesh that is shown (`stl.open`) becomes a new part in the same place; left out: the selected mesh, else the only one that is shown. The mesh row stays as the reference and is hidden (`show row` brings it back) |
+| `mesh.recognise file "<path>" [scale <factor>]` | straight from a file, without a row for the mesh; looked for as `stl.open` does |
+| `... kinds flat` | what is looked for. Only `flat` for now; setting `recognise.kinds` |
+| `... angle <deg>`, `... within <mm>` | triangles are one face when their directions differ by no more than the angle (0.1, setting `recognise.angle_deg`) and their corners lie no farther than this from the plane (0.001, setting `recognise.within_mm`). A file with few digits needs a larger `within`. Regions of a finely curved wall that would not fit together are taken again more strictly |
+| `... shell <n>\|all` | a mesh with several separate bodies: this one (1 is the largest), or a part of each. Left out: refused, the answer says how many there are; setting `recognise.several` `refuse` (default) or `all` |
+| `... name <text>` | the name of the part; else that of the mesh or the file with the next number |
+| `mesh.holes [row <mesh> \| file "<path>"]` | a question: what keeps a mesh from becoming a part, one line for each place: `hole 1: 14 sides, size 20 10 0, at 3 4 5`, sides that more than two triangles use, triangles that run the wrong way round, triangles without area, places where the mesh runs through itself |
+
+**What is refused**, with the place: a mesh that is not closed, a side of more than two triangles, neighbours that run opposite ways round, triangles without area that no neighbour takes up, a mesh that runs through itself or touches itself, a hollow outside the body. Such a mesh must be put right first. Corners closer than the digits of the file can tell are one point; triangles without a height go into their neighbours; a mesh that is inside out is turned, and the answer says so. The finished body is proved before it is taken: closed, no face through another one, the volume of the mesh.
+
+**The STL file is not needed again.** The log keeps the body itself in the line, behind `as`, with the mesh, `kinds`, `angle` and `within` it came from; a project or a part in a file of its own can be passed on alone. A body of 20 faces takes about 500 letters, one of 100000 faces about 5 MB. The line keeps only the name of the file, not its folder. Example `recognised.cdf`.
+
+**A file with lines that are refused** (since 0.0.60). Opening goes on after a refused line. The line stays in the project at its place, marked: `# refused: fillet radius 50 edge 3 ## <why> ## then ...`. It is not run, and `undo` never takes it away. What was built on it waits too and is marked as well: later steps of the same part, lines that name a row that is not there. The part itself stands as it was before the refused line; its place, colour and name still change. Other parts are read as always and keep their names and numbers (the words after `then` hold the numbers free). The message at opening says WHAT IS SHOWN IS UNFINISHED, how many lines were refused and the first one with its reason; `refused` lists them. `cadaster --open file --run ...` says it on the error output and ends with exit code 1 (since 0.0.99). To try a line again, take the mark, and everything from the first `##` on, away in the file with a text editor. For the working project the file as it was is kept as `project.cadaster.unreadable-1` (the next free number).
 
 **A `.cdg` file opens without building** (since 0.0.72). Its bodies are left aside and the project is built from the formula in it when the file is cut off or damaged, when its bodies belong to another formula, when a version before 0.0.76 or another fork of the program wrote it, or when the settings `model.chord_...`, `detail...`, `model.fillet_tolerance` are not those it was made with; the note then says `built anew from the formula in it: <why>`. A file whose formula is damaged is refused, the open project stays. **Since 0.0.87** the version of the program does not count: files of 0.0.76 and later are read with the bodies they hold (the note names the version that made them), files with gears too.
 
@@ -352,6 +378,16 @@ Example (run): `rect from 0 0 to 60 40; circle at 20 20 radius 4; extrude height
 
 Example (run): `rect from 0 0 to 60 40; extrude height 10; sketch origin 0 0 -5 normal 0 0 1; circle at 20 20 radius 3; circle at 40 20 radius 3; extrude height 30 cut anywhere row "Part.1"`
 
+## By points and directions (since 0.0.99 pre 1)
+
+| Form | What it does |
+|---|---|
+| `sketch [add\|cut] at <x> <y> <z> direction <x> <y> <z> [name <text>]` | a new sketch square to a direction through a point; `towards <x> <y> <z>` instead of `direction`: looking to that point. The log keeps it as `sketch origin ... x_axis ... y_axis ... normal ...`. The axis of the project that lies nearest to the plane is laid into it: X or Y of the sketch is horizontal, vertical or frontal, Y points up. Setting `sketch.direction_axes horizontal`: X is always horizontal |
+| `cylinder from <x> <y> <z> to <x> <y> <z> diameter <mm> [inner <mm>] [name <text>]` | a rod, with `inner` a tube, as a new part (`Cylinder.1`, `Tube.1`). It makes a sketch at the first point and a pull to the second, ordinary rows after that |
+| `negative hole diameter <mm> [depth <mm>\|through] at <x> <y> <z> direction\|towards <x> <y> <z> ... [of <part>]` | the hole of "Arrays and negative bodies", said by the way it goes instead of the normal of its mouth. With `towards` and no depth it is as deep as it is to that point. It begins square to its direction: on a slanted face let it begin a little outside |
+
+Example (run): `rect from 0 0 to 40 30; extrude height 20; negative hole diameter 4 at 0 15 10 towards 40 15 10 of Part.1; cylinder from 0 50 0 to 30 50 40 diameter 10 inner 6 name Rail; sketch at 10 0 60 direction 1 0 1; circle at 0 0 radius 3; extrude height 5`
+
 ## Fillets (since 0.0.58)
 
 A fillet rounds edges of the ACTIVE part. It is a step of the part with numbers of its own: which edges, and the radius. The body under it stays what it was; the fillet can be changed or taken away later, and the steps after it are made again.
@@ -437,6 +473,18 @@ Beside a segment runs a segment, beside an arc an arc about the same centre; an 
 
 Example (run): `rect from 0 0 to 40 20; extrude height 15; shell thickness 2 open near 20 10 15; sketch origin 0 0 30; chain points 0 0 10 12 20 0; line from 4 5 to 16 5; offset distance 1; extrude new height 2`
 
+## Text in a sketch (since 0.0.99 pre 1)
+
+| Form | What it does |
+|---|---|
+| `text "<text>" [at <x> <y>] [height <mm>] [stroke <mm>] [spacing <mm>] [align left\|center\|right] [angle <deg>] [form outline\|lines]` | writes a text into the open sketch (none open: a new one on XY). `height` (10): of a capital letter, from middle line to middle line of its strokes; `stroke`: how wide they are (setting `text.stroke`, 0.125 of the height); `spacing`: between the outlines of two letters (setting `text.spacing`, 0.15 of the height); `at` (0 0): where the first line of the text stands, its left end, middle or right end by `align`; `\n` in the text begins a new line, 1.7 heights lower. `form lines`: only the middle lines, open |
+
+The font is the program's own and has strokes of lines and arcs, no polygons: Latin and Cyrillic letters, ÄÖÜäöüß, digits, signs. A letter it does not have is refused by name. The log keeps the text and its sizes, and behind `as` the elements that were drawn; they are ordinary after that.
+
+On a face the letters are pulled with `add` or `cut`, straight or with `angle`; as a new body every separate piece becomes a part of its own (the dot of an i too). Where the two walls of a stroke meet below the height the pull ends in a ridge (`the sides meet at height ...`).
+
+Example (run): `rect from 0 0 to 60 20; extrude height 4; sketch add on 1 face top; text "Rg8 Жю" at 30 6 height 9 stroke 1.4 align center; extrude height 1 add angle 20`
+
 ## Measuring (since 0.0.64, under the word `measure` since 0.0.66)
 
 `measure` is a question: nothing changes, it is not logged and not undone. The tools Angle (key I) and Measure (key M) send the same lines. The view draws what was measured last: an angle until the model changes, a distance until Esc.
@@ -510,7 +558,7 @@ Exactness: ends nearer than 1e-6 mm (more for sketches over 1 m) are one point; 
 
 Region ids (only for reading and typing): a cell keeps the id of the one before a change that had the same lines and circles around its outside (when several had, the one whose old inner point lies in it); a cell without such a match that lies over one old cell that lost its match takes that id, several such cells (it was cut) take its id with sub-numbers from left to right: `3.1`, `3.2`; any other cell gets the next new number. Numbers are never given twice. An id of a cell that was cut names all its pieces (`regions 3` = `3.1` and `3.2`). A body made of cells follows them through later changes of its own sketch by these ids; a change that takes such a cell away is refused.
 
-What works with arcs in the boundary (lens, crescent, slot, a rectangle with a bite): `extrude` (also `twist`, also add and cut on a face), `make`, `revolve`, `sheet.plate` without flanges. Refused in words: a draft `angle` on an outline with arcs (whole circles lean; to lean arcs name the sides, `lean_line` and `lean_circle`), flanges on a plate with arcs. The first body of a part is one piece: regions that do not touch along a line are refused there (use `make`).
+What works with arcs in the boundary (lens, crescent, slot, a rectangle with a bite): `extrude` (also `twist`, also add and cut on a face), `make`, `revolve`, `sheet.plate` without flanges. A draft `angle` works with arcs too since 0.0.99 pre 1. Refused in words: a draft over a spline or an ellipse, flanges on a plate with arcs. The first body of a part is one piece: regions that do not touch along a line are refused there (use `make`).
 
 Example (run): `rect from 0 0 to 100 60; circle at 50 30 radius 10; regions; extrude height 10 regions 2` (the disc only; the log keeps `extrude height 10 regions at 50 30.0025`)
 
@@ -955,6 +1003,14 @@ These words drive the window without a screen and are not part of a project (the
 | `list` | see "Project and files" |
 
 Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude height 5; move 500 300; click 500 300; key esc; drag 400 300 450 320; wheel 1; shot a.ppm; set sketch.show_grid 0; files; log`
+
+**Answers and the exit code** (since 0.0.99 pre 1). Every line prints `<line> -> <answer>`; one that has nothing to say answers `done`. When a line was refused `--run` goes on, prints the refused lines at the end and ends with the exit code 1 (2: the words of the program were wrong).
+
+| | |
+|---|---|
+| `cadaster --run "..." --refused ignore`, or `set run.refused ignore` in the script | the exit code stays 0, as before 0.0.99 pre 1 |
+| `cadaster --run-strict "..."`, `--refused stop`, or `set run.refused stop` | nothing is run after the first refused line |
+| `set` | lists all settings with their values |
 
 ## Differences from the older version of this file
 

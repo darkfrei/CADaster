@@ -750,6 +750,16 @@ impl RFace {
     /// where a point of the surface lies against the face. On: within SNAP of a boundary
     /// segment. Touching: nearer to the boundary than the polylines can tell.
     pub fn locate(&self, geo: &Geo, p: V3) -> Result<Loc, Refusal> {
+        self.locate_by(geo, p, num!(length.same_point.boolean_snap), num!(length.contact.boolean_band))
+    }
+
+    /// the same for a place in the middle of a piece: it is judged finer than two things are joined (a strip may be no wider than the
+    /// precision of zero, and its middle lies half of that from its edges)
+    pub fn locate_sample(&self, geo: &Geo, p: V3) -> Result<Loc, Refusal> {
+        self.locate_by(geo, p, num!(length.same_point.boolean_sample), num!(length.contact.boolean_sample))
+    }
+
+    fn locate_by(&self, geo: &Geo, p: V3, snap: f64, band: f64) -> Result<Loc, Refusal> {
         if !self.in_box(p, num!(length.margin.boolean_band)) {
             return Ok(Loc::Out);
         }
@@ -759,11 +769,11 @@ impl RFace {
                 continue;
             }
             let d = geo.dist(s, p);
-            if d <= num!(length.same_point.boolean_snap) {
+            if d <= snap {
                 return Ok(Loc::On);
             }
             let line = matches!(geo.curves[s.curve as usize], Curve::Line { .. });
-            if d <= num!(length.contact.boolean_band) || (!line && d <= num!(length.contact.round_amb)) || (self.loose > 0.0 && d <= num!(relative.factor_on_tolerance.round_same_surf) * self.loose) {
+            if d <= band || (!line && d <= num!(length.contact.round_amb)) || (self.loose > 0.0 && d <= num!(relative.factor_on_tolerance.round_same_surf) * self.loose) {
                 return Err(Refusal::Touching);
             }
         }

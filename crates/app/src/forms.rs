@@ -42,6 +42,8 @@ pub(crate) enum Kind {
     /// a line and a circle of the open sketch, by a click
     Line,
     Circle,
+    /// a text in quotes with letters of every script that the stroke font has (stroke_font.rs); it may not be empty
+    Letters,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -263,13 +265,14 @@ impl App {
                         cmd += &format!(" {words}");
                     }
                 }
-                Kind::Need(_) | Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::OwnFace | Kind::Text(true) | Kind::Row(true) if v.is_empty() => return missing(),
+                Kind::Need(_) | Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::OwnFace | Kind::Text(true) | Kind::Letters | Kind::Row(true) if v.is_empty() => return missing(),
                 _ if v.is_empty() => {}
                 Kind::Num(_) | Kind::Need(_) => {
                     let n = number(v)?;
                     // (fields that share a word: `ends 10 20`)
                     cmd += &if k >= 2 && m.fields[k - 2].word == d.word && !f.values[f.mode][k - 2].trim().is_empty() { format!(" {n}") } else { format!(" {} {n}", d.word) };
                 }
+                Kind::Letters => cmd += &format!(" {} \"{}\"", d.word, v.replace('"', "\u{201d}")),
                 Kind::Text(_) | Kind::Row(_) => cmd += &format!(" {} \"{}\"", d.word, v.replace('"', "")),
                 _ => cmd += format!(" {} {v}", d.word).trim_end(),
             }
@@ -304,7 +307,7 @@ impl App {
 
     /// is a text typed into the marked field: then every letter goes there
     pub(crate) fn form_types(&self) -> bool {
-        self.filling().and_then(|f| f.tool.modes[f.mode].fields.get(f.now)).is_some_and(|d| matches!(d.kind, Kind::Text(_) | Kind::Raw(_) | Kind::Row(_) | Kind::OwnFace))
+        self.filling().and_then(|f| f.tool.modes[f.mode].fields.get(f.now)).is_some_and(|d| matches!(d.kind, Kind::Text(_) | Kind::Letters | Kind::Raw(_) | Kind::Row(_) | Kind::OwnFace))
     }
 
     /// letters for the marked field. true: used
@@ -312,8 +315,11 @@ impl App {
         if !self.form_types() {
             return false;
         }
+        let any = self.form_letters();
         for c in s.chars() {
             match c {
+                // (what is no letter of the font is typed too: the answer names it)
+                c if any && !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(&c) => self.form_put(c),
                 '\t' => {
                     self.form_key('\t');
                 }
@@ -322,6 +328,11 @@ impl App {
             }
         }
         true
+    }
+
+    /// is the marked field one for letters of every script
+    pub(crate) fn form_letters(&self) -> bool {
+        self.filling().and_then(|f| f.tool.modes[f.mode].fields.get(f.now)).is_some_and(|d| matches!(d.kind, Kind::Letters))
     }
 
     fn form_put(&mut self, c: char) {
@@ -568,7 +579,7 @@ impl App {
             }
             // the end of a long text is seen
             let room = ((bw - 12.0) / CHAR_W as f64) as usize;
-            c.letters(bx as isize + 6, by as isize + 4, &text[text.len().saturating_sub(room)..], self.col(color));
+            c.letters(bx as isize + 6, by as isize + 4, &text.chars().skip(text.chars().count().saturating_sub(room)).collect::<String>(), self.col(color));
         }
         let below = self.form_top() + m.fields.len() as f64 * gn!(panel.field_row) + 4.0;
         for (k, l) in self.form_about().iter().enumerate() {

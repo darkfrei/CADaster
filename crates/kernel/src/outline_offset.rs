@@ -80,44 +80,44 @@ fn dir(a: f64) -> P2 {
 
 /// a straight piece, or an arc: centre, radius, the angle where it begins, how far it turns (left above 0)
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Piece {
+pub(crate) enum Piece {
     Seg(P2, P2),
     Arc { c: P2, r: f64, a: f64, turn: f64 },
 }
 
 impl Piece {
-    fn at(&self, t: f64) -> P2 {
+    pub(crate) fn at(&self, t: f64) -> P2 {
         match self {
             Piece::Seg(a, b) => on(*a, sub(*b, *a), t),
             Piece::Arc { c, r, a, turn } => on(*c, dir(a + turn * t), *r),
         }
     }
-    fn way(&self, t: f64) -> P2 {
+    pub(crate) fn way(&self, t: f64) -> P2 {
         match self {
             Piece::Seg(a, b) => { let d = sub(*b, *a); let l = len(d); [d[0] / l, d[1] / l] }
             Piece::Arc { a, turn, .. } => { let d = dir(a + turn * t); [-d[1] * turn.signum(), d[0] * turn.signum()] }
         }
     }
-    fn long(&self) -> f64 {
+    pub(crate) fn long(&self) -> f64 {
         match self {
             Piece::Seg(a, b) => len(sub(*b, *a)),
             Piece::Arc { r, turn, .. } => r * turn.abs(),
         }
     }
-    fn part(&self, t: f64, u: f64) -> Piece {
+    pub(crate) fn part(&self, t: f64, u: f64) -> Piece {
         match self {
             Piece::Seg(..) => Piece::Seg(self.at(t), self.at(u)),
             Piece::Arc { c, r, a, turn } => Piece::Arc { c: *c, r: *r, a: a + turn * t, turn: turn * (u - t) },
         }
     }
-    fn back(&self) -> Piece {
+    pub(crate) fn back(&self) -> Piece {
         match self {
             Piece::Seg(a, b) => Piece::Seg(*b, *a),
             Piece::Arc { c, r, a, turn } => Piece::Arc { c: *c, r: *r, a: a + turn, turn: -turn },
         }
     }
     /// the parameter of a place that lies on the piece (within `near` of it), if it does
-    fn param(&self, p: P2, near: f64) -> Option<f64> {
+    pub(crate) fn param(&self, p: P2, near: f64) -> Option<f64> {
         let t = match self {
             Piece::Seg(a, b) => { let d = sub(*b, *a); dot(sub(p, *a), d) / dot(d, d) }
             Piece::Arc { c, r, a, turn } => {
@@ -136,7 +136,7 @@ impl Piece {
         (len(sub(self.at(t), p)) <= near).then_some(t)
     }
     /// how far p lies off the piece
-    fn off(&self, p: P2) -> f64 {
+    pub(crate) fn off(&self, p: P2) -> f64 {
         match self {
             Piece::Seg(a, b) => { let d = sub(*b, *a); let t = (dot(sub(p, *a), d) / dot(d, d)).clamp(0.0, 1.0); len(sub(p, on(*a, d, t))) }
             Piece::Arc { c, r, a, turn } => {
@@ -146,14 +146,16 @@ impl Piece {
             }
         }
     }
-    fn bounds(&self) -> [f64; 4] {
+    pub(crate) fn bounds(&self) -> [f64; 4] {
         match self {
             Piece::Seg(a, b) => [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])],
             Piece::Arc { c, r, .. } => [c[0] - r, c[1] - r, c[0] + r, c[1] + r],
         }
     }
     /// places where the lines or circles that carry two pieces meet (a touch: the one place)
-    fn meets(&self, o: &Piece, near: f64) -> Vec<P2> {
+    pub(crate) fn meets(&self, o: &Piece, near: f64) -> Vec<P2> {
+        // (what only touches crosses by its last digits: two places far apart for so small a depth. The depth decides, not they)
+        let touch = |depth: f64| depth <= num!(length.contact.offset_touch);
         let line_circle = |a: P2, b: P2, c: P2, r: f64| {
             let d = sub(b, a);
             let l = len(d);
@@ -162,7 +164,7 @@ impl Piece {
             let h = len(sub(c, foot));
             match h > r + near {
                 true => vec![],
-                false => { let k = (r * r - h * h).max(0.0).sqrt(); if k <= near { vec![foot] } else { vec![on(foot, u, k), on(foot, u, -k)] } }
+                false => { let k = (r * r - h * h).max(0.0).sqrt(); if k <= near || touch(r - h) { vec![foot] } else { vec![on(foot, u, k), on(foot, u, -k)] } }
             }
         };
         match (self, o) {
@@ -182,7 +184,7 @@ impl Piece {
                 let x = (d * d + r * r - s * s) / (2.0 * d);
                 let k = (r * r - x * x).max(0.0).sqrt();
                 let m = on(*c, u, x);
-                if k <= near { vec![m] } else { vec![on(m, [-u[1], u[0]], k), on(m, [u[1], -u[0]], k)] }
+                if k <= near || touch((r + s - d).min(d - (r - s).abs())) { vec![m] } else { vec![on(m, [-u[1], u[0]], k), on(m, [u[1], -u[0]], k)] }
             }
         }
     }
@@ -310,7 +312,8 @@ pub fn offset_lines(lines: &[Drawn2], by: f64, which: Beside, corner: OuterCorne
     let mut kept: Vec<(usize, Piece)> = vec![];
     for (i, mut t) in cuts.into_iter().enumerate() {
         t.sort_by(f64::total_cmp);
-        let hair = near / all[i].long();
+        // (what is shorter than the room in which ends are joined would close on itself: it belongs to its neighbour)
+        let hair = num!(relative.factor_on_tolerance.offset_ends) * near / all[i].long();
         let mut from = 0.0;
         for u in t.into_iter().filter(|u| *u > 0.0) {
             // (two cuts in one place are one; the last one is the end)

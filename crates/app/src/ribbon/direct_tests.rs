@@ -66,7 +66,7 @@ fn the_tabs_of_the_spec_stand_in_order_with_their_groups_sizes_and_menus() {
         assert!(labels(&a).iter().any(|x| x == l), "Structure: {l}");
     }
     // the other ways to make a sketch stand in the menu of the first base sketch
-    assert!(a.buttons().iter().any(|x| x.label == "XY" && x.menu.len() == 6));
+    assert!(a.buttons().iter().any(|x| x.label == "XY" && x.menu.len() == 7));
     let a = direct("View");
     assert_eq!(groups(&a), ["Screen", "Viewing", "Window", "Realism", "Clipping", "Show"]);
     for l in ["Full Screen", "Fit", "Last", "Flip", "Pan", "Rotate", "Zoom", "Window", "View by", "View Dir", "Edit Camera", "Center Mode", "Set Center", "Switch Windows", "Toolbars", "Enhanced", "Render", "Act/Deact"] {

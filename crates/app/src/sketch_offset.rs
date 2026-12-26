@@ -90,7 +90,7 @@ fn ask(cmd: &str) -> Result<Ask, String> {
     Ok(a)
 }
 
-fn bulge(a: P2, b: P2, c: P2, ccw: bool) -> f64 {
+pub(super) fn bulge(a: P2, b: P2, c: P2, ccw: bool) -> f64 {
     let ang = |p: P2| (p[1] - c[1]).atan2(p[0] - c[0]);
     let t = if ccw { ang(b) - ang(a) } else { ang(a) - ang(b) }.rem_euclid(std::f64::consts::TAU);
     (t / 4.0).tan() * if ccw { 1.0 } else { -1.0 }

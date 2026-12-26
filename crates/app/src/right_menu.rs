@@ -39,6 +39,8 @@ pub(crate) enum Button {
     Vase,
     Properties,
     More,
+    /// a mesh for reference becomes a part
+    Recognise,
 }
 
 impl Button {
@@ -58,6 +60,7 @@ impl Button {
             Button::Apply => ("Apply cuts", "combine.cut", "the cuts become steps of the part, the tools are free"),
             Button::Vase => ("Change vase", "std.vase", "the numbers of the vase"),
             Button::Properties => ("Properties", "model.material", "colour, material and other words of the part"),
+            Button::Recognise => ("Make a part", "model.extrude", "the closed mesh becomes a part: every flat region of it is one face"),
             Button::More => ("More ...", "ui.more", "the other lines of the menu"),
         }
     }
@@ -69,6 +72,7 @@ fn a_tool(line: &str, buttons: &[Button]) -> bool {
         l if l == crate::deleting::MENU => Button::Cut,
         l if l == crate::through_panel::OWN => Button::Own,
         l if l == crate::menus::APPLY => Button::Apply,
+        l if l == crate::project::recognising::MENU => Button::Recognise,
         l if l == crate::addons::vase::CHANGE => Button::Vase,
         "Move" => Button::Place,
         "Hide" | "Hide this part" => Button::Hide,
@@ -139,6 +143,9 @@ impl App {
             }
             v.push(Button::Measure);
         } else {
+            if whole.iter().any(|&r| self.project.mesh_row(r).is_some()) {
+                v.push(Button::Recognise);
+            }
             v.extend([Button::Place, Button::Hide]);
             if !faces.is_empty() {
                 v.push(Button::Measure);
@@ -225,6 +232,7 @@ impl App {
                     _ => self.key('m'),
                 }
             }
+            Button::Recognise => self.mesh_recognise(&whole),
             Button::Place => {
                 self.mode = Mode::Model;
                 self.key('i');

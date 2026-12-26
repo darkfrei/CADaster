@@ -485,6 +485,7 @@ clear                                 empty the open sketch
 edit sketch <n>                       choose step n of the history of the active part (from 1): with no sketch open (activate row <part>) a pull then changes the numbers of that step: extrude height 20
 sketch xy|xz|yz [name <text>]          a new sketch at the origin (xy when left out; newsketch is the same as sketch xy); it is a row of the tree and the open one
 sketch origin <x> <y> <z> [x_axis <x> <y> <z>] [y_axis <x> <y> <z>] [normal <x> <y> <z>] [name <text>]   a new sketch on a plane of its own; axes left out are worked out square to what is given (x: X of the world laid into the plane), axes that are not square are refused
+sketch [add|cut] at <x> <y> <z> direction|towards <x> <y> <z> [name <text>]   a new sketch square to a direction through a point, or looking to a second point; the axes turn to the nearest axis of the project
 sketch [add] on <n> [face top]         a new sketch on a face of the ACTIVE part: the top of what step n of its history made; what is pulled from it is added to that part
 sketch cut on <n> [face top|floor|bottom]   the same, a pull cuts into that part: top (end of an added pull), floor (bottom of a cut), bottom (under the first body); sketch add|cut origin ... gives the plane in the coordinates of the part
 The origin and axes of a sketch made with \"on\" are those of the outline of step n. activate row <sketch> opens a sketch again.
@@ -510,6 +511,8 @@ sweep [row <part> add|cut] profile <sketch> along edge <n> ... of <part>   along
 revolve cut|add [regions|outline|run ..]   the same solid cut out of the active part, or joined to it (a groove, a collar)
 revolve [regions|outline|run ..]           a sketch that lies on no face: the closed outline (or the regions named) is turned a full turn around the vertical line x = 0 of the sketch: x is the radius, y the height. Lines give flat faces, cylinders, cones; an arc gives a torus, or a piece of a ball when its centre lies on x = 0; a circle beside that line gives a ring. The outline may touch x = 0 only with one straight side
 conecut [angle <deg>]                 a sketch on a face with ONE circle; everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads, nuts, shaft ends). A chamfer on edges is another thing: topic chamfer
+
+precision <mm> row <part> ...   THE PRECISION OF ZERO of a model (0.00001 when nothing is said; 0.000001 to 0.001): for cut, fuse and common two places nearer together than this are one place, what is farther apart stays apart. It is kept with the model and written into the file; precision new <mm>: of the models made from now on; precision between coarser|finer|part: which one counts where two models meet; precision alone: what every model has, and how many gaps were closed
 
 # fillet
 fillet radius <mm> edge <id> [<id> ...]   rounds edges of the ACTIVE part; it is a step of the part. Any edge between two faces that meet in a corner (line, arc, circle, ellipse, spline; outer or inner), its ends may run into round faces; not smooth edges, not edges of screw faces, not edges that meet in a corner without running on smoothly (first the upright edges, then the rim over them: that is one smooth chain)
@@ -604,6 +607,7 @@ apply row <part> [tools <tool> ...] [drop_tools]   the live cuts, fuses, commons
 prove [row <part> ...]   the whole proof of these bodies (all when left out), now: every face and edge measured, closed meshes, the volume; says what is not sound and where. Nothing is changed
 negative [row <tool> ...] [of <part>]   the tool (a part, an array, an assembly) takes material away from the part (the active one when left out) and stays a row: move, change, repeat it and the part follows; the same as cut row <part> by <tool>, said from the tool. negative row <tool> off ends it
 negative hole diameter <mm> depth <mm>|through [mouth fillet|chamfer <mm> | countersink_diameter <mm> countersink_angle <deg> | counterbore_diameter <mm> counterbore_depth <mm>] [bottom flat | bottom cone <deg>] at <x> <y> <z> [normal <x> <y> <z>] [of <part>]   makes such a body: a hole, right through or with a depth, its mouth plain, rounded, chamfered, countersunk or counterbored; at: the middle of its mouth, normal: the way out (0 0 1). array row \"Hole D6.1\" around count 8 gives eight
+negative hole diameter <mm> [depth <mm>|through] at <x> <y> <z> direction|towards <x> <y> <z> [of <part>]   the same by the way it goes; with towards and no depth: as deep as it is to that point
 A member that would cut nothing, or whose cut the kernel cannot make (twisted and free-form walls), refuses the whole line. delete of the array: the first one stays; delete of the first one is refused (delete row <row> apart takes the array apart).
 
 # marks
@@ -621,8 +625,12 @@ open file <name>   opens .cdf, .cdg, .cadaster or .txt (looked for in projects a
 step.open file \"<path>\" [as part|assembly] [name <row name>]   opens a STEP file: one solid becomes a part, several an assembly with the tree of the file (a solid used twice is one part and its instance). The file is copied into the folder imports beside the program and the project uses that copy. A file with something the kernel cannot hold exactly is refused whole, and the answer counts what (TOROIDAL_SURFACE: 12 faces ...). A read part can be hidden, moved, turned, copied, mirrored, coloured, measured, cut, saved; its history is one line STEP: <file>, <n> faces. Its flat faces take sketches; what the kernel refuses changes nothing
 stl.open file \"<path>\" [name <row name>] [scale <factor>]   shows an STL file as a reference to model over: a row that is no part (never cut, exported, repeated); only its path is kept in the project
 mesh.section [row <mesh>] [fit arcs|lines|spline] [within <mm>] [least <mm>] [near <x> <y>] [aux]   where the plane of the open sketch cuts the mesh, drawn into the sketch as closed outlines
+mesh.recognise [row <mesh>] | file \"<path>\" [scale <factor>] [kinds flat] [angle <deg>] [within <mm>] [shell <n>|all] [name <text>]   a CLOSED mesh becomes a part: every flat region is one flat face with its holes (a round wall stays facetted), then faces, cuts, fillets, STEP work. The body is kept in the line: the STL file is not needed again. A mesh with holes, crossings, sides of more than two triangles is refused with the place
+mesh.holes [row <mesh>] | file \"<path>\"   what keeps a mesh from that, one line for each: holes (sides, size, a point), crowded sides, crossings
 offset distance <mm> [side around|out|in|left|right] [corners round|sharp] [line <n>] [source keep|aux]   in the open sketch: the outline of lines and arcs as strokes (around: twice as wide, round ends), or the line beside an outline
 shell [row <part>] thickness <mm> [open near <x> <y> <z>] [open face <n>] [side in|out]   the part becomes hollow; open: faces without a wall (repeat open)
+text \"<text>\" [at <x> <y>] [height <mm>] [stroke <mm>] [spacing <mm>] [align left|center|right] [angle <deg>] [form outline|lines]   a text into the open sketch (Latin and Cyrillic letters, digits, signs) as outlines of lines and arcs; then extrude height 1 add|cut [angle 20]; \\n begins a new line
+cylinder from <x> <y> <z> to <x> <y> <z> diameter <mm> [inner <mm>] [name <text>]   a rod or a tube from point to point, a new part
 The project is kept in project.cadaster in the folder work beside the program after every command (the list of commands that made it).
 In a script (cadaster --run) the files are written by step file <f> [row <row>] (one row: the named or the selected one), stepall file <f> (every shown row with a body, without negative bodies and cutting tools: set export.tools on writes them too; a path with blanks in quotes), stl file <f> [row <row>], stlall file <f>.
 cad_save_step writes STEP files, cad_save_stl STL files (threaded standard parts with their real thread). undo takes back the last command. refused lists the lines of the project file that were refused when it was opened (kept in the file, not run).
@@ -700,9 +708,9 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
         "cad_command" => {
             let Some(text) = args.text("commands") else { return Reply::no(String::from("cad_command needs commands: a text with one command per line")) };
             let mut out = vec![];
-            for cmd in text.lines().flat_map(|l| l.split(';')).map(str::trim).filter(|c| !c.is_empty() && !c.starts_with('#')) {
-                let ok = app.run(cmd);
-                out.push(format!("{cmd} -> {}", app.note.trim_start_matches("! ")));
+            for cmd in text.lines().flat_map(crate::pairs::commands_of).map(str::trim).filter(|c| !c.is_empty() && !c.starts_with('#')) {
+                let (ok, said) = app.answered(|a| a.run(cmd));
+                out.push(format!("{cmd} -> {}", said.trim_start_matches("! ")));
                 if !ok {
                     out.push(String::from("STOPPED here: this command failed and changed nothing; the commands before it are done. cad_help explains the commands."));
                     return Reply::no(out.join("\n"));

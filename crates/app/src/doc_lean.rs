@@ -155,6 +155,30 @@ fn over(o: &Outline, k: &kernel::Outline, wall: Wall, hole: bool, s: &Shape, bac
     Ok(made.body)
 }
 
+// strokes whose walls meet over their middle lines below the height (or at it): they end there in a ridge (kernel ridge.rs)
+fn ridge(outer: &kernel::Outline, holes: &[kernel::Outline], s: &Shape, notes: &mut crate::combining::Notes) -> Option<kernel::Body> {
+    if s.angle <= 0.0 || s.leans.iter().any(|l| l.lean.is_some()) {
+        return None;
+    }
+    let r = crate::times::of("ridge", || kernel::to_ridge(outer, holes, s.height.abs(), s.angle))?;
+    // (over strokes the same body, its corners set from the walls themselves: it lies on a face more exactly)
+    let r = crate::times::of("roof", || kernel::to_roof(outer, holes, s.height.abs(), s.angle)).unwrap_or(r);
+    notes.closed.push((s.step, r.height));
+    Some(r.body)
+}
+
+// the same where a piece of a wall comes out only on the way up, which the outline alone does not tell of (kernel stroke_roof.rs): letters
+fn roof(outer: &kernel::Outline, holes: &[kernel::Outline], s: &Shape, notes: &mut crate::combining::Notes) -> Option<kernel::Body> {
+    if s.angle <= 0.0 || s.leans.iter().any(|l| l.lean.is_some()) {
+        return None;
+    }
+    let r = crate::times::of("roof", || kernel::to_roof(outer, holes, s.height.abs(), s.angle))?;
+    if r.height < s.height.abs() - num!(length.smallest_size.round) {
+        notes.closed.push((s.step, r.height));
+    }
+    Some(r.body)
+}
+
 /// the first body of a part whose sides have leans of their own: the largest outline is the outside, the others are holes.
 /// `outlines`, `convert`: the outlines as the kernel sees them (from the other side of the plane when `turned`)
 pub(crate) fn first_body(s: &Shape, turned: bool, notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
@@ -168,11 +192,19 @@ pub(crate) fn first_body(s: &Shape, turned: bool, notes: &mut crate::combining::
         // do they lie in it, apart from each other
         kernel::prism(&seen(outer), &holes.iter().map(|h| seen(h)).collect::<Vec<_>>(), 1.0).map_err(|e| format!("{} (several outlines: take one whole, extrude ... outline 1, or cells, extrude ... regions 1; regions lists both)", model::why(e)))?;
     }
-    let mut b = over(outer, &seen(outer), Wall::Drawn, false, s, &back, notes)?;
-    for h in holes {
-        b = crate::once::pulled_once(&b, &over(h, &seen(h), Wall::Drawn, true, s, &back, notes)?, true)?;
+    let all: Vec<kernel::Outline> = holes.iter().map(|h| seen(h)).collect();
+    if let Some(b) = ridge(&seen(outer), &all, s, notes) {
+        return Ok(b);
     }
-    Ok(b)
+    let mut each = || -> Result<kernel::Body, String> {
+        let mut b = over(outer, &seen(outer), Wall::Drawn, false, s, &back, notes)?;
+        for h in holes {
+            b = crate::once::pulled_once(&b, &over(h, &seen(h), Wall::Drawn, true, s, &back, notes)?, true)?;
+        }
+        Ok(b)
+    };
+    let made = each();
+    made.or_else(|e| roof(&seen(outer), &all, s, notes).ok_or(e))
 }
 
 /// `model::piece_body` for a pull whose sides have leans of their own: a region of a sketch on a face as a body of its own in
@@ -187,10 +219,24 @@ pub(crate) fn piece(p: &FacePiece, s: &Shape, frame: &Frame, notes: &mut crate::
         [dot(d, s.frame.u), dot(d, s.frame.v)]
     };
     let (outer, on) = model::into_base(&p.outer.0, &s.frame, frame);
-    let mut b = over(&p.outer.0, &outer, p.outer.1, false, s, &back, notes)?;
-    for h in &p.holes {
-        b = crate::once::pulled_once(&b, &over(&h.0, &model::into_base(&h.0, &s.frame, frame).0, h.1, true, s, &back, notes)?, true)?;
-    }
+    let drawn = std::iter::once(&p.outer).chain(&p.holes).all(|w| w.1 == Wall::Drawn);
+    let mut b = match if drawn { ridge(&outer, &p.holes.iter().map(|h| model::into_base(&h.0, &s.frame, frame).0).collect::<Vec<_>>(), s, notes) } else { None } {
+        Some(b) => b,
+        None => {
+            let mut each = || -> Result<kernel::Body, String> {
+                let mut b = over(&p.outer.0, &outer, p.outer.1, false, s, &back, notes)?;
+                for h in &p.holes {
+                    b = crate::once::pulled_once(&b, &over(&h.0, &model::into_base(&h.0, &s.frame, frame).0, h.1, true, s, &back, notes)?, true)?;
+                }
+                Ok(b)
+            };
+            match each() {
+                Ok(b) => b,
+                Err(e) if drawn => roof(&outer, &p.holes.iter().map(|h| model::into_base(&h.0, &s.frame, frame).0).collect::<Vec<_>>(), s, notes).ok_or(e)?,
+                Err(e) => return Err(e),
+            }
+        }
+    };
     // built upward from 0; a cut goes into the face, added material out of it
     if (dot(s.frame.n, frame.n) > 0.0) == s.cut {
         b = b.mirrored([0.0; 3], [0.0, 0.0, 1.0]).map_err(model::why)?;
@@ -205,8 +251,9 @@ pub(crate) fn curved(shapes: &[Shape], body: &kernel::Body) -> bool {
 
 impl Step {
     /// every line and circle of the sketch with its lean, for the body; nothing when no side has one of its own
+    /// (with the one word `angle` too, where the older way for lines and single circles does not go: arcs, holes in a new body)
     pub(super) fn sides_on(&self) -> Vec<SideOn> {
-        if self.leans.is_empty() || self.how != How::Pull {
+        if !self.by_sides() || self.how != How::Pull {
             return vec![];
         }
         let lean = |circle: bool, n: usize| self.leans.iter().find(|l| (l.circle, l.n) == (circle, n)).map(|l| l.lean());
@@ -221,7 +268,7 @@ impl Step {
     /// what a pull with leans of their own takes from a sketch on a face: always as pieces, each outline is one
     pub(super) fn lean_pieces(&self) -> Vec<FacePiece> {
         let pieces = self.face_pieces();
-        if !pieces.is_empty() || self.leans.is_empty() || self.op == Op::New || self.how != How::Pull {
+        if !pieces.is_empty() || !self.by_sides() || self.op == Op::New || self.how != How::Pull {
             return pieces;
         }
         let walls = self.outline_walls();
@@ -230,7 +277,12 @@ impl Step {
 
     /// a pull with leans of their own whose outline touches the border of the face
     pub(super) fn lean_over(&self) -> bool {
-        !self.leans.is_empty() && self.outline_walls().iter().any(|w| *w != Wall::Drawn)
+        self.by_sides() && self.outline_walls().iter().any(|w| *w != Wall::Drawn)
+    }
+
+    // is the body made side by side (`first_body`, `piece`)
+    fn by_sides(&self) -> bool {
+        !self.leans.is_empty() || (self.how == How::Pull && self.angle != 0.0 && ((0..self.lines.len()).any(|i| self.aux_lines[i] == 0 && self.bulge[i] != 0.0) || { let o = self.outlines(); o.iter().any(|o| matches!(o, Outline::Bent(w) if !w.iter().any(|p| matches!(p, Piece::Curve(_))))) || (self.op == Op::New && o.len() > 1) || o.iter().any(|o| matches!(o, Outline::Circle(_, r) if self.angle > 0.0 && self.height.is_some_and(|h| h.abs() * self.angle.to_radians().tan() >= *r))) }))
     }
 
     /// for the history: ", line 0 reaches 20 mm, line 3 leans -18.1 deg"
@@ -300,7 +352,7 @@ impl Doc {
 
     /// the height where the sides of step k (from 0) meet in a ridge or a point, when they do
     pub(crate) fn closed_at(&self, k: usize) -> Option<f64> {
-        let p = self.part.as_ref().filter(|_| self.steps.get(k).is_some_and(|s| !s.leans.is_empty()))?;
+        let p = self.part.as_ref().filter(|_| self.steps.get(k).is_some_and(|s| s.by_sides()))?;
         p.notes.closed.iter().filter(|c| c.0 == k).map(|c| c.1).reduce(f64::max)
     }
 

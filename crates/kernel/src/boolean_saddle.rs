@@ -174,7 +174,7 @@ fn follow_to(on: [&Skin; 2], mut nodes: Vec<Node>, goals: &[Vec3], ways: &[Optio
         for (i, q) in goals.iter().enumerate() {
             let w = sub3(*q, at.p);
             let s = dot3(w, at.t);
-            if s <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.contact.boolean_close).min(num!(relative.result_check.boolean_follow_until) * h) || s > h * num!(relative.factor_on_tolerance.boolean_follow) || len3(sub3(w, scale3(at.t, s))) > num!(relative.result_check.boolean_follow) * s + 3.0 * num!(length.same_point.boolean_touch_same) {
+            if s <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.contact.boolean_close).min(num!(relative.result_check.boolean_follow_until) * h) || s > h * num!(relative.factor_on_tolerance.boolean_follow) || len3(sub3(w, scale3(at.t, s))) > num!(relative.result_check.boolean_follow) * s + 3.0 * crate::zero::slack() {
                 continue;
             }
             if found.as_ref().is_some_and(|f| f.0 <= s) {
@@ -186,7 +186,7 @@ fn follow_to(on: [&Skin; 2], mut nodes: Vec<Node>, goals: &[Vec3], ways: &[Optio
                 let (Some(x), Some(y)) = (on[0].level(*q, None), on[1].level(*q, None)) else { continue };
                 found = Some((s, i, Node { p: *q, t, sin: 0.0, uv: [x.uv, y.uv], n: [x.n, y.n] }));
             } else if let Some(n) = meet(on, *q, at.t, [None; 2], h) {
-                if len3(sub3(n.p, *q)) <= num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.same_point.boolean_touch_same) / n.sin.max(num!(guard.division.drawing)) && dot3(n.t, at.t) > num!(angle.same_direction.boolean) {
+                if len3(sub3(n.p, *q)) <= num!(relative.factor_on_tolerance.boolean_edge_near) * crate::zero::slack() / n.sin.max(num!(guard.division.drawing)) && dot3(n.t, at.t) > num!(angle.same_direction.boolean) {
                     found = Some((s, i, n));
                 }
             }
@@ -394,7 +394,7 @@ impl<'a> Work<'a> {
                     if covered {
                         continue;
                     }
-                    begin.push(vec![meet(on, p, t, [None; 2], num!(march.reach.boolean_curves) * size).filter(|n| len3(sub3(n.p, p)) < num!(march.reach.boolean_sections) * num!(length.same_point.boolean_touch_same) / n.sin).ok_or_else(|| touching(format!("{} meet too flatly at a corner", named())))?]);
+                    begin.push(vec![meet(on, p, t, [None; 2], num!(march.reach.boolean_curves) * size).filter(|n| len3(sub3(n.p, p)) < num!(march.reach.boolean_sections) * crate::zero::slack() / n.sin).ok_or_else(|| touching(format!("{} meet too flatly at a corner", named())))?]);
                 }
                 for begun in begin {
                     let mut inside = false;
@@ -459,7 +459,7 @@ impl<'a> Work<'a> {
                     ways.push(None);
                     let (nodes, i) = follow_to(on, vec![n], &goals, &ways, size, &mut |_| Ok(false), &named)?.ok_or_else(|| touching("a curve left"))?;
                     if i + 1 != goals.len() {
-                        return Err(touching(format!("{}: a curve that starts at a corner was not found", named())));
+                        return Err(touching(format!("{}: a curve that starts at a corner was not found: it goes through {:.4?} and comes to {:.4?}", named(), n.p, goals[i])));
                     }
                     let x = self.spots.len() + starts.len();
                     let c = self.curve(*f, *g, nodes, (x, x), [n.p; 2], on, &named)?;
@@ -537,7 +537,15 @@ pub fn combine_crossing(a: &Body, b: &Body, how: Combine) -> Result<Change, Stop
     }
 }
 
+// one try, with the list of what it joined
 fn crossed(a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, Stop> {
+    let trial = crate::zero::Trial::begin();
+    let made = crossing(a, b, how, chord)?;
+    trial.went();
+    Ok(made)
+}
+
+fn crossing(a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, Stop> {
     let mut time = std::time::Instant::now();
     let solids = [Solid::new(a, chord)?, Solid::new(b, chord)?];
     let margin = num!(mesh.heuristic.boolean_attempt) * chord + num!(length.margin.boolean_close);

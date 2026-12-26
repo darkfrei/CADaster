@@ -9,6 +9,7 @@ Last change: 2026-12-25.
 | Work | Worker | Becomes |
 |---|---|---|
 | RECOGNITION OF CLOSED STL, step 1: flat N-gons (setting `recognise.kinds flat`); step 2 later: cylinders, rounds, chamfers | Opus (second) | 0.0.99 |
+| PRECISION OF ZERO of a model (row 0a): one length per model, written with the model in the file, driving the joint tolerances together; proof on the six mirrored vases still refused and the two boxes 5e-6 mm apart | Opus (third) | 0.0.99 |
 | Missing tools, points 8, 9, 10: text in the own stroke font (straight and draft pulls mandatory), a sketch plane by point + direction, answers and exit codes | Opus | 0.0.99 |
 
 ## Next, in this order
@@ -16,7 +17,6 @@ Last change: 2026-12-25.
 | # | Work | Notes |
 |---|---|---|
 | 0c | The right-click menu by what is under the mouse: FACE -> extrusion, move, shift; EDGE or VERTEX -> move (edges and vertices selectable in the view); always "select": the part, its model, the assembly of this level and each higher one; the normal at the place later | follows the tool menu of 0.0.91 |
-| 0a'' | THE VASES 61 to 88 re-made with EQUAL halves (the union of mirrored bodies works from 0.0.98) | a Sonnet, after 0.0.98 is out |
 | 0a | THE PRECISION OF ZERO of a model (one length per model: nearer points are one place; kept in the file and in STEP); the kernel's own thresholds led back to it; bodies 1e-6 to 1e-5 mm apart join | first a survey of the thresholds, then the change in steps; the second boat's stacked slabs are the test |
 | 11 | The guides are gone through again after 0.0.91 (docs/guides-to-redo.md) and get new pictures | |
 | 12 | Ribbon: the set `direct` brought up to date, tab MODELING open first by default | |
@@ -60,6 +60,12 @@ Last change: 2026-12-25.
 - The interface table holds the 67 SHARED numbers only; offsets inside each panel, hand-computed panel heights, tint formulas are still literals; wider panels do not stretch their controls. Geometry numbers still bare in the APP (1e-9 comparisons in app.rs, library.rs, tables.rs; stl_ask.rs; fillet.rs 1500 ms budget, which can change results on a slow machine): the bare_numbers test does not cover the app.
 - PRECISION OF ZERO, the worker's proposal (only the two-box case measured): one length z per model, default 1e-5 mm; first the groups keep today's factors (merge 0.1 z, snap 0.01 z, apart 1 z, band 0.04 z), then merge and snap become 1 z; the result check must allow z x contact area / volume; fitted surfaces (2e-7, fillet 1e-6) are a floor.
 
+- A SAVED FILE CAN SILENTLY LOSE HALF A BODY (found by the vases, 0.0.98): with the four joint tolerances loosened a union works; the .cdf does not carry those numbers, so opened with the defaults the union is refused and only the first half is shown. The numbers a model was built with must be written with the model (part of the precision of zero).
+- After a refused line a script carries on and saves or exports the half-made part under the full name (point 10, exit codes, must stop this).
+- Reopening a .cdf computes every union again (175 s for one vase): nothing of the finished body is kept in the file.
+- `tools/check_step.py` prints a volume up to 2.5e-5 off on unions (its plain integration); the adaptive one agrees with the program.
+- The program writes settings, logs and folders beside its executable.
+
 ## Later (decided, no place yet)
 
 SURFACE TOOL (owner 2026-12-26): work on surfaces and meshes: close holes, change the shape; the way out for a mesh the STL recognition refuses.
@@ -73,6 +79,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| vases | The two-component vases 61 to 88 again with EQUAL halves on 0.0.98: 22 of 28 made (20 true mirror pairs), all valid in OpenCascade, union + common = 2 x one half within 2e-7; six refused and left out (72, 77, 78, 80, 81, 82), their build files kept by the lead as cases for the precision of zero |
 | 0.0.98 | MIRRORED BODIES unite (`combine_crossing`: walls tangent at single points; the left and the right vase of the same size, examples/mirrored-vase.cdf); `shell` (hollow, planes, cylinders, cones, balls, tori), `offset` of an outline or stroke; rounds and chamfers over corners, short edges and near-tangent chains; `mesh.path`; the table of INTERFACE numbers (67 shared numbers, `settings-numbers-gui.lua`) |
 | 0.0.97 | Mesh for reference: `stl.open` (an STL as a row that is no part, only its path kept), `mesh.section` (the cut of the mesh into the open sketch as lines, arcs, circles); `measure distance`, `measure box`, `measure compare` (part against part or mesh); examples/underlay.cdf; magic numbers steps 2 and 3: all 1273 thresholds and counts of the geometry are entries, a test fails on a new bare literal |
 | 0.0.96 | SWEEP (a profile along a sketch, edges or round a face; examples/sweep.cdf); vase sections with splines, ellipses, parabolas, conics; the picture renderer, `picture file`, `picture atlas`, previews in the Open window, the Explorer thumbnail module (never run on Windows by us: docs/thumbnails-test.md); magic numbers step 1 (265 entries, `set numbers.geometry...`, Settings page Numbers) |

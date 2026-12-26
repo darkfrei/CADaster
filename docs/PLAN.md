@@ -10,7 +10,6 @@ Last change: 2026-12-25.
 |---|---|---|
 | RECOGNITION OF CLOSED STL, step 1: flat N-gons (setting `recognise.kinds flat`); step 2 later: cylinders, rounds, chamfers | Opus (second) | 0.0.99 |
 | PRECISION OF ZERO of a model (row 0a): one length per model, written with the model in the file, driving the joint tolerances together; proof on the six mirrored vases still refused and the two boxes 5e-6 mm apart | Opus (third) | 0.0.99 |
-| The six mirrored vases refused in 0.0.98, by the owner's way: cut off half by the plane of symmetry, boolean on the half, mirror across the cut; if not, two models (the vase and its mirrored copy) | Sonnet | vases |
 | Missing tools, points 8, 9, 10: text in the own stroke font (straight and draft pulls mandatory), a sketch plane by point + direction, answers and exit codes | Opus | 0.0.99 |
 
 ## Next, in this order
@@ -70,6 +69,8 @@ Last change: 2026-12-25.
 - `tools/check_step.py` prints a volume up to 2.5e-5 off on unions (its plain integration); the adaptive one agrees with the program.
 - The program writes settings, logs and folders beside its executable.
 
+- Found by the six vases (0.0.98): there is NO command to cut a part by a plane (a big box and `common` had to be used); `mirror plane` takes only xy, xz, yz, not a plane through an axis at an angle; a refused union can take up to 266 s before it answers; after a refused union `prove` calls the half-made body sound (it is, but it is half a vase). The refusals of these pairs sit all over the net of ridges, not at places one cut removes (the worker's reading, not proved).
+
 ## Later (decided, no place yet)
 
 FAST PREVIEWS IN GENERAL (owner 2026-12-26: after the release 0.0.99): measure every panel's preview time; where the exact body takes longer than about 0.3 s show a coarse fast geometry first and the exact one when it is ready.
@@ -85,6 +86,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| vases | The six refused mirrored vases (72, 77, 78, 80, 81, 82): the owner's way 1 (cut off half by a symmetry plane, boolean, mirror) was refused on all six (2 planes x 2 sides each; the union of the two cut halves is refused by the same texts), so all six are delivered by way 2 as a PAIR: one .cdf, one STEP and one STL with two bodies (`stepall`, `stlall`), each body valid, mirror test passed |
 | vases | The two-component vases 61 to 88 again with EQUAL halves on 0.0.98: 22 of 28 made (20 true mirror pairs), all valid in OpenCascade, union + common = 2 x one half within 2e-7; six refused and left out (72, 77, 78, 80, 81, 82), their build files kept by the lead as cases for the precision of zero |
 | 0.0.98 | MIRRORED BODIES unite (`combine_crossing`: walls tangent at single points; the left and the right vase of the same size, examples/mirrored-vase.cdf); `shell` (hollow, planes, cylinders, cones, balls, tori), `offset` of an outline or stroke; rounds and chamfers over corners, short edges and near-tangent chains; `mesh.path`; the table of INTERFACE numbers (67 shared numbers, `settings-numbers-gui.lua`) |
 | 0.0.97 | Mesh for reference: `stl.open` (an STL as a row that is no part, only its path kept), `mesh.section` (the cut of the mesh into the open sketch as lines, arcs, circles); `measure distance`, `measure box`, `measure compare` (part against part or mesh); examples/underlay.cdf; magic numbers steps 2 and 3: all 1273 thresholds and counts of the geometry are entries, a test fails on a new bare literal |

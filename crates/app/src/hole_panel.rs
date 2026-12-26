@@ -6,7 +6,7 @@
 // Nothing here changes the model before OK. The thin lines in the view show the place, the size and the two distances.
 use crate::app::{App, Sel};
 use crate::doc::short;
-use crate::panels::{self, Panel, WIDE};
+use crate::panels::{self, Panel};
 use crate::project::{self, Kind};
 use crate::view::{Canvas, CHAR_W};
 
@@ -16,7 +16,8 @@ type V3 = [f64; 3];
 pub(crate) const KEY: char = '\u{e024}';
 pub(crate) const HERE: &str = "Hole in this face";
 
-const FIELD: f64 = 24.0;
+#[allow(dead_code)]
+const FIELD: f64 = crate::gui_numbers::default::panel::field_row;
 /// where the row of the two kinds and the first field stand under the top of the panel
 const KINDS_AT: f64 = 30.0;
 const TOP: f64 = 104.0;
@@ -122,7 +123,7 @@ pub(crate) static PANEL: Panel = Panel {
     opens: |_, c| c == KEY,
     open: |app, _| app.hole_open(),
     title: |app| Some((String::from("Hole"), if app.holing().is_some_and(|h| h.carried) { "hole" } else { "negative" })),
-    tall: |app| app.holing().map(|h| TOP + h.fields().len() as f64 * FIELD + 56.0),
+    tall: |app| app.holing().map(|h| TOP + h.fields().len() as f64 * gn!(panel.field_row) + 56.0),
     shows_typed: true,
     accept: App::hole_ok,
     cancel: |app| {
@@ -411,11 +412,11 @@ impl App {
         let mut v = vec![(x + 8.0, y + KINDS_AT, 115.0, 22.0, Box4::Kind(false)), (x + 127.0, y + KINDS_AT, 115.0, 22.0, Box4::Kind(true))];
         let fields = h.fields();
         for (k, f) in fields.iter().enumerate() {
-            v.push((x + 130.0, y + TOP + k as f64 * FIELD, 108.0, 22.0, Box4::Field(f.0)));
+            v.push((x + 130.0, y + TOP + k as f64 * gn!(panel.field_row), 108.0, 22.0, Box4::Field(f.0)));
         }
-        let below = y + TOP + fields.len() as f64 * FIELD + 4.0;
+        let below = y + TOP + fields.len() as f64 * gn!(panel.field_row) + 4.0;
         if h.carried {
-            v.push((x + 8.0, below, 234.0, 22.0, Box4::Off));
+            v.push((x + 8.0, below, gn!(panel.width) - 18.0, 22.0, Box4::Off));
         } else {
             v.push((x + 8.0, below, 115.0, 22.0, Box4::Through));
             v.push((x + 127.0, below, 115.0, 22.0, Box4::Tip));
@@ -466,10 +467,10 @@ impl App {
         self.hole_preview(c, h);
         let (x, y) = panels::corner(self);
         let fields = h.fields();
-        let tall = TOP + fields.len() as f64 * FIELD + 56.0;
-        c.rect(x - 1.0, y - 1.0, WIDE, tall, col("highlight"));
-        c.rect(x, y, WIDE - 2.0, tall - 2.0, col("panel"));
-        self.head_paint(c, x, y, WIDE - 2.0, "Hole");
+        let tall = TOP + fields.len() as f64 * gn!(panel.field_row) + 56.0;
+        c.rect(x - 1.0, y - 1.0, gn!(panel.width), tall, col("highlight"));
+        c.rect(x, y, gn!(panel.width) - 2.0, tall - 2.0, col("panel"));
+        self.head_paint(c, x, y, gn!(panel.width) - 2.0, "Hole");
         let now = if fields.iter().any(|f| f.0 == h.now) { h.now } else { What::Diameter };
         for (bx, by, bw, bh, what) in self.hole_boxes() {
             let (label, lit) = match what {
@@ -501,7 +502,7 @@ impl App {
             (false, Some(s)) => format!("in {}", self.project.nodes.get(s.node).map_or("", |n| &n.name)),
             (false, None) => String::from("click its place on a face"),
         };
-        c.letters(x as isize + 10, (y + tall) as isize - 24, &text.chars().take(((WIDE - 20.0) / CHAR_W as f64) as usize).collect::<String>(), col("text_dim"));
+        c.letters(x as isize + 10, (y + tall) as isize - 24, &text.chars().take(((gn!(panel.width) - 20.0) / CHAR_W as f64) as usize).collect::<String>(), col("text_dim"));
     }
 
     // the circle of the hole and of its mouth on the face, its depth, and the distances from the two edges

@@ -24,20 +24,24 @@ pub(crate) struct Geo {
 }
 
 /// the height of the strip of the group names (Captions::Strip), and of the plain names
-pub(crate) const CAPTION_H: f64 = 15.0;
+#[allow(dead_code)]
+pub(crate) const CAPTION_H: f64 = crate::gui_numbers::default::ribbon::caption;
 /// the height of the letters of a label (the glyphs are 16 high, their ink is in rows 1 to 13)
-pub(crate) const LETTER_H: f64 = 14.0;
+#[allow(dead_code)]
+pub(crate) const LETTER_H: f64 = crate::gui_numbers::default::ribbon::lettered;
 /// the room the corner arrow of a menu takes at the right of a button
-pub(crate) const ARROW_W: f64 = 10.0;
+#[allow(dead_code)]
+pub(crate) const ARROW_W: f64 = crate::gui_numbers::default::ribbon::arrow;
 /// the width of the corner box of a group (at the right end of its caption)
-pub(crate) const CORNER_W: f64 = 12.0;
+#[allow(dead_code)]
+pub(crate) const CORNER_W: f64 = crate::gui_numbers::default::ribbon::corner;
 
 impl Geo {
     /// the band the buttons stand in: top and bottom
     pub(crate) fn area(&self) -> (f64, f64) {
         match self.captions {
-            Captions::Plain => (self.tabs + 4.0, self.bar - CAPTION_H - 6.0),
-            Captions::Strip => (self.tabs + 3.0, self.bar - CAPTION_H - 3.0),
+            Captions::Plain => (self.tabs + 4.0, self.bar - gn!(ribbon.caption) - 6.0),
+            Captions::Strip => (self.tabs + 3.0, self.bar - gn!(ribbon.caption) - 3.0),
             Captions::None => (self.tabs + 4.0, self.bar - 4.0),
         }
     }
@@ -53,7 +57,7 @@ impl Geo {
         let (top, bottom) = self.area();
         let h = bottom - top;
         match label {
-            true => (h - LETTER_H - 3.0).floor().max(16.0),
+            true => (h - gn!(ribbon.lettered) - 3.0).floor().max(16.0),
             false => (h - 4.0).floor().max(16.0),
         }
     }
@@ -70,7 +74,7 @@ impl Geo {
 
     /// the room the corner arrow of a menu takes
     pub(crate) fn arrow_w(&self) -> f64 {
-        if self.compact { 7.0 } else { ARROW_W }
+        if self.compact { 7.0 } else { gn!(ribbon.arrow) }
     }
 
     // the room beside the label of a full button (both sides together)
@@ -193,7 +197,7 @@ pub(crate) fn place(items: &[Item], g: &Geo) -> (Vec<Spot>, Vec<Span>) {
 fn close(spans: &mut [Span], x: f64, g: &Geo) -> f64 {
     let Some(s) = spans.last_mut() else { return x };
     if g.captions == Captions::Strip {
-        let corner = if s.corner { CORNER_W } else { 0.0 };
+        let corner = if s.corner { gn!(ribbon.corner) } else { 0.0 };
         let need = (s.name.len() * CHAR_W) as f64 + if s.corner { 2.0 + corner } else { 12.0 };
         if s.to - s.from < need {
             s.to = s.from + need;
@@ -216,7 +220,7 @@ pub(crate) fn hit(spot: &Spot, size: Size, g: &Geo, sx: f64, sy: f64) -> bool {
 pub(crate) fn arrow_box(spot: &Spot, size: Size, g: &Geo) -> (f64, f64, f64, f64) {
     let aw = g.arrow_w();
     match size.full() {
-        true => (spot.x + spot.w - aw - 3.0, spot.y + spot.h - LETTER_H - 2.0, aw + 3.0, LETTER_H + 2.0),
+        true => (spot.x + spot.w - aw - 3.0, spot.y + spot.h - gn!(ribbon.lettered) - 2.0, aw + 3.0, gn!(ribbon.lettered) + 2.0),
         false => (spot.x + spot.w - aw - 1.0, spot.y, aw + 1.0, spot.h),
     }
 }
@@ -227,8 +231,8 @@ pub(crate) fn corner_box(span: &Span, g: &Geo) -> Option<(f64, f64, f64, f64)> {
     if !span.corner || g.captions == Captions::None {
         return None;
     }
-    let h = CAPTION_H - 2.0;
-    Some((span.to - CORNER_W + 2.0, g.bar - CAPTION_H, CORNER_W, h))
+    let h = gn!(ribbon.caption) - 2.0;
+    Some((span.to - gn!(ribbon.corner) + 2.0, g.bar - gn!(ribbon.caption), gn!(ribbon.corner), h))
 }
 
 /// the group whose corner box is under the point
@@ -255,7 +259,7 @@ pub(crate) fn icon_box_of(spot: &Spot, size: Size, g: &Geo, menu: bool, label: &
     match size {
         Size::Large => {
             let s = match size == Size::Large && two_lines(label, g, menu).is_some() {
-                true => g.big_icon(true) - LETTER_H,
+                true => g.big_icon(true) - gn!(ribbon.lettered),
                 false => g.big_icon(true),
             };
             ((spot.x + (spot.w - s) / 2.0).floor(), spot.y + 1.0, s)

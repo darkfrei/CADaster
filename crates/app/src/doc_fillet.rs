@@ -20,7 +20,8 @@ pub(super) struct FilletStep {
 }
 
 /// how many edges the list shows at most
-const SHOWN: usize = 200;
+#[allow(dead_code)]
+const SHOWN: usize = crate::gui_numbers::default::menu::fillets_said as usize;
 
 impl FilletStep {
     pub fn words(&self) -> String {
@@ -309,7 +310,7 @@ impl Doc {
                 rows.sort_by(|a, b| a.away(p).total_cmp(&b.away(p)));
                 10
             }
-            None => SHOWN,
+            None => gn!(menu.fillets_said, usize),
         };
         let before = ask.step.map_or(String::new(), |n| format!(" before step {n}"));
         let mut out = vec![match ask.near {

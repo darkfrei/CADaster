@@ -715,13 +715,30 @@ Tip, Meet (no neighbours), Folds, Unproven. Every body is checked and its volume
 - How: spots (corner on corner, corner on edge, edge on edge, corner in face, edge through face; each found once), pieces of edges between
   spots, the curves between faces from spot to spot, parts of faces, class of each part (In, Out, OnSame, OnOther), selection, pairing, one fan of faces
   round every corner, merging, the proof of `combine_any` (`prove`).
-- Refused as `Touching`: two crossed cylinders of one radius (their curves cross where the surfaces are tangent), surfaces that cross at less
+- Refused as `Touching`: two crossed cylinders of one radius (their curves cross where the surfaces are tangent; `combine_crossing` takes them), surfaces that cross at less
   than 0.02 degrees (or at a depth below CLOSE: `NearlySame`), curves through the tip of a cone, walls of about 0.0001 to 0.001 mm that cannot be meshed.
 - Speed: 5 to 50 ms for a pair of simple bodies; 1.3 s for a pin in one of 400 holes (meshing and proving the whole plate).
 - `combine` of flat bodies gives a neck of no thickness in one position (a bar whose edge comes from inside exactly to a face, cut): found by the
   random test (seeds 6170, 6235), left as it is.
 - Tests: tests/touch.rs. TOUCH_PAIRS, TOUCH_SEED: more random pairs; TOUCH_DUMP=<folder> writes them, `python3 -I ../../tools/check_touch.py <folder>` compares
   with OpenCascade. CADASTER_TRACE=1 prints every curve, part and class.
+## A body and its mirror image (boolean_saddle.rs, 0.0.98)
+`combine_crossing(&a, &b, Combine) -> Result<Change, Stop>`. For what `combine_touching` refuses as `Touching`, asked after it. It takes pairs of walls
+that are TANGENT in a place and cross there in two curves (a saddle of the gap between them): two pipes of one radius whose axes cross, a vase with the
+same vase twisted the other way. There the walls cross in the mirror planes of the section and in a whole section at every height where the two turns are a whole number
+of lobes apart; where these curves meet each other, or the common outline of the foot, there is a saddle. Without any saddle: `Touching` at once.
+- How: `saddles` (Newton steps from every near place to where the gap is level; one-sided differences where a wall ends; the gap there below SAME, bent up and
+  down), each a spot that cuts the edges through it; `sections_from` starts curves in its four directions (`step_off`) and ends them there (`follow_to`).
+  Spots, pieces, parts, classes, merging, tolerances and the proof are those of `combine_touching`.
+- Never refused before, for the record: flat ends in one plane with crossing outlines (prisms turned about their axis), an edge through an edge.
+- Refused: `LineContact` for EVERY cut across a saddle in the middle of the walls (two wedges touch in that point); `Pieces` for a cut that leaves several solids;
+  `NearlySame` where the gap at the saddle is between SAME and CLOSE; `Touching` where the gap bends to nothing (a law whose turn stands still just there), and
+  where two curves leave nearly the same way (below 0.04 rad), or where the walls cross at less than 0.02 degrees all about the saddle (a vase
+  twisted by 0.1 degrees over 100 mm; 1 degree works); a whole section that is common just beside a flat end (some 0.00001 mm off).
+- An edge that touches a wall just where the saddle is (a ridge under a flat foot) is no mere contact (`explain`). Where the slice cut out there is about
+  0.001 mm3 and touches the ridge in a point, the mesher sometimes finds no triangles: refused (`Unsupported`, the result cannot be meshed).
+- Speed: pipes 0.2 s; vases of 3 to 8 lobes 4 to 40 s, hollow ones with 8 lobes and 120 degrees some minutes (measured on a busy machine).
+- Tests: tests/crossing.rs (volumes from the sections, apart from the kernel).
 ## Deleting faces (defeature.rs, defeature_way.rs, defeature_words.rs, 0.0.83)
 `delete_faces(&Body, &[FaceId]) -> Result<Deleted, Stop>`; `face_of_edge(&Body, EdgeId)`: the fillet or chamfer that an edge borders. `Deleted`: `change` (as from
 the booleans; `Meet { old, tool }` names two faces that are BOTH of the old body) and one `DeletedGroup` per connected group (faces, `swallowed`, change of volume, words).
@@ -859,3 +876,11 @@ Takes: `read_stl(bytes)` -> `Net { points, triangles, empty }` (binary or text; 
 `NetTree`: `nearest`, `outside` (normals of corners weighted by angle), `nearest_pair`, `near_pairs`, `spread` (even places), `off` (one net against another: farthest, mean, part over a tolerance).
 `apart(a, b)` of `Thing::{Point, Edge, Face, Body, Net}`: the smallest distance. The triangles give the pairs of faces that may hold it; from there a place walks to its nearest place on the other thing and back, a steady walk is carried on to its limit. `within` 0: exact but for rounding; else a surface could only be followed by its triangles.
 `extent(body)`: the exact box along x, y, z. Tests: tests/net_apart.rs (formulas for boxes, cylinders, a ball, an ellipse).
+
+## Offset, shell, rounds over corners (outline_offset.rs, offset_body.rs, fillet_over.rs, 0.0.98)
+`offset_lines(lines, by, Beside::{Around, Left, Right}, OuterCorner::{Round, Sharp})`: lines and arcs (`Drawn2`). All pieces beside them, arcs round corners and ends are laid down, cut where two meet, and stay where nothing drawn is nearer than `by`; what stays closes to `Loop2 { outline, inner }`. Curves are refused.
+`thickened(body, by)`: every face goes by its distance along its normal. Faces, edges and corners stay what they are; edges between smooth faces go along the normal, others are found anew (exact form or followed). A round whose radius is used up and narrow faces that turn over are deleted first (`delete_faces`). Refused: spline and screw faces, smooth neighbours with different distances, more than three faces that do not go through one point. Proof: `check_face`, `crossing`, `proved_whole`.
+`shell_skin(body, open, thickness, outwards)`: the other skin of the wall (cut it out, or the body out of it); the wall is measured to be nowhere thinner.
+`roll_over(body, edges, Over::{Round, Chamfer})`: bars with the section of the round, one along every chain of edges with a common face (`sweep`, mitred), longer past free ends, short edges between outer corners left out; cut out of the body. Outer edges, straight or arcs, one angle along a chain. Refused: a step left behind, material in the way past an end, more taken away than lies beside the edges. `along_small_corners(body, edges, limit)`: the edges a chain runs on into with small corners.
+Not made: a round (torus) over an arc whose chain has corners: the cut finds the torus "nearly the same" as the flat face it touches.
+Tests: tests/outline_offset.rs, tests/offset_body.rs, tests/fillet_over.rs.

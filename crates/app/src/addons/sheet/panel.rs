@@ -70,7 +70,8 @@ const LISTS: [&str; 9] = ["flange_angle", "flange_height", "flange_wall_left", "
 // the "v" button of a row opens its list (tabs: Last, Standard, Most used)
 const BOFTEN: [&str; 9] = ["o0", "o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8"];
 const NAMES: [&str; 9] = ["angle", "height", "wall_left", "wall_right", "rim", "rim_left", "rim_right", "slit", "gap"];
-const PANEL_W: f64 = 252.0;
+#[allow(dead_code)]
+const PANEL_W: f64 = crate::gui_numbers::default::panel::width;
 // the tabs L | Z under the title take this much
 const TABS_H: f64 = 26.0;
 // the row of the priority: a whole number, it has no list of values (the lists have nine rows)
@@ -1175,7 +1176,7 @@ impl App {
         if !self.flange().is_some_and(|f| f.side.is_some()) {
             return vec![];
         }
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let mut v = vec![];
         let oy = self.flange().map_or(334.0, |f| f.buttons_y());
         // a row: the label and the value are one box to click, then - and +
@@ -1201,7 +1202,7 @@ impl App {
             v.push((x + 10.0, y + 114.0 + TABS_H, 230.0, 22.0, "level"));
         }
         v.extend([(x + 10.0, y + oy, 230.0, 24.0, "remove"), (x + 10.0, y + oy + 30.0, 230.0, 24.0, "save")]);
-        v.extend(Self::head_boxes(x, y, PANEL_W - 2.0));
+        v.extend(Self::head_boxes(x, y, gn!(panel.width) - 2.0));
         v
     }
 
@@ -1294,8 +1295,8 @@ impl App {
             return;
         }
         let (words, dim, hi, button) = (self.col_of("text"), self.col_of("text_dim"), self.col_of("highlight"), self.col_of("button"));
-        let (x, y) = (w as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = (PANEL_W, f.height());
+        let (x, y) = (w as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
+        let (pw, ph) = (gn!(panel.width), f.height());
         c.rect(x - 1.0, y - 1.0, pw, ph, hi);
         c.rect(x, y, pw - 2.0, ph - 2.0, self.col_of("panel"));
         for (bx, name, on) in [(8.0, "L", !f.z), (66.0, "Z", f.z)] {

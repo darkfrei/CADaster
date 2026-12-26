@@ -5,7 +5,7 @@
 // Tab goes from field to field, a click takes one; the ticks below switch single members off and on.
 use crate::app::{App, Mode, Tool};
 use crate::doc::short;
-use crate::panels::{self, Panel, WIDE};
+use crate::panels::{self, Panel};
 use crate::project::{Kind, Way};
 use crate::view::{Canvas, CHAR_W};
 
@@ -17,8 +17,10 @@ pub(crate) const APART: &str = "Take apart";
 pub(crate) const AGAIN: &str = "Array of this array";
 pub(crate) const SKIP: &str = "Switch this member off";
 
-const LINE: f64 = 18.0;
-const FIELD: f64 = 24.0;
+#[allow(dead_code)]
+const LINE: f64 = crate::gui_numbers::default::panel::list_row;
+#[allow(dead_code)]
+const FIELD: f64 = crate::gui_numbers::default::panel::field_row;
 /// the first field under the top of the panel, after the kinds
 const TOP: f64 = 58.0;
 /// the tabs of the kinds take two rows
@@ -86,7 +88,7 @@ impl Arraying {
     }
     /// how far down the ticks begin
     fn head(&self) -> f64 {
-        self.top() + self.shown().len() as f64 * FIELD + [1.0, 2.0, 1.0, 2.0][self.kind] * FIELD + 22.0
+        self.top() + self.shown().len() as f64 * gn!(panel.field_row) + [1.0, 2.0, 1.0, 2.0][self.kind] * gn!(panel.field_row) + 22.0
     }
     /// the whole way or the step: the words and labels of the numbers change, not the numbers
     fn set_whole(&mut self, whole: bool) {
@@ -308,9 +310,9 @@ impl App {
     /// how many ticks fit, and the height of the panel
     fn array_size(&self) -> (usize, f64) {
         let Some(s) = self.arraying() else { return (0, 0.0) };
-        let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - s.head() - 8.0) / LINE).floor().clamp(2.0, 12.0) as usize;
+        let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - s.head() - 8.0) / gn!(panel.list_row)).floor().clamp(2.0, gn!(panel.array_rows)) as usize;
         let vis = s.count().saturating_sub(1).min(room);
-        (vis, s.head() + vis as f64 * LINE + 8.0)
+        (vis, s.head() + vis as f64 * gn!(panel.list_row) + 8.0)
     }
 
     fn array_spot(&self, sx: f64, sy: f64) -> Option<Spot> {
@@ -324,7 +326,7 @@ impl App {
         if (30.0..30.0 + 2.0 * TABS).contains(&dy) && !s.change {
             return Some(crate::forms::tab_at(x, y + 30.0, &NAMES, sx, sy).map_or(Spot::Panel, Spot::Kind));
         }
-        let row = ((dy - s.top()) / FIELD).floor();
+        let row = ((dy - s.top()) / gn!(panel.field_row)).floor();
         if row >= 0.0 && (row as usize) < fields {
             return Some(Spot::Field(row as usize));
         }
@@ -338,7 +340,7 @@ impl App {
         if matches!(s.kind, 0 | 1) && row >= 0.0 && row as usize == fields + s.kind {
             return Some(Spot::Whole);
         }
-        let k = ((dy - s.head()) / LINE).floor();
+        let k = ((dy - s.head()) / gn!(panel.list_row)).floor();
         Some(match k >= 0.0 && (k as usize) < self.array_size().0 {
             // (the first member is not switched off)
             true => Spot::Member(s.scroll + k as usize + 2),
@@ -512,17 +514,17 @@ impl App {
         let col = |name: &str| self.set.color(&format!("colors.{name}"));
         let (x, y) = panels::corner(self);
         let (vis, ph) = self.array_size();
-        c.rect(x - 1.0, y - 1.0, WIDE, ph, col("highlight"));
-        c.rect(x, y, WIDE - 2.0, ph - 2.0, col("panel"));
-        self.head_paint(c, x, y, WIDE - 2.0, if s.change { "Array: change" } else { "Array" });
+        c.rect(x - 1.0, y - 1.0, gn!(panel.width), ph, col("highlight"));
+        c.rect(x, y, gn!(panel.width) - 2.0, ph - 2.0, col("panel"));
+        self.head_paint(c, x, y, gn!(panel.width) - 2.0, if s.change { "Array: change" } else { "Array" });
         let most = |room: f64| (room / CHAR_W as f64) as usize;
         let cut = |t: &str, room: f64| t.chars().take(most(room)).collect::<String>();
         match s.change {
-            true => c.letters(x as isize + 10, y as isize + 34, &cut(&format!("{}: {}", s.row, KINDS[s.kind]), WIDE - 20.0), col("text_dim")),
+            true => c.letters(x as isize + 10, y as isize + 34, &cut(&format!("{}: {}", s.row, KINDS[s.kind]), gn!(panel.width) - 20.0), col("text_dim")),
             false => self.tabs_paint(c, x, y + 30.0, &NAMES, s.tab()),
         }
         for (k, f) in s.shown().iter().enumerate() {
-            let ry = y + s.top() + k as f64 * FIELD;
+            let ry = y + s.top() + k as f64 * gn!(panel.field_row);
             c.letters(x as isize + 10, ry as isize + 4, f.label, col("text"));
             let typed = if s.now == k {
                 self.field_mark(c, x + 130.0, ry, 108.0, 22.0);
@@ -534,7 +536,7 @@ impl App {
             c.letters(x as isize + 138, ry as isize + 4, &cut(&typed, 98.0), col("text"));
         }
         if matches!(s.kind, 1 | 2) {
-            let ry = y + s.top() + s.shown().len() as f64 * FIELD;
+            let ry = y + s.top() + s.shown().len() as f64 * gn!(panel.field_row);
             c.letters(x as isize + 10, ry as isize + 4, "Axis", col("text"));
             for (k, name) in ["X", "Y", "Z"].iter().enumerate() {
                 let bx = x + 130.0 + k as f64 * 34.0;
@@ -547,36 +549,36 @@ impl App {
             }
         }
         if matches!(s.kind, 0 | 1) {
-            let ry = y + s.top() + (s.shown().len() + s.kind) as f64 * FIELD;
-            c.rect(x + 8.0, ry, 234.0, 22.0, col("button"));
+            let ry = y + s.top() + (s.shown().len() + s.kind) as f64 * gn!(panel.field_row);
+            c.rect(x + 8.0, ry, gn!(panel.width) - 18.0, 22.0, col("button"));
             c.letters(x as isize + 16, ry as isize + 4, if s.whole { "numbers: all together" } else { "numbers: from one to next" }, col("text"));
         }
         if s.kind == 3 {
-            let ry = y + s.top() + s.fields[3].len() as f64 * FIELD;
+            let ry = y + s.top() + s.fields[3].len() as f64 * gn!(panel.field_row);
             let text = match &s.edge {
                 Some((part, e)) => format!("edge {e}{} of {part}", s.face.as_ref().map_or(String::new(), |f| format!(", {f}"))),
                 None if s.change => String::from("the edge it has"),
                 None => String::from("click an edge in the view"),
             };
-            c.letters(x as isize + 10, ry as isize + 4, &cut(&text, WIDE - 20.0), col("text"));
+            c.letters(x as isize + 10, ry as isize + 4, &cut(&text, gn!(panel.width) - 20.0), col("text"));
             if !s.change {
-                c.rect(x + 8.0, ry + FIELD, 234.0, 22.0, col("button"));
-                c.letters(x as isize + 16, (ry + FIELD) as isize + 4, if s.turned { "turned: out of the face" } else { "as the first one stands" }, col("text"));
+                c.rect(x + 8.0, ry + gn!(panel.field_row), gn!(panel.width) - 18.0, 22.0, col("button"));
+                c.letters(x as isize + 16, (ry + gn!(panel.field_row)) as isize + 4, if s.turned { "turned: out of the face" } else { "as the first one stands" }, col("text"));
             }
         }
         let head = y + s.head();
         let places = s.count();
         let off = s.skip.iter().filter(|n| **n <= places).count();
         let text = wrong.map_or(format!("{} members, {off} off", places - off), |e| e.trim_start_matches("array: ").to_string());
-        c.letters(x as isize + 10, head as isize - 18, &cut(&text, WIDE - 20.0), col("text_dim"));
+        c.letters(x as isize + 10, head as isize - 18, &cut(&text, gn!(panel.width) - 20.0), col("text_dim"));
         for i in 0..vis {
             let n = s.scroll + i + 2;
             if n > places {
                 break;
             }
-            let ry = head + i as f64 * LINE;
+            let ry = head + i as f64 * gn!(panel.list_row);
             if self.array_spot(self.mouse.0, self.mouse.1) == Some(Spot::Member(n)) {
-                c.rect(x + 2.0, ry - 1.0, WIDE - 6.0, LINE, col("button"));
+                c.rect(x + 2.0, ry - 1.0, gn!(panel.width) - 6.0, gn!(panel.list_row), col("button"));
             }
             c.rect(x + 8.0, ry + 2.0, 12.0, 12.0, col("text_dim"));
             c.rect(x + 9.0, ry + 3.0, 10.0, 10.0, col("text_box"));
@@ -586,9 +588,9 @@ impl App {
             c.letters(x as isize + 26, ry as isize, &format!("member {n}"), col("text"));
         }
         if places - 1 > vis {
-            let (len, all) = (LINE * vis as f64, (places - 1) as f64);
-            c.rect(x + WIDE - 10.0, head, 5.0, len, col("tab_strip"));
-            c.rect(x + WIDE - 10.0, head + len * s.scroll as f64 / all, 5.0, (len * vis as f64 / all).max(8.0), col("highlight"));
+            let (len, all) = (gn!(panel.list_row) * vis as f64, (places - 1) as f64);
+            c.rect(x + gn!(panel.width) - 10.0, head, 5.0, len, col("tab_strip"));
+            c.rect(x + gn!(panel.width) - 10.0, head + len * s.scroll as f64 / all, 5.0, (len * vis as f64 / all).max(8.0), col("highlight"));
         }
     }
 }

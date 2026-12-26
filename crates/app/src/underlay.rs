@@ -60,23 +60,52 @@ pub(crate) fn open_line(args: &[String]) -> Result<Norm, String> {
     Ok(Norm { canon, pos: format!("stl.open \"{file}\" \"{name}\" {scale}"), defaults: vec![] })
 }
 
-/// the file: as it was given, then beside the program, then only its name in the folder import-stl beside the program
-fn found(path: &str, dir: Option<&Path>) -> Option<PathBuf> {
-    let given = PathBuf::from(path);
-    let mut tried = vec![given.clone()];
-    if let Some(d) = dir {
-        tried.push(d.join(&given));
-        // (a path of another computer: the part behind its last bar)
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-        tried.extend([crate::places::stl_files(d).join(name), d.join(name)]);
+/// where a mesh is looked for: the folder of the project file, and that of the program
+#[derive(Clone, Copy, Default)]
+struct Places<'a> {
+    beside: Option<&'a Path>,
+    program: Option<&'a Path>,
+}
+
+/// the part of a path behind its last bar (the path may be one of another computer)
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// the file: the path as it is kept (one that is not whole is seen from the folder of the project file, then from here and from the
+/// folder of the program), then its name beside the project file, in the folder import-stl beside the program, beside the program
+fn found(path: &str, at: Places) -> Option<PathBuf> {
+    let (given, name) = (PathBuf::from(path), file_name(path));
+    let mut tried: Vec<PathBuf> = vec![];
+    if given.is_relative() {
+        tried.extend(at.beside.map(|d| d.join(&given)));
     }
+    tried.push(given.clone());
+    tried.extend(at.program.filter(|_| given.is_relative()).map(|d| d.join(&given)));
+    tried.extend(at.beside.map(|d| d.join(name)));
+    tried.extend(at.program.map(|d| crate::places::stl_files(d).join(name)));
+    tried.extend(at.program.map(|d| d.join(name)));
     tried.into_iter().find(|p| p.is_file())
 }
 
-fn read(path: &str, dir: Option<&Path>) -> Result<Arc<Read>, String> {
+/// the path of a file as a project in `folder` keeps it (setting mesh.path): relative, when it lies in that folder or below; else whole
+fn kept(whole: &str, folder: &Path, how: &str) -> String {
+    match how {
+        "full" => whole.to_string(),
+        "name" => file_name(whole).to_string(),
+        _ => {
+            let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+            let (file, folder) = (real(Path::new(whole)), real(folder));
+            // (written with / on every system: it is read again on all of them)
+            file.strip_prefix(&folder).map_or(whole.to_string(), |p| p.iter().map(|x| x.to_string_lossy()).collect::<Vec<_>>().join("/"))
+        }
+    }
+}
+
+fn read(path: &str, places: Places) -> Result<Arc<Read>, String> {
     type Key = (PathBuf, Option<std::time::SystemTime>, u64);
     static SEEN: Mutex<Vec<(Key, Arc<Read>)>> = Mutex::new(vec![]);
-    let at = found(path, dir).ok_or_else(|| format!("there is no file {path}"))?;
+    let at = found(path, places).ok_or_else(|| format!("there is no file {path}"))?;
     let m = std::fs::metadata(&at).map_err(|e| format!("{path} cannot be read: {e}"))?;
     let key = (at.clone(), m.modified().ok(), m.len());
     if let Some(r) = SEEN.lock().ok().and_then(|s| s.iter().find(|x| x.0 == key).map(|x| x.1.clone())) {
@@ -161,6 +190,18 @@ impl Underlay {
             }
             Err(why) => format!("mesh for reference, no part: not shown: {why}. Only its path is kept in a project: put the file there, or into the folder import-stl beside the program, and open the project again"),
         }
+    }
+}
+
+/// the file of a line `stl.open file "..." ...`
+fn file_of(line: &str) -> Option<&str> {
+    line.strip_prefix("stl.open file \"")?.split('"').next()
+}
+
+fn with_file(line: &str, file: &str) -> String {
+    match file_of(line) {
+        Some(old) => format!("stl.open file \"{file}\"{}", &line["stl.open file \"".len() + old.len() + 1..]),
+        None => line.to_string(),
     }
 }
 
@@ -250,7 +291,7 @@ fn ask(cmd: &str) -> Result<Ask, String> {
 }
 
 /// a millionth of a mm is far below what an STL file knows; a line of the log stays short
-fn cut(v: f64) -> String {
+pub(super) fn cut(v: f64) -> String {
     let s = format!("{:.6}", v + 0.0);
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" || s.is_empty() { String::from("0") } else { s.to_string() }
@@ -278,8 +319,74 @@ fn text(d: &Drawn) -> String {
 }
 
 impl Project {
+    fn mesh_places(&self) -> Places<'_> {
+        Places { beside: self.imports.beside.as_deref(), program: self.imports.dir.as_deref() }
+    }
+
+    /// `stl.open` that was typed: the whole path of the file comes into the line
+    pub(super) fn mesh_line(&self, cmd: &str) -> Result<String, String> {
+        let args = pairs::tokens(cmd);
+        let canon = open_line(args.get(1..).unwrap_or(&[]))?.canon;
+        let given = file_of(&canon).ok_or("stl.open: the line cannot be read")?.to_string();
+        Ok(match found(&given, self.mesh_places()).and_then(|p| std::path::absolute(p).ok()) {
+            Some(p) => with_file(&canon, &p.to_string_lossy()),
+            None => canon,
+        })
+    }
+
+    // puts other paths into the rows and into the lines that made them
+    fn mesh_paths(&mut self, new: &mut dyn FnMut(&str) -> Option<String>) {
+        for n in &mut self.nodes {
+            if let Kind::Mesh(u) = &mut n.kind {
+                if let Some(p) = new(&u.file) {
+                    u.file = p;
+                }
+            }
+        }
+        for l in &mut self.log {
+            if let Some(p) = file_of(l).and_then(&mut *new) {
+                *l = with_file(l, &p);
+            }
+        }
+    }
+
+    /// The paths as a file in `folder` keeps them (setting mesh.path), while `write` makes the text; then they are whole again
+    pub(crate) fn meshes_kept_in<T>(app: &mut crate::app::App, folder: &Path, write: impl FnOnce(&mut crate::app::App) -> T) -> T {
+        let how = app.set.s("mesh.path").to_string();
+        let nodes: Vec<String> = app.project.nodes.iter().filter_map(|n| if let Kind::Mesh(u) = &n.kind { Some(u.file.clone()) } else { None }).collect();
+        if nodes.is_empty() && !app.project.log.iter().any(|l| file_of(l).is_some()) {
+            return write(app);
+        }
+        let log = app.project.log.clone();
+        app.project.mesh_paths(&mut |p| Some(kept(p, folder, &how)));
+        let out = write(app);
+        app.project.log = log;
+        let mut old = nodes.into_iter();
+        for n in &mut app.project.nodes {
+            if let Kind::Mesh(u) = &mut n.kind {
+                u.file = old.next().unwrap_or_default();
+            }
+        }
+        out
+    }
+
+    /// The project was read from a file in `folder`: its meshes are looked for from there, and the paths are whole from now on
+    pub(crate) fn meshes_beside(&mut self, folder: &Path) {
+        self.imports.beside = std::path::absolute(folder).ok();
+        let (beside, program) = (self.imports.beside.clone(), self.imports.dir.clone());
+        let places = Places { beside: beside.as_deref(), program: program.as_deref() };
+        let whole = |p: &str| found(p, places).and_then(|p| std::path::absolute(p).ok()).map(|p| p.to_string_lossy().into_owned());
+        self.mesh_paths(&mut |p| whole(p));
+        for n in &mut self.nodes {
+            if let Kind::Mesh(u) = &mut n.kind {
+                (u.read, u.placed) = (read(&u.file, places), None);
+            }
+        }
+        self.place_meshes();
+    }
+
     pub(super) fn open_mesh(&mut self, file: &str, name: &str, scale: f64, exact: bool) -> Result<String, String> {
-        let read = read(file, self.imports.dir.as_deref());
+        let read = read(file, self.mesh_places());
         // (when a project is opened the row stands anyway: what was drawn over it needs only its name)
         if let (Err(e), false) = (&read, self.replaying) {
             return Err(format!("stl.open: {e}"));
@@ -298,11 +405,11 @@ impl Project {
 
     /// the pictures of the meshes at their places (called when the rows settle)
     pub(crate) fn place_meshes(&mut self) {
-        let dir = self.imports.dir.clone();
+        let (beside, program) = (self.imports.beside.clone(), self.imports.dir.clone());
         for n in &mut self.nodes {
             if let Kind::Mesh(u) = &mut n.kind {
                 if u.read.as_ref().is_err_and(|e| e == NOT_LOOKED) {
-                    u.read = read(&u.file, dir.as_deref());
+                    u.read = read(&u.file, Places { beside: beside.as_deref(), program: program.as_deref() });
                 }
             }
         }
@@ -443,27 +550,32 @@ impl Project {
         if !self.sketch_open() {
             return Err(cannot("no sketch is open"));
         }
+        let all = self.draw_made(&a.made, a.aux).map_err(|e| cannot(&e))?;
+        Ok(format!("section of {}: {all}", a.row.unwrap_or_default()))
+    }
+
+    /// draws elements that were found by a command into the open sketch: `curves ..` in the inner form, `circle x y r`. All or none
+    pub(super) fn draw_made(&mut self, made: &[String], aux: bool) -> Result<String, String> {
         let was = self.nodes[self.open].kind.clone();
         let mut said = vec![];
-        for m in &a.made {
+        for m in made {
             // (a circle has a form in words, the inner form of an outline is taken as it is)
             let m = match m.strip_prefix("circle ").map(|r| r.split(' ').collect::<Vec<_>>()).as_deref() {
                 Some([x, y, r]) => format!("circle at {x} {y} radius {r}"),
                 _ => m.clone(),
             };
-            match self.doc_mut().run(&format!("{m}{}", if a.aux { " aux" } else { "" })) {
+            match self.doc_mut().run(&format!("{m}{}", if aux { " aux" } else { "" })) {
                 Ok(s) => said.push(s),
                 Err(e) => {
                     self.nodes[self.open].kind = was;
-                    return Err(cannot(&e));
+                    return Err(e);
                 }
             }
         }
         let n = said.len();
         said.truncate(3);
         let more = if n > 3 { format!("; and {} more", n - 3) } else { String::new() };
-        let all = self.show_drawn(format!("{}{more}", said.join("; ")));
-        Ok(format!("section of {}: {all}", a.row.unwrap_or_default()))
+        Ok(self.show_drawn(format!("{}{more}", said.join("; "))))
     }
 }
 

@@ -21,12 +21,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-const WAIT: Duration = Duration::from_millis(300);
+/// the starting value of time.building_picture (for tests)
+#[allow(dead_code)]
+const PICTURE: Duration = Duration::from_millis(crate::gui_numbers::default::time::building_picture as u64);
+
+/// the starting value of time.building_look (for tests)
+#[allow(dead_code)]
+const LOOK: Duration = Duration::from_millis(crate::gui_numbers::default::time::building_look as u64);
+
+/// the starting value of time.building_wait (for tests)
+#[allow(dead_code)]
+const WAIT: Duration = Duration::from_millis(crate::gui_numbers::default::time::building_wait as u64);
+
 /// how often the window looks how far it is
-const LOOK: Duration = Duration::from_millis(100);
 /// a new picture of the project at most so often, and never more than a part of the time goes into them
-const PICTURE: Duration = Duration::from_millis(500);
-const SPARE: u32 = 20;
+#[allow(dead_code)]
+const SPARE: u32 = crate::gui_numbers::default::time::building_picture_spare as u32;
 
 /// what is built, and where it goes
 pub(crate) enum For {
@@ -104,7 +114,7 @@ impl Watch {
         s.word = line.split_whitespace().next().unwrap_or("").chars().take(30).collect();
         // (the first picture waits like the others: what is quick is not shown in halves)
         let since = *s.drawn.get_or_insert(now);
-        if now.duration_since(since) >= PICTURE.max(s.cost * SPARE) && s.picture.is_none() {
+        if now.duration_since(since) >= Duration::from_millis(gn!(time.building_picture, u64)).max(s.cost * gn!(time.building_picture_spare, u32)) && s.picture.is_none() {
             drop(s);
             let picture = project.picture();
             let mut s = self.shared();
@@ -198,7 +208,7 @@ impl App {
         match thread {
             Ok(t) => {
                 self.building = Some(Box::new(Building { watch, thread: Some(t), what, name, text, total, since: Instant::now(), before, home, laid: None, said: String::new() }));
-                let end = Instant::now() + WAIT;
+                let end = Instant::now() + Duration::from_millis(gn!(time.building_wait, u64));
                 while Instant::now() < end && !self.built() {
                     std::thread::sleep(Duration::from_millis(3));
                 }
@@ -257,7 +267,7 @@ pub(crate) fn tick(app: &mut App) -> (bool, Option<Instant>) {
     }
     if app.built() {
         finish(app);
-        return (true, app.building.as_ref().map(|_| Instant::now() + LOOK));
+        return (true, app.building.as_ref().map(|_| Instant::now() + Duration::from_millis(gn!(time.building_look, u64))));
     }
     let Some(mut b) = app.building.take() else { return (false, None) };
     let was = std::mem::take(&mut app.note);
@@ -283,7 +293,7 @@ pub(crate) fn tick(app: &mut App) -> (bool, Option<Instant>) {
     app.note = format!("building {}: command {number} of {}, {word}, {:.0} s  (Esc stops it; the view can be turned, all else waits)", b.name, b.total, b.since.elapsed().as_secs_f64());
     app.building = Some(b);
     // (drawing takes the time of the thread on a small machine: only when there is something new)
-    (grown || app.note != was, Some(Instant::now() + LOOK))
+    (grown || app.note != was, Some(Instant::now() + Duration::from_millis(gn!(time.building_look, u64))))
 }
 
 // the thread is over: its project takes the place of the one before

@@ -269,9 +269,9 @@ impl App {
     /// the buttons of the open panel: x, y, width, height, what. The header holds OK, Cancel
     /// and Help; the dimmed ones stand in the block under the live ones
     pub(crate) fn pull_boxes_now(&self) -> Vec<Box5> {
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let row = |top: f64, less: &'static str, more: &'static str| [(x + 96.0, y + top, 26.0, 22.0, less), (x + 214.0, y + top, 26.0, 22.0, more)];
-        let mut v = Self::head_boxes(x, y, Self::PULL_PANEL.0 - 2.0);
+        let mut v = Self::head_boxes(x, y, gn!(panel.width) - 2.0);
         let Some(p) = self.pull() else { return v };
         match p.how {
             How::Sheet => {
@@ -314,8 +314,8 @@ impl App {
     pub(crate) fn pull_panel_paint(&self, c: &mut Canvas, p: Pull) {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         let (words, dim, gone, button, hi) = (col("text"), col("text_dim"), col("text_hidden"), col("button"), col("highlight"));
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = Self::PULL_PANEL;
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
+        let (pw, ph) = (gn!(panel.width), Self::PULL_PANEL.1);
         c.rect(x - 1.0, y - 1.0, pw, ph, hi);
         c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
         let fields = self.pull_fields();
@@ -413,10 +413,10 @@ impl App {
     fn sheet_panel_paint(&self, c: &mut Canvas, p: Pull, value: &dyn Fn(&str, f64) -> String) {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         let (words, dim, gone, button) = (col("text"), col("text_dim"), col("text_hidden"), col("button"));
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let profile = self.doc().has_profile();
         let Some(s) = p.sheet else { return };
-        self.head_paint(c, x, y, Self::PULL_PANEL.0 - 2.0, "Sheet");
+        self.head_paint(c, x, y, gn!(panel.width) - 2.0, "Sheet");
         let now = self.pull_fields().get(self.pull_field_now()).map(|f| f.0);
         c.letters(x as isize + 10, y as isize + 61, "Thick. mm", dim);
         let side = match (profile, s.flip) {

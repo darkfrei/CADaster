@@ -413,7 +413,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             return;
         }
         c.rect(0.0, tabs, w, bar - tabs, panel);
-        let cap_h = crate::ribbon_layout::CAPTION_H;
+        let cap_h = gn!(ribbon.caption);
         if captions == Captions::Strip {
             c.rect(0.0, bar - cap_h, w, cap_h, self.col("tab_strip"));
             c.rect(0.0, bar - cap_h, w, 1.0, self.col("button"));
@@ -423,8 +423,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let g = self.ribbon_geo();
         let pal = self.palette(panel);
         // lit: a pale fill of the highlight with a frame of it; under the mouse: paler still
-        let lit_fill = crate::icons_paint::mix(hi, panel, 0.55);
-        let over_fill = crate::icons_paint::mix(hi, panel, 0.78);
+        let lit_fill = crate::icons_paint::mix(hi, panel, gn!(ribbon.lit_mix));
+        let over_fill = crate::icons_paint::mix(hi, panel, gn!(ribbon.over_mix));
         let menu_open = self.popup.as_ref().is_some_and(|p| p.kind == "ribbon_menu");
         for b in &buttons {
             let spot = b.spot();
@@ -433,13 +433,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             // the button whose corner menu is open is drawn as under the mouse
             let under = under || (menu_open && !b.menu.is_empty() && b.menu == self.ribbon_menu);
             if b.on || under {
-                c.rect(bx, by, bw, bh, if b.on { hi } else { crate::icons_paint::mix(hi, panel, 0.45) });
+                c.rect(bx, by, bw, bh, if b.on { hi } else { crate::icons_paint::mix(hi, panel, gn!(ribbon.edge_mix)) });
                 c.rect(bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0, if b.on { lit_fill } else { over_fill });
                 // the part of the arrow is a box of its own under the mouse
                 if under && !b.menu.is_empty() && !b.more {
                     let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&spot, b.size, &g);
                     let on_arrow = self.on_arrow(b, mx, my);
-                    c.rect(ax, ay, 1.0, ah, crate::icons_paint::mix(hi, panel, 0.45));
+                    c.rect(ax, ay, 1.0, ah, crate::icons_paint::mix(hi, panel, gn!(ribbon.edge_mix)));
                     if on_arrow {
                         c.rect(ax + 1.0, ay, aw - 2.0, ah - 1.0, lit_fill);
                     }
@@ -461,7 +461,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     let (one, two) = crate::ribbon_layout::two_lines(&b.label, &g, !b.menu.is_empty()).unwrap_or_default();
                     for (k, line) in [one, two].into_iter().enumerate() {
                         let lx = (b.x + (b.w - arrow_w) / 2.0) as isize - (line.len() * CHAR_W / 2) as isize;
-                        let ly = (b.y + b.h - crate::ribbon_layout::LETTER_H * (2 - k) as f64) as isize - 1;
+                        let ly = (b.y + b.h - gn!(ribbon.lettered) * (2 - k) as f64) as isize - 1;
                         c.letters(lx.max(b.x as isize + 2), ly, line, text);
                     }
                 }
@@ -469,7 +469,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     let room = ((b.w - 4.0 - arrow_w) as usize / CHAR_W).max(1);
                     let label: String = b.label.chars().take(room).collect();
                     let lx = (b.x + (b.w - arrow_w) / 2.0) as isize - (label.len() * CHAR_W / 2) as isize;
-                    c.letters(lx.max(b.x as isize + 2), (b.y + b.h - crate::ribbon_layout::LETTER_H) as isize - 1, &label, text);
+                    c.letters(lx.max(b.x as isize + 2), (b.y + b.h - gn!(ribbon.lettered)) as isize - 1, &label, text);
                 }
                 crate::ribbon::Size::Row => {
                     let ty = b.y + ((b.h - 16.0) / 2.0).floor();
@@ -919,8 +919,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     crate::handle::rod(c, s[0], s[1], 2.2, color);
                 }
                 crate::handle::ball(c, b, if state == State::Plain { 7.0 } else { 9.0 }, match state {
-                    State::Held => crate::view::blend(color, 0xffee99, 0.55),
-                    State::Hover => crate::view::blend(color, 0xffffff, 0.4),
+                    State::Held => crate::view::blend(color, gn!(handle.held_colour, u32), gn!(handle.held_mix)),
+                    State::Hover => crate::view::blend(color, gn!(handle.hover_colour, u32), gn!(handle.hover_mix)),
                     State::Plain => color,
                 });
                 // (while it is dragged that stands beside the mouse)

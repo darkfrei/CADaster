@@ -7,7 +7,7 @@ use crate::app::App;
 use crate::doc::short;
 use crate::model::{Frame, Part};
 use crate::panel_head::wrap;
-use crate::panels::{self, Panel, WIDE};
+use crate::panels::{self, Panel};
 use crate::project::{apply, Kind, Pose};
 use crate::view::{Canvas, CHAR_W};
 use cadaster_kernel::Between;
@@ -511,38 +511,39 @@ fn wheel(app: &mut App, notches: f64) -> bool {
 
 // ---------------------------------------------------------------- where things stand
 
-const LINE: f64 = 24.0;
+#[allow(dead_code)]
+const LINE: f64 = crate::gui_numbers::default::panel::field_row;
 /// the lines under the numbers
 const TAIL: usize = 6;
 const COLS: usize = 29;
 
 /// the top of the table under the top of the panel
 fn table_top(o: &Open) -> f64 {
-    32.0 + LINE * if o.kind < 3 { 3.0 } else { 2.0 } + 20.0
+    32.0 + gn!(panel.field_row) * if o.kind < 3 { 3.0 } else { 2.0 } + 20.0
 }
 
 /// how many rows of the table fit
 fn seen(app: &App, o: &Open) -> usize {
-    let room = app.size.1 as f64 - app.bar_h() - 60.0 - table_top(o) - 2.0 * LINE - 12.0 - 16.0 * TAIL as f64;
-    o.rows.len().min((room / LINE).floor().clamp(2.0, 10.0) as usize)
+    let room = app.size.1 as f64 - app.bar_h() - 60.0 - table_top(o) - 2.0 * gn!(panel.field_row) - 12.0 - 16.0 * TAIL as f64;
+    o.rows.len().min((room / gn!(panel.field_row)).floor().clamp(2.0, gn!(panel.vase_rows)) as usize)
 }
 
 fn height(app: &App, o: &Open) -> f64 {
-    table_top(o) + LINE * (seen(app, o) as f64 + 2.0) + 12.0 + 16.0 * TAIL as f64
+    table_top(o) + gn!(panel.field_row) * (seen(app, o) as f64 + 2.0) + 12.0 + 16.0 * TAIL as f64
 }
 
 pub(super) type Box5 = (f64, f64, f64, f64, Hit);
 
 fn boxes(app: &App, o: &Open) -> Vec<Box5> {
     let (x, y) = panels::corner(app);
-    let h = LINE - 2.0;
+    let h = gn!(panel.field_row) - 2.0;
     let mut v = vec![(x + 74.0, y + 32.0, 104.0, h, Hit::Kind)];
     match o.kind {
         0..=2 => v.push((x + 182.0, y + 32.0, 58.0, h, Hit::Field(Field::Count))),
         4 => v.push((x + 182.0, y + 32.0, 58.0, h, Hit::Take)),
         _ => {}
     }
-    let mut at = y + 32.0 + LINE;
+    let mut at = y + 32.0 + gn!(panel.field_row);
     if o.kind < 2 {
         v.push((x + 74.0, at, 60.0, h, Hit::Field(Field::Shape)));
     }
@@ -550,13 +551,13 @@ fn boxes(app: &App, o: &Open) -> Vec<Box5> {
         v.push((x + 186.0, at, 54.0, h, Hit::Field(Field::Round)));
     }
     if o.kind < 3 {
-        at += LINE;
+        at += gn!(panel.field_row);
     }
     v.push((x + 74.0, at, 60.0, h, Hit::Field(Field::Height)));
     v.push((x + 154.0, at, 86.0, h, Hit::Between));
     let (top, vis) = (y + table_top(o), seen(app, o));
     for (k, r) in (o.scroll..o.rows.len()).take(vis).enumerate() {
-        let ry = top + LINE * k as f64;
+        let ry = top + gn!(panel.field_row) * k as f64;
         for c in 0..3 {
             if (r, c) != (0, 0) {
                 v.push((x + 10.0 + 66.0 * c as f64, ry, 62.0, h, Hit::Field(Field::Cell(r, c))));
@@ -566,11 +567,11 @@ fn boxes(app: &App, o: &Open) -> Vec<Box5> {
             v.push((x + 212.0, ry, 22.0, h, Hit::Remove(r)));
         }
     }
-    let at = top + LINE * vis as f64;
+    let at = top + gn!(panel.field_row) * vis as f64;
     v.push((x + 10.0, at, 230.0, h, Hit::Add));
-    v.push((x + 50.0, at + LINE, 62.0, h, Hit::Field(Field::Wall)));
+    v.push((x + 50.0, at + gn!(panel.field_row), 62.0, h, Hit::Field(Field::Wall)));
     if !o.wall.is_empty() {
-        v.push((x + 178.0, at + LINE, 62.0, h, Hit::Field(Field::Floor)));
+        v.push((x + 178.0, at + gn!(panel.field_row), 62.0, h, Hit::Field(Field::Floor)));
     }
     v
 }
@@ -620,12 +621,12 @@ fn paint(app: &App, c: &mut Canvas) {
     }
     let (x, y) = panels::corner(app);
     let ph = height(app, o);
-    c.rect(x - 1.0, y - 1.0, WIDE, ph, col("highlight"));
-    c.rect(x, y, WIDE - 2.0, ph - 2.0, col("panel"));
-    app.head_paint(c, x, y, WIDE - 2.0, if o.row.is_some() { "Change vase" } else { "Vase" });
+    c.rect(x - 1.0, y - 1.0, gn!(panel.width), ph, col("highlight"));
+    c.rect(x, y, gn!(panel.width) - 2.0, ph - 2.0, col("panel"));
+    app.head_paint(c, x, y, gn!(panel.width) - 2.0, if o.row.is_some() { "Change vase" } else { "Vase" });
     let mut label = |dx: f64, dy: f64, t: &str| c.letters((x + dx) as isize, (y + dy) as isize + 3, t, dim);
     label(10.0, 32.0, "Section");
-    let mut at = 32.0 + LINE;
+    let mut at = 32.0 + gn!(panel.field_row);
     if o.kind < 2 {
         label(10.0, at, if o.kind == 0 { "Depth" } else { "Inner r" });
     }
@@ -637,20 +638,20 @@ fn paint(app: &App, c: &mut Canvas) {
         label(142.0, at, &format!("at r {}", short(super::tidy(s))));
     }
     if o.kind < 3 {
-        at += LINE;
+        at += gn!(panel.field_row);
     }
     label(10.0, at, "Height");
     for (k, t) in ["Height", "Radius", "Twist"].iter().enumerate() {
         label(12.0 + 66.0 * k as f64, table_top(o) - 20.0, t);
     }
-    let low = table_top(o) + LINE * seen(app, o) as f64;
-    label(10.0, low + LINE, "Wall");
-    label(if o.wall.is_empty() { 122.0 } else { 130.0 }, low + LINE, if o.wall.is_empty() { "none: solid" } else { "Floor" });
+    let low = table_top(o) + gn!(panel.field_row) * seen(app, o) as f64;
+    label(10.0, low + gn!(panel.field_row), "Wall");
+    label(if o.wall.is_empty() { 122.0 } else { 130.0 }, low + gn!(panel.field_row), if o.wall.is_empty() { "none: solid" } else { "Floor" });
     if o.scroll == 0 {
         label(16.0, table_top(o), "0");
     }
     for (k, (t, bad)) in tail(app, o).into_iter().enumerate() {
-        c.letters(x as isize + 10, (y + low + 2.0 * LINE + 6.0 + 16.0 * k as f64) as isize, &t, if bad { col("warning") } else { words });
+        c.letters(x as isize + 10, (y + low + 2.0 * gn!(panel.field_row) + 6.0 + 16.0 * k as f64) as isize, &t, if bad { col("warning") } else { words });
     }
     let fit = |s: &str, w: f64| s.chars().take(((w - 8.0) / CHAR_W as f64) as usize).collect::<String>();
     for (bx, by, bw, bh, hit) in boxes(app, o) {

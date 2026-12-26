@@ -7,7 +7,7 @@ use crate::app::App;
 use crate::doc::short;
 use crate::model::{Frame, Part};
 use crate::panel_head::wrap;
-use crate::panels::{self, Panel, WIDE};
+use crate::panels::{self, Panel};
 use crate::project::{apply, mul, Kind};
 use crate::view::{Canvas, CHAR_W};
 use std::rc::Rc;
@@ -362,25 +362,26 @@ fn press(app: &mut App, sx: f64, sy: f64) -> bool {
 
 // ---------------------------------------------------------------- where things stand
 
-const LINE: f64 = 24.0;
+#[allow(dead_code)]
+const LINE: f64 = crate::gui_numbers::default::panel::field_row;
 const TOP: f64 = 32.0;
 /// the lines under the numbers
 const TAIL: usize = 7;
 
 fn tall() -> f64 {
-    TOP + LINE * (FIELDS.len() as f64 + 2.0) + 12.0 + 16.0 * TAIL as f64
+    TOP + gn!(panel.field_row) * (FIELDS.len() as f64 + 2.0) + 12.0 + 16.0 * TAIL as f64
 }
 
 pub(super) type Box5 = (f64, f64, f64, f64, Hit);
 
 fn boxes(app: &App, o: &Open) -> Vec<Box5> {
     let (x, y) = panels::corner(app);
-    let h = LINE - 2.0;
-    let mut v = vec![(x + 10.0, y + TOP, 112.0, h, Hit::Inner), (x + 128.0, y + TOP, 112.0, h, Hit::Profile), (x + 10.0, y + TOP + LINE, 112.0, h, Hit::Herringbone)];
+    let h = gn!(panel.field_row) - 2.0;
+    let mut v = vec![(x + 10.0, y + TOP, 112.0, h, Hit::Inner), (x + 128.0, y + TOP, 112.0, h, Hit::Profile), (x + 10.0, y + TOP + gn!(panel.field_row), 112.0, h, Hit::Herringbone)];
     if o.row.is_some() {
-        v.push((x + 128.0, y + TOP + LINE, 112.0, h, Hit::Off));
+        v.push((x + 128.0, y + TOP + gn!(panel.field_row), 112.0, h, Hit::Off));
     }
-    v.extend(o.fields().into_iter().map(|f| (x + 128.0, y + TOP + LINE * (2.0 + f as usize as f64), 112.0, h, Hit::Field(f))));
+    v.extend(o.fields().into_iter().map(|f| (x + 128.0, y + TOP + gn!(panel.field_row) * (2.0 + f as usize as f64), 112.0, h, Hit::Field(f))));
     v
 }
 
@@ -425,19 +426,19 @@ fn paint(app: &App, c: &mut Canvas) {
         }
     }
     let (x, y) = panels::corner(app);
-    c.rect(x - 1.0, y - 1.0, WIDE, tall(), col("highlight"));
-    c.rect(x, y, WIDE - 2.0, tall() - 2.0, col("panel"));
-    app.head_paint(c, x, y, WIDE - 2.0, if o.row.is_some() { "Change gear" } else { "Gear" });
+    c.rect(x - 1.0, y - 1.0, gn!(panel.width), tall(), col("highlight"));
+    c.rect(x, y, gn!(panel.width) - 2.0, tall() - 2.0, col("panel"));
+    app.head_paint(c, x, y, gn!(panel.width) - 2.0, if o.row.is_some() { "Change gear" } else { "Gear" });
     for f in o.fields() {
         let name = match f {
             Field::Form if o.profile == 1 => "Roll (modules)",
             Field::Hole if o.inner && !o.pair() => "Rim",
             f => FIELDS[f as usize].1,
         };
-        c.letters(x as isize + 10, (y + TOP + LINE * (2.0 + f as usize as f64)) as isize + 3, name, dim);
+        c.letters(x as isize + 10, (y + TOP + gn!(panel.field_row) * (2.0 + f as usize as f64)) as isize + 3, name, dim);
     }
     for (k, (t, bad)) in tail(o).into_iter().enumerate() {
-        c.letters(x as isize + 10, (y + TOP + LINE * (FIELDS.len() as f64 + 2.0) + 6.0 + 16.0 * k as f64) as isize, &t, if bad { col("warning") } else { words });
+        c.letters(x as isize + 10, (y + TOP + gn!(panel.field_row) * (FIELDS.len() as f64 + 2.0) + 6.0 + 16.0 * k as f64) as isize, &t, if bad { col("warning") } else { words });
     }
     for (bx, by, bw, bh, hit) in boxes(app, o) {
         let shown = match hit {

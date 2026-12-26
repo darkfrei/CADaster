@@ -35,7 +35,8 @@ pub(crate) static PANELS: [&Panel; 14] = [
 ];
 
 /// the width every panel has (with its frame)
-pub(crate) const WIDE: f64 = 252.0;
+#[allow(dead_code)]
+pub(crate) const WIDE: f64 = crate::gui_numbers::default::panel::width;
 
 /// what the program knows of a tool panel. `static PANEL: Panel = Panel { name: .., ..Panel::NONE }`
 pub(crate) struct Panel {
@@ -183,20 +184,20 @@ pub(crate) fn shown(app: &App) -> bool {
 
 /// the top left corner of every panel
 pub(crate) fn corner(app: &App) -> (f64, f64) {
-    (app.size.0 as f64 - 262.0, app.bar_h() + 10.0)
+    (app.size.0 as f64 - (gn!(panel.width) + 10.0), app.bar_h() + 10.0)
 }
 
 /// does this point lie on the open panel
 pub(crate) fn over(app: &App, sx: f64, sy: f64) -> bool {
     let (x, y) = corner(app);
     let tall = now(app).and_then(|p| (p.tall)(app));
-    tall.is_some_and(|h| sx >= x && sx < x + WIDE && sy >= y && sy < y + h)
+    tall.is_some_and(|h| sx >= x && sx < x + gn!(panel.width) && sy >= y && sy < y + h)
 }
 
 /// the button of the header under this point: "ok", "cancel" or "help"
 fn head(app: &App, sx: f64, sy: f64) -> Option<&'static str> {
     let (x, y) = corner(app);
-    let hit = App::head_boxes(x, y, WIDE - 2.0).into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
+    let hit = App::head_boxes(x, y, gn!(panel.width) - 2.0).into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
     hit.map(|b| b.4).filter(|_| over(app, sx, sy))
 }
 

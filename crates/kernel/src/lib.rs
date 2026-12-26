@@ -154,6 +154,7 @@ pub use boolean_behind::{proved_whole_unless, Unsound};
 pub use boolean_both::{common_all, fuse_all, FuseAll};
 pub use boolean_proof::{proved_whole, Proof};
 pub use boolean_touch::{combine_touching, stacked_apart, CLOSE, SAME};
+pub use boolean_touch::combine_crossing;
 
 /// The first versions of what looks only at the neighbourhood now (docs/research-speed.md, `Look`): they look at the whole body at every step. Kept
 /// as the reference that the tests compare the fast ones with; not for use
@@ -211,3 +212,9 @@ mod net_tree;
 pub use net_tree::{NetOff, NetPair, NetPlace, NetTree};
 mod apart;
 pub use apart::{apart, extent, Apart, Thing};
+mod outline_offset;
+pub use outline_offset::{offset_lines, Beside, Drawn2, Loop2, Offset2, Offset2Stop, OuterCorner};
+mod offset_body;
+pub use offset_body::{shell_skin, thickened, Thickened};
+mod fillet_over;
+pub use fillet_over::{along_small_corners, roll_over, Over, RolledOver};

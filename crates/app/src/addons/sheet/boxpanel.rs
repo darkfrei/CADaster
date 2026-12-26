@@ -275,9 +275,9 @@ impl App {
         if self.boxing().is_none_or(|b| b.base.is_none()) {
             return vec![];
         }
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let mut v = vec![(x + 10.0, y + 86.0, 230.0, 22.0, "lid")];
-        v.extend(Self::head_boxes(x, y, 250.0));
+        v.extend(Self::head_boxes(x, y, gn!(panel.width) - 2.0));
         v
     }
 
@@ -304,9 +304,9 @@ impl App {
             return;
         }
         let (words, dim, hil) = (col("text"), col("text_dim"), col("highlight"));
-        let (x, y) = (w as f64 - 262.0, self.bar_h() + 10.0);
+        let (x, y) = (w as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let (ph, vis, legend_y) = self.box_geom();
-        let pw = 252.0;
+        let pw = gn!(panel.width);
         c.rect(x - 1.0, y - 1.0, pw, ph, hil);
         c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
         let name = b.node.and_then(|n| self.project.nodes.get(n)).map_or(String::new(), |n| n.name.clone());

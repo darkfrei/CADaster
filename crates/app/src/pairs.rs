@@ -1752,6 +1752,12 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     let Some(name) = t.first() else { return Ok(None) };
     let args = &t[1..];
     // the one word with a dot that is core: it reads what `step` writes
+    if crate::project::sketch_offset::is_offset(cmd) {
+        return Ok(Some(crate::project::sketch_offset::line(cmd)));
+    }
+    if crate::project::shelling::is_shell(cmd) {
+        return Ok(Some(crate::project::shelling::line(cmd)));
+    }
     if name == "stl.open" {
         return crate::project::underlay::open_line(args).map(Some);
     }

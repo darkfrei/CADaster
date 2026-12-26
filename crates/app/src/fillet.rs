@@ -531,7 +531,19 @@ pub fn lay(body: &mut Body, frame: &Frame, r: &Rounding, step: usize) -> Result<
         picks.extend(kept);
     }
     let ids: Vec<EdgeId> = edges.iter().map(|e| EdgeId(*e)).collect();
-    let made = made_once(body, &ids, r).map_err(|e| refusal(body, &ids, r, e))?;
+    let made = match made_once(body, &ids, r) {
+        Ok(made) => made,
+        Err(e) => match over_once(body, &ids, &e, kernel::Over::Round(r.radius), r.chain) {
+            Some((over, all)) => {
+                said.push(over_said(&over, all.len(), "round"));
+                let edges = all.iter().map(|e| e.0).collect();
+                let faces = over.faces.iter().map(|f| f.0).collect();
+                *body = over.body;
+                return Ok(Round { step, picks, named: ids.len(), edges, faces, said, care: vec![], other: vec![], turned: vec![], gone: None });
+            }
+            None => return Err(refusal(body, &ids, r, e)),
+        },
+    };
     let mut care = vec![];
     for w in &made.filleted.warnings {
         care.push(match w {
@@ -541,6 +553,47 @@ pub fn lay(body: &mut Body, frame: &Frame, r: &Rounding, step: usize) -> Result<
     }
     *body = made.filleted.body;
     Ok(Round { step, picks, named: edges.len(), edges: made.edges.iter().map(|e| e.0).collect(), faces: made.filleted.faces.iter().map(|f: &FaceId| f.0).collect(), said, care, other: vec![], turned: vec![], gone: None })
+}
+
+/// What the ordinary round or chamfer refuses because of a short edge, a small corner or a corner between the edges goes the other way
+/// (kernel fillet_over.rs): bars cut out along the edges, mitred at the corners. None: that way does not go either, the first reason counts.
+/// With `chain` the edges that go on with a small corner are taken along
+fn over_once(body: &Body, ids: &[EdgeId], e: &FilletRefusal, over: kernel::Over, chain: bool) -> Option<(kernel::RolledOver, Vec<EdgeId>)> {
+    use Refusal::*;
+    if matches!(e.why, NotFinite | NotPositive | NoSuchEdge | EdgeRepeated | EdgeKind) {
+        return None;
+    }
+    let all = match chain {
+        true => {
+            let smooth: Vec<EdgeId> = ids.iter().flat_map(|e| kernel::tangent_chain(body, *e).unwrap_or_else(|_| vec![*e])).collect();
+            let mut all = vec![];
+            for e in kernel::along_small_corners(body, &smooth, num!(angle.limit.fillet_over_follow)) {
+                if !all.contains(&e) {
+                    all.push(e);
+                }
+            }
+            all
+        }
+        false => ids.to_vec(),
+    };
+    type Kept = (Body, Vec<EdgeId>, kernel::Over, Option<kernel::RolledOver>);
+    thread_local! {
+        static OVER: std::cell::RefCell<std::collections::VecDeque<Kept>> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+    }
+    let known = OVER.with_borrow(|m| m.iter().find(|x| x.2 == over && x.1 == all && x.0 == *body).map(|x| x.3.clone()));
+    let made = known.unwrap_or_else(|| {
+        let made = crate::times::of("fillet over", || kernel::roll_over(body, &all, over)).ok();
+        OVER.with_borrow_mut(|m| {
+            m.push_front((body.clone(), all.clone(), over, made.clone()));
+            m.truncate(KEPT);
+        });
+        made
+    });
+    made.map(|m| (m, all))
+}
+
+fn over_said(o: &kernel::RolledOver, edges: usize, what: &str) -> String {
+    format!("the {what} goes over short edges and corners along {edges} edge{}{}", if edges == 1 { "" } else { "s" }, if o.mitres > 0 { format!(", mitred at {} corner{}", o.mitres, if o.mitres == 1 { "" } else { "s" }) } else { String::new() })
 }
 
 /// what the kernel refused, in words that say what to change
@@ -901,7 +954,18 @@ pub fn lay_chamfer(body: &mut Body, frame: &Frame, b: &Bevel, step: usize) -> Re
     let ids: Vec<EdgeId> = edges.iter().map(|e| EdgeId(*e)).collect();
     // (two equal legs are the same both ways)
     let round: Vec<EdgeId> = turned.iter().filter(|_| !matches!(b.legs, Legs::Equal(_))).map(|e| EdgeId(*e)).collect();
-    let made = cut_once(body, &ids, b, &round).map_err(|e| chamfer_refusal(body, &ids, b, &round, e))?;
+    let made = match cut_once(body, &ids, b, &round) {
+        Ok(made) => made,
+        Err(e) => match if let Legs::Equal(a) = b.legs { over_once(body, &ids, &e, kernel::Over::Chamfer(a), b.chain) } else { None } {
+            Some((over, all)) => {
+                said.push(over_said(&over, all.len(), "chamfer"));
+                let faces = over.faces.iter().map(|f| f.0).collect();
+                *body = over.body;
+                return Ok(Round { step, picks, named: edges.len(), edges: all.iter().map(|e| e.0).collect(), faces, said, care: vec![], other, turned, gone: None });
+            }
+            None => return Err(chamfer_refusal(body, &ids, b, &round, e)),
+        },
+    };
     let care = made.chamfered.warnings.iter().map(|w| match w {
         FilletWarning::FaceUsedUp { edge, .. } => format!("edge {}: the chamfer takes up a whole face beside it: nothing of that face is left", edge.0),
         FilletWarning::FlatEnd { edge, .. } => format!("edge {}: at an inside corner the chamfer stops flat (the corner itself stays as it is)", edge.0),

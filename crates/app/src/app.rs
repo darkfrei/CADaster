@@ -95,7 +95,8 @@ pub(crate) enum On {
 }
 
 /// the narrowest tree: the eye, the picture of a row and the first letters of its name
-pub(crate) const TREE_LEAST: f64 = 80.0;
+#[allow(dead_code)]
+pub(crate) const TREE_LEAST: f64 = crate::gui_numbers::default::window::tree_least;
 
 pub struct App {
     pub project: Project,
@@ -644,7 +645,7 @@ impl App {
         if self.set.s("view.tree_hidden") == "on" {
             return 0.0;
         }
-        self.set.n("layout.tree_width").clamp(TREE_LEAST, self.tree_most())
+        self.set.n("layout.tree_width").clamp(gn!(window.tree_least), self.tree_most())
     }
 
     // half of the window (a small window may have the tree of the default width)
@@ -661,7 +662,7 @@ impl App {
     // the tree gets this width at once; the picture keeps its place in what is left for the view
     fn tree_wide(&mut self, wide: f64) {
         let was = self.tree_w();
-        let wide = wide.clamp(TREE_LEAST, self.tree_most()).round();
+        let wide = wide.clamp(gn!(window.tree_least), self.tree_most()).round();
         self.set.put_quiet("layout.tree_width", &wide.to_string());
         self.view.shift[0] += (self.tree_w() - was) / 2.0;
     }
@@ -1165,6 +1166,8 @@ impl App {
         self.project.sweep_zero = self.set.s("sweep.seat") == "zero";
         self.project.sweep_upright = self.set.s("sweep.keep") == "upright";
         self.project.mesh_fit = self.mesh_fit();
+        self.project.offset_sharp = self.set.s("offset.corners") == "sharp";
+        self.project.shell_out = self.set.s("shell.side") == "out";
         self.project.over_edge = self.set.s("sketch.over_edge") != "refuse";
         self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
@@ -2359,7 +2362,7 @@ impl App {
         Some((f.at(m[0], m[1], 0.0), f.n))
     }
 
-    pub(crate) const PULL_PANEL: (f64, f64) = (252.0, 194.0);
+    pub(crate) const PULL_PANEL: (f64, f64) = (crate::gui_numbers::default::panel::width, 194.0);
 
     /// the buttons of the panel that is open (extrude, revolve, cone cut or sheet): x, y,
     /// width, height, what it is
@@ -2720,8 +2723,8 @@ impl App {
         let stand = arrow.ends(&self.view, self.size).0;
         let (dx, dy) = (stand[0] - foot[0], stand[1] - foot[1]);
         let t = (((sx - foot[0]) * dx + (sy - foot[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
-        let on_rod = (foot[0] + dx * t - sx).hypot(foot[1] + dy * t - sy) <= 9.0;
-        if arrow.hit(&self.view, self.size, (sx, sy)).is_some() || on_rod || (stand[0] - sx).hypot(stand[1] - sy) <= 14.0 {
+        let on_rod = (foot[0] + dx * t - sx).hypot(foot[1] + dy * t - sy) <= gn!(pick.arrow);
+        if arrow.hit(&self.view, self.size, (sx, sy)).is_some() || on_rod || (stand[0] - sx).hypot(stand[1] - sy) <= gn!(pick.knob) {
             if let Some(p) = self.pull_mut() {
                 p.drag = true;
             }
@@ -3676,6 +3679,7 @@ impl App {
                     self.set = Settings::load(&dir);
                     self.lib = Library::load(&dir, &self.set);
                     let numbers = crate::numbers_file::load(&dir);
+                    let numbers = numbers.into_iter().chain(crate::gui_numbers::load(&dir)).next();
                     self.swin.files = true;
                     self.clock.first = crate::about::first_start(&dir, self.clock.today());
                     self.note = self.set.problem.clone().or(self.lib.problem.clone()).or(numbers).map(|p| format!("! {p}")).unwrap_or_default();

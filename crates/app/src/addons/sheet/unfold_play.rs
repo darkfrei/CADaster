@@ -21,15 +21,19 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+/// the starting value of time.unfold_frame (for tests)
+#[allow(dead_code)]
+const FRAME: Duration = Duration::from_millis(crate::gui_numbers::default::time::unfold_frame as u64);
+
 /// the keys of the two actions
 pub(crate) const VIEW_KEY: char = '\u{e050}';
 pub(crate) const SHOW_KEY: char = '\u{e051}';
 /// how the project file names a row that is shown flat
 const NOTE: &str = "# view unfolded ";
 /// the time between two pictures
-const FRAME: Duration = Duration::from_millis(16);
 /// Bend Anim stays flat for this part of the time of one way
-const REST: f64 = 0.25;
+#[allow(dead_code)]
+const REST: f64 = crate::gui_numbers::default::time::unfold_rest;
 
 #[derive(Default)]
 pub(crate) struct Play {
@@ -175,7 +179,7 @@ fn bends_of(app: &App, row: usize) -> Result<usize, String> {
 
 fn whole(r: &Run) -> f64 {
     match r.what {
-        What::Both => (2.0 + REST) * r.seconds,
+        What::Both => (2.0 + gn!(time.unfold_rest)) * r.seconds,
         _ => r.seconds,
     }
 }
@@ -194,7 +198,7 @@ fn way(r: &Run, now: Instant) -> f64 {
     let x = match r.what {
         What::Place { .. } | What::Open => t,
         What::Close => 1.0 - t,
-        What::Both => t.min(2.0 + REST - t),
+        What::Both => t.min(2.0 + gn!(time.unfold_rest) - t),
     };
     x.clamp(0.0, 1.0)
 }
@@ -224,7 +228,7 @@ pub(crate) fn wake(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
     match app.unfold.due {
         Some(t) if now < t => (false, Some(t)),
         _ => {
-            app.unfold.due = Some(now + FRAME);
+            app.unfold.due = Some(now + Duration::from_millis(gn!(time.unfold_frame, u64)));
             (true, app.unfold.due)
         }
     }

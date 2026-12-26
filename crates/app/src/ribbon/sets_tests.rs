@@ -267,7 +267,7 @@ fn the_set_direct_is_whole_and_reads_back_the_same() {
     assert!(rows.iter().any(|e| e.tab == "Applications"));
     // what is not built yet
     let soon: Vec<&str> = rows.iter().filter(|e| e.soon).map(|e| e.label.as_str()).collect();
-    for l in ["Taper", "Shell", "Imprint", "Trim"] {
+    for l in ["Taper", "Imprint", "Trim"] {
         assert!(soon.contains(&l), "{l}");
     }
     // the buttons that run something do it without a refusal on an empty project

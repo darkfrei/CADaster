@@ -36,11 +36,13 @@ const SWEPT: &[(&str, &str)] = &[("a new part", ""), ("added", "add"), ("cut out
 const SEAT: &[(&str, &str)] = &[("as set", ""), ("as drawn", "seat drawn"), ("zero point on the path", "seat zero")];
 const KEEP: &[(&str, &str)] = &[("as set", ""), ("square", "keep square"), ("upright", "keep upright")];
 
+const OFFSET_CORNERS: &[(&str, &str)] = &[("as set", ""), ("round", "corners round"), ("sharp", "corners sharp")];
+
 /// what a loft does between its sections, and which points of them belong together. The first of each: as the settings say
 const BETWEEN: &[(&str, &str)] = &[("as set", ""), ("smooth", "smooth"), ("ruled", "ruled")];
 const MATCH: &[(&str, &str)] = &[("as set", ""), ("corners", "match corners"), ("length", "match length")];
 
-pub(crate) static TOOLS: [FormTool; 22] = [
+pub(crate) static TOOLS: [FormTool; 24] = [
     FormTool {
         id: "tool.measure", title: "Measure", icon: "inspect.measure", key: '\u{e0b0}', help: "measure", addon: "", stays: true,
         tip: "measure in modes: a distance, an angle, how far walls lean over (print check), the edge faces of a sheet",
@@ -200,6 +202,22 @@ pub(crate) static TOOLS: [FormTool; 22] = [
             FormMode { name: "Open", about: "OK opens the list of STL files. The mesh is a row of its own; only its path is kept in the project", go: Some(|app, _| { app.key('\u{e0c4}'); !app.note.starts_with('!') }), ..PLAIN },
             FormMode { name: "Section", line: "mesh.section", about: "where the plane of the open sketch cuts the mesh, drawn into the sketch. Within: how far it may pass the points of the mesh. Least: smaller outlines are left out", fields: &[f("row", "Mesh", Row(false)), f("", "Drawn as", Pick(&[("as set", ""), ("lines and arcs", "fit arcs"), ("lines", "fit lines"), ("curves", "fit spline")])), f("within", "Within", Num("")), f("least", "Least", Num("")), f("near", "Near X", Flat), f("near", "Near Y", Flat), f("aux", "Auxiliary", Flag)], ..PLAIN },
             FormMode { name: "Compare", line: "measure compare", about: "how far a part lies off the mesh, both ways", fields: &[f("row", "Part", Row(true)), f("with", "Mesh", Row(true)), f("within", "Within", Num(""))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.offset", title: "Offset", icon: "sketch.offset", key: '\u{e0c7}', help: "offset", addon: "", stays: true,
+        tip: "the line beside drawn ones at a distance: the outline of a stroke with round ends, or an outline farther out or in",
+        modes: &[
+            FormMode { name: "Outline", line: "offset", about: "beside closed outlines of the open sketch. Line: only the outline that this line belongs to; empty: all", fields: &[f("distance", "Distance", Need("2")), f("", "Side", Pick(&[("outwards", "side out"), ("inwards", "side in")])), f("", "Corners", Pick(OFFSET_CORNERS)), f("line", "Line", Num("")), f("circle", "or Circle", Num(""))], ..PLAIN },
+            FormMode { name: "Stroke", line: "offset", about: "both sides of lines and arcs with round ends, as wide as twice the distance; what crosses or touches becomes one outline. The lines themselves become auxiliary", fields: &[f("distance", "Half width", Need("1")), f("", "Side", Pick(&[("both", "side around")])), f("", "The lines", Pick(&[("auxiliary", "source aux"), ("stay", "source keep")])), f("line", "Line", Num(""))], ..PLAIN },
+            FormMode { name: "One side", line: "offset", about: "to the left or right of a line as it was drawn", fields: &[f("distance", "Distance", Need("2")), f("", "Side", Pick(&[("left", "side left"), ("right", "side right")])), f("", "Corners", Pick(OFFSET_CORNERS)), f("line", "Line", Num(""))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.shell", title: "Shell", icon: "model.shell", key: '\u{e0c8}', help: "shell", addon: "", stays: false,
+        tip: "a part becomes hollow: a wall of one thickness, faces you click stay open",
+        modes: &[
+            FormMode { name: "Shell", line: "shell", about: "click the faces that stay open; none: closed all round. Small rounds vanish on the other side of the wall", fields: &[f("thickness", "Thickness", Need("2")), f("open face", "Open face", FaceToo), f("open face", "and", FaceToo), f("open face", "and", FaceToo), f("", "The wall goes", Pick(&[("as set", ""), ("inwards", "side in"), ("outwards", "side out")]))], ..PLAIN },
         ],
     },
     FormTool {

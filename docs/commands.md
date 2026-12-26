@@ -43,6 +43,9 @@ In a form, `<x>` is a value you give, `[x]` is optional, `a|b` is one of the wor
 ## Magic numbers (since 0.0.96)
 - `set numbers.geometry.<class>.<meaning>.<place> <value>` puts another value into the table of the magic numbers of the geometry (thresholds: equal, zero, parallel, when an iteration stops, guards), for example `set numbers.geometry.length.contact.boolean_close 2e-5`. Without a value the command says the value, its unit, the starting value, what it is for and where it is read. All names are on the page Numbers of the settings window and in `settings/settings-numbers-geometry.lua`. Since 0.0.97 the table also holds sample, step and retry counts and inner mesh chords; a count of 0 or a very large one can refuse sound bodies or make a command run very long. One tolerance of a joint is often several entries, one for each stage that reads it. A value is a number of 0 or more. Typed in the window it is written into the file; a script (`--run`, a macro of a test) keeps it for its run only. It counts for what is made after it.
 
+## Numbers of the interface (since 0.0.98)
+- `set numbers.gui.<area>.<name> <value>` puts another number into the table of the interface (waiting times, pick distances, sizes of panels, rows, menus, ribbon and drag arrows), for example `set numbers.gui.panel.width 320` or `set numbers.gui.handle.held_colour 0xff8800`. Without a value the command says the value, its unit, the starting value and what it does. A value outside the range of the number is refused. Page Interface numbers of the settings window; file `settings/settings-numbers-gui.lua`. As with the other numbers, a script keeps it for its run only.
+
 ## Project and files
 
 The project is written to `project.cadaster` next to the program after every command (one command per line). Files, the settings window and the ribbon are used with the mouse; the commands of this group work on the whole project.
@@ -66,7 +69,7 @@ The project is written to `project.cadaster` next to the program after every com
 
 | Form | What it does |
 |---|---|
-| `stl.open file "<path>" [name <text>] [scale <factor>]` | binary or text STL, in mm; `scale 25.4`: a file in inches. The project keeps the PATH only, neither the file nor its triangles. It is looked for as given, beside the program, then by its name in the folder `import-stl` beside the program. When a project is opened and the file is not there, the row stands without triangles (`list` says so) and all else is as it was |
+| `stl.open file "<path>" [name <text>] [scale <factor>]` | binary or text STL, in mm; `scale 25.4`: a file in inches. The project keeps the PATH only, neither the file nor its triangles. Setting `mesh.path`: `relative` (default) keeps it as seen from the folder of the project file when the mesh lies there or below, else the whole path; `full` always the whole path; `name` only the name of the file. The file is looked for by the kept path, then beside the project file, then in the folder `import-stl` beside the program. When a project is opened and the file is not there, the row stands without triangles (`list` says so) and all else is as it was |
 | `mesh.section [row <mesh>]` | where the plane of the open sketch cuts the mesh, drawn into the sketch as closed outlines (`row` left out: the only mesh that is shown) |
 | `... fit arcs\|lines\|spline` | `arcs` (default): lines, arcs and circles; `lines`: lines only; `spline`: curves between the sharp corners. Setting `mesh.fit` |
 | `... within <mm>` | how far an element may pass the points of the section (default 0.02, setting `mesh.within_mm`). The answer says the largest distance there is |
@@ -358,6 +361,7 @@ A fillet rounds edges of the ACTIVE part. It is a step of the part with numbers 
 | `fillet radius <mm> edge <id> [<id> ...] [edge <id> ...]` | rounds these edges with one radius. An outer edge loses material, an inner one gains it |
 | `fillet radius <mm> between <face> <face>` | every edge between the two faces. A face is `<step> top`, `<step> floor` (of a cut), `<step> bottom`, `<step> side <line>` (the wall over that line of the sketch of the step), `<step> circle <circle>` (the round wall over that circle), or `face <id>` as `edges` shows it. Steps count from 1 and are 1 when left out, lines and circles from 0 |
 | `fillet radius <mm> near <x> <y> <z>` | the nearest edge that can take a fillet, to a point in the coordinates of the part (as `edges` shows them). The answer says when the point is not on the edge |
+| (corners, since 0.0.98) | edges that meet in a corner can be named together (the four on top of a block): the round is mitred there. With `chain on` a chain is followed over corners up to 10 degrees, and edges too short for the radius are gone over. The answer says so. Outer edges, straight or arcs, with one common face; the same for `chamfer size` with one size |
 | `... chain on\|off` | `on` (when left out): an edge that runs on smoothly into others (a line into its arc: the rim of a slot, the outline of a plate with round corners) takes them all along; the answer names them. `off`: only the edges that are named, and all of a chain must be named, else the fillet is refused. The word is always written into the project line |
 | `... tolerance <mm>` | the largest distance of a free-form round face from the true one (above 0, up to 0.01). Left out: the setting `model.fillet_tolerance` (0.000001). Faces that are cylinders and tori are exact. Written into the project line when it is not 0.000001 |
 | `fillet change step <n> [radius <mm>] [edge ...\|between ...\|near ...] [chain on\|off] [tolerance <mm>]` | another radius or other edges for the fillet of step n; what is not named stays (`chain` is `on` again when edges are named without it). Numbers of edges are those of the body before that step (`edges step <n>`) |
@@ -421,6 +425,17 @@ A fillet and a chamfer can stand on one part in any order, also where one ends i
 Example (run): `rect from 0 0 to 40 30; extrude height 20; chamfer size 2 between 1 top 1 side 0; chamfer change step 2 size 5 angle 30; chamfer change step 2 flip on; chamfer remove step 2`
 
 Example (run) of a rim over round corners: `rect from 0 0 to 40 30; extrude height 20; fillet radius 5 between 1 side 0 1 side 1; chamfer size 2 between 1 top 1 side 0`. A whole part: `examples/chamfered-plate.cdf`.
+
+## Hollow parts and offsets (since 0.0.98)
+
+| Form | What it does |
+|---|---|
+| `shell [row <part>] thickness <mm> [open near <x> <y> <z>\|open face <n>]... [side in\|out]` | the part becomes hollow. `open`: this face gets no wall (repeat it for more); none: closed all round. `side in` (default, setting `shell.side`): the outside stays; `out`: the inside stays. Corners are as sharp on the other side of the wall; a round or narrow chamfer that is too small for the thickness vanishes there. The wall is measured before it is taken: nowhere thinner than asked. Refused with the place: free-form or twisted walls, a round between an open face and the wall, no room for the thickness |
+| `offset distance <mm> [side around\|out\|in\|left\|right] [corners round\|sharp] [line <n>]... [circle <n>]... [source keep\|aux]` | in the open sketch: the line beside drawn ones. `around` (default when a chain is open): both sides with round ends, what crosses or touches is one outline; `out`, `in` (default `out` when all are closed): beside every closed outline; `left`, `right`: seen along the line as it was drawn. `line 3`: only what hangs together with line 3. `corners sharp`: the two sides of an outer corner go on until they meet (up to 4 times the distance). `source aux`: what it was made from becomes auxiliary (default with `around`). Settings `offset.corners` |
+
+Beside a segment runs a segment, beside an arc an arc about the same centre; an arc too small for the distance on its inner side has no line there and its neighbours meet. Splines and ellipses are refused. The log keeps what was found behind `as`, and before it what it came from.
+
+Example (run): `rect from 0 0 to 40 20; extrude height 15; shell thickness 2 open near 20 10 15; sketch origin 0 0 30; chain points 0 0 10 12 20 0; line from 4 5 to 16 5; offset distance 1; extrude new height 2`
 
 ## Measuring (since 0.0.64, under the word `measure` since 0.0.66)
 

@@ -31,7 +31,8 @@ pub(crate) enum TakeRow {
     Cell(String, f64),
 }
 
-const TAKE_ROW: f64 = 20.0;
+#[allow(dead_code)]
+const TAKE_ROW: f64 = crate::gui_numbers::default::panel::pull_row;
 
 impl App {
     /// a tool that takes regions is open
@@ -338,7 +339,7 @@ impl App {
     // the rows that are shown: the first one, how many, and where the first one stands
     fn take_place(&self, n: usize) -> (usize, usize, f64) {
         let y = self.bar_h() + 10.0 + Self::PULL_PANEL.1 + self.lean_tall() + 20.0;
-        let fit = (((self.size.1 as f64 - y - 40.0) / TAKE_ROW).floor().max(1.0) as usize).min(n);
+        let fit = (((self.size.1 as f64 - y - 40.0) / gn!(panel.pull_row)).floor().max(1.0) as usize).min(n);
         (self.pui.take_top.min(n - fit), fit, y)
     }
 
@@ -346,7 +347,7 @@ impl App {
     pub(crate) fn take_tall(&self) -> f64 {
         match self.take_rows().len() {
             0 => 0.0,
-            n => 24.0 + self.take_place(n).1 as f64 * TAKE_ROW,
+            n => 24.0 + self.take_place(n).1 as f64 * gn!(panel.pull_row),
         }
     }
 
@@ -363,8 +364,8 @@ impl App {
     /// a click on a row of the list sets or takes its tick
     pub(crate) fn take_press(&mut self, sx: f64, sy: f64) -> bool {
         let rows = self.take_rows();
-        let x = self.size.0 as f64 - 262.0;
-        if rows.is_empty() || sx < x || sx > x + Self::PULL_PANEL.0 {
+        let x = self.size.0 as f64 - (gn!(panel.width) + 10.0);
+        if rows.is_empty() || sx < x || sx > x + gn!(panel.width) {
             return false;
         }
         let (top, fit, y) = self.take_place(rows.len());
@@ -377,11 +378,11 @@ impl App {
             }
             return true;
         }
-        if sy < y || sy >= y + fit as f64 * TAKE_ROW {
+        if sy < y || sy >= y + fit as f64 * gn!(panel.pull_row) {
             return false;
         }
         self.run_drop();
-        match rows[top + ((sy - y) / TAKE_ROW) as usize].clone() {
+        match rows[top + ((sy - y) / gn!(panel.pull_row)) as usize].clone() {
             TakeRow::Outline(_, n, _) => self.take_outline(n),
             TakeRow::Run(l) => self.take_whole(Pick::Run(l)),
             TakeRow::Cell(id, _) => self.take_cell(&id),
@@ -397,9 +398,9 @@ impl App {
         }
         let (words, dim, button, hi) = (self.col("text"), self.col("text_dim"), self.col("button"), self.col("highlight"));
         let (top, fit, y) = self.take_place(rows.len());
-        let (x, head) = (self.size.0 as f64 - 262.0, y - 20.0);
-        c.rect(x - 1.0, head - 2.0, Self::PULL_PANEL.0, 24.0 + fit as f64 * TAKE_ROW, hi);
-        c.rect(x, head - 2.0, Self::PULL_PANEL.0 - 2.0, 23.0 + fit as f64 * TAKE_ROW, self.col("panel"));
+        let (x, head) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), y - 20.0);
+        c.rect(x - 1.0, head - 2.0, gn!(panel.width), 24.0 + fit as f64 * gn!(panel.pull_row), hi);
+        c.rect(x, head - 2.0, gn!(panel.width) - 2.0, 23.0 + fit as f64 * gn!(panel.pull_row), self.col("panel"));
         let more = if fit < rows.len() { format!(" {}-{} of {}", top + 1, top + fit, rows.len()) } else { String::new() };
         c.letters(x as isize + 10, head as isize, &format!("taken:{more}"), dim);
         if more.is_empty() {
@@ -408,7 +409,7 @@ impl App {
         }
         let out = self.doc().out_picks();
         for (k, r) in rows[top..top + fit].iter().enumerate() {
-            let at = y + k as f64 * TAKE_ROW;
+            let at = y + k as f64 * gn!(panel.pull_row);
             let on = self.take_on(r);
             c.rect(x + 10.0, at + 2.0, 14.0, 14.0, if on { hi } else { button });
             if on {

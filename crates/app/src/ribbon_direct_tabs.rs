@@ -86,7 +86,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     let fillet = ic("draw.fillet", "sketch.fillet");
     soon(o, t, g, "Fillet", fillet, "the corner of two sketch lines rounded", Row);
     with_menu(o, vec![soon_line("Round a corner", fillet, "the corner of two lines rounded with a radius"), soon_line("Cut a corner straight", ic("draw.fillet", "sketch.chamfer_corner"), "the corner of two lines cut straight")]);
-    soon(o, t, g, "Equidistance", ic("draw.equidistance", "sketch.offset"), "a copy of an outline at a distance", Row);
+    ui_icon(o, t, g, "tool.offset", "Equidistance", ic("draw.equidistance", "sketch.offset"), Row);
     soon(o, t, g, "Overdraw", ic("draw.overdraw", "sketch.aux"), "real lines drawn over auxiliary ones (today: select them and use Real / auxiliary of Modify 2D > More)", Row);
     let hl = ic("draw.helper_line", "helper.parallel");
     ui_icon(o, t, g, "helper.parallel", "Helper line", hl, Icon);
@@ -171,8 +171,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     soon(o, t, g, "Imprint", imprint, "press the lines of a sketch into a face", Row);
     with_menu(o, vec![soon_line("Sketch onto a face", imprint, "the lines of a sketch become edges of a face"), soon_line("Split a face", imprint, "a face split in two along a line")]);
     let shell = ic("model.shell", "model.shell");
-    soon(o, t, g, "Shell", shell, "hollow a body to a wall thickness", Row);
-    with_menu(o, vec![soon_line("Shell", shell, "hollow a body, faces chosen open, to a wall thickness"), soon_line("Thicken", ic("model.thicken", "model.shell"), "a face made into a plate of a thickness")]);
+    ui(o, t, g, "tool.shell", Row);
+    with_menu(o, vec![ui_line("Shell", "tool.shell"), soon_line("Thicken", ic("model.thicken", "model.shell"), "a face made into a plate of a thickness")]);
     ui_icon(o, t, g, "model.move", "Position", ic("model.position", "model.move"), Row);
     with_menu(o, position_lines());
     more(

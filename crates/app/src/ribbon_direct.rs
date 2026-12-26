@@ -180,7 +180,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Edges", "model.chamfer", Row);
     ui_as(o, t, "Edges", "model.fillet", "Blend", Row);
     soon(o, t, "Edges", "Taper", "model.extrude_angle", "tilt faces by an angle", Row);
-    soon(o, t, "More", "Shell", "model.shell", "hollow a body to a wall thickness", Row);
+    ui(o, t, "More", "tool.shell", Row);
     ui_as(o, t, "More", "rows.array", "Pattern", Row);
     soon(o, t, "More", "Hole", "model.hole", "a drilled hole on a face", Row);
     with_menu(o, vec![soon_line("Drilled", "model.hole", "a drilled hole"), soon_line("Countersunk", "model.countersink", "a countersunk hole"), soon_line("Counterbored", "model.counterbore", "a counterbored hole")]);

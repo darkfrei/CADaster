@@ -35,14 +35,16 @@ pub(crate) struct Handle {
     pub state: State,
 }
 
-pub(crate) const LONG: f64 = 64.0;
-const DISC: (f64, f64) = (11.0, 3.0);
-const SHAFT: f64 = 3.2;
-const HEAD: (f64, f64) = (8.5, 21.0);
+#[allow(dead_code)]
+pub(crate) const LONG: f64 = crate::gui_numbers::default::handle::length;
+#[allow(dead_code)]
+const SHAFT: f64 = crate::gui_numbers::default::handle::shaft_radius;
 /// shorter than this part of its length an arrow is not drawn on the screen
-const LEAST: f64 = 0.35;
+#[allow(dead_code)]
+const LEAST: f64 = crate::gui_numbers::default::handle::least_lean;
 /// so near (pixels) the mouse takes hold of it
-const NEAR: f64 = 9.0;
+#[allow(dead_code)]
+const NEAR: f64 = crate::gui_numbers::default::pick::arrow;
 
 fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -57,19 +59,19 @@ fn unit(a: V3) -> V3 {
 
 impl Handle {
     pub fn new(at: V3, dir: V3, color: u32) -> Handle {
-        Handle { at, dir: unit(dir), ways: [true; 2], twin: false, long: LONG, leans: true, color, state: State::Plain }
+        Handle { at, dir: unit(dir), ways: [true; 2], twin: false, long: gn!(handle.length), leans: true, color, state: State::Plain }
     }
 
     /// its direction on the screen: right, up, towards the person (length 1)
     fn way(&self, v: &View) -> V3 {
         let w = [0, 1, 2].map(|r| dot(v.turn[r], self.dir));
         let flat = w[0].hypot(w[1]);
-        if !self.leans || flat >= LEAST {
+        if !self.leans || flat >= gn!(handle.least_lean) {
             return w;
         }
         let (x, y) = if flat > num!(guard.direction.window) { (w[0] / flat, w[1] / flat) } else { (0.0, if w[2] < 0.0 { -1.0 } else { 1.0 }) };
-        let deep = (1.0 - LEAST * LEAST).sqrt();
-        [x * LEAST, y * LEAST, if w[2] < 0.0 { -deep } else { deep }]
+        let deep = (1.0 - gn!(handle.least_lean) * gn!(handle.least_lean)).sqrt();
+        [x * gn!(handle.least_lean), y * gn!(handle.least_lean), if w[2] < 0.0 { -deep } else { deep }]
     }
 
     /// where it stands and its tip, in pixels
@@ -94,7 +96,7 @@ impl Handle {
         if self.twin && self.ways[0] {
             found.push(one(back));
         }
-        found.into_iter().filter(|f| f.0 <= NEAR + 2.0 * f.1).min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
+        found.into_iter().filter(|f| f.0 <= gn!(pick.arrow) + 2.0 * f.1).min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
     }
 
     /// the way of the mouse (pixels) along the arrow, in mm
@@ -102,11 +104,11 @@ impl Handle {
         let w = [0, 1].map(|r| dot(v.turn[r], self.dir));
         let k = v.scale(size.0, size.1).max(num!(guard.division.window));
         let flat = w[0].hypot(w[1]);
-        match self.leans && flat < LEAST {
+        match self.leans && flat < gn!(handle.least_lean) {
             // (as it is drawn: a pixel is a pixel)
             true => {
                 let w = self.way(v);
-                (dx * w[0] - dy * w[1]) / LEAST / k
+                (dx * w[0] - dy * w[1]) / gn!(handle.least_lean) / k
             }
             false if flat < num!(guard.direction.window) => 0.0,
             false => (dx * w[0] - dy * w[1]) / (flat * flat) / k,
@@ -127,13 +129,13 @@ impl Handle {
         let (a, w) = (v.at(&self.at, c.w, c.h), self.way(v));
         let (grow, color) = match self.state {
             State::Plain => (1.0, self.color),
-            State::Hover => (1.12, blend(self.color, 0xffffff, 0.4)),
-            State::Held => (1.12, blend(self.color, 0xffee99, 0.55)),
+            State::Hover => (gn!(handle.grow), blend(self.color, gn!(handle.hover_colour, u32), gn!(handle.hover_mix))),
+            State::Held => (gn!(handle.grow), blend(self.color, gn!(handle.held_colour, u32), gn!(handle.held_mix))),
         };
         let head = |c: &mut Canvas, w: V3| {
-            let (l, r) = (self.long, HEAD.0 * grow);
-            let neck = (l - HEAD.1 * grow).max(0.0);
-            turned(c, a, w, &[(0.0, SHAFT * grow), (neck, SHAFT * grow)], color);
+            let (l, r) = (self.long, gn!(handle.head_radius) * grow);
+            let neck = (l - gn!(handle.head_length) * grow).max(0.0);
+            turned(c, a, w, &[(0.0, gn!(handle.shaft_radius) * grow), (neck, gn!(handle.shaft_radius) * grow)], color);
             turned(c, a, w, &[(neck, 0.0), (neck, r), (l, 0.0)], color);
         };
         if self.ways[1] || !self.twin {
@@ -143,7 +145,7 @@ impl Handle {
             head(c, w.map(|x| -x));
         }
         // (the disc stands on both sides of its place: it is seen from behind the face too)
-        let (r, h) = (DISC.0 * grow, DISC.1 * grow / 2.0);
+        let (r, h) = (gn!(handle.disc_radius) * grow, gn!(handle.disc_thickness) * grow / 2.0);
         turned(c, a, w, &[(-h, 0.0), (-h, r), (h, r), (h, 0.0)], shade(color, 0.8));
     }
 }
@@ -209,7 +211,7 @@ impl Canvas {
         let dim = self.look.back;
         for (p, col) in lit {
             crate::view::corner(&mut self.model, p, col);
-            crate::view::corner(&mut self.ghost, p, blend(col, dim, 0.62));
+            crate::view::corner(&mut self.ghost, p, blend(col, dim, gn!(handle.hidden_fade)));
         }
     }
 

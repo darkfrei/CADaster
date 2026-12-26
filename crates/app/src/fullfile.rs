@@ -384,7 +384,8 @@ impl App {
         });
         // (read once more for the head only)
         let maker = std::fs::read(path).ok().and_then(|b| crate::about::maker_note_of(&b));
-        let done = read.and_then(|(sub, why)| {
+        let done = read.and_then(|(mut sub, why)| {
+            sub.meshes_beside(path.parent().unwrap_or(Path::new("")));
             let refused = sub.refused_lines().len();
             self.project.add_project(name, sub).map(|said| (said, why, refused))
         });
@@ -450,6 +451,7 @@ impl App {
         self.note = match read {
             Ok((n, why)) => {
                 self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+                self.project.meshes_beside(path.parent().unwrap_or(Path::new("")));
                 let bad = self.project.refused_now() > 0 || why.as_ref().is_some_and(|w| w.bad);
                 let bytes = std::fs::read(path).ok();
                 let built = match &why {
@@ -470,7 +472,9 @@ impl App {
             return false;
         }
         let full = ends(&path.to_string_lossy(), &[FULL]);
-        let bytes = if full { self.full_bytes() } else { self.project_text().into_bytes() };
+        let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        let folder = std::path::absolute(&folder).unwrap_or(folder);
+        let bytes = crate::project::Project::meshes_kept_in(self, &folder, |app| if full { app.full_bytes() } else { app.project_text().into_bytes() });
         let size = bytes.len();
         let done = crate::keeping::write(path, bytes);
         self.note = match &done {

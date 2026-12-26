@@ -164,6 +164,7 @@ table! {
             solids_sweep_angle = 1e-12, "sweep_path:sweep_angle";
         }
         limit "other" "A limit of angle, lean, turn or triangle shape that picks a branch or refuses. Its effect differs by place; see the functions." {
+            fillet_over_follow = 0.175, "fillet:over_once (corners up to 10 degrees are gone round with chain on)";
             addons_inner_lean = 0.99, "addons/vase/asked:inner_lean, addons/vase/asked:section";
             addons_leans = 89.999, "addons/vase/mod:leans";
             addons_leans_2 = 1e-06, "addons/vase/mod:leans";
@@ -417,6 +418,8 @@ table! {
             boolean_meet = 1e-10, "boolean_any_trim:meet, boolean_any_trim:fall, defeature_move:meet, fillet_general_room:ray_to";
             boolean_nearest = 1e-06, "boolean_any_trim:nearest, boolean_many:through";
             boolean_pierces = 1e-14, "boolean_any_trim:pierces, boolean_any_trim:meet, fillet_general_path:meet, spline:near";
+            // the last step (mm) to the place where the gap between two walls is level
+            boolean_saddle = 1e-10, "boolean_saddle:level_place";
             chamfer = 1e-11, "boolean_any_trim:meet, chamfer_edges:along, fillet_general_path:meet";
             chamfer_along = 1e-15, "chamfer_edges:along, defeature_move:meet";
             defeature = 0.001, "defeature_move:meet, fillet_general_room:ray_to";
@@ -437,7 +440,9 @@ table! {
     }
     length "distances and sizes" {
         contact "mm" "Two things touch or a gap is zero (clearance, grazing, tangent contact). Larger: close bodies are refused or taken as touching. Smaller: touching ones are taken as apart and the result is broken." {
+            fillet_over = 0.0001, "fillet_over:free (the least reach that is looked past an end)";
             boolean = 0.01, "boolean_any:cut_many";
+            offset = 1e-07, "outline_offset:offset_lines (a piece at the distance itself stays)";
             boolean_apart = 0.0001, "const APART, APART in boolean_any";
             boolean_band = 4e-07, "const BAND, BAND in boolean, BAND in boolean_arr, BAND in boolean_clip, +4 more";
             boolean_close = 1e-05, "const CLOSE, CLOSE in boolean_touch";
@@ -652,8 +657,11 @@ table! {
             solids_limit = 1000000000.0, "const LIMIT";
         }
         most "count" "Cap of depth, nodes, triangles or list length; beyond it the work stops or is refused." {
+            offset_gone = 40.0, "offset_body:thickened (faces that may vanish one after the other)";
             boolean_fitted = 300.0, "boolean_any_trim:fitted";
             boolean_follow = 20000.0, "boolean_any_trim:follow, boolean_touch:follow_until";
+            // so many places of a pair of walls where the gap does not bend: they lie in each other, the search ends
+            boolean_saddle = 200.0, "boolean_saddle:saddles";
             chamfer_volume = 18.0, "chamfer_edges:volume";
             chamfer_walk = 40.0, "chamfer_edges:walk";
             chamfer_walk_2 = 20000.0, "chamfer_edges:walk";
@@ -729,6 +737,8 @@ table! {
             boolean_depth = 1e-07, "boolean_touch:depth";
             boolean_one_sided = 0.5, "boolean_touch:one_sided";
             boolean_sections = 0.25, "boolean_touch:sections";
+            // a share of the first step along a curve: is there a wall at all on that side of the place
+            boolean_saddle = 0.01, "boolean_saddle:sections_from";
             boolean_tips = 0.01, "boolean_touch:tips";
             fillet_bulge = 0.0001, "fillet_clear:bulge";
             fillet_off = 1e-05, "const OFF";
@@ -771,6 +781,7 @@ table! {
             window_edge_id_under = 0.01, "fillet_panel:edge_id_under";
         }
         step "mm|factor" "Step length of a marcher or probe: the start, growth, shrink, smallest step, or a small offset tried." {
+            fillet_over = 0.2, "fillet_over:free (a part of the reach)";
             addons_beside = 0.002, "addons/gears/body:beside";
             addons_made = 0.05, "addons/gears/mod:made";
             addons_made_2 = 0.25, "addons/gears/mod:made";
@@ -846,6 +857,9 @@ table! {
     }
     mesh "how fine a mesh is made" {
         chord "mm" "How far (mm, or a part of the size) a mesh may lie from the true surface where the kernel meshes for itself (checks, pictures, default when none is asked)." {
+            fillet_over = 0.02, "fillet_over:new (a part of the radius)";
+            apart = 0.0002, "apart:apart, apart:extent (a part of the size)";
+            offset_wall = 0.02, "offset_body:shell_skin (a part of the thickness)";
             addons_others_clear = 0.001, "addons/gears/body:others_clear";
             addons_others_clear_2 = 1.0, "addons/gears/body:others_clear";
             addons_walls = 0.02, "addons/vase/asked:walls";
@@ -897,7 +911,6 @@ table! {
             round_combine_known_2 = 0.05, "round:combine_known";
             sheet_app_round = 0.0002, "const ROUND";
             solids_chord = 0.01, "const CHORD";
-            measure_apart_chord = 0.0002, "apart: const CHORD, the part of the size of what is measured that the triangles of round faces follow";
             solids_helix_steps = 0.05, "screw:helix_steps, screw:rim_cuts, sweep:prove, teeth:mesh_with_screws";
             solids_plan_line = 0.5, "clear:plan_line";
             solids_prove = 0.002, "curved:proved, loft:prove, sweep:prove, twist:prove";
@@ -1032,6 +1045,8 @@ table! {
     param "parameters of curves" {
         difference_step "1|mm" "Step of a finite difference or of a probe along a curve. Too large: wrong slope. Too small: rounding noise." {
             boolean_dip = 1e-09, "boolean_touch:dip, boolean_touch:through";
+            // a share of the size of the walls: 0.007 mm on a vase; the bend of the gap between two walls is taken over it
+            boolean_saddle = 0.0001, "boolean_saddle:level_place";
             chamfer_curl = 0.001, "chamfer_edges:curl, chamfer_edges:stop";
             chamfer_curl_2 = 0.002, "chamfer_edges:curl";
             chamfer_stop = 0.01, "chamfer_edges:stop";
@@ -1058,6 +1073,8 @@ table! {
             boolean_pieces_of = 1e-06, "boolean_many:pieces_of";
             boolean_pieces_of_2 = 0.001, "boolean_many:pieces_of";
             boolean_same_side = 0.3, "boolean_any:same_side";
+            // a wall ends before a point that lies this share of a probe beside it
+            boolean_saddle = 0.001, "boolean_saddle:past";
             boolean_within = 1e-09, "boolean_touch:within";
             chamfer_piece = 1e-06, "chamfer_edges:piece";
             drawing_arrange_arcs = 1e-12, "regions:arrange_arcs";
@@ -1109,6 +1126,8 @@ table! {
             boolean_edge_on_edge = 0.0001, "boolean_touch:edge_on_edge, newton:go";
             boolean_fall = 1e-07, "boolean_any_trim:fall, boolean_touch:edge_on_edge";
             boolean_level = 1e-10, "boolean_any_trim:level, spline_face:check";
+            // the smaller bend of the gap to the larger one: below, two walls touch along a line and not in a place
+            boolean_saddle = 0.0001, "boolean_saddle:level_place, boolean_saddle:level_ways";
             boolean_through = 0.1, "boolean_touch:through";
             chamfer = 1e-09, "chamfer_edges:volume, fillet_general_path:solve3, spline_face:check, newton:line, +3 more";
             fillet = 1e-20, "fillet_general_path:bend";
@@ -1125,9 +1144,15 @@ table! {
             spline_near = 1e-08, "spline:near";
         }
         factor_on_tolerance "factor" "A multiple (or part) of another tolerance. It must keep its ratio to that tolerance." {
-            measure_apart_reach = 10000.0, "apart: a Newton step towards the nearest pair is taken only when it lands within so many times the residual";
+            apart_leap = 10000.0, "apart:walked (a walk is carried on by so many of its last steps at most)";
+            fillet_over_off = 0.06, "fillet_over:touches (so far, in reaches, the touching line may lie beside a next facet)";
+            fillet_over_hair = 0.08, "fillet_over:free, fillet_over:touches (a part of the reach of the round)";
+            fillet_over_wall = 0.5, "fillet_over:free (material straight ahead for so many reaches is a wall)";
+            fillet_over_margin = 0.25, "fillet_over:bars (how far the bars stand out of the body, in reaches)";
             boolean_assembled = 2.0, "boolean_touch:assembled, boolean_touch:joined, boolean_touch:stacked_apart, boolean:load, +8 more";
             boolean_curves = 4.0, "boolean_any:curves, boolean_touch:sections, boolean_any_trim:locate, boolean_arr:interior_point, +4 more";
+            offset_ends = 4.0, "outline_offset:offset_lines, outline_offset:chained (ends of pieces so near are one)";
+            offset_mitre = 4.0, "outline_offset:laid (a sharp outer corner reaches so many times the distance at most, else it is round)";
             boolean_edge_near = 3.0, "boolean_touch:edge_near, boolean_touch:follow_until, boolean_touch:around";
             boolean_edge_near_2 = 1e-12, "boolean_touch:edge_near";
             boolean_edge_on_edge = 1.5, "boolean_touch:edge_on_edge, boolean_touch:edge_through, boolean_touch:lying, boolean_touch:one_sided";
@@ -1206,6 +1231,7 @@ table! {
             round = 1e-09, "round:inside, round:inside_by, round_pair:relation";
         }
         result_check "rel" "A result (volume, area, length, uniformity) agrees with what was expected within this. Larger: wrong bodies pass. Smaller: sound bodies are refused." {
+            fillet_over = 1.02, "fillet_over:roll_over (how much more than the bars may go)";
             addons_fill = 0.01, "addons/profiles/bar:fill";
             addons_fill_2 = 0.05, "addons/profiles/bar:fill";
             addons_made = 1e-09, "addons/gears/mod:made";
@@ -1304,6 +1330,7 @@ table! {
     }
     samples "how many places are looked at" {
         along "count" "Places sampled along a curve, face or list. More: finds smaller features, slower." {
+            fillet_over = 12.0, "fillet_over:touches";
             boolean_curves = 8.0, "boolean_any:curves, boolean_arr:interior_point, boolean_touch:edge_on_edge, boolean_touch:edge_through";
             boolean_dip = 120.0, "boolean_touch:dip";
             boolean_edge_for = 2.0, "boolean_any_trim:edge_for";
@@ -1408,6 +1435,7 @@ table! {
             window_sketch_lines = 48.0, "app:sketch_lines, through:outlines_through";
         }
         grid "count" "Size of a search or ray grid, or a cell." {
+            offset_wall = 4000.0, "offset_body:shell_skin (places at which the wall is measured)";
             boolean_across = 32.0, "const ACROSS";
             boolean_cell = 4e-06, "const CELL";
             boolean_most = 320.0, "const MOST";
@@ -1471,6 +1499,7 @@ table! {
             boolean_locate = 20.0, "boolean_any_trim:locate, boolean_touch:within";
             boolean_meet = 30.0, "boolean_any_trim:meet, boolean_touch:foot";
             boolean_nearest = 12.0, "boolean_any_trim:nearest, boolean_any_trim:off, boolean_many:through";
+            boolean_saddle = 20.0, "boolean_saddle:level_place";
             boolean_off_end = 50.0, "boolean_touch:off_end";
             chamfer_along = 60.0, "chamfer_edges:along";
             chamfer_section = 30.0, "chamfer_edges:section, chamfer_edges:stop";
@@ -1496,11 +1525,13 @@ table! {
             spline_near = 30.0, "spline:near";
         }
         retries "count" "Most rounds, passes or retries of a repair or search." {
+            fillet_over = 150.0, "fillet_over:free (steps past an end)";
             boolean_depth = 3.0, "boolean_touch:depth";
             boolean_drop_straight = 10000.0, "boolean_asm:drop_straight";
             boolean_edge_on_edge = 23.0, "boolean_touch:edge_on_edge";
             boolean_nearest = 6.0, "boolean_any_trim:nearest";
             boolean_one_sided = 4.0, "boolean_touch:one_sided";
+            boolean_saddle = 12.0, "boolean_saddle:step_off";
             boolean_through = 60.0, "boolean_touch:through";
             chamfer_beyond = 4000.0, "chamfer_edges:beyond";
             chamfer_volume = 48.0, "chamfer_edges:volume";

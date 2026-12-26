@@ -8,8 +8,7 @@
 // coordinates or as in the project (setting stl.pose), the up axis of the project up; several parts in ONE picture stand at
 // their places. Not commands of the model: nothing goes into the project.
 use crate::app::App;
-use crate::panel_head::HEAD_D;
-use crate::panels::{self, Panel, WIDE};
+use crate::panels::{self, Panel};
 use crate::picture::{self, Camera, Outline, Place, Solid, Style, Triangle, VIEWS};
 use crate::project::{apply, Kind, Turn};
 use crate::view::Canvas;
@@ -377,7 +376,8 @@ pub(crate) static PANEL: Panel = Panel {
 };
 
 const TOP: f64 = 30.0;
-const LINE: f64 = 24.0;
+#[allow(dead_code)]
+const LINE: f64 = crate::gui_numbers::default::panel::field_row;
 
 // the lines: the name, the setting it changes, the values it goes through
 fn lines(app: &App) -> Vec<(&'static str, &'static str, &'static [&'static str])> {
@@ -392,12 +392,12 @@ fn lines(app: &App) -> Vec<(&'static str, &'static str, &'static [&'static str])
 }
 
 fn tall(app: &App) -> f64 {
-    TOP + LINE * lines(app).len() as f64 + 26.0
+    TOP + gn!(panel.field_row) * lines(app).len() as f64 + 26.0
 }
 
 fn value_box(app: &App, k: usize) -> [f64; 4] {
     let (x, y) = panels::corner(app);
-    [x + 106.0, y + TOP + LINE * k as f64, WIDE - 118.0, HEAD_D]
+    [x + 106.0, y + TOP + gn!(panel.field_row) * k as f64, gn!(panel.width) - 118.0, gn!(menu.head_button)]
 }
 
 /// the value after this one in the list (the first when it is none of them)
@@ -424,9 +424,9 @@ fn paint(app: &App, c: &mut Canvas) {
     let col = |n: &str| app.col(n);
     let (x, y) = panels::corner(app);
     let h = tall(app);
-    c.rect(x - 1.0, y - 1.0, WIDE, h, col("highlight"));
-    c.rect(x, y, WIDE - 2.0, h - 2.0, col("panel"));
-    app.head_paint(c, x, y, WIDE - 2.0, "Save picture");
+    c.rect(x - 1.0, y - 1.0, gn!(panel.width), h, col("highlight"));
+    c.rect(x, y, gn!(panel.width) - 2.0, h - 2.0, col("panel"));
+    app.head_paint(c, x, y, gn!(panel.width) - 2.0, "Save picture");
     for (k, (name, key, _)) in lines(app).into_iter().enumerate() {
         let b = value_box(app, k);
         c.letters(x as isize + 10, b[1] as isize + 2, name, col("text_dim"));

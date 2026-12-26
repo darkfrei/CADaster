@@ -4,9 +4,12 @@
 use super::{App, Mode, On, Op, Tool};
 use crate::view::Canvas;
 
-const WIDE: f64 = 220.0;
-const HIGH: f64 = 28.0;
-const HEAD: f64 = 22.0;
+#[allow(dead_code)]
+const WIDE: f64 = crate::gui_numbers::default::menu::right_width;
+#[allow(dead_code)]
+const HIGH: f64 = crate::gui_numbers::default::menu::right_row;
+#[allow(dead_code)]
+const HEAD: f64 = crate::gui_numbers::default::menu::right_head;
 
 /// the open menu of tools
 #[derive(Clone, Copy)]
@@ -104,8 +107,8 @@ impl App {
         let mut m = ToolMenu { x: at.0, y: at.1, under, click, edge };
         self.tools_menu = Some(m);
         // (the whole of it stays in the window)
-        let tall = HEAD + self.tool_buttons().len() as f64 * HIGH;
-        m.x = m.x.min(self.size.0 as f64 - WIDE - 2.0).max(0.0);
+        let tall = gn!(menu.right_head) + self.tool_buttons().len() as f64 * gn!(menu.right_row);
+        m.x = m.x.min(self.size.0 as f64 - gn!(menu.right_width) - 2.0).max(0.0);
         m.y = m.y.min(self.size.1 as f64 - tall - 2.0).max(0.0);
         self.tools_menu = Some(m);
         true
@@ -159,7 +162,7 @@ impl App {
     /// x, y, width, height of every button
     pub(crate) fn tool_boxes(&self) -> Vec<(Button, [f64; 4])> {
         let Some(m) = self.tools_menu else { return vec![] };
-        self.tool_buttons().into_iter().enumerate().map(|(k, b)| (b, [m.x, m.y + HEAD + k as f64 * HIGH, WIDE, HIGH])).collect()
+        self.tool_buttons().into_iter().enumerate().map(|(k, b)| (b, [m.x, m.y + gn!(menu.right_head) + k as f64 * gn!(menu.right_row), gn!(menu.right_width), gn!(menu.right_row)])).collect()
     }
 
     /// a press while the menu is open: it closes, and a button under the mouse does its work. false: no menu was open
@@ -262,9 +265,9 @@ impl App {
     pub(crate) fn tools_paint(&self, c: &mut Canvas) {
         let Some(m) = self.tools_menu else { return };
         let boxes = self.tool_boxes();
-        let tall = HEAD + boxes.len() as f64 * HIGH;
-        c.rect(m.x - 1.0, m.y - 1.0, WIDE + 2.0, tall + 2.0, self.col("highlight"));
-        c.rect(m.x, m.y, WIDE, tall, self.col("panel"));
+        let tall = gn!(menu.right_head) + boxes.len() as f64 * gn!(menu.right_row);
+        c.rect(m.x - 1.0, m.y - 1.0, gn!(menu.right_width) + 2.0, tall + 2.0, self.col("highlight"));
+        c.rect(m.x, m.y, gn!(menu.right_width), tall, self.col("panel"));
         let head: String = self.selected_words().chars().take(26).collect();
         c.text(m.x as isize + 8, m.y as isize + 3, &head, self.col("text_dim"));
         let mut tip = None;
@@ -282,8 +285,8 @@ impl App {
         }
         if let Some((top, about)) = tip {
             let wide = (about.len() * crate::view::CHAR_W) as f64 + 12.0;
-            let x = if m.x + WIDE + 6.0 + wide < self.size.0 as f64 { m.x + WIDE + 6.0 } else { (m.x - wide - 6.0).max(2.0) };
-            c.rect(x, top, wide, HIGH - 6.0, self.col("highlight"));
+            let x = if m.x + gn!(menu.right_width) + 6.0 + wide < self.size.0 as f64 { m.x + gn!(menu.right_width) + 6.0 } else { (m.x - wide - 6.0).max(2.0) };
+            c.rect(x, top, wide, gn!(menu.right_row) - 6.0, self.col("highlight"));
             c.text(x as isize + 6, top as isize + 3, about, self.col("text"));
         }
     }

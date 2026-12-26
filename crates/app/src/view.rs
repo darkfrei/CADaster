@@ -153,10 +153,10 @@ impl Slope {
     pub fn new(n: [f64; 3], step: f64) -> Slope {
         // a plane seen nearly from its edge has no use for this: beyond STEEP the slope is
         // brought down again, to 0 at the edge
-        const STEEP: f64 = 6.0;
+        let steep = gn!(display.steep);
         let side = n[0].hypot(n[1]);
         let m = side / n[2].abs().max(num!(guard.division.window));
-        let k = if m > STEEP { STEEP * STEEP / m } else { m };
+        let k = if m > steep { steep * steep / m } else { m };
         let (x, y) = if side < num!(guard.division.window) { (0.0, 0.0) } else { (n[0] / side * k * n[2].signum(), n[1] / side * k * n[2].signum()) };
         Slope { dx: -x, dy: y, step, at: [0.0; 3] }
     }

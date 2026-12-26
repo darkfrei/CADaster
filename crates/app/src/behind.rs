@@ -17,8 +17,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// the starting value of time.behind_look (for tests)
+#[allow(dead_code)]
+const LOOK: Duration = Duration::from_millis(crate::gui_numbers::default::time::behind_look as u64);
+
 /// how often the window looks whether a proof is over
-const LOOK: Duration = Duration::from_millis(150);
 /// answers that are kept
 const KEPT: usize = 16;
 
@@ -142,7 +145,7 @@ fn on(app: &App) -> bool {
 
 /// called whenever the window is about to sleep: whether to draw again, and when to look again
 pub(crate) fn tick(app: &mut App) -> (bool, Option<Instant>) {
-    let next = |app: &App| app.behind.run.as_ref().map(|_| Instant::now() + LOOK);
+    let next = |app: &App| app.behind.run.as_ref().map(|_| Instant::now() + Duration::from_millis(gn!(time.behind_look, u64)));
     // (what is shown while a project is built is a picture)
     if app.building.is_some() {
         return (false, next(app));

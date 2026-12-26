@@ -10,12 +10,13 @@
 use crate::app::{App, Mode, Sel, Tool};
 use crate::doc::short;
 use crate::fillet::{EdgeRow, Legs};
-use crate::panels::{self, Panel, WIDE};
+use crate::panels::{self, Panel};
 use crate::view::{Canvas, CHAR_W};
 
 /// the key of the button (it has no letter)
 pub(crate) const KEY: char = '\u{e007}';
-const LINE: f64 = 18.0;
+#[allow(dead_code)]
+const LINE: f64 = crate::gui_numbers::default::panel::list_row;
 /// where the first edge stands under the top of the panel
 const HEAD: f64 = 82.0;
 
@@ -163,9 +164,9 @@ impl App {
     /// how many edges fit, and the height of the panel
     fn fillet_size(&self) -> (usize, f64) {
         let n = self.rounding().map_or(0, |f| f.rows.len());
-        let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - HEAD - 8.0) / LINE).floor().max(3.0) as usize;
+        let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - HEAD - 8.0) / gn!(panel.list_row)).floor().max(3.0) as usize;
         let vis = n.min(room);
-        (vis, HEAD + vis as f64 * LINE + 8.0)
+        (vis, HEAD + vis as f64 * gn!(panel.list_row) + 8.0)
     }
 
     /// the button Remove: x, y, width, height
@@ -184,7 +185,7 @@ impl App {
             return Some(Spot::Remove);
         }
         let vis = self.fillet_size().0;
-        let k = ((sy - y - HEAD) / LINE).floor();
+        let k = ((sy - y - HEAD) / gn!(panel.list_row)).floor();
         Some(match k >= 0.0 && (k as usize) < vis {
             true => Spot::Row(f.scroll + k as usize),
             false => Spot::Panel,
@@ -326,9 +327,9 @@ impl App {
         c.bold = 0.0;
         let (x, y) = panels::corner(self);
         let (vis, ph) = self.fillet_size();
-        c.rect(x - 1.0, y - 1.0, WIDE, ph, col("highlight"));
-        c.rect(x, y, WIDE - 2.0, ph - 2.0, col("panel"));
-        self.head_paint(c, x, y, WIDE - 2.0, &f.step.map_or(String::from("Fillet"), |n| format!("Fillet, step {n}")));
+        c.rect(x - 1.0, y - 1.0, gn!(panel.width), ph, col("highlight"));
+        c.rect(x, y, gn!(panel.width) - 2.0, ph - 2.0, col("panel"));
+        self.head_paint(c, x, y, gn!(panel.width) - 2.0, &f.step.map_or(String::from("Fillet"), |n| format!("Fillet, step {n}")));
         c.letters(x as isize + 10, y as isize + 34, "Radius", col("text"));
         self.field_mark(c, x + 70.0, y + 30.0, 100.0, 22.0);
         c.letters(x as isize + 78, y as isize + 34, &format!("{}_", f.typed), col("text"));
@@ -340,12 +341,12 @@ impl App {
             c.letters(bx as isize + 6, by as isize + 3, "Remove", col("text"));
         }
         let bar = f.rows.len() > vis;
-        let most = ((WIDE - 34.0 - if bar { 10.0 } else { 0.0 }) as usize) / CHAR_W;
+        let most = ((gn!(panel.width) - 34.0 - if bar { 10.0 } else { 0.0 }) as usize) / CHAR_W;
         for (i, (k, r)) in f.rows.iter().enumerate().skip(f.scroll).take(vis).enumerate() {
-            let ry = y + HEAD + i as f64 * LINE;
+            let ry = y + HEAD + i as f64 * gn!(panel.list_row);
             let on = f.on.contains(&r.id);
             if hover == Some(k) {
-                c.rect(x + 2.0, ry - 1.0, WIDE - 6.0, LINE, col("button"));
+                c.rect(x + 2.0, ry - 1.0, gn!(panel.width) - 6.0, gn!(panel.list_row), col("button"));
             }
             c.rect(x + 8.0, ry + 2.0, 12.0, 12.0, col("text_dim"));
             c.rect(x + 9.0, ry + 3.0, 10.0, 10.0, col("text_box"));
@@ -365,9 +366,9 @@ impl App {
             c.letters(x as isize + 26, ry as isize, &text.chars().take(most).collect::<String>(), col("text"));
         }
         if bar {
-            let (top, len, all) = (y + HEAD, LINE * vis as f64, f.rows.len() as f64);
-            c.rect(x + WIDE - 10.0, top, 5.0, len, col("tab_strip"));
-            c.rect(x + WIDE - 10.0, top + len * f.scroll as f64 / all, 5.0, (len * vis as f64 / all).max(8.0), col("highlight"));
+            let (top, len, all) = (y + HEAD, gn!(panel.list_row) * vis as f64, f.rows.len() as f64);
+            c.rect(x + gn!(panel.width) - 10.0, top, 5.0, len, col("tab_strip"));
+            c.rect(x + gn!(panel.width) - 10.0, top + len * f.scroll as f64 / all, 5.0, (len * vis as f64 / all).max(8.0), col("highlight"));
         }
     }
 }
@@ -555,9 +556,9 @@ impl App {
     /// how many edges fit, and the height of the panel
     fn chamfer_size(&self) -> (usize, f64) {
         let n = self.rounding().map_or(0, |f| f.rows.len());
-        let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - CHAMFER_HEAD - 8.0) / LINE).floor().max(3.0) as usize;
+        let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - CHAMFER_HEAD - 8.0) / gn!(panel.list_row)).floor().max(3.0) as usize;
         let vis = n.min(room);
-        (vis, CHAMFER_HEAD + vis as f64 * LINE + 8.0)
+        (vis, CHAMFER_HEAD + vis as f64 * gn!(panel.list_row) + 8.0)
     }
 
     /// the places of the panel over the list
@@ -588,7 +589,7 @@ impl App {
             return None;
         }
         let hit = self.chamfer_boxes().into_iter().find(|(_, b)| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
-        let k = ((sy - panels::corner(self).1 - CHAMFER_HEAD) / LINE).floor();
+        let k = ((sy - panels::corner(self).1 - CHAMFER_HEAD) / gn!(panel.list_row)).floor();
         Some(match hit {
             Some((s, _)) => s,
             None if k >= 0.0 && (k as usize) < self.chamfer_size().0 => CutSpot::Row(f.scroll + k as usize),
@@ -734,19 +735,19 @@ impl App {
     fn edge_rows_paint(&self, c: &mut Canvas, f: &Filleting, x: f64, y: f64, vis: usize, hover: Option<usize>) {
         let col = |name: &str| self.set.color(&format!("colors.{name}"));
         let bar = f.rows.len() > vis;
-        let most = ((WIDE - 34.0 - if bar { 10.0 } else { 0.0 }) as usize) / CHAR_W;
+        let most = ((gn!(panel.width) - 34.0 - if bar { 10.0 } else { 0.0 }) as usize) / CHAR_W;
         for (i, (k, r)) in f.rows.iter().enumerate().skip(f.scroll).take(vis).enumerate() {
-            let ry = y + i as f64 * LINE;
+            let ry = y + i as f64 * gn!(panel.list_row);
             if hover == Some(k) {
-                c.rect(x + 2.0, ry - 1.0, WIDE - 6.0, LINE, col("button"));
+                c.rect(x + 2.0, ry - 1.0, gn!(panel.width) - 6.0, gn!(panel.list_row), col("button"));
             }
             self.tick_paint(c, x + 8.0, ry + 2.0, f.on.contains(&r.id));
             c.letters(x as isize + 26, ry as isize, &r.brief().chars().take(most).collect::<String>(), col("text"));
         }
         if bar {
-            let (len, all) = (LINE * vis as f64, f.rows.len() as f64);
-            c.rect(x + WIDE - 10.0, y, 5.0, len, col("tab_strip"));
-            c.rect(x + WIDE - 10.0, y + len * f.scroll as f64 / all, 5.0, (len * vis as f64 / all).max(8.0), col("highlight"));
+            let (len, all) = (gn!(panel.list_row) * vis as f64, f.rows.len() as f64);
+            c.rect(x + gn!(panel.width) - 10.0, y, 5.0, len, col("tab_strip"));
+            c.rect(x + gn!(panel.width) - 10.0, y + len * f.scroll as f64 / all, 5.0, (len * vis as f64 / all).max(8.0), col("highlight"));
         }
     }
 
@@ -773,9 +774,9 @@ impl App {
         self.ticks_paint(c, f, &lit);
         let (x, y) = panels::corner(self);
         let (vis, ph) = self.chamfer_size();
-        c.rect(x - 1.0, y - 1.0, WIDE, ph, col("highlight"));
-        c.rect(x, y, WIDE - 2.0, ph - 2.0, col("panel"));
-        self.head_paint(c, x, y, WIDE - 2.0, &f.step.map_or(String::from("Chamfer"), |n| format!("Chamfer, step {n}")));
+        c.rect(x - 1.0, y - 1.0, gn!(panel.width), ph, col("highlight"));
+        c.rect(x, y, gn!(panel.width) - 2.0, ph - 2.0, col("panel"));
+        self.head_paint(c, x, y, gn!(panel.width) - 2.0, &f.step.map_or(String::from("Chamfer"), |n| format!("Chamfer, step {n}")));
         let two = cut.kind != Kind::Equal;
         for (spot, b) in self.chamfer_boxes() {
             let text = |c: &mut Canvas, s: &str, color| c.letters(b.0 as isize + 7, b.1 as isize + 3, s, color);
@@ -827,7 +828,7 @@ impl App {
             let [a, b] = if cut.flip { [1, 0] } else { [0, 1] };
             let rest = if cut.kind == Kind::Two { format!(", 2: {}", r.faces[b]) } else { String::new() };
             let text = format!("Size on {}{rest}", r.faces[a]);
-            c.letters(ix + 10, iy + 112, &text.chars().take((WIDE as usize - 20) / CHAR_W).collect::<String>(), col("text_dim"));
+            c.letters(ix + 10, iy + 112, &text.chars().take((gn!(panel.width) as usize - 20) / CHAR_W).collect::<String>(), col("text_dim"));
         }
         c.letters(ix + 10, iy + 158, &format!("{} of {}{} ticked", f.on.len(), f.rows.len(), if f.step.is_some() { "" } else { " edges" }), col("text_dim"));
         self.edge_rows_paint(c, f, x, y + CHAMFER_HEAD, vis, hover);

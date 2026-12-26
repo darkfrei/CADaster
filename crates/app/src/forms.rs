@@ -5,7 +5,7 @@
 // point or a row (while its field is marked). What is left empty is left out of the command.
 use crate::app::{App, Mode as Side, Sel, Tool as Draw};
 use crate::doc::short;
-use crate::panels::{self, Panel, WIDE};
+use crate::panels::{self, Panel};
 use crate::project;
 use crate::view::{Canvas, CHAR_W};
 
@@ -35,6 +35,8 @@ pub(crate) enum Kind {
     Face,
     /// one more edge; it may be empty
     EdgeToo,
+    /// one more face, that may be left out
+    FaceToo,
     /// an edge or face of the active part as fillet and chamfer name them
     OwnFace,
     /// a line and a circle of the open sketch, by a click
@@ -89,7 +91,8 @@ pub(crate) struct Filling {
     fresh: bool,
 }
 
-const FIELD: f64 = 24.0;
+#[allow(dead_code)]
+const FIELD: f64 = crate::gui_numbers::default::panel::field_row;
 const TABS_AT: f64 = 30.0;
 const TAB_H: f64 = 22.0;
 
@@ -127,7 +130,7 @@ pub(crate) static PANEL: Panel = Panel {
 /// the tabs of the modes of a tool, in as many rows as they need: x, y, width of each; and how high all of it is. The one
 /// layout of modes for every tool panel
 pub(crate) fn mode_tabs(x: f64, y: f64, names: &[&str]) -> (Vec<(f64, f64, f64)>, f64) {
-    let (left, right) = (x + 8.0, x + WIDE - 10.0);
+    let (left, right) = (x + 8.0, x + gn!(panel.width) - 10.0);
     let (mut at, mut row) = (left, 0.0);
     let mut out = vec![];
     for n in names {
@@ -386,18 +389,18 @@ impl App {
     }
 
     fn form_about(&self) -> Vec<String> {
-        self.filling().map_or(vec![], |f| crate::panel_head::wrap(f.tool.modes[f.mode].about, ((WIDE - 20.0) / CHAR_W as f64) as usize))
+        self.filling().map_or(vec![], |f| crate::panel_head::wrap(f.tool.modes[f.mode].about, ((gn!(panel.width) - 20.0) / CHAR_W as f64) as usize))
     }
 
     fn form_tall(&self) -> f64 {
         let n = self.filling().map_or(0, |f| f.tool.modes[f.mode].fields.len());
-        self.form_top() + n as f64 * FIELD + self.form_about().len() as f64 * 16.0 + 12.0
+        self.form_top() + n as f64 * gn!(panel.field_row) + self.form_about().len() as f64 * 16.0 + 12.0
     }
 
     /// the box of field k
     pub(crate) fn form_box(&self, k: usize) -> (f64, f64, f64, f64) {
         let (x, y) = panels::corner(self);
-        (x + 118.0, y + self.form_top() + k as f64 * FIELD, 124.0, 22.0)
+        (x + 118.0, y + self.form_top() + k as f64 * gn!(panel.field_row), 124.0, 22.0)
     }
 
     fn form_press(&mut self, sx: f64, sy: f64) -> bool {
@@ -464,7 +467,7 @@ impl App {
             },
             Kind::Row(_) => body.map(|b| vec![self.project.nodes[b.0].name.clone()]).ok_or("click a part"),
             Kind::Edge | Kind::EdgeToo => self.hover_edge.map(|e| vec![format!("{} \"{}\"", e.1, self.project.nodes[e.0].name)]).ok_or("click an edge (it lights up under the mouse)"),
-            Kind::Face => body.and_then(|(n, t)| Some(vec![format!("{} \"{}\"", self.part_of(n)?.face_of.get(t)?, self.project.nodes[n].name)])).ok_or("click a face"),
+            Kind::Face | Kind::FaceToo => body.and_then(|(n, t)| Some(vec![format!("{} \"{}\"", self.part_of(n)?.face_of.get(t)?, self.project.nodes[n].name)])).ok_or("click a face"),
             Kind::OwnFace => match body.filter(|b| self.project.has_part() && self.project.owner(b.0) == self.project.owner(self.project.part)) {
                 Some((n, t)) if self.part_doc().untouched() => self.part_of(n).and_then(|p| p.face_of.get(t)).map(|f| vec![format!("face {f}")]).ok_or("click a face"),
                 Some(_) => Err("other parts have changed this body, so the numbers of its faces are not those of its steps: type the face as 1 top, 1 side 0, 2 circle 0"),
@@ -539,9 +542,9 @@ impl App {
         let Some(f) = self.filling() else { return };
         let (x, y) = panels::corner(self);
         let tall = self.form_tall();
-        c.rect(x - 1.0, y - 1.0, WIDE, tall, self.col("highlight"));
-        c.rect(x, y, WIDE - 2.0, tall - 2.0, self.col("panel"));
-        self.head_paint(c, x, y, WIDE - 2.0, f.tool.title);
+        c.rect(x - 1.0, y - 1.0, gn!(panel.width), tall, self.col("highlight"));
+        c.rect(x, y, gn!(panel.width) - 2.0, tall - 2.0, self.col("panel"));
+        self.head_paint(c, x, y, gn!(panel.width) - 2.0, f.tool.title);
         self.tabs_paint(c, x, y + TABS_AT, &self.form_tabs(), f.mode);
         let m = &f.tool.modes[f.mode];
         for (k, d) in m.fields.iter().enumerate() {
@@ -567,7 +570,7 @@ impl App {
             let room = ((bw - 12.0) / CHAR_W as f64) as usize;
             c.letters(bx as isize + 6, by as isize + 4, &text[text.len().saturating_sub(room)..], self.col(color));
         }
-        let below = self.form_top() + m.fields.len() as f64 * FIELD + 4.0;
+        let below = self.form_top() + m.fields.len() as f64 * gn!(panel.field_row) + 4.0;
         for (k, l) in self.form_about().iter().enumerate() {
             c.letters(x as isize + 10, (y + below) as isize + 16 * k as isize, l, self.col("text_dim"));
         }

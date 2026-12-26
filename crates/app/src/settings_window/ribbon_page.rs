@@ -13,9 +13,11 @@ use crate::ribbon::{self, Entry};
 use crate::view::{Canvas, CHAR_W};
 
 /// the width of the list of tabs
-const TABS_W: f64 = 112.0;
+#[allow(dead_code)]
+const TABS_W: f64 = crate::gui_numbers::default::window::ribbon_tabs;
 const FORM_FIELDS: [&str; 4] = ["tab *", "group *", "label *", "command *"];
-const PER_ROW: usize = 12;
+#[allow(dead_code)]
+const PER_ROW: usize = crate::gui_numbers::default::window::ribbon_icons as usize;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Typing {
@@ -177,7 +179,7 @@ fn shown_rows(_app: &App, g: &Geo) -> usize {
 // ---------------------------------------------------------------- where things stand
 
 fn list_x(g: &Geo) -> f64 {
-    g.x + g.pane + 8.0 + TABS_W + 8.0
+    g.x + g.pane + 8.0 + gn!(window.ribbon_tabs) + 8.0
 }
 
 /// the buttons: two lines under the title; the first line has the ones for the selected row
@@ -215,7 +217,7 @@ fn grid_y(g: &Geo) -> f64 {
 }
 
 fn icon_cell(g: &Geo, k: usize) -> (f64, f64, f64, f64) {
-    (g.x + g.pane + 8.0 + (k % PER_ROW) as f64 * 30.0, grid_y(g) + (k / PER_ROW) as f64 * 30.0, 28.0, 28.0)
+    (g.x + g.pane + 8.0 + (k % gn!(window.ribbon_icons, usize)) as f64 * 30.0, grid_y(g) + (k / gn!(window.ribbon_icons, usize)) as f64 * 30.0, 28.0, 28.0)
 }
 
 // ---------------------------------------------------------------- changes
@@ -605,7 +607,7 @@ pub(super) fn press(app: &mut App, sx: f64, sy: f64) {
         return;
     }
     // the list of tabs
-    if sx >= g.x + g.pane + 8.0 && sx < g.x + g.pane + 8.0 + TABS_W {
+    if sx >= g.x + g.pane + 8.0 && sx < g.x + g.pane + 8.0 + gn!(window.ribbon_tabs) {
         if let Some(t) = tabs(app).get(n as usize).cloned() {
             app.swin.ribbon.tab = t;
             app.swin.ribbon.sel = None;
@@ -698,12 +700,12 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
     for (n, t) in all.iter().enumerate().take(shown_rows(app, g)) {
         let y = g.area_y + n as f64 * g.row;
         if *t == chosen {
-            c.rect(rx - 2.0, y, TABS_W + 2.0, g.row - 2.0, hi);
-        } else if inside(mx, my, (rx, y, TABS_W, g.row)) {
-            c.rect(rx - 2.0, y, TABS_W + 2.0, g.row - 2.0, button);
+            c.rect(rx - 2.0, y, gn!(window.ribbon_tabs) + 2.0, g.row - 2.0, hi);
+        } else if inside(mx, my, (rx, y, gn!(window.ribbon_tabs), g.row)) {
+            c.rect(rx - 2.0, y, gn!(window.ribbon_tabs) + 2.0, g.row - 2.0, button);
         }
         let empty = !app.ribbon.entries.iter().any(|e| e.tab == *t);
-        c.letters(rx as isize + 2, y as isize + 2, &clip(t, room(TABS_W - 4.0)), if empty { hidden } else { text });
+        c.letters(rx as isize + 2, y as isize + 2, &clip(t, room(gn!(window.ribbon_tabs) - 4.0)), if empty { hidden } else { text });
     }
     // the rows of the chosen tab
     let lx = list_x(g);

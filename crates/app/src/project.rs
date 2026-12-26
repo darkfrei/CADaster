@@ -236,6 +236,10 @@ mod sweeping;
 pub(crate) use sweeping::{is_sweep, line as sweep_line};
 #[path = "underlay.rs"]
 pub(crate) mod underlay;
+#[path = "sketch_offset.rs"]
+pub(crate) mod sketch_offset;
+#[path = "shelling.rs"]
+pub(crate) mod shelling;
 #[path = "parts.rs"]
 mod parts;
 pub(crate) use parts::{line as parts_line, replaced_by};
@@ -297,6 +301,9 @@ pub struct Project {
     pub sweep_upright: bool,
     /// how `mesh.section` draws what it finds, and how near (settings mesh.fit, mesh.within_mm)
     pub mesh_fit: (crate::mesh_outline::Fit, f64),
+    /// the corners of an offset, the side of a shell when their lines do not say (settings offset.corners, shell.side)
+    pub offset_sharp: bool,
+    pub shell_out: bool,
     /// the running line has that word
     pub hiding: bool,
     /// setting model.delete_repeated = apart: deleting what an array repeats takes the array apart. The log says it
@@ -356,7 +363,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, mesh_fit: (crate::mesh_outline::Fit::Arcs, 0.02), take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, mesh_fit: (crate::mesh_outline::Fit::Arcs, 0.02), offset_sharp: false, shell_out: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// the numbers and settings of the program that a project is built with, from another one
@@ -1253,6 +1260,10 @@ impl Project {
                 line = self.open_line(cmd)?;
                 line.0.as_str()
             }
+            Some("stl.open") if !self.replaying => {
+                line = (self.mesh_line(cmd)?, vec![]);
+                line.0.as_str()
+            }
             _ => {
                 line = (String::new(), vec![]);
                 cmd
@@ -1282,6 +1293,16 @@ impl Project {
                 (lofted.as_str(), said)
             }
             false => (cmd, applied_said),
+        };
+        // an offset in a sketch and a shell the same way (sketch_offset.rs, shelling.rs)
+        let beside;
+        let (cmd, applied_said) = match (sketch_offset::is_offset(cmd), shelling::is_shell(cmd)) {
+            (true, _) | (_, true) if !self.replaying => {
+                let (l, said) = if sketch_offset::is_offset(cmd) { self.offset_form(cmd)? } else { self.shell_form(cmd)? };
+                beside = l;
+                (beside.as_str(), said)
+            }
+            _ => (cmd, applied_said),
         };
         // the section of a mesh: what the plane cuts is found and written out (underlay.rs)
         let cut_mesh;
@@ -1682,6 +1703,12 @@ impl Project {
         }
         if underlay::is_section(cmd) {
             return self.mesh_run(cmd);
+        }
+        if sketch_offset::is_offset(cmd) {
+            return self.offset_run(cmd);
+        }
+        if shelling::is_shell(cmd) {
+            return self.shell_run(cmd);
         }
         // the pair form is read as the text the arms below read
         let ctx = self.pair_ctx();
@@ -2884,7 +2911,7 @@ impl Project {
             // worked out from the rest when the state is taken (settle, note_stood)
             placed: _, stood: _, tie_trouble: _,
             // the settings of the program: it sets them before a project is read, or before every line
-            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, sweep_zero: _, sweep_upright: _, mesh_fit: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
+            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, sweep_zero: _, sweep_upright: _, mesh_fit: _, offset_sharp: _, shell_out: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
             // only while a line runs, a file is read, a panel is open or the mouse drags
             trial: _, shown_only: _, hiding: _, cuts_wait: _, following: _, carried: _, left: _, numbering: _, pinned: _, replaying: _, held: _,
             // of the window and the disk

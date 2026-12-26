@@ -343,9 +343,9 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         ],
         // (the default window is 1200 wide: a button more in the tab Model would push Undo out)
         "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("By faces or a point", "tool.edges"), ui_line("Cone cut", "model.conecut")],
-        "ui model.fillet" => vec![ui_line("On edges", "model.fillet"), ui_line("By faces or a point", "tool.edges")],
+        "ui model.fillet" => vec![ui_line("On edges", "model.fillet"), ui_line("By faces or a point", "tool.edges"), ui_line("Shell: make hollow", "tool.shell")],
         "ui sketch.new" => vec![ui_line("New sketch", "sketch.new"), ui_line("On a plane by numbers", "tool.plane")],
-        "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves")],
+        "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves"), ui_line("Offset, outline of a stroke", "tool.offset")],
         "ui tool.measure" => vec![ui_line("Measure", "tool.measure"), ui_line("Distances, box, compare", "tool.distance")],
         "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), ui_line("Level, upright, centre lines", "tool.helper")],
         "ui file.open_step" => vec![ui_line("Open STEP", "file.open_step"), ui_line("With a name, one part or tree", "tool.step"), ui_line("Mesh for reference (STL)", "tool.mesh")],

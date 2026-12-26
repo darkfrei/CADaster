@@ -1183,7 +1183,7 @@ pub(crate) fn piece_noted(p: &FacePiece, s: &Shape, frame: &Frame, notes: &mut c
 pub(crate) fn pull_piece(body: &kernel::Body, piece: &kernel::Body, cut: bool) -> Result<kernel::Body, String> {
     let how = if cut { kernel::Combine::Cut } else { kernel::Combine::Fuse };
     kernel::combine(body, piece, how).or_else(|_| {
-        kernel::combine_any(body, piece, how).map(|c| c.body).or_else(|s| crate::combining::touching(body, std::slice::from_ref(piece), how, s)).map_err(|e| match e.refusal {
+        kernel::combine_any(body, piece, how).map(|c| c.body).or_else(|s| crate::combining::touching_or_crossing(body, std::slice::from_ref(piece), how, s)).map_err(|e| match e.refusal {
             kernel::Refusal::Empty => String::from("refused: nothing would be left of the part"),
             kernel::Refusal::Pieces => String::from("refused: the part would fall into separate pieces"),
             kernel::Refusal::Touching => format!("refused: the region only touches the part somewhere, or a wall runs exactly along another one: move or size it a little ({})", e.text),

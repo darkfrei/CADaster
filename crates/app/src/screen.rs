@@ -24,18 +24,27 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// the starting value of time.picture_look (for tests)
+#[allow(dead_code)]
+const LOOK: Duration = Duration::from_millis(crate::gui_numbers::default::time::picture_look as u64);
+
+/// the starting value of time.picture_rest (for tests)
+#[allow(dead_code)]
+const REST: Duration = Duration::from_millis(crate::gui_numbers::default::time::picture_rest as u64);
+
 /// the mouse and the wheel stood still this long
-const REST: Duration = Duration::from_millis(180);
 /// how often the window looks whether a thread is ready
-const LOOK: Duration = Duration::from_millis(25);
 /// finer and coarser than this never
 const LEVELS: (i32, i32) = (-6, 12);
 /// a body with fewer triangles is not worth a coarser mesh
-const SMALL: usize = 600;
+#[allow(dead_code)]
+const SMALL: usize = crate::gui_numbers::default::display::small_mesh as usize;
 /// all meshes together that stay in memory
-const KEEP: usize = 3_000_000;
+#[allow(dead_code)]
+const KEEP: usize = crate::gui_numbers::default::display::kept_triangles as usize;
 /// two edges of a round corner that are nearer on the screen are drawn as one line, in pixels
-const RIDGE: f64 = 12.0;
+#[allow(dead_code)]
+const RIDGE: f64 = crate::gui_numbers::default::display::ridge;
 
 /// the meshes of one body
 #[derive(Default)]
@@ -296,7 +305,7 @@ impl App {
             let (m, n) = near.unwrap_or((0, if vase { p.triangles.len() / 3 } else { p.triangles.len() }));
             n as f64 * 2f64.powi(l - m)
         };
-        let mut l = if wish < 0 && p.triangles.len() < SMALL { 0 } else { wish };
+        let mut l = if wish < 0 && p.triangles.len() < gn!(display.small_mesh, usize) { 0 } else { wish };
         while l > 0 && !matches!(k.made.get(&l), Some(Some(_))) && count(k, l) > 1.3 * most {
             l -= 1;
         }
@@ -437,7 +446,7 @@ impl App {
         let mut sum: usize = all.iter().map(|a| a.1).sum();
         all.sort();
         for (used, n, k, level) in all {
-            if sum <= KEEP || used + 1 >= self.screen.pictures.get() {
+            if sum <= gn!(display.kept_triangles, usize) || used + 1 >= self.screen.pictures.get() {
                 break;
             }
             if let Ok(mut k) = seen[k].lock() {
@@ -468,7 +477,7 @@ pub(crate) fn beside(work: impl FnOnce() + Send + 'static) {
 pub(crate) fn wake(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
     let done = DONE.load(Ordering::Acquire);
     let draw = std::mem::replace(&mut app.screen.seen_done, done) != done;
-    if let Some(t) = app.screen.touched.map(|t| t + REST).filter(|t| now < *t) {
+    if let Some(t) = app.screen.touched.map(|t| t + Duration::from_millis(gn!(time.picture_rest, u64))).filter(|t| now < *t) {
         return (draw, Some(t));
     }
     let most = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 4);
@@ -510,7 +519,7 @@ pub(crate) fn wake(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
         }
     }
     let busy = RUNNING.load(Ordering::Acquire) > 0;
-    (draw, busy.then(|| now + LOOK))
+    (draw, busy.then(|| now + Duration::from_millis(gn!(time.picture_look, u64))))
 }
 
 /// of the round corners of a part whose two edges run closer than RIDGE pixels in this picture (`pts`: its points there): the edges that are
@@ -531,7 +540,7 @@ pub(crate) fn ridges<'a>(part: &'a Part, pts: &[[f64; 3]]) -> (Vec<u32>, Vec<&'a
             let (p, q) = (at(a, x), at(b, if flip { 1.0 - x } else { x }));
             (p[0] - q[0]).hypot(p[1] - q[1])
         }).fold(0.0, f64::max);
-        if wide < RIDGE {
+        if wide < gn!(display.ridge) {
             out.extend(pair);
             lines.push(&line[..]);
         }

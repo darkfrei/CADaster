@@ -21,10 +21,13 @@ use crate::view::{Canvas, CHAR_W};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+/// the starting value of time.drag_live (for tests)
+#[allow(dead_code)]
+const LIVE: Duration = Duration::from_millis(crate::gui_numbers::default::time::drag_live as u64);
+
 type V3 = [f64; 3];
 
 /// a move of faces that takes longer is not made again at every step of the mouse: its outline goes along until the button is let go
-const LIVE: Duration = Duration::from_millis(120);
 
 /// what is held
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -436,7 +439,7 @@ impl App {
                 shown.push((r, Rc::new(q)));
             }
         }
-        let slow = since.elapsed() > LIVE;
+        let slow = since.elapsed() > Duration::from_millis(gn!(time.drag_live, u64));
         let h = self.hand.hold.as_mut()?;
         (h.slow, h.shown) = (h.slow || slow, shown);
         None

@@ -629,7 +629,8 @@ pub(crate) fn toggle(app: &mut App, l: &'static PartLibrary) {
     panels::open(app, &PANEL, Open { lib: l, series, choice, row, len });
 }
 
-const WIDTH: f64 = 252.0;
+#[allow(dead_code)]
+const WIDTH: f64 = crate::gui_numbers::default::panel::width;
 
 /// a line of the panel over its buttons
 #[derive(Clone, Copy)]
@@ -732,7 +733,7 @@ impl App {
     /// the buttons of the open panel: x, y, width, height, what it is
     pub(crate) fn fast_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         let Some(f) = self.fast() else { return vec![] };
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let lines = f.lib.panel_lines();
         let mut v = vec![];
         for (k, line) in lines.iter().enumerate() {
@@ -760,7 +761,7 @@ impl App {
             v.push((bx, by, 78.0 * e.columns as f64 - 4.0, 24.0, e.what));
         }
         // the header: OK makes the part when the library says so, OK and Cancel close the panel, Help
-        v.into_iter().chain(Self::head_boxes(x, y, WIDTH - 2.0)).collect()
+        v.into_iter().chain(Self::head_boxes(x, y, gn!(panel.width) - 2.0)).collect()
     }
 
     /// a click on the open panel; true: it was used
@@ -768,8 +769,8 @@ impl App {
         let Some(f) = self.fast() else { return false };
         let l = f.lib;
         let Some(b) = self.fast_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) else {
-            let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-            return sx >= x && sx < x + WIDTH && sy >= y && sy < y + Self::fast_height(l);
+            let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
+            return sx >= x && sx < x + gn!(panel.width) && sy >= y && sy < y + Self::fast_height(l);
         };
         let last = self.lib.sizes_on(l.table_of(f.series).0).len().saturating_sub(1);
         // a click on a chosen word takes the next one, round
@@ -813,8 +814,8 @@ impl App {
         let l = f.lib;
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         let (words, dim, hi, button) = (col("text"), col("text_dim"), col("highlight"), col("button"));
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
-        let (pw, ph) = (WIDTH, Self::fast_height(l));
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
+        let (pw, ph) = (gn!(panel.width), Self::fast_height(l));
         c.rect(x - 1.0, y - 1.0, pw, ph, hi);
         c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
         self.head_paint(c, x, y, pw - 2.0, l.title);

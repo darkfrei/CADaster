@@ -1,4 +1,4 @@
-CADaster 0.0.97   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.98   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -15,6 +15,7 @@ I WANT TO ...                          -> READ
   draw exact sketches                  -> below: "Sketch:" ; docs\commands.md "Sketch"
   round or bevel edges                 -> New in 0.0.58 (fillets), New in 0.0.65 (chamfers)
   make a vase                          -> guides\vase.md ; by commands: docs\commands.md "Vases"
+  join a vase with its mirror image    -> New in 0.0.98
   make a gear                          -> New in 0.0.73
   use bolts, nuts, washers, bearings   -> guides\fasteners.md ; New in 0.0.57
   repeat holes in a row or on a circle -> New in 0.0.68 ; New in 0.0.90 (one tool, many places)
@@ -31,6 +32,40 @@ I WANT TO ...                          -> READ
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.98: shell and offset; rounds over corners; mirrored bodies unite; the numbers of the interface are a table
+  [a body and its mirror image]
+  Mirrored  fuse and common take two bodies whose walls are tangent somewhere and cross there all the same: a vase
+          twisted to the left with the same vase twisted to the right (exactly the same size, with or without
+          wall and floor), two pipes of one radius whose axes cross. Nothing has to be moved or made larger.
+  Cut     One such vase cut out of the other leaves separate slivers, or slivers that touch each other in a point:
+          that is no solid, and the answer says so.
+  Example mirrored-vase.cdf (a hollow pair with many lobes and a strong twist may take a minute or two).
+  [numbers of the interface are a setting]
+  Times of waiting, how near a click must be, widths and row heights of
+  the panels, menus and the ribbon, the size of the drag arrows: 67
+  numbers in one table, each with what it does and its range. Nothing
+  looks different: the starting values are the old ones.
+  - Settings window, page Interface numbers: click a value to type another.
+  - File settings\settings-numbers-gui.lua.
+  - Command: set numbers.gui.panel.width 320
+  Not in the table: the small offsets inside one panel (where a word
+  stands in its box), and lists of steps such as the steps of Move.
+  [hollow parts; the line beside a line; rounds over corners and short edges]
+  Shell   Model > arrow of Fillet > Shell: a part becomes hollow. Click the faces that stay open.
+          shell thickness 2 open near 20 10 15          (the open face: the one nearest to this point; more of them: open near ..)
+          shell thickness 2 side out                    (closed all round, the wall outside of what is there)
+          Edges are as sharp inside as outside. A round or chamfer too small for the thickness vanishes inside. A round between an
+          open face and the wall is refused: make it afterwards. Free-form walls (loft, vase, spline) cannot be made hollow yet.
+  Offset  Sketch > arrow of Spline > Offset, outline of a stroke.
+          offset distance 2                             (an outline 2 farther out; side in: farther in; corners sharp)
+          offset distance 1 side around                 (lines and arcs as strokes 2 wide with round ends, crossing ones become one
+                                                        outline; the lines themselves become auxiliary)
+          What is found is ordinary: it does not follow when the first line is changed.
+  Fillet  Edges that meet in a corner can be rounded together now (the four on top of a block): the corners are mitred. A chain drawn in
+          short straight pieces (corners up to 10 degrees) is followed, short edges are gone over. The same for chamfers of equal legs.
+  Example hollow.cdf: a box made hollow, a lid with mitred rounds and a mark of strokes on it.
+  Mesh    A saved project keeps the path of a mesh as seen from its own folder when the mesh lies there (set mesh.path relative|full|name).
 
 New in 0.0.97: a mesh for reference (STL underlay); distances, box, compare; all magic numbers of the geometry in the table
   [sample counts, step counts and mesh fineness are magic numbers too]

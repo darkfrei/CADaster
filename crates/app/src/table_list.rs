@@ -33,8 +33,10 @@ pub(crate) struct Editor {
     pub y: f64,
 }
 
-const EDITOR_W: f64 = 340.0;
-const LIST_MIN_W: f64 = 372.0;
+#[allow(dead_code)]
+const EDITOR_W: f64 = crate::gui_numbers::default::menu::table_editor_width;
+#[allow(dead_code)]
+const LIST_MIN_W: f64 = crate::gui_numbers::default::menu::table_list_width;
 
 /// a switch of a table kept in the settings: key holds the names of the tables that have it on
 pub(crate) fn flag(app: &App, key: &str, table: &str) -> bool {
@@ -125,9 +127,9 @@ impl App {
         let (xt, xb) = self.list_extra(t.kind());
         let row_h = self.row_h();
         if let Some(p) = &mut self.popup {
-            p.w = p.w.max(LIST_MIN_W).min(self.size.0 as f64 - 8.0);
+            p.w = p.w.max(gn!(menu.table_list_width)).min(self.size.0 as f64 - 8.0);
             if beside {
-                (p.x, p.y) = (self.size.0 as f64 - 272.0 - p.w, bar + 50.0); // under the note line
+                (p.x, p.y) = (self.size.0 as f64 - (gn!(panel.width) + 20.0) - p.w, bar + 50.0); // under the note line
             }
             p.x = p.x.min(self.size.0 as f64 - p.w - 4.0).max(4.0);
             let (b1, b2) = (if p.pages.len() > 1 { row_h } else { 0.0 }, row_h);
@@ -362,9 +364,9 @@ impl App {
             None => fields.iter().map(|f| if f.name == "preferred" { String::from("on") } else { String::new() }).collect(),
         };
         let (x, y) = match &self.popup {
-            Some(p) if p.x - EDITOR_W - 10.0 >= 4.0 => (p.x - EDITOR_W - 10.0, p.y),
-            Some(p) => ((p.x + p.w + 10.0).min(self.size.0 as f64 - EDITOR_W - 4.0).max(4.0), p.y),
-            None => (self.size.0 as f64 / 2.0 - EDITOR_W / 2.0, self.bar_h() + 20.0),
+            Some(p) if p.x - gn!(menu.table_editor_width) - 10.0 >= 4.0 => (p.x - gn!(menu.table_editor_width) - 10.0, p.y),
+            Some(p) => ((p.x + p.w + 10.0).min(self.size.0 as f64 - gn!(menu.table_editor_width) - 4.0).max(4.0), p.y),
+            None => (self.size.0 as f64 / 2.0 - gn!(menu.table_editor_width) / 2.0, self.bar_h() + 20.0),
         };
         self.note = format!("{}: type the values, Tab / Shift+Tab: the next / previous field, Enter saves, Esc cancels", if key.is_some() { "Edit" } else { "Insert" });
         self.pui.editor = Some(Editor { table: t.name(), key, first: values.clone(), fields, values, at: 0, msg: String::new(), x, y });
@@ -376,7 +378,7 @@ impl App {
 
     // the boxes of the editor: the header buttons and one value box per field ("f<n>")
     fn editor_boxes(e: &Editor) -> Vec<(f64, f64, f64, f64, usize)> {
-        (0..e.fields.len()).map(|i| (e.x + 150.0, e.y + 30.0 + 26.0 * i as f64, EDITOR_W - 160.0, 22.0, i)).collect()
+        (0..e.fields.len()).map(|i| (e.x + 150.0, e.y + 30.0 + 26.0 * i as f64, gn!(menu.table_editor_width) - 160.0, 22.0, i)).collect()
     }
 
     pub(crate) fn editor_key(&mut self, c: char) {
@@ -420,7 +422,7 @@ impl App {
         if button != "left" {
             return;
         }
-        if let Some((_, _, _, _, what)) = Self::head_boxes(e.x, e.y, EDITOR_W).into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) {
+        if let Some((_, _, _, _, what)) = Self::head_boxes(e.x, e.y, gn!(menu.table_editor_width)).into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) {
             match what {
                 "ok" => self.editor_save(),
                 "cancel" => self.editor_key('\x1b'),
@@ -497,13 +499,13 @@ impl App {
         }
         let Some(e) = &self.pui.editor else { return };
         let h = Self::editor_height(e);
-        c.rect(e.x - 1.0, e.y - 1.0, EDITOR_W + 2.0, h + 2.0, col("highlight"));
-        c.rect(e.x, e.y, EDITOR_W, h, col("panel"));
+        c.rect(e.x - 1.0, e.y - 1.0, gn!(menu.table_editor_width) + 2.0, h + 2.0, col("highlight"));
+        c.rect(e.x, e.y, gn!(menu.table_editor_width), h, col("panel"));
         let title = match &e.key {
             Some(k) => format!("Edit row {k}"),
             None => String::from("Insert a row"),
         };
-        self.head_paint(c, e.x, e.y, EDITOR_W, &title);
+        self.head_paint(c, e.x, e.y, gn!(menu.table_editor_width), &title);
         for (bx, by, bw, bh, i) in Self::editor_boxes(e) {
             let f = &e.fields[i];
             c.letters(e.x as isize + 10, by as isize + 3, &format!("{}{}", f.name, if f.required { " *" } else { "" }), col(if i == e.at { "text" } else { "text_dim" }));
@@ -520,7 +522,7 @@ impl App {
         }
         let foot = e.y + 30.0 + 26.0 * e.fields.len() as f64 + 4.0;
         let (line, color) = if e.msg.is_empty() { (e.fields.get(e.at).map_or("", |f| f.hint).to_string(), "text_dim") } else { (e.msg.clone(), "warning") };
-        let lines = crate::panel_head::wrap(&line, ((EDITOR_W - 20.0) as usize) / CHAR_W);
+        let lines = crate::panel_head::wrap(&line, ((gn!(menu.table_editor_width) - 20.0) as usize) / CHAR_W);
         for (k, l) in lines.iter().take(2).enumerate() {
             c.letters(e.x as isize + 10, foot as isize + 18 * k as isize, l, col(color));
         }

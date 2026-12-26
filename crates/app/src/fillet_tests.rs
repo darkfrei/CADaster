@@ -226,8 +226,8 @@ fn refusals_say_what_to_change() {
         (String::from("fillet radius 5 edge 99"), "there is no edge 99: the edges of this part are 0 to 11"),
         (String::from("fillet radius 5 edge top"), "edge needs a number"),
         (format!("fillet radius 5 edge {top} edge {top}"), "named twice"),
-        (format!("fillet radius 5 edge {top} edge {side}"), "in a corner: rounded corners"),
-        (format!("fillet radius 5 edge {top} edge {up}"), "in a corner: rounded corners"),
+        // (two edges beside one face are mitred since 0.0.98; three faces round one corner are not)
+        (format!("fillet radius 5 edge {top} edge {side} edge {up}"), "in a corner: rounded corners"),
         (String::from("fillet radius 5 between 1 top"), "between needs two faces"),
         (String::from("fillet radius 5 between 1 top 1 bottom"), "they do not meet"),
         (String::from("fillet radius 5 between 1 top 1 side 7"), "has 4 lines"),
@@ -1167,7 +1167,8 @@ fn refusals_of_a_chamfer_say_what_to_change() {
         (format!("chamfer size 2 flip maybe edge {top}"), "flip is on or off"),
         (String::from("chamfer size 5 edge 99"), "there is no edge 99"),
         (format!("chamfer size 5 edge {top} edge {top}"), "named twice"),
-        (format!("chamfer size 5 edge {top} edge {side}"), "in a corner: chamfers that meet"),
+        // (two edges beside one face are mitred since 0.0.98; not with two sizes)
+        (format!("chamfer size 5 size2 4 edge {top} edge {side}"), "in a corner: chamfers that meet"),
         (String::from("chamfer size 5 between 1 top 1 bottom"), "they do not meet (or a fillet or chamfer lies there"),
         (String::from("chamfer remove step 1"), "no chamfer step yet"),
         (String::from("chamfer change step 2"), "change needs a size"),

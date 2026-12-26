@@ -8,22 +8,15 @@ Last change: 2026-12-25.
 
 | Work | Worker | Becomes |
 |---|---|---|
-| Missing tools, points 6 and 7: shell and offset of an outline, fillet chains (first: the setting `mesh.path`); then 8 to 10 | Opus | 0.0.98 |
-| BOOLEANS OF MIRRORED BODIES (row 0a'): an edge through an edge, a face through a corner, coinciding end faces; the left and the right vase of the same size must unite | Opus (second) | 0.0.98 |
-| The tables of magic numbers, step 4: the GUI table (`settings-numbers-gui.lua`); and a proposal how one precision of zero drives the joint tolerances | Sonnet | 0.0.98 |
+| Missing tools, points 8, 9, 10: text in the own stroke font (straight and draft pulls mandatory), a sketch plane by point + direction, answers and exit codes | Opus | 0.0.99 |
 
 ## Next, in this order
 
 | # | Work | Notes |
 |---|---|---|
 | 0c | The right-click menu by what is under the mouse: FACE -> extrusion, move, shift; EDGE or VERTEX -> move (edges and vertices selectable in the view); always "select": the part, its model, the assembly of this level and each higher one; the normal at the place later | follows the tool menu of 0.0.91 |
-| 0b | (geometry table DONE in 0.0.97; the GUI table is running) THE TABLES OF MAGIC NUMBERS: every threshold in the code becomes a named entry of a hierarchical table with comments; TWO tables in two settings files: geometry and GUI; values unchanged at first, every result identical. Order: the 220 sharp geometry entries, then the 851 knobs, then the GUI numbers (their survey is still to be made). The survey of geometry is done: docs/magic-numbers.md | Sonnet: the change after 0.0.91 is merged; it comes BEFORE 0a, which then ties the entries to the model's precision |
+| 0a'' | THE VASES 61 to 88 re-made with EQUAL halves (the union of mirrored bodies works from 0.0.98) | a Sonnet, after 0.0.98 is out |
 | 0a | THE PRECISION OF ZERO of a model (one length per model: nearer points are one place; kept in the file and in STEP); the kernel's own thresholds led back to it; bodies 1e-6 to 1e-5 mm apart join | first a survey of the thresholds, then the change in steps; the second boat's stacked slabs are the test |
-| 6 | Missing tools, point 6: shell, offset of an outline | |
-| 7 | Missing tools, point 7: fillet over short edges and near-tangent chains | |
-| 8 | Missing tools, point 8: text on a face, in OUR OWN stroke font (letters as centre lines, the outline = their offset to both sides: segments beside segments, arcs round outer corners and ends, inner corners cut) | uses the offset of point 6. MANDATORY: letters pull straight (cylinders) and with a draft (cones), new, raised and cut; today the word `angle` refuses outlines with arcs or inner outlines though the per-side words work: mended first |
-| 9 | Missing tools, point 9: a sketch plane by a point and a direction (also "towards another point"); cylinder / tube from point to point; hole at a point along a direction | the axes of such a plane are turned so that U or V is level, upright or frontal |
-| 10 | Missing tools, point 10: every command answers; scripts fail with an exit code | |
 | 11 | The guides are gone through again after 0.0.91 (docs/guides-to-redo.md) and get new pictures | |
 | 12 | Ribbon: the set `direct` brought up to date, tab MODELING open first by default | |
 | 13 | A layout of many places declared by its LAW (on a wall by phyllotaxis, rings and columns, along a spiral), the depth by a law too; feeds arrays and "one tool at many places" | then the amphora and the dimpled vase are re-made in a few lines, with a true paraboloid |
@@ -60,6 +53,11 @@ Last change: 2026-12-25.
 - Nobody tried what each of the 1273 entries does when changed; a count of 0 or a huge one may hang. The Settings page with 1273 rows was not looked at by eye.
 - 0.0.97: lines and arcs found by `mesh.section` meet in points of the mesh, not exactly tangent; `measure compare` aligns nothing; `picture file` does not draw meshes.
 
+- 0.0.98, mirrored bodies: `cut` of a plain mirrored pair is refused (it leaves pieces or slivers touching at points); a twist of 0.1 deg over 100 mm and a common section almost at a flat end (twist 60.0001 with 6 lobes) are refused; a row of 25 pegs on a twisted ridge is refused (the mesher). Time: the solid 5-lobe pair 21 to 30 s, hollow 63 s, 8 lobes at 120 deg hollow minutes. The refusal text of such pairs came from the wrong place (`combine_any` instead of `combine_touching`).
+- 0.0.98: a round over a corner beside an arc is refused (the torus is taken as "nearly the same" as the flat face, boolean_touch.rs); shell refuses free-form faces and a round between the open face and the wall; offset refuses splines and ellipses; the history calls a shell "cut by a shell".
+- The interface table holds the 67 SHARED numbers only; offsets inside each panel, hand-computed panel heights, tint formulas are still literals; wider panels do not stretch their controls. Geometry numbers still bare in the APP (1e-9 comparisons in app.rs, library.rs, tables.rs; stl_ask.rs; fillet.rs 1500 ms budget, which can change results on a slow machine): the bare_numbers test does not cover the app.
+- PRECISION OF ZERO, the worker's proposal (only the two-box case measured): one length z per model, default 1e-5 mm; first the groups keep today's factors (merge 0.1 z, snap 0.01 z, apart 1 z, band 0.04 z), then merge and snap become 1 z; the result check must allow z x contact area / volume; fitted surfaces (2e-7, fillet 1e-6) are a floor.
+
 ## Later (decided, no place yet)
 
 LIVE sketches (an offset, a text outline, a tangent element follow the line they were made from: after the release 0.0.99); STL to STEP inside the program; bolted joint as a ghost object, automatic bolt length; welded assemblies; library
@@ -71,6 +69,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| 0.0.98 | MIRRORED BODIES unite (`combine_crossing`: walls tangent at single points; the left and the right vase of the same size, examples/mirrored-vase.cdf); `shell` (hollow, planes, cylinders, cones, balls, tori), `offset` of an outline or stroke; rounds and chamfers over corners, short edges and near-tangent chains; `mesh.path`; the table of INTERFACE numbers (67 shared numbers, `settings-numbers-gui.lua`) |
 | 0.0.97 | Mesh for reference: `stl.open` (an STL as a row that is no part, only its path kept), `mesh.section` (the cut of the mesh into the open sketch as lines, arcs, circles); `measure distance`, `measure box`, `measure compare` (part against part or mesh); examples/underlay.cdf; magic numbers steps 2 and 3: all 1273 thresholds and counts of the geometry are entries, a test fails on a new bare literal |
 | 0.0.96 | SWEEP (a profile along a sketch, edges or round a face; examples/sweep.cdf); vase sections with splines, ellipses, parabolas, conics; the picture renderer, `picture file`, `picture atlas`, previews in the Open window, the Explorer thumbnail module (never run on Windows by us: docs/thumbnails-test.md); magic numbers step 1 (265 entries, `set numbers.geometry...`, Settings page Numbers) |
 | 0.0.95 | LOFT: a body through sketches (different counts and kinds of sides, smooth or ruled, add and cut); a hull of 7 stations is 7 faces |

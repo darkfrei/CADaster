@@ -12,9 +12,11 @@ use crate::app::App;
 use crate::view::{Canvas, CHAR_W};
 
 /// the width of one scroll arrow at an end of the tabs
-pub(crate) const STRIP_ARROW: f64 = 14.0;
+#[allow(dead_code)]
+pub(crate) const STRIP_ARROW: f64 = crate::gui_numbers::default::ribbon::strip_arrow;
 /// how far one notch of the wheel or one click on an arrow scrolls the tabs
-const STEP: f64 = 60.0;
+#[allow(dead_code)]
+const STEP: f64 = crate::gui_numbers::default::ribbon::scroll_step;
 
 impl App {
     /// the width of a tab with this name
@@ -69,7 +71,7 @@ impl App {
         let limit = (bx - 6.0).max(6.0);
         match 6.0 + self.tab_widths().1 <= limit {
             true => (6.0, limit, false),
-            false => (6.0 + STRIP_ARROW, (limit - STRIP_ARROW).max(6.0 + STRIP_ARROW), true),
+            false => (6.0 + gn!(ribbon.strip_arrow), (limit - gn!(ribbon.strip_arrow)).max(6.0 + gn!(ribbon.strip_arrow)), true),
         }
     }
 
@@ -77,7 +79,7 @@ impl App {
     pub(crate) fn strip_arrows(&self) -> Option<((f64, f64, f64, f64), (f64, f64, f64, f64))> {
         let (from, to, scrolls) = self.tab_room();
         let h = self.set.n("layout.tabs_height") - 5.0;
-        scrolls.then_some(((from - STRIP_ARROW, 3.0, STRIP_ARROW - 1.0, h), (to + 1.0, 3.0, STRIP_ARROW - 1.0, h)))
+        scrolls.then_some(((from - gn!(ribbon.strip_arrow), 3.0, gn!(ribbon.strip_arrow) - 1.0, h), (to + 1.0, 3.0, gn!(ribbon.strip_arrow) - 1.0, h)))
     }
 
     /// how far the tabs can be scrolled at most
@@ -129,7 +131,7 @@ impl App {
         if self.mouse.1 >= self.set.n("layout.tabs_height") || self.strip_arrows().is_none() {
             return false;
         }
-        self.tab_scroll = (self.tab_offset() - notches * STEP).clamp(0.0, self.most_scroll());
+        self.tab_scroll = (self.tab_offset() - notches * gn!(ribbon.scroll_step)).clamp(0.0, self.most_scroll());
         true
     }
 
@@ -148,7 +150,7 @@ impl App {
         }
         if let Some((left, right)) = self.strip_arrows() {
             if inside(left) || inside(right) {
-                let step = if inside(left) { -STEP } else { STEP };
+                let step = if inside(left) { -gn!(ribbon.scroll_step) } else { gn!(ribbon.scroll_step) };
                 self.tab_scroll = (self.tab_offset() + step).clamp(0.0, self.most_scroll());
                 return;
             }

@@ -21,9 +21,11 @@ pub(crate) struct LeanUi {
 
 type Box5 = (f64, f64, f64, f64, &'static str);
 
-const ROW: f64 = 20.0;
+#[allow(dead_code)]
+const ROW: f64 = crate::gui_numbers::default::panel::pull_row;
 /// the rows of the list that are shown at most
-const MOST: usize = 5;
+#[allow(dead_code)]
+const MOST: usize = crate::gui_numbers::default::panel::leans_shown as usize;
 
 fn side_name((circle, n): (bool, usize)) -> String {
     format!("{} {n}", if circle { "circle" } else { "line" })
@@ -137,8 +139,8 @@ impl App {
             return 0.0;
         }
         let u = &self.pui.lean;
-        let rows = u.leans.len().min(MOST) + usize::from(u.leans.len() > MOST);
-        30.0 + if u.side.is_some() { 80.0 } else { 0.0 } + rows as f64 * ROW + if rows > 0 { 4.0 } else { 0.0 }
+        let rows = u.leans.len().min(gn!(panel.leans_shown, usize)) + usize::from(u.leans.len() > gn!(panel.leans_shown, usize));
+        30.0 + if u.side.is_some() { 80.0 } else { 0.0 } + rows as f64 * gn!(panel.pull_row) + if rows > 0 { 4.0 } else { 0.0 }
     }
 
     /// the numbers of the panel and, when a side is chosen, its two
@@ -155,7 +157,7 @@ impl App {
         if !self.lean_tool() {
             return vec![];
         }
-        let (x, y) = (self.size.0 as f64 - 262.0, self.lean_top());
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.lean_top());
         let mut v = vec![(x + 10.0, y + 4.0, 230.0, 22.0, "lpick")];
         if self.pui.lean.side.is_some() {
             v.push((x + 128.0, y + 30.0, 112.0, 18.0, "lnone"));
@@ -168,9 +170,9 @@ impl App {
 
     /// a click on the block; true: used
     pub(crate) fn lean_block_press(&mut self, sx: f64, sy: f64) -> bool {
-        let x = self.size.0 as f64 - 262.0;
+        let x = self.size.0 as f64 - (gn!(panel.width) + 10.0);
         let y = self.lean_top();
-        if !self.lean_tool() || sx < x || sx > x + Self::PULL_PANEL.0 || sy < y || sy >= y + self.lean_tall() {
+        if !self.lean_tool() || sx < x || sx > x + gn!(panel.width) || sy < y || sy >= y + self.lean_tall() {
             return false;
         }
         let (turn, step) = (self.set.n("model.angle_step_deg"), self.set.n("model.height_step_mm"));
@@ -202,8 +204,8 @@ impl App {
             }
             _ => {
                 let from = y + 30.0 + if self.pui.lean.side.is_some() { 80.0 } else { 0.0 };
-                let row = ((sy - from) / ROW).floor();
-                if let Some(l) = (row >= 0.0).then(|| self.pui.lean.leans.iter().take(MOST).nth(row as usize).copied()).flatten() {
+                let row = ((sy - from) / gn!(panel.pull_row)).floor();
+                if let Some(l) = (row >= 0.0).then(|| self.pui.lean.leans.iter().take(gn!(panel.leans_shown, usize)).nth(row as usize).copied()).flatten() {
                     self.lean_choose((l.circle, l.n));
                 }
             }
@@ -218,9 +220,9 @@ impl App {
             return;
         }
         let (words, dim, button, hi) = (self.col("text"), self.col("text_dim"), self.col("button"), self.col("highlight"));
-        let (x, y, u) = (self.size.0 as f64 - 262.0, self.lean_top(), &self.pui.lean);
-        c.rect(x - 1.0, y - 2.0, Self::PULL_PANEL.0, tall + 3.0, hi);
-        c.rect(x, y - 2.0, Self::PULL_PANEL.0 - 2.0, tall + 2.0, self.col("panel"));
+        let (x, y, u) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.lean_top(), &self.pui.lean);
+        c.rect(x - 1.0, y - 2.0, gn!(panel.width), tall + 3.0, hi);
+        c.rect(x, y - 2.0, gn!(panel.width) - 2.0, tall + 2.0, self.col("panel"));
         let now = self.pull_fields_all().get(self.pull_field_now()).map(|f| f.0);
         if let Some(side) = u.side {
             c.letters(x as isize + 10, y as isize + 31, &side_name(side), self.col("selected"));
@@ -247,12 +249,12 @@ impl App {
             c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, words);
         }
         let from = y + 30.0 + if u.side.is_some() { 80.0 } else { 0.0 };
-        for (k, l) in u.leans.iter().take(MOST).enumerate() {
+        for (k, l) in u.leans.iter().take(gn!(panel.leans_shown, usize)).enumerate() {
             let text: String = l.words().chars().take(228 / CHAR_W).collect();
-            c.letters(x as isize + 10, (from + k as f64 * ROW) as isize + 1, &text, if u.side == Some((l.circle, l.n)) { self.col("selected") } else { words });
+            c.letters(x as isize + 10, (from + k as f64 * gn!(panel.pull_row)) as isize + 1, &text, if u.side == Some((l.circle, l.n)) { self.col("selected") } else { words });
         }
-        if u.leans.len() > MOST {
-            c.letters(x as isize + 10, (from + MOST as f64 * ROW) as isize + 1, &format!("and {} more", u.leans.len() - MOST), dim);
+        if u.leans.len() > gn!(panel.leans_shown, usize) {
+            c.letters(x as isize + 10, (from + gn!(panel.leans_shown, usize) as f64 * gn!(panel.pull_row)) as isize + 1, &format!("and {} more", u.leans.len() - gn!(panel.leans_shown, usize)), dim);
         }
     }
 

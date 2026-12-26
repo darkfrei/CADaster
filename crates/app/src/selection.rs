@@ -14,13 +14,17 @@ pub(crate) mod picked_look;
 
 /// the edges and the outline of a selected body are so many pixels wider than other edges; the
 /// ones of the face that was clicked wider again
-const BODY_PIXELS: f64 = 1.0;
-const FACE_PIXELS: f64 = 2.0;
+#[allow(dead_code)]
+const BODY_PIXELS: f64 = crate::gui_numbers::default::pick::body_edge;
+#[allow(dead_code)]
+const FACE_PIXELS: f64 = crate::gui_numbers::default::pick::face_edge;
 /// the green outline under the orange one of a part that is active and selected
-const RIM_PIXELS: f64 = 3.5;
+#[allow(dead_code)]
+const RIM_PIXELS: f64 = crate::gui_numbers::default::pick::rim_edge;
 /// the outline of a round body is drawn so many pixels in front of it: beside it the surface
 /// falls away steeply and would hide the inner half of the line
-const LIFT: f64 = 3.0;
+#[allow(dead_code)]
+const LIFT: f64 = crate::gui_numbers::default::pick::edge_lift;
 
 /// how a body is marked in the view
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -136,7 +140,7 @@ impl App {
     fn edge_setting(&self, kind: &str) -> (f64, f64) {
         let thin = self.set.n("sketch.thin_line_pixels");
         let wide = self.set.n(&format!("view.{kind}_edge_pixels"));
-        let wide = if wide > 0.0 { wide } else { thin + BODY_PIXELS };
+        let wide = if wide > 0.0 { wide } else { thin + gn!(pick.body_edge) };
         (wide - thin, self.set.n(&format!("view.{kind}_edge_brightness")).clamp(0.0, 1.0))
     }
 
@@ -204,16 +208,16 @@ impl App {
         if m.selected || m.active {
             let lines = self.silhouette(whole);
             let chosen = self.edge_setting("selected").0;
-            let under = if m.selected { chosen + RIM_PIXELS - BODY_PIXELS } else { self.edge_setting("active").0 };
+            let under = if m.selected { chosen + gn!(pick.rim_edge) - gn!(pick.body_edge) } else { self.edge_setting("active").0 };
             for (color, wider) in [(m.active, ("active", under)), (m.selected, ("selected", chosen))].into_iter().filter(|x| x.0).map(|x| x.1) {
                 c.bold = wider;
                 for [a, b] in &lines {
-                    c.line(self.view.at(a, w, h), self.view.at(b, w, h), self.col(color), Some(lift + LIFT), false);
+                    c.line(self.view.at(a, w, h), self.view.at(b, w, h), self.col(color), Some(lift + gn!(pick.edge_lift)), false);
                 }
             }
         }
         if let Some(f) = face {
-            c.bold = self.edge_setting("selected").0 + FACE_PIXELS - BODY_PIXELS;
+            c.bold = self.edge_setting("selected").0 + gn!(pick.face_edge) - gn!(pick.body_edge);
             for [a, b] in shown.face_border(f) {
                 c.line(self.view.at(&shown.points[a as usize], w, h), self.view.at(&shown.points[b as usize], w, h), self.col("selected"), Some(lift), false);
             }

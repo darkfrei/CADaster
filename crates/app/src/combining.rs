@@ -8,7 +8,8 @@
 //   (0. before all of them, since 0.0.89: tools that cut are taken out in ONE pass, kernel::cut_all: several at once, or one where a body has
 //       free-form walls or edges. What it leaves goes the ways 1 to 5, one after the other. Setting boolean.way)
 //   5. bodies that touch (kernel::combine_touching): faces in faces, edges and corners in faces, flush walls. It says in words when
-//      bodies touch only along a line, or are nearly but not quite flush.
+//      bodies touch only along a line, or are nearly but not quite flush;
+//   6. bodies whose walls are tangent in a place and cross there all the same (kernel::combine_crossing): a body with its mirror image.
 // The next one is asked only when the one before refused for a reason of geometry; where a tool comes near a free-form
 // wall the general way is asked first. Every result is checked; the reason of
 // the last refusal is what the person reads. The end of the file: which parts may not be exported, because a cut of theirs
@@ -315,6 +316,7 @@ fn remembered(a: &Body, tool: &Body, how: char, refused: bool) -> Result<Body, S
 }
 
 /// the way 5 for what the general way refused with `said`: each tool by itself. Where it does not know better, `said` stays
+#[allow(dead_code)] // (the callers went to touching_or_crossing)
 pub(crate) fn touching(a: &Body, tools: &[Body], op: Combine, said: Stop) -> Result<Body, Stop> {
     if !matches!(said.refusal, Refusal::Touching | Refusal::Unsupported) {
         return Err(said);
@@ -330,7 +332,29 @@ pub(crate) fn touching(a: &Body, tools: &[Body], op: Combine, said: Stop) -> Res
     Ok(now)
 }
 
-// the ways 3 to 5, and the check of what they made
+/// the ways 5 and 6 for what the general way refused with `said`: as `touching`, and a tool whose walls are tangent to those of the part
+/// in a place and cross them there (a body with its mirror image) goes to `kernel::combine_crossing`
+pub(crate) fn touching_or_crossing(a: &Body, tools: &[Body], op: Combine, said: Stop) -> Result<Body, Stop> {
+    if !matches!(said.refusal, Refusal::Touching | Refusal::Unsupported) {
+        return Err(said);
+    }
+    let unsure = |s: &Stop| matches!(s.refusal, Refusal::Touching | Refusal::Unsupported);
+    let mut now = a.clone();
+    for t in tools {
+        let made = match kernel::combine_touching(&now, t, op) {
+            Err(s) if unsure(&s) => kernel::combine_crossing(&now, t, op),
+            other => other,
+        };
+        now = match made {
+            Ok(c) => c.body,
+            Err(s) if unsure(&s) => return Err(said),
+            Err(s) => return Err(s),
+        };
+    }
+    Ok(now)
+}
+
+// the ways 3 to 6, and the check of what they made
 fn in_general(a: &Body, tool: &Body, how: char, refused: bool) -> Result<Body, Stop> {
     counted(0);
     // (its answer is not asked for a second time)
@@ -338,10 +362,10 @@ fn in_general(a: &Body, tool: &Body, how: char, refused: bool) -> Result<Body, S
     let made = match how {
         'c' => {
             let tools = kernel::separate(tool);
-            if tools.len() > 1 { kernel::cut_many(a, &tools) } else { any(a, tool, Combine::Cut) }.map(|c| c.body).or_else(|s| touching(a, &tools, Combine::Cut, s))
+            if tools.len() > 1 { kernel::cut_many(a, &tools) } else { any(a, tool, Combine::Cut) }.map(|c| c.body).or_else(|s| touching_or_crossing(a, &tools, Combine::Cut, s))
         }
-        'f' => kernel::stacked_apart(a, tool).or_else(|_| any(a, tool, Combine::Fuse).map(|c| c.body)).or_else(|s| touching(a, std::slice::from_ref(tool), Combine::Fuse, s)),
-        _ => any(a, tool, Combine::Common).map(|c| c.body).or_else(|s| touching(a, std::slice::from_ref(tool), Combine::Common, s)),
+        'f' => kernel::stacked_apart(a, tool).or_else(|_| any(a, tool, Combine::Fuse).map(|c| c.body)).or_else(|s| touching_or_crossing(a, std::slice::from_ref(tool), Combine::Fuse, s)),
+        _ => any(a, tool, Combine::Common).map(|c| c.body).or_else(|s| touching_or_crossing(a, std::slice::from_ref(tool), Combine::Common, s)),
     }?;
     proved(a, Some(tool), how, &made)?;
     Ok(made)

@@ -8,6 +8,8 @@
 
 // the magic numbers in the program; first, for its macro num!
 #[macro_use]
+mod gui_numbers;
+#[macro_use]
 mod numbers_file;
 #[macro_use]
 mod inner;
@@ -281,7 +283,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.97").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.98").with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -636,6 +638,7 @@ fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), St
     // (the examples were .txt before 0.0.72: a .bat file that names one still finds it)
     let now = file.strip_suffix(".txt").map_or(file.to_string(), |n| format!("{n}.cdf"));
     let text = std::fs::read_to_string(file).or_else(|_| std::fs::read_to_string(dir.join(file))).or_else(|_| std::fs::read_to_string(dir.join(&now))).map_err(|e| format!("{file}: {e}"))?;
+    app.project.imports.beside = std::path::Path::new(file).parent().and_then(|p| std::path::absolute(p).ok());
     // (an added file is one entry of several lines: it is run whole)
     let done = project::entries(&text).iter().filter(|l| !l.starts_with('#')).try_for_each(|l| match project::is_added(l) {
         true if !app.run(l) => Err(app.note.clone()),
@@ -674,6 +677,8 @@ fn main() {
     let set = if a.len() > 2 && a[1] == "--run" { settings::Settings::defaults() } else { settings::Settings::load(&dir) };
     // the magic numbers (numbers_file.rs): read before anything is built
     let numbers = if a.len() > 2 && a[1] == "--run" { None } else { numbers_file::load(&dir) };
+    // the numbers of the interface (gui_numbers.rs)
+    let gui_numbers = if a.len() > 2 && a[1] == "--run" { None } else { gui_numbers::load(&dir) };
     let mut app = App::new(set);
     start_log::mark(Files, "folders and settings read", "");
     // a file dropped on the program (or opened with it) comes as the only word
@@ -702,7 +707,7 @@ fn main() {
         if let Some(p) = app.lib.problem.clone() {
             app.note = format!("! {p}");
         }
-        if let Some(p) = numbers {
+        if let Some(p) = numbers.into_iter().chain(gui_numbers).next() {
             app.note = format!("! {p}");
         }
         icons::load_files(&mut app);

@@ -657,3 +657,5 @@ src/boolean_any_trim.rs; замысел: docs/research-boolean-any.md). Вычи
   тестом (номера 6170, 6235), оставлено как есть.
 - Тесты: tests/touch.rs. TOUCH_PAIRS, TOUCH_SEED: больше случайных пар; TOUCH_DUMP=<папка> пишет их, `python3 -I ../../tools/check_touch.py <папка>`
   сравнивает с OpenCascade. CADASTER_TRACE=1 печатает каждую кривую, часть и класс.
+- Два цилиндра одного радиуса с пересекающимися осями, ваза и такая же ваза, закрученная в другую сторону (стенки касаются в точке и там же
+  пересекаются): `combine_crossing` (boolean_saddle.rs, 0.0.98), спрашивается после `combine_touching`; подробности в PASSPORT.md.

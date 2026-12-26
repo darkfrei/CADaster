@@ -13,9 +13,12 @@ pub(crate) const DOWN: char = '\u{e0a1}';
 pub(crate) const LEFT: char = '\u{e0a2}';
 pub(crate) const RIGHT: char = '\u{e0a3}';
 /// the longest line, and how many lines are remembered
-const MOST: usize = 2000;
-const KEPT: usize = 200;
-const TALL: f64 = 22.0;
+#[allow(dead_code)]
+const MOST: usize = crate::gui_numbers::default::window::command_longest as usize;
+#[allow(dead_code)]
+const KEPT: usize = crate::gui_numbers::default::window::command_kept as usize;
+#[allow(dead_code)]
+const TALL: f64 = crate::gui_numbers::default::window::command_line;
 
 #[derive(Default)]
 pub(crate) struct CommandLine {
@@ -61,7 +64,7 @@ impl App {
         }
         let l = &mut self.cline;
         for c in s.chars().filter(|c| (' '..='~').contains(c)) {
-            if l.text.len() < MOST {
+            if l.text.len() < gn!(window.command_longest, usize) {
                 l.text.insert(l.at, c);
                 l.at += 1;
             }
@@ -132,7 +135,7 @@ impl App {
         if self.cline.had.last() != Some(&line) {
             self.cline.had.push(line.clone());
         }
-        let more = self.cline.had.len().saturating_sub(KEPT);
+        let more = self.cline.had.len().saturating_sub(gn!(window.command_kept, usize));
         self.cline.had.drain(..more);
         let parts: Vec<String> = crate::pairs::commands_of(&line).into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && !p.starts_with('#')).collect();
         for (k, p) in parts.iter().enumerate() {
@@ -163,10 +166,10 @@ impl App {
 
     /// where it stands: open, the whole width under the view; closed, a small place after the words about the mouse
     fn cline_box(&self) -> (f64, f64, f64, f64) {
-        let (left, y) = (self.tree_w() + 4.0, self.size.1 as f64 - TALL - 2.0);
+        let (left, y) = (self.tree_w() + 4.0, self.size.1 as f64 - gn!(window.command_line) - 2.0);
         match self.cline.open {
-            true => (left, y, (self.size.0 as f64 - left - 4.0).max(60.0), TALL),
-            false => (left + 480.0, y, 178.0, TALL),
+            true => (left, y, (self.size.0 as f64 - left - 4.0).max(60.0), gn!(window.command_line)),
+            false => (left + 480.0, y, 178.0, gn!(window.command_line)),
         }
     }
 

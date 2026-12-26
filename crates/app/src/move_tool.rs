@@ -381,7 +381,7 @@ impl App {
 
     /// the buttons and fields of the panel: x, y, width, height, what
     pub(crate) fn move_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let mut v = Self::head_boxes(x, y, panels::WIDE - 2.0);
         v.extend(FIELDS.iter().enumerate().map(|(k, f)| (x + 123.0, y + 30.0 + 26.0 * k as f64, 117.0, 22.0, *f)));
         v.push((x + 10.0, y + 266.0, 230.0, 22.0, "snap"));
@@ -393,7 +393,7 @@ impl App {
         let (mid, len) = self.mover()?;
         (0..6).find(|k| {
             let p = self.view.at(&Self::handle(mid, len, *k), self.size.0, self.size.1);
-            (p[0] - sx).hypot(p[1] - sy) <= 14.0
+            (p[0] - sx).hypot(p[1] - sy) <= gn!(pick.knob)
         })
     }
 
@@ -423,7 +423,7 @@ impl App {
     fn move_panel_paint(&self, c: &mut Canvas) {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         let (words, dim, gone) = (col("text"), col("text_dim"), col("text_hidden"));
-        let (x, y) = (self.size.0 as f64 - 262.0, self.bar_h() + 10.0);
+        let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let (pw, ph) = (panels::WIDE, PANEL_H);
         c.rect(x - 1.0, y - 1.0, pw, ph, col("highlight"));
         c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
@@ -491,7 +491,7 @@ impl App {
         let label = self.move_label(k);
         let wide = (label.len() * CHAR_W) as f64;
         // not under the panel
-        let left = if m.0 + 16.0 + wide > self.size.0 as f64 - 270.0 { m.0 - 16.0 - wide } else { m.0 + 16.0 };
+        let left = if m.0 + 16.0 + wide > self.size.0 as f64 - (gn!(panel.width) + 18.0) { m.0 - 16.0 - wide } else { m.0 + 16.0 };
         c.text(left as isize, m.1 as isize - 8, &label, color);
     }
 }

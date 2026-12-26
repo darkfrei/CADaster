@@ -219,3 +219,21 @@ impl Doc {
         }
     }
 }
+
+impl Doc {
+    /// the lines, arcs and curves of the sketch that are no helpers with their numbers: where each starts, and its side (sketch_offset.rs)
+    pub(crate) fn offset_lines(&self) -> Vec<(usize, [f64; 2], cadaster_kernel::Side)> {
+        use cadaster_kernel::Side;
+        let s = self.step();
+        (0..s.lines.len()).filter(|&i| s.aux_lines[i] == 0).map(|i| match s.side(i) {
+            Piece::Seg(a, b) => (i, a, Side::Line(b)),
+            Piece::Curve(c) => (i, c.start(), Side::Curve(c)),
+            p @ Piece::Arc { to, c, ccw, .. } => (i, p.start(), Side::Arc { to, center: c, ccw }),
+        }).collect()
+    }
+
+    pub(crate) fn offset_circles(&self) -> Vec<(usize, [f64; 2], f64)> {
+        let s = self.step();
+        (0..s.circles.len()).filter(|&i| s.aux_circles[i] == 0).map(|i| { let (c, r) = self.circle(i); (i, c, r) }).collect()
+    }
+}

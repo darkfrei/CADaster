@@ -487,8 +487,12 @@ fn a_hole_with_a_rounded_mouth_is_one_tool() {
     let round = a.project.placed[row(&a, "Plate.1")].as_ref().unwrap().solid.faces.iter().filter(|f| matches!(f.surface, cadaster_kernel::Surface::Torus { .. })).count();
     assert_eq!(round, 8);
     opens_again(&a);
-    // no room for the rounding: refused
-    refused(&mut a, "array row Array.1 count 30", "Plate.1");
+    // mouths that run into each other (their walls are tangent to each other where the rims cross; the holes stay apart), 0.0.98: the plate
+    // less 30 holes and 30 mouths, and once more what two neighbours share, integrated over the height
+    let mut b = app(disc);
+    ok(&mut b, "negative hole diameter 6 depth 12 mouth fillet 2 at 35 0 10");
+    ok(&mut b, "array row \"Hole D6.1\" around count 30");
+    assert!((volume(&b, "Plate.1") - 69539.0746).abs() < 1e-2, "{}", volume(&b, "Plate.1"));
     refused(&mut a, "place row Array.1 dz 500 dz 1", "given twice");
     // blind, chamfered, with the tip of a drill; the mouth in a mark of the open sketch
     let mut a = app(&format!("{disc}; sketch origin 0 0 10 normal 0 0 1; mark name A at 10 5"));
@@ -649,8 +653,9 @@ fn along_the_ridge_of_a_twisted_prism() {
         let l = climb.iter().map(|v| v * v).sum::<f64>().sqrt();
         same(x.map(|v| v * x[2].signum()), climb.map(|v| v / l), 1e-9);
     }
-    // the bodies stand on the wall with their first face on the ridge itself, an edge through an edge: refused, with the reason
-    refused(&mut a, "negative row Array.1 of Vase", "a face goes through a corner, or two edges meet");
+    // the bodies stand on the wall with their first face on the ridge itself, which only touches that face. Most of the 25 can be cut
+    // since 0.0.98 (kernel tests/crossing.rs); at some heights the slices, 0.001 mm3 each, cannot be meshed: refused, and nothing is changed
+    refused(&mut a, "negative row Array.1 of Vase", "the cut of Vase.1 is refused");
     ok(&mut a, "array row Array.1 count 40 from 0.1 to 0.9");
     assert_eq!(members(&a, "Array.1").len(), 39);
     opens_again(&a);

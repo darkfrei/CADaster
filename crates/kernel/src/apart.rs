@@ -32,9 +32,7 @@ pub struct Apart {
 }
 
 /// the triangles follow round things to this part of the size of what is measured
-fn chord() -> f64 {
-    num!(mesh.chord.measure_apart_chord)
-}
+#[allow(dead_code)] const CHORD: f64 = crate::numbers::DEFAULT.mesh.chord.apart;
 /// so many pairs of faces are walked over at most
 const PAIRS: usize = 60;
 /// so many times back and forth at most
@@ -282,7 +280,7 @@ fn walked(start: &NetPair, a: &Way, b: &Way) -> Option<(f64, [Vec3; 2])> {
             let vv = dot3(v, v);
             if vv > 0.0 {
                 let on = [0, 1, 2].map(|k| p1[k] + v[k] / vv);
-                if len3(sub3(on, p1)) < num!(relative.factor_on_tolerance.measure_apart_reach) * tt.sqrt() {
+                if len3(sub3(on, p1)) < num!(relative.factor_on_tolerance.apart_leap) * tt.sqrt() {
                     if let Some(p3) = to(a, on, p2) {
                         let q3 = to(b, p3, q2)?;
                         let d = len3(sub3(p3, q3));
@@ -308,7 +306,7 @@ fn walked(start: &NetPair, a: &Way, b: &Way) -> Option<(f64, [Vec3; 2])> {
 /// The smallest distance between two things and where it is. 0: they touch or run through each other at `at`. A body lying in the hollow
 /// or in the material of another one is measured to its surface.
 pub fn apart(a: Thing, b: Thing) -> Result<Apart, String> {
-    let chord = [&a, &b].map(|t| size(t) * chord()).map(|c| if c > 0.0 { c } else { num!(length.lies_on.geom_tol) });
+    let chord = [&a, &b].map(|t| size(t) * num!(mesh.chord.apart)).map(|c| if c > 0.0 { c } else { num!(length.lies_on.geom_tol) });
     let (x, y) = (seen(a, chord[0])?, seen(b, chord[1])?);
     let first = x.tree().nearest_pair(y.tree()).ok_or("there is nothing to measure between")?;
     // (whatever is nearest in truth lies at most both chords off among the triangles)
@@ -337,7 +335,7 @@ pub fn apart(a: Thing, b: Thing) -> Result<Apart, String> {
 /// may be off because a surface could only be followed by its triangles
 pub fn extent(b: &Body) -> Result<([Vec3; 2], f64), String> {
     let size = size(&Thing::Body(b)).max(num!(length.lies_on.geom_tol));
-    let chord = size * chord();
+    let chord = size * num!(mesh.chord.apart);
     let x = seen(Thing::Body(b), chord)?;
     let net = &x.tree().net;
     let mut out = [[0.0; 3]; 2];

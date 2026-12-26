@@ -2,6 +2,27 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.98
+
+### Fixed
+- **A body and its mirror image**: a vase twisted to the left united with the same vase twisted to the right (exactly the same size) was refused ("a face goes through a corner, or two edges meet"). `fuse` and `common` now make one valid solid of them; so do two pipes of one radius whose axes cross. The walls of such bodies are tangent to each other in single places and cross there all the same; these places are now found first and the curves begin and end there. Example `mirrored-vase.cdf`.
+
+### Limits
+- `cut` of one mirrored vase out of the other leaves separate slivers, or slivers that touch in a point, and is refused as such, as every cut that does not leave one solid.
+### Added
+- A table of the numbers of the interface (waiting times, pick distances, sizes of panels, rows, menus, ribbon, drag arrows), each with a range and a description: `settings/settings-numbers-gui.lua`, settings page Interface numbers, `set numbers.gui.<area>.<name> <value>`. Starting values are unchanged.
+
+### Added
+- **Shell**: `shell thickness 2 open near x y z ... side in|out`: a part becomes hollow, faces chosen stay open. Setting `shell.side`.
+- **Offset in sketches**: `offset distance 2 side around|out|in|left|right corners round|sharp`: the outline of strokes, or a line beside an outline. The elements and what they came from are kept in the line. Setting `offset.corners`.
+- **Fillets and chamfers over corners**: edges that meet in a corner are rounded together with mitred corners; chains with small corners (up to 10 degrees) are followed; short edges are gone over.
+- Setting `mesh.path relative|full|name`: how a saved project keeps the path of a mesh. A mesh is also looked for beside the project file.
+- Example `hollow.cdf`.
+
+### Limits
+- No shell of free-form or twisted walls, none with a round between an open face and the wall. Splines and ellipses have no offset.
+- Corners are mitred for outer edges with one common face and one angle between the faces; a round over a corner beside an arc is refused (a chamfer works).
+
 ## 0.0.97
 
 ### Added

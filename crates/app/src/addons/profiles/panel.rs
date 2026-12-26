@@ -7,7 +7,7 @@ use super::switches::Switches;
 use super::tree::{same, tree, Norm};
 use crate::app::App;
 use crate::doc::short;
-use crate::panels::{self, Panel, WIDE};
+use crate::panels::{self, Panel};
 use crate::view::{Canvas, CHAR_W};
 
 /// what the open panel has chosen
@@ -129,7 +129,7 @@ pub(crate) fn pick(app: &mut App, kind: &str, row: &[(String, String)]) -> bool 
 
 fn boxes(app: &App) -> Vec<(f64, f64, f64, f64, &'static str)> {
     let (x, y) = panels::corner(app);
-    let mut v = App::head_boxes(x, y, WIDE - 2.0);
+    let mut v = App::head_boxes(x, y, gn!(panel.width) - 2.0);
     for (k, (what, _)) in ROWS.iter().enumerate() {
         let at = y + 30.0 + 26.0 * k as f64;
         match *what {
@@ -234,9 +234,9 @@ fn paint(app: &App, c: &mut Canvas) {
     let col = |n: &str| app.set.color(&format!("colors.{n}"));
     let (words, dim, button) = (col("text"), col("text_dim"), col("button"));
     let (x, y) = panels::corner(app);
-    c.rect(x - 1.0, y - 1.0, WIDE, HEIGHT, col("highlight"));
-    c.rect(x, y, WIDE - 2.0, HEIGHT - 2.0, col("panel"));
-    app.head_paint(c, x, y, WIDE - 2.0, "Profiles");
+    c.rect(x - 1.0, y - 1.0, gn!(panel.width), HEIGHT, col("highlight"));
+    c.rect(x, y, gn!(panel.width) - 2.0, HEIGHT - 2.0, col("panel"));
+    app.head_paint(c, x, y, gn!(panel.width) - 2.0, "Profiles");
     for (k, (_, label)) in ROWS.iter().enumerate() {
         c.letters(x as isize + 10, (y + 33.0 + 26.0 * k as f64) as isize, label, dim);
     }

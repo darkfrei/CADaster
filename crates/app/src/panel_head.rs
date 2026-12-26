@@ -15,7 +15,8 @@ use crate::view::{Canvas, CHAR_W};
 /// the key F1 (main.rs gives it to App::key); `key f1` in a script
 pub(crate) const HELP_KEY: char = '\u{e0f1}';
 /// the side of a round button of the header
-pub(crate) const HEAD_D: f64 = 20.0;
+#[allow(dead_code)]
+pub(crate) const HEAD_D: f64 = crate::gui_numbers::default::menu::head_button;
 
 /// the state of the shared panel parts (one field of App)
 #[derive(Default)]
@@ -55,8 +56,13 @@ pub(crate) struct Help {
     pub y: f64,
 }
 
-const HELP_W: f64 = 440.0;
-pub(crate) const HELP_COLS: usize = 52;
+#[allow(dead_code)]
+const HELP_W: f64 = crate::gui_numbers::default::menu::help_width;
+pub(crate) const HELP_COLS: usize = help_cols_of(crate::gui_numbers::default::menu::help_width);
+/// how many letters a line of the help takes in a help of this width
+const fn help_cols_of(width: f64) -> usize {
+    (width as usize - 24) / 8
+}
 
 /// the words of help of a command: its lines in the help texts (core and add-ons that are on)
 /// and the names and example of its refusal text
@@ -90,9 +96,9 @@ pub(crate) fn help_lines(app: &App, cmd: &str) -> Vec<String> {
     let mut out = vec![];
     for l in &said {
         let (form, what) = l.split_once("   ").unwrap_or((l.as_str(), ""));
-        out.extend(wrap(form, HELP_COLS));
+        out.extend(wrap(form, help_cols_of(gn!(menu.help_width))));
         if !what.trim().is_empty() {
-            out.extend(wrap(what, HELP_COLS - 4).into_iter().map(|w| format!("    {w}")));
+            out.extend(wrap(what, help_cols_of(gn!(menu.help_width)) - 4).into_iter().map(|w| format!("    {w}")));
         }
     }
     out
@@ -124,13 +130,13 @@ impl App {
     /// the three round buttons of a panel header: x, y, width, height, what
     pub(crate) fn head_boxes(x: f64, y: f64, w: f64) -> Vec<(f64, f64, f64, f64, &'static str)> {
         let right = x + w - 8.0;
-        vec![(right - 3.0 * HEAD_D - 8.0, y + 3.0, HEAD_D, HEAD_D, "ok"), (right - 2.0 * HEAD_D - 4.0, y + 3.0, HEAD_D, HEAD_D, "cancel"), (right - HEAD_D, y + 3.0, HEAD_D, HEAD_D, "help")]
+        vec![(right - 3.0 * gn!(menu.head_button) - 8.0, y + 3.0, gn!(menu.head_button), gn!(menu.head_button), "ok"), (right - 2.0 * gn!(menu.head_button) - 4.0, y + 3.0, gn!(menu.head_button), gn!(menu.head_button), "cancel"), (right - gn!(menu.head_button), y + 3.0, gn!(menu.head_button), gn!(menu.head_button), "help")]
     }
 
     /// the header of a panel at x, y with width w: the name (cut to what fits) and the buttons
     pub(crate) fn head_paint(&self, c: &mut Canvas, x: f64, y: f64, w: f64, title: &str) {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
-        let room = ((w - 3.0 * HEAD_D - 30.0).max(0.0) as usize) / CHAR_W;
+        let room = ((w - 3.0 * gn!(menu.head_button) - 30.0).max(0.0) as usize) / CHAR_W;
         let shown = if title.len() > room { format!("{}..", &title[..room.saturating_sub(2)]) } else { title.to_string() };
         c.letters(x as isize + 10, y as isize + 6, &shown, col("text"));
         for (bx, by, bw, _, what) in Self::head_boxes(x, y, w) {
@@ -205,10 +211,10 @@ impl App {
                     lines.extend(help_lines(self, "turn"));
                 }
                 // left of the panels (they stand at the right edge), under the ribbon
-                let x = (self.size.0 as f64 - 262.0 - HELP_W - 10.0).max(4.0);
+                let x = (self.size.0 as f64 - (gn!(panel.width) + 10.0) - gn!(menu.help_width) - 10.0).max(4.0);
                 let x = match self.popup.as_ref().filter(|_| cmd == "table") {
-                    Some(p) if p.x - HELP_W - 10.0 >= 4.0 => p.x - HELP_W - 10.0,
-                    Some(p) => (p.x + p.w + 10.0).min(self.size.0 as f64 - HELP_W - 4.0).max(4.0),
+                    Some(p) if p.x - gn!(menu.help_width) - 10.0 >= 4.0 => p.x - gn!(menu.help_width) - 10.0,
+                    Some(p) => (p.x + p.w + 10.0).min(self.size.0 as f64 - gn!(menu.help_width) - 4.0).max(4.0),
                     None => x,
                 };
                 self.pui.help = Some(Help { title: format!("Help: {title} ({cmd})"), lines, x, y: self.bar_h() + 10.0 });
@@ -260,7 +266,7 @@ impl App {
             return true;
         }
         if let Some(h) = &self.pui.help {
-            if sx >= h.x && sx < h.x + HELP_W && sy >= h.y && sy < h.y + Self::help_height(h) {
+            if sx >= h.x && sx < h.x + gn!(menu.help_width) && sy >= h.y && sy < h.y + Self::help_height(h) {
                 self.pui.help = None;
                 return true;
             }
@@ -273,9 +279,9 @@ impl App {
         if let Some(h) = &self.pui.help {
             let col = |n: &str| self.set.color(&format!("colors.{n}"));
             let ht = Self::help_height(h);
-            c.rect(h.x - 1.0, h.y - 1.0, HELP_W + 2.0, ht + 2.0, col("highlight"));
-            c.rect(h.x, h.y, HELP_W, ht, col("panel"));
-            c.letters(h.x as isize + 10, h.y as isize + 6, &h.title[..h.title.len().min(HELP_COLS)], col("text"));
+            c.rect(h.x - 1.0, h.y - 1.0, gn!(menu.help_width) + 2.0, ht + 2.0, col("highlight"));
+            c.rect(h.x, h.y, gn!(menu.help_width), ht, col("panel"));
+            c.letters(h.x as isize + 10, h.y as isize + 6, &h.title[..h.title.len().min(help_cols_of(gn!(menu.help_width)))], col("text"));
             for (i, l) in h.lines.iter().enumerate() {
                 c.letters(h.x as isize + 10, h.y as isize + 30 + 16 * i as isize, l, col("text_dim"));
             }

@@ -154,7 +154,9 @@ impl Project {
             "sweep" => "tray",
             // (a row of its own; the active part and the open sketch stay)
             "stl.open" => "assembly",
-            "mesh.section" => "poly",
+            "mesh.section" | "offset" => "poly",
+            // (it names the row whose body it changes)
+            "shell" => "vase.change",
             "file.add" => "step.open",
             // a word of an add-on that changes the active part (fasteners.thread)
             w if known => w,

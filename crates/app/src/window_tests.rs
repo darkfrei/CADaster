@@ -1260,7 +1260,7 @@ fn every_mode_of_every_tool_opens_and_is_read_by_its_command() {
                     Kind::Pick(l) => (l.len() - 1).to_string(),
                     Kind::Flag => String::from("1"),
                     Kind::Row(_) => String::from("Part.1"),
-                    Kind::Edge | Kind::EdgeToo | Kind::Face => String::from("1 \"Part.1\""),
+                    Kind::Edge | Kind::EdgeToo | Kind::Face | Kind::FaceToo => String::from("1 \"Part.1\""),
                     Kind::OwnFace => String::from("face 1"),
                     Kind::Text(_) => String::from("abc"),
                     // (a bearing has a designation, the threaded ones a size, a dowel a diameter)

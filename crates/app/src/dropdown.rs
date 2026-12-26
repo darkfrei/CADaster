@@ -195,7 +195,7 @@ impl App {
         let kept: Vec<f64> = self.set.s(&format!("windows.{kind}")).split_whitespace().filter_map(|v| v.parse().ok()).collect();
         let (w, rows) = match kept[..] {
             [_, _, w, rows] => (w.clamp(120.0, self.size.0 as f64 - 8.0), rows as usize),
-            _ => (width.unwrap_or(self.set.n("layout.menu_width") + 60.0), Self::POPUP_ROWS),
+            _ => (width.unwrap_or(self.set.n("layout.menu_width") + 60.0), gn!(menu.popup_rows, usize)),
         };
         let most = (((self.size.1 as f64 - self.bar_h() - 16.0) / self.row_h()) as usize).max(3);
         let rows = rows.clamp(3, most).min(items.len().max(3));
@@ -251,7 +251,7 @@ impl App {
         }
     }
 
-    pub(crate) const POPUP_ROWS: usize = 24;
+    pub(crate) const POPUP_ROWS: usize = crate::gui_numbers::default::menu::popup_rows as usize;
 
     // a value for the settings (written to the file only in the real program)
     pub(crate) fn popup_store(&mut self, key: &str, value: &str) {

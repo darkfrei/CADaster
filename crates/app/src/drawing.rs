@@ -85,8 +85,10 @@ fn centre(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<[f64; 2]> {
     Some([a[0] + (q[1] * pp - p[1] * qq) / det, a[1] + (p[0] * qq - q[0] * pp) / det])
 }
 
-const FIELD_W: f64 = 158.0;
-const FIELD_H: f64 = 18.0;
+#[allow(dead_code)]
+const FIELD_W: f64 = crate::gui_numbers::default::panel::drawing_field_width;
+#[allow(dead_code)]
+const FIELD_H: f64 = crate::gui_numbers::default::panel::drawing_field_row;
 
 /// what sums of decimal numbers leave behind the ninth decimal goes away (and no -0)
 fn clean(v: f64) -> f64 {
@@ -396,15 +398,15 @@ impl App {
         let first = self.draw_first().unwrap_or(m);
         let from = if self.tool == Tool::Line { self.pending.last().copied().unwrap_or(m) } else { first };
         let two = |v: f64| short((v * 100.0).round() / 100.0);
-        let tall = fields.len() as f64 * FIELD_H + 6.0;
+        let tall = fields.len() as f64 * gn!(panel.drawing_field_row) + 6.0;
         // beside the mouse, inside of the window
-        let x = if at[0] + 20.0 + FIELD_W < self.size.0 as f64 - if panels::shown(self) { 270.0 } else { 4.0 } { at[0] + 16.0 } else { at[0] - FIELD_W - 16.0 };
+        let x = if at[0] + 20.0 + gn!(panel.drawing_field_width) < self.size.0 as f64 - if panels::shown(self) { gn!(panel.width) + 18.0 } else { 4.0 } { at[0] + 16.0 } else { at[0] - gn!(panel.drawing_field_width) - 16.0 };
         let y = (at[1] + 30.0).min(self.size.1 as f64 - tall - 46.0);
-        c.rect(x - 1.0, y - 1.0, FIELD_W + 2.0, tall + 2.0, self.col("highlight"));
-        c.rect(x, y, FIELD_W, tall, self.col("panel"));
+        c.rect(x - 1.0, y - 1.0, gn!(panel.drawing_field_width) + 2.0, tall + 2.0, self.col("highlight"));
+        c.rect(x, y, gn!(panel.drawing_field_width), tall, self.col("panel"));
         let now = self.draw_field_now();
         for (k, f) in fields.iter().enumerate() {
-            let fy = y + 3.0 + k as f64 * FIELD_H;
+            let fy = y + 3.0 + k as f64 * gn!(panel.drawing_field_row);
             let seen = match f {
                 Value::Length => dist(from, m),
                 Value::Angle => (m[1] - from[1]).atan2(m[0] - from[0]).to_degrees() - self.draw_zero(),
@@ -419,14 +421,14 @@ impl App {
             };
             c.letters(x as isize + 6, fy as isize, f.label(), self.col("text_dim"));
             if k == now {
-                self.field_mark(c, x + 76.0, fy, FIELD_W - 80.0, FIELD_H - 1.0);
+                self.field_mark(c, x + 76.0, fy, gn!(panel.drawing_field_width) - 80.0, gn!(panel.drawing_field_row) - 1.0);
             }
             let (text, color) = match self.draw_value(*f) {
                 _ if k == now && !self.typed.is_empty() => (format!("{}_", self.typed), "text"),
                 Some(v) => (format!("{} =", short(v)), "text"),
                 None => (two(seen), "text_dim"),
             };
-            let text: String = text.chars().take(((FIELD_W - 86.0) as usize) / CHAR_W).collect();
+            let text: String = text.chars().take(((gn!(panel.drawing_field_width) - 86.0) as usize) / CHAR_W).collect();
             c.letters(x as isize + 81, fy as isize, &text, self.col(color));
         }
     }

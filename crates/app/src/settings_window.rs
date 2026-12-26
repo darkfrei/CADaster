@@ -32,6 +32,8 @@ pub(crate) enum Page {
     Addons,
     /// the magic numbers of the geometry (numbers_file.rs)
     Numbers,
+    /// the numbers of the interface (gui_numbers.rs)
+    Interface,
     /// the settings of one add-on
     Addon(&'static str),
 }
@@ -43,7 +45,7 @@ pub(crate) fn pages(app: &App) -> Vec<Page> {
     // (the files of executions, one per norm, stand at the end: they are many)
     let offers = crate::addons::library::is_offers;
     v.extend(on().flat_map(|a| a.files.iter().filter(|k| !offers(k)).map(|k| Page::Table(*k))));
-    v.extend([Page::Program, Page::Stl, Page::Ribbon, Page::Look, Page::Addons, Page::Numbers]);
+    v.extend([Page::Program, Page::Stl, Page::Ribbon, Page::Look, Page::Addons, Page::Numbers, Page::Interface]);
     v.extend(on().filter(|a| a.settings_page.is_some()).map(|a| Page::Addon(a.name)));
     v.extend(on().flat_map(|a| a.files.iter().filter(|k| offers(k)).map(|k| Page::Table(*k))));
     v
@@ -185,7 +187,7 @@ fn geo(app: &App, s: &SWin) -> Geo {
     let tool_y = y + TITLE + 4.0;
     let area_y = tool_y + row * 2.0 + 6.0;
     let rows = (((y + h - 22.0 - area_y) / row).floor().max(1.0)) as usize;
-    Geo { x, y, w, h, pane: 170.0, row, tool_y, area_y, rows }
+    Geo { x, y, w, h, pane: gn!(window.settings_pages), row, tool_y, area_y, rows }
 }
 
 pub(crate) fn page_name(page: Page) -> &'static str {
@@ -197,6 +199,7 @@ pub(crate) fn page_name(page: Page) -> &'static str {
         Page::Look => "Look",
         Page::Addons => "Add-ons",
         Page::Numbers => "Numbers",
+        Page::Interface => "Interface numbers",
         Page::Addon(name) => crate::addons::find(name).and_then(|a| a.settings_page).unwrap_or(name),
     }
 }
@@ -272,6 +275,7 @@ pub(crate) fn refresh(app: &mut App) {
         Page::Stl => stl_lines(app),
         Page::Addons => addon_lines(app),
         Page::Numbers => number_lines(app),
+        Page::Interface => interface_lines(app),
         Page::Addon(name) => program_lines(app, Some(name)),
     };
     let most = lines.len().saturating_sub(1);
@@ -347,6 +351,27 @@ fn program_lines(app: &App, only: Option<&str>) -> Vec<Line> {
     out
 }
 
+// the numbers of the interface under their areas: a line for every number, and one for what it is for
+fn interface_lines(app: &App) -> Vec<Line> {
+    let plain = |text: String, head: bool| Line { text, head, check: None, id: Id::None, removable: false, swatch: None };
+    let mut out = vec![];
+    for (area, about) in crate::gui_numbers::AREAS {
+        out.push(plain(format!("{area}: {about}"), true));
+        for e in crate::gui_numbers::ENTRIES.iter().filter(|e| e.name.split('.').next() == Some(*area)) {
+            let key = format!("{}{}", crate::gui_numbers::PREFIX, e.name);
+            let value = match app.swin.edit.as_ref().filter(|x| x.0 == key) {
+                Some((_, typed)) => format!("{typed}_"),
+                None => crate::gui_numbers::shown(e, e.now()),
+            };
+            let range = format!("{}, {} to {}", e.unit, crate::gui_numbers::shown(e, e.least), crate::gui_numbers::shown(e, e.most));
+            let name = e.name.split('.').nth(1).unwrap_or("");
+            out.push(Line { text: format!("    {:<28} {:<12} {range}", clip(name, 28), clip(&value, 12)), head: false, check: None, id: Id::Key(key), removable: false, swatch: None });
+            out.push(plain(format!("      {}", e.about), false));
+        }
+    }
+    out
+}
+
 // the tree of the magic numbers: a line for a class, one for a meaning with what it is for, one for every number
 fn number_lines(app: &App) -> Vec<Line> {
     let plain = |text: String, head: bool| Line { text, head, check: None, id: Id::None, removable: false, swatch: None };
@@ -406,7 +431,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
             Ok(n) if matches!(key, "mesh.within_mm" | "measure.compare_within_mm" | "measure.compare_chord_mm") && !(n > 0.0 && n <= 100.0) => Err(format!("{key}: mm, above 0, 100 at most")),
             Ok(n) if key == "measure.angle_digits" && (n.fract() != 0.0 || !(0.0..=12.0).contains(&n)) => Err(format!("{key}: a whole number, 0 to 12")),
             Ok(n) if key == "files.preview_size" && (n.fract() != 0.0 || !(0.0..=1024.0).contains(&n)) => Err(format!("{key}: whole pixels, 0 to 1024")),
-            Ok(n) if key == "layout.tree_width" && n < crate::app::TREE_LEAST => Err(format!("{key}: pixels, {} or more", crate::app::TREE_LEAST)),
+            Ok(n) if key == "layout.tree_width" && n < gn!(window.tree_least) => Err(format!("{key}: pixels, {} or more", gn!(window.tree_least))),
             Ok(n) if key.starts_with("move.") && !(1.0..=100.0).contains(&n) => Err(format!("{key}: pixels, 1 to 100")),
             Ok(n) if n.is_finite() => Ok(x),
             _ => Err(format!("{key}: \"{v}\" is not a number")),
@@ -446,6 +471,9 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "loft.match" => one_of(&["corners", "length"]),
         "sweep.seat" => one_of(&["drawn", "zero"]),
         "sweep.keep" => one_of(&["square", "upright"]),
+        "offset.corners" => one_of(&["round", "sharp"]),
+        "shell.side" => one_of(&["in", "out"]),
+        "mesh.path" => one_of(&["relative", "full", "name"]),
         "mesh.fit" => one_of(&["arcs", "lines", "spline"]),
         "boolean.way" => one_of(&["many", "one"]),
         "boolean.proof" => one_of(&["near", "whole"]),
@@ -615,7 +643,11 @@ fn commit_edit(app: &mut App) {
     let Some((key, typed)) = app.swin.edit.take() else { return };
     if key.starts_with("numbers.") {
         let (dir, keep) = (dir_of(app), app.swin.files);
-        match crate::numbers_file::store(&dir, &key, &typed, keep) {
+        let stored = match key.starts_with(crate::gui_numbers::PREFIX) {
+            true => crate::gui_numbers::store(&dir, &key, &typed, keep),
+            false => crate::numbers_file::store(&dir, &key, &typed, keep),
+        };
+        match stored {
             Ok(()) => say(app, format!("{key} = {} {}; counts for what is made from now on", typed.trim(), if keep { "written" } else { "set" })),
             Err(e) => {
                 // the person may correct it
@@ -939,7 +971,10 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
         (Id::Key(k), _) => {
             let value = match k.strip_prefix(crate::numbers_file::PREFIX) {
                 Some(name) => cadaster_kernel::numbers::find(name).map_or_else(String::new, |e| crate::numbers_file::shown(e.now())),
-                None => app.set.s(k).to_string(),
+                None => match k.strip_prefix(crate::gui_numbers::PREFIX) {
+                    Some(name) => crate::gui_numbers::find(name).map_or_else(String::new, |e| crate::gui_numbers::shown(e, e.now())),
+                    None => app.set.s(k).to_string(),
+                },
             };
             app.swin.edit = Some((k.clone(), value));
             refresh(app);
@@ -1037,6 +1072,7 @@ pub fn paint(app: &App, c: &mut Canvas) {
             (k.0.head.to_string(), format!("{on} on, {off} off   ({})", k.place(&app.set)))
         }
         Page::Numbers => (format!("   {:<28} {:<12} {}", "number", "value", "where it is read"), String::from("click a value, type (2e-5), Enter writes it, Esc cancels; counts for what is made from now on")),
+        Page::Interface => (format!("   {:<28} {:<12} {}", "number", "value", "unit, range"), String::from("click a value, type, Enter writes it, Esc cancels; counts at once")),
         Page::Addons => (String::from("   add-on      what it is"), String::from("a click switches an add-on; its buttons, pages, tables and commands follow at once")),
         _ => (format!("   {:<30} {:<14} {}", "setting", "value", "what it does"), String::from("click a value, type, Enter writes it, Esc cancels")),
     };

@@ -74,6 +74,8 @@ pub struct Store {
     /// false (a script without `files`): no copy is written, the file stays in memory only
     pub write: bool,
     seen: HashMap<String, Arc<Import>>,
+    /// the folder of the project file, when it was read from one: meshes are looked for from there (underlay.rs)
+    pub beside: Option<PathBuf>,
 }
 
 /// FNV-1a, 64 bits

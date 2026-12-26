@@ -151,3 +151,56 @@ fn the_panels_write_the_same_lines() {
     assert!(a.note.contains("smallest distance 5 mm"), "{l}: {}", a.note);
     let _ = std::fs::remove_file(f);
 }
+
+// a folder of its own with a mesh in it: projects saved there find it again, wherever the folder goes
+#[test]
+fn the_path_of_a_mesh_is_kept_as_the_setting_says() {
+    let root = std::env::temp_dir().join(format!("cadaster-{}-meshpath", std::process::id()));
+    let (a_dir, b_dir) = (root.join("a"), root.join("b"));
+    std::fs::create_dir_all(a_dir.join("meshes")).unwrap();
+    let f = file("meshpath");
+    let mesh = a_dir.join("meshes").join("ref.stl");
+    std::fs::rename(&f, &mesh).unwrap();
+    for ending in ["cdf", "cdg"] {
+        for (how, inside, outside) in [("relative", "\"meshes/ref.stl\"", &*mesh.display().to_string()), ("full", &*mesh.display().to_string(), &*mesh.display().to_string()), ("name", "\"ref.stl\"", "\"ref.stl\"")] {
+            let mut a = app();
+            ok(&mut a, &format!("set mesh.path {how}"));
+            ok(&mut a, &format!("stl.open file \"{}\" name Ref", mesh.display()));
+            ok(&mut a, "rect from 0 0 to 5 5");
+            ok(&mut a, "extrude height 5");
+            let before = a.project_text();
+            let (here, there) = (a_dir.join(format!("p.{ending}")), root.join("a").join("sub").join(format!("p.{ending}")));
+            std::fs::create_dir_all(there.parent().unwrap()).unwrap();
+            assert!(a.save_project_to(&here) && a.save_project_to(&there), "{}", a.note);
+            // what is open keeps the whole path
+            assert_eq!(a.project_text(), before);
+            let said = |p: &std::path::Path| String::from_utf8_lossy(&std::fs::read(p).unwrap()).into_owned();
+            assert!(said(&here).contains(inside), "{how} {ending}: {inside}");
+            assert!(said(&there).contains(outside), "{how} {ending}: {outside}");
+            // the folder is somewhere else now (another computer): from its own folder, or by the name beside the project file
+            let _ = std::fs::remove_dir_all(&b_dir);
+            std::fs::rename(&a_dir, &b_dir).unwrap();
+            if how != "relative" {
+                std::fs::copy(b_dir.join("meshes").join("ref.stl"), b_dir.join("ref.stl")).unwrap();
+            }
+            let mut b = app();
+            assert!(b.open_in_place(&b_dir.join(format!("p.{ending}")), &format!("p.{ending}")), "{}", b.note);
+            let i = b.project.find("Ref.1").unwrap();
+            assert!(b.project.mesh_shown(i).is_some(), "{how} {ending}: {}", b.project.list());
+            // the path is whole again, and undo finds the file too
+            let line = b.project.recipe()[0].clone();
+            assert!(line.contains(&b_dir.display().to_string()), "{line}");
+            ok(&mut b, "undo");
+            assert!(b.project.mesh_shown(b.project.find("Ref.1").unwrap()).is_some());
+            // added to an open project it finds its mesh as well
+            let mut c = app();
+            ok(&mut c, "rect from 0 0 to 5 5");
+            assert!(c.open_beside(&b_dir.join(format!("p.{ending}")), &format!("p.{ending}")), "{}", c.note);
+            assert!(!c.project.list().contains("not shown"), "{}", c.project.list());
+            let _ = std::fs::remove_file(b_dir.join("ref.stl"));
+            std::fs::rename(&b_dir, &a_dir).unwrap();
+        }
+    }
+    assert!(!app().run("set mesh.path here"));
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -10,6 +10,7 @@ Last change: 2026-12-25.
 |---|---|---|
 | RECOGNITION OF CLOSED STL, step 1: flat N-gons (setting `recognise.kinds flat`); step 2 later: cylinders, rounds, chamfers | Opus (second) | 0.0.99 |
 | PRECISION OF ZERO of a model (row 0a): one length per model, written with the model in the file, driving the joint tolerances together; proof on the six mirrored vases still refused and the two boxes 5e-6 mm apart | Opus (third) | 0.0.99 |
+| The six mirrored vases refused in 0.0.98, by the owner's way: cut off half by the plane of symmetry, boolean on the half, mirror across the cut; if not, two models (the vase and its mirrored copy) | Sonnet | vases |
 | Missing tools, points 8, 9, 10: text in the own stroke font (straight and draft pulls mandatory), a sketch plane by point + direction, answers and exit codes | Opus | 0.0.99 |
 
 ## Next, in this order

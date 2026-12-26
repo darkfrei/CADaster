@@ -79,6 +79,8 @@ Nothing runs. Waiting for the owner: what to do with the ribbons (buttons for th
 
 ## Later (decided, no place yet)
 
+GEARS (owner 2026-12-26: all after the release 0.0.99): a setting 'flank as one spline face' beside the chain of tangent arcs (fewer faces, smaller STEP; needs splines to be taken by twist, prism and the later steps); a coarser default tolerance (0.005 mm tried against 0.001); print and run a printed pair.
+
 CUT A PART BY A PLANE, and MIRROR IN ANY PLANE (today only xy, xz, yz): owner 2026-12-26, after the release 0.0.99.
 
 FAST PREVIEWS IN GENERAL (owner 2026-12-26: after the release 0.0.99): measure every panel's preview time; where the exact body takes longer than about 0.3 s show a coarse fast geometry first and the exact one when it is ready.

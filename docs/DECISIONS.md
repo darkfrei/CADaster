@@ -251,3 +251,4 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.98 | Before the release 0.0.99 ONLY the vase mode 'two spirals' with its own coarse fast preview is made. The measuring of all panels and fast previews in general wait until after the release. (owner, 2026-12-26) |
 | 0.0.98 | 'Cut a part by a plane' and 'mirror in any plane' are both made AFTER the release 0.0.99. (owner, 2026-12-26) |
 | 0.0.98 | ATLASES are 12 wide: 12 x 4 or 12 x 5, whichever is nearer to a rectangle of 2 to 1 (owner, 2026-12-26; the 7 x 4 and 14 x 4 sheets were wrong). |
+| 0.0.99 | GEARS, all after the release 0.0.99 (owner, 2026-12-26): the flank of a tooth as ONE spline face as a setting beside today's chain of tangent arcs (20 teeth: 622 faces today); a coarser default of `gears.tolerance_mm` (0.001 today); until then the arcs stay as they are. |

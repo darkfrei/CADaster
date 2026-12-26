@@ -62,6 +62,8 @@ Last change: 2026-12-25.
 
 ## Later (decided, no place yet)
 
+SURFACE TOOL (owner 2026-12-26): work on surfaces and meshes: close holes, change the shape; the way out for a mesh the STL recognition refuses.
+
 LIVE sketches (an offset, a text outline, a tangent element follow the line they were made from: after the release 0.0.99); bolted joint as a ghost object, automatic bolt length; welded assemblies; library
 tables; multi-fillet; hatch patterns; named parameters and formulas; drawings; parametric mirror; the add-on for printed
 housings; a one-way handle (a point with one arrow); selection modes for the left button; splitting the oversized files

@@ -16,6 +16,7 @@ Last change: 2026-12-25.
 
 | # | Work | Notes |
 |---|---|---|
+| 0 | WHEN THE THREE RUNNING WORKS ARE MERGED: check EVERY ribbon of the interface (each ribbon set, each tab, each button and each arrow menu): is every tool reachable, does every button do something, which are grey and why; a table button by button, the faults mended before 0.0.99 | owner 2026-12-26 |
 | 0c | The right-click menu by what is under the mouse: FACE -> extrusion, move, shift; EDGE or VERTEX -> move (edges and vertices selectable in the view); always "select": the part, its model, the assembly of this level and each higher one; the normal at the place later | follows the tool menu of 0.0.91 |
 | 0a | THE PRECISION OF ZERO of a model (one length per model: nearer points are one place; kept in the file and in STEP); the kernel's own thresholds led back to it; bodies 1e-6 to 1e-5 mm apart join | first a survey of the thresholds, then the change in steps; the second boat's stacked slabs are the test |
 | 11 | The guides are gone through again after 0.0.91 (docs/guides-to-redo.md) and get new pictures | |

@@ -28,6 +28,7 @@ Last change: 2026-12-25.
 | 17 | The new command syntax `space:verb { name = value }` (LuaML, data only, Polish formulas), with a converter of old files | the largest piece; the window does not need it |
 | 18 | Booleans: closed forms for more pairs (slanted plane with cone; quadric pairs by Levin's method); what still goes one by one (tools flush with a face, fastener holes) | docs/speed-booleans.md |
 | 18b | RECOGNITION OF CLOSED STL with QUADS: a watertight STL becomes a body; flat regions become faces, triangle pairs become quads, then (as far as it holds) cylinders, cones, balls; an open or self-crossing mesh is refused with the place; the mesh underlay (`stl.open`) is the entrance: 'recognise this mesh' | owner 2026-12-26, for 0.0.99 |
+| 18c | TUNE THE NUMBERS before the release: the defaults of the table are set so that all examples, all delivered vases (also the six mirrored pairs refused in 0.0.98) and the known hard cases build with them; each changed default with its reason and the cases it was tried on; a file must never need private numbers | owner 2026-12-26; after the precision of zero |
 | 19 | RELEASE BUILD at 0.0.99: Windows, Linux, macOS if it builds; installer, file types | the license changes at 0.0.100 |
 
 ## Known faults waiting for a place
@@ -61,7 +62,7 @@ Last change: 2026-12-25.
 - The interface table holds the 67 SHARED numbers only; offsets inside each panel, hand-computed panel heights, tint formulas are still literals; wider panels do not stretch their controls. Geometry numbers still bare in the APP (1e-9 comparisons in app.rs, library.rs, tables.rs; stl_ask.rs; fillet.rs 1500 ms budget, which can change results on a slow machine): the bare_numbers test does not cover the app.
 - PRECISION OF ZERO, the worker's proposal (only the two-box case measured): one length z per model, default 1e-5 mm; first the groups keep today's factors (merge 0.1 z, snap 0.01 z, apart 1 z, band 0.04 z), then merge and snap become 1 z; the result check must allow z x contact area / volume; fitted surfaces (2e-7, fillet 1e-6) are a floor.
 
-- A SAVED FILE CAN SILENTLY LOSE HALF A BODY (found by the vases, 0.0.98): with the four joint tolerances loosened a union works; the .cdf does not carry those numbers, so opened with the defaults the union is refused and only the first half is shown. The numbers a model was built with must be written with the model (part of the precision of zero).
+- A SAVED FILE CAN SILENTLY LOSE HALF A BODY (found by the vases, 0.0.98): with the four joint tolerances loosened a union works; the .cdf does not carry those numbers, so opened with the defaults the union is refused and only the first half is shown. DECIDED by the owner: the numbers stay with the program, the file carries only the precision of zero; the cure is tuned defaults (row 18c) and a plain refusal instead of a silent half.
 - After a refused line a script carries on and saves or exports the half-made part under the full name (point 10, exit codes, must stop this).
 - Reopening a .cdf computes every union again (175 s for one vase): nothing of the finished body is kept in the file.
 - `tools/check_step.py` prints a volume up to 2.5e-5 off on unions (its plain integration); the adaptive one agrees with the program.

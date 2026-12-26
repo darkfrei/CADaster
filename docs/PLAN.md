@@ -25,6 +25,7 @@ Last change: 2026-12-25.
 | 13 | A layout of many places declared by its LAW (on a wall by phyllotaxis, rings and columns, along a spiral), the depth by a law too; feeds arrays and "one tool at many places" | then the amphora and the dimpled vase are re-made in a few lines, with a true paraboloid |
 | 14 | Live tools of a part in a TOOL ASSEMBLY of their own (can be an instance in several assemblies) | applied tools stay outside and are not needed by the part |
 | 15 | The vase panel gets an editor of the PROFILE curve (points dragged, each smooth or a corner) | |
+| 15b | VASE MODE 'two spirals': the section pulled left and right under different angles (given as two angles or by a ratio, e.g. the golden ratio), united into one vase inside `vase.make`; needs the union of unequal spirals to be reliable (mirrored booleans, precision of zero) | owner 2026-12-26, later |
 | 16 | Thread command with finished ends (relief groove, runout, chamfer at an end face) | test: the owner's gauge parts |
 | 17 | The new command syntax `space:verb { name = value }` (LuaML, data only, Polish formulas), with a converter of old files | the largest piece; the window does not need it |
 | 18 | Booleans: closed forms for more pairs (slanted plane with cone; quadric pairs by Levin's method); what still goes one by one (tools flush with a face, fastener holes) | docs/speed-booleans.md |

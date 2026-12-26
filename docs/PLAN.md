@@ -6,7 +6,9 @@ Last change: 2026-12-25.
 
 ## Running now
 
-Nothing runs. Waiting for the owner: what to do with the ribbons (buttons for the 9 commands without one; the set `direct` in a window 1200 wide), and the four mirrored vases with an arc ending at a peak.
+| What | Who | For |
+|---|---|---|
+| THE NEW COMMAND SYNTAX LuaML (row 17), stage 1: the specification with the table old -> new for all commands, the strict reader, one description of every command as data, working end to end for sketch, core pulls and booleans, vases; the old form still read, `--convert`. Stage 2 (all commands, examples, docs) after the lead has read the specification | Opus, medium effort | 0.0.99 |
 
 ## Next, in this order
 

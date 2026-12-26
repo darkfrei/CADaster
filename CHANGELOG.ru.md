@@ -2,6 +2,12 @@
 
 Все заметные изменения CADaster, сначала новые версии. Английская версия: [CHANGELOG.md](CHANGELOG.md).
 
+## 0.0.99 pre 2
+
+### Исправлено
+- Кнопка **Text** открывала панель «Part from a mesh»; **Part from a mesh > Of a file** открывала «Point to point» (у двух инструментов был один и тот же внутренний код клавиши).
+- Набор ленты `direct`: серые пункты, инструменты которых уже сделаны, теперь работают: Command line, Colour, Measure size (Volume, Mass), Arc (Three points, Tangent), Chain of lines, Line at an angle, горизонтальные и вертикальные вспомогательные линии, Move a face, Offset a face, Remove faces, Copies in a row / in a ring, Hole (вкладка Feature), Picture to a file.
+
 ## 0.0.99 pre 1
 
 ### Добавлено

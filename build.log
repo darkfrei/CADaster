@@ -1,0 +1,377 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling cfg-if v1.0.5
+   Compiling bitflags v2.13.2
+   Compiling pkg-config v0.3.34
+   Compiling libloading v0.8.9
+   Compiling once_cell v1.21.4
+   Compiling log v0.4.35
+   Compiling rustix v1.1.6
+   Compiling syn v3.0.10
+   Compiling linux-raw-sys v0.12.1
+   Compiling libc v0.2.192
+   Compiling smallvec v1.16.7
+   Compiling dlib v0.5.3
+   Compiling wayland-sys v0.31.11
+   Compiling syn v2.0.119
+   Compiling cfg_aliases v0.2.2
+   Compiling bytemuck_derive v1.12.1
+   Compiling find-msvc-tools v0.1.18
+   Compiling shlex v2.0.1
+   Compiling cc v1.15.0
+   Compiling bytemuck v1.25.2
+   Compiling wayland-backend v0.3.17
+   Compiling memchr v2.8.4
+   Compiling scoped-tls v1.0.1
+   Compiling foldhash v0.2.0
+   Compiling downcast-rs v1.2.1
+   Compiling quick-xml v0.41.0
+   Compiling equivalent v1.0.3
+   Compiling autocfg v1.5.2
+   Compiling zerocopy v0.8.66
+   Compiling wayland-client v0.31.15
+   Compiling libm v0.2.16
+   Compiling num-traits v0.2.19
+   Compiling wayland-scanner v0.31.11
+   Compiling zerocopy-derive v0.8.66
+   Compiling hashbrown v0.17.2
+   Compiling rustix v0.38.44
+   Compiling thiserror v2.0.21
+   Compiling arrayvec v0.7.9
+   Compiling indexmap v2.15.0
+   Compiling thiserror-impl v2.0.21
+   Compiling parking_lot_core v0.9.12
+   Compiling raw-window-handle v0.6.2
+   Compiling rustc-hash v1.1.0
+   Compiling linux-raw-sys v0.4.15
+   Compiling naga-types v31.0.1
+   Compiling naga v31.0.1
+   Compiling ash v0.38.0+1.3.281
+   Compiling macro_rules_attribute-proc_macro v0.2.3
+   Compiling bit-vec v0.10.2
+   Compiling thiserror v1.0.69
+   Compiling pastey v0.2.3
+   Compiling scopeguard v1.2.0
+   Compiling unicode-width v0.2.3
+   Compiling codespan-reporting v0.13.1
+   Compiling lock_api v0.4.14
+   Compiling macro_rules_attribute v0.2.3
+   Compiling bit-set v0.11.1
+   Compiling half v2.7.1
+   Compiling thiserror-impl v1.0.69
+   Compiling spirv v0.4.0+sdk-1.4.341.0
+   Compiling static_assertions v1.1.0
+   Compiling allocator-api2 v0.2.22
+   Compiling khronos-egl v6.0.0
+   Compiling hashbrown v0.16.1
+   Compiling wgpu-types v31.0.1
+   Compiling parking_lot v0.12.5
+   Compiling wayland-protocols v0.32.13
+   Compiling wgpu-hal v31.0.1
+   Compiling polling v3.12.0
+   Compiling drm-sys v0.8.1
+   Compiling slab v0.4.12
+   Compiling presser v0.3.1
+   Compiling gpu-allocator v0.28.0
+   Compiling calloop v0.13.0
+   Compiling wgpu-naga-bridge v31.0.1
+   Compiling wgpu-sync v31.0.1
+   Compiling ordered-float v5.5.1
+   Compiling memmap2 v0.9.12
+   Compiling profiling v1.0.18
+   Compiling strict-num v0.1.1
+   Compiling xkeysym v0.2.1
+   Compiling as-raw-xcb-connection v1.0.1
+   Compiling renderdoc-sys v1.1.0
+   Compiling version_check v0.9.5
+   Compiling pin-project-lite v0.2.19
+   Compiling xcursor v0.3.12
+   Compiling cursor-icon v1.2.0
+   Compiling glow v0.18.0
+   Compiling smithay-client-toolkit v0.19.2
+   Compiling tracing-core v0.1.37
+   Compiling drm-fourcc v2.2.0
+   Compiling arrayref v0.3.9
+   Compiling getrandom v0.4.4
+   Compiling linux-raw-sys v0.9.4
+   Compiling ttf-parser v0.25.1
+   Compiling crossbeam-utils v0.8.23
+   Compiling owned_ttf_parser v0.25.3
+   Compiling tiny-skia-path v0.11.4
+   Compiling tracing v0.1.45
+   Compiling wayland-csd-frame v0.3.0
+   Compiling wayland-cursor v0.31.14
+   Compiling ahash v0.8.17
+   Compiling calloop-wayland-source v0.3.0
+   Compiling wayland-protocols-wlr v0.3.12
+   Compiling wgpu-core v31.0.1
+   Compiling gethostname v1.1.0
+   Compiling x11-dl v2.21.0
+   Compiling tiny-xlib v0.2.5
+   Compiling litrs v1.1.0
+   Compiling x11rb-protocol v0.13.2
+   Compiling ab_glyph_rasterizer v0.1.10
+   Compiling ab_glyph v0.2.33
+   Compiling document-features v0.2.12
+   Compiling tiny-skia v0.11.4
+   Compiling x11rb v0.13.2
+   Compiling wgpu-core-deps-linux-android-bsd v31.0.1
+   Compiling drm-ffi v0.9.1
+   Compiling wgpu v31.0.1
+   Compiling winit v0.30.13
+   Compiling ctor v0.10.1
+   Compiling concurrent-queue v2.5.0
+   Compiling drm v0.14.1
+   Compiling sctk-adwaita v0.10.1
+   Compiling xkbcommon-dl v0.4.2
+   Compiling wayland-protocols-plasma v0.3.12
+   Compiling fastrand v2.5.0
+   Compiling percent-encoding v2.3.2
+   Compiling cadaster v0.0.99 (/home/claude/work/rb99/crates/app)
+   Compiling dpi v0.1.2
+   Compiling smol_str v0.2.2
+   Compiling softbuffer v0.4.8
+   Compiling cadaster-sketch v0.1.0 (/home/claude/work/rb99/crates/sketch)
+   Compiling cadaster-kernel v0.1.0 (/home/claude/work/rb99/crates/kernel)
+warning: unused import: `crate::triangulate::triangulate`
+ --> /home/claude/work/rb99/crates/kernel/src/round_measure.rs:8:5
+  |
+8 | use crate::triangulate::triangulate;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling pollster v0.4.0
+warning: field `at` is never read
+  --> /home/claude/work/rb99/crates/kernel/src/fillet_over.rs:68:5
+   |
+67 | struct Rim<'a> {
+   |        --- field in this struct
+68 |     at: &'a Around<'a>,
+   |     ^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `cadaster-kernel` (lib) generated 2 warnings (run `cargo fix --lib -p cadaster-kernel` to apply 1 suggestion)
+warning: unused doc comment
+  --> src/combining.rs:74:1
+   |
+74 | /// what combining cost in this test: [general booleans run, older ones run, results of the general one checked]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ rustdoc does not generate documentation for macro invocations
+   |
+   = help: to document an item produced by a macro, the macro must produce the documentation as part of its expansion
+   = note: `#[warn(unused_doc_comments)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `d`
+   --> src/addons/bearings/tests.rs:186:9
+    |
+186 |     let d = part(&a, "Ball bearing 6204-2Z.1");
+    |         ^ help: if this is intentional, prefix it with an underscore: `_d`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> src/through_tests.rs:171:9
+    |
+171 |     let mut a = app("part name Plate; rect from -100 -100 to 100 100; extrude height 10; instance row Plate.1; turn row Plate.1.1 a...
+    |         ----^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> src/through_tests.rs:177:9
+    |
+177 |     let mut a = app("part name Plate; rect from -100 -100 to 100 100; extrude height 10; instance row Plate.1; turn row Plate.1.1 a...
+    |         ----^
+    |         |
+    |         help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> src/through_tests.rs:419:9
+    |
+419 |     let mut a = app("fasteners.bolt size M8 length 30; instance row \"Bolt M8x30.1\"; own row \"Bolt M8x30.1.1\"");
+    |         ----^
+    |         |
+    |         help: remove this `mut`
+
+warning: unused variable: `a`
+   --> src/paint.rs:887:13
+    |
+887 |         let a = self.view.at(&mid, w, h);
+    |             ^ help: if this is intentional, prefix it with an underscore: `_a`
+
+warning: variable does not need to be mutable
+    --> src/pairs.rs:1929:25
+     |
+1929 |                     let mut flush = |out: &mut String, key: &str, pending: &mut Vec<String>| {
+     |                         ----^^^^^
+     |                         |
+     |                         help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> src/curves_tests.rs:218:9
+    |
+218 |     let mut click = |a: &mut App, p: [f64; 2], shift: bool| {
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: unused variable: `shell`
+   --> src/ribbon_direct_tabs.rs:175:9
+    |
+175 |     let shell = ic("model.shell", "model.shell");
+    |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_shell`
+
+warning: field `part` is never read
+  --> src/behind.rs:65:5
+   |
+64 | struct Run {
+   |        --- field in this struct
+65 |     part: String,
+   |     ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `light` is never read
+  --> src/tint.rs:48:9
+   |
+47 | pub struct Tint {
+   |            ---- field in this struct
+48 |     pub light: bool,
+   |         ^^^^^
+   |
+   = note: `Tint` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `text` is never used
+   --> src/deleting.rs:114:12
+    |
+113 | impl FacePick {
+    | ------------- method in this implementation
+114 |     pub fn text(&self) -> String {
+    |            ^^^^
+
+warning: method `preview_flange` is never used
+    --> src/doc.rs:1227:12
+     |
+ 668 | impl Doc {
+     | -------- method in this implementation
+...
+1227 |     pub fn preview_flange(&mut self, side: usize, ask: Option<crate::addons::sheet::flange::Ask>, gap: f64) -> Result<(), String> {
+     |            ^^^^^^^^^^^^^^
+
+warning: method `default_region_ids` is never used
+   --> src/doc_regions.rs:465:12
+    |
+380 | impl Doc {
+    | -------- method in this implementation
+...
+465 |     pub fn default_region_ids(&self) -> Vec<String> {
+    |            ^^^^^^^^^^^^^^^^^^
+
+warning: associated constant `POPUP_ROWS` is never used
+   --> src/dropdown.rs:254:22
+    |
+154 | impl App {
+    | -------- associated constant in this implementation
+...
+254 |     pub(crate) const POPUP_ROWS: usize = crate::gui_numbers::default::menu::popup_rows as usize;
+    |                      ^^^^^^^^^^
+
+warning: field `elasticity` is never read
+   --> src/library.rs:106:9
+    |
+101 | pub struct Material {
+    |            -------- field in this struct
+...
+106 |     pub elasticity: f64,
+    |         ^^^^^^^^^^
+    |
+    = note: `Material` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `marks_there` is never used
+   --> src/menus.rs:304:19
+    |
+ 53 | impl App {
+    | -------- method in this implementation
+...
+304 |     pub(crate) fn marks_there(&self) -> Result<(), &'static str> {
+    |                   ^^^^^^^^^^^
+
+warning: function `normals` is never used
+   --> src/model.rs:244:15
+    |
+244 | pub(crate) fn normals(m: &kernel::Mesh) -> Vec<[[f32; 3]; 3]> {
+    |               ^^^^^^^
+
+warning: method `name` is never used
+  --> src/regions.rs:31:12
+   |
+30 | impl Src {
+   | -------- method in this implementation
+31 |     pub fn name(&self) -> String {
+   |            ^^^^
+
+warning: method `place_own` is never used
+   --> src/ribbon.rs:128:19
+    |
+103 | impl Registry {
+    | ------------- method in this implementation
+...
+128 |     pub(crate) fn place_own(&mut self, tab: &'static str, group: &'static str, label: &'static str, icon: &'static str, tip: &'stat...
+    |                   ^^^^^^^^^
+
+warning: unused `std::result::Result` that must be used
+   --> src/curves_tests.rs:216:5
+    |
+216 |     a.script("size 1000 700; sketch xy; line from 0 0 to 40 0; view top; ui sketch.spline");
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+    = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _ = ...` to ignore the resulting value
+    |
+216 |     let _ = a.script("size 1000 700; sketch xy; line from 0 0 to 40 0; view top; ui sketch.spline");
+    |     +++++++
+
+warning: unused `std::result::Result` that must be used
+   --> src/curves_tests.rs:221:9
+    |
+221 |         a.script(&format!("click {} {}", q[0], q[1]));
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+help: use `let _ = ...` to ignore the resulting value
+    |
+221 |         let _ = a.script(&format!("click {} {}", q[0], q[1]));
+    |         +++++++
+
+warning: unused `std::result::Result` that must be used
+   --> src/curves_tests.rs:227:5
+    |
+227 |     a.script("key enter");
+    |     ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+help: use `let _ = ...` to ignore the resulting value
+    |
+227 |     let _ = a.script("key enter");
+    |     +++++++
+
+warning: unused `std::result::Result` that must be used
+   --> src/curves_tests.rs:229:5
+    |
+229 |     a.script("ui sketch.spline");
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+help: use `let _ = ...` to ignore the resulting value
+    |
+229 |     let _ = a.script("ui sketch.spline");
+    |     +++++++
+
+warning: `cadaster` (bin "cadaster" test) generated 24 warnings (run `cargo fix --bin "cadaster" -p cadaster --tests` to apply 8 suggestions)
+    Finished `work` profile [optimized] target(s) in 14m 35s
+  Executable unittests src/main.rs (target/work/deps/cadaster-6fd481029a6eceb3)

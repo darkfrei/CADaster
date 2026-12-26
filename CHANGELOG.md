@@ -2,6 +2,12 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.99 pre 2
+
+### Fixed
+- The button **Text** opened the panel "Part from a mesh"; **Part from a mesh > Of a file** opened "Point to point" (two tools had the same private key).
+- Ribbon set `direct`: entries that were grey although their tool is built run it now: Command line, Colour, Measure size (Volume, Mass), Arc (Three points, Tangent), Chain of lines, Line at an angle, the level and upright helper lines, Move a face, Offset a face, Remove faces, Copies in a row / in a ring, Hole (Feature tab), Picture to a file.
+
 ## 0.0.99 pre 1
 
 ### Added

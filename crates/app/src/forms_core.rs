@@ -226,14 +226,14 @@ pub(crate) static TOOLS: [FormTool; 27] = [
         ],
     },
     FormTool {
-        id: "tool.text", title: "Text", icon: "sketch.text", key: '\u{e0c9}', help: "text", addon: "", stays: true,
+        id: "tool.text", title: "Text", icon: "sketch.text", key: '\u{e0cb}', help: "text", addon: "", stays: true,
         tip: "a text in the open sketch, in the stroke font of the program: outlines that are pulled straight or with a draft, or only the middle lines",
         modes: &[
             FormMode { name: "Text", line: "text", about: "Latin and Cyrillic letters, digits, signs; \\n: a new line. Height: of a capital letter. Stroke and spacing: empty = as set. The outlines are ordinary lines and arcs after that", fields: &[f("", "Text", Letters), f("height", "Height", Need("10")), f("stroke", "Stroke", Num("")), f("spacing", "Spacing", Num("")), f("at", "At X", Flat), f("at", "At Y", Flat), f("", "Stands", Pick(&[("from there", "align left"), ("about it", "align center"), ("up to it", "align right")])), f("angle", "Angle deg", Num("")), f("", "Drawn as", Pick(&[("outlines", ""), ("middle lines", "form lines")]))], ..PLAIN },
         ],
     },
     FormTool {
-        id: "tool.along", title: "Point to point", icon: "draw.cylinder", key: '\u{e0ca}', help: "cylinder", addon: "", stays: true,
+        id: "tool.along", title: "Point to point", icon: "draw.cylinder", key: '\u{e0cc}', help: "cylinder", addon: "", stays: true,
         tip: "a rod or a tube from one point to another; a hole at a point along a direction or to another point",
         modes: &[
             FormMode { name: "Cylinder", line: "cylinder", about: "two clicks give the points. A sketch and a pull, ordinary rows after that", fields: &[f("from", "From X", Space), f("from", "From Y", Space), f("from", "From Z", Space), f("to", "To X", Space), f("to", "To Y", Space), f("to", "To Z", Space), f("diameter", "Diameter", Need("10")), f("inner", "Inner (tube)", Num("")), f("name", "Name", Text(false))], ..PLAIN },

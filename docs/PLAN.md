@@ -6,13 +6,14 @@ Last change: 2026-12-25.
 
 ## Running now
 
-Nothing runs. Next to start (no more than two at a time): the check of every ribbon (row 0), then the vase mode 'two spirals' (15b) and the right-click menu (0c).
+| What | Who | For |
+|---|---|---|
+| The vase mode 'two spirals' with the fast coarse preview (row 15b) | Opus | 0.0.99 |
 
 ## Next, in this order
 
 | # | Work | Notes |
 |---|---|---|
-| 0 | WHEN THE THREE RUNNING WORKS ARE MERGED: check EVERY ribbon of the interface (each ribbon set, each tab, each button and each arrow menu): is every tool reachable, does every button do something, which are grey and why; a table button by button, the faults mended before 0.0.99 | owner 2026-12-26 |
 | 0c | The right-click menu by what is under the mouse: FACE -> extrusion, move, shift; EDGE or VERTEX -> move (edges and vertices selectable in the view); always "select": the part, its model, the assembly of this level and each higher one; the normal at the place later | follows the tool menu of 0.0.91 |
 | 11 | The guides are gone through again after 0.0.91 (docs/guides-to-redo.md) and get new pictures | |
 | 12 | Ribbon: the set `direct` brought up to date, tab MODELING open first by default | |
@@ -75,6 +76,8 @@ Nothing runs. Next to start (no more than two at a time): the check of every rib
 - MIRRORED VASES STILL REFUSED after the precision of zero (the real causes, found on small examples; kernel PASSPORT): 77, 81, 82 (and 80): the outline has two arcs meeting exactly at the PEAK of a lobe; the place where both walls are tangent is then a corner of both, and the search for such places misses it (an oval with one arc over the peak unites, with the arc split there it is refused). 78: its arcs are centred on the axis, so the twisted walls lie IN each other over an area. 80 at 1e-5: the two top outlines really are 1.7e-5 mm apart. Still refused at any precision: contact only along a line or at a point; flat overlaps of 1.1 to 2 z beside round walls.
 - `measure distance` says 0.000036 mm for a box and a cylinder that stand 0.000005 mm apart (old fault, found by the precision worker). The background whole-body proof uses the program's table, not the model's.
 
+- RIBBONS, left by the check (0.0.99 pre 2): the set `direct` does not fit a window 1200 wide (Modeling needs 1593 px, Structure 1452, View 1291, Sheet Metal 1212) and buttons do not scroll: Chamfer, Blend, Utilities cannot be clicked there; long tips are cut off at the window's edge (74 buttons at 1200); a grey arrow line says its reason only on a click; in `direct` 79 buttons and 106 arrow lines are 'not built'; 13 commands have no button (rename, move row to assembly, eye sketches, measure face / edge / radius at, about, prove, stepall; proposals in docs/ribbons-check.md); `measure size` reads an 8 mm cylinder as 8 x 7.99 x 10; wrong words in measure.rs (Angle says 'measure edgefaces').
+
 ## Later (decided, no place yet)
 
 CUT A PART BY A PLANE, and MIRROR IN ANY PLANE (today only xy, xz, yz): owner 2026-12-26, after the release 0.0.99.
@@ -92,6 +95,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| 0.0.99 pre 2 | THE CHECK OF BOTH RIBBONS, button by button (docs/ribbons-check.md): 98 / 295 buttons and 66 / 303 arrow lines (default / direct); none dead and none grey without a reason after the mends. Mended: Text opened 'Part from a mesh' and 'Part from a mesh > Of a file' opened 'Point to point' (shared keys); 20 buttons of `direct` that were grey although their tool is built |
 | 0.0.99 pre 1 | TEXT in the program's own stroke font (Latin, Cyrillic, umlauts, digits, signs; `text ".." height ..`; pulls straight and with a draft, raised and cut: 2790 bodies valid in OpenCascade); `sketch at P direction\|towards Q`, `cylinder from P to Q`, a hole at a point along a direction; every script line answers, `--run` exits 1 after a refusal; PRECISION OF ZERO of a model (`precision`, default 0.00001 mm, written in the file with the numbers that differed from the defaults; no refused band between 'the same' and 'apart'; tuned defaults: boolean_snap, boolean_band, boolean_touch_same 1e-5, boolean_cell 2e-5; a refused step on opening says WHAT IS SHOWN IS UNFINISHED); A PART FROM A CLOSED STL (`mesh.recognise`, flat faces with N sides, the body kept in the log line; `mesh.holes` lists the faults as data) |
 | vases | Twelve OVER-DETAILED vases (201 to 212: ragged, curtain, saw, Koch, coral, comb, fern, torn, pleats, bark, flame, lace), made by the lead on 0.0.98 from sketched outlines of 170 to 400 points (straight sides or one closed spline), atlas 6 x 2 on a sheet of 2 to 1; all 12 STEP valid in OpenCascade, lean 9 to 35 degrees |
 | vases | The six refused mirrored vases (72, 77, 78, 80, 81, 82): the owner's way 1 (cut off half by a symmetry plane, boolean, mirror) was refused on all six (2 planes x 2 sides each; the union of the two cut halves is refused by the same texts), so all six are delivered by way 2 as a PAIR: one .cdf, one STEP and one STL with two bodies (`stepall`, `stlall`), each body valid, mirror test passed |

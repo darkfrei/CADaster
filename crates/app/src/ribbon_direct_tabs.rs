@@ -58,9 +58,9 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         o,
         vec![
             ui_line("Line", "sketch.line"),
-            soon_line("Chain of lines", ic("draw.line_arc", "sketch.chain"), "lines that follow each other, each from the end of the last"),
+            line("Chain of lines", ic("draw.line_arc", "sketch.chain"), "the line tool: lines that follow each other, each from the end of the last", "ui sketch.line"),
             ui_line("Arc (tabs at the right)", "sketch.line"),
-            soon_line("Line at an angle", ic("draw.line_arc", "helper.angle"), "a line at a typed angle"),
+            line("Line at an angle", ic("draw.line_arc", "helper.angle"), "the line tool: type the length and the angle", "ui sketch.line"),
         ],
     );
     ui_icon(o, t, g, "sketch.rect", "Rectangle", ic("draw.rect", "sketch.rect"), Large);
@@ -76,8 +76,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         ],
     );
     let arc = ic("draw.arc", "sketch.arc");
-    soon(o, t, g, "Arc", arc, "an arc of the sketch", Row);
-    with_menu(o, vec![soon_line("Centre, start, end", arc, "an arc by its centre and two ends"), soon_line("Three points", arc, "an arc through three points"), soon_line("Tangent", arc, "an arc tangent to the line it starts on")]);
+    run(o, t, g, "Arc", arc, "an arc of the sketch: the line tool, then the tab Arc on or Arc 3 points at the right", "ui sketch.line", Row);
+    with_menu(o, vec![soon_line("Centre, start, end", arc, "an arc by its centre and two ends"), line("Three points", arc, "the line tool: the tab Arc 3 points at the right", "ui sketch.line"), line("Tangent", arc, "the line tool: the tab Arc on at the right goes on from the last piece without a corner", "ui sketch.line")]);
     let spline = ic("draw.spline", "sketch.chain");
     ui_icon(o, t, g, "sketch.spline", "Spline", spline, Row);
     with_menu(o, vec![ui_line("Through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves"), ui_line("Text", "tool.text"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);
@@ -94,8 +94,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     with_menu(
         o,
         vec![
-            soon_line("Horizontal", hl, "a horizontal helper line through a point"),
-            soon_line("Vertical", hl, "a vertical helper line through a point"),
+            ui_line("Level, upright, centre lines", "tool.helper"),
             ui_line("At an angle", "helper.angle"),
             ui_line("Parallel", "helper.parallel"),
             ui_line("Square to", "helper.square"),
@@ -194,8 +193,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     // Modify 3D: edits selected faces of the selected models
     let g = "Modify 3D";
     let modify = ic("mod3d.modify", "model.move");
-    soon(o, t, g, "Modify", modify, "edit the selected faces of the selected models", Large);
-    with_menu(o, vec![soon_line("Move a face", modify, "the selected faces move, the body follows"), soon_line("Offset a face", ic("mod3d.offset_face", "model.move"), "the selected faces move along their normals"), soon_line("Turn a face", ic("mod3d.turn_face", "model.turn"), "the selected face turns about an edge")]);
+    soon(o, t, g, "Modify", modify, "a panel to edit faces (today: the arrow of this button, or click a face and drag it)", Large);
+    with_menu(o, vec![line("Move a face", modify, "Select: click a face (or a hole wall), then drag it, or type the way and press Enter; the body follows (command move face)", "ui sketch.select"), line("Offset a face", ic("mod3d.offset_face", "model.move"), "Select: click a flat face, it moves along its normal: drag it or type the distance (command move face)", "ui sketch.select"), soon_line("Turn a face", ic("mod3d.turn_face", "model.turn"), "the selected face turns about an edge")]);
     soon(o, t, g, "Cut", ic("mod3d.cut", "sketch.trim"), "faces or shapes cut out of a part to paste them elsewhere", Row);
     soon(o, t, g, "Copy", ic("mod3d.copy", "model.copy"), "faces or shapes copied to paste them elsewhere", Row);
     soon(o, t, g, "Paste", ic("mod3d.paste", "model.copy"), "cut or copied faces or shapes put into a part", Row);
@@ -208,7 +207,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         t,
         g,
         vec![
-            soon_line("Remove faces", ic("mod3d.remove_face", "ui.row_remove"), "faces taken away, the body closes over them"),
+            line("Remove faces", ic("mod3d.remove_face", "ui.row_remove"), "click a face (Ctrl adds more), then this line: the faces go, the body closes over them (command delete face)", "ui edit.delete"),
             soon_line("Replace a face", ic("mod3d.replace_face", "sketch.on_face"), "a face replaced by another face"),
             soon_line("Stretch", ic("mod3d.modify", "model.move"), "part of a body stretched along a direction"),
         ],
@@ -244,7 +243,7 @@ pub(crate) fn structure(o: &mut Vec<Entry>) {
     run(o, t, g, "New Assembly", ic("new.assembly", "tree.assembly"), ASSEMBLY, "macro new-assembly", Large);
     let copy = ic("struct.copy", "model.copy");
     ui_icon(o, t, g, "rows.copy", "Copy", copy, Row);
-    with_menu(o, vec![ui_line("Copy", "rows.copy"), ui_line("Copy as instance", "rows.instance"), ui_line("Array", "rows.array"), line("Copy assembly (instances)", copy, "the selected assembly once more: the same tree, its parts are instances of the same parts (copy parts instances)", "copy parts instances"), line("Copy assembly (own parts)", copy, "the selected assembly once more: the same tree, its parts are own copies (copy parts copies)", "copy parts copies"), soon_line("Copies in a row", ic("struct.copy", "model.pattern_row"), "copies of the selected rows in a row"), soon_line("Copies in a ring", ic("struct.copy", "model.pattern_circle"), "copies of the selected rows round an axis")]);
+    with_menu(o, vec![ui_line("Copy", "rows.copy"), ui_line("Copy as instance", "rows.instance"), ui_line("Array", "rows.array"), line("Copy assembly (instances)", copy, "the selected assembly once more: the same tree, its parts are instances of the same parts (copy parts instances)", "copy parts instances"), line("Copy assembly (own parts)", copy, "the selected assembly once more: the same tree, its parts are own copies (copy parts copies)", "copy parts copies"), line("Copies in a row", ic("struct.copy", "model.pattern_row"), "the panel Array: the selected row repeated in a line or a grid (command array)", "ui rows.array"), line("Copies in a ring", ic("struct.copy", "model.pattern_circle"), "the panel Array: the selected row repeated round an axis (command array)", "ui rows.array")]);
     soon(o, t, g, "Share", ic("struct.share", "model.instance"), "the selected rows become instances of one geometry", Row);
     run(o, t, g, "Unshare", ic("struct.unshare", "model.copy"), "the selected instances become parts of their own: the model with its whole history, in the same place, no tie to the others (own)", "own", Row);
     ui_icon(o, t, g, "combine.mirror", "Mirror", ic("struct.mirror", "combine.mirror"), Row);
@@ -259,7 +258,7 @@ pub(crate) fn structure(o: &mut Vec<Entry>) {
             ui_line("Delete", "edit.delete"),
             ui_line("Hide", "rows.hide"),
             ui_line("Show", "rows.show"),
-            soon_line("Colour", ic("util.colour", "model.color"), "a colour of its own for the selected parts (the command color hex #rrggbb works today)"),
+            ui_line("Colour", "tool.properties"),
             ui_line("Material", "model.material"),
             soon_line("Move to another assembly", "tree.assembly", "the selected rows into another assembly (the command move row <row> to <assembly> works today)"),
             soon_line("Combine", "combine.combine", "several parts handled as one"),
@@ -371,7 +370,7 @@ pub(crate) fn view(o: &mut Vec<Entry>) {
     soon(o, t, g, "Delete", ic("win.delete", "ui.close"), "close a view", Row);
     let clip = ic("win.clipboard", "future.print");
     soon(o, t, g, "Clipboard", clip, "a picture of the view", Row);
-    with_menu(o, vec![soon_line("Picture to the clipboard", clip, "a picture of the view to the clipboard"), soon_line("Picture to a file", clip, "a picture of the view to a file")]);
+    with_menu(o, vec![soon_line("Picture to the clipboard", clip, "a picture of the view to the clipboard"), ui_line("Picture to a file", "file.save_picture")]);
     more(o, t, g, vec![ui_line("Theme", "look.theme"), ui_line("Settings", "look.settings")]);
     let switch = ic("win.switch", "future.drawing_view");
     soon(o, t, g, "Switch Windows", switch, "go to another view window", Large);

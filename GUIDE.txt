@@ -1,4 +1,4 @@
-CADaster 0.0.99 pre 1   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.99 pre 2   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -35,6 +35,18 @@ I WANT TO ...                          -> READ
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.99 pre 2: ribbon buttons that reach their tools
+  Text    Sketch > arrow of Spline > Text opens the panel Text again (it opened "Part from a mesh"). Part from a mesh > Of a file asks
+          for the STL file again (it opened "Point to point").
+  direct  Grey before, working now. Utilities (end of most tabs): Command line, Colour (the panel Properties), Measure size (the box
+          round the active part), its arrow Volume (list) and Mass (parts). Modeling: Arc, and in the arrow of Line/Arc Chain of
+          lines and Line at an angle; the helper lines level, upright, centre lines; Modify arrow: Move a face, Offset a face (click the
+          face and drag it); Modify 3D > More > Remove faces. Structure: Copy arrow Copies in a row, in a ring (the panel Array),
+          More > Colour. Feature > Hole. View > Clipboard arrow > Picture to a file.
+          What is still grey is not built: rest the mouse on it and it says so.
+  Narrow  In a window less than about 1600 wide the tabs Modeling, Structure and View of the set direct are wider than the window:
+          make the window larger, or ribbon less on.
 
 New in 0.0.99 pre 1: text in the program's own stroke font; a part from a closed STL mesh; every model has its precision of zero; scripts fail with an exit code
   [text in a sketch; a draft over letters and arcs; planes, rods and holes from point to point; answers and exit codes]

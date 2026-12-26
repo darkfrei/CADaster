@@ -126,14 +126,14 @@ pub(crate) fn utilities(o: &mut Vec<Entry>, t: &str) {
     with_menu(o, vec![ui_line("Distance: an edge to a face", "inspect.measure"), soon_line("Length of an edge", ic("util.distance", "sketch.length"), "the length of the edge that is clicked"), ui_line("Parts, faces, points, box", "tool.distance")]);
     ui_icon(o, t, g, "inspect.angle", "Measure angle", ic("util.angle", "helper.angle"), Icon);
     with_menu(o, vec![ui_line("An edge, two things, corners", "inspect.angle"), line("Edge faces of a sheet", ic("util.angle", "helper.angle"), "every edge face of the active sheet part with its angle to the main surface; those that are not exactly 90 degrees (command measure edgefaces)", "measure edgefaces")]);
-    soon(o, t, g, "Measure size", ic("util.size", "sketch.dimension"), "radius, area, volume and mass of what is selected", Icon);
+    run(o, t, g, "Measure size", ic("util.size", "sketch.dimension"), "the box round the active part: from where to where it reaches, size along x, y and z (command measure box)", "measure box", Icon);
     with_menu(
         o,
         vec![
             soon_line("Radius", ic("util.size", "sketch.radius"), "the radius of a round face or edge"),
             soon_line("Area", ic("util.size", "sketch.dimension"), "the area of a face"),
-            soon_line("Volume", ic("util.size", "sketch.dimension"), "the volume of a body (the command list writes it today)"),
-            soon_line("Mass", ic("util.size", "model.material"), "the mass of a body from its material"),
+            line("Volume", ic("util.size", "sketch.dimension"), "every row with its volume and history (command list)", "list"),
+            line("Mass", ic("util.size", "model.material"), "the parts list with the mass of every part from its material (command parts)", "parts"),
         ],
     );
     ui_icon(o, t, g, "sketch.select", "Select", ic("util.select", "sketch.select"), Icon);
@@ -142,10 +142,10 @@ pub(crate) fn utilities(o: &mut Vec<Entry>, t: &str) {
     soon(o, t, g, "Redo", ic("util.redo", "edit.redo"), "take the last Undo back", Icon);
     ui_icon(o, t, g, "edit.delete", "Delete", ic("util.delete", "tree.error_row"), Icon);
     ui_icon(o, t, g, "rows.hide", "Hide", ic("util.hide", "view.eye_off"), Icon);
-    soon(o, t, g, "Colour", ic("util.colour", "model.color"), "a colour of its own for the selected parts (the command color hex #rrggbb works today)", Icon);
+    ui_icon(o, t, g, "tool.properties", "Colour", ic("util.colour", "model.color"), Icon);
     ui_icon(o, t, g, "view.fit", "Fit", "view.fit", Icon);
     main(o);
-    soon(o, t, g, "Command line", ic("util.command", "sys.command"), "put the keyboard into a command line under the view", Icon);
+    ui_icon(o, t, g, "sys.command_line", "Command line", ic("util.command", "sys.command"), Icon);
     ui_icon(o, t, g, "look.settings", "Settings", ic("util.settings", "look.settings"), Icon);
 }
 
@@ -183,8 +183,9 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "More", "tool.shell", Row);
     ui(o, t, "More", "tool.along", Row);
     ui_as(o, t, "More", "rows.array", "Pattern", Row);
-    soon(o, t, "More", "Hole", "model.hole", "a drilled hole on a face", Row);
-    with_menu(o, vec![soon_line("Drilled", "model.hole", "a drilled hole"), soon_line("Countersunk", "model.countersink", "a countersunk hole"), soon_line("Counterbored", "model.counterbore", "a counterbored hole")]);
+    ui_as(o, t, "More", "model.hole", "Hole", Row);
+    let hole = |label: &str, icon: &str, what: &str| line(label, icon, &format!("the panel Hole: {what} (command negative hole)"), "ui model.hole");
+    with_menu(o, vec![hole("Drilled", "model.hole", "a drilled hole"), hole("Countersunk", "model.countersink", "choose countersink there"), hole("Counterbored", "model.counterbore", "choose counterbore there")]);
     utilities(o, t);
     // 3D Geometry
     let t = "3D Geometry";

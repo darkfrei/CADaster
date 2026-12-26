@@ -113,7 +113,7 @@ fn the_corner_of_a_group_opens_the_list_of_all_its_tools() {
     // the list: every row of the group, every line of their menus, then the extra lines
     let lines = a.ribbon.group_lines(a.tab_now(), "Draw");
     let names: Vec<&str> = lines.iter().map(|l| l.label.as_str()).collect();
-    for l in ["Line/Arc", "Chain of lines", "Rectangle", "Turned (3 points)", "Circle", "Three points", "Arc", "Spline", "By control points", "Project", "Fillet", "Equidistance", "Overdraw", "Helper line", "Bisector", "Helper circle", "Helper point", "Polygon", "Slot"] {
+    for l in ["Line/Arc", "Rectangle", "Turned (3 points)", "Circle", "Centre, start, end", "Spline", "By control points", "Project", "Fillet", "Equidistance", "Overdraw", "Helper line", "Bisector", "Helper circle", "Helper point", "Polygon", "Slot"] {
         assert!(names.contains(&l), "{l} is not in {names:?}");
     }
     // the same command twice is listed once (Line/Arc and its line Line)

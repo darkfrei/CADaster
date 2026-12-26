@@ -54,6 +54,7 @@ pub(crate) fn tree_icon(kind: &Kind, name: &str) -> &'static str {
     match kind {
         Kind::Assembly => "tree.assembly",
         Kind::Array(_) => "tree.array",
+        Kind::Mesh(_) => "tree.mesh",
         Kind::Instance(_) | Kind::Sharer(_) => TREE_INSTANCE,
         Kind::Part(d) if d.free => "tree.sketch_free",
         Kind::Part(d) if d.standard.is_some() => if crate::addons::library::protected(d) { "tree.part_standard" } else { "tree.part_stock" },
@@ -682,6 +683,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     (format!("{ROW_MARK}{name}{numbers}{tail}"), words)
                 }
                 Kind::Array(a) => (format!("{ROW_MARK}{name}{numbers}  {} x", a.members()), words),
+                Kind::Mesh(u) => (format!("{ROW_MARK}{name}{numbers}  {}", if u.read.is_ok() { "reference" } else { "! no file" }), words),
                 Kind::Instance(s) => {
                     (format!("{ROW_MARK}{name}{numbers} -> {}{}", self.project.nodes[*s].name, if part { "  active" } else { "" }), words)
                 }
@@ -1123,6 +1125,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 }
             }
         }
+        self.meshes_paint(&mut c);
         self.rims_paint(&mut c, rims);
         // a sketch is its plane: that of the open sketch with its grid (none open: XY, while one is
         // about to be drawn), that of an empty sketch as a border

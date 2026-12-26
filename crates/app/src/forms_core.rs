@@ -40,7 +40,7 @@ const KEEP: &[(&str, &str)] = &[("as set", ""), ("square", "keep square"), ("upr
 const BETWEEN: &[(&str, &str)] = &[("as set", ""), ("smooth", "smooth"), ("ruled", "ruled")];
 const MATCH: &[(&str, &str)] = &[("as set", ""), ("corners", "match corners"), ("length", "match length")];
 
-pub(crate) static TOOLS: [FormTool; 20] = [
+pub(crate) static TOOLS: [FormTool; 22] = [
     FormTool {
         id: "tool.measure", title: "Measure", icon: "inspect.measure", key: '\u{e0b0}', help: "measure", addon: "", stays: true,
         tip: "measure in modes: a distance, an angle, how far walls lean over (print check), the edge faces of a sheet",
@@ -176,6 +176,30 @@ pub(crate) static TOOLS: [FormTool; 20] = [
             FormMode { name: "Chamfer between", line: "chamfer", about: "Size 2 or an angle: along the second face; the first is the one named first", fields: &[f("size", "Size", Need("1")), f("size2", "Size 2", Num("")), f("angle", "Angle deg", Num("")), f("between", "Face 1", OwnFace), f("", "Face 2", OwnFace), f("", "Takes along", CHAIN), f("tolerance", "Tolerance", Num(""))], ..PLAIN },
             FormMode { name: "Chamfer near", line: "chamfer", about: "the edge nearest to a point: click it", fields: &[f("size", "Size", Need("1")), f("size2", "Size 2", Num("")), f("angle", "Angle deg", Num("")), f("near", "X", Own), f("near", "Y", Own), f("near", "Z", Own), f("", "Turned round", FLIP), f("", "Takes along", CHAIN), f("tolerance", "Tolerance", Num(""))], ..PLAIN },
             FormMode { name: "Change", line: "", about: "other numbers for a fillet or chamfer that is there (its step: the list of the project)", fields: &[f("", "What", Pick(&[("fillet", "fillet change"), ("chamfer", "chamfer change")])), f("step", "Step", Need("2")), f("radius", "Radius", Num("")), f("size", "Size", Num("")), f("tolerance", "Tolerance", Num(""))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.distance", title: "Distances", icon: "inspect.measure", key: '\u{e0c5}', help: "measure distance", addon: "", stays: true,
+        tip: "the smallest distance between two parts, faces, edges, points; the box round a part; how far two parts or a part and a mesh lie off each other",
+        modes: &[
+            FormMode { name: "Two parts", line: "measure distance", about: "where two parts (or a part and a mesh) come nearest to each other: click them", fields: &[f("row", "First", Row(true)), f("row", "Second", Row(true))], ..PLAIN },
+            FormMode { name: "Two faces", line: "measure distance", about: "the smallest distance of two faces of any kind; of parallel flat ones also from plane to plane", fields: &[f("face", "Face 1", Face), f("face", "Face 2", Face)], ..PLAIN },
+            FormMode { name: "Edge, face", line: "measure distance nearest", about: "the smallest distance, not the one from the middle of the edge", fields: &[f("edge", "Edge", Edge), f("face", "Face", Face)], ..PLAIN },
+            FormMode { name: "Two edges", line: "measure distance", about: "where two edges come nearest to each other", fields: &[f("edge", "Edge 1", Edge), f("edge", "Edge 2", Edge)], ..PLAIN },
+            FormMode { name: "Point, face", line: "measure distance", about: "a click gives a point", fields: &[f("point", "Point X", Space), f("point", "Point Y", Space), f("point", "Point Z", Space), f("face", "Face", Face)], ..PLAIN },
+            FormMode { name: "Two points", line: "measure distance", about: "with the way along x, y and z", fields: &[f("point", "First X", Space), f("point", "First Y", Space), f("point", "First Z", Space), f("point ", "Second X", Space), f("point ", "Second Y", Space), f("point ", "Second Z", Space)], ..PLAIN },
+            FormMode { name: "Box", line: "measure box", about: "from where to where a part or a mesh reaches, exactly", fields: &[ROW], ..PLAIN },
+            FormMode { name: "Box of all", line: "measure box all", at_once: true, about: "the box round everything that is shown", ..PLAIN },
+            FormMode { name: "Compare", line: "measure compare", about: "how far the surface of a part lies off a mesh or another part, both ways, where they stand; and how much of it farther than Within", fields: &[f("row", "Part", Row(true)), f("with", "With", Row(true)), f("within", "Within", Num(""))], ..PLAIN },
+        ],
+    },
+    FormTool {
+        id: "tool.mesh", title: "Mesh for reference", icon: "tree.mesh", key: '\u{e0c6}', help: "stl.open", addon: "", stays: false,
+        tip: "show an STL file to model over: a reference, no part; its section by the plane of the open sketch as lines, arcs and curves; how far the model lies off it",
+        modes: &[
+            FormMode { name: "Open", about: "OK opens the list of STL files. The mesh is a row of its own; only its path is kept in the project", go: Some(|app, _| { app.key('\u{e0c4}'); !app.note.starts_with('!') }), ..PLAIN },
+            FormMode { name: "Section", line: "mesh.section", about: "where the plane of the open sketch cuts the mesh, drawn into the sketch. Within: how far it may pass the points of the mesh. Least: smaller outlines are left out", fields: &[f("row", "Mesh", Row(false)), f("", "Drawn as", Pick(&[("as set", ""), ("lines and arcs", "fit arcs"), ("lines", "fit lines"), ("curves", "fit spline")])), f("within", "Within", Num("")), f("least", "Least", Num("")), f("near", "Near X", Flat), f("near", "Near Y", Flat), f("aux", "Auxiliary", Flag)], ..PLAIN },
+            FormMode { name: "Compare", line: "measure compare", about: "how far a part lies off the mesh, both ways", fields: &[f("row", "Part", Row(true)), f("with", "Mesh", Row(true)), f("within", "Within", Num(""))], ..PLAIN },
         ],
     },
     FormTool {

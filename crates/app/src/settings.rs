@@ -78,6 +78,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("loft.match", "corners", "which point of a section goes to which of the next: corners = a corner goes to the corner that lies alike, one without a partner between its neighbours; length = one pair, and from there the length round the outline (set loft.match corners|length)"),
     ("sweep.seat", "drawn", "where the profile of a sweep stands when the line does not say: drawn = where it was drawn, on a plane that the path goes squarely through; zero = the zero point of its sketch runs along the path, X to its right, Y up. The line in the project always says it (set sweep.seat drawn|zero)"),
     ("sweep.keep", "square", "how the profile of a sweep is kept along a path that is not flat: square = square to the path, turning about it as little as it can; upright = always upright, corners of the path are joined (set sweep.keep square|upright)"),
+    ("mesh.fit", "arcs", "what mesh.section draws where the plane of the open sketch cuts a mesh, when the line does not say: arcs = lines, arcs and circles; lines = lines only; spline = curves between the sharp corners. The line in the project always says it (set mesh.fit arcs|lines|spline)"),
+    ("mesh.within_mm", "0.02", "how far, in mm, what mesh.section draws may pass the points of the mesh, when the line does not say"),
+    ("measure.compare_within_mm", "0.1", "measure compare tells how much of the area lies farther off than this, in mm, when the line does not say (within)"),
+    ("measure.compare_chord_mm", "0.002", "a body is compared as triangles that lie within this of its surface, in mm (never finer than a hundred thousandth of its size)"),
     ("boolean.way", "many", "how the tools of a part are cut out of it: many = all tools that follow each other in one pass, also those that go through each other (one tool too, where a body has free-form walls); what that way refuses goes one by one. one = one after the other, as before 0.0.89: slow with many tools (set boolean.way many|one)"),
     ("boolean.proof", "near", "what is proved after a cut before it is taken: near = what the cut made and where it joins the rest: its time goes with the cut; whole = the whole body as well, after every cut. An export proves the whole body once in either case (set boolean.proof near|whole)"),
     ("boolean.proof_behind", "on", "on: with boolean.proof near the window proves the whole body behind you, in a thread, after every change; nothing is said when it is sound, else the part is marked in the tree and the status line says what is wrong and where. off: only an export and the command prove do it (set boolean.proof_behind on|off)"),
@@ -221,6 +225,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.handle_add", "#4fc36a", "the arrow of a pull that adds material"),
     ("colors.handle_cut", "#e8604a", "the arrow of a pull that takes material away"),
     ("colors.section", "#ffd24a", "the lines where the plane of the sketch cuts a body"),
+    ("colors.mesh_reference", "#7d8fa3", "a mesh that is shown as a reference to model over (stl.open)"),
     ("colors.section_face", "#5c4d33", "the face of the cut in a section"),
     ("colors.sheet_slanted", "#ff2020", "an edge face of a sheet part that is not square to its main surface: the more slanted, the more of this color (sheet.slanted_start, sheet.slanted_full_deg)"),
     ("detail.holes", "1", "1: the negative bodies of fasteners cut their holes into the other parts (the command: detail holes on|off)"),
@@ -377,6 +382,7 @@ const LIGHT: &[(&str, &str)] = &[
     ("colors.handle_add", "#1f9a42"),
     ("colors.handle_cut", "#cc3a22"),
     ("colors.section", "#b06a00"),
+    ("colors.mesh_reference", "#a9b8c6"),
     ("colors.section_face", "#ead9b8"),
     ("colors.sheet_slanted", "#e01010"),
     ("colors.thread", "#5f9a8f"),
@@ -389,7 +395,7 @@ const LIGHT: &[(&str, &str)] = &[
 ];
 
 const MODELING: &[&str] = &[
-    "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "cut.keeps", "loft.between", "loft.match", "sweep.seat", "sweep.keep", "boolean.way", "boolean.proof", "boolean.proof_behind", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
+    "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "cut.keeps", "loft.between", "loft.match", "sweep.seat", "sweep.keep", "mesh.fit", "mesh.within_mm", "boolean.way", "boolean.proof", "boolean.proof_behind", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
     "sketch.after_pull", "sketch.tool_at_start", "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.deviation_mm", "stl.angle_deg", "stl.warn_mb", "stl.chord_mm", "stl.mesh", "stl.grade", "stl.vase_mesh", "stl.edge_mm", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];

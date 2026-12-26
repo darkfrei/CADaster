@@ -439,7 +439,7 @@ impl App {
     }
 
     // the files of a folder beside the program with one of these endings, by name
-    fn files_in(&self, folder: &str, endings: &[&str]) -> Vec<String> {
+    pub(crate) fn files_in(&self, folder: &str, endings: &[&str]) -> Vec<String> {
         let mut out: Vec<String> = std::fs::read_dir(crate::places::named(&self.folder(), folder)).map_or(vec![], |d| d.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| endings.iter().any(|e| n.ends_with(e))).collect());
         out.sort();
         out
@@ -480,6 +480,7 @@ impl App {
             "insert" => self.insert_part_file(&crate::places::parts(&self.folder()).join(item), item),
             "step_open" => self.step_chosen(item),
             "step_big" => self.step_answer(item),
+            "stl_open" => self.mesh_chosen(item),
             "open_into" => self.open_answer(item),
             "sketch" => self.new_sketch(item),
             "material" => {
@@ -720,6 +721,7 @@ impl App {
         self.fitted = true;
         let (middle, reach) = match &self.part_doc().part {
             Some(p) => self.step_reach().unwrap_or((p.middle, p.reach)),
+            None if self.mesh_reach().is_some() && self.sketch_doc().line_count() + self.sketch_doc().circle_count() == 0 => self.mesh_reach().unwrap_or(([0.0; 3], 1.0)),
             None => {
                 // no body yet: the shown piece of the sketch plane fills the window
                 let [below, above, margin, part] = self.plane_numbers();
@@ -1150,7 +1152,7 @@ impl App {
         let full = front.map_or(full.clone(), |f| format!("{f} {full}"));
         let opens = w.first() == Some(&"step.open");
         let count = self.project.nodes.len();
-        if opens {
+        if opens || w.first() == Some(&"stl.open") {
             // the copies of the files lie beside the program; a script without `files` writes none
             (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
         }
@@ -1162,6 +1164,7 @@ impl App {
         self.project.loft_by_length = self.set.s("loft.match") == "length";
         self.project.sweep_zero = self.set.s("sweep.seat") == "zero";
         self.project.sweep_upright = self.set.s("sweep.keep") == "upright";
+        self.project.mesh_fit = self.mesh_fit();
         self.project.over_edge = self.set.s("sketch.over_edge") != "refuse";
         self.project.inner_holes = self.set.s("sketch.inner_outlines") != "ignore";
         self.project.take_apart = self.set.s("model.delete_repeated") == "apart";
@@ -1189,6 +1192,9 @@ impl App {
                 }
                 if opens && count < self.project.nodes.len() {
                     self.step_shown(count);
+                }
+                if w.first() == Some(&"stl.open") && count < self.project.nodes.len() {
+                    self.mesh_opened(count);
                 }
                 true
             }
@@ -2043,7 +2049,7 @@ impl App {
     }
 
     // slides the tree so that the row of this node is seen
-    fn show_in_tree(&mut self, node: usize) {
+    pub(crate) fn show_in_tree(&mut self, node: usize) {
         let Some(n) = self.line_of(node) else { return };
         let (y, room) = ((n + 1) as f64 * self.row_h(), self.size.1 as f64 - self.bar_h() - 2.0 * self.row_h());
         if y < self.tree_scroll.1 {
@@ -2150,6 +2156,7 @@ impl App {
                 v.retain(|l| crate::addons::menu_on(self, l));
                 v
             }
+            Kind::Mesh(_) => own(&[crate::mesh_panel::SECTION, "Move", "Rename", eye, "Delete"]),
             Kind::Array(_) => {
                 let mut v = own(&[crate::array_panel::CHANGE, crate::array_panel::AGAIN, crate::array_panel::APART, "Move", "Copy (with a first one of its own)", "Rename", eye, "Save STEP", "Delete (the first one stays)"]);
                 self.put_more(node, &mut v);
@@ -2295,6 +2302,7 @@ impl App {
             ("Copy (own parts)", Some(n)) => self.duplicate(n, "copy", "parts copies"),
             ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance", ""),
             (crate::through_panel::OWN, Some(n)) => self.own_do(n),
+            (crate::mesh_panel::SECTION, Some(n)) => self.mesh_section(n),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {
                 self.run(&format!("hide row {}", self.project.name_of(n)));
@@ -3362,6 +3370,8 @@ impl App {
             // File: open a project, save it under a name, save and insert single parts
             '[' if self.wants_file(What::Open) => {}
             '\u{e038}' if self.wants_file(What::OpenStep) => {}
+            '\u{e0c4}' if self.wants_file(What::OpenMesh) => {}
+            '\u{e0c4}' => self.mesh_list(),
             '}' if self.wants_file(What::Insert) => {}
             '[' => {
                 let mut items = self.files_in("projects", &crate::fullfile::PROJECTS[..3]);

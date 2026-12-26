@@ -1124,7 +1124,7 @@ fn put_exact(p: &Pairs, o: &mut Out) {
 /// where the name of a new or renamed row stands in a line: the place of the word before it
 fn name_at(t: &[String]) -> Option<usize> {
     let key = match t.first()?.as_str() {
-        "part" | "assembly" | "newsketch" | "sketch" | "step.open" | "own" => "name",
+        "part" | "assembly" | "newsketch" | "sketch" | "step.open" | "stl.open" | "own" => "name",
         "rename" => "to",
         w if crate::addons::makes_row(w) => "name",
         _ => return None,
@@ -1137,6 +1137,7 @@ fn name_end(t: &[String], at: usize) -> usize {
     let known: &[&str] = match t[0].as_str() {
         "sketch" => &["xy", "xz", "yz", "add", "cut", "on", "face", "origin", "x_axis", "y_axis", "normal", EXACT],
         "step.open" => &["file", "as", EXACT],
+        "stl.open" => &["file", "scale", EXACT],
         "rename" => &["row", EXACT],
         "own" => &["row", "sketches", EXACT],
         "part" | "assembly" | "newsketch" => &[EXACT],
@@ -1153,7 +1154,7 @@ pub(crate) fn with_exact_name(canon: &str, label: &str) -> String {
     let end = name_end(&t, at);
     let key = t[at].split('=').next().unwrap_or("name").to_string();
     // step.open, profiles.bar and vase.make write their name in quotes always (a line read again must be the same line)
-    let name = if matches!(t[0].as_str(), "step.open" | "profiles.bar" | "vase.make" | "gears.make") { format!("\"{label}\"") } else { nice(&[label.to_string()]) };
+    let name = if matches!(t[0].as_str(), "step.open" | "stl.open" | "profiles.bar" | "vase.make" | "gears.make") { format!("\"{label}\"") } else { nice(&[label.to_string()]) };
     t.splice(at..end, [key, name]);
     if !t.iter().any(|w| w == EXACT) {
         t.insert(at + 2, EXACT.to_string());
@@ -1751,6 +1752,12 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     let Some(name) = t.first() else { return Ok(None) };
     let args = &t[1..];
     // the one word with a dot that is core: it reads what `step` writes
+    if name == "stl.open" {
+        return crate::project::underlay::open_line(args).map(Some);
+    }
+    if crate::project::underlay::is_section(cmd) {
+        return Ok(Some(crate::project::underlay::section_line(cmd)));
+    }
     if name == "step.open" {
         return step_open(args).map(Some);
     }

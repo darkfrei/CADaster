@@ -16,6 +16,8 @@ use crate::app::{App, Mode, Sel, Tool};
 // what a face or an edge is: `measure face|edge`, and the words under the mouse
 #[path = "face_info.rs"]
 mod face_info;
+#[path = "measuring.rs"]
+mod measuring;
 use crate::doc::short;
 use crate::fillet::FaceWord;
 use crate::model::{Frame, Part};
@@ -357,7 +359,7 @@ const DISTANCE: Form = Form {
 };
 
 /// what `measure` alone, or with a word it does not know, answers
-const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure lean (how far walls lean from the vertical: printing), measure radius at 50 (of a vase at a height), measure size (of a part), measure face 3 and measure edge 8 (what it is), measure off (takes the drawing away)";
+const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure distance row \"A.1\" row \"B.1\" (the smallest distance between two points, edges, faces or parts), measure box (from where to where a part reaches), measure compare row \"A.1\" with \"B.1\" (how far two parts or meshes lie off each other), measure edgefaces (the cut faces of a sheet), measure lean (how far walls lean from the vertical: printing), measure radius at 50 (of a vase at a height), measure size (of a part), measure face 3 and measure edge 8 (what it is), measure off (takes the drawing away)";
 
 /// the smallest number that is told as a difference along an edge (radians)
 #[allow(dead_code)] const VARIES: f64 = cadaster_kernel::numbers::DEFAULT.angle.same_direction.model_varies;
@@ -380,6 +382,9 @@ impl App {
             Some("edgefaces") => pairs::parse(&EDGEFACES, args)
                 .and_then(|p| self.angle_edge_faces(p.one("row"), p.one("thickness").and_then(|t| t.replace(',', ".").parse().ok())))
                 .map(|(text, shown)| (text, Some(shown), None)),
+            Some("distance") if !measuring::is_square(args) => self.apart_answer(args).map(|(text, way)| (text, None, Some(way))),
+            Some("box") => self.box_answer(args).map(|(text, way)| (text, None, way)),
+            Some("compare") => self.compare_answer(args).map(|(text, way)| (text, None, Some(way))),
             Some("distance") => pairs::parse(&DISTANCE, args).and_then(|p| self.distance_answer(&p)).map(|(text, way)| (text, None, Some(way))),
             Some("size") => self.size_answer(args).map(|text| (text, None, None)),
             Some("off") if args.is_empty() => Ok((String::from("the measurement is no longer drawn"), None, None)),

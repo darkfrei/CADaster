@@ -1590,6 +1590,9 @@ impl Project {
             self.proved_array(was, &before, &label, canon)?;
             return Ok(self.array_said(&label));
         };
+        if matches!(self.nodes[i].kind, Kind::Mesh(_)) {
+            return Err(format!("{} is a mesh for reference, no part: it is not repeated", self.nodes[i].name));
+        }
         if self.is_sketch(i) {
             return Err(format!("{} is a sketch: a part, an assembly or an array is repeated (pull it first)", self.nodes[i].name));
         }

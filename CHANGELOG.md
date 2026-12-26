@@ -11,6 +11,17 @@ All notable changes to CADaster, newest version first. Russian version: [CHANGEL
 ### Fixed
 - Five entries of 0.0.96 that nothing read are removed (setting them did nothing); an old settings file that names them is read without complaint.
 
+### Added
+- **A mesh to model over**: `stl.open file "boat.stl"` shows an STL file as a reference row. It is no part and is never exported; only its path is kept in the project.
+- **Section of a mesh**: `mesh.section` draws where the plane of the open sketch cuts the mesh into the sketch: lines, arcs and circles, or curves (`fit`, `within`, `least`, `near`). The elements are kept in the line, so a project does not need the file.
+- **Smallest distances**: `measure distance` between any two of point, edge, face, part and mesh, on the exact surfaces.
+- `measure box`: the exact box round parts and meshes. `measure compare`: how far two parts, or a part and a mesh, lie off each other, both ways.
+- In the window: Mesh for reference behind the arrow of Open STEP (or drag the file onto the window), Distances, box, compare behind the arrow of Measure.
+- Settings `mesh.fit`, `mesh.within_mm`, `measure.compare_within_mm`, `measure.compare_chord_mm`; colour `colors.mesh_reference`. Example `underlay.cdf`.
+
+### Limits
+- Lines and arcs that are found meet in points of the mesh and are not made tangent; nothing is aligned before a comparison.
+
 ## 0.0.96
 
 ### Added

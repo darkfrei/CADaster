@@ -123,7 +123,7 @@ pub(crate) fn utilities(o: &mut Vec<Entry>, t: &str) {
     let g = "Utilities";
     ui_icon(o, t, g, "inspect.measure", "Measure distance", ic("util.distance", "inspect.measure"), Icon);
     main(o);
-    with_menu(o, vec![ui_line("Distance: an edge to a face", "inspect.measure"), soon_line("Length of an edge", ic("util.distance", "sketch.length"), "the length of the edge that is clicked"), soon_line("Between two faces", ic("util.distance", "inspect.measure"), "the distance of two faces")]);
+    with_menu(o, vec![ui_line("Distance: an edge to a face", "inspect.measure"), soon_line("Length of an edge", ic("util.distance", "sketch.length"), "the length of the edge that is clicked"), ui_line("Parts, faces, points, box", "tool.distance")]);
     ui_icon(o, t, g, "inspect.angle", "Measure angle", ic("util.angle", "helper.angle"), Icon);
     with_menu(o, vec![ui_line("An edge, two things, corners", "inspect.angle"), line("Edge faces of a sheet", ic("util.angle", "helper.angle"), "every edge face of the active sheet part with its angle to the main surface; those that are not exactly 90 degrees (command measure edgefaces)", "measure edgefaces")]);
     soon(o, t, g, "Measure size", ic("util.size", "sketch.dimension"), "radius, area, volume and mass of what is selected", Icon);
@@ -159,6 +159,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Project", "file.new", Large);
     ui(o, t, "Project", "file.open", Large);
     ui(o, t, "Project", "file.open_step", Large);
+    with_menu(o, vec![ui_line("Open STEP", "file.open_step"), ui_line("Mesh for reference (STL)", "tool.mesh")]);
     ui(o, t, "Project", "file.save_as", Large);
     with_menu(o, vec![ui_line("Save as", "file.save_as"), ui_line("Save part", "file.save_part"), ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl")]);
     ui(o, t, "Part", "file.save_part", Row);
@@ -202,6 +203,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     // Analysis
     let t = "Analysis";
     ui(o, t, "Inspect", "inspect.measure", Large);
+    with_menu(o, vec![ui_line("An edge to a face", "inspect.measure"), ui_line("Parts, faces, points, box", "tool.distance")]);
     ui(o, t, "Inspect", "inspect.angle", Large);
     ui(o, t, "Inspect", "view.section", Large);
     ui(o, t, "Detail", "detail.holes", Row);

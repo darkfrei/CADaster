@@ -734,6 +734,7 @@ impl Project {
         match &self.nodes[i].kind {
             Kind::Array(a) => self.part_row(self.at_label(&a.source).ok_or(format!("{word}: {name} has no first one"))?, word),
             Kind::Assembly => Err(format!("{word}: {name} is an assembly: name the parts in it")),
+            Kind::Mesh(_) => Err(format!("{word}: {name} is a mesh for reference, not a part")),
             _ if self.is_sketch(i) => Err(format!("{word}: {name} is a sketch, not a part")),
             _ => Ok(i),
         }

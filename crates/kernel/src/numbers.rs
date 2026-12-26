@@ -897,6 +897,7 @@ table! {
             round_combine_known_2 = 0.05, "round:combine_known";
             sheet_app_round = 0.0002, "const ROUND";
             solids_chord = 0.01, "const CHORD";
+            measure_apart_chord = 0.0002, "apart: const CHORD, the part of the size of what is measured that the triangles of round faces follow";
             solids_helix_steps = 0.05, "screw:helix_steps, screw:rim_cuts, sweep:prove, teeth:mesh_with_screws";
             solids_plan_line = 0.5, "clear:plan_line";
             solids_prove = 0.002, "curved:proved, loft:prove, sweep:prove, twist:prove";
@@ -1112,6 +1113,8 @@ table! {
             chamfer = 1e-09, "chamfer_edges:volume, fillet_general_path:solve3, spline_face:check, newton:line, +3 more";
             fillet = 1e-20, "fillet_general_path:bend";
             mesh = 0.001, "regular_mesh:pocket, newton:go";
+            stl_digits = 3e-7, "underlay:mesh_form (an STL file writes 7 digits)";
+            net_plane = 1e-12, "net:section (a corner lies in the plane)";
             mesh_orient = 4.5e-16, "cdt:orient";
             round = 1e-12, "drill:plan_ellipse_contains, fillet_general_fit:interpolate, fillet_general_lay:shape, folded_clash_cv:seg_seg, +4 more";
             solids = 1e-300, "twist:crossing_curves";
@@ -1122,6 +1125,7 @@ table! {
             spline_near = 1e-08, "spline:near";
         }
         factor_on_tolerance "factor" "A multiple (or part) of another tolerance. It must keep its ratio to that tolerance." {
+            measure_apart_reach = 10000.0, "apart: a Newton step towards the nearest pair is taken only when it lands within so many times the residual";
             boolean_assembled = 2.0, "boolean_touch:assembled, boolean_touch:joined, boolean_touch:stacked_apart, boolean:load, +8 more";
             boolean_curves = 4.0, "boolean_any:curves, boolean_touch:sections, boolean_any_trim:locate, boolean_arr:interior_point, +4 more";
             boolean_edge_near = 3.0, "boolean_touch:edge_near, boolean_touch:follow_until, boolean_touch:around";

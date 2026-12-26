@@ -66,6 +66,11 @@ pub fn step_files(base: &Path) -> PathBuf {
     base.join("import-step")
 }
 
+/// the folder whose STL files File > Mesh for reference lists (underlay.rs)
+pub fn stl_files(base: &Path) -> PathBuf {
+    base.join("import-stl")
+}
+
 pub fn exports(base: &Path) -> PathBuf {
     base.join("exports")
 }
@@ -77,6 +82,7 @@ pub fn named(base: &Path, folder: &str) -> PathBuf {
         "parts" => parts(base),
         "examples" => examples(base),
         "import-step" => step_files(base),
+        "import-stl" => stl_files(base),
         other => base.join(other),
     }
 }

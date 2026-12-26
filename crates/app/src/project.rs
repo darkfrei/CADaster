@@ -39,6 +39,8 @@ pub enum Kind {
     Sharer(usize),
     /// a row repeated in many places: it holds that row and the members (repeats.rs)
     Array(Box<Array>),
+    /// the triangles of an STL file to model over: a reference, never a part (underlay.rs)
+    Mesh(Box<underlay::Underlay>),
 }
 
 #[derive(Clone)]
@@ -232,6 +234,8 @@ pub(crate) use lofting::{is_loft, line as loft_line};
 #[path = "sweeping.rs"]
 mod sweeping;
 pub(crate) use sweeping::{is_sweep, line as sweep_line};
+#[path = "underlay.rs"]
+pub(crate) mod underlay;
 #[path = "parts.rs"]
 mod parts;
 pub(crate) use parts::{line as parts_line, replaced_by};
@@ -291,6 +295,8 @@ pub struct Project {
     /// the same for `sweep` (settings sweep.seat, sweep.keep)
     pub sweep_zero: bool,
     pub sweep_upright: bool,
+    /// how `mesh.section` draws what it finds, and how near (settings mesh.fit, mesh.within_mm)
+    pub mesh_fit: (crate::mesh_outline::Fit, f64),
     /// the running line has that word
     pub hiding: bool,
     /// setting model.delete_repeated = apart: deleting what an array repeats takes the array apart. The log says it
@@ -350,7 +356,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, mesh_fit: (crate::mesh_outline::Fit::Arcs, 0.02), take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// the numbers and settings of the program that a project is built with, from another one
@@ -397,6 +403,7 @@ impl Project {
                 Kind::Instance(s) => format!("instance {s}"),
                 Kind::Sharer(s) => format!("sharer {s}"),
                 Kind::Array(a) => format!("{a:?}"),
+                Kind::Mesh(u) => format!("mesh {} {}", u.file, u.scale),
             };
             format!("{} {:?} {} {} {} {:?} {:?} {:?} {:?} {doc}", n.name, n.parent, n.item, n.shown, n.folder, n.shift, n.turn, n.fixed, n.joined)
         }).collect();
@@ -446,6 +453,7 @@ impl Project {
             self.place_members();
         }
         self.note_stood();
+        self.place_meshes();
         if !self.cuts_wait {
             // twice: a part may be changed by a part that is itself changed by a third
             crate::times::of("hand_tools", || self.hand_tools());
@@ -1074,6 +1082,7 @@ impl Project {
             let what = match &n.kind {
                 Kind::Assembly => String::from("assembly"),
                 Kind::Instance(s) => format!("instance of \"{}\"", self.nodes[*s].name),
+                Kind::Mesh(u) => u.words(),
                 Kind::Array(a) => format!("array of \"{}\": {}{}", a.source, a.words(), if a.members() < a.places() { format!("; {} stand", a.members()) } else { String::new() }),
                 Kind::Part(_) | Kind::Sharer(_) => {
                     let d = self.doc_at(i).unwrap_or(&self.blank);
@@ -1271,6 +1280,16 @@ impl Project {
                 let (l, said) = self.loft_form(cmd)?;
                 lofted = l;
                 (lofted.as_str(), said)
+            }
+            false => (cmd, applied_said),
+        };
+        // the section of a mesh: what the plane cuts is found and written out (underlay.rs)
+        let cut_mesh;
+        let (cmd, applied_said) = match underlay::is_section(cmd) && !self.replaying {
+            true => {
+                let (l, said) = self.mesh_form(cmd)?;
+                cut_mesh = l;
+                (cut_mesh.as_str(), said)
             }
             false => (cmd, applied_said),
         };
@@ -1660,6 +1679,9 @@ impl Project {
         }
         if is_sweep(cmd) {
             return self.sweep_run(cmd);
+        }
+        if underlay::is_section(cmd) {
+            return self.mesh_run(cmd);
         }
         // the pair form is read as the text the arms below read
         let ctx = self.pair_ctx();
@@ -2055,6 +2077,7 @@ impl Project {
                         (self.part, self.open) = (i, NONE);
                         Ok(format!("working on {name}"))
                     }
+                    Kind::Mesh(_) => Err(format!("{name} is a mesh for reference: it cannot be worked on, a sketch or a part can (mesh.section draws where the plane of a sketch cuts it)")),
                     Kind::Assembly => {
                         self.home = Some(i);
                         Ok(format!("new parts go into {name}"))
@@ -2138,6 +2161,9 @@ impl Project {
                 if self.is_sketch(src) {
                     return Err(format!("{base} is a sketch: it has no instances, copy it"));
                 }
+                if matches!(self.nodes[src].kind, Kind::Mesh(_)) {
+                    return Err(format!("{base} is a mesh for reference, no part: it has no instances (copy row \"{base}\" shows it once more)"));
+                }
                 if matches!(self.nodes[src].kind, Kind::Array(_)) {
                     return Err(format!("{base} is an array: it has no instances. Repeat it (array row \"{base}\" ... gives a grid) or copy it (copy row \"{base}\")"));
                 }
@@ -2172,6 +2198,10 @@ impl Project {
             Some("step.open") => match &w[1..] {
                 [file, kind, name] => self.open_step(file, kind, name, exact),
                 _ => Err(String::from("step.open file \"<path>\"")),
+            },
+            Some("stl.open") => match &w[1..] {
+                [file, name, scale] => self.open_mesh(file, name, scale.parse().unwrap_or(1.0), exact),
+                _ => Err(String::from("stl.open file \"<path>\"")),
             },
             Some("list") => Ok(self.list()),
             // the regions of the open sketch of the active part: a question, nothing changes
@@ -2664,7 +2694,7 @@ impl Project {
                 continue;
             }
             let way = match self.nodes[c].kind {
-                Kind::Assembly | Kind::Array(_) => As::Assembly,
+                Kind::Assembly | Kind::Array(_) | Kind::Mesh(_) => As::Assembly,
                 Kind::Part(_) if self.is_sketch(c) && c != top => {
                     let with = self.nodes[c].parent.is_some_and(|p| matches!(self.nodes[p].kind, Kind::Assembly) || copied(p));
                     if !(ask.sketches && with) {
@@ -2728,6 +2758,7 @@ impl Project {
                 }
                 (As::Assembly, _) => match &self.nodes[of].kind {
                     Kind::Array(a) => Kind::Array(a.clone()),
+                    Kind::Mesh(u) => Kind::Mesh(u.clone()),
                     _ => {
                         count[2] += 1;
                         Kind::Assembly
@@ -2811,6 +2842,7 @@ impl Project {
                     n => format!("; {n} copies of standard parts are ordinary parts now"),
                 }
             }
+            Kind::Mesh(_) => format!("{name} is the mesh {base} once more, it lies on it until it is moved"),
             _ if free > 0 => format!("{name} is a part of your own now, not a standard part; it lies on {base} until it is moved{note}"),
             _ => {
                 let with = if count[3] > 0 && !sketch { format!(", with {}", sketches(count[3])) } else { String::new() };
@@ -2852,7 +2884,7 @@ impl Project {
             // worked out from the rest when the state is taken (settle, note_stood)
             placed: _, stood: _, tie_trouble: _,
             // the settings of the program: it sets them before a project is read, or before every line
-            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, sweep_zero: _, sweep_upright: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
+            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, sweep_zero: _, sweep_upright: _, mesh_fit: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
             // only while a line runs, a file is read, a panel is open or the mouse drags
             trial: _, shown_only: _, hiding: _, cuts_wait: _, following: _, carried: _, left: _, numbering: _, pinned: _, replaying: _, held: _,
             // of the window and the disk

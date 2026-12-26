@@ -852,3 +852,10 @@ Proof inside: `check`, `check_read` 1e-7, two closed meshes, `crossing`, volume 
 Refused: a bend tighter than the profile reaches inwards; pieces too short between corners; corners over 149 degrees; a corner in space with `Square`; steeper than 84 degrees with `Upright`; holes on a closed path; helices.
 Tests: tests/sweep.rs (Pappus, half an ellipse with its chord, a spring, a lip fused to a lofted hull).
 Opened inside the crate: `Ring`, `sweep_of` (loft_match.rs), `form`, `crossing` (loft.rs), `checked`, `holds` (curved.rs).
+
+## Nets of triangles and distances (net.rs, net_tree.rs, apart.rs, 0.0.97)
+Takes: `read_stl(bytes)` -> `Net { points, triangles, empty }` (binary or text; corners with the same numbers are one point). A net is no body.
+`Net::section(o, x, y, below)`: closed and open lines in a plane; points in the plane count as above it (`below`: as below), so every line is well defined; closed lines run counter-clockwise round the material.
+`NetTree`: `nearest`, `outside` (normals of corners weighted by angle), `nearest_pair`, `near_pairs`, `spread` (even places), `off` (one net against another: farthest, mean, part over a tolerance).
+`apart(a, b)` of `Thing::{Point, Edge, Face, Body, Net}`: the smallest distance. The triangles give the pairs of faces that may hold it; from there a place walks to its nearest place on the other thing and back, a steady walk is carried on to its limit. `within` 0: exact but for rounding; else a surface could only be followed by its triangles.
+`extent(body)`: the exact box along x, y, z. Tests: tests/net_apart.rs (formulas for boxes, cylinders, a ball, an ellipse).

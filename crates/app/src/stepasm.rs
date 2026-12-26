@@ -132,6 +132,8 @@ fn assembly(out: &mut Out, p: &Project, lib: &Library, set: &Settings, node: Opt
     for c in rows {
         let made = match &p.nodes[c].kind {
             Kind::Assembly | Kind::Array(_) => assembly(out, p, lib, set, Some(c), &p.nodes[c].name, &crate::project::ID)?,
+            // (a reference is no part)
+            Kind::Mesh(_) => None,
             // one product per PART: instances use it again, another part on the same body is a product of its own
             // (the execution written into its name: docs/spec-standard-parts-executions.md, to come)
             Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_) => {

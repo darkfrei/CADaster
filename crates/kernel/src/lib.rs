@@ -205,3 +205,9 @@ pub use sweep_path::{in_order, path_crossing, path_of_lines, path_of_sides, roun
 mod loft;
 pub use loft::{loft, Joining, Loft, LoftAsk, LoftStop, Section};
 mod turned_conic;
+mod net;
+pub use net::{read_stl, Net, NetLine};
+mod net_tree;
+pub use net_tree::{NetOff, NetPair, NetPlace, NetTree};
+mod apart;
+pub use apart::{apart, extent, Apart, Thing};

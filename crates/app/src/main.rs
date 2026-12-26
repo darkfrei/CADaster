@@ -133,6 +133,8 @@ mod ribbon_builtin;
 mod ribbon_sets;
 mod screen;
 mod mesh_lines;
+mod mesh_outline;
+mod mesh_panel;
 #[cfg(test)]
 mod regular_tests;
 #[cfg(test)]

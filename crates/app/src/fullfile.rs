@@ -305,6 +305,7 @@ impl App {
             true => aside(false, format!("version {by} kept its bodies in another way ({e})")),
             false => aside(true, format!("its bodies cannot be read: {e}")),
         })?;
+        self.project.place_meshes();
         self.corner_follows(up);
         crate::addons::sheet::unfold_play::read_notes(self, text);
         if self.project.nodes.iter().any(|n| matches!(&n.kind, Kind::Part(d) if d.part.is_some())) {

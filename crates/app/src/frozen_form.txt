@@ -8,7 +8,7 @@ inner_enum!(FilletWarning { 0 FaceUsedUp { edge, face }, 1 FlatEnd { edge, face 
 inner_enum!(Generator { 0 Line { from, to }, 1 Arc { center, z, radius, start, sweep } }
 inner_enum!(Geo { 0 Seg, 1 Arc { c, r, sweep }, 2 Curve(s) }
 inner_enum!(How { 0 Pull, 1 Turn, 2 Chamfer, 3 Sheet }
-inner_enum!(Kind { 0 Assembly, 1 Part(d), 2 Instance(n), 3 Array(a), 4 Sharer(n) }
+inner_enum!(Kind { 0 Assembly, 1 Part(d), 2 Instance(n), 3 Array(a), 4 Sharer(n), 5 Mesh(u) }
 inner_enum!(Legs { 0 Equal(a), 1 Two(a, b), 2 Angle(a, b) }
 inner_enum!(Name { 0 Number(n), 1 Line(n), 2 Circle(n) }
 inner_enum!(Op { 0 New, 1 Add, 2 Cut }

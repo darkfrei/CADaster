@@ -26,12 +26,14 @@ I WANT TO ...                          -> READ
   export STL for a printer, STEP       -> guides\open-save-export.md ; New in 0.0.91 (STL)
   make the STL file smaller or finer   -> New in 0.0.91 (STL), Settings page STL
   open a STEP file of another program  -> New in 0.0.47
+  model over an STL file, compare      -> New in 0.0.97 (mesh)
   make the lines thicker or calmer     -> New in 0.0.91 ; Settings
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
 
-New in 0.0.97: sample counts, step counts and mesh fineness are magic numbers too
+New in 0.0.97: a mesh for reference (STL underlay); distances, box, compare; all magic numbers of the geometry in the table
+  [sample counts, step counts and mesh fineness are magic numbers too]
   The table of 0.0.96 now also holds how many places a curve is tried at,
   how many times a calculation tries again, how far it steps and how fine
   an inner mesh is. The starting values are unchanged.
@@ -43,6 +45,26 @@ New in 0.0.97: sample counts, step counts and mesh fineness are magic numbers to
     set numbers.geometry.length.lies_on.boolean_touch_same 2e-5
     set numbers.geometry.relative.result_check.model_proved_2 2e-6
   One number is not enough: each of these steps has its own.
+  [a mesh to model over; distances, box, comparison]
+  Mesh    An STL file shown as a reference, a row of its own: File > arrow of Open STEP > Mesh for reference, or drag the file
+          onto the window. It is no part: it cannot be cut, joined or exported. Its eye, name, moving and turning work.
+          stl.open file "C:\meshes\boat.stl"      (scale 25.4: a file in inches)
+          Only the path is kept in the project, not the file. Where the file is missing the row stands empty and the model is
+          the same. On another computer: put the file into the folder import-stl beside the program.
+  Section In a sketch you see where its plane cuts the mesh. mesh.section draws that into the sketch:
+          mesh.section row Boat                         (lines, arcs and circles, 0.02 mm from the points of the mesh at most)
+          mesh.section row Boat fit spline within 0.05 least 2      (curves; outlines smaller than 2 mm are left out)
+          mesh.section row Boat near 10 4               (only the outline nearest to this point of the sketch)
+          A round hole comes back as a circle with the size it was made with. What is drawn is ordinary: change it, pull it.
+  Measure Model > arrow of Measure > Distances, box, compare.
+          measure distance row "A" row "B"              (the smallest distance: points, edges, faces, parts, meshes)
+          measure distance point 0 0 0 face 3
+          measure box row "A"      measure box all      (from where to where it reaches)
+          measure compare row "Hull" with "Boat"        (how far the model lies off the mesh, both ways, and where)
+  Set     mesh.fit arcs|lines|spline, mesh.within_mm, measure.compare_within_mm, measure.compare_chord_mm.
+  Example underlay.cdf: a flange drawn over a mesh.
+  Not yet Arcs and lines that are found meet where the mesh has a point, not exactly tangent. The distance and the comparison are
+          those of the places where the things stand now; nothing is moved to fit.
 
 New in 0.0.96: sweep; vases on curves; pictures and previews; the magic numbers of the geometry are a setting
   [pictures of parts, atlases, previews of .cdg files]

@@ -38,8 +38,10 @@ impl App {
             self.open_project_file(path, &name);
         } else if KINDS.iter().any(|k| low.ends_with(k)) {
             self.step_path(path);
+        } else if low.ends_with(".stl") {
+            self.mesh_path(path);
         } else {
-            self.note = format!("! {name} is not a project (.cdf, .cdg, .cadaster, .txt) or a STEP file (.step, .stp)");
+            self.note = format!("! {name} is not a project (.cdf, .cdg, .cadaster, .txt) or a STEP file (.step, .stp), nor an STL file (.stl)");
         }
     }
 

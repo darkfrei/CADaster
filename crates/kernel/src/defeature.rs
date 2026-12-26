@@ -195,7 +195,7 @@ pub(crate) fn edge_convex(at: &Around, e: EdgeId) -> Option<bool> {
     let (p, t) = (c.at)(a + 0.37 * (z - a));
     let (n, m) = (normal_at(&at.body.faces[f.0 as usize], p)?, normal_at(&at.body.faces[g.0 as usize], p)?);
     let s = dot3(unit3(t)?, cross3(n, m));
-    (s.abs() > 0.02).then_some(s > 0.0)
+    (s.abs() > num!(angle.sharp_edge.defeature_edge_convex)).then_some(s > 0.0)
 }
 
 /// A group of faces: a ledge between two rows of faces is walked along (defeature_ledge.rs), all else is searched. What the walk says about a ledge that
@@ -516,7 +516,7 @@ impl<'a> Gap<'a> {
                     break *m;
                 }
                 turns += 1;
-                if turns > 1000 {
+                if turns > int!(steps.retries.defeature_new) {
                     return Err(lost());
                 }
             };
@@ -535,7 +535,7 @@ impl<'a> Gap<'a> {
                 let d = curve.slope(0.0);
                 let convex = g.normal(u.class, curve.start).zip(g.normal(w.class, curve.start)).and_then(|(n, m)| {
                     let k = dot3(unit3(d)?, cross3(n, m));
-                    (k.abs() > 1e-4).then_some(k > 0.0)
+                    (k.abs() > num!(angle.sharp_edge.defeature_new)).then_some(k > 0.0)
                 });
                 s.ways.push(Piece { old: Some((e, to)), start: 0, a: u.class, b: w.class, curve: Rc::new(curve.clone()), fate: Fate::Open });
                 s.ends.push(End { a: u.class, b: w.class, out: n, inn: m, way: s.ways.len() - 1, curve: Rc::new(curve), convex, old: true, third: usize::MAX, hits: Rc::default() });
@@ -643,14 +643,14 @@ impl<'a> Gap<'a> {
         let lo = if e.old && rule.back { way.range[0] } else { 0.0 };
         // (once round a circle, less what is there of it)
         let hi = way.turn.map_or(way.range[1], |t| if e.old { t + way.range[0] } else { t });
-        let eps = num!(length.same_point.defeature_spot) / len3(way.slope(0.0)).max(1e-9);
+        let eps = num!(length.same_point.defeature_spot) / len3(way.slope(0.0)).max(num!(relative.factor_on_tolerance.defeature_hits));
         let mut out = Vec::new();
         for c in 0..self.rep.len() {
             if c == e.a || c == e.b || !grows(self.surface(c)) {
                 continue;
             }
             for t in way.meets(self.surface(c)) {
-                if t < lo - eps || t > hi + eps || (e.old && t < lo + eps && lo < 0.0) || (c == e.third && t.abs() < 10.0 * eps) {
+                if t < lo - eps || t > hi + eps || (e.old && t < lo + eps && lo < 0.0) || (c == e.third && t.abs() < num!(relative.factor_on_tolerance.defeature_hits_2) * eps) {
                     continue;
                 }
                 if c >= self.near {
@@ -705,7 +705,7 @@ impl<'a> Gap<'a> {
         let far = |e: &End| e.curve.turn.map_or(e.curve.range[1], |t| if e.old { t + e.curve.range[0] } else { t });
         let ahead = |x: &End, y: &End, range: [f64; 2]| -> Option<f64> {
             let (t, d) = x.curve.foot(y.curve.start, range);
-            (d < 3.0 * num!(length.same_point.defeature_spot) && dot3(x.curve.slope(t), y.curve.slope(0.0)) < 0.0).then_some(t)
+            (d < num!(relative.factor_on_tolerance.defeature_arrive) * num!(length.same_point.defeature_spot) && dot3(x.curve.slope(t), y.curve.slope(0.0)) < 0.0).then_some(t)
         };
         let long = |e: &End, t: f64| t.signum() * e.curve.length(0.0, t);
         if let Some(t) = ahead(x, y, [0.0, far(x)]) {
@@ -746,7 +746,7 @@ impl<'a> Gap<'a> {
             let taken: Vec<f64> = go.iter().map(|x| x.0).collect();
             for &(t, c) in e.hits.iter() {
                 let l = t.signum() * e.curve.length(0.0, t);
-                if !taken.iter().any(|x| (x - l).abs() < 10.0 * num!(length.same_point.defeature_spot)) {
+                if !taken.iter().any(|x| (x - l).abs() < num!(relative.factor_on_tolerance.defeature_hits_2) * num!(length.same_point.defeature_spot)) {
                     go.push((l, Go::Hit(t, c)));
                 }
             }
@@ -779,7 +779,7 @@ impl<'a> Gap<'a> {
                     let Some(n) = self.normal(c, p) else { continue };
                     let Some(d) = unit3(e.curve.slope(t)) else { continue };
                     let k = dot3(n, d);
-                    if k.abs() < 1e-6 {
+                    if k.abs() < num!(angle.sharp_edge.defeature_search) {
                         continue;
                     }
                     // on which sides the material can lie beyond the third surface
@@ -1351,7 +1351,7 @@ impl<'a> Gap<'a> {
             }
         }
         let near = Around::new(r);
-        let chord = (2e-4 * self.size).clamp(0.002, 0.05);
+        let chord = (num!(mesh.chord.defeature_proved) * self.size).clamp(num!(mesh.chord.defeature_proved_2), num!(mesh.chord.defeature_proved_4));
         if r.has_screw() {
             let m = r.mesh(chord);
             if m.triangles.is_empty() || !crate::clear::closed(&m) {
@@ -1375,7 +1375,7 @@ impl<'a> Gap<'a> {
         for f in &news {
             let Some((v, _)) = r.face_flux_at(f.0 as usize, own(f.0)) else { continue };
             let m = flux.get(&f.0).copied().unwrap_or_default();
-            if (v / 3.0 - m.0).abs() > 2.0 * chord * m.1 + 1e-6 {
+            if (v / 3.0 - m.0).abs() > num!(relative.result_check.defeature_proved_2) * chord * m.1 + num!(relative.result_check.defeature_proved) {
                 return Err(bad(&format!("{} is not bounded as it should be", words(r, f.0 as usize))));
             }
         }
@@ -1397,7 +1397,7 @@ impl<'a> Gap<'a> {
         }
         if let Some((f, g, p)) = crossing(&near, &news, &room, chord) {
             // (round faces of coarse triangles may seem to cross: once more, finer)
-            if let Some((f, g, p)) = crossing(&near, &news, &room, chord / 8.0).or_else(|| (chord < 0.004).then_some((f, g, p))) {
+            if let Some((f, g, p)) = crossing(&near, &news, &room, chord / 8.0).or_else(|| (chord < num!(mesh.chord.defeature_proved_3)).then_some((f, g, p))) {
                 return Err(touching(format!("{} would grow into {} at {}", words(r, f), words(r, g), place(p))));
             }
         }
@@ -1513,14 +1513,14 @@ pub(crate) fn crossing(at: &Around, news: &[FaceId], room: &crate::boxes::Box3, 
         let corners: BTreeSet<u32> = mine.iter().flat_map(|e| { let x = b.edge_ends(EdgeId(*e), false); [x.0 .0, x.1 .0] }).collect();
         for g in 0..b.faces.len() {
             let other = FaceId(g as u32);
-            if other == f || (news.contains(&other) && other < f) || apart(&boxes[f.0 as usize], &boxes[g], 0.0) || apart(&boxes[g], room, 2.0 * chord) {
+            if other == f || (news.contains(&other) && other < f) || apart(&boxes[f.0 as usize], &boxes[g], 0.0) || apart(&boxes[g], room, num!(mesh.heuristic.defeature_crossing) * chord) {
                 continue;
             }
             let theirs = edges(g);
             let common: Vec<Vec<Vec3>> = mine.intersection(&theirs).filter_map(|e| b.edge_curve(EdgeId(*e)).map(|c| c.samples(48))).collect();
             let ends: Vec<Vec3> = theirs.iter().flat_map(|e| { let x = b.edge_ends(EdgeId(*e), false); [x.0, x.1] }).filter(|v| corners.contains(&v.0)).map(|v| b.pos(v)).collect();
             let beside = |p: Vec3| {
-                let m = 6.0 * chord + 1e-6;
+                let m = num!(mesh.heuristic.defeature_crossing_2) * chord + num!(mesh.chord.defeature_crossing);
                 ends.iter().any(|q| len3(sub3(p, *q)) < m) || common.iter().any(|l| l.windows(2).any(|w| seg_dist(p, w[0], w[1]).0 < m))
             };
             // two faces in one plane do not cross, they lie on each other
@@ -1541,7 +1541,7 @@ pub(crate) fn crossing(at: &Around, news: &[FaceId], room: &crate::boxes::Box3, 
             }
             let (x, y) = (mesh(f)?, mesh(other)?);
             for t in &x.0 {
-                if apart(&box_of(t), room, 2.0 * chord) {
+                if apart(&box_of(t), room, num!(mesh.heuristic.defeature_crossing) * chord) {
                     continue;
                 }
                 let mut hit = None;

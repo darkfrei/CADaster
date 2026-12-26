@@ -180,7 +180,7 @@ pub(crate) fn check_read(b: &Body, tol: f64) -> Result<(f64, f64), (Where, Strin
                                 // a straight edge on a cone runs towards its tip: then all of it is on
                                 // the cone (a short edge far from the tip may miss it by a lot and still be)
                                 let u = sub3(pt, ps);
-                                let miss = (1..8).map(|k| off(std::array::from_fn(|i| ps[i] + u[i] * k as f64 / 8.0))).fold(0.0, f64::max);
+                                let miss = (1..int!(samples.along.step_check_read)).map(|k| off(std::array::from_fn(|i| ps[i] + u[i] * k as f64 / 8.0))).fold(0.0, f64::max);
                                 gap = gap.max(miss);
                                 if miss > tol {
                                     return bad(format!("a straight edge leaves its cone by {:.3e} mm, the file allows {:.1e}", miss, tol));
@@ -431,7 +431,7 @@ pub(crate) fn check_face(b: &Body, i: usize, tol: f64) -> Result<f64, (Where, St
                             // a straight edge on a cone runs towards its tip: then all of it is on
                             // the cone (a short edge far from the tip may miss it by a lot and still be)
                             let u = sub3(pt, ps);
-                            let miss = (1..8).map(|k| off(std::array::from_fn(|i| ps[i] + u[i] * k as f64 / 8.0))).fold(0.0, f64::max);
+                            let miss = (1..int!(samples.along.step_check_read)).map(|k| off(std::array::from_fn(|i| ps[i] + u[i] * k as f64 / 8.0))).fold(0.0, f64::max);
                             gap = gap.max(miss);
                             if miss > tol {
                                 return bad(format!("a straight edge leaves its cone by {:.3e} mm, the file allows {:.1e}", miss, tol));
@@ -531,33 +531,33 @@ fn frame(z: Vec3) -> (Vec3, Vec3) {
 
 // points along a conic edge (none for other kinds)
 pub(crate) fn conic_samples(b: &Body, e: EdgeId) -> Vec<Vec3> {
-    const N: usize = 12;
+    #[allow(dead_code)] const N: usize = crate::numbers::DEFAULT.samples.along.step_n as usize;
     let at = |c: Vec3, u: Vec3, v: Vec3, cu: f64, sv: f64| -> Vec3 { std::array::from_fn(|i| c[i] + u[i] * cu + v[i] * sv) };
     match &b.edges[e.0 as usize] {
-        Edge::Ellipse { center, major, minor, .. } => (0..N).map(|k| {
-            let t = TAU * k as f64 / N as f64;
+        Edge::Ellipse { center, major, minor, .. } => (0..int!(samples.along.step_n, usize)).map(|k| {
+            let t = TAU * k as f64 / int!(samples.along.step_n, usize) as f64;
             at(*center, *major, *minor, t.cos(), t.sin())
         }).collect(),
         Edge::EllipseArc { center, major, minor, .. } => {
             let Some((t0, sw)) = b.ellipse_arc_range(e) else { return Vec::new() };
-            (0..=N).map(|k| {
-                let t = t0 + sw * k as f64 / N as f64;
+            (0..=int!(samples.along.step_n, usize)).map(|k| {
+                let t = t0 + sw * k as f64 / int!(samples.along.step_n, usize) as f64;
                 at(*center, *major, *minor, t.cos(), t.sin())
             }).collect()
         }
         Edge::Hyperbola { center, axis, refdir, a, b: bb, .. } => {
             let (t0, t1) = b.hyperbola_params(e);
             let w = cross3(*axis, *refdir);
-            (0..=N).map(|k| {
-                let t = t0 + (t1 - t0) * k as f64 / N as f64;
+            (0..=int!(samples.along.step_n, usize)).map(|k| {
+                let t = t0 + (t1 - t0) * k as f64 / int!(samples.along.step_n, usize) as f64;
                 at(*center, *refdir, w, a * t.cosh(), bb * t.sinh())
             }).collect()
         }
         Edge::Parabola { apex, axis, refdir, focal, .. } => {
             let (t0, t1) = b.parabola_params(e);
             let w = cross3(*axis, *refdir);
-            (0..=N).map(|k| {
-                let t = t0 + (t1 - t0) * k as f64 / N as f64;
+            (0..=int!(samples.along.step_n, usize)).map(|k| {
+                let t = t0 + (t1 - t0) * k as f64 / int!(samples.along.step_n, usize) as f64;
                 at(*apex, *refdir, w, focal * t * t, 2.0 * focal * t)
             }).collect()
         }

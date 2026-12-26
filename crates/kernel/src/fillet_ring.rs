@@ -8,7 +8,7 @@
 
 use crate::boolean_pool::{len3, scale3, unit3};
 use crate::boxes::{edge_box, Box3};
-use crate::fillet::{Filleted, Look, MIN_ANGLE};
+use crate::fillet::{Filleted, Look};
 use crate::fillet_chain::Spread;
 use crate::fillet_clear::{bulge, chain, Room};
 use crate::geom::{cross3, dot3, sub3};
@@ -32,7 +32,7 @@ fn cross(a: P2, b: P2) -> f64 {
 }
 
 /// how far the circle may lie off the faces, and their axes off each other
-const OFF: f64 = 1e-5;
+#[allow(dead_code)] const OFF: f64 = crate::numbers::DEFAULT.march.nudge.fillet_off;
 
 /// the picture of a face in the half plane, near the point p of the edge
 struct Side {
@@ -141,7 +141,7 @@ impl Piece {
 }
 
 fn pieces(r: f64, turn: f64, chord: f64) -> usize {
-    ((turn / (2.0 * (1.0 - (chord / r).min(0.5)).acos())).ceil() as usize).max(4)
+    ((turn / (2.0 * (1.0 - (chord / r).min(num!(mesh.segments.fillet_pieces))).acos())).ceil() as usize).max(4)
 }
 
 /// a full circle where two faces of revolution about its axis meet in a corner
@@ -166,7 +166,7 @@ pub(crate) fn ring_of(b: &Body, faces: [FaceId; 2], (center, axis, radius, verte
     if phi < num!(angle.same_direction.fillet_smooth) {
         return Some(Err(Refusal::EdgeSmooth));
     }
-    if phi < MIN_ANGLE || phi > PI - MIN_ANGLE {
+    if phi < (PI / num!(angle.limit.fillet_min_angle_2)) || phi > PI - (PI / num!(angle.limit.fillet_min_angle_2)) {
         return Some(Err(Refusal::EdgeAngle));
     }
     let convex = dot(two.t, one.m) < 0.0;
@@ -177,18 +177,18 @@ fn side_of(b: &Body, face: FaceId, center: Vec3, n: Vec3, p: P2, ccw: bool) -> O
     let f = &b.faces[face.0 as usize];
     let out = if f.outward { 1.0 } else { -1.0 };
     // height of a point over the circle's plane, if it lies on the axis
-    let on_axis = |o: Vec3| (len3(cross3(sub3(o, center), n)) < OFF).then(|| dot3(sub3(o, center), n));
+    let on_axis = |o: Vec3| (len3(cross3(sub3(o, center), n)) < num!(march.nudge.fillet_off)).then(|| dot3(sub3(o, center), n));
     let along = |a: Vec3| unit3(a).filter(|a| len3(cross3(*a, n)) < num!(angle.parallel.fillet)).map(|a| dot3(a, n).signum());
     let mut round = None;
     let m = match &f.surface {
         Surface::Plane { origin, normal } => {
             let up = along(*normal)?;
-            (dot3(sub3(*origin, center), n).abs() < OFF).then_some([0.0, up])?
+            (dot3(sub3(*origin, center), n).abs() < num!(march.nudge.fillet_off)).then_some([0.0, up])?
         }
         Surface::Cylinder { origin, axis, radius } => {
             along(*axis)?;
             on_axis(*origin)?;
-            ((radius - p[0]).abs() < OFF).then_some([out, 0.0])?
+            ((radius - p[0]).abs() < num!(march.nudge.fillet_off)).then_some([out, 0.0])?
         }
         Surface::Cone { origin, axis, radius, half_angle } => {
             let up = along(*axis)?;
@@ -196,7 +196,7 @@ fn side_of(b: &Body, face: FaceId, center: Vec3, n: Vec3, p: P2, ccw: bool) -> O
             let (s, c) = half_angle.sin_cos();
             // the radius grows along the cone's axis
             let gap = p[0] - (radius - up * h * half_angle.tan());
-            ((gap * c).abs() < OFF).then_some([out * c, -out * up * s])?
+            ((gap * c).abs() < num!(march.nudge.fillet_off)).then_some([out * c, -out * up * s])?
         }
         Surface::Sphere { origin, radius, .. } => {
             round = Some(([0.0, on_axis(*origin)?], *radius, out));
@@ -214,7 +214,7 @@ fn side_of(b: &Body, face: FaceId, center: Vec3, n: Vec3, p: P2, ccw: bool) -> O
         Some((c, r, k)) => {
             let d = sub(p, c);
             let l = d[0].hypot(d[1]);
-            ((l - r).abs() < OFF).then_some([k * d[0] / l, k * d[1] / l])?
+            ((l - r).abs() < num!(march.nudge.fillet_off)).then_some([k * d[0] / l, k * d[1] / l])?
         }
     };
     // the face lies to the left of its walk, seen from outside
@@ -271,7 +271,7 @@ impl Ring {
         // each touch point lies ahead on its face, less than half round a circle, short of the axis
         let ahead = self.sides.iter().zip(&touch).all(|(s, t)| {
             let l = s.along(*t);
-            l >= num!(length.smallest_size.fillet_gap) && s.round.map_or(true, |x| l < PI * x.1) && s.piece(*t).points(0.01 * r).iter().all(|q| q[0] >= num!(length.smallest_size.fillet_gap))
+            l >= num!(length.smallest_size.fillet_gap) && s.round.map_or(true, |x| l < PI * x.1) && s.piece(*t).points(num!(march.step.fillet_ball) * r).iter().all(|q| q[0] >= num!(length.smallest_size.fillet_gap))
         });
         (fits && ahead).then_some((c, touch))
     }
@@ -331,7 +331,7 @@ impl Ring {
             })
             .collect();
         let mut room = Room::new(&rings, true, self.sides.iter().map(|s| s.face).collect());
-        room.slack = 2.0 * chord;
+        room.slack = num!(mesh.heuristic.fillet_free_near) * chord;
 
         // the edge stays as the touch circle of the flat face, or of the first one
         let k = (0..2).find(|&k| matches!(b.faces[self.sides[k].face.0 as usize].surface, Surface::Plane { .. })).unwrap_or(0);

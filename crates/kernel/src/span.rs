@@ -65,7 +65,7 @@ fn roots(c: &[f64]) -> Vec<f64> {
             continue;
         }
         // between two turning points: one root; halving with secant steps
-        for _ in 0..200 {
+        for _ in 0..int!(steps.bisection.solids_roots) {
             let (fa, fb) = (bern(c, a), bern(c, b));
             let s = a + (b - a) * (fa / (fa - fb));
             for t in [s, 0.5 * (a + b)] {
@@ -144,7 +144,7 @@ impl Span {
 
     /// is it a polynomial piece (all weights alike)
     pub fn plain(&self) -> bool {
-        self.w[..=self.degree].iter().all(|w| (w - self.w[0]).abs() <= 1e-14 * self.w[0])
+        self.w[..=self.degree].iter().all(|w| (w - self.w[0]).abs() <= num!(relative.result_check.solids_plain) * self.w[0])
     }
 
     /// finite numbers, weights above 0, and not all in one point
@@ -333,7 +333,7 @@ impl Span {
                 let l = len(*b).max(num!(guard.division.mesh));
                 [a[0] + b[0] / l, a[1] + b[1] / l]
             });
-            if depth > 60 || v.iter().all(|x| dot(*x, m) > 0.0) {
+            if depth > int!(limit.most.solids_go_3) || v.iter().all(|x| dot(*x, m) > 0.0) {
                 return cross(v[0], v[s.degree]).atan2(dot(v[0], v[s.degree]));
             }
             let (a, b) = s.split(0.5);
@@ -361,7 +361,7 @@ impl Span {
             }
             let (lo, hi) = (i.saturating_sub(1) as f64 / N as f64, (i + 1).min(N) as f64 / N as f64);
             let (mut a, mut b, mut t) = (lo, hi, i as f64 / N as f64);
-            for _ in 0..60 {
+            for _ in 0..int!(steps.newton.solids_nearest) {
                 let [p, d1, d2] = self.jet(t);
                 let v = sub(p, q);
                 let (g, h) = (dot(v, d1), dot(d1, d1) + dot(v, d2));
@@ -386,7 +386,7 @@ impl Span {
     /// places from 0 to 1 so that the curve turns by at most `step` radians between two
     pub fn places(&self, step: f64) -> Vec<f64> {
         fn go(s: &Span, a: f64, b: f64, step: f64, depth: usize, out: &mut Vec<f64>) {
-            if s.turn() > step && depth < 9 {
+            if s.turn() > step && depth < int!(limit.most.solids_go) {
                 let m = 0.5 * (a + b);
                 let (x, y) = s.split(0.5);
                 go(&x, a, m, step, depth + 1, out);
@@ -414,12 +414,12 @@ impl Span {
             if s.degree < 3 || s.turn() < std::f64::consts::PI - num!(angle.full_turn.solids) {
                 return false;
             }
-            if depth > 24 {
+            if depth > int!(limit.most.solids_go_2) {
                 return true;
             }
             let (a, b) = s.split(0.5);
             let eps = num!(length.same_point.model) * s.size();
-            let far = |x: &[f64; 2]| len(sub(a.at(x[0]), a.end())) > 10.0 * eps;
+            let far = |x: &[f64; 2]| len(sub(a.at(x[0]), a.end())) > num!(relative.factor_on_tolerance.solids_checked) * eps;
             meets(&a, &b, eps).iter().any(far) || go(&a, depth + 1) || go(&b, depth + 1)
         }
         go(self, 0)
@@ -441,7 +441,7 @@ pub fn meets(a: &Span, b: &Span, eps: f64) -> Vec<[f64; 2]> {
     // the ends of each that lie on the other
     let mut ends: Vec<[f64; 2]> = vec![];
     let put = |list: &mut Vec<[f64; 2]>, m: [f64; 2]| {
-        if !list.iter().any(|x| len(sub(a.at(x[0]), a.at(m[0]))) <= 2.0 * eps && len(sub(b.at(x[1]), b.at(m[1]))) <= 2.0 * eps) {
+        if !list.iter().any(|x| len(sub(a.at(x[0]), a.at(m[0]))) <= num!(relative.factor_on_tolerance.solids_meets) * eps && len(sub(b.at(x[1]), b.at(m[1]))) <= num!(relative.factor_on_tolerance.solids_meets) * eps) {
             list.push(m);
         }
     };
@@ -478,7 +478,7 @@ pub fn meets(a: &Span, b: &Span, eps: f64) -> Vec<[f64; 2]> {
     let mut found = vec![];
     let mut work = 0;
     for f in free {
-        if f[1] - f[0] > 1e-12 {
+        if f[1] - f[0] > num!(param.inside.solids_meets) {
             crossings(a, b, &a.part(f[0], f[1]), b, f, [0.0, 1.0], eps, &mut work, &mut found);
         }
     }
@@ -516,7 +516,7 @@ pub fn meets(a: &Span, b: &Span, eps: f64) -> Vec<[f64; 2]> {
 fn crossings(a: &Span, b: &Span, x: &Span, y: &Span, s: [f64; 2], u: [f64; 2], eps: f64, work: &mut usize, out: &mut Vec<[f64; 2]>) {
     *work += 1;
     let (p, q) = (x.hull_box(), y.hull_box());
-    if *work > 60000 || p[0] > q[2] + eps || q[0] > p[2] + eps || p[1] > q[3] + eps || q[1] > p[3] + eps {
+    if *work > int!(limit.most.solids_crossings) || p[0] > q[2] + eps || q[0] > p[2] + eps || p[1] > q[3] + eps || q[1] > p[3] + eps {
         return;
     }
     let (lx, ly) = (x.size(), y.size());
@@ -527,14 +527,14 @@ fn crossings(a: &Span, b: &Span, x: &Span, y: &Span, s: [f64; 2], u: [f64; 2], e
         let mid = |r: [f64; 2]| 0.5 * (r[0] + r[1]);
         let (mut t, mut v) = (mid(s), mid(u));
         let mut settled = false;
-        for _ in 0..40 {
+        for _ in 0..int!(steps.newton.solids_crossings) {
             let ([pa, da, _], [pb, db, _]) = (a.jet(t), b.jet(v));
             let r = sub(pb, pa);
             let det = cross(da, db);
             let (la, lb) = (dot(da, da), dot(db, db));
             // side by side: the shortest step that brings them together (least squares)
             let (dt, dv) = if det.abs() > num!(relative.degenerate.spline) * (la * lb).sqrt() { (cross(r, db) / det, cross(r, da) / det) } else { (0.5 * dot(r, da) / la, -0.5 * dot(r, db) / lb) };
-            let (nt, nv) = ((t + dt).clamp(-0.1, 1.1), (v + dv).clamp(-0.1, 1.1));
+            let (nt, nv) = ((t + dt).clamp(-num!(param.inside.solids_crossings), num!(param.inside.solids_crossings_2)), (v + dv).clamp(-num!(param.inside.solids_crossings), num!(param.inside.solids_crossings_2)));
             let step = (nt - t).abs().max((nv - v).abs());
             (t, v) = (nt, nv);
             if step <= num!(iterate.param_still.boolean) {
@@ -568,13 +568,13 @@ fn crossings(a: &Span, b: &Span, x: &Span, y: &Span, s: [f64; 2], u: [f64; 2], e
 // no direction of the one is a direction of the other: they cross once at most
 fn one_crossing(x: &Span, y: &Span) -> bool {
     let (tx, ty) = (x.turn(), y.turn());
-    if tx > 0.8 || ty > 0.8 {
+    if tx > num!(angle.limit.solids_one_crossing) || ty > num!(angle.limit.solids_one_crossing) {
         return false;
     }
     let (d, e) = (sub(x.end(), x.start()), sub(y.end(), y.start()));
     // every tangent lies within the turn of the legs from the chord
     let angle = cross(d, e).abs().atan2(dot(d, e).abs());
-    angle > tx + ty + 1e-3
+    angle > tx + ty + num!(angle.limit.solids_one_crossing_2)
 }
 
 #[cfg(test)]

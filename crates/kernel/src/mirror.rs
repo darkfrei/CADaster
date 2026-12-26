@@ -208,7 +208,7 @@ impl Body {
         let _ = add;
         b.check().map_err(|_| Refusal::Unsupported)?;
         let (v0, v1, a0, a1) = (self.volume(), b.volume(), self.area(), b.area());
-        let close = |x: f64, y: f64| (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(num!(guard.division.mesh));
+        let close = |x: f64, y: f64| (x - y).abs() <= num!(relative.result_check.solids_bore_direct) * x.abs().max(y.abs()).max(num!(guard.division.mesh));
         if !(v1 > 0.0) || !close(v0, v1) || !close(a0, a1) {
             return Err(Refusal::Unsupported);
         }

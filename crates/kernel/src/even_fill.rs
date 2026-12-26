@@ -158,7 +158,7 @@ pub(crate) fn fill(r: &Region) -> Option<Filled> {
             (-1..=1).all(|i| (-1..=1).all(|j| cells.get(&[at[0] + i, at[1] + j]).is_none_or(|l| l.iter().all(|&k| {
                 let d = far(border[k], *q);
                 // where the border is finer than the seeds, a belt is left for the refinement
-                d > 0.7 * size[k + 3] && (r.grow <= 0.0 || size[k + 3] + r.grow * d > 0.75 * r.most)
+                d > num!(relative.factor_on_tolerance.mesh_fill_3) * size[k + 3] && (r.grow <= 0.0 || size[k + 3] + r.grow * d > num!(relative.factor_on_tolerance.mesh_fill) * r.most)
             }))))
         }).collect();
         c = laid(r)?;
@@ -170,7 +170,7 @@ pub(crate) fn fill(r: &Region) -> Option<Filled> {
         }
     }
     // new points at the middles of the circles round triangles that are too large or too slender, the worst first
-    for _ in 0..80 {
+    for _ in 0..int!(steps.newton.mesh_fill) {
         let mut bad: Vec<(f64, usize, [usize; 3], P2, f64, f64)> = Vec::new();
         for t in (0..c.tri.len()).filter(|&t| c.inside[t]) {
             let v = c.tri[t];
@@ -195,12 +195,12 @@ pub(crate) fn fill(r: &Region) -> Option<Filled> {
             if c.tri[t] != v {
                 continue;
             }
-            if c.insert_inside(m, 0.75 * round.min(want)).is_some() {
+            if c.insert_inside(m, num!(relative.factor_on_tolerance.mesh_fill) * round.min(want)).is_some() {
                 size.push(want);
                 any = true;
             }
         }
-        if !any || c.tri.len() > 2_000_000 {
+        if !any || c.tri.len() > int!(limit.most.mesh_fill) {
             break;
         }
     }
@@ -230,7 +230,7 @@ pub(crate) fn fill(r: &Region) -> Option<Filled> {
             }
             let was = c.pts[k];
             c.pts[k] = [sum[0] / sum[2], sum[1] / sum[2]];
-            if round[k].iter().any(|&t| c.area2(t) <= 1e-3 * size[k] * size[k]) {
+            if round[k].iter().any(|&t| c.area2(t) <= num!(relative.result_check.mesh_fill) * size[k] * size[k]) {
                 c.pts[k] = was;
             }
         }
@@ -240,7 +240,7 @@ pub(crate) fn fill(r: &Region) -> Option<Filled> {
         let sizes: Vec<f64> = size[fixed..].to_vec();
         size.truncate(fixed);
         for (q, s) in free.into_iter().zip(sizes) {
-            if c.insert_inside(q, 0.35 * s).is_some() {
+            if c.insert_inside(q, num!(relative.factor_on_tolerance.mesh_fill_2) * s).is_some() {
                 size.push(s);
             }
         }
@@ -277,7 +277,7 @@ pub(crate) fn lattice(points: &[P2], middle: P2, step: f64) -> Vec<P2> {
         }
     }
     let high = step * 0.75f64.sqrt();
-    if !(step > 0.0) || (hi[0] - lo[0]) / step * ((hi[1] - lo[1]) / high) > 1e6 {
+    if !(step > 0.0) || (hi[0] - lo[0]) / step * ((hi[1] - lo[1]) / high) > num!(samples.grid.mesh_lattice) {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -306,7 +306,7 @@ pub fn even_flats(m: &mut Mesh, flat: &[Option<[f64; 3]>]) -> usize {
         let Some(n) = flat[f] else { continue };
         let worst = |t: &[[u32; 3]], p: &[[f64; 3]]| t.iter().map(|t| aspect(t.map(|k| p[k as usize]))).fold(0.0, f64::max);
         let old: Vec<[u32; 3]> = list.iter().map(|&t| m.triangles[t]).collect();
-        if old.len() < 3 || worst(&old, &m.points) < 4.0 {
+        if old.len() < 3 || worst(&old, &m.points) < num!(angle.limit.mesh_even_flats) {
             continue;
         }
         let mut own: HashMap<u32, u32> = HashMap::new();

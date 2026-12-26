@@ -44,7 +44,7 @@ struct Room {
 }
 
 /// so deep in the way (mm) counts as material: what only touches does not
-const HAIR: f64 = 1e-3;
+#[allow(dead_code)] const HAIR: f64 = cadaster_kernel::numbers::DEFAULT.march.step.model_hair;
 
 impl Room {
     // inside an odd number of the outlines, and how far from the nearest of them
@@ -66,7 +66,7 @@ impl Room {
 
     fn holds(&self, p: [f64; 2]) -> bool {
         let (odd, near) = self.at(p);
-        odd && near > HAIR
+        odd && near > num!(march.step.model_hair)
     }
 
     // does a piece of a line on the plane run inside the outline
@@ -96,7 +96,7 @@ impl Room {
 
     /// has this body material in the way of a pull from the plane to height h
     fn meets(&self, body: &[[V3; 3]], h: f64) -> bool {
-        let (lo, hi) = (h.min(0.0) + HAIR, h.max(0.0) - HAIR);
+        let (lo, hi) = (h.min(0.0) + num!(march.step.model_hair), h.max(0.0) - num!(march.step.model_hair));
         if hi <= lo {
             return false;
         }
@@ -350,15 +350,15 @@ impl App {
             return self.pull_try(Pull { h, ..p });
         }
         let room = self.pull_room();
-        let far = |side: f64| room.bodies.iter().filter(|b| room.meets(&b.1, side * 1e6)).flat_map(|b| b.1.iter().flatten()).map(|q| q[2] * side).fold(0.0, f64::max);
+        let far = |side: f64| room.bodies.iter().filter(|b| room.meets(&b.1, side * num!(limit.largest_size.model_pull_all_through))).flat_map(|b| b.1.iter().flatten()).map(|q| q[2] * side).fold(0.0, f64::max);
         let (back, front) = (far(-1.0), far(1.0));
-        let h = if (p.h > 0.0 && front > HAIR) || back <= HAIR { front } else { -back };
-        if h.abs() <= HAIR {
+        let h = if (p.h > 0.0 && front > num!(march.step.model_hair)) || back <= num!(march.step.model_hair) { front } else { -back };
+        if h.abs() <= num!(march.step.model_hair) {
             self.note = String::from("! there is no material behind this sketch");
             return false;
         }
         // (the points of a mesh are the true ones but for the last digits)
-        let h = (h * 1e6).round() / 1e6;
+        let h = (h * num!(output.rounding.model_closed_words)).round() / num!(output.rounding.model_closed_words);
         let was = self.pui.proposal.held.take();
         self.pull_holds(Op::Cut);
         self.pui.proposal.through = Some(p.h);
@@ -448,7 +448,7 @@ pub(crate) fn free_step(body: &cadaster_kernel::Body, frame: &crate::model::Fram
     }
     let dot = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let base = |v: V3| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
-    let tidy = |v: V3| v.map(|x| if x.abs() < 1e-13 { 0.0 } else if (x.abs() - 1.0).abs() < 1e-13 { x.signum() } else { x });
+    let tidy = |v: V3| v.map(|x| if x.abs() < num!(iterate.integral.model_turned_step) { 0.0 } else if (x.abs() - 1.0).abs() < num!(iterate.integral.model_turned_step) { x.signum() } else { x });
     let (o, x, y, z) = (base([0, 1, 2].map(|i| s.frame.o[i] - frame.o[i])), tidy(base(s.frame.u)), tidy(base(s.frame.v)), tidy(base(s.frame.n)));
     let volume = |b: &cadaster_kernel::Body| b.volume_measured().map(|m| m.value).unwrap_or(f64::NAN);
     let down = s.height < 0.0;
@@ -473,9 +473,9 @@ pub(crate) fn free_step(body: &cadaster_kernel::Body, frame: &crate::model::Fram
             Err(first) if s.angle == 0.0 && s.cut && s.leans.is_empty() => {
                 let mut found = None;
                 for (a, b) in [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                    let two = [1e-3, 2e-3].map(|h| tool(a * h, b * h).and_then(|t| with(&t)));
+                    let two = [num!(march.step.model_tilted_step), num!(march.step.model_tilted_step_2)].map(|h| tool(a * h, b * h).and_then(|t| with(&t)));
                     if let [Ok(p), Ok(q)] = two {
-                        if (volume(&p.0) - volume(&q.0)).abs() <= 1e-9 * volume(&p.0) {
+                        if (volume(&p.0) - volume(&q.0)).abs() <= num!(relative.result_check.model_tilted_step) * volume(&p.0) {
                             found = Some(p);
                             break;
                         }

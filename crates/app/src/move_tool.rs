@@ -77,7 +77,7 @@ pub(crate) fn snap(v: f64, step: f64) -> f64 {
 
 // what sums of decimal numbers leave behind the sixth decimal goes away (and no -0)
 fn clean(v: f64) -> f64 {
-    (v * 1e6).round() / 1e6 + 0.0
+    (v * num!(output.rounding.window_clean)).round() / num!(output.rounding.window_clean) + 0.0
 }
 
 /// one movement that was written down: 0, 1, 2 along X, Y, Z (mm), 3, 4, 5 around them (degrees)
@@ -240,7 +240,7 @@ impl App {
         let c = self.view.at(&self.mv.pivot, w, h);
         let t = &self.view.turn;
         let lever = |p: (f64, f64)| (p.0 - c[0]).hypot(p.1 - c[1]);
-        if t[2][axis].abs() >= 0.2 {
+        if t[2][axis].abs() >= num!(angle.limit.window_move_angle) {
             // the axis looks towards the viewer or away: the parts follow the mouse round it
             if lever(from) < 2.0 || lever(to) < 2.0 {
                 return 0.0;

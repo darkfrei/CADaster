@@ -96,7 +96,7 @@ fn len(a: V3) -> f64 {
 }
 // (what sums of decimal numbers leave far behind the point, and no -0)
 fn clean(a: V3) -> V3 {
-    a.map(|v| (v * 1e9).round() / 1e9 + 0.0)
+    a.map(|v| (v * num!(output.rounding.model_clean)).round() / num!(output.rounding.model_clean) + 0.0)
 }
 
 /// "2 parts", "1 face"

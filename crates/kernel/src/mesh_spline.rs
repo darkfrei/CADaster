@@ -63,8 +63,8 @@ impl SplineSurface {
     /// one unit of u and v
     pub(crate) fn bends(&self, patch: &Patch) -> ([f64; 2], [f64; 2]) {
         let mut k: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
-        for i in 0..9 {
-            for j in 0..9 {
+        for i in 0..int!(samples.along.mesh_bends) {
+            for j in 0..int!(samples.along.mesh_bends) {
                 let q = [0, 1].map(|k| patch.lo[k] + (patch.hi[k] - patch.lo[k]) * ([i, j][k] as f64 + 0.5) / 9.0);
                 let (e, n) = (patch.jet(q), patch.normal(q));
                 for (list, (d, dd)) in k.iter_mut().zip([(e.u, e.uu), (e.v, e.vv)]) {
@@ -103,7 +103,7 @@ impl Body {
         let (bend, unit) = s.bends(&t.patch);
         let a = [0, 1].map(|k| {
             let range = (t.patch.hi[k] - t.patch.lo[k]).max(num!(guard.division.mesh));
-            let steps = (range * unit[k] * (bend[k] / (8.0 * chord)).sqrt()).clamp(1.0, 1e5);
+            let steps = (range * unit[k] * (bend[k] / (8.0 * chord)).sqrt()).clamp(num!(mesh.segments.mesh_mesh_face_spline), num!(mesh.segments.mesh_mesh_face_spline_2));
             steps / range
         });
         let (mut ids, mut flat): (Vec<Vec<u32>>, Vec<Vec<P2>>) = (Vec::new(), Vec::new());
@@ -129,7 +129,7 @@ impl Body {
                 // tell (a cusp): all of it but its ends is set a hair's breadth out of the face, which opens the cusp
                 let mut lay: Vec<P2> = uv.iter().map(|q| [q[0] * a[0], q[1] * a[1]]).collect();
                 if side.fix.is_none() {
-                    let hair = if f.outward { -1e-7 } else { 1e-7 };
+                    let hair = if f.outward { -num!(march.nudge.mesh_mesh_face_spline) } else { num!(march.nudge.mesh_mesh_face_spline) };
                     let was = lay.clone();
                     for k in 1..last {
                         let d = [was[k + 1][0] - was[k - 1][0], was[k + 1][1] - was[k - 1][1]];
@@ -151,7 +151,7 @@ impl Body {
             // a sliver, or an outline that doubles back on itself within the file's uncertainty: no order in
             // (u, v) to go by
             let wide = t.widest().0;
-            if let Some(out) = zipped(&ids[0], points, &t.patch, 2.0 * chord + 2.0 * wide) {
+            if let Some(out) = zipped(&ids[0], points, &t.patch, num!(mesh.heuristic.mesh_mesh_face_spline) * chord + 2.0 * wide) {
                 tris.extend(out);
                 done = Ok(());
             }
@@ -186,5 +186,5 @@ fn zipped(ids: &[u32], points: &[Vec3], patch: &Patch, most: f64) -> Option<Vec<
 // two places
 fn same_place(patch: &Patch, a: &crate::spline_face::Side, b: &crate::spline_face::Side) -> bool {
     let (p, q) = (a.ends().1, b.ends().0);
-    (0..2).all(|k| (p[k] - q[k]).abs() <= 1e-3 * (patch.hi[k] - patch.lo[k]))
+    (0..2).all(|k| (p[k] - q[k]).abs() <= num!(param.inside.mesh_same_place) * (patch.hi[k] - patch.lo[k]))
 }

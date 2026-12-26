@@ -165,7 +165,7 @@ fn unit(a: V3) -> Option<V3> {
 }
 /// a number as a command takes it: the dust of a turn goes away at the ninth decimal
 fn plain(v: f64) -> f64 {
-    (v * 1e9).round() / 1e9 + 0.0
+    (v * num!(output.rounding.window_plain)).round() / num!(output.rounding.window_plain) + 0.0
 }
 
 impl Side {
@@ -249,7 +249,7 @@ impl App {
                 far = [0.0; 2];
             }
         } else {
-            far = far.map(|v| (v / 0.01).round() * 0.01);
+            far = far.map(|v| (v / num!(output.rounding.window_hole_at)).round() * num!(output.rounding.window_hole_at));
         }
         let Some(h) = self.panel.get_mut::<Holing>() else { return };
         h.spot = Some(Spot { node, normal: f.n, at: p, sides, edges });
@@ -513,7 +513,7 @@ impl App {
         let u = s.sides[0].inward;
         let v = cross(s.normal, u);
         let ring = |r: f64, down: f64| -> Vec<[f64; 3]> {
-            (0..=32).map(|i| i as f64 / 32.0 * std::f64::consts::TAU).map(|a| seen(on(on(on(s.at, u, r * a.cos()), v, r * a.sin()), s.normal, -down))).collect()
+            (0..=int!(samples.along.window_hole_preview)).map(|i| i as f64 / int!(samples.along.window_hole_preview, usize) as f64 * std::f64::consts::TAU).map(|a| seen(on(on(on(s.at, u, r * a.cos()), v, r * a.sin()), s.normal, -down))).collect()
         };
         // (over the body: the hole lies in it)
         let mut draw = |pts: &[[f64; 3]]| pts.windows(2).for_each(|w| c.line(w[0], w[1], color, Some(1e6), true));
@@ -536,7 +536,7 @@ impl App {
             c.line(a, b, color, Some(1e6), false);
             // a short piece of the edge it counts from
             c.line(seen(on(foot, side.along, -4.0)), seen(on(foot, side.along, 4.0)), self.col("hover_edge"), None, true);
-            c.text(((a[0] + b[0]) / 2.0) as isize + 4, ((a[1] + b[1]) / 2.0) as isize - 14, &format!("{}: {}", k + 1, short((side.far(s.at) * 1000.0).round() / 1000.0)), color);
+            c.text(((a[0] + b[0]) / 2.0) as isize + 4, ((a[1] + b[1]) / 2.0) as isize - 14, &format!("{}: {}", k + 1, short((side.far(s.at) * num!(output.rounding.window_form_click)).round() / num!(output.rounding.window_form_click))), color);
         }
     }
 }

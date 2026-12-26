@@ -35,7 +35,7 @@ impl Free {
         let mut f = Free { form, period, t0, t1, knots: Vec::new(), table: Vec::new() };
         if let Form::Spline { curve, .. } = &f.form {
             f.knots = curve.flat_knots();
-            f.table = f.steps(t0, t1, 1e-3).into_iter().map(|t| (t, f.eval(t).0)).collect();
+            f.table = f.steps(t0, t1, num!(mesh.chord.local_new)).into_iter().map(|t| (t, f.eval(t).0)).collect();
         }
         f
     }
@@ -73,7 +73,7 @@ impl Free {
                 let d = |t: f64| len3(sub3(self.eval(t).0, p));
                 let (mut lo, mut hi) = (l[i.saturating_sub(1)].0, l[(i + 2).min(l.len() - 1)].0);
                 let ends = (lo, hi);
-                for _ in 0..70 {
+                for _ in 0..int!(steps.bisection.local_param) {
                     let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
                     if d(m1) < d(m2) {
                         hi = m2;
@@ -113,7 +113,7 @@ impl Free {
             while let Some((a, b, depth)) = todo.pop() {
                 let (pa, pb) = (self.eval(a).0, self.eval(b).0);
                 let off = [0.25, 0.5, 0.75].iter().map(|k| seg_dist(self.eval(a + (b - a) * k).0, pa, pb).0).fold(0.0, f64::max);
-                if (off <= sag && depth >= 2) || depth >= 14 {
+                if (off <= sag && depth >= 2) || depth >= int!(limit.most.local_steps) {
                     out.push(b);
                 } else {
                     let m = 0.5 * (a + b);
@@ -135,7 +135,7 @@ impl Free {
                 ok.then(|| dot3(*y, *y2) < 0.0)
             }
             (Form::Parabola { c, x, y, f }, Form::Parabola { c: c2, x: x2, y: y2, f: f2 }) => {
-                let ok = near(*c, *c2, num!(length.same_point.local)) && near(*x, *x2, num!(length.same_point.model)) && along(*y, *y2) && (f - f2).abs() <= 1e-9 * f.abs().max(1.0);
+                let ok = near(*c, *c2, num!(length.same_point.local)) && near(*x, *x2, num!(length.same_point.model)) && along(*y, *y2) && (f - f2).abs() <= num!(length.same_point.solids) * f.abs().max(1.0);
                 ok.then(|| dot3(*y, *y2) < 0.0)
             }
             (Form::Spline { curve, .. }, Form::Spline { curve: c2, .. }) => (self.t0 == o.t0 && self.t1 == o.t1 && self.period == o.period && curve == c2).then_some(false),

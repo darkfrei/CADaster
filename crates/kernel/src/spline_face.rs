@@ -190,7 +190,7 @@ impl Body {
         // as dense as the check of spline edges
         let n = match &self.edges[e.0 as usize] {
             Edge::Spline { curve, .. } => curve.dense(),
-            _ => 32,
+            _ => int!(samples.along.spline_dense),
         };
         let mut ts = vec![curve.cuts[0]];
         for w in curve.cuts.windows(2) {
@@ -205,7 +205,7 @@ impl Body {
         let nearest = starts.first().map_or(0.0, |x| x.1);
         for (q, d) in starts {
             worst = worst.min(d);
-            if d > tol || d > 3.0 * nearest + num!(length.contact.sheet_app) {
+            if d > tol || d > num!(relative.factor_on_tolerance.spline_ways_2) * nearest + num!(length.contact.sheet_app) {
                 continue;
             }
             let Some(uv) = trace(patch, &points, m, q, tol, None, &mut worst) else { continue };
@@ -215,11 +215,11 @@ impl Body {
             let mut uv = uv;
             let mut fix = None;
             // (as near sideways as the file is loose; a sharp file is held to 1e-6 of the patch)
-            let near = (3.0 * gap0).max((100.0 * gap0).min(0.01)).max(num!(length.contact.sheet_app) * (patch.size[0] + patch.size[1])).min(tol.min(0.01));
+            let near = (3.0 * gap0).max((100.0 * gap0).min(num!(relative.factor_on_tolerance.spline_ways))).max(num!(length.contact.sheet_app) * (patch.size[0] + patch.size[1])).min(tol.min(num!(relative.factor_on_tolerance.spline_ways)));
             for k in 0..2 {
                 for end in [patch.lo[k], patch.hi[k]] {
                     let range = patch.hi[k] - patch.lo[k];
-                    if fix.is_some() || uv.iter().any(|q| (q[k] - end).abs() > 0.02 * range) {
+                    if fix.is_some() || uv.iter().any(|q| (q[k] - end).abs() > num!(length.margin.spline_ways) * range) {
                         continue;
                     }
                     let mut held = uv.clone();
@@ -251,11 +251,11 @@ fn settled(patch: &Patch, p: Vec3, from: P2, most: f64) -> P2 {
         return f;
     }
     for k in 0..2 {
-        for i in 0..24 {
+        for i in 0..int!(steps.retries.spline_settled) {
             let mut q = from;
             q[k] = patch.lo[k] + (patch.hi[k] - patch.lo[k]) * (i as f64 + 0.5) / 24.0;
             let (g, _, e) = patch.foot(p, q, None);
-            if e < 0.5 * d {
+            if e < num!(relative.result_check.spline_settled) * d {
                 (f, d) = (g, e);
             }
         }
@@ -275,12 +275,12 @@ fn trace(patch: &Patch, points: &[Vec3], m: usize, q: P2, tol: f64, fix: Option<
             let ahead = [0, 1].map(|k| 2.0 * one[k] - two[k]);
             let (mut f, _, mut d) = patch.foot(points[i], ahead, fix);
             // farther off than the edge was so far: perhaps the steps went astray
-            if d > 2.0 * wide + num!(length.contact.spline) {
+            if d > num!(relative.factor_on_tolerance.spline_trace) * wide + num!(length.contact.spline) {
                 let (g, _, e) = patch.foot(points[i], one, fix);
                 if e < d {
                     (f, d) = (g, e);
                 }
-                if d > 2.0 * wide + num!(length.contact.spline) {
+                if d > num!(relative.factor_on_tolerance.spline_trace) * wide + num!(length.contact.spline) {
                     // on a seam the point has two places, equally near: the one the edge comes to by the shorter turn (beside a pole
                     // the angle may go round by a third of a turn from one point to the next)
                     let feet = patch.feet_soon(points[i], num!(iterate.residual.spline));
@@ -290,7 +290,7 @@ fn trace(patch: &Patch, points: &[Vec3], m: usize, q: P2, tol: f64, fix: Option<
                         // side of a seam
                         let near = |t: f64| len(sub3(patch.spot([0, 1].map(|k| one[k] + t * (x.0[k] - one[k]))), points[i]));
                         let back_to = if back { i + 1 } else { i - 1 };
-                        let most = 2.0 * len(sub3(points[i], points[back_to])) + 2.0 * tol;
+                        let most = 2.0 * len(sub3(points[i], points[back_to])) + num!(march.reach.spline_trace) * tol;
                         if x.1 < 0.5 * d && [0.25, 0.5, 0.75].into_iter().all(|t| near(t) <= most) {
                             (f, d) = x;
                         }
@@ -321,7 +321,7 @@ fn choose<'a>(patch: &Patch, mut ways: Vec<Vec<Side<'a>>>, tol: f64, outward: bo
     let first = ways.iter().position(|w| w.len() == 1).unwrap_or(0);
     let mut best: Option<(f64, Vec<usize>)> = None;
     // with a seam at the start both of its places are tried, and both senses of the rest
-    let tries = if ways[first].len() == 1 { 1 } else { ways[first].len() << (n - 1).min(6) };
+    let tries = if ways[first].len() == 1 { 1 } else { ways[first].len() << (n - 1).min(int!(steps.retries.spline_choose)) };
     for t in 0..tries {
         let k = t % ways[first].len();
         let turn = t / ways[first].len();
@@ -339,7 +339,7 @@ fn choose<'a>(patch: &Patch, mut ways: Vec<Vec<Side<'a>>>, tol: f64, outward: bo
                 free = (0..w.len()).collect();
             }
             free.sort_by(|&a, &b| step(patch, w[a].ends().0, at).total_cmp(&step(patch, w[b].ends().0, at)));
-            let j = if tries > 1 && i <= 6 && turn >> (i - 1) & 1 == 1 { free[free.len() - 1] } else { free[0] };
+            let j = if tries > 1 && i <= int!(steps.retries.spline_choose) && turn >> (i - 1) & 1 == 1 { free[free.len() - 1] } else { free[0] };
             sum += step(patch, w[j].ends().0, at);
             pick[here] = j;
             at = w[j].ends().1;
@@ -365,11 +365,11 @@ fn choose<'a>(patch: &Patch, mut ways: Vec<Vec<Side<'a>>>, tol: f64, outward: bo
     // a way between two edges must be a point in space (a side drawn together)
     for i in 0..n {
         let (a, b) = (out[i].ends().1, out[(i + 1) % n].ends().0);
-        if step(patch, a, b) > 1e-3 {
+        if step(patch, a, b) > num!(march.reach.spline_choose) {
             let p = patch.spot(a);
             let wide = [0.25, 0.5, 0.75, 1.0].iter().map(|t| len(sub3(patch.spot([0, 1].map(|k| a[k] + t * (b[k] - a[k]))), p))).fold(0.0, f64::max);
             // both ends and the way between them within the uncertainty of one point
-            let loose = 2.0 * tol;
+            let loose = num!(relative.factor_on_tolerance.spline_trace) * tol;
             if wide > loose {
                 return fault(
                     Some(out[(i + 1) % n].edge),
@@ -402,7 +402,7 @@ impl Trimmed<'_> {
         }
         // the surface inside the loops: a normal everywhere, and no fold
         let p = &self.patch;
-        let per = [0, 1].map(|k| if p.s.knots[k].len() > 24 { 2 } else { 4 });
+        let per = [0, 1].map(|k| if p.s.knots[k].len() > int!(samples.along.spline_check) { 2 } else { 4 });
         let (us, vs) = (p.lines(0, per[0]), p.lines(1, per[1]));
         let mid = |x: &[f64]| x.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect::<Vec<f64>>();
         let (us, vs) = (mid(&us), mid(&vs));
@@ -410,8 +410,8 @@ impl Trimmed<'_> {
         let mut last: Vec<Option<(P2, Vec3)>> = vec![None; vs.len()];
         // a sharp ridge turns the normal quickly but step by step; in a fold it jumps to the other side
         let folds = |a: P2, b: P2| {
-            let n: Vec<Vec3> = (0..=64).map(|i| p.normal([0, 1].map(|k| a[k] + (b[k] - a[k]) * i as f64 / 64.0))).collect();
-            n.windows(2).any(|w| dot3(w[0], w[1]) < -0.5)
+            let n: Vec<Vec3> = (0..=int!(samples.along.spline_check_2)).map(|i| p.normal([0, 1].map(|k| a[k] + (b[k] - a[k]) * i as f64 / int!(samples.along.spline_check_2, usize) as f64))).collect();
+            n.windows(2).any(|w| dot3(w[0], w[1]) < -num!(angle.limit.spline_check))
         };
         for u in &us {
             let mut before: Option<(P2, Vec3)> = None;
@@ -430,7 +430,7 @@ impl Trimmed<'_> {
                 }
                 let n: Vec3 = std::array::from_fn(|i| n[i] / l);
                 for (at, o) in [before, last[j]].into_iter().flatten() {
-                    if dot3(n, o) < -0.5 && folds(at, q) {
+                    if dot3(n, o) < -num!(angle.limit.spline_check) && folds(at, q) {
                         return fault(None, format!("the surface folds back on itself near ({:.4}, {:.4}, {:.4})", jet.p[0], jet.p[1], jet.p[2]));
                     }
                 }
@@ -495,11 +495,11 @@ impl Trimmed<'_> {
         // what counts as nothing: 1e-11 of a face as large as the patch, as far off as it is
         let size = p.size[0] * p.size[1];
         let reach = self.loops.iter().flatten().flat_map(|s| s.points.iter()).map(|q| len(sub3(*q, c))).fold(0.0, f64::max);
-        let floor = [1e-11 * size * reach, 1e-11 * size];
+        let floor = [num!(iterate.integral.spline_terms) * size * reach, num!(iterate.integral.spline_terms) * size];
         // how finely the inner rule must cut where it is not exact, and what it leaves
         let (mut parts, mut left) = (1, [0.0; 2]);
         if !(plain && !area) {
-            let probe: Vec<f64> = (0..7).map(|k| p.lo[o] + ranges[o] * (k as f64 + 0.5) / 7.0).collect();
+            let probe: Vec<f64> = (0..int!(samples.along.spline_terms)).map(|k| p.lo[o] + ranges[o] * (k as f64 + 0.5) / 7.0).collect();
             loop {
                 left = [0.0; 2];
                 for u in &probe {
@@ -508,7 +508,7 @@ impl Trimmed<'_> {
                         left[i] = f64::max(left[i], (a[i] - b[i]).abs() * ranges[o]);
                     }
                 }
-                if parts >= 8 || (left[0] <= floor[0] && left[1] <= floor[1]) {
+                if parts >= int!(limit.most.spline_terms) || (left[0] <= floor[0] && left[1] <= floor[1]) {
                     break;
                 }
                 parts *= 2;
@@ -607,7 +607,7 @@ impl Trimmed<'_> {
                         // halving to the crossing
                         let (mut a, mut b) = (s.ts[i - 1], s.ts[i]);
                         let below = s.uv[i - 1][k] < *x;
-                        for _ in 0..45 {
+                        for _ in 0..int!(steps.bisection.spline_joints) {
                             let m = (a + b) / 2.0;
                             if (s.at(p, m).2[k] < *x) == below {
                                 a = m;
@@ -650,7 +650,7 @@ impl Trimmed<'_> {
                     let half: Vec3 = std::array::from_fn(|i| dq[i] + de[i] / 2.0);
                     -dot3(o, cross3(half, e))
                 };
-                let (g, e) = integrate_to(&cuts, &|t| ([both(t), 0.0, 0.0], [1.0, 0.0, 0.0]), &|v, _| [v[0]], &[1e-12 * reach * reach * long.max(s.gap)], 9);
+                let (g, e) = integrate_to(&cuts, &|t| ([both(t), 0.0, 0.0], [1.0, 0.0, 0.0]), &|v, _| [v[0]], &[num!(iterate.integral.spline_strips) * reach * reach * long.max(s.gap)], 9);
                 flux += if s.rev { -g[0] } else { g[0] };
                 err += e;
                 area += long * s.points.iter().zip(&s.uv).map(|(x, q)| len(sub3(*x, p.at(*q).p))).sum::<f64>() / s.uv.len() as f64;

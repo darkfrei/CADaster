@@ -126,7 +126,7 @@ pub(crate) fn moved(line: &str, o: [f64; 2]) -> String {
         };
         let x = if free { x } else { x - o[at % 2] };
         at += 1;
-        out.push(format!("{}", (x * 1e9).round() / 1e9 + 0.0));
+        out.push(format!("{}", (x * num!(output.rounding.addons_moved)).round() / num!(output.rounding.addons_moved) + 0.0));
     }
     out.join(" ")
 }

@@ -6,13 +6,13 @@ use crate::model::*;
 
 // chord error of the mesh that the clearance tests look at; curved things are trusted only
 // up to MARGIN_FACTOR chords
-pub(crate) const CHORD: f64 = 0.01;
-pub(crate) const MARGIN_FACTOR: f64 = 4.0;
+#[allow(dead_code)] pub(crate) const CHORD: f64 = crate::numbers::DEFAULT.mesh.chord.solids_chord;
+#[allow(dead_code)] pub(crate) const MARGIN_FACTOR: f64 = crate::numbers::DEFAULT.relative.factor_on_tolerance.solids_margin_factor;
 // a plane whose normal is this square to the axis counts as parallel to it
 #[allow(dead_code)] pub(crate) const PARALLEL: f64 = crate::numbers::DEFAULT.angle.parallel.solids_parallel;
 // a cut this square to the axis is a circle
 #[allow(dead_code)] pub(crate) const SQUARE: f64 = crate::numbers::DEFAULT.angle.square.solids_square;
-pub(crate) const LIMIT: f64 = 1e9;
+#[allow(dead_code)] pub(crate) const LIMIT: f64 = crate::numbers::DEFAULT.limit.largest_size.solids_limit;
 
 pub(crate) fn add3(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -75,7 +75,7 @@ pub(crate) fn plan_ellipse_dist(c: Vec3, major: Vec3, minor: Vec3, q: [f64; 2]) 
         }
     }
     let (mut lo, mut hi) = (best.1 - step, best.1 + step);
-    for _ in 0..80 {
+    for _ in 0..int!(steps.bisection.solids_plan_ellipse_dist) {
         let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
         if at(m1) < at(m2) {
             hi = m2;

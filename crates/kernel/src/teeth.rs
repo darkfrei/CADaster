@@ -134,7 +134,7 @@ type Curve<'a> = Box<dyn Fn(f64) -> (P2, P2) + 'a>;
 
 // where a rising function is 0
 fn root_of(f: &dyn Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
-    for _ in 0..200 {
+    for _ in 0..int!(steps.newton.solids_root_of) {
         let m = 0.5 * (lo + hi);
         if m <= lo || m >= hi {
             break;
@@ -226,23 +226,23 @@ fn two_arcs(p: P2, t: P2, q: P2, u: P2) -> [Seg; 2] {
 
 // the least number of such pairs that stay within tol, each as long as it can be; and the largest distance found
 fn fit(f: &dyn Fn(f64) -> (P2, P2), a: f64, b: f64, tol: f64) -> (Vec<Seg>, f64) {
-    const SAMPLES: usize = 24;
+    #[allow(dead_code)] const SAMPLES: usize = crate::numbers::DEFAULT.samples.along.solids_samples as usize;
     let one = |a: f64, b: f64| {
         let ((p, t), (q, u)) = (f(a), f(b));
         let s = two_arcs(p, t, q, u);
         let prims = [s[0].prim(), s[1].prim()];
-        let off = (1..SAMPLES).map(|i| f(a + (b - a) * i as f64 / SAMPLES as f64).0).map(|p| distance(&prims[0], p).min(distance(&prims[1], p))).fold(0.0, f64::max);
+        let off = (1..int!(samples.along.solids_samples, usize)).map(|i| f(a + (b - a) * i as f64 / int!(samples.along.solids_samples, usize) as f64).0).map(|p| distance(&prims[0], p).min(distance(&prims[1], p))).fold(0.0, f64::max);
         (s, off)
     };
     let (mut out, mut worst, mut from) = (vec![], 0.0f64, a);
-    while out.len() < 2000 {
+    while out.len() < int!(limit.most.solids_followed) {
         let (s, off) = one(from, b);
         if off <= tol {
             out.extend(s);
             return (out, worst.max(off));
         }
         let (mut lo, mut hi) = (from, b);
-        for _ in 0..24 {
+        for _ in 0..int!(steps.newton.solids_fit) {
             let m = 0.5 * (lo + hi);
             if one(from, m).1 <= tol { lo = m } else { hi = m }
         }
@@ -250,7 +250,7 @@ fn fit(f: &dyn Fn(f64) -> (P2, P2), a: f64, b: f64, tol: f64) -> (Vec<Seg>, f64)
             break;
         }
         // no crumb at the end: the rest is halved
-        if b - lo < 0.2 * (lo - from) {
+        if b - lo < num!(march.step.solids_fit) * (lo - from) {
             lo = 0.5 * (from + b);
         }
         let (s, off) = one(from, lo);
@@ -276,7 +276,7 @@ pub fn largest_shift(t: &Teeth, width: f64) -> f64 {
     if !fits(lo) {
         return 0.0;
     }
-    for _ in 0..30 {
+    for _ in 0..int!(steps.bisection.solids_largest_shift) {
         let m = 0.5 * (lo + hi);
         if fits(m) { lo = m } else { hi = m }
     }
@@ -297,14 +297,14 @@ pub fn toothed(t: &Teeth) -> Result<Toothed, TeethFault> {
     if t.round < 0.0 {
         return Err(TeethFault::Number("round"));
     }
-    if t.count < 3 || t.count > 2000 {
+    if t.count < 3 || t.count > int!(limit.most.solids_followed) {
         return Err(TeethFault::TooFew);
     }
     let r = 0.5 * t.module * t.count as f64;
     let half_pitch = PI / t.count as f64;
     let base = match t.flank {
         Flank::Involute { angle } => {
-            if !(angle > 0.0 && angle < 45.0) {
+            if !(angle > 0.0 && angle < num!(angle.limit.solids_toothed)) {
                 return Err(TeethFault::Number("angle"));
             }
             r * angle.to_radians().cos()
@@ -317,7 +317,7 @@ pub fn toothed(t: &Teeth) -> Result<Toothed, TeethFault> {
                 return Err(TeethFault::ShiftCycloid);
             }
             // a point of the rolling circle comes 2 roll high
-            let least = 0.5001 * t.addendum.max(t.dedendum);
+            let least = num!(march.step.solids_toothed) * t.addendum.max(t.dedendum);
             if roll < least || roll > 0.5 * r {
                 return Err(TeethFault::Roll { least, most: 0.5 * r });
             }
@@ -421,8 +421,8 @@ fn wheel_side(t: &Teeth, r: f64, base: f64, tip: f64, root: f64, half_pitch: f64
             }
         }
     };
-    let flat = 0.01 * w;
-    let mut round = t.round.max(1e-3 * t.module);
+    let flat = num!(march.step.solids_wheel_side_3) * w;
+    let mut round = t.round.max(num!(march.step.solids_wheel_side) * t.module);
     if corner(round).0[0] < flat {
         if corner(0.0).0[0] < flat {
             return Err(TeethFault::GapPointed);
@@ -430,8 +430,8 @@ fn wheel_side(t: &Teeth, r: f64, base: f64, tip: f64, root: f64, half_pitch: f64
         round = root_of(&|x| flat - corner(x).0[0], 0.0, round);
     }
     let (c, joint) = corner(round);
-    if c[1] > -1e-3 * t.module {
-        return Err(TeethFault::ShiftTooLarge { most: t.dedendum - round - 2e-3 * t.module });
+    if c[1] > -num!(march.step.solids_wheel_side) * t.module {
+        return Err(TeethFault::ShiftTooLarge { most: t.dedendum - round - num!(march.step.solids_wheel_side_2) * t.module });
     }
     let cut = Cut { r, w, shift: t.shift, flank: t.flank, corner: c, round, joint };
     // where the foot would go over into the flank
@@ -488,7 +488,7 @@ fn wheel_side(t: &Teeth, r: f64, base: f64, tip: f64, root: f64, half_pitch: f64
 // the side of a gap between the teeth of a ring: the flank is that of an outer tooth of the same tool that fills the gap; the foot is a
 // round corner that touches flank and root
 fn ring_side(t: &Teeth, r: f64, base: f64, tip: f64, root: f64, half_pitch: f64) -> Result<Half, TeethFault> {
-    if tip < base * (1.0 + 1e-9) {
+    if tip < base * (1.0 + num!(march.step.solids_ring_side)) {
         return Err(TeethFault::TipInsideBase { most: r + t.shift - base });
     }
     let cut = Cut { r, w: 0.25 * PI * t.module - 0.5 * t.thin, shift: t.shift, flank: t.flank, corner: [0.0; 2], round: 0.0, joint: 0.0 };
@@ -513,14 +513,14 @@ fn ring_side(t: &Teeth, r: f64, base: f64, tip: f64, root: f64, half_pitch: f64)
         let x = root_of(&|x| root - rho - len2(centre(x)), outside, inside);
         (x, centre(x))
     };
-    let asked = t.round.max(1e-3 * t.module);
-    let fits = |rho: f64| angle_of(corner(rho).1) > 1e-3 * half_pitch;
+    let asked = t.round.max(num!(march.step.solids_wheel_side) * t.module);
+    let fits = |rho: f64| angle_of(corner(rho).1) > num!(march.step.solids_wheel_side) * half_pitch;
     let round = if fits(asked) {
         asked
     } else {
-        let k = (1..200).rev().map(|i| asked * i as f64 / 200.0).find(|x| fits(*x)).ok_or(TeethFault::GapPointed)?;
+        let k = (1..int!(samples.along.solids_ring_side)).rev().map(|i| asked * i as f64 / 200.0).find(|x| fits(*x)).ok_or(TeethFault::GapPointed)?;
         let (mut lo, mut hi) = (k, k + asked / 200.0);
-        for _ in 0..40 {
+        for _ in 0..int!(steps.bisection.solids_ring_side) {
             let m = 0.5 * (lo + hi);
             if fits(m) { lo = m } else { hi = m }
         }
@@ -584,7 +584,7 @@ pub fn with_teeth(blank: &Body, wall: f64, g: &Toothed, layers: &[[f64; 2]], end
     if layers.iter().flatten().any(|x| !x.is_finite()) || !wall.is_finite() {
         return Err(Refusal::NotFinite);
     }
-    if layers.len() < 2 || layers[0] != [0.0; 2] || layers.windows(2).any(|w| w[1][0] - w[0][0] <= num!(length.zero_edge.geom_tol) || (w[1][1] - w[0][1]).abs() > 3600.0) {
+    if layers.len() < 2 || layers[0] != [0.0; 2] || layers.windows(2).any(|w| w[1][0] - w[0][0] <= num!(length.zero_edge.geom_tol) || (w[1][1] - w[0][1]).abs() > num!(angle.limit.solids_with_teeth)) {
         return Err(Refusal::NotPositive);
     }
     let height = layers[layers.len() - 1][0];
@@ -595,7 +595,7 @@ pub fn with_teeth(blank: &Body, wall: f64, g: &Toothed, layers: &[[f64; 2]], end
         }
         // it stays on the teeth, and in the first and the last layer
         let room = (layers[1][0] - layers[0][0]).min(height - layers[layers.len() - 2][0]) * if layers.len() == 2 { 0.5 } else { 1.0 };
-        if e.depth <= num!(length.smallest_size.solids_with_teeth) || !(e.angle > 0.5 && e.angle < 89.5) || e.depth >= (g.tip - g.root).abs() - num!(length.smallest_size.sheet_app) || e.high() >= room - num!(length.smallest_size.sheet_app) {
+        if e.depth <= num!(length.smallest_size.solids_with_teeth) || !(e.angle > num!(angle.limit.solids_with_teeth_2) && e.angle < num!(angle.limit.solids_with_teeth_3)) || e.depth >= (g.tip - g.root).abs() - num!(length.smallest_size.sheet_app) || e.high() >= room - num!(length.smallest_size.sheet_app) {
             return Err(Refusal::TooDeep);
         }
     }
@@ -724,7 +724,7 @@ fn cone_cut(s: &Seg, z: &dyn Fn(f64) -> [f64; 2], (z0, rise, turn): (f64, f64, f
             off = (0..3).map(|k| ((p[k] + 3.0 * a[k] + 3.0 * b[k] + q[k]) / 8.0 - m[k]).abs()).fold(off, f64::max);
             points.extend([a, b, q]);
         }
-        if off < 2e-8 || n >= 64 {
+        if off < num!(iterate.integral.solids_cone_cut) || n >= int!(limit.most.solids_cone_cut) {
             let mut mults = vec![3; n + 1];
             (mults[0], mults[n]) = (4, 4);
             return SplineCurve { degree: 3, points, weights: None, knots: (0..=n).map(|i| i as f64 * w).collect(), mults, closed: false };
@@ -1009,7 +1009,7 @@ pub fn mesh_with_screws(body: &Body, chord: f64, rel: f64) -> Result<Mesh, Refus
     if !body.has_screw() {
         return body.mesh_checked_rel(chord, rel);
     }
-    let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+    let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.solids_helix_steps) };
     let steps = body.helix_steps(chord);
     let cuts = body.rim_cuts(chord, steps);
     // the round faces beside the screws, as fine as their radius asks for
@@ -1038,10 +1038,10 @@ pub fn mesh_with_screws(body: &Body, chord: f64, rel: f64) -> Result<Mesh, Refus
             Generator::Line { from, to } => (to[0] - from[0]).hypot(to[1] - from[1]),
             Generator::Arc { radius, sweep, .. } => radius * sweep.abs(),
         };
-        wide[w[0]] = wide[w[0]].max(((long * angle.abs() / steps as f64 / (4.0 * chord)).ceil() as usize).clamp(1, 5000));
+        wide[w[0]] = wide[w[0]].max(((long * angle.abs() / steps as f64 / (num!(mesh.heuristic.solids_rim_cuts) * chord)).ceil() as usize).clamp(1, 5000));
     }
     // (three layers at most hang together over their rims)
-    for _ in 0..4 {
+    for _ in 0..int!(steps.retries.solids_mesh_with_screws) {
         for [a, b] in &walls {
             let most = (edges[*a].len() - 1).max(edges[*b].len() - 1).max(wide[*a]).max(wide[*b]);
             (wide[*a], wide[*b]) = (most, most);
@@ -1123,7 +1123,7 @@ impl Toothed {
         let hp = PI / self.teeth.count as f64;
         let end = self.half[self.half.len() - 1].to;
         let tip = Seg { from: end, to: [self.tip * hp.cos(), self.tip * hp.sin()], arc: Some(([0.0; 2], true)) };
-        let one: Vec<P2> = self.half.iter().chain([&tip]).flat_map(|s| (0..6).map(move |i| along(s, i as f64 / 6.0))).collect();
+        let one: Vec<P2> = self.half.iter().chain([&tip]).flat_map(|s| (0..int!(samples.along.solids_fitted)).map(move |i| along(s, i as f64 / 6.0))).collect();
         (0..self.teeth.count).flat_map(|k| one.iter().flat_map(move |p| [turned(*p, hp * (2 * k + 1) as f64), turned([p[0], -p[1]], hp * (2 * k + 1) as f64)])).collect()
     }
 }

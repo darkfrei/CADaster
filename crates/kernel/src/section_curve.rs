@@ -14,7 +14,7 @@ use std::sync::Arc;
 type P2 = [f64; 2];
 
 /// pieces of the table of lengths for every span
-const STEPS: usize = 24;
+#[allow(dead_code)] const STEPS: usize = crate::numbers::DEFAULT.samples.along.solids_steps as usize;
 
 #[derive(Debug)]
 pub(crate) struct Curve {
@@ -63,11 +63,11 @@ impl Curve {
         let mut l = 0.0;
         c.table.push((c.knots[0], 0.0, c.spans[0].start()));
         for i in 0..n {
-            let h = (c.knots[i + 1] - c.knots[i]) / STEPS as f64;
-            for k in 0..STEPS {
+            let h = (c.knots[i + 1] - c.knots[i]) / int!(samples.along.solids_steps, usize) as f64;
+            for k in 0..int!(samples.along.solids_steps, usize) {
                 let a = c.knots[i] + h * k as f64;
                 l += rule.iter().map(|(x, w)| w * c.here(a + 0.5 * h * (1.0 + x)).s).sum::<f64>() * 0.5 * h;
-                let u = if k + 1 == STEPS { c.knots[i + 1] } else { a + h };
+                let u = if k + 1 == int!(samples.along.solids_steps, usize) { c.knots[i + 1] } else { a + h };
                 c.table.push((u, l, c.here(u).p));
             }
         }
@@ -88,7 +88,7 @@ impl Curve {
 
     fn here(&self, u: f64) -> Here {
         let [p, d, e] = self.jet_in(self.piece(u).0, u);
-        let s = d[0].hypot(d[1]).max(1e-300);
+        let s = d[0].hypot(d[1]).max(num!(guard.division.solids_at));
         Here { p, t: [d[0] / s, d[1] / s], s, g: (d[0] * e[1] - d[1] * e[0]) / (s * s) }
     }
 
@@ -177,15 +177,15 @@ impl Bend {
         }
         // (the foot on the curve is the foot on the moved curve)
         let mut u = best.1;
-        for _ in 0..6 {
+        for _ in 0..int!(steps.retries.solids_nearest) {
             let h = self.c.here(u);
             let d = [q[0] - h.p[0], q[1] - h.p[1]];
             let along = d[0] * h.t[0] + d[1] * h.t[1];
             let slope = h.s - h.g * (d[1] * h.t[0] - d[0] * h.t[1]);
-            let to = (u + if slope > 0.05 * h.s { along / slope } else { along / h.s }).clamp(self.r[0], self.r[1]);
+            let to = (u + if slope > num!(march.step.solids_nearest) * h.s { along / slope } else { along / h.s }).clamp(self.r[0], self.r[1]);
             let gone = (to - u).abs();
             u = to;
-            if gone < 1e-13 * (self.r[1] - self.r[0]) {
+            if gone < num!(iterate.param_still.solids_nearest) * (self.r[1] - self.r[0]) {
                 break;
             }
         }
@@ -194,7 +194,7 @@ impl Bend {
 
     // the breaks between the ends
     fn cuts(&self) -> Vec<f64> {
-        let e = 1e-9 * (self.r[1] - self.r[0]);
+        let e = num!(param.difference_step.solids_cuts) * (self.r[1] - self.r[0]);
         std::iter::once(self.r[0]).chain(self.c.knots.iter().copied().filter(|k| *k > self.r[0] + e && *k < self.r[1] - e)).chain([self.r[1]]).collect()
     }
 
@@ -216,7 +216,7 @@ impl Bend {
     /// can it move `d` further to its left without folding: the distance is less than its smallest radius on that side
     pub fn holds(&self, d: f64) -> bool {
         let e = self.d + d;
-        self.c.table.iter().filter(|t| t.0 >= self.r[0] && t.0 <= self.r[1]).all(|t| { let h = self.c.here(t.0); self.k * h.s - e * h.g > 1e-4 * self.k * h.s })
+        self.c.table.iter().filter(|t| t.0 >= self.r[0] && t.0 <= self.r[1]).all(|t| { let h = self.c.here(t.0); self.k * h.s - e * h.g > num!(relative.result_check.solids_holds) * self.k * h.s })
     }
 
     /// places on it, as fine as its table
@@ -238,7 +238,7 @@ impl Bend {
             let i = c.piece(near).0;
             let [p, v, a] = c.jet_in(i, u);
             // (the third derivative by the second beside: the pieces are smooth functions also a little beyond their ends)
-            let e = 1e-4 * (c.knots[i + 1] - c.knots[i]);
+            let e = num!(param.difference_step.solids_followed) * (c.knots[i + 1] - c.knots[i]);
             let (x, y) = (c.jet_in(i, u - e)[2], c.jet_in(i, u + e)[2]);
             let j = [(y[0] - x[0]) / (2.0 * e), (y[1] - x[1]) / (2.0 * e)];
             let s2 = v[0] * v[0] + v[1] * v[1];
@@ -267,23 +267,23 @@ impl Bend {
                 g[0],
             ];
             let mut worst = 0.0f64;
-            for m in 1..12 {
+            for m in 1..int!(samples.along.solids_followed) {
                 let t = f64::from(m) / 12.0;
                 let mut q = net;
-                for r in 1..6 {
-                    for x in 0..6 - r {
+                for r in 1..int!(samples.along.solids_fitted) {
+                    for x in 0..int!(samples.along.solids_fitted, usize) - r {
                         q[x] = of(&|k| q[x][k] + t * (q[x + 1][k] - q[x][k]));
                     }
                 }
                 let w = c.here(a + h * t);
                 worst = worst.max(far * (q[0][0] - w.p[0]).hypot(q[0][1] - w.p[1]) + wide * (q[0][2] + w.t[1]).hypot(q[0][3] - w.t[0]));
             }
-            if worst <= 0.8 * tol {
-                error = error.max(worst / 0.8);
+            if worst <= num!(mesh.heuristic.solids_followed) * tol {
+                error = error.max(worst / num!(mesh.heuristic.solids_followed));
                 nets.push(net);
                 i += 1;
             } else {
-                if cuts.len() > 2000 {
+                if cuts.len() > int!(limit.most.solids_followed) {
                     return None;
                 }
                 cuts.insert(i + 1, mid);

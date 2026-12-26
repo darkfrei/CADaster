@@ -23,9 +23,9 @@ use std::sync::Arc;
 type P2 = [f64; 2];
 
 /// how far a wall may lie beside a section that is not taken as it is (mm)
-const FIT: f64 = 1e-8;
+#[allow(dead_code)] const FIT: f64 = crate::numbers::DEFAULT.iterate.residual.solids_fit;
 /// more sections than this are refused
-const MOST: usize = 200;
+#[allow(dead_code)] const MOST: usize = crate::numbers::DEFAULT.limit.most.solids_most as usize;
 
 /// a closed outline on a plane in space: the point (a, b) of the outline is `origin + a x + b y` (x and y of length 1, square to each other)
 #[derive(Clone, Debug)]
@@ -120,11 +120,11 @@ fn ready(sections: &[Section], ask: &LoftAsk) -> Result<Vec<Ring>, LoftStop> {
     if n < 2 {
         return stop(Refusal::TooFewPoints, None, "a loft needs two sections or more");
     }
-    if n > MOST {
+    if n > int!(limit.most.solids_most, usize) {
         return stop(Refusal::Unsupported, None, format!("{n} sections are too many: {MOST} at most"));
     }
     for (k, s) in sections.iter().enumerate() {
-        let ok = [s.origin, s.x, s.y].iter().flatten().all(|v| v.is_finite()) && (len(s.x) - 1.0).abs() < 1e-9 && (len(s.y) - 1.0).abs() < 1e-9 && dot3(s.x, s.y).abs() < 1e-9;
+        let ok = [s.origin, s.x, s.y].iter().flatten().all(|v| v.is_finite()) && (len(s.x) - 1.0).abs() < num!(relative.result_check.solids_bore_direct) && (len(s.y) - 1.0).abs() < num!(relative.result_check.solids_bore_direct) && dot3(s.x, s.y).abs() < num!(relative.result_check.solids_bore_direct);
         if !ok {
             return stop(Refusal::NotFinite, Some(k), "the plane is not given by a point and two axes of length 1 square to each other");
         }
@@ -148,7 +148,7 @@ fn ready(sections: &[Section], ask: &LoftAsk) -> Result<Vec<Ring>, LoftStop> {
     let mid: Vec<Vec3> = plain
         .iter()
         .map(|r| {
-            let p: Vec<Vec3> = (0..96).map(|k| r.point(k as f64 / 96.0)).collect();
+            let p: Vec<Vec3> = (0..int!(samples.along.solids_ready)).map(|k| r.point(k as f64 / 96.0)).collect();
             std::array::from_fn(|i| p.iter().map(|q| q[i]).sum::<f64>() / 96.0)
         })
         .collect();
@@ -156,10 +156,10 @@ fn ready(sections: &[Section], ask: &LoftAsk) -> Result<Vec<Ring>, LoftStop> {
     for (k, r) in plain.into_iter().enumerate() {
         let way = sub3(mid[(k + 1).min(n - 1)], mid[k.saturating_sub(1)]);
         let (l, d) = (len(way), dot3(way, r.n));
-        if !(l > 1e-6) {
+        if !(l > num!(length.smallest_size.solids_at_tip)) {
             return stop(Refusal::Touching, Some(k), "it lies in the same place as its neighbour");
         }
-        if d.abs() < 0.02 * l {
+        if d.abs() < num!(relative.result_check.solids_ready) * l {
             return stop(Refusal::Unsupported, Some(k), "its plane runs along the way to the next section, not across it: turn the plane, or give the sections in another order");
         }
         rings.push(if d < 0.0 { ring(k, true)? } else { r });
@@ -177,11 +177,11 @@ fn ready(sections: &[Section], ask: &LoftAsk) -> Result<Vec<Ring>, LoftStop> {
         for (k, q) in tie.iter().enumerate() {
             let turned = dot3(rings[k].y, sections[k].y) < 0.0;
             let (at, off) = rings[k].nearest(if turned { [q[0], -q[1]] } else { *q });
-            if !(off <= 1e-3 * rings[k].whole().max(1.0)) {
+            if !(off <= num!(relative.result_check.solids_fits) * rings[k].whole().max(1.0)) {
                 return stop(Refusal::BadProfile, Some(k), format!("the tie point {:.4} {:.4} lies {off:.4} mm beside the outline", q[0], q[1]));
             }
             // (a corner so near is meant)
-            match rings[k].joints.iter_mut().find(|j| apart(j.at, at) < 1e-5) {
+            match rings[k].joints.iter_mut().find(|j| apart(j.at, at) < num!(length.same_point.solids_ready)) {
                 Some(j) if j.tie.is_some() => return stop(Refusal::BadProfile, Some(k), "two ties go to the same corner"),
                 Some(j) => j.tie = Some(t),
                 None => {
@@ -244,7 +244,7 @@ impl Mono {
         let i = self.y.partition_point(|v| *v <= y).clamp(1, self.y.len() - 1) - 1;
         let (mut a, mut b) = (self.u[i], self.u[i + 1]);
         let near = 0.5 * (a + b);
-        for _ in 0..60 {
+        for _ in 0..int!(steps.bisection.solids_back) {
             let m = 0.5 * (a + b);
             if self.at(m, near)[0] < y { a = m } else { b = m }
         }
@@ -274,7 +274,7 @@ fn strips(all: &[Track], n: usize, ruled: bool) -> Result<Vec<Strip>, LoftStop> 
     let thin = |list: Vec<Post>, ends: &[Post]| {
         let mut kept: Vec<Post> = vec![];
         for (u, y) in list {
-            let near = |o: &Post| (o.0 - u).abs() < 1e-3 || o.1.iter().zip(&y).any(|(p, q)| (p - q).abs() < 1e-4);
+            let near = |o: &Post| (o.0 - u).abs() < num!(param.range_end.solids_strips_2) || o.1.iter().zip(&y).any(|(p, q)| (p - q).abs() < num!(length.same_geometry.solids_strips));
             if !kept.iter().chain(ends).any(near) {
                 kept.push((u, y));
             }
@@ -299,7 +299,7 @@ fn strips(all: &[Track], n: usize, ruled: bool) -> Result<Vec<Strip>, LoftStop> 
             let next = hard[(i + 1) % hard.len()];
             let a = all[h].at.clone();
             let b: Vec<f64> = (0..n).map(|k| up(a[k], all[next].at[k])).collect();
-            if let Some(k) = (0..n).find(|&k| b[k] - a[k] < 1e-6) {
+            if let Some(k) = (0..n).find(|&k| b[k] - a[k] < num!(param.range_end.solids_strips)) {
                 return stop(Refusal::NearlySame, Some(k), "two corners of the other sections come together in one point of this one: tie the corners that belong together");
             }
             let ends = [(0.0, a.clone()), (1.0, b.clone())];
@@ -476,21 +476,21 @@ fn exact(pieces: &[Vec<Part>]) -> Option<Rows> {
     let splines = !one && f.iter().all(|f| f.plain() && (f.degree == 3 || f.pieces() == 1));
     if !one && !splines {
         // conics in several pieces with the same weights
-        let same = f.iter().all(|g| g.degree == 2 && g.q.len() == f[0].q.len() && g.q.iter().zip(&f[0].q).all(|(a, b)| (a[2] - b[2]).abs() < 1e-12));
+        let same = f.iter().all(|g| g.degree == 2 && g.q.len() == f[0].q.len() && g.q.iter().zip(&f[0].q).all(|(a, b)| (a[2] - b[2]).abs() < num!(length.same_geometry.solids_exact)));
         return same.then(|| rows(f, 2));
     }
     let d = f.iter().map(|f| f.degree).max()?;
     f.iter_mut().for_each(|f| while f.degree < d { f.raise() });
     let mut all: Vec<f64> = f.iter().flat_map(|f| f.knots.clone()).collect();
     all.sort_by(f64::total_cmp);
-    all.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+    all.dedup_by(|a, b| (*a - *b).abs() < num!(param.range_end.solids_exact));
     // (knots that nearly fall together would make strips like needles)
-    if all.windows(2).any(|w| w[1] - w[0] < 2e-3) {
+    if all.windows(2).any(|w| w[1] - w[0] < num!(param.inside.solids_exact)) {
         return None;
     }
     for f in f.iter_mut() {
         for x in &all {
-            if f.knots.iter().all(|k| (k - x).abs() >= 1e-12) {
+            if f.knots.iter().all(|k| (k - x).abs() >= num!(param.range_end.solids_exact)) {
                 f.insert(*x);
             }
         }
@@ -505,14 +505,14 @@ fn fitted(rings: &[&Ring], s: &Strip) -> Option<Rows> {
     for k in 0..n {
         for j in rings[k].knots() {
             let y = s.a[k] + (j - s.a[k]).rem_euclid(1.0);
-            if y > s.a[k] + 1e-7 && y < s.b[k] - 1e-7 {
+            if y > s.a[k] + num!(param.range_end.solids_fitted) && y < s.b[k] - num!(param.range_end.solids_fitted) {
                 cuts.push(s.go[k].back(y));
             }
         }
     }
     cuts.extend(s.u);
     cuts.sort_by(f64::total_cmp);
-    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < num!(param.range_end.solids_fitted));
     let m = cuts.len();
     (cuts[0], cuts[m - 1]) = (s.u[0], s.u[1]);
     let rule = gauss(12);
@@ -523,7 +523,7 @@ fn fitted(rings: &[&Ring], s: &Strip) -> Option<Rows> {
         let mut h = rings[k].here_by(g[0], after, &rule);
         // (a joint of the section a hair beside this end: the bend is that of the side the piece lies on)
         if u != near {
-            if let Some(j) = knots[k].iter().find(|j| apart(**j, g[0]) < 2e-7) {
+            if let Some(j) = knots[k].iter().find(|j| apart(**j, g[0]) < num!(length.same_point.solids_fitted)) {
                 h.k = rings[k].here_by(*j, after, &rule).k;
             }
         }
@@ -545,11 +545,11 @@ fn fitted(rings: &[&Ring], s: &Strip) -> Option<Rows> {
         ]
     };
     let good = |k: usize, a: f64, b: f64, z: &[P2; 6]| {
-        let tol = 0.5 * FIT.max(1e-10 * rings[k].whole());
-        [0.25, 0.5, 0.75].iter().all(|t| {
+        let tol = num!(relative.factor_on_tolerance.solids_fitted) * num!(iterate.residual.solids_fit).max(num!(iterate.residual.solids_fitted) * rings[k].whole());
+        [num!(samples.along.solids_fitted_2), 0.5, num!(samples.along.solids_fitted_3)].iter().all(|t| {
             let mut q = *z;
-            for r in 1..6 {
-                for i in 0..6 - r {
+            for r in 1..int!(samples.along.solids_fitted) {
+                for i in 0..int!(samples.along.solids_fitted, usize) - r {
                     q[i] = [0, 1].map(|c| q[i][c] + t * (q[i + 1][c] - q[i][c]));
                 }
             }
@@ -566,7 +566,7 @@ fn fitted(rings: &[&Ring], s: &Strip) -> Option<Rows> {
             z.into_iter().enumerate().for_each(|(k, z)| nets[k].push(z));
             i += 1;
         } else {
-            if cuts.len() > 3000 || b - a < 1e-6 {
+            if cuts.len() > int!(limit.most.solids_fitted) || b - a < num!(param.range_end.solids_strips) {
                 if std::env::var_os("CADASTER_TRACE").is_some() {
                     let k = (0..n).find(|k| !good(*k, a, b, &z[*k])).unwrap_or(0);
                     eprintln!("loft: {} pieces, stuck at {a}..{b} of {:?} on section {k}: {:?} {:?} {:?}; knots {:?}; anchors {:?} {:?}", cuts.len(), s.u, jet(k, a, 0.5 * (a + b), true), jet(k, 0.5 * (a + b), 0.5 * (a + b), true), jet(k, b, 0.5 * (a + b), false), knots[k], s.go[k].u, s.go[k].y);
@@ -628,7 +628,7 @@ impl Across {
         let mut inv: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|j| (i == j) as u8 as f64).collect()).collect();
         for c in 0..n {
             let r = (c..n).max_by(|x, y| a[*x][c].abs().total_cmp(&a[*y][c].abs()))?;
-            if !(a[r][c].abs() > 1e-9) {
+            if !(a[r][c].abs() > num!(relative.degenerate.solids_new)) {
                 return None;
             }
             a.swap(c, r);
@@ -676,7 +676,7 @@ fn surface(rings: &[&Ring], r: &Rows, a: &Across) -> Option<SplineSurface> {
                 points.push([q[0], q[1], q[2]]);
             } else {
                 // a weight that the curve through the sections drives near to nothing would pull the wall anywhere
-                if !(q[3] > 0.2) {
+                if !(q[3] > num!(relative.result_check.solids_surface)) {
                     return None;
                 }
                 points.push([q[0] / q[3], q[1] / q[3], q[2] / q[3]]);
@@ -719,12 +719,12 @@ impl Rim {
 fn rim(m: &mut Made, r: &Ring, k: usize, more: Vec<f64>) -> Result<Rim, LoftStop> {
     let mut at: Vec<f64> = r.joints.iter().filter(|j| j.tie.is_none() || j.mark != Mark::Soft).map(|j| j.at).chain(more).map(|x| x.rem_euclid(1.0)).collect();
     at.sort_by(f64::total_cmp);
-    at.dedup_by(|a, b| apart(*a, *b) < 1e-9);
-    if at.len() > 1 && apart(at[0], at[at.len() - 1]) < 1e-9 {
+    at.dedup_by(|a, b| apart(*a, *b) < num!(length.same_point.solids));
+    if at.len() > 1 && apart(at[0], at[at.len() - 1]) < num!(length.same_point.solids) {
         at.pop();
     }
     let n = at.len();
-    if let Some(i) = (0..n).find(|&i| apart(at[i], at[(i + 1) % n]) * r.whole() < 1e-4) {
+    if let Some(i) = (0..n).find(|&i| apart(at[i], at[(i + 1) % n]) * r.whole() < num!(length.same_point.solids_rim)) {
         let p = r.point(at[i]);
         return stop(Refusal::NearlySame, Some(k), format!("two corners come within 0.0001 mm of each other at {:.4} {:.4} {:.4}", p[0], p[1], p[2]));
     }
@@ -789,14 +789,14 @@ fn walls(m: &mut Made, rings: &[&Ring], strips: &[Strip], low: &Rim, high: &Rim)
         let d = sub3(b, a);
         let straight = c.iter().all(|p| {
             let f = dot3(sub3(*p, a), d) / dot3(d, d);
-            (-1e-9..=1.0 + 1e-9).contains(&f) && len(sub3(*p, mix(a, b, f))) <= 1e-10 * size
+            (-num!(param.range_end.solids)..=1.0 + num!(param.range_end.solids)).contains(&f) && len(sub3(*p, mix(a, b, f))) <= num!(guard.direction.solids_walls) * size
         });
         if straight {
             m.rails.push(vec![a, b]);
             rails.push(m.b.push_edge(Edge::Line { from, to }));
         } else {
             let curve = SplineCurve { degree: across.degree, points: c, weights: None, knots: across.knots.clone(), mults: across.mults.clone(), closed: false };
-            m.rails.push((0..=32).map(|k| curve.point(t[last] * k as f64 / 32.0)).collect());
+            m.rails.push((0..=int!(samples.along.solids_path)).map(|k| curve.point(t[last] * k as f64 / int!(samples.along.solids_path, usize) as f64)).collect());
             rails.push(m.b.push_edge(Edge::Spline { from, to, curve: Box::new(curve), range: [t[0], t[last]], meet: None }));
         }
     }
@@ -839,11 +839,11 @@ fn plane_of(s: &SplineSurface, size: f64) -> Option<Surface> {
         (0..3).for_each(|i| n[i] += c[i]);
     }
     let l = len(n);
-    if !(l > 1e-9) {
+    if !(l > num!(guard.direction.solids_plane_of)) {
         return None;
     }
     let n = n.map(|x| x / l);
-    s.points.iter().all(|q| dot3(sub3(*q, o), n).abs() <= 1e-10 * size).then_some(Surface::Plane { origin: o, normal: n })
+    s.points.iter().all(|q| dot3(sub3(*q, o), n).abs() <= num!(length.lies_on.solids_plane_of) * size).then_some(Surface::Plane { origin: o, normal: n })
 }
 
 // arcs about one axis with the same sweep, joined by straight lines: a cylinder or a cone
@@ -854,20 +854,20 @@ fn round_of(rings: &[&Ring], pieces: &[Vec<Part>]) -> Option<(Surface, bool)> {
     let ((s0, r0), (s1, r1)) = (sweep_of(a, *c0, *w0), sweep_of(b, *c1, *w1));
     let (o, q) = (rings[0].lift(*c0), rings[1].lift(*c1));
     let h = len(sub3(q, o));
-    if w0 != w1 || (s0 - s1).abs() > 1e-10 || !(h > 0.0) {
+    if w0 != w1 || (s0 - s1).abs() > num!(length.same_geometry.solids_round_of) || !(h > 0.0) {
         return None;
     }
     let z = sub3(q, o).map(|x| x / h);
     let arm = |r: &Ring, p: &Part, c: P2, l: f64| r.lift_way([p.from[0] - c[0], p.from[1] - c[1]]).map(|x| x / l);
     let (x0, x1) = (arm(rings[0], a, *c0, r0), arm(rings[1], b, *c1, r1));
-    if len(sub3(x0, x1)) > 1e-10 || len(sub3(z, rings[0].n)) > 1e-10 || len(sub3(z, rings[1].n)) > 1e-10 {
+    if len(sub3(x0, x1)) > num!(length.same_geometry.solids_round_of) || len(sub3(z, rings[0].n)) > num!(length.same_geometry.solids_round_of) || len(sub3(z, rings[1].n)) > num!(length.same_geometry.solids_round_of) {
         return None;
     }
     let d = r1 - r0;
-    if d.abs() <= 1e-10 {
+    if d.abs() <= num!(length.same_geometry.solids_round_of) {
         return Some((Surface::Cylinder { origin: o, axis: z, radius: r0 }, *w0));
     }
-    (d.abs() > 1e-5 * h).then(|| (Surface::Cone { origin: o, axis: if d > 0.0 { z } else { z.map(|x| -x) }, radius: r0, half_angle: (d.abs() / h).atan() }, *w0))
+    (d.abs() > num!(length.same_geometry.solids_round_of_2) * h).then(|| (Surface::Cone { origin: o, axis: if d > 0.0 { z } else { z.map(|x| -x) }, radius: r0, half_angle: (d.abs() / h).atan() }, *w0))
 }
 
 fn close(m: &mut Made, rings: &[Ring], low: &Rim, high: &Rim) {
@@ -920,20 +920,20 @@ fn prove(m: Made) -> Result<Loft, LoftStop> {
     b.check().map_err(|e| why(format!("its faces do not close: {e:?}")))?;
     let size = b.vertices.iter().flatten().fold(0.0f64, |s, x| s.max(x.abs()));
     // first whether the walls run through each other: the reason a person can do something about
-    let mesh = b.mesh_checked(2e-3 * size).map_err(|e| why(format!("a wall folds, or cannot be meshed: {e:?}")))?;
+    let mesh = b.mesh_checked(num!(mesh.chord.solids_prove) * size).map_err(|e| why(format!("a wall folds, or cannot be meshed: {e:?}")))?;
     if !mesh.is_closed() {
         return Err(why(String::from("its mesh is open")));
     }
     if let Some(p) = crossing(&mesh) {
         return stop(Refusal::SelfCrossing, None, format!("a wall runs through another one near {:.3} {:.3} {:.3}: the sections stand too close or turn too much there, or corners go to the wrong partners (tie them, or use ruled)", p[0], p[1], p[2]));
     }
-    crate::step_check::check_read(&b, 1e-7).map_err(|e| why(e.1))?;
+    crate::step_check::check_read(&b, num!(iterate.residual.solids)).map_err(|e| why(e.1))?;
     let v = b.volume_measured().map_err(|e| why(format!("volume: {e:?}")))?;
     let a = b.area_measured().map_err(|e| why(format!("area: {e:?}")))?;
-    if !(v.value > 0.0 && (v.value - m.volume).abs() <= 1e-9 * v.value + v.error + 2.0 * FIT * a.value) {
+    if !(v.value > 0.0 && (v.value - m.volume).abs() <= num!(relative.result_check.solids_bore_direct) * v.value + v.error + 2.0 * num!(iterate.residual.solids_fit) * a.value) {
         return Err(why(format!("the volume {} is not {}", v.value, m.volume)));
     }
-    if !b.mesh_checked(5e-4 * size).map_err(|e| why(format!("mesh: {e:?}")))?.is_closed() {
+    if !b.mesh_checked(num!(mesh.chord.solids_prove_2) * size).map_err(|e| why(format!("mesh: {e:?}")))?.is_closed() {
         return Err(why(String::from("its fine mesh is open")));
     }
     Ok(Loft { body: b, fitted: m.fitted, walls: m.walls, rails: m.rails })
@@ -958,7 +958,7 @@ fn pairs(a: &mut [u32], b: Option<&mut [u32]>, bx: &[Box3], f: &mut dyn FnMut(u3
         n
     };
     let Some(b) = b else {
-        if a.len() <= 8 {
+        if a.len() <= int!(limit.most.solids_pairs) {
             return (0..a.len()).any(|i| (0..i).any(|j| f(a[i], a[j])));
         }
         let mid = halves(a);
@@ -969,7 +969,7 @@ fn pairs(a: &mut [u32], b: Option<&mut [u32]>, bx: &[Box3], f: &mut dyn FnMut(u3
     if (0..3).any(|c| p.0[c] > q.1[c] || q.0[c] > p.1[c]) {
         return false;
     }
-    if a.len() <= 8 && b.len() <= 8 {
+    if a.len() <= int!(limit.most.solids_pairs) && b.len() <= int!(limit.most.solids_pairs) {
         return a.iter().any(|i| b.iter().any(|j| f(*i, *j)));
     }
     let (long, short) = if a.len() >= b.len() { (a, b) } else { (b, a) };
@@ -1014,7 +1014,7 @@ pub(crate) fn crossing(m: &crate::mesh::Mesh) -> Option<Vec3> {
             return false;
         }
         let (a, b) = (&t[i as usize], &t[j as usize]);
-        found = pierced(a, b, 1e-7 * size).or_else(|| pierced(b, a, 1e-7 * size));
+        found = pierced(a, b, num!(march.step.solids_crossing) * size).or_else(|| pierced(b, a, num!(march.step.solids_crossing) * size));
         found.is_some()
     });
     found

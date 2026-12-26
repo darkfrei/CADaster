@@ -277,7 +277,7 @@ pub fn inner_point(outer: &[Piece], holes: &[Vec<Piece>]) -> [f64; 2] {
     // right beside a cut)
     let clear = |q: [f64; 2]| walks.iter().flat_map(|w| w.iter()).map(|p| p.dist(q)).fold(f64::MAX, f64::min);
     let mut best: Option<(f64, [f64; 2])> = None;
-    for k in 1..16 {
+    for k in 1..int!(samples.along.drawing_inner_point) {
         let y = bb[1] + (bb[3] - bb[1]) * (k as f64 / 16.0 + 1.234567e-4);
         for s in spans(&walks, y) {
             let q = [(s[0] + s[1]) / 2.0, y];
@@ -573,7 +573,7 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
     if !scale.is_finite() {
         scale = 1.0;
     }
-    let eps = num!(length.same_geometry.model) * (scale / 1000.0).max(1.0);
+    let eps = num!(length.same_geometry.model) * (scale / num!(relative.factor_on_tolerance.drawing_arrange_arcs)).max(1.0);
     let mut out = Arrangement { eps, ..Default::default() };
     // the input, cleaned: no zero lines, nothing twice
     let mut segs: Vec<(Vec<Src>, [f64; 2], [f64; 2])> = vec![];
@@ -738,7 +738,7 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
         on.dedup_by(|x, y| x.1 == y.1);
         for w in on.windows(2) {
             let ((t0, u), (t1, v)) = (w[0], w[1]);
-            if u == v || t1 - t0 <= 1e-12 {
+            if u == v || t1 - t0 <= num!(param.inside.drawing_arrange_arcs) {
                 continue;
             }
             let part = s.part(t0, t1).with_ends(pts[u], pts[v]);
@@ -822,7 +822,7 @@ pub fn arrange_arcs(lines: &[(usize, [f64; 2], [f64; 2])], circles: &[(usize, [f
         }
     }
     let areas: Vec<f64> = walks.iter().map(|w| walk_area(&out.walk(w))).collect();
-    let tiny = 10.0 * eps * eps;
+    let tiny = num!(relative.factor_on_tolerance.drawing_face_pieces) * eps * eps;
     out.face = vec![None; nh];
     for (wi, w) in walks.iter().enumerate() {
         if areas[wi] > tiny {
@@ -909,7 +909,7 @@ fn left_of(a: &Arrangement, g: usize, h: usize) -> std::cmp::Ordering {
     let o = p.start();
     let far = dist(o, p.end()).min(dist(o, q.end()));
     let at = |x: &Piece, d: f64| {
-        let l = x.points(0.01);
+        let l = x.points(num!(mesh.chord.drawing_left_of));
         l.windows(2).find(|w| dist(o, w[1]) >= d).map_or(x.end(), |w| {
             let (r, s) = (dist(o, w[0]), dist(o, w[1]));
             let t = (d - r) / (s - r).max(num!(guard.division.mesh));
@@ -1279,7 +1279,7 @@ impl Net {
     pub fn new(lines: &[(usize, [f64; 2], [f64; 2])], arcs: &[(usize, Piece)]) -> Net {
         let all: Vec<(usize, Piece)> = lines.iter().map(|&(i, a, b)| (i, Piece::Seg(a, b))).chain(arcs.iter().copied()).collect();
         let far = all.iter().flat_map(|p| p.1.bbox()).fold(1.0f64, |m, x| m.max(x.abs()));
-        let eps = num!(length.same_geometry.model) * (far / 1000.0).max(1.0);
+        let eps = num!(length.same_geometry.model) * (far / num!(relative.factor_on_tolerance.drawing_arrange_arcs)).max(1.0);
         let mut net = Net { lines: vec![], twins: vec![], corners: vec![] };
         for (i, p) in all {
             if dist(p.start(), p.end()) <= eps {

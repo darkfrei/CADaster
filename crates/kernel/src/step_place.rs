@@ -325,7 +325,7 @@ impl Graph {
     }
 
     fn walk_up(&self, rd: &Rd, s: u64, g: u64, acc: Xf, depth: usize, out: &mut Vec<Xf>) -> Result<(), StepRefusal> {
-        if depth > 32 || out.len() > 100_000 {
+        if depth > int!(limit.most.step_walk_up) || out.len() > int!(limit.most.step_walk_up_2) {
             return rd.bad(s, "sits in an assembly that is nested too deep or loops");
         }
         match self.up.get(&g) {

@@ -36,7 +36,7 @@ use std::f64::consts::TAU;
 
 /// sine of the smallest angle at which two surfaces are followed (that of the general boolean, FLAT, is 0.01): a round face that
 /// reaches 0.0001 mm through a flat one crosses it at such angles
-const SHALLOW: f64 = 4e-4;
+#[allow(dead_code)] const SHALLOW: f64 = crate::numbers::DEFAULT.length.margin.boolean_shallow;
 
 /// a piece of an edge, and whether it is walked against its direction
 type Use = (u32, bool);
@@ -95,7 +95,7 @@ impl<'a> Track<'a> {
         let [lo, hi] = self.span();
         let i = (1..self.ps.len()).min_by(|&i, &j| seg_dist(p, self.ps[i - 1], self.ps[i]).0.total_cmp(&seg_dist(p, self.ps[j - 1], self.ps[j]).0)).unwrap_or(1);
         let mut t = self.ts[i - 1] + seg_dist(p, self.ps[i - 1], self.ps[i]).1.clamp(0.0, 1.0) * (self.ts[i] - self.ts[i - 1]);
-        for _ in 0..30 {
+        for _ in 0..int!(steps.newton.boolean_meet) {
             let (q, dq) = (self.c.at)(t);
             let go = (t + dot3(sub3(p, q), dq) / dot3(dq, dq).max(num!(guard.division.mesh))).clamp(lo, hi);
             let done = (go - t).abs() < num!(iterate.param_still.boolean) * (1.0 + (hi - lo).abs());
@@ -114,7 +114,7 @@ impl<'a> Track<'a> {
         let p = self.ps[k(0)];
         let i = (1..n).find(|&i| len3(sub3(self.ps[k(i)], p)) >= r).unwrap_or(n - 1);
         let (mut a, mut b) = (self.ts[k(i - 1)], self.ts[k(i)]);
-        for _ in 0..50 {
+        for _ in 0..int!(steps.newton.boolean_off_end) {
             let m = 0.5 * (a + b);
             if len3(sub3(self.at(m), p)) < r { a = m } else { b = m }
         }
@@ -188,7 +188,7 @@ fn tips(b: &Body, f: usize, skin: &Skin) -> Result<Vec<(Vec3, Vec3)>, Stop> {
         if face_edges(&b.faces[f]).any(|u| { let v = b.edge_ends(u.0, false); len3(sub3(b.pos(v.0), p)).min(len3(sub3(b.pos(v.1), p))) <= num!(length.same_point.boolean_touch_same) }) {
             continue;
         }
-        let q = add3(p, scale3(way, 0.01));
+        let q = add3(p, scale3(way, num!(march.nudge.boolean_tips)));
         let Some(l) = skin.level(q, None) else { continue };
         if within(skin, b, sub3(q, scale3(l.n, l.d)), l.uv)? == Loc::In {
             out.push((p, sub3(q, scale3(l.n, l.d))));
@@ -211,11 +211,11 @@ fn within(skin: &Skin, b: &Body, p: Vec3, uv: P2) -> Result<Loc, Stop> {
         }
     }
     if let (d, Some((r, i))) = best {
-        if d <= 4.0 * skin.sag + 2.0 * num!(length.contact.boolean_near) {
+        if d <= num!(relative.factor_on_tolerance.boolean_curves) * skin.sag + 2.0 * num!(length.contact.boolean_near) {
             let c = b.edge_curve(EdgeId(r.edge)).ok_or_else(|| cannot("an edge that cannot be followed"))?;
             let (lo, hi) = (r.ts[0], r.ts[r.ts.len() - 1]);
             let mut t = r.ts[i - 1] + seg_dist(p, r.ps[i - 1], r.ps[i]).1.clamp(0.0, 1.0) * (r.ts[i] - r.ts[i - 1]);
-            for _ in 0..20 {
+            for _ in 0..int!(steps.newton.boolean_locate) {
                 let (q, dq) = (c.at)(t);
                 t = (t + dot3(sub3(p, q), dq) / dot3(dq, dq).max(num!(guard.division.mesh))).clamp(lo, hi);
             }
@@ -224,7 +224,7 @@ fn within(skin: &Skin, b: &Body, p: Vec3, uv: P2) -> Result<Loc, Stop> {
             if len3(away) <= num!(length.contact.boolean_near) {
                 return Ok(Loc::On);
             }
-            let side = 1e-9 * (hi - lo);
+            let side = num!(param.inside.boolean_within) * (hi - lo);
             if t > lo + side && t < hi - side && skin.rims.iter().flatten().filter(|x| x.edge == r.edge).count() == 1 {
                 let n = skin.level(p, Some(uv)).ok_or_else(|| cannot("a point off its surface"))?.n;
                 let left = dot3(cross3(n, dq), away) * if r.rev { -1.0 } else { 1.0 };
@@ -257,7 +257,7 @@ fn within(skin: &Skin, b: &Body, p: Vec3, uv: P2) -> Result<Loc, Stop> {
             let up = [a[0] + k * (c[0] - a[0]), a[1] + k * (c[1] - a[1])];
             let up = (up[0] * d[0] + up[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]);
             // (a seam is met twice at once: inside lies on both sides of it)
-            if up > 0.0 && near.map_or(true, |n| up < n.0 * (1.0 - 1e-9) || (up <= n.0 * (1.0 + 1e-9) && x > y)) {
+            if up > 0.0 && near.map_or(true, |n| up < n.0 * (1.0 - num!(relative.result_check.boolean_prove)) || (up <= n.0 * (1.0 + num!(relative.result_check.boolean_prove)) && x > y)) {
                 near = Some((up, x > y));
             }
         }
@@ -271,7 +271,7 @@ fn within(skin: &Skin, b: &Body, p: Vec3, uv: P2) -> Result<Loc, Stop> {
     // towards places all over the room that the outline takes
     let own: Vec<P2> = steps.iter().filter(|s| s[0][0].abs() <= 0.5 * skin.span[0] || skin.span[0] == 0.0).flatten().copied().collect();
     let room = [0, 1].map(|k| (own.iter().map(|p| p[k]).fold(f64::MAX, f64::min), own.iter().map(|p| p[k]).fold(f64::MIN, f64::max)));
-    for k in 1..300 {
+    for k in 1..int!(samples.along.boolean_within) {
         // (the shares of the golden and the silver mean spread evenly)
         let d = [0, 1].map(|c| room[c].0 + (k as f64 * [0.754_877_666_246_693, 0.569_840_290_998_053][c]).fract() * (room[c].1 - room[c].0));
         if d[0].hypot(d[1]) > 0.0 && look(d) {
@@ -327,7 +327,7 @@ impl<'a> Work<'a> {
     fn spot(&mut self, p: Vec3, source: Source, first: usize) -> Result<usize, Stop> {
         for i in first..self.spots.len() {
             let d = len3(sub3(self.spots[i].p, p));
-            if d <= 2.0 * num!(length.lies_on.boolean_touch_same) {
+            if d <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.lies_on.boolean_touch_same) {
                 return Ok(i);
             }
             if d < num!(length.contact.boolean_close) {
@@ -425,7 +425,7 @@ impl<'a> Work<'a> {
         }
         let common: Vec<f64> = x.all().iter().filter(|m| y.has(m.1)).map(|m| m.0).collect();
         // from here to a common spot the two run together
-        let explained = |s: f64| common.iter().any(|&c| (0..=8).all(|k| b.foot(a.at(s + (c - s) * f64::from(k) / 8.0)).1 <= 1.5 * num!(length.lies_on.boolean_touch_same)));
+        let explained = |s: f64| common.iter().any(|&c| (0..=int!(samples.along.boolean_curves)).all(|k| b.foot(a.at(s + (c - s) * f64::from(k) / int!(samples.along.boolean_curves, usize) as f64)).1 <= num!(relative.factor_on_tolerance.boolean_edge_on_edge) * num!(length.lies_on.boolean_touch_same)));
         let reach = a.sag + b.sag + 2.0 * num!(length.margin.boolean_close);
         let boxes: Vec<Box3> = b.ps.windows(2).map(box3_of).collect();
         let named = || format!("{} and {}", self.edge_name(0, ea), self.edge_name(1, eb));
@@ -442,7 +442,7 @@ impl<'a> Work<'a> {
                 let part = |t: &Track, i: usize, p: Vec3| t.ts[i - 1] + seg_dist(p, t.ps[i - 1], t.ps[i]).1.clamp(0.0, 1.0) * (t.ts[i] - t.ts[i - 1]);
                 let (mut s, mut t) = (part(a, i, p), part(b, j, q));
                 let ([a0, a1], [b0, b1]) = (a.span(), b.span());
-                for _ in 0..40 {
+                for _ in 0..int!(steps.newton.boolean_fall) {
                     let ((p, dp), (q, dq)) = ((a.c.at)(s), (b.c.at)(t));
                     let r = sub3(p, q);
                     let (e, f, g) = (dot3(dp, dp), dot3(dq, dq), dot3(dp, dq));
@@ -464,7 +464,7 @@ impl<'a> Work<'a> {
                     (t, len3(cross3(dp, dq)), cross3(dp, dq))
                 };
                 let mut d = len3(sub3(a.at(s), b.at(t)));
-                if turn(s).1 < 0.02 {
+                if turn(s).1 < num!(param.inside.boolean_edge_on_edge) {
                     if d <= num!(length.lies_on.boolean_touch_same) && explained(s) {
                         continue;
                     }
@@ -472,7 +472,7 @@ impl<'a> Work<'a> {
                     let mut near = (s, b.foot(a.at(s)).1);
                     let (mut lo, mut hi) = (a.ts[i.saturating_sub(2)], a.ts[(i + 1).min(a.ts.len() - 1)]);
                     let ends = (lo, hi);
-                    for _ in 0..60 {
+                    for _ in 0..int!(steps.bisection.boolean_pierces) {
                         let (m, n) = (lo + 0.382 * (hi - lo), lo + 0.618 * (hi - lo));
                         let (dm, dn) = (b.foot(a.at(m)).1, b.foot(a.at(n)).1);
                         for z in [(m, dm), (n, dn)] {
@@ -483,7 +483,7 @@ impl<'a> Work<'a> {
                         if dm < dn { hi = n } else { lo = m }
                     }
                     // (at an end of this stretch: the one beside it finds it)
-                    let edge = 0.02 * (ends.1 - ends.0);
+                    let edge = num!(param.inside.boolean_edge_on_edge) * (ends.1 - ends.0);
                     if near.1 > num!(length.contact.boolean_close) || (near.0 < ends.0 + edge && ends.0 > a0) || (near.0 > ends.1 - edge && ends.1 < a1) {
                         continue;
                     }
@@ -491,10 +491,10 @@ impl<'a> Work<'a> {
                         continue;
                     }
                     let mut quiet = None;
-                    let wide = |k: i32| { let w = 1e-7 * (ends.1 - ends.0) * 2f64.powi(k); ((near.0 - w).max(ends.0), (near.0 + w).min(ends.1)) };
-                    if let Some((mut l, mut r)) = (0..23).map(wide).find(|w| dot3(turn(w.0).2, turn(w.1).2) < 0.0) {
+                    let wide = |k: i32| { let w = num!(param.inside.boolean_edge_on_edge_2) * (ends.1 - ends.0) * 2f64.powi(k); ((near.0 - w).max(ends.0), (near.0 + w).min(ends.1)) };
+                    if let Some((mut l, mut r)) = (0..int!(steps.retries.boolean_edge_on_edge)).map(wide).find(|w| dot3(turn(w.0).2, turn(w.1).2) < 0.0) {
                         let hl = turn(l).2;
-                        for _ in 0..80 {
+                        for _ in 0..int!(steps.bisection.boolean_pierces_2) {
                             let m = 0.5 * (l + r);
                             if dot3(turn(m).2, hl) > 0.0 { l = m } else { r = m }
                         }
@@ -518,7 +518,7 @@ impl<'a> Work<'a> {
                     return Err(nearly(named(), d));
                 }
                 let p = a.at(s);
-                if !out.iter().any(|o| len3(sub3(o.2, p)) <= 2.0 * num!(length.same_point.boolean_touch_same)) {
+                if !out.iter().any(|o| len3(sub3(o.2, p)) <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.same_point.boolean_touch_same)) {
                     out.push((s, t, p));
                 }
             }
@@ -632,7 +632,7 @@ impl<'a> Work<'a> {
         let named = || format!("{} and {}", self.edge_name(who, e), self.face_name(1 - who, g));
         let known: Vec<f64> = ed.all().iter().filter(|m| self.on_face(1 - who, g, m.1)).map(|m| m.0).collect();
         let level = |t: f64, h: Option<P2>| -> Option<Foot> { skin.level(ed.way.at(t), h).filter(|f| f.far <= f.d.abs() + num!(length.contact.boolean_near)) };
-        let explained = |t: f64| known.iter().any(|&c| (0..=8).all(|k| level(t + (c - t) * f64::from(k) / 8.0, None).is_some_and(|f| f.d.abs() <= 1.5 * num!(length.lies_on.boolean_touch_same))));
+        let explained = |t: f64| known.iter().any(|&c| (0..=int!(samples.along.boolean_curves)).all(|k| level(t + (c - t) * f64::from(k) / int!(samples.along.boolean_curves, usize) as f64, None).is_some_and(|f| f.d.abs() <= num!(relative.factor_on_tolerance.boolean_edge_on_edge) * num!(length.lies_on.boolean_touch_same))));
         let mut runs: Vec<Vec<f64>> = vec![Vec::new()];
         for i in 1..ed.way.ts.len() {
             let (p, q, t0, t1) = (ed.way.ps[i - 1], ed.way.ps[i], ed.way.ts[i - 1], ed.way.ts[i]);
@@ -641,7 +641,7 @@ impl<'a> Work<'a> {
             for k in 0..n {
                 let (a, b) = (t0 + (t1 - t0) * k as f64 / n as f64, if k + 1 == n { t1 } else { t0 + (t1 - t0) * (k + 1) as f64 / n as f64 });
                 let run = runs.len() - 1;
-                if apart(&box3_of(&[ed.way.at(a), ed.way.at(b)]), &(lo, hi), ed.way.sag + 0.1 * long / n as f64) {
+                if apart(&box3_of(&[ed.way.at(a), ed.way.at(b)]), &(lo, hi), ed.way.sag + num!(length.margin.boolean_pierces) * long / n as f64) {
                     if !runs[run].is_empty() {
                         runs.push(Vec::new());
                     }
@@ -662,7 +662,7 @@ impl<'a> Work<'a> {
                 if let Some(z) = d(i + 1).filter(|z| y * z < 0.0) {
                     let (mut l, mut r, mut fl, mut fr) = (run[i], run[i + 1], y, z);
                     let mut h = at[i].as_ref().map(|f| f.uv);
-                    for k in 0..200 {
+                    for k in 0..int!(samples.along.boolean_edge_through) {
                         let m = if k % 3 == 2 { 0.5 * (l + r) } else { (fr * l - fl * r) / (fr - fl) };
                         let Some(f) = level(m, h) else { break };
                         h = Some(f.uv);
@@ -701,7 +701,7 @@ impl<'a> Work<'a> {
                     let (mut l, mut r) = (run[i - 1], run[i + 1]);
                     let h = at[i].as_ref().map(|f| f.uv);
                     let mut crossed = None;
-                    for _ in 0..70 {
+                    for _ in 0..int!(steps.bisection.boolean_edge_through) {
                         let (m, n) = (l + 0.382 * (r - l), l + 0.618 * (r - l));
                         let (Some(p), Some(q)) = (level(m, h), level(n, h)) else { break };
                         for (t, v) in [(m, p.d), (n, q.d)] {
@@ -720,7 +720,7 @@ impl<'a> Work<'a> {
                     if let Some((t, v)) = crossed.filter(|c| c.1.abs() > num!(length.lies_on.boolean_touch_same)) {
                         // through and back again
                         for (mut l, mut r, fl) in [(run[i - 1], t, x), (t, run[i + 1], v)] {
-                            for _ in 0..100 {
+                            for _ in 0..int!(steps.bisection.boolean_edge_through_2) {
                                 let m = 0.5 * (l + r);
                                 let Some(f) = level(m, h) else { break };
                                 if f.d * fl > 0.0 { l = m } else { r = m }
@@ -749,8 +749,8 @@ impl<'a> Work<'a> {
         let [a, b] = ed.way.span();
         [-1.0, 1.0].iter().map(|s| {
             let (mut first, mut deep) = (0.0f64, 0.0f64);
-            for k in 0..120 {
-                let t = (t + s * (b - a) * 1e-9 * 1.2f64.powi(k)).clamp(a, b);
+            for k in 0..int!(samples.along.boolean_dip) {
+                let t = (t + s * (b - a) * num!(param.difference_step.boolean_dip) * 1.2f64.powi(k)).clamp(a, b);
                 let Some(d) = skin.level(ed.way.at(t), Some(uv)).map(|l| l.d) else { break };
                 if first == 0.0 && d.abs() > num!(iterate.residual.boolean_edge_through) {
                     first = d.signum();
@@ -781,11 +781,11 @@ impl<'a> Work<'a> {
         }
         if !touch {
             let sin = unit3((ed.way.c.at)(t).1).map_or(0.0, |d| dot3(d, f.n).abs());
-            if sin < FLAT {
+            if sin < num!(angle.tangent.boolean_flat) {
                 // does it come back to the side it came from without having gone deep: then it only touches the face
                 let [a, b] = ed.way.span();
                 let leave = |s: f64| {
-                    (0..60).map(|k| (t + s * (b - a) * 1e-9 * 1.4f64.powi(k)).clamp(a, b)).find_map(|t| skin.level(ed.way.at(t), Some(f.uv)).map(|l| l.d).filter(|d| d.abs() >= num!(length.contact.boolean_close)))
+                    (0..int!(steps.retries.boolean_through)).map(|k| (t + s * (b - a) * num!(param.difference_step.boolean_dip) * 1.4f64.powi(k)).clamp(a, b)).find_map(|t| skin.level(ed.way.at(t), Some(f.uv)).map(|l| l.d).filter(|d| d.abs() >= num!(length.contact.boolean_close)))
                 };
                 if matches!((leave(-1.0), leave(1.0)), (Some(x), Some(y)) if x * y > 0.0) {
                     let deep = self.dip(ed, skin, t, f.uv);
@@ -795,7 +795,7 @@ impl<'a> Work<'a> {
                     out.push((t, p, true));
                     return Ok(());
                 }
-                if sin < num!(relative.degenerate.boolean_through) * SHALLOW {
+                if sin < num!(relative.degenerate.boolean_through) * num!(length.margin.boolean_shallow) {
                     return Err(touching(format!("{} cross at too small an angle", named())));
                 }
             }
@@ -898,10 +898,10 @@ fn edge_near(c: &Cut, on: [&Skin; 2], p: [Vec3; 2], named: &dyn Fn() -> String) 
         let fits = Track::new(&b, id.0).is_ok_and(|w| {
             let long: f64 = w.ps.windows(2).map(|x| len3(sub3(x[1], x[0]))).sum();
             let all = c.s[c.s.len() - 1];
-            (long / all - 1.0).abs() < 1e-2
-                && len3(sub3(w.ps[w.ps.len() - 1], p[1])) < 3.0 * num!(length.lies_on.boolean_touch_same)
-                && c.nodes.iter().all(|n| w.foot(n.p).1 < 3.0 * num!(length.lies_on.boolean_touch_same))
-                && w.ps.iter().all(|q| gap(on[0].surface, *q).max(gap(on[1].surface, *q)) < 3.0 * num!(length.lies_on.boolean_touch_same) + 1e-12 * len3(*q))
+            (long / all - 1.0).abs() < num!(relative.result_check.boolean_lines_agree)
+                && len3(sub3(w.ps[w.ps.len() - 1], p[1])) < num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.lies_on.boolean_touch_same)
+                && c.nodes.iter().all(|n| w.foot(n.p).1 < num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.lies_on.boolean_touch_same))
+                && w.ps.iter().all(|q| gap(on[0].surface, *q).max(gap(on[1].surface, *q)) < num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.lies_on.boolean_touch_same) + num!(relative.factor_on_tolerance.boolean_edge_near_2) * len3(*q))
         });
         if fits {
             return Ok(b.edges.swap_remove(id.0 as usize));
@@ -914,11 +914,11 @@ fn edge_near(c: &Cut, on: [&Skin; 2], p: [Vec3; 2], named: &dyn Fn() -> String) 
 fn follow_until(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, leave: &mut dyn FnMut(&Node) -> Result<bool, Stop>, named: &dyn Fn() -> String) -> Result<Option<(Vec<Node>, usize)>, Stop> {
     let astray = |why: &str| touching(format!("{}: the curve of their meeting is lost ({why})", named()));
     let mut nodes = vec![start];
-    let mut h = 0.02 * size;
+    let mut h = num!(march.step.boolean_nearest) * size;
     let mut way = 0.0;
     loop {
         let at = nodes[nodes.len() - 1];
-        if at.sin < SHALLOW {
+        if at.sin < num!(length.margin.boolean_shallow) {
             return Err(touching(format!("{} meet at too small an angle", named())));
         }
         let ahead = add3(at.p, scale3(at.t, h));
@@ -929,17 +929,17 @@ fn follow_until(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, leave: &
         } else {
             at.uv.map(Some)
         };
-        let good = |n: &Node| dot3(n.t, at.t) > 0.0 && between(n.t, at.t) <= TURN && (0..2).all(|k| between(n.n[k], at.n[k]) <= TURN) && len3(sub3(sub3(n.p, at.p), scale3(at.t, h))) <= 0.2 * h;
+        let good = |n: &Node| dot3(n.t, at.t) > 0.0 && between(n.t, at.t) <= num!(angle.limit.boolean_turn) && (0..2).all(|k| between(n.n[k], at.n[k]) <= num!(angle.limit.boolean_turn)) && len3(sub3(sub3(n.p, at.p), scale3(at.t, h))) <= num!(relative.result_check.boolean_follow) * h;
         let next = [hint, at.uv.map(Some), [None; 2]].into_iter().find_map(|x| meet(on, ahead, at.t, x, h).filter(|n| good(n)));
         let mut found: Option<(f64, usize, Node)> = None;
         for (i, q) in goals.iter().enumerate() {
             let w = sub3(*q, at.p);
             let s = dot3(w, at.t);
-            if s <= 2.0 * num!(length.contact.boolean_close).min(0.1 * h) || s > h * 1.000_001 || len3(sub3(w, scale3(at.t, s))) > 0.2 * s + 3.0 * num!(length.same_point.boolean_touch_same) {
+            if s <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.contact.boolean_close).min(num!(relative.result_check.boolean_follow_until) * h) || s > h * num!(relative.factor_on_tolerance.boolean_follow) || len3(sub3(w, scale3(at.t, s))) > num!(relative.result_check.boolean_follow) * s + 3.0 * num!(length.same_point.boolean_touch_same) {
                 continue;
             }
             if let Some(n) = meet(on, *q, at.t, [None; 2], h) {
-                if len3(sub3(n.p, *q)) <= 3.0 * num!(length.same_point.boolean_touch_same) / n.sin.max(num!(guard.division.drawing)) && dot3(n.t, at.t) > num!(angle.same_direction.boolean) && found.as_ref().map_or(true, |f| s < f.0) {
+                if len3(sub3(n.p, *q)) <= num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.same_point.boolean_touch_same) / n.sin.max(num!(guard.division.drawing)) && dot3(n.t, at.t) > num!(angle.same_direction.boolean) && found.as_ref().map_or(true, |f| s < f.0) {
                     found = Some((s, i, n));
                 }
             }
@@ -951,7 +951,7 @@ fn follow_until(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, leave: &
         }
         let Some(next) = next else {
             h /= 2.0;
-            if h < 1e-7 * size {
+            if h < num!(march.step.boolean_follow) * size {
                 return Err(astray("steps too small"));
             }
             continue;
@@ -961,10 +961,10 @@ fn follow_until(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, leave: &
         }
         way += len3(sub3(next.p, at.p));
         nodes.push(next);
-        if way > 40.0 * size || nodes.len() > 20_000 {
+        if way > num!(limit.largest_size.boolean_follow_until) * size || nodes.len() > int!(limit.most.boolean_follow) {
             return Err(astray("no end"));
         }
-        h = (1.5 * h).min(0.05 * size);
+        h = (1.5 * h).min(num!(march.step.boolean_follow_2) * size);
     }
 }
 
@@ -1070,7 +1070,7 @@ impl<'a> Work<'a> {
                     let mut seen = [0; 3];
                     for k in [0.31, 0.5, 0.77] {
                         let p = w.share(k);
-                        let Some(l) = skin.level(p, None).filter(|l| l.far <= 1.5 * num!(length.lies_on.boolean_touch_same)) else { continue };
+                        let Some(l) = skin.level(p, None).filter(|l| l.far <= num!(relative.factor_on_tolerance.boolean_edge_on_edge) * num!(length.lies_on.boolean_touch_same)) else { continue };
                         seen[match within(skin, self.a[1 - who], p, l.uv)? { Loc::In => 0, Loc::On => 1, Loc::Out => 2 }] += 1;
                     }
                     match seen {
@@ -1130,7 +1130,7 @@ impl<'a> Work<'a> {
                 let (Some(x), Some(y)) = (on[0].level(p, None), on[1].level(p, None)) else { continue };
                 let c = cross3(x.n, y.n);
                 // (tangent there, or as good as: if they touch only, the places tell)
-                if len3(c) < SHALLOW || len3(c) < FLAT && depth(on, p, size) < num!(length.contact.boolean_close) {
+                if len3(c) < num!(length.margin.boolean_shallow) || len3(c) < num!(angle.tangent.boolean_flat) && depth(on, p, size) < num!(length.contact.boolean_close) {
                     continue;
                 }
                 let t = scale3(c, 1.0 / len3(c));
@@ -1143,7 +1143,7 @@ impl<'a> Work<'a> {
                 if covered {
                     continue;
                 }
-                let n = meet(on, p, t, [None; 2], 0.05 * size).filter(|n| len3(sub3(n.p, p)) < 3.0 * num!(length.same_point.boolean_touch_same) / n.sin).ok_or_else(|| touching(format!("{} meet too flatly at a corner", named())))?;
+                let n = meet(on, p, t, [None; 2], num!(march.reach.boolean_curves) * size).filter(|n| len3(sub3(n.p, p)) < num!(march.reach.boolean_sections) * num!(length.same_point.boolean_touch_same) / n.sin).ok_or_else(|| touching(format!("{} meet too flatly at a corner", named())))?;
                 let mut inside = false;
                 let mut leave = |n: &Node| -> Result<bool, Stop> {
                     let l = state(n.p, n.uv.map(Some))?;
@@ -1174,8 +1174,8 @@ impl<'a> Work<'a> {
             let mut flat = false;
             for p in places {
                 let explained = |q: Vec3, m: f64| here.iter().any(|c| c.off(on, q) < m) || tracks.iter().any(|t| t.1.foot(q).1 < m) || goals.iter().any(|x| len3(sub3(*x, q)) < m);
-                let low = |n: &Node| n.sin < SHALLOW || n.sin < FLAT && depth(on, n.p, size) < num!(length.contact.boolean_close);
-                if let Some(mut n) = fall(on, *p, 4.0 * self.margin).filter(|n| !low(n)) {
+                let low = |n: &Node| n.sin < num!(length.margin.boolean_shallow) || n.sin < num!(angle.tangent.boolean_flat) && depth(on, n.p, size) < num!(length.contact.boolean_close);
+                if let Some(mut n) = fall(on, *p, num!(relative.factor_on_tolerance.boolean_curves) * self.margin).filter(|n| !low(n)) {
                     if explained(n.p, 2.0 * num!(length.contact.boolean_near)) {
                         continue;
                     }
@@ -1215,14 +1215,14 @@ impl<'a> Work<'a> {
                 if flat {
                     continue;
                 }
-                let Some((d, q, uv)) = nearest(on, *p, 4.0 * self.margin) else { continue };
+                let Some((d, q, uv)) = nearest(on, *p, num!(relative.factor_on_tolerance.boolean_curves) * self.margin) else { continue };
                 if d >= num!(length.contact.boolean_close) || explained(q, 100.0 * num!(length.contact.boolean_near)) || state(q, uv.map(Some))? != [Loc::In; 2] {
                     continue;
                 }
                 if d > num!(length.lies_on.boolean_touch_same) {
                     return Err(nearly(named(), d));
                 }
-                if !one_sided(on, q, uv, 0.25 * self.margin, size) {
+                if !one_sided(on, q, uv, num!(march.nudge.boolean_sections) * self.margin, size) {
                     return Err(touching(format!("{} lie nearly in each other near {:.4?}", named(), q)));
                 }
                 flat = true;
@@ -1278,10 +1278,10 @@ fn depth(on: [&Skin; 2], p: Vec3, size: f64) -> f64 {
     let Some(m) = unit3(cross3(x.n, cross3(x.n, y.n))) else { return 0.0 };
     [-1.0, 1.0].iter().map(|side| {
         let (mut first, mut deep) = (0.0f64, 0.0f64);
-        let mut s = 1e-7;
+        let mut s = num!(march.nudge.boolean_depth);
         while s < size {
             let mut q = add3(p, scale3(m, side * s));
-            for _ in 0..3 {
+            for _ in 0..int!(steps.retries.boolean_depth) {
                 let Some(l) = on[0].level(q, None) else { return f64::MAX };
                 q = sub3(q, scale3(l.n, l.d));
             }
@@ -1309,21 +1309,21 @@ fn one_sided(on: [&Skin; 2], q: Vec3, uv: [P2; 2], r: f64, size: f64) -> bool {
     let mut r = r;
     loop {
         let (mut lo, mut hi) = (0.0f64, 0.0f64);
-        for k in 0..16 {
+        for k in 0..int!(samples.along.boolean_outside) {
             let a = TAU * f64::from(k) / 16.0;
             let mut s = add3(q, add3(scale3(x, r * a.cos()), scale3(y, r * a.sin())));
-            for _ in 0..4 {
+            for _ in 0..int!(steps.retries.boolean_one_sided) {
                 let Some(l) = on[0].level(s, None) else { return false };
                 s = sub3(s, scale3(l.n, l.d));
             }
             let Some(l) = on[1].level(s, None) else { return false };
             (lo, hi) = (lo.min(l.d), hi.max(l.d));
         }
-        if lo.min(-hi) < -4.0 * num!(length.contact.boolean_touch_same) {
-            return lo.max(-hi) >= -1.5 * num!(length.contact.boolean_touch_same);
+        if lo.min(-hi) < -num!(relative.factor_on_tolerance.boolean_curves) * num!(length.contact.boolean_touch_same) {
+            return lo.max(-hi) >= -num!(relative.factor_on_tolerance.boolean_edge_on_edge) * num!(length.contact.boolean_touch_same);
         }
         r *= 2.0;
-        if r > 0.5 * size {
+        if r > num!(march.nudge.boolean_one_sided) * size {
             return false;
         }
     }
@@ -1429,14 +1429,14 @@ fn around(ps: &Body, uses: &[Use], v: u32, normal: &dyn Fn(Vec3) -> Option<Vec3>
     // b lies counter-clockwise of a
     let after = |a: &Ray, b: &Ray| -> Option<bool> {
         let d = wrap(b.angle - a.angle);
-        if d.abs() > 0.02 {
+        if d.abs() > num!(angle.limit.boolean_around) {
             return Some(d > 0.0);
         }
         let mut r = 0.5 * a.way.room().min(b.way.room());
         let mut said = None;
-        while r > 10.0 * num!(length.contact.boolean_touch_same) {
+        while r > num!(march.nudge.boolean_around) * num!(length.contact.boolean_touch_same) {
             let d = wrap(angle(b.way.off_end(b.end, r)) - angle(a.way.off_end(a.end, r)));
-            if d.abs() * r < 3.0 * num!(length.lies_on.boolean_touch_same) {
+            if d.abs() * r < num!(relative.factor_on_tolerance.boolean_edge_near) * num!(length.lies_on.boolean_touch_same) {
                 break;
             }
             said = Some(d > 0.0);
@@ -1446,7 +1446,7 @@ fn around(ps: &Body, uses: &[Use], v: u32, normal: &dyn Fn(Vec3) -> Option<Vec3>
     };
     for i in 1..k {
         let mut j = i;
-        while j > 0 && (wrap(rays[j].angle - rays[j - 1].angle).abs() <= 0.02 || (rays[j].angle - base).rem_euclid(TAU) < (rays[j - 1].angle - base).rem_euclid(TAU)) {
+        while j > 0 && (wrap(rays[j].angle - rays[j - 1].angle).abs() <= num!(angle.limit.boolean_around) || (rays[j].angle - base).rem_euclid(TAU) < (rays[j - 1].angle - base).rem_euclid(TAU)) {
             if after(&rays[j - 1], &rays[j]).ok_or_else(close)? {
                 break;
             }
@@ -1537,7 +1537,7 @@ fn bundled(skin: &Skin, cycles: &[Vec<Vec<P2>>]) -> Option<Vec<Vec<usize>>> {
                     let k = x / (x - y);
                     let up = [a[0] + k * (c[0] - a[0]), a[1] + k * (c[1] - a[1])];
                     let up = (up[0] * d[0] + up[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]);
-                    if up > num!(length.contact.spline) && best.map_or(true, |n| up < n.0 * (1.0 - 1e-9) || (up <= n.0 * (1.0 + 1e-9) && x > y)) {
+                    if up > num!(length.contact.spline) && best.map_or(true, |n| up < n.0 * (1.0 - num!(relative.result_check.boolean_prove)) || (up <= n.0 * (1.0 + num!(relative.result_check.boolean_prove)) && x > y)) {
                         best = Some((up, j, x > y));
                     }
                 }
@@ -1555,7 +1555,7 @@ fn bundled(skin: &Skin, cycles: &[Vec<Vec<P2>>]) -> Option<Vec<Vec<usize>>> {
     if std::env::var_os("CADASTER_TRACE").is_some() {
         eprintln!("bundled: turns {turns:?}, span {:?}", skin.span);
         for c in &chains {
-            eprintln!("  way {:?}", c.iter().step_by(1 + c.len() / 12).chain(c.last()).map(|p| p.map(|x| (x * 1e4).round() / 1e4)).collect::<Vec<_>>());
+            eprintln!("  way {:?}", c.iter().step_by(1 + c.len() / 12).chain(c.last()).map(|p| p.map(|x| (x * num!(output.rounding.boolean_bundled)).round() / num!(output.rounding.boolean_bundled))).collect::<Vec<_>>());
         }
     }
     let mut outer = vec![false; n];
@@ -1683,7 +1683,7 @@ impl<'a> Work<'a> {
                 let is = out[first..].iter().map(|p| area(&ps.body, &face_of(&face.surface, face.outward, &p.loops))).sum::<Option<f64>>();
                 if let (Some(x), Some(y)) = (was, is) {
                     let long: f64 = skin.rims.iter().flatten().flat_map(|r| r.ps.windows(2)).map(|w| len3(sub3(w[1], w[0]))).sum();
-                    if (x - y).abs() > 1e-6 * x + 10.0 * num!(length.same_geometry.boolean_touch_same) * long {
+                    if (x - y).abs() > num!(relative.result_check.boolean_prove_2) * x + 10.0 * num!(length.same_geometry.boolean_touch_same) * long {
                         return Err(touching(format!("the parts of {} do not add up ({y:.6} of {x:.6} mm2)", self.face_name(who, f))));
                     }
                 }
@@ -1716,7 +1716,7 @@ impl<'a> Work<'a> {
             let (p, d) = (scale3(add3(r.ps[k - 1], r.ps[k]), 0.5), sub3(r.ps[k], r.ps[k - 1]));
             let (Some(l), Some(d)) = (skin.level(p, None), unit3(d)) else { continue };
             let left = scale3(cross3(l.n, d), if r.rev { -1.0 } else { 1.0 });
-            let mut h = 0.3 * len3(sub3(r.ps[r.ps.len() - 1], r.ps[0])).max(0.1);
+            let mut h = num!(march.step.boolean_inner) * len3(sub3(r.ps[r.ps.len() - 1], r.ps[0])).max(num!(march.step.boolean_hollowed));
             while h > num!(length.contact.boolean_close) {
                 if take(add3(p, scale3(left, h)))? {
                     break;
@@ -1739,7 +1739,7 @@ impl<'a> Work<'a> {
         let mut best: Option<(f64, f64)> = None;
         let mut edge = f64::MAX;
         for f in 0..s.tris.len() {
-            if boxes_apart((&p, &p), (&s.lo[f], &s.hi[f]), self.margin) || !s.tris[f].iter().any(|t| point_tri_dist(p, t) <= 2.0 * self.margin) {
+            if boxes_apart((&p, &p), (&s.lo[f], &s.hi[f]), self.margin) || !s.tris[f].iter().any(|t| point_tri_dist(p, t) <= num!(relative.factor_on_tolerance.boolean_assembled) * self.margin) {
                 continue;
             }
             let Some(skin) = self.skins[other].get(&f) else { return Ok(None) };
@@ -1784,7 +1784,7 @@ impl<'a> Work<'a> {
                 'at: for p in self.inner(&ps.body, &parts[l[0]], l[0])? {
                     for (g, s) in &faces {
                         let skin = &self.skins[1 - who][g];
-                        let Some(x) = skin.level(p, None).filter(|x| x.far <= 2.0 * num!(length.lies_on.boolean_touch_same)) else { continue };
+                        let Some(x) = skin.level(p, None).filter(|x| x.far <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.lies_on.boolean_touch_same)) else { continue };
                         match within(skin, self.a[1 - who], p, x.uv)? {
                             Loc::In => {
                                 said = Some(if *s { Class::OnSame } else { Class::OnOther });
@@ -1849,13 +1849,13 @@ pub fn combine_touching(a: &Body, b: &Body, how: Combine) -> Result<Change, Stop
         Ok(box_of(&l))
     };
     let boxes = [reach(&a)?, reach(&b)?];
-    if boxes.iter().flat_map(|b| [b.0, b.1]).flatten().any(|v| !(v.abs() <= 1e6)) {
+    if boxes.iter().flat_map(|b| [b.0, b.1]).flatten().any(|v| !(v.abs() <= num!(limit.largest_size.boolean_combined))) {
         return Err(cannot("a body reaches farther than a kilometre"));
     }
     let small = boxes.iter().map(|b| len3(sub3(b.1, b.0))).fold(f64::MAX, f64::min);
-    let chord = (0.0015 * small).clamp(5e-4, 0.02);
+    let chord = (num!(mesh.chord.boolean_combined_2) * small).clamp(num!(mesh.chord.boolean_combined), num!(mesh.chord.boolean_stacked_2));
     match attempt(&a, &b, how, chord) {
-        Err(s) if s.refusal == Refusal::Touching && chord > 2e-3 => attempt(&a, &b, how, chord / 4.0).map_err(|t| if t.refusal == Refusal::Touching { s } else { t }),
+        Err(s) if s.refusal == Refusal::Touching && chord > num!(mesh.chord.boolean_combined_3) => attempt(&a, &b, how, chord / 4.0).map_err(|t| if t.refusal == Refusal::Touching { s } else { t }),
         r => r,
     }
 }
@@ -1868,13 +1868,13 @@ fn unchanged(b: &Body, tool: bool) -> Change {
 fn attempt(a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, Stop> {
     let mut time = std::time::Instant::now();
     let solids = [Solid::new(a, chord)?, Solid::new(b, chord)?];
-    let margin = 4.0 * chord + num!(length.margin.boolean_close);
+    let margin = num!(mesh.heuristic.boolean_attempt) * chord + num!(length.margin.boolean_close);
     clock(&mut time, "touch: meshes");
     let mut w = Work { a: [a, b], solids, skins: Default::default(), pairs: Vec::new(), eds: Default::default(), spots: Vec::new(), at: Default::default(), inn: Default::default(), contacts: Vec::new(), margin };
     if !boxes_apart((&w.solids[0].all.0, &w.solids[0].all.1), (&w.solids[1].all.0, &w.solids[1].all.1), margin) {
         for i in 0..a.faces.len() {
             for j in 0..b.faces.len() {
-                let l = near_places(&w.solids[0], i, &w.solids[1], j, margin, 0.5 * margin);
+                let l = near_places(&w.solids[0], i, &w.solids[1], j, margin, num!(mesh.heuristic.boolean_attempt_2) * margin);
                 if !l.is_empty() {
                     w.pairs.push((i, j, l));
                 }
@@ -2039,8 +2039,8 @@ impl<'a> Work<'a> {
             let ((p, f), (q, g)) = (&faces[i], &faces[j]);
             let one = if p.who == q.who { p.face == q.face } else {
                 let way = Track::new(&ps.body, x)?;
-                let size = f64::max(2.0 * way.room(), 1.0);
-                between_surfaces(&f.surface, &g.surface, way.share(0.5), size).is_some_and(|d| d.0 <= 2.0 * num!(length.lies_on.boolean_touch_same))
+                let size = f64::max(num!(relative.factor_on_tolerance.boolean_assembled) * way.room(), 1.0);
+                between_surfaces(&f.surface, &g.surface, way.share(0.5), size).is_some_and(|d| d.0 <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.lies_on.boolean_touch_same))
                     && match (normal(f, way.share(0.5)), normal(g, way.share(0.5))) { (Some(n), Some(m)) => dot3(n, m) > 0.0, _ => f.outward == g.outward }
             };
             if one {
@@ -2149,11 +2149,11 @@ impl<'a> Work<'a> {
         let made: Vec<Face> = grouped(&mut ps.body, &f.surface, f.outward, &ways)?.into_iter().map(|g| face_of(&f.surface, f.outward, &g.into_iter().map(|c| ways[c].clone()).collect::<Vec<_>>())).collect();
         // (a ball or a ring that is whole again cannot be held without a seam: its parts stay)
         let is = made.iter().map(|f| area(&ps.body, f)).sum::<Option<f64>>();
-        let fits = matches!((was, is), (Some(x), Some(y)) if (x - y).abs() <= 1e-6 * x + 1e-6);
+        let fits = matches!((was, is), (Some(x), Some(y)) if (x - y).abs() <= num!(relative.result_check.boolean_prove_2) * x + num!(relative.result_check.boolean_prove_2));
         // (a spline face alone is an open mesh, which is refused as such: the proof meshes it with the rest)
         let meshed = matches!(f.surface, Surface::Plane { .. } | Surface::Spline(_)) || made.iter().all(|f| {
             let alone = Body { vertices: ps.body.vertices.clone(), edges: ps.body.edges.clone(), faces: vec![f.clone()], caps: Vec::new() };
-            alone.mesh_checked(0.05).is_ok()
+            alone.mesh_checked(num!(mesh.chord.boolean_stacked)).is_ok()
         });
         Ok((fits && meshed).then_some(made))
     }
@@ -2200,7 +2200,7 @@ fn joined(b: &Body, x: u32, y: u32, v: VertexId) -> Option<(Edge, bool)> {
     // the new edge runs from the far end of x over v to the far end of y
     let (rx, ry) = (ex.0 == v, ey.1 == v);
     let (p, m, q) = (b.pos(from), b.pos(v), b.pos(to));
-    let near = |a: Vec3, b: Vec3| len3(sub3(a, b)) <= 2.0 * num!(length.same_point.boolean_touch_same);
+    let near = |a: Vec3, b: Vec3| len3(sub3(a, b)) <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.same_point.boolean_touch_same);
     let sweep = |e: u32| b.edge_curve(EdgeId(e)).map(|c| (c.cuts[c.cuts.len() - 1] - c.cuts[0]).abs());
     match (&b.edges[x as usize], &b.edges[y as usize]) {
         (Edge::Line { .. }, Edge::Line { .. }) => {
@@ -2208,7 +2208,7 @@ fn joined(b: &Body, x: u32, y: u32, v: VertexId) -> Option<(Edge, bool)> {
             (from != to && d <= num!(length.lies_on.boolean_touch_same) && k > 0.0 && k < 1.0).then_some((Edge::Line { from, to }, rx))
         }
         (Edge::Arc { center: c, axis: z, radius: r, .. }, Edge::Arc { center: o, axis: w, radius: s, .. }) => {
-            if !near(*c, *o) || (r - s).abs() > 2.0 * num!(length.same_geometry.boolean_touch_same) || len3(cross3(*z, *w)) > num!(angle.parallel.boolean) || (dot3(*z, *w) > 0.0) != (rx == ry) || sweep(x)? + sweep(y)? > TAU + num!(angle.parallel.boolean) {
+            if !near(*c, *o) || (r - s).abs() > num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.same_geometry.boolean_touch_same) || len3(cross3(*z, *w)) > num!(angle.parallel.boolean) || (dot3(*z, *w) > 0.0) != (rx == ry) || sweep(x)? + sweep(y)? > TAU + num!(angle.parallel.boolean) {
                 return None;
             }
             let axis = if rx { scale3(*z, -1.0) } else { *z };
@@ -2246,7 +2246,7 @@ pub fn stacked_apart(a: &Body, b: &Body) -> Result<Body, Stop> {
             let Some(j) = owner.insert(u.0 .0, i).filter(|j| (*j < first) != (i < first)) else { continue };
             let (g, way) = (&made.faces[j], Track::new(&made, u.0 .0)?);
             let m = way.share(0.5);
-            if between_surfaces(&f.surface, &g.surface, m, f64::max(2.0 * way.room(), 1.0)).is_some_and(|d| d.0 <= 2.0 * num!(length.lies_on.boolean_touch_same) && d.1 == (f.outward == g.outward)) {
+            if between_surfaces(&f.surface, &g.surface, m, f64::max(num!(relative.factor_on_tolerance.boolean_assembled) * way.room(), 1.0)).is_some_and(|d| d.0 <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.lies_on.boolean_touch_same) && d.1 == (f.outward == g.outward)) {
                 return Err(cannot("faces of the two bodies go on in one surface"));
             }
         }

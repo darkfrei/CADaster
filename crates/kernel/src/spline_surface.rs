@@ -518,7 +518,7 @@ impl<'a> Patch<'a> {
         let mut q = [0, 1].map(|k| q[k].clamp(self.lo[k], self.hi[k]));
         let mut j = self.jet(q);
         let mut best = dot3(sub3(j.p, p), sub3(j.p, p));
-        for _ in 0..40 {
+        for _ in 0..int!(steps.newton.spline_foot) {
             let r = sub3(j.p, p);
             let g = [dot3(r, j.u), dot3(r, j.v)];
             // a side of the range the point lies beyond: stay on it
@@ -568,7 +568,7 @@ impl<'a> Patch<'a> {
                     break;
                 }
                 // at the level of rounding: the steps have settled
-                if moved[0].max(moved[1]) < num!(iterate.param_still.spline) || d - best <= 1e-14 * best {
+                if moved[0].max(moved[1]) < num!(iterate.param_still.spline) || d - best <= num!(relative.result_check.spline_foot) * best {
                     done = true;
                     break;
                 }
@@ -604,7 +604,7 @@ impl<'a> Patch<'a> {
         let s = [(c * x - b * y) / det, (a * y - b * x) / det];
         // (only a little: the plane is not the surface)
         [0, 1].map(|k| {
-            let most = 0.01 * (self.hi[k] - self.lo[k]);
+            let most = num!(march.step.spline_beside) * (self.hi[k] - self.lo[k]);
             q[k] + s[k].clamp(-most, most)
         })
     }
@@ -618,7 +618,7 @@ impl<'a> Patch<'a> {
         let part = [0, 1].map(|k| self.size[k] / (self.hi[k] - self.lo[k]));
         let held = [0, 1].map(|k| {
             // at an end with the point clearly beyond it
-            let beyond = 1e-9 * part[k] * self.size[k].max(1e-3);
+            let beyond = num!(length.margin.spline_drift) * part[k] * self.size[k].max(num!(length.margin.spline_drift_2));
             fix == Some(k) || (q[k] <= self.lo[k] && g[k] > beyond) || (q[k] >= self.hi[k] && g[k] < -beyond)
         });
         let (x, y) = (dot3(j.u, dp), dot3(j.v, dp));
@@ -641,7 +641,7 @@ impl<'a> Patch<'a> {
     // starting places over the whole patch
     fn seed(&mut self) {
         if self.grid.is_empty() {
-            let per = [0, 1].map(|k| if self.s.knots[k].len() > 40 { 2 } else { (self.s.degree[k] + 1).max(3) });
+            let per = [0, 1].map(|k| if self.s.knots[k].len() > int!(samples.along.spline_seed) { 2 } else { (self.s.degree[k] + 1).max(3) });
             let (us, vs) = (self.lines(0, per[0]), self.lines(1, per[1]));
             self.grid = us.iter().flat_map(|u| vs.iter().map(|v| [*u, *v])).map(|q| (q, self.spot(q))).collect();
         }
@@ -661,11 +661,11 @@ impl<'a> Patch<'a> {
         let mut near: Vec<(f64, [f64; 2])> = self.grid.iter().map(|(q, s)| (dot3(sub3(*s, p), sub3(*s, p)), *q)).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut out: Vec<([f64; 2], f64)> = Vec::new();
-        let apart = |a: [f64; 2], b: [f64; 2]| (0..2).any(|k| (a[k] - b[k]).abs() > 1e-3 * (self.hi[k] - self.lo[k]));
+        let apart = |a: [f64; 2], b: [f64; 2]| (0..2).any(|k| (a[k] - b[k]).abs() > num!(param.inside.spline_feet) * (self.hi[k] - self.lo[k]));
         // neighbours on the grid lead to one foot: only starts away from the feet found are tried
         let mut tried: Vec<[f64; 2]> = Vec::new();
-        for (_, q) in near.into_iter().take(400) {
-            if tried.len() >= 12 || tried.iter().any(|t| (0..2).all(|k| (t[k] - q[k]).abs() < 0.15 * (self.hi[k] - self.lo[k]))) {
+        for (_, q) in near.into_iter().take(int!(samples.along.spline_feet_2)) {
+            if tried.len() >= int!(samples.along.spline_feet) || tried.iter().any(|t| (0..2).all(|k| (t[k] - q[k]).abs() < num!(param.inside.spline_feet_2) * (self.hi[k] - self.lo[k]))) {
                 continue;
             }
             tried.push(q);
@@ -678,7 +678,7 @@ impl<'a> Patch<'a> {
         if out.iter().all(|x| x.1 > tol) {
             let mut near: Vec<(f64, [f64; 2])> = self.grid.iter().map(|(q, s)| (dot3(sub3(*s, p), sub3(*s, p)), *q)).collect();
             near.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (_, q) in near.into_iter().take(40) {
+            for (_, q) in near.into_iter().take(int!(samples.along.spline_seed)) {
                 let (f, _, d) = self.foot(p, q, None);
                 out.push((f, d));
                 if d <= tol {
@@ -700,20 +700,20 @@ impl<'a> Patch<'a> {
     pub fn feet_soon(&self, p: Vec3, tol: f64) -> Vec<([f64; 2], f64)> {
         let mut near: Vec<(f64, u32)> = self.grid.iter().zip(0..).map(|((_, s), i)| (dot3(sub3(*s, p), sub3(*s, p)), i)).collect();
         let by = |a: &(f64, u32), b: &(f64, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
-        if near.len() > 400 {
-            near.select_nth_unstable_by(399, by);
-            near.truncate(400);
+        if near.len() > int!(limit.most.spline_feet_soon) {
+            near.select_nth_unstable_by(int!(limit.most.spline_feet_soon, usize).saturating_sub(1), by);
+            near.truncate(int!(limit.most.spline_feet_soon, usize));
         }
         near.sort_unstable_by(by);
         let start = |x: &(f64, u32)| self.grid[x.1 as usize].0;
         let mut out: Vec<([f64; 2], f64)> = Vec::new();
-        let apart = |a: [f64; 2], b: [f64; 2]| (0..2).any(|k| (a[k] - b[k]).abs() > 1e-3 * (self.hi[k] - self.lo[k]));
+        let apart = |a: [f64; 2], b: [f64; 2]| (0..2).any(|k| (a[k] - b[k]).abs() > num!(param.inside.spline_feet) * (self.hi[k] - self.lo[k]));
         let mut tried: Vec<[f64; 2]> = Vec::new();
         for q in near.iter().map(start) {
-            if tried.len() >= 12 {
+            if tried.len() >= int!(steps.retries.spline_feet_soon) {
                 break;
             }
-            if tried.iter().any(|t| (0..2).all(|k| (t[k] - q[k]).abs() < 0.15 * (self.hi[k] - self.lo[k]))) {
+            if tried.iter().any(|t| (0..2).all(|k| (t[k] - q[k]).abs() < num!(param.inside.spline_feet_2) * (self.hi[k] - self.lo[k]))) {
                 continue;
             }
             tried.push(q);
@@ -723,7 +723,7 @@ impl<'a> Patch<'a> {
             }
         }
         if out.iter().all(|x| x.1 > tol) {
-            for q in near.iter().take(40).map(start) {
+            for q in near.iter().take(int!(samples.along.spline_seed)).map(start) {
                 let (f, _, d) = self.foot(p, q, None);
                 out.push((f, d));
                 if d <= tol {
@@ -749,7 +749,7 @@ impl<'a> Patch<'a> {
     /// little nearer to the middle
     pub fn normal(&self, q: [f64; 2]) -> Vec3 {
         let mut q = q;
-        for k in [0.0, 1e-6, 1e-4, 1e-2] {
+        for k in [0.0, num!(param.difference_step.spline_normal), num!(param.difference_step.spline_normal_2), num!(param.difference_step.spline_normal_3)] {
             q = [0, 1].map(|i| q[i] + k * ((self.lo[i] + self.hi[i]) / 2.0 - q[i]));
             let n = self.first(q).cross();
             let l = len(n);

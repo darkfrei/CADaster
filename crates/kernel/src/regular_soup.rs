@@ -76,11 +76,11 @@ impl Fine {
         let mut t = t.min(self.t.len() - 1);
         let mut p = nearest(self.corners(t), q);
         let mut d = far(p, q);
-        for _ in 0..10_000 {
+        for _ in 0..int!(steps.retries.mesh_foot) {
             let mut to = None;
             // inside the triangle and near it: no other one is nearer (the piece bends softly)
             let c = self.corners(t);
-            if d < 0.05 * far(c[0], c[1]) && (0..3).all(|i| { let e = sub3(c[(i + 1) % 3], c[i]); dot3(cross3(e, sub3(p, c[i])), self.n[t]) > 1e-3 * dot3(e, e) }) {
+            if d < num!(relative.result_check.mesh_mesh_regular) * far(c[0], c[1]) && (0..3).all(|i| { let e = sub3(c[(i + 1) % 3], c[i]); dot3(cross3(e, sub3(p, c[i])), self.n[t]) > num!(relative.result_check.mesh_fill) * dot3(e, e) }) {
                 break;
             }
             for k in self.t[t] {
@@ -149,8 +149,8 @@ pub fn mesh_evened(fine: &Mesh, ask: &RegularAsk) -> Result<Mesh, Refusal> {
         return Err(bad());
     }
     let edge = if ask.edge > 0.0 { ask.edge } else { size / 30.0 };
-    let caps = Caps { chord: ask.chord, edge, flat: edge, floor: (1.5 * ask.chord).min(edge), long: crate::regular_mesh::LONG };
-    let slope = (0.35 * (if ask.grade.is_finite() { ask.grade } else { 2.0 } - 1.0)).clamp(0.05, 1.0);
+    let caps = Caps { chord: ask.chord, edge, flat: edge, floor: (1.5 * ask.chord).min(edge), long: num!(mesh.heuristic.mesh_long) };
+    let slope = (num!(mesh.heuristic.mesh_regular_once) * (if ask.grade.is_finite() { ask.grade } else { 2.0 } - 1.0)).clamp(num!(mesh.heuristic.mesh_of), 1.0);
     // the pieces between sharp lines
     let walk = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
     let mut side: HashMap<(u32, u32), usize> = HashMap::new();
@@ -163,7 +163,7 @@ pub fn mesh_evened(fine: &Mesh, ask: &RegularAsk) -> Result<Mesh, Refusal> {
         let p = t.map(|k| m.points[k as usize]);
         let top = far(p[0], p[1]).max(far(p[1], p[2])).max(far(p[2], p[0]));
         let high = len(cross3(sub3(p[1], p[0]), sub3(p[2], p[0]))) / top.max(num!(guard.division.mesh));
-        high < 1.2 * ask.chord || (high < 4.0 * ask.chord && top > 60.0 * high)
+        high < num!(angle.limit.mesh_mend_3) * ask.chord || (high < num!(angle.limit.mesh_even_flats) * ask.chord && top > num!(angle.limit.mesh_mesh_evened) * high)
     }).collect();
     let mut piece = vec![usize::MAX; m.triangles.len()];
     let mut count = 0;
@@ -176,7 +176,7 @@ pub fn mesh_evened(fine: &Mesh, ask: &RegularAsk) -> Result<Mesh, Refusal> {
         while let Some(t) = todo.pop() {
             for (a, b) in walk(&m.triangles[t]) {
                 let o = *side.get(&(b, a)).ok_or_else(bad)?;
-                if piece[o] == usize::MAX && !thin[o] && dot3(n[t], n[o]) > 0.94 {
+                if piece[o] == usize::MAX && !thin[o] && dot3(n[t], n[o]) > num!(angle.sharp_edge.mesh_mesh_evened) {
                     piece[o] = count;
                     todo.push(o);
                 }
@@ -184,7 +184,7 @@ pub fn mesh_evened(fine: &Mesh, ask: &RegularAsk) -> Result<Mesh, Refusal> {
         }
         count += 1;
     }
-    for round in 0..40 {
+    for round in 0..int!(steps.retries.mesh_mesh_evened) {
         let mut left = false;
         for t in (0..piece.len()).filter(|t| thin[*t]) {
             if piece[t] != usize::MAX {
@@ -225,7 +225,7 @@ pub fn mesh_evened(fine: &Mesh, ask: &RegularAsk) -> Result<Mesh, Refusal> {
         }
         let Some((a, b)) = walk(t).into_iter().min_by(|x, y| long(&m, x.0, x.1).total_cmp(&long(&m, y.0, y.1))) else { continue };
         if lines.binary_search(&(a.min(b), a.max(b))).is_err() {
-            let w = (2.6 * long(&m, a, b)).max(2.5 * ask.chord);
+            let w = (2.6 * long(&m, a, b)).max(num!(mesh.heuristic.mesh_narrow) * ask.chord);
             for k in [a, b] {
                 least.entry(k).and_modify(|x| *x = x.min(w));
             }
@@ -237,7 +237,7 @@ pub fn mesh_evened(fine: &Mesh, ask: &RegularAsk) -> Result<Mesh, Refusal> {
         let (p, q) = (m.points[a as usize], m.points[b as usize]);
         let d = far(p, q);
         let at = |x: f64| -> V3 { std::array::from_fn(|i| p[i] + (q[i] - p[i]) * x) };
-        let steps = 400;
+        let steps = int!(samples.along.mesh_mesh_evened);
         let sum: Vec<f64> = (0..=steps).scan(0.0, |s, i| { if i > 0 { *s += d / steps as f64 / field.at(at((i as f64 - 0.5) / steps as f64)) } Some(*s) }).collect();
         let n = sum[steps].round() as usize;
         if n < 2 {
@@ -318,7 +318,7 @@ pub fn mesh_evened(fine: &Mesh, ask: &RegularAsk) -> Result<Mesh, Refusal> {
         out.face_of.resize(out.triangles.len(), i as u32);
     }
     out.points = points;
-    tidy(&mut out, 0.8 * ask.chord);
+    tidy(&mut out, num!(mesh.heuristic.mesh_net) * ask.chord);
     let out = packed(out);
     if !crate::clear::closed(&out) {
         return Err(bad());

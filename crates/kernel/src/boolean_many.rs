@@ -284,13 +284,13 @@ type Waits = Vec<(usize, Stop, bool)>;
 fn pass(a: &Body, tools: &[&Body], proof: Proof) -> Result<(Change, Waits), Stop> {
     let mut time = std::time::Instant::now();
     let small = tools.iter().map(|t| size_of(t)).fold(size_of(a), f64::min);
-    let chord = (0.0015 * small).clamp(5e-4, 0.02);
-    let margin = 4.0 * chord + 1e-5;
+    let chord = (num!(mesh.chord.boolean_combined_2) * small).clamp(num!(mesh.chord.boolean_combined), num!(mesh.chord.boolean_stacked_2));
+    let margin = num!(mesh.heuristic.boolean_attempt) * chord + num!(length.margin.boolean_attempt);
     let bodies: Vec<&Body> = std::iter::once(a).chain(tools.iter().copied()).collect();
     let (body, first) = beside(&bodies);
     let maps: Vec<Around> = bodies.iter().map(|b| Around::new(b)).collect();
     let grounds: Vec<Ground> = maps.iter().map(|m| Ground::new(m, chord)).collect();
-    if grounds.iter().any(|g| g.all.0.iter().chain(&g.all.1).any(|v| !(v.abs() <= 1e6))) {
+    if grounds.iter().any(|g| g.all.0.iter().chain(&g.all.1).any(|v| !(v.abs() <= num!(limit.largest_size.boolean_combined)))) {
         return Err(cannot("a body reaches farther than a kilometre"));
     }
     let owner = |which: usize| -> Vec<usize> { (0..bodies.len()).flat_map(|k| std::iter::repeat(k).take(first[k + 1][which] - first[k][which])).collect() };
@@ -680,7 +680,7 @@ impl<'j, 'a> Joining<'j, 'a> {
         for i in 1..c.nodes.len() {
             let x = box3_of(&[c.nodes[i - 1].p, c.nodes[i].p]);
             let long = c.s[i] - c.s[i - 1];
-            if apart(&x, &b, 0.1 * long + self.w.margin) {
+            if apart(&x, &b, num!(length.margin.boolean_pierces) * long + self.w.margin) {
                 if run.len() > 1 {
                     runs.push(std::mem::take(&mut run));
                 }
@@ -699,7 +699,7 @@ impl<'j, 'a> Joining<'j, 'a> {
         }
         let inside = |p: Vec3| -> Result<Loc, Stop> {
             let Some(f) = skin.level(p, None) else { return Ok(Loc::Out) };
-            if f.far > 1e-3 { Ok(Loc::Out) } else { skin.locate(self.w.body, p, f.uv) }
+            if f.far > num!(march.reach.boolean_through) { Ok(Loc::Out) } else { skin.locate(self.w.body, p, f.uv) }
         };
         for r in &runs {
             for i in 1..r.len() {
@@ -712,7 +712,7 @@ impl<'j, 'a> Joining<'j, 'a> {
                 if y.1 * z.1 > 0.0 && y.1.abs() <= x.1.abs() && y.1.abs() <= z.1.abs() && y.1.abs() < z.0 - x.0 {
                     let (mut lo, mut hi, side) = (x.0, z.0, y.1.signum());
                     let mut low = (y.0, y.1.abs());
-                    for _ in 0..40 {
+                    for _ in 0..int!(steps.bisection.boolean_through) {
                         let (m, n) = (lo + 0.382 * (hi - lo), lo + 0.618 * (hi - lo));
                         let (Some(p), Some(q)) = (level(m), level(n)) else { break };
                         let (p, q) = (p * side, q * side);
@@ -749,7 +749,7 @@ impl<'j, 'a> Joining<'j, 'a> {
                 }
                 continue;
             }
-            for i in 0..60 {
+            for i in 0..int!(steps.bisection.boolean_pierces) {
                 if (hi - lo).abs() < num!(iterate.param_still.boolean_through) * (1.0 + lo.abs()) || x.0.abs().min(y.0.abs()) < num!(iterate.param_still.boolean_through) {
                     break;
                 }
@@ -761,10 +761,10 @@ impl<'j, 'a> Joining<'j, 'a> {
             // the point on all three surfaces
             let mut p = z.1.p;
             let hint = z.1.uv;
-            for _ in 0..12 {
+            for _ in 0..int!(steps.newton.boolean_nearest) {
                 let (Some(f), Some(g), Some(k)) = (on[0].level(p, Some(hint[0])), on[1].level(p, Some(hint[1])), skin.level(p, None)) else { break };
                 let Some(step) = solve3([f.n, g.n, k.n], [-f.d, -g.d, -k.d]) else { break };
-                if len3(step) > 1e-3 {
+                if len3(step) > num!(march.reach.boolean_through) {
                     break;
                 }
                 p = add3(p, step);
@@ -782,7 +782,7 @@ impl<'j, 'a> Joining<'j, 'a> {
                 Loc::In => {}
             }
             let up = dot3(z.1.t, f.n);
-            if up.abs() < 0.5 * FLAT || len3(sub3(p, z.1.p)) > num!(length.contact.boolean_near) {
+            if up.abs() < num!(angle.tangent.boolean_curves) * num!(angle.tangent.boolean_flat) || len3(sub3(p, z.1.p)) > num!(length.contact.boolean_near) {
                 return Err(lost());
             }
             if out.iter().all(|o| len3(sub3(o.1, p)) > num!(length.same_point.model)) {
@@ -804,7 +804,7 @@ impl<'j, 'a> Joining<'j, 'a> {
     fn triple(&self, spots: &mut Vec<(Vec3, Source)>, triples: &mut Triples, mut faces: [usize; 3], p: Vec3) -> usize {
         faces.sort_unstable();
         let l = triples.entry(faces).or_default();
-        if let Some(x) = l.iter_mut().find(|x| len3(sub3(x.0, p)) < 0.1 * num!(length.same_point.boolean_near)) {
+        if let Some(x) = l.iter_mut().find(|x| len3(sub3(x.0, p)) < num!(length.same_point.boolean_triple) * num!(length.same_point.boolean_near)) {
             x.2 += 1;
             return x.1;
         }
@@ -850,11 +850,11 @@ impl<'j, 'a> Joining<'j, 'a> {
         }
         marks.sort_by(|a, b| a.t.total_cmp(&b.t));
         for x in marks.windows(2) {
-            if len3(sub3(spots[x[0].spot].0, spots[x[1].spot].0)) < 10.0 * num!(length.same_point.boolean_near) {
+            if len3(sub3(spots[x[0].spot].0, spots[x[1].spot].0)) < num!(relative.factor_on_tolerance.boolean_pieces_of) * num!(length.same_point.boolean_near) {
                 return Err(self.blame(x[0].who.max(l.of[0]), if x[0].who == x[1].who { l.of[1] } else { x[1].who }, "four faces meet nearly in one point"));
             }
         }
-        if let Some(x) = marks.iter().find(|m| !closed && [0, 1].iter().any(|e| len3(sub3(spots[ends[*e].0].0, spots[m.spot].0)) < 10.0 * num!(length.same_point.boolean_near))) {
+        if let Some(x) = marks.iter().find(|m| !closed && [0, 1].iter().any(|e| len3(sub3(spots[ends[*e].0].0, spots[m.spot].0)) < num!(relative.factor_on_tolerance.boolean_pieces_of) * num!(length.same_point.boolean_near))) {
             return Err(self.blame(x.who.max(l.of[0]), l.of[1], "an edge ends nearly on another tool"));
         }
         // all pieces, and which of them stay
@@ -886,7 +886,7 @@ impl<'j, 'a> Joining<'j, 'a> {
                 x.p = spots[spot].0;
                 Ok(x)
             };
-            let between = |a: f64, b: f64| -> Vec<Node> { let e = 1e-3 * (b - a); c.nodes.iter().zip(&c.s).filter(|(_, s)| **s > a + e && **s < b - e).map(|x| *x.0).collect() };
+            let between = |a: f64, b: f64| -> Vec<Node> { let e = num!(param.inside.boolean_pieces_of_2) * (b - a); c.nodes.iter().zip(&c.s).filter(|(_, s)| **s > a + e && **s < b - e).map(|x| *x.0).collect() };
             let mut nodes: Vec<Node> = Vec::new();
             let end_of = |k: usize| if k == 0 { ends[0] } else if k == n { ends[1] } else { (marks[k - 1].spot, [None; 2]) };
             let (from, to);
@@ -897,7 +897,7 @@ impl<'j, 'a> Joining<'j, 'a> {
                 nodes.extend(between(ts[n - 1], all));
                 let turn: [P2; 2] = std::array::from_fn(|k| { let (z, a) = (c.nodes[c.nodes.len() - 1].uv[k], c.nodes[0].uv[k]); [z[0] - a[0], z[1] - a[1]] });
                 let moved = |mut x: Node| { for k in 0..2 { x.uv[k] = [x.uv[k][0] + turn[k][0], x.uv[k][1] + turn[k][1]] } x };
-                if ts[n - 1] < all * (1.0 - 1e-6) && ts[1] > all * 1e-6 {
+                if ts[n - 1] < all * (1.0 - num!(param.inside.boolean_pieces_of)) && ts[1] > all * num!(param.inside.boolean_pieces_of) {
                     nodes.push(c.nodes[c.nodes.len() - 1]);
                 }
                 nodes.extend(between(0.0, ts[1]).into_iter().map(moved));
@@ -954,7 +954,7 @@ impl<'j, 'a> Joining<'j, 'a> {
             let s = self.skin(self.w.first[who][0] + f)?;
             let l = s.level(p, None)?;
             let foot = sub3(p, scale3(l.n, l.d));
-            if l.d.abs() < 10.0 * num!(length.lies_on.boolean_near) || !matches!(s.locate(self.w.body, foot, l.uv), Ok(Loc::In)) {
+            if l.d.abs() < num!(relative.factor_on_tolerance.boolean_pieces_of) * num!(length.lies_on.boolean_near) || !matches!(s.locate(self.w.body, foot, l.uv), Ok(Loc::In)) {
                 return None;
             }
             if best.map_or(true, |b| l.d.abs() < b.abs()) {
@@ -969,7 +969,7 @@ impl<'j, 'a> Joining<'j, 'a> {
     fn outside(&self, marks: &[Mark], rooms: &[[f64; 2]], ts: &[f64], stay: &mut [bool], of: &[usize], closed: bool, at: &dyn Fn(f64) -> Vec3) -> Result<(), Fail> {
         for r in rooms {
             // a box round the stretch, its places and as much as it may bulge between them
-            let ps: Vec<Vec3> = (0..=16).map(|k| at(r[0] + (r[1] - r[0]) * k as f64 / 16.0)).collect();
+            let ps: Vec<Vec3> = (0..=int!(samples.along.boolean_outside)).map(|k| at(r[0] + (r[1] - r[0]) * k as f64 / int!(samples.along.boolean_outside, usize) as f64)).collect();
             let grow = ps.windows(2).map(|w| len3(sub3(w[1], w[0]))).fold(0.0, f64::max);
             let b = box3_of(&ps);
             let mut near: BTreeSet<usize> = marks.iter().filter(|m| m.who > 0 && m.t > r[0] && m.t < r[1]).map(|m| m.who).collect();
@@ -1203,7 +1203,7 @@ impl<'j, 'a> Joining<'j, 'a> {
                 match self.w.body.edge_curve(EdgeId(e)).filter(|_| !m.is_empty()) {
                     // a piece of a cut edge: finely, a part may be a sliver beside it
                     Some(c) => {
-                        let mut ts: Vec<f64> = (1..32).map(|k| from + (to - from) * f64::from(k) / 32.0).chain(r.ts.iter().copied().filter(|t| *t > from && *t < to)).collect();
+                        let mut ts: Vec<f64> = (1..int!(samples.along.boolean_way)).map(|k| from + (to - from) * f64::from(k) / 32.0).chain(r.ts.iter().copied().filter(|t| *t > from && *t < to)).collect();
                         ts.sort_by(f64::total_cmp);
                         v.extend(ts.iter().filter_map(|t| skin.level((c.at)(*t).0, Some(place(*t)))).map(|f| f.uv));
                     }
@@ -1323,7 +1323,7 @@ fn short_cut((f, g): (usize, usize), nodes: Vec<Node>, (from, to): (usize, usize
     for w in nodes.windows(2) {
         s.push(s[s.len() - 1] + len3(sub3(w[1].p, w[0].p)) * arc_over_chord(w[0].t, w[1].t));
     }
-    if s[s.len() - 1] < 10.0 * num!(length.same_point.boolean_near) {
+    if s[s.len() - 1] < num!(relative.factor_on_tolerance.boolean_pieces_of) * num!(length.same_point.boolean_near) {
         return Err(touching("two faces meet in a curve too short to decide"));
     }
     let mut c = Cut { f, g, nodes, s, from, to, edge: Edge::Line { from: VertexId(0), to: VertexId(0) } };

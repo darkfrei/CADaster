@@ -86,7 +86,7 @@ pub(crate) fn normal_at(face: &Face, p: V3) -> Option<V3> {
             // the slope along each way from points beside it (at the rim of the surface: from one side)
             let slope = |k: usize| {
                 let (lo, hi) = (s.knots[k].first().copied()?, s.knots[k].last().copied()?);
-                let h = (hi - lo) * 1e-5;
+                let h = (hi - lo) * num!(param.difference_step.model_normal_at);
                 let put = |x: f64| if k == 0 { s.point(x, at[1]) } else { s.point(at[0], x) };
                 let x = at[k];
                 Some(match (x - h < lo, x + h > hi) {
@@ -360,7 +360,7 @@ const DISTANCE: Form = Form {
 const FORMS: &str = "say what: measure angle edge 8 (an angle), measure distance edge 8 face 3 (from the middle of an edge square to a flat face), measure edgefaces (the cut faces of a sheet), measure lean (how far walls lean from the vertical: printing), measure radius at 50 (of a vase at a height), measure size (of a part), measure face 3 and measure edge 8 (what it is), measure off (takes the drawing away)";
 
 /// the smallest number that is told as a difference along an edge (radians)
-#[allow(dead_code)] const VARIES: f64 = cadaster_kernel::numbers::DEFAULT.length.contact.model_varies;
+#[allow(dead_code)] const VARIES: f64 = cadaster_kernel::numbers::DEFAULT.angle.same_direction.model_varies;
 
 impl App {
     fn angle_words(&self, rad: f64) -> String {
@@ -435,8 +435,8 @@ impl App {
         let f = on_it.and_then(|tri| self.face_frame(face.node, tri)).ok_or_else(|| format!("measure distance: {} is not flat", face.said))?;
         let d: f64 = (0..3).map(|i| (from[i] - f.o[i]) * f.n[i]).sum();
         let to = [0, 1, 2].map(|i| from[i] - f.n[i] * d);
-        let at = from.map(|x| short(if x.abs() < 5e-4 { 0.0 } else { x })).join(" ");
-        Ok((format!("distance to the face: {} mm (from {}, its middle or center {at}, square to {})", short((d.abs() * 1000.0).round() / 1000.0), edge.said, face.said), (from, to, d.abs())))
+        let at = from.map(|x| short(if x.abs() < num!(output.rounding.model_mm) { 0.0 } else { x })).join(" ");
+        Ok((format!("distance to the face: {} mm (from {}, its middle or center {at}, square to {})", short((d.abs() * num!(output.rounding.model_edge_line)).round() / num!(output.rounding.model_edge_line)), edge.said, face.said), (from, to, d.abs())))
     }
 
     fn angle_when(&self) -> (usize, String) {
@@ -603,8 +603,8 @@ impl App {
         let no = |why: &str| format!("measure angle: {}: {why}", e.said);
         let c = corner_at(&p.solid, faces, e.id, &points, at.map_or(mid, |q| place.back(q))).map_err(no)?;
         let w = |r: f64| self.angle_words(r);
-        let side = if (c.angle - PI).abs() < 1e-6 { "smooth" } else if c.angle < PI { "outer" } else { "inner" };
-        let q = |v: V3| place.put(v).map(|x| short(if x.abs() < 5e-4 { 0.0 } else { x })).join(" ");
+        let side = if (c.angle - PI).abs() < num!(angle.sharp_edge.model_angle_edge) { "smooth" } else if c.angle < PI { "outer" } else { "inner" };
+        let q = |v: V3| place.put(v).map(|x| short(if x.abs() < num!(output.rounding.model_mm) { 0.0 } else { x })).join(" ");
         let line = matches!(p.solid.edges[e.id as usize], Edge::Line { .. });
         let mut said = format!("{}: {} through the material, {} from outside ({side} edge between face {} and face {}", e.said, w(c.angle), w(2.0 * PI - c.angle), c.faces[0], c.faces[1]);
         let spread = edge_spread(&p.solid, faces, e.id).map_err(no)?;
@@ -612,7 +612,7 @@ impl App {
         match (at, varies) {
             (Some(g), _) => {
                 let far = len(sub(place.put(c.at), g));
-                said += &format!(", at {}{}", q(c.at), if far > 1e-6 { format!(", the place of the edge nearest to the point, {} mm away", short(far)) } else { String::new() });
+                said += &format!(", at {}{}", q(c.at), if far > num!(output.rounding.model_angle_lines) { format!(", the place of the edge nearest to the point, {} mm away", short(far)) } else { String::new() });
             }
             (None, true) => said += &format!(", at its middle {}", q(c.at)),
             _ => {}
@@ -766,7 +766,7 @@ impl App {
             }
             format!("{} between {both}, seen from the point where they meet; {} the other way", w(open), w(PI - open))
         };
-        let how = match gap > 1e-6 {
+        let how = match gap > num!(output.rounding.model_angle_lines) {
             true => format!("{how}; they pass each other at {} mm", short(gap)),
             false if a.face || b.face => how,
             // in one plane: with a sign about the normal of the sketch, or as the view sees it
@@ -780,7 +780,7 @@ impl App {
                     None => (self.view.turn[2], "as the view shows it"),
                 };
                 let s = dot(unit(cross(x, y)).unwrap_or(up), up);
-                match s.abs() < 1e-6 {
+                match s.abs() < num!(output.rounding.model_angle_lines) {
                     true => format!("{how}; no sign: the view looks along their plane"),
                     false => format!("{how}; {}{} from the first to the second {from} (+ is counter-clockwise)", if s > 0.0 { "+" } else { "-" }, w(open)),
                 }
@@ -966,7 +966,7 @@ impl App {
         for t in [0.0, turn] {
             c.line(put(0.0, 0.0), put(t, 100.0), pink, None, true);
         }
-        let n = ((turn / 0.1).ceil() as usize).max(2);
+        let n = ((turn / num!(samples.along.model_angle_paint)).ceil() as usize).max(2);
         for i in 0..n {
             let t = |i: usize| turn * i as f64 / n as f64;
             c.line(put(t(i), 55.0), put(t(i + 1), 55.0), pink, None, true);
@@ -1022,7 +1022,7 @@ impl App {
             c.line(a, b, pink, None, true);
             c.rect(a[0] - 4.0, a[1] - 4.0, 8.0, 8.0, pink);
             c.rect(b[0] - 4.0, b[1] - 4.0, 8.0, 8.0, pink);
-            c.text(((a[0] + b[0]) / 2.0) as isize + 8, ((a[1] + b[1]) / 2.0) as isize - 8, &format!("{} mm", short((d * 1000.0).round() / 1000.0)), pink);
+            c.text(((a[0] + b[0]) / 2.0) as isize + 8, ((a[1] + b[1]) / 2.0) as isize - 8, &format!("{} mm", short((d * num!(output.rounding.model_edge_line)).round() / num!(output.rounding.model_edge_line))), pink);
         }
     }
 }

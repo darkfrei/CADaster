@@ -11,7 +11,7 @@ use crate::refusal::Refusal;
 use std::collections::HashMap;
 
 #[allow(dead_code)] const POOL_TOL: f64 = crate::numbers::DEFAULT.length.same_point.folded_build_pool_tol;
-const CELL: f64 = 1e-6;
+#[allow(dead_code)] const CELL: f64 = crate::numbers::DEFAULT.samples.grid.folded_cell;
 
 struct Pool {
     pts: Vec<V3>,
@@ -20,7 +20,7 @@ struct Pool {
 
 impl Pool {
     fn id(&mut self, p: V3) -> u32 {
-        let k = ((p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64, (p[2] / CELL).floor() as i64);
+        let k = ((p[0] / num!(samples.grid.folded_cell)).floor() as i64, (p[1] / num!(samples.grid.folded_cell)).floor() as i64, (p[2] / num!(samples.grid.folded_cell)).floor() as i64);
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for dz in -1..=1 {
@@ -517,7 +517,7 @@ pub(crate) fn build(tree: &Tree, geo: &Geo, t: f64) -> Result<Body, Refusal> {
     let body = b.finish();
     // the safety net: never hand out a body that is not closed or whose volume is wrong
     let expected = expected_volume(tree, t);
-    if body.check().is_err() || !((body.volume() - expected).abs() <= 1e-8 * expected.abs().max(num!(area.zero.boolean))) {
+    if body.check().is_err() || !((body.volume() - expected).abs() <= num!(relative.result_check.folded_build) * expected.abs().max(num!(area.zero.boolean))) {
         return Err(Refusal::Unsupported);
     }
     Ok(body)

@@ -30,7 +30,7 @@ pub(crate) fn band(at: &Around, f: usize) -> Option<(bool, f64)> {
     };
     if let Some(r) = round {
         let soft: Vec<_> = sides.iter().filter(|s| len3(cross3(s.2, s.3)) < num!(angle.parallel.defeature) && dot3(s.2, s.3) > 0.0).collect();
-        let turned = soft.iter().any(|x| soft.iter().any(|y| x.0 != y.0 && dot3(x.2, y.2) < 0.995 && dot3(x.2, y.2) > -0.996));
+        let turned = soft.iter().any(|x| soft.iter().any(|y| x.0 != y.0 && dot3(x.2, y.2) < num!(angle.sharp_edge.defeature_band_3) && dot3(x.2, y.2) > -num!(angle.sharp_edge.defeature_band_4)));
         return turned.then_some((true, r));
     }
     if !matches!(face.surface, Surface::Plane { .. } | Surface::Cone { .. }) {
@@ -39,11 +39,11 @@ pub(crate) fn band(at: &Around, f: usize) -> Option<(bool, f64)> {
     let own = area(f);
     for (i, x) in sides.iter().enumerate() {
         for y in &sides[i + 1..] {
-            let lean = |s: &(usize, Vec3, Vec3, Vec3, f64, Option<bool>)| (0.17..0.985).contains(&dot3(s.2, s.3));
-            if x.0 != y.0 && x.5.is_some() && x.5 == y.5 && lean(x) && lean(y) && area(x.0) >= 1.5 * own && area(y.0) >= 1.5 * own {
+            let lean = |s: &(usize, Vec3, Vec3, Vec3, f64, Option<bool>)| (num!(angle.sharp_edge.defeature_band)..num!(angle.sharp_edge.defeature_band_2)).contains(&dot3(s.2, s.3));
+            if x.0 != y.0 && x.5.is_some() && x.5 == y.5 && lean(x) && lean(y) && area(x.0) >= num!(relative.factor_on_tolerance.defeature_band) * own && area(y.0) >= num!(relative.factor_on_tolerance.defeature_band) * own {
                 // (on both sides of it: the other two faces are farther turned from each other than it is from them)
                 let (n, m) = (x.3, y.3);
-                if dot3(n, m) < dot3(x.2, n).min(dot3(y.2, m)) - 1e-3 {
+                if dot3(n, m) < dot3(x.2, n).min(dot3(y.2, m)) - num!(relative.result_check.defeature_band) {
                     return Some((false, own / x.4.max(y.4)));
                 }
             }
@@ -125,7 +125,7 @@ pub(crate) fn gone(at: &Around, faces: &[usize]) -> String {
                 let Surface::Cylinder { radius, .. } = &f.surface else { return true };
                 let r = extent(b, f, z);
                 let same: f64 = round.iter().filter(|y| matches!(&b.faces[y.0].surface, Surface::Cylinder { radius: s, .. } if (s - radius).abs() < num!(length.same_geometry.model))).map(|y| area_of(b, y.0)).sum();
-                same > 4.5 * radius * (r[1] - r[0]).max(num!(guard.division.mesh_bend)) * if b.faces[x.0].inner.is_empty() { 1.0 } else { 0.6 }
+                same > num!(relative.result_check.defeature_gone_2) * radius * (r[1] - r[0]).max(num!(guard.division.mesh_bend)) * if b.faces[x.0].inner.is_empty() { 1.0 } else { num!(relative.result_check.defeature_gone) }
             });
             let hollow = if full { round.iter().filter(|x| !b.faces[x.0].outward).count() } else { usize::MAX };
             let mut d: Vec<f64> = round.iter().filter_map(|x| if let Surface::Cylinder { radius, .. } = &b.faces[x.0].surface { Some(2.0 * radius) } else { None }).collect();
@@ -229,7 +229,7 @@ pub(crate) fn stays(at: &Around, gone: &[usize], made: &Change) -> String {
             Surface::Cone { .. } if !is.outward && loops_of(is).count() < loops_of(was).count() => out.push(format!("its countersink stays as a conical dimple of diameter {}", size(2.0 * widest(new, is)))),
             Surface::Cylinder { axis, radius, .. } if !is.outward => {
                 let (x, y) = (extent(old, was, *axis), extent(new, is, *axis));
-                if y[1] - y[0] <= x[1] - x[0] + 1e-9 {
+                if y[1] - y[0] <= x[1] - x[0] + num!(length.margin.defeature_along) {
                     continue;
                 }
                 let through = loops_of(is).flatten().filter(|u| !matches!(new.edges[u.0 .0 as usize], Edge::Line { .. })).all(|u| edge_convex(&now, u.0) == Some(true));

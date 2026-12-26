@@ -148,8 +148,8 @@ impl Grid {
         }
         let (w, h) = ((hi[0] - lo[0]).max(num!(length.smallest_size.solids)), (hi[1] - lo[1]).max(num!(length.smallest_size.solids)));
         let cell = (2.0 * ext / n as f64).max((w * h / (4.0 * n as f64 + 16.0)).sqrt()).max(num!(length.smallest_size.solids));
-        let nx = ((w / cell) as usize + 1).min(1 << 12);
-        let ny = ((h / cell) as usize + 1).min(1 << 12);
+        let nx = ((w / cell) as usize + 1).min(1 << int!(samples.grid.solids_new, i32));
+        let ny = ((h / cell) as usize + 1).min(1 << int!(samples.grid.solids_new, i32));
         let mut g = Grid { min: lo, cell, nx, ny, start: vec![0; nx * ny + 1], list: Vec::new() };
         g.fill(boxes);
         g

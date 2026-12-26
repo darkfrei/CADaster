@@ -123,7 +123,7 @@ pub fn run(s: &Sketch, tol: f64) -> Outcome {
     }
     // a length whose height (or width) is known is a step along the other axis; each one may
     // make the next one known
-    for _ in 0..8 {
+    for _ in 0..int!(steps.retries.solver_run) {
         let before = open.len();
         open.retain(|&n| !known_length(s, &mut w, n));
         if open.len() == before {

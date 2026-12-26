@@ -10,7 +10,7 @@ type V3 = [f64; 3];
 /// the triangles of the vase alone: corners, normal, and whether the wall there faces the axis (the inside)
 fn walls(k: &Kept, quality: [f64; 2]) -> Result<Vec<([V3; 3], V3, bool)>, String> {
     let built = super::build(k, quality)?;
-    let mesh = built.read.part.body.mesh(0.02);
+    let mesh = built.read.part.body.mesh(num!(mesh.chord.addons_walls));
     Ok(mesh.triangles.iter().filter_map(|t| {
         let p = t.map(|i| mesh.points[i as usize]);
         let (a, b) = ([0, 1, 2].map(|i| p[1][i] - p[0][i]), [0, 1, 2].map(|i| p[2][i] - p[0][i]));
@@ -33,7 +33,7 @@ pub(crate) fn inner_lean(k: &Kept, quality: [f64; 2]) -> Option<String> {
     let mut worst = (0.0f64, false, 0.0f64);
     for (p, n, inside) in walls(k, quality).ok()? {
         // (floor, rim and the flat ends are no walls)
-        if !inside || n[2].abs() > 0.99 {
+        if !inside || n[2].abs() > num!(angle.limit.addons_inner_lean) {
             continue;
         }
         // the normal of the inside points to the axis: looking up there, the wall goes inwards as it rises
@@ -42,16 +42,16 @@ pub(crate) fn inner_lean(k: &Kept, quality: [f64; 2]) -> Option<String> {
             worst = (deg, n[2] < 0.0, (p[0][2] + p[1][2] + p[2][2]) / 3.0);
         }
     }
-    Some(if worst.0 < 0.01 { String::from("the inside wall is upright") } else { format!("the inside wall at most {:.1} degrees {} at the height {:.1} mm (by its triangles)", worst.0, if worst.1 { "outwards" } else { "inwards" }, worst.2) })
+    Some(if worst.0 < num!(output.rounding.addons_inner_lean) { String::from("the inside wall is upright") } else { format!("the inside wall at most {:.1} degrees {} at the height {:.1} mm (by its triangles)", worst.0, if worst.1 { "outwards" } else { "inwards" }, worst.2) })
 }
 
 /// smallest and largest distance from the axis of the section at the height z, outside and inside
 fn section(k: &Kept, quality: [f64; 2], z: f64) -> Result<[Option<[f64; 2]>; 2], String> {
     // (at the very ends the plane lies in the flat faces)
-    let z = z.clamp(1e-3, k.height - 1e-3);
+    let z = z.clamp(num!(length.margin.addons_section), k.height - num!(length.margin.addons_section));
     let mut out: [Option<[f64; 2]>; 2] = [None, None];
     for (p, n, inside) in walls(k, quality)? {
-        if n[2].abs() > 0.99 {
+        if n[2].abs() > num!(angle.limit.addons_inner_lean) {
             continue;
         }
         let cut: Vec<[f64; 2]> = (0..3).filter_map(|i| {
@@ -78,7 +78,7 @@ fn section(k: &Kept, quality: [f64; 2], z: f64) -> Result<[Option<[f64; 2]>; 2],
 
 fn span(r: [f64; 2]) -> String {
     let [a, b] = r.map(|x| (x * 100.0).round() / 100.0);
-    if b - a < 0.05 { format!("{} mm", short(b)) } else { format!("{} to {} mm", short(a), short(b)) }
+    if b - a < num!(output.rounding.addons_span) { format!("{} mm", short(b)) } else { format!("{} to {} mm", short(a), short(b)) }
 }
 
 /// `measure radius at <height> [row <vase>]`

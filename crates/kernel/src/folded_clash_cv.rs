@@ -50,7 +50,7 @@ impl Cv {
             edges.push((n + i, n + (i + 1) % n));
             edges.push((i, n + i));
             let e = unit(sub(base[(i + 1) % n], base[i]));
-            if len(e) > 0.5 {
+            if len(e) > num!(angle.limit.folded_prism) {
                 dirs.push(e);
             }
         }

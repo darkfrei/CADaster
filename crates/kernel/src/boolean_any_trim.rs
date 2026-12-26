@@ -3,7 +3,7 @@
 
 use crate::boolean_any::*;
 use crate::boolean_pool::{add3, len3, scale3, seg_dist, unit3};
-use crate::fillet_general_fit::{curve, sites, ALONG};
+use crate::fillet_general_fit::{curve, sites};
 use crate::fillet_general_path::solve3;
 use crate::geom::{cross3, dot3, sub3};
 use crate::local::{words, Stop};
@@ -85,7 +85,7 @@ pub(crate) fn samples_of(b: &Body, e: EdgeId, bent: bool) -> Option<(Vec<f64>, E
     let n = match &b.edges[e.0 as usize] {
         Edge::Line { .. } => if bent { 24 } else { 1 },
         Edge::Spline { curve, .. } => curve.dense(),
-        _ => 32,
+        _ => int!(samples.along.boolean_way),
     };
     let mut ts = vec![c.cuts[0]];
     for w in c.cuts.windows(2) {
@@ -205,13 +205,13 @@ impl<'a> Skin<'a> {
                 }
                 let p = t.patch;
                 for k in 0..2 {
-                    s.round[k] = (0..9).all(|i| {
+                    s.round[k] = (0..int!(samples.along.boolean_new)).all(|i| {
                         let x = p.lo[1 - k] + (p.hi[1 - k] - p.lo[1 - k]) * i as f64 / 8.0;
                         let at = |y: f64| p.at(if k == 0 { [y, x] } else { [x, y] }).p;
                         len3(sub3(at(p.lo[k]), at(p.hi[k]))) < num!(length.zero_edge.boolean)
                     });
                 }
-                let per = [0, 1].map(|k| 16usize.div_ceil(sp.knots[k].len() - 1).max(if sp.knots[k].len() < 60 { 2 } else { 1 }));
+                let per = [0, 1].map(|k| 16usize.div_ceil(sp.knots[k].len() - 1).max(if sp.knots[k].len() < int!(samples.along.boolean_new_2) { 2 } else { 1 }));
                 let (us, vs) = (p.lines(0, per[0]), p.lines(1, per[1]));
                 s.grid = us.iter().flat_map(|u| vs.iter().map(|v| [*u, *v])).map(|q| (q, p.at(q).p)).collect();
                 s.patch = Some(p);
@@ -329,7 +329,7 @@ impl<'a> Skin<'a> {
                 o[k] = if q[k] <= patch.lo[k] { patch.hi[k] } else { patch.lo[k] };
                 let (q1, j1, far1) = patch.foot(p, o, None);
                 // (on the seam itself both sides are as near: the side that was asked for stays)
-                if far1 < far - 1e-9 {
+                if far1 < far - num!(length.margin.boolean_level) {
                     (q, j, far) = (q1, j1, far1);
                 }
             }
@@ -337,8 +337,8 @@ impl<'a> Skin<'a> {
         // beside a point drawn together (the tip of a turned face) a small way in space is a wide turn in the parameters: the steps from the
         // old place may stay stuck. Then from all around
         let slant = |q: P2, p: Vec3, far: f64| far - dot3(sub3(p, patch.spot(q)), patch.normal(q)).abs();
-        if self.tip && far < 0.05 * self.patch.as_ref().map_or(0.0, |s| s.size()) && slant(q, p, far) > num!(relative.degenerate.boolean_level) {
-            for i in 0..24 {
+        if self.tip && far < num!(march.reach.boolean_curves) * self.patch.as_ref().map_or(0.0, |s| s.size()) && slant(q, p, far) > num!(relative.degenerate.boolean_level) {
+            for i in 0..int!(samples.along.boolean_level) {
                 let k = usize::from(!self.round[0]);
                 let mut o = q;
                 o[k] = patch.lo[k] + (patch.hi[k] - patch.lo[k]) * (f64::from(i) + 0.5) / 24.0;
@@ -394,11 +394,11 @@ impl<'a> Skin<'a> {
             }
         }
         if let (d, Some((r, i))) = best {
-            if d <= 4.0 * self.sag + 2.0 * num!(length.contact.boolean_near) {
+            if d <= num!(relative.factor_on_tolerance.boolean_curves) * self.sag + 2.0 * num!(length.contact.boolean_near) {
                 let c = b.edge_curve(EdgeId(r.edge)).ok_or_else(|| cannot("an edge that cannot be followed"))?;
                 let (lo, hi) = (r.ts[0], r.ts[r.ts.len() - 1]);
                 let mut t = r.ts[i - 1] + seg_dist(p, r.ps[i - 1], r.ps[i]).1.clamp(0.0, 1.0) * (r.ts[i] - r.ts[i - 1]);
-                for _ in 0..20 {
+                for _ in 0..int!(steps.newton.boolean_locate) {
                     let (q, dq) = (c.at)(t);
                     let go = (t + dot3(sub3(p, q), dq) / dot3(dq, dq).max(num!(guard.division.mesh))).clamp(lo, hi);
                     if (go - t).abs() < num!(iterate.param_still.boolean_locate) * (hi - lo) {
@@ -479,7 +479,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
     for i in 1..ts.len() {
         let x = box_of(&ps[i - 1..=i]);
         let long = len3(sub3(ps[i], ps[i - 1]));
-        if boxes_apart((&x.0, &x.1), (lo, hi), 0.1 * long + num!(length.margin.boolean_near)) {
+        if boxes_apart((&x.0, &x.1), (lo, hi), num!(length.margin.boolean_pierces) * long + num!(length.margin.boolean_near)) {
             if run.len() > 1 {
                 runs.push(std::mem::take(&mut run));
             }
@@ -496,7 +496,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
         runs.push(run);
     }
     let ends = [ts[0], ts[ts.len() - 1]];
-    let on_face = |f: &Foot, p: Vec3| -> Result<Loc, Stop> { if f.far > 1e-3 { Ok(Loc::Out) } else { g.locate(b, p, f.uv) } };
+    let on_face = |f: &Foot, p: Vec3| -> Result<Loc, Stop> { if f.far > num!(march.reach.boolean_through) { Ok(Loc::Out) } else { g.locate(b, p, f.uv) } };
     for run in runs {
         let at: Vec<Option<(f64, Foot, Vec3)>> = run.iter().map(|t| edge_level(&c, g, *t, None)).collect();
         // a vertex on the face
@@ -519,7 +519,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
             if y.0 * z.0 > 0.0 && y.0.abs() <= x.0.abs() && y.0.abs() <= z.0.abs() && y.0.abs() < len3(sub3(z.2, x.2)) {
                 let (mut l, mut r) = (run[i - 1], run[i + 1]);
                 let mut low = (run[i], y.0, y.1.uv);
-                for _ in 0..60 {
+                for _ in 0..int!(steps.bisection.boolean_pierces) {
                     let (m, n) = (l + 0.382 * (r - l), l + 0.618 * (r - l));
                     let (Some(p), Some(q)) = (edge_level(&c, g, m, Some(low.2)), edge_level(&c, g, n, Some(low.2))) else { break };
                     for (t, v) in [(m, &p), (n, &q)] {
@@ -549,7 +549,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
             let (mut fa, mut fb) = (x.0, y.0);
             let mut best = if fa.abs() < fb.abs() { (a0, x) } else { (b0, y) };
             let mut kept = 0;
-            for i in 0..80 {
+            for i in 0..int!(steps.bisection.boolean_pierces_2) {
                 if fa == fb || (b0 - a0).abs() < num!(guard.division.model) * (1.0 + a0.abs()) {
                     break;
                 }
@@ -587,7 +587,7 @@ pub(crate) fn pierces(a: &Body, e: EdgeId, b: &Body, g: &Skin, lo: &Vec3, hi: &V
                 Loc::In => {}
             }
             let way = unit3((c.at)(t).1).ok_or_else(lost)?;
-            if dot3(way, f.n).abs() < 0.5 * FLAT {
+            if dot3(way, f.n).abs() < num!(angle.tangent.boolean_curves) * num!(angle.tangent.boolean_flat) {
                 return Err(lost());
             }
             if [ps[0], ps[ps.len() - 1]].iter().any(|v| len3(sub3(*v, p)) < num!(length.same_point.boolean_near)) {
@@ -624,7 +624,7 @@ pub(crate) fn meet(on: [&Skin; 2], x: Vec3, t: Vec3, hint: [Option<P2>; 2], most
     let mut q = x;
     let mut h = hint;
     let mut best: Option<(f64, Node)> = None;
-    for _ in 0..30 {
+    for _ in 0..int!(steps.newton.boolean_meet) {
         let (f, g) = (on[0].level(q, h[0])?, on[1].level(q, h[1])?);
         let along = dot3(sub3(q, x), t);
         let off = f.d.abs().max(g.d.abs()).max(along.abs());
@@ -634,13 +634,13 @@ pub(crate) fn meet(on: [&Skin; 2], x: Vec3, t: Vec3, hint: [Option<P2>; 2], most
         if off < last {
             best = Some((off, Node { p: q, t: scale3(c, 1.0 / sin.max(num!(guard.division.mesh))), sin, uv: [f.uv, g.uv], n: [f.n, g.n] }));
         }
-        if off <= num!(iterate.residual.boolean_pierces) * size || (off >= 0.5 * last && last <= num!(iterate.residual.chamfer) * size) {
+        if off <= num!(iterate.residual.boolean_pierces) * size || (off >= num!(relative.factor_on_tolerance.boolean_meet) * last && last <= num!(iterate.residual.chamfer) * size) {
             break;
         }
         let step = solve3([f.n, g.n, t], [-f.d, -g.d, -along])?;
         let long = len3(step);
         q = add3(q, scale3(step, if long > most { most / long } else { 1.0 }));
-        if !q.iter().all(|v| v.is_finite()) || len3(sub3(q, x)) > 4.0 * most {
+        if !q.iter().all(|v| v.is_finite()) || len3(sub3(q, x)) > num!(march.reach.boolean_meet) * most {
             return None;
         }
         h = [Some(f.uv), Some(g.uv)];
@@ -652,7 +652,7 @@ pub(crate) fn meet(on: [&Skin; 2], x: Vec3, t: Vec3, hint: [Option<P2>; 2], most
 pub(crate) fn fall(on: [&Skin; 2], p: Vec3, most: f64) -> Option<Node> {
     let mut q = p;
     let mut h = [None; 2];
-    for _ in 0..40 {
+    for _ in 0..int!(steps.newton.boolean_fall) {
         let (f, g) = (on[0].level(q, h[0])?, on[1].level(q, h[1])?);
         let c = dot3(f.n, g.n);
         let x = cross3(f.n, g.n);
@@ -667,7 +667,7 @@ pub(crate) fn fall(on: [&Skin; 2], p: Vec3, most: f64) -> Option<Node> {
         let step: Vec3 = std::array::from_fn(|i| -la * f.n[i] - lb * g.n[i]);
         let long = len3(step);
         q = add3(q, scale3(step, if long > most { most / long } else { 1.0 }));
-        if len3(sub3(q, p)) > 40.0 * most {
+        if len3(sub3(q, p)) > num!(march.reach.boolean_fall) * most {
             return None;
         }
         h = [Some(f.uv), Some(g.uv)];
@@ -683,7 +683,7 @@ pub(crate) fn nearest(on: [&Skin; 2], p: Vec3, most: f64) -> Option<(f64, Vec3, 
     let mut h = [None; 2];
     let mut n = [[0.0; 3]; 2];
     let mut d = f64::INFINITY;
-    for _ in 0..12 {
+    for _ in 0..int!(steps.newton.boolean_nearest) {
         let f = on[0].level(q, h[0])?;
         let x = sub3(q, scale3(f.n, f.d));
         let g = on[1].level(x, h[1])?;
@@ -695,18 +695,18 @@ pub(crate) fn nearest(on: [&Skin; 2], p: Vec3, most: f64) -> Option<(f64, Vec3, 
             break;
         }
     }
-    if d >= num!(length.same_point.model) && len3(cross3(n[0], n[1])) < 0.3 {
+    if d >= num!(length.same_point.model) && len3(cross3(n[0], n[1])) < num!(angle.limit.boolean_nearest) {
         let (x, y) = frame(n[0]);
         let gap = |a: f64, b: f64, q: Vec3| -> Option<(f64, Vec3)> {
             let mut s = add3(q, add3(scale3(x, a), scale3(y, b)));
-            for _ in 0..6 {
+            for _ in 0..int!(steps.retries.boolean_nearest) {
                 let g = on[1].level(s, h[1])?;
                 s = sub3(s, scale3(n[0], g.d / dot3(g.n, n[0])));
             }
             Some((on[0].level(s, h[0])?.d, s))
         };
-        let e = 0.02 * most;
-        for _ in 0..12 {
+        let e = num!(march.step.boolean_nearest) * most;
+        for _ in 0..int!(steps.newton.boolean_nearest) {
             let v = |a: f64, b: f64| gap(a * e, b * e, q).map(|g| g.0);
             let (o, l, r, u, w, c) = (v(0.0, 0.0)?, v(-1.0, 0.0)?, v(1.0, 0.0)?, v(0.0, -1.0)?, v(0.0, 1.0)?, v(1.0, 1.0)?);
             let (ga, gb) = ((r - l) / 2.0, (w - u) / 2.0);
@@ -726,7 +726,7 @@ pub(crate) fn nearest(on: [&Skin; 2], p: Vec3, most: f64) -> Option<(f64, Vec3, 
             let (_, s) = gap(step[0], step[1], q)?;
             let far = len3(sub3(s, q));
             q = s;
-            if len3(sub3(q, p)) > 40.0 * most {
+            if len3(sub3(q, p)) > num!(march.reach.boolean_fall) * most {
                 return None;
             }
             if far < num!(iterate.residual.boolean) {
@@ -755,7 +755,7 @@ pub(crate) struct Cut {
 // length of a smooth arc over its chord when its direction turns by a
 pub(crate) fn arc_over_chord(a: Vec3, b: Vec3) -> f64 {
     let h = 0.5 * len3(cross3(a, b)).atan2(dot3(a, b));
-    if h < 1e-4 { 1.0 + h * h / 6.0 } else { h / h.sin() }
+    if h < num!(param.inside.boolean_arc_over_chord) { 1.0 + h * h / 6.0 } else { h / h.sin() }
 }
 
 pub(crate) fn between(a: Vec3, b: Vec3) -> f64 {
@@ -768,11 +768,11 @@ pub(crate) fn follow(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, nam
     let small = || touching(format!("{} meet at too small an angle", named()));
     let astray = |why: &str| touching(format!("{}: the curve of their meeting is lost ({why})", named()));
     let mut nodes = vec![start];
-    let mut h = 0.02 * size;
+    let mut h = num!(march.step.boolean_nearest) * size;
     let mut way = 0.0;
     loop {
         let at = nodes[nodes.len() - 1];
-        if at.sin < FLAT {
+        if at.sin < num!(angle.tangent.boolean_flat) {
             return Err(small());
         }
         // where the last step turned to, once more
@@ -780,18 +780,18 @@ pub(crate) fn follow(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, nam
         let hint = if nodes.len() > 1 {
             let was = nodes[nodes.len() - 2];
             let k = h / len3(sub3(at.p, was.p)).max(num!(guard.division.mesh));
-            [0, 1].map(|i| Some([0, 1].map(|c| at.uv[i][c] + k.min(2.0) * (at.uv[i][c] - was.uv[i][c]))))
+            [0, 1].map(|i| Some([0, 1].map(|c| at.uv[i][c] + k.min(num!(relative.factor_on_tolerance.boolean_assembled)) * (at.uv[i][c] - was.uv[i][c]))))
         } else {
             at.uv.map(Some)
         };
         let next = meet(on, ahead, at.t, hint, h).or_else(|| meet(on, ahead, at.t, at.uv.map(Some), h));
         let good = next.filter(|n| {
-            dot3(n.t, at.t) > 0.0 && between(n.t, at.t) <= TURN && (0..2).all(|k| between(n.n[k], at.n[k]) <= TURN) && len3(sub3(sub3(n.p, at.p), scale3(at.t, h))) <= 0.2 * h
+            dot3(n.t, at.t) > 0.0 && between(n.t, at.t) <= num!(angle.limit.boolean_turn) && (0..2).all(|k| between(n.n[k], at.n[k]) <= num!(angle.limit.boolean_turn)) && len3(sub3(sub3(n.p, at.p), scale3(at.t, h))) <= num!(relative.result_check.boolean_follow) * h
         });
         // (with its plane square to the way the step cannot miss a goal between: it is looked for on the way to `ahead`)
         let Some(next) = good else {
             h /= 2.0;
-            if h < 1e-7 * size {
+            if h < num!(march.step.boolean_follow) * size {
                 return Err(astray("steps too small"));
             }
             continue;
@@ -800,11 +800,11 @@ pub(crate) fn follow(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, nam
         for (i, q) in goals.iter().enumerate() {
             let w = sub3(*q, at.p);
             let s = dot3(w, at.t);
-            if s <= num!(iterate.residual.boolean) || s > h * 1.000_001 || len3(sub3(w, scale3(at.t, s))) > 0.2 * s + 0.02 {
+            if s <= num!(iterate.residual.boolean) || s > h * num!(relative.factor_on_tolerance.boolean_follow) || len3(sub3(w, scale3(at.t, s))) > num!(relative.result_check.boolean_follow) * s + num!(march.reach.boolean_follow) {
                 continue;
             }
             if let Some(n) = meet(on, *q, at.t, hint, h) {
-                if len3(sub3(n.p, *q)) <= 0.02 && dot3(n.t, at.t) > num!(angle.same_direction.boolean) && found.as_ref().map_or(true, |f| s < f.0) {
+                if len3(sub3(n.p, *q)) <= num!(march.reach.boolean_follow) && dot3(n.t, at.t) > num!(angle.same_direction.boolean) && found.as_ref().map_or(true, |f| s < f.0) {
                     found = Some((s, i, n));
                 }
             }
@@ -817,10 +817,10 @@ pub(crate) fn follow(on: [&Skin; 2], start: Node, goals: &[Vec3], size: f64, nam
         }
         way += len3(sub3(next.p, at.p));
         nodes.push(next);
-        if way > 40.0 * size || nodes.len() > 20_000 {
+        if way > num!(march.reach.boolean_fall) * size || nodes.len() > int!(limit.most.boolean_follow) {
             return Err(astray("no end"));
         }
-        h = (1.5 * h).min(0.05 * size);
+        h = (1.5 * h).min(num!(march.step.boolean_follow_2) * size);
     }
 }
 
@@ -850,7 +850,7 @@ impl Cut {
     pub(crate) fn at(&self, on: [&Skin; 2], x: f64) -> Option<Node> {
         let (i, k, p, t) = self.guess(x);
         let hint = [0, 1].map(|j| Some([0, 1].map(|c| self.nodes[i - 1].uv[j][c] * (1.0 - k) + self.nodes[i].uv[j][c] * k)));
-        meet(on, p, t, hint, (self.s[i] - self.s[i - 1]).max(1e-6))
+        meet(on, p, t, hint, (self.s[i] - self.s[i - 1]).max(num!(march.step.boolean_at)))
     }
 
     // how far a point of both surfaces is from the curve
@@ -863,13 +863,13 @@ impl Cut {
             }
         }
         let mut x = best.1;
-        for _ in 0..12 {
+        for _ in 0..int!(steps.newton.boolean_nearest) {
             let (_, _, q, t) = self.guess(x);
             x = (x + dot3(sub3(p, q), t)).clamp(0.0, self.s[self.s.len() - 1]);
         }
         let rough = best.0.min(len3(sub3(p, self.guess(x).2)));
         // (the guess is off by more than nothing between the nodes)
-        if rough < 0.05 { self.at(on, x).map_or(rough, |n| rough.min(len3(sub3(p, n.p)))) } else { rough }
+        if rough < num!(march.reach.boolean_curves) { self.at(on, x).map_or(rough, |n| rough.min(len3(sub3(p, n.p)))) } else { rough }
     }
 }
 
@@ -972,11 +972,11 @@ pub(crate) fn edge_for(c: &Cut, on: [&Skin; 2], p: [Vec3; 2], named: &dyn Fn() -
             // (as a check of the formulas: the followed points lie on it)
             let fits = curve.is_some_and(|k| {
                 let (t0, t1) = (k.cuts[0], k.cuts[k.cuts.len() - 1]);
-                let ps: Vec<Vec3> = (0..=256).map(|i| (k.at)(t0 + (t1 - t0) * i as f64 / 256.0).0).collect();
+                let ps: Vec<Vec3> = (0..=int!(samples.along.boolean_edge_for_2)).map(|i| (k.at)(t0 + (t1 - t0) * i as f64 / int!(samples.along.boolean_edge_for_2, usize) as f64).0).collect();
                 let long: f64 = ps.windows(2).map(|w| len3(sub3(w[1], w[0]))).sum();
-                let sag = long * long / 256.0 / 256.0 / 2.0 / long.max(num!(guard.division.mesh_bend)) * TAU;
+                let sag = long * long / int!(samples.along.boolean_edge_for_2, usize) as f64 / int!(samples.along.boolean_edge_for_2, usize) as f64 / 2.0 / long.max(num!(guard.division.mesh_bend)) * TAU;
                 let all = c.s[c.s.len() - 1];
-                (long / all - 1.0).abs() < 1e-3
+                (long / all - 1.0).abs() < num!(relative.result_check.boolean_edge_for)
                     && c.nodes.iter().all(|n| ps.windows(2).map(|w| seg_dist(n.p, w[0], w[1]).0).fold(f64::MAX, f64::min) < sag + num!(length.lies_on.model_turn_round))
                     && ps.iter().all(|q| crate::fillet_general_lay::shared::gap_to(on[0].surface, *q).max(crate::fillet_general_lay::shared::gap_to(on[1].surface, *q)) < num!(length.lies_on.boolean_edge_for) * (1.0 + len3(*q)))
             });
@@ -1000,7 +1000,7 @@ pub(crate) fn edge_for(c: &Cut, on: [&Skin; 2], p: [Vec3; 2], named: &dyn Fn() -
         let d = |k: usize| on[k].level(q, Some(c.nodes[i].uv[k])).map(|f| f.d.abs());
         Ok(d(0).ok_or_else(lost)?.max(d(1).ok_or_else(lost)?))
     };
-    let curve = fitted(&at, &miss, (all / size_of_turn(c)).clamp(2.0, 32.0) as usize).map_err(|_| cannot(format!("{} meet in a curve that no spline of a sensible size holds", named())))?;
+    let curve = fitted(&at, &miss, (all / size_of_turn(c)).clamp(num!(samples.along.boolean_edge_for), 32.0) as usize).map_err(|_| cannot(format!("{} meet in a curve that no spline of a sensible size holds", named())))?;
     Ok(Edge::Spline { from: VertexId(0), to: VertexId(0), curve: Box::new(curve), range: [0.0, 1.0], meet: None })
 }
 
@@ -1014,7 +1014,7 @@ pub(crate) fn size_of_turn(c: &Cut) -> f64 {
 pub(crate) fn fitted(at: &dyn Fn(f64) -> Result<Vec3, Refusal>, off: &dyn Fn(Vec3, f64) -> Result<f64, Refusal>, n: usize) -> Result<SplineCurve, Refusal> {
     let mut breaks: Vec<f64> = (0..=n).map(|k| k as f64 / n as f64).collect();
     loop {
-        let points: Vec<Vec3> = sites(&breaks, ALONG).into_iter().map(at).collect::<Result<_, _>>()?;
+        let points: Vec<Vec3> = sites(&breaks, int!(samples.along.fillet_along, usize)).into_iter().map(at).collect::<Result<_, _>>()?;
         let c = curve(&breaks, &points, false).ok_or(Refusal::FilletTolerance)?;
         let ready = c.ready();
         let mut finer = vec![0.0];
@@ -1025,7 +1025,7 @@ pub(crate) fn fitted(at: &dyn Fn(f64) -> Result<Vec3, Refusal>, off: &dyn Fn(Vec
                 bad = bad.max(off(ready(x).0, x)?);
             }
             if bad > num!(iterate.residual.boolean_fit) {
-                let parts = if bad > 5e3 * num!(iterate.residual.boolean_fit) { 3 } else { 2 };
+                let parts = if bad > num!(relative.factor_on_tolerance.boolean_fitted) * num!(iterate.residual.boolean_fit) { 3 } else { 2 };
                 finer.extend((1..parts).map(|i| w[0] + (w[1] - w[0]) * f64::from(i) / f64::from(parts)));
             }
             finer.push(w[1]);
@@ -1034,7 +1034,7 @@ pub(crate) fn fitted(at: &dyn Fn(f64) -> Result<Vec3, Refusal>, off: &dyn Fn(Vec
             drop(ready);
             return Ok(c);
         }
-        if finer.len() > 300 {
+        if finer.len() > int!(limit.most.boolean_fitted) {
             return Err(crate::refusal::trace(Refusal::FilletTolerance, file!(), line!()));
         }
         breaks = finer;

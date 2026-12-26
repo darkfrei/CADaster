@@ -18,7 +18,7 @@ const EVERYWHERE: Box3 = ([f64::NEG_INFINITY; 3], [f64::INFINITY; 3]);
 
 /// how far (mm) the points of a mesh of a face may lie outside the box of its edges, because a file's edges lie off
 /// their surfaces: twice what the reader of the spline faces follows
-pub(crate) const LOOSE: f64 = 0.1;
+#[allow(dead_code)] pub(crate) const LOOSE: f64 = crate::numbers::DEFAULT.length.margin.solids_loose;
 
 pub(crate) fn hold(b: &mut Box3, p: Vec3) {
     for k in 0..3 {
@@ -121,7 +121,7 @@ fn turns(b: &Body, l: &Loop, o: Vec3, z: Vec3) -> Option<i64> {
         let ps = b.edge_curve(e)?.samples(8);
         let mut own = 0.0;
         for w in ps.windows(2) {
-            own += angle(w[0], w[1]).filter(|a| a.abs() < 1.6)?;
+            own += angle(w[0], w[1]).filter(|a| a.abs() < num!(angle.limit.solids_turns))?;
         }
         all += if back { -own } else { own };
     }
@@ -158,7 +158,7 @@ pub(crate) fn face_box(b: &Body, f: &Face, of: &dyn Fn(EdgeId) -> Box3) -> Box3 
         Surface::Spline(s) => s.points.iter().for_each(|p| hold(&mut out, *p)),
         Surface::Screw { .. } => return EVERYWHERE,
     }
-    (out.0.map(|x| x - LOOSE), out.1.map(|x| x + LOOSE))
+    (out.0.map(|x| x - num!(length.margin.solids_loose)), out.1.map(|x| x + num!(length.margin.solids_loose)))
 }
 
 /// the boxes of all faces of a body
@@ -168,7 +168,7 @@ pub(crate) fn face_boxes(b: &Body) -> Vec<Box3> {
 }
 
 /// how many things a leaf of the tree holds
-const LEAF: usize = 6;
+#[allow(dead_code)] const LEAF: usize = crate::numbers::DEFAULT.limit.most.solids_leaf as usize;
 
 /// a tree over boxes: a node holds a run of `order` and the box around them; its two halves follow it
 pub(crate) struct Tree {
@@ -188,7 +188,7 @@ struct Node {
 impl Tree {
     pub fn new(boxes: Vec<Box3>) -> Tree {
         let n = boxes.len();
-        let mut t = Tree { order: (0..n as u32).collect(), nodes: Vec::with_capacity(2 * n / LEAF + 1), boxes };
+        let mut t = Tree { order: (0..n as u32).collect(), nodes: Vec::with_capacity(2 * n / int!(limit.most.solids_leaf, usize) + 1), boxes };
         if n > 0 {
             t.halve(0, n);
         }
@@ -199,7 +199,7 @@ impl Tree {
         let all = self.order[a..z].iter().fold(NOWHERE, |x, i| join(&x, &self.boxes[*i as usize]));
         let own = self.nodes.len();
         self.nodes.push(Node { all, run: [0; 2], next: 0 });
-        if z - a <= LEAF {
+        if z - a <= int!(limit.most.solids_leaf, usize) {
             self.nodes[own].run = [a as u32, z as u32];
         } else {
             let middle = |i: u32, k: usize| { let b = &self.boxes[i as usize]; b.0[k] + b.1[k] };
@@ -229,7 +229,7 @@ impl Tree {
     pub fn along(&self, p: Vec3, d: Vec3, mut each: impl FnMut(usize)) {
         // (a hair wider than the boxes, so that a ray along a side of one is not lost to rounding)
         let all = self.all();
-        let hair = 1e-9 * (0..3).fold(1.0f64, |m, k| m.max(p[k].abs()).max(all.0[k].abs()).max(all.1[k].abs()));
+        let hair = num!(relative.factor_on_tolerance.solids_torus_run) * (0..3).fold(1.0f64, |m, k| m.max(p[k].abs()).max(all.0[k].abs()).max(all.1[k].abs()));
         let meets = |b: &Box3| {
             let (mut from, mut to) = (0.0f64, f64::INFINITY);
             for k in 0..3 {
@@ -243,7 +243,7 @@ impl Tree {
                     (from, to) = (from.max(s.min(t)), to.min(s.max(t)));
                 }
             }
-            from <= to * (1.0 + 1e-12)
+            from <= to * (1.0 + num!(relative.factor_on_tolerance.solids_along))
         };
         self.walk(meets, |i| {
             each(i);
@@ -272,8 +272,8 @@ impl Tree {
 // ---------------------------------------------------------------- spline surfaces
 
 /// most pieces that one question may look at, and how often a piece is halved at most
-const MOST: usize = 20_000;
-const DEEP: u8 = 26;
+#[allow(dead_code)] const MOST: usize = crate::numbers::DEFAULT.limit.most.solids_most_2 as usize;
+#[allow(dead_code)] const DEEP: u8 = crate::numbers::DEFAULT.limit.most.solids_deep as u8;
 
 /// A whole spline surface (not only the part that a face takes of it) covered by the hulls of its pieces: a piece lies among
 /// its control points, as their weights are above 0. Pieces are halved where a question is not settled by the hull, and kept.
@@ -410,7 +410,7 @@ impl<'a> Cover<'a> {
                 continue;
             }
             looks += 1;
-            if p.deep >= DEEP || looks > MOST {
+            if p.deep >= int!(limit.most.solids_deep, u8) || looks > int!(limit.most.solids_most_2, usize) {
                 return false;
             }
             let halves = match p.halves {

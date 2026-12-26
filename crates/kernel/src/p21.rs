@@ -317,7 +317,7 @@ impl<'a> Lexer<'a> {
     }
 
     fn value(&mut self, depth: usize) -> Result<Val, ParseError> {
-        if depth > 64 {
+        if depth > int!(limit.most.mesh_value) {
             return self.err("lists nested too deep");
         }
         match self.peek()? {

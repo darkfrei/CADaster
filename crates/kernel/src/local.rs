@@ -20,7 +20,6 @@ use crate::local_curve::{free_of, Form, Free};
 use crate::local_out::{finish, Item};
 use crate::local_trace::crossing;
 use crate::mesh::Mesh;
-use crate::mesh_any::MESH_REL;
 use crate::model::*;
 use crate::refusal::{trace, Refusal};
 use crate::round::reverse_loop;
@@ -139,12 +138,12 @@ pub(crate) fn change_by(look: Look, a: &Body, b: &Body, how: Combine) -> Result<
         }
     }
     let ((la, ha), (lb, hb)) = (reach(a), reach(b));
-    if [la, ha, lb, hb].iter().flatten().any(|v| v.abs() > 1e6) {
+    if [la, ha, lb, hb].iter().flatten().any(|v| v.abs() > num!(limit.largest_size.local_change_by)) {
         return Err(stop(Refusal::Unsupported, "a body reaches farther than a kilometre"));
     }
     let size = |lo: V3, hi: V3| (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f64>().sqrt();
     let (sa, sb) = (size(la, ha), size(lb, hb));
-    if (0..3).any(|k| la[k] > hb[k] + 1e-3 || lb[k] > ha[k] + 1e-3) {
+    if (0..3).any(|k| la[k] > hb[k] + num!(length.margin.local_change_by) || lb[k] > ha[k] + num!(length.margin.local_change_by)) {
         // the boxes are apart: nothing meets
         return match how {
             Combine::Cut => Ok(Change {
@@ -157,7 +156,7 @@ pub(crate) fn change_by(look: Look, a: &Body, b: &Body, how: Combine) -> Result<
             Combine::Fuse => Err(stop(Refusal::Pieces, "the two bodies do not meet")),
         };
     }
-    let chord = (0.0004 * sa.max(sb)).min(0.002 * sa.min(sb)).clamp(5e-4, 0.05);
+    let chord = (num!(mesh.chord.local_change_by) * sa.max(sb)).min(num!(mesh.chord.local_change_by_3) * sa.min(sb)).clamp(num!(mesh.chord.local_change_by_2), num!(mesh.chord.local_change_by_4));
     match attempt(look, a, b, how, chord) {
         Err((_, true)) => attempt(look, a, b, how, chord / 8.0).map_err(|e| e.0),
         r => r.map_err(|e| e.0),
@@ -225,7 +224,7 @@ pub(crate) fn beams(all: [&Box3; 2], how: Combine, margin: f64) -> [Box3; 3] {
     let far = join(all[0], all[1]);
     std::array::from_fn(|axis| {
         // (the lines lean by less than 0.014 against the axis)
-        let lean = 0.014 * (far.1[axis] - far.0[axis]) + 2.0 * margin;
+        let lean = num!(length.margin.local_beams) * (far.1[axis] - far.0[axis]) + num!(length.margin.local_beams_2) * margin;
         (std::array::from_fn(|k| if k == axis { far.0[k] } else { lo[k].min(hi[k]) - lean }), std::array::from_fn(|k| if k == axis { far.1[k] } else { hi[k].max(lo[k]) + lean }))
     })
 }
@@ -237,14 +236,14 @@ pub(crate) fn in_beams(at: &Around, beams: &[Box3; 3], margin: f64) -> Vec<FaceI
 
 impl<'a> Side<'a> {
     fn new(body: &'a Body, chord: f64) -> Result<Side<'a>, Stop> {
-        let mesh = body.mesh_checked_rel(chord, MESH_REL).map_err(|_| stop(Refusal::Unsupported, "a face of the body cannot be meshed"))?;
+        let mesh = body.mesh_checked_rel(chord, num!(mesh.heuristic.mesh_mesh_rel)).map_err(|_| stop(Refusal::Unsupported, "a face of the body cannot be meshed"))?;
         Ok(Side::with(body, mesh))
     }
 
     /// `new` with only the faces in the beams meshed
     fn near(at: &Around<'a>, chord: f64, beams: &[Box3; 3], margin: f64, ask: &'a dyn Fn(V3) -> Result<bool, Refusal>) -> Result<Side<'a>, Stop> {
         let some = in_beams(at, beams, margin);
-        let mesh = at.body.mesh_part_rel(at, chord, MESH_REL, &some).map_err(|_| stop(Refusal::Unsupported, "a face of the body cannot be meshed"))?;
+        let mesh = at.body.mesh_part_rel(at, chord, num!(mesh.heuristic.mesh_mesh_rel), &some).map_err(|_| stop(Refusal::Unsupported, "a face of the body cannot be meshed"))?;
         Ok(Side::part(at, mesh, ask))
     }
 
@@ -466,7 +465,7 @@ fn load_face(geo: &mut Geo, s: &mut Side, i: usize) -> Result<(), Stop> {
     }
     let b = s.body;
     let f = &b.faces[i];
-    let mut far = 1e-3f64;
+    let mut far = num!(march.reach.local_load_face_3);
     let mut loose = 0.0f64;
     let mut seen: HashSet<u32> = HashSet::new();
     let mut loops: Vec<Vec<Use>> = Vec::new();
@@ -491,7 +490,7 @@ fn load_face(geo: &mut Geo, s: &mut Side, i: usize) -> Result<(), Stop> {
         }
         loops.push(uses);
     }
-    if loose > 0.02 {
+    if loose > num!(march.reach.local_load_face_2) {
         return Err(stop(Refusal::Unsupported, format!("the edges of {} lie too far off it", words(b, i))));
     }
     let surf = surf_of(f, far).map_err(why)?;
@@ -517,8 +516,8 @@ fn load_face(geo: &mut Geo, s: &mut Side, i: usize) -> Result<(), Stop> {
     }
     r.tip = tip;
     r.eased = true;
-    r.loose = if loose > 1e-6 { loose } else { 0.0 };
-    geo.tol = geo.tol.max(4.0 * r.loose);
+    r.loose = if loose > num!(march.reach.local_load_face) { loose } else { 0.0 };
+    geo.tol = geo.tol.max(num!(relative.factor_on_tolerance.local_load_face) * r.loose);
     s.segs[i] = r.segs().collect();
     s.faces[i] = Some(r);
     Ok(())
@@ -699,7 +698,7 @@ fn place_piece(geo: &Geo, own: &Side, i: usize, loops: &[Vec<Use>], sample: V3, 
 // true with the refusal: a finer mesh may tell more
 fn attempt(look: Look, a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, (Stop, bool)> {
     let hard = |s: Stop| (s, false);
-    let margin = 4.0 * chord + 1e-5;
+    let margin = num!(mesh.heuristic.local_attempt) * chord + num!(length.margin.local_attempt);
     let maps = [Around::new(a), Around::new(b)];
     let fine = [Fine::new(&maps[0], &[chord, chord / 4.0]), Fine::new(&maps[1], &[chord, chord / 4.0])];
     let (ask_a, ask_b) = (|p: V3| point_in_body(&fine[0], p), |p: V3| point_in_body(&fine[1], p));
@@ -722,7 +721,7 @@ fn attempt(look: Look, a: &Body, b: &Body, how: Combine, chord: f64) -> Result<C
         for i in 0..a.faces.len() {
             for j in 0..b.faces.len() {
                 let at = |m: f64| close(&sides[0], i, &sides[1], j, m);
-                if at(margin + 2.0 * chord) && (bent(a, i) || bent(b, j)) && !at(margin - 2.0 * chord) {
+                if at(margin + num!(mesh.heuristic.local_attempt_2) * chord) && (bent(a, i) || bent(b, j)) && !at(margin - num!(mesh.heuristic.local_attempt_2) * chord) {
                     return attempt(Look::Whole, a, b, how, chord);
                 }
             }

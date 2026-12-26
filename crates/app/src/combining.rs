@@ -87,7 +87,7 @@ fn counted(_k: usize) {
 /// how exactly the faces meet in a body that the general way made (mm)
 #[allow(dead_code)] pub(crate) const MEETS: f64 = cadaster_kernel::numbers::DEFAULT.length.contact.model_meets;
 /// a hole goes this far (mm) past a face it begins or ends on, so that no face lies on a face
-const HAIR: f64 = 1e-3;
+#[allow(dead_code)] const HAIR: f64 = cadaster_kernel::numbers::DEFAULT.march.step.model_hair;
 
 /// the body has twisted walls
 fn twisted(b: &Body) -> bool {
@@ -101,12 +101,12 @@ pub(crate) fn free_form(b: &Body) -> bool {
 
 /// a free-form wall of the body lies near one of the solids of the tool (their boxes meet)
 fn reaches_free_form(a: &Body, tool: &Body) -> bool {
-    let Ok(m) = a.mesh_checked(0.05) else { return true };
+    let Ok(m) = a.mesh_checked(num!(mesh.chord.model_reaches_free_form)) else { return true };
     let boxed = |p: &mut dyn Iterator<Item = V3>| p.fold(([f64::MAX; 3], [f64::MIN; 3]), |r: (V3, V3), p| ([0, 1, 2].map(|k| r.0[k].min(p[k])), [0, 1, 2].map(|k| r.1[k].max(p[k]))));
-    let tools: Vec<(V3, V3)> = kernel::separate(tool).iter().filter_map(|t| t.mesh_checked(0.05).ok()).map(|t| boxed(&mut t.points.iter().copied())).collect();
+    let tools: Vec<(V3, V3)> = kernel::separate(tool).iter().filter_map(|t| t.mesh_checked(num!(mesh.chord.model_reaches_free_form)).ok()).map(|t| boxed(&mut t.points.iter().copied())).collect();
     m.triangles.iter().zip(&m.face_of).filter(|(_, f)| matches!(a.faces[**f as usize].surface, Surface::Spline(_))).any(|(t, _)| {
         let b = boxed(&mut t.iter().map(|i| m.points[*i as usize]));
-        tools.iter().any(|t| (0..3).all(|k| b.0[k] < t.1[k] + 0.2 && t.0[k] < b.1[k] + 0.2))
+        tools.iter().any(|t| (0..3).all(|k| b.0[k] < t.1[k] + num!(length.margin.model_reaches_free_form) && t.0[k] < b.1[k] + num!(length.margin.model_reaches_free_form)))
     })
 }
 
@@ -146,7 +146,7 @@ pub(crate) fn but_idle(problems: Option<String>) -> Option<String> {
 /// the two have the same volume and as many faces: nothing was done to it
 pub(crate) fn same_size(a: &Body, b: &Body) -> bool {
     let of = |x: &Body| x.volume_measured().map(|m| m.value);
-    a == b || a.faces.len() == b.faces.len() && matches!((of(a), of(b)), (Ok(v), Ok(w)) if (v - w).abs() <= 1e-9 * v.abs())
+    a == b || a.faces.len() == b.faces.len() && matches!((of(a), of(b)), (Ok(v), Ok(w)) if (v - w).abs() <= num!(relative.result_check.model_tilted_step) * v.abs())
 }
 
 /// what the steps of a part did while its body was made: those that changed nothing (the step, and why in words) and those
@@ -356,13 +356,13 @@ fn proved(a: &Body, tool: Option<&Body>, how: char, made: &Body) -> Result<f64, 
     let of = |b: &Body| b.volume_measured().map(|m| m.value).map_err(|_| bad(String::from("a body cannot be measured")));
     let va = of(a)?;
     let vt = tool.map(of).transpose()?.unwrap_or(f64::MAX);
-    let hair = 1e-7 * va;
+    let hair = num!(relative.result_check.model_proved_2) * va;
     let fits = match how {
         'c' => m.value <= va + hair && m.value >= va - vt - hair,
         'f' => m.value >= va.max(vt) - hair && m.value <= va + vt + hair,
         _ => m.value <= va.min(vt) + hair,
     };
-    if m.value <= 0.0 || m.error > 1e-6 * m.value || !fits {
+    if m.value <= 0.0 || m.error > num!(relative.result_check.model_proved) * m.value || !fits {
         return Err(bad(format!("the result does not check: its volume would be {:.3} mm3", m.value)));
     }
     Ok(m.value)
@@ -377,20 +377,20 @@ pub(crate) fn drilled_any(body: &Body, o: V3, dir: V3, d: &Drill, quality: [f64;
     let bad = |text: &str| Stop { refusal: Refusal::Unsupported, text: text.to_string() };
     // (only the older mesh knows twisted walls)
     let mesh = match twisted(body) {
-        true => body.mesh(quality[1].max(0.02)),
-        false => body.mesh_checked_rel(quality[1].max(0.02), kernel::MESH_REL).map_err(|_| bad("a face of the part cannot be meshed"))?,
+        true => body.mesh(quality[1].max(num!(mesh.chord.model_drilled_any))),
+        false => body.mesh_checked_rel(quality[1].max(num!(mesh.chord.model_drilled_any)), num!(mesh.heuristic.mesh_mesh_rel)).map_err(|_| bad("a face of the part cannot be meshed"))?,
     };
     let at = |t: f64| [0, 1, 2].map(|k| o[k] + dir[k] * t);
     let mut p = d.profile.clone();
     let (first, last) = (p[0], p[p.len() - 1]);
     // an end in the air or on a face goes on a hair; one in the material is where the hole ends
-    let buried = [holds(&mesh, at(first[0] - 2.0 * HAIR)), holds(&mesh, at(last[0] + 2.0 * HAIR))];
+    let buried = [holds(&mesh, at(first[0] - num!(relative.factor_on_tolerance.model_drilled_any) * num!(march.step.model_hair))), holds(&mesh, at(last[0] + num!(relative.factor_on_tolerance.model_drilled_any) * num!(march.step.model_hair)))];
     if !buried[0] {
-        if p[0][1] == p[1][1] { p[0][0] -= HAIR } else { p.insert(0, [first[0] - HAIR, first[1]]) }
+        if p[0][1] == p[1][1] { p[0][0] -= num!(march.step.model_hair) } else { p.insert(0, [first[0] - num!(march.step.model_hair), first[1]]) }
     }
     if !buried[1] {
         let n = p.len();
-        if p[n - 1][1] == p[n - 2][1] { p[n - 1][0] += HAIR } else { p.push([last[0] + HAIR, last[1]]) }
+        if p[n - 1][1] == p[n - 2][1] { p[n - 1][0] += num!(march.step.model_hair) } else { p.push([last[0] + num!(march.step.model_hair), last[1]]) }
     }
     let mut turned: Vec<[f64; 2]> = vec![[0.0, p[0][0]]];
     turned.extend(p.iter().filter(|q| q[1] > num!(length.lies_on.sheet_app)).map(|q| [q[1], q[0]]));
@@ -436,7 +436,7 @@ fn holds(m: &kernel::Mesh, p: V3) -> bool {
 /// do two bodies share room: a corner of one lies in the other, or an edge of a triangle goes through a triangle of the
 /// other. For the question whether a tool reaches a part at all. None: one of them cannot be meshed
 pub(crate) fn meet(a: &Body, b: &Body) -> Option<bool> {
-    let [ma, mb] = [a, b].map(|x| x.mesh_checked(0.05).ok());
+    let [ma, mb] = [a, b].map(|x| x.mesh_checked(num!(mesh.chord.model_reaches_free_form)).ok());
     let (ma, mb) = (ma?, mb?);
     let reach = |m: &kernel::Mesh| m.points.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |r, p| ([0, 1, 2].map(|k| r.0[k].min(p[k])), [0, 1, 2].map(|k| r.1[k].max(p[k]))));
     let apart = |x: &(V3, V3), y: &(V3, V3)| (0..3).any(|k| x.0[k] > y.1[k] || y.0[k] > x.1[k]);

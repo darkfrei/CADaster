@@ -39,7 +39,7 @@ fn area_vec(pts: &[V3], l: &[u32]) -> V3 {
 }
 
 fn same_plane(a: &RFace, b: &RFace) -> bool {
-    len3(cross3(a.n, b.n)) < num!(angle.parallel.model) && dot3(a.n, b.n) > 0.0 && (a.d - b.d).abs() <= 2.0 * num!(length.same_geometry.boolean_snap)
+    len3(cross3(a.n, b.n)) < num!(angle.parallel.model) && dot3(a.n, b.n) > 0.0 && (a.d - b.d).abs() <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.same_geometry.boolean_snap)
 }
 
 fn in_poly(poly: &[[f64; 2]], q: [f64; 2]) -> bool {
@@ -154,7 +154,7 @@ pub fn merge_coplanar(pts: &[V3], faces: Vec<RFace>) -> Result<Vec<RFace>, Refus
 
 /// a vertex with just two edges that lie on one line is dropped from its two faces
 pub fn drop_straight(pts: &[V3], faces: &mut [RFace]) {
-    for _round in 0..10_000 {
+    for _round in 0..int!(steps.retries.boolean_drop_straight) {
         let mut nb: HashMap<u32, HashSet<u32>> = HashMap::new();
         for f in faces.iter() {
             for (a, b) in dir_edges(f) {

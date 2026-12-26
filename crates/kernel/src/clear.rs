@@ -14,9 +14,9 @@ use crate::refusal::Refusal;
 use std::collections::HashMap;
 
 /// how far a sampled edge may lie off its curve in the plan view
-const SAG: f64 = 1e-4;
+#[allow(dead_code)] const SAG: f64 = crate::numbers::DEFAULT.mesh.chord.solids_sag;
 /// chord of the mesh in which obstacles are looked for
-const CHORD: f64 = 0.01;
+#[allow(dead_code)] const CHORD: f64 = crate::numbers::DEFAULT.mesh.chord.solids_chord;
 
 impl Body {
     /// nothing but flat faces square to Z or upright, upright cylinders, and lines, circles and
@@ -76,7 +76,7 @@ impl Body {
             while let Some((a, b, depth)) = todo.pop() {
                 let (pa, pb) = (at(a), at(b));
                 let off = [0.25, 0.5, 0.75].iter().map(|k| seg_point_dist(pa, pb, at(a + (b - a) * k))).fold(0.0, f64::max);
-                if (off <= 0.5 * SAG && depth >= 2) || depth >= 14 {
+                if (off <= num!(mesh.chord.solids_plan_line) * num!(mesh.chord.solids_sag) && depth >= 2) || depth >= int!(limit.most.solids_plan_line) {
                     out.push(pb);
                 } else {
                     let m = 0.5 * (a + b);
@@ -92,14 +92,14 @@ impl Body {
     /// what the pieces may be off
     pub(crate) fn plan_gap(&self, e: EdgeId, f: &dyn Fn([f64; 2], [f64; 2]) -> f64) -> f64 {
         let g = self.plan_line(e).windows(2).map(|w| f(w[0], w[1])).fold(f64::MAX, f64::min);
-        (g - SAG).max(0.0)
+        (g - num!(mesh.chord.solids_sag)).max(0.0)
     }
 
     /// is the column over the outline, from the plane z0 (left out) to z1 (counted in), free of
     /// every face of the body? The face `skip` is not looked at. Round faces must stay clear by
     /// what their mesh may be off.
     pub(crate) fn column_free(&self, skip: usize, o: &Outline, z0: f64, z1: f64) -> Result<bool, Refusal> {
-        let m = self.sure_mesh(CHORD)?;
+        let m = self.sure_mesh(num!(mesh.chord.solids_chord))?;
         let tris = m.triangles.iter().map(|t| t.map(|i| m.points[i as usize]));
         Ok(self.misses_column(tris.zip(m.face_of.iter().copied()), skip, o, z0, z1))
     }
@@ -113,11 +113,11 @@ impl Body {
         let b = o.bbox();
         let column = ([b[0], b[1], z0.min(z1)], [b[2], b[3], z0.max(z1)]);
         let boxes = crate::boxes::face_boxes(self);
-        let near: Vec<FaceId> = (0..boxes.len()).filter(|f| *f != skip && !crate::boxes::apart(&boxes[*f], &column, 3.0 * CHORD)).map(|f| FaceId(f as u32)).collect();
+        let near: Vec<FaceId> = (0..boxes.len()).filter(|f| *f != skip && !crate::boxes::apart(&boxes[*f], &column, 3.0 * num!(mesh.chord.solids_chord))).map(|f| FaceId(f as u32)).collect();
         if near.is_empty() {
             return Ok(true);
         }
-        let Ok(m) = self.mesh_part(CHORD, &near) else { return self.column_free(skip, o, z0, z1) };
+        let Ok(m) = self.mesh_part(num!(mesh.chord.solids_chord), &near) else { return self.column_free(skip, o, z0, z1) };
         let tris = m.triangles.iter().map(|t| t.map(|i| m.points[i as usize]));
         Ok(self.misses_column(tris.zip(m.face_of.iter().copied()), skip, o, z0, z1))
     }
@@ -133,7 +133,7 @@ impl Body {
             if fi as usize == skip {
                 continue;
             }
-            let margin = if matches!(self.faces[fi as usize].surface, Surface::Plane { .. }) { num!(length.margin.geom_tol) } else { 2.0 * CHORD };
+            let margin = if matches!(self.faces[fi as usize].surface, Surface::Plane { .. }) { num!(length.margin.geom_tol) } else { 2.0 * num!(mesh.chord.solids_chord) };
             let p = t.map(|p| [p[0], p[1], s * (p[2] - z0)]);
             let off = (0..2).any(|i| p.iter().all(|q| q[i] < b[i] - margin) || p.iter().all(|q| q[i] > b[i + 2] + margin));
             if off || p.iter().all(|q| q[2] < h0) || p.iter().all(|q| q[2] > h1) {

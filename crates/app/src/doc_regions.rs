@@ -838,7 +838,7 @@ impl Step {
         if islands.iter().all(|i| i.1.is_empty()) && !idx.iter().any(|&i| arr.meets(i, border)) {
             return vec![];
         }
-        let on = |p: &Piece| [p.start(), p.middle(), p.end()].iter().all(|q| border.iter().flatten().any(|b| b.dist(*q) <= 10.0 * arr.eps));
+        let on = |p: &Piece| [p.start(), p.middle(), p.end()].iter().all(|q| border.iter().flatten().any(|b| b.dist(*q) <= num!(relative.factor_on_tolerance.drawing_face_pieces) * arr.eps));
         let wall = |w: &Vec<Piece>| {
             let n = w.iter().filter(|p| on(p)).count();
             (outline_of(w), if n == 0 { model::Wall::Drawn } else if n == w.len() { model::Wall::Border } else { model::Wall::Both })

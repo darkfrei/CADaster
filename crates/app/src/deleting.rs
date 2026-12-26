@@ -163,7 +163,7 @@ fn over(body: &Body, frame: &Frame, was: &FaceMark) -> Vec<u32> {
 fn nearest(body: &Body, frame: &Frame, p: V3) -> Result<(u32, f64), String> {
     let d = sub(p, frame.o);
     let q = [dot(d, frame.u), dot(d, frame.v), dot(d, frame.n)];
-    let m = kernel::mesh_with_screws(body, 0.02, kernel::MESH_REL).map_err(|_| String::from("the faces of this part cannot be looked at"))?;
+    let m = kernel::mesh_with_screws(body, num!(mesh.chord.model_drilled_any), num!(mesh.heuristic.mesh_mesh_rel)).map_err(|_| String::from("the faces of this part cannot be looked at"))?;
     let mut best = (f64::MAX, 0);
     for (t, f) in m.triangles.iter().zip(&m.face_of) {
         let d = off(q, t.map(|i| m.points[i as usize]));

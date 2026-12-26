@@ -18,7 +18,7 @@ fn unit(v: Vec3) -> Vec3 {
 
 // the value alone, when its error estimate is small enough to leave it out
 fn sharp(m: Measured) -> Result<f64, Refusal> {
-    if m.error <= 1e-9 * m.value.abs() {
+    if m.error <= num!(relative.result_check.measure_sharp) * m.value.abs() {
         Ok(m.value)
     } else {
         Err(Refusal::Unsupported)
@@ -390,7 +390,7 @@ impl Body {
         for &(e, _) in std::iter::once(&f.outer).chain(f.inner.iter()).flatten() {
             if let Edge::Spline { curve, .. } = &self.edges[e.0 as usize] {
                 // a plain spline of degree 12 or less is integrated exactly
-                if curve.weights.is_some() || curve.degree > 12 {
+                if curve.weights.is_some() || curve.degree > int!(limit.most.measure_face_terms) {
                     va_err += self.spline_cross(e, self.pos(self.edge_ends(e, false).0)).1 / 2.0;
                 }
             }
@@ -434,7 +434,7 @@ impl Body {
             Surface::Spline(_) => return None,
             Surface::Screw { .. } if self.screw_part(f).is_some() => {
                 let (flux, area) = self.screw_part(f)?;
-                Terms { flux: if f.outward { flux } else { -flux }, area, flux_err: 1e-12 * flux.abs(), area_err: 1e-12 * area }
+                Terms { flux: if f.outward { flux } else { -flux }, area, flux_err: num!(relative.result_check.measure_face_terms) * flux.abs(), area_err: num!(relative.result_check.measure_face_terms) * area }
             }
             Surface::Screw { gen, angle, rise } => {
                 let sign = if f.outward { 1.0 } else { -1.0 };
@@ -492,7 +492,7 @@ impl Body {
                                     let w: Vec3 = std::array::from_fn(|i| v[i] - h * z[i]);
                                     [-h * dot3(cross3(w, dp), z) / dot3(w, w)]
                                 },
-                                1e-15 * dot3(sub3(self.pos(from), o), sub3(self.pos(from), o)).sqrt(),
+                                num!(relative.result_check.measure_closed_part) * dot3(sub3(self.pos(from), o), sub3(self.pos(from), o)).sqrt(),
                             );
                             s += if rev { -i } else { i };
                             err += e1;

@@ -228,7 +228,7 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
         if far_apart(lo) >= gap {
             hi = lo;
         }
-        for _ in 0..80 {
+        for _ in 0..int!(steps.bisection.sheet_app_plan) {
             let mid = 0.5 * (lo + hi);
             if far_apart(mid) < gap { lo = mid } else { hi = mid }
         }
@@ -284,17 +284,17 @@ pub fn plan(base: &[[f64; 2]], t: f64, r: f64, gap: f64, asks: &[Ask]) -> Result
                 // the inward bend turns about a centre on the upper side of the wall
                 let centre = add(top, mul(w.n, r));
                 let radial = |phi: f64| add(mul(w.n, -phi.cos()), mul(w.ew, phi.sin()));
-                for i in 0..=12 {
-                    pts.push(add(centre, mul(radial(a * i as f64 / 12.0), r)));
-                    pts.push(add(centre, mul(radial(a * i as f64 / 12.0), r + t)));
+                for i in 0..=int!(samples.along.sheet_app_plan) {
+                    pts.push(add(centre, mul(radial(a * i as f64 / int!(samples.along.sheet_app_plan, usize) as f64), r)));
+                    pts.push(add(centre, mul(radial(a * i as f64 / int!(samples.along.sheet_app_plan, usize) as f64), r + t)));
                 }
                 let d = add(mul(w.ew, a.cos()), mul(w.n, a.sin()));
                 for (along, off) in [(0.0, r), (w.ask.rim, r), (0.0, r + t), (w.ask.rim, r + t)] {
                     pts.push(add(add(centre, mul(radial(a), off)), mul(d, along)));
                 }
             }
-            for i in (0..=12).filter(|_| !w.ask.rim_in) {
-                let phi = a * (1.0 - i as f64 / 12.0);
+            for i in (0..=int!(samples.along.sheet_app_plan)).filter(|_| !w.ask.rim_in) {
+                let phi = a * (1.0 - i as f64 / int!(samples.along.sheet_app_plan, usize) as f64);
                 let dir = add(mul(w.o, -phi.sin()), mul(z, phi.cos()));
                 pts.push(add(centre, mul(dir, r)));
                 pts.push(add(centre, mul(dir, r + t)));

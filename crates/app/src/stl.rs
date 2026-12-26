@@ -120,7 +120,7 @@ fn regular(d: &Doc, o: &Options) -> Result<(Soup, String), String> {
     let points = m.points.iter().map(|q| p.base.at(q[0], q[1], q[2])).collect();
     let short = |x: f64| { let t = format!("{x:.3}"); String::from(t.trim_end_matches('0').trim_end_matches('.')) };
     let mut words = format!("regular nets, sides at most about {} mm", short(made.edge));
-    if made.chord < 0.95 * o.chord {
+    if made.chord < num!(mesh.heuristic.exchange_regular) * o.chord {
         words += &format!(", {} mm from the true surface instead of {} to keep the volume", short(made.chord), short(o.chord));
     }
     Ok(((points, m.triangles), words))
@@ -150,7 +150,7 @@ fn soup_regular(d: &Doc, o: &Options, said: &mut Vec<String>) -> Result<(Soup, b
     }
     if o.threads && d.untouched() && d.print.is_some() {
         // the mesh with the thread a little finer, then even triangles on it
-        let fine = threaded(d, &Options { chord: 0.7 * o.chord, without: vec![], ..*o });
+        let fine = threaded(d, &Options { chord: num!(mesh.heuristic.exchange_soup_regular) * o.chord, without: vec![], ..*o });
         if let Some(Ok((points, triangles))) = fine {
             let ask = cadaster_kernel::RegularAsk { chord: o.chord, edge: o.edge, grade: o.grade };
             if let Ok(m) = cadaster_kernel::mesh_evened(&cadaster_kernel::Mesh { points, triangles, ..Default::default() }, &ask) {
@@ -168,7 +168,7 @@ fn soup_regular(d: &Doc, o: &Options, said: &mut Vec<String>) -> Result<(Soup, b
         match crate::addons::vase::net(k, d, o.chord, o.edge, &whole)? {
             crate::addons::vase::Laid::Net((points, triangles), words) => {
                 said.push(format!("{}: {words}", d.name));
-                let m = cadaster_kernel::mesh_tidied(cadaster_kernel::Mesh { points, triangles, ..Default::default() }, 0.8 * o.chord);
+                let m = cadaster_kernel::mesh_tidied(cadaster_kernel::Mesh { points, triangles, ..Default::default() }, num!(mesh.heuristic.exchange_soup_regular_2) * o.chord);
                 return Ok(((m.points, m.triangles), false));
             }
             crate::addons::vase::Laid::Faces(_, why) => why_not = Some(why),

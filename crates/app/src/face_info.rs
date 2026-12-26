@@ -10,7 +10,7 @@ use std::collections::HashMap;
 const CHAR_W: usize = crate::view::CHAR_W;
 
 fn mm(v: f64) -> String {
-    short(if v.abs() < 5e-4 { 0.0 } else { v })
+    short(if v.abs() < num!(output.rounding.model_mm) { 0.0 } else { v })
 }
 
 fn three(v: V3) -> String {
@@ -65,13 +65,13 @@ fn surface_words(body: &Body, id: usize, way: impl Fn(V3) -> V3, size: V3, full:
                     let t = (-(from[0] * d[0] + from[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
                     vec![from[0].hypot(from[1]), to[0].hypot(to[1]), (from[0] + d[0] * t).hypot(from[1] + d[1] * t)]
                 }
-                Generator::Arc { center, radius, start, sweep, .. } => (0..=64).map(|i| {
-                    let a = start + sweep * i as f64 / 64.0;
+                Generator::Arc { center, radius, start, sweep, .. } => (0..=int!(samples.along.model_surface_words)).map(|i| {
+                    let a = start + sweep * i as f64 / int!(samples.along.model_surface_words, usize) as f64;
                     (center[0] + radius * a.cos()).hypot(center[1] + radius * a.sin())
                 }).collect(),
             };
             let (lo, hi) = r.iter().fold((f64::MAX, f64::MIN), |m, x| (m.0.min(*x), m.1.max(*x)));
-            let radius = if hi - lo < 5e-4 { mm(hi) } else { format!("{} to {}", mm(lo), mm(hi)) };
+            let radius = if hi - lo < num!(output.rounding.model_mm) { mm(hi) } else { format!("{} to {}", mm(lo), mm(hi)) };
             format!("screw face, pitch {}, radius {radius}", mm((rise * 2.0 * PI / angle).abs()))
         }
         Surface::Spline(_) => format!("free-form (spline) face, {} x {} x {} mm", mm(size[0]), mm(size[1]), mm(size[2])),
@@ -154,7 +154,7 @@ impl App {
             let (long, _, dia) = p.edge_facts(e);
             return Some(match dia {
                 Some(d) => format!("circle D{} mm, around {} mm", mm(d), short((long * 100.0).round() / 100.0)),
-                None => format!("edge {} mm", short((long * 1000.0).round() / 1000.0)),
+                None => format!("edge {} mm", short((long * num!(output.rounding.model_edge_line)).round() / num!(output.rounding.model_edge_line))),
             });
         }
         let (kind, round, points) = crate::fillet::curve(&p.solid, e as u32);

@@ -10,7 +10,7 @@ use super::*;
 use std::cell::Cell;
 
 /// two places nearer than this are one corner of the new edge (the same as for two ends that run into each other)
-const ONE: f64 = 3.0 * SPOT;
+#[allow(dead_code)] const ONE: f64 = crate::numbers::DEFAULT.relative.factor_on_tolerance.defeature_one * SPOT;
 
 /// one row of faces along the ledge, in the order of the walk: faces.len() == ends.len() + 1 (a closed row: the last face is the first one again)
 #[derive(Clone, Debug)]
@@ -60,7 +60,7 @@ pub(super) fn band(at: &Around, faces: &[FaceId]) -> Vec<FaceId> {
         for g in round {
             let id = FaceId(g as u32);
             let Surface::Plane { origin: o, normal: n } = &b.faces[g].surface else { continue };
-            if !out.contains(&id) && len3(cross3(*n, *normal)) < 1e-9 && dot3(sub3(*o, *origin), *normal).abs() < SPOT && is_ledge(at, g) {
+            if !out.contains(&id) && len3(cross3(*n, *normal)) < num!(angle.parallel.solids_path) && dot3(sub3(*o, *origin), *normal).abs() < num!(length.same_point.defeature_spot) && is_ledge(at, g) {
                 out.push(id);
                 open.push(g);
             }
@@ -117,7 +117,7 @@ impl Cost {
     /// the least added first; what changes far more than the least change comes behind
     fn sort<T>(l: &mut [(Cost, T)]) {
         let least = l.iter().map(|x| x.0.all).fold(f64::MAX, f64::min);
-        let far = |c: &Cost| c.all > 6.0 * least + 10.0 * ONE;
+        let far = |c: &Cost| c.all > num!(relative.factor_on_tolerance.defeature_sort) * least + 10.0 * (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot));
         l.sort_by(|(a, _), (b, _)| far(a).cmp(&far(b)).then(if far(a) { a.all.total_cmp(&b.all) } else { a.sum.total_cmp(&b.sum) }));
     }
 }
@@ -144,7 +144,7 @@ fn lost<T>(steps: usize, text: impl Into<String>) -> Result<T, Lost> {
 /// The body without the ledge, when the chosen faces are one. None: they are no strip between two rows of faces
 pub(super) fn close(g: &Gap, why: &mut Option<Stop>) -> Option<Result<Found, Lost>> {
     // Old corners at the ends of the ledge: they move with their edges like all others (both, or one of them), or they stay
-    let n = g.corners.len().min(4);
+    let n = g.corners.len().min(int!(limit.most.defeature_close));
     for pick in (1..1usize << n).rev() {
         let mut now = g.copy();
         if (0..n).rev().filter(|k| pick >> k & 1 == 1).all(|k| now.open(k).is_some()) {
@@ -160,7 +160,7 @@ pub(super) fn close(g: &Gap, why: &mut Option<Stop>) -> Option<Result<Found, Los
 /// ones at the ends of the new edge. All pairs are walked, those first that split the border in halves
 pub(super) fn any_tips(g: &Gap) -> Option<Found> {
     let (cycles, bare) = g.cycles()?;
-    if cycles.len() != 1 || !bare.is_empty() || !g.corners.is_empty() || !(4..=16).contains(&cycles[0].len()) {
+    if cycles.len() != 1 || !bare.is_empty() || !g.corners.is_empty() || !(4..=int!(limit.most.defeature_any_tips)).contains(&cycles[0].len()) {
         return None;
     }
     let m = cycles[0].len();
@@ -174,7 +174,7 @@ pub(super) fn any_tips(g: &Gap) -> Option<Found> {
         let w = Walk { g, track: track.clone(), rows, left: left.clone() };
         let Ok(l) = w.along(tips) else { continue };
         for p in l {
-            if proofs > 12 {
+            if proofs > int!(steps.retries.defeature_any_tips) {
                 return None;
             }
             proofs += 1;
@@ -436,14 +436,14 @@ impl<'a> Gap<'a> {
             }
             let e = &s.ends[k];
             let p = e.curve.start;
-            let near = self.list.iter().find(|f| loops_of(&self.b.faces[**f]).flatten().any(|u| { let x = self.b.edge_ends(u.0, false); [x.0, x.1].iter().any(|v| len3(sub3(self.b.pos(*v), p)) < SPOT) }))?;
+            let near = self.list.iter().find(|f| loops_of(&self.b.faces[**f]).flatten().any(|u| { let x = self.b.edge_ends(u.0, false); [x.0, x.1].iter().any(|v| len3(sub3(self.b.pos(*v), p)) < num!(length.same_point.defeature_spot)) }))?;
             // (the pieces of a band look up and down in turn: all are asked along the first one)
             let mut up = normal_at(&self.b.faces[*near], p)?;
             if dot3(up, *look.get_or_insert(up)) < 0.0 {
                 up = scale3(up, -1.0);
             }
             let c = dot3(up, unit3(e.curve.slope(0.0))?);
-            Some(if c > 0.01 { 1 } else if c < -0.01 { -1 } else { 0 })
+            Some(if c > num!(angle.tangent.defeature_strip) { 1 } else if c < -num!(angle.tangent.defeature_strip) { -1 } else { 0 })
         }).collect::<Option<_>>()?;
         let m = cycle.len();
         // the tips: an edge or corner in the ledge, or a face between two edges from different sides
@@ -525,13 +525,13 @@ impl<'g, 'a> Walk<'g, 'a> {
     fn ahead(&self, pair: [usize; 2], p: Vec3, side: usize, u: Vec3) -> Option<Vec3> {
         let (n, m) = (self.g.normal(pair[0], p)?, self.g.normal(pair[1], p)?);
         let x = cross3(n, m);
-        if len3(x) < 1e-4 {
+        if len3(x) < num!(length.lies_on.defeature) {
             return None;
         }
         let d = unit3(x)?;
         let k = dot3(cross3([n, m][side], d), unit3(u)?);
         let want = if side == 0 { k } else { -k };
-        (want.abs() > 1e-4).then(|| if want > 0.0 { d } else { scale3(d, -1.0) })
+        (want.abs() > num!(angle.parallel.defeature_ahead)).then(|| if want > 0.0 { d } else { scale3(d, -1.0) })
     }
 
     /// The directions in which the new edge can go on out of p, when the row `side` has just gone over to its next face (`at` is the new state): the one
@@ -541,7 +541,7 @@ impl<'g, 'a> Walk<'g, 'a> {
         let pair = [self.face(0, at[0]), self.face(1, at[1])];
         let Some(first) = self.ahead(pair, p, side, u).or_else(|| {
             let (n, m) = (self.g.normal(pair[0], p)?, self.g.normal(pair[1], p)?);
-            unit3(cross3(n, m)).filter(|_| len3(cross3(n, m)) > 1e-4)
+            unit3(cross3(n, m)).filter(|_| len3(cross3(n, m)) > num!(angle.parallel.defeature_ahead))
         }) else { return Vec::new() };
         // the turn about the normal of a face from one direction to another, against the clock
         let turn = |class: usize, from: Vec3, to: Vec3| -> Option<f64> {
@@ -554,13 +554,13 @@ impl<'g, 'a> Walk<'g, 'a> {
             let (mu, mc) = (scale3(u, -1.0), scale3(c, -1.0));
             let before = self.face(side, at[side] - 1);
             let l = if side == 0 { [turn(before, mc, mu), turn(pair[0], mu, d), turn(pair[1], d, mc)] } else { [turn(before, mu, mc), turn(pair[1], d, mu), turn(pair[0], mc, d)] };
-            l.iter().flatten().filter(|a| **a > std::f64::consts::PI + 1e-6 && **a < 2.0 * std::f64::consts::PI - 1e-6).count()
+            l.iter().flatten().filter(|a| **a > std::f64::consts::PI + num!(angle.full_turn.defeature) && **a < 2.0 * std::f64::consts::PI - num!(angle.full_turn.defeature)).count()
         };
         // (over a smooth edge of a row, a flat side and its round corner, the seam goes on smoothly)
         let smooth = c.filter(|_| self.smooth(side, at[side] - 1, p));
         let mut out: Vec<(f64, Vec3)> = [first, scale3(first, -1.0)].into_iter().filter(|d| wide(*d) < 2 && smooth.map_or(true, |c| dot3(c, *d) > 0.0)).filter_map(|d| {
             let w = Way::between([self.g.surface(pair[0]), self.g.surface(pair[1])], p, d, 3.0 * self.g.size)?;
-            let lo = 2.0 * ONE / len3(w.slope(0.0)).max(1e-9);
+            let lo = 2.0 * (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)) / len3(w.slope(0.0)).max(num!(guard.division.defeature));
             let far = self.next(&w, at, lo, closed).iter().flatten().map(|x| w.length(0.0, x.0)).fold(f64::MAX, f64::min);
             Some((far, d))
         }).collect();
@@ -571,7 +571,7 @@ impl<'g, 'a> Walk<'g, 'a> {
     /// do the faces k and k + 1 of a row run into each other without a corner
     fn smooth(&self, side: usize, k: usize, p: Vec3) -> bool {
         let n = [self.face(side, k), self.face(side, k + 1)].map(|c| self.g.normal(c, p));
-        matches!(n, [Some(n), Some(m)] if len3(cross3(n, m)) < 1e-3 && dot3(n, m) > 0.0)
+        matches!(n, [Some(n), Some(m)] if len3(cross3(n, m)) < num!(angle.tangent.defeature_smooth) && dot3(n, m) > 0.0)
     }
 
     /// the starts of a walk round a closed band: the first edge of the lower row through each face of the upper one (its place in the row)
@@ -624,7 +624,7 @@ impl<'g, 'a> Walk<'g, 'a> {
             Tip::Face(x, y) => {
                 let Some((t, p)) = self.through(x, b).into_iter().find(|h| h.0 > self.track[x].range[0]) else { return lost(0, self.g.beside(a, b)) };
                 let (s, off) = self.track[y].foot(p, self.track[y].range);
-                if off > ONE {
+                if off > (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)) {
                     return lost(0, format!("{} and {} do not meet on the face at the end of the ledge", self.g.named(a), self.g.named(b)));
                 }
                 path.points.push(p);
@@ -641,7 +641,7 @@ impl<'g, 'a> Walk<'g, 'a> {
                 let p = self.g.b.pos(v);
                 path.points.push(p);
                 let (n, m) = (self.g.normal(a, p), self.g.normal(b, p));
-                let x = n.zip(m).map(|(n, m)| cross3(n, m)).filter(|x| len3(*x) > 1e-4).and_then(unit3);
+                let x = n.zip(m).map(|(n, m)| cross3(n, m)).filter(|x| len3(*x) > num!(guard.direction.defeature)).and_then(unit3);
                 // along the border that ran out of this corner
                 x.zip(self.leaves(v)).map(|(d, w)| if dot3(d, w) < 0.0 { scale3(d, -1.0) } else { d })
             }
@@ -683,7 +683,7 @@ impl<'g, 'a> Walk<'g, 'a> {
             let end = if k < row.ends.len() { row.ends[k] } else if side == 0 && closed { row.ends[0] } else { return None };
             self.through(end, self.face(1 - side, at[1 - side])).into_iter().filter_map(|(t, p)| {
                 let (s, off) = curve.foot(p, [lo, hi]);
-                (off < ONE).then_some((s, p, t))
+                (off < (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot))).then_some((s, p, t))
             }).min_by(|a, b| a.0.total_cmp(&b.0))
         })
     }
@@ -763,8 +763,8 @@ impl<'g, 'a> Walk<'g, 'a> {
             return Ok(l.into_iter().map(|d| Next::On(path.clone(), at, here, d)).collect());
         }
         // (behind the start by more than what is one place)
-        let speed = len3(curve.slope(0.0)).max(1e-9);
-        self.choices(&path, at, Seam::New(here), &curve, 2.0 * ONE / speed, closed)
+        let speed = len3(curve.slope(0.0)).max(num!(guard.division.defeature));
+        self.choices(&path, at, Seam::New(here), &curve, 2.0 * (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)) / speed, closed)
     }
 
     /// where the curve on the faces `at` can end: both rows change at one place, or the one or the other
@@ -774,7 +774,7 @@ impl<'g, 'a> Walk<'g, 'a> {
         let found = self.next(curve, at, lo, closed);
         let mut ways: Vec<(Cost, [bool; 2])> = Vec::new();
         match found {
-            [Some(x), Some(y)] if len3(sub3(x.1, y.1)) < ONE => ways.push((Cost::NONE, [true, true])),
+            [Some(x), Some(y)] if len3(sub3(x.1, y.1)) < (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)) => ways.push((Cost::NONE, [true, true])),
             _ => for side in 0..2 {
                 let Some((_, _, t)) = found[side] else { continue };
                 // (what the other row does next, when this one has gone on)
@@ -827,7 +827,7 @@ impl<'g, 'a> Walk<'g, 'a> {
         let count = [self.rows[0].ends.len(), self.rows[1].ends.len()];
         let done = path.steps.len();
         let Some((t, q, _)) = found[usize::from(!change[0])] else { return lost(done, String::new()) };
-        let home = closed && len3(sub3(q, path.points[0])) < ONE;
+        let home = closed && len3(sub3(q, path.points[0])) < (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot));
         if at == count && !home {
             return lost(done, self.stuck(at, curve.start));
         }
@@ -868,7 +868,7 @@ impl<'g, 'a> Walk<'g, 'a> {
             if let Some(end) = self.rows[side].ends.get(at[side]) {
                 let w = &self.track[*end];
                 let (t, off) = w.foot(p, w.range);
-                if off < ONE && t > w.range[0] {
+                if off < (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)) && t > w.range[0] {
                     return Some((side, t));
                 }
             }
@@ -917,12 +917,12 @@ impl<'g, 'a> Walk<'g, 'a> {
             Tip::Face(x, y) => {
                 let mut l: Vec<(f64, f64, Vec3)> = self.through(x, s.pair[1]).into_iter().filter(|h| h.0 > self.track[x].range[0]).filter_map(|(t, p)| {
                     let (u, off) = s.curve.foot(p, [0.0, far(&s.curve)]);
-                    (off < ONE && u > 0.0).then_some((u, t, p))
+                    (off < (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)) && u > 0.0).then_some((u, t, p))
                 }).collect();
                 l.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let Some(&(u, t, p)) = l.first() else { return out(self, &s) };
                 let (v, off) = self.track[y].foot(p, self.track[y].range);
-                if off > ONE || v <= self.track[y].range[0] {
+                if off > (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)) || v <= self.track[y].range[0] {
                     return out(self, &s);
                 }
                 path.points.push(p);
@@ -934,7 +934,7 @@ impl<'g, 'a> Walk<'g, 'a> {
             Tip::Corner(k) => {
                 let p = self.g.b.pos(self.g.corners[k].2);
                 let (u, off) = s.curve.foot(p, [0.0, far(&s.curve)]);
-                if off > ONE.max(3.0 * self.g.slack()) || u <= 0.0 {
+                if off > (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)).max(num!(relative.factor_on_tolerance.defeature_arrive) * self.g.slack()) || u <= 0.0 {
                     return out(self, &s);
                 }
                 path.points.push(p);
@@ -946,7 +946,7 @@ impl<'g, 'a> Walk<'g, 'a> {
                 let p = path.points[s.from];
                 let w = &self.track[e];
                 let (t, off) = w.foot(p, w.range);
-                if off > ONE.max(3.0 * self.g.slack()) || t <= w.range[0] {
+                if off > (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)).max(num!(relative.factor_on_tolerance.defeature_arrive) * self.g.slack()) || t <= w.range[0] {
                     return out(self, &s);
                 }
                 path.ends.push((e, s.from, t));
@@ -997,7 +997,7 @@ impl<'g, 'a> Walk<'g, 'a> {
         let mut isle = isle;
         for x in &path.steps {
             // (the piece that is an old edge: it only gets its new ends)
-            if let Some([i, j]) = isle.filter(|i| { let e = &ends[i[0]]; [[e.a, e.b], [e.b, e.a]].contains(&x.pair) && x.curve.foot(e.curve.start, x.curve.range).1 < ONE }) {
+            if let Some([i, j]) = isle.filter(|i| { let e = &ends[i[0]]; [[e.a, e.b], [e.b, e.a]].contains(&x.pair) && x.curve.foot(e.curve.start, x.curve.range).1 < (num!(relative.factor_on_tolerance.defeature_one) * num!(length.same_point.defeature_spot)) }) {
                 for (k, l) in [(i, j), (j, i)] {
                     // (each end goes to the corner that lies farther out on its side)
                     let w = &ends[k].curve;
@@ -1112,7 +1112,7 @@ impl Gap<'_> {
         let mut worst: Option<(f64, String)> = None;
         for (_, p, grow, a, long) in &l {
             let near = l.iter().filter(|x| self.class.get(&x.3) != self.class.get(a)).map(|x| (x.0.windows(2).map(|w| seg_dist(*p, w[0], w[1]).0).fold(f64::MAX, f64::min), x.3)).min_by(|x, y| x.0.total_cmp(&y.0));
-            let Some((w, o)) = near.filter(|n| n.0 > SPOT && n.0 < 0.5 * long) else { continue };
+            let Some((w, o)) = near.filter(|n| n.0 > num!(length.same_point.defeature_spot) && n.0 < num!(relative.factor_on_tolerance.defeature_too_far) * long) else { continue };
             if self.gap_between(self.class[a], self.class[&o]).is_some() {
                 let text = self.beside(self.class[a], self.class[&o]);
                 worst = Some((f64::MAX, text));
@@ -1126,24 +1126,24 @@ impl Gap<'_> {
             };
             let (d, sign) = (*grow, hit.map_or(1.0, |h| h.1));
             let has = reach(short, *p, scale3(d, sign));
-            if t <= has || worst.as_ref().is_some_and(|x| x.0 >= t / has.max(SPOT)) {
+            if t <= has || worst.as_ref().is_some_and(|x| x.0 >= t / has.max(num!(length.same_point.defeature_spot))) {
                 continue;
             }
             let faces = format!("{} and {} are {} apart at {}", words(b, *a), words(b, o), fine(w), place(*p));
             let far = if hit.is_some() { format!("they would meet only {} mm from there, but {} ends after {}", fine(t), words(b, short), fine(has)) } else { "they never meet when they grow".into() };
-            worst = Some((t / has.max(SPOT), format!("{faces}, and {far}: lean one of them more, or move one nearer to the other (Move)")));
+            worst = Some((t / has.max(num!(length.same_point.defeature_spot)), format!("{faces}, and {far}: lean one of them more, or move one nearer to the other (Move)")));
         }
         worst.map(|x| x.1)
     }
 
     /// the largest distance of an old edge at the gap from its surfaces
     fn slack(&self) -> f64 {
-        self.class.keys().filter_map(|f| crate::step_check::check_face(self.b, *f, crate::spline_face::FAR).ok()).fold(0.0, f64::max)
+        self.class.keys().filter_map(|f| crate::step_check::check_face(self.b, *f, num!(length.contact.spline_far)).ok()).fold(0.0, f64::max)
     }
 
     /// how far two surfaces that never meet run beside each other
     fn gap_between(&self, a: usize, b: usize) -> Option<f64> {
-        let near = |z: Vec3, w: Vec3| len3(cross3(z, w)) < 1e-9;
+        let near = |z: Vec3, w: Vec3| len3(cross3(z, w)) < num!(angle.parallel.solids_path);
         let off = |p: Vec3, z: Vec3, q: Vec3| len3(cross3(sub3(q, p), z));
         match (self.surface(a), self.surface(b)) {
             (Surface::Plane { origin: o, normal: n }, Surface::Plane { origin: q, normal: m }) if near(*n, *m) => Some(dot3(sub3(*q, *o), *n).abs()),
@@ -1151,8 +1151,8 @@ impl Gap<'_> {
                 let x = off(*o, *z, *q);
                 ((r - s).abs() > x || r + s < x).then(|| ((r - s).abs() - x).abs().min((r + s - x).abs()))
             }
-            (Surface::Cone { origin: o, axis: z, radius: r, half_angle: h }, Surface::Cone { origin: q, axis: w, radius: s, half_angle: k }) if near(*z, *w) && off(*o, *z, *q) < SPOT => {
-                let same = dot3(*z, *w) > 0.0 && (h - k).abs() < 1e-9;
+            (Surface::Cone { origin: o, axis: z, radius: r, half_angle: h }, Surface::Cone { origin: q, axis: w, radius: s, half_angle: k }) if near(*z, *w) && off(*o, *z, *q) < num!(length.same_point.defeature_spot) => {
+                let same = dot3(*z, *w) > 0.0 && (h - k).abs() < num!(length.same_geometry.solids);
                 same.then(|| (r + dot3(sub3(*q, *o), *z) * h.tan() - s).abs() * h.cos())
             }
             _ => None,
@@ -1162,7 +1162,7 @@ impl Gap<'_> {
     /// the words for two faces that do not meet
     fn beside(&self, a: usize, b: usize) -> String {
         match self.gap_between(a, b) {
-            Some(d) if d < SPOT => format!("{} and {} lie in one surface", self.named(a), self.named(b)),
+            Some(d) if d < num!(length.same_point.defeature_spot) => format!("{} and {} lie in one surface", self.named(a), self.named(b)),
             Some(d) => format!("{} and {} do not meet when they grow: their surfaces run beside each other, {} apart (lean one of them, or move it onto the other: Move)", self.named(a), self.named(b), fine(d)),
             None => format!("{} and {} do not meet within reach when they grow", self.named(a), self.named(b)),
         }
@@ -1171,7 +1171,7 @@ impl Gap<'_> {
 
 /// a small size in words: three digits that count
 fn fine(x: f64) -> String {
-    let n = if x > 0.0 { (2 - x.log10().floor() as i32).clamp(3, 9) as usize } else { 0 };
+    let n = if x > 0.0 { (2 - x.log10().floor() as i32).clamp(int!(limit.most.defeature_fine), 9) as usize } else { 0 };
     let s = format!("{x:.n$}");
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }

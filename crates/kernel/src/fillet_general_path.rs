@@ -14,9 +14,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// a direction or a normal may turn by this much (radians) in one step
-const TURN: f64 = 0.06;
+#[allow(dead_code)] const TURN: f64 = crate::numbers::DEFAULT.angle.limit.fillet_turn;
 /// the offset of a face is stretched to this part of the face at least; less counts as a fold
-pub(crate) const FOLD: f64 = 0.01;
+#[allow(dead_code)] pub(crate) const FOLD: f64 = crate::numbers::DEFAULT.relative.factor_on_tolerance.fillet_fold;
 /// cosine of the largest angle of the arc of the ball between its feet (175 degrees)
 #[allow(dead_code)] const WIDE: f64 = -crate::numbers::DEFAULT.angle.same_direction.fillet_wide;
 /// cosine of the smallest one (0.5 degrees)
@@ -58,7 +58,7 @@ impl<'a> Held<'a> {
         let mut round = [false; 2];
         let p = Patch::seeded(s);
         for (k, r) in round.iter_mut().enumerate() {
-            *r = (0..9).all(|i| {
+            *r = (0..int!(samples.along.fillet_new)).all(|i| {
                 let x = p.lo[1 - k] + (p.hi[1 - k] - p.lo[1 - k]) * i as f64 / 8.0;
                 let at = |y: f64| p.spot(if k == 0 { [y, x] } else { [x, y] });
                 len3(sub3(at(p.lo[k]), at(p.hi[k]))) < num!(length.zero_edge.boolean)
@@ -96,7 +96,7 @@ impl<'a> Carrier<'a> {
         let (d, n) = match (&self.patch, self.surface) {
             (Some(patch), _) => {
                 // (a jump to another part of the wall begins anew: from the old place the steps may end at a wrong end of it)
-                let jump = len3(sub3(p, self.asked.replace(p))) > 0.03 * patch.size();
+                let jump = len3(sub3(p, self.asked.replace(p))) > num!(march.reach.fillet_level) * patch.size();
                 let start = self.last.get().filter(|_| !jump).or_else(|| patch.feet_soon(p, 0.0).first().map(|x| x.0))?;
                 let (mut q, mut j, mut far) = patch.foot(p, start, None);
                 // over the seam of a closed surface
@@ -229,7 +229,7 @@ pub(crate) fn meet(on: [&Carrier; 2], r: f64, x: Vec3, t: Vec3, d: f64) -> Optio
     let size = x.iter().fold(r.max(1.0), |m, v| m.max(v.abs()));
     let mut q = x;
     let mut best: Option<(f64, Vec3, [Vec3; 2])> = None;
-    for _ in 0..40 {
+    for _ in 0..int!(steps.newton.fillet_meet) {
         let ((l0, n0), (l1, n1)) = (on[0].level(q)?, on[1].level(q)?);
         let h = dot3(sub3(q, x), t);
         let off = (l0 - d).abs().max((l1 - d).abs()).max(h.abs());
@@ -282,13 +282,13 @@ impl<'a> Pair<'a> {
     pub fn blow_up(&self, p: Vec3, t: Vec3) -> Option<Cut> {
         let (mut x, mut n) = self.meet(p, t, 0.0)?;
         let d = self.d();
-        const N: usize = 12;
-        for i in 1..=N {
+        #[allow(dead_code)] const N: usize = crate::numbers::DEFAULT.samples.along.fillet_n_3 as usize;
+        for i in 1..=int!(samples.along.fillet_n_3, usize) {
             let e = 1.0 + dot3(n[0], n[1]);
-            let ahead: Vec3 = std::array::from_fn(|k| x[k] + d / N as f64 * (n[0][k] + n[1][k]) / e);
+            let ahead: Vec3 = std::array::from_fn(|k| x[k] + d / int!(samples.along.fillet_n_3, usize) as f64 * (n[0][k] + n[1][k]) / e);
             // back into the plane through p
             let ahead = sub3(ahead, scale3(t, dot3(sub3(ahead, p), t)));
-            (x, n) = self.meet(ahead, t, d * i as f64 / N as f64)?;
+            (x, n) = self.meet(ahead, t, d * i as f64 / int!(samples.along.fillet_n_3, usize) as f64)?;
         }
         let c = self.cut(x, t)?;
         (dot3(c.t, t) > 0.0).then_some(c)
@@ -298,13 +298,13 @@ impl<'a> Pair<'a> {
     pub fn corner(&self, cut: &Cut) -> Option<Vec3> {
         let k = if self.convex { 1.0 } else { -1.0 };
         let (mut x, mut n) = (cut.c, cut.a.map(|v| scale3(v, k)));
-        const N: usize = 4;
-        for i in (0..N).rev() {
+        #[allow(dead_code)] const N: usize = crate::numbers::DEFAULT.samples.along.fillet_n as usize;
+        for i in (0..int!(samples.along.fillet_n, usize)).rev() {
             let e = 1.0 + dot3(n[0], n[1]);
-            let ahead: Vec3 = std::array::from_fn(|k| x[k] - self.d() / N as f64 * (n[0][k] + n[1][k]) / e);
+            let ahead: Vec3 = std::array::from_fn(|k| x[k] - self.d() / int!(samples.along.fillet_n, usize) as f64 * (n[0][k] + n[1][k]) / e);
             // (the normals off the feet are not square to the path: back into the plane of the ball)
             let ahead = sub3(ahead, scale3(cut.t, dot3(sub3(ahead, cut.c), cut.t)));
-            (x, n) = self.meet(ahead, cut.t, self.d() * i as f64 / N as f64)?;
+            (x, n) = self.meet(ahead, cut.t, self.d() * i as f64 / int!(samples.along.fillet_n, usize) as f64)?;
         }
         Some(x)
     }
@@ -312,7 +312,7 @@ impl<'a> Pair<'a> {
     // is the ball at this place one that a fillet can be made of
     pub fn sound(&self, c: &Cut) -> Result<(), Refusal> {
         for k in 0..2 {
-            if self.on[k].stretch(c.p[k], self.d()) < FOLD {
+            if self.on[k].stretch(c.p[k], self.d()) < num!(relative.factor_on_tolerance.fillet_fold) {
                 return Err(trace(Refusal::FilletFolds, file!(), line!()));
             }
         }
@@ -330,7 +330,7 @@ impl<'a> Pair<'a> {
         let sign = if back { -1.0 } else { 1.0 };
         let mut out: Vec<Node> = Vec::new();
         let (mut at, mut s) = (*start, 0.0);
-        let mut h = (0.1 * self.r).min(most);
+        let mut h = (num!(march.step.fillet_follow_5) * self.r).min(most);
         let mut last_t: Option<(Vec3, f64)> = None;
         loop {
             // straight on, bent as the last step was
@@ -340,27 +340,27 @@ impl<'a> Pair<'a> {
             }
             let next = self.cut(ahead, at.t);
             let turned = next.map(|n| angle(n.t, at.t).max(angle(n.a[0], at.a[0])).max(angle(n.a[1], at.a[1])));
-            let Some((n, turned)) = next.zip(turned).filter(|(n, w)| *w <= TURN && dot3(n.t, at.t) > 0.0 && len3(sub3(n.c, at.c)) < 1.5 * h) else {
+            let Some((n, turned)) = next.zip(turned).filter(|(n, w)| *w <= num!(angle.limit.fillet_turn) && dot3(n.t, at.t) > 0.0 && len3(sub3(n.c, at.c)) < num!(march.step.fillet_follow) * h) else {
                 h /= 2.0;
-                if h < 1e-6 * self.r {
+                if h < num!(march.step.fillet_follow_3) * self.r {
                     return Err(lost());
                 }
                 continue;
             };
             let chord = len3(sub3(n.c, at.c));
             let step = chord * arc_over_chord(angle(n.t, at.t));
-            if ring && s > 2.0 * h {
+            if ring && s > num!(march.step.fillet_follow_11) * h {
                 // over the plane of the start, near it: round
                 let (x, y) = (dot3(sub3(at.c, start.c), start.t) * sign, dot3(sub3(n.c, start.c), start.t) * sign);
-                if x < 0.0 && y >= 0.0 && len3(sub3(start.c, at.c)) < 1.5 * h {
+                if x < 0.0 && y >= 0.0 && len3(sub3(start.c, at.c)) < num!(march.step.fillet_follow) * h {
                     // the last piece must lead to the start itself
                     let to = self.cut(start.c, start.t).ok_or_else(lost)?;
-                    if len3(sub3(to.c, start.c)) > num!(length.same_point.model) * (1.0 + s) || angle(at.t, start.t) > 2.0 * TURN {
+                    if len3(sub3(to.c, start.c)) > num!(length.same_point.model) * (1.0 + s) || angle(at.t, start.t) > num!(angle.limit.fillet_follow) * num!(angle.limit.fillet_turn) {
                         return Err(lost());
                     }
                     let rest = len3(sub3(start.c, at.c));
                     // a very short last piece joins the one before
-                    if rest < 0.2 * h && out.len() > 3 {
+                    if rest < num!(march.step.fillet_follow_2) * h && out.len() > 3 {
                         out.pop();
                     }
                     let (c0, t0, s0) = out.last().map_or((start.c, start.t, 0.0), |p| (p.c, p.t, p.s));
@@ -375,12 +375,12 @@ impl<'a> Pair<'a> {
             if done(&n)? && !ring {
                 return Ok(out);
             }
-            if s > longest || out.len() > 20000 {
+            if s > longest || out.len() > int!(limit.most.fillet_follow) {
                 return Err(lost());
             }
             last_t = Some((at.t, step));
             at = n;
-            h = (h * (0.7 * TURN / turned.max(num!(guard.division.mesh_bend))).clamp(0.3, 1.6)).min(most);
+            h = (h * (num!(march.step.fillet_follow_8) * num!(angle.limit.fillet_turn) / turned.max(num!(guard.division.mesh_bend))).clamp(num!(march.step.fillet_follow_7), 1.6)).min(most);
         }
     }
 
@@ -428,7 +428,7 @@ impl Path<'_> {
         if last {
             n.pop();
             let wide = n.windows(2).last().map_or(0.0, |w| w[1].s - w[0].s);
-            if n.len() > 3 && n.last().is_some_and(|a| step(a) < 0.2 * wide) {
+            if n.len() > int!(relative.result_check.fillet_cut_off_2) && n.last().is_some_and(|a| step(a) < num!(relative.result_check.fillet_cut_off) * wide) {
                 n.pop();
             }
             let a = *n.last().ok_or_else(none)?;
@@ -439,7 +439,7 @@ impl Path<'_> {
         } else {
             n.remove(0);
             let wide = n.get(1).map_or(0.0, |b| b.s - n[0].s);
-            if n.len() > 3 && n.first().is_some_and(|a| step(a) < 0.2 * wide) {
+            if n.len() > int!(relative.result_check.fillet_cut_off_2) && n.first().is_some_and(|a| step(a) < num!(relative.result_check.fillet_cut_off) * wide) {
                 n.remove(0);
             }
             let a = *n.first().ok_or_else(none)?;
@@ -484,7 +484,7 @@ impl Path<'_> {
     /// the ball whose section holds the point `q`, looked for from the place s
     pub fn beside(&self, q: Vec3, s: f64) -> Result<Cut, Refusal> {
         let mut cut = self.at(s)?;
-        for _ in 0..12 {
+        for _ in 0..int!(steps.newton.fillet_beside) {
             let h = dot3(sub3(q, cut.c), cut.t);
             if h.abs() <= num!(iterate.residual.fillet) * (1.0 + len3(cut.c)) {
                 break;
@@ -499,8 +499,8 @@ impl Path<'_> {
     pub fn curl(&self, s: f64) -> Result<(Vec3, f64), Refusal> {
         // five places; over the end of an open path the cubic is not carried on
         let l = self.length();
-        let h = (2e-3 * self.pair.r).min(1e-3 * l);
-        let s = if self.closed { s } else { s.clamp(2.0 * h, l - 2.0 * h) };
+        let h = (num!(param.difference_step.fillet_curl) * self.pair.r).min(num!(param.difference_step.fillet_stop) * l);
+        let s = if self.closed { s } else { s.clamp(num!(param.difference_step.fillet_curl_2) * h, l - num!(param.difference_step.fillet_curl_2) * h) };
         let c: Vec<Cut> = [-2.0, -1.0, 0.0, 1.0, 2.0].iter().map(|k| self.at(s + k * h)).collect::<Result<_, _>>()?;
         // the places by their true lengths from the middle one, and the weights of the derivative there
         let x: Vec<f64> = c.iter().map(|q| len3(sub3(q.c, c[2].c)) * arc_over_chord(angle(q.t, c[2].t)) * dot3(sub3(q.c, c[2].c), c[2].t).signum()).collect();

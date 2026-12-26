@@ -15,7 +15,7 @@ fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
     for i in 0..n {
         let mut x = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
         let mut dp = 1.0;
-        for _ in 0..100 {
+        for _ in 0..int!(steps.newton.folded_gauss_legendre) {
             let (mut p0, mut p1) = (1.0, x);
             for k in 2..=n {
                 let p2 = ((2 * k - 1) as f64 * x * p1 - (k - 1) as f64 * p0) / k as f64;
@@ -52,9 +52,9 @@ impl Body {
     pub(crate) fn plan_poly(&self, e: EdgeId) -> Vec<[f64; 2]> {
         let Edge::EllipseArc { from, to, center, major, minor } = &self.edges[e.0 as usize] else { return Vec::new() };
         let Some((t0, sweep)) = self.ellipse_arc_range(e) else { return vec![[self.pos(*from)[0], self.pos(*from)[1]], [self.pos(*to)[0], self.pos(*to)[1]]] };
-        (0..=32)
+        (0..=int!(samples.along.folded_plan_poly))
             .map(|k| {
-                let (s, c) = (t0 + sweep * k as f64 / 32.0).sin_cos();
+                let (s, c) = (t0 + sweep * k as f64 / int!(samples.along.folded_plan_poly, usize) as f64).sin_cos();
                 [center[0] + major[0] * c + minor[0] * s, center[1] + major[1] * c + minor[1] * s]
             })
             .collect()

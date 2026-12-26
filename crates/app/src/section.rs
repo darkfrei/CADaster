@@ -19,8 +19,8 @@ pub(crate) const SWITCHES: &[&str] = &["sketch.through", "section.side", "model.
 /// a sketch line is drawn this much nearer than the plane of its sketch: 0.02 mm, but at least
 /// 0.05 pixels (the depth buffer of the card and its places of 1/256 pixel are not finer). So a
 /// line on a face shows, one that lies 0.05 mm inside does not from 1 pixel per mm on
-const STEP_MM: f64 = 0.02;
-const STEP_PIXELS: f64 = 0.05;
+#[allow(dead_code)] const STEP_MM: f64 = cadaster_kernel::numbers::DEFAULT.march.step.window_step_mm;
+#[allow(dead_code)] const STEP_PIXELS: f64 = cadaster_kernel::numbers::DEFAULT.march.step.window_step_pixels;
 
 const FORM: Form = Form {
     cmd: "section",
@@ -208,7 +208,7 @@ impl App {
             return None;
         }
         let t = &self.view.turn;
-        Some(Slope::new([0, 1, 2].map(|r| dot(t[r], f.n)), (STEP_MM * self.view.scale(self.size.0, self.size.1)).max(STEP_PIXELS)))
+        Some(Slope::new([0, 1, 2].map(|r| dot(t[r], f.n)), (num!(march.step.window_step_mm) * self.view.scale(self.size.0, self.size.1)).max(num!(march.step.window_step_pixels))))
     }
 
     /// a point of a sketch line on the screen (with its depth) lies behind a body: it is not

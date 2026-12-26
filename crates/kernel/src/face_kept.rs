@@ -22,7 +22,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 /// how much is kept, in numbers of 8 bytes (about 100 MB)
-const MOST: usize = 12_000_000;
+#[allow(dead_code)] const MOST: usize = crate::numbers::DEFAULT.samples.grid.solids_most as usize;
 
 /// a face as far as following its edges reads it; its edges are numbered in the order they are met in its loops
 struct Shape {
@@ -217,7 +217,7 @@ impl<'a> Asked<'a> {
             (e.used, e.size) = (now, e.size + size);
             put(e);
             k.size += more;
-            if k.size > MOST {
+            if k.size > int!(samples.grid.solids_most, usize) {
                 k.drop_oldest();
             }
         })
@@ -232,7 +232,7 @@ impl Kept {
         let mut held = 0;
         let oldest = all.iter().find(|x| {
             held += x.1;
-            held > MOST * 3 / 4
+            held > int!(samples.grid.solids_most, usize) * 3 / 4
         });
         let Some(cut) = oldest.map(|x| x.0) else { return };
         for list in self.of.values_mut() {

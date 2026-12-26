@@ -37,7 +37,7 @@ fn inside(p: &[P2], q: P2) -> bool {
 
 // the turn that a chord allows on a circle of radius r
 fn step(r: f64, chord: f64) -> f64 {
-    (2.0 * (1.0 - chord / r).clamp(-1.0, 1.0).acos()).clamp(1e-6, PI / 4.0)
+    (2.0 * (1.0 - chord / r).clamp(-1.0, 1.0).acos()).clamp(num!(angle.mesh_step.mesh_step), PI / 4.0)
 }
 
 fn middle(v: impl Iterator<Item = f64>) -> (f64, f64) {
@@ -192,7 +192,7 @@ impl Body {
                             if i == k {
                                 continue;
                             }
-                            let moves = (0..25).map(|m| [TAU * (m % 5 - 2) as f64, if tips.is_some() { 0.0 } else { TAU * (m / 5 - 2) as f64 }]);
+                            let moves = (0..int!(samples.along.mesh_mesh_face_curved)).map(|m| [TAU * (m % 5 - 2) as f64, if tips.is_some() { 0.0 } else { TAU * (m / 5 - 2) as f64 }]);
                             let Some(t) = moves.into_iter().find(|t| inside(&outline, [l[0][0] + t[0], l[0][1] + t[1]])) else { bad!() };
                             l.iter_mut().for_each(|p| *p = [p[0] + t[0], p[1] + t[1]]);
                         }
@@ -224,13 +224,13 @@ impl Body {
                         let d = sign * (sweep(&lift[i], turns[i][t]) + sweep(&lift[j], turns[j][t]));
                         let all = TAU * TAU;
                         let moved = (d.rem_euclid(all) - d) / (sign * turns[j][t] as f64 * TAU);
-                        if tips.is_some() && moved.abs() > 1e-6 {
+                        if tips.is_some() && moved.abs() > num!(param.inside.mesh_places) {
                             bad!();
                         }
                         lift[j].iter_mut().for_each(|p| p[s] += moved);
                         let (mid, range) = middle(lift[i].iter().chain(lift[j].iter()).map(|p| p[s]));
                         let k = if t == 0 { wide / round } else { round / wide };
-                        let chart = Chart::torus(geo, TorusFlat::Ring { about: t, k: k.min(25.0 / range.max(num!(guard.division.mesh_bend))), mid });
+                        let chart = Chart::torus(geo, TorusFlat::Ring { about: t, k: k.min(num!(angle.limit.mesh_mesh_face_curved) / range.max(num!(guard.division.mesh_bend))), mid });
                         // the holes: moved across until they lie between the two
                         let ring: Vec<Vec<P2>> = [i, j].iter().map(|&k| lift[k].iter().map(|p| chart.flat(*p)).collect()).collect();
                         for (m, l) in lift.iter_mut().enumerate() {
@@ -273,7 +273,7 @@ impl Body {
         if !(rho > 0.0) {
             bad!();
         }
-        let m = ((TAU / step(rho, chord)).ceil() as usize).max(8);
+        let m = ((TAU / step(rho, chord)).ceil() as usize).max(int!(mesh.segments.mesh_circle_segments));
         let mut rim = vec![(chain[j], prm[j])];
         for k in 1..m {
             let q = [prm[j][0] + TAU * k as f64 / m as f64, prm[j][1]];

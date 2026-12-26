@@ -267,7 +267,7 @@ const PLAIN: Kept = Kept {
 };
 
 fn tidy(v: f64) -> f64 {
-    (v * 1e3).round() / 1e3
+    (v * num!(output.rounding.addons_tidy)).round() / num!(output.rounding.addons_tidy)
 }
 
 impl Kept {
@@ -294,16 +294,16 @@ impl Kept {
         if k.inner && k.bore > 0.0 {
             return no(String::from("a ring has no bore; how much material stands behind its teeth says rim"));
         }
-        if k.helix.abs() > 60.0 {
+        if k.helix.abs() > num!(angle.limit.addons_with_2) {
             return no(format!("helix {}: teeth that slant more than 60 degrees are worms, not gears", short(k.helix)));
         }
         if k.herringbone && k.helix == 0.0 {
             return no(String::from("a herringbone gear needs a helix angle: helix 25"));
         }
-        if k.angle >= 45.0 {
+        if k.angle >= num!(angle.limit.addons_with) {
             return no(format!("angle {}: the pressure angle lies between 0 and 45 degrees; 20 is usual", short(k.angle)));
         }
-        if k.endchamfer > 0.0 && k.endangle >= 89.0 {
+        if k.endchamfer > 0.0 && k.endangle >= num!(angle.limit.addons_with_3) {
             return no(format!("endangle {}: the angle between the end chamfer and the end face lies between 0 and 89 degrees", short(k.endangle)));
         }
         if k.profile == 1 && k.shift != 0.0 {
@@ -444,7 +444,7 @@ pub(crate) fn build(k: &Kept, quality: [f64; 2]) -> Result<Arc<Built>, String> {
 pub(crate) fn core_of(k: &Kept) -> Result<body::Core, String> {
     let g = Arc::new(k.toothed()?);
     let round = |r: f64| Outline::Circle { center: [0.0; 2], radius: r };
-    let wall = g.root - 1e-3 * if k.inner { -1.0 } else { 1.0 };
+    let wall = g.root - num!(march.step.addons_others_clear) * if k.inner { -1.0 } else { 1.0 };
     let (outside, hole) = if k.inner { (g.root + k.rim, Some(round(wall))) } else { (wall, (k.bore > 0.0).then(|| round(0.5 * k.bore))) };
     let blank = kernel::prism(&round(outside), &hole.into_iter().collect::<Vec<_>>(), k.width).map_err(crate::model::why)?;
     Ok(body::Core { body: blank, wall, teeth: g, layers: k.layers(), ends: k.end_cut() })
@@ -453,7 +453,7 @@ pub(crate) fn core_of(k: &Kept) -> Result<body::Core, String> {
 fn made(k: &Kept, quality: [f64; 2]) -> Result<Built, String> {
     let g = Arc::new(k.toothed()?);
     let round = |r: f64| Outline::Circle { center: [0.0; 2], radius: r };
-    if !k.inner && 0.5 * k.bore > g.root - 0.05 * k.module {
+    if !k.inner && 0.5 * k.bore > g.root - num!(march.step.addons_made) * k.module {
         return Err(format!("gears: a bore of {} mm does not fit: the feet of the teeth stand on a circle of {} mm (diameter), the gear would fall apart. A smaller bore, more teeth or a larger module{}", short(k.bore), short(tidy(2.0 * g.root)), MISFIT_HINT));
     }
     // the blank up to the radius r of its toothed side
@@ -461,14 +461,14 @@ fn made(k: &Kept, quality: [f64; 2]) -> Result<Built, String> {
         let (outside, hole) = if k.inner { (g.root + k.rim, Some(round(r))) } else { (r, (k.bore > 0.0).then(|| round(0.5 * k.bore))) };
         kernel::prism(&round(outside), &hole.into_iter().collect::<Vec<_>>(), k.width).map_err(crate::model::why)
     };
-    let hole = if k.inner { PI * (g.root + k.rim).powi(2) } else { -PI * 0.25 * k.bore * k.bore };
+    let hole = if k.inner { PI * (g.root + k.rim).powi(2) } else { -PI * num!(march.step.addons_made_2) * k.bore * k.bore };
     if k.off {
         let b = blank(g.tip)?;
         let (faces, volume) = (b.faces.len(), k.width * (hole + if k.inner { -1.0 } else { 1.0 } * PI * g.tip * g.tip));
-        return Ok(Built { read: ReadPart::made("gear", b, volume, 1e-6, quality), teeth: g, volume, faces });
+        return Ok(Built { read: ReadPart::made("gear", b, volume, num!(iterate.integral.addons_made), quality), teeth: g, volume, faces });
     }
     // the teeth stand on a wall a hair behind their feet
-    let wall = g.root - 1e-3 * if k.inner { -1.0 } else { 1.0 };
+    let wall = g.root - num!(march.step.addons_others_clear) * if k.inner { -1.0 } else { 1.0 };
     let core = body::Core { body: blank(wall)?, wall, teeth: g.clone(), layers: k.layers(), ends: k.end_cut() };
     let b = core.toothed(&core.body).map_err(|e| match (e, core.ends) {
         (kernel::Refusal::TooDeep, Some(c)) => format!("gears: an end chamfer of {} mm at {} degrees does not fit: it reaches {} mm down from each end face, the {} mm wide, and the teeth are {} mm high. A smaller endchamfer or endangle (endchamfer 0: none)", short(k.endchamfer), short(k.endangle), short(tidy(c.high())), if k.herringbone { format!("halves of the teeth are {}", short(0.5 * k.width)) } else { format!("teeth are {}", short(k.width)) }, short(tidy((g.tip - g.root).abs()))),
@@ -478,11 +478,11 @@ fn made(k: &Kept, quality: [f64; 2]) -> Result<Built, String> {
     let area = hole + if k.inner { -g.area } else { g.area };
     let taken = 2.0 * core.ends.map_or(0.0, |e| e.volume(&g));
     let volume = b.volume_measured().map_err(|_| String::from("gears: the body cannot be measured, so it is not taken"))?.value;
-    if !((volume - (area * k.width - taken)).abs() <= 1e-9 * area * k.width + 0.02 * taken) {
+    if !((volume - (area * k.width - taken)).abs() <= num!(relative.result_check.addons_made) * area * k.width + num!(relative.result_check.addons_made_2) * taken) {
         return Err(format!("gears: the body did not pass its check (volume {volume:.3}, by the outline {:.3}), so it is not taken: change one number a little", area * k.width - taken));
     }
     let faces = b.faces.len();
-    let read = ReadPart::made_gear("gear", b, volume, 1e-6, quality, core);
+    let read = ReadPart::made_gear("gear", b, volume, num!(iterate.integral.addons_made), quality, core);
     if let Some(why) = read.drawn().read.as_ref().and_then(|r| r.boxed.clone()) {
         return Err(format!("gears: the body cannot be drawn, so it is not taken: {why}"));
     }
@@ -520,7 +520,7 @@ pub(crate) fn build_line(line: &str, quality: [f64; 2]) -> Result<(Vec<Placed>, 
     let (a, b) = (a?, b?);
     let (x, turn) = stand(&a, &b)?;
     let (ga, gb) = (build(&a, quality)?, build(&b, quality)?);
-    Ok((vec![(a, ga, 0.0, 0.0), (b, gb, turn, x)], format!("; distance of the axes {} mm", short((x.abs() * 1e6).round() / 1e6))))
+    Ok((vec![(a, ga, 0.0, 0.0), (b, gb, turn, x)], format!("; distance of the axes {} mm", short((x.abs() * num!(output.rounding.addons_build_line)).round() / num!(output.rounding.addons_build_line)))))
 }
 
 /// where the second gear of a pair stands along X, and how it is turned: a tooth of the first points to it, there it has a gap

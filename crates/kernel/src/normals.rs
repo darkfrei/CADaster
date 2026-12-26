@@ -36,7 +36,7 @@ pub fn surface_normals(body: &Body, mesh: &Mesh) -> Vec<Option<[Vec3; 3]>> {
             Surface::Spline(s) => {
                 // from one triangle to the next the foot is near the one before: only the first point is looked for on the whole surface
                 let mut patch = Patch::new(s);
-                let far = 1e-3 * patch.size().max(num!(length.smallest_size.round));
+                let far = num!(march.derivative_step.solids_surface_normals) * patch.size().max(num!(length.smallest_size.round));
                 let (mut q, mut before) = ([f64::NAN; 2], [f64::NAN; 3]);
                 let mut feet: HashMap<u32, [f64; 2]> = HashMap::with_capacity(list.len());
                 for &t in list {
@@ -55,7 +55,7 @@ pub fn surface_normals(body: &Body, mesh: &Mesh) -> Vec<Option<[Vec3; 3]>> {
                         }
                         // (a step that ended on a far side of the surface)
                         let step = sub3(at(p), before);
-                        if !(foot.1 <= far.min(0.1 * dot3(step, step).sqrt()).max(1e-6)) {
+                        if !(foot.1 <= far.min(num!(march.reach.solids_surface_normals_2) * dot3(step, step).sqrt()).max(num!(march.reach.solids_surface_normals))) {
                             let whole = patch.nearest(at(p));
                             if !(foot.1 <= whole.1) {
                                 foot = whole;
@@ -83,7 +83,7 @@ pub fn surface_normals(body: &Body, mesh: &Mesh) -> Vec<Option<[Vec3; 3]>> {
             let sum = [0, 1, 2].map(|k| n[0][k] + n[1][k] + n[2][k]);
             let side = if f.outward { 1.0 } else { -1.0 };
             let agrees = side * dot3(sum, flat) >= 0.0 || area < num!(area.zero.solids) * [(a, b), (b, c), (c, a)].iter().map(|(p, q)| { let d = sub3(*p, *q); dot3(d, d) }).fold(0.0, f64::max);
-            if agrees && n.iter().all(|v| (dot3(*v, *v) - 1.0).abs() < 1e-6) {
+            if agrees && n.iter().all(|v| (dot3(*v, *v) - 1.0).abs() < num!(relative.result_check.solids_tip_near)) {
                 out[t] = Some(n.map(|v| v.map(|x| side * x)));
             }
         }

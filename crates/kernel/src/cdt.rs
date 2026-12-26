@@ -144,7 +144,7 @@ impl Cdt {
         let mut t = self.last.min(self.tri.len() - 1);
         // the walk starts at the nearest of a few triangles spread over the list
         let n = self.tri.len();
-        if n > 200 {
+        if n > int!(samples.along.mesh_locate) {
             let far = |t: usize| {
                 let p = self.p(self.tri[t][0]);
                 (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)
@@ -319,7 +319,7 @@ impl Cdt {
         let mut guard = 0usize;
         while let Some((t, i)) = stack.pop() {
             guard += 1;
-            if guard > 1_000_000 {
+            if guard > int!(steps.retries.mesh_legalize) {
                 return;
             }
             let u = self.nbr[t][i];
@@ -595,7 +595,7 @@ impl Cdt {
             if (a[0] - q[0]).hypot(a[1] - q[1]) < room {
                 return None;
             }
-            if self.cons[t][i] && orient(b, c, q) <= 0.5 * room * (b[0] - c[0]).hypot(b[1] - c[1]) {
+            if self.cons[t][i] && orient(b, c, q) <= num!(relative.factor_on_tolerance.mesh_insert_inside) * room * (b[0] - c[0]).hypot(b[1] - c[1]) {
                 return None;
             }
         }

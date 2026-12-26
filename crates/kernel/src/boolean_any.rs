@@ -29,9 +29,9 @@ pub(crate) type P2 = [f64; 2];
 /// surfaces farther apart than this do not touch (mm)
 #[allow(dead_code)] pub(crate) const APART: f64 = crate::numbers::DEFAULT.length.contact.boolean_apart;
 /// a direction or a normal turns by no more than this in one step along a curve (radians)
-pub(crate) const TURN: f64 = 0.12;
+#[allow(dead_code)] pub(crate) const TURN: f64 = crate::numbers::DEFAULT.angle.limit.boolean_turn;
 /// sine of the smallest angle at which two surfaces cross
-pub(crate) const FLAT: f64 = 0.01;
+#[allow(dead_code)] pub(crate) const FLAT: f64 = crate::numbers::DEFAULT.angle.tangent.boolean_flat;
 
 pub(crate) fn touching(text: impl Into<String>) -> Stop {
     stop(Refusal::Touching, text)
@@ -367,21 +367,21 @@ impl<'a> Engine<'a> {
                             let d = (self.a[who].edge_curve(EdgeId(r.edge)).ok_or_else(lost)?.at)(t).1;
                             let d = unit3(scale3(d, if r.rev { -1.0 } else { 1.0 })).ok_or_else(lost)?;
                             let c = if who == 0 { cross3(mine.n, his.n) } else { cross3(his.n, mine.n) };
-                            if len3(c) < FLAT {
+                            if len3(c) < num!(angle.tangent.boolean_flat) {
                                 return Err(lost());
                             }
                             let c = scale3(c, 1.0 / len3(c));
                             // into the face: to the left of its outline
                             let inward = dot3(c, cross3(mine.n, d));
-                            if inward.abs() < 0.5 * FLAT {
+                            if inward.abs() < num!(angle.tangent.boolean_curves) * num!(angle.tangent.boolean_flat) {
                                 return Err(lost());
                             }
                             let ties: [Tie; 2] = if who == 0 { [(x, Some((l, k))), (x, None)] } else { [(x, None), (x, Some((l, k)))] };
                             if inward > 0.0 {
                                 let hint = if who == 0 { [Some(mine.uv), Some(his.uv)] } else { [Some(his.uv), Some(mine.uv)] };
-                                let mut n = meet(on, p, c, hint, 0.05 * size).ok_or_else(lost)?;
+                                let mut n = meet(on, p, c, hint, num!(march.reach.boolean_curves) * size).ok_or_else(lost)?;
                                 n.uv[who] = q;
-                                if len3(sub3(n.p, p)) > 0.02 {
+                                if len3(sub3(n.p, p)) > num!(march.reach.boolean_follow) {
                                     return Err(lost());
                                 }
                                 starts.push((x, ties, n));
@@ -415,8 +415,8 @@ impl<'a> Engine<'a> {
                 let lost = || touching(format!("{} only touch, or meet too closely to decide, near ({:.4}, {:.4}, {:.4})", named(), p[0], p[1], p[2]));
                 let known = |q: Vec3, m: f64| here.iter().any(|c| c.0.off(on, q) < m);
                 let out_of = |q: Vec3, uv: [P2; 2]| -> Result<bool, Stop> { Ok(on[0].beyond(q, uv[0]) || on[1].beyond(q, uv[1]) || on[0].locate(self.a[0], q, uv[0])? == Loc::Out || on[1].locate(self.a[1], q, uv[1])? == Loc::Out) };
-                let Some(n) = fall(on, *p, 4.0 * self.margin).filter(|n| n.sin >= FLAT) else {
-                    let Some((d, q, uv)) = nearest(on, *p, 4.0 * self.margin) else { continue };
+                let Some(n) = fall(on, *p, num!(relative.factor_on_tolerance.boolean_curves) * self.margin).filter(|n| n.sin >= num!(angle.tangent.boolean_flat)) else {
+                    let Some((d, q, uv)) = nearest(on, *p, num!(relative.factor_on_tolerance.boolean_curves) * self.margin) else { continue };
                     if d > num!(length.contact.boolean_apart) || known(q, 100.0 * num!(length.contact.boolean_near)) || out_of(q, uv)? {
                         continue;
                     }
@@ -436,7 +436,7 @@ impl<'a> Engine<'a> {
             }
             // what was followed lies in both faces
             for (c, _) in &here {
-                for k in 0..8 {
+                for k in 0..int!(samples.along.boolean_curves) {
                     let n = c.at(on, c.s[c.s.len() - 1] * (k as f64 + 0.5) / 8.0).ok_or_else(|| touching(format!("{}: a curve that is lost", named())))?;
                     if on[0].locate(self.a[0], n.p, n.uv[0])? != Loc::In || on[1].locate(self.a[1], n.p, n.uv[1])? != Loc::In {
                         if std::env::var_os("CADASTER_TRACE").is_some() {
@@ -466,7 +466,7 @@ impl<'a> Engine<'a> {
             }
             let near = r.ps.iter().zip(&r.uv).min_by(|a, b| len3(sub3(*a.0, n.p)).total_cmp(&len3(sub3(*b.0, n.p)))).map_or([0.0; 2], |x| *x.1);
             let p = on[k].patch.as_ref().map_or([1.0; 2], |p| [p.hi[0] - p.lo[0], p.hi[1] - p.lo[1]]);
-            (0..2).all(|c| (near[c] - n.uv[k][c]).abs() < 0.3 * p[c])
+            (0..2).all(|c| (near[c] - n.uv[k][c]).abs() < num!(param.inside.boolean_same_side) * p[c])
         })
     }
 
@@ -475,7 +475,7 @@ impl<'a> Engine<'a> {
         for w in nodes.windows(2) {
             s.push(s[s.len() - 1] + len3(sub3(w[1].p, w[0].p)) * arc_over_chord(w[0].t, w[1].t));
         }
-        if s[s.len() - 1] < 10.0 * num!(length.same_point.boolean_near) {
+        if s[s.len() - 1] < num!(relative.factor_on_tolerance.boolean_pieces_of) * num!(length.same_point.boolean_near) {
             return Err(touching(format!("{} meet in a curve too short to decide", named())));
         }
         let mut c = Cut { f, g, nodes, s, from, to, edge: Edge::Line { from: VertexId(0), to: VertexId(0) } };
@@ -512,7 +512,7 @@ impl<'a> Engine<'a> {
                 match self.a[who].edge_curve(EdgeId(e)).filter(|_| cut.is_some()) {
                     // a piece of a cut edge: finely, for the same reason
                     Some(c) => {
-                        let mut ts: Vec<f64> = (1..32).map(|k| from + (to - from) * f64::from(k) / 32.0).chain(r.ts.iter().copied().filter(|t| *t > from && *t < to)).collect();
+                        let mut ts: Vec<f64> = (1..int!(samples.along.boolean_way)).map(|k| from + (to - from) * f64::from(k) / 32.0).chain(r.ts.iter().copied().filter(|t| *t > from && *t < to)).collect();
                         ts.sort_by(f64::total_cmp);
                         v.extend(ts.iter().filter_map(|t| skin.level((c.at)(*t).0, Some(place(*t)))).map(|f| f.uv));
                     }
@@ -880,7 +880,7 @@ pub fn stacked(a: &Body, b: &Body) -> Result<Body, Stop> {
     let (i, j, origin, normal, pairs) = found.ok_or_else(|| cannot("the bodies do not stand on each other with a whole face each"))?;
     // the two sides of the plane
     for (x, side) in [(&a, 1.0), (&b, -1.0)] {
-        let m = x.mesh_checked(0.02).map_err(|_| cannot("a face of a body cannot be meshed"))?;
+        let m = x.mesh_checked(num!(mesh.chord.boolean_stacked_2)).map_err(|_| cannot("a face of a body cannot be meshed"))?;
         if m.points.iter().any(|p| side * dot3(sub3(*p, origin), normal) > num!(length.same_geometry.boolean_any_same)) {
             return Err(touching("the bodies share a face, and one reaches past it into the other"));
         }
@@ -916,10 +916,10 @@ pub fn stacked(a: &Body, b: &Body) -> Result<Body, Stop> {
     out.check().map_err(|r| stop(r, "the faces of the two bodies together do not close"))?;
     let of = |x: &Body| x.volume_measured().map(|m| m.value).map_err(|_| cannot("a face cannot be measured"));
     let (v, sum) = (of(&out)?, of(&a)? + of(&b)?);
-    if (v - sum).abs() > 1e-8 * sum {
+    if (v - sum).abs() > num!(relative.result_check.boolean_stacked) * sum {
         return Err(unproven(format!("it holds {v:.6} and not {sum:.6}")));
     }
-    let m = out.mesh_checked(0.05).map_err(|_| cannot("the result cannot be meshed"))?;
+    let m = out.mesh_checked(num!(mesh.chord.boolean_stacked)).map_err(|_| cannot("the result cannot be meshed"))?;
     if !closed(&m) {
         return Err(unproven("its mesh is open".into()));
     }
@@ -981,18 +981,18 @@ fn cut_batch(now: &mut Change, tools: &[Body], of: &[usize], first: &[Vec<u32>; 
 
 // a box that holds the body, from its edges and surfaces
 fn reach(b: &Body) -> (Vec3, Vec3) {
-    let m = b.mesh_checked(0.05).ok().filter(|m| !m.points.is_empty());
+    let m = b.mesh_checked(num!(mesh.chord.boolean_stacked)).ok().filter(|m| !m.points.is_empty());
     let (lo, hi) = m.map_or_else(|| box_of(&b.vertices), |m| box_of(&m.points));
-    (lo.map(|x| x - 0.05), hi.map(|x| x + 0.05))
+    (lo.map(|x| x - num!(length.margin.boolean_reach)), hi.map(|x| x + num!(length.margin.boolean_reach)))
 }
 
 // `tools`: the faces of every solid of b; their boxes are apart
 fn combined(a: &Body, b: &Body, tools: &[std::ops::Range<usize>], how: Combine) -> Result<Change, Stop> {
     let mut time = std::time::Instant::now();
     let size = |v: &[Vec3]| { let x = box_of(v); len3(sub3(x.1, x.0)) };
-    let Ok(rb) = b.mesh_checked(0.05) else { return Err(cannot("a face of a body cannot be meshed")) };
+    let Ok(rb) = b.mesh_checked(num!(mesh.chord.boolean_stacked)) else { return Err(cannot("a face of a body cannot be meshed")) };
     let of_a: Vec<Vec3> = (0..a.edges.len() as u32).filter_map(|e| a.edge_curve(EdgeId(e))).flat_map(|c| c.samples(4)).collect();
-    if of_a.iter().chain(&rb.points).flatten().any(|v| !(v.abs() <= 1e6)) {
+    if of_a.iter().chain(&rb.points).flatten().any(|v| !(v.abs() <= num!(limit.largest_size.boolean_combined))) {
         return Err(cannot("a body reaches farther than a kilometre"));
     }
     let small = tools
@@ -1002,12 +1002,12 @@ fn combined(a: &Body, b: &Body, tools: &[std::ops::Range<usize>], how: Combine) 
             size(&p)
         })
         .fold(size(&of_a), f64::min);
-    let chord = (0.0015 * small).clamp(5e-4, 0.02);
+    let chord = (num!(mesh.chord.boolean_combined_2) * small).clamp(num!(mesh.chord.boolean_combined), num!(mesh.chord.boolean_stacked_2));
     clock(&mut time, "rough meshes");
     let first = attempt(a, b, tools, how, chord);
     match first {
         // a finer mesh may tell more
-        Err(s) if s.refusal == Refusal::Touching && chord > 2e-3 => attempt(a, b, tools, how, chord / 4.0).map_err(|_| s),
+        Err(s) if s.refusal == Refusal::Touching && chord > num!(mesh.chord.boolean_combined_3) => attempt(a, b, tools, how, chord / 4.0).map_err(|_| s),
         r => r,
     }
 }
@@ -1016,14 +1016,14 @@ fn attempt(a: &Body, b: &Body, tools: &[std::ops::Range<usize>], how: Combine, c
     let mut time = std::time::Instant::now();
     let solids = [Solid::new(a, chord)?, Solid::new(b, chord)?];
     clock(&mut time, "meshes");
-    if boxes_apart((&solids[0].all.0, &solids[0].all.1), (&solids[1].all.0, &solids[1].all.1), 3.0 * chord) {
+    if boxes_apart((&solids[0].all.0, &solids[0].all.1), (&solids[1].all.0, &solids[1].all.1), num!(mesh.heuristic.boolean_lines_agree) * chord) {
         return change(a, b, how);
     }
-    let margin = 4.0 * chord + 1e-5;
+    let margin = num!(mesh.heuristic.boolean_attempt) * chord + num!(length.margin.boolean_attempt);
     let mut pairs: Vec<(usize, usize, Vec<Vec3>)> = Vec::new();
     for i in 0..a.faces.len() {
         for j in 0..b.faces.len() {
-            let l = near_places(&solids[0], i, &solids[1], j, margin, 0.5 * margin);
+            let l = near_places(&solids[0], i, &solids[1], j, margin, num!(mesh.heuristic.boolean_attempt_2) * margin);
             if !l.is_empty() {
                 pairs.push((i, j, l));
             }
@@ -1259,13 +1259,13 @@ fn joined(b: &Body, of: &[usize]) -> Option<Face> {
     let outer = pieces.remove(0);
     let g = Face { surface: f.surface.clone(), outward: f.outward, outer, inner: pieces };
     let area = of.iter().map(|&i| b.face_terms_checked(&b.faces[i]).map(|t| t.1)).sum::<Option<f64>>()?;
-    if (b.face_terms_checked(&g)?.1 - area).abs() > 1e-6 * area {
+    if (b.face_terms_checked(&g)?.1 - area).abs() > num!(relative.result_check.boolean_prove_2) * area {
         return None;
     }
     // (a ring with nothing but a hole in it cannot do without)
     let alone = Body { vertices: b.vertices.clone(), edges: b.edges.clone(), faces: vec![g], caps: Vec::new() };
-    let m = alone.mesh_checked(0.05).ok()?;
-    ((area_of(&m) / area - 1.0).abs() < 0.2).then(|| alone.faces[0].clone())
+    let m = alone.mesh_checked(num!(mesh.chord.boolean_stacked)).ok()?;
+    ((area_of(&m) / area - 1.0).abs() < num!(relative.result_check.boolean_follow)).then(|| alone.faces[0].clone())
 }
 
 fn area_of(m: &Mesh) -> f64 {
@@ -1337,7 +1337,7 @@ pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[
         Err(_) => {
             let old = en.a.iter().map(|b| crate::step_check::check_read(b, num!(length.contact.spline_far)).map_or(0.0, |g| g.0)).fold(0.0, f64::max);
             // (a file may write a circle that is not quite a section of its cylinder: no better than the bodies were)
-            let mut loose = 1.1 * old + 20.0 * num!(length.lies_on.boolean_fit);
+            let mut loose = num!(relative.factor_on_tolerance.boolean_prove) * old + 20.0 * num!(length.lies_on.boolean_fit);
             while loose < num!(length.contact.spline_far) && en.a.iter().any(|b| crate::step_check::check_read(b, loose).is_err()) {
                 loose *= 2.0;
             }
@@ -1349,13 +1349,13 @@ pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[
     }
     clock(&mut time, "  gaps and measure");
     // the meshes
-    let coarse = r.mesh_checked(0.05).map_err(|_| cannot("the result cannot be meshed"))?;
+    let coarse = r.mesh_checked(num!(mesh.chord.boolean_stacked)).map_err(|_| cannot("the result cannot be meshed"))?;
     let m = r.mesh_checked(chord).map_err(|_| cannot("the result cannot be meshed"))?;
     if !closed(&coarse) || !closed(&m) {
         return Err(unproven("its mesh is open".into()));
     }
     let off = (mesh_volume(&m) - value).abs();
-    if off > chord * area_of(&m) + 1e-6 * value {
+    if off > chord * area_of(&m) + num!(relative.result_check.boolean_prove_2) * value {
         return Err(unproven(format!("its mesh holds {:.6}, its faces {value:.6}", mesh_volume(&m))));
     }
     clock(&mut time, "  result meshed");
@@ -1367,7 +1367,7 @@ pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[
     for t in tools {
         let of = |f: usize| t.contains(&f);
         let (lo, hi) = box_of(&t.clone().flat_map(|f| [b.lo[f], b.hi[f]]).collect::<Vec<_>>());
-        let grow = 4.0 * chord;
+        let grow = num!(mesh.heuristic.boolean_attempt) * chord;
         let (lo, hi): (Vec3, Vec3) = match how {
             Combine::Fuse => (lo.map(|x| x - grow), hi.map(|x| x + grow)),
             _ => (std::array::from_fn(|k| lo[k].max(a.all.0[k]) - grow), std::array::from_fn(|k| hi[k].min(a.all.1[k]) + grow)),
@@ -1383,7 +1383,7 @@ pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[
     // (what went through unchanged cancels; seen from a place of the change)
     let vb = part(en.a[1], &mut (0..en.a[1].faces.len()), scale3(add3(b.all.0, b.all.1), 0.5))?.0;
     let (both, err) = if how == Combine::Common {
-        (value, 1e-9 * value)
+        (value, num!(relative.result_check.boolean_prove) * value)
     } else {
         let c = scale3(add3(b.all.0, b.all.1), 0.5);
         let (was, now) = changed(en.a[0], made, same);
@@ -1392,8 +1392,8 @@ pub(crate) fn prove(en: &Engine, made: &Change, same: &HashSet<usize>, tools: &[
         (x.0 - y.0 + if how == Combine::Fuse { vb } else { 0.0 }, x.1 + y.1)
     };
     // (a file's faces may stand a little apart along their edges)
-    let slack = slack + err + 1e-9 * value;
-    if (both - common).abs() > 0.03 * common + slack || both < -slack || both > vb + slack {
+    let slack = slack + err + num!(relative.result_check.boolean_prove) * value;
+    if (both - common).abs() > num!(relative.result_check.boolean_prove_3) * common + slack || both < -slack || both > vb + slack {
         return Err(unproven(format!("the bodies share {common:.5} along lines, {both:.5} by the faces")));
     }
     clock(&mut time, "  volumes");
@@ -1467,8 +1467,8 @@ fn lines_agree(m: [&Lot; 3], of: &dyn Fn(usize) -> bool, room: (Vec3, Vec3), how
                     continue;
                 }
                 // (outside the box in two directions: in no column of it, though the columns lean a little)
-                let lean = 0.015 * (0..3).map(|k| (x.1[k] - mid[k]).abs().max((x.0[k] - mid[k]).abs())).sum::<f64>();
-                let away = (0..3).filter(|&k| x.0[k] > hi[k] + 0.05 * (hi[k] - lo[k]) + lean || x.1[k] < lo[k] - 0.05 * (hi[k] - lo[k]) - lean).count();
+                let lean = num!(length.margin.boolean_lines_agree) * (0..3).map(|k| (x.1[k] - mid[k]).abs().max((x.0[k] - mid[k]).abs())).sum::<f64>();
+                let away = (0..3).filter(|&k| x.0[k] > hi[k] + num!(length.margin.boolean_reach) * (hi[k] - lo[k]) + lean || x.1[k] < lo[k] - num!(length.margin.boolean_reach) * (hi[k] - lo[k]) - lean).count();
                 if away >= 2 {
                     continue;
                 }
@@ -1548,7 +1548,7 @@ fn lines_agree(m: [&Lot; 3], of: &dyn Fn(usize) -> bool, room: (Vec3, Vec3), how
                 };
                 if want != is(2) {
                     differ += w[1] - w[0];
-                    if w[1] - w[0] > 6.0 * chord {
+                    if w[1] - w[0] > num!(mesh.heuristic.boolean_lines_agree_3) * chord {
                         let mut p = [0.0; 3];
                         p[axis] = t;
                         p[x] = mid[x] + place(i / N, 0) + (t - mid[axis]) * tilt[0];
@@ -1567,11 +1567,11 @@ fn lines_agree(m: [&Lot; 3], of: &dyn Fn(usize) -> bool, room: (Vec3, Vec3), how
     }
     // a place that lies in the wrong body and clear of all skins
     for (p, _) in &clear {
-        if list.iter().flatten().all(|t| { let x = box_of(t); boxes_apart((p, p), (&x.0, &x.1), 3.0 * chord) || point_tri_dist(*p, t) > 3.0 * chord }) {
+        if list.iter().flatten().all(|t| { let x = box_of(t); boxes_apart((p, p), (&x.0, &x.1), num!(mesh.heuristic.boolean_lines_agree) * chord) || point_tri_dist(*p, t) > num!(mesh.heuristic.boolean_lines_agree) * chord }) {
             return None;
         }
     }
-    if strips > 0.01 * shared + 1.5 * chord * skin {
+    if strips > num!(relative.result_check.boolean_lines_agree) * shared + num!(mesh.heuristic.boolean_lines_agree_2) * chord * skin {
         return None;
     }
     Some((shared, skin))

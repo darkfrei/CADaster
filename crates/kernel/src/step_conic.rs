@@ -155,7 +155,7 @@ pub(crate) fn conic_of_piece(p: [Vec3; 3], w: [f64; 3]) -> Option<Conic> {
     if len(n) <= num!(relative.degenerate.boolean) * len(chord) * len(sub3(p1, p0)).max(len(chord)) {
         return None;
     }
-    if (w - 1.0).abs() <= 1e-12 {
+    if (w - 1.0).abs() <= num!(relative.result_check.step_conic_kept) {
         // a parabola: B(t) = P0 + 2 t E + t^2 D with E = P1 - P0, D = P0 - 2 P1 + P2
         let d = add(sub3(p0, mul(p1, 2.0)), p2);
         let dl = len(d);
@@ -299,8 +299,8 @@ pub(crate) fn spline_conic(rd: &Rd, id: u64, mm: f64, tol: f64) -> Result<Option
         } else {
             return Ok(None);
         }
-        for j in 0..=16 {
-            let q = piece_point(&pk, &wk, j as f64 / 16.0);
+        for j in 0..=int!(samples.along.step_spline_conic) {
+            let q = piece_point(&pk, &wk, j as f64 / int!(samples.along.step_spline_conic, usize) as f64);
             if conic.gap(q) > tol {
                 return Ok(None);
             }

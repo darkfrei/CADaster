@@ -1,5 +1,5 @@
 //! The table of the magic numbers of the 2D solver: every threshold that decides "equal", "zero" or
-//! "parallel", stops an iteration or guards a division has an entry here, grouped as
+//! "parallel", stops an iteration or guards a division, and every count, step, chord and factor of a method has an entry here, grouped as
 //! class . meaning . place, with what it is for. The code reads an entry with
 //! `num!(class.meaning.place)`; the values of this file are the starting values, a settings file
 //! or the command `set` may put others in while the program runs ([set]).
@@ -17,6 +17,33 @@ macro_rules! num {
         $crate::numbers::NOW.$class.$meaning.$place.get()
     };
 }
+
+/// a whole number of the table (a count): `int!(class.meaning.place)`, the type is the one the place needs
+macro_rules! int {
+    ($class:ident . $meaning:ident . $place:ident) => {
+        crate::numbers::Whole::of(crate::numbers::NOW.$class.$meaning.$place.get())
+    };
+    ($class:ident . $meaning:ident . $place:ident, $type:ty) => {
+        crate::numbers::NOW.$class.$meaning.$place.get() as $type
+    };
+}
+
+/// the whole number types a count can be read as
+pub trait Whole {
+    fn of(v: f64) -> Self;
+}
+
+macro_rules! whole {
+    ($($t:ty)*) => {
+        $(impl Whole for $t {
+            #[inline(always)]
+            fn of(v: f64) -> $t {
+                v as $t
+            }
+        })*
+    };
+}
+whole!(usize isize u8 u16 u32 u64 i8 i16 i32 i64);
 
 /// one number of the table
 pub struct Num(AtomicU64);
@@ -127,10 +154,10 @@ pub fn set(name: &str, value: f64) -> bool {
 table! {
     guard "floors that keep NaN away" {
         direction "mm|1" "A vector shorter than this has no direction. Larger: short real directions are refused or replaced. Smaller: a noise direction is normalised." {
-            solids = 1e-12, "boxes:turns, eq:unit, drill:square_to, folded_flat:separated, +10 more";
+            solids = 1e-12, "boxes:turns, drill:square_to, folded_flat:separated, normals:unit, +10 more";
         }
         division "other" "Floor under a divisor or length before normalising, so that no NaN appears. It should never decide anything." {
-            mesh = 1e-300, "drill:seg_seg_dist3, regular_mesh:foot, boolean_any_trim:locate, fillet_general_path:bend, +72 more";
+            mesh = 1e-300, "boolean:combine_by, boolean_any_trim:locate, boolean_any_trim:meet, boolean_any_trim:fall, +72 more";
         }
     }
     iterate "when an iteration stops" {
@@ -144,6 +171,20 @@ table! {
             chamfer = 1e-09, "chamfer_edges:volume, fillet_general_path:solve3, spline_face:check, newton:line, +3 more";
             mesh = 0.001, "regular_mesh:pocket, newton:go";
             solver_dead = 1e-11, "const DEAD, DEAD in newton";
+        }
+        factor_on_tolerance "factor" "A multiple (or part) of another tolerance. It must keep its ratio to that tolerance." {
+            solver_solve = 10.0, "newton:solve, newton:run, newton:go";
+            solver_solve_2 = 1.0, "newton:solve";
+            solver_solve_3 = 1000.0, "newton:solve";
+        }
+    }
+    steps "how many steps at most" {
+        newton "count" "Most Newton (or secant, fixed point) steps." {
+            solver_steps = 40.0, "const STEPS";
+        }
+        retries "count" "Most rounds, passes or retries of a repair or search." {
+            solver_parts = 10.0, "const PARTS";
+            solver_run = 8.0, "chain:run";
         }
     }
 }

@@ -66,7 +66,7 @@ const F_SOCKET: u8 = 4;
 const F_CHAMFER: u8 = 5;
 
 #[allow(dead_code)] const TOL_Z: f64 = crate::numbers::DEFAULT.length.same_geometry.solids_tol_z;
-const BIG: f64 = 1e9;
+#[allow(dead_code)] const BIG: f64 = crate::numbers::DEFAULT.limit.largest_size.solids_big;
 // a chamfer circle of a hexagon is this fraction of the radius of the inscribed circle
 const CHAMFER_CIRCLE: f64 = 1.0;
 #[allow(dead_code)] const MARGIN: f64 = crate::numbers::DEFAULT.length.contact.solids_margin;
@@ -317,7 +317,7 @@ impl Builder {
             .map(|k| match helix {
                 Some((sp, pitch)) => {
                     let sm = 0.5 * (p.z[k] + p.z[k + 1]) - sp * theta / TAU;
-                    sm.rem_euclid(pitch) + 1e-6 * pitch < pitch / 2.0
+                    sm.rem_euclid(pitch) + num!(param.inside.solids_press) * pitch < pitch / 2.0
                 }
                 None => true,
             })
@@ -393,15 +393,15 @@ fn columns(rmax: f64, chord: f64, tooth: &Tooth, length: f64) -> Result<usize, R
     let ratio = (1.0 - ce / rmax).clamp(-1.0, 1.0);
     let by_chord = (PI / ratio.acos()).ceil();
     // the step along the helix at most twice the narrowest part of the tooth
-    let by_tooth = (TAU * tooth.rmean().hypot(tooth.p / TAU) / (2.0 * tooth.min_elem())).ceil().min(1200.0);
-    let n = by_chord.max(by_tooth).max(24.0);
-    if !(n.is_finite()) || n > 3000.0 {
+    let by_tooth = (TAU * tooth.rmean().hypot(tooth.p / TAU) / (2.0 * tooth.min_elem())).ceil().min(num!(mesh.segments.solids_columns_3));
+    let n = by_chord.max(by_tooth).max(num!(mesh.segments.solids_columns_2));
+    if !(n.is_finite()) || n > num!(mesh.segments.solids_columns_4) {
         return Err(Refusal::Unsupported);
     }
     let n = ((n / 12.0).ceil() * 12.0) as usize;
     // rough size guard
     let per_col = 16.0 * (length / tooth.p) + 40.0;
-    if !(n as f64 * per_col * 2.0 <= 6.0e6) {
+    if !(n as f64 * per_col * num!(mesh.segments.solids_columns) <= num!(mesh.segments.solids_columns_5)) {
         return Err(Refusal::Unsupported);
     }
     Ok(n)
@@ -569,7 +569,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
     let rmax = crest.max(head_rmax);
     let n = columns(rmax, chord, &tooth, len)?;
     tooth.set_grid(n);
-    let snap = (1.5 * chord).min(0.25 * tooth.min_elem());
+    let snap = (num!(mesh.heuristic.solids_screw_mesh_2) * chord).min(num!(mesh.heuristic.solids_screw_mesh) * tooth.min_elem());
     let p = tooth.p;
     // the thread ends at least one pitch below the underside of the head (countersunk: below
     // the end of the cone); the run-out lies in the first pitch of the thread
@@ -583,7 +583,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
     let top_cone = |z: f64| -> f64 {
         match &kind {
             HeadKind::Csk { d, t } => d / 2.0 - z * t,
-            _ => -BIG,
+            _ => -num!(limit.largest_size.solids_big),
         }
     };
 
@@ -601,7 +601,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
             o[2] = top_cone(z);
             o[3] = match tip_r {
                 Some(r) => r + (len - z),
-                None => BIG,
+                None => num!(limit.largest_size.solids_big),
             };
         };
         let comb = |o: &[f64]| o[0].max(o[1]).max(o[2]).min(o[3]);
@@ -640,7 +640,7 @@ pub fn screw_mesh(spec: &ScrewSpec, chord: f64) -> Result<Mesh, Refusal> {
                 let hr = hex_r(*a, i, n);
                 let comps = |z: f64, o: &mut [f64]| {
                     o[0] = hr;
-                    o[1] = if *ch > 0.0 { r0 + (z + height) / ch.tan() } else { BIG };
+                    o[1] = if *ch > 0.0 { r0 + (z + height) / ch.tan() } else { num!(limit.largest_size.solids_big) };
                 };
                 let comb = |o: &[f64]| o[0].min(o[1]);
                 let label = |o: &[f64]| if o[1] < o[0] - num!(length.same_geometry.solids_screw_mesh) { F_CHAMFER } else { F_SIDE };
@@ -737,7 +737,7 @@ pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
     }
     let n = columns(a / 3f64.sqrt(), chord, &tooth, hgt)?;
     tooth.set_grid(n);
-    let snap = (1.5 * chord).min(0.25 * tooth.min_elem());
+    let snap = (num!(mesh.heuristic.solids_screw_mesh_2) * chord).min(num!(mesh.heuristic.solids_screw_mesh) * tooth.min_elem());
     let helix = Some((tooth.sigma * tooth.p, tooth.p));
     let k_cs = if chd > 0.0 { 1.0 / chr.tan() } else { 0.0 };
 
@@ -749,8 +749,8 @@ pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
         let hr = hex_r(a, i, n);
         let comps = |z: f64, o: &mut [f64]| {
             o[0] = hr;
-            o[1] = if chd > 0.0 { r0 + z / chr.tan() } else { BIG };
-            o[2] = if chd > 0.0 { r0 + (hgt - z) / chr.tan() } else { BIG };
+            o[1] = if chd > 0.0 { r0 + z / chr.tan() } else { num!(limit.largest_size.solids_big) };
+            o[2] = if chd > 0.0 { r0 + (hgt - z) / chr.tan() } else { num!(limit.largest_size.solids_big) };
         };
         let comb = |o: &[f64]| o[0].min(o[1]).min(o[2]);
         let label = |o: &[f64]| if o[1].min(o[2]) < o[0] - num!(length.same_geometry.solids_screw_mesh) { F_CHAMFER } else { F_SIDE };
@@ -761,8 +761,8 @@ pub fn nut_mesh(spec: &NutSpec, chord: f64) -> Result<Mesh, Refusal> {
         tooth.grid(th, 0.0, hgt, &mut kinks);
         let comps = |z: f64, o: &mut [f64]| {
             o[0] = tooth.at(z, th);
-            o[1] = if chd > 0.0 { crest - z * k_cs } else { -BIG };
-            o[2] = if chd > 0.0 { crest - (hgt - z) * k_cs } else { -BIG };
+            o[1] = if chd > 0.0 { crest - z * k_cs } else { -num!(limit.largest_size.solids_big) };
+            o[2] = if chd > 0.0 { crest - (hgt - z) * k_cs } else { -num!(limit.largest_size.solids_big) };
         };
         let comb = |o: &[f64]| o[0].max(o[1]).max(o[2]);
         let label = |o: &[f64]| if o[1].max(o[2]) > o[0] + num!(length.same_geometry.solids_screw_mesh) { F_CHAMFER } else { F_THREAD };

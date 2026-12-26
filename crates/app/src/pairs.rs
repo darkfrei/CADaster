@@ -824,7 +824,7 @@ pub(crate) fn fillet_ask(args: &[String]) -> Result<FilletAsk, String> {
         Some(other) => return Err(refuse(f, &format!("chain is on or off, not {other}"))),
     };
     let tolerance = p.one("tolerance").map(value);
-    if tolerance.is_some_and(|t| t <= 0.0 || t > FILLET_COARSEST) {
+    if tolerance.is_some_and(|t| t <= 0.0 || t > num!(iterate.integral.model_fillet_coarsest)) {
         return Err(refuse(f, &format!("tolerance is a distance in mm above 0, {FILLET_COARSEST} at most")));
     }
     let what = match (p.has("change"), p.has("remove"), step) {
@@ -870,7 +870,7 @@ pub(crate) fn edges_ask(args: &[String]) -> Result<EdgesAsk, String> {
 }
 
 /// the coarsest tolerance a fillet takes (mm)
-pub(crate) const FILLET_COARSEST: f64 = 0.01;
+#[allow(dead_code)] pub(crate) const FILLET_COARSEST: f64 = cadaster_kernel::numbers::DEFAULT.iterate.integral.model_fillet_coarsest;
 
 /// `chain` is always written into the line that names edges, the tolerance when it is not the kernel's own: a file
 /// is read the same whatever the settings of the day (lines of before 0.0.62 have no `chain`: on, their edges had none)

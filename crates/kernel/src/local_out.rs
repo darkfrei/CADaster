@@ -10,7 +10,6 @@ use crate::fillet_clear::{point_in_body, Fine};
 use crate::geom::{cross3, dot3, sub3};
 use crate::local::{beams, in_beams, stop, why, Change, Side, Source, Stop};
 use crate::mesh::Mesh;
-use crate::mesh_any::MESH_REL;
 use crate::model::*;
 use crate::refusal::Refusal;
 use crate::round::{merge_same, merge_through, same_surf, OutFace};
@@ -471,7 +470,7 @@ pub(crate) fn skins(at: &Around) -> usize {
 /// - the lines through the place of the cut (`lines_agree`): every triangle that such a line can meet is there.
 fn sound_near(b: &Body, sides: &[Side; 2], new: &[FaceId], how: Combine, chord: f64) -> Result<(), Stop> {
     let odd = |t: &str| stop(Refusal::Touching, format!("the result does not close ({t}): the bodies meet too closely"));
-    let margin = 4.0 * chord + 1e-5;
+    let margin = num!(mesh.heuristic.local_attempt) * chord + num!(length.margin.local_attempt);
     b.check_quick().map_err(|_| odd("edges"))?;
     let at = Around::new(b);
     if !fans_at(&at, new) {
@@ -482,7 +481,7 @@ fn sound_near(b: &Body, sides: &[Side; 2], new: &[FaceId], how: Combine, chord: 
     part.extend(new);
     part.sort();
     part.dedup();
-    let mesh = |f: &[FaceId]| b.mesh_part_rel(&at, chord, MESH_REL, f);
+    let mesh = |f: &[FaceId]| b.mesh_part_rel(&at, chord, num!(mesh.heuristic.mesh_mesh_rel), f);
     let m = mesh(&part).map_err(|_| stop(Refusal::Unsupported, "the result cannot be meshed"))?;
     let fine = Fine::new(&at, &[chord, chord / 4.0]);
     let ask = |p: V3| point_in_body(&fine, p);
@@ -518,12 +517,12 @@ fn sound_near(b: &Body, sides: &[Side; 2], new: &[FaceId], how: Combine, chord: 
             }
         }
         let (own, area) = flux[f.0 as usize];
-        if !((exact - own).abs() <= margin * (3.0 * area + reach * long) + 2.0 * slits * reach + 1e-6) {
+        if !((exact - own).abs() <= margin * (3.0 * area + reach * long) + 2.0 * slits * reach + num!(relative.result_check.local_sound_near_2)) {
             return Err(odd("mesh"));
         }
     }
     // (and the whole body, as in `sound`: the numbers of a body that cannot be measured to 1e-9 are not given out)
-    if !(error <= 1e-9 * bulk(b)) || b.volume_checked().is_err() {
+    if !(error <= num!(relative.result_check.local_sound_near) * bulk(b)) || b.volume_checked().is_err() {
         return Err(stop(Refusal::Unsupported, "the result cannot be measured"));
     }
     if !crate::clear::splines_mesh(b, chord) {
@@ -543,10 +542,10 @@ fn sound_near(b: &Body, sides: &[Side; 2], new: &[FaceId], how: Combine, chord: 
 fn right_way_round(s: &Side, new: &[FaceId], part: &[FaceId], margin: f64) -> Result<bool, Stop> {
     let mut tried = 0;
     for f in new.iter().chain(part) {
-        for (p, n) in s.points_of(f.0 as usize).into_iter().zip(s.ways_of(f.0 as usize)).take(6) {
+        for (p, n) in s.points_of(f.0 as usize).into_iter().zip(s.ways_of(f.0 as usize)).take(int!(samples.along.local_right_way_round)) {
             let [under, over]: [V3; 2] = [-2.0, 2.0].map(|k| std::array::from_fn(|i| p[i] + k * margin * n[i]));
             tried += 1;
-            if tried > 200 {
+            if tried > int!(steps.retries.local_right_way_round) {
                 break;
             }
             if s.surely_clear_of(under, margin) && s.surely_clear_of(over, margin) {
@@ -625,8 +624,8 @@ fn sound(b: &Body, sides: &[Side; 2], how: Combine, chord: f64) -> Result<(), St
         return Err(stop(Refusal::Pieces, "the result falls into separate pieces"));
     }
     let v = b.volume_checked().map_err(|_| stop(Refusal::Unsupported, "the result cannot be measured"))?;
-    let m = b.mesh_checked_rel(chord, MESH_REL).map_err(|_| stop(Refusal::Unsupported, "the result cannot be meshed"))?;
-    if !closed(&m) || (mesh_volume(&m) / v - 1.0).abs() > 0.01 {
+    let m = b.mesh_checked_rel(chord, num!(mesh.heuristic.mesh_mesh_rel)).map_err(|_| stop(Refusal::Unsupported, "the result cannot be meshed"))?;
+    if !closed(&m) || (mesh_volume(&m) / v - 1.0).abs() > num!(relative.result_check.local_sound) {
         return Err(odd("mesh"));
     }
     if !lines_agree(sides, &m, how, chord) {
@@ -648,7 +647,7 @@ fn lines_agree(sides: &[Side; 2], m: &Mesh, how: Combine, chord: f64) -> bool {
         return true;
     }
     let mid: V3 = std::array::from_fn(|k| 0.5 * (lo[k] + hi[k]));
-    let half: V3 = std::array::from_fn(|k| 0.5 * (hi[k] - lo[k]) + 4.0 * chord);
+    let half: V3 = std::array::from_fn(|k| 0.5 * (hi[k] - lo[k]) + num!(mesh.heuristic.local_attempt) * chord);
     const N: usize = 25;
     for axis in 0..3 {
         // a direction near the axis, and lines spread over the box square to it
@@ -702,7 +701,7 @@ fn lines_agree(sides: &[Side; 2], m: &Mesh, how: Combine, chord: f64) -> bool {
             let mut ts: Vec<f64> = [&ha[i], &hb[i], &hr[i]].iter().flat_map(|l| l.iter().copied()).collect();
             ts.sort_by(f64::total_cmp);
             for w in ts.windows(2) {
-                if w[1] - w[0] < 8.0 * chord {
+                if w[1] - w[0] < num!(mesh.heuristic.local_lines_agree_2) * chord {
                     continue;
                 }
                 let t = 0.5 * (w[0] + w[1]);
@@ -721,8 +720,8 @@ fn lines_agree(sides: &[Side; 2], m: &Mesh, how: Combine, chord: f64) -> bool {
                 p[axis] = t;
                 p[x] = mid[x] + c[0] + (t - mid[axis]) * d[x];
                 p[y] = mid[y] + c[1] + (t - mid[axis]) * d[y];
-                let off = |m: &Mesh| m.triangles.iter().all(|t| crate::drill::point_tri_dist(p, &t.map(|i| m.points[i as usize])) > 3.0 * chord);
-                if a.clear_of(p, 3.0 * chord) && b.clear_of(p, 3.0 * chord) && off(m) {
+                let off = |m: &Mesh| m.triangles.iter().all(|t| crate::drill::point_tri_dist(p, &t.map(|i| m.points[i as usize])) > num!(mesh.heuristic.local_lines_agree) * chord);
+                if a.clear_of(p, num!(mesh.heuristic.local_lines_agree) * chord) && b.clear_of(p, num!(mesh.heuristic.local_lines_agree) * chord) && off(m) {
                     return false;
                 }
             }

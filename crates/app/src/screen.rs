@@ -183,7 +183,7 @@ impl Job {
         let meshed = || match (self.level, p.read.is_some()) {
             (0, _) => Some(as_built()),
             (_, false) => Some(p.solid.mesh(self.chord)),
-            (l, true) => kernel::mesh_with_screws(&p.solid, self.chord, if l > 0 { kernel::MESH_REL } else { coarse }).ok(),
+            (l, true) => kernel::mesh_with_screws(&p.solid, self.chord, if l > 0 { num!(mesh.heuristic.mesh_mesh_rel) } else { coarse }).ok(),
         };
         let net = self.vase.as_ref().and_then(|(o, laws, made, alone)| {
             let now = match alone {

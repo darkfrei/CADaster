@@ -144,11 +144,11 @@ impl Body {
                     std::array::from_fn(|i| center[i] + a * t.cosh() * refdir[i] + b * t.sinh() * w[i])
                 };
                 // length of the arc (fine polyline) and the smallest radius of curvature b^2/a
-                let len: f64 = (0..64).map(|k| {
+                let len: f64 = (0..int!(samples.along.mesh_sample_edge)).map(|k| {
                     let (p, q) = (at(t0 + (t1 - t0) * k as f64 / 64.0), at(t0 + (t1 - t0) * (k + 1) as f64 / 64.0));
                     dot3(sub3(q, p), sub3(q, p)).sqrt()
                 }).sum();
-                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
                 let step = 2.0 * (2.0 * (b * b / a) * chord).sqrt();
                 let n = ((len / step).ceil() as usize).clamp(2, 20_000);
                 let mut ids = vec![from.0];
@@ -160,7 +160,7 @@ impl Body {
                 ids
             }
             Edge::Spline { from, to, curve, range, .. } => {
-                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
                 let mut ts = curve.polyline(range[0], range[1], chord);
                 if from == to && ts.len() < 4 {
                     ts = curve.steps(range[0], range[1], 4);
@@ -178,13 +178,13 @@ impl Body {
                 let w = cross3(*axis, *refdir);
                 let at = |t: f64| -> [f64; 3] { std::array::from_fn(|i| apex[i] + focal * t * t * refdir[i] + 2.0 * focal * t * w[i]) };
                 // the smallest radius of curvature is 2 focal, at the apex
-                let len: f64 = (0..64)
+                let len: f64 = (0..int!(samples.along.mesh_sample_edge))
                     .map(|k| {
                         let (p, q) = (at(t0 + (t1 - t0) * k as f64 / 64.0), at(t0 + (t1 - t0) * (k + 1) as f64 / 64.0));
                         dot3(sub3(q, p), sub3(q, p)).sqrt()
                     })
                     .sum();
-                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
                 let step = 2.0 * (2.0 * (2.0 * focal) * chord).sqrt();
                 let n = ((len / step).ceil() as usize).max(cuts).clamp(2, 20_000);
                 let mut ids = vec![from.0];
@@ -197,9 +197,9 @@ impl Body {
             }
             Edge::Arc { from, to, center, axis, radius } => {
                 let sweep = self.arc_sweep(id);
-                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
                 let step = 2.0 * (1.0 - chord / radius).clamp(-1.0, 1.0).acos();
-                let n = ((((sweep / step) - 1e-9).ceil() as usize).max(cuts)).clamp(2, 200_000);
+                let n = ((((sweep / step) - num!(mesh.segments.mesh_sample_edge)).ceil() as usize).max(cuts)).clamp(2, 200_000);
                 let u = sub3(self.pos(*from), *center);
                 let w = cross3(*axis, u);
                 let mut ids = vec![from.0];
@@ -235,9 +235,9 @@ impl Body {
                 // error of its pieces is not larger than that circle's
                 let (t0, sweep) = self.ellipse_arc_range(id).unwrap_or((0.0, 1.0));
                 let a = dot3(*major, *major).sqrt();
-                let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+                let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
                 let step = 2.0 * (1.0 - chord / a).clamp(-1.0, 1.0).acos();
-                let n = ((((sweep / step) - 1e-9).ceil() as usize).max(cuts)).clamp(2, 200_000);
+                let n = ((((sweep / step) - num!(mesh.segments.mesh_sample_edge)).ceil() as usize).max(cuts)).clamp(2, 200_000);
                 let mut ids = vec![from.0];
                 for k in 1..n {
                     let (s, c) = (t0 + sweep * k as f64 / n as f64).sin_cos();
@@ -516,10 +516,10 @@ pub(crate) fn strip(a: &[u32], b: &[u32], ang: &dyn Fn(u32) -> f64, out: &mut Ve
 }
 
 fn circle_segments(radius: f64, chord: f64) -> usize {
-    let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+    let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
     let ratio = (1.0 - chord / radius).clamp(-1.0, 1.0);
     let n = (std::f64::consts::PI / ratio.acos()).ceil();
-    (n as usize).clamp(8, 200_000)
+    (n as usize).clamp(int!(mesh.segments.mesh_circle_segments), 200_000)
 }
 
 // two unit vectors u, v with u x v = n

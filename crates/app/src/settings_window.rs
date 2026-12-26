@@ -457,8 +457,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         k if k.starts_with("addons.") => one_of(&["on", "off"]),
         "model.up_axis" => one_of(&["y", "z"]),
         "model.fillet_tolerance" => match v.parse::<f64>() {
-            Ok(t) if t > 0.0 && t <= crate::pairs::FILLET_COARSEST => Ok(v.to_string()),
-            _ => Err(format!("{key}: a distance in mm above 0, {} at most", crate::pairs::FILLET_COARSEST)),
+            Ok(t) if t > 0.0 && t <= num!(iterate.integral.model_fillet_coarsest) => Ok(v.to_string()),
+            _ => Err(format!("{key}: a distance in mm above 0, {} at most", num!(iterate.integral.model_fillet_coarsest))),
         },
         "export.up_axis" => one_of(&["same", "y", "z"]),
         "view.mesh_lines" => one_of(&["off", "stl", "screen"]),

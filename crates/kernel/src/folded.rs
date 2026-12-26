@@ -142,8 +142,8 @@ pub(crate) struct Tree {
     pub bends: Vec<Bend>,
 }
 
-const MAX_NODES: usize = 128;
-const MAX_COORD: f64 = 1e9;
+#[allow(dead_code)] const MAX_NODES: usize = crate::numbers::DEFAULT.limit.most.folded_max_nodes as usize;
+#[allow(dead_code)] const MAX_COORD: f64 = crate::numbers::DEFAULT.limit.largest_size.folded_max_coord;
 #[allow(dead_code)] pub(crate) const JOINT_TOL: f64 = crate::numbers::DEFAULT.length.same_point.folded_joint_tol;
 #[allow(dead_code)] const SNAP: f64 = crate::numbers::DEFAULT.length.same_point.folded_snap;
 #[allow(dead_code)] pub(crate) const MIN_CUT: f64 = crate::numbers::DEFAULT.length.smallest_size.folded_min_cut;
@@ -191,7 +191,7 @@ impl Tree {
             stack.push((0, f));
         }
         while let Some((parent, f)) = stack.pop() {
-            if items.len() >= MAX_NODES {
+            if items.len() >= int!(limit.most.folded_max_nodes, usize) {
                 return Err(Refusal::Unsupported);
             }
             items.push((&f.outline, Some(f), Some(parent)));
@@ -227,7 +227,7 @@ impl Tree {
             }
         }
         // numbers so large that the arithmetic below would no longer be exact
-        let big = |v: f64| v.abs() > MAX_COORD;
+        let big = |v: f64| v.abs() > num!(limit.largest_size.folded_max_coord);
         if big(thickness) || items.iter().any(|(pts, f, _)| pts.iter().any(|q| big(q[0]) || big(q[1])) || f.map_or(false, |f| big(f.from) || big(f.to) || big(f.angle) || big(f.radius))) {
             return Err(Refusal::Unsupported);
         }

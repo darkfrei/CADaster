@@ -203,7 +203,7 @@ fn unquoted(w: &str) -> String {
 /// places, looseness and body from word i on; the first word that is none of it ends them
 fn read_places(w: &[String], i: &mut usize) -> Result<(Vec<Place>, Option<f64>, Option<Body>), String> {
     let three = |k: usize| -> Option<V3> {
-        let v: Vec<f64> = w.get(k..k + 3)?.iter().filter_map(|x| x.replace(',', ".").parse().ok()).filter(|x: &f64| x.is_finite() && x.abs() < 1e7).collect();
+        let v: Vec<f64> = w.get(k..k + 3)?.iter().filter_map(|x| x.replace(',', ".").parse().ok()).filter(|x: &f64| x.is_finite() && x.abs() < num!(limit.largest_size.model_read_places)).collect();
         v.try_into().ok()
     };
     let (mut places, mut loose, mut body): (Vec<Place>, _, _) = (vec![], None, None);
@@ -553,7 +553,7 @@ impl Project {
         let fine = made.and_then(|_| {
             self.settle();
             let now = size(self).ok_or(format!("{part} has no body any more"))?;
-            let same = before.is_some_and(|b| b.1 == now.1 && (b.0 - now.0).abs() <= 1e-9 * b.0.abs());
+            let same = before.is_some_and(|b| b.1 == now.1 && (b.0 - now.0).abs() <= num!(relative.result_check.model_tilted_step) * b.0.abs());
             match (&a.one, same) {
                 (Some((how, t)), true) if *how != 'm' && !self.replaying => Err(match how {
                     'c' => format!("nothing is cut: there is no material of {part} there. {part} stays as it is"),

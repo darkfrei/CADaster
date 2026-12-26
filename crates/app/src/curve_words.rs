@@ -11,7 +11,7 @@ type P2 = [f64; 2];
 pub(crate) const SIDES: [&str; 4] = ["spline", "ellipse", "parabola", "conic"];
 
 /// how far a point may lie beside the ellipse it is said to lie on (mm): numbers with six decimals pass
-const FIT: f64 = crate::pairs::ARC_FIT;
+#[allow(dead_code)] const FIT: f64 = crate::pairs::ARC_FIT;
 
 const SPLINE: Form = Form {
     cmd: "spline",
@@ -459,11 +459,11 @@ fn ellipse_side(e: &Ellipse, a: P2, b: P2, left: Option<bool>) -> Result<(Vec<Sp
     for q in [a, b] {
         let on = e.toward(q).1;
         let off = (on[0] - q[0]).hypot(on[1] - q[1]);
-        if off > FIT {
+        if off > num!(length.same_geometry.model_arc_fit) {
             return Err(format!("poly: {} {} lies {} mm beside that ellipse; from its centre in that direction it has the point {:.6} {:.6} (write the numbers with six decimals or more)", num_text(q[0]), num_text(q[1]), num_text(off), on[0], on[1]));
         }
     }
-    if (a[0] - b[0]).hypot(a[1] - b[1]) <= FIT {
+    if (a[0] - b[0]).hypot(a[1] - b[1]) <= num!(length.same_geometry.model_arc_fit) {
         return Err(String::from("poly: an arc of an ellipse has two ends (a whole one: ellipse at <x> <y> radii <a> <b>)"));
     }
     // the radii that go through both points as they are written: 1 / a^2 and 1 / b^2 from two equations

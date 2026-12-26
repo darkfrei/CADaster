@@ -143,7 +143,7 @@ pub(crate) fn checked(o: &Outline) -> Result<Vec<Vec<Span>>, Refusal> {
             return Err(Refusal::SelfCrossing);
         }
         for j in i + 1..n {
-            let joint = |p: P2| (j == i + 1 && dist(p, flat[i].end()) <= 10.0 * num!(length.same_point.geom_tol)) || (i == 0 && j == n - 1 && dist(p, flat[0].start()) <= 10.0 * num!(length.same_point.geom_tol));
+            let joint = |p: P2| (j == i + 1 && dist(p, flat[i].end()) <= num!(relative.factor_on_tolerance.solids_checked) * num!(length.same_point.geom_tol)) || (i == 0 && j == n - 1 && dist(p, flat[0].start()) <= num!(relative.factor_on_tolerance.solids_checked) * num!(length.same_point.geom_tol));
             if meets(&flat[i], &flat[j], num!(length.contact.geom_tol)).iter().any(|m| !joint(flat[i].at(m[0]))) {
                 return Err(Refusal::SelfCrossing);
             }
@@ -272,7 +272,7 @@ impl Strand {
         }
         // parameters stretched so that the speeds are the same
         let k = l1 / l0;
-        (0..2).all(|i| (d0[i] * k - d1[i]).abs() <= 1e-9 * l1 && (e0[i] * k * k - e1[i]).abs() <= num!(length.same_geometry.round) * size)
+        (0..2).all(|i| (d0[i] * k - d1[i]).abs() <= num!(relative.result_check.solids_bore_direct) * l1 && (e0[i] * k * k - e1[i]).abs() <= num!(length.same_geometry.round) * size)
     }
 
     /// this strand and the next one as one, when that is allowed
@@ -322,7 +322,7 @@ impl Strand {
             let weights: Vec<f64> = (0..=2 * n).map(|i| if i % 2 == 1 { let s = &spans[i / 2]; s.w[1] / (s.w[0] * s.w[2]).sqrt() } else { 1.0 }).collect();
             let mut points: Vec<Vec3> = vec![up(spans[0].p[0])];
             points.extend(spans.iter().flat_map(|s| [up(s.p[1]), up(s.p[2])]));
-            let plain = weights.iter().all(|w| (w - 1.0).abs() <= 1e-12);
+            let plain = weights.iter().all(|w| (w - 1.0).abs() <= num!(relative.result_check.solids_curve));
             let mults = (0..=n).map(|i| if i == 0 || i == n { 3 } else { 2 }).collect();
             SplineCurve { degree: 2, points, weights: (!plain).then_some(weights), knots: (0..=n).map(|i| i as f64).collect(), mults, closed: false }
         };
@@ -622,11 +622,11 @@ fn proved(b: Body, volume: f64) -> Result<Body, Refusal> {
     b.check().map_err(|e| no(format!("check: {e:?}")))?;
     crate::step_check::check_read(&b, num!(length.lies_on.model_turn_round)).map_err(|e| no(e.1))?;
     let v = b.volume_measured().map_err(|e| no(format!("volume: {e:?}")))?;
-    if !((v.value - volume).abs() <= 1e-9 * volume + v.error) {
+    if !((v.value - volume).abs() <= num!(relative.result_check.solids_bore_direct) * volume + v.error) {
         return Err(no(format!("the volume {} is not that of the outline, {volume}", v.value)));
     }
     let size = b.vertices.iter().flatten().fold(0.0f64, |s, x| s.max(x.abs()));
-    for chord in [2e-3 * size, 5e-4 * size] {
+    for chord in [num!(mesh.chord.solids_prove) * size, num!(mesh.chord.solids_prove_2) * size] {
         let m = b.mesh_checked(chord).map_err(|e| no(format!("mesh at {chord}: {e:?}")))?;
         if !m.is_closed() {
             return Err(no(format!("the mesh at {chord} is open")));

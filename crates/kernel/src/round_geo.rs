@@ -264,7 +264,7 @@ impl Geo {
                 let sw = t1 - t0;
                 let amax = c.amax().max(num!(guard.division.mesh_bend));
                 let dt = (8.0 * num!(length.contact.round_sag) / amax).sqrt();
-                let n = ((sw / dt).ceil() as usize).clamp(4, 40_000);
+                let n = ((sw / dt).ceil() as usize).clamp(int!(mesh.segments.round_poly), 40_000);
                 let mut v = Vec::with_capacity(n + 1);
                 v.push(self.p(s.a));
                 for k in 1..n {
@@ -311,12 +311,12 @@ impl Geo {
                 let near = poly.windows(2).enumerate().map(|(i, w)| (i, seg_dist(q, w[0], w[1]).0)).min_by(|a, b| a.1.total_cmp(&b.1));
                 let Some((i, far)) = near else { return f64::MAX };
                 let ends = len3(sub3(self.p(s.a), q)).min(len3(sub3(self.p(s.b), q)));
-                if far > 100.0 * num!(length.contact.round_sag) {
+                if far > num!(relative.factor_on_tolerance.round_dist) * num!(length.contact.round_sag) {
                     return far.min(ends);
                 }
                 let d = |t: f64| len3(sub3(f.eval(t).0, q));
                 let (mut lo, mut hi) = (ts[i.saturating_sub(1)], ts[(i + 2).min(ts.len() - 1)]);
-                for _ in 0..60 {
+                for _ in 0..int!(steps.newton.round_dist) {
                     let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
                     if d(m1) < d(m2) {
                         hi = m2;
@@ -329,7 +329,7 @@ impl Geo {
             Curve::Conic { .. } => {
                 let (t0, t1) = self.range(s);
                 let sw = t1 - t0;
-                let n = ((sw / TAU * 192.0).ceil() as usize).clamp(8, 192);
+                let n = ((sw / TAU * 192.0).ceil() as usize).clamp(int!(samples.along.round_dist), 192);
                 let f = |t: f64| len3(sub3(c.at(t), q));
                 let mut best = (f64::MAX, t0);
                 for k in 0..=n {
@@ -341,7 +341,7 @@ impl Geo {
                 }
                 let step = sw / n as f64;
                 let (mut lo, mut hi) = ((best.1 - step).max(t0), (best.1 + step).min(t1));
-                for _ in 0..60 {
+                for _ in 0..int!(steps.newton.round_dist) {
                     let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
                     if f(m1) < f(m2) {
                         hi = m2;
@@ -621,7 +621,7 @@ fn span_of(pts: &[[f64; 2]], nu: i32) -> [f64; 4] {
     for p in pts {
         b = [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])];
     }
-    [b[0] - 1e-6, b[1] + 1e-6, if nu == 0 { b[2] - 1e-6 } else { f64::NEG_INFINITY }, b[3] + 1e-6]
+    [b[0] - num!(param.inside.round_mesh_cyl_general), b[1] + num!(param.inside.round_mesh_cyl_general), if nu == 0 { b[2] - num!(param.inside.round_mesh_cyl_general) } else { f64::NEG_INFINITY }, b[3] + num!(param.inside.round_mesh_cyl_general)]
 }
 
 /// the unwrapped chart polyline of a loop of directed segments
@@ -662,7 +662,7 @@ pub fn loop_poly(geo: &Geo, surf: &Surf, l: &[Use]) -> Poly {
 pub fn winding(polys: &[&Poly], period: Option<f64>, q: [f64; 2]) -> i32 {
     // the query moves a hair to the right, so that a query exactly on the x of a vertex
     // (a seam, where the ends of a wrapping loop meet only up to rounding) never falls into a gap
-    let q = [q[0] + 1e-9, q[1]];
+    let q = [q[0] + num!(march.nudge.round_winding), q[1]];
     let mut total = 0;
     for pl in polys {
         let n = pl.pts.len();
@@ -763,7 +763,7 @@ impl RFace {
                 return Ok(Loc::On);
             }
             let line = matches!(geo.curves[s.curve as usize], Curve::Line { .. });
-            if d <= num!(length.contact.boolean_band) || (!line && d <= num!(length.contact.round_amb)) || (self.loose > 0.0 && d <= 2.0 * self.loose) {
+            if d <= num!(length.contact.boolean_band) || (!line && d <= num!(length.contact.round_amb)) || (self.loose > 0.0 && d <= num!(relative.factor_on_tolerance.round_same_surf) * self.loose) {
                 return Err(Refusal::Touching);
             }
         }

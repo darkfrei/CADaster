@@ -24,11 +24,11 @@ use std::collections::HashSet;
 use std::f64::consts::{PI, TAU};
 
 /// smallest angle between the two faces, and between them and one flat face (1 degree)
-pub(crate) const MIN_ANGLE: f64 = PI / 180.0;
+#[allow(dead_code)] pub(crate) const MIN_ANGLE: f64 = PI / crate::numbers::DEFAULT.angle.limit.fillet_min_angle_2;
 /// two faces that meet at less than this along the edge run into each other (a tenth of a degree)
 #[allow(dead_code)] pub(crate) const SMOOTH: f64 = crate::numbers::DEFAULT.angle.same_direction.fillet_smooth;
 /// sine of the smallest angle between the edge and its end face (3 degrees)
-const MIN_END: f64 = 0.0523;
+#[allow(dead_code)] const MIN_END: f64 = crate::numbers::DEFAULT.angle.limit.fillet_min_end;
 
 /// Where a fillet or a chamfer looks: at the whole body, as the first version did, or only at what the change touches and what is
 /// near it (docs/research-speed.md). Both give the same answers; the first is kept as the reference that the tests compare
@@ -153,7 +153,7 @@ fn lay_all(look: Look, at: &Around, edges: &[EdgeId], radius: f64) -> Result<Fil
     }
     // the pairs of faces that take holes through and through are no longer such for sure
     out.body.caps.clear();
-    let chord = (5e-4 * radius).clamp(1e-4, 5e-3);
+    let chord = (num!(mesh.chord.fillet_lay_all_3) * radius).clamp(num!(mesh.chord.fillet_lay_all_2), num!(mesh.chord.fillet_lay_all_4));
     let mut rooms = Vec::new();
     let mut grown = 0.0;
     for (i, &e) in edges.iter().enumerate() {
@@ -167,7 +167,7 @@ fn lay_all(look: Look, at: &Around, edges: &[EdgeId], radius: f64) -> Result<Fil
             // (no mesh to look for obstacles in)
             return Err(trace(Refusal::Unsupported, file!(), line!()));
         }
-        if !rooms_free_near(&Fine::new(at, &[chord, 0.02, 0.05]), 0.0, &rooms)? {
+        if !rooms_free_near(&Fine::new(at, &[chord, num!(mesh.chord.fillet_lay_all_5), num!(mesh.chord.fillet_lay_all)]), 0.0, &rooms)? {
             return Err(Refusal::FilletBlocked);
         }
         let ends = edges.iter().flat_map(|e| { let (a, b) = body.edge_ends(*e, false); [body.pos(a), body.pos(b)] });
@@ -176,7 +176,7 @@ fn lay_all(look: Look, at: &Around, edges: &[EdgeId], radius: f64) -> Result<Fil
     }
     // a body read from a rough file may only close at a coarser chord: then the rooms are held
     // that much farther off
-    let (mesh, chord) = [chord, 0.02, 0.05].into_iter().find_map(|c| body.mesh_checked(c).ok().map(|m| (m, c))).ok_or_else(|| trace(Refusal::Unsupported, file!(), line!()))?;
+    let (mesh, chord) = [chord, num!(mesh.chord.fillet_lay_all_5), num!(mesh.chord.fillet_lay_all)].into_iter().find_map(|c| body.mesh_checked(c).ok().map(|m| (m, c))).ok_or_else(|| trace(Refusal::Unsupported, file!(), line!()))?;
     if !rooms_free(body, &mesh, chord, &rooms) {
         return Err(Refusal::FilletBlocked);
     }
@@ -188,14 +188,14 @@ fn lay_all(look: Look, at: &Around, edges: &[EdgeId], radius: f64) -> Result<Fil
 fn proven(old: &Body, new: &Body, grown: f64) -> Result<(), Refusal> {
     new.check()?;
     let (v, w) = (old.volume_measured()?, new.volume_measured()?);
-    let loose = 1e-9 * v.value.abs() + 1e-7 * grown.abs() + v.error + w.error + (2.0 * (v.closing + w.closing)).min(0.01 * grown.abs());
+    let loose = num!(relative.result_check.fillet_proven_2) * v.value.abs() + num!(relative.result_check.fillet_proven_3) * grown.abs() + v.error + w.error + (2.0 * (v.closing + w.closing)).min(num!(relative.result_check.fillet_proven) * grown.abs());
     if ((w.value - v.value) - grown).abs() > loose {
         return Err(trace(Refusal::Unsupported, file!(), line!()));
     }
     // (what the old body could not do at this chord is not asked of the new one)
     let closes = |b: &Body, chord: f64| b.mesh_checked(chord).is_ok_and(|m| crate::clear::closed(&m));
-    let (rough, fine) = (closes(new, 0.05), closes(new, 0.004));
-    if (rough || fine) && (rough || !closes(old, 0.05)) && (fine || !closes(old, 0.004)) {
+    let (rough, fine) = (closes(new, num!(mesh.chord.fillet_lay_all)), closes(new, num!(mesh.chord.fillet_proven)));
+    if (rough || fine) && (rough || !closes(old, num!(mesh.chord.fillet_lay_all))) && (fine || !closes(old, num!(mesh.chord.fillet_proven))) {
         Ok(())
     } else {
         Err(trace(Refusal::Unsupported, file!(), line!()))
@@ -214,7 +214,7 @@ fn proven_near(old: &Around, new: &Body, grown: f64, near: Vec3) -> Result<(), R
     let changed = new.changed_ids(old.body);
     let m = new.volume_change_of(old.body, &changed, near)?;
     // (the rounding of the measure goes with the size of the whole body)
-    let loose = 1e-12 * bulk(old.body) + 1e-7 * grown.abs() + m.error + (2.0 * m.closing).min(0.01 * grown.abs());
+    let loose = num!(relative.result_check.fillet_proven_near) * bulk(old.body) + num!(relative.result_check.fillet_proven_3) * grown.abs() + m.error + (2.0 * m.closing).min(num!(relative.result_check.fillet_proven) * grown.abs());
     if (m.value - grown).abs() > loose {
         return Err(trace(Refusal::Unsupported, file!(), line!()));
     }
@@ -222,8 +222,8 @@ fn proven_near(old: &Around, new: &Body, grown: f64, near: Vec3) -> Result<(), R
     let closes = |chord: f64| part_closes(&now, &changed[0], chord);
     let closed = |chord: f64| part_closes(old, &changed[1], chord);
     // (what the old body could not do at this chord is not asked of the new one)
-    let (rough, fine) = (closes(0.05), closes(0.004));
-    if (rough || fine) && (rough || !closed(0.05)) && (fine || !closed(0.004)) {
+    let (rough, fine) = (closes(num!(mesh.chord.fillet_lay_all)), closes(num!(mesh.chord.fillet_proven)));
+    if (rough || fine) && (rough || !closed(num!(mesh.chord.fillet_lay_all))) && (fine || !closed(num!(mesh.chord.fillet_proven))) {
         Ok(())
     } else {
         Err(trace(Refusal::Unsupported, file!(), line!()))
@@ -329,7 +329,7 @@ fn lay_of(b: &Body, e: EdgeId, f: FaceId, g: FaceId, at: Option<&Around>) -> Res
             if phi < num!(angle.same_direction.fillet_smooth) {
                 return Err(Refusal::EdgeSmooth);
             }
-            if !(MIN_ANGLE * (1.0 - 1e-9)..=(PI - MIN_ANGLE) * (1.0 + 1e-12)).contains(&phi) {
+            if !((PI / num!(angle.limit.fillet_min_angle_2)) * (1.0 - num!(relative.factor_on_tolerance.fillet_lay_of))..=(PI - (PI / num!(angle.limit.fillet_min_angle_2))) * (1.0 + num!(relative.factor_on_tolerance.fillet_lay_of_2))).contains(&phi) {
                 return Err(Refusal::EdgeAngle);
             }
             let d = unit3(sub3(b.pos(*to), b.pos(*from))).ok_or(Refusal::EdgeLoose)?;
@@ -456,7 +456,7 @@ fn lay_ball(b: &Body, web: &Web, e: EdgeId, faces: [FaceId; 2], back: bool, r: f
     // along the edge as the first face walks it, square to both normals
     let a = unit3(cross3(n1, n2)).ok_or(Refusal::EdgeAngle)?;
     let d = scale3(a, sign);
-    if ends.iter().any(|q| dot3(q.normal, d).abs() < MIN_END) {
+    if ends.iter().any(|q| dot3(q.normal, d).abs() < num!(angle.limit.fillet_min_end)) {
         return Err(Refusal::EdgeEndSlanted);
     }
     let (p, q) = (b.pos(va), b.pos(vb));
@@ -580,7 +580,7 @@ fn crosses_face(b: &Body, f: FaceId, n: Vec3, u: Vec3, v: Vec3) -> bool {
                 .collect()
         })
         .collect();
-    (1..32).any(|k| {
+    (1..int!(samples.along.fillet_crosses_face)).any(|k| {
         let q = flat(std::array::from_fn(|i| u[i] + (v[i] - u[i]) * k as f64 / 32.0));
         loops.iter().filter(|l| crate::geom::point_in_poly(l, q)).count() % 2 == 1
     })

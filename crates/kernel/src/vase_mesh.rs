@@ -105,7 +105,7 @@ impl Section {
             let narrow = k.range_from(floor)[0][1];
             let scale = k.range();
             let inner = moved_in(&g, w.thickness / narrow).ok_or_else(|| no(Refusal::WallTooThick, "the wall does not fit"))?;
-            h = Some((inner, if scale[1][1] - scale[0][1] <= 1e-13 { f64::NAN } else { narrow }));
+            h = Some((inner, if scale[1][1] - scale[0][1] <= num!(relative.result_check.mesh_new) { f64::NAN } else { narrow }));
         }
         Ok(Section { g, h, start, k, t, height: v.height, floor })
     }
@@ -192,7 +192,7 @@ fn columns(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
     };
     // (along a curve by its bend at the place)
     let own_at = |i: usize, x: f64| match (&s.g[i].bend, s.g[i].arc) {
-        (Some(b), _) => { let k = b.bend(x).abs(); if k * chord * wide < 1e-9 { edge } else { on_arc(1.0 / k) } }
+        (Some(b), _) => { let k = b.bend(x).abs(); if k * chord * wide < num!(length.smallest_size.mesh_columns) { edge } else { on_arc(1.0 / k) } }
         (_, a) => a.map_or(edge, |a| on_arc(a.r)),
     };
     let own: Vec<f64> = s.g.iter().enumerate().map(|(i, r)| r.bend.as_ref().map_or_else(|| own_at(i, 0.0), |b| b.places().map(|x| own_at(i, x)).fold(edge, f64::min))).collect();
@@ -200,7 +200,7 @@ fn columns(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
     // beside a fine arc the rest is not left coarse: all columns share their rings
     let most = edge.min((2.5 * least).max(edge / 3.0));
     // the spacing in small steps along the section (lengths at the widest height)
-    let steps = ((all * wide / least * 3.0) as usize).clamp(64 * n.min(64), 60_000);
+    let steps = ((all * wide / least * 3.0) as usize).clamp(int!(mesh.segments.mesh_columns, usize) * n.min(int!(mesh.segments.mesh_columns, usize)), 60_000);
     let step = all / steps as f64;
     let mut size: Vec<f64> = (0..steps).map(|i| { let (r, x) = s.place((i as f64 + 0.5) * step); own_at(r, x).min(most) }).collect();
     for r in 0..n {
@@ -208,7 +208,7 @@ fn columns(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
         let i = ((0.5 * (s.start[r] + s.start[r + 1]) / step) as usize).min(steps - 1);
         size[i] = size[i].min(if s.g[r].bend.is_some() { own_at(r, 0.5) } else { own[r] });
     }
-    let climb = 0.3 * step * wide;
+    let climb = num!(mesh.heuristic.mesh_fill_flat) * step * wide;
     for i in 0..2 * steps {
         size[(i + 1) % steps] = size[(i + 1) % steps].min(size[i % steps] + climb);
     }
@@ -231,7 +231,7 @@ fn columns(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
     let total = sum[steps];
     for i in (0..n).filter(|&i| s.g[i].arc.is_some() && !s.g[i].is_full()) {
         let l = 0.5 * (s.start[i] + s.start[i + 1]);
-        let near = |f: &Column| { let d = (count(f.l) - count(l)).abs(); d.min(total - d) < 0.7 };
+        let near = |f: &Column| { let d = (count(f.l) - count(l)).abs(); d.min(total - d) < num!(mesh.heuristic.mesh_line) };
         if !fixed.iter().any(near) {
             fixed.push(Column { l, at: (i, 0.5), sharp: false });
         }
@@ -276,7 +276,7 @@ fn away(a: Vec3, b: Vec3) -> f64 {
 // the shorter diagonal of a square of the net a b (below) c d (above, d over a): true a-c. Where both are alike they alternate
 fn first_diagonal(p: [Vec3; 4], odd: bool) -> bool {
     let (x, y) = (away(p[0], p[2]), away(p[1], p[3]));
-    if (x - y).abs() < 0.02 * x.max(y) { odd } else { x < y }
+    if (x - y).abs() < num!(mesh.heuristic.mesh_fill_flat_2) * x.max(y) { odd } else { x < y }
 }
 
 // the rings from `low` to the top: at every height the step that makes the most even triangles and holds the chord. Err: no step
@@ -288,14 +288,14 @@ fn heights(s: &Section, c: &[Column], inner: bool, kinks: &[f64], chord: f64) ->
     for w in kinks.windows(2) {
         let (low, high) = (w[0], w[1]);
         let spacing = |z: f64| s.around() * s.k.at(z)[0] / n as f64;
-        let mean = (0..=32).map(|i| spacing(low + (high - low) * f64::from(i) / 32.0)).fold(f64::INFINITY, f64::min);
-        let looks = (((high - low) / mean * 0.5).ceil() as usize).clamp(8, 1500);
+        let mean = (0..=int!(samples.along.mesh_heights)).map(|i| spacing(low + (high - low) * f64::from(i) / int!(samples.along.mesh_heights, usize) as f64)).fold(f64::INFINITY, f64::min);
+        let looks = (((high - low) / mean * 0.5).ceil() as usize).clamp(int!(mesh.segments.mesh_circle_segments), 1500);
         let grid = (high - low) / looks as f64;
         let mut best: Vec<f64> = Vec::with_capacity(looks + 1);
         for m in 0..=looks {
             let z = low + grid * m as f64;
             let mut found: Option<(f64, f64)> = None;
-            for f in [1.5, 1.25, 1.05, 0.9, 0.78, 0.67, 0.57, 0.48, 0.4] {
+            for f in [1.5, num!(mesh.heuristic.mesh_heights_7), num!(mesh.heuristic.mesh_heights_6), num!(mesh.heuristic.mesh_heights_free), num!(mesh.heuristic.mesh_heights_5), num!(mesh.heuristic.mesh_heights_4), num!(mesh.heuristic.mesh_heights_3), num!(mesh.heuristic.mesh_heights_2), num!(mesh.heuristic.mesh_columns_joined)] {
                 let step = (f * spacing(z)).min(high - low);
                 let a = (z - 0.5 * step).clamp(low, high - step);
                 let b = a + step;
@@ -311,7 +311,7 @@ fn heights(s: &Section, c: &[Column], inner: bool, kinks: &[f64], chord: f64) ->
                     let middle = if first { between3(p[0], p[2]) } else { between3(p[1], p[3]) };
                     worst = worst.max(s.off(middle, inner, sides_of(s, l, r))).max(s.off(between3(p[0], p[3]), inner, sides_of(s, l, l)));
                 }
-                if worst <= 0.9 * chord && found.is_none_or(|g| cost / count < g.0) {
+                if worst <= num!(mesh.heuristic.mesh_heights_free) * chord && found.is_none_or(|g| cost / count < g.0) {
                     found = Some((cost / count, step));
                 }
             }
@@ -319,10 +319,10 @@ fn heights(s: &Section, c: &[Column], inner: bool, kinks: &[f64], chord: f64) ->
         }
         // the step changes slowly
         for i in 0..looks {
-            best[i + 1] = best[i + 1].min(best[i] + 0.25 * grid);
+            best[i + 1] = best[i + 1].min(best[i] + num!(mesh.heuristic.mesh_heights) * grid);
         }
         for i in (0..looks).rev() {
-            best[i] = best[i].min(best[i + 1] + 0.25 * grid);
+            best[i] = best[i].min(best[i + 1] + num!(mesh.heuristic.mesh_heights) * grid);
         }
         let mut sum = vec![0.0];
         for i in 0..looks {
@@ -343,8 +343,8 @@ fn heights(s: &Section, c: &[Column], inner: bool, kinks: &[f64], chord: f64) ->
 /// most three times its thickness, so that the rim gets even triangles
 pub fn vase_edge(outline: &Outline, v: &Vase) -> f64 {
     let wide = laws(v).map_or(1.0, |l| l.0.range()[1][1]);
-    let e = 0.01 * v.height.max(2.0 * reach(outline) * wide);
-    v.wall.map_or(e, |w| e.min(3.0 * w.thickness)).max(1e-3)
+    let e = num!(march.step.mesh_vase_edge_2) * v.height.max(num!(march.step.mesh_vase_edge_3) * reach(outline) * wide);
+    v.wall.map_or(e, |w| e.min(num!(march.step.mesh_vase_edge_4) * w.thickness)).max(num!(march.step.mesh_vase_edge))
 }
 
 /// distance of a point from the wall of a vase (outside, or `inner`), measured level at its height: the true distance is never
@@ -392,7 +392,7 @@ pub fn vase_mesh_cut(outline: &Outline, v: &Vase, made: &Body, now: &Body, mesh:
     let all = |_: usize| true;
     let (a, b) = (shape_of(&mesh.points, &mesh.triangles, &all), shape_of(&out.mesh.points, &out.mesh.triangles, &all));
     let skin: f64 = out.mesh.triangles.iter().map(|t| { let p = t.map(|k| out.mesh.points[k as usize]); let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0])); 0.5 * dot3(n, n).sqrt() }).sum();
-    if !((a.volume - b.volume).abs() <= 2.0 * chord * skin) || !(b.area_min > 0.0) {
+    if !((a.volume - b.volume).abs() <= num!(relative.result_check.mesh_vase_mesh_cut) * chord * skin) || !(b.area_min > 0.0) {
         return Err(format!("the net does not hold the volume of the body ({:.1} for {:.1})", b.volume, a.volume));
     }
     // the flat faces the cuts made
@@ -421,18 +421,18 @@ fn net(outline: &Outline, v: &Vase, chord: f64, edge: f64, cut: Option<&Cut>) ->
     let rest = cut.map(|c| Rest::new(&s, v, c)).transpose().map_err(Stop::Other)?;
     let mut finer = 1.0;
     // (every try is finer by the part it was off)
-    for _ in 0..12 {
-        let c = columns(&s, wished * finer, chord * 0.9 * finer * finer);
-        if c.len() > 100_000 {
+    for _ in 0..int!(steps.retries.mesh_snipped) {
+        let c = columns(&s, wished * finer, chord * num!(mesh.heuristic.mesh_heights_free) * finer * finer);
+        if c.len() > int!(limit.most.mesh_net) {
             break;
         }
         let up = |inner: bool| heights(&s, &c, inner, &rings(&s.k, &s.t, v.between, if inner { s.floor } else { 0.0 }, s.height), chord);
-        let Ok(z) = up(false) else { finer *= 0.8; continue };
+        let Ok(z) = up(false) else { finer *= num!(mesh.heuristic.mesh_net); continue };
         let inside = match &s.h {
-            Some(_) => match up(true) { Ok(z) => Some(z), Err(()) => { finer *= 0.8; continue } },
+            Some(_) => match up(true) { Ok(z) => Some(z), Err(()) => { finer *= num!(mesh.heuristic.mesh_net); continue } },
             None => None,
         };
-        if c.len() * (z.len() + inside.as_ref().map_or(0, Vec::len)) > 20_000_000 {
+        if c.len() * (z.len() + inside.as_ref().map_or(0, Vec::len)) > int!(limit.most.mesh_net_2) {
             break;
         }
         let mut out = laid(&s, &c, z, inside, wished, rest.as_ref()).map_err(Stop::Other)?;
@@ -441,7 +441,7 @@ fn net(outline: &Outline, v: &Vase, chord: f64, edge: f64, cut: Option<&Cut>) ->
             (out.edge, out.openings) = (wished, rest.as_ref().map_or(0, |r| r.openings));
             return Ok(out);
         }
-        finer *= ((chord / out.off).sqrt() * 0.97).clamp(0.6, 0.95);
+        finer *= ((chord / out.off).sqrt() * num!(mesh.heuristic.mesh_net_3)).clamp(num!(mesh.heuristic.mesh_wall), num!(mesh.heuristic.mesh_net_2));
     }
     Err(other("the walls cannot be held within this chord: a larger stl.chord_mm"))
 }
@@ -602,10 +602,10 @@ fn end(m: &mut Mesh, ring: &[u32], hollow: &[u32], borders: &[[u32; 2]], shift: 
     let points: Vec<[f64; 2]> = ids.iter().map(|&k| [m.points[k as usize][0], m.points[k as usize][1]]).collect();
     // not longer than the sides of the ring call for
     let long = (0..n).map(|j| away(m.points[ring[j] as usize], m.points[ring[(j + 1) % n] as usize])).fold(0.0, f64::max);
-    let most = edge.min(1.6 * long).max(long);
+    let most = edge.min(num!(mesh.heuristic.mesh_end) * long).max(long);
     let middle = [0, 1].map(|i| points.iter().map(|p| p[i]).sum::<f64>() / points.len() as f64);
     let seeds = lattice(&points, middle, most);
-    let made = fill(&Region { points: &points, border: &border, ridges: &[], seeds: &seeds, most, grow: 0.3 }).ok_or("a flat end could not be filled")?;
+    let made = fill(&Region { points: &points, border: &border, ridges: &[], seeds: &seeds, most, grow: num!(mesh.heuristic.mesh_fill_flat) }).ok_or("a flat end could not be filled")?;
     let at = m.points.len() as u32;
     m.points.extend(made.added.iter().map(|q| [q[0], q[1], z]));
     for t in made.triangles {
@@ -748,7 +748,7 @@ fn wall(s: &Section, c: &[Column], k: &Skin, rest: Option<(&Rest, u32)>, m: &mut
             for id in walk {
                 let p = r.points[id as usize];
                 let (l, far) = s.length_at(p, k.inner);
-                if far > 1e-3 {
+                if far > num!(march.reach.mesh_wall) {
                     return Err("the border of a cut does not lie on the wall".into());
                 }
                 let j = c.partition_point(|x| x.l <= l);
@@ -784,9 +784,9 @@ fn wall(s: &Section, c: &[Column], k: &Skin, rest: Option<(&Rest, u32)>, m: &mut
                     let r = row(z);
                     let part = (z - k.z[r]) / (k.z[r + 1] - k.z[r]);
                     // half a square of room at least on every side
-                    for j in (u - 0.6).floor() as i64..=(u + 0.6).floor() as i64 {
+                    for j in (u - num!(mesh.heuristic.mesh_wall)).floor() as i64..=(u + num!(mesh.heuristic.mesh_wall)).floor() as i64 {
                         for dr in [-1i64, 0, 1] {
-                            if dr == -1 && part >= 0.6 || dr == 1 && part <= 0.4 {
+                            if dr == -1 && part >= num!(mesh.heuristic.mesh_wall) || dr == 1 && part <= num!(mesh.heuristic.mesh_columns_joined) {
                                 continue;
                             }
                             let r = r as i64 + dr;
@@ -889,13 +889,13 @@ fn patch(s: &Section, c: &[Column], k: &Skin, cells: &HashMap<(i64, usize), ()>,
     let count = lines.iter().map(|l| l.len()).sum::<usize>() as f64;
     let (l0, z0) = (l0 / count, z0 / count);
     let on = |l: f64, z: f64| s.point(s.place(l), k.inner, z);
-    let dz = 1e-3 * (s.height - z0).min(z0).min(1.0);
-    let dl = 1e-4 * s.around() / n as f64;
+    let dz = num!(march.derivative_step.mesh_patch_2) * (s.height - z0).min(z0).min(num!(march.derivative_step.mesh_patch_3));
+    let dl = num!(march.derivative_step.mesh_patch) * s.around() / n as f64;
     let along = sub3(on(l0 + dl, z0), on(l0 - dl, z0)).map(|x| x / (2.0 * dl));
     let up = sub3(on(l0, z0 + dz), on(l0, z0 - dz)).map(|x| x / (2.0 * dz));
     let a = dot3(along, along).sqrt();
     let lean = dot3(up, along) / a;
-    let b = (dot3(up, up) - lean * lean).max(1e-6).sqrt();
+    let b = (dot3(up, up) - lean * lean).max(num!(guard.clamp.mesh_patch)).sqrt();
     let flat = |l: f64, z: f64| [a * (l - l0) + lean * (z - z0), b * (z - z0)];
     let lift = |q: [f64; 2]| { let z = z0 + q[1] / b; (l0 + (q[0] - lean * (z - z0)) / a, z) };
 
@@ -945,7 +945,7 @@ fn patch(s: &Section, c: &[Column], k: &Skin, cells: &HashMap<(i64, usize), ()>,
             let (z, id) = (k.z[x.1], k.id(c.len(), x.1, j.rem_euclid(n) as usize));
             let q = flat(l, z);
             let inside = (0..4).all(|i| has(j - i % 2, x.1 as i64 - i / 2));
-            if !inside || !within(&shapes, q) && !near_a_line(q, 0.4 * step) {
+            if !inside || !within(&shapes, q) && !near_a_line(q, num!(mesh.heuristic.mesh_columns_joined) * step) {
                 at.push((z, number(id, l, z)));
             }
         }
@@ -966,7 +966,7 @@ fn patch(s: &Section, c: &[Column], k: &Skin, cells: &HashMap<(i64, usize), ()>,
     let cut: HashSet<(u32, u32)> = border.iter().map(|e| (e[0].min(e[1]), e[0].max(e[1]))).collect();
     ridges.retain(|e| !cut.contains(&(e[0].min(e[1]), e[0].max(e[1]))));
     let long = border[..rim].iter().map(|e| { let (p, q) = (points[e[0] as usize], points[e[1] as usize]); (p[0] - q[0]).hypot(p[1] - q[1]) }).fold(0.0, f64::max);
-    let made = fill(&Region { points: &points, border: &border, ridges: &ridges, seeds: &seeds, most: long, grow: 0.35 }).ok_or("the wall round a cut could not be filled")?;
+    let made = fill(&Region { points: &points, border: &border, ridges: &ridges, seeds: &seeds, most: long, grow: num!(mesh.heuristic.mesh_regular_once) }).ok_or("the wall round a cut could not be filled")?;
     let first = m.points.len() as u32;
     for q in &made.added {
         let (l, z) = lift(*q);
@@ -1010,9 +1010,9 @@ fn columns_joined(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
         let loose = |x: &Column| !x.sharp && x.at.1 != 0.0 && x.at.1 != 0.5;
         if before < num!(guard.division.mesh_bend) {
             c[a] = Column { sharp: c[a].sharp, ..made };
-        } else if before < 0.4 && loose(&c[a]) {
+        } else if before < num!(mesh.heuristic.mesh_columns_joined) && loose(&c[a]) {
             c[a] = made;
-        } else if after < 0.4 && loose(&c[b]) {
+        } else if after < num!(mesh.heuristic.mesh_columns_joined) && loose(&c[b]) {
             c[b] = made;
         } else {
             c.push(made);
@@ -1032,18 +1032,18 @@ fn columns_free(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
         let sharp = n > 1 && !corner(&s.g[(i + n - 1) % n], &s.g[i]).0;
         if let Some(b) = &s.g[i].bend {
             // as many as its bends ask for, close where it bends most
-            const LOOKS: usize = 256;
+            #[allow(dead_code)] const LOOKS: usize = crate::numbers::DEFAULT.samples.grid.mesh_looks as usize;
             let mut sum = vec![0.0];
-            for k in 0..LOOKS {
-                let r = wide / b.bend((k as f64 + 0.5) / LOOKS as f64).abs().max(1e-12);
-                let turn = (2.0 * (1.0 - (chord / r).min(0.2)).acos()).min(0.8);
-                sum.push(sum[k] + (long / LOOKS as f64) * (1.0 / (r * turn)).max(1.0 / edge));
+            for k in 0..int!(samples.grid.mesh_looks, usize) {
+                let r = wide / b.bend((k as f64 + 0.5) / int!(samples.grid.mesh_looks, usize) as f64).abs().max(num!(guard.division.mesh_columns_free));
+                let turn = (2.0 * (1.0 - (chord / r).min(num!(angle.limit.mesh_columns_free_2))).acos()).min(num!(angle.limit.mesh_columns_free));
+                sum.push(sum[k] + (long / int!(samples.grid.mesh_looks, usize) as f64) * (1.0 / (r * turn)).max(1.0 / edge));
             }
-            let m = sum[LOOKS].ceil().max(3.0) as usize;
+            let m = sum[int!(samples.grid.mesh_looks, usize)].ceil().max(3.0) as usize;
             out.extend((0..m).map(|j| {
-                let c = sum[LOOKS] * j as f64 / m as f64;
-                let k = sum.partition_point(|v| *v <= c).clamp(1, LOOKS) - 1;
-                let x = (k as f64 + (c - sum[k]) / (sum[k + 1] - sum[k])) / LOOKS as f64;
+                let c = sum[int!(samples.grid.mesh_looks, usize)] * j as f64 / m as f64;
+                let k = sum.partition_point(|v| *v <= c).clamp(1, int!(samples.grid.mesh_looks, usize)) - 1;
+                let x = (k as f64 + (c - sum[k]) / (sum[k + 1] - sum[k])) / int!(samples.grid.mesh_looks, usize) as f64;
                 Column { l: from + (to - from) * x, at: (i, x), sharp: sharp && j == 0 }
             }));
             continue;
@@ -1053,7 +1053,7 @@ fn columns_free(s: &Section, edge: f64, chord: f64) -> Vec<Column> {
             Some(a) => {
                 let r = a.r * wide;
                 // (never more than an eighth of a turn: the shade between two normals is a straight line)
-                let turn = (2.0 * (1.0 - (chord / r).min(0.2)).acos()).min(0.8);
+                let turn = (2.0 * (1.0 - (chord / r).min(num!(angle.limit.mesh_columns_free_2))).acos()).min(num!(angle.limit.mesh_columns_free));
                 2 * ((a.sweep.abs() / turn).max(long / edge) / 2.0).ceil().max(if n == 1 { 3.0 } else { 1.0 }) as usize
             }
         };
@@ -1075,7 +1075,7 @@ fn heights_free(s: &Section, c: &[Column], inner: bool, kinks: &[f64], chord: f6
         let (l, r) = (&c[j], &c[(j + 1) % n]);
         let (p, q) = ([s.point(l.at, inner, a), s.point(r.at, inner, a)], [s.point(l.at, inner, b), s.point(r.at, inner, b)]);
         // (the shorter diagonal is taken, but which one that is may differ a little further on: both hold)
-        s.off(between3(p[0], q[0]), inner, sides_of(s, l, l)) <= 0.9 * chord && s.off(between3(p[0], q[1]), inner, sides_of(s, l, r)) <= 0.9 * chord && s.off(between3(p[1], q[0]), inner, sides_of(s, l, r)) <= 0.9 * chord
+        s.off(between3(p[0], q[0]), inner, sides_of(s, l, l)) <= num!(mesh.heuristic.mesh_heights_free) * chord && s.off(between3(p[0], q[1]), inner, sides_of(s, l, r)) <= num!(mesh.heuristic.mesh_heights_free) * chord && s.off(between3(p[1], q[0]), inner, sides_of(s, l, r)) <= num!(mesh.heuristic.mesh_heights_free) * chord
     });
     let mut out = vec![kinks[0]];
     let most = s.height / 6.0;
@@ -1083,10 +1083,10 @@ fn heights_free(s: &Section, c: &[Column], inner: bool, kinks: &[f64], chord: f6
     for w in kinks.windows(2) {
         let mut z = w[0];
         while z < w[1] {
-            let turned = |b: f64| (s.t.at(b)[0] - s.t.at(z)[0]).abs() <= 25.0;
+            let turned = |b: f64| (s.t.at(b)[0] - s.t.at(z)[0]).abs() <= num!(angle.limit.mesh_mesh_face_curved);
             step = (2.0 * step).min(most);
             while !(turned(z + step.min(w[1] - z)) && holds(z, z + step.min(w[1] - z)) && holds(z, z + 0.5 * step.min(w[1] - z))) {
-                step *= 0.8;
+                step *= num!(mesh.heuristic.mesh_net);
                 if step < num!(length.smallest_size.mesh) * s.height {
                     return Err(());
                 }
@@ -1110,7 +1110,7 @@ impl Section {
     // the true normal of the wall, out of the body, at a point of it that belongs to the side i. `within`: a height of the same piece of
     // the laws (at a kink there are two normals)
     fn normal(&self, q: Vec3, i: usize, inner: bool, within: f64) -> Vec3 {
-        let z = q[2] + 1e-7 * (within - q[2]);
+        let z = q[2] + num!(march.nudge.mesh_mesh_face_spline) * (within - q[2]);
         let ([k, dk, _], [turn, dt, _]) = (self.k.at(z), self.t.at(z));
         let (s, c) = turn.to_radians().sin_cos();
         let p = [c * q[0] + s * q[1], c * q[1] - s * q[0]];
@@ -1161,10 +1161,10 @@ pub fn vase_skin(outline: &Outline, v: &Vase, made: &Body, cut: Option<(&Body, &
     let rest = cut.map(|(now, mesh)| Rest::new(&s, v, &(made, now, mesh))).transpose()?;
     let kinks = |inner: bool| rings(&s.k, &s.t, v.between, if inner { s.floor } else { 0.0 }, s.height);
     let (mut finer, mut found) = (1.0, None);
-    for _ in 0..12 {
+    for _ in 0..int!(steps.retries.mesh_snipped) {
         // (the fill round a cut wants even squares)
-        let c = if cut.is_none() { columns_free(&s, wished * finer, chord * 0.9 * finer * finer) } else { columns_joined(&s, wished * finer, chord * 0.9 * finer * finer) };
-        if c.len() > 100_000 {
+        let c = if cut.is_none() { columns_free(&s, wished * finer, chord * num!(mesh.heuristic.mesh_heights_free) * finer * finer) } else { columns_joined(&s, wished * finer, chord * num!(mesh.heuristic.mesh_heights_free) * finer * finer) };
+        if c.len() > int!(limit.most.mesh_net) {
             break;
         }
         let up = |inner: bool| if cut.is_none() { heights_free(&s, &c, inner, &kinks(inner), chord) } else { heights(&s, &c, inner, &kinks(inner), chord) };
@@ -1172,8 +1172,8 @@ pub fn vase_skin(outline: &Outline, v: &Vase, made: &Body, cut: Option<(&Body, &
             Some(_) => up(true).map(|i| (z, Some(i))),
             None => Ok((z, None)),
         });
-        let Ok((z, inside)) = z else { finer *= 0.8; continue };
-        if c.len() * (z.len() + inside.as_ref().map_or(0, Vec::len)) > 2_000_000 {
+        let Ok((z, inside)) = z else { finer *= num!(mesh.heuristic.mesh_net); continue };
+        if c.len() * (z.len() + inside.as_ref().map_or(0, Vec::len)) > int!(limit.most.mesh_fill) {
             break;
         }
         let out = laid(&s, &c, z.clone(), inside, wished, rest.as_ref())?;
@@ -1193,7 +1193,7 @@ pub fn vase_skin(outline: &Outline, v: &Vase, made: &Body, cut: Option<(&Body, &
             found = Some((m, z));
             break;
         }
-        finer *= ((chord / off).sqrt() * 0.97).clamp(0.6, 0.95);
+        finer *= ((chord / off).sqrt() * num!(mesh.heuristic.mesh_net_3)).clamp(num!(mesh.heuristic.mesh_wall), num!(mesh.heuristic.mesh_net_2));
     }
     let Some((mut m, z)) = found else { return Err("the walls cannot be held within this chord".into()) };
     // class, side and piece of the height -> the face of the vase alone -> the face of the body as it is now

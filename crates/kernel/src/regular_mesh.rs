@@ -42,7 +42,7 @@ pub struct RegularMade {
 }
 
 /// the finest net has cells 2^DEEP times smaller than its widest ones
-const DEEP: i64 = 6;
+#[allow(dead_code)] const DEEP: i64 = crate::numbers::DEFAULT.limit.most.mesh_deep as i64;
 
 pub(crate) fn len(v: V3) -> f64 {
     dot3(v, v).sqrt()
@@ -108,7 +108,7 @@ impl<'a> Under<'a> {
                     if let Edge::Line { .. } = &b.edges[e.0 as usize] {
                         let p = at(e);
                         let d = sub3(p[p.len() - 1], p[0]);
-                        if len(d) > best * 1.001 {
+                        if len(d) > best * num!(relative.factor_on_tolerance.mesh_new) {
                             best = len(d);
                             u.o = p[0];
                             u.x = unit(d);
@@ -149,7 +149,7 @@ impl<'a> Under<'a> {
         let p = at(q[0], q[1]);
         let u = turn(gen.d(q[0]));
         let s = [-angle * p[1], angle * p[0], *rise];
-        let h = 1e-4;
+        let h = num!(param.difference_step.mesh_screw);
         let (d1, d0) = (turn(gen.d(q[0] + h)), turn(gen.d(q[0] - h)));
         let uu = std::array::from_fn(|i| (d1[i] - d0[i]) / (2.0 * h));
         let us = [-angle * u[1], angle * u[0], 0.0];
@@ -303,7 +303,7 @@ impl Skin for Under<'_> {
             }
             Kind::Screw(..) => {
                 let mut q = near;
-                for _ in 0..30 {
+                for _ in 0..int!(steps.newton.mesh_foot) {
                     let Some((s, u, v, _)) = self.screw(q) else { break };
                     let r = sub3(p, s);
                     let (uu, uv, vv) = (dot3(u, u), dot3(u, v), dot3(v, v));
@@ -398,7 +398,7 @@ pub(crate) struct Field {
     boxes: Vec<(V3, V3, f64)>,
 }
 
-const LEAF: usize = 8;
+#[allow(dead_code)] const LEAF: usize = crate::numbers::DEFAULT.limit.most.mesh_leaf as usize;
 
 impl Field {
     pub(crate) fn new(mut p: Vec<(V3, f64)>, slope: f64) -> Field {
@@ -415,7 +415,7 @@ impl Field {
                 boxes.resize(i + 1, ([f64::MAX; 3], [f64::MIN; 3], f64::MAX));
             }
             boxes[i] = b;
-            if p.len() > LEAF {
+            if p.len() > int!(limit.most.mesh_leaf, usize) {
                 let k = (0..3).max_by(|&x, &y| (b.1[x] - b.0[x]).total_cmp(&(b.1[y] - b.0[y]))).unwrap_or(0);
                 let m = p.len() / 2;
                 p.select_nth_unstable_by(m, |x, y| x.0[k].total_cmp(&y.0[k]));
@@ -442,7 +442,7 @@ impl Field {
     /// the point nearest to q (of a field whose lengths are all 0)
     fn nearest(&self, q: V3) -> Option<V3> {
         fn walk(f: &Field, q: V3, i: usize, from: usize, to: usize, best: &mut (f64, Option<V3>)) {
-            if to - from <= LEAF {
+            if to - from <= int!(limit.most.mesh_leaf, usize) {
                 for (p, _) in &f.p[from..to] {
                     let d = far(*p, q);
                     if d < best.0 {
@@ -476,7 +476,7 @@ impl Field {
     }
 
     fn look(&self, q: V3, i: usize, from: usize, to: usize, best: &mut f64) {
-        if to - from <= LEAF {
+        if to - from <= int!(limit.most.mesh_leaf, usize) {
             for (p, h) in &self.p[from..to] {
                 if *h < *best {
                     *best = best.min(h + self.slope * far(*p, q));
@@ -511,25 +511,25 @@ pub(crate) struct Caps {
 
 /// how many times longer than wide the cells of a round strip may be: a fillet needs few sides across it and no more along
 /// it than what lies beside it
-pub(crate) const LONG: f64 = 1.75;
+#[allow(dead_code)] pub(crate) const LONG: f64 = crate::numbers::DEFAULT.mesh.heuristic.mesh_long;
 /// a body with more triangles than this gets longer cells on its cylinders, cones and rings, up to three times longer than wide
-const HEAVY: f64 = 200_000.0;
+#[allow(dead_code)] const HEAVY: f64 = crate::numbers::DEFAULT.mesh.segments.mesh_heavy;
 
 impl Caps {
     // an edge of the body shorter than this becomes one point
     fn tiny(&self) -> f64 {
-        0.8 * self.chord
+        num!(mesh.heuristic.mesh_net) * self.chord
     }
 
     // the largest side a line with this bend may have; `flat`: only flat faces lie beside it
     fn line(&self, k: f64, flat: bool) -> f64 {
-        let h = if k > 0.0 { (0.88 * (8.0 * self.chord / k).sqrt()).min(0.7 / k) } else { f64::MAX };
+        let h = if k > 0.0 { (num!(mesh.heuristic.mesh_line_2) * (8.0 * self.chord / k).sqrt()).min(num!(mesh.heuristic.mesh_line) / k) } else { f64::MAX };
         h.min(if flat { self.flat } else { self.edge }).max(self.floor)
     }
 
     // the middle of a cell of the sides h (across, where the surface bends most) and l is (k1 h^2 + k2 l^2) / 8 from the surface
     fn of(&self, (k1, k2, along): (f64, f64, V3), longer: f64) -> Wish {
-        let side = |k: f64| if k1 > 0.0 { (0.88 * (8.0 * self.chord / (k1 + k * k * k2)).sqrt()).min(0.7 / k1) } else { f64::MAX };
+        let side = |k: f64| if k1 > 0.0 { (num!(mesh.heuristic.mesh_line_2) * (8.0 * self.chord / (k1 + k * k * k2)).sqrt()).min(num!(mesh.heuristic.mesh_line) / k1) } else { f64::MAX };
         let even = side(1.0).min(self.edge).max(self.floor);
         let most = if k2 > 0.0 { (0.5 * k1 / k2).sqrt() } else { f64::MAX };
         let k = if dot3(along, along) > 0.0 { (self.edge / even).min(longer).min(most).max(1.0) } else { 1.0 };
@@ -576,7 +576,7 @@ impl<'a> Way<'a> {
             _ => b.edge_curve(e)?,
         };
         let straight = matches!(b.edges[e.0 as usize], Edge::Line { .. });
-        let n = if straight { 1 } else { (48 / (curve.cuts.len() - 1).max(1)).max(4) };
+        let n = if straight { 1 } else { (48 / (curve.cuts.len() - 1).max(1)).max(int!(mesh.segments.mesh_new)) };
         let mut t = vec![curve.cuts[0]];
         for w in curve.cuts.windows(2) {
             t.extend((1..=n).map(|i| w[0] + (w[1] - w[0]) * i as f64 / n as f64));
@@ -731,11 +731,11 @@ impl<'a> Plan<'a> {
             Kind::Flat | Kind::Disc | Kind::Given(_) => f64::MAX,
             Kind::Spline(_) | Kind::Screw(..) => {
                 let (lo, hi) = if let Kind::Spline(p) = &u.kind { (p.lo, p.hi) } else { ([0.0; 2], [1.0; 2]) };
-                let mut l: Vec<f64> = (0..25).map(|i| { let w = wish([0, 1].map(|k| lo[k] + (hi[k] - lo[k]) * ([i % 5, i / 5][k] as f64 + 0.5) / 5.0)); w.h * w.k }).collect();
+                let mut l: Vec<f64> = (0..int!(samples.along.mesh_mesh_face_curved)).map(|i| { let w = wish([0, 1].map(|k| lo[k] + (hi[k] - lo[k]) * ([i % 5, i / 5][k] as f64 + 0.5) / 5.0)); w.h * w.k }).collect();
                 l.sort_by(f64::total_cmp);
                 l[6]
             }
-            _ => (0..5).map(|i| {
+            _ => (0..int!(samples.along.mesh_about)).map(|i| {
                 let (p, d) = (w.curve.at)(w.find(w.long() * (i as f64 + 0.5) / 5.0).0);
                 toward(&wish(u.foot(p, [0.0; 2]).1), d)
             }).fold(f64::MAX, f64::min),
@@ -760,11 +760,11 @@ impl<'a> Plan<'a> {
             bent.sort_by(f64::total_cmp);
             // (close enough for what the faces beside it ask for: the field grows between two samples)
             let near = self.uses[e].iter().map(|f| self.about(*f, w)).fold(caps.line(bent[bent.len() * 3 / 4], flat), f64::min);
-            let m = ((long / (0.7 * near)).ceil() as usize).clamp(2, 6000);
+            let m = ((long / (num!(mesh.segments.mesh_field) * near)).ceil() as usize).clamp(2, 6000);
             // (closer at both ends: two edges may leave a corner nearly side by side)
             let step = long / m as f64;
             let mut places: Vec<f64> = (0..=m).map(|i| step * i as f64).collect();
-            for d in [0.5, 0.25, 0.1, 0.04] {
+            for d in [0.5, num!(mesh.heuristic.mesh_heights), num!(mesh.heuristic.mesh_fill_flat_3), num!(mesh.heuristic.mesh_field)] {
                 places.extend([step * d, long - step * d]);
             }
             places[m] = long;
@@ -795,8 +795,8 @@ impl<'a> Plan<'a> {
                     }
                 }
                 if matches!(u.kind, Kind::Spline(_)) {
-                    for i in 0..24 {
-                        for j in 0..24 {
+                    for i in 0..int!(samples.grid.mesh_field) {
+                        for j in 0..int!(samples.grid.mesh_field) {
                             let q = [0, 1].map(|k| lo[k] + (hi[k] - lo[k]) * ([i, j][k] as f64 + 0.5) / 24.0);
                             let w = caps.of(u.bend(q), u.longer(&self.caps));
                             let h = w.h * w.k;
@@ -872,7 +872,7 @@ impl<'a> Plan<'a> {
                             if *lj == li {
                                 let way = (s - sj).abs();
                                 let way = way.min(round[li] - way) - 0.5 * len(ab);
-                                if way < 6.0 * d {
+                                if way < num!(mesh.heuristic.mesh_narrow_2) * d {
                                     continue;
                                 }
                             }
@@ -881,7 +881,7 @@ impl<'a> Plan<'a> {
                     }
                     if w < x.2 {
                         // (a strip has cells up to 2.6 times longer than wide: a crest of a small thread needs no more)
-                        x.2 = x.2.min((2.6 * w).max(2.5 * self.caps.chord));
+                        x.2 = x.2.min((2.6 * w).max(num!(mesh.heuristic.mesh_narrow) * self.caps.chord));
                     }
                 }
                 s0 += long;
@@ -902,9 +902,9 @@ impl<'a> Plan<'a> {
             let mut list = vec![(0.0, 0.0)];
             let (mut least, mut most) = (h0, h0);
             let mut s = 0.0;
-            while s < long && list.len() < 200_000 {
+            while s < long && list.len() < int!(limit.most.mesh_edges) {
                 let d = (0.5 * h0).min(long / 8.0).max(long * num!(length.smallest_size.mesh));
-                let to = if s + 1.01 * d >= long { long } else { s + d };
+                let to = if s + num!(param.inside.mesh_edges) * d >= long { long } else { s + d };
                 let (t, k) = w.find(to);
                 let h1 = field.at((w.curve.at)(t).0).min(self.caps.line(k, flat));
                 (least, most) = (least.min(h1), most.max(h1));
@@ -913,17 +913,17 @@ impl<'a> Plan<'a> {
                 (s, h0) = (to, h1);
             }
             let sum = list[list.len() - 1].1;
-            let mut n = ((sum - 0.05).ceil() as usize).max(1);
-            let even = most < 1.3 * least;
+            let mut n = ((sum - num!(relative.factor_on_tolerance.mesh_edges)).ceil() as usize).max(1);
+            let even = most < num!(mesh.heuristic.mesh_edges_3) * least;
             match edge {
-                Edge::Circle { .. } | Edge::Ellipse { .. } => n = if even { rounded((0.94 * n as f64).ceil() as usize) } else { n.max(8) },
+                Edge::Circle { .. } | Edge::Ellipse { .. } => n = if even { rounded((num!(mesh.heuristic.mesh_edges_2) * n as f64).ceil() as usize) } else { n.max(int!(mesh.segments.mesh_circle_segments)) },
                 Edge::Arc { .. } if even => {
                     let sweep = self.b.arc_sweep(EdgeId(k as u32));
-                    if sweep > 1.6 {
-                        n = (rounded((0.94 * n as f64 * TAU / sweep - 1e-6).ceil() as usize) as f64 * sweep / TAU - 1e-6).ceil() as usize;
+                    if sweep > num!(angle.limit.mesh_edges) {
+                        n = (rounded((num!(mesh.heuristic.mesh_edges_2) * n as f64 * TAU / sweep - num!(mesh.heuristic.mesh_edges)).ceil() as usize) as f64 * sweep / TAU - num!(mesh.heuristic.mesh_edges)).ceil() as usize;
                     }
                 }
-                _ if from == to => n = n.max(4),
+                _ if from == to => n = n.max(int!(mesh.segments.mesh_new)),
                 _ => {}
             }
             let mut ids = vec![from.0];
@@ -994,7 +994,7 @@ impl Net {
                 lifted.push(way);
             }
             for k in 0..2 {
-                whole[k] |= turns[k] > 0.0 && (at[k] - start[k]).abs() > 0.9 * turns[k];
+                whole[k] |= turns[k] > 0.0 && (at[k] - start[k]).abs() > num!(param.inside.mesh_of) * turns[k];
             }
             for way in &lifted {
                 let n = way.len() - 1;
@@ -1004,9 +1004,9 @@ impl Net {
                     let v = u.speed(way[0]);
                     let across = way.iter().map(|q| (q[o] - way[0][o]).abs()).fold(0.0, f64::max) * v[o];
                     let step = d / n as f64;
-                    let even = way.windows(2).all(|w| (w[1][k] - w[0][k] - step).abs() < 0.03 * step.abs());
+                    let even = way.windows(2).all(|w| (w[1][k] - w[0][k] - step).abs() < num!(param.inside.mesh_of_2) * step.abs());
                     let long = d.abs() * v[k];
-                    if even && long > 0.0 && across < 0.02 * long / n as f64 && best[k].is_none_or(|b| b.0 < long) {
+                    if even && long > 0.0 && across < num!(relative.result_check.mesh_of_2) * long / n as f64 && best[k].is_none_or(|b| b.0 < long) {
                         best[k] = Some((long, way[0][k], step.abs()));
                     }
                 }
@@ -1016,8 +1016,8 @@ impl Net {
             lo[1] = 0.0;
         }
         // a loop that goes round once a ball or a tip: everything up to there
-        for i in 0..10 {
-            for j in 0..10 {
+        for i in 0..int!(samples.grid.mesh_of) {
+            for j in 0..int!(samples.grid.mesh_of) {
                 let q = [0, 1].map(|k| lo[k] + (hi[k] - lo[k]) * ([i, j][k] as f64 + 0.5) / 10.0);
                 hear(q);
             }
@@ -1027,24 +1027,24 @@ impl Net {
         for k in 0..2 {
             let h = *wishes[k].get(wishes[k].len() * 3 / 4)?;
             let v = top[k].max(num!(guard.division.window));
-            let all = turns[k] > 0.0 && (whole[k] || hi[k] - lo[k] > 0.9 * turns[k]);
+            let all = turns[k] > 0.0 && (whole[k] || hi[k] - lo[k] > num!(param.inside.mesh_of) * turns[k]);
             net.step[k] = match best[k] {
                 Some((_, at, step)) => {
                     net.at[k] = at;
                     // the row itself, or every second, fourth ... of it
                     let mut m = (h / (v * step)).log2().round() as i32;
                     let n = (turns[k] / step).round() as i64;
-                    let even = all && (n as f64 * step - turns[k]).abs() < 1e-6 * turns[k];
+                    let even = all && (n as f64 * step - turns[k]).abs() < num!(relative.result_check.mesh_of) * turns[k];
                     while even && m > 0 && n % (1 << m) != 0 {
                         m -= 1;
                     }
                     let s = step * 2f64.powi(m);
-                    if all && !(even && m >= 0) { turns[k] / (turns[k] / s).round().max(3.0) } else { s }
+                    if all && !(even && m >= 0) { turns[k] / (turns[k] / s).round().max(num!(mesh.segments.mesh_of)) } else { s }
                 }
                 None if all => turns[k] / rounded((turns[k] * v / h).ceil() as usize) as f64,
                 None => {
                     let wide = hi[k] - lo[k];
-                    wide / ((wide * v / h - 0.05).ceil()).max(1.0)
+                    wide / ((wide * v / h - num!(mesh.heuristic.mesh_of)).ceil()).max(num!(mesh.heuristic.mesh_of_2))
                 }
             };
             if !(net.step[k] > 0.0) || !net.step[k].is_finite() {
@@ -1123,7 +1123,7 @@ impl<'a> Plan<'a> {
                     let last = q.len() - 1;
                     // (one corner, one place, unless the next edge starts at another place of the surface)
                     let next = s[(i + 1) % m][0];
-                    let shared = plane || self.trims[f].as_ref().is_none_or(|t| (0..2).all(|k| (q[last][k] - next[k]).abs() <= 1e-3 * (t.patch.hi[k] - t.patch.lo[k])));
+                    let shared = plane || self.trims[f].as_ref().is_none_or(|t| (0..2).all(|k| (q[last][k] - next[k]).abs() <= num!(param.inside.mesh_same_place) * (t.patch.hi[k] - t.patch.lo[k])));
                     let mut way: Vec<P2> = q.iter().map(|q| lay(*q)).collect();
                     if self.trims[f].as_ref().is_some_and(|t| t.loops[li][i].fix.is_none()) {
                         // (a hair's breadth out of the face, as mesh_spline.rs does)
@@ -1132,7 +1132,7 @@ impl<'a> Plan<'a> {
                             let d = [was[j + 1][0] - was[j - 1][0], was[j + 1][1] - was[j - 1][1]];
                             let l = d[0].hypot(d[1]);
                             if l > 0.0 {
-                                let hair = -1e-7 * u.side / l;
+                                let hair = -num!(march.nudge.mesh_mesh_face_spline) * u.side / l;
                                 way[j] = [was[j][0] - hair * d[1], was[j][1] + hair * d[0]];
                             }
                         }
@@ -1210,31 +1210,31 @@ pub(crate) fn shaped(u: &Under, caps: Caps, field: &Field, rims: &[Vec<Vec<u32>>
     let mut list: Vec<(&u32, &[f64; 2])> = border.iter().collect();
     list.sort_by_key(|x| x.0);
     let rim = Field::new(list.iter().map(|x| (points[*x.0 as usize], 0.0)).collect(), 1.0);
-    let whole = 1i64 << DEEP;
-    let level = |x: f64| x.log2().ceil().clamp(-DEEP as f64, DEEP as f64) as i64;
+    let whole = 1i64 << int!(limit.most.mesh_deep, i64);
+    let level = |x: f64| x.log2().ceil().clamp(-int!(limit.most.mesh_deep, i64) as f64, int!(limit.most.mesh_deep, i64) as f64) as i64;
     let takes = |p: V3, q: [f64; 2], ij: [i64; 2]| -> bool {
         let Some(net) = &net else { return false };
         let h = wish(p, q);
         let d = u.ways(q);
         for k in 0..2 {
-            let l = level(net.step[k] * len(d[k]) / (1.2 * toward(&h, d[k])));
-            let own = if ij[k] == 0 { 2 * DEEP } else { ij[k].trailing_zeros() as i64 };
-            if own < DEEP - l {
+            let l = level(net.step[k] * len(d[k]) / (num!(mesh.heuristic.mesh_shaped_3) * toward(&h, d[k])));
+            let own = if ij[k] == 0 { 2 * int!(limit.most.mesh_deep, i64) } else { ij[k].trailing_zeros() as i64 };
+            if own < int!(limit.most.mesh_deep, i64) - l {
                 return false;
             }
         }
-        if len(d[0]) * TAU < 5.0 * h.h && u.turns()[0] > 0.0 {
+        if len(d[0]) * TAU < num!(mesh.heuristic.mesh_shaped_4) * h.h && u.turns()[0] > 0.0 {
             return false;
         }
-        rim.nearest(p).is_none_or(|b| h.long(sub3(b, p)) > 0.72 * h.h)
+        rim.nearest(p).is_none_or(|b| h.long(sub3(b, p)) > num!(mesh.heuristic.mesh_shaped_2) * h.h)
     };
     let fine = |p: V3, q: [f64; 2], wide: f64| -> i64 {
         let Some(net) = &net else { return whole };
         let h = wish(p, q).h;
-        let h = (h - field.slope * wide).max(0.5 * h);
+        let h = (h - field.slope * wide).max(num!(mesh.heuristic.mesh_shaped) * h);
         let v = u.speed(q);
         let l = (0..2).map(|k| level(net.step[k] * (v[k] + wide * f64::from(u8::from(k == 0 && matches!(u.kind, Kind::Disc)))) / h)).max().unwrap_or(0);
-        1 << (DEEP - l).clamp(0, 2 * DEEP)
+        1 << (int!(limit.most.mesh_deep, i64) - l).clamp(0, 2 * int!(limit.most.mesh_deep, i64))
     };
     let First { triangles: given, known, sown: laid } = first(points, net.as_ref(), &fine, &takes)?;
     // the face alone
@@ -1279,8 +1279,8 @@ pub(crate) fn shaped(u: &Under, caps: Caps, field: &Field, rims: &[Vec<Vec<u32>>
 fn unrolled(u: &Under, sides: &[Vec<Vec<[f64; 2]>>]) -> Option<Vec<Vec<Vec<[f64; 2]>>>> {
     let least = match u.kind {
         Kind::Cylinder(_) => f64::MIN,
-        Kind::Cone(..) => 1e-3,
-        Kind::Ring(a, b) if a > 1.001 * b => f64::MIN,
+        Kind::Cone(..) => num!(mesh.heuristic.mesh_unrolled),
+        Kind::Ring(a, b) if a > num!(relative.result_check.mesh_unrolled) * b => f64::MIN,
         _ => return None,
     };
     let turns = u.turns();
@@ -1295,7 +1295,7 @@ fn unrolled(u: &Under, sides: &[Vec<Vec<[f64; 2]>>]) -> Option<Vec<Vec<Vec<[f64;
                 at
             }).collect::<Vec<_>>());
         }
-        if (0..2).any(|k| (at[k] - start[k]).abs() * turns[k] > 1.0) || way.iter().flatten().any(|q| q[1] < least && matches!(u.kind, Kind::Cone(..))) {
+        if (0..2).any(|k| (at[k] - start[k]).abs() * turns[k] > num!(angle.limit.mesh_unrolled)) || way.iter().flatten().any(|q| q[1] < least && matches!(u.kind, Kind::Cone(..))) {
             return None;
         }
         out.push(way);
@@ -1318,7 +1318,7 @@ fn unrolled(u: &Under, sides: &[Vec<Vec<[f64; 2]>>]) -> Option<Vec<Vec<Vec<[f64;
 
 // all places of a net in the box of the border, coarse where the field is
 fn places(net: &Net, sides: &[Vec<Vec<[f64; 2]>>], u: &Under, fine: &dyn Fn(V3, [f64; 2], f64) -> i64, takes: &dyn Fn(V3, [f64; 2], [i64; 2]) -> bool) -> Vec<(V3, [f64; 2])> {
-    let whole = 1i64 << DEEP;
+    let whole = 1i64 << int!(limit.most.mesh_deep, i64);
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     for q in sides.iter().flatten().flatten() {
         for k in 0..2 {
@@ -1328,13 +1328,13 @@ fn places(net: &Net, sides: &[Vec<Vec<[f64; 2]>>], u: &Under, fine: &dyn Fn(V3, 
     if matches!(u.kind, Kind::Disc) {
         (lo, hi) = ([net.at[0], 0.0], [net.at[0] + TAU, hi[1]]);
     }
-    let count = |k: usize| (((lo[k] - net.at[k]) / net.step[k] - 1e-6).floor() as i64, ((hi[k] - net.at[k]) / net.step[k] + 1e-6).ceil() as i64);
+    let count = |k: usize| (((lo[k] - net.at[k]) / net.step[k] - num!(param.inside.mesh_places)).floor() as i64, ((hi[k] - net.at[k]) / net.step[k] + num!(param.inside.mesh_places)).ceil() as i64);
     let ((i0, mut i1), (j0, j1)) = (count(0), count(1));
     if net.round[0] > 0 {
         i1 = i0 + net.round[0];
     }
     let mut out = Vec::new();
-    if (i1 - i0) as f64 * (j1 - j0 + 1) as f64 > 4e6 {
+    if (i1 - i0) as f64 * (j1 - j0 + 1) as f64 > num!(samples.grid.mesh_places) {
         return out;
     }
     let mut todo: Vec<[i64; 3]> = (i0..i1.max(i0 + 1) + i64::from(net.round[0] == 0)).flat_map(|i| (j0..=j1).map(move |j| [i * whole, j * whole, whole])).collect();
@@ -1412,7 +1412,7 @@ fn pocket(m: &mut Mesh, at: &mut [Vec<u32>], ring: [u32; 3], least: f64) -> Opti
     for s in starts {
         let mut inside = vec![s];
         let mut k = 0;
-        while k < inside.len() && inside.len() <= 24 {
+        while k < inside.len() && inside.len() <= int!(limit.most.mesh_pocket) {
             let t = m.triangles[inside[k] as usize];
             for i in 0..3 {
                 let (a, b) = (t[i], t[(i + 1) % 3]);
@@ -1426,7 +1426,7 @@ fn pocket(m: &mut Mesh, at: &mut [Vec<u32>], ring: [u32; 3], least: f64) -> Opti
             }
             k += 1;
         }
-        if inside.len() > 24 || inside.len() < 2 {
+        if inside.len() > int!(limit.most.mesh_pocket) || inside.len() < 2 {
             continue;
         }
         let mut points: Vec<u32> = inside.iter().flat_map(|t| m.triangles[*t as usize]).filter(|k| !ring.contains(k)).collect();
@@ -1483,11 +1483,11 @@ fn drawn_together(m: &mut Mesh, least: f64) -> usize {
     let mut todo: Vec<(f64, u32, u32)> = Vec::new();
     for t in &m.triangles {
         // (of a very slender triangle the short side may be a little longer: it goes to its middle then)
-        let slender = crate::even_fill::aspect(t.map(|k| m.points[k as usize])) > 9.0;
+        let slender = crate::even_fill::aspect(t.map(|k| m.points[k as usize])) > num!(angle.limit.mesh_drawn_together_2);
         for k in 0..3 {
             let (a, b) = (t[k], t[(k + 1) % 3]);
             let d = far(m.points[a as usize], m.points[b as usize]);
-            if (a < b && d < least) || (slender && d >= least && d < 1.8 * least) {
+            if (a < b && d < least) || (slender && d >= least && d < num!(mesh.heuristic.mesh_drawn_together) * least) {
                 todo.push((d, a.min(b), a.max(b)));
             }
         }
@@ -1533,7 +1533,7 @@ fn drawn_together(m: &mut Mesh, least: f64) -> usize {
                 let new = old.map(|k| if k == u { v } else { k });
                 let (x, y) = (n(old, m), n(new, m));
                 let bad = 1.0 / crate::even_fill::aspect(new.map(|k| m.points[k as usize]));
-                (bad < 0.02 && !new.iter().any(|k| *k != v && far(m.points[*k as usize], m.points[v as usize]) < least) && !short(new, m)) || (dot3(x, y) < 0.5 * len(x) * len(y) && crate::even_fill::aspect(old.map(|k| m.points[k as usize])) < 20.0)
+                (bad < num!(angle.limit.mesh_drawn_together) && !new.iter().any(|k| *k != v && far(m.points[*k as usize], m.points[v as usize]) < least) && !short(new, m)) || (dot3(x, y) < num!(angle.limit.mesh_better) * len(x) * len(y) && crate::even_fill::aspect(old.map(|k| m.points[k as usize])) < num!(angle.limit.mesh_drawn_together_3))
             });
             if turns {
                 continue;
@@ -1594,7 +1594,7 @@ fn threes_out(m: &mut Mesh, least: f64) -> usize {
         let (p, q) = side(old[0]);
         let Some((_, r)) = [side(old[1]), side(old[2])].into_iter().find(|s| s.0 == q) else { continue };
         let new = [p, q, r];
-        if p == q || q == r || r == p || was < 6.0 || shape(new) > 0.8 * was {
+        if p == q || q == r || r == p || was < num!(angle.limit.mesh_threes_out) || shape(new) > num!(angle.limit.mesh_columns_free) * was {
             continue;
         }
         let [u, v, w] = new.map(|k| m.points[k as usize]);
@@ -1622,7 +1622,7 @@ fn threes_out(m: &mut Mesh, least: f64) -> usize {
 // (the surface moves by less than `least`)
 fn caps_turned(m: &mut Mesh, least: f64) -> usize {
     let mut all = 0;
-    for _ in 0..4 {
+    for _ in 0..int!(steps.retries.mesh_run) {
         let mut side: HashMap<(u32, u32), usize> = HashMap::new();
         for (i, t) in m.triangles.iter().enumerate() {
             (0..3).for_each(|k| { side.insert((t[k], t[(k + 1) % 3]), i); });
@@ -1639,14 +1639,14 @@ fn caps_turned(m: &mut Mesh, least: f64) -> usize {
         for i in 0..m.triangles.len() {
             let t = m.triangles[i];
             let was = shape(t, m);
-            if was < 6.0 || touched.contains(&i) {
+            if was < num!(angle.limit.mesh_threes_out) || touched.contains(&i) {
                 continue;
             }
             let long = |k: usize| far(m.points[t[k] as usize], m.points[t[(k + 1) % 3] as usize]);
             let k = (0..3).max_by(|a, b| long(*a).total_cmp(&long(*b))).unwrap_or(0);
             let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
             // (its height: longest side by the aspect)
-            if long(k) * 0.866 / was > if was > 8.0 { 1.8 * least } else { least } {
+            if long(k) * num!(angle.limit.mesh_caps_turned_2) / was > if was > num!(angle.limit.mesh_caps_turned) { 1.8 * least } else { least } {
                 continue;
             }
             let Some(&j) = side.get(&(b, a)) else { continue };
@@ -1656,7 +1656,7 @@ fn caps_turned(m: &mut Mesh, least: f64) -> usize {
             }
             let n = normal(m.triangles[j], m);
             let new = [[c, a, d], [d, b, c]];
-            if new.iter().any(|x| shape(*x, m) > if was > 8.0 { 0.92 } else { 0.7 } * was || dot3(normal(*x, m), n) < if was > 8.0 { 0.6 } else { 0.8 }) {
+            if new.iter().any(|x| shape(*x, m) > if was > num!(angle.limit.mesh_caps_turned) { num!(angle.limit.mesh_caps_turned_3) } else { num!(angle.limit.mesh_settle) } * was || dot3(normal(*x, m), n) < if was > num!(angle.limit.mesh_caps_turned) { num!(angle.limit.mesh_mend) } else { num!(angle.limit.mesh_columns_free) }) {
                 continue;
             }
             m.triangles[i] = new[0];
@@ -1683,7 +1683,7 @@ fn spread_out(m: &mut Mesh) {
         t.iter().for_each(|k| at[*k as usize].push(i as u32));
     }
     for x in 0..at.len() as u32 {
-        while at[x as usize].len() > 10 {
+        while at[x as usize].len() > int!(limit.most.mesh_spread_out) {
             let mut best: Option<(f64, u32, u32, [[u32; 3]; 2])> = None;
             for &i in &at[x as usize] {
                 let t = m.triangles[i as usize];
@@ -1692,7 +1692,7 @@ fn spread_out(m: &mut Mesh) {
                 let (b, c) = (t[(k + 1) % 3], t[(k + 2) % 3]);
                 let Some(&j) = at[x as usize].iter().find(|j| **j != i && m.triangles[**j as usize].contains(&b)) else { continue };
                 let Some(&d) = m.triangles[j as usize].iter().find(|k| **k != x && **k != b) else { continue };
-                if m.face_of[i as usize] != m.face_of[j as usize] || c == d || at[c as usize].len() > 8 || at[d as usize].len() > 8 || at[b as usize].len() < 5 || at[c as usize].iter().any(|t| m.triangles[*t as usize].contains(&d)) {
+                if m.face_of[i as usize] != m.face_of[j as usize] || c == d || at[c as usize].len() > int!(angle.limit.mesh_caps_turned) || at[d as usize].len() > int!(angle.limit.mesh_caps_turned) || at[b as usize].len() < int!(angle.limit.mesh_spread_out) || at[c as usize].iter().any(|t| m.triangles[*t as usize].contains(&d)) {
                     continue;
                 }
                 let new = [[c, x, d], [d, b, c]];
@@ -1702,11 +1702,11 @@ fn spread_out(m: &mut Mesh) {
                     n.map(|v| v / len(n).max(num!(guard.division.mesh)))
                 };
                 let n = normal(t);
-                if new.iter().any(|t| dot3(normal(*t), n) < 0.9) {
+                if new.iter().any(|t| dot3(normal(*t), n) < num!(angle.limit.mesh_flip)) {
                     continue;
                 }
                 let worst = new.iter().map(|t| crate::even_fill::aspect(t.map(|k| m.points[k as usize]))).fold(0.0, f64::max);
-                if worst < 5.0 && best.is_none_or(|b| b.0 > worst) {
+                if worst < num!(angle.limit.mesh_spread_out) && best.is_none_or(|b| b.0 > worst) {
                     best = Some((worst, i, j, new));
                 }
             }
@@ -1726,8 +1726,8 @@ fn spread_out(m: &mut Mesh) {
 
 /// what is thinner than `least` goes: sides, points, flat triangles; then no point has more than ten triangles where that can be
 pub(crate) fn tidy(m: &mut Mesh, least: f64) {
-    for _ in 0..8 {
-        if drawn_together(m, least) + threes_out(m, least) + caps_turned(m, 1.3 * least) == 0 {
+    for _ in 0..int!(steps.retries.mesh_tidy) {
+        if drawn_together(m, least) + threes_out(m, least) + caps_turned(m, num!(mesh.heuristic.mesh_edges_3) * least) == 0 {
             break;
         }
     }
@@ -1737,7 +1737,7 @@ pub(crate) fn tidy(m: &mut Mesh, least: f64) {
 /// a closed mesh without its few very slender triangles: what is thinner than about `least` (mm) goes. Unchanged where there is none
 /// (longer than eight times its height) or where the result does not close
 pub fn mesh_tidied(m: Mesh, least: f64) -> Mesh {
-    if m.triangles.iter().all(|t| crate::even_fill::aspect(t.map(|k| m.points[k as usize])) < 8.0) {
+    if m.triangles.iter().all(|t| crate::even_fill::aspect(t.map(|k| m.points[k as usize])) < num!(angle.limit.mesh_caps_turned)) {
         return m;
     }
     let mut now = m.clone();
@@ -1749,7 +1749,7 @@ pub fn mesh_tidied(m: Mesh, least: f64) -> Mesh {
 
 // two faces may both join the same two border points inside: the side of one of them gets a point of its own
 fn part_doubles(m: &mut Mesh, foot: &dyn Fn(usize, V3) -> V3) {
-    for _ in 0..4 {
+    for _ in 0..int!(steps.retries.mesh_run) {
         let mut at: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
         for (i, t) in m.triangles.iter().enumerate() {
             for k in 0..3 {
@@ -1786,18 +1786,18 @@ impl Body {
     /// A closed mesh with well shaped triangles: regular nets on the curved faces, one row of points on every edge, fine only
     /// where something is small. Refused (Unsupported) where a face cannot be laid out: `mesh_checked` may still do it.
     pub fn mesh_regular(&self, ask: &RegularAsk) -> Result<(Mesh, RegularMade), Refusal> {
-        let chord = if ask.chord.is_finite() && ask.chord > 0.0 { ask.chord } else { 0.01 };
+        let chord = if ask.chord.is_finite() && ask.chord > 0.0 { ask.chord } else { num!(mesh.chord.mesh_mesh_regular) };
         let once = |chord: f64| self.regular_once(chord, ask, &[]).or_else(|_| self.regular_once(chord / 2.5, ask, &[]));
         let mut made = once(chord)?;
         // the triangles of round walls lie inside or outside them: where that counts for the volume, finer
-        let exact = if self.has_screw() { Some(self.volume()) } else { self.volume_measured().ok().filter(|v| v.error <= 1e-4 * v.value.abs()).map(|v| v.value) };
+        let exact = if self.has_screw() { Some(self.volume()) } else { self.volume_measured().ok().filter(|v| v.error <= num!(relative.result_check.mesh_mesh_noted) * v.value.abs()).map(|v| v.value) };
         if let Some(v) = exact.filter(|v| *v > 0.0) {
             for _ in 0..3 {
                 let off = (crate::clear::mesh_volume(&made.0) / v - 1.0).abs();
-                if off <= 0.95e-3 || off > 0.1 {
+                if off <= num!(relative.result_check.mesh_mesh_regular_3) || off > num!(relative.result_check.mesh_mesh_noted_2) {
                     break;
                 }
-                match once(made.1.chord * (0.75e-3 / off).max(0.05)) {
+                match once(made.1.chord * (num!(relative.result_check.mesh_mesh_regular_2) / off).max(num!(relative.result_check.mesh_mesh_regular))) {
                     Ok(finer) => made = finer,
                     Err(_) => break,
                 }
@@ -1809,7 +1809,7 @@ impl Body {
     /// `mesh_regular` where the faces marked in `rough` get any triangles between their border points: something else is put in their
     /// place later. The volume is not looked at
     pub fn mesh_regular_but(&self, ask: &RegularAsk, rough: &[bool]) -> Result<Mesh, Refusal> {
-        Ok(self.regular_once(if ask.chord > 0.0 { ask.chord } else { 0.01 }, ask, rough)?.0)
+        Ok(self.regular_once(if ask.chord > 0.0 { ask.chord } else { num!(mesh.chord.mesh_mesh_regular) }, ask, rough)?.0)
     }
 
     fn regular_once(&self, chord: f64, ask: &RegularAsk, rough: &[bool]) -> Result<(Mesh, RegularMade), Refusal> {
@@ -1841,14 +1841,14 @@ impl Body {
         }
         let edge = if ask.edge > 0.0 { ask.edge } else { size / 30.0 };
         let flat = if ask.edge > 0.0 { edge } else { size / 10.0 };
-        let mut caps = Caps { chord, edge, flat, floor: (1.5 * chord).min(edge), long: LONG };
-        let slope = (0.35 * (if ask.grade.is_finite() { ask.grade } else { 2.0 } - 1.0)).clamp(0.05, 1.0);
+        let mut caps = Caps { chord, edge, flat, floor: (num!(mesh.heuristic.mesh_regular_once_3) * chord).min(edge), long: num!(mesh.heuristic.mesh_long) };
+        let slope = (num!(mesh.heuristic.mesh_regular_once) * (if ask.grade.is_finite() { ask.grade } else { 2.0 } - 1.0)).clamp(num!(mesh.heuristic.mesh_of), 1.0);
         let clock = std::time::Instant::now();
         let mut plan = Plan::new(self, caps)?;
-        if size > 100.0 * (8.0 * chord * size).sqrt() || size > 200.0 {
-            let n = plan.guess(&self.mesh_checked(size * 2e-3).unwrap_or_default());
-            if n > HEAVY {
-                caps.long = (LONG * n / HEAVY).min(3.0);
+        if size > num!(mesh.heuristic.mesh_regular_once_4) * (8.0 * chord * size).sqrt() || size > num!(mesh.heuristic.mesh_regular_once_5) {
+            let n = plan.guess(&self.mesh_checked(size * num!(mesh.heuristic.mesh_regular_once_2)).unwrap_or_default());
+            if n > num!(mesh.segments.mesh_heavy) {
+                caps.long = (num!(mesh.heuristic.mesh_long) * n / num!(mesh.segments.mesh_heavy)).min(num!(mesh.segments.mesh_of));
                 plan.caps = caps;
             }
         }
@@ -1878,7 +1878,7 @@ impl Body {
         }
         part_doubles(&mut m, &|f, p| plan.under[f].foot(p, plan.under[f].foot(p, [0.0; 2]).1).0);
         m.edges = edges;
-        tidy(&mut m, 1.0001 * caps.tiny());
+        tidy(&mut m, num!(relative.factor_on_tolerance.mesh_divide) * caps.tiny());
         let m = packed(m);
         if !crate::clear::closed(&m) {
             return Err(bad!());
@@ -1901,7 +1901,7 @@ impl Body {
                 (_, Kind::Screw(_, a, r)) => {
                     // the place on the generator and the turn: from the height and the angle, tried from many starts
                     let _ = (a, r);
-                    (0..=200).flat_map(|i| [0.1, 0.5, 0.9].map(|x| [x, i as f64 / 200.0])).min_by(|x, y| far(u.point(*x), mid).total_cmp(&far(u.point(*y), mid))).map_or(0.0, |q| u.gap(mid, q))
+                    (0..=int!(samples.along.mesh_locate)).flat_map(|i| [num!(samples.along.mesh_middles_off), 0.5, num!(samples.along.mesh_middles_off_2)].map(|x| [x, i as f64 / int!(samples.along.mesh_locate, usize) as f64])).min_by(|x, y| far(u.point(*x), mid).total_cmp(&far(u.point(*y), mid))).map_or(0.0, |q| u.gap(mid, q))
                 }
                 _ => u.gap(mid, [0.0; 2]),
             });

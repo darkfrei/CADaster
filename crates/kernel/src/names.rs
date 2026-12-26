@@ -85,8 +85,8 @@ impl Giver<'_> {
     }
     // a relative of `mark`: three of the lower 16 bits changed; more only when all such are taken
     fn relative(&mut self, mark: u64) -> u64 {
-        for bits in 3..=8u32 {
-            for _ in 0..400 {
+        for bits in 3..=int!(samples.grid.solids_least, u32) {
+            for _ in 0..int!(samples.grid.solids_relative) {
                 let mut flip = 0u64;
                 let mut r = (self.random)();
                 while flip.count_ones() < bits {

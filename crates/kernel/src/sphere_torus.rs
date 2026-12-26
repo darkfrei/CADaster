@@ -338,7 +338,7 @@ impl Body {
                         let v = sub3(p, o);
                         let l = len(v);
                         [dot3(a, cross3(v, dp)) / (l * (l + dot3(a, v)))]
-                    }, 1e-14);
+                    }, num!(iterate.integral.solids_solid_angle));
                     (s, e1)
                 }
             };
@@ -370,7 +370,7 @@ impl Body {
         let from = g.param(p0);
         if let Edge::Circle { center, axis, radius, .. } | Edge::Arc { center, axis, radius, .. } = &self.edges[e.0 as usize] {
             let sweep = if let Edge::Circle { .. } = &self.edges[e.0 as usize] { TAU } else { self.arc_sweep(e) };
-            let small = 1e-9 * g.minor;
+            let small = num!(relative.factor_on_tolerance.solids_torus_run) * g.minor;
             let d = sub3(*center, g.o);
             let h = dot3(d, g.z);
             let off: Vec3 = std::array::from_fn(|i| d[i] - h * g.z[i]);
@@ -386,7 +386,7 @@ impl Body {
             let mh = dot3(mid, g.z);
             let e1 = unit(std::array::from_fn(|i| mid[i] - mh * g.z[i]));
             let want: Vec3 = std::array::from_fn(|i| g.major * e1[i]);
-            if len(sub3(d, want)) <= small && dot3(*axis, g.z).abs() + dot3(*axis, e1).abs() <= 1e-9 && (radius - g.minor).abs() <= small {
+            if len(sub3(d, want)) <= small && dot3(*axis, g.z).abs() + dot3(*axis, e1).abs() <= num!(relative.factor_on_tolerance.solids_torus_run) && (radius - g.minor).abs() <= small {
                 let dv = sweep * dot3(*axis, cross3(e1, g.z)).signum();
                 let u = dot3(e1, g.y).atan2(dot3(e1, g.x));
                 return Some(Run { from: [u, from[1]], to: [u, from[1] + dv], s: [0.0, 0.0, 0.0, u * dv], err: 0.0 });
@@ -412,8 +412,8 @@ impl Body {
                 q = n;
                 wide = wide.max((q[0] - base[0]).abs()).max((q[1] - base[1]).abs());
             }
-            if wide > 1.5 {
-                if depth > 20 {
+            if wide > num!(angle.limit.solids_ordered) {
+                if depth > int!(limit.most.solids_torus_run) {
                     return None;
                 }
                 let m = (a + b) / 2.0;
@@ -431,7 +431,7 @@ impl Body {
                 let dv = (q * dh - h * dr) / (q * q + h * h);
                 let [u, v] = near(p, base);
                 [v * du, v.sin() * du, (2.0 * v).sin() * du, u * dv]
-            }, 1e-13);
+            }, num!(iterate.integral.solids_torus_run));
             for i in 0..4 {
                 run.s[i] += s[i];
             }
@@ -491,7 +491,7 @@ impl Body {
         }
         for i in 0..2 {
             let t = (at[i] - start[i]) / TAU;
-            if (t - t.round()).abs() > 0.02 {
+            if (t - t.round()).abs() > num!(param.inside.solids_torus_loop) {
                 return None;
             }
             out.turns[i] = t.round() as i64;
@@ -533,7 +533,7 @@ impl Body {
                 let all = TAU * TAU;
                 let d = if self.has_seam(f) {
                     // one cut-open region: its area as it is
-                    if !(d > 0.0 && d <= all * (1.0 + 1e-6)) {
+                    if !(d > 0.0 && d <= all * (1.0 + num!(relative.result_check.solids_tip_near))) {
                         return None;
                     }
                     d
@@ -564,7 +564,7 @@ impl Body {
                             a = b;
                         }
                     }
-                    if !(a > 0.0 && a < 2.0 * a1) {
+                    if !(a > 0.0 && a < num!(relative.result_check.solids_torus_integrals) * a1) {
                         return None;
                     }
                     (a, v)
@@ -579,7 +579,7 @@ impl Body {
 // to one of them (`loose`: how far the loops are from sharp) that nothing tells which it is
 fn whole(x: f64, all: f64, loose: f64) -> Option<f64> {
     let y = x.rem_euclid(all);
-    let edge = 1e-10 * all + loose;
+    let edge = num!(relative.factor_on_tolerance.solids_whole) * all + loose;
     if !(y > edge && y < all - edge) {
         return None;
     }

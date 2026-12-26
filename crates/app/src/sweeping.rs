@@ -133,7 +133,7 @@ fn ask(cmd: &str) -> Result<Ask, String> {
                 i += 1;
             }
             "up" => {
-                out.up = Some(three(i).filter(|v| v.iter().map(|x| x * x).sum::<f64>() > 1e-18).ok_or_else(|| wrong("up needs a direction: x y z, not 0 0 0"))?);
+                out.up = Some(three(i).filter(|v| v.iter().map(|x| x * x).sum::<f64>() > num!(guard.direction.model_ask)).ok_or_else(|| wrong("up needs a direction: x y z, not 0 0 0"))?);
                 i += 3;
             }
             "round" => {
@@ -251,7 +251,7 @@ impl Project {
                     let mut all: Vec<(f64, u32)> = (0..body.edges.len() as u32).map(|e| (far(e), e)).collect();
                     all.sort_by(|a, b| a.0.total_cmp(&b.0));
                     match &all[..] {
-                        [a, b, ..] if b.0 - a.0 < 1e-6 => return Err(cannot(&format!("edge {} and edge {} of {name} are equally near to {}: give a point on the edge you mean, not on its end", a.1, b.1, short3(*p)))),
+                        [a, b, ..] if b.0 - a.0 < num!(length.smallest_size.solids_at_tip) => return Err(cannot(&format!("edge {} and edge {} of {name} are equally near to {}: give a point on the edge you mean, not on its end", a.1, b.1, short3(*p)))),
                         [a, ..] => kernel::EdgeId(a.1),
                         [] => return Err(cannot(&format!("{name} has no edges"))),
                     }

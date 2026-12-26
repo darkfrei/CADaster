@@ -46,7 +46,7 @@ fn turned_over(b: &Body) -> Body {
 /// a room round all these bodies, and the first of them as a hollow in it. The six walls of the room are its first faces
 fn hollowed(b: &Body, all: &[&Body]) -> Result<Body, Stop> {
     let (lo, hi) = all.iter().flat_map(|b| face_boxes(b)).fold(NOWHERE, |x, y| join(&x, &y));
-    let far: f64 = 1.0 + 0.1 * (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
+    let far: f64 = 1.0 + num!(march.step.boolean_hollowed) * (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
     if !far.is_finite() {
         return Err(cannot("a body with a twisted wall has to be rewritten first"));
     }

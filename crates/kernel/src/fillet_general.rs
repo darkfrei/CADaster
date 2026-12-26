@@ -8,7 +8,7 @@
 
 use crate::boolean_pool::{add3, len3, scale3, unit3};
 use crate::fillet::{EdgeFaces, Filleted, Look};
-use crate::fillet_chain::{leaves, Around, Chain, Knot, NEARLY};
+use crate::fillet_chain::{leaves, Around, Chain, Knot};
 use crate::fillet_general_lay::{lay, End, Seg};
 use crate::fillet_general_path::{Carrier, Cut, Pair, Path};
 use crate::fillet_general_room::{root, Lean, Section, Stop, Wall};
@@ -22,11 +22,11 @@ use std::rc::Rc;
 /// the tolerance (mm) to use when there is no reason for another one
 #[allow(dead_code)] pub const GENERAL_TOLERANCE: f64 = crate::numbers::DEFAULT.iterate.residual.fillet_general_tolerance;
 /// sine of the smallest angle between the path and the end face (3 degrees)
-const MIN_END: f64 = 0.0523;
+#[allow(dead_code)] const MIN_END: f64 = crate::numbers::DEFAULT.angle.limit.fillet_min_end;
 /// sine of the smallest angle between the two faces along the edge (1 degree)
-const MIN_ANGLE: f64 = 0.01745;
+#[allow(dead_code)] const MIN_ANGLE: f64 = crate::numbers::DEFAULT.angle.limit.fillet_min_angle;
 /// largest angle (radians) between the normals of two faces that a fillet runs over without a corner
-#[allow(dead_code)] const OVER: f64 = crate::numbers::DEFAULT.length.contact.fillet_over;
+#[allow(dead_code)] const OVER: f64 = crate::numbers::DEFAULT.angle.parallel.fillet_over;
 
 /// what is known about one general fillet
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -123,7 +123,7 @@ fn end_at<'a>(at: &Around<'a>, e: EdgeId, v: VertexId, f: [FaceId; 2], on: &[Car
         return Err(trace(Refusal::EdgeEndCrowded, file!(), line!()));
     }
     // does another edge carry this one on without a corner
-    if [s1, s2].iter().any(|k| leaves(b, *k, v).is_some_and(|t| dot3(t, own) < 0.0 && len3(cross3(t, own)) < NEARLY)) {
+    if [s1, s2].iter().any(|k| leaves(b, *k, v).is_some_and(|t| dot3(t, own) < 0.0 && len3(cross3(t, own)) < num!(angle.limit.fillet_nearly))) {
         return Err(trace(Refusal::EdgeRunsOn, file!(), line!()));
     }
     let face = &b.faces[t1.0 as usize];
@@ -137,10 +137,10 @@ fn end_at<'a>(at: &Around<'a>, e: EdgeId, v: VertexId, f: [FaceId; 2], on: &[Car
         }
     };
     let rise = -dot3(own, n);
-    if rise.abs() < MIN_END {
+    if rise.abs() < num!(angle.limit.fillet_min_end) {
         // (at a corner that dies out the edge runs into the plane that both faces touch there)
         if let (Some((_, n0)), Some((_, n1))) = (on[0].level(b.pos(v)), on[1].level(b.pos(v))) {
-            if len3(cross3(n0, n1)) < MIN_ANGLE {
+            if len3(cross3(n0, n1)) < num!(angle.limit.fillet_min_angle) {
                 return Err(trace(Refusal::EdgeAngle, file!(), line!()));
             }
         }
@@ -160,12 +160,12 @@ fn outer_edge(b: &Body, e: EdgeId, back: bool, on: &[Carrier; 2]) -> Result<bool
     let c = b.edge_curve(e).ok_or(Refusal::EdgeKind)?;
     let (mut up, mut down, mut smooth) = (0, 0, 0);
     for w in c.cuts.windows(2) {
-        for k in 0..12 {
+        for k in 0..int!(samples.along.fillet_outer_edge) {
             // (not the ends: a spline surface may be drawn together there)
             let (p, t) = (c.at)(w[0] + (w[1] - w[0]) * (k as f64 + 0.5) / 12.0);
             let (Some((_, n0)), Some((_, n1)), Some(t)) = (on[0].level(p), on[1].level(p), unit3(t)) else { return Err(trace(Refusal::EdgeKind, file!(), line!())) };
             let s = dot3(cross3(n0, n1), t) * if back { -1.0 } else { 1.0 };
-            if s.abs() < MIN_ANGLE {
+            if s.abs() < num!(angle.limit.fillet_min_angle) {
                 smooth += 1;
             } else if s > 0.0 {
                 up += 1;
@@ -261,7 +261,7 @@ fn joint_of(b: &Body, knot: &Knot, a: &Pair, t: Vec3) -> Result<Cut, Refusal> {
             Ok(add3(q, scale3(n, a.d())))
         };
         let off = |z: f64| -> Result<f64, Refusal> { Ok(a.on[1 - k].level(centre(z)?).ok_or_else(lost)?.0 - a.d()) };
-        let mut places: Vec<f64> = curve.cuts.windows(2).flat_map(|w| (0..32).map(move |i| w[0] + (w[1] - w[0]) * f64::from(i) / 32.0)).collect();
+        let mut places: Vec<f64> = curve.cuts.windows(2).flat_map(|w| (0..int!(samples.along.fillet_crosses_face)).map(move |i| w[0] + (w[1] - w[0]) * f64::from(i) / 32.0)).collect();
         places.extend(curve.cuts.last());
         if b.edge_ends(x, false).0 != knot.v {
             places.reverse();
@@ -302,7 +302,7 @@ pub(crate) fn round_chain(look: Look, out: &mut Filleted, at: &Around, chain: &C
 }
 
 fn round_chain_once(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, r: f64, tolerance: f64) -> Result<Vec<FilletFit>, (Refusal, EdgeId)> {
-    let tol = tolerance.min(1e-3 * r);
+    let tol = tolerance.min(num!(relative.factor_on_tolerance.fillet_round_chain_once) * r);
     let old = at.body;
     let n = chain.links.len();
     let mut pairs = Vec::new();
@@ -373,7 +373,7 @@ fn follow<'a>(at: &Around<'a>, chain: &Chain, i: usize, pair: Pair<'a>, goals: O
     for (g, reach) in goals.iter().zip(&mut reach) {
         if let Goal::Out(End { wall: Wall::Round { on, .. }, v, .. }) = g {
             let k = on.bend(b.pos(*v)).iter().fold(0.0f64, |m, k| m.max(k.abs())).max(num!(guard.division.mesh_bend));
-            most = most.min(0.25 / k).max(long / 2000.0);
+            most = most.min(num!(march.step.fillet_follow_6) / k).max(long / num!(march.step.fillet_follow_12));
             *reach = 4.0 * r + 2.0 / k;
         }
     }
@@ -393,7 +393,7 @@ fn follow<'a>(at: &Around<'a>, chain: &Chain, i: usize, pair: Pair<'a>, goals: O
         let end = match &goals[usize::from(forward)] {
             Goal::Joint(q) => {
                 let ahead = dot3(sub3(c.c, q.c), q.t) * if forward { 1.0 } else { -1.0 };
-                return Ok(ahead >= 0.0 && len3(sub3(c.c, q.c)) < 1.6 * most);
+                return Ok(ahead >= 0.0 && len3(sub3(c.c, q.c)) < num!(march.step.fillet_follow_10) * most);
             }
             Goal::Out(end) => end,
         };
@@ -405,7 +405,7 @@ fn follow<'a>(at: &Around<'a>, chain: &Chain, i: usize, pair: Pair<'a>, goals: O
         let v = b.pos(end.v);
         let (off, n) = end.wall.level(at)?;
         if !w.2 {
-            let near = len3(sub3(at, v)) <= 1.2 * len3(sub3(at, w.1)) + 2e-3 * r;
+            let near = len3(sub3(at, v)) <= num!(march.step.fillet_follow_9) * len3(sub3(at, w.1)) + num!(march.step.fillet_follow_4) * r;
             (w.1, w.2) = (at, near && off >= 0.0);
             if !w.2 {
                 return Ok(false);
@@ -416,7 +416,7 @@ fn follow<'a>(at: &Around<'a>, chain: &Chain, i: usize, pair: Pair<'a>, goals: O
             // (the wall is too small for the fillet to end in it)
             return Err(trace(Refusal::EdgeEndCurved, file!(), line!()));
         }
-        if sign * dot3(c.t, n) < MIN_END {
+        if sign * dot3(c.t, n) < num!(angle.limit.fillet_min_end) {
             return Err(trace(Refusal::EdgeEndSlanted, file!(), line!()));
         }
         let sec = Section::of_corner(c, at, r)?;
@@ -445,7 +445,7 @@ fn follow<'a>(at: &Around<'a>, chain: &Chain, i: usize, pair: Pair<'a>, goals: O
         });
     }
     let stops: [Stop; 2] = stops.try_into().map_err(|_| Refusal::BrokenModel)?;
-    if stops[1].clear - stops[0].clear < 1e-3 * r {
+    if stops[1].clear - stops[0].clear < num!(length.margin.fillet_follow) * r {
         return Err(large());
     }
     follows(b, l.e, &path, Some(&stops), long, joints)?;
@@ -463,7 +463,7 @@ fn lean<'a>(at: &Around<'a>, chain: &Chain, i: usize, path: &Path, last: bool, b
     let sign = if last { 1.0 } else { -1.0 };
     let v = b.pos(knot.v);
     // how far the old corner is before the joint
-    if sign * dot3(sub3(v, ball.c), ball.t) >= -1e-9 * path.pair.r {
+    if sign * dot3(sub3(v, ball.c), ball.t) >= -num!(length.margin.fillet_lean) * path.pair.r {
         return Ok(None);
     }
     let lost = || trace(Refusal::EdgeRunsOn, file!(), line!());
@@ -476,7 +476,7 @@ fn lean<'a>(at: &Around<'a>, chain: &Chain, i: usize, path: &Path, last: bool, b
     let x = knot.cross[side].ok_or_else(lost)?;
     let l = path.length();
     let off = |s: f64| -> Result<f64, Refusal> { let c = path.at(s)?; Ok(dot3(sub3(v, c.c), c.t)) };
-    let (end, step) = if last { (l, -0.05 * path.pair.r) } else { (0.0, 0.05 * path.pair.r) };
+    let (end, step) = if last { (l, -num!(march.step.fillet_lean) * path.pair.r) } else { (0.0, num!(march.step.fillet_lean) * path.pair.r) };
     let mut s = end;
     loop {
         let next = (s + step).clamp(0.0, l);
@@ -526,7 +526,7 @@ fn stop<'a>(path: &Path, end: &End<'a>, last: bool) -> Result<Stop<'a>, Refusal>
         out = s;
     }
     let mut clear = clear.ok_or_else(|| trace(Refusal::RadiusTooLarge, file!(), line!()))?;
-    for _ in 0..30 {
+    for _ in 0..int!(steps.newton.fillet_stop) {
         let m = (out + clear) / 2.0;
         if inside(m)? {
             clear = m;
@@ -535,7 +535,7 @@ fn stop<'a>(path: &Path, end: &End<'a>, last: bool) -> Result<Stop<'a>, Refusal>
         }
     }
     // (a little more: the outline was asked at some points only)
-    let back = path.pair.r * if matches!(end.wall, Wall::Flat { .. }) { 1e-3 } else { 1e-2 };
+    let back = path.pair.r * if matches!(end.wall, Wall::Flat { .. }) { num!(param.difference_step.fillet_stop) } else { num!(param.difference_step.fillet_stop_2) };
     let clear = if last { (clear - back).max(0.0) } else { (clear + back).min(path.length()) };
     Ok(Stop { wall: end.wall.clone(), clear, square: false, lean: None })
 }
@@ -550,7 +550,7 @@ fn follows(b: &Body, e: EdgeId, path: &Path, stops: Option<&[Stop; 2]>, long: f6
     let off = (1..ps.len() - 1).map(bulge).fold(0.0, f64::max);
     let pts = ps;
     let (lo, hi) = stops.map_or((0.0, path.length()), |s| (s[0].clear, s[1].clear));
-    let n = path.nodes.len().clamp(32, 400);
+    let n = path.nodes.len().clamp(int!(samples.along.fillet_crosses_face), 400);
     let (mut way, mut last) = (0.0, None);
     for i in 0..=n {
         let q = Section::of(path, path.at(lo + (hi - lo) * i as f64 / n as f64)?)?.e;
@@ -559,13 +559,13 @@ fn follows(b: &Body, e: EdgeId, path: &Path, stops: Option<&[Stop; 2]>, long: f6
             last = None;
             continue;
         }
-        if near > 1.5 * off + 1e-3 + 1e-3 * path.pair.r {
+        if near > num!(march.reach.fillet_follows_2) * off + num!(march.reach.fillet_follows) + num!(march.reach.fillet_follows) * path.pair.r {
             return Err(trace(Refusal::FilletPath, file!(), line!()));
         }
         way += last.map_or(0.0, |l| len3(sub3(q, l)));
         last = Some(q);
     }
-    if way > 1.02 * long || (path.closed && way < 0.98 * long) {
+    if way > num!(relative.result_check.fillet_follows_2) * long || (path.closed && way < num!(relative.result_check.fillet_follows) * long) {
         return Err(trace(Refusal::FilletPath, file!(), line!()));
     }
     Ok(())

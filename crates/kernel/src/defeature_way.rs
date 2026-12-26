@@ -1,7 +1,6 @@
 // deleting faces, second part (defeature.rs): the curves along which the faces round a gap grow. A `Way` is the curve in which two surfaces
 // meet, seen from one of its points, as far as it can matter here; it tells where it goes through a third surface.
 
-use crate::boolean_any::FLAT;
 use crate::boolean_any_trim::{edge_for, follow, meet, piece_of, Cut, Node, Skin};
 use crate::boolean_pool::{add3, len3, scale3, unit3};
 use crate::boolean_touch::known_more;
@@ -76,8 +75,8 @@ impl Way {
             // as far as the bodies reach
             _ => {
                 let mut t = 0.0;
-                while t < 40.0 && len3(sub3(way.at(t), start)) < long {
-                    t += 0.05 * long / (len3(way.slope(t)) + num!(guard.division.mesh_bend)).max(0.05 * long);
+                while t < num!(steps.retries.defeature_of_edge) && len3(sub3(way.at(t), start)) < long {
+                    t += num!(march.step.defeature_of_edge) * long / (len3(way.slope(t)) + num!(guard.division.mesh_bend)).max(num!(march.step.defeature_of_edge) * long);
                 }
                 t
             }
@@ -132,7 +131,7 @@ impl Way {
         way.range[0] = match &way.form {
             Form::Line { .. } => -len3(sub3(other, p)),
             Form::Round { hyper: false, .. } => -(z - a).abs(),
-            _ => way.foot(other, [-(z - a).abs() - 1e-9, 0.0]).0,
+            _ => way.foot(other, [-(z - a).abs() - num!(length.margin.defeature_along), 0.0]).0,
         };
         Some(way)
     }
@@ -144,7 +143,7 @@ impl Way {
             // (a form that does not fit is not taken)
             let off = |q: Vec3| on.iter().map(|s| crate::step_check::surface_gap(s, q)).fold(0.0, f64::max);
             let span = way.range[1].min(TAU);
-            if (0..9).all(|k| off(way.at(span * f64::from(k) / 9.0)) < num!(length.lies_on.defeature_spot)) {
+            if (0..int!(samples.along.defeature_between)).all(|k| off(way.at(span * f64::from(k) / 9.0)) < num!(length.lies_on.defeature_spot)) {
                 return Some(way);
             }
         }
@@ -154,18 +153,18 @@ impl Way {
     fn free(on: [&Surface; 2], start: Vec3, d: Vec3, long: f64) -> Option<Way> {
         let (mut p, mut s) = (vec![start], vec![0.0]);
         let mut t = d;
-        let mut h = 0.01 * long;
+        let mut h = num!(march.step.defeature_free) * long;
         let mut turn = None;
-        while s[s.len() - 1] < long && p.len() < 4000 {
+        while s[s.len() - 1] < long && p.len() < int!(limit.most.defeature_free) {
             let at = p[p.len() - 1];
             let next = settle(on, add3(at, scale3(t, h))).filter(|q| {
                 let w = sub3(q.0, at);
                 let u = if dot3(q.1, t) < 0.0 { scale3(q.1, -1.0) } else { q.1 };
-                len3(w) > num!(angle.same_direction.defeature) * h && len3(w) < 2.0 * h && dot3(u, t) > num!(angle.same_direction.defeature_free)
+                len3(w) > num!(angle.same_direction.defeature) * h && len3(w) < num!(relative.factor_on_tolerance.defeature_free) * h && dot3(u, t) > num!(angle.same_direction.defeature_free)
             });
             let Some((q, u)) = next else {
                 h /= 2.0;
-                if h < 1e-6 * long {
+                if h < num!(march.step.defeature_free_2) * long {
                     break;
                 }
                 continue;
@@ -173,7 +172,7 @@ impl Way {
             t = if dot3(u, t) < 0.0 { scale3(u, -1.0) } else { u };
             let l = s[s.len() - 1] + len3(sub3(q, at));
             // come round to the start
-            if p.len() > 6 && crate::boolean_pool::seg_dist(start, at, q).0 < 0.5 * h && dot3(t, d) > num!(angle.same_direction.boolean) {
+            if p.len() > 6 && crate::boolean_pool::seg_dist(start, at, q).0 < num!(march.reach.defeature_free) * h && dot3(t, d) > num!(angle.same_direction.boolean) {
                 p.push(start);
                 let l = s[s.len() - 1] + len3(sub3(start, at));
                 s.push(l);
@@ -182,7 +181,7 @@ impl Way {
             }
             p.push(q);
             s.push(l);
-            h = (1.4 * h).min(0.02 * long);
+            h = (num!(march.step.defeature_free_3) * h).min(num!(march.step.defeature_meet) * long);
         }
         if p.len() < 2 {
             return None;
@@ -220,7 +219,7 @@ impl Way {
             }
             Form::Parabola { u, w, f, t0, .. } => std::array::from_fn(|i| 2.0 * f * (t0 + x) * u[i] + 2.0 * f * w[i]),
             Form::Free { s, .. } => {
-                let h = 1e-4 * (s[s.len() - 1] - s[0]);
+                let h = num!(param.difference_step.defeature_slope) * (s[s.len() - 1] - s[0]);
                 let (a, b) = ((t - h).max(s[0]), (t + h).min(s[s.len() - 1]));
                 scale3(sub3(self.at(b), self.at(a)), 1.0 / (b - a))
             }
@@ -259,7 +258,7 @@ impl Way {
             }
             if let Some((t0, y0)) = last.filter(|l| (l.1 > 0.0) != (y > 0.0)) {
                 let (mut a, mut b, up) = (t0, t, y0 < 0.0);
-                for _ in 0..80 {
+                for _ in 0..int!(steps.bisection.defeature_hits) {
                     let m = 0.5 * (a + b);
                     if m <= a || m >= b {
                         break;
@@ -278,17 +277,17 @@ impl Way {
             last = Some((t, y));
         }
         // (a stop on the surface and the crossing beside it are one)
-        let near = |a: f64, b: f64| len3(sub3(self.at(a), self.at(b))) < num!(length.same_point.defeature_spot) && (a - b).abs() < 0.5 * (self.range[1] - self.range[0]);
+        let near = |a: f64, b: f64| len3(sub3(self.at(a), self.at(b))) < num!(length.same_point.defeature_spot) && (a - b).abs() < num!(relative.factor_on_tolerance.defeature_too_far) * (self.range[1] - self.range[0]);
         out.dedup_by(|a, b| near(*a, *b));
         // a way that lies in the surface does not go through it
-        if out.len() > 50 { Vec::new() } else { out }
+        if out.len() > int!(limit.most.defeature_hits) { Vec::new() } else { out }
     }
 
     /// `hits`, for a straight way and a plane by the formula instead of 2000 steps (a body of some thousand faces asks this a million times)
     pub fn meets(&self, s: &Surface) -> Vec<f64> {
         let (Form::Line { d }, Surface::Plane { origin, normal }) = (&self.form, s) else { return self.hits(s) };
         let v = self.sign * dot3(*d, *normal);
-        if v.abs() < 1e-12 {
+        if v.abs() < num!(iterate.residual.defeature_meets) {
             return Vec::new();
         }
         let t = dot3(sub3(*origin, self.start), *normal) / v;
@@ -314,7 +313,7 @@ impl Way {
         let stops: Vec<f64> = self.stops().into_iter().filter(|t| *t >= a && *t <= z).chain([a, z]).collect();
         let t = stops.iter().copied().min_by(|x, y| d(*x).total_cmp(&d(*y))).unwrap_or(a);
         let mut t = t;
-        for _ in 0..30 {
+        for _ in 0..int!(steps.newton.defeature_foot) {
             let v = self.slope(t);
             let go = (t + dot3(sub3(p, self.at(t)), v) / dot3(v, v).max(num!(guard.division.mesh))).clamp(a, z);
             if (go - t).abs() < num!(iterate.param_still.boolean) * (1.0 + t.abs()) {
@@ -327,7 +326,7 @@ impl Way {
 
     /// about how long it is between two parameters
     pub fn length(&self, a: f64, z: f64) -> f64 {
-        let p: Vec<Vec3> = (0..=24).map(|k| self.at(a + (z - a) * f64::from(k) / 24.0)).collect();
+        let p: Vec<Vec3> = (0..=int!(samples.along.defeature_length)).map(|k| self.at(a + (z - a) * f64::from(k) / 24.0)).collect();
         p.windows(2).map(|w| len3(sub3(w[1], w[0]))).sum()
     }
 }
@@ -335,11 +334,11 @@ impl Way {
 // Newton steps to the curve of both surfaces near q, and its direction there
 fn settle(on: [&Surface; 2], p: Vec3) -> Option<(Vec3, Vec3)> {
     let mut q = p;
-    for _ in 0..30 {
+    for _ in 0..int!(steps.newton.defeature_foot) {
         let ((f, n), (g, m)) = (level(on[0], q)?, level(on[1], q)?);
         let x = cross3(n, m);
         let (c, det) = (dot3(n, m), dot3(x, x));
-        if det < FLAT * FLAT {
+        if det < num!(angle.tangent.boolean_flat) * num!(angle.tangent.boolean_flat) {
             return None;
         }
         if f.abs().max(g.abs()) < num!(iterate.residual.fillet) * (1.0 + len3(q)) {
@@ -397,7 +396,7 @@ pub(crate) fn followed(b: &Body, faces: [usize; 2], from: (VertexId, Vec3), to: 
     let named = || format!("{} and {}", crate::local::words(b, faces[0]), crate::local::words(b, faces[1]));
     let skins = [Skin::new(b, faces[0], &[from.1, to.1])?, Skin::new(b, faces[1], &[from.1, to.1])?];
     let lost = || crate::boolean_any::cannot(format!("the curve in which {} meet cannot be followed", named()));
-    let find = |on: [&Skin; 2]| -> Option<Node> { meet(on, from.1, d, [None; 2], 0.01 * size) };
+    let find = |on: [&Skin; 2]| -> Option<Node> { meet(on, from.1, d, [None; 2], num!(march.step.defeature_free) * size) };
     let first = find([&skins[0], &skins[1]]).ok_or_else(lost)?;
     // (the curve is followed along the first normal x the second one)
     let back = dot3(first.t, d) < 0.0;
@@ -422,7 +421,7 @@ pub(crate) fn cut_back(b: &Body, e: EdgeId, p: Vec3, at_end: bool) -> Option<Edg
     let n = 400;
     let far = |t: f64| len3(sub3((c.at)(t).0, p));
     let mut t = (0..=n).map(|k| a + (z - a) * f64::from(k) / f64::from(n)).min_by(|x, y| far(*x).total_cmp(&far(*y)))?;
-    for _ in 0..30 {
+    for _ in 0..int!(steps.newton.defeature_foot) {
         let (q, v) = (c.at)(t);
         t = (t + dot3(sub3(p, q), v) / dot3(v, v).max(num!(guard.division.mesh))).clamp(a, z);
     }

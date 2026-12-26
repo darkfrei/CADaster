@@ -207,7 +207,7 @@ pub(crate) struct Kept {
 
 /// mm to a thousandth: for values the program chooses
 fn tidy(v: f64) -> f64 {
-    (v * 1e3).round() / 1e3
+    (v * num!(output.rounding.addons_tidy)).round() / num!(output.rounding.addons_tidy)
 }
 
 // the heights of the points of a law, for a vase of another height
@@ -367,7 +367,7 @@ impl Kept {
         };
         let o = made.map_err(|why| VaseRefusal { why, z: None, text: String::from("the section") })?;
         let by = self.foot() / kernel::reach(&o);
-        Ok(if (by - 1.0).abs() < 1e-12 { o } else { kernel::scaled(&o, by) })
+        Ok(if (by - 1.0).abs() < num!(relative.result_check.addons_outline) { o } else { kernel::scaled(&o, by) })
     }
 
     pub(crate) fn laws(&self) -> kernel::Vase {
@@ -375,7 +375,7 @@ impl Kept {
         // An even twist alone is a body of screw faces in the kernel (the twisted pull): no later cut, no fillet. Turned by a
         // billionth of a degree at the foot (1e-9 mm at a radius of 50) it goes the way of all other vases
         if self.wall == 0.0 && self.radius.iter().all(|p| p[1] == self.foot()) && twist.first().is_some_and(|p| p[1] == 0.0) {
-            twist.iter_mut().for_each(|p| p[1] += 1e-9);
+            twist.iter_mut().for_each(|p| p[1] += num!(march.nudge.addons_laws));
         }
         kernel::Vase { height: self.height, radius: self.radius.clone(), twist, between: self.between, wall: (self.wall > 0.0).then_some(VaseWall { thickness: self.wall, floor: self.floor }), tolerance: self.tolerance }
     }
@@ -495,7 +495,7 @@ pub(crate) fn build(k: &Kept, quality: [f64; 2]) -> Result<Arc<Built>, String> {
     let lean = kernel::wall_lean(&o, &laws).map_err(|e| k.refusal(&e))?;
     let (foot, faces) = (k.foot(), m.body.faces.len());
     let [narrow, wide] = m.scale.map(|s| [s[0], s[1] * foot]);
-    let read = ReadPart::made("vase", m.body, m.volume + m.volume_gap, k.tolerance.max(1e-6), quality);
+    let read = ReadPart::made("vase", m.body, m.volume + m.volume_gap, k.tolerance.max(num!(iterate.integral.addons_made)), quality);
     let built = Arc::new(Built { read, formula: m.volume, volume: m.volume + m.volume_gap, faces, lean, narrow, wide });
     if let Ok(mut all) = MADE.lock() {
         all.push((key, built.clone()));
@@ -853,8 +853,8 @@ fn leans(p: &crate::model::Part, back: &crate::project::Turn, shift: [f64; 3], a
             let (lean, q) = (kernel::normal_lean(turned(n.map(f64::from))), own(p.points[*i as usize]));
             match lean {
                 // flat: a top, the foot, or a ceiling
-                a if a > 89.999 && q[axis] > low + 1e-6 => l.ceiling = Some(l.ceiling.map_or(q[axis], |c| c.min(q[axis]))),
-                a if a.abs() > 89.999 => {}
+                a if a > num!(angle.limit.addons_leans) && q[axis] > low + num!(angle.limit.addons_leans_2) => l.ceiling = Some(l.ceiling.map_or(q[axis], |c| c.min(q[axis]))),
+                a if a.abs() > num!(angle.limit.addons_leans) => {}
                 a if a > l.out.0 => l.out = (a, q),
                 a if -a > l.inward.0 => l.inward = (-a, q),
                 _ => {}
@@ -883,9 +883,9 @@ fn measure_lean(app: &App, args: &[String]) -> Result<String, String> {
     let part = app.part_of(i).ok_or(format!("measure lean: {name} has no body"))?;
     let (turn, shift) = app.project.pose_of(i);
     let l = leans(part, &crate::project::back(&turn), shift, axis);
-    let at = |(d, q): (f64, [f64; 3])| if d < 1e-6 { String::from("0") } else { format!("{d:.2} degrees at {} {} {}", short(q[0]), short(q[1]), short(q[2])) };
+    let at = |(d, q): (f64, [f64; 3])| if d < num!(output.rounding.addons_measure_lean) { String::from("0") } else { format!("{d:.2} degrees at {} {} {}", short(q[0]), short(q[1]), short(q[2])) };
     let ceiling = l.ceiling.map_or(String::new(), |z| format!("; flat ceilings, the lowest at {} mm: they need support", short(z)));
-    let what = if l.out.0 < 1e-6 && l.inward.0 < 1e-6 { String::from("all walls are upright") } else { format!("largest lean outwards (overhang) {}, inwards {}{}", at(l.out), at(l.inward), over(l.out.0)) };
+    let what = if l.out.0 < num!(output.rounding.addons_measure_lean) && l.inward.0 < num!(output.rounding.addons_measure_lean) { String::from("all walls are upright") } else { format!("largest lean outwards (overhang) {}, inwards {}{}", at(l.out), at(l.inward), over(l.out.0)) };
     Ok(format!("{name}: {what}{ceiling} (by its triangles, {} is up, in the coordinates of the part)", ["X", "Y", "Z"][axis]))
 }
 

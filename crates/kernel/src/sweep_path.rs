@@ -45,7 +45,7 @@ pub(crate) fn along(o: Vec3, v: Vec3, t: f64) -> Vec3 {
     std::array::from_fn(|i| o[i] + t * v[i])
 }
 pub(crate) fn unit(v: Vec3) -> Vec3 {
-    let l = len(v).max(1e-300);
+    let l = len(v).max(num!(guard.division.solids_at));
     v.map(|x| x / l)
 }
 // v turned about the unit z by the angle
@@ -56,14 +56,14 @@ fn turned(v: Vec3, z: Vec3, a: f64) -> Vec3 {
 }
 
 /// ends nearer than this are one point (mm)
-pub(crate) const JOINT: f64 = 1e-6;
+#[allow(dead_code)] pub(crate) const JOINT: f64 = crate::numbers::DEFAULT.length.same_point.solids_joint_2;
 /// tangents that differ by less (radians) run on smoothly
-pub(crate) const SMOOTH: f64 = 1e-5;
+#[allow(dead_code)] pub(crate) const SMOOTH: f64 = crate::numbers::DEFAULT.angle.same_direction.solids_smooth_2;
 
 fn sweep_angle(from: Vec3, to: Vec3, c: Vec3, z: Vec3) -> f64 {
     let (a, b) = (sub3(from, c), sub3(to, c));
     let s = dot3(cross3(a, b), z).atan2(dot3(a, b));
-    if s <= 1e-12 { s + std::f64::consts::TAU } else { s }
+    if s <= num!(angle.full_turn.solids_sweep_angle) { s + std::f64::consts::TAU } else { s }
 }
 
 // spans that lie in a plane as one spline in space
@@ -164,7 +164,7 @@ pub fn in_order(mut left: Vec<Vec<PathPiece>>) -> Result<(Vec<PathPiece>, bool),
     if left.is_empty() {
         return stop(Refusal::TooFewPoints, None, "the path is empty");
     }
-    let near = |a: Vec3, b: Vec3| len(sub3(a, b)) <= JOINT;
+    let near = |a: Vec3, b: Vec3| len(sub3(a, b)) <= num!(length.same_point.solids_joint_2);
     let ends = |p: &[PathPiece]| [p[0].ends()[0], p[p.len() - 1].ends()[1]];
     let back = |p: Vec<PathPiece>| -> Vec<PathPiece> { p.iter().rev().map(PathPiece::reversed).collect() };
     let mut out = left.remove(0);
@@ -309,7 +309,7 @@ impl Walk {
             let mut cuts: Vec<f64> = curve.breaks().into_iter().filter(|k| *k > range[0].min(range[1]) && *k < range[0].max(range[1])).collect();
             cuts.extend(range);
             cuts.sort_by(f64::total_cmp);
-            cuts.dedup_by(|a, b| *a - *b < 1e-12);
+            cuts.dedup_by(|a, b| *a - *b < num!(param.range_end.solids_exact));
             if range[1] < range[0] {
                 cuts.reverse();
             }
@@ -318,7 +318,7 @@ impl Walk {
                 if i > 0 {
                     w.knots.push(w.table[w.table.len() - 1][1]);
                 }
-                for k in 0..8 {
+                for k in 0..int!(samples.along.solids_new) {
                     let (a, b) = (c[0] + (c[1] - c[0]) * k as f64 / 8.0, if k == 7 { c[1] } else { c[0] + (c[1] - c[0]) * (k + 1) as f64 / 8.0 });
                     let l = w.table[w.table.len() - 1][1] + w.stretch(a, b);
                     w.table.push([b, l]);
@@ -370,19 +370,19 @@ impl Walk {
                     t = range[1];
                 } else if s < 0.0 || s > self.l {
                     let (from, gone) = if s < 0.0 { (range[0], s) } else { (range[1], s - self.l) };
-                    t = from + way * gone / len(self.seen(flow(curve, from).1)).max(1e-300);
-                    for _ in 0..20 {
+                    t = from + way * gone / len(self.seen(flow(curve, from).1)).max(num!(guard.division.solids_at));
+                    for _ in 0..int!(steps.newton.solids_at) {
                         let d = way * gone - self.stretch(from, t) * (t - from).signum();
-                        t += d / len(self.seen(flow(curve, t).1)).max(1e-300);
-                        if d.abs() < 1e-15 {
+                        t += d / len(self.seen(flow(curve, t).1)).max(num!(guard.division.solids_at));
+                        if d.abs() < num!(iterate.param_still.solids_at) {
                             break;
                         }
                     }
                 } else {
-                    for _ in 0..20 {
-                        let d = (s - la - self.stretch(a, t)) / len(self.seen(flow(curve, t).1)).max(1e-300);
+                    for _ in 0..int!(steps.newton.solids_at) {
+                        let d = (s - la - self.stretch(a, t)) / len(self.seen(flow(curve, t).1)).max(num!(guard.division.solids_at));
                         t = if way > 0.0 { (t + d).clamp(a, b) } else { (t - d).clamp(b, a) };
-                        if d.abs() < 1e-15 * (1.0 + t.abs()) {
+                        if d.abs() < num!(iterate.param_still.solids_at) * (1.0 + t.abs()) {
                             break;
                         }
                     }
@@ -403,7 +403,7 @@ impl Walk {
         }
         let f = self.stand_new(s);
         let mut k = self.known.borrow_mut();
-        if k.len() > 200_000 {
+        if k.len() > int!(limit.most.solids_stand) {
             k.clear();
         }
         k.insert(s.to_bits(), f);
@@ -425,7 +425,7 @@ impl Walk {
         let n = self.frames.len() - 1;
         let k = ((s / self.l * n as f64).max(0.0) as usize).min(n - 1);
         let from = self.l * k as f64 / n as f64;
-        let left = if (s - from).abs() <= 1e-12 * self.l { self.frames[k] } else { carried(self.at(from), self.at(s), self.frames[k]) };
+        let left = if (s - from).abs() <= num!(length.same_point.solids_square) * self.l { self.frames[k] } else { carried(self.at(from), self.at(s), self.frames[k]) };
         let left = turned(left, t, self.roll[0] + self.roll[1] * s);
         (left, cross3(t, left))
     }
@@ -435,13 +435,13 @@ impl Walk {
 fn carried((p, t): (Vec3, Vec3), (q, u): (Vec3, Vec3), r: Vec3) -> Vec3 {
     let v = sub3(q, p);
     let c = dot3(v, v);
-    if c < 1e-24 {
+    if c < num!(square.zero.solids) {
         return unit(along(r, u, -dot3(r, u)));
     }
     let (r1, t1) = (along(r, v, -2.0 / c * dot3(v, r)), along(t, v, -2.0 / c * dot3(v, t)));
     let w = sub3(u, t1);
     let d = dot3(w, w);
-    let r2 = if d < 1e-24 { r1 } else { along(r1, w, -2.0 / d * dot3(w, r1)) };
+    let r2 = if d < num!(square.zero.solids) { r1 } else { along(r1, w, -2.0 / d * dot3(w, r1)) };
     unit(along(r2, u, -dot3(r2, u)))
 }
 
@@ -464,27 +464,27 @@ pub(crate) fn path(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep: K
     for (i, p) in pieces.iter().enumerate() {
         let [a, b] = p.ends();
         let next = pieces[(i + 1) % n].ends()[0];
-        if (closed || i + 1 < n) && !(len(sub3(b, next)) <= JOINT) {
+        if (closed || i + 1 < n) && !(len(sub3(b, next)) <= num!(length.same_point.solids_joint_2)) {
             return stop(Refusal::NotClosed, Some(b), "the path is broken there");
         }
-        if matches!(p, PathPiece::Line { .. }) && !(len(sub3(a, b)) > JOINT) {
+        if matches!(p, PathPiece::Line { .. }) && !(len(sub3(a, b)) > num!(length.same_point.solids_joint_2)) {
             return stop(Refusal::ZeroLengthSide, Some(a), "a piece of the path has no length");
         }
     }
     let plain: Vec<Walk> = pieces.iter().map(|p| Walk::new(p, None)).collect();
-    let dots: Vec<Vec3> = plain.iter().flat_map(|w| (0..32).map(|k| w.at(w.l * f64::from(k) / 32.0).0)).chain([plain[n - 1].at(plain[n - 1].l).0]).collect();
+    let dots: Vec<Vec3> = plain.iter().flat_map(|w| (0..int!(samples.along.solids_path)).map(|k| w.at(w.l * f64::from(k) / 32.0).0)).chain([plain[n - 1].at(plain[n - 1].l).0]).collect();
     let mid: Vec3 = std::array::from_fn(|i| dots.iter().map(|p| p[i]).sum::<f64>() / dots.len() as f64);
     let size = dots.iter().map(|p| len(sub3(*p, mid))).fold(0.0, f64::max);
     // the plane: by the triangle of three points of it that is largest
     let far = dots.iter().copied().max_by(|a, b| len(sub3(*a, mid)).total_cmp(&len(sub3(*b, mid)))).unwrap_or(mid);
     let side = dots.iter().map(|p| cross3(sub3(far, mid), sub3(*p, mid))).max_by(|a, b| len(*a).total_cmp(&len(*b))).unwrap_or([0.0; 3]);
-    let straight = len(side) <= 1e-7 * size * size.max(1.0);
+    let straight = len(side) <= num!(length.zero_edge.solids_path_breaks) * size * size.max(1.0);
     let wish = up.map(unit);
     let normal = unit(side);
-    let plane = !straight && dots.iter().all(|p| dot3(sub3(*p, mid), normal).abs() <= 1e-7);
+    let plane = !straight && dots.iter().all(|p| dot3(sub3(*p, mid), normal).abs() <= num!(length.lies_on.solids_path));
     let toward = |z: Vec3| -> Vec3 {
         // the side of the plane that looks along the wish, else upwards, else to the back, else to the right
-        let w = wish.map(|w| dot3(w, z)).filter(|d| d.abs() > 1e-9).or_else(|| [2, 1, 0].iter().map(|i| z[*i]).find(|d| d.abs() > 1e-9)).unwrap_or(1.0);
+        let w = wish.map(|w| dot3(w, z)).filter(|d| d.abs() > num!(angle.parallel.solids_path)).or_else(|| [2, 1, 0].iter().map(|i| z[*i]).find(|d| d.abs() > num!(angle.parallel.solids_path))).unwrap_or(1.0);
         if w < 0.0 { z.map(|x| -x) } else { z }
     };
     let t0 = plain[0].at(0.0).1;
@@ -492,14 +492,14 @@ pub(crate) fn path(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep: K
     let beside = || {
         let w = wish.unwrap_or([0.0, 0.0, 1.0]);
         let v = along(w, t0, -dot3(w, t0));
-        if len(v) > 1e-3 { unit(v) } else { let v: Vec3 = if t0[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }; unit(along(v, t0, -dot3(v, t0))) }
+        if len(v) > num!(guard.direction.solids_boxes) { unit(v) } else { let v: Vec3 = if t0[1].abs() < num!(angle.limit.solids_path) { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }; unit(along(v, t0, -dot3(v, t0))) }
     };
     let flat_up = if straight { Some(beside()) } else if plane { Some(toward(normal)) } else { None };
     let up = match (keep, flat_up) {
         (Keep::Upright, _) => {
             let w = wish.unwrap_or([0.0, 0.0, 1.0]);
             match flat_up {
-                Some(f) if len(cross3(f, w)) < 1e-9 => (Some(f), true),
+                Some(f) if len(cross3(f, w)) < num!(angle.parallel.solids_path) => (Some(f), true),
                 _ => (Some(w), false),
             }
         }
@@ -511,7 +511,7 @@ pub(crate) fn path(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep: K
     let mut pieces = pieces.to_vec();
     if let ([PathPiece::Curve { curve, range }], true) = (&pieces[..], closed) {
         let half = 0.5 * (range[0] + range[1]);
-        let m = curve.breaks().into_iter().min_by(|a, b| (a - half).abs().total_cmp(&(b - half).abs())).filter(|m| (m - half).abs() < 0.2 * (range[1] - range[0]).abs()).unwrap_or(half);
+        let m = curve.breaks().into_iter().min_by(|a, b| (a - half).abs().total_cmp(&(b - half).abs())).filter(|m| (m - half).abs() < num!(param.inside.solids_path) * (range[1] - range[0]).abs()).unwrap_or(half);
         pieces = vec![PathPiece::Curve { curve: curve.clone(), range: [range[0], m] }, PathPiece::Curve { curve: curve.clone(), range: [m, range[1]] }];
     }
     let n = pieces.len();
@@ -525,9 +525,9 @@ pub(crate) fn path(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep: K
     let mut walks: Vec<Walk> = pieces.iter().map(|p| if flat { Walk::new(p, up) } else { Walk::new(&p.as_curve(), up) }).collect();
     if up.is_some() && !flat {
         for w in &walks {
-            for k in 0..=32 {
-                let (p, t) = w.at(w.l * f64::from(k) / 32.0);
-                if len(w.seen(t)) < 0.1 {
+            for k in 0..=int!(samples.along.solids_path) {
+                let (p, t) = w.at(w.l * f64::from(k) / int!(samples.along.solids_path, usize) as f64);
+                if len(w.seen(t)) < num!(guard.direction.solids_path) {
                     return stop(Refusal::Unsupported, Some(p), "the path climbs so steeply there that an upright section would be squeezed flat: without upright it stands square to the path");
                 }
             }
@@ -542,8 +542,8 @@ pub(crate) fn path(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep: K
         let (p, s) = a.at(a.l);
         let (s, t) = (unit(a.seen(s)), unit(b.seen(b.at(0.0).1)));
         let turn = len(cross3(s, t)).atan2(dot3(s, t));
-        sharp[i] = turn > SMOOTH;
-        if turn > 2.6 {
+        sharp[i] = turn > num!(angle.same_direction.solids_smooth_2);
+        if turn > num!(angle.limit.solids_path_2) {
             return stop(Refusal::SelfOverlap, Some(p), "the path turns back on itself there");
         }
         if sharp[i] && up.is_none() {
@@ -555,7 +555,7 @@ pub(crate) fn path(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep: K
         let mut left = unit(cross3(beside(), t0));
         let first = left;
         for w in walks.iter_mut() {
-            let m = 64.max(32 * (w.knots.len() + 1));
+            let m = 64.max(int!(samples.along.solids_path, usize) * (w.knots.len() + 1));
             left = unit(along(left, w.at(0.0).1, -dot3(left, w.at(0.0).1)));
             let mut frames = vec![left];
             let mut a = w.at(0.0);
@@ -597,18 +597,18 @@ pub fn path_crossing(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep:
     for w in &p.walks {
         let height = |s: f64| dot3(sub3(w.at(s).0, origin), z);
         let mut roots = vec![];
-        for k in 0..256 {
+        for k in 0..int!(samples.grid.solids_path_crossing) {
             let (a, b) = (w.l * f64::from(k) / 256.0, w.l * f64::from(k + 1) / 256.0);
             let (ha, hb) = (height(a), height(b));
-            if ha.abs() <= 1e-7 {
+            if ha.abs() <= num!(iterate.residual.solids) {
                 roots.push(a);
             }
-            if hb.abs() <= 1e-7 {
+            if hb.abs() <= num!(iterate.residual.solids) {
                 roots.push(b);
             }
             if ha * hb < 0.0 {
                 let (mut a, mut b) = (a, b);
-                for _ in 0..60 {
+                for _ in 0..int!(steps.bisection.solids_back) {
                     let m = 0.5 * (a + b);
                     if height(m) * ha > 0.0 { a = m } else { b = m }
                 }
@@ -617,7 +617,7 @@ pub fn path_crossing(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep:
         }
         for s in roots {
             let f = w.stand(s);
-            if len(cross3(f.t, z)) > 0.009 {
+            if len(cross3(f.t, z)) > num!(angle.parallel.solids_path_crossing) {
                 continue;
             }
             let d = len(sub3(f.p, near));
@@ -643,7 +643,7 @@ pub fn round_corners(pieces: &[PathPiece], closed: bool, r: f64) -> Result<Vec<P
         let (s, t) = (unit(sub3(*p, *a)), unit(sub3(*b, *p)));
         let z = cross3(s, t);
         let turn = len(z).atan2(dot3(s, t));
-        if turn <= SMOOTH {
+        if turn <= num!(angle.same_direction.solids_smooth_2) {
             continue;
         }
         let d = r * (0.5 * turn).tan();
@@ -656,11 +656,11 @@ pub fn round_corners(pieces: &[PathPiece], closed: bool, r: f64) -> Result<Vec<P
         let PathPiece::Line { from, to } = &pieces[i] else { out.push(pieces[i].clone()); continue };
         let l = len(sub3(*to, *from));
         let left = l - cut[i][0] - cut[i][1];
-        if left < -JOINT {
+        if left < -num!(length.same_point.solids_joint_2) {
             return stop(Refusal::RoundTooLarge, Some(*from), format!("corners round with {r} mm do not fit on that line of the path: it is {l:.3} mm long, and they take {:.3}", l - left));
         }
         let d = unit(sub3(*to, *from));
-        if left > JOINT {
+        if left > num!(length.same_point.solids_joint_2) {
             let (a, b) = (if cut[i][0] > 0.0 { along(*from, d, cut[i][0]) } else { *from }, if cut[i][1] > 0.0 { along(*to, d, -cut[i][1]) } else { *to });
             out.push(PathPiece::Line { from: a, to: b });
         }
@@ -683,7 +683,7 @@ pub fn path_of_lines(mut left: Vec<(P2, Side)>, origin: Vec3, x: Vec3, y: Vec3) 
             Side::Curve(c) => Side::Curve(c.reversed()),
         })
     };
-    let near = |a: P2, b: P2| crate::geom::dist(a, b) <= JOINT;
+    let near = |a: P2, b: P2| crate::geom::dist(a, b) <= num!(length.same_point.solids_joint_2);
     let lift = |p: P2| along(along(origin, x, p[0]), y, p[1]);
     if left.is_empty() {
         return stop(Refusal::TooFewPoints, None, "the path is empty");

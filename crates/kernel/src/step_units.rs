@@ -45,7 +45,7 @@ enum Kind {
 
 // the size of a unit: millimetres (length) or radians (angle); None when not understood
 fn unit_size(rd: &Rd, id: u64, kind: Kind, depth: usize) -> Option<f64> {
-    if depth > 8 {
+    if depth > int!(limit.most.step_colour_below) {
         return None;
     }
     let e = rd.p.ents.get(&id)?;

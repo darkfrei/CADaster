@@ -33,7 +33,7 @@ fn predefined(name: &str) -> Option<[f64; 3]> {
 
 // the one colour found below `id` along the style path; None if none or several differ
 fn colour_below(rd: &Rd, id: u64, depth: usize, out: &mut Vec<[f64; 3]>) {
-    if depth > 12 || out.len() > 8 {
+    if depth > int!(limit.most.step_colour_below_2) || out.len() > int!(limit.most.step_colour_below) {
         return;
     }
     let Some(e) = rd.p.ents.get(&id) else { return };

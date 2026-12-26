@@ -165,17 +165,17 @@ impl<'a> Work<'a> {
             rest.iter().find(|g| normal_at(&self.b.faces[**g], p).is_some_and(|m| len3(cross3(n, m)) < num!(angle.parallel.defeature) && dot3(n, m) > 0.0)).map(|g| (*f, *g))
         });
         let lost = |p: Vec3| if let Some((f, g)) = smooth() { self.apart(f, g, p) } else { touching(format!("the corner of {} at {} is lost: the faces do not meet there any more", self.named(&round), place(p))) };
-        const STEPS: usize = 24;
+        #[allow(dead_code)] const STEPS: usize = crate::numbers::DEFAULT.samples.along.defeature_steps as usize;
         let mut q = p;
-        for k in 1..=STEPS {
-            let part = k as f64 / STEPS as f64;
+        for k in 1..=int!(samples.along.defeature_steps, usize) {
+            let part = k as f64 / int!(samples.along.defeature_steps, usize) as f64;
             let on: Vec<Surface> = round.iter().map(|f| self.surface(*f, part)).collect();
             q = self.meet(v, &round, &on, q, part).ok_or_else(|| lost(q))?;
         }
         // every face of the corner holds it
         let on: Vec<Surface> = round.iter().map(|f| self.surface(*f, 1.0)).collect();
         let old = round.iter().map(|f| crate::step_check::surface_gap(&self.b.faces[*f].surface, p)).fold(0.0, f64::max);
-        if let Some(i) = on.iter().position(|s| crate::step_check::surface_gap(s, q) > 1.5 * old + num!(length.lies_on.model_turn_round)) {
+        if let Some(i) = on.iter().position(|s| crate::step_check::surface_gap(s, q) > num!(relative.factor_on_tolerance.defeature_band) * old + num!(length.lies_on.model_turn_round)) {
             return Err(touching(format!("{} would come away from the corner at {} (more than three faces meet there, or one runs smoothly into the next: select that one too)", words(self.b, round[i]), place(q))));
         }
         Ok(q)
@@ -203,15 +203,15 @@ impl<'a> Work<'a> {
                 }
             }
         }
-        let step = len3(self.by) / 8.0 + 0.02 * self.size;
+        let step = len3(self.by) / 8.0 + num!(march.step.defeature_meet) * self.size;
         if best.0 > num!(iterate.residual.defeature) {
             let three = best.1.map(|i| &on[i]);
             let mut x = q;
-            for _ in 0..40 {
+            for _ in 0..int!(steps.newton.defeature_meet) {
                 let l = [level(three[0], x)?, level(three[1], x)?, level(three[2], x)?];
                 let d = solve3([l[0].1, l[1].1, l[2].1], [-l[0].0, -l[1].0, -l[2].0])?;
                 x = add3(x, d);
-                if len3(sub3(x, q)) > 4.0 * step || !x.iter().all(|c| c.is_finite()) {
+                if len3(sub3(x, q)) > num!(march.reach.defeature_meet) * step || !x.iter().all(|c| c.is_finite()) {
                     return None;
                 }
                 if len3(d) < num!(iterate.residual.chamfer_along) * (1.0 + len3(x)) {
@@ -235,7 +235,7 @@ impl<'a> Work<'a> {
             for (i, _) in round.iter().enumerate().filter(|x| *x.1 != f && *x.1 != g) {
                 let Some(s) = surface_by(&on[i], back) else { continue };
                 let near = way.hits(&s).into_iter().map(|t| add3(way.at(t), shift)).min_by(|a, b| len3(sub3(*a, q)).total_cmp(&len3(sub3(*b, q))));
-                if let Some(x) = near.filter(|x| len3(sub3(*x, q)) < 4.0 * step) {
+                if let Some(x) = near.filter(|x| len3(sub3(*x, q)) < num!(march.reach.defeature_meet) * step) {
                     return Some(x);
                 }
             }
@@ -412,7 +412,7 @@ impl<'a> Work<'a> {
             self.outlines(f)?;
         }
         let near = Around::new(r);
-        let chord = (2e-4 * self.size).clamp(0.002, 0.05);
+        let chord = (num!(mesh.chord.defeature_proved) * self.size).clamp(num!(mesh.chord.defeature_proved_2), num!(mesh.chord.defeature_proved_4));
         let mut room: Box3 = news.iter().fold(NOWHERE, |x, f| join(&x, &near.boxes()[f.0 as usize]));
         // (an old place counts too: nothing may be left behind there)
         for f in news.iter().filter(|f| self.moves[f.0 as usize]) {
@@ -422,7 +422,7 @@ impl<'a> Work<'a> {
             // (round faces of coarse triangles may seem to cross: once more, finer)
             let (f, g, p) = match crossing(&near, &news, &room, chord / 8.0) {
                 Some(x) => x,
-                None if chord < 0.004 => first,
+                None if chord < num!(mesh.chord.defeature_proved_3) => first,
                 None => return self.closed(&near, &news, chord),
             };
             return Err(touching(format!("{} would run into {} at {}", words(b, f), words(b, g), place(p))));
@@ -456,7 +456,7 @@ impl<'a> Work<'a> {
         for f in news {
             let Some((v, _)) = r.face_flux_at(f.0 as usize, own(f.0)) else { continue };
             let m = flux[f.0 as usize];
-            if (v / 3.0 - m.0).abs() > 2.0 * chord * m.1 + 1e-6 {
+            if (v / 3.0 - m.0).abs() > num!(relative.result_check.defeature_proved_2) * chord * m.1 + num!(relative.result_check.defeature_proved) {
                 return Err(bad(&format!("{} is not bounded as it should be", words(b, f.0 as usize))));
             }
         }
@@ -519,7 +519,7 @@ impl<'a> Work<'a> {
             if (0..2).any(|k| a[k].max(b[k]) < c[k].min(d[k]) || c[k].max(d[k]) < a[k].min(b[k])) {
                 return false;
             }
-            let hair = 1e-9 * ((b[0] - a[0]).hypot(b[1] - a[1]) * (d[0] - c[0]).hypot(d[1] - c[1]));
+            let hair = num!(relative.factor_on_tolerance.defeature_hits) * ((b[0] - a[0]).hypot(b[1] - a[1]) * (d[0] - c[0]).hypot(d[1] - c[1]));
             let (p, q, s, t) = (side(a, b, c), side(a, b, d), side(c, d, a), side(c, d, b));
             p.abs().min(q.abs()).min(s.abs()).min(t.abs()) > hair && (p > 0.0) != (q > 0.0) && (s > 0.0) != (t > 0.0)
         };

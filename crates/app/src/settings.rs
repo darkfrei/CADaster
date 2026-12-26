@@ -692,7 +692,7 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
     /// model.fillet_tolerance; the kernel's own when a file was written by hand with something that cannot be
     pub fn fillet_tolerance(&self) -> f64 {
         let t = self.n("model.fillet_tolerance");
-        if t > 0.0 && t <= crate::pairs::FILLET_COARSEST { t } else { num!(iterate.residual.fillet_general_tolerance) }
+        if t > 0.0 && t <= num!(iterate.integral.model_fillet_coarsest) { t } else { num!(iterate.residual.fillet_general_tolerance) }
     }
 
     /// a number; a value that is not a number counts as its default

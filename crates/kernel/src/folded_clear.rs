@@ -14,7 +14,7 @@ use crate::refusal::Refusal;
 use crate::triangulate::triangulate;
 
 #[allow(dead_code)] pub(crate) const CLEAR: f64 = crate::numbers::DEFAULT.length.contact.folded_clear;
-pub(crate) const SLICE: f64 = 10.0 * std::f64::consts::PI / 180.0;
+#[allow(dead_code)] pub(crate) const SLICE: f64 = crate::numbers::DEFAULT.angle.mesh_step.folded_slice * std::f64::consts::PI / crate::numbers::DEFAULT.angle.mesh_step.folded_slice_2;
 
 pub(crate) struct Convex {
     pts: Vec<V3>,
@@ -39,7 +39,7 @@ impl Convex {
             let ue = unit(e);
             edges.push(ue);
             let nn = unit(cross(ue, d));
-            if len(nn) > 0.5 {
+            if len(nn) > num!(angle.limit.folded_prism) {
                 normals.push(nn);
             }
         }
@@ -112,7 +112,7 @@ pub(crate) fn triangles_of(pts: &[[f64; 2]]) -> Option<Vec<[usize; 3]>> {
         })
         .sum();
     let area = signed_area(&p);
-    if !(total.is_finite() && (total - area).abs() <= 1e-9 * area.abs().max(num!(area.zero.boolean))) {
+    if !(total.is_finite() && (total - area).abs() <= num!(relative.result_check.folded_triangles_of) * area.abs().max(num!(area.zero.boolean))) {
         return None;
     }
     Some(tris.iter().map(|t| [idx[t[0] as usize], idx[t[1] as usize], idx[t[2] as usize]]).collect())
@@ -134,7 +134,7 @@ pub(crate) fn check_clear(tree: &Tree, geo: &Geo, t: f64) -> Result<(), Refusal>
     }
     for (j, b) in tree.bends.iter().enumerate() {
         let g = geo.bends[j];
-        let ns = ((g.sweep / SLICE).ceil() as usize).clamp(1, 64);
+        let ns = ((g.sweep / (num!(angle.mesh_step.folded_slice) * std::f64::consts::PI / num!(angle.mesh_step.folded_slice_2))).ceil() as usize).clamp(1, 64);
         let rr = g.r + t;
         let mut v = Vec::new();
         for k in 0..ns {

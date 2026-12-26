@@ -1319,7 +1319,7 @@ impl App {
                     let a = j as f64 / 48.0 * std::f64::consts::TAU;
                     put([c[0] + r * a.cos(), c[1] + r * a.sin()])
                 };
-                out.extend((0..48).map(|j| (i, at(j), at(j + 1))));
+                out.extend((0..int!(samples.along.window_sketch_lines)).map(|j| (i, at(j), at(j + 1))));
             }
         }
         out
@@ -2744,7 +2744,7 @@ impl App {
             self.note = String::from("! click a flat face of a body first");
             return;
         };
-        let dia = ((r * 2.0 * self.set.n("model.chamfer_circle_part") / 0.5).round() * 0.5).max(0.5);
+        let dia = ((r * 2.0 * self.set.n("model.chamfer_circle_part") / 0.5).round() * 0.5).max(num!(march.step.window_chamfer_on_face));
         let _ = f;
         self.step_on_face(Op::Cut);
         // the middle of the face in the sketch that was just made on it

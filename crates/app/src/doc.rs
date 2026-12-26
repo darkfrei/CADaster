@@ -72,7 +72,7 @@ pub struct Make {
 pub(crate) const ANYWHERE: &str = "anywhere";
 
 /// the largest turn between two drawn points of an arc of a sketch (radians)
-const ARC_STEP: f64 = 0.13;
+#[allow(dead_code)] const ARC_STEP: f64 = cadaster_kernel::numbers::DEFAULT.angle.mesh_step.model_arc_step;
 
 #[derive(Clone)]
 enum Closed {
@@ -661,7 +661,7 @@ impl Step {
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [0.0004, 0.005], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, body: None, model: None, norm: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
+        Doc { name: name.to_string(), quality: [num!(mesh.heuristic.model_new), num!(mesh.heuristic.model_new_2)], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, body: None, model: None, norm: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -850,7 +850,7 @@ impl Doc {
                 let off = [0, 1, 2].map(|i| d[i] - axis[i] * along);
                 let dist = (off[0] * off[0] + off[1] * off[1] + off[2] * off[2]).sqrt();
                 // the mesh lies a little inside the true circle
-                if (dist - r).abs() <= 0.02 + r * 0.01 && along >= -1e-6 && along <= len + 1e-6 {
+                if (dist - r).abs() <= num!(march.reach.model_round_made_by_3) + r * num!(march.reach.model_round_made_by_2) && along >= -num!(march.reach.model_round_made_by) && along <= len + num!(march.reach.model_round_made_by) {
                     found = Some((k + 1, c));
                 }
             }
@@ -915,8 +915,8 @@ impl Doc {
                 let outlines = self.steps[k].outlines();
                 let inside = outlines.is_empty()
                     || outlines.iter().any(|o| match o {
-                        Outline::Circle(c, r) => (x - c[0]).hypot(y - c[1]) <= *r + 1e-9,
-                        Outline::Bent(w) => crate::regions::winding(w, [x, y]) != 0 || w.iter().any(|p| p.dist([x, y]) <= 1e-9),
+                        Outline::Circle(c, r) => (x - c[0]).hypot(y - c[1]) <= *r + num!(length.margin.model_face_made_by),
+                        Outline::Bent(w) => crate::regions::winding(w, [x, y]) != 0 || w.iter().any(|p| p.dist([x, y]) <= num!(length.margin.model_face_made_by)),
                         Outline::Path(p) => {
                             let mut odd = false;
                             for i in 0..p.len() {
@@ -1444,7 +1444,7 @@ impl Doc {
 
     /// line i as it is drawn: its two ends, with points between them when it is an arc
     pub fn line_points(&self, i: usize) -> Vec<[f64; 2]> {
-        self.step().side(i).points(ARC_STEP)
+        self.step().side(i).points(num!(angle.mesh_step.model_arc_step))
     }
 
     /// where the size of line i is written: its middle
@@ -1460,7 +1460,7 @@ impl Doc {
     #[allow(clippy::type_complexity)]
     pub fn drawn(&self) -> (Frame, Vec<([f64; 2], [f64; 2])>, Vec<([f64; 2], f64)>) {
         let s = self.step();
-        (self.frame(), (0..s.lines.len()).flat_map(|i| s.side(i).points(ARC_STEP).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect(), (0..s.circles.len()).map(|i| s.circle(i)).collect())
+        (self.frame(), (0..s.lines.len()).flat_map(|i| s.side(i).points(num!(angle.mesh_step.model_arc_step)).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect(), (0..s.circles.len()).map(|i| s.circle(i)).collect())
     }
 
     /// the closed outlines of the open sketch as separate pieces: each an outer outline
@@ -1650,7 +1650,7 @@ impl Doc {
     pub fn fine(&self, chord: f64) -> Result<Option<Part>, String> {
         let shapes = self.shapes();
         if let Some(r) = &self.read {
-            let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, [0.0, chord.max(1e-4)], &self.drills, &self.tools, self.mirror)?;
+            let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, [0.0, chord.max(num!(mesh.chord.model_fine))], &self.drills, &self.tools, self.mirror)?;
             return match p.read.as_ref().and_then(|r| r.boxed.clone()) {
                 Some(why) => Err(format!("{}: no triangles can be made: {why}", self.name)),
                 None => Ok(Some(p)),
@@ -1658,7 +1658,7 @@ impl Doc {
         }
         match shapes.is_empty() {
             true => Ok(None),
-            false => model::build_with(&shapes, &self.pieces, &self.name, [0.0, chord.max(1e-4)], &self.drills, &self.tools, self.mirror).map(Some),
+            false => model::build_with(&shapes, &self.pieces, &self.name, [0.0, chord.max(num!(mesh.chord.model_fine))], &self.drills, &self.tools, self.mirror).map(Some),
         }
     }
 
@@ -1796,7 +1796,7 @@ impl Doc {
         let mut q = chain[0][0];
         for i in 0..n - 1 {
             let (h, len) = (heading(i), length(i) - setback(i) - setback(i + 1));
-            if len < -1e-9 {
+            if len < -num!(length.margin.model_face_made_by) {
                 return Some(Err(format!("line {} of the profile is too short for its bends", i + 1)));
             }
             let (du, nu) = (h.cos(), -h.sin() * side);
@@ -1829,7 +1829,7 @@ impl Doc {
         // the part of the floor that belongs to the profile is the floor itself: start
         // where the first bend starts
         let start = -setback(1);
-        let run: Vec<[f64; 2]> = run.into_iter().filter(|p| p[0] >= start - 1e-9).collect();
+        let run: Vec<[f64; 2]> = run.into_iter().filter(|p| p[0] >= start - num!(length.margin.model_face_made_by)).collect();
         let sides = [([0.0, 0.0], [1.0, 0.0], [0.0, -1.0], w), ([w, 0.0], [0.0, 1.0], [1.0, 0.0], dp), ([w, dp], [-1.0, 0.0], [0.0, 1.0], w), ([0.0, dp], [0.0, -1.0], [-1.0, 0.0], dp)];
         let (mut outline, mut lines): (Vec<[f64; 2]>, Vec<([f64; 2], [f64; 2])>) = (vec![], vec![]);
         for (o, along, out, len) in sides {
@@ -1861,7 +1861,7 @@ impl Doc {
         let mut profile = vec![];
         match n.sink {
             Sink::Cone { dia, angle } if detail.sinks && dia / 2.0 > r && angle > 0.0 && angle < 180.0 => {
-                let deep = ((dia / 2.0 - r) / (angle.to_radians() / 2.0).tan()).min((n.to - n.from) * 0.999);
+                let deep = ((dia / 2.0 - r) / (angle.to_radians() / 2.0).tan()).min((n.to - n.from) * num!(relative.factor_on_tolerance.model_negative_body));
                 profile.extend([[n.from, r + deep * (angle.to_radians() / 2.0).tan()], [n.from + deep, r]]);
             }
             Sink::Step { dia, depth } if detail.sinks && dia / 2.0 > r && depth > 0.0 => profile.extend([[n.from - depth, dia / 2.0], [n.from, dia / 2.0], [n.from, r]]),

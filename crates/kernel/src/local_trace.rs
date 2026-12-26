@@ -42,18 +42,18 @@ impl Walk<'_> {
         let mut pts = vec![(p0, d0)];
         let mut lens = Vec::new();
         let (mut p, mut d, mut h, mut gone) = (p0, d0, h0, 0.0);
-        while pts.len() < 20_000 {
+        while pts.len() < int!(limit.most.local_follow) {
             // the last step ends where the walk began
             let back = sub3(p0, p);
             let near = len3(back);
-            let last = gone > 3.0 * near && near > 0.0 && near < 1.3 * h && dot3(back, d) > num!(angle.same_direction.boolean) * near && dot3(d, d0) > num!(angle.same_direction.local);
+            let last = gone > num!(march.step.local_follow_5) * near && near > 0.0 && near < num!(march.step.local_follow_4) * h && dot3(back, d) > num!(angle.same_direction.boolean) * near && dot3(d, d0) > num!(angle.same_direction.local);
             let q = if last { p0 } else { self.meet.point_near(add3(p, scale3(d, h))).ok_or(Refusal::Touching)? };
             let e = if last { d0 } else { scale3(self.tangent(q)?, sign) };
             let chord = len3(sub3(q, p));
             let bend = dot3(d, e).clamp(-1.0, 1.0).acos();
             let l = chord * (1.0 + bend * bend / 24.0);
             let at = |s: f64| hermite(p, d, q, e, l, s);
-            let good = bend < 0.5 && dot3(d, e) > 0.0 && chord > 0.2 * if last { near } else { h } && {
+            let good = bend < num!(angle.limit.local_follow) && dot3(d, e) > 0.0 && chord > num!(march.step.local_follow) * if last { near } else { h } && {
                 let mut off = 0.0f64;
                 for s in [0.25, 0.5, 0.75] {
                     let m = at(s);
@@ -62,7 +62,7 @@ impl Walk<'_> {
                 off <= num!(iterate.residual.local_fit)
             };
             if !good {
-                h *= 0.6;
+                h *= num!(march.step.local_follow_2);
                 if h < num!(length.smallest_size.round) {
                     return Err(Refusal::Touching);
                 }
@@ -75,7 +75,7 @@ impl Walk<'_> {
             }
             (p, d) = (q, e);
             gone += l;
-            h *= 1.25;
+            h *= num!(march.step.local_follow_3);
             if !self.within(p) {
                 return Ok((pts, lens, false));
             }
@@ -112,9 +112,9 @@ fn spline(pts: &[(V3, V3)], lens: &[f64], closed: bool) -> SplineCurve {
 
 // points on both surfaces from the straight lines of the first one
 fn seeds(f: &Surf, g: &Surf, out: &mut Vec<V3>) {
-    const N: usize = 180;
-    for k in 0..N {
-        let (s, c) = (TAU * (k as f64 + 0.37) / N as f64).sin_cos();
+    #[allow(dead_code)] const N: usize = crate::numbers::DEFAULT.samples.along.local_n_2 as usize;
+    for k in 0..int!(samples.along.local_n_2, usize) {
+        let (s, c) = (TAU * (k as f64 + 0.37) / int!(samples.along.local_n_2, usize) as f64).sin_cos();
         let u: V3 = std::array::from_fn(|i| f.u0[i] * c + f.v0[i] * s);
         let (p, d) = match f.kind {
             Kind::Cyl => (add3(f.o, scale3(u, f.r)), f.a),
@@ -131,7 +131,7 @@ fn seeds(f: &Surf, g: &Surf, out: &mut Vec<V3>) {
 pub fn crossing(f: &RFace, g: &RFace) -> Result<Vec<Curve>, Refusal> {
     let lo: V3 = std::array::from_fn(|k| f.lo[k].max(g.lo[k]));
     let hi: V3 = std::array::from_fn(|k| f.hi[k].min(g.hi[k]));
-    let m = 1e-3 * (0..3).map(|k| hi[k] - lo[k]).fold(1.0, f64::max);
+    let m = num!(length.margin.local_change_by) * (0..3).map(|k| hi[k] - lo[k]).fold(1.0, f64::max);
     let w = Walk { f: &f.surf, g: &g.surf, meet: Meet { a: f.surf.src.clone(), b: g.surf.src.clone() }, lo: lo.map(|x| x - m), hi: hi.map(|x| x + m) };
     let mut start = Vec::new();
     seeds(&f.surf, &g.surf, &mut start);
@@ -143,11 +143,11 @@ pub fn crossing(f: &RFace, g: &RFace) -> Result<Vec<Curve>, Refusal> {
         }
         let Some(p) = w.meet.point_near(p) else { return Err(Refusal::Touching) };
         // already on a curve that was followed (its points lie closer than its bend shows)
-        if done.iter().any(|(l, _)| l.windows(2).any(|s| seg_dist(p, s[0], s[1]).0 <= 0.02 * len3(sub3(s[0], s[1])) + 1e-6)) {
+        if done.iter().any(|(l, _)| l.windows(2).any(|s| seg_dist(p, s[0], s[1]).0 <= num!(march.reach.local_load_face_2) * len3(sub3(s[0], s[1])) + num!(march.reach.local_load_face))) {
             continue;
         }
         let d = w.tangent(p)?;
-        let h = 0.05 * f.surf.r.min(g.surf.r).max(1e-3);
+        let h = num!(march.step.local_crossing_2) * f.surf.r.min(g.surf.r).max(num!(march.step.local_crossing));
         let (mut pts, mut lens, closed) = w.follow(p, d, h)?;
         if !closed {
             // the other way too, and both as one

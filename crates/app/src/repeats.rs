@@ -183,7 +183,7 @@ struct Run<'a> {
     edge: u32,
 }
 
-const PIECES: usize = 256;
+#[allow(dead_code)] const PIECES: usize = cadaster_kernel::numbers::DEFAULT.samples.along.model_pieces as usize;
 /// Gauss, four points
 const GAUSS: [(f64, f64); 4] = [(0.069_431_844_202_973_71, 0.173_927_422_568_726_93), (0.330_009_478_207_571_87, 0.326_072_577_431_273_07), (0.669_990_521_792_428_1, 0.326_072_577_431_273_07), (0.930_568_155_797_026_3, 0.173_927_422_568_726_93)];
 
@@ -250,10 +250,10 @@ impl<'a> Run<'a> {
             return run;
         }
         let mut table = vec![0.0];
-        for k in 0..PIECES {
-            table.push(table[k] + run.stretch(k as f64 / PIECES as f64, (k + 1) as f64 / PIECES as f64));
+        for k in 0..int!(samples.along.model_pieces, usize) {
+            table.push(table[k] + run.stretch(k as f64 / int!(samples.along.model_pieces, usize) as f64, (k + 1) as f64 / int!(samples.along.model_pieces, usize) as f64));
         }
-        (run.long, run.table) = (table[PIECES], table);
+        (run.long, run.table) = (table[int!(samples.along.model_pieces, usize)], table);
         run
     }
 
@@ -267,10 +267,10 @@ impl<'a> Run<'a> {
         let s = match self.table.is_empty() {
             true => far / self.long.max(num!(guard.division.mesh)),
             false => {
-                let k = self.table.partition_point(|l| *l <= far).clamp(1, PIECES) - 1;
-                let from = k as f64 / PIECES as f64;
+                let k = self.table.partition_point(|l| *l <= far).clamp(1, int!(samples.along.model_pieces, usize)) - 1;
+                let from = k as f64 / int!(samples.along.model_pieces, usize) as f64;
                 let mut s = from;
-                for _ in 0..30 {
+                for _ in 0..int!(steps.newton.model_walk) {
                     let off = far - self.table[k] - self.stretch(from, s);
                     let step = off / len((self.at)(s).1).max(num!(guard.division.mesh));
                     s = (s + step).clamp(0.0, 1.0);
@@ -346,9 +346,9 @@ fn screw_normal(gen: &kernel::Generator, angle: f64, rise: f64, outward: bool, p
             let s = match d[2].abs() < num!(angle.parallel.solids) {
                 true => at(0.0),
                 false => {
-                    let k = (0..=200).min_by(|a, b| off(*a as f64 / 200.0).total_cmp(&off(*b as f64 / 200.0))).unwrap_or(0) as f64 / 200.0;
-                    let (mut a, mut b) = (k - 0.005, k + 0.005);
-                    for _ in 0..80 {
+                    let k = (0..=int!(samples.along.model_screw_normal)).min_by(|a, b| off(*a as f64 / int!(samples.along.model_screw_normal, usize) as f64).total_cmp(&off(*b as f64 / int!(samples.along.model_screw_normal, usize) as f64))).unwrap_or(0) as f64 / int!(samples.along.model_screw_normal, usize) as f64;
+                    let (mut a, mut b) = (k - num!(param.difference_step.model_screw_normal), k + num!(param.difference_step.model_screw_normal));
+                    for _ in 0..int!(steps.bisection.model_screw_normal) {
                         let (x, y) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
                         if off(x) < off(y) { b = y } else { a = x }
                     }
@@ -400,7 +400,7 @@ impl<'a> Rail<'a> {
         let (runs, closed) = runs(&self.body, e);
         let uses = crate::fillet::uses(&self.body);
         let long: f64 = runs.iter().map(|r| r.long).sum();
-        let around = closed && (to - from).abs() > 1.0 - 1e-12;
+        let around = closed && (to - from).abs() > num!(param.inside.model_places_2) - num!(param.inside.model_places);
         let step = (to - from) * long / if around { n } else { n.max(2) - 1 } as f64;
         // the face of the first member; the others lie on the faces that go on from it
         let side = match face.filter(|_| normal) {
@@ -416,7 +416,7 @@ impl<'a> Rail<'a> {
             let mut far = from * long + step * k as f64;
             let mut at = runs.len() - 1;
             for (i, r) in runs.iter().enumerate() {
-                if far <= r.long + 1e-12 * long || i == at {
+                if far <= r.long + num!(param.inside.model_places) * long || i == at {
                     at = i;
                     break;
                 }
@@ -824,7 +824,7 @@ impl Project {
         let close = |a: &Pose, b: &Pose, d: f64| a.1.iter().zip(&b.1).chain(a.0.iter().flatten().zip(b.0.iter().flatten())).all(|(x, y)| (x - y).abs() < d);
         let mut any = false;
         // a negative body may have negative bodies itself
-        for _ in 0..4 {
+        for _ in 0..int!(steps.retries.model_hold_ties) {
             // every body with the parts it is taken from
             let mut of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
             for i in 0..self.nodes.len() {
@@ -1050,11 +1050,11 @@ pub(super) fn together(how: char, tools: Vec<crate::model::Tool>) -> Vec<crate::
         return tools;
     }
     // (the triangles lie inside a round body by up to their chord: so much room is left)
-    const CHORD: f64 = 0.05;
+    #[allow(dead_code)] const CHORD: f64 = cadaster_kernel::numbers::DEFAULT.mesh.chord.model_chord;
     let boxed = |b: &Body| {
-        b.mesh(CHORD).points.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |m, p| ([0, 1, 2].map(|k| m.0[k].min(p[k])), [0, 1, 2].map(|k| m.1[k].max(p[k]))))
+        b.mesh(num!(mesh.chord.model_chord)).points.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |m, p| ([0, 1, 2].map(|k| m.0[k].min(p[k])), [0, 1, 2].map(|k| m.1[k].max(p[k]))))
     };
-    let clear = |a: &(V3, V3), b: &(V3, V3)| (0..3).any(|k| a.1[k] + 3.0 * CHORD < b.0[k] || b.1[k] + 3.0 * CHORD < a.0[k]);
+    let clear = |a: &(V3, V3), b: &(V3, V3)| (0..3).any(|k| a.1[k] + 3.0 * num!(mesh.chord.model_chord) < b.0[k] || b.1[k] + 3.0 * num!(mesh.chord.model_chord) < a.0[k]);
     let mut groups: Vec<(Vec<(V3, V3)>, Body)> = vec![];
     for (_, body, _) in tools {
         let own = boxed(&body);
@@ -1154,7 +1154,7 @@ fn mouths_rounded(body: &Body, cut: &Body, core: &Core) -> Option<Body> {
     let (mut room, mut ring) = (0.0, 0.0);
     for (k, (at, out, r, f)) in core.mouths.iter().enumerate() {
         let wide = r + f;
-        if core.mouths[..k].iter().any(|m| len(sub(m.0, *at)) < wide + m.2 + m.3 + 1e-3) {
+        if core.mouths[..k].iter().any(|m| len(sub(m.0, *at)) < wide + m.2 + m.3 + num!(march.step.model_tilted_step)) {
             return None;
         }
         let side = if out[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
@@ -1170,7 +1170,7 @@ fn mouths_rounded(body: &Body, cut: &Body, core: &Core) -> Option<Body> {
     }
     let whole = body.volume();
     let left = kernel::combine(body, &discs?, kernel::Combine::Cut).ok()?.volume();
-    if (whole - left - room).abs() > 1e-9 * whole.abs().max(1.0) {
+    if (whole - left - room).abs() > num!(relative.result_check.model_tilted_step) * whole.abs().max(num!(relative.result_check.model_mouths_rounded)) {
         return None;
     }
     let mut b = cut.clone();
@@ -1203,7 +1203,7 @@ fn mouths_rounded(body: &Body, cut: &Body, core: &Core) -> Option<Body> {
     }
     b.check().ok()?;
     let made = b.volume_checked().ok()?;
-    ((cut.volume() - ring - made).abs() < 1e-9 * whole.abs().max(1.0)).then_some(b)
+    ((cut.volume() - ring - made).abs() < num!(relative.result_check.model_tilted_step) * whole.abs().max(num!(relative.result_check.model_mouths_rounded))).then_some(b)
 }
 
 /// cuts a tool with rounded mouths, which the booleans refuse (its round lies flat on the face it leaves): the holes,
@@ -1995,7 +1995,7 @@ impl Project {
             -dot(sub([0, 1, 2].map(|k| q[k] + s[k]), at), v)
         }).fold(0.0, f64::max);
         match far > num!(length.contact.sheet_app) {
-            true => Ok((far * 1e3).ceil() / 1e3 + 1.0),
+            true => Ok((far * num!(output.rounding.model_edge_line)).ceil() / num!(output.rounding.model_edge_line) + 1.0),
             false => Err(format!("negative hole: there is no material of {} behind its mouth: is the normal the way OUT of the hole?", self.nodes[part].name)),
         }
     }
@@ -2073,7 +2073,7 @@ fn sunk_mouth(p: &Pairs, r: f64, depth: f64) -> Result<Option<String>, String> {
         let deg = number(p, "countersink_angle").filter(|a| *a >= 1.0 && *a < 180.0).ok_or("negative hole: countersink_angle is the whole angle of the cone in degrees, 1 to below 180 (a countersunk screw: 90)")?;
         let s = (big - r) / (deg.to_radians() / 2.0).tan();
         if s >= depth {
-            return Err(format!("negative hole: the countersink would be {} mm deep and the hole is {} mm: a larger angle, a smaller diameter or a deeper hole", short((s * 1000.0).round() / 1000.0), short(depth)));
+            return Err(format!("negative hole: the countersink would be {} mm deep and the hole is {} mm: a larger angle, a smaller diameter or a deeper hole", short((s * num!(output.rounding.model_edge_line)).round() / num!(output.rounding.model_edge_line)), short(depth)));
         }
         return Ok(Some(format!(" {r} {} {big} 0 {big} {over}", -s)));
     }

@@ -205,7 +205,7 @@ fn fill(app: &App, p: &pairs::Pairs) -> Result<Full, String> {
     // the drawing against the printed area: a wrong digit in a table is seen here
     let miss = s.area.map_or(0.0, |a| v.area / 100.0 / a - 1.0);
     let text = || format!("{}: the drawn area is {} cm2, the table addons/{} says {}", s.name, short(v.area / 100.0), n.folder, short(s.area.unwrap_or(0.0)));
-    if miss.abs() > 0.05 {
+    if miss.abs() > num!(relative.result_check.addons_fill_2) {
         return Err(format!("{}: not made", text()));
     }
     let o = section::origin(&v, &from);
@@ -220,7 +220,7 @@ fn fill(app: &App, p: &pairs::Pairs) -> Result<Full, String> {
         Some(n) => format!(" name {}{}", n.join(" "), if p.has(EXACT) { " exact_name" } else { "" }),
         None => format!(" name \"{} x {}\"", s.name, short(len)),
     };
-    Ok(Full { line, said, warning: (miss.abs() > 0.01).then(text) })
+    Ok(Full { line, said, warning: (miss.abs() > num!(relative.result_check.addons_fill)).then(text) })
 }
 
 /// the part a complete command describes. `w`: the length, type, norm, size, material, origin,

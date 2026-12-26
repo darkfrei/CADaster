@@ -26,7 +26,7 @@ pub fn write_step(bodies: &[Body], name: &str, uncertainty: f64) -> String {
     }
     let origin = w.point([0.0, 0.0, 0.0]);
     let root = w.placement(origin, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-    let unc = if uncertainty > 0.0 && uncertainty.is_finite() { uncertainty } else { 1e-7 };
+    let unc = if uncertainty > 0.0 && uncertainty.is_finite() { uncertainty } else { num!(output.rounding.step_load) };
     let text = products(&mut w.count, &name, root, &breps, unc);
     w.text.push_str(&text);
     w.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
@@ -45,7 +45,7 @@ impl Body {
         let size = l.iter().map(|&(e, _)| flat(self.pos(self.edge_ends(e, false).0))).map(|v| dot3(v, v).sqrt()).fold(num!(length.smallest_size.sheet_app), f64::max);
         let mut turn = 0.0;
         for &(e, r) in l {
-            let ids = self.sample_edge(e, &self.edges[e.0 as usize], 0.01 * size, (1, 1), &mut pts);
+            let ids = self.sample_edge(e, &self.edges[e.0 as usize], num!(mesh.heuristic.step_winds) * size, (1, 1), &mut pts);
             for w in ids.windows(2) {
                 let (a, b) = (flat(pts[w[0] as usize]), flat(pts[w[1] as usize]));
                 let t = dot3(cross3(a, b), z).atan2(dot3(a, b));

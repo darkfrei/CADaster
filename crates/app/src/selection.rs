@@ -33,7 +33,7 @@ type Spot = [i64; 3];
 
 /// points at the same place have one key: two faces of a mesh need not share their points
 fn spot(p: &[f64; 3]) -> Spot {
-    p.map(|x| (x * 1e5).round() as i64)
+    p.map(|x| (x * num!(output.rounding.window_spot)).round() as i64)
 }
 
 impl Part {
@@ -62,7 +62,7 @@ impl Part {
                     match open.remove(&key) {
                         Some(m) => {
                             let (x, y) = (flat[m as usize], flat[n]);
-                            if x[0] * y[0] + x[1] * y[1] + x[2] * y[2] < 1.0 - 1e-10 {
+                            if x[0] * y[0] + x[1] * y[1] + x[2] * y[2] < num!(angle.sharp_edge.window_folds_2) - num!(angle.sharp_edge.window_folds) {
                                 out.push([a, b, m, n as u32]);
                             }
                         }

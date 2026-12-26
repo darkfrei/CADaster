@@ -17,9 +17,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// the largest side of one picture and of one cell of an atlas, pixels
-const MOST_SIDE: usize = 4096;
+#[allow(dead_code)] const MOST_SIDE: usize = cadaster_kernel::numbers::DEFAULT.limit.most.model_most_side as usize;
 /// the most pixels of an atlas
-const MOST_ATLAS: usize = 48_000_000;
+#[allow(dead_code)] const MOST_ATLAS: usize = cadaster_kernel::numbers::DEFAULT.limit.most.model_most_atlas as usize;
 
 /// the settings of this file: what may be typed for them. None: not one of them
 pub(crate) fn check(key: &str, typed: &str) -> Option<Result<String, String>> {
@@ -37,8 +37,8 @@ pub(crate) fn check(key: &str, typed: &str) -> Option<Result<String, String>> {
         "picture.atlas_names" => one_of(&["on", "off"]),
         "picture.atlas_scale" => one_of(&["one", "each"]),
         "files.preview_look" => one_of(&["render", "view"]),
-        "picture.size" => whole(32.0, MOST_SIDE as f64),
-        "picture.atlas_cell" => whole(64.0, 2048.0),
+        "picture.size" => whole(32.0, int!(limit.most.model_most_side, usize) as f64),
+        "picture.atlas_cell" => whole(64.0, num!(limit.largest_size.model_check)),
         "picture.atlas_columns" => whole(1.0, 100.0),
         "picture.supersample" => whole(1.0, 4.0),
         "picture.smooth_deg" => Some(v.replace(',', ".").parse::<f64>().ok().filter(|n| (0.0..=90.0).contains(n)).map(|n| format!("{n}")).ok_or_else(|| format!("{key}: degrees, 0 to 90"))),
@@ -137,11 +137,11 @@ impl Meshes {
 
 // the distance from the true surface that a picture needs where this many pixels show this many mm
 fn chord_for(mm: f64, pixels: f64) -> f64 {
-    (0.4 * mm / pixels.max(1.0)).clamp(mm * 1e-4, mm * 0.01).max(1e-4)
+    (num!(mesh.chord.model_chord_for) * mm / pixels.max(num!(guard.division.model_chord_for))).clamp(mm * num!(mesh.chord.model_fine), mm * num!(mesh.chord.model_next_body)).max(num!(mesh.chord.model_fine))
 }
 
 fn size_of_row(app: &App, i: usize) -> f64 {
-    app.part_of(i).map_or(1.0, |p| 2.0 * p.reach).max(1e-3)
+    app.part_of(i).map_or(1.0, |p| 2.0 * p.reach).max(num!(guard.division.model_size_of_row))
 }
 
 /// the parts a named row stands for: itself, or the shown parts in it
@@ -240,7 +240,7 @@ type Made = (usize, usize, Vec<u8>, String);
 
 fn one(app: &App, wish: &Wish, camera: &Camera) -> Result<Made, String> {
     let rows = rows_for(app, &wish.rows, false)?;
-    let size = wish.size.unwrap_or(app.set.n("picture.size") as usize).clamp(32, MOST_SIDE);
+    let size = wish.size.unwrap_or(app.set.n("picture.size") as usize).clamp(32, int!(limit.most.model_most_side, usize));
     let turn = app.project.export_turn('z');
     let alone = rows.len() == 1;
     let whole = rows.iter().map(|&i| size_of_row(app, i)).fold(0.0, f64::max);
@@ -274,8 +274,8 @@ fn atlas(app: &App, wish: &Wish, camera: &Camera) -> Result<Made, String> {
     let cell = wish.size.unwrap_or(app.set.n("picture.atlas_cell") as usize);
     let (columns, lines, cw, ch) = grid(rows.len(), wish.columns.unwrap_or(app.set.n("picture.atlas_columns") as usize), cell);
     let (w, h) = (columns * cw, lines * ch);
-    if w * h > MOST_ATLAS {
-        return Err(format!("the atlas would have {w} x {h} pixels, more than {} millions: a smaller size or fewer parts", MOST_ATLAS / 1_000_000));
+    if w * h > int!(limit.most.model_most_atlas, usize) {
+        return Err(format!("the atlas would have {w} x {h} pixels, more than {} millions: a smaller size or fewer parts", int!(limit.most.model_most_atlas, usize) / 1_000_000));
     }
     let names = wish.names.unwrap_or(app.set.s("picture.atlas_names").trim() != "off");
     let each = wish.each.unwrap_or(app.set.s("picture.atlas_scale").trim() == "each");

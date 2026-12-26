@@ -38,14 +38,14 @@ pub fn proved_whole_unless(r: &Body, stop: &dyn Fn() -> bool) -> Option<Result<f
         match crate::step_check::check_read(r, loose) {
             Ok((_, v)) => break v,
             Err(x) if loose >= num!(length.contact.spline_far) => return no(x.1, blame(&|i| crate::step_check::check_face(r, i, num!(length.contact.spline_far)).is_err())),
-            Err(_) => loose = (4.0 * loose).min(num!(length.contact.spline_far)),
+            Err(_) => loose = (num!(relative.factor_on_tolerance.boolean_curves) * loose).min(num!(length.contact.spline_far)),
         }
     };
     if !(value > 0.0) {
         return no("it is inside out".into(), None);
     }
     let mut fine = None;
-    for chord in [0.05, 0.02] {
+    for chord in [num!(mesh.chord.boolean_stacked), num!(mesh.chord.boolean_stacked_2)] {
         if stop() {
             return None;
         }
@@ -59,7 +59,7 @@ pub fn proved_whole_unless(r: &Body, stop: &dyn Fn() -> bool) -> Option<Result<f
     }
     let (m, chord) = fine?;
     let area: f64 = m.triangles.iter().map(|t| { let [p, q, s] = t.map(|i| m.points[i as usize]); 0.5 * len3(cross3(sub3(q, p), sub3(s, p))) }).sum();
-    if (mesh_volume(&m) - value).abs() > chord * area + 1e-6 * value {
+    if (mesh_volume(&m) - value).abs() > chord * area + num!(relative.result_check.boolean_prove_2) * value {
         return no(format!("its mesh holds {:.6}, its faces {value:.6}", mesh_volume(&m)), None);
     }
     Some(Ok(value))

@@ -100,7 +100,7 @@ fn opened(flat: &[Vec<P2>], part: f64) -> Vec<Vec<P2>> {
                     let (a, b, c) = (l[(k + n - 1) % n], l[k], l[(k + 1) % n]);
                     let (d, e, g) = ([c[0] - a[0], c[1] - a[1]], (b[0] - a[0]).hypot(b[1] - a[1]), (c[0] - b[0]).hypot(c[1] - b[1]));
                     let l = d[0].hypot(d[1]);
-                    if l < 0.2 * (e + g) || l == 0.0 {
+                    if l < num!(march.step.mesh_opened) * (e + g) || l == 0.0 {
                         return b;
                     }
                     let h = part * e.min(g) * sum.signum() / l;
@@ -128,7 +128,7 @@ fn snipped(ids: &[Vec<u32>], flat: &[Vec<P2>]) -> (Vec<Vec<u32>>, Vec<Vec<P2>>, 
         while p.len() > 3 && p[0].0 == p[p.len() - 1].0 {
             p.pop();
         }
-        for _ in 0..12 {
+        for _ in 0..int!(steps.retries.mesh_snipped) {
             let n = p.len();
             if n < 8 {
                 break;
@@ -164,7 +164,7 @@ pub(crate) fn least_area(ids: &[u32], points: &[Vec3]) -> Option<Vec<[u32; 3]>> 
     let mut once = ids.to_vec();
     once.sort_unstable();
     once.dedup();
-    if !(3..=800).contains(&n) || once.len() != n {
+    if !(3..=int!(limit.most.mesh_least_area)).contains(&n) || once.len() != n {
         return None;
     }
     let p: Vec<Vec3> = ids.iter().map(|&i| points[i as usize]).collect();
@@ -255,13 +255,13 @@ fn drop_doubles(tris: &mut Vec<[u32; 3]>) {
 
 /// the default for `mesh_checked_rel`: the largest value at which every file of the owner's
 /// corpus up to stage 5 has a mesh volume within 0.2 % of the exact one at the app's chord
-pub const MESH_REL: f64 = 0.0015;
+#[allow(dead_code)] pub const MESH_REL: f64 = crate::numbers::DEFAULT.mesh.heuristic.mesh_mesh_rel;
 
 /// a value for `mesh_checked_coarse`: a tube or ball then has about 14 pieces round
-pub const MESH_BULGE_COARSE: f64 = 0.025;
+#[allow(dead_code)] pub const MESH_BULGE_COARSE: f64 = 0.025;
 
 // how far the volume of a mesh of `mesh_checked_rel` may be from the exact one
-const MESH_VOLUME: f64 = 0.002;
+#[allow(dead_code)] const MESH_VOLUME: f64 = crate::numbers::DEFAULT.relative.result_check.mesh_mesh_volume;
 
 /// how a face laid flat is filled
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,7 +293,7 @@ impl Body {
     /// With a finite `rel` the mesh volume is also held within 0.2 % of the exact one: a thin round
     /// wall may need a finer mesh than its radius asks for; then all chords shrink together.
     pub fn mesh_checked_rel(&self, chord: f64, rel: f64) -> Result<Mesh, Refusal> {
-        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
         let rel = if rel > 0.0 { rel } else { f64::INFINITY };
         self.mesh_noted(chord, rel, &if rel.is_finite() { Notes::new(self, false) } else { Notes::none() })
     }
@@ -301,7 +301,7 @@ impl Body {
     /// `mesh_checked_rel` with `volume_measured` and `area_measured`: the same mesh and the same numbers, but the edges of a spline face
     /// are followed on its surface once for all three, not seven times (that costs more than all the rest). For a body that was just read
     pub fn mesh_and_measures(&self, chord: f64, rel: f64) -> Result<(Mesh, Result<Measured, Refusal>, Result<Measured, Refusal>), Refusal> {
-        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
         let rel = if rel > 0.0 { rel } else { f64::INFINITY };
         let notes = Notes::new(self, true);
         let m = self.mesh_noted(chord, rel, &notes)?;
@@ -311,7 +311,7 @@ impl Body {
     fn mesh_noted(&self, chord: f64, rel: f64, notes: &Notes) -> Result<Mesh, Refusal> {
         let m = self.mesh_tried(chord, rel, rel, notes)?;
         if rel.is_finite() {
-            if let Some(exact) = self.volume_noted(notes).ok().filter(|m| m.error <= 1e-4 * m.value.abs()).map(|m| m.value) {
+            if let Some(exact) = self.volume_noted(notes).ok().filter(|m| m.error <= num!(relative.result_check.mesh_mesh_noted) * m.value.abs()).map(|m| m.value) {
                 let c = self.vertices.first().copied().unwrap_or([0.0; 3]);
                 let six: f64 = m.triangles.iter().map(|t| {
                     let [p, q, r] = t.map(|i| sub3(m.points[i as usize], c));
@@ -319,8 +319,8 @@ impl Body {
                 }).sum();
                 let off = (six / 6.0 / exact - 1.0).abs();
                 // the error falls with the chord; a mesh far off is not of that kind
-                if off > MESH_VOLUME && off < 0.1 {
-                    let k = 0.75 * MESH_VOLUME / off;
+                if off > num!(relative.result_check.mesh_mesh_volume) && off < num!(relative.result_check.mesh_mesh_noted_2) {
+                    let k = num!(relative.result_check.mesh_mesh_noted_3) * num!(relative.result_check.mesh_mesh_volume) / off;
                     return self.mesh_tried(k * chord, k * rel, k * rel, notes);
                 }
             }
@@ -333,7 +333,7 @@ impl Body {
     /// is a good value), and the volume is not held to 0.2 %. Closed like the others; `face_of` and
     /// `edges` as there.
     pub fn mesh_checked_coarse(&self, chord: f64, rel: f64, bulge: f64) -> Result<Mesh, Refusal> {
-        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
         let some = |x: f64| if x > 0.0 { x } else { f64::INFINITY };
         self.mesh_tried(chord, some(rel), some(bulge), &Notes::none())
     }
@@ -494,7 +494,7 @@ impl Body {
         if 2 * now.len() > self.faces.len() || !fits || self.has_screw() {
             return whole();
         }
-        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
         let mut stays = vec![true; self.faces.len()];
         now.iter().for_each(|f| stays[f.0 as usize] = false);
         // the points that stay: the vertices under their numbers, the others in the order in which they are met
@@ -805,7 +805,7 @@ impl Body {
                     poly.push(Corner { prm, id });
                 }
                 // the closing corner of B and the cut back must have come round exactly
-                if (prev + wrap(wb[j].prm[0] - prev) - pb[0]).abs() > 1e-6 {
+                if (prev + wrap(wb[j].prm[0] - prev) - pb[0]).abs() > num!(param.inside.mesh_places) {
                     return bad!();
                 }
                 for (k, (cs, _)) in loops.iter().enumerate() {
@@ -944,7 +944,7 @@ impl Body {
         if first.is_ok() {
             return first;
         }
-        for part in [0.02, 0.1, 0.3] {
+        for part in [num!(mesh.heuristic.mesh_fill_flat_2), num!(mesh.heuristic.mesh_fill_flat_3), num!(mesh.heuristic.mesh_fill_flat)] {
             points.truncate(np);
             tris.truncate(nt);
             if self.fill_once(f, chart, ids, &opened(flat, part), free, chord, scale, points, tris).is_ok() {
@@ -957,7 +957,7 @@ impl Body {
         if !knots.is_empty() {
             let extra: Option<Vec<Vec<[u32; 3]>>> = knots.iter().map(|l| least_area(l, points)).collect();
             if let Some(extra) = extra {
-                for part in [0.0, 0.02, 0.1, 0.3] {
+                for part in [0.0, num!(mesh.heuristic.mesh_fill_flat_2), num!(mesh.heuristic.mesh_fill_flat_3), num!(mesh.heuristic.mesh_fill_flat)] {
                     points.truncate(np);
                     tris.truncate(nt);
                     let open = if part > 0.0 { opened(&flat, part) } else { flat.clone() };
@@ -1056,7 +1056,7 @@ impl Body {
                                 let t = (((q[0] - pa[0]) * d[0] + (q[1] - pa[1]) * d[1]) / ll).clamp(0.0, 1.0);
                                 (k, ((q[0] - pa[0] - t * d[0]).powi(2) + (q[1] - pa[1] - t * d[1]).powi(2)).sqrt())
                             })
-                            .filter(|x| x.1 < 1e-6 * ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt().max(num!(length.zero_edge.solids_way)))
+                            .filter(|x| x.1 < num!(length.margin.mesh_fill_once) * ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt().max(num!(length.zero_edge.solids_way)))
                             .collect();
                         if let Some(path) = std::env::var_os("CADASTER_DUMP_FACE") {
                             let text: Vec<String> = flat.iter().map(|l| format!("[{}]", l.iter().map(|q| format!("[{:?},{:?}]", q[0], q[1])).collect::<Vec<_>>().join(","))).collect();
@@ -1175,7 +1175,7 @@ impl Body {
                 if !changed {
                     break;
                 }
-                if added > 2_000_000 {
+                if added > int!(limit.most.mesh_fill) {
                     return bad!();
                 }
             }

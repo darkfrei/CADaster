@@ -8,7 +8,7 @@ use crate::curves::{spline, Spacing};
 pub(crate) const SPLINE_KEY: char = '\u{e045}';
 
 /// how finely the curve is drawn (radians between two points)
-const STEP: f64 = 0.08;
+#[allow(dead_code)] const STEP: f64 = cadaster_kernel::numbers::DEFAULT.angle.mesh_step.model_step;
 
 impl App {
     fn spline_on(&self) -> bool {
@@ -104,7 +104,7 @@ impl App {
         }
         let start = self.curve_ends[0].and_then(|i| self.sketch_doc().goes_on(i, *p.first()?, false));
         match spline(&p, closes, [start.filter(|_| !closes), None], Spacing::Chord) {
-            Ok(v) => v.iter().flat_map(|s| s.places(STEP).into_iter().map(|t| s.at(t))).collect(),
+            Ok(v) => v.iter().flat_map(|s| s.places(num!(angle.mesh_step.model_step)).into_iter().map(|t| s.at(t))).collect(),
             Err(_) => p,
         }
     }

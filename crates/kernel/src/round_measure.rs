@@ -71,9 +71,9 @@ impl Body {
                     std::array::from_fn(|i| v[i] - k * a[i])
                 };
                 let (pm, pn) = (perp(*major), perp(*minor));
-                let ok = |x: f64, y: f64| (x - y).abs() <= 1e-7 * y.max(1.0);
+                let ok = |x: f64, y: f64| (x - y).abs() <= num!(relative.result_check.round_h_dphi) * y.max(num!(relative.result_check.round_h_dphi_2));
                 let (lm, ln) = (dot3(pm, pm).sqrt(), dot3(pn, pn).sqrt());
-                if !(ok(lm, r) && ok(ln, r) && dot3(pm, pn).abs() <= 1e-7 * r * r) {
+                if !(ok(lm, r) && ok(ln, r) && dot3(pm, pn).abs() <= num!(relative.result_check.round_h_dphi) * r * r) {
                     return None;
                 }
                 let s = dot3(cross3(pm, pn), a).signum();
@@ -305,7 +305,7 @@ impl Body {
                 let crosses = |a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]| -> bool {
                     let blen = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
                     let clen = ((d[0] - c[0]).powi(2) + (d[1] - c[1]).powi(2)).sqrt();
-                    let t = 1e-9 * blen * clen.max(blen);
+                    let t = num!(relative.factor_on_tolerance.round_mesh_cyl_general) * blen * clen.max(blen);
                     let (o1, o2, o3, o4) = (orient(a, b, c), orient(a, b, d), orient(c, d, a), orient(c, d, b));
                     let sep = |x: f64, y: f64| (x > t && y > t) || (x < -t && y < -t);
                     !(sep(o1, o2) || sep(o3, o4))
@@ -327,7 +327,7 @@ impl Body {
                             let shared = if e == i0 || e1 == i0 { a } else { b };
                             let other = if c == shared { d } else { c };
                             let ol = ((other[0] - shared[0]).powi(2) + (other[1] - shared[1]).powi(2)).sqrt();
-                            if ol > 0.0 && orient(a, b, other).abs() < 1e-9 * blen * ol {
+                            if ol > 0.0 && orient(a, b, other).abs() < num!(relative.factor_on_tolerance.round_mesh_cyl_general) * blen * ol {
                                 let dot = (b[0] - a[0]) * (other[0] - shared[0]) + (b[1] - a[1]) * (other[1] - shared[1]);
                                 if (shared == a && dot > 0.0) || (shared == b && dot < 0.0) {
                                     return false;
@@ -401,7 +401,7 @@ impl Body {
                 (lc, ic, sc)
             };
             if hole_loops.is_empty() {
-                for &(_, j, k) in cand.iter().take(80) {
+                for &(_, j, k) in cand.iter().take(int!(samples.along.round_mesh_cyl_general_3)) {
                     let (pts, idv, n1) = piece(j, j, j, k, k);
                     if !clear(&pts, n1, &vec![]) {
                         continue;
@@ -415,11 +415,11 @@ impl Body {
                 return;
             }
             // holes: two bridges, the holes between them in one piece and the others in the second
-            for &(_, j, k) in cand.iter().take(40) {
+            for &(_, j, k) in cand.iter().take(int!(samples.along.round_mesh_cyl_general_2)) {
                 let x0 = fxy[j][0];
                 let placed: Vec<Vec<[f64; 2]>> = hole_loops.iter().map(|h| moved(&h.0, x0 + 0.5 * period)).collect();
                 // every hole must lie clear of the first bridge (and so inside one period)
-                if placed.iter().any(|h| { let (lo, hi) = hole_range(h); lo <= x0 + 1e-6 || hi >= x0 + period - 1e-6 }) {
+                if placed.iter().any(|h| { let (lo, hi) = hole_range(h); lo <= x0 + num!(param.inside.round_mesh_cyl_general) || hi >= x0 + period - num!(param.inside.round_mesh_cyl_general) }) {
                     continue;
                 }
                 let mut second: Vec<(f64, usize, usize, f64)> = Vec::new();
@@ -428,16 +428,16 @@ impl Body {
                         continue;
                     }
                     let x2 = fxy[j2][0] + if j2 < j { period } else { 0.0 };
-                    if x2 <= x0 + 1e-6 || x2 >= x0 + period - 1e-6 {
+                    if x2 <= x0 + num!(param.inside.round_mesh_cyl_general) || x2 >= x0 + period - num!(param.inside.round_mesh_cyl_general) {
                         continue;
                     }
-                    if placed.iter().any(|h| { let (lo, hi) = hole_range(h); lo - 1e-6 <= x2 && x2 <= hi + 1e-6 }) {
+                    if placed.iter().any(|h| { let (lo, hi) = hole_range(h); lo - num!(param.inside.round_mesh_cyl_general) <= x2 && x2 <= hi + num!(param.inside.round_mesh_cyl_general) }) {
                         continue;
                     }
                     second.push(((x2 - (x0 + 0.5 * period)).abs(), j2, k2, x2));
                 }
                 second.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
-                for &(_, j2, k2, x2) in second.iter().take(12) {
+                for &(_, j2, k2, x2) in second.iter().take(int!(samples.along.round_mesh_cyl_general)) {
                     let (p1, i1, n1) = piece(j, j, j2, k2, k);
                     let (p2, i2, n2) = piece(j, j2, j, k, k2);
                     let mut h1 = Vec::new();
@@ -487,7 +487,7 @@ fn robust_triangulate(local: &[[f64; 2]], starts: &[usize], accept: &dyn Fn(&[[u
     }
     let scale = local.iter().fold(0.0f64, |m, p| m.max(p[0].abs()).max(p[1].abs())).max(num!(guard.division.mesh));
     for rot in [true, false] {
-        for shear in [0.0, 1e-7, -1e-7, 3.1e-6, -3.1e-6, 1e-4] {
+        for shear in [0.0, num!(march.nudge.round_robust_triangulate), -num!(march.nudge.round_robust_triangulate), num!(march.nudge.round_robust_triangulate_2), -num!(march.nudge.round_robust_triangulate_2), num!(march.nudge.round_robust_triangulate_3)] {
             let pts: Vec<[f64; 2]> = local.iter().map(|p| { let q = if rot { [-p[1], p[0]] } else { *p }; [q[0] + shear * q[1], q[1]] }).collect();
             // the chart of a round face: points in one line of the chart lie on a curve in
             // space, so every one of them must stay a corner of the triangles next to it
@@ -501,13 +501,13 @@ fn robust_triangulate(local: &[[f64; 2]], starts: &[usize], accept: &dyn Fn(&[[u
             for tr in &t {
                 let (a, b, c) = (pts[tr[0] as usize], pts[tr[1] as usize], pts[tr[2] as usize]);
                 let o = 0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
-                if o < -1e-9 * scale * scale {
+                if o < -num!(relative.result_check.round_robust_triangulate) * scale * scale {
                     bad = true;
                     break;
                 }
                 sum += o;
             }
-            if !bad && (sum - area).abs() <= 1e-9 * scale * scale + 1e-9 * area.abs() {
+            if !bad && (sum - area).abs() <= num!(relative.result_check.round_robust_triangulate) * scale * scale + num!(relative.result_check.round_robust_triangulate) * area.abs() {
                 if let Some(r) = accept(&t) {
                     return Some(r);
                 }

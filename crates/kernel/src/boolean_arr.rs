@@ -159,7 +159,7 @@ fn interior_point(loops: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
     let mut cands: Vec<(f64, [f64; 2])> = Vec::new();
     for w in ys.windows(2) {
         let gap = w[1] - w[0];
-        if gap <= 4.0 * num!(length.contact.boolean_band) {
+        if gap <= num!(relative.factor_on_tolerance.boolean_curves) * num!(length.contact.boolean_band) {
             continue;
         }
         let y = 0.5 * (w[0] + w[1]);
@@ -181,14 +181,14 @@ fn interior_point(loops: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
         }
     }
     cands.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
-    for (_, p) in cands.into_iter().take(8) {
+    for (_, p) in cands.into_iter().take(int!(samples.along.boolean_curves)) {
         let mut clear = f64::MAX;
         for l in loops {
             for i in 0..l.len() {
                 clear = clear.min(dist2seg(p, l[i], l[(i + 1) % l.len()]));
             }
         }
-        if clear >= 2.0 * num!(length.contact.boolean_band) {
+        if clear >= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.contact.boolean_band) {
             return Some(p);
         }
     }

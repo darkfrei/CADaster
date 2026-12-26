@@ -2,6 +2,15 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.97
+
+### Added
+- The table of magic numbers now also holds sample counts, step and retry counts, march steps and inner mesh chords. Starting values are unchanged.
+- A test that fails on a new bare tolerance literal in the kernel or sketch sources (`crates/kernel/tests/bare_numbers.rs`, allow-list beside it).
+
+### Fixed
+- Five entries of 0.0.96 that nothing read are removed (setting them did nothing); an old settings file that names them is read without complaint.
+
 ## 0.0.96
 
 ### Added

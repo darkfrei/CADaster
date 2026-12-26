@@ -12,7 +12,7 @@ pub(crate) fn check_draft(draft_deg: f64) -> Result<(), Refusal> {
     if !draft_deg.is_finite() {
         return Err(Refusal::NotFinite);
     }
-    if draft_deg.abs() >= 89.0 {
+    if draft_deg.abs() >= num!(angle.limit.solids_check_draft) {
         return Err(Refusal::NotPositive);
     }
     Ok(())

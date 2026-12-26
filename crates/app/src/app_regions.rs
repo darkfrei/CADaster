@@ -180,7 +180,7 @@ impl App {
         for i in (0..d.circle_count()).filter(|&i| d.circle_state(i) == 0) {
             let (c, r) = d.circle(i);
             let round = Piece::Arc { from: [c[0] + r, c[1]], to: [c[0] + r, c[1]], c, r, ccw: true, sweep: std::f64::consts::TAU };
-            take(true, far(&round.points(0.05)), Sel::Circle(i));
+            take(true, far(&round.points(num!(mesh.chord.drawing_line_under))), Sel::Circle(i));
         }
         best.map(|b| b.2)
     }
@@ -434,7 +434,7 @@ impl App {
         let plane = c.on;
         c.on = None;
         let draw = |c: &mut Canvas, p: &[Piece], color: u32| {
-            for w in p.iter().flat_map(|p| p.points(0.05).windows(2).map(|w| [w[0], w[1]]).collect::<Vec<_>>()) {
+            for w in p.iter().flat_map(|p| p.points(num!(mesh.chord.drawing_line_under)).windows(2).map(|w| [w[0], w[1]]).collect::<Vec<_>>()) {
                 c.line(self.px(w[0]), self.px(w[1]), color, None, true);
             }
         };
@@ -500,7 +500,7 @@ impl App {
             if lit {
                 for wk in &walks {
                     for p in wk {
-                        let pts = p.points(0.05);
+                        let pts = p.points(num!(mesh.chord.drawing_line_under));
                         for s in pts.windows(2) {
                             c.line(self.px(s[0]), self.px(s[1]), color, None, true);
                         }

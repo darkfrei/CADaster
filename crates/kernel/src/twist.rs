@@ -31,7 +31,7 @@ pub fn twisted(outer: &Outline, holes: &[Outline], height: f64, twist_deg: f64) 
         return Err(Refusal::NotFinite);
     }
     validate(outer, holes, height)?;
-    if twist_deg.abs() > 3600.0 {
+    if twist_deg.abs() > num!(angle.limit.solids_with_teeth) {
         return Err(Refusal::NotPositive);
     }
     if twist_deg.abs() < num!(angle.full_turn.solids) {
@@ -174,7 +174,7 @@ pub fn helix(profile: &[[f64; 2]], pitch: f64, turns: f64) -> Result<Body, Refus
     if turns >= 1.0 && height >= pitch.abs() - num!(length.smallest_size.solids_point_dist) {
         return Err(Refusal::SelfOverlap);
     }
-    if turns > 10_000.0 {
+    if turns > num!(angle.limit.solids_helix) {
         return Err(Refusal::Unsupported);
     }
     // clockwise in the (r, z) plane: then the normal S_u x S_s of every side points out
@@ -335,7 +335,7 @@ impl Law {
     // on a straight line from a to b, within `least`
     fn straight(&self, a: f64, b: f64, least: f64) -> bool {
         let (va, vb) = (self.on(self.piece(a), a)[0], self.at(b)[0]);
-        (1..64).all(|i| {
+        (1..int!(samples.along.solids_rotation_error)).all(|i| {
             let x = f64::from(i) / 64.0;
             (self.at(a + (b - a) * x)[0] - (va + (vb - va) * x)).abs() <= least
         })
@@ -411,7 +411,7 @@ impl std::fmt::Display for VaseRefusal {
 impl std::error::Error for VaseRefusal {}
 
 /// most polynomial pieces along one ring of walls
-const PIECES: usize = 400;
+#[allow(dead_code)] const PIECES: usize = crate::numbers::DEFAULT.samples.along.solids_pieces as usize;
 
 /// one side of a section, counter-clockwise round it: from p to q, straight, on an arc, or along a curve (section_curve.rs)
 #[derive(Clone, Debug)]
@@ -579,7 +579,7 @@ fn crossing(a: &Run, b: &Run, guess: [f64; 2]) -> Option<[f64; 2]> {
         let u = l.way(0.0);
         let f = (k.c[0] - l.p[0]) * u[0] + (k.c[1] - l.p[1]) * u[1];
         let foot = [l.p[0] + f * u[0], l.p[1] + f * u[1]];
-        let h = (k.r * k.r - dist(foot, k.c).powi(2)).max(-1.0);
+        let h = (k.r * k.r - dist(foot, k.c).powi(2)).max(-num!(guard.clamp.solids_crossing));
         let h = if h < 0.0 { return None } else { h.sqrt() };
         Some(near([foot[0] + h * u[0], foot[1] + h * u[1]], [foot[0] - h * u[0], foot[1] - h * u[1]]))
     };
@@ -621,14 +621,14 @@ fn crossing_curves(a: &Run, b: &Run) -> Option<([f64; 2], [f64; 2])> {
     };
     let mut x = match (&a.bend, a.arc) { (Some(b), _) => b.r[1], (_, Some(k)) => k.from + k.sweep, _ => dist(a.p, a.q) };
     let mut y = match (&b.bend, b.arc) { (Some(b), _) => b.r[0], (_, Some(k)) => k.from, _ => 0.0 };
-    for _ in 0..60 {
+    for _ in 0..int!(steps.bisection.solids_back) {
         let ((p, u), (q, v)) = (walk(a, x), walk(b, y));
         let (e, det) = ([q[0] - p[0], q[1] - p[1]], u[0] * v[1] - u[1] * v[0]);
-        if e[0].hypot(e[1]) <= 1e-12 {
+        if e[0].hypot(e[1]) <= num!(iterate.residual.defeature_meets) {
             let whole = |r: &Run, x: f64| r.bend.as_ref().is_none_or(|b| x > b.r[0] && x < b.r[1]);
             return (whole(a, x) && whole(b, y)).then_some((p, [x, y]));
         }
-        if det.abs() < 1e-300 {
+        if det.abs() < num!(relative.degenerate.solids) {
             return None;
         }
         // (e = x' u - y' v)
@@ -636,7 +636,7 @@ fn crossing_curves(a: &Run, b: &Run) -> Option<([f64; 2], [f64; 2])> {
         // a curve is left by a fifth of itself at most
         for (r, z, d) in [(a, x, &mut dx), (b, y, &mut dy)] {
             if let Some(b) = &r.bend {
-                let most = 0.2 * (b.r[1] - b.r[0]);
+                let most = num!(march.step.solids_fit) * (b.r[1] - b.r[0]);
                 *d = (z + d.clamp(-most, most)).clamp(b.r[0], b.r[1]) - z;
             }
         }
@@ -700,7 +700,7 @@ pub(crate) fn moved_in(g: &[Run], d: f64) -> Option<Vec<Run>> {
         let m = &mut out[i];
         (m.p, m.q) = (p, q);
         if let Some(b) = &m.bend {
-            if !(b.r[1] - b.r[0] > 0.0 && dist(p, q) > TOL) {
+            if !(b.r[1] - b.r[0] > 0.0 && dist(p, q) > num!(length.same_point.geom_tol)) {
                 return None;
             }
         } else if let Some(a) = &mut m.arc {
@@ -755,7 +755,7 @@ pub fn reach(outline: &Outline) -> f64 {
             let best = b.places().max_by(|x, y| at(*x).total_cmp(&at(*y))).unwrap_or(0.0);
             let h = 1.0 / b.places().count().max(2) as f64;
             let (mut lo, mut hi) = (best - 2.0 * h, best + 2.0 * h);
-            for _ in 0..60 {
+            for _ in 0..int!(steps.bisection.solids_back) {
                 let (x, y) = (lo + 0.382 * (hi - lo), lo + 0.618 * (hi - lo));
                 if at(x) >= at(y) { hi = y } else { lo = x }
             }
@@ -930,7 +930,7 @@ fn four(k: [f64; 3], t: [f64; 3]) -> [[f64; 4]; 3] {
 fn rail(k: &Law, t: &Law, a: f64, b: f64, far: [f64; 2], tol: f64) -> Result<Rail, f64> {
     let size = far[0].max(far[1]).max(num!(length.smallest_size.sheet_app));
     let still = |z: f64| (t.at(z)[0] - t.at(a)[0]).to_radians().abs() * size <= num!(iterate.residual.boolean_edge_through);
-    if (1..=64).all(|i| still(a + (b - a) * f64::from(i) / 64.0)) && k.straight(a, b, num!(length.lies_on.solids)) {
+    if (1..=int!(samples.along.solids_rotation_error)).all(|i| still(a + (b - a) * f64::from(i) / int!(samples.along.solids_rotation_error, usize) as f64)) && k.straight(a, b, num!(length.lies_on.solids)) {
         // no turn, a straight profile: exact
         let ends = [a, b].map(|z| four([k.at(z)[0], 0.0, 0.0], [t.at(a)[0], 0.0, 0.0])[0]);
         return Ok(Rail { degree: 1, knots: vec![a, b], mults: vec![2, 2], coef: ends.to_vec(), z: vec![a, b], error: 0.0 });
@@ -965,7 +965,7 @@ fn rail(k: &Law, t: &Law, a: f64, b: f64, far: [f64; 2], tol: f64) -> Result<Rai
                         _ => g[0][x],
                     }
                 }));
-                for y in 1..16 {
+                for y in 1..int!(samples.along.solids_fits) {
                     let y = f64::from(y) / 16.0;
                     let b = [1.0, 5.0, 10.0, 10.0, 5.0, 1.0];
                     let v = truth(z0 + l * y)[0];
@@ -975,15 +975,15 @@ fn rail(k: &Law, t: &Law, a: f64, b: f64, far: [f64; 2], tol: f64) -> Result<Rai
                 made.push(net);
             }
             // (a little below: the largest error may stand between the places looked at)
-            if worst <= 0.9 * tol {
-                error = error.max(worst / 0.9);
+            if worst <= num!(relative.factor_on_tolerance.solids_rail) * tol {
+                error = error.max(worst / num!(relative.factor_on_tolerance.solids_rail));
                 knots.extend((1..=n).map(at));
                 nets.extend(made);
                 break;
             }
             // the error falls with the sixth power of the length
-            n = ((n as f64 * (worst / (0.9 * tol)).powf(1.0 / 6.0)).ceil() as usize).max(n + 1);
-            if !(worst.is_finite() && n + nets.len() <= PIECES) {
+            n = ((n as f64 * (worst / (num!(relative.factor_on_tolerance.solids_rail) * tol)).powf(1.0 / 6.0)).ceil() as usize).max(n + 1);
+            if !(worst.is_finite() && n + nets.len() <= int!(samples.along.solids_pieces, usize)) {
                 return Err(w[0]);
             }
         }
@@ -1348,7 +1348,7 @@ pub fn vase(outline: &Outline, v: &Vase) -> Result<VaseMade, VaseRefusal> {
     valid(outline, v.height).map_err(|why| no(why, None, "the section is not a closed outline that can be pulled".into()))?;
     let g = runs(outline);
     let scale = k.range();
-    let same = scale[1][1] - scale[0][1] <= 1e-13;
+    let same = scale[1][1] - scale[0][1] <= num!(relative.result_check.solids_vase);
     // a circle round the axis turns into itself
     if g[0].is_full() && g[0].arc.is_some_and(|a| a.c[0].hypot(a.c[1]) <= num!(length.same_geometry.solids_screw_mesh)) {
         t = Law::still(v.height, 0.0);
@@ -1358,8 +1358,8 @@ pub fn vase(outline: &Outline, v: &Vase) -> Result<VaseMade, VaseRefusal> {
     let far = reach(outline);
     if v.wall.is_none() && same && g.iter().all(|r| r.bend.is_none()) && t.at(0.0)[0].abs() <= num!(length.same_geometry.solids_screw_mesh) && t.straight(0.0, v.height, num!(length.same_geometry.solids_vase) * end.abs()) {
         // an even twist: the exact body there is already
-        let body = twisted(outline, &[], v.height, end).map_err(|why| no(if end.abs() > 3600.0 { Refusal::LawTooFast } else { why }, None, format!("a twist of {end} degrees: 3600 is the most")))?;
-        let caps = |up: f64| body.faces.iter().position(|f| matches!(&f.surface, Surface::Plane { normal, .. } if normal[2] * up > 0.5)).map(|i| FaceId(i as u32));
+        let body = twisted(outline, &[], v.height, end).map_err(|why| no(if end.abs() > num!(angle.limit.solids_with_teeth) { Refusal::LawTooFast } else { why }, None, format!("a twist of {end} degrees: 3600 is the most")))?;
+        let caps = |up: f64| body.faces.iter().position(|f| matches!(&f.surface, Surface::Plane { normal, .. } if normal[2] * up > num!(angle.limit.solids_with_teeth_2))).map(|i| FaceId(i as u32));
         let (Some(top), Some(bottom)) = (caps(1.0), caps(-1.0)) else { return Err(no(Refusal::VaseUnproven, None, "no flat ends".into())) };
         let outside = (0..body.faces.len() as u32).map(FaceId).filter(|f| *f != top && *f != bottom).collect();
         let made = VaseMade { body, outside, inside: vec![], bottom, top, floor: None, scale, error: 0.0, pieces: 0, volume: sums(&g)[0] * v.height, volume_gap: 0.0 };
@@ -1413,11 +1413,11 @@ pub fn vase(outline: &Outline, v: &Vase) -> Result<VaseMade, VaseRefusal> {
         let Some(h) = moved_in(&g, w / kn) else {
             // the thickest wall that fits
             let (mut lo, mut hi) = (0.0, w / kn);
-            for _ in 0..30 {
+            for _ in 0..int!(steps.newton.solids_find) {
                 let m = 0.5 * (lo + hi);
                 if moved_in(&g, m).is_some() { lo = m } else { hi = m }
             }
-            return Err(no(Refusal::WallTooThick, Some(zn), format!("a wall of {w} mm does not fit into the section at the height {zn:.2}, the narrowest: {:.3} mm is the most", (lo * kn * 1e3).floor() / 1e3)));
+            return Err(no(Refusal::WallTooThick, Some(zn), format!("a wall of {w} mm does not fit into the section at the height {zn:.2}, the narrowest: {:.3} mm is the most", (lo * kn * num!(output.rounding.solids_vase)).floor() / num!(output.rounding.solids_vase))));
         };
         // the inner corners of a section that keeps its size move straight anyway: the inner outline is the section
         let mut astray = 0.0;
@@ -1459,7 +1459,7 @@ fn prove(mut m: VaseMade, tol: f64) -> Result<VaseMade, VaseRefusal> {
     crate::fillet_general::clock(&mut time, "vase: checks");
     let mut skin = 0.0;
     let size = m.body.vertices.iter().flatten().fold(0.0f64, |s, x| s.max(x.abs())) * m.scale[1][1].max(1.0);
-    for chord in [2e-3 * size, 5e-4 * size] {
+    for chord in [num!(mesh.chord.solids_prove) * size, num!(mesh.chord.solids_prove_2) * size] {
         let mesh = if m.body.has_screw() { m.body.mesh(chord) } else { m.body.mesh_checked(chord).map_err(|_| no(format!("no mesh at the chord {chord:.3}")))? };
         if !mesh.is_closed() {
             return Err(no(format!("the mesh at the chord {chord:.3} is open")));
@@ -1475,7 +1475,7 @@ fn prove(mut m: VaseMade, tol: f64) -> Result<VaseMade, VaseRefusal> {
     m.volume_gap = v.value - m.volume;
     crate::fillet_general::clock(&mut time, "vase: volume");
     // a wall off by the error moves the volume by the error times its area at most
-    let allowed = 1.1 * m.error * skin + v.error + 1e-10 * m.volume;
+    let allowed = num!(relative.result_check.solids_prove) * m.error * skin + v.error + num!(relative.result_check.solids_bore_direct_2) * m.volume;
     if !(m.volume_gap.abs() <= allowed) {
         return Err(no(format!("the volume {} is not that of the formula {} (allowed {allowed:.1e})", v.value, m.volume)));
     }
@@ -1517,9 +1517,9 @@ pub fn wall_lean(outline: &Outline, v: &Vase) -> Result<VaseLean, VaseRefusal> {
                     let (p, w) = (b.at(x), b.way(x));
                     (ds * (p[0] * w[1] - p[1] * w[0]) - s * turn * (p[0] * w[0] + p[1] * w[1])).abs()
                 };
-                let best = (0..=64).map(|k| f64::from(k) / 64.0).max_by(|x, y| lean(*x).total_cmp(&lean(*y))).unwrap_or(0.0);
-                let (mut lo, mut hi) = (best - 1.0 / 64.0, best + 1.0 / 64.0);
-                for _ in 0..30 {
+                let best = (0..=int!(samples.along.solids_rotation_error)).map(|k| f64::from(k) / int!(samples.along.solids_rotation_error, usize) as f64).max_by(|x, y| lean(*x).total_cmp(&lean(*y))).unwrap_or(0.0);
+                let (mut lo, mut hi) = (best - 1.0 / int!(samples.along.solids_rotation_error, usize) as f64, best + 1.0 / int!(samples.along.solids_rotation_error, usize) as f64);
+                for _ in 0..int!(steps.bisection.solids_largest_shift) {
                     let (x, y) = (lo + 0.382 * (hi - lo), lo + 0.618 * (hi - lo));
                     if lean(x) >= lean(y) { hi = y } else { lo = x }
                 }
@@ -1559,7 +1559,7 @@ pub fn wall_lean(outline: &Outline, v: &Vase) -> Result<VaseLean, VaseRefusal> {
         let m = (0..=n).max_by(|a, b| at(place(*a)).0.abs().total_cmp(&at(place(*b)).0.abs())).unwrap_or(0);
         // the golden section between the neighbours
         let (mut a, mut b) = (place(m.saturating_sub(1)), place((m + 1).min(n)));
-        for _ in 0..60 {
+        for _ in 0..int!(steps.newton.solids_nearest) {
             let (x, y) = (b - 0.618_033_988_75 * (b - a), a + 0.618_033_988_75 * (b - a));
             if at(x).0.abs() >= at(y).0.abs() { b = y } else { a = x }
         }

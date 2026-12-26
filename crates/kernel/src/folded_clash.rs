@@ -6,13 +6,13 @@
 
 use crate::folded::*;
 use crate::folded_clash_cv::{box_gap, common_point, distance, penetrates, Cv};
-use crate::folded_clear::{separated, triangles_of, Convex, SLICE};
+use crate::folded_clear::{separated, triangles_of, Convex};
 use crate::refusal::Refusal;
 
-const MAX_ENTRIES: usize = 200;
+#[allow(dead_code)] const MAX_ENTRIES: usize = crate::numbers::DEFAULT.limit.most.folded_max_entries as usize;
 /// the slices of a bend exceed the bend by at most this (mm) in every direction
-pub(crate) const BEND_ERR: f64 = 0.004;
-const MAX_SLICES: usize = 600;
+#[allow(dead_code)] pub(crate) const BEND_ERR: f64 = crate::numbers::DEFAULT.mesh.chord.folded_bend_err;
+#[allow(dead_code)] const MAX_SLICES: usize = crate::numbers::DEFAULT.samples.along.folded_max_slices as usize;
 
 /// one part of a folded sheet: the flat piece reached by going from the plate into
 /// flange `path[0]`, from there into its flange `path[1]` and so on (an empty path is the
@@ -120,8 +120,8 @@ fn fine_slices(tree: &Tree, geo: &Geo, t: f64, j: usize) -> Vec<Cv> {
     let b = &tree.bends[j];
     let g = geo.bends[j];
     let rr = g.r + t;
-    let h = (rr / (rr + BEND_ERR)).acos();
-    let ns = if h > 0.0 { ((g.sweep / (2.0 * h)).ceil() as usize).clamp(1, MAX_SLICES) } else { MAX_SLICES };
+    let h = (rr / (rr + num!(mesh.chord.folded_bend_err))).acos();
+    let ns = if h > 0.0 { ((g.sweep / (2.0 * h)).ceil() as usize).clamp(1, int!(samples.along.folded_max_slices, usize)) } else { int!(samples.along.folded_max_slices, usize) };
     let mut v = Vec::with_capacity(ns);
     for k in 0..ns {
         let (ta, tb) = (g.sweep * k as f64 / ns as f64, g.sweep * (k + 1) as f64 / ns as f64);
@@ -159,7 +159,7 @@ fn clashes(tree: &Tree, geo: &Geo, t: f64, clearance: f64, paths: &[Vec<usize>])
     }
     for (j, b) in tree.bends.iter().enumerate() {
         let g = geo.bends[j];
-        let ns = ((g.sweep / SLICE).ceil() as usize).clamp(1, 64);
+        let ns = ((g.sweep / (num!(angle.mesh_step.folded_slice) * std::f64::consts::PI / num!(angle.mesh_step.folded_slice_2))).ceil() as usize).clamp(1, 64);
         let rr = g.r + t;
         let mut v = Vec::new();
         for k in 0..ns {
@@ -185,7 +185,7 @@ fn clashes(tree: &Tree, geo: &Geo, t: f64, clearance: f64, paths: &[Vec<usize>])
             (lo, hi)
         })
         .collect();
-    let margin = clearance.max(num!(length.contact.folded_clear)) * 1.0000001 + num!(length.contact.solids);
+    let margin = clearance.max(num!(length.contact.folded_clear)) * num!(relative.factor_on_tolerance.folded_clashes) + num!(length.contact.solids);
     let joined = |i: usize, j: usize| -> bool {
         let (lo, hi) = (i.min(j), i.max(j));
         if lo < nn && hi >= nn {
@@ -257,7 +257,7 @@ fn clashes(tree: &Tree, geo: &Geo, t: f64, clearance: f64, paths: &[Vec<usize>])
         }
     }
     out.sort_by(|a, b| a.distance.partial_cmp(&b.distance).unwrap_or(std::cmp::Ordering::Equal));
-    out.truncate(MAX_ENTRIES);
+    out.truncate(int!(limit.most.folded_max_entries, usize));
     Ok(out)
 }
 

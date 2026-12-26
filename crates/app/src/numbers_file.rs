@@ -13,13 +13,23 @@ macro_rules! num {
     };
 }
 
+macro_rules! int {
+    ($class:ident . $meaning:ident . $place:ident) => {
+        cadaster_kernel::numbers::Whole::of(cadaster_kernel::numbers::NOW.$class.$meaning.$place.get())
+    };
+    ($class:ident . $meaning:ident . $place:ident, $type:ty) => {
+        cadaster_kernel::numbers::NOW.$class.$meaning.$place.get() as $type
+    };
+}
+
 pub(crate) const FILE: &str = "settings-numbers-geometry.lua";
 /// what stands before class.meaning.place in the name of a number
 pub(crate) const PREFIX: &str = "numbers.geometry.";
 
 /// a number as it is written: short, and read back to the same bits
 pub(crate) fn shown(v: f64) -> String {
-    format!("{v:e}")
+    // (counts and other whole numbers as they are; the rest with an exponent)
+    if v.fract() == 0.0 && v.abs() < 1e7 { format!("{v}") } else { format!("{v:e}") }
 }
 
 /// puts a number in, for the kernel and for the solver
@@ -73,6 +83,9 @@ pub(crate) fn text() -> String {
     out
 }
 
+/// names of 0.0.96 that nothing read: a file written then still holds them; they are left out without a word
+const RETIRED: [&str; 5] = ["length.contact.fillet_over", "length.contact.lean_near", "length.contact.model_varies", "length.lies_on.fillet_on", "length.same_point.folded_eps"];
+
 // the numbers of a read file; what is not understood is told
 fn take(t: &Table, path: &str, wrong: &mut Vec<String>) {
     for (k, v) in &t.named {
@@ -82,6 +95,7 @@ fn take(t: &Table, path: &str, wrong: &mut Vec<String>) {
             Value::Num(n) if n.is_finite() && *n >= 0.0 && table::find(&name).is_some() => {
                 put_in(&name, *n);
             }
+            _ if RETIRED.contains(&name.as_str()) => {}
             _ => wrong.push(name),
         }
     }

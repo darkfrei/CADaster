@@ -211,7 +211,7 @@ impl Project {
             let base = to.map_or_else(|| self.home.map_or((ID, [0.0; 3]), |h| self.pose_of(h)), |t| self.pose_of(t));
             let (body, said) = make(self, &base)?;
             let v = body.volume_measured().map_err(|e| format!("{cmd}: {}", crate::model::why(e)))?;
-            let read = ReadPart::made(file, body, v.value, 1e-6, self.quality);
+            let read = ReadPart::made(file, body, v.value, num!(iterate.residual.model), self.quality);
             let name = match to {
                 Some(t) => self.nodes[t].name.clone(),
                 None => self.numbered("Part", &[]),
@@ -241,7 +241,7 @@ impl Project {
         let fine = done.and_then(|_| {
             self.settle();
             let now = size(self).ok_or(format!("{part} has no body any more"))?;
-            if !self.replaying && before.is_some_and(|b| b.1 == now.1 && (b.0 - now.0).abs() <= 1e-9 * b.0.abs()) {
+            if !self.replaying && before.is_some_and(|b| b.1 == now.1 && (b.0 - now.0).abs() <= num!(relative.result_check.model_tilted_step) * b.0.abs()) {
                 return Err(match how {
                     'c' => format!("{cmd}: nothing is cut: there is no material of {part} there. {part} stays as it is"),
                     _ => format!("{cmd}: nothing is joined: the {cmd} lies wholly inside {part}, which stays as it is"),

@@ -253,7 +253,7 @@ impl App {
         let (a, b) = (*line.first()?, *line.last()?);
         let half = [0, 1, 2].map(|i| (a[i] + b[i]) / 2.0);
         let mid = if line.len() > 2 { line[line.len() / 2] } else { half };
-        rows.iter().filter(|r| [a, b, mid].iter().all(|q| r.away(*q) < 1e-2)).map(|r| r.id).next()
+        rows.iter().filter(|r| [a, b, mid].iter().all(|q| r.away(*q) < num!(march.reach.window_edge_id_under))).map(|r| r.id).next()
     }
 
     /// a key while the panel is open. true: used

@@ -31,7 +31,7 @@ impl SplineCurve {
     /// why the numbers do not make a curve, if they do not
     pub fn fault(&self) -> Option<&'static str> {
         let p = self.degree;
-        if p == 0 || p > 25 {
+        if p == 0 || p > int!(limit.most.spline_fault) {
             return Some("has a degree outside 1 to 25");
         }
         if self.points.len() < p + 1 {
@@ -231,7 +231,7 @@ impl SplineCurve {
 
     /// how many samples of a piece make a dense check
     pub(crate) fn dense(&self) -> usize {
-        (8 * (self.degree + 1)).max(32)
+        (8 * (self.degree + 1)).max(int!(samples.along.spline_dense))
     }
 
     /// the parameter of the curve point nearest to `p` and its distance
@@ -247,7 +247,7 @@ impl SplineCurve {
         // golden section between the neighbours
         let (mut lo, mut hi) = (ts[i.saturating_sub(1)], ts[(i + 1).min(ts.len() - 1)]);
         let g = (5f64.sqrt() - 1.0) / 2.0;
-        for _ in 0..80 {
+        for _ in 0..int!(steps.bisection.spline_nearest) {
             let (x, y) = (hi - g * (hi - lo), lo + g * (hi - lo));
             if d2(x) < d2(y) {
                 hi = y;
@@ -302,7 +302,7 @@ impl SplineCurve {
             while let Some((a, b, depth)) = todo.pop() {
                 let (pa, pb) = (point(a), point(b));
                 let off = [0.25, 0.5, 0.75].iter().map(|k| far(pa, pb, point(a + (b - a) * k))).fold(0.0, f64::max);
-                if off <= chord || depth >= 16 {
+                if off <= chord || depth >= int!(limit.most.spline_polyline) {
                     out.push(b);
                 } else {
                     let m = (a + b) / 2.0;
@@ -352,7 +352,7 @@ pub(crate) fn integrate_to<const N: usize>(
             let m = (a + b) / 2.0;
             let ((l, sl), (r, sr)) = (panel(a, m), panel(m, b));
             let diff = (0..N).map(|i| (l[i] + r[i] - whole[i]).abs()).fold(0.0, f64::max);
-            let fine = (0..N).all(|i| (l[i] + r[i] - whole[i]).abs() <= (1e-13 * (sl + sr)).max(floor[i]));
+            let fine = (0..N).all(|i| (l[i] + r[i] - whole[i]).abs() <= (num!(iterate.integral.spline_integrate_to) * (sl + sr)).max(floor[i]));
             if fine || depth >= most {
                 for i in 0..N {
                     sum[i] += l[i] + r[i];
@@ -378,7 +378,7 @@ pub(crate) fn gauss(n: usize) -> Vec<(f64, f64)> {
     (0..n).map(|i| {
         let mut x = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
         let mut dp = 1.0;
-        for _ in 0..50 {
+        for _ in 0..int!(steps.newton.spline_gauss) {
             let (mut p0, mut p1) = (1.0, x);
             for k in 2..=n {
                 let p2 = ((2 * k - 1) as f64 * x * p1 - (k - 1) as f64 * p0) / k as f64;
@@ -470,7 +470,7 @@ impl Ready<'_> {
     pub fn near(&self, p: Vec3) -> Option<Vec3> {
         let mut q = p;
         let size = p.iter().fold(1.0f64, |m, x| m.max(x.abs()));
-        for _ in 0..30 {
+        for _ in 0..int!(steps.newton.spline_near) {
             let ((fa, na), (fb, nb)) = (self.0.level(q)?, self.1.level(q)?);
             if fa.abs().max(fb.abs()) <= num!(iterate.residual.boolean_pierces) * size {
                 return Some(q);
@@ -499,7 +499,7 @@ impl Body {
             let h = dot3(d, z);
             let v: Vec3 = std::array::from_fn(|i| d[i] - h * z[i]);
             [-h * dot3(cross3(v, dp), z) / dot3(v, v)]
-        }, 1e-15 * curve.extent().0);
+        }, num!(iterate.integral.spline_spline_turn) * curve.extent().0);
         (s, err)
     }
 
@@ -507,7 +507,7 @@ impl Body {
     pub(crate) fn spline_cross(&self, e: EdgeId, p0: Vec3) -> (Vec3, f64) {
         let Edge::Spline { curve, range, .. } = &self.edges[e.0 as usize] else { return ([f64::NAN; 3], f64::INFINITY) };
         let (far, long) = curve.extent();
-        curve.integral(range[0], range[1], &|p, dp| cross3(sub3(p, p0), dp), 1e-15 * far * long)
+        curve.integral(range[0], range[1], &|p, dp| cross3(sub3(p, p0), dp), num!(iterate.integral.spline_spline_turn) * far * long)
     }
 }
 

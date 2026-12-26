@@ -25,7 +25,7 @@ pub(crate) enum Spacing {
 }
 
 /// more points are not taken for one spline
-const MOST: usize = 400;
+#[allow(dead_code)] const MOST: usize = cadaster_kernel::numbers::DEFAULT.limit.most.model_most as usize;
 
 /// the spline through the points: cubic from point to point, direction and curvature run on in every one of them. `ends`: the direction
 /// (degrees, counter-clockwise from the X axis, the way the curve runs) in the first and the last point; None: free, the curve ends
@@ -38,7 +38,7 @@ pub(crate) fn spline(p: &[P2], closed: bool, ends: [Option<f64>; 2], spacing: Sp
     if n < 2 || (n == 2 && ends == [None, None]) {
         return Err(String::from("a spline needs at least 3 points, or 2 and a direction at an end (start_angle, end_angle): else it is a line"));
     }
-    if n > MOST {
+    if n > int!(limit.most.model_most, usize) {
         return Err(format!("a spline of {n} points is too much: {MOST} at most"));
     }
     if closed && ends != [None, None] {
@@ -242,7 +242,7 @@ impl Parabola {
 /// the arc of a conic between two points whose tangents there meet in `apex`; `rho`: how far it goes from the chord towards that point,
 /// above 0 and below 1 (below 0.5 an ellipse, 0.5 a parabola, above a hyperbola)
 pub(crate) fn conic(a: P2, b: P2, apex: P2, rho: f64) -> Result<Span, String> {
-    if !(rho > num!(length.smallest_size.sheet_app) && rho < 0.999) {
+    if !(rho > num!(length.smallest_size.sheet_app) && rho < num!(angle.limit.model_conic)) {
         return Err(format!("rho says how far the curve goes from the chord towards the apex: above 0 and below 1 (0.5 a parabola), not {}", num(rho)));
     }
     let (d, e) = (sub(b, a), sub(apex, a));
@@ -261,7 +261,7 @@ pub(crate) fn kind(s: &Span) -> &'static str {
         return "spline";
     }
     let w = s.w[1] / (s.w[0] * s.w[2]).sqrt();
-    if (w - 1.0).abs() <= 1e-12 {
+    if (w - 1.0).abs() <= num!(relative.result_check.model_kind) {
         "parabola"
     } else if w < 1.0 {
         "ellipse"

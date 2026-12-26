@@ -1090,14 +1090,14 @@ pub(crate) fn edge_faces(body: &kernel::Body, thickness: f64) -> Result<SheetFac
         .0;
     let uses = crate::fillet::uses(body);
     let spread: Vec<Option<[crate::measure::Corner; 2]>> = (0..body.edges.len()).map(|e| crate::measure::edge_spread(body, uses[e], e as u32).ok()).collect();
-    let smooth = |e: usize| spread[e].is_some_and(|c| c.iter().all(|c| (c.angle - std::f64::consts::PI).abs() < 1e-4));
+    let smooth = |e: usize| spread[e].is_some_and(|c| c.iter().all(|c| (c.angle - std::f64::consts::PI).abs() < num!(angle.sharp_edge.sheet_app_edge_faces)));
     // the edge of a wall can lie in the plane of a rim beside it: two flat faces are the two sides of the sheet only
     // where one lies over the other. A place just inside of one face is looked for in the outline of the other
     let inside: Vec<Vec<V3>> = {
         let mut v = vec![vec![]; count];
         for c in spread.iter().flatten().map(|c| c[0]) {
             for k in 0..2 {
-                v[c.faces[k] as usize].push([0, 1, 2].map(|i| c.at[i] + c.way_in(k)[i] * thickness * 1e-3));
+                v[c.faces[k] as usize].push([0, 1, 2].map(|i| c.at[i] + c.way_in(k)[i] * thickness * num!(march.step.sheet_app_edge_faces)));
             }
         }
         v
@@ -1158,7 +1158,7 @@ pub(crate) fn edge_faces(body: &kernel::Body, thickness: f64) -> Result<SheetFac
             let (Some(s), Some(corners)) = (side[main as usize], &spread[e]) else { continue };
             for c in corners {
                 let through = c.angle.to_degrees();
-                let angle = if c.angle > std::f64::consts::PI + 1e-4 { 360.0 - through } else { through };
+                let angle = if c.angle > std::f64::consts::PI + num!(angle.sharp_edge.sheet_app_edge_faces) { 360.0 - through } else { through };
                 let one = EdgeFace { face: f as u32, edge: e as u32, angle, other: None, at: c.at, measured: c.measured };
                 if worst[s].is_none_or(|w| one.off().abs() > w.off().abs()) {
                     worst[s] = Some(one);

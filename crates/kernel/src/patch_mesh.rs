@@ -200,7 +200,7 @@ impl<'a> Work<'a> {
         let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
         let [a, b, c] = v.map(|k| self.n[k as usize]);
         let s = [a[0] + b[0] + c[0], a[1] + b[1] + c[1], a[2] + b[2] + c[2]];
-        dot3(n, s) > 0.35 * len(n) * len(s)
+        dot3(n, s) > num!(angle.limit.mesh_faces_at) * len(n) * len(s)
     }
 
     fn cot(&self, o: u32, a: u32, b: u32) -> f64 {
@@ -225,18 +225,18 @@ impl<'a> Work<'a> {
         let (old, new) = ([[a, b, c], [b, a, d]], [[c, a, d], [d, b, c]]);
         let least = |v: [[u32; 3]; 2]| self.shape(v[0]).min(self.shape(v[1]));
         if force {
-            if least(new) <= 1.02 * least(old) {
+            if least(new) <= num!(relative.result_check.mesh_flip) * least(old) {
                 return None;
             }
         } else {
             let s = self.cot(c, a, b) + self.cot(d, a, b);
-            let tie = s < 0.08 && [a, b, c, d].iter().all(|k| self.kind[*k as usize] != FREE) && self.rising(a, b) < 0.0 && self.rising(c, d) > 0.0 && least(new) > 0.9 * least(old);
-            if s > -1e-3 && !tie {
+            let tie = s < num!(angle.limit.mesh_flip_4) && [a, b, c, d].iter().all(|k| self.kind[*k as usize] != FREE) && self.rising(a, b) < 0.0 && self.rising(c, d) > 0.0 && least(new) > num!(angle.limit.mesh_flip) * least(old);
+            if s > -num!(angle.limit.mesh_flip_2) && !tie {
                 return None;
             }
         }
         let right = |v: [[u32; 3]; 2]| v.iter().filter(|v| self.faces(**v)).count();
-        if right(new) < right(old) || !(least(new) > 1e-5 || least(new) > least(old)) || self.joined(c, d) {
+        if right(new) < right(old) || !(least(new) > num!(angle.limit.mesh_flip_3) || least(new) > least(old)) || self.joined(c, d) {
             return None;
         }
         self.lay(t, new[0]);
@@ -295,7 +295,7 @@ impl<'a> Work<'a> {
         let mid: V3 = std::array::from_fn(|i| (self.p[a as usize][i] + self.p[b as usize][i]) / 2.0);
         let (p, prm, n) = self.skin.foot(mid, self.near(a, b));
         // (a foot far away: the surface has more than one near)
-        if len(sub3(p, mid)) > 0.5 * len(sub3(self.p[a as usize], self.p[b as usize])) {
+        if len(sub3(p, mid)) > num!(march.step.mesh_cut) * len(sub3(self.p[a as usize], self.p[b as usize])) {
             return None;
         }
         self.cut_at(a, b, p, prm, n, FREE).map(|x| x.0)
@@ -321,14 +321,14 @@ impl<'a> Work<'a> {
                 }
             }
         }
-        let floor = least.min(was * 1.05);
+        let floor = least.min(was * num!(relative.result_check.mesh_draw_to));
         for &t in &self.at[u as usize] {
             if t == t0 || t == t1 {
                 continue;
             }
             let old = self.tri[t as usize];
             let x = old.map(|k| if k == u { v } else { k });
-            if self.shape(x) < floor || (!self.faces(x) && self.faces(old)) || !(self.shape(x) > 1e-6) {
+            if self.shape(x) < floor || (!self.faces(x) && self.faces(old)) || !(self.shape(x) > num!(angle.limit.mesh_draw_to)) {
                 return false;
             }
             if x.iter().any(|&k| k != v && self.long(k, v) > most * self.asked(k, v)) {
@@ -384,7 +384,7 @@ impl<'a> Work<'a> {
         let to: V3 = std::array::from_fn(|i| here[i] + part * (sum[i] / w - here[i]));
         let (p, prm, n) = self.skin.foot(to, self.prm[u as usize]);
         let (was, now) = (self.worst_at(u, here), self.worst_at(u, p));
-        if !now.1 && was.1 || now.0 < was.0.min(0.7) {
+        if !now.1 && was.1 || now.0 < was.0.min(num!(angle.limit.mesh_settle)) {
             return false;
         }
         let k = u as usize;
@@ -396,7 +396,7 @@ impl<'a> Work<'a> {
     /// long sides are divided until none is longer than `most` times the wish; those between two points of the net only from 2 on
     fn divide(&mut self, most: f64) -> usize {
         let mut done = 0;
-        for _ in 0..24 {
+        for _ in 0..int!(steps.retries.mesh_divide) {
             let mut list: Vec<(f64, u32, u32)> = self
                 .sides()
                 .into_iter()
@@ -406,7 +406,7 @@ impl<'a> Work<'a> {
                     (k > if net { most.max(2.0) } else { most }).then_some((k, a, b))
                 })
                 .collect();
-            if list.is_empty() || self.tri.len() > 6_000_000 {
+            if list.is_empty() || self.tri.len() > int!(limit.most.mesh_divide) {
                 break;
             }
             list.sort_by(|x, y| y.0.total_cmp(&x.0).then((x.1, x.2).cmp(&(y.1, y.2))));
@@ -415,7 +415,7 @@ impl<'a> Work<'a> {
                 // (only where it is the longest side of a triangle beside it: so the parts stay round)
                 let tops = self.beside(a, b).0;
                 let l = self.long(a, b);
-                if !tops.iter().flatten().any(|(_, c)| self.long(a, *c) <= l * 1.0001 && self.long(b, *c) <= l * 1.0001) {
+                if !tops.iter().flatten().any(|(_, c)| self.long(a, *c) <= l * num!(relative.factor_on_tolerance.mesh_divide) && self.long(b, *c) <= l * num!(relative.factor_on_tolerance.mesh_divide)) {
                     continue;
                 }
                 any += usize::from(self.cut(a, b).is_some());
@@ -442,7 +442,7 @@ impl<'a> Work<'a> {
                 if k >= least {
                     break;
                 }
-                if self.draw_to(u, v, 0.25, 1.45) {
+                if self.draw_to(u, v, num!(angle.limit.mesh_thin), num!(angle.limit.mesh_thin_2)) {
                     done += 1;
                     break;
                 }
@@ -471,7 +471,7 @@ impl<'a> Work<'a> {
             let to = |k: usize| -> [f64; 2] { std::array::from_fn(|i| wrap(self.prm[v[k] as usize][i] - a[i], turn[i])) };
             let (b, c) = (to(1), to(2));
             // (a triangle over a pole or a tip has no place in the parameters)
-            if (0..2).any(|i| turn[i] > 0.0 && [b[i], c[i], c[i] - b[i]].iter().any(|x| x.abs() > 0.4 * turn[i])) {
+            if (0..2).any(|i| turn[i] > 0.0 && [b[i], c[i], c[i] - b[i]].iter().any(|x| x.abs() > num!(angle.limit.mesh_sow) * turn[i])) {
                 continue;
             }
             let d = b[0] * c[1] - b[1] * c[0];
@@ -488,7 +488,7 @@ impl<'a> Work<'a> {
                 (((a[i] + lo - g.at[i]) / s - num!(param.range_end.solids)).ceil() as i64, ((a[i] + hi - g.at[i]) / s + num!(param.range_end.solids)).floor() as i64)
             };
             let (ri, rj) = (range(0), range(1));
-            if ri.1 < ri.0 || rj.1 < rj.0 || (ri.1 - ri.0 + 1) as f64 * (rj.1 - rj.0 + 1) as f64 > 4e6 {
+            if ri.1 < ri.0 || rj.1 < rj.0 || (ri.1 - ri.0 + 1) as f64 * (rj.1 - rj.0 + 1) as f64 > num!(samples.along.mesh_sow) {
                 continue;
             }
             let mut found = Vec::new();
@@ -521,7 +521,7 @@ impl<'a> Work<'a> {
             seen.insert(key);
             let (at, _, n) = self.skin.foot(at, q);
             // on a corner, on a side, or inside
-            if let Some(k) = (0..3).find(|&k| w[k] > 1.0 - 1e-4) {
+            if let Some(k) = (0..3).find(|&k| w[k] > num!(param.inside.mesh_sow_3) - num!(param.inside.mesh_sow_2)) {
                 let k = v[k] as usize;
                 if self.kind[k] == FREE {
                     (self.p[k], self.n[k], self.prm[k], self.kind[k]) = (at, n, q, NET);
@@ -530,7 +530,7 @@ impl<'a> Work<'a> {
                 todo.push(t);
                 continue;
             }
-            let side = (0..3).find(|&k| w[k] < 1e-5);
+            let side = (0..3).find(|&k| w[k] < num!(param.inside.mesh_sow));
             if let Some(k) = side {
                 if let Some((_, l)) = self.cut_at(v[(k + 1) % 3], v[(k + 2) % 3], at, q, n, NET) {
                     todo.extend(l);
@@ -548,13 +548,13 @@ impl<'a> Work<'a> {
 
     /// the points that were there before the net go, as far as they can
     fn clear(&mut self) {
-        for round in 0..6 {
+        for round in 0..int!(steps.retries.mesh_clear_2) {
             self.turn_over();
             let mut done = 0;
             for u in self.free_ones() {
                 let mut l: Vec<(f64, u32)> = self.neighbours(u).into_iter().map(|v| (self.long(u, v), v)).collect();
                 l.sort_by(|a, b| a.0.total_cmp(&b.0));
-                done += usize::from(l.into_iter().any(|(_, v)| self.draw_to(u, v, if round < 2 { 0.05 } else { 1e-3 }, if round < 3 { 2.2 } else { 4.0 })));
+                done += usize::from(l.into_iter().any(|(_, v)| self.draw_to(u, v, if round < 2 { num!(angle.limit.mesh_clear) } else { num!(angle.limit.mesh_flip_2) }, if round < int!(steps.retries.mesh_clear) { 2.2 } else { 4.0 })));
             }
             if done == 0 {
                 break;
@@ -566,12 +566,12 @@ impl<'a> Work<'a> {
     /// the whole way from the first triangles to the net. `far`: how far the middle of a triangle and of a side is from the surface may be
     pub fn run(&mut self, far: f64, gap: &dyn Fn(V3, [f64; 2]) -> f64) {
         self.clear();
-        for _ in 0..7 {
-            let mut n = self.divide(1.42);
+        for _ in 0..int!(steps.retries.mesh_run_2) {
+            let mut n = self.divide(num!(angle.limit.mesh_run));
             self.turn_over();
-            n += self.thin(0.62);
+            n += self.thin(num!(angle.limit.mesh_mend_2));
             self.turn_over();
-            for _ in 0..3 {
+            for _ in 0..int!(steps.retries.mesh_clear) {
                 for u in self.free_ones() {
                     self.settle(u, 1.0);
                 }
@@ -585,7 +585,7 @@ impl<'a> Work<'a> {
         if self.skin.flat() {
             return;
         }
-        for _ in 0..4 {
+        for _ in 0..int!(steps.retries.mesh_run) {
             if self.near_enough(far, gap) == 0 {
                 break;
             }
@@ -595,8 +595,8 @@ impl<'a> Work<'a> {
 
     // the triangles that are still slender: another diagonal, a point less, a point more, whatever makes the worst one better
     fn mend(&mut self) {
-        for round in 0..6 {
-            let mut bad: Vec<(f64, [u32; 3])> = self.tri.iter().filter(|v| **v != DEAD).map(|v| (self.shape(*v), *v)).filter(|x| x.0 < 0.62).collect();
+        for round in 0..int!(steps.retries.mesh_clear_2) {
+            let mut bad: Vec<(f64, [u32; 3])> = self.tri.iter().filter(|v| **v != DEAD).map(|v| (self.shape(*v), *v)).filter(|x| x.0 < num!(angle.limit.mesh_mend_2)).collect();
             if bad.is_empty() {
                 break;
             }
@@ -618,20 +618,20 @@ impl<'a> Work<'a> {
                         any = true;
                     }
                 }
-                if !stands(self) || self.shape(v) > 0.62 {
+                if !stands(self) || self.shape(v) > num!(angle.limit.mesh_mend_2) {
                     continue;
                 }
                 // the shortest side drawn together
                 let (_, a, b) = l[2];
-                let goes = |w: &mut Work, a: u32, b: u32| w.kind[a as usize] != BORDER && w.draw_to(a, b, (1.2 * was).min(0.6), 1.9);
+                let goes = |w: &mut Work, a: u32, b: u32| w.kind[a as usize] != BORDER && w.draw_to(a, b, (num!(angle.limit.mesh_mend_3) * was).min(num!(angle.limit.mesh_mend)), 1.9);
                 if goes(self, a, b) || goes(self, b, a) {
                     any = true;
                     continue;
                 }
-                if was < 0.45 && round > 0 {
+                if was < num!(angle.limit.mesh_mend_4) && round > 0 {
                     // a corner of it goes altogether
                     let gone = v.iter().any(|&k| {
-                        self.kind[k as usize] != BORDER && self.neighbours(k).into_iter().any(|n| self.draw_to(k, n, (1.3 * was).min(0.6), 1.9))
+                        self.kind[k as usize] != BORDER && self.neighbours(k).into_iter().any(|n| self.draw_to(k, n, (num!(angle.limit.mesh_mend_5) * was).min(num!(angle.limit.mesh_mend)), 1.9))
                     });
                     if gone {
                         any = true;
@@ -639,7 +639,7 @@ impl<'a> Work<'a> {
                     }
                     // the longest side divided, when it is an inner one and long enough
                     let (long, a, b) = l[0];
-                    if long > 0.9 * self.asked(a, b) {
+                    if long > num!(angle.limit.mesh_flip) * self.asked(a, b) {
                         if let Some(m) = self.cut(a, b) {
                             self.better(m);
                             for n in self.neighbours(m) {
@@ -654,7 +654,7 @@ impl<'a> Work<'a> {
             }
             self.turn_over();
             for u in self.free_ones() {
-                self.settle(u, 0.7);
+                self.settle(u, num!(angle.limit.mesh_settle));
             }
             self.turn_over();
             if !any {
@@ -667,22 +667,22 @@ impl<'a> Work<'a> {
     fn better(&mut self, u: u32) -> bool {
         let k = u as usize;
         let (mut best, right) = self.worst_at(u, self.p[k]);
-        if self.kind[k] == NET && best > 0.5 {
+        if self.kind[k] == NET && best > num!(angle.limit.mesh_better) {
             return false;
         }
         let n = self.n[k];
         let (x, y) = crate::mesh::plane_basis(n);
         let l = self.neighbours(u).into_iter().map(|v| len(sub3(self.p[k], self.p[v as usize]))).fold(f64::MAX, f64::min).min(self.h[k].h);
-        let mut step = 0.3 * l.max(0.3 * self.h[k].h);
+        let mut step = num!(march.step.mesh_better) * l.max(num!(march.step.mesh_better) * self.h[k].h);
         let mut any = false;
-        for _ in 0..12 {
+        for _ in 0..int!(steps.retries.mesh_snipped) {
             let mut to = None;
-            for i in 0..8 {
+            for i in 0..int!(samples.along.mesh_better) {
                 let (s, c) = (i as f64 * std::f64::consts::FRAC_PI_4).sin_cos();
                 let at: V3 = std::array::from_fn(|j| self.p[k][j] + step * (c * x[j] + s * y[j]));
                 let f = self.skin.foot(at, self.prm[k]);
                 let (w, r) = self.worst_at(u, f.0);
-                if w > best * 1.01 && (r || !right) {
+                if w > best * num!(relative.result_check.mesh_better) && (r || !right) {
                     (best, to) = (w, Some(f));
                 }
             }

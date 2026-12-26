@@ -53,7 +53,7 @@ impl Core {
     // does a triangle (or a side of an outline) stay on the side of the wall where the blank is
     fn beside(&self, p: &[[f64; 2]]) -> bool {
         // a hair of room: the triangles of a round body lie inside of it
-        let (r, hair) = (self.wall, 2e-3 * self.wall);
+        let (r, hair) = (self.wall, num!(march.step.addons_beside) * self.wall);
         if !self.inner() {
             return p.iter().all(|q| q[0].hypot(q[1]) < r - hair);
         }
@@ -86,13 +86,13 @@ impl Core {
     fn others_clear(&self, frame: &Frame, tools: &[Tool], drills: &[Drill]) -> bool {
         let tool = |b: &Body| {
             let (lo, hi) = b.vertices.iter().fold((f64::MAX, f64::MIN), |(l, h), p| p.iter().fold((l, h), |(l, h), x| (l.min(*x), h.max(*x))));
-            kernel::mesh_with_screws(b, 1e-3 * (hi - lo).max(1.0), kernel::MESH_REL).is_ok_and(|m| m.triangles.iter().all(|t| self.beside(&t.map(|i| m.points[i as usize]).map(|p| [p[0], p[1]]))))
+            kernel::mesh_with_screws(b, num!(mesh.chord.addons_others_clear) * (hi - lo).max(num!(mesh.chord.addons_others_clear_2)), num!(mesh.heuristic.mesh_mesh_rel)).is_ok_and(|m| m.triangles.iter().all(|t| self.beside(&t.map(|i| m.points[i as usize]).map(|p| [p[0], p[1]]))))
         };
         tools.iter().all(|t| tool(&t.1)) && drills.iter().all(|d| {
             let o = seen(frame, d.o);
             let wide = d.profile.iter().fold(0.0f64, |m, p| m.max(p[1])) + d.chamfer;
             let far = o[0].hypot(o[1]);
-            dot(d.dir, frame.n).abs() > 1.0 - num!(angle.parallel.model) && if self.inner() { far - wide > self.wall + 1e-3 } else { far + wide < self.wall - 1e-3 }
+            dot(d.dir, frame.n).abs() > 1.0 - num!(angle.parallel.model) && if self.inner() { far - wide > self.wall + num!(march.step.addons_others_clear) } else { far + wide < self.wall - num!(march.step.addons_others_clear) }
         })
     }
 

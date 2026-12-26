@@ -1,4 +1,4 @@
-CADaster 0.0.96   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.97   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -30,6 +30,19 @@ I WANT TO ...                          -> READ
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.97: sample counts, step counts and mesh fineness are magic numbers too
+  The table of 0.0.96 now also holds how many places a curve is tried at,
+  how many times a calculation tries again, how far it steps and how fine
+  an inner mesh is. The starting values are unchanged.
+  Take care: a count of 0, or a very large one, can refuse sound bodies or
+  make the program seem to hang.
+  Two boxes 0.000005 mm apart are refused. They fuse into one after all of:
+    set numbers.geometry.length.same_point.boolean_snap 2e-5
+    set numbers.geometry.length.same_point.boolean_touch_same 2e-5
+    set numbers.geometry.length.lies_on.boolean_touch_same 2e-5
+    set numbers.geometry.relative.result_check.model_proved_2 2e-6
+  One number is not enough: each of these steps has its own.
 
 New in 0.0.96: sweep; vases on curves; pictures and previews; the magic numbers of the geometry are a setting
   [pictures of parts, atlases, previews of .cdg files]

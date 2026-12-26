@@ -24,7 +24,7 @@ use std::sync::Arc;
 type P2 = [f64; 2];
 
 /// how far a wall may lie beside the true one (mm)
-const FIT: f64 = 2e-8;
+#[allow(dead_code)] const FIT: f64 = crate::numbers::DEFAULT.iterate.residual.solids_fit_2;
 
 /// what `sweep` made
 pub struct Swept {
@@ -71,7 +71,7 @@ fn apart(o: &Outline, holes: &[Outline]) -> Result<(), SweepStop> {
     let all = std::iter::once(o).chain(holes).map(spans).collect::<Result<Vec<_>, _>>()?;
     for i in 1..all.len() {
         for j in 0..i {
-            let clash = all[i].iter().any(|a| all[j].iter().any(|b| !meets(a, b, 1e-7).is_empty()));
+            let clash = all[i].iter().any(|a| all[j].iter().any(|b| !meets(a, b, num!(length.contact.solids_apart)).is_empty()));
             let inside = holds(&all[j], all[i][0].start());
             if clash || inside != (j == 0) || (j > 0 && holds(&all[i], all[j][0].start())) {
                 return Err(bad(Refusal::HoleOutside));
@@ -126,7 +126,7 @@ fn sides_of(r: &Ring, hole: bool) -> Vec<ProfileSide> {
         .enumerate()
         .map(|(i, part)| {
             let knots = match &part.kind {
-                Kind::Curve(s) => s.curve().map_or_else(|_| (1..s.spans.len()).map(|k| k as f64 / s.spans.len() as f64).collect(), |c| { let (a, b) = c.domain(); c.knots.iter().map(|k| (k - a) / (b - a)).filter(|k| *k > 1e-9 && *k < 1.0 - 1e-9).collect() }),
+                Kind::Curve(s) => s.curve().map_or_else(|_| (1..s.spans.len()).map(|k| k as f64 / s.spans.len() as f64).collect(), |c| { let (a, b) = c.domain(); c.knots.iter().map(|k| (k - a) / (b - a)).filter(|k| *k > num!(param.range_end.solids) && *k < 1.0 - num!(param.range_end.solids)).collect() }),
                 _ => vec![],
             };
             ProfileSide { walk: walker(&part), part, next: (i + 1) % n, ring: 0, knots }
@@ -182,7 +182,7 @@ struct Cells {
     breaks: Vec<f64>,
 }
 
-const NEAR: f64 = 0.02;
+#[allow(dead_code)] const NEAR: f64 = crate::numbers::DEFAULT.march.step.solids_near;
 
 impl Cells {
     fn mults(&self) -> Vec<usize> {
@@ -194,7 +194,7 @@ impl Cells {
     fn sites(&self) -> Vec<f64> {
         self.breaks.windows(2).flat_map(|w| {
             let h = w[1] - w[0];
-            let e = NEAR * h;
+            let e = num!(march.step.solids_near) * h;
             [w[0], w[0] + e, w[0] + 2.0 * e, w[0] + 3.0 * e, w[0] + 4.0 * e, w[0] + h / 3.0, w[0] + 2.0 * h / 3.0, w[1] - 4.0 * e, w[1] - 3.0 * e, w[1] - 2.0 * e, w[1] - e, w[1]]
         }).collect()
     }
@@ -209,10 +209,10 @@ impl Cells {
         let d: Vec<Vec3> = (0..=n)
             .map(|k| {
                 if k == 0 {
-                    slope([v[0], v[1], v[2], v[3], v[4]], NEAR * h(0))
+                    slope([v[0], v[1], v[2], v[3], v[4]], num!(march.step.solids_near) * h(0))
                 } else {
                     let i = 12 * (k - 1);
-                    slope([v[i + 11], v[i + 10], v[i + 9], v[i + 8], v[i + 7]], -NEAR * h(k - 1))
+                    slope([v[i + 11], v[i + 10], v[i + 9], v[i + 8], v[i + 7]], -num!(march.step.solids_near) * h(k - 1))
                 }
             })
             .collect();
@@ -238,12 +238,12 @@ impl Cells {
 
     /// breaks fine enough for all these functions; None: too many
     fn fine(mut breaks: Vec<f64>, f: &[&dyn Fn(f64) -> Vec3], tol: f64) -> Option<Cells> {
-        for _ in 0..14 {
+        for _ in 0..int!(steps.bisection.solids_fine) {
             let c = Cells { breaks };
             let made: Vec<SplineCurve> = f.iter().map(|f| c.curve(f)).collect();
             let mut out = vec![c.breaks[0]];
             for w in c.breaks.windows(2) {
-                let bad = made.iter().zip(f).any(|(m, f)| [0.17, 0.5, 0.83].iter().any(|t| { let x = w[0] + t * (w[1] - w[0]); !(len(sub3(m.point(x), f(x))) <= tol) }));
+                let bad = made.iter().zip(f).any(|(m, f)| [num!(samples.along.solids_fine), 0.5, num!(samples.along.solids_fine_2)].iter().any(|t| { let x = w[0] + t * (w[1] - w[0]); !(len(sub3(m.point(x), f(x))) <= tol) }));
                 if bad {
                     out.push(0.5 * (w[0] + w[1]));
                 }
@@ -252,7 +252,7 @@ impl Cells {
             if out.len() == c.breaks.len() {
                 return Some(c);
             }
-            if out.len() > 1500 {
+            if out.len() > int!(limit.most.solids_fine) {
                 return None;
             }
             breaks = out;
@@ -301,30 +301,30 @@ impl Maker<'_> {
         }
         // (x beyond the end of a, y before the start of b)
         let (mut x, mut y) = (first, first);
-        for _ in 0..40 {
+        for _ in 0..int!(steps.newton.solids_crossings) {
             let (f, g) = (a.stand(a.l + x), b.stand(-y));
             let e = level(sub3(along(g.p, g.left, l), along(f.p, f.left, l)));
-            if len(e) <= 1e-12 {
+            if len(e) <= num!(length.zero_edge.solids_meet) {
                 let at = along(f.p, f.left, l);
                 // (a curve that turns far on its way beyond its end is no longer what was drawn)
-                if dot3(f.t, s.t) < 0.8 || dot3(g.t, t.t) < 0.8 {
+                if dot3(f.t, s.t) < num!(angle.limit.solids_one_crossing) || dot3(g.t, t.t) < num!(angle.limit.solids_one_crossing) {
                     return None;
                 }
                 // the height of the corner itself
                 return Some(Meet { before: x, after: y, at: along(at, up, dot3(sub3(t.p, at), up)) });
             }
             // how fast the moved points go: numerically, for the bend of the pieces counts
-            let h = 1e-6;
+            let h = num!(param.difference_step.solids_meet);
             let u = level(sub3(self.moved(a, l, a.l + x + h), self.moved(a, l, a.l + x - h))).map(|v| v / (2.0 * h));
             let v = level(sub3(self.moved(b, l, -y + h), self.moved(b, l, -y - h))).map(|v| v / (2.0 * h));
             // e = dx u + dy v
             let det = dot3(cross3(u, v), up);
-            if det.abs() < 1e-9 {
+            if det.abs() < num!(angle.parallel.solids_path) {
                 return None;
             }
             let (dx, dy) = (dot3(cross3(e, v), up) / det, dot3(cross3(u, e), up) / det);
             (x, y) = (x + dx, y + dy);
-            if !(x > -a.l && y > -b.l && x.abs() + y.abs() < 1e3 * (l.abs() + 1.0)) {
+            if !(x > -a.l && y > -b.l && x.abs() + y.abs() < num!(march.reach.solids_meet) * (l.abs() + 1.0)) {
                 return None;
             }
         }
@@ -347,14 +347,14 @@ impl Maker<'_> {
 
     /// nothing folds: along every piece the profile stays nearer than the smallest radius on its side, and corners leave something of every piece
     fn fits(&self) -> Result<(), SweepStop> {
-        let reach: Vec<P2> = self.sides.iter().flat_map(|s| (0..=16).map(|k| (s.walk)(f64::from(k) / 16.0)).collect::<Vec<_>>()).collect();
+        let reach: Vec<P2> = self.sides.iter().flat_map(|s| (0..=int!(samples.along.solids_fits)).map(|k| (s.walk)(f64::from(k) / int!(samples.along.solids_fits, usize) as f64)).collect::<Vec<_>>()).collect();
         let (lo, hi) = reach.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
         let far = reach.iter().map(|p| p[0].hypot(p[1])).fold(0.0, f64::max);
         for w in &self.path.walks {
             if matches!(w.piece, PathPiece::Line { .. }) {
                 continue;
             }
-            let n = 64.max(8 * (w.knots.len() + 1));
+            let n = 64.max(int!(samples.along.solids_new, usize) * (w.knots.len() + 1));
             for k in 0..n {
                 let (a, b) = (w.l * k as f64 / n as f64, w.l * (k + 1) as f64 / n as f64);
                 let (f, g) = (w.stand(a), w.stand(b));
@@ -362,9 +362,9 @@ impl Maker<'_> {
                 // how far to the inside of the bend the profile reaches
                 let bad = if w.up().is_some() {
                     let k = dot3(bend, f.left);
-                    k * lo >= 0.999 || k * hi >= 0.999
+                    k * lo >= num!(angle.limit.solids_fits) || k * hi >= num!(angle.limit.solids_fits)
                 } else {
-                    reach.iter().any(|p| dot3(bend, f.left) * p[0] + dot3(bend, f.up) * p[1] >= 0.999)
+                    reach.iter().any(|p| dot3(bend, f.left) * p[0] + dot3(bend, f.up) * p[1] >= num!(angle.limit.solids_fits))
                 };
                 if bad {
                     let r = 1.0 / len(bend);
@@ -385,7 +385,7 @@ impl Maker<'_> {
                     Ok(if before { m.before } else { m.after })
                 };
                 let gone = if s { lost(i, false)? } else { 0.0 } + if e { lost(next, true)? } else { 0.0 };
-                if w.l + gone < 1e-3 * w.l.max(1e-3) {
+                if w.l + gone < num!(relative.result_check.solids_fits) * w.l.max(num!(relative.result_check.solids_fits)) {
                     return stop(Refusal::SelfOverlap, Some(w.at(0.5 * w.l).0), "the profile is wider than that piece of the path between two corners is long: on the inside the corners would cross");
                 }
             }
@@ -432,7 +432,7 @@ impl Maker<'_> {
                 } else {
                     let side = &self.sides[i];
                     let at = |x: f64| self.corner(j, (side.walk)(x)).unwrap_or([f64::NAN; 3]);
-                    let c = Cells::fine(self.over(side), &[&at], FIT).ok_or_else(|| lost("the walls do not meet cleanly in that corner", f.p))?;
+                    let c = Cells::fine(self.over(side), &[&at], num!(iterate.residual.solids_fit_2)).ok_or_else(|| lost("the walls do not meet cleanly in that corner", f.p))?;
                     let curve = c.curve(&at);
                     let range = [0.0, 1.0];
                     Some(Edge::Spline { from, to, curve: Box::new(curve), range, meet: None })
@@ -510,7 +510,7 @@ impl Maker<'_> {
                 out.push(a);
             }
             if x * y < 0.0 {
-                for _ in 0..60 {
+                for _ in 0..int!(steps.bisection.solids_back) {
                     let m = 0.5 * (a + b);
                     if (s.walk)(m)[0] * x > 0.0 { a = m } else { b = m }
                 }
@@ -518,7 +518,7 @@ impl Maker<'_> {
             }
         }
         out.sort_by(f64::total_cmp);
-        out.dedup_by(|a, b| *a - *b < 1e-6);
+        out.dedup_by(|a, b| *a - *b < num!(param.range_end.solids_strips));
         let last = out.len() - 1;
         out[last] = 1.0;
         out
@@ -528,7 +528,7 @@ impl Maker<'_> {
     fn wide(&self, p: usize, s0: bool, s1: bool) -> f64 {
         let n = self.path.walks.len();
         let l = self.path.walks[p].l;
-        let reach = self.sides.iter().flat_map(|s| (0..=8).map(|k| (s.walk)(f64::from(k) / 8.0)[0])).fold((0.0f64, 0.0f64), |(a, b), x| (a.min(x), b.max(x)));
+        let reach = self.sides.iter().flat_map(|s| (0..=int!(samples.along.solids_new)).map(|k| (s.walk)(f64::from(k) / int!(samples.along.solids_new, usize) as f64)[0])).fold((0.0f64, 0.0f64), |(a, b), x| (a.min(x), b.max(x)));
         let mut most = 0.0f64;
         for l in [reach.0, reach.1] {
             if s0 {
@@ -552,7 +552,7 @@ impl Maker<'_> {
             out.push(w.l - r.wide);
         }
         out.sort_by(f64::total_cmp);
-        out.dedup_by(|a, b| *a - *b < 1e-7 * w.l);
+        out.dedup_by(|a, b| *a - *b < num!(length.zero_edge.solids_path_breaks) * w.l);
         let last = out.len() - 1;
         out[last] = w.l;
         out
@@ -606,11 +606,11 @@ impl Maker<'_> {
             _ => {
                 let meets = self.meets(i, r, p[0]);
                 let f = self.truth(i, r, p, &meets);
-                let Some(c) = Cells::fine(breaks.to_vec(), &[&f], FIT) else { return stop(Refusal::FilletTolerance, Some(w.at(0.5 * w.l).0), "no edge of a sensible size follows the path there") };
+                let Some(c) = Cells::fine(breaks.to_vec(), &[&f], num!(iterate.residual.solids_fit_2)) else { return stop(Refusal::FilletTolerance, Some(w.at(0.5 * w.l).0), "no edge of a sensible size follows the path there") };
                 let curve = c.curve(&f);
                 let (a, b) = (self.b.pos(from), self.b.pos(to));
                 let d = sub3(b, a);
-                if curve.points.iter().all(|q| len(cross3(sub3(*q, a), d)) <= 1e-9 * len(d)) {
+                if curve.points.iter().all(|q| len(cross3(sub3(*q, a), d)) <= num!(length.lies_on.solids_rail) * len(d)) {
                     Edge::Line { from, to }
                 } else {
                     Edge::Spline { from, to, curve: Box::new(curve), range: [0.0, w.l], meet: None }
@@ -630,10 +630,10 @@ impl Maker<'_> {
         let none = |t: &str| SweepStop { why: Refusal::FilletTolerance, at: Some(w.at(0.5 * w.l).0), text: String::from(t) };
         if !r.sharp[0] && !r.sharp[1] {
             // without a corner a wall is the outline exactly, carried by three curves: the path, left and up
-            let far = self.sides.iter().flat_map(|s| (0..=8).map(|k| (s.walk)(f64::from(k) / 8.0))).map(|p| p[0].hypot(p[1])).fold(1e-3, f64::max);
+            let far = self.sides.iter().flat_map(|s| (0..=int!(samples.along.solids_new)).map(|k| (s.walk)(f64::from(k) / int!(samples.along.solids_new, usize) as f64))).map(|p| p[0].hypot(p[1])).fold(num!(length.smallest_size.solids_wall), f64::max);
             let (c, x, y) = (|t: f64| w.stand(t).p, |t: f64| w.stand(t).left.map(|v| v * far), |t: f64| w.stand(t).up.map(|v| v * far));
-            let long = Cells::fine(breaks.to_vec(), &[&c, &x, &y], 0.3 * FIT).ok_or_else(|| none("no wall of a sensible size follows the path there"))?;
-            let pieces = if let Kind::Arc(c, ccw) = &s.part.kind { (sweep_of(&s.part, *c, *ccw).0 / 2.1).ceil().max(1.0) as usize } else { 1 };
+            let long = Cells::fine(breaks.to_vec(), &[&c, &x, &y], num!(mesh.heuristic.solids_cost) * num!(iterate.residual.solids_fit_2)).ok_or_else(|| none("no wall of a sensible size follows the path there"))?;
+            let pieces = if let Kind::Arc(c, ccw) = &s.part.kind { (sweep_of(&s.part, *c, *ccw).0 / 2.1).ceil().max(num!(mesh.heuristic.solids_wall_2)) as usize } else { 1 };
             let f = crate::loft::form(&s.part, pieces).ok_or_else(|| none("no wall of a sensible size follows the profile there"))?;
             let [c, x, y] = [long.curve(&c), long.curve(&x), long.curve(&y)].map(|c| c.points);
             let nv = c.len();
@@ -655,12 +655,12 @@ impl Maker<'_> {
         let picks: Vec<f64> = { let o = self.over(s); let mut v = o.clone(); v.extend(o.windows(2).flat_map(|w| [w[0] + (w[1] - w[0]) / 3.0, w[0] + 2.0 * (w[1] - w[0]) / 3.0])); v };
         let at_side: Vec<(P2, [Option<Meet>; 2])> = picks.iter().map(|x| { let p = (s.walk)(*x); (p, self.meets(i, r, p[0])) }).collect();
         let ways: Vec<Box<dyn Fn(f64) -> Vec3 + '_>> = at_side.iter().map(|(p, m)| Box::new(self.truth(i, r, *p, m)) as Box<dyn Fn(f64) -> Vec3>).collect();
-        let long = Cells::fine(breaks.to_vec(), &ways.iter().map(|f| f.as_ref()).collect::<Vec<_>>(), 0.5 * FIT).ok_or_else(|| none("no wall of a sensible size follows the path there"))?;
+        let long = Cells::fine(breaks.to_vec(), &ways.iter().map(|f| f.as_ref()).collect::<Vec<_>>(), num!(mesh.heuristic.solids_wall) * num!(iterate.residual.solids_fit_2)).ok_or_else(|| none("no wall of a sensible size follows the path there"))?;
         let spots: Vec<f64> = { let b = &long.breaks; [b[0], b[b.len() - 1]].into_iter().chain((0..6).map(|k| b[0] + (b[b.len() - 1] - b[0]) * (f64::from(k) + 0.37) / 6.0)).collect() };
         let point = |x: f64, t: f64| { let p = (s.walk)(x); let m = self.meets(i, r, p[0]); self.truth(i, r, p, &m)(t) };
         let round: Vec<Box<dyn Fn(f64) -> Vec3 + '_>> = spots.iter().map(|t| { let t = *t; Box::new(move |x: f64| point(x, t)) as Box<dyn Fn(f64) -> Vec3> }).collect();
         let start = if r.sharp.iter().any(|x| *x) { self.over(s) } else { let mut v = vec![0.0, 1.0]; v.extend(&s.knots); v.sort_by(f64::total_cmp); v };
-        let wide = Cells::fine(start, &round.iter().map(|f| f.as_ref()).collect::<Vec<_>>(), 0.5 * FIT).ok_or_else(|| none("no wall of a sensible size follows the profile there"))?;
+        let wide = Cells::fine(start, &round.iter().map(|f| f.as_ref()).collect::<Vec<_>>(), num!(mesh.heuristic.solids_wall) * num!(iterate.residual.solids_fit_2)).ok_or_else(|| none("no wall of a sensible size follows the profile there"))?;
         // all values, the rows along the path first
         let t = long.sites();
         let rows: Vec<Vec<Vec3>> = wide.sites().iter().map(|x| {
@@ -680,19 +680,19 @@ impl Maker<'_> {
         let patch = Patch::new(&made);
         let mut off = 0.0f64;
         for a in wide.breaks.windows(2) {
-            for x in [0.21, 0.71] {
+            for x in [num!(samples.along.solids_wall), num!(samples.along.solids_wall_3)] {
                 let p = (s.walk)(a[0] + x * (a[1] - a[0]));
                 let m = self.meets(i, r, p[0]);
                 let f = self.truth(i, r, p, &m);
                 for b in long.breaks.windows(2) {
-                    for y in [0.29, 0.77] {
+                    for y in [num!(samples.along.solids_wall_2), num!(samples.along.solids_wall_4)] {
                         let (u, v) = (a[0] + x * (a[1] - a[0]), b[0] + y * (b[1] - b[0]));
                         off = off.max(len(sub3(patch.spot([u, v]), f(v))));
                     }
                 }
             }
         }
-        if !(off <= 4.0 * FIT) {
+        if !(off <= num!(relative.factor_on_tolerance.solids_wall) * num!(iterate.residual.solids_fit_2)) {
             return Err(none(&format!("the wall there could not be followed ({off:.1e} mm off)")));
         }
         Ok(flat_or(made))
@@ -720,7 +720,7 @@ impl Maker<'_> {
             (PathPiece::Line { .. }, Kind::Curve(s)) => {
                 // longer than the piece at both ends: corners may lie beyond them
                 let n = self.path.walks.len();
-                let reach = [i, (i + 1) % n].iter().filter(|k| self.path.sharp[**k]).flat_map(|k| self.sides.iter().flat_map(move |s| (0..=8).map(move |x| (k, (s.walk)(f64::from(x) / 8.0)[0])))).map(|(k, x)| self.meet(*k, x).map_or(0.0, |m| m.before.abs().max(m.after.abs()))).fold(0.0, f64::max);
+                let reach = [i, (i + 1) % n].iter().filter(|k| self.path.sharp[**k]).flat_map(|k| self.sides.iter().flat_map(move |s| (0..=int!(samples.along.solids_new)).map(move |x| (k, (s.walk)(f64::from(x) / int!(samples.along.solids_new, usize) as f64)[0])))).map(|(k, x)| self.meet(*k, x).map_or(0.0, |m| m.before.abs().max(m.after.abs()))).fold(0.0, f64::max);
                 let e = if reach > 0.0 { 1.5 * reach } else { 0.0 };
                 let g = Stand { p: along(f.p, f.t, -e), ..f };
                 let c = s.curve().ok()?.mapped(&|q| put(&g, [q[0], q[1]]));
@@ -735,14 +735,14 @@ impl Maker<'_> {
                 match &p.kind {
                     Kind::Line => {
                         let (r0, r1) = (rho(p.from), rho(p.to));
-                        if d[1].abs() <= 1e-12 * l {
+                        if d[1].abs() <= num!(length.same_geometry.solids_exact) * l {
                             // level: a ring in a plane; the material lies on the left of the side
                             let normal = if d[0] > 0.0 { up.map(|x| -x) } else { up };
                             return Some((Surface::Plane { origin: c(p.from[1]), normal }, true));
                         }
                         // does the outside look away from the axis: the normal of the side to its right, against `out`
                         let out = if left { d[1] < 0.0 } else { d[1] > 0.0 };
-                        if (r1 - r0).abs() <= 1e-12 * l {
+                        if (r1 - r0).abs() <= num!(length.same_geometry.solids_exact) * l {
                             return Some((Surface::Cylinder { origin: c(p.from[1]), axis: up, radius: r0 }, out));
                         }
                         let widens = (r1 - r0) * d[1] > 0.0;
@@ -750,7 +750,7 @@ impl Maker<'_> {
                     }
                     Kind::Arc(k, ccw) => {
                         let (major, minor) = (rho(*k), sweep_of(p, *k, *ccw).1);
-                        (major > 1.001 * minor).then(|| (Surface::Torus { origin: c(k[1]), axis: up, major, minor }, *ccw))
+                        (major > num!(relative.result_check.solids_exact) * minor).then(|| (Surface::Torus { origin: c(k[1]), axis: up, major, minor }, *ccw))
                     }
                     Kind::Curve(_) => None,
                 }
@@ -765,9 +765,9 @@ fn flat_or(s: SplineSurface) -> (Surface, bool, bool) {
     let (nu, nv) = (s.points.len() / s.nv, s.nv);
     let (o, c, d) = (s.points[0], s.points[(nu - 1) * nv], s.points[nu * nv - 1]);
     let z = cross3(sub3(d, o), sub3(s.points[nv - 1], c));
-    if len(z) > 1e-9 {
+    if len(z) > num!(guard.direction.solids_plane_of) {
         let z = unit(z);
-        if s.points.iter().all(|q| dot3(sub3(*q, o), z).abs() <= 1e-9) {
+        if s.points.iter().all(|q| dot3(sub3(*q, o), z).abs() <= num!(length.lies_on.solids_rail)) {
             let patch = Patch::new(&s);
             let j = patch.first([0.5 * (patch.lo[0] + patch.hi[0]), 0.5 * (patch.lo[1] + patch.hi[1])]);
             let normal = if dot3(j.cross(), z) > 0.0 { z } else { z.map(|x| -x) };
@@ -788,7 +788,7 @@ fn prove(b: Body) -> Result<Body, SweepStop> {
     let why = |what: String| SweepStop { why: Refusal::Unsupported, at: None, text: format!("the body did not pass its proof ({what})") };
     b.check().map_err(|e| why(format!("its faces do not close: {e:?}")))?;
     let size = b.vertices.iter().flatten().fold(0.0f64, |s, x| s.max(x.abs()));
-    let coarse = (2e-3 * size).min(0.05);
+    let coarse = (num!(mesh.chord.solids_prove) * size).min(num!(mesh.chord.solids_helix_steps));
     let mesh = b.mesh_checked(coarse).map_err(|e| why(format!("a wall folds, or cannot be meshed: {e:?}")))?;
     if !mesh.is_closed() {
         return Err(why(String::from("its mesh is open")));
@@ -796,9 +796,9 @@ fn prove(b: Body) -> Result<Body, SweepStop> {
     if let Some(p) = crossing(&mesh) {
         return stop(Refusal::SelfOverlap, Some(p), "the body would run through itself there: the profile is too wide for the path, or the path comes back to where it was");
     }
-    crate::step_check::check_read(&b, 1e-7).map_err(|e| why(e.1))?;
+    crate::step_check::check_read(&b, num!(iterate.residual.solids)).map_err(|e| why(e.1))?;
     let v = b.volume_measured().map_err(|e| why(format!("volume: {e:?}")))?;
-    let chord = 0.25 * coarse;
+    let chord = num!(mesh.heuristic.solids_screw_mesh) * coarse;
     let fine = b.mesh_checked(chord).map_err(|e| why(format!("mesh: {e:?}")))?;
     let (mut six, mut skin) = (0.0, 0.0);
     let c = fine.points[0];
@@ -807,7 +807,7 @@ fn prove(b: Body) -> Result<Body, SweepStop> {
         six += dot3(p, cross3(q, r));
         skin += 0.5 * len(cross3(sub3(q, p), sub3(r, p)));
     }
-    if !(fine.is_closed() && v.value > 0.0 && (v.value - six / 6.0).abs() <= 1.5 * chord * skin + v.error) {
+    if !(fine.is_closed() && v.value > 0.0 && (v.value - six / 6.0).abs() <= num!(relative.result_check.solids_prove_2) * chord * skin + v.error) {
         return Err(why(format!("the volume {} is not that of its mesh, {}", v.value, six / 6.0)));
     }
     Ok(b)

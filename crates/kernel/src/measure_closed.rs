@@ -115,7 +115,7 @@ impl Body {
                 let (a, b) = k.ends();
                 let far = a.iter().chain(&b).chain(&o).fold(0.0f64, |m, x| m.max(x.abs()));
                 let long = k.samples(4).windows(2).map(|w| len(sub3(w[1], w[0]))).sum::<f64>();
-                let (v, e1) = integrate(&k.cuts, &k.at, &|p, dp| cross3(sub3(p, base), dp), 1e-15 * far * long);
+                let (v, e1) = integrate(&k.cuts, &k.at, &|p, dp| cross3(sub3(p, base), dp), num!(relative.result_check.measure_closed_part) * far * long);
                 let (s, e2) = integrate(
                     &k.cuts,
                     &k.at,
@@ -132,7 +132,7 @@ impl Body {
                         let speed = len(dp);
                         let mut bend = 0.0;
                         if gap.abs() > num!(length.zero_edge.solids) && speed > 0.0 {
-                            let h = 1e-5 / speed;
+                            let h = num!(param.difference_step.measure_closed_part) / speed;
                             let at = |k: f64| level(&f.surface, std::array::from_fn(|i| p[i] + k * h * dp[i])).map(|x| x.1);
                             if let (Some(a), Some(b)) = (at(-1.0), at(1.0)) {
                                 let dn: Vec3 = std::array::from_fn(|i| (b[i] - a[i]) / (2.0 * h));
@@ -141,7 +141,7 @@ impl Body {
                         }
                         [turn - gap * dot3(foot, cross3(dp, n)) + bend]
                     },
-                    1e-15 * far * far * long,
+                    num!(relative.result_check.measure_closed_part) * far * far * long,
                 );
                 let sign = if rev { -1.0 } else { 1.0 };
                 for i in 0..3 {

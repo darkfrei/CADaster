@@ -170,7 +170,7 @@ pub fn interior_sample(polys: &[&Poly], period: Option<f64>) -> Option<[f64; 2]>
 /// as `interior_sample`; `floor`: the height at which a region without a lower loop ends (the
 /// tip of a cone)
 pub fn interior_sample_over(polys: &[&Poly], period: Option<f64>, floor: Option<f64>) -> Option<[f64; 2]> {
-    if polys.iter().map(|p| p.pts.len()).sum::<usize>() > 400 {
+    if polys.iter().map(|p| p.pts.len()).sum::<usize>() > int!(samples.along.round_combine_known) {
         // looked for on thinned loops, then held to the full ones by the same two conditions
         let thin = |p: &&Poly| Poly { pts: p.pts.iter().step_by((p.pts.len() / 48).max(1)).copied().collect(), nu: p.nu, span: p.span };
         let thin: Vec<Poly> = polys.iter().map(thin).collect();
@@ -191,9 +191,9 @@ fn interior_sample_full(polys: &[&Poly], period: Option<f64>, floor: Option<f64>
     xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
     let wraps = polys.iter().any(|p| p.nu != 0);
     let (x0, x1) = if wraps { (xs[0], xs[0] + period.unwrap_or(0.0)) } else { (xs[0], xs[xs.len() - 1]) };
-    let mut cols: Vec<f64> = (0..32).map(|k| x0 + (x1 - x0) * (k as f64 + 0.5) / 32.0).collect();
+    let mut cols: Vec<f64> = (0..int!(samples.along.round_interior_sample_full_2)).map(|k| x0 + (x1 - x0) * (k as f64 + 0.5) / 32.0).collect();
     xs.dedup_by(|a, b| (*a - *b).abs() < num!(length.same_point.model));
-    if xs.len() <= 64 {
+    if xs.len() <= int!(limit.most.round_interior_sample_full) {
         for w in xs.windows(2) {
             cols.push(0.5 * (w[0] + w[1]));
         }
@@ -205,7 +205,7 @@ fn interior_sample_full(polys: &[&Poly], period: Option<f64>, floor: Option<f64>
         ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
         for w in ys.windows(2) {
             let gap = w[1] - w[0];
-            if gap > 2.0 * num!(length.contact.round_clear) {
+            if gap > num!(relative.factor_on_tolerance.round_same_surf) * num!(length.contact.round_clear) {
                 let q = [xq, 0.5 * (w[0] + w[1])];
                 // only the gaps that are inside the region (a wide hole must not crowd out a thin ring)
                 if winding(polys, period, q) == 1 {
@@ -216,7 +216,7 @@ fn interior_sample_full(polys: &[&Poly], period: Option<f64>, floor: Option<f64>
     }
     cands.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
     let mut best: Option<(f64, [f64; 2])> = None;
-    for (_, q) in cands.into_iter().take(24) {
+    for (_, q) in cands.into_iter().take(int!(samples.along.round_interior_sample_full)) {
         let c = chart_clearance(polys, period, q);
         if best.map_or(true, |b| c > b.0) {
             best = Some((c, q));
@@ -229,7 +229,7 @@ fn interior_sample_full(polys: &[&Poly], period: Option<f64>, floor: Option<f64>
 /// only as many are tested for lying inside as that takes
 pub(crate) fn has_sample(polys: &[&Poly], period: Option<f64>) -> bool {
     // (long loops are looked at with fewer points there, which is faster still)
-    if polys.iter().map(|p| p.pts.len()).sum::<usize>() > 400 {
+    if polys.iter().map(|p| p.pts.len()).sum::<usize>() > int!(samples.along.round_combine_known) {
         return interior_sample(polys, period).is_some();
     }
     let mut xs: Vec<f64> = polys.iter().flat_map(|p| p.pts.iter().map(|q| q[0])).collect();
@@ -239,19 +239,19 @@ pub(crate) fn has_sample(polys: &[&Poly], period: Option<f64>) -> bool {
     xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
     let wraps = polys.iter().any(|p| p.nu != 0);
     let (x0, x1) = if wraps { (xs[0], xs[0] + period.unwrap_or(0.0)) } else { (xs[0], xs[xs.len() - 1]) };
-    let mut cols: Vec<f64> = (0..32).map(|k| x0 + (x1 - x0) * (k as f64 + 0.5) / 32.0).collect();
+    let mut cols: Vec<f64> = (0..int!(samples.along.round_interior_sample_full_2)).map(|k| x0 + (x1 - x0) * (k as f64 + 0.5) / 32.0).collect();
     xs.dedup_by(|a, b| (*a - *b).abs() < num!(length.same_point.model));
-    if xs.len() <= 64 {
+    if xs.len() <= int!(limit.most.round_interior_sample_full) {
         cols.extend(xs.windows(2).map(|w| 0.5 * (w[0] + w[1])));
     }
     let mut cands: Vec<(f64, [f64; 2])> = Vec::new();
     for xq in cols {
         let mut ys = crossings_at(polys, period, xq);
         ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-        cands.extend(ys.windows(2).filter(|w| w[1] - w[0] > 2.0 * num!(length.contact.round_clear)).map(|w| (w[1] - w[0], [xq, 0.5 * (w[0] + w[1])])));
+        cands.extend(ys.windows(2).filter(|w| w[1] - w[0] > num!(relative.factor_on_tolerance.round_same_surf) * num!(length.contact.round_clear)).map(|w| (w[1] - w[0], [xq, 0.5 * (w[0] + w[1])])));
     }
     cands.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
-    cands.into_iter().filter(|c| winding(polys, period, c.1) == 1).take(24).any(|c| chart_clearance(polys, period, c.1) >= num!(length.contact.round_clear))
+    cands.into_iter().filter(|c| winding(polys, period, c.1) == 1).take(int!(samples.along.round_interior_sample_full)).any(|c| chart_clearance(polys, period, c.1) >= num!(length.contact.round_clear))
 }
 
 // a point of a loop that is not at the x of a vertex of another loop with the same sampling

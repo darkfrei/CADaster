@@ -126,7 +126,7 @@ fn conic_of(c: &SplineCurve) -> Option<(Conic, f64, f64)> {
     let k = piece(0)?;
     let size = c.points.iter().map(|p| len(sub3(*p, c.points[0]))).fold(0.0, f64::max);
     let (a, b) = c.domain();
-    if (0..=8 * n).any(|i| k.gap(c.point(a + (b - a) * i as f64 / (8 * n) as f64)) > num!(length.lies_on.boolean) * size) {
+    if (0..=int!(samples.along.step_check_read, usize) * n).any(|i| k.gap(c.point(a + (b - a) * i as f64 / (int!(samples.along.step_check_read, usize) * n) as f64)) > num!(length.lies_on.boolean) * size) {
         return None;
     }
     let (t0, mut t1) = (k.param(c.points[0]), k.param(c.points[2 * n]));
@@ -135,7 +135,7 @@ fn conic_of(c: &SplineCurve) -> Option<(Conic, f64, f64)> {
         while t1 <= t0 {
             t1 += TAU;
         }
-        if t1 - t0 > 0.51 * TAU * n as f64 {
+        if t1 - t0 > num!(angle.limit.step_conic_of) * TAU * n as f64 {
             return None;
         }
     }
@@ -151,7 +151,7 @@ fn conic_kept(c: &SplineCurve) -> Option<(Conic, f64, f64)> {
         Conic::Ellipse { .. } => Span::ellipse([0.0; 2], [1.0, 0.0], [0.0, 1.0], k.1, k.2).len(),
         _ => 1,
     };
-    (n == pieces && (0..=n).all(|i| c.knots[i] == i as f64 && (w(2 * i) - 1.0).abs() <= 1e-12) && (0..n).all(|i| (w(2 * i + 1) - w(1)).abs() <= 1e-12)).then_some(k)
+    (n == pieces && (0..=n).all(|i| c.knots[i] == i as f64 && (w(2 * i) - 1.0).abs() <= num!(relative.result_check.step_conic_kept)) && (0..n).all(|i| (w(2 * i + 1) - w(1)).abs() <= num!(relative.result_check.step_conic_kept))).then_some(k)
 }
 
 /// a surface that is a conic turned about an axis: the conic, a point of the axis, its direction

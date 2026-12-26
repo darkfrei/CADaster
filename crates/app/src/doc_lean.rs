@@ -308,7 +308,7 @@ impl Doc {
     pub(super) fn closed_words(&self) -> String {
         let (Some(z), Some(h)) = (self.closed_at(self.at), self.step().height) else { return String::new() };
         match z < h.abs() - num!(length.smallest_size.round) {
-            true => format!("; the sides meet at height {}, below the {} asked for: the pull ends there in a ridge or a point", crate::pairs::num_text((z * 1e6).round() / 1e6), short(h.abs())),
+            true => format!("; the sides meet at height {}, below the {} asked for: the pull ends there in a ridge or a point", crate::pairs::num_text((z * num!(output.rounding.model_closed_words)).round() / num!(output.rounding.model_closed_words)), short(h.abs())),
             false => String::from("; the sides meet at the full height: a ridge or a point instead of a flat top"),
         }
     }

@@ -243,7 +243,7 @@ pub(crate) fn lies(body: &Body, frame: &Frame, face: u32, spot: &Spot) -> bool {
                     p[1..p.len() - 1].iter().any(|q| {
                         let q = sub(put(frame, *q), *at);
                         let q = sub(q, axis.map(|x| x * dot(q, *axis)));
-                        len(cross(m, q)).atan2(dot(m, q)) < half - 1e-6
+                        len(cross(m, q)).atan2(dot(m, q)) < half - num!(angle.limit.model_lies)
                     })
                 })
             });
@@ -348,8 +348,8 @@ impl Mark {
     // the same sort of edge: faces that look the same way (the numbers of a step may have changed)
     fn like(&self, o: &Mark) -> bool {
         self.kind == o.kind && self.outer == o.outer && self.faces.iter().zip(&o.faces).all(|(a, b)| a.0 == b.0 && match a.0 {
-            0 => dot(a.1, b.1) > 0.9,
-            1..=3 => dot(a.1, b.1).abs() > 0.9,
+            0 => dot(a.1, b.1) > num!(angle.limit.model_like),
+            1..=3 => dot(a.1, b.1).abs() > num!(angle.limit.model_like),
             _ => true,
         })
     }
@@ -377,7 +377,7 @@ fn find(body: &Body, frame: &Frame, pick: &(Pick, Option<[Spot; 2]>), said: &mut
             let there = |e: &u32| len(sub(put(frame, middle(body, *e)), was.middle)) < num!(length.same_point.model_find);
             let mut same: Vec<(u32, f64)> = (0..count as u32).filter(there).filter_map(|e| here(e).map(|m| (e, m.long))).collect();
             if same.len() > 1 {
-                same.retain(|x| (x.1 - was.long).abs() < 1e-6 * was.long.max(1.0));
+                same.retain(|x| (x.1 - was.long).abs() < num!(relative.result_check.model_proved) * was.long.max(num!(relative.result_check.model_mouths_rounded)));
             }
             match same[..] {
                 [(e, _)] => Ok(keep(vec![e])),
@@ -395,7 +395,7 @@ fn find(body: &Body, frame: &Frame, pick: &(Pick, Option<[Spot; 2]>), said: &mut
                 [] => Err(String::from("this part has no edge that can take a fillet (all its edges are smooth, or lie on a screw face)")),
                 [a, b, ..] if b.0 - a.0 < num!(length.same_point.model_find) => Err(format!("edge {} and edge {} are equally near to {} {} {}: give a point on the edge you mean, not on its end", a.1, b.1, short(p[0]), short(p[1]), short(p[2]))),
                 [a, ..] => {
-                    if a.0 > 0.01 {
+                    if a.0 > num!(march.reach.model_round_made_by_2) {
                         said.push(format!("the nearest edge ({}) is {} mm away from the point", a.1, short(a.0)));
                     }
                     Ok(keep(vec![a.1]))
@@ -560,7 +560,7 @@ fn refusal(body: &Body, edges: &[EdgeId], r: &Rounding, e: FilletRefusal) -> Str
         let list: &[EdgeId] = one.as_ref().filter(|_| !together).map_or(edges, |x| x);
         let start = std::time::Instant::now();
         let (mut lo, mut hi) = (0.0, r.radius);
-        while hi - lo > 0.005 * r.radius.max(0.1) && start.elapsed().as_millis() < 1500 {
+        while hi - lo > num!(iterate.integral.model_refusal) * r.radius.max(num!(iterate.integral.model_refusal_2)) && start.elapsed().as_millis() < 1500 {
             let mid = (lo + hi) / 2.0;
             if made(list, mid) { lo = mid } else { hi = mid }
         }
@@ -688,7 +688,7 @@ fn chains(body: &Body, rows: &mut [EdgeRow]) {
 fn around(c: V3, axis: V3, from: V3, turn: f64) -> Vec<V3> {
     let x = sub(from, c);
     let y = cross(axis, x);
-    let n = ((turn / 0.05).ceil() as usize).max(2);
+    let n = ((turn / num!(samples.along.model_around)).ceil() as usize).max(2);
     (0..=n).map(|i| {
         let (s, k) = (turn * i as f64 / n as f64).sin_cos();
         [0, 1, 2].map(|j| c[j] + x[j] * k + y[j] * s)
@@ -704,7 +704,7 @@ impl EdgeRow {
     /// `edge 7: line, 40 mm, between 1 top 1 side 0, outer, from 0 0 20 to 40 0 20`
     pub fn text(&self) -> String {
         // a hair under 0 is 0, not -0
-        let p = |v: V3| v.map(|x| short(if x.abs() < 5e-4 { 0.0 } else { x })).join(" ");
+        let p = |v: V3| v.map(|x| short(if x.abs() < num!(output.rounding.model_mm) { 0.0 } else { x })).join(" ");
         let place = match self.round {
             Some((c, r)) if self.kind == "circle" => format!("centre {}, radius {}", p(c), short(r)),
             Some((_, r)) => format!("radius {}, from {} to {}", short(r), p(self.ends[0]), p(self.ends[1])),
@@ -934,7 +934,7 @@ pub fn sides(body: &Body, frame: &Frame, names: &[(String, Spot)], e: u32) -> [S
 fn largest(top: f64, made: impl Fn(f64) -> bool) -> Option<f64> {
     let start = std::time::Instant::now();
     let (mut lo, mut hi) = (0.0, top);
-    while hi - lo > 0.005 * top.max(0.1) && start.elapsed().as_millis() < 1500 {
+    while hi - lo > num!(iterate.integral.model_refusal) * top.max(num!(iterate.integral.model_refusal_2)) && start.elapsed().as_millis() < 1500 {
         let mid = (lo + hi) / 2.0;
         if made(mid) { lo = mid } else { hi = mid }
     }
@@ -959,7 +959,7 @@ fn chamfer_refusal(body: &Body, edges: &[EdgeId], b: &Bevel, turned: &[EdgeId], 
             let list: &[EdgeId] = one.as_ref().filter(|_| !together).map_or(edges, |x| x);
             // what is said is what was made: the second leg rounded too
             let shown = |a: f64| match b.legs.sized(a) {
-                Legs::Two(a, c) => Legs::Two(a, (c * 1000.0).floor() / 1000.0),
+                Legs::Two(a, c) => Legs::Two(a, (c * num!(output.rounding.model_edge_line)).floor() / num!(output.rounding.model_edge_line)),
                 l => l,
             };
             match largest(b.legs.first(), |a| made(list, shown(a))) {
@@ -1090,8 +1090,8 @@ pub(crate) fn chamfer_ask(args: &[String]) -> Result<ChamferAsk, String> {
     if flip == Some(true) && matches!(legs, Some(Legs::Equal(_))) {
         return Err(pairs::refuse(f, "flip goes with size2 or angle: two equal legs are the same both ways"));
     }
-    if tolerance.is_some_and(|t| t <= 0.0 || t > pairs::FILLET_COARSEST) {
-        return Err(pairs::refuse(f, &format!("tolerance is a distance in mm above 0, {} at most", pairs::FILLET_COARSEST)));
+    if tolerance.is_some_and(|t| t <= 0.0 || t > num!(iterate.integral.model_fillet_coarsest)) {
+        return Err(pairs::refuse(f, &format!("tolerance is a distance in mm above 0, {} at most", num!(iterate.integral.model_fillet_coarsest))));
     }
     let what = match (p.has("change"), p.has("remove"), p.one("step").map(|s| pairs::whole(f, "step", s)).transpose()?) {
         (false, false, None) => Do::Add,

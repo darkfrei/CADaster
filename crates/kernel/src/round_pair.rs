@@ -226,7 +226,7 @@ pub fn relation(geo: &Geo, f: &RFace, g: &RFace) -> Result<Rel, Refusal> {
 // does the straight line of a cylinder through the point q (on the surface) nowhere run through
 // the inside of the face: at no height is there material on both sides of it
 fn ends_at(face: &RFace, q: V3) -> bool {
-    const ASIDE: f64 = 1e-4;
+    #[allow(dead_code)] const ASIDE: f64 = crate::numbers::DEFAULT.march.nudge.round_aside;
     let x = face.surf.chart(q)[0];
     let polys: Vec<&crate::round_geo::Poly> = face.polys.iter().collect();
     let mut ys: Vec<f64> = polys.iter().flat_map(|p| p.pts.iter().map(|q| q[1])).collect();
@@ -235,7 +235,7 @@ fn ends_at(face: &RFace, q: V3) -> bool {
     let on = |x: f64, y: f64| crate::round_geo::winding(&polys, face.surf.period(), [x, y]) == 1;
     !face.tip && ys.windows(2).all(|w| {
         let y = (w[0] + w[1]) / 2.0;
-        !(on(x - ASIDE, y) && on(x + ASIDE, y))
+        !(on(x - num!(march.nudge.round_aside), y) && on(x + num!(march.nudge.round_aside), y))
     })
 }
 
@@ -303,9 +303,9 @@ fn roots_near(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64, near: &dyn Fn(V3) -> boo
     let (t0, t1) = geo.range(s);
     let sw = t1 - t0;
     let n = match c {
-        Curve::Line { .. } => 64usize,
-        Curve::Conic { .. } => ((sw / TAU * 720.0).ceil() as usize).clamp(48, 720),
-        Curve::Free(_) => (2 * geo.poly(s).len()).clamp(64, 2000),
+        Curve::Line { .. } => int!(samples.along.round_roots_near, usize),
+        Curve::Conic { .. } => ((sw / TAU * 720.0).ceil() as usize).clamp(int!(samples.along.round_roots_near_2), 720),
+        Curve::Free(_) => (2 * geo.poly(s).len()).clamp(int!(samples.along.round_roots_near), 2000),
     };
     let tk = |k: usize| t0 + sw * k as f64 / n as f64;
     let f: Vec<f64> = (0..=n).map(|k| g(c.at(tk(k)))).collect();
@@ -315,7 +315,7 @@ fn roots_near(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64, near: &dyn Fn(V3) -> boo
     let maxabs = f.iter().fold(0.0f64, |m, v| m.max(v.abs()));
     let bisect = |mut lo: f64, mut hi: f64| -> f64 {
         let flo = sgn(g(c.at(lo)));
-        for _ in 0..100 {
+        for _ in 0..int!(steps.bisection.round_roots_near_2) {
             let mid = 0.5 * (lo + hi);
             if mid == lo || mid == hi {
                 break;
@@ -347,12 +347,12 @@ fn roots_near(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64, near: &dyn Fn(V3) -> boo
         if b == 0.0 || sgn(a) != sgn(b) || sgn(d) != sgn(b) {
             continue;
         }
-        if !(b.abs() <= a.abs() && b.abs() <= d.abs()) || b.abs() > 0.2 * maxabs {
+        if !(b.abs() <= a.abs() && b.abs() <= d.abs()) || b.abs() > num!(relative.factor_on_tolerance.round_roots_near) * maxabs {
             continue;
         }
         let sg = sgn(b) as f64;
         let (mut lo, mut hi) = (tk(k - 1), tk(k + 1));
-        for _ in 0..80 {
+        for _ in 0..int!(steps.bisection.round_roots_near) {
             let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
             if sg * g(c.at(m1)) < sg * g(c.at(m2)) {
                 hi = m2;
@@ -373,7 +373,7 @@ fn roots_near(geo: &Geo, s: Seg, g: &dyn Fn(V3) -> f64, near: &dyn Fn(V3) -> boo
 }
 
 // what is farther than this from the box of a face has nothing to do with it (mm)
-const NEAR: f64 = 1e-2;
+#[allow(dead_code)] const NEAR: f64 = crate::numbers::DEFAULT.march.reach.round_near;
 
 struct Hit {
     p: V3,
@@ -387,7 +387,7 @@ struct Hit {
 fn edge_hits(geo: &Geo, x: &RFace, y: &RFace) -> Result<Vec<Hit>, Refusal> {
     let mut out = Vec::new();
     let g = |p: V3| y.surf.g(p);
-    let m = NEAR + 4.0 * geo.tol + y.loose;
+    let m = num!(march.reach.round_near) + 4.0 * geo.tol + y.loose;
     let near = |p: V3| y.in_box(p, m);
     let mut seen: Vec<u32> = Vec::new();
     let mut segs: Vec<Seg> = x.segs().collect();

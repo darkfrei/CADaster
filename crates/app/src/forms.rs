@@ -477,7 +477,7 @@ impl App {
                 } else {
                     p
                 };
-                p.iter().map(|v| short((v * 1000.0).round() / 1000.0)).collect()
+                p.iter().map(|v| short((v * num!(output.rounding.window_form_click)).round() / num!(output.rounding.window_form_click))).collect()
             }).ok_or("click a point of a body"),
             Kind::Flat => self.snap(sx, sy).map(|p| p.iter().map(|v| short(*v + 0.0)).collect()).ok_or("the sketch plane is seen from its edge: turn the view first"),
             Kind::Line => match self.pick_sketch(sx, sy) {

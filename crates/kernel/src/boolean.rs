@@ -86,7 +86,7 @@ fn load(b: &Body, pool: &mut Pool) -> Result<Vec<PFace>, Refusal> {
         let d = sum / cnt;
         for l in &loops {
             for &v in l {
-                if (dot3(n, pool.pts[v as usize]) - d).abs() > 2.0 * num!(length.lies_on.boolean_snap) {
+                if (dot3(n, pool.pts[v as usize]) - d).abs() > num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.lies_on.boolean_snap) {
                     return Err(Refusal::Unsupported);
                 }
             }
@@ -97,7 +97,7 @@ fn load(b: &Body, pool: &mut Pool) -> Result<Vec<PFace>, Refusal> {
                 s = add3(s, cross3(pool.pts[l[i] as usize], pool.pts[l[(i + 1) % l.len()] as usize]));
             }
             let a = 0.5 * dot3(s, n);
-            if (k == 0 && a <= 1e-12) || (k > 0 && a >= -1e-12) {
+            if (k == 0 && a <= num!(length.margin.boolean_load)) || (k > 0 && a >= -num!(length.margin.boolean_load)) {
                 return Err(Refusal::Unsupported);
             }
         }
@@ -141,7 +141,7 @@ fn inside(faces: &[PFace], pts: &[V3], p: V3) -> Result<bool, Refusal> {
                 continue;
             }
             let h = add3(p, scale3(dir, t.max(0.0)));
-            if (0..3).any(|k| h[k] < g.lo[k] - 1e-6 || h[k] > g.hi[k] + 1e-6) {
+            if (0..3).any(|k| h[k] < g.lo[k] - num!(length.margin.boolean_inside) || h[k] > g.hi[k] + num!(length.margin.boolean_inside)) {
                 continue;
             }
             match g.locate(pts, h, num!(length.lies_on.model), num!(length.lies_on.model))? {
@@ -293,18 +293,18 @@ pub(crate) fn combine_by(look: Look, a: &Body, b: &Body, how: Combine) -> Result
     let shells = shells_of(&faces);
     let vols: Vec<f64> = shells.iter().map(|s| shell_volume(&pool.pts, &faces, s)).collect();
     let big = vols.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-    let outer = vols.iter().filter(|&&v| v > 1e-9 * big.max(num!(guard.division.mesh))).count();
+    let outer = vols.iter().filter(|&&v| v > num!(relative.result_check.boolean_prove) * big.max(num!(guard.division.mesh))).count();
     if outer > 1 {
         return Err(Refusal::Pieces);
     }
-    if outer == 0 || vols.iter().any(|&v| v.abs() <= 1e-12 * big) {
+    if outer == 0 || vols.iter().any(|&v| v.abs() <= num!(relative.result_check.boolean_combine_by) * big) {
         return Err(Refusal::Touching);
     }
     let body = build_body(&pool.pts, &faces)?;
     body.check().map_err(|_| Refusal::Touching)?;
     // a last guard: the volume must lie where the operation allows it
     let (va, vb, vr) = (a.volume(), b.volume(), body.volume());
-    let eps = 1e-9 * (va.abs() + vb.abs());
+    let eps = num!(relative.result_check.boolean_prove) * (va.abs() + vb.abs());
     let fine = match how {
         Combine::Cut => vr <= va + eps && vr > 0.0,
         Combine::Common => vr <= va.min(vb) + eps && vr > 0.0,

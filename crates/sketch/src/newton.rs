@@ -11,8 +11,8 @@ use crate::{Report, Sketch, Status};
 #[allow(dead_code)] const TOL: f64 = crate::numbers::DEFAULT.iterate.residual.solver_tol;
 // a rule is dead when this much of it is new (the square of the sine)
 #[allow(dead_code)] const DEAD: f64 = crate::numbers::DEFAULT.relative.degenerate.solver_dead;
-const STEPS: usize = 40;
-const PARTS: usize = 10;
+#[allow(dead_code)] const STEPS: usize = crate::numbers::DEFAULT.steps.newton.solver_steps as usize;
+#[allow(dead_code)] const PARTS: usize = crate::numbers::DEFAULT.steps.retries.solver_parts as usize;
 
 struct Island {
     /// rule and number of its equation
@@ -35,8 +35,8 @@ struct Job<'a> {
 pub fn solve(s: &mut Sketch) -> Report {
     let nr = s.xy.len();
     let size = s.xy.iter().fold(0.0f64, |a, b| a.max(b.abs()));
-    let tol = num!(iterate.residual.solver_tol) * (size / 1000.0).max(1.0);
-    let mut o = chain::run(s, tol * 10.0);
+    let tol = num!(iterate.residual.solver_tol) * (size / num!(relative.factor_on_tolerance.solver_solve_3)).max(num!(relative.factor_on_tolerance.solver_solve_2));
+    let mut o = chain::run(s, tol * num!(relative.factor_on_tolerance.solver_solve));
     let mut all: Vec<f64> = s.xy.iter().chain(s.radii.iter()).copied().collect();
     let sides = sides(s);
     if !o.fight.is_empty() {
@@ -257,8 +257,8 @@ impl Job<'_> {
                 x[*v as usize] = *b;
             }
             w.write(x, all);
-            for p in 1..=PARTS {
-                let left = 1.0 - p as f64 / PARTS as f64;
+            for p in 1..=int!(steps.retries.solver_parts, usize) {
+                let left = 1.0 - p as f64 / int!(steps.retries.solver_parts, usize) as f64;
                 ok = w.go(x, all, Some((&m0, left)), &mut steps);
                 if !ok {
                     break;
@@ -268,7 +268,7 @@ impl Job<'_> {
         // which equations are extra, and which fight, at the place that was found
         self.lines(isle, all, &mut w.lines);
         w.matrix();
-        let off = |l: &Line| l.miss.abs() > self.tol * 10.0;
+        let off = |l: &Line| l.miss.abs() > self.tol * num!(relative.factor_on_tolerance.solver_solve);
         let dead: Vec<usize> = (0..isle.eqs.len()).filter(|&e| w.sky.dead[w.pos[e]]).collect();
         let fight = if ok { vec![] } else { dead.iter().copied().filter(|&e| off(&w.lines[e])).collect() };
         Found { ok, steps, dead, fight }
@@ -382,7 +382,7 @@ impl<'a> Walk<'a> {
         let want = |e: usize| part.map_or(0.0, |(m0, left)| m0[e] * left);
         self.job.lines(self.isle, all, &mut self.lines);
         let mut cost = self.cost(&want);
-        for _ in 0..STEPS {
+        for _ in 0..int!(steps.newton.solver_steps, usize) {
             if (0..m).all(|e| (self.lines[e].miss - want(e)).abs() <= self.job.tol) {
                 return true;
             }
@@ -418,7 +418,7 @@ impl<'a> Walk<'a> {
                 t /= 2.0;
                 if t < num!(relative.degenerate.mesh) {
                     // it does not get better: done when all is within a little more
-                    return (0..m).all(|e| (self.lines[e].miss - want(e)).abs() <= self.job.tol * 10.0);
+                    return (0..m).all(|e| (self.lines[e].miss - want(e)).abs() <= self.job.tol * num!(relative.factor_on_tolerance.solver_solve));
                 }
             }
         }

@@ -7,7 +7,7 @@ use crate::fillet::{bulk, FilletWarning, Filleted, Look};
 use crate::fillet_chain::{Around, Chain, Link};
 use crate::fillet_clear::{free_on_plane, free_on_plane_near, Fine};
 use crate::fillet_general::{clock, FilletFit};
-use crate::fillet_general_fit::{canal, curve, sites, Canal, ALONG};
+use crate::fillet_general_fit::{canal, curve, sites, Canal};
 use crate::fillet_general_path::{Carrier, Cut, Path};
 use crate::fillet_general_room::{apart, free, free_near, root, skin, volume, wall_free, Section, Stop, Wall};
 use crate::geom::{cross3, dot3, sub3};
@@ -60,20 +60,20 @@ pub(crate) fn on_edge(b: &Body, e: EdgeId, v: VertexId, q: Vec3) -> Option<(f64,
     }
     let mut ts = Vec::new();
     for w in c.cuts.windows(2) {
-        ts.extend((0..64).map(|k| w[0] + (w[1] - w[0]) * k as f64 / 64.0));
+        ts.extend((0..int!(samples.along.fillet_on_edge)).map(|k| w[0] + (w[1] - w[0]) * k as f64 / 64.0));
     }
     ts.push(z1);
     // a conic goes on beyond its vertex: for half a turn of a circle at most, and as far as it is long
     let more = match &b.edges[e.0 as usize] {
         Edge::Spline { .. } | Edge::Circle { .. } | Edge::Ellipse { .. } | Edge::Helix { .. } => 0.0,
-        Edge::Arc { .. } | Edge::EllipseArc { .. } => ((std::f64::consts::TAU - (z1 - z0)) / 2.0).min(1.5),
+        Edge::Arc { .. } | Edge::EllipseArc { .. } => ((std::f64::consts::TAU - (z1 - z0)) / 2.0).min(num!(march.step.fillet_follow)),
         _ => z1 - z0,
     };
     let (z0, z1) = if from == v { (z0 - more, z1) } else { (z0, z1 + more) };
     let ps: Vec<Vec3> = ts.iter().map(|t| (c.at)(*t).0).collect();
     let i = (0..ps.len()).min_by(|&i, &j| len3(sub3(ps[i], q)).total_cmp(&len3(sub3(ps[j], q))))?;
     let mut t = ts[i];
-    for _ in 0..30 {
+    for _ in 0..int!(steps.newton.fillet_stop) {
         let (p, d) = (c.at)(t);
         let step = dot3(sub3(q, p), d) / dot3(d, d).max(num!(guard.division.mesh));
         let next = (t + step).clamp(z0, z1);
@@ -85,7 +85,7 @@ pub(crate) fn on_edge(b: &Body, e: EdgeId, v: VertexId, q: Vec3) -> Option<(f64,
     let long: Vec<f64> = ps.windows(2).map(|w| len3(sub3(w[1], w[0]))).collect();
     let all: f64 = long.iter().sum();
     let k = ts.partition_point(|x| *x <= t).clamp(1, ts.len() - 1);
-    let beyond = |a: f64| (0..32).map(|i| len3(sub3((c.at)(a + (t - a) * f64::from(i + 1) / 32.0).0, (c.at)(a + (t - a) * f64::from(i) / 32.0).0))).sum::<f64>();
+    let beyond = |a: f64| (0..int!(samples.along.fillet_crosses_face)).map(|i| len3(sub3((c.at)(a + (t - a) * f64::from(i + 1) / 32.0).0, (c.at)(a + (t - a) * f64::from(i) / 32.0).0))).sum::<f64>();
     let run = if t < ts[0] {
         -beyond(ts[0])
     } else if t > ts[ts.len() - 1] {
@@ -150,9 +150,9 @@ impl Seg<'_> {
         let path = &self.path;
         let n = &path.nodes;
         let l = path.length();
-        let cuts: Vec<Cut> = (0..=16).map(|k| path.at(l * k as f64 / 16.0)).collect::<Result<_, _>>()?;
+        let cuts: Vec<Cut> = (0..=int!(samples.along.fillet_shape)).map(|k| path.at(l * k as f64 / int!(samples.along.fillet_shape, usize) as f64)).collect::<Result<_, _>>()?;
         let c0 = cuts[0];
-        let size = 1e-10 * (1.0 + l + self.path.pair.r);
+        let size = num!(relative.factor_on_tolerance.fillet_shape) * (1.0 + l + self.path.pair.r);
         if !path.closed && cuts.iter().all(|c| (0..2).all(|k| len3(sub3(c.a[k], c0.a[k])) < num!(length.same_point.model) && len3(cross3(sub3(c.p[k], c0.p[k]), c0.t)) < size)) {
             return Ok(Shape::Line);
         }
@@ -173,7 +173,7 @@ impl Seg<'_> {
             }
             let flat = |p: Vec3| -> (f64, Vec3) { let v = sub3(p, center); let h = dot3(v, axis); (h, sub3(v, scale3(axis, h))) };
             let major = len3(sub3(c0.c, center));
-            let small = 1e-9 * (1.0 + major);
+            let small = num!(relative.factor_on_tolerance.fillet_lay_of) * (1.0 + major);
             let foot = [flat(c0.p[0]), flat(c0.p[1])].map(|(h, v)| (h, dot3(v, sub3(c0.c, center)) / major));
             let same = cuts.iter().all(|c| {
                 let (h, v) = flat(c.c);
@@ -189,7 +189,7 @@ impl Seg<'_> {
             // the whole arc on its own side of the axis
             let sec = Section::of(path, c0)?;
             let e = scale3(sub3(c0.c, center), 1.0 / major);
-            if (0..=32).any(|k| dot3(sub3(add3(c0.c, scale3(sec.dir(sec.full * k as f64 / 32.0), self.path.pair.r)), center), e) < num!(length.contact.fillet_gap)) {
+            if (0..=int!(samples.along.fillet_crosses_face)).any(|k| dot3(sub3(add3(c0.c, scale3(sec.dir(sec.full * k as f64 / int!(samples.along.fillet_crosses_face, usize) as f64), self.path.pair.r)), center), e) < num!(length.contact.fillet_gap)) {
                 return Err(trace(Refusal::RadiusTooLarge, file!(), line!()));
             }
             Ok(Some(Shape::Ring { center, axis, major }))
@@ -365,10 +365,10 @@ fn fitted_end(from: VertexId, to: VertexId, at: &dyn Fn(f64) -> Result<Vec3, Ref
     let mut n = 2;
     loop {
         let breaks: Vec<f64> = (0..=n).map(|k| k as f64 / n as f64).collect();
-        let pts: Vec<Vec3> = sites(&breaks, ALONG).into_iter().map(at).collect::<Result<_, _>>()?;
+        let pts: Vec<Vec3> = sites(&breaks, int!(samples.along.fillet_along, usize)).into_iter().map(at).collect::<Result<_, _>>()?;
         let c: SplineCurve = curve(&breaks, &pts, false).ok_or(Refusal::FilletTolerance)?;
         let mut worst = 0.0f64;
-        for k in 0..5 * n {
+        for k in 0..int!(samples.along.fillet_fitted_end, usize) * n {
             let x = (k as f64 + 0.5) / (5 * n) as f64;
             worst = worst.max(off(c.point(x), x)?);
         }
@@ -376,7 +376,7 @@ fn fitted_end(from: VertexId, to: VertexId, at: &dyn Fn(f64) -> Result<Vec3, Ref
             return Ok(Edge::Spline { from, to, curve: Box::new(c), range: [0.0, 1.0], meet: None });
         }
         n *= 2;
-        if n > 64 {
+        if n > int!(limit.most.fillet_fitted_end) {
             return Err(trace(Refusal::FilletTolerance, file!(), line!()));
         }
     }
@@ -448,9 +448,9 @@ pub(crate) fn lay(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, se
     })?;
     let old_gap = at.gap(old_gap);
     clock(&mut time, "old check");
-    let slack = at.slack(2.0 * old_gap + 10.0 * tol + 1e-7);
+    let slack = at.slack(2.0 * old_gap + num!(relative.factor_on_tolerance.fillet_lay_3) * tol + num!(relative.factor_on_tolerance.fillet_lay));
     // (in a joint each link goes half the way to the other)
-    let apart_by = at.slack(2.0 * old_gap.max(20.0 * tol).max(1e-7));
+    let apart_by = at.slack(2.0 * old_gap.max(num!(relative.factor_on_tolerance.fillet_lay_2) * tol).max(num!(relative.factor_on_tolerance.fillet_lay)));
     let round = chain.closed && n == 1;
     let b = &mut out.body;
     let count = if chain.closed { n } else { n + 1 };
@@ -632,7 +632,7 @@ fn end_free(look: Look, old: &Body, b: &Body, end: &End, st: &Station, arc: Edge
             // (the outline grows here)
             let c = old.edge_curve(end.side[k]).ok_or(Refusal::Unsupported)?;
             let a = if from == end.v { c.cuts[0] } else { c.cuts[c.cuts.len() - 1] };
-            out.extend((1..24).map(|i| (c.at)(a + (t - a) * f64::from(i) / 24.0).0));
+            out.extend((1..int!(samples.along.fillet_end_free)).map(|i| (c.at)(a + (t - a) * f64::from(i) / 24.0).0));
         }
         let mut way = 0.0;
         for w in full.windows(2) {
@@ -673,7 +673,7 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, segs: &[Seg], s
     let whole = |x: Refusal| (x, first);
     let mut time = std::time::Instant::now();
     // the rooms
-    let chord = (5e-4 * r).clamp(1e-4, 5e-3);
+    let chord = (num!(mesh.chord.fillet_lay_all_3) * r).clamp(num!(mesh.chord.fillet_lay_all_2), num!(mesh.chord.fillet_lay_all_4));
     let mesh = if look == Look::Whole { Some(old.mesh_checked(chord).map_err(whole)?) } else { None };
     let fine = Fine::new(at_old, &[chord]);
     if look == Look::Near && !crate::clear::splines_mesh(old, chord) {
@@ -730,12 +730,12 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, segs: &[Seg], s
     look.check(new).map_err(|_| no("check", line!()))?;
     let changed = if look == Look::Near { new.changed_ids(old) } else { Default::default() };
     // (no better than the old body was: a file may write a circle that is not quite a section of its cylinder)
-    let mut loose = old_gap.max(20.0 * tol).max(1e-7) * 1.01;
+    let mut loose = old_gap.max(num!(relative.factor_on_tolerance.fillet_lay_2) * tol).max(num!(relative.factor_on_tolerance.fillet_lay)) * num!(relative.factor_on_tolerance.fillet_free_on_plane_near);
     let holds = |b: &Body, faces: &[FaceId], loose: f64| match look {
         Look::Whole => crate::step_check::check_read(b, loose).map(|x| x.0),
         Look::Near => crate::step_check::check_faces(b, faces, loose),
     };
-    while loose < 2e-3 && holds(old, &changed[1], loose).is_err() {
+    while loose < num!(relative.factor_on_tolerance.fillet_prove) && holds(old, &changed[1], loose).is_err() {
         loose *= 2.0;
     }
     holds(new, &changed[0], loose).map_err(|x| { at_old.slack(0.0).over(loose); no(&x.1, line!()) })?;
@@ -760,11 +760,11 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, segs: &[Seg], s
     // (the volume of a body is the sum over its faces: those that did not change cancel)
     let plain = if look == Look::Whole { new.volume_change(old, near) } else { new.volume_change_of(old, &changed, near) }.map_err(whole)?;
     let (mut change, mut err, mut slack) = (plain.value, plain.error, plain.closing);
-    if (change - grown).abs() <= room_err + 1e-6 * room + err {
+    if (change - grown).abs() <= room_err + num!(relative.result_check.fillet_prove) * room + err {
         // (the slits did not show at all)
         slack = 0.0;
     }
-    let tight = slack <= 1e-5 * room;
+    let tight = slack <= num!(relative.result_check.fillet_prove_2) * room;
     clock(&mut time, "plain measures");
     if !tight {
         (change, err) = if look == Look::Whole { new.closed_change(old, near) } else { new.closed_change_of(old, &changed, near) }.map_err(whole)?;
@@ -799,14 +799,14 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, segs: &[Seg], s
         fitted += fit.error * new.face_terms_checked(&new.faces[face.0 as usize]).ok_or((Refusal::Unsupported, first))?.1;
     }
     // (the rounding of the measure goes with the size of the whole body)
-    let allowed = room_err + 1e-6 * room + 1e-12 * bulk(old) + err + slack + fitted;
+    let allowed = room_err + num!(relative.result_check.fillet_prove) * room + num!(relative.result_check.fillet_proven_near) * bulk(old) + err + slack + fitted;
     let gap = change - grown;
     let told = || format!("volume: change {change} room {grown} gap {gap:.3e} allowed {allowed:.3e} (room {room_err:.1e} measure {err:.1e} slits {slack:.1e} fit {fitted:.1e})");
-    if slack > 0.01 * room {
+    if slack > num!(relative.result_check.fillet_proven) * room {
         no(&told(), line!());
         return Err(whole(trace(Refusal::EdgeLoose, file!(), line!())));
     }
-    if !(gap.abs() <= allowed) || !(allowed <= 0.02 * room) {
+    if !(gap.abs() <= allowed) || !(allowed <= num!(relative.result_check.fillet_prove_3) * room) {
         if std::env::var_os("CADASTER_TRACE").is_some() {
             for (s, f) in segs.iter().zip(&fits) {
                 let from = s.stops.as_ref().map(|x| [0, 1].map(|k| (x[k].clear, x[k].lean.as_ref().map(|l| l.from))));
@@ -818,7 +818,7 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, segs: &[Seg], s
     clock(&mut time, "body volumes");
     // (near: an edge is cut into the same pieces for both its faces, so the triangles of a face that did not change are those of the
     // mesh of the old body, and only the changed ones must be seen to close with them)
-    let chords = [0.05, 0.004f64.max(1e-3 * r)];
+    let chords = [num!(mesh.chord.fillet_lay_all), num!(mesh.chord.fillet_proven).max(num!(mesh.chord.fillet_prove) * r)];
     if look == Look::Near {
         if chords.iter().any(|c| !part_closes(now.get_or_init(|| Around::new(new)), &changed[0], *c)) {
             return Err(no("mesh open", line!()));

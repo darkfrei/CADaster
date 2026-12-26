@@ -11,7 +11,7 @@ pub type V3 = [f64; 3];
 #[allow(dead_code)] pub const SNAP: f64 = crate::numbers::DEFAULT.length.same_point.boolean_snap;
 /// contacts between SNAP and BAND are neither "on" nor "apart": refused as Touching
 #[allow(dead_code)] pub const BAND: f64 = crate::numbers::DEFAULT.length.contact.boolean_band;
-const CELL: f64 = 4e-6;
+#[allow(dead_code)] const CELL: f64 = crate::numbers::DEFAULT.samples.grid.boolean_cell;
 
 pub fn add3(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -58,7 +58,7 @@ impl Pool {
     }
 
     fn cell(p: V3) -> [i64; 3] {
-        [(p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64, (p[2] / CELL).floor() as i64]
+        [(p[0] / num!(samples.grid.boolean_cell)).floor() as i64, (p[1] / num!(samples.grid.boolean_cell)).floor() as i64, (p[2] / num!(samples.grid.boolean_cell)).floor() as i64]
     }
 
     /// the pool vertex within SNAP of p; Touching when the nearest one is in the band

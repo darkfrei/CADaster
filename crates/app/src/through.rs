@@ -368,7 +368,7 @@ impl Project {
                 let a = j as f64 / 48.0 * std::f64::consts::TAU;
                 [c[0] + r * a.cos(), c[1] + r * a.sin()]
             };
-            lines.extend((0..48).map(|j| (at(j), at(j + 1))));
+            lines.extend((0..int!(samples.along.window_sketch_lines)).map(|j| (at(j), at(j + 1))));
         }
         for &r in rows {
             let own = frame_for(&self.pose_of(r), &self.pose_of(self.open), f);
@@ -529,7 +529,7 @@ impl Project {
             self.settle();
             let now = self.doc_at(i).and_then(|d| d.part.as_ref()).map(|p| p.volume);
             if let (Some(a), Some(b)) = (volume, now) {
-                if (a - b).abs() > 1e-9 * a.abs() {
+                if (a - b).abs() > num!(relative.result_check.window_own_one) * a.abs() {
                     said += &format!("; its volume is {b:.3} mm3, that of {base} {a:.3}: the holes of fasteners are cut where these stand");
                 }
             }

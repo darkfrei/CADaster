@@ -82,7 +82,7 @@ fn stayed(a: &Body, made: &Change) -> Vec<Option<usize>> {
 pub(crate) fn prove(q: &Asked, made: &Change, how: Proof) -> Result<(), Stop> {
     let mut time = std::time::Instant::now();
     let (r, chord) = (&made.body, q.chord);
-    let margin = 4.0 * chord + 1e-5;
+    let margin = num!(mesh.heuristic.boolean_attempt) * chord + num!(length.margin.boolean_attempt);
     r.check_quick().map_err(|_| unproven("its edges do not pair".into()))?;
     let at = Around::new(r);
     let kept = stayed(q.a, made);
@@ -102,7 +102,7 @@ pub(crate) fn prove(q: &Asked, made: &Change, how: Proof) -> Result<(), Stop> {
         if loose == 0.0 {
             let far = num!(length.contact.spline_far);
             let old = (0..q.a.faces.len()).filter(|i| !same.contains(i)).map(|i| crate::step_check::check_face(q.a, i, far).unwrap_or(0.0)).fold(0.0, f64::max);
-            loose = 1.1 * old + tight;
+            loose = num!(relative.factor_on_tolerance.boolean_prove) * old + tight;
             while loose < far && (0..q.a.faces.len()).any(|i| !same.contains(&i) && crate::step_check::check_face(q.a, i, loose).is_err()) {
                 loose *= 2.0;
             }
@@ -143,7 +143,7 @@ pub(crate) fn prove(q: &Asked, made: &Change, how: Proof) -> Result<(), Stop> {
                 long += l.windows(2).map(|w| len3(sub3(m.points[w[1] as usize], m.points[w[0] as usize]))).sum::<f64>();
             }
         }
-        if !((exact - flux).abs() <= margin * (3.0 * area + reach * long) + 2.0 * slits * reach + 1e-6) {
+        if !((exact - flux).abs() <= margin * (3.0 * area + reach * long) + 2.0 * slits * reach + num!(relative.result_check.boolean_prove_2)) {
             return Err(unproven("a face holds something else than its triangles".into()));
         }
     }
@@ -172,8 +172,8 @@ pub(crate) fn prove(q: &Asked, made: &Change, how: Proof) -> Result<(), Stop> {
     };
     let (x, y) = (flux(&was)?, flux(&now)?);
     let gone = x.0 - y.0;
-    let slack = chord * skin + x.1 + y.1 + 1e-9 * (x.0.abs() + y.0.abs());
-    if (gone - went).abs() > 0.03 * went + slack || gone < -slack {
+    let slack = chord * skin + x.1 + y.1 + num!(relative.result_check.boolean_prove) * (x.0.abs() + y.0.abs());
+    if (gone - went).abs() > num!(relative.result_check.boolean_prove_3) * went + slack || gone < -slack {
         return Err(unproven(format!("{went:.5} went along lines, {gone:.5} by the faces")));
     }
     clock(&mut time, "  volumes");
@@ -196,20 +196,20 @@ pub fn proved_whole(r: &Body) -> Result<f64, Stop> {
         match crate::step_check::check_read(r, loose) {
             Ok((_, v)) => break v,
             Err(x) if loose >= num!(length.contact.spline_far) => return Err(unproven(x.1)),
-            Err(_) => loose = (4.0 * loose).min(num!(length.contact.spline_far)),
+            Err(_) => loose = (num!(relative.factor_on_tolerance.boolean_curves) * loose).min(num!(length.contact.spline_far)),
         }
     };
     if !(value > 0.0) {
         return Err(unproven("it is inside out".into()));
     }
-    let chord = 0.02;
-    let coarse = r.mesh_checked(0.05).map_err(|_| cannot("the result cannot be meshed"))?;
+    let chord = num!(mesh.chord.boolean_stacked_2);
+    let coarse = r.mesh_checked(num!(mesh.chord.boolean_stacked)).map_err(|_| cannot("the result cannot be meshed"))?;
     let m = r.mesh_checked(chord).map_err(|_| cannot("the result cannot be meshed"))?;
     if !closed(&coarse) || !closed(&m) {
         return Err(unproven("its mesh is open".into()));
     }
     let area: f64 = m.triangles.iter().map(|t| { let [p, q, s] = t.map(|i| m.points[i as usize]); 0.5 * len3(cross3(sub3(q, p), sub3(s, p))) }).sum();
-    if (mesh_volume(&m) - value).abs() > chord * area + 1e-6 * value {
+    if (mesh_volume(&m) - value).abs() > chord * area + num!(relative.result_check.boolean_prove_2) * value {
         return Err(unproven(format!("its mesh holds {:.6}, its faces {value:.6}", mesh_volume(&m))));
     }
     Ok(value)
@@ -219,8 +219,8 @@ pub fn proved_whole(r: &Body) -> Result<f64, Stop> {
 // along lines
 
 /// how many lines go through the narrowest side of a tool, and the most in one direction
-const ACROSS: f64 = 32.0;
-const MOST: f64 = 320.0;
+#[allow(dead_code)] const ACROSS: f64 = crate::numbers::DEFAULT.samples.grid.boolean_across;
+#[allow(dead_code)] const MOST: f64 = crate::numbers::DEFAULT.samples.grid.boolean_most;
 
 // the volume that went, along lines, and the area of the skins there
 fn lines(q: &Asked, kept: &[Option<usize>], new: &HashMap<usize, Rc<Flock>>) -> Result<(f64, f64), Stop> {
@@ -263,12 +263,12 @@ fn through(q: &Asked, (lo, hi): &Box3, of: &[usize], kept: &[Option<usize>], new
     let mid: Vec3 = std::array::from_fn(|k| 0.5 * (lo[k] + hi[k]));
     let half: Vec3 = std::array::from_fn(|k| 0.5 * (hi[k] - lo[k]));
     // as many lines as the smallest of the tools asks for
-    let step: Vec3 = std::array::from_fn(|i| of.iter().map(|k| { let t = &q.grounds[*k].all; (t.1[i].min(hi[i]) - t.0[i].max(lo[i])).max(8.0 * chord) / ACROSS }).fold(f64::MAX, f64::min));
-    let count: [usize; 3] = std::array::from_fn(|i| (2.0 * half[i] / step[i]).ceil().clamp(ACROSS, MOST) as usize);
+    let step: Vec3 = std::array::from_fn(|i| of.iter().map(|k| { let t = &q.grounds[*k].all; (t.1[i].min(hi[i]) - t.0[i].max(lo[i])).max(num!(mesh.heuristic.boolean_through) * chord) / num!(samples.grid.boolean_across) }).fold(f64::MAX, f64::min));
+    let count: [usize; 3] = std::array::from_fn(|i| (2.0 * half[i] / step[i]).ceil().clamp(num!(samples.grid.boolean_across), num!(samples.grid.boolean_most)) as usize);
     // 0: the body, 1: the result, 2 and on: the tools
     let away = |b: &Box3| -> usize {
-        let lean = 0.015 * (0..3).map(|k| (b.1[k] - mid[k]).abs().max((b.0[k] - mid[k]).abs())).sum::<f64>();
-        (0..3).filter(|&k| b.0[k] > hi[k] + 0.05 * (hi[k] - lo[k]) + lean || b.1[k] < lo[k] - 0.05 * (hi[k] - lo[k]) - lean).count()
+        let lean = num!(length.margin.boolean_lines_agree) * (0..3).map(|k| (b.1[k] - mid[k]).abs().max((b.0[k] - mid[k]).abs())).sum::<f64>();
+        (0..3).filter(|&k| b.0[k] > hi[k] + num!(length.margin.boolean_reach) * (hi[k] - lo[k]) + lean || b.1[k] < lo[k] - num!(length.margin.boolean_reach) * (hi[k] - lo[k]) - lean).count()
     };
     let lost = || cannot("a face of a body cannot be meshed");
     let mut lots: Vec<(u32, Rc<Flock>)> = Vec::new();
@@ -357,7 +357,7 @@ fn through(q: &Asked, (lo, hi): &Box3, of: &[usize], kept: &[Option<usize>], new
                 }
                 if (state[0] && tools == 0) != state[1] {
                     differ += long;
-                    if long > 6.0 * chord {
+                    if long > num!(mesh.heuristic.boolean_lines_agree_3) * chord {
                         let t = 0.5 * (from + to);
                         let (i, j) = (h.0 as usize / n[1], h.0 as usize % n[1]);
                         let mut p = [0.0; 3];
@@ -378,11 +378,11 @@ fn through(q: &Asked, (lo, hi): &Box3, of: &[usize], kept: &[Option<usize>], new
     }
     let said = || unproven("along lines it is not what the bodies say".into());
     for p in &clear {
-        if lots.iter().all(|(_, l)| !l.nearer(*p, 3.0 * chord)) {
+        if lots.iter().all(|(_, l)| !l.nearer(*p, num!(mesh.heuristic.boolean_lines_agree) * chord)) {
             return Err(said());
         }
     }
-    if strips > 0.01 * went + 1.5 * chord * skin {
+    if strips > num!(relative.result_check.boolean_lines_agree) * went + num!(mesh.heuristic.boolean_lines_agree_2) * chord * skin {
         return Err(said());
     }
     Ok((went, skin))

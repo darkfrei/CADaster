@@ -3,7 +3,7 @@
 
 use crate::boxes::{apart, Box3};
 use crate::drill::{
-    add3, norm3, perp3, point_in_mesh, scale3, seg_axis_dist, seg_tri_dist, square_to, unit3, CHORD, LIMIT, MARGIN_FACTOR,
+    add3, norm3, perp3, point_in_mesh, scale3, seg_axis_dist, seg_tri_dist, square_to, unit3, 
     
 };
 use crate::fillet::{bulk, Look};
@@ -154,14 +154,14 @@ impl Body {
         let hit = |t: &[Vec3; 3], f: usize| crate::drill::ray_tri(origin, d, t).filter(|t| *t >= from && *t <= to).map(|t| (t, f));
         let first = |hits: &mut dyn Iterator<Item = (f64, usize)>| hits.min_by(|a, b| a.0.total_cmp(&b.0));
         let (first, m) = if look == Look::Whole || self.has_screw() {
-            let Ok(m) = self.sure_mesh(CHORD) else { return false };
+            let Ok(m) = self.sure_mesh(num!(mesh.chord.solids_chord)) else { return false };
             (first(&mut m.triangles.iter().zip(&m.face_of).filter_map(|(t, f)| hit(&t.map(|i| m.points[i as usize]), *f as usize))), m)
         } else {
             // the faces that the stretch of the axis may meet, and then the edges of the first one
             let way = crate::boxes::box_of(&[from, to].map(|t| add3(origin, scale3(d, t))));
             let map = Around::new(self);
             let some: Vec<FaceId> = (0..self.faces.len()).filter(|f| !apart(&map.boxes()[*f], &way, num!(length.margin.geom_tol))).map(|f| FaceId(f as u32)).collect();
-            let Ok(m) = self.mesh_part(CHORD, &some) else { return self.begins_well(Look::Whole, origin, dir, pts) };
+            let Ok(m) = self.mesh_part(num!(mesh.chord.solids_chord), &some) else { return self.begins_well(Look::Whole, origin, dir, pts) };
             let first = first(&mut m.triangles.iter().zip(&m.face_of).filter_map(|(t, f)| hit(&t.map(|i| m.points[i as usize]), *f as usize)));
             (first, m)
         };
@@ -170,7 +170,7 @@ impl Body {
         matches!(&f.surface, Surface::Plane { normal, .. } if dot3(*normal, d) < 0.0)
             && std::iter::once(&f.outer).chain(f.inner.iter()).flatten().all(|&(e, _)| {
                 let l = &m.edges[e.0 as usize];
-                l.windows(2).all(|w| seg_axis_dist(m.points[w[0] as usize], m.points[w[1] as usize], origin, d, -LIMIT, LIMIT) > r + MARGIN_FACTOR * CHORD)
+                l.windows(2).all(|w| seg_axis_dist(m.points[w[0] as usize], m.points[w[1] as usize], origin, d, -num!(limit.largest_size.solids_limit), num!(limit.largest_size.solids_limit)) > r + num!(relative.factor_on_tolerance.solids_margin_factor) * num!(mesh.chord.solids_chord))
             })
     }
 
@@ -300,7 +300,7 @@ impl Body {
             // difference, and it is measured from the hole. Every edge is looked at by the check
             let changed = work.changed_ids(self);
             let m = work.volume_change_of(self, &changed, at(0.5 * (plan.pts[0][0] + plan.pts[plan.pts.len() - 1][0])))?;
-            if work.check_quick().is_err() || (m.value + lost).abs() > 1e-9 * lost.max(1.0) + 1e-10 * bulk(self) + m.error {
+            if work.check_quick().is_err() || (m.value + lost).abs() > num!(relative.result_check.solids_bore_direct) * lost.max(num!(relative.result_check.solids_bore_direct_3)) + num!(relative.result_check.solids_bore_direct_2) * bulk(self) + m.error {
                 return Err(Refusal::Unsupported);
             }
             *self = work;
@@ -308,7 +308,7 @@ impl Body {
         }
         let after = work.volume();
         let expect = before - lost;
-        if work.check().is_err() || !after.is_finite() || (after - expect).abs() > 1e-9 * before.abs().max(1.0) {
+        if work.check().is_err() || !after.is_finite() || (after - expect).abs() > num!(relative.result_check.solids_bore_direct) * before.abs().max(num!(relative.result_check.solids_bore_direct_3)) {
             return Err(Refusal::Unsupported);
         }
         *self = work;
@@ -407,7 +407,7 @@ impl Body {
         if profile[profile.len() - 1][0] == profile[0][0] {
             return Err(Refusal::NotPositive);
         }
-        if origin.iter().chain(profile.iter().flatten()).any(|v| v.abs() > LIMIT) {
+        if origin.iter().chain(profile.iter().flatten()).any(|v| v.abs() > num!(limit.largest_size.solids_limit)) {
             return Err(Refusal::Unsupported);
         }
         let pts = normalize(profile)?;
@@ -425,12 +425,12 @@ impl Body {
         };
         // (a screw face is known to the older mesher only)
         let look = if self.has_screw() { Look::Whole } else { look };
-        let whole = if look == Look::Whole { Some(self.sure_mesh(CHORD)?) } else { None };
+        let whole = if look == Look::Whole { Some(self.sure_mesh(num!(mesh.chord.solids_chord))?) } else { None };
         if whole.as_ref().is_some_and(|m| m.triangles.is_empty()) {
             // a body the mesher cannot take cannot be told clear of the hole
             return Err(Refusal::Unsupported);
         }
-        let margin = num!(length.margin.geom_tol) + MARGIN_FACTOR * CHORD;
+        let margin = num!(length.margin.geom_tol) + num!(relative.factor_on_tolerance.solids_margin_factor) * num!(mesh.chord.solids_chord);
         let at = |t: f64| add3(origin, scale3(d, t));
 
         // 1. round, conical and screw faces: the capsule round the axis, piece by piece, must
@@ -448,7 +448,7 @@ impl Body {
         // Near: a face whose box is apart from all these boxes has no triangle and no edge in reach, and no point of the
         // axis or of the cut in it: every question below is asked of points in these boxes
         let map = Around::new(self);
-        let fine = Fine::new(&map, &[CHORD]);
+        let fine = Fine::new(&map, &[num!(mesh.chord.solids_chord)]);
         let near: Vec<bool> = match look {
             Look::Whole => vec![true; self.faces.len()],
             Look::Near => map.boxes().iter().map(|b: &Box3| caps.iter().any(|c| !apart(b, &(c.3, c.4), num!(length.margin.geom_tol)))).collect(),
@@ -467,7 +467,7 @@ impl Body {
                     let Ok(m) = fine.face(*f) else { return self.plan(Look::Whole, origin, dir, profile) };
                     tris.extend(m.0.triangles());
                 }
-                self.mesh_edges(CHORD, &some)
+                self.mesh_edges(num!(mesh.chord.solids_chord), &some)
             }
         };
         for tri in tris {
@@ -488,7 +488,7 @@ impl Body {
             let line = matches!(e, Edge::Line { .. });
             let poly = &m.edges[k];
             let near = segs.iter().any(|s| {
-                let need = s.rmax() + num!(length.margin.geom_tol) + if line { 0.0 } else { MARGIN_FACTOR * CHORD };
+                let need = s.rmax() + num!(length.margin.geom_tol) + if line { 0.0 } else { num!(relative.factor_on_tolerance.solids_margin_factor) * num!(mesh.chord.solids_chord) };
                 poly.windows(2).any(|w| {
                     seg_axis_dist(m.points[w[0] as usize], m.points[w[1] as usize], origin, d, s.t0 - num!(length.margin.geom_tol), s.t1 + num!(length.margin.geom_tol)) <= need
                 })

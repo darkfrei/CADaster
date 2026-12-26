@@ -141,7 +141,7 @@ impl Chart {
 
     /// is this point the tip of a cone (its angle means nothing)
     pub fn at_tip(&self, prm: [f64; 2], scale: f64) -> bool {
-        matches!(self, Chart::Cone { .. }) && prm[1] <= (1e-12 * scale).max(1e-6)
+        matches!(self, Chart::Cone { .. }) && prm[1] <= (num!(length.smallest_size.solids_at_tip_2) * scale).max(num!(length.smallest_size.solids_at_tip))
     }
 
     pub fn flat(&self, prm: [f64; 2]) -> [f64; 2] {
@@ -241,10 +241,10 @@ impl Chart {
     pub fn press(&mut self, lo: f64, hi: f64, chord: f64, tip: bool) {
         let step = |r: f64| (2.0 * (2.0 * r * chord).sqrt()).min(r);
         match self {
-            Chart::Cylinder { r, k, .. } if hi > lo => *k = (step(*r) / (hi - lo)).clamp(1e-6, 1.0),
+            Chart::Cylinder { r, k, .. } if hi > lo => *k = (step(*r) / (hi - lo)).clamp(num!(param.inside.solids_press), 1.0),
             Chart::Cone { sin_a, band, .. } if hi > lo && !tip => {
                 let rho = hi * *sin_a;
-                *band = Some((rho, (step(rho) / (hi - lo)).clamp(1e-6, 1.0)));
+                *band = Some((rho, (step(rho) / (hi - lo)).clamp(num!(param.inside.solids_press), 1.0)));
             }
             _ => {}
         }
@@ -297,7 +297,7 @@ impl Chart {
     pub fn tip_near(&self, p: Vec3) -> bool {
         let Chart::Torus { o, x, y, minor, .. } = *self else { return false };
         let d = sub3(p, o);
-        dot3(d, x).hypot(dot3(d, y)) <= 1e-6 * minor
+        dot3(d, x).hypot(dot3(d, y)) <= num!(relative.result_check.solids_tip_near) * minor
     }
 }
 

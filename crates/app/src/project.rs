@@ -350,7 +350,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [0.0004, 0.005], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![] }
     }
 
     /// the numbers and settings of the program that a project is built with, from another one
@@ -531,7 +531,7 @@ impl Project {
                         lost.push(format!("{} is itself not cut as it should be", self.nodes[j].name));
                     }
                     let key = (self.nodes[i].name.clone(), self.nodes[j].name.clone());
-                    let near = |a: &Move| a.1.iter().zip(&way.1).chain(a.0.iter().flatten().zip(way.0.iter().flatten())).all(|(x, y)| (x - y).abs() < 1e-10);
+                    let near = |a: &Move| a.1.iter().zip(&way.1).chain(a.0.iter().flatten().zip(way.0.iter().flatten())).all(|(x, y)| (x - y).abs() < num!(iterate.integral.model_hand_tools));
                     let way = self.ways.get(&key).copied().filter(near).unwrap_or(way);
                     ways.push((key, way));
                     let (m, t) = way;
@@ -566,7 +566,7 @@ impl Project {
     fn hold_ties(&mut self) {
         self.tie_trouble.clear();
         // joins first (a few rounds: a part may hang on a part that hangs on a third)
-        for _ in 0..4 {
+        for _ in 0..int!(steps.retries.model_hold_ties) {
             for i in 0..self.nodes.len() {
                 let Some((own, other, theirs)) = self.nodes[i].joined.first().cloned() else { continue };
                 let name = self.nodes[i].name.clone();
@@ -578,7 +578,7 @@ impl Project {
                         let full = [goal[0] - mine[0], goal[1] - mine[1], goal[2] - mine[2]];
                         let along = full[0] * n[0] + full[1] * n[1] + full[2] * n[2];
                         let step = [0, 1, 2].map(|k| full[k] - n[k] * along);
-                        if step.iter().any(|x| x.abs() > 1e-9) {
+                        if step.iter().any(|x| x.abs() > num!(iterate.integral.model_hold_ties)) {
                             let own_step = apply(&back(&self.above(i).0), step);
                             for k in 0..3 {
                                 self.nodes[i].shift[k] += own_step[k];
@@ -2296,7 +2296,7 @@ impl Project {
                 }
                 self.settle();
                 let now = state(self);
-                let same = matches!((before.1, now.1), (Some(a), Some(b)) if a.1 == b.1 && (a.0 - b.0).abs() <= 1e-9 * a.0.abs());
+                let same = matches!((before.1, now.1), (Some(a), Some(b)) if a.1 == b.1 && (a.0 - b.0).abs() <= num!(relative.result_check.model_tilted_step) * a.0.abs());
                 // (a file from before 0.0.71 may hold a cut or fuse that did nothing: the line is kept there, and the list says it)
                 let wrong = match (crate::combining::but_idle(crate::combining::new_problems(&before.0, &now.0)), kind) {
                     (Some(e), _) => Some(e),

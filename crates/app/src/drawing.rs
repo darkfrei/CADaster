@@ -90,7 +90,7 @@ const FIELD_H: f64 = 18.0;
 
 /// what sums of decimal numbers leave behind the ninth decimal goes away (and no -0)
 fn clean(v: f64) -> f64 {
-    (v * 1e9).round() / 1e9 + 0.0
+    (v * num!(output.rounding.drawing_clean)).round() / num!(output.rounding.drawing_clean) + 0.0
 }
 
 impl App {
@@ -164,7 +164,7 @@ impl App {
             let l = long.unwrap_or(if angle.is_some() { (d * (seen - a).cos()).max(0.0) } else { d });
             // whole right angles without the dust of the sine
             let (s, c) = a.sin_cos();
-            let dust = |v: f64| if v.abs() < 1e-15 { 0.0 } else { v };
+            let dust = |v: f64| if v.abs() < num!(output.rounding.drawing_draw_target) { 0.0 } else { v };
             [clean(from[0] + l * dust(c)), clean(from[1] + l * dust(s))]
         };
         match self.tool {
@@ -605,7 +605,7 @@ impl App {
             let full = std::f64::consts::TAU;
             if left && to <= from { to += full }
             if !left && to >= from { to -= full }
-            out.extend((1..=32).map(|k| from + (to - from) * k as f64 / 32.0).map(|t| [c[0] + r * t.cos(), c[1] + r * t.sin()]));
+            out.extend((1..=int!(samples.along.drawing_draw_walk)).map(|k| from + (to - from) * k as f64 / int!(samples.along.drawing_draw_walk, usize) as f64).map(|t| [c[0] + r * t.cos(), c[1] + r * t.sin()]));
         };
         for (k, p) in self.pending.iter().enumerate() {
             match self.way.arcs.iter().find(|a| a.0 == k && k > 0) {

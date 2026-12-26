@@ -565,7 +565,7 @@ impl StepTree {
     }
 
     fn walk(&self, n: usize, acc: Xf, depth: usize, out: &mut Vec<(usize, [Vec3; 4])>) {
-        if depth > 64 {
+        if depth > int!(limit.most.step_walk) {
             return;
         }
         let node = &self.nodes[n];
@@ -636,7 +636,7 @@ fn load(p: &P21) -> Result<Loaded, StepRefusal> {
         let gs = &groups[k];
         let u = &graph.units[&gs[0]];
         let unc = gs.iter().map(|g| graph.units[g].uncertainty).fold(f64::INFINITY, f64::min);
-        let unc = if unc.is_finite() { unc } else { 1e-7 };
+        let unc = if unc.is_finite() { unc } else { num!(output.rounding.step_load) };
         uncertainty = uncertainty.min(unc);
         let built = build_solid(&rd, sid, u.mm, u.rad, unc)?;
         if built.gap > unc {
@@ -674,7 +674,7 @@ fn load(p: &P21) -> Result<Loaded, StepRefusal> {
         });
     }
     if !uncertainty.is_finite() {
-        uncertainty = 1e-7;
+        uncertainty = num!(output.rounding.step_load);
     }
     Ok(Loaded { parts, groups, graph, unused, entities: p.order.len(), uncertainty, max_gap })
 }
@@ -740,7 +740,7 @@ pub fn read_step_tree(bytes: &[u8]) -> Result<StepTree, StepRefusal> {
 
 // the node of a use of frame `grp`; None when no part lies in or below it
 fn tree_node(rd: &Rd, l: &Loaded, grp: u64, xf: Xf, occurrence: String, depth: usize, nodes: &mut Vec<StepNode>) -> Result<Option<usize>, StepRefusal> {
-    if depth > 32 || nodes.len() > 100_000 {
+    if depth > int!(limit.most.step_walk_up) || nodes.len() > int!(limit.most.step_walk_up_2) {
         return rd.bad(grp, "is in an assembly that is nested too deep or loops");
     }
     let parts: Vec<usize> = (0..l.parts.len()).filter(|&k| l.groups[k].contains(&grp)).collect();

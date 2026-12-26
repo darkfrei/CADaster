@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// pieces of a face's line in a ring of the skin (the arc has twice as many)
-const PARTS: usize = 5;
+#[allow(dead_code)] const PARTS: usize = crate::numbers::DEFAULT.samples.along.fillet_parts as usize;
 
 /// one section of the room
 pub(crate) struct Section {
@@ -116,17 +116,17 @@ impl Section {
         // as if the face were flat between foot and edge
         let mut q = (r / angle.cos().max(num!(guard.division.fillet))).min(far);
         let mut last = f64::INFINITY;
-        for _ in 0..40 {
+        for _ in 0..int!(steps.newton.fillet_meet) {
             let (l, n) = on.level(add3(self.cut.c, scale3(dir, q))).ok_or_else(|| trace(Refusal::FilletPath, file!(), line!()))?;
             let slope = dot3(n, dir);
             if l.abs() <= num!(iterate.residual.fillet) * (1.0 + len3(self.cut.c)) || (l.abs() < num!(iterate.residual.boolean_meet) * r && l.abs() >= num!(iterate.residual.fillet_ray_to) * last) {
-                return if q >= r * (1.0 - 1e-9) && q <= 4.0 * far { Ok(q.max(r)) } else { Err(trace(Refusal::FilletPath, file!(), line!())) };
+                return if q >= r * (1.0 - num!(relative.factor_on_tolerance.fillet_lay_of)) && q <= num!(limit.largest_size.fillet_ray_to) * far { Ok(q.max(r)) } else { Err(trace(Refusal::FilletPath, file!(), line!())) };
             }
             last = l.abs();
             if slope.abs() < num!(iterate.residual.defeature) {
                 break;
             }
-            q = (q - (l / slope).clamp(-0.5 * far, 0.5 * far)).max(0.5 * r);
+            q = (q - (l / slope).clamp(-num!(march.step.fillet_ray_to) * far, num!(march.step.fillet_ray_to) * far)).max(num!(march.step.fillet_ray_to) * r);
         }
         Err(trace(Refusal::FilletPath, file!(), line!()))
     }
@@ -136,7 +136,7 @@ impl Section {
     /// the area is a polynomial then, however sharp the edge
     fn turn(&self, k: usize, x: f64) -> (f64, f64) {
         let (span, x) = if k == 0 { (self.mid, x) } else { (self.full - self.mid, 1.0 - x) };
-        let (t, by) = if span < 1.55 {
+        let (t, by) = if span < num!(angle.limit.fillet_turn_2) {
             let w = span.tan();
             ((x * w).atan(), w / (1.0 + x * w * x * w))
         } else {
@@ -166,7 +166,7 @@ impl Section {
                 let dir = self.dir(t);
                 let q = self.ray(&path.pair, k, dir, if k == 0 { t } else { self.full - t })?;
                 let bent = dot3(dir, curl);
-                if q * bent > 0.99 {
+                if q * bent > num!(relative.factor_on_tolerance.fillet_area) {
                     // neighbouring sections cross inside the room
                     return Err(trace(Refusal::FilletFolds, file!(), line!()));
                 }
@@ -198,7 +198,7 @@ impl Section {
         let corner = angle(meet(on, r, self.e, self.cut.t, 0.0).ok_or_else(lost)?.0);
         // from the foot of side `s` between two angles counted from that foot
         let piece = |s: usize, on: &Carrier, a: f64, b: f64| -> Result<f64, Refusal> {
-            if b > 1.55 || a < -1e-9 {
+            if b > num!(angle.limit.fillet_turn_2) || a < -num!(angle.limit.fillet_area_over) {
                 return Err(lost());
             }
             let (ta, tb) = (a.tan(), b.tan());
@@ -209,7 +209,7 @@ impl Section {
                 let dir = self.dir(if s == 0 { t } else { self.full - t });
                 let q = self.ray_to(on, r, dir, t)?;
                 let bent = dot3(dir, curl);
-                if q * bent > 0.99 {
+                if q * bent > num!(relative.factor_on_tolerance.fillet_area) {
                     return Err(trace(Refusal::FilletFolds, file!(), line!()));
                 }
                 sum += w / 2.0 * (tb - ta) / (1.0 + y * y) * (q * q / 2.0 - bent * q * q * q / 3.0);
@@ -285,7 +285,7 @@ pub(crate) fn volume(path: &Path, ends: Option<&[Stop; 2]>) -> Result<(f64, f64)
     let (mut over, mut part) = (12, 8);
     let mut across = (whole(2, part)? - whole(2, over)?).abs();
     let size = whole(2, over)?;
-    while across > 1e-8 * size && over < 48 {
+    while across > num!(relative.result_check.fillet_volume) * size && over < int!(steps.retries.fillet_volume) {
         (over, part) = (2 * over, over);
         across = (whole(2, part)? - whole(2, over)?).abs();
     }
@@ -319,11 +319,11 @@ pub(crate) fn volume(path: &Path, ends: Option<&[Stop; 2]>) -> Result<(f64, f64)
             }
             Ok(sum)
         };
-        if (rim - end.clear).abs() < 1e-9 * path.pair.r {
+        if (rim - end.clear).abs() < num!(relative.result_check.fillet_proven_2) * path.pair.r {
             continue;
         }
         let (mut a, mut b) = (tail(7)?, tail(10)?);
-        if (a - b).abs() > 1e-8 * one && matches!(end.wall, Wall::Round { .. }) {
+        if (a - b).abs() > num!(relative.result_check.fillet_volume) * one && matches!(end.wall, Wall::Round { .. }) {
             // (a round wall: the lengths of the lines are no polynomial)
             (a, b) = (b, tail(16)?);
         }
@@ -345,7 +345,7 @@ pub(crate) fn root(f: &dyn Fn(f64) -> Result<f64, Refusal>, a: f64, b: f64) -> R
     }
     // false position with halving of the value that stays (Illinois)
     let mut side = 0;
-    for i in 0..100 {
+    for i in 0..int!(steps.bisection.fillet_root) {
         if (b - a).abs() < num!(iterate.param_still.boolean_locate) * (1.0 + a.abs()) {
             break;
         }
@@ -383,7 +383,7 @@ pub(crate) struct Skin {
 
 pub(crate) fn skin(path: &Path, ends: Option<&[Stop; 2]>, span: [f64; 2], beside: Vec<FaceId>) -> Result<Skin, Refusal> {
     // sections from the places where the edge itself ends; a slanted end is drawn into its plane
-    let m = path.nodes.len().clamp(24, 96);
+    let m = path.nodes.len().clamp(int!(samples.along.fillet_end_free), 96);
     let steps = if path.closed { m } else { m + 1 };
     let mut rings: Vec<Vec<Vec3>> = Vec::new();
     let mut centres = Vec::new();
@@ -391,7 +391,7 @@ pub(crate) fn skin(path: &Path, ends: Option<&[Stop; 2]>, span: [f64; 2], beside
         let s = span[0] + (span[1] - span[0]) * i as f64 / m as f64;
         let sec = Section::of(path, path.at(s)?)?;
         centres.push(sec.cut.c);
-        rings.push(sec.outline(&path.pair, PARTS)?);
+        rings.push(sec.outline(&path.pair, int!(samples.along.fillet_parts, usize))?);
     }
     if let Some(e) = ends {
         // (the outermost points pushed along the path into the plane; the rest of the room is beyond
@@ -405,7 +405,7 @@ pub(crate) fn skin(path: &Path, ends: Option<&[Stop; 2]>, span: [f64; 2], beside
                 for _ in 0..if matches!(e[i].wall, Wall::Flat { .. }) { 1 } else { 8 } {
                     let (off, n) = e[i].wall.level(*p)?;
                     let lean = dot3(t, n);
-                    if lean.abs() < 0.02 {
+                    if lean.abs() < num!(angle.limit.fillet_skin) {
                         return Err(trace(Refusal::EdgeEndSlanted, file!(), line!()));
                     }
                     *p = sub3(*p, scale3(t, off / lean));
@@ -427,11 +427,11 @@ pub(crate) fn skin(path: &Path, ends: Option<&[Stop; 2]>, span: [f64; 2], beside
     }
     for ring in &rings {
         // (not at the feet, where the ring turns back)
-        for (_, w) in ring.windows(3).enumerate().filter(|(i, _)| i + 1 != PARTS && i + 1 != 3 * PARTS) {
+        for (_, w) in ring.windows(3).enumerate().filter(|(i, _)| i + 1 != int!(samples.along.fillet_parts, usize) && i + 1 != 3 * int!(samples.along.fillet_parts, usize)) {
             off = off.max(len3(std::array::from_fn(|k| w[1][k] - (w[0][k] + w[2][k]) / 2.0)) / 2.0);
         }
     }
-    Ok(Skin { room: Room::new(&rings, path.closed, beside), off: off.min(0.2 * path.pair.r), centres })
+    Ok(Skin { room: Room::new(&rings, path.closed, beside), off: off.min(num!(march.step.fillet_follow_2) * path.pair.r), centres })
 }
 
 /// is the room free: no other edge of the two faces in it, no other face, and the ball nowhere through one
@@ -456,7 +456,7 @@ pub(crate) fn free(body: &Body, mesh: &Mesh, chord: f64, sk: &Skin, faces: [Face
             }
         }
     }
-    let near = r - 3.0 * chord - 1e-6;
+    let near = r - num!(mesh.heuristic.fillet_free) * chord - num!(relative.factor_on_tolerance.fillet_free);
     for f in faces.iter().chain(near_by) {
         let own = boxes(mesh, Some(*f));
         for c in &sk.centres {
@@ -485,7 +485,7 @@ pub(crate) fn free_near(fine: &Fine, chord: f64, sk: &Skin, faces: [FaceId; 2], 
         let face = &body.faces[f.0 as usize];
         for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten().filter(|u| !skip.contains(&u.0)) {
             let of = edge_box(body, e);
-            if boxes::apart(&of, &skin.all(), 1.01 * num!(length.contact.fillet_gap) + bulge(body, e, &of) + sk.off) {
+            if boxes::apart(&of, &skin.all(), num!(relative.factor_on_tolerance.fillet_free_on_plane_near) * num!(length.contact.fillet_gap) + bulge(body, e, &of) + sk.off) {
                 continue;
             }
             let (pts, off) = chain(body, e).ok_or(Refusal::Unsupported)?;
@@ -494,16 +494,16 @@ pub(crate) fn free_near(fine: &Fine, chord: f64, sk: &Skin, faces: [FaceId; 2], 
             }
         }
     }
-    let near = r - 3.0 * chord - 1e-6;
+    let near = r - num!(mesh.heuristic.fillet_free) * chord - num!(relative.factor_on_tolerance.fillet_free);
     for f in faces.iter().chain(near_by).filter(|_| near > 0.0) {
         let face = &body.faces[f.0 as usize];
         if tight && !matches!(face.surface, Surface::Spline(_) | Surface::Screw { .. }) {
             let on = fine.at.carrier(*f).ok_or(Refusal::EdgeKind)?;
-            if sk.centres.iter().all(|c| on.level(*c).is_some_and(|l| l.0.abs() >= near + 2.0 * chord)) {
+            if sk.centres.iter().all(|c| on.level(*c).is_some_and(|l| l.0.abs() >= near + num!(mesh.heuristic.fillet_free_near) * chord)) {
                 continue;
             }
         }
-        if tight && fine.cover(*f).is_some_and(|s| sk.centres.iter().all(|c| s.clear_of_ball(*c, near + 2.0 * chord))) {
+        if tight && fine.cover(*f).is_some_and(|s| sk.centres.iter().all(|c| s.clear_of_ball(*c, near + num!(mesh.heuristic.fillet_free_near) * chord))) {
             continue;
         }
         let (own, _) = fine.face(*f)?;
@@ -539,15 +539,15 @@ pub(crate) fn apart(a: &Skin, b: &Skin) -> bool {
 
 /// the piece of a round wall that the room of a fillet meets is free of the other edges of that face
 pub(crate) fn wall_free(look: Look, body: &Body, face: FaceId, path: &Path, end: &Stop, last: bool, skip: &[EdgeId]) -> Result<(), Refusal> {
-    const N: usize = 8;
+    #[allow(dead_code)] const N: usize = crate::numbers::DEFAULT.samples.along.fillet_n_2 as usize;
     let rim = if last { path.length() } else { 0.0 };
     let mut grid: Vec<Vec<Vec3>> = Vec::new();
     for k in 0..2 {
-        for i in usize::from(k == 1)..=N {
+        for i in usize::from(k == 1)..=int!(samples.along.fillet_n_2, usize) {
             // (from the first foot over the edge to the second one; not at the feet, where the way is 0)
-            let x = i as f64 / N as f64;
-            let line = (0..=N / 2).map(|j| {
-                let y = 2.0 * j as f64 / N as f64;
+            let x = i as f64 / int!(samples.along.fillet_n_2, usize) as f64;
+            let line = (0..=int!(samples.along.fillet_n_2, usize) / 2).map(|j| {
+                let y = 2.0 * j as f64 / int!(samples.along.fillet_n_2, usize) as f64;
                 let at = |s: f64| -> Result<Vec3, Refusal> { Ok(Section::of(path, path.at(s)?)?.place(&path.pair, k, x, y)?.0) };
                 at(root(&|s| end.wall.off(at(s)?), end.clear, rim)?)
             });
@@ -557,7 +557,7 @@ pub(crate) fn wall_free(look: Look, body: &Body, face: FaceId, path: &Path, end:
     let mut tris: Vec<[Vec3; 3]> = Vec::new();
     let mut off = 0.0f64;
     for w in grid.windows(2) {
-        for j in 0..N / 2 {
+        for j in 0..int!(samples.along.fillet_n_2, usize) / 2 {
             let (a, b, c, d) = (w[0][j], w[1][j], w[1][j + 1], w[0][j + 1]);
             for (x, y) in [(a, c), (b, d), (a, b), (c, d), (a, d), (b, c)] {
                 off = off.max(end.wall.off(std::array::from_fn(|i| (x[i] + y[i]) / 2.0))?.abs());

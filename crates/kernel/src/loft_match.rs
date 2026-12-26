@@ -15,7 +15,7 @@ use crate::spline::gauss;
 type P2 = [f64; 2];
 
 /// tangents that differ by less (radians) run on smoothly
-pub(crate) const SMOOTH: f64 = 2e-7;
+#[allow(dead_code)] pub(crate) const SMOOTH: f64 = crate::numbers::DEFAULT.angle.same_direction.solids_smooth;
 
 /// what two parts of a ring do where they meet
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -72,7 +72,7 @@ pub(crate) struct Here {
 }
 
 fn unit2(v: P2) -> P2 {
-    let l = v[0].hypot(v[1]).max(1e-300);
+    let l = v[0].hypot(v[1]).max(num!(guard.division.solids_at));
     [v[0] / l, v[1] / l]
 }
 
@@ -92,7 +92,7 @@ impl Meter {
         let mut steps = vec![(0, 0.0, 0.0)];
         let mut l = 0.0;
         for (i, s) in c.spans.iter().enumerate() {
-            for k in 0..8 {
+            for k in 0..int!(samples.along.solids_new) {
                 let (a, b) = (k as f64 / 8.0, (k + 1) as f64 / 8.0);
                 l += stretch(s, a, b, &rule);
                 steps.push((i, b, l));
@@ -111,11 +111,11 @@ impl Meter {
         let (hi, lo) = (self.steps[k], self.steps[k - 1]);
         let (a, b) = (if lo.0 == hi.0 { lo.1 } else { 0.0 }, hi.1);
         let (i, want) = (hi.0, l - lo.2);
-        let mut t = a + (b - a) * (want / (hi.2 - lo.2).max(1e-300)).clamp(0.0, 1.0);
-        for _ in 0..30 {
-            let d = (want - stretch(&c.spans[i], a, t, rule)) / speed(&c.spans[i], t).max(1e-300);
+        let mut t = a + (b - a) * (want / (hi.2 - lo.2).max(num!(guard.division.solids_at))).clamp(0.0, 1.0);
+        for _ in 0..int!(steps.newton.solids_find) {
+            let d = (want - stretch(&c.spans[i], a, t, rule)) / speed(&c.spans[i], t).max(num!(guard.division.solids_at));
             t = (t + d).clamp(a, b);
-            if d.abs() < 1e-15 {
+            if d.abs() < num!(iterate.param_still.solids_at) {
                 break;
             }
         }
@@ -182,11 +182,11 @@ fn piece(p: &Part, m: &Option<Meter>, a: f64, b: f64, rule: &[(f64, f64)]) -> Pa
             let mut spans: Vec<Span> = (i..=j)
                 .filter_map(|k| {
                     let (u, v) = (if k == i { s } else { 0.0 }, if k == j { t } else { 1.0 });
-                    (v - u > 1e-9).then(|| if u == 0.0 && v == 1.0 { c.spans[k] } else { c.spans[k].part(u, v) })
+                    (v - u > num!(param.range_end.solids)).then(|| if u == 0.0 && v == 1.0 { c.spans[k] } else { c.spans[k].part(u, v) })
                 })
                 .collect();
             if spans.is_empty() {
-                spans.push(c.spans[i].part(s, t.max(s + 1e-9)));
+                spans.push(c.spans[i].part(s, t.max(s + num!(param.range_end.solids))));
             }
             let n = spans.len();
             spans[0] = spans[0].with_ends(from, spans[0].end());
@@ -244,16 +244,16 @@ impl Ring {
             let (a, b) = (&parts[(i + n - 1) % n], &parts[i]);
             let (s, t) = (here(a, &meters[(i + n - 1) % n], 1.0, &rule).t, here(b, &meters[i], 0.0, &rule).t);
             let turn = (s[0] * t[1] - s[1] * t[0]).atan2(s[0] * t[0] + s[1] * t[1]);
-            let one = turn.abs() <= SMOOTH
+            let one = turn.abs() <= num!(angle.same_direction.solids_smooth)
                 && match (&a.kind, &b.kind) {
                     (Kind::Line, Kind::Line) => true,
-                    (Kind::Arc(c, w), Kind::Arc(d, v)) => w == v && dist(*c, *d) <= 1e-9 && (dist(*c, a.to) - dist(*d, b.to)).abs() <= 1e-9,
+                    (Kind::Arc(c, w), Kind::Arc(d, v)) => w == v && dist(*c, *d) <= num!(length.same_geometry.solids) && (dist(*c, a.to) - dist(*d, b.to)).abs() <= num!(length.same_geometry.solids),
                     (Kind::Curve(c), Kind::Curve(d)) => c.goes_on(&d.spans[0]),
                     _ => false,
                 };
             same.push(one);
             if !one {
-                let mark = if turn.abs() > SMOOTH || every { Mark::Hard(turn >= 0.0) } else { Mark::Soft };
+                let mark = if turn.abs() > num!(angle.same_direction.solids_smooth) || every { Mark::Hard(turn >= 0.0) } else { Mark::Soft };
                 joints.push(Joint { at: from[i] / whole, mark, tie: None });
             }
         }
@@ -290,7 +290,7 @@ impl Ring {
 
     /// `here` for a caller that asks many times: `rule` = gauss(12)
     pub fn here_by(&self, at: f64, after: bool, rule: &[(f64, f64)]) -> Here {
-        let (i, f) = self.spot(at, 1e-12);
+        let (i, f) = self.spot(at, num!(param.range_end.solids_exact));
         if f == 0.0 && !after {
             let k = (i + self.parts.len() - 1) % self.parts.len();
             return here(&self.parts[k], &self.meters[k], 1.0, rule);
@@ -306,8 +306,8 @@ impl Ring {
     pub fn cut(&self, a: f64, b: f64) -> Vec<Part> {
         let n = self.parts.len();
         let rule = gauss(12);
-        let (mut i, mut f) = self.spot(a, 1e-9);
-        let (j, g) = self.spot(b, 1e-9);
+        let (mut i, mut f) = self.spot(a, num!(param.range_end.solids));
+        let (j, g) = self.spot(b, num!(param.range_end.solids));
         let mut out: Vec<Part> = vec![];
         for _ in 0..=n {
             let last = i == j && g > f;
@@ -351,17 +351,17 @@ impl Ring {
 
     // the place where `f` is least
     fn least(&self, f: &dyn Fn(P2) -> f64) -> (f64, f64) {
-        let n = 24 * self.parts.len().max(8);
+        let n = 24 * self.parts.len().max(int!(samples.grid.solids_least));
         let rule = gauss(12);
         let at = |a: f64| f(self.here_by(a, true, &rule).p);
         let best = (0..n).map(|k| k as f64 / n as f64).chain(self.joints.iter().map(|j| j.at)).map(|a| (a, at(a))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0.0, f64::INFINITY));
         let (mut lo, mut hi) = (best.0 - 1.0 / n as f64, best.0 + 1.0 / n as f64);
-        for _ in 0..80 {
+        for _ in 0..int!(steps.bisection.solids_plan_ellipse_dist) {
             let (a, b) = (lo + 0.382 * (hi - lo), lo + 0.618 * (hi - lo));
             if at(a) <= at(b) { hi = b } else { lo = a }
         }
         let a = 0.5 * (lo + hi);
-        if at(a) < best.1 - 1e-12 { (a.rem_euclid(1.0), at(a)) } else { best }
+        if at(a) < best.1 - num!(iterate.param_still.solids_least) { (a.rem_euclid(1.0), at(a)) } else { best }
     }
 
     // where a point lies in the box of its section: -1 .. 1
@@ -383,9 +383,9 @@ pub(crate) fn boxes(r: &mut [Ring]) {
         let d = dot3(e, s.n);
         let v: Vec3 = std::array::from_fn(|i| e[i] - d * s.n[i]);
         let l = dot3(v, v).sqrt();
-        e = if l > 1e-3 { v.map(|x| x / l) } else { s.x };
+        e = if l > num!(guard.direction.solids_boxes) { v.map(|x| x / l) } else { s.x };
         s.e = [e, cross3(s.n, e)];
-        let n = 24 * s.parts.len().max(8);
+        let n = 24 * s.parts.len().max(int!(samples.grid.solids_least));
         let at: Vec<Vec3> = (0..n).map(|k| k as f64 / n as f64).chain(s.joints.iter().map(|j| j.at)).map(|a| s.point(a)).collect();
         let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
         for p in &at {
@@ -394,7 +394,7 @@ pub(crate) fn boxes(r: &mut [Ring]) {
                 (lo[k], hi[k]) = (lo[k].min(x), hi[k].max(x));
             }
         }
-        s.half = [0, 1].map(|k| 0.5 * (hi[k] - lo[k]).max(1e-9));
+        s.half = [0, 1].map(|k| 0.5 * (hi[k] - lo[k]).max(num!(guard.division.defeature)));
         s.mid = std::array::from_fn(|i| s.o[i] + 0.5 * (lo[0] + hi[0]) * s.e[0][i] + 0.5 * (lo[1] + hi[1]) * s.e[1][i]);
     }
 }
@@ -440,7 +440,7 @@ fn ordered(pairs: &[P2]) -> bool {
     let mut v = pairs.to_vec();
     v.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let gap = |i: usize, k: usize| (v[(i + 1) % n][k] - v[i][k]).rem_euclid(1.0);
-    (0..n).map(|i| gap(i, 1)).sum::<f64>() < 1.5 && (0..n).all(|i| (0..2).all(|k| gap(i, k) > 1e-6 && gap(i, k) < 1.0 - 1e-9))
+    (0..n).map(|i| gap(i, 1)).sum::<f64>() < num!(angle.limit.solids_ordered) && (0..n).all(|i| (0..2).all(|k| gap(i, k) > num!(length.contact.solids_ordered) && gap(i, k) < 1.0 - num!(relative.factor_on_tolerance.solids_torus_run)))
 }
 
 struct Seen {
@@ -451,21 +451,21 @@ struct Seen {
 
 fn cost(a: &Seen, b: &Seen) -> f64 {
     match (a.tie, b.tie) {
-        (Some(x), Some(y)) if x == y => return -1e3,
+        (Some(x), Some(y)) if x == y => return -num!(mesh.heuristic.solids_cost_3),
         (None, None) => {}
         _ => return f64::INFINITY,
     }
     let kind = match (a.mark, b.mark) {
-        (Mark::Hard(x), Mark::Hard(y)) => if x == y { 0.0 } else { 0.3 },
+        (Mark::Hard(x), Mark::Hard(y)) => if x == y { 0.0 } else { num!(mesh.heuristic.solids_cost) },
         (Mark::Soft, Mark::Soft) => 0.0,
-        _ => 0.05,
+        _ => num!(mesh.heuristic.solids_cost_2),
     };
     let d = dist(a.q, b.q);
     d * d + kind
 }
 
 fn alone(a: &Seen) -> f64 {
-    if a.mark == Mark::Through { 0.02 } else { 0.12 }
+    if a.mark == Mark::Through { num!(mesh.heuristic.solids_alone) } else { num!(mesh.heuristic.solids_alone_2) }
 }
 
 /// `paired` without the pairs that are a toss-up: where two corners of one section are as near to one of the other (a flat keel that runs
@@ -476,7 +476,7 @@ fn matched(a: &[Seen], b: &[Seen]) -> Vec<(usize, usize)> {
     p.iter()
         .copied()
         .filter(|&(i, j)| {
-            let c = 2.0 * cost(&a[i], &b[j]).max(0.0) + 1e-4;
+            let c = 2.0 * cost(&a[i], &b[j]).max(0.0) + num!(mesh.heuristic.solids_matched);
             let rival = (0..a.len()).any(|k| !left.contains(&k) && cost(&a[k], &b[j]) <= c) || (0..b.len()).any(|k| !right.contains(&k) && cost(&a[i], &b[k]) <= c);
             a[i].tie.is_some() || !rival
         })
@@ -491,7 +491,7 @@ fn paired(a: &[Seen], b: &[Seen]) -> Vec<(usize, usize)> {
         return best.1;
     }
     // the first pair is tried everywhere (with many corners: from a few of them)
-    let firsts: Vec<usize> = if n <= 16 { (0..n).collect() } else { (0..12).map(|k| k * n / 12).collect() };
+    let firsts: Vec<usize> = if n <= int!(limit.most.solids_paired_2) { (0..n).collect() } else { (0..int!(limit.most.solids_paired)).map(|k| k * n / 12).collect() };
     for i0 in firsts {
         for j0 in 0..m {
             let c0 = cost(&a[i0], &b[j0]);
@@ -518,7 +518,7 @@ fn paired(a: &[Seen], b: &[Seen]) -> Vec<(usize, usize)> {
                 }
             }
             let all = c0 + t[n * m - 1];
-            if all < best.0 - 1e-12 {
+            if all < best.0 - num!(iterate.param_still.solids_least) {
                 let mut pairs = vec![(i0, j0)];
                 let (mut i, mut j) = (n - 1, m - 1);
                 while i + j > 0 {
@@ -562,7 +562,7 @@ pub(crate) fn tracks(r: &[&Ring], by_length: bool) -> Vec<Track> {
             .iter()
             .map(|t| {
                 let at = t.at[k - 1];
-                let own = a.joints.iter().find(|j| apart(j.at, at) < 1e-9);
+                let own = a.joints.iter().find(|j| apart(j.at, at) < num!(length.same_point.solids));
                 Seen { q: a.seen(a.here(at, true).p), mark: own.map_or(Mark::Through, |j| j.mark), tie: t.ties }
             })
             .collect();
@@ -611,7 +611,7 @@ pub(crate) fn tracks(r: &[&Ring], by_length: bool) -> Vec<Track> {
                 continue;
             }
             // (a track that came to this very corner without having been sent there)
-            if let Some(t) = all.iter_mut().find(|t| apart(t.at[k], b.at) < 1e-9) {
+            if let Some(t) = all.iter_mut().find(|t| apart(t.at[k], b.at) < num!(length.same_point.solids)) {
                 t.at[k] = b.at;
                 t.hard |= matches!(b.mark, Mark::Hard(_));
                 continue;

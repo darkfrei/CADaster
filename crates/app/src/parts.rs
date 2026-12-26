@@ -145,12 +145,12 @@ const FNV: u64 = 0xcbf2_9ce4_8422_2325;
 /// the shape of a body as a number, in its own coordinates: its corners rounded to 1e-6 mm in a fixed order, how many faces
 /// it has, its volume. A copy has the same, a mirror image has not
 fn shape_mark(p: &Part) -> u64 {
-    let round = |x: f64| (x * 1e6).round() as i64;
+    let round = |x: f64| (x * num!(output.rounding.model_closed_words)).round() as i64;
     let mut v: Vec<[i64; 3]> = p.solid.vertices.iter().map(|q| q.map(round)).collect();
     v.sort_unstable();
     let mut h = fnv(&(p.faces as u64).to_le_bytes(), FNV);
     if p.volume.is_finite() {
-        h = fnv(&round(p.volume / 1e3).to_le_bytes(), h);
+        h = fnv(&round(p.volume / num!(output.rounding.model_edge_line)).to_le_bytes(), h);
     }
     v.iter().flatten().fold(h, |h, x| fnv(&x.to_le_bytes(), h))
 }

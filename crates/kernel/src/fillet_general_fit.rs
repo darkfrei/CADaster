@@ -10,9 +10,9 @@ use crate::spline::SplineCurve;
 use crate::spline_surface::{Patch, SplineSurface};
 
 /// degree along the path
-pub(crate) const ALONG: usize = 5;
+#[allow(dead_code)] pub(crate) const ALONG: usize = crate::numbers::DEFAULT.samples.along.fillet_along as usize;
 /// most pieces along the path
-const MOST: usize = 400;
+#[allow(dead_code)] const MOST: usize = crate::numbers::DEFAULT.samples.along.fillet_most as usize;
 
 /// clamped knots with simple inner ones at the breaks, as one list
 fn flat(breaks: &[f64], p: usize) -> Vec<f64> {
@@ -104,8 +104,8 @@ fn mults(n: usize, p: usize) -> Vec<usize> {
 /// a plain spline curve through points at `sites(breaks, ALONG)`
 pub(crate) fn curve(breaks: &[f64], points: &[Vec3], closed: bool) -> Option<SplineCurve> {
     let rows: Vec<Vec<f64>> = points.iter().map(|p| p.to_vec()).collect();
-    let c = interpolate(breaks, ALONG, &rows)?;
-    let c = SplineCurve { degree: ALONG, points: c.iter().map(|r| [r[0], r[1], r[2]]).collect(), weights: None, knots: breaks.to_vec(), mults: mults(breaks.len(), ALONG), closed };
+    let c = interpolate(breaks, int!(samples.along.fillet_along, usize), &rows)?;
+    let c = SplineCurve { degree: int!(samples.along.fillet_along, usize), points: c.iter().map(|r| [r[0], r[1], r[2]]).collect(), weights: None, knots: breaks.to_vec(), mults: mults(breaks.len(), int!(samples.along.fillet_along, usize)), closed };
     c.fault().is_none().then_some(c)
 }
 
@@ -146,28 +146,28 @@ fn row(cut: &Cut, r: f64, halves: usize) -> Vec<f64> {
 }
 
 fn build(breaks: &[f64], rows: &[Vec<f64>], halves: usize, closed: bool) -> Option<(SplineSurface, [SplineCurve; 2])> {
-    let c = interpolate(breaks, ALONG, rows)?;
+    let c = interpolate(breaks, int!(samples.along.fillet_along, usize), rows)?;
     let n = c.len();
     let m = c[0].len();
     let plain = |k: usize| -> Vec<(Vec3, f64)> { c.iter().map(|r| ([r[k], r[k + 1], r[k + 2]], 1.0)).collect() };
     let weighed = |k: usize| -> Vec<(Vec3, f64)> { c.iter().map(|r| ([r[k] / r[k + 3], r[k + 1] / r[k + 3], r[k + 2] / r[k + 3]], r[k + 3])).collect() };
     let net = if halves == 1 { vec![plain(0), weighed(3), plain(m - 3)] } else { vec![plain(0), weighed(3), plain(11), weighed(7), plain(m - 3)] };
     let border = |k: usize| SplineCurve {
-        degree: ALONG,
+        degree: int!(samples.along.fillet_along, usize),
         points: net[k].iter().map(|x| x.0).collect(),
         weights: None,
         knots: breaks.to_vec(),
-        mults: mults(breaks.len(), ALONG),
+        mults: mults(breaks.len(), int!(samples.along.fillet_along, usize)),
         closed,
     };
     let touch = [border(0), border(net.len() - 1)];
     let s = SplineSurface {
-        degree: [2, ALONG],
+        degree: [2, int!(samples.along.fillet_along, usize)],
         nv: n,
         points: net.iter().flatten().map(|x| x.0).collect(),
         weights: Some(net.iter().flatten().map(|x| x.1).collect()),
         knots: [(0..=halves).map(|k| k as f64 / halves as f64).collect(), breaks.to_vec()],
-        mults: [if halves == 1 { vec![3, 3] } else { vec![3, 2, 3] }, mults(breaks.len(), ALONG)],
+        mults: [if halves == 1 { vec![3, 3] } else { vec![3, 2, 3] }, mults(breaks.len(), int!(samples.along.fillet_along, usize))],
         closed: [false, closed],
     };
     s.fault().is_none().then_some((s, touch))
@@ -207,12 +207,12 @@ pub(crate) fn canal(path: &Path, tolerance: f64) -> Result<Canal, Refusal> {
         }
         last = Some(c);
     }
-    let halves = if widest < -0.17 { 2 } else { 1 };
+    let halves = if widest < -num!(angle.limit.fillet_canal) { 2 } else { 1 };
     // pieces of about 0.6 radians to start with
-    let n = ((turn / 0.6).ceil() as usize).clamp(2, MOST / 2);
+    let n = ((turn / num!(angle.limit.fillet_canal_2)).ceil() as usize).clamp(2, int!(samples.along.fillet_most, usize) / 2);
     let mut breaks: Vec<f64> = (0..=n).map(|k| l * k as f64 / n as f64).collect();
     loop {
-        let rows: Vec<Vec<f64>> = sites(&breaks, ALONG).iter().map(|s| path.at(*s).map(|c| row(&c, path.pair.r, halves))).collect::<Result<_, _>>()?;
+        let rows: Vec<Vec<f64>> = sites(&breaks, int!(samples.along.fillet_along, usize)).iter().map(|s| path.at(*s).map(|c| row(&c, path.pair.r, halves))).collect::<Result<_, _>>()?;
         let (surface, touch) = build(&breaks, &rows, halves, path.closed).ok_or_else(no)?;
         let patch = Patch::new(&surface);
         let (mut error, mut kink) = (0.0f64, 0.0f64);
@@ -227,7 +227,7 @@ pub(crate) fn canal(path: &Path, tolerance: f64) -> Result<Canal, Refusal> {
             error = error.max(bad);
             // (well over the tolerance: a halved piece of degree 5 is 64 times better)
             if bad > tolerance {
-                let parts = if bad > 5e3 * tolerance { 3 } else { 2 };
+                let parts = if bad > num!(relative.factor_on_tolerance.fillet_canal) * tolerance { 3 } else { 2 };
                 finer.extend((1..parts).map(|i| w[0] + (w[1] - w[0]) * i as f64 / parts as f64));
             }
             finer.push(w[1]);
@@ -235,7 +235,7 @@ pub(crate) fn canal(path: &Path, tolerance: f64) -> Result<Canal, Refusal> {
         if error <= tolerance {
             return Ok(Canal { surface, touch, error, kink });
         }
-        if finer.len() > MOST {
+        if finer.len() > int!(samples.along.fillet_most, usize) {
             return Err(no());
         }
         breaks = finer;

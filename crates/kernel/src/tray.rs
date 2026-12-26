@@ -9,7 +9,7 @@ use crate::validate::{finite, validate};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-#[allow(dead_code)] const EPS: f64 = crate::numbers::DEFAULT.length.same_point.folded_eps;
+#[allow(dead_code)] const EPS: f64 = crate::numbers::DEFAULT.length.lies_on.folded_eps;
 
 /// a tray: `section` is the closed cross-section of one side in the plane (u, v): u points
 /// OUTWARD, square to the side, measured from the side of the rectangle; v is up (z).
@@ -47,7 +47,7 @@ pub fn tray(width: f64, depth: f64, section: &Outline, floor: bool) -> Result<Bo
     let body = t.build();
     // safety net: never hand out a body that is not closed or whose volume is not the formula
     let expected = t.expected_volume();
-    if body.check().is_err() || !((body.volume() - expected).abs() <= 1e-9 * expected.abs().max(1.0)) {
+    if body.check().is_err() || !((body.volume() - expected).abs() <= num!(relative.result_check.folded_triangles_of) * expected.abs().max(1.0)) {
         return Err(Refusal::Unsupported);
     }
     Ok(body)

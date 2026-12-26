@@ -463,7 +463,7 @@ fn bent_profile(p: &[[f64; 2]], sh: Sheet) -> Result<(kernel::Outline, f64, Vec<
         if angle.abs() < num!(angle.full_turn.model) {
             return Err(String::from("two lines of the sheet profile lie in one line: draw them as one line"));
         }
-        if angle.abs() > 179.0_f64.to_radians() {
+        if angle.abs() > num!(angle.limit.model_bent_profile).to_radians() {
             return Err(String::from("a sheet profile cannot fold back onto itself (hems are not there yet)"));
         }
         let turn = angle.signum();
@@ -841,7 +841,7 @@ fn drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], profile: &[[f64; 2
 
 fn drill_along_z(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, from: f64, to: f64) -> Result<usize, String> {
     // where the axis is inside material: its crossings with the skin of the body
-    let mesh = body.mesh(0.05);
+    let mesh = body.mesh(num!(mesh.chord.model_reaches_free_form));
     let mut cuts: Vec<f64> = vec![];
     for t in &mesh.triangles {
         let [a, b, c] = t.map(|i| mesh.points[i as usize]);
@@ -891,8 +891,8 @@ fn drill_along_z(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, fr
 pub(crate) fn kernel_drill(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], r: f64, from: f64, to: f64) -> Result<usize, String> {
     // a bolt starts exactly on the face it sits on: a stretch that only touches the part
     // cuts nothing, and one that goes in starts a hair outside the face
-    let hair = 1e-3;
-    if to - from > 4.0 * hair && body.clone().drill(o, dir, r, from + hair, to - hair) == Ok(0) {
+    let hair = num!(march.step.model_tilted_step);
+    if to - from > num!(march.step.model_kernel_drill) * hair && body.clone().drill(o, dir, r, from + hair, to - hair) == Ok(0) {
         return Ok(0);
     }
     body.drill(o, dir, r, from - hair, to + hair).map_err(|e| match e {
@@ -933,9 +933,9 @@ pub(crate) fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], p
     let mut done = 0;
     for [a, b] in walls {
         let mut piece = vec![[a, radius(a)]];
-        piece.extend(profile.iter().filter(|p| p[0] > a + 1e-6 && p[0] < b - 1e-6));
+        piece.extend(profile.iter().filter(|p| p[0] > a + num!(length.margin.model_kernel_bore) && p[0] < b - num!(length.margin.model_kernel_bore)));
         piece.push([b, radius(b)]);
-        let room = b - a > 2.0 * chamfer + 1e-3;
+        let room = b - a > num!(march.step.model_kernel_bore) * chamfer + num!(march.step.model_tilted_step);
         // the way in: only where the plain hole starts on the face (a countersink is its own chamfer)
         if room && (piece[0][1] - r).abs() < num!(length.same_geometry.solids) && (radius(a + chamfer) - r).abs() < num!(length.same_geometry.solids) {
             piece[0][1] = r + chamfer;
@@ -943,7 +943,7 @@ pub(crate) fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], p
         }
         // the way out: only when the hole really leaves the wall there
         let n = piece.len();
-        if room && b < last - 1e-6 && (piece[n - 1][1] - r).abs() < num!(length.same_geometry.solids) && (radius(b - chamfer) - r).abs() < num!(length.same_geometry.solids) {
+        if room && b < last - num!(length.margin.model_kernel_bore) && (piece[n - 1][1] - r).abs() < num!(length.same_geometry.solids) && (radius(b - chamfer) - r).abs() < num!(length.same_geometry.solids) {
             piece[n - 1][1] = r + chamfer;
             piece.insert(n - 1, [b - chamfer, r]);
         }
@@ -951,7 +951,7 @@ pub(crate) fn kernel_bore(body: &mut kernel::Body, o: [f64; 3], dir: [f64; 3], p
         let mut tried = body.bore(o, dir, &piece);
         if tried.is_err() {
             let mut plain = vec![[a, radius(a)]];
-            plain.extend(profile.iter().filter(|p| p[0] > a + 1e-6 && p[0] < b - 1e-6));
+            plain.extend(profile.iter().filter(|p| p[0] > a + num!(length.margin.model_kernel_bore) && p[0] < b - num!(length.margin.model_kernel_bore)));
             plain.push([b, radius(b)]);
             tried = body.bore(o, dir, &plain);
         }
@@ -1124,7 +1124,7 @@ pub(crate) fn raw_noted(shapes: &[Shape], notes: &mut crate::combining::Notes) -
             continue;
         }
         if let Some(j) = &s.joined {
-            crate::project::lay_joined(&mut body, &frame, j, s.step, [0.0, 0.01], notes).map_err(|e| format!("{} (step {}): {e}", crate::project::joined_words(j.how, &j.name, j.places.len()), s.step + 1))?;
+            crate::project::lay_joined(&mut body, &frame, j, s.step, [0.0, num!(mesh.chord.model_next_body)], notes).map_err(|e| format!("{} (step {}): {e}", crate::project::joined_words(j.how, &j.name, j.places.len()), s.step + 1))?;
             continue;
         }
         // on a body with fillets the person must know which step does not stand any more
@@ -1219,7 +1219,7 @@ pub(crate) fn turned_step(body: &kernel::Body, frame: &Frame, s: &Shape, checked
     let own = base_frame(s);
     let base = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
     // (axes that differ from those of the part by the dust of a turn are the same)
-    let tidy = |v: [f64; 3]| v.map(|x| if x.abs() < 1e-13 { 0.0 } else if (x.abs() - 1.0).abs() < 1e-13 { x.signum() } else { x });
+    let tidy = |v: [f64; 3]| v.map(|x| if x.abs() < num!(iterate.integral.model_turned_step) { 0.0 } else if (x.abs() - 1.0).abs() < num!(iterate.integral.model_turned_step) { x.signum() } else { x });
     let o = base([0, 1, 2].map(|i| own.o[i] - frame.o[i]));
     let tool = base_body(s)?.placed(o, tidy(base(own.u)), tidy(base(own.v)), tidy(base(own.n))).map_err(why)?;
     let (made, general) = crate::once::combined_once(body, &tool, if s.cut { 'c' } else { 'f' }, checked, quality, true).map_err(|e| format!("refused: {e}"))?;
@@ -1234,7 +1234,7 @@ pub(crate) fn turned_step(body: &kernel::Body, frame: &Frame, s: &Shape, checked
 /// plane of the sketch, put to its place and cut out of the body or joined to it
 fn tilted_step(body: &kernel::Body, frame: &Frame, s: &Shape, notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
     let base = |v: [f64; 3]| [dot(v, frame.u), dot(v, frame.v), dot(v, frame.n)];
-    let tidy = |v: [f64; 3]| v.map(|x| if x.abs() < 1e-13 { 0.0 } else if (x.abs() - 1.0).abs() < 1e-13 { x.signum() } else { x });
+    let tidy = |v: [f64; 3]| v.map(|x| if x.abs() < num!(iterate.integral.model_turned_step) { 0.0 } else if (x.abs() - 1.0).abs() < num!(iterate.integral.model_turned_step) { x.signum() } else { x });
     let (o, x, y, z) = (base([0, 1, 2].map(|i| s.frame.o[i] - frame.o[i])), tidy(base(s.frame.u)), tidy(base(s.frame.v)), tidy(base(s.frame.n)));
     if !body.faces.iter().any(|f| matches!(&f.surface, kernel::Surface::Plane { origin, normal } if dot(*normal, z) > 1.0 - num!(angle.parallel.model) && dot([0, 1, 2].map(|i| o[i] - origin[i]), z).abs() < num!(length.lies_on.model_side_along))) {
         return Err(String::from("the outline does not lie on a flat face of this part"));
@@ -1251,17 +1251,17 @@ fn tilted_step(body: &kernel::Body, frame: &Frame, s: &Shape, notes: &mut crate:
             b.placed(from, x, y, z).map_err(why)
         };
         let how = if s.cut { 'c' } else { 'f' };
-        let with = |t: &kernel::Body| crate::once::combined_once(&now, t, how, false, [0.0, 0.01], true);
+        let with = |t: &kernel::Body| crate::once::combined_once(&now, t, how, false, [0.0, num!(mesh.chord.model_next_body)], true);
         let exact = tool(0.0, 0.0)?;
         let (made, general) = match with(&exact) {
             Ok(m) => m,
             // faces that lie on each other: a hair past them, when it changes nothing but that (see cut_through)
-            Err(first) if s.angle == 0.0 && s.cut => match [1e-3, 2e-3].map(|h| tool(h, 0.0).and_then(|t| with(&t))) {
-                [Ok(a), Ok(b)] if (volume(&a.0) - volume(&b.0)).abs() <= 1e-9 * volume(&a.0) => a,
+            Err(first) if s.angle == 0.0 && s.cut => match [num!(march.step.model_tilted_step), num!(march.step.model_tilted_step_2)].map(|h| tool(h, 0.0).and_then(|t| with(&t))) {
+                [Ok(a), Ok(b)] if (volume(&a.0) - volume(&b.0)).abs() <= num!(relative.result_check.model_tilted_step) * volume(&a.0) => a,
                 _ => return Err(format!("refused: {first}")),
             },
-            Err(first) if s.angle == 0.0 => match tool(0.0, 1e-3).and_then(|t| with(&t)) {
-                Ok(a) if (volume(&a.0) - volume(&now) - volume(&exact)).abs() <= 1e-9 * volume(&a.0) => a,
+            Err(first) if s.angle == 0.0 => match tool(0.0, num!(march.step.model_tilted_step)).and_then(|t| with(&t)) {
+                Ok(a) if (volume(&a.0) - volume(&now) - volume(&exact)).abs() <= num!(relative.result_check.model_tilted_step) * volume(&a.0) => a,
                 _ => return Err(format!("refused: {first}")),
             },
             Err(e) => return Err(format!("refused: {e}")),
@@ -1283,15 +1283,15 @@ fn cut_through(body: &kernel::Body, s: &Shape, k: usize, frame: &Frame, notes: &
     let with = |more: f64| {
         let d = Shape { height: s.height + more, ..s.clone() };
         let piece = piece_body(&whole_piece(&d, k), &d, frame)?;
-        crate::once::combined_once(body, &piece, 'c', false, [0.0, 0.01], true)
+        crate::once::combined_once(body, &piece, 'c', false, [0.0, num!(mesh.chord.model_next_body)], true)
     };
     let volume = |b: &kernel::Body| b.volume_measured().map(|m| m.value).unwrap_or(f64::NAN);
     let (made, general) = match with(0.0) {
         Ok(m) => m,
         Err(first) => {
-            let deeper = [1e-3, 2e-3].map(with);
+            let deeper = [num!(march.step.model_tilted_step), num!(march.step.model_tilted_step_2)].map(with);
             match deeper {
-                [Ok(a), Ok(b)] if (volume(&a.0) - volume(&b.0)).abs() <= 1e-9 * volume(&a.0) => a,
+                [Ok(a), Ok(b)] if (volume(&a.0) - volume(&b.0)).abs() <= num!(relative.result_check.model_tilted_step) * volume(&a.0) => a,
                 [Ok(_), Ok(_)] => return Err(String::from("refused: the cut ends in the plane of a face on one side and in the material on the other: make it a little deeper or less deep")),
                 _ => return Err(format!("refused: the cut goes right through, and {first}")),
             }
@@ -1309,11 +1309,11 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape, n
             return Err(String::from("nothing to extrude: draw a closed outline first"));
         }
         if s.anywhere && s.how == How::Pull {
-            *body = crate::pulling::free_step(body, frame, s, false, [0.0, 0.01], notes)?;
+            *body = crate::pulling::free_step(body, frame, s, false, [0.0, num!(mesh.chord.model_next_body)], notes)?;
             return Ok(());
         }
         if s.how == How::Turn {
-            *body = turned_step(body, frame, s, false, [0.0, 0.01], notes)?;
+            *body = turned_step(body, frame, s, false, [0.0, num!(mesh.chord.model_next_body)], notes)?;
             return Ok(());
         }
         if dot(s.frame.n, frame.n).abs() < 1.0 - num!(angle.parallel.model) {
@@ -1862,7 +1862,7 @@ impl Part {
     pub fn face_round(&self, triangle: usize) -> Option<([f64; 3], f64)> {
         self.face_plane(triangle)?;
         let face = self.face_of[triangle];
-        let key = |p: [f64; 3]| [0, 1, 2].map(|i| (p[i] * 1e6).round() as i64);
+        let key = |p: [f64; 3]| [0, 1, 2].map(|i| (p[i] * num!(output.rounding.model_closed_words)).round() as i64);
         let (mut mid, mut area) = ([0.0; 3], 0.0);
         let mut sides: std::collections::HashMap<([i64; 3], [i64; 3]), ([f64; 3], [f64; 3], u32)> = Default::default();
         for (t, _) in self.triangles.iter().zip(&self.face_of).filter(|(_, f)| **f == face) {

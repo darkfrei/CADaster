@@ -66,7 +66,7 @@ impl Generator {
     // number of panels for a smooth integral over the generator
     fn panels(&self) -> usize {
         match self {
-            Generator::Line { .. } => 8,
+            Generator::Line { .. } => int!(mesh.segments.solids_panels),
             Generator::Arc { sweep, .. } => (sweep.abs() / (PI / 6.0)).ceil() as usize + 1,
         }
     }
@@ -211,8 +211,8 @@ pub(crate) fn rotation_error(angle: f64, n: usize, rmax: f64) -> f64 {
     let mut worst: f64 = 0.0;
     for j in 0..n {
         let b = rot_piece(angle, j, n);
-        for i in 0..=64 {
-            let t = i as f64 / 64.0;
+        for i in 0..=int!(samples.along.solids_rotation_error) {
+            let t = i as f64 / int!(samples.along.solids_rotation_error, usize) as f64;
             // Bernstein form
             let (mut c, mut s) = (0.0, 0.0);
             let mut binom = 1.0;
@@ -285,7 +285,7 @@ impl Body {
         if a == 0.0 {
             return 1;
         }
-        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.solids_helix_steps) };
         let step = if r > chord { 2.0 * (1.0 - chord / r).acos() } else { PI / 2.0 };
         // never coarser than 15 degrees, so that thin faces still show their twist
         let step = step.min(PI / 12.0);
@@ -298,7 +298,7 @@ impl Body {
     /// about d w / 4, so the rims of the face (bottom and top) get w <= 4 chord / d.
     pub(crate) fn rim_cuts(&self, chord: f64, steps: usize) -> Vec<usize> {
         let mut cuts = vec![1usize; self.edges.len()];
-        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 0.05 };
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.solids_helix_steps) };
         for f in &self.faces {
             let Some((gen, angle, _)) = Self::screw_of(f) else { continue };
             if f.outer.len() != 4 {
@@ -309,7 +309,7 @@ impl Body {
                 Generator::Arc { radius, sweep, .. } => radius * sweep.abs(),
             };
             let turn = angle.abs() / steps as f64;
-            let n = ((len * turn / (4.0 * chord)).ceil() as usize).clamp(1, 5000);
+            let n = ((len * turn / (num!(mesh.heuristic.solids_rim_cuts) * chord)).ceil() as usize).clamp(1, 5000);
             for k in [0, 2] {
                 let e = f.outer[k].0 .0 as usize;
                 cuts[e] = cuts[e].max(n);

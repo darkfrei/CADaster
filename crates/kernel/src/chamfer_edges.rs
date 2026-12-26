@@ -20,7 +20,7 @@ use crate::fillet_chain::{loosely, Around, Chain, Knot, Link, Slack};
 use crate::fillet_clear::{chain as points_of, edges_clear, Fine, Room};
 use crate::fillet_general::shared::{end_at, outer_edge};
 use crate::fillet_general::{clock, FilletFit};
-use crate::fillet_general_fit::{curve, interpolate, sites, ALONG};
+use crate::fillet_general_fit::{curve, interpolate, sites};
 use crate::fillet_general_lay::shared::{beside, fitted_end, gap_in, gap_to, insert_use, moved, turned};
 use crate::fillet_general_lay::{faces_of, on_edge, End};
 use crate::fillet_general_path::shared::{angle, arc_over_chord, guess};
@@ -89,22 +89,22 @@ impl ChamferSize {
         match self {
             _ if a < num!(length.smallest_size.fillet_gap) || b <= 0.0 => Some(Refusal::NotPositive),
             ChamferSize::Two(..) if b < num!(length.smallest_size.fillet_gap) => Some(Refusal::NotPositive),
-            ChamferSize::Angle(..) if !(MIN_LEAN..=PI - MIN_LEAN).contains(&b) => Some(Refusal::EdgeAngle),
+            ChamferSize::Angle(..) if !((PI / num!(angle.limit.chamfer_min_lean))..=PI - (PI / num!(angle.limit.chamfer_min_lean))).contains(&b) => Some(Refusal::EdgeAngle),
             _ => None,
         }
     }
 }
 
 /// smallest angle (radians) of the triangle that is cut off, at the ends of its legs (half a degree)
-const MIN_LEAN: f64 = PI / 360.0;
+#[allow(dead_code)] const MIN_LEAN: f64 = PI / crate::numbers::DEFAULT.angle.limit.chamfer_min_lean;
 /// a direction or a normal may turn by this much (radians) from one node of the rim to the next
-const TURN: f64 = 0.06;
+#[allow(dead_code)] const TURN: f64 = crate::numbers::DEFAULT.angle.limit.chamfer_turn;
 /// sine of the smallest angle between the edge and its end face (3 degrees)
-const MIN_END: f64 = 0.0523;
+#[allow(dead_code)] const MIN_END: f64 = crate::numbers::DEFAULT.angle.limit.chamfer_min_end;
 /// steps along a round face to the end of a leg
-const STRIDES: f64 = 8.0;
+#[allow(dead_code)] const STRIDES: f64 = crate::numbers::DEFAULT.samples.along.chamfer_strides;
 /// most pieces of a spline face along the edge
-const MOST: usize = 400;
+#[allow(dead_code)] const MOST: usize = crate::numbers::DEFAULT.samples.along.chamfer_most as usize;
 
 macro_rules! no {
     ($kind:ident) => {
@@ -200,13 +200,13 @@ impl Rim<'_> {
         let (mut q, mut done) = (at.e, 0.0);
         let mut out = Vec::with_capacity(xs.len());
         for x in xs {
-            let n = ((x - done) * STRIDES / self.size - 1e-9).ceil().max(1.0);
+            let n = ((x - done) * num!(samples.along.chamfer_strides) / self.size - num!(relative.factor_on_tolerance.chamfer_along)).ceil().max(num!(relative.factor_on_tolerance.chamfer_along_2));
             let h = (x - done) / n;
             for _ in 0..n as usize {
                 // the place on the face whose arc from q (as a piece of a circle) has the length h
                 let mut y = add3(q, scale3(tau, h));
                 let (mut own, mut last) = (tau, f64::INFINITY);
-                for i in 0..60 {
+                for i in 0..int!(steps.newton.chamfer_along) {
                     let (l, m) = on.level(y).ok_or_else(lost)?;
                     let flat = sub3(m, scale3(at.t, dot3(m, at.t)));
                     let w = dot3(flat, flat);
@@ -221,13 +221,13 @@ impl Rim<'_> {
                     y = add3(y, scale3(own, more));
                     y = sub3(y, scale3(at.t, dot3(sub3(y, at.e), at.t)));
                     let off = l.abs().max(more.abs());
-                    if off <= num!(iterate.residual.chamfer_along) * size || (i > 4 && off <= num!(iterate.residual.chamfer) * size && off > 0.5 * last) {
+                    if off <= num!(iterate.residual.chamfer_along) * size || (i > int!(relative.factor_on_tolerance.chamfer_along_3) && off <= num!(iterate.residual.chamfer) * size && off > 0.5 * last) {
                         last = off;
                         break;
                     }
                     last = off;
                 }
-                if !(last <= num!(iterate.residual.chamfer) * size) || angle(tau, own) > 0.8 {
+                if !(last <= num!(iterate.residual.chamfer) * size) || angle(tau, own) > num!(angle.limit.chamfer_along) {
                     return Err(lost());
                 }
                 (q, tau) = (y, own);
@@ -255,7 +255,7 @@ impl Rim<'_> {
         let (j, lost) = (1 - k, || no!(FilletFolds));
         let (dj, dk) = (into(j, at.n[j], at.t).ok_or_else(lost)?, into(k, at.n[k], at.t).ok_or_else(lost)?);
         let phi = angle(dj, dk);
-        if phi + w > PI - MIN_LEAN {
+        if phi + w > PI - (PI / num!(angle.limit.chamfer_min_lean)) {
             // the chamfer never comes to the other face
             return Err(no!(EdgeAngle));
         }
@@ -268,7 +268,7 @@ impl Rim<'_> {
             let off = |x: f64| -> Result<f64, Refusal> { Ok(dot3(sub3(self.along(&at, k, &[x])?[0].0, out.p[j]), square)) };
             let mut a = 0.99 * x;
             let (mut fa, mut fx) = (off(a)?, off(x)?);
-            for _ in 0..30 {
+            for _ in 0..int!(steps.newton.chamfer_section) {
                 if fx.abs() < num!(iterate.residual.fillet) * (1.0 + self.size) || fx == fa {
                     break;
                 }
@@ -308,7 +308,7 @@ impl Rim<'_> {
             return Ok(([0.0; 3], 1.0));
         }
         let l = self.length();
-        let h = (2e-3 * self.size).min(1e-3 * l);
+        let h = (num!(param.difference_step.chamfer_curl_2) * self.size).min(num!(param.difference_step.chamfer_curl) * l);
         let s = if self.path.closed { s } else { s.clamp(2.0 * h, l - 2.0 * h) };
         let m = self.place(s)?;
         let q: Vec<Place> = [-2.0, -1.0, 1.0, 2.0].iter().map(|k| self.place(s + k * h)).collect::<Result<_, _>>()?;
@@ -322,8 +322,8 @@ impl Rim<'_> {
     fn straight(&self, a: f64, z: f64, far: f64) -> Result<Option<(Section, f64)>, Refusal> {
         let first = self.at(0.0)?;
         let mut off = 0.0f64;
-        for k in 0..=8 {
-            let s = a + (z - a) * f64::from(k) / 8.0;
+        for k in 0..=int!(samples.along.chamfer_straight) {
+            let s = a + (z - a) * f64::from(k) / int!(samples.along.chamfer_straight, usize) as f64;
             let x = self.at(s)?;
             let by = dot3(sub3(x.at.e, first.at.e), first.at.t);
             let same = first.shifted(by);
@@ -344,7 +344,7 @@ fn walk<'a>(b: &Body, l: &Link, pair: Pair<'a>, size: f64) -> Result<Path<'a>, R
         let (p, t) = (c.at)(z);
         let t = unit3(if l.back { scale3(t, -1.0) } else { t }).ok_or_else(|| no!(EdgeKind))?;
         let x = Place::near(&pair, p, t).ok_or_else(|| no!(FilletPath))?;
-        if len3(sub3(x.e, p)) > 1e-2 * (1.0 + size) {
+        if len3(sub3(x.e, p)) > num!(march.reach.chamfer_walk) * (1.0 + size) {
             // the edge does not lie on its faces
             return Err(no!(EdgeLoose));
         }
@@ -365,12 +365,12 @@ fn walk<'a>(b: &Body, l: &Link, pair: Pair<'a>, size: f64) -> Result<Path<'a>, R
             let mut wait = vec![(z, place(z)?)];
             while let Some(&(z1, y)) = wait.last() {
                 let (z0, x) = all[all.len() - 1];
-                if x.turn(&y) <= TURN && len3(sub3(y.e, x.e)) <= 1.01 * most {
+                if x.turn(&y) <= num!(angle.limit.chamfer_turn) && len3(sub3(y.e, x.e)) <= num!(relative.result_check.chamfer_walk) * most {
                     all.push((z1, y));
                     wait.pop();
                 } else {
                     let m = (z0 + z1) / 2.0;
-                    if wait.len() > 40 || all.len() > 20000 {
+                    if wait.len() > int!(limit.most.chamfer_walk) || all.len() > int!(limit.most.chamfer_walk_2) {
                         return Err(no!(FilletPath));
                     }
                     wait.push((m, place(m)?));
@@ -382,7 +382,7 @@ fn walk<'a>(b: &Body, l: &Link, pair: Pair<'a>, size: f64) -> Result<Path<'a>, R
     let mut kept = vec![all[0].1];
     for i in 1..all.len() {
         let last = kept[kept.len() - 1];
-        let far = |x: &Place| last.turn(x) > TURN || len3(sub3(x.e, last.e)) > 1.01 * most;
+        let far = |x: &Place| last.turn(x) > num!(angle.limit.chamfer_turn) || len3(sub3(x.e, last.e)) > num!(relative.result_check.chamfer_walk) * most;
         if i + 1 == all.len() || far(&all[i + 1].1) {
             kept.push(all[i].1);
         }
@@ -423,11 +423,11 @@ fn beyond(rim: &mut Rim, last: bool, most: f64, done: &dyn Fn(&Rim, &Place) -> R
     let first = node(&rim.path);
     let mut at = Place::near(&rim.path.pair, first.c, first.t).ok_or_else(|| no!(FilletPath))?;
     let mut h = most;
-    for _ in 0..4000 {
-        let next = Place::near(&rim.path.pair, add3(at.e, scale3(at.t, sign * h)), at.t).filter(|x| x.turn(&at) <= TURN && len3(sub3(x.e, at.e)) < 1.5 * h);
+    for _ in 0..int!(steps.retries.chamfer_beyond) {
+        let next = Place::near(&rim.path.pair, add3(at.e, scale3(at.t, sign * h)), at.t).filter(|x| x.turn(&at) <= num!(angle.limit.chamfer_turn) && len3(sub3(x.e, at.e)) < 1.5 * h);
         let Some(x) = next else {
             h /= 2.0;
-            if h < 1e-6 * rim.size {
+            if h < num!(march.step.chamfer_beyond) * rim.size {
                 return Err(no!(FilletPath));
             }
             continue;
@@ -458,14 +458,14 @@ fn through(rim: &mut Rim, b: &Body, end: &End, last: bool) -> Result<(), Refusal
         Wall::Round { on, .. } => 1.0 / on.bend(v).iter().fold(0.0f64, |m, k| m.max(k.abs())).max(num!(guard.division.mesh_bend)),
     };
     let round = matches!(end.wall, Wall::Round { .. });
-    let most = if round { (0.25 * rim.size).min(0.25 * reach) } else { 0.5 * rim.size };
+    let most = if round { (num!(march.step.chamfer_through) * rim.size).min(num!(march.step.chamfer_through) * reach) } else { 0.5 * rim.size };
     beyond(rim, last, most, &|rim, x| {
-        if len3(sub3(x.e, v)) > 4.0 * rim.size + 2.0 * reach {
+        if len3(sub3(x.e, v)) > num!(march.reach.chamfer_through) * rim.size + 2.0 * reach {
             // the wall is too small for the chamfer to end in it
             return Err(if round { no!(EdgeEndCurved) } else { no!(EdgeEndSlanted) });
         }
         let (_, n) = end.wall.level(x.e)?;
-        if sign * dot3(x.t, n) < MIN_END {
+        if sign * dot3(x.t, n) < num!(angle.limit.chamfer_min_end) {
             return Err(no!(EdgeEndSlanted));
         }
         let sec = rim.section(*x)?;
@@ -508,7 +508,7 @@ fn stop<'e, 'a>(rim: &Rim, end: &'e End<'a>, last: bool) -> Result<Tip<'e, 'a>, 
         out = s;
     }
     let mut clear = clear.ok_or_else(|| no!(RadiusTooLarge))?;
-    for _ in 0..30 {
+    for _ in 0..int!(steps.newton.chamfer_section) {
         let m = (out + clear) / 2.0;
         if inside(m)? {
             clear = m;
@@ -517,7 +517,7 @@ fn stop<'e, 'a>(rim: &Rim, end: &'e End<'a>, last: bool) -> Result<Tip<'e, 'a>, 
         }
     }
     // (a little more: a round wall was asked at some points only)
-    let back = rim.size * if fine(&end.wall) == 1 { 1e-3 } else { 1e-2 };
+    let back = rim.size * if fine(&end.wall) == 1 { num!(param.difference_step.chamfer_curl) } else { num!(param.difference_step.chamfer_stop) };
     let clear = if last { (clear - back).max(0.0) } else { (clear + back).min(l) };
     Ok(Tip { end: Some(end), rim: edge, clear })
 }
@@ -550,9 +550,9 @@ fn joint(rim: &mut Rim, b: &Body, knot: &Knot, last: bool, slack: &Slack) -> Res
         }
     }
     let Some((k, x, by)) = lean else { return Ok(edge(rim)) };
-    let room = 2.0 * by.abs() + 0.1 * rim.size;
+    let room = 2.0 * by.abs() + num!(march.step.chamfer_joint) * rim.size;
     if !rim.path.closed {
-        beyond(rim, last, 0.25 * rim.size, &|_, p| Ok(len3(sub3(p.e, v)) > room))?;
+        beyond(rim, last, num!(march.step.chamfer_through) * rim.size, &|_, p| Ok(len3(sub3(p.e, v)) > room))?;
     }
     // (the vertex now lies inside the rim)
     let here = if rim.path.closed { 0.0 } else if last { rim.length() - room } else { room };
@@ -597,14 +597,14 @@ fn axes(b: &Body, l: &Link) -> Vec<(Vec3, Vec3)> {
 
 /// the form, and how far (mm) the true face may lie off it
 fn shape(b: &Body, l: &Link, rim: &mut Rim, a: f64, z: f64, tol: f64) -> Result<(Shape, f64), Refusal> {
-    let exact = 0.1 * tol;
+    let exact = num!(relative.factor_on_tolerance.chamfer_shape) * tol;
     if !rim.path.closed {
         if let Some((first, off)) = rim.straight(a, z, exact)? {
             rim.same = Some(first);
             return Ok((Shape::Line, off));
         }
     }
-    let cuts: Vec<Section> = (0..=16).map(|k| rim.at(a + (z - a) * f64::from(k) / 16.0)).collect::<Result<_, _>>()?;
+    let cuts: Vec<Section> = (0..=int!(samples.along.chamfer_shape)).map(|k| rim.at(a + (z - a) * f64::from(k) / int!(samples.along.chamfer_shape, usize) as f64)).collect::<Result<_, _>>()?;
     for (o, axis) in axes(b, l) {
         let Some(axis) = unit3(axis) else { continue };
         let split = |p: Vec3| -> (f64, Vec3) { let v = sub3(p, o); let h = dot3(v, axis); (h, sub3(v, scale3(axis, h))) };
@@ -649,12 +649,12 @@ fn ruled(rim: &Rim, a: f64, z: f64, tol: f64) -> Result<(Ruled, f64), Refusal> {
         }
         last = Some(c);
     }
-    let n = ((turn / 0.6).ceil() as usize).clamp(2, MOST / 2);
+    let n = ((turn / num!(angle.limit.chamfer_ruled)).ceil() as usize).clamp(2, int!(samples.along.chamfer_most, usize) / 2);
     let mut breaks: Vec<f64> = (0..=n).map(|k| a + (z - a) * k as f64 / n as f64).collect();
     let closed = rim.path.closed;
     loop {
-        let rows: Vec<Vec<f64>> = sites(&breaks, ALONG).iter().map(|s| rim.at(*s).map(|c| c.p.concat())).collect::<Result<_, _>>()?;
-        let net = interpolate(&breaks, ALONG, &rows).ok_or_else(|| no!(FilletTolerance))?;
+        let rows: Vec<Vec<f64>> = sites(&breaks, int!(samples.along.fillet_along, usize)).iter().map(|s| rim.at(*s).map(|c| c.p.concat())).collect::<Result<_, _>>()?;
+        let net = interpolate(&breaks, int!(samples.along.fillet_along, usize), &rows).ok_or_else(|| no!(FilletTolerance))?;
         let side = |k: usize| net.iter().map(|r| [r[3 * k], r[3 * k + 1], r[3 * k + 2]]).collect::<Vec<Vec3>>();
         let points = |k: usize| rows.iter().map(|r| [r[3 * k], r[3 * k + 1], r[3 * k + 2]]).collect::<Vec<Vec3>>();
         let (Some(t0), Some(t1)) = (curve(&breaks, &points(0), closed), curve(&breaks, &points(1), closed)) else { return Err(no!(FilletTolerance)) };
@@ -669,14 +669,14 @@ fn ruled(rim: &Rim, a: f64, z: f64, tol: f64) -> Result<(Ruled, f64), Refusal> {
             }
             error = error.max(bad);
             if bad > tol {
-                let parts = if bad > 5e3 * tol { 3 } else { 2 };
+                let parts = if bad > num!(relative.factor_on_tolerance.chamfer_ruled) * tol { 3 } else { 2 };
                 finer.extend((1..parts).map(|i| w[0] + (w[1] - w[0]) * i as f64 / parts as f64));
             }
             finer.push(w[1]);
         }
         if error <= tol {
             let surface = SplineSurface {
-                degree: [1, ALONG],
+                degree: [1, int!(samples.along.fillet_along, usize)],
                 nv: net.len(),
                 points: [side(0), side(1)].concat(),
                 weights: None,
@@ -689,7 +689,7 @@ fn ruled(rim: &Rim, a: f64, z: f64, tol: f64) -> Result<(Ruled, f64), Refusal> {
             }
             return Ok((Ruled { surface, touch: [t0, t1] }, error));
         }
-        if finer.len() > MOST {
+        if finer.len() > int!(samples.along.chamfer_most, usize) {
             return Err(no!(FilletTolerance));
         }
         breaks = finer;
@@ -774,7 +774,7 @@ impl Piece<'_, '_> {
         };
         let (p, q) = (at(0.0)?, at(1.0)?);
         let some: Vec<Vec3> = [0.2, 0.45, 0.7].iter().map(|x| at(*x)).collect::<Result<_, _>>()?;
-        let near = 1e-3 * tol;
+        let near = num!(relative.factor_on_tolerance.chamfer_across) * tol;
         if some.iter().all(|m| seg_dist(*m, p, q).0 < near) {
             return Ok(Edge::Line { from, to });
         }
@@ -790,7 +790,7 @@ impl Piece<'_, '_> {
                 own.edges.push(plain);
                 let c = own.edge_curve(EdgeId(0))?;
                 let ps = c.samples(200);
-                some.iter().all(|m| ps.iter().map(|x| len3(sub3(*x, *m))).fold(f64::INFINITY, f64::min) < 0.02 * len3(sub3(p, q))).then_some(e)
+                some.iter().all(|m| ps.iter().map(|x| len3(sub3(*x, *m))).fold(f64::INFINITY, f64::min) < num!(march.reach.chamfer_across) * len3(sub3(p, q))).then_some(e)
             };
             let conic = |axis: Vec3| match &b.faces[end.face.0 as usize].surface {
                 Surface::Sphere { origin, radius, .. } => {
@@ -848,12 +848,12 @@ impl Piece<'_, '_> {
             Shape::Ring { center, axis, h, r } => {
                 let (dh, dr) = (h[1] - h[0], r[1] - r[0]);
                 let long = dh.hypot(dr);
-                if dh.abs() < 1e-9 * long {
+                if dh.abs() < num!(relative.result_check.chamfer_surface) * long {
                     (Surface::Plane { origin: add3(*center, scale3(*axis, h[0])), normal: scale3(*axis, dot3(*axis, out).signum()) }, true)
                 } else {
                     let v = sub3(c.p[0], *center);
                     let away = dot3(sub3(v, scale3(*axis, dot3(v, *axis))), out) > 0.0;
-                    if dr.abs() < 1e-9 * long {
+                    if dr.abs() < num!(relative.result_check.chamfer_surface) * long {
                         (Surface::Cylinder { origin: add3(*center, scale3(*axis, h[0])), axis: *axis, radius: r[0] }, away)
                     } else {
                         // the cone's radius grows along its own axis; the reference circle is the larger one
@@ -967,7 +967,7 @@ fn volume(p: &Piece) -> Result<(f64, f64), Refusal> {
     let mut over = 6;
     let mut size = whole(2, over)?;
     let mut across = (whole(2, 4)? - size).abs();
-    while across > 1e-9 * size && over < 48 {
+    while across > num!(relative.result_check.chamfer_surface) * size && over < int!(steps.retries.chamfer_volume) {
         over *= 2;
         let next = whole(2, over)?;
         across = (next - size).abs();
@@ -977,7 +977,7 @@ fn volume(p: &Piece) -> Result<(f64, f64), Refusal> {
     let mut err = (whole(3, over)? - one).abs() + across;
     for t in p.tips.iter().flatten() {
         let Some(end) = t.end else { continue };
-        if (t.rim - t.clear).abs() < 1e-12 * rim.size {
+        if (t.rim - t.clear).abs() < num!(relative.result_check.chamfer_volume) * rim.size {
             continue;
         }
         let tail = |order: usize| -> Result<f64, Refusal> {
@@ -1003,7 +1003,7 @@ fn volume(p: &Piece) -> Result<(f64, f64), Refusal> {
             let b = tail(order)?;
             let gap = (a - b).abs();
             a = b;
-            if gap <= num!(relative.degenerate.chamfer) * one.max(num!(guard.division.mesh)) || order == 18 {
+            if gap <= num!(relative.degenerate.chamfer) * one.max(num!(guard.division.mesh)) || order == int!(limit.most.chamfer_volume) {
                 err += gap;
                 break;
             }
@@ -1018,7 +1018,7 @@ fn skin(p: &Piece, beside: Vec<FaceId>) -> Result<Skin, Refusal> {
     let rim = &p.rim;
     let [lo, hi] = p.span();
     let closed = rim.path.closed;
-    let m = if rim.same.is_some() { 1 } else { rim.path.nodes.len().clamp(24, 96) };
+    let m = if rim.same.is_some() { 1 } else { rim.path.nodes.len().clamp(int!(samples.along.chamfer_skin), 96) };
     let steps = if closed { m } else { m + 1 };
     let mut rings: Vec<Vec<Vec3>> = Vec::new();
     for i in 0..steps {
@@ -1031,7 +1031,7 @@ fn skin(p: &Piece, beside: Vec<FaceId>) -> Result<Skin, Refusal> {
             for _ in 0..if fine(&end.wall) == 1 { 1 } else { 8 } {
                 let (off, n) = end.wall.level(*q)?;
                 let lean = dot3(way, n);
-                if lean.abs() < 0.02 {
+                if lean.abs() < num!(angle.limit.chamfer_skin) {
                     return Err(no!(EdgeEndSlanted));
                 }
                 *q = sub3(*q, scale3(way, off / lean));
@@ -1052,7 +1052,7 @@ fn skin(p: &Piece, beside: Vec<FaceId>) -> Result<Skin, Refusal> {
         let side = if rim.flat[0] { 0 } else { 5 };
         off = r.windows(3).enumerate().filter(|(i, _)| i + 1 != side.max(1) && i + 1 != side.max(1) + 1).map(|(_, w)| bow(w[0], w[1], w[2])).fold(off, f64::max);
     }
-    Ok(Skin { room: Room::new(&rings, closed, beside), off: off.min(0.2 * rim.size), centres: Vec::new() })
+    Ok(Skin { room: Room::new(&rings, closed, beside), off: off.min(num!(march.step.chamfer_skin) * rim.size), centres: Vec::new() })
 }
 
 /// the piece of the end face that the room meets is free of the other edges of that face
@@ -1123,7 +1123,7 @@ fn cut_chain_once(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, le
     let n = chain.links.len();
     let first = chain.links[0].e;
     let size = legs.iter().fold(0.0f64, |m, l| if let Leg::Long(x) = l { m.max(*x) } else { m });
-    let tol = tolerance.min(1e-3 * size);
+    let tol = tolerance.min(num!(relative.factor_on_tolerance.chamfer_across) * size);
     let faulty = |x: (crate::step_check::Where, String)| {
         if std::env::var_os("CADASTER_TRACE").is_some() {
             eprintln!("old body: {}", x.1);
@@ -1161,7 +1161,7 @@ fn cut_chain_once(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, le
         old_gap = old_gap.max(crate::step_check::check_faces(old, &[e[0].face, e[1].face], num!(length.contact.spline_far)).map_err(faulty)?);
     }
     let old_gap = at.gap(old_gap);
-    let slack = at.slack(2.0 * old_gap + 10.0 * tol + num!(iterate.residual.spline));
+    let slack = at.slack(2.0 * old_gap + num!(relative.factor_on_tolerance.chamfer_cut_chain_once) * tol + num!(iterate.residual.spline));
     let mut pieces = Vec::new();
     for (i, pair) in pairs.into_iter().enumerate() {
         let l = chain.links[i];
@@ -1185,7 +1185,7 @@ fn piece<'e, 'a>(b: &Body, chain: &Chain, i: usize, pair: Pair<'a>, legs: [Leg; 
             let l = rim.length();
             let start = rim.place(s)?;
             let mut p = vec![start];
-            let mut on: Vec<f64> = rim.path.nodes[1..].iter().map(|n| (n.s - s).rem_euclid(l)).filter(|x| *x > 1e-6 * l && *x < (1.0 - 1e-6) * l).collect();
+            let mut on: Vec<f64> = rim.path.nodes[1..].iter().map(|n| (n.s - s).rem_euclid(l)).filter(|x| *x > num!(param.inside.chamfer_piece) * l && *x < (1.0 - num!(param.inside.chamfer_piece)) * l).collect();
             on.sort_by(f64::total_cmp);
             for x in on {
                 p.push(rim.place(s + x)?);
@@ -1220,7 +1220,7 @@ fn piece<'e, 'a>(b: &Body, chain: &Chain, i: usize, pair: Pair<'a>, legs: [Leg; 
             });
         }
         let out: [Tip; 2] = out.try_into().map_err(|_| Refusal::BrokenModel)?;
-        if out[1].clear - out[0].clear < 1e-3 * size {
+        if out[1].clear - out[0].clear < num!(relative.result_check.chamfer_piece) * size {
             return Err(no!(RadiusTooLarge));
         }
         Some(out)
@@ -1238,8 +1238,8 @@ fn piece<'e, 'a>(b: &Body, chain: &Chain, i: usize, pair: Pair<'a>, legs: [Leg; 
 fn lay(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, pieces: Vec<Piece>, ends: Option<&[End; 2]>, old_gap: f64, tol: f64) -> Result<Vec<FilletFit>, Failed> {
     let old = at.body;
     let n = pieces.len();
-    let slack = at.slack(2.0 * old_gap + 10.0 * tol + 1e-7);
-    let apart_by = at.slack(2.0 * old_gap.max(20.0 * tol).max(1e-7));
+    let slack = at.slack(2.0 * old_gap + num!(relative.factor_on_tolerance.chamfer_cut_chain_once) * tol + num!(relative.factor_on_tolerance.chamfer_lay));
+    let apart_by = at.slack(2.0 * old_gap.max(num!(relative.factor_on_tolerance.chamfer_lay_2) * tol).max(num!(relative.factor_on_tolerance.chamfer_lay)));
     let round = chain.closed && n == 1;
     let b = &mut out.body;
     let count = if chain.closed { n } else { n + 1 };
@@ -1327,7 +1327,7 @@ fn lay(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, pieces: Vec<P
         let face = match &s.shape {
             Shape::Ring { h, r, .. } if ring => {
                 // the outer loop: the larger circle; of two equal ones the upper one
-                let left = if (r[0] - r[1]).abs() < 1e-9 * (r[0] + r[1]) { h[0] > h[1] } else { r[0] > r[1] };
+                let left = if (r[0] - r[1]).abs() < num!(relative.result_check.chamfer_surface) * (r[0] + r[1]) { h[0] > h[1] } else { r[0] > r[1] };
                 let (outer, inner) = if left { (own, line) } else { (line, own) };
                 Face { surface, outward, outer: vec![outer], inner: vec![vec![inner]] }
             }
@@ -1371,7 +1371,7 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, pieces: &[Piece
     let whole = |x: Refusal| (x, first);
     let mut time = std::time::Instant::now();
     // the rooms (a rough file may only close at a coarser chord: then they are held that much farther off)
-    let chords = [(2e-3 * size).clamp(1e-4, 5e-3), 0.02, 0.05];
+    let chords = [(num!(mesh.chord.chamfer_prove_4) * size).clamp(num!(mesh.chord.chamfer_prove_2), num!(mesh.chord.chamfer_prove_6)), num!(mesh.chord.chamfer_prove_7), num!(mesh.chord.chamfer_prove)];
     let mesh = match look {
         Look::Whole => Some(chords.into_iter().find_map(|c| old.mesh_checked(c).ok().map(|m| (m, c))).ok_or_else(|| whole(no!(Unsupported)))?),
         Look::Near => None,
@@ -1418,12 +1418,12 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, pieces: &[Piece
     // the body (near: as for a fillet, see `prove` in fillet_general_lay.rs)
     look.check(new).map_err(|_| bad("check", line!()))?;
     let changed = if look == Look::Near { new.changed_ids(old) } else { Default::default() };
-    let mut loose = old_gap.max(20.0 * tol).max(1e-7) * 1.01;
+    let mut loose = old_gap.max(num!(relative.factor_on_tolerance.chamfer_lay_2) * tol).max(num!(relative.factor_on_tolerance.chamfer_lay)) * num!(relative.factor_on_tolerance.chamfer_prove_2);
     let holds = |b: &Body, faces: &[FaceId], loose: f64| match look {
         Look::Whole => crate::step_check::check_read(b, loose).map(|x| x.0),
         Look::Near => crate::step_check::check_faces(b, faces, loose),
     };
-    while loose < 2e-3 && holds(old, &changed[1], loose).is_err() {
+    while loose < num!(relative.factor_on_tolerance.chamfer_prove) && holds(old, &changed[1], loose).is_err() {
         loose *= 2.0;
     }
     holds(new, &changed[0], loose).map_err(|x| { at_old.slack(0.0).over(loose); bad(&x.1, line!()) })?;
@@ -1441,10 +1441,10 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, pieces: &[Piece
     let near = if old.has_screw() { [0.0; 3] } else { stations.iter().fold([0.0; 3], |m, s| add3(m, scale3(add3(s.p[0], s.p[1]), 0.5 / stations.len() as f64))) };
     let plain = if look == Look::Whole { new.volume_change(old, near) } else { new.volume_change_of(old, &changed, near) }.map_err(whole)?;
     let (mut change, mut err, mut slack) = (plain.value, plain.error, plain.closing);
-    if (change - grown).abs() <= room_err + 1e-6 * room + err {
+    if (change - grown).abs() <= room_err + num!(relative.result_check.chamfer_prove) * room + err {
         slack = 0.0;
     }
-    if slack > 1e-5 * room {
+    if slack > num!(relative.result_check.chamfer_prove_2) * room {
         (change, err) = if look == Look::Whole { new.closed_change(old, near) } else { new.closed_change_of(old, &changed, near) }.map_err(whole)?;
         slack = 0.0;
         // (a cut edge that lies off its faces by g moves the volume by about its length times g^2)
@@ -1474,14 +1474,14 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, pieces: &[Piece
     for (s, face) in pieces.iter().zip(made).filter(|x| x.0.error > 0.0) {
         fitted += s.error * new.face_terms_checked(&new.faces[face.0 as usize]).ok_or((Refusal::Unsupported, first))?.1.abs();
     }
-    let allowed = room_err + 1e-6 * room + 1e-12 * bulk(old) + err + slack + fitted;
+    let allowed = room_err + num!(relative.result_check.chamfer_prove) * room + num!(relative.result_check.chamfer_volume) * bulk(old) + err + slack + fitted;
     let gap = change - grown;
     let told = || format!("volume: change {change} room {grown} gap {gap:.3e} allowed {allowed:.3e} (room {room_err:.1e} measure {err:.1e} slits {slack:.1e} fit {fitted:.1e})");
-    if slack > 0.01 * room {
+    if slack > num!(relative.result_check.chamfer_prove_3) * room {
         bad(&told(), line!());
         return Err(whole(no!(EdgeLoose)));
     }
-    if !(gap.abs() <= allowed) || !(allowed <= 0.02 * room) {
+    if !(gap.abs() <= allowed) || !(allowed <= num!(relative.result_check.chamfer_prove_4) * room) {
         return Err(bad(&told(), line!()));
     }
     clock(&mut time, "chamfer: body volumes");
@@ -1491,7 +1491,7 @@ fn prove(look: Look, at_old: &Around, new: &Body, chain: &Chain, pieces: &[Piece
         Look::Near if std::ptr::eq(b, old) => part_closes(at_old, &changed[1], chord),
         Look::Near => part_closes(now.get_or_init(|| Around::new(new)), &changed[0], chord),
     };
-    let (rough, fine) = (0.05, 0.004f64.max(1e-3 * size));
+    let (rough, fine) = (num!(mesh.chord.chamfer_prove), num!(mesh.chord.chamfer_prove_5).max(num!(mesh.chord.chamfer_prove_3) * size));
     let (r, f) = (closes(new, rough), closes(new, fine));
     if !((r || f) && (r || !closes(old, rough)) && (f || !closes(old, fine))) {
         return Err(bad("mesh open", line!()));

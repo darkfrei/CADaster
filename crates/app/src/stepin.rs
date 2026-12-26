@@ -415,7 +415,7 @@ impl Grid {
             }
         }
         let long = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
-        let size = (long / (l.len() as f64).sqrt().max(1.0)).max(2.0 * near).max(num!(length.smallest_size.solids));
+        let size = (long / (l.len() as f64).sqrt().max(1.0)).max(num!(relative.factor_on_tolerance.exchange_new) * near).max(num!(length.smallest_size.solids));
         // a hair more than `near`: the rounding of off_triangle must not decide who is asked
         let far = (0..3).map(|k| lo[k].abs().max(hi[k].abs())).fold(0.0, f64::max);
         let room = near * (1.0 + num!(length.lies_on.model)) + num!(length.lies_on.sheet_app) * (1.0 + far);
@@ -423,7 +423,7 @@ impl Grid {
         for (i, t) in l.iter().enumerate() {
             let a = g.cell([0, 1, 2].map(|k| t.iter().map(|p| p[k]).fold(f64::MAX, f64::min) - room));
             let b = g.cell([0, 1, 2].map(|k| t.iter().map(|p| p[k]).fold(f64::MIN, f64::max) + room));
-            if (0..3).map(|k| (b[k] - a[k] + 1) as f64).product::<f64>() > 512.0 {
+            if (0..3).map(|k| (b[k] - a[k] + 1) as f64).product::<f64>() > num!(samples.grid.exchange_new) {
                 g.wide.push(i as u32);
                 continue;
             }
@@ -524,8 +524,8 @@ fn traced_all_pairs(was: &Body, old: &Mesh, now: &Body, new: &Mesh, near: f64) -
 fn finish(body: &Body, frame: &Frame, quality: [f64; 2], file: Option<Source>, uncertainty: f64) -> Part {
     let chord = chord_of(body, quality);
     // (a gear with slanted teeth has screw walls; for every other body this is mesh_checked_rel)
-    let made = kernel::mesh_with_screws(body, chord, kernel::MESH_REL);
-    part_of(body, made.map_err(plain_refusal), 2.0 * chord, frame, file, uncertainty)
+    let made = kernel::mesh_with_screws(body, chord, num!(mesh.heuristic.mesh_mesh_rel));
+    part_of(body, made.map_err(plain_refusal), num!(mesh.heuristic.exchange_finish) * chord, frame, file, uncertainty)
 }
 
 /// the solid of the file a body came from; with a changed body, what its faces are compared
@@ -622,8 +622,8 @@ impl Read {
         };
         let mut out = format!("{}, {}", line("volume", "mm3", &self.volume), line("area", "mm2", &self.area));
         if let Ok(m) = &self.volume {
-            if m.closing > 1e-6 * m.value.abs() {
-                out += &format!(" (the file's faces do not meet exactly: +- {} mm3)", if m.closing >= 0.001 { format!("{:.3}", m.closing) } else { format!("{:.1e}", m.closing) });
+            if m.closing > num!(relative.result_check.exchange_combined_well) * m.value.abs() {
+                out += &format!(" (the file's faces do not meet exactly: +- {} mm3)", if m.closing >= num!(output.rounding.exchange_measures) { format!("{:.3}", m.closing) } else { format!("{:.1e}", m.closing) });
             }
         }
         out
@@ -743,7 +743,7 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
     let was = mirrored.as_ref().unwrap_or(&read.part.body);
     // (a body the program made itself, a vase, has no numbers and no colours of a file: nothing to compare)
     let traces = !read.part.faces.is_empty() || !read.part.face_colours.is_empty();
-    let old = (!same && traces).then(|| was.mesh_checked_rel(chord_of(was, quality), kernel::MESH_REL).unwrap_or_default());
+    let old = (!same && traces).then(|| was.mesh_checked_rel(chord_of(was, quality), num!(mesh.heuristic.mesh_mesh_rel)).unwrap_or_default());
     let file = (same || traces).then(|| (&read.part, old.as_ref().map(|m| (was, m))));
     // (a kept tool out of a file may say it less exactly)
     let uncertainty = shapes.iter().filter_map(|s| s.joined.as_ref()?.loose).fold(read.uncertainty, f64::max);
@@ -861,7 +861,7 @@ fn changed(body: &Body, frame: &Frame, s: &Shape, o: &Outline, quality: [f64; 2]
             _ => None,
         })
         .ok_or("the outline does not lie on a flat face of this part")?;
-    let turn = normal[0].abs() > 1e-13 || normal[1].abs() > 1e-13;
+    let turn = normal[0].abs() > num!(iterate.integral.exchange_changed) || normal[1].abs() > num!(iterate.integral.exchange_changed);
     let on = if turn {
         let n = [0, 1, 2].map(|i| frame.u[i] * normal[0] + frame.v[i] * normal[1] + frame.n[i] * normal[2]);
         let k = dot(s.frame.u, n);
@@ -877,12 +877,12 @@ fn changed(body: &Body, frame: &Frame, s: &Shape, o: &Outline, quality: [f64; 2]
         // the kernel asks whether an axis is upright with == 0: a turn leaves 1e-17 there
         for f in &mut b.faces {
             if let Surface::Plane { normal: a, .. } | Surface::Cylinder { axis: a, .. } | Surface::Cone { axis: a, .. } = &mut f.surface {
-                a.iter_mut().filter(|x| x.abs() < 1e-14).for_each(|x| *x = 0.0);
+                a.iter_mut().filter(|x| x.abs() < num!(iterate.integral.exchange_changed_2)).for_each(|x| *x = 0.0);
             }
         }
     }
     // the room of the sketch: nothing of the body may lie in the way
-    let mesh = body.mesh_checked_rel(chord_of(body, quality), kernel::MESH_REL).map_err(|e| format!("refused: {}", plain_refusal(e)))?;
+    let mesh = body.mesh_checked_rel(chord_of(body, quality), num!(mesh.heuristic.mesh_mesh_rel)).map_err(|e| format!("refused: {}", plain_refusal(e)))?;
     let local = |p: V3| {
         let q = frame.at(p[0], p[1], p[2]);
         let d = [0, 1, 2].map(|i| q[i] - s.frame.o[i]);
@@ -951,7 +951,7 @@ pub fn sound(was: &Body, now: &Body, want: Option<f64>) -> Result<(), String> {
         return Err(bad("nothing is left"));
     }
     if let (Some(d), Ok(before)) = (want, was.volume_checked()) {
-        if (v - before - d).abs() > 1e-6 * d.abs() + 1e-9 * before.abs() {
+        if (v - before - d).abs() > num!(relative.result_check.exchange_combined_well) * d.abs() + num!(relative.result_check.exchange_combined_near) * before.abs() {
             return Err(bad("its volume is not the one it must have"));
         }
     }
@@ -962,15 +962,15 @@ pub fn sound(was: &Body, now: &Body, want: Option<f64>) -> Result<(), String> {
 /// the two (when the kernel also gives what they have in common, the sum must fit)
 pub fn combined_well(a: &Body, tool: &Body, how: char, made: &Body, quality: [f64; 2]) -> Result<(), String> {
     sound(a, made, None)?;
-    made.mesh_checked_rel(chord_of(made, quality), kernel::MESH_REL).map_err(|e| format!("refused: the combined body cannot be drawn: {}", plain_refusal(e)))?;
+    made.mesh_checked_rel(chord_of(made, quality), num!(mesh.heuristic.mesh_mesh_rel)).map_err(|e| format!("refused: the combined body cannot be drawn: {}", plain_refusal(e)))?;
     let (Ok(va), Ok(vt), Ok(v)) = (a.volume_checked(), tool.volume_checked(), made.volume_checked()) else { return Ok(()) };
     let both = if how == 'm' { Ok(v) } else { kernel::combine(a, tool, kernel::Combine::Common).ok().and_then(|b| b.volume_checked().ok()).ok_or(()) };
     let fits = match (how, both) {
-        ('c', Ok(b)) => (va - b - v).abs() <= 1e-6 * va,
-        ('f', Ok(b)) => (va + vt - b - v).abs() <= 1e-6 * (va + vt),
+        ('c', Ok(b)) => (va - b - v).abs() <= num!(relative.result_check.exchange_combined_well) * va,
+        ('f', Ok(b)) => (va + vt - b - v).abs() <= num!(relative.result_check.exchange_combined_well) * (va + vt),
         ('c', _) => v < va,
-        ('f', _) => v > va && v < (va + vt) * (1.0 + 1e-9),
-        _ => v < va.min(vt) * (1.0 + 1e-9),
+        ('f', _) => v > va && v < (va + vt) * (1.0 + num!(relative.result_check.exchange_combined_near)),
+        _ => v < va.min(vt) * (1.0 + num!(relative.result_check.exchange_combined_near)),
     };
     if fits { Ok(()) } else { Err(String::from("refused: what the kernel made of the two bodies does not check (its volume does not fit)")) }
 }
@@ -981,11 +981,11 @@ pub fn combined_well(a: &Body, tool: &Body, how: char, made: &Body, quality: [f6
 pub fn combined_near(a: &Body, tool: &Body, how: char, made: &Body) -> Result<(), String> {
     sound(a, made, None)?;
     let (Ok(va), Ok(v)) = (a.volume_checked(), made.volume_checked()) else { return Ok(()) };
-    let hair = 1e-9 * va;
+    let hair = num!(relative.result_check.exchange_combined_near) * va;
     let fits = match how {
         'c' => v < va + hair,
-        'f' => v > va - hair && tool.volume_checked().map_or(true, |vt| v < (va + vt) * (1.0 + 1e-9)),
-        _ => v < va + hair && tool.volume_checked().map_or(true, |vt| v < vt * (1.0 + 1e-9)),
+        'f' => v > va - hair && tool.volume_checked().map_or(true, |vt| v < (va + vt) * (1.0 + num!(relative.result_check.exchange_combined_near))),
+        _ => v < va + hair && tool.volume_checked().map_or(true, |vt| v < vt * (1.0 + num!(relative.result_check.exchange_combined_near))),
     };
     if fits { Ok(()) } else { Err(String::from("refused: what the kernel made of the two bodies does not check (its volume does not fit)")) }
 }
@@ -995,7 +995,7 @@ pub fn combined_near(a: &Body, tool: &Body, how: char, made: &Body) -> Result<()
 pub fn drilled(body: &mut Body, o: V3, dir: V3, d: &Drill, quality: [f64; 2]) -> Result<usize, String> {
     let (first, last) = (d.profile[0], d.profile[d.profile.len() - 1]);
     let wide = d.profile.iter().fold(0.0f64, |m, p| m.max(p[1]));
-    if !hole_is_clear(body, o, dir, wide + d.chamfer, first[0] - 1e-3, last[0] + 1e-3, quality) {
+    if !hole_is_clear(body, o, dir, wide + d.chamfer, first[0] - num!(march.step.exchange_drilled), last[0] + num!(march.step.exchange_drilled), quality) {
         return Err(String::from("the hole of a fastener meets a round face or an edge of a part read from a STEP file: not supported yet"));
     }
     let mut b = body.clone();
@@ -1025,7 +1025,7 @@ pub(crate) fn polygon(o: &Outline) -> Vec<[f64; 2]> {
             .iter()
             .flat_map(|p| match *p {
                 Piece::Seg(a, _) => vec![a],
-                Piece::Curve(s) => s.places(0.05).into_iter().map(|t| s.at(t)).filter(|q| *q != s.end()).collect(),
+                Piece::Curve(s) => s.places(num!(mesh.chord.exchange_polygon)).into_iter().map(|t| s.at(t)).filter(|q| *q != s.end()).collect(),
                 Piece::Arc { from, c, r, ccw, sweep, .. } => round(c, r, (from[1] - c[1]).atan2(from[0] - c[0]), if ccw { sweep } else { -sweep }),
             })
             .collect(),
@@ -1075,7 +1075,7 @@ fn overlap(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
 /// may a round hole be cut here: every face its column meets is flat and holds the whole cut
 /// (no edge of the body runs through the column)
 pub fn hole_is_clear(b: &Body, o: V3, dir: V3, r: f64, from: f64, to: f64, quality: [f64; 2]) -> bool {
-    let Ok(m) = b.mesh_checked_rel(chord_of(b, quality), kernel::MESH_REL) else { return false };
+    let Ok(m) = b.mesh_checked_rel(chord_of(b, quality), num!(mesh.heuristic.mesh_mesh_rel)) else { return false };
     let seed = if dir[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
     let k = dot(seed, dir);
     let u = [0, 1, 2].map(|i| seed[i] - dir[i] * k);

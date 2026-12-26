@@ -9,7 +9,7 @@ use crate::refusal::Refusal;
 use std::collections::HashMap;
 
 #[allow(dead_code)] const POOL_TOL: f64 = crate::numbers::DEFAULT.length.same_point.folded_flat_pool_tol;
-const CELL: f64 = 1e-6;
+#[allow(dead_code)] const CELL: f64 = crate::numbers::DEFAULT.samples.grid.folded_cell;
 
 struct Pool2 {
     pts: Vec<[f64; 2]>,
@@ -18,7 +18,7 @@ struct Pool2 {
 
 impl Pool2 {
     fn id(&mut self, p: [f64; 2]) -> u32 {
-        let k = ((p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64);
+        let k = ((p[0] / num!(samples.grid.folded_cell)).floor() as i64, (p[1] / num!(samples.grid.folded_cell)).floor() as i64);
         for dx in -1..=1 {
             for dy in -1..=1 {
                 if let Some(v) = self.grid.get(&(k.0 + dx, k.1 + dy)) {

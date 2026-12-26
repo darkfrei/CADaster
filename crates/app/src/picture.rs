@@ -115,7 +115,7 @@ fn normals(triangles: &[Triangle], smooth_deg: f64) -> (Vec<[[f32; 3]; 3]>, Vec<
     let flat: Vec<[f64; 3]> = area.iter().map(|n| unit(*n)).collect();
     // points that are one point: the same place to a millionth of the size
     let size = triangles.iter().flatten().flatten().fold(0.0f64, |m, v| m.max(v.abs()));
-    let grain = (size * 1e-6).max(1e-9);
+    let grain = (size * num!(length.zero_edge.model_normals)).max(num!(length.zero_edge.model));
     let key = |p: &[f64; 3]| p.map(|v| (v / grain).round() as i64);
     let mut at: HashMap<[i64; 3], u32> = HashMap::with_capacity(triangles.len());
     let ids: Vec<[u32; 3]> = triangles.iter().map(|t| [0, 1, 2].map(|k| {
@@ -125,7 +125,7 @@ fn normals(triangles: &[Triangle], smooth_deg: f64) -> (Vec<[[f32; 3]; 3]>, Vec<
     // around every point the directions that occur there, each once with its summed area (a fan on a flat face is one)
     let mut around: Vec<Vec<([i16; 3], [f64; 3])>> = vec![vec![]; at.len()];
     for (t, corners) in ids.iter().enumerate() {
-        let way = flat[t].map(|v| (v * 1000.0).round() as i16);
+        let way = flat[t].map(|v| (v * num!(output.rounding.model_edge_line)).round() as i16);
         for &p in corners {
             let list = &mut around[p as usize];
             match list.iter_mut().find(|d| d.0 == way) {
@@ -167,17 +167,17 @@ impl Place {
 
     /// the largest scale at which a box of this width and height (mm) fits into these pixels
     pub(crate) fn fitting(wide: f64, high: f64, pixels_wide: f64, pixels_high: f64) -> f64 {
-        (pixels_wide / wide.max(1e-9)).min(pixels_high / high.max(1e-9))
+        (pixels_wide / wide.max(num!(guard.division.defeature))).min(pixels_high / high.max(num!(guard.division.defeature)))
     }
 }
 
 /// the most points that are drawn (the large picture)
-const MOST_POINTS: usize = 8192 * 8192;
+#[allow(dead_code)] const MOST_POINTS: usize = cadaster_kernel::numbers::DEFAULT.limit.most.model_most_points as usize * 8192;
 
 /// a picture of the solids: rows of red green blue, w x h
 pub(crate) fn render(solids: &[Solid], camera: &Camera, style: &Style, w: usize, h: usize, place: Place) -> Vec<u8> {
     let mut ss = style.supersample.clamp(1, 4);
-    while ss > 1 && w * h * ss * ss > MOST_POINTS {
+    while ss > 1 && w * h * ss * ss > (int!(limit.most.model_most_points, usize) * 8192) {
         ss -= 1;
     }
     let (big_w, big_h) = (w * ss, h * ss);
@@ -198,7 +198,7 @@ pub(crate) fn render(solids: &[Solid], camera: &Camera, style: &Style, w: usize,
             let p = t.map(|q| [x0 + dot(q, camera.right) * scale, y0 - dot(q, camera.up) * scale]);
             let z = t.map(|q| dot(q, camera.forward) - near);
             let d = (p[1][1] - p[2][1]) * (p[0][0] - p[2][0]) + (p[2][0] - p[1][0]) * (p[0][1] - p[2][1]);
-            if d.abs() < 1e-12 {
+            if d.abs() < num!(guard.division.mesh_columns_free) {
                 continue;
             }
             // a triangle seen from behind (an open body, or one wound the other way) is lit as its front
@@ -228,7 +228,7 @@ pub(crate) fn render(solids: &[Solid], camera: &Camera, style: &Style, w: usize,
                 let row = y * big_w;
                 for x in xa..=xb {
                     let c = 1.0 - a - b;
-                    if a >= -1e-9 && b >= -1e-9 && c >= -1e-9 {
+                    if a >= -num!(param.inside.model_render) && b >= -num!(param.inside.model_render) && c >= -num!(param.inside.model_render) {
                         let deep = (a * z[0] + b * z[1] + c * z[2]) as f32;
                         if deep < depth[row + x] {
                             depth[row + x] = deep;
@@ -273,7 +273,7 @@ pub(crate) fn render(solids: &[Solid], camera: &Camera, style: &Style, w: usize,
 
 // above 0: the triangle is seen from behind
 fn flat_of(t: &Triangle, camera: &Camera) -> f64 {
-    dot(unit(cross(sub(t[1], t[0]), sub(t[2], t[0]))), camera.forward) - 1e-9
+    dot(unit(cross(sub(t[1], t[0]), sub(t[2], t[0]))), camera.forward) - num!(angle.sharp_edge.model_flat_of)
 }
 
 // which points of the large picture lie on a line

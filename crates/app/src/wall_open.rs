@@ -10,7 +10,7 @@ fn handles(points: &[[f64; 3]], triangles: &[[u32; 3]]) -> Option<i64> {
     let mut known: HashMap<[i64; 3], u32> = HashMap::new();
     let same: Vec<u32> = points.iter().map(|p| {
         let next = known.len() as u32;
-        *known.entry(p.map(|x| (x * 1e5).round() as i64)).or_insert(next)
+        *known.entry(p.map(|x| (x * num!(output.rounding.model_handles)).round() as i64)).or_insert(next)
     }).collect();
     let mut edges: HashMap<(u32, u32), u32> = HashMap::new();
     let mut used: std::collections::HashSet<u32> = Default::default();
@@ -55,7 +55,7 @@ pub(crate) fn openings(project: &Project) -> Vec<(String, i64)> {
         let Kind::Part(d) = &n.kind else { return None };
         d.vase.as_ref().filter(|k| k.wall > 0.0)?;
         let now = of(d.part.as_ref()?)?;
-        let made = d.read.as_ref()?.part.body.mesh(0.1);
+        let made = d.read.as_ref()?.part.body.mesh(num!(mesh.chord.model_openings));
         let alone = handles(&made.points, &made.triangles)?;
         Some((n.name.clone(), now - alone))
     }).collect()

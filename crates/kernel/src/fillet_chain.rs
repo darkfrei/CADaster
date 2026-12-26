@@ -15,9 +15,9 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 /// sine of the largest angle between two edges that count as running on smoothly (a fifth of a degree)
-#[allow(dead_code)] const ON: f64 = crate::numbers::DEFAULT.length.lies_on.fillet_on;
+#[allow(dead_code)] const ON: f64 = crate::numbers::DEFAULT.angle.same_direction.fillet_on;
 /// more than that, but less than this (3 degrees), and the edge is neither a corner nor smooth
-pub(crate) const NEARLY: f64 = 0.0523;
+#[allow(dead_code)] pub(crate) const NEARLY: f64 = crate::numbers::DEFAULT.angle.limit.fillet_nearly;
 
 /// one edge of a chain
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -216,7 +216,7 @@ impl<'a> Around<'a> {
         for &k in self.at[v.0 as usize].iter().filter(|k| **k != a.e) {
             let Some(t) = leaves(self.body, k, v) else { continue };
             let turn = len3(cross3(own, t));
-            if dot3(own, t) >= 0.0 || turn >= NEARLY {
+            if dot3(own, t) >= 0.0 || turn >= num!(angle.limit.fillet_nearly) {
                 continue;
             }
             nearly = true;

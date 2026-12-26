@@ -4,7 +4,7 @@
 // geometry is different (round_geo, round_pair, round_arr).
 
 use crate::boolean::Combine;
-use crate::boolean_pool::{add3, len3, scale3, unit3, Loc, BAND, V3};
+use crate::boolean_pool::{add3, len3, scale3, unit3, Loc, V3};
 use crate::boxes::{apart, join, Box3, Tree, NOWHERE};
 use crate::fillet::Look;
 use crate::fillet_chain::Around;
@@ -125,7 +125,7 @@ fn load(geo: &mut Geo, b: &Body) -> Result<Vec<RFace>, Refusal> {
         // every edge lies on the surface of its face
         for l in &loops {
             for &(s, _) in l {
-                for p in geo.poly(s).iter().step_by(7) {
+                for p in geo.poly(s).iter().step_by(int!(samples.along.round_load)) {
                     if surf.g(*p).abs() > num!(length.lies_on.model) || !surf.on_sheet(*p) {
                         return Err(crate::refusal::trace(Refusal::Unsupported, file!(), line!()));
                     }
@@ -171,13 +171,13 @@ fn inside(geo: &Geo, faces: &[RFace], p: V3) -> Result<bool, Refusal> {
         for f in faces {
             let Some((ts, disc)) = f.surf.ray(p, dir) else {
                 if f.surf.kind == Kind::Plane {
-                    if f.surf.g(p).abs() <= num!(length.lies_on.model_side_along) && f.in_box(p, 1e-4) {
+                    if f.surf.g(p).abs() <= num!(length.lies_on.model_side_along) && f.in_box(p, num!(length.margin.round_inside)) {
                         continue 'dir;
                     }
                     continue;
                 }
                 // a ray along the generators of a quadric: a miss unless it lies in the surface
-                if f.surf.g(p).abs() <= num!(length.lies_on.model_side_along) && f.in_box(p, 1e-4) {
+                if f.surf.g(p).abs() <= num!(length.lies_on.model_side_along) && f.in_box(p, num!(length.margin.round_inside)) {
                     continue 'dir;
                 }
                 continue;
@@ -188,7 +188,7 @@ fn inside(geo: &Geo, faces: &[RFace], p: V3) -> Result<bool, Refusal> {
                     continue;
                 }
                 let h = add3(p, scale3(dir, t.max(0.0)));
-                if !f.in_box(h, 1e-6) {
+                if !f.in_box(h, num!(length.margin.round_inside_2)) {
                     continue;
                 }
                 match f.locate(geo, h) {
@@ -219,7 +219,7 @@ fn inside_by<'f>(geo: &Geo, face: &dyn Fn(usize) -> &'f RFace, tree: &Tree, p: V
         let mut count = 0u32;
         for f in met.into_iter().map(face) {
             let Some((ts, disc)) = f.surf.ray(p, dir) else {
-                if f.surf.g(p).abs() <= num!(length.lies_on.model_side_along) && f.in_box(p, 1e-4) {
+                if f.surf.g(p).abs() <= num!(length.lies_on.model_side_along) && f.in_box(p, num!(length.margin.round_inside)) {
                     continue 'dir;
                 }
                 continue;
@@ -227,7 +227,7 @@ fn inside_by<'f>(geo: &Geo, face: &dyn Fn(usize) -> &'f RFace, tree: &Tree, p: V
             let grazing = f.surf.kind != Kind::Plane && disc.abs() < num!(relative.grazing_ray.round);
             for t in ts.into_iter().filter(|t| *t >= -num!(param.range_end.sheet_app)) {
                 let h = add3(p, scale3(dir, t.max(0.0)));
-                if !f.in_box(h, 1e-6) {
+                if !f.in_box(h, num!(length.margin.round_inside_2)) {
                     continue;
                 }
                 match f.locate(geo, h) {
@@ -244,7 +244,7 @@ fn inside_by<'f>(geo: &Geo, face: &dyn Fn(usize) -> &'f RFace, tree: &Tree, p: V
 }
 
 fn tree_of(boxes: impl Iterator<Item = Box3>) -> Tree {
-    Tree::new(boxes.map(|(l, h)| (l.map(|x| x - 1e-3), h.map(|x| x + 1e-3))).collect())
+    Tree::new(boxes.map(|(l, h)| (l.map(|x| x - num!(length.margin.round_tree_of)), h.map(|x| x + num!(length.margin.round_tree_of)))).collect())
 }
 
 fn box_of_loops(geo: &Geo, loops: &[Vec<Use>]) -> Box3 {
@@ -291,18 +291,18 @@ pub(crate) fn same_surf(a: &Surf, b: &Surf) -> bool {
         return false;
     }
     match a.kind {
-        Kind::Plane => dot3(a.a, b.a) > 1.0 - num!(angle.same_direction.boolean_stacked) && dot3(a.a, sub3(b.o, a.o)).abs() <= 2.0 * num!(length.same_geometry.boolean_snap),
+        Kind::Plane => dot3(a.a, b.a) > 1.0 - num!(angle.same_direction.boolean_stacked) && dot3(a.a, sub3(b.o, a.o)).abs() <= num!(relative.factor_on_tolerance.round_same_surf) * num!(length.same_geometry.boolean_snap),
         Kind::Cyl => {
             let off = sub3(b.o, a.o);
             a.eps == b.eps
                 && len3(cross3(a.a, b.a)) < num!(angle.parallel.model)
-                && len3(sub3(off, scale3(a.a, dot3(off, a.a)))) <= 2.0 * num!(length.same_geometry.boolean_snap)
+                && len3(sub3(off, scale3(a.a, dot3(off, a.a)))) <= num!(relative.factor_on_tolerance.round_same_surf) * num!(length.same_geometry.boolean_snap)
                 && (a.r - b.r).abs() <= num!(length.same_geometry.boolean_snap)
         }
         Kind::Cone => {
             a.eps == b.eps
                 && dot3(a.a, b.a) > 1.0 - num!(angle.same_direction.boolean_stacked)
-                && len3(sub3(a.o, b.o)) <= 2.0 * num!(length.same_geometry.boolean_snap)
+                && len3(sub3(a.o, b.o)) <= num!(relative.factor_on_tolerance.round_same_surf) * num!(length.same_geometry.boolean_snap)
                 && (a.th - b.th).abs() < num!(angle.parallel.model)
         }
     }
@@ -387,7 +387,7 @@ pub(crate) fn merge_same(geo: &Geo, faces: Vec<OutFace>, tip: bool) -> Result<Ve
 /// a vertex with just two segments of one curve in a row: they become one segment (not at the
 /// vertices of `keep`)
 pub(crate) fn merge_through(geo: &Geo, faces: &mut [OutFace], keep: &HashSet<u32>) {
-    for _round in 0..10_000 {
+    for _round in 0..int!(steps.retries.round_merge_through) {
         let mut inc: HashMap<u32, Vec<Seg>> = HashMap::new();
         for f in faces.iter() {
             for &(s, _) in f.loops.iter().flatten() {
@@ -637,7 +637,7 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
         }
     }
     // (trees and maps pay from some hundred faces on; below, the first version is the faster one)
-    let near = look == Look::Near && fa.len() + fb.len() > 200;
+    let near = look == Look::Near && fa.len() + fb.len() > int!(limit.most.round_combine_known);
     let all = [bbox_of(&fa), bbox_of(&fb)];
     let pool = Tree::new(if near { geo.pool.pts.iter().map(|p| (*p, *p)).collect() } else { Vec::new() });
     // the pieces of a face, and whether it is one that the other body does not come near
@@ -651,7 +651,7 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
         let own = l.len();
         let same = l.clone();
         let l = split_segs_near(&geo, &pool, &l)?;
-        if apart(&(f.lo, f.hi), other, 1e-2) && l.len() == own && l == same {
+        if apart(&(f.lo, f.hi), other, num!(length.margin.round_combine_known)) && l.len() == own && l == same {
             if !has_sample(&f.polys.iter().collect::<Vec<_>>(), f.surf.period()) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
@@ -733,7 +733,7 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
         return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
     }
     let (va, vb, vr) = (a.volume(), b.volume(), body.volume());
-    let eps = 1e-9 * (va.abs() + vb.abs());
+    let eps = num!(relative.factor_on_tolerance.round_mesh_cyl_general) * (va.abs() + vb.abs());
     let fine = match how {
         Combine::Cut => vr <= va + eps && vr > 0.0,
         Combine::Common => vr <= va.min(vb) + eps && vr > 0.0,
@@ -751,14 +751,14 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
     let lo: V3 = std::array::from_fn(|k| la[k].min(lb[k]));
     let hi: V3 = std::array::from_fn(|k| ha[k].max(hb[k]));
     let mut checked = 0;
-    for i in 1..=400u32 {
+    for i in 1..=int!(samples.along.round_combine_known, u32) {
         let p: V3 = std::array::from_fn(|k| {
             let base = [2, 3, 5][k];
             lo[k] + (hi[k] - lo[k]) * halton(i, base)
         });
-        let beside = |f: &RFace| f.surf.g(p).abs() < num!(length.lies_on.chamfer) && f.in_box(p, 1e-2);
+        let beside = |f: &RFace| f.surf.g(p).abs() < num!(length.lies_on.chamfer) && f.in_box(p, num!(length.margin.round_combine_known));
         let known = if near {
-            if [&fa, &fb].into_iter().zip(&trees).any(|(f, t)| t.any(&(p, p), 1e-2, |i| beside(&f[i]))) {
+            if [&fa, &fb].into_iter().zip(&trees).any(|(f, t)| t.any(&(p, p), num!(length.margin.round_combine_known), |i| beside(&f[i]))) {
                 continue;
             }
             [inside_by(&geo, &|i| &fa[i], &trees[0], p), inside_by(&geo, &|i| &fb[i], &trees[1], p), inside_by(&geo, &made, &tree, p)]
@@ -779,7 +779,7 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
             return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
         }
     }
-    let _ = (checked, BAND);
+    let _ = (checked, num!(length.contact.boolean_band));
     // a body whose faces cannot be meshed into a closed surface is not handed out
     let part: Vec<FaceId> = if near {
         // (face k of the body is made of faces[k])
@@ -792,7 +792,7 @@ fn combine_known(look: Look, a: &Body, b: &Body, how: Combine) -> Result<Body, R
     // (where the cut faces have most of the edges, as a plate with many holes has, the whole body is as fast)
     let sides = |f: &Face| f.outer.len() + f.inner.iter().map(|l| l.len()).sum::<usize>();
     let near = near && 5 * part.iter().map(|f| sides(&body.faces[f.0 as usize])).sum::<usize>() < body.faces.iter().map(sides).sum::<usize>();
-    for tol in [0.05, 0.004] {
+    for tol in [num!(mesh.chord.round_combine_known_2), num!(mesh.chord.round_combine_known)] {
         if near && (part.is_empty() || crate::clear::part_closes(&map, &part, tol)) {
             continue;
         }

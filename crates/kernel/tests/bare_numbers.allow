@@ -1,0 +1,56 @@
+# Literals that are no tolerances. One file a line: the file under <crate>/src,
+# then each literal (with *N if it stands there N times), then why. The counts
+# are exact: see bare_numbers.rs. A tolerance never goes here: give it an entry
+# in kernel or sketch src/numbers.rs instead.
+
+# directions of probe rays, chosen only to be unlike any axis of a model
+kernel/boolean.rs 0.371_572_4 0.287_421_9 0.193_746_5 0.395_281_7 0.221_937_4 0.953_714_8 0.139_582_6 0.265_391_7 0.438_516_2 0.161_238_5 0.438_975_3 0.248_163_9 0.317_925_6 0.915_472_8 0.329_817_4 0.452_391_8 0.457_193_8 0.404_718_6
+kernel/round.rs 0.371_572_4 0.287_421_9 0.193_746_5 0.395_281_7 0.221_937_4 0.953_714_8 0.139_582_6 0.265_391_7 0.438_516_2 0.161_238_5 0.438_975_3 0.248_163_9 0.317_925_6 0.915_472_8 0.329_817_4 0.452_391_8 0.457_193_8 0.404_718_6
+kernel/drill.rs 0.1279*2 0.2897*2 0.3011*2 0.5051 0.5773 0.6613 0.7385 0.7581 0.8134
+
+# shifts that keep sample points off faces and seams; places along a span or curve
+kernel/boolean_any.rs 0.0137 0.0091 0.013 0.25  # grid tilt and offset; quarters
+kernel/boolean_proof.rs 0.0137 0.0091 0.013  # grid tilt and offset
+kernel/local_out.rs 0.0137 0.0091 0.21 0.3*3  # grid tilt and offsets
+kernel/boolean_any_trim.rs 0.1 0.3 0.382  # places; golden section
+kernel/boolean_many.rs 0.31 0.12 0.88 0.05 0.95 0.73 0.42 0.61 0.22 0.25 0.382  # places; golden section
+kernel/boolean_touch.rs 0.01 0.21 0.3 0.31 0.382*2 0.4  # places; golden section; a step is cut to 0.4
+kernel/chamfer_edges.rs 0.1 0.3 0.2*2 0.45 0.99 1.5  # places; factors of a step
+kernel/clear.rs 0.25  # quarters
+kernel/curved.rs 0.17 0.2 0.4 2.399963229728653  # places; the golden angle
+kernel/defeature.rs 0.37 0.999  # a place; a parameter just inside the range
+kernel/fillet_general_fit.rs 0.1 0.25 0.3  # places
+kernel/local_curve.rs 0.25  # quarters
+kernel/local_trace.rs 0.25 0.37  # places
+kernel/loft_match.rs 0.382  # golden section
+kernel/round_arr.rs 0.371*2  # a place
+kernel/span.rs 0.25  # quarters
+kernel/spline.rs 0.25  # quarters
+kernel/spline_face.rs 0.25*2  # quarters
+kernel/sweep.rs 0.25 0.37  # a difference formula; a place
+kernel/twist.rs 0.382*2  # golden section
+
+# formulas and quadrature
+kernel/loft.rs 0.4*2  # quintic ends
+kernel/section_curve.rs 0.4*2  # quintic ends
+kernel/patch_mesh.rs 0.25  # Heron's formula
+kernel/teeth.rs 0.25*3  # a quarter of the pitch
+kernel/screw.rs 0.18343464249564980 0.52553240991632899 0.79666647741362674 0.96028985649753623 0.36268378337836198 0.31370664587788729 0.22238103445337447 0.10122853629037626  # Gauss points and weights
+
+# helpers, facts of angles and units
+kernel/chart.rs 0.9  # which axis is far from z
+kernel/measure_checked.rs 0.9  # the same
+kernel/mesh.rs 0.9  # the same
+kernel/sphere_torus.rs 0.9  # the same
+kernel/step_check.rs 0.9  # the same
+kernel/chamfer.rs 90.0  # a chamfer angle is below a right angle
+kernel/folded.rs 90.0*2 180.0  # bend angles
+kernel/fastener.rs 180.0*2  # thread angles
+kernel/step_units.rs 1e18 1e15 1e12 1e9 1e6 1e3*1 1e2 1e1 1e-1 1e-2 1e-3*2 1e-6 1e-9 1e-12 1e-15 1e-18  # SI prefixes of a STEP file
+sketch/bin/solve_file.rs 1e3  # seconds to milliseconds
+
+# others
+kernel/even_fill.rs 0.99  # a percentile
+kernel/regular_soup.rs 1e-9  # weight of the far normals, not a distance
+kernel/spline_face.rs 1e6  # a penalty that puts a point last
+kernel/mesh_any.rs 0.025  # a constant nothing in the kernel reads

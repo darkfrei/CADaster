@@ -3,7 +3,7 @@
 // Everything is conservative: a curve or a round face counts as a little thicker than it is.
 
 use crate::boolean_pool::{frame, len3};
-use crate::boxes::{apart, box_of, edge_box, Box3, Cover, Tree, LOOSE};
+use crate::boxes::{apart, box_of, edge_box, Box3, Cover, Tree};
 use crate::drill::{hits_in_tree, point_in_mesh, seg_hits_tri, seg_tri_dist, RAYS};
 use crate::fillet_chain::Around;
 use crate::geom::{dot3, point_in_poly, seg_seg_dist};
@@ -59,8 +59,8 @@ pub(crate) fn bulge(b: &Body, e: EdgeId, of: &Box3) -> f64 {
     match &b.edges[e.0 as usize] {
         Edge::Line { .. } => 0.0,
         // (256 pieces of a quarter turn: 2e-5 of the radius)
-        Edge::Circle { radius, .. } | Edge::Arc { radius, .. } => 1e-4 * radius,
-        Edge::Ellipse { major, .. } | Edge::EllipseArc { major, .. } => 1e-4 * len3(*major),
+        Edge::Circle { radius, .. } | Edge::Arc { radius, .. } => num!(march.nudge.fillet_bulge) * radius,
+        Edge::Ellipse { major, .. } | Edge::EllipseArc { major, .. } => num!(march.nudge.fillet_bulge) * len3(*major),
         _ => len3(crate::geom::sub3(of.1, of.0)),
     }
 }
@@ -72,7 +72,7 @@ pub(crate) fn free_on_plane_near(b: &Body, f: FaceId, n: Vec3, poly: &[Vec3], sk
     let mut skip = skip.to_vec();
     for &(e, _) in std::iter::once(&face.outer).chain(face.inner.iter()).flatten() {
         let of = edge_box(b, e);
-        if apart(&of, &own, 1.01 * num!(length.contact.fillet_gap) + bulge(b, e, &of)) {
+        if apart(&of, &own, num!(relative.factor_on_tolerance.fillet_free_on_plane_near) * num!(length.contact.fillet_gap) + bulge(b, e, &of)) {
             skip.push(e);
         }
     }
@@ -172,7 +172,7 @@ pub(crate) fn rooms_free(body: &Body, mesh: &Mesh, chord: f64, rooms: &[Room]) -
         let hi: Vec3 = std::array::from_fn(|k| skin.iter().map(|t| t.2[k]).fold(f64::MIN, f64::max));
         let mut seen = std::collections::HashSet::new();
         for (t, &f) in all.iter().zip(&mesh.face_of) {
-            let m = r.slack + if flat[f as usize] { num!(length.margin.fillet_gap) } else { num!(length.margin.fillet_gap) + 2.0 * chord };
+            let m = r.slack + if flat[f as usize] { num!(length.margin.fillet_gap) } else { num!(length.margin.fillet_gap) + num!(mesh.heuristic.fillet_free_near) * chord };
             if (0..3).any(|k| t.1[k] > hi[k] + m || t.2[k] < lo[k] - m) || r.beside.contains(&FaceId(f)) {
                 continue;
             }
@@ -295,14 +295,14 @@ pub(crate) fn rooms_free_near(fine: &Fine, rough: f64, rooms: &[Room]) -> Result
             }
             let corner = body.faces[f.0 as usize].outer.first().map(|u| body.pos(body.edge_ends(u.0, false).0));
             if let (Some(cover), Some(p)) = (fine.cover(f), corner) {
-                if !skin.holds(p) && cover.clear_of(&bounds[i], m + worst + LOOSE, |p, d| skin.nearer(p, d)) {
+                if !skin.holds(p) && cover.clear_of(&bounds[i], m + worst + num!(length.margin.solids_loose), |p, d| skin.nearer(p, d)) {
                     continue;
                 }
             }
             let (own, chord) = fine.face(f)?;
             let face = &body.faces[f.0 as usize];
             let flat = matches!(face.surface, Surface::Plane { .. }) && std::iter::once(&face.outer).chain(face.inner.iter()).flatten().all(|u| matches!(body.edges[u.0 .0 as usize], Edge::Line { .. }));
-            let m = r.slack + if flat { num!(length.margin.fillet_gap) } else { num!(length.margin.fillet_gap) + 2.0 * chord.max(rough) };
+            let m = r.slack + if flat { num!(length.margin.fillet_gap) } else { num!(length.margin.fillet_gap) + num!(mesh.heuristic.fillet_free_near) * chord.max(rough) };
             let mut first = true;
             for t in own.tris.iter().filter(|t| !apart(&(t.1, t.2), &bounds[i], m)) {
                 // a face that crosses no triangle of the skin may still lie wholly inside: one point tells

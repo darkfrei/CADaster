@@ -4,7 +4,7 @@
 use super::*;
 
 /// a thing of more faces is not proposed
-const MOST: usize = 40;
+#[allow(dead_code)] const MOST: usize = crate::numbers::DEFAULT.steps.retries.defeature_most as usize;
 
 /// the faces reached from the chosen ones over edges that `over` lets pass (outer Some(true), inner Some(false), smooth None)
 fn spread(at: &Around, from: &[usize], over: &dyn Fn(Option<bool>) -> bool) -> Vec<usize> {
@@ -13,7 +13,7 @@ fn spread(at: &Around, from: &[usize], over: &dyn Fn(Option<bool>) -> bool) -> V
     while let Some(f) = open.pop() {
         for &(e, back) in loops_of(&at.body.faces[f]).flatten() {
             let Some(g) = at.uses[e.0 as usize][usize::from(!back)].map(|g| g.0 as usize) else { continue };
-            if out.len() <= MOST && !out.contains(&g) && over(edge_convex(at, e)) {
+            if out.len() <= int!(steps.retries.defeature_most, usize) && !out.contains(&g) && over(edge_convex(at, e)) {
                 out.insert(g);
                 open.push(g);
             }
@@ -35,7 +35,7 @@ fn list(l: &[usize]) -> String {
 fn narrow(b: &Body, f: usize) -> bool {
     let area = b.face_terms_checked(&b.faces[f]).map_or(0.0, |t| t.1);
     let round: f64 = loops_of(&b.faces[f]).flatten().filter_map(|u| b.edge_curve(u.0)).map(|c| c.samples(16).windows(2).map(|w| len3(sub3(w[1], w[0]))).sum::<f64>()).sum();
-    area < 0.05 * (0.5 * round).powi(2)
+    area < num!(mesh.heuristic.defeature_narrow) * (0.5 * round).powi(2)
 }
 
 /// the words behind a refusal: what can be deleted that these faces belong to; "" when nothing was found
@@ -56,7 +56,7 @@ pub(super) fn instead(b: &Body, gone: &[usize]) -> String {
     let ways: [&dyn Fn(Option<bool>) -> bool; 3] = [&|x| x.is_none(), &|x| x != Some(true), &|x| x != Some(false)];
     for over in ways {
         let set = spread(&at, gone, over);
-        if set.len() > MOST || 2 * set.len() > b.faces.len() + 2 || tried.contains(&set) {
+        if set.len() > int!(steps.retries.defeature_most, usize) || 2 * set.len() > b.faces.len() + 2 || tried.contains(&set) {
             continue;
         }
         if one_group_first(b, &set).is_ok() {

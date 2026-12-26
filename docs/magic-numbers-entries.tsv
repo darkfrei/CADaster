@@ -1110,3 +1110,9 @@ numbers.steps.retries.spline_settled	24	count		limit/refusal	1	0		spline_face 1	
 numbers.volume.zero.round	1e-300	rel		decides equal/not	1	0		round 1	combine_known	A volume relative to the operands is nothing (no outer body, empty result).
 numbers.volume.zero.round_combine_known	1e-12	rel		decides equal/not	1	1		round 1	combine_known	A volume relative to the operands is nothing (no outer body, empty result).
 numbers.volume.zero.round_combine_known_2	1e-9	rel		decides equal/not	1	1		round 1	combine_known	A volume relative to the operands is nothing (no outer body, empty result).
+numbers.angle.limit.two_spirals_same	0.01	other		chooses a branch	1	0		two_spirals 1	two_spirals_lean	Degrees: two leans nearer together than this are one.
+numbers.march.nudge.two_spirals	0.002	factor		chooses a branch	1	0		two_spirals 1	outside	A share of the height: looked at beside a height where two spirals coincide.
+numbers.samples.along.two_spirals_rows	96	count		effort/fineness	1	0		two_spirals 1	two_spirals_lean	Heights looked at for the steepest place on the outside.
+numbers.samples.along.two_spirals_side	12	count		effort/fineness	1	0		two_spirals 1	two_spirals_lean	Places along one side of the section.
+numbers.samples.along.two_spirals_section	24	count		effort/fineness	1	0		two_spirals 1	Section	Straight pieces an arc or curve of the section is taken as.
+numbers.mesh.heuristic.addons_sketched	12	factor		effort/fineness	1	0		vase 1	sketched	The side of the triangles of the coarse nets, in chords.

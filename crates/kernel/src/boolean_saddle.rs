@@ -215,6 +215,14 @@ fn follow_to(on: [&Skin; 2], mut nodes: Vec<Node>, goals: &[Vec3], ways: &[Optio
     }
 }
 
+/// the nodes of a curve that was followed from its middle to an end, and before them those back to its other end: the same walk with the two walls
+/// changed over, which turns its direction round. The number is that of the goal where it begins
+fn gone_back(on: [&Skin; 2], nodes: Vec<Node>, goals: &[Vec3], ways: &[Option<[Vec3; 4]>], size: f64, named: &dyn Fn() -> String) -> Result<Option<(Vec<Node>, usize)>, Stop> {
+    let turned = |n: &Node| Node { p: n.p, t: scale3(n.t, -1.0), sin: n.sin, uv: [n.uv[1], n.uv[0]], n: [n.n[1], n.n[0]] };
+    let Some((back, j)) = follow_to([on[1], on[0]], vec![turned(&nodes[0])], goals, ways, size, &mut |_| Ok(false), named)? else { return Ok(None) };
+    Ok(Some((back.iter().rev().map(turned).chain(nodes.into_iter().skip(1)).collect(), j)))
+}
+
 impl<'a> Work<'a> {
     /// the saddles between the walls, each made a spot: the edges that go through it are cut there
     pub(super) fn saddles(&mut self) -> Result<Vec<Saddle>, Stop> {
@@ -459,7 +467,16 @@ impl<'a> Work<'a> {
                     ways.push(None);
                     let (nodes, i) = follow_to(on, vec![n], &goals, &ways, size, &mut |_| Ok(false), &named)?.ok_or_else(|| touching("a curve left"))?;
                     if i + 1 != goals.len() {
-                        return Err(touching(format!("{}: a curve that starts at a corner was not found: it goes through {:.4?} and comes to {:.4?}", named(), n.p, goals[i])));
+                        // it began at a corner where the walls are nearly tangent: that corner is found by going back
+                        let lost = || touching(format!("{}: a curve that starts at a corner was not found: it goes through {:.4?} and comes to {:.4?}", named(), n.p, goals[i]));
+                        let (nodes, j) = gone_back(on, nodes, &goals, &ways, size, &named)?.filter(|b| b.1 + 1 != goals.len()).ok_or_else(lost)?;
+                        let c = self.curve(*f, *g, nodes, (spots[j], spots[i]), [goals[j], goals[i]], on, &named)?;
+                        let l = [1.0, 2.0, 3.0].iter().map(|k| c.at(on, k / 4.0 * c.s[c.s.len() - 1]).map_or(Ok([Loc::Out; 2]), |n| state(n.p, n.uv.map(Some)))).collect::<Result<Vec<_>, _>>()?;
+                        if l.iter().any(|l| l.contains(&Loc::Out)) || !l.contains(&[Loc::In; 2]) {
+                            return Err(lost());
+                        }
+                        here.push(c);
+                        continue;
                     }
                     let x = self.spots.len() + starts.len();
                     let c = self.curve(*f, *g, nodes, (x, x), [n.p; 2], on, &named)?;
@@ -620,6 +637,145 @@ fn crossing(a: &Body, b: &Body, how: Combine, chord: f64) -> Result<Change, Stop
     }
     let (made, whole) = w.assembled(&mut ps, &parts, &kept, how)?;
     clock(&mut time, "crossing: assembly");
+    let tools = vec![0..b.faces.len()];
+    let Work { a, solids, .. } = w;
+    let en = Engine { a, solids, skins: Default::default(), spots: Vec::new(), split: Default::default(), cuts: Vec::new(), ties: Vec::new(), margin };
+    prove(&en, &made, &whole, &tools, how, chord)?;
+    clock(&mut time, "crossing: proof");
+    Ok(made)
+}
+
+/// the refusal of a union that was told to stop: nobody waits for its answer
+fn halted() -> Stop {
+    stop(Refusal::Touching, HALTED)
+}
+const HALTED: &str = "told to stop";
+
+/// `combine_crossing` that can be told to stop: `halt` is asked between its stages and before every pair of faces, never within one stage (some
+/// tenths of a second, for large bodies some seconds). None: it was told to. Bodies without a place where walls are tangent are taken too. For what runs behind a window and is not wanted any more
+pub fn combine_crossing_unless(a: &Body, b: &Body, how: Combine, halt: &dyn Fn() -> bool) -> Option<Result<Change, Stop>> {
+    let made = crossing_first(a, b, how, halt);
+    match made {
+        Err(s) if s.text == HALTED => None,
+        r => Some(r),
+    }
+}
+
+fn crossing_first(a: &Body, b: &Body, how: Combine, halt: &dyn Fn() -> bool) -> Result<Change, Stop> {
+    for x in [a, b] {
+        if x.vertices.iter().flatten().any(|v| !v.is_finite()) {
+            return Err(stop(Refusal::NotFinite, "a coordinate is not a number"));
+        }
+        x.check().map_err(|r| stop(r, "the faces of a body do not close"))?;
+    }
+    let (a, b) = (without_screws(a), without_screws(b));
+    let mut size = [0.0; 2];
+    for (s, x) in size.iter_mut().zip([&a, &b]) {
+        let l: Vec<Vec3> = (0..x.edges.len() as u32).map(|e| Track::new(x, e).map(|t| t.bx)).collect::<Result<Vec<_>, _>>()?.into_iter().flat_map(|b| [b.0, b.1]).collect();
+        let bx = box_of(&l);
+        if [bx.0, bx.1].iter().flatten().any(|v| !(v.abs() <= num!(limit.largest_size.boolean_combined))) {
+            return Err(cannot("a body reaches farther than a kilometre"));
+        }
+        *s = len3(sub3(bx.1, bx.0));
+    }
+    let chord = (num!(mesh.chord.boolean_combined_2) * size[0].min(size[1])).clamp(num!(mesh.chord.boolean_combined), num!(mesh.chord.boolean_stacked_2));
+    let once = |chord: f64| -> Result<Change, Stop> {
+        let trial = crate::zero::Trial::begin();
+        let made = crossing_unless(&a, &b, how, chord, halt)?;
+        trial.went();
+        Ok(made)
+    };
+    match once(chord) {
+        Err(s) if s.refusal == Refusal::Touching && s.text != HALTED && chord > num!(mesh.chord.boolean_combined_3) => once(chord / 4.0).map_err(|t| if t.refusal == Refusal::Touching && t.text != HALTED { s } else { t }),
+        r => r,
+    }
+}
+
+// `crossing`, but it asks `halt` between its stages and before every pair of faces
+fn crossing_unless(a: &Body, b: &Body, how: Combine, chord: f64, halt: &dyn Fn() -> bool) -> Result<Change, Stop> {
+    let ask = || if halt() { Err(halted()) } else { Ok(()) };
+    let mut time = std::time::Instant::now();
+    let solids = [Solid::new(a, chord)?, Solid::new(b, chord)?];
+    let margin = num!(mesh.heuristic.boolean_attempt) * chord + num!(length.margin.boolean_close);
+    clock(&mut time, "crossing: meshes");
+    ask()?;
+    let mut w = Work { a: [a, b], solids, skins: Default::default(), pairs: Vec::new(), eds: Default::default(), spots: Vec::new(), at: Default::default(), inn: Default::default(), contacts: Vec::new(), margin };
+    if !boxes_apart((&w.solids[0].all.0, &w.solids[0].all.1), (&w.solids[1].all.0, &w.solids[1].all.1), margin) {
+        for i in 0..a.faces.len() {
+            for j in 0..b.faces.len() {
+                ask()?;
+                let l = near_places(&w.solids[0], i, &w.solids[1], j, margin, num!(mesh.heuristic.boolean_attempt_2) * margin);
+                if !l.is_empty() {
+                    w.pairs.push((i, j, l));
+                }
+            }
+        }
+    }
+    for (who, body) in [(0, a), (1, b)] {
+        let near: BTreeSet<usize> = w.pairs.iter().map(|p| [p.0, p.1][who]).collect();
+        for f in near {
+            ask()?;
+            let avoid: Vec<Vec3> = w.pairs.iter().filter(|p| [p.0, p.1][who] == f).flat_map(|p| p.2.iter().step_by(1 + p.2.len() / 50).copied()).collect();
+            w.skins[who].insert(f, Skin::new(body, f, &avoid)?);
+            for u in face_edges(&body.faces[f]) {
+                if !w.eds[who].contains_key(&u.0 .0) {
+                    w.eds[who].insert(u.0 .0, Ed { way: Track::new(body, u.0 .0)?, ends: [0; 2], marks: Vec::new() });
+                }
+            }
+        }
+    }
+    clock(&mut time, "crossing: faces near each other");
+    ask()?;
+    w.meet_edges()?;
+    clock(&mut time, "crossing: edges");
+    ask()?;
+    w.meet_faces()?;
+    clock(&mut time, "crossing: edges and faces");
+    ask()?;
+    let saddles = w.saddles()?;
+    clock(&mut time, "crossing: saddles");
+    ask()?;
+    // (without any of them it is what `combine_touching` does, and goes on)
+    w.explain(&saddles);
+    let mut ps = w.pieces()?;
+    w.lying(&mut ps)?;
+    let same = w.sections_from(&mut ps, &saddles)?;
+    clock(&mut time, "crossing: curves");
+    ask()?;
+    let mut parts = w.parts(&mut ps)?;
+    // the parts as faces of the body of all pieces
+    let faces: Vec<Face> = parts.iter().map(|p| { let f = &w.a[p.who].faces[p.face]; face_of(&f.surface, f.outward, &p.loops) }).collect();
+    ps.body.faces = faces;
+    w.classes(&ps, &mut parts, &same)?;
+    clock(&mut time, "crossing: parts");
+    ask()?;
+    let stays = |p: &Part| match (how, p.who, p.class) {
+        (Combine::Cut, 0, c) => matches!(c, Some(Class::Out | Class::OnOther)),
+        (Combine::Cut, _, c) => c == Some(Class::In),
+        (Combine::Common, 0, c) => matches!(c, Some(Class::In | Class::OnSame)),
+        (Combine::Common, _, c) => c == Some(Class::In),
+        (Combine::Fuse, 0, c) => matches!(c, Some(Class::Out | Class::OnSame)),
+        (Combine::Fuse, _, c) => c == Some(Class::Out),
+    };
+    let kept: Vec<usize> = (0..parts.len()).filter(|&i| stays(&parts[i])).collect();
+    if std::env::var_os("CADASTER_TRACE").is_some() {
+        for (i, p) in parts.iter().enumerate() {
+            eprintln!("part {i}: {} {:?} {} {:?}", w.face_name(p.who, p.face), p.class, if stays(p) { "stays" } else { "goes" }, p.loops);
+        }
+    }
+    if kept.is_empty() {
+        return Err(stop(Refusal::Empty, "nothing is left"));
+    }
+    w.no_contact(&ps, &parts, &kept, how)?;
+    // one of the two as it was
+    for who in [0, 1] {
+        if (who == 0 || how != Combine::Cut) && parts.iter().enumerate().all(|(i, p)| (p.who == who || p.class == Some(Class::OnSame) && who == 1) == (kept.binary_search(&i).is_ok() || p.who == who && p.class == Some(Class::OnSame))) {
+            return Ok(unchanged(w.a[who], who == 1));
+        }
+    }
+    let (made, whole) = w.assembled(&mut ps, &parts, &kept, how)?;
+    clock(&mut time, "crossing: assembly");
+    ask()?;
     let tools = vec![0..b.faces.len()];
     let Work { a, solids, .. } = w;
     let en = Engine { a, solids, skins: Default::default(), spots: Vec::new(), split: Default::default(), cuts: Vec::new(), ties: Vec::new(), margin };

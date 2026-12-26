@@ -1,6 +1,7 @@
 form 1
 inner_enum!(Between { 0 Smooth, 1 Straight }
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) }
+inner_enum!(Counter { 0 Ratio(w), 1 Law(p) }
 inner_enum!(Edge { 0 Line { from, to }, 1 Circle { center, axis, radius, vertex }, 2 Hyperbola { from, to, center, axis, refdir, a, b }, 3 Arc { from, to, center, axis, radius }, 4 Helix { from, to, angle, rise }, 5 Ellipse { center, major, minor, vertex }, 6 EllipseArc { from, to, center, major, minor }, 7 Parabola { from, to, apex, axis, refdir, focal }, 8 Spline { from, to, curve, range, meet } }
 inner_enum!(FacePick { 0 Id(n, mark), 1 Near(p), 2 Edge(n) }
 inner_enum!(FaceWord { 0 Top(n), 1 Bottom(n), 2 Side(n, i), 3 Circle(n, i), 4 Id(n) }
@@ -49,7 +50,7 @@ inner_fields!(Gone { picks, faces, what, said }
 inner_fields!(Ids { arr, ids, next, subs }
 inner_fields!(Item { number, body, words }
 inner_fields!(JoinStep { how, name, body, loose, places }
-inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance }
+inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance } + { counter = None, pair = true, apart = None }
 inner_fields!(Kept { teeth, module, width, profile, angle, roll, shift, helix, herringbone, inner, backlash, bore, rim, addendum, dedendum, round, endchamfer, endangle, tolerance, off }
 inner_fields!(Mark { edges, kind, outer, faces, middle, long }
 inner_fields!(Measured { value, error, closing }

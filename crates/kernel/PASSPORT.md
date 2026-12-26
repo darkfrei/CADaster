@@ -740,6 +740,17 @@ of lobes apart; where these curves meet each other, or the common outline of the
   0.001 mm3 and touches the ridge in a point, the mesher sometimes finds no triangles: refused (`Unsupported`, the result cannot be meshed).
 - Speed: pipes 0.2 s; vases of 3 to 8 lobes 4 to 40 s, hollow ones with 8 lobes and 120 degrees some minutes (measured on a busy machine).
 - Tests: tests/crossing.rs (volumes from the sections, apart from the kernel).
+## Vases of two spirals (two_spirals.rs, boolean_saddle.rs, 0.0.99)
+`combine_crossing_unless(&a, &b, Combine, &halt) -> Option<Result<Change, Stop>>`: `combine_crossing`, but `halt` is asked between its stages and before every pair of
+faces (None: told to stop), and bodies without any saddle are taken too, so it may be asked FIRST: the others look at the same walls three times to say no (5 lobes: 4 s and not 20).
+- `gone_back` (also in `combine_crossing`): a curve met in its middle whose beginning was skipped, because the walls cross there at less than FLAT, is
+  followed back to that corner with the two walls changed over. Such pairs were refused before (`a curve that starts at a corner was not found`).
+- `without_splits(&Outline)`: joints inside one arc go (an arc parted at the peak of a lobe stops the union). Two DIFFERENT arcs that meet at a peak stay as they are.
+- `vase_hollow(&Outline, &Vase) -> Result<Body, VaseRefusal>`: the hollow of a vase with a wall as a solid. `hollowed(&outside, &hollow, top) -> Result<Body, Stop>`: taken
+  out without a boolean; that it lies inside is the caller's to know. Proved: `check`, `check_read` at the precision of zero.
+- `two_spirals_lean(&Outline, &Vase, &Vase) -> Result<(VaseLean, bool), VaseRefusal>`: the largest lean of the outside of the union. true: exact by the formula.
+- Refused still: arcs centred on the axis; sections that coincide just beside (not at) a flat end.
+- Speed, solid: 3 to 8 lobes 1 to 5 s, 24 lobes 50 s; with a wall twice that. Tests: tests/two_spirals.rs.
 ## Deleting faces (defeature.rs, defeature_way.rs, defeature_words.rs, 0.0.83)
 `delete_faces(&Body, &[FaceId]) -> Result<Deleted, Stop>`; `face_of_edge(&Body, EdgeId)`: the fillet or chamfer that an edge borders. `Deleted`: `change` (as from
 the booleans; `Meet { old, tool }` names two faces that are BOTH of the old body) and one `DeletedGroup` per connected group (faces, `swallowed`, change of volume, words).

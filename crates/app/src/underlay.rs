@@ -164,6 +164,13 @@ fn picture(net: &Net, scale: f64, (turn, shift): &Pose) -> Part {
     }
 }
 
+/// a mesh that is only a picture and stands for no body: its corners lit smoothly where one face goes on
+pub(crate) fn plain(m: &cadaster_kernel::Mesh) -> Part {
+    let mut p = picture(&Net { points: m.points.clone(), triangles: m.triangles.clone(), ..Default::default() }, 1.0, &(crate::project::ID, [0.0; 3]));
+    p.normals = crate::model::normals_sorted(m);
+    p
+}
+
 // a full file (.cdg) keeps of a mesh what a formula keeps: the path and the factor (the file is looked for when the rows settle)
 impl crate::inner::Inner for Underlay {
     fn put(&self, w: &mut crate::inner::Out) {

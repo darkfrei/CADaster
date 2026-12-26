@@ -379,6 +379,16 @@ pub(crate) fn touching_or_crossing(a: &Body, tools: &[Body], op: Combine, said: 
     Ok(now)
 }
 
+/// The union of two spirals of one section (addons/vase/two.rs). Such walls are always tangent somewhere and cross there, so the way 6 is asked at once
+/// and not after the others, which look at the same walls three times to say no. `halt`: told to stop, then None
+pub(crate) fn united_spirals(a: &Body, b: &Body, halt: &dyn Fn() -> bool) -> Option<Result<Body, String>> {
+    let (made, joined) = joining(|| kernel::combine_crossing_unless(a, b, Combine::Fuse, halt));
+    Some(match made?.map(|c| c.body) {
+        Err(s) => Err(refused(s.refusal, Some(&s.text), a, b)),
+        Ok(body) => proved_with(a, Some(b), 'f', &body, joined).map(|_| body).map_err(|s| refused(s.refusal, Some(&s.text), a, b)),
+    })
+}
+
 // the ways 3 to 6, and the check of what they made
 fn in_general(a: &Body, tool: &Body, how: char, refused: bool) -> Result<Body, Stop> {
     counted(0);

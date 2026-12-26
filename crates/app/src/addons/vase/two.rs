@@ -1,0 +1,415 @@
+// A VASE OF TWO SPIRALS (0.0.99): the same section and profile pulled up twice, `twist` the one way and `counter` the other way, and both
+// united into one body: one row, one command. `counter` is an angle, a ratio of the two angles (golden: 1.618..) or a list by heights.
+//   Counter      what the line says of it, and what the part keeps (Kept::counter)
+//   halves       the two vases it is made of, each with numbers of its own
+//   build        the union (kernel::combine_crossing_unless), with a wall less the union of the two hollows; where it is refused a PAIR: both
+//                bodies in one part, and Kept::apart says why
+//   sketched     the two as coarse nets through each other, in some milliseconds: from outside that is the look of the union
+//   Work         the exact body made in a thread behind the panel; when it is dropped the thread is told to stop
+use super::{Built, Kept};
+use crate::built_with::With;
+use crate::doc::short;
+use crate::model::Part;
+use crate::stepin::ReadPart;
+use cadaster_kernel as kernel;
+use kernel::{Body, VaseLean};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// the turn of the second spiral, always the other way than the first
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Counter {
+    /// at every height the angle of the first divided by this, as it was typed: golden, 3/2, 1.5
+    Ratio(String),
+    /// [height, degrees the other way]
+    Law(Vec<[f64; 2]>),
+}
+
+/// what a line says of the second spiral
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CounterAsk {
+    /// none: a vase of one spiral
+    Off,
+    /// (empty: the ratio of the settings)
+    Ratio(String),
+    /// an even turn, degrees the other way
+    Turn(f64),
+    At(Vec<[f64; 2]>),
+}
+
+/// the ratio that has a name everywhere: (1 + sqrt 5) / 2
+pub(crate) const GOLDEN: &str = "golden";
+
+/// the number a ratio stands for: golden, a number, or a fraction 3/2
+pub(crate) fn ratio(word: &str) -> Option<f64> {
+    let n = |s: &str| s.trim().replace(',', ".").parse::<f64>().ok();
+    let v = match word.split_once('/') {
+        _ if word == GOLDEN => Some(0.5 * (1.0 + 5f64.sqrt())),
+        Some((a, b)) => Some(n(a)? / n(b)?),
+        None => n(word),
+    };
+    v.filter(|v| v.is_finite() && *v > 0.0)
+}
+
+/// the ready ratios of the setting vase.counter_ratios: name and ratio; `steep=2.5` gives a number a name
+pub(crate) fn ready(list: &str) -> Vec<(String, String)> {
+    list.split(',').map(str::trim).filter(|w| !w.is_empty()).filter_map(|w| {
+        let (name, value) = w.split_once('=').map_or((w, w), |(a, b)| (a.trim(), b.trim()));
+        ratio(value).map(|_| (name.to_string(), value.to_string()))
+    }).collect()
+}
+
+impl CounterAsk {
+    /// the words behind `counter`; Err: what they should be
+    pub(crate) fn read(v: &[&str]) -> Result<CounterAsk, String> {
+        match v {
+            ["off"] => Ok(CounterAsk::Off),
+            ["ratio"] => Ok(CounterAsk::Ratio(String::new())),
+            // (a name of the setting vase.counter_ratios is written out before the line comes to the project)
+            ["ratio", w] => Ok(CounterAsk::Ratio(w.to_string())),
+            [w] => match w.replace(',', ".").parse::<f64>() {
+                Ok(t) if t.is_finite() && t >= 0.0 => Ok(CounterAsk::Turn(t)),
+                Ok(t) if t.is_finite() => Err(format!("counter is an angle the OTHER way than twist, 0 or more, not {w}")),
+                _ => Err(format!("counter is an angle, ratio <number|{GOLDEN}|3/2> or off, not {w}")),
+            },
+            _ => Err(format!("counter is an angle, ratio <number|{GOLDEN}|3/2> or off, not {}", v.join(" "))),
+        }
+    }
+
+    /// name and values in the line
+    pub(crate) fn words(&self) -> (&'static str, Vec<String>) {
+        match self {
+            CounterAsk::Off => ("counter", vec![String::from("off")]),
+            CounterAsk::Ratio(w) => ("counter", vec![String::from("ratio"), if w.is_empty() { String::from(GOLDEN) } else { w.clone() }]),
+            CounterAsk::Turn(t) => ("counter", vec![format!("{t}")]),
+            CounterAsk::At(p) => ("counter_at", p.iter().flatten().map(|x| format!("{x}")).collect()),
+        }
+    }
+
+    /// what a vase of this height keeps of it
+    pub(crate) fn kept(&self, height: f64) -> Result<Option<Counter>, String> {
+        Ok(match self {
+            CounterAsk::Off => None,
+            CounterAsk::Ratio(w) => {
+                let w = if w.is_empty() { GOLDEN } else { w.as_str() };
+                ratio(w).ok_or(format!("vase: {w} is no ratio: a number above 0, a fraction such as 3/2, {GOLDEN}, or a name of the setting vase.counter_ratios"))?;
+                Some(Counter::Ratio(w.to_string()))
+            }
+            CounterAsk::Turn(t) => Some(Counter::Law(vec![[0.0, 0.0], [height, *t]])),
+            CounterAsk::At(p) => Some(Counter::Law(p.clone())),
+        })
+    }
+}
+
+impl Counter {
+    pub(crate) fn ask(&self, height: f64) -> CounterAsk {
+        match self {
+            Counter::Ratio(w) => CounterAsk::Ratio(w.clone()),
+            Counter::Law(p) => match &p[..] {
+                [a, b] if a[1] == 0.0 && b[0] == height => CounterAsk::Turn(b[1]),
+                _ => CounterAsk::At(p.clone()),
+            },
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the two halves
+
+impl Kept {
+    /// the twist of the second spiral, as `twist` is written: [height, degrees], + counter-clockwise
+    pub(crate) fn other_way(&self) -> Option<Vec<[f64; 2]>> {
+        Some(match self.counter.as_ref()? {
+            Counter::Ratio(w) => {
+                let r = ratio(w).unwrap_or(1.0);
+                self.twist.iter().map(|p| [p[0], -p[1] / r]).collect()
+            }
+            Counter::Law(p) => {
+                // the first turns clockwise when its last angle that is not 0 is negative
+                let way = self.twist.iter().rev().find(|p| p[1] != 0.0).map_or(1.0, |p| p[1].signum());
+                p.iter().map(|p| [p[0], -way * p[1]]).collect()
+            }
+        })
+    }
+
+    /// the two vases it is made of, each of one spiral
+    pub(crate) fn halves(&self) -> Option<[Kept; 2]> {
+        let other = self.other_way()?;
+        // (an arc that is parted at the peak of a lobe is a corner just where the two walls are tangent: the joint goes)
+        let drawn = self.drawn.as_ref().map(kernel::without_splits);
+        let of = |twist: Vec<[f64; 2]>| Kept { twist: if twist.iter().all(|p| p[1] == 0.0) { vec![] } else { twist }, counter: None, apart: None, drawn: drawn.clone(), ..self.clone() };
+        Some([of(self.twist.clone()), of(other)])
+    }
+
+    /// can there be two spirals of these numbers
+    pub(crate) fn counter_fits(&self) -> Result<(), String> {
+        let Some([a, b]) = self.halves() else { return Ok(()) };
+        if a.twist.is_empty() && b.twist.is_empty() {
+            return Err(String::from("vase: two spirals need a twist: twist 60 counter 37, or twist 60 counter ratio golden. counter off: a vase of one"));
+        }
+        let round = match (self.kind, &a.drawn) {
+            (3, _) => true,
+            (4, Some(kernel::Outline::Circle { center, .. })) => center[0].hypot(center[1]) <= num!(length.lies_on.sheet_app),
+            _ => false,
+        };
+        if round {
+            return Err(String::from("vase: a circle about the axis turns into itself, two spirals of it are one and the same vase: counter off, or another section"));
+        }
+        Ok(())
+    }
+
+    /// ", two spirals: 60 deg and 37.082 deg the other way (ratio golden)"
+    pub(crate) fn counter_words(&self) -> String {
+        let (Some(c), Some(other)) = (&self.counter, self.other_way()) else { return String::new() };
+        let end = |p: &[[f64; 2]]| p.last().map_or(0.0, |p| p[1].abs());
+        let of = match c {
+            Counter::Ratio(w) => format!(" (ratio {w})"),
+            Counter::Law(p) if p.len() > 2 || p[0][1] != 0.0 => String::from(" (counter_at)"),
+            Counter::Law(_) => String::new(),
+        };
+        format!(", two spirals: {} deg and {} deg the other way{of}", short(super::tidy(end(&self.twist))), short(super::tidy(end(&other))))
+    }
+
+    /// the largest lean of the outside of the two united, by the formula; false: a place below it, what is steeper lies inside the other spiral or
+    /// between the places looked at
+    pub(crate) fn lean_of_two(&self) -> Result<(VaseLean, bool), String> {
+        let Some([a, b]) = self.halves() else { return Ok((self.lean()?, true)) };
+        let o = a.outline().map_err(|e| self.refusal(&e))?;
+        let solid = |k: &Kept| kernel::Vase { wall: None, ..k.laws() };
+        kernel::two_spirals_lean(&o, &solid(&a), &solid(&b)).map_err(|e| self.refusal(&e))
+    }
+}
+
+// ---------------------------------------------------------------- the body
+
+/// how the largest lean was found
+pub(crate) const BY_FORMULAS: &str = "by the formulas of both spirals: the steepest place lies on the outside";
+pub(crate) const BY_TRIANGLES: &str = "by the triangles of the united body: the steepest place of the formulas lies inside it";
+pub(crate) const OF_THE_PAIR: &str = "by the formulas: the steeper of the two bodies";
+
+/// what the last ones came to, refusals too: an undo runs all lines again and a union takes seconds to minutes
+type Answer = Result<Arc<Built>, String>;
+static ANSWERS: Mutex<Vec<(String, Answer)>> = Mutex::new(Vec::new());
+const REMEMBERED: usize = 16;
+
+fn key(k: &Kept, quality: [f64; 2]) -> String {
+    format!("{:?} {quality:?} {:?}", Kept { apart: None, ..k.clone() }, crate::built_with::script())
+}
+
+fn known(key: &str) -> Option<Answer> {
+    let mut all = ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
+    let i = all.iter().position(|a| a.0 == key)?;
+    let a = all.remove(i);
+    all.push(a.clone());
+    Some(a.1)
+}
+
+/// the body of two spirals, or why there is none
+pub(crate) fn build(k: &Kept, quality: [f64; 2]) -> Answer {
+    build_unless(k, quality, &|| false).unwrap_or_else(|| Err(String::from("vase: stopped")))
+}
+
+/// the same, told to stop by `halt`: then None. Asked with the numbers of the script that counts in this thread
+pub(crate) fn build_unless(k: &Kept, quality: [f64; 2], halt: &dyn Fn() -> bool) -> Option<Answer> {
+    let key = key(k, quality);
+    if let Some(a) = known(&key) {
+        return Some(a);
+    }
+    let made = match made(k, quality, halt) {
+        Err(No::Stopped) => return None,
+        Err(No::Why(why)) => Err(why),
+        Ok(b) => Ok(Arc::new(b)),
+    };
+    let mut all = ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
+    all.push((key, made.clone()));
+    let over = all.len().saturating_sub(REMEMBERED);
+    all.drain(..over);
+    Some(made)
+}
+
+enum No {
+    Stopped,
+    Why(String),
+}
+
+fn made(k: &Kept, quality: [f64; 2], halt: &dyn Fn() -> bool) -> Result<Built, No> {
+    let why = |e: kernel::VaseRefusal| No::Why(k.refusal(&e));
+    k.counter_fits().map_err(No::Why)?;
+    let halves = k.halves().ok_or_else(|| No::Why(String::from("vase: it has one spiral")))?;
+    let solid = halves.clone().map(|h| Kept { wall: 0.0, floor: 0.0, ..h });
+    let mut both = vec![];
+    for h in &solid {
+        both.push(kernel::vase(&h.outline().map_err(why)?, &h.laws()).map_err(why)?);
+    }
+    // (a wall that does not fit is refused before anything is united)
+    let mut hollows = vec![];
+    if k.wall > 0.0 {
+        for h in &halves {
+            hollows.push(kernel::vase_hollow(&h.outline().map_err(why)?, &h.laws()).map_err(why)?);
+        }
+    }
+    let foot = k.foot();
+    let [narrow, wide] = both[0].scale.map(|s| [s[0], s[1] * foot]);
+    let pair = |a: &Body, b: &Body| crate::combining::united_spirals(a, b, halt);
+    let united = match pair(&both[0].body, &both[1].body) {
+        None => return Err(No::Stopped),
+        Some(Err(e)) => Err(e),
+        Some(Ok(outside)) if hollows.is_empty() => Ok((outside.clone(), outside)),
+        Some(Ok(outside)) => match pair(&hollows[0], &hollows[1]) {
+            None => return Err(No::Stopped),
+            Some(Err(e)) => Err(format!("the hollows inside: {e}")),
+            Some(Ok(hollow)) => kernel::hollowed(&outside, &hollow, k.height).map(|b| (b, outside)).map_err(|s| s.text),
+        },
+    };
+    let uncertainty = k.tolerance.max(num!(iterate.integral.addons_made));
+    let (by_formula, exact) = k.lean_of_two().map_err(No::Why)?;
+    match united {
+        Ok((body, outside)) => {
+            let volume = body.volume_measured().map_err(|_| No::Why(String::from("vase: the united body cannot be measured")))?.value;
+            let (lean, lean_by) = if exact { (by_formula, BY_FORMULAS) } else { (by_triangles(&outside, false).unwrap_or(by_formula), BY_TRIANGLES) };
+            let faces = body.faces.len();
+            if halt() {
+                return Err(No::Stopped);
+            }
+            Ok(Built { read: ReadPart::made("vase", body, volume, uncertainty, quality), formula: volume, volume, faces, lean, narrow, wide, apart: None, lean_by })
+        }
+        Err(e) if !k.pair => Err(No::Why(format!("vase: the two spirals do not unite: {e}. A little more or less twist, another ratio or a section without corners at its peaks often does; if_refused pair makes two bodies in one model instead"))),
+        Err(e) => {
+            // both bodies in one: two shells that run through each other, written to files as two solids
+            let mut bodies = vec![];
+            for h in &halves {
+                bodies.push(kernel::vase(&h.outline().map_err(why)?, &h.laws()).map_err(why)?);
+            }
+            let volume = bodies.iter().map(|b| b.volume + b.volume_gap).sum();
+            let mut body = bodies[0].body.clone();
+            crate::model::put_beside(&mut body, &bodies[1].body);
+            let faces = body.faces.len();
+            let lean = steeper(&halves).map_err(No::Why)?;
+            Ok(Built { read: ReadPart::made("vase", body, volume, uncertainty, quality), formula: volume, volume, faces, lean, narrow, wide, apart: Some(e), lean_by: OF_THE_PAIR })
+        }
+    }
+}
+
+fn steeper(halves: &[Kept; 2]) -> Result<VaseLean, String> {
+    let [a, b] = [halves[0].lean()?, halves[1].lean()?];
+    Ok(if a.degrees >= b.degrees { a } else { b })
+}
+
+/// What a part of two spirals was made to, without uniting anything again: a file brings its body along
+pub(crate) fn built_of(k: &Kept, d: &crate::doc::Doc, quality: [f64; 2]) -> Result<Arc<Built>, String> {
+    let read = d.read.as_ref().ok_or("the vase has no body")?.clone();
+    let halves = k.halves().ok_or("the vase has one spiral")?;
+    let first = super::build(&Kept { wall: 0.0, floor: 0.0, ..halves[0].clone() }, quality)?;
+    let (lean, lean_by) = match (&k.apart, k.lean_of_two()?) {
+        (Some(_), _) => (steeper(&halves)?, OF_THE_PAIR),
+        (None, (l, true)) => (l, BY_FORMULAS),
+        (None, (l, false)) => (by_triangles(&read.part.body, k.wall > 0.0).unwrap_or(l), BY_TRIANGLES),
+    };
+    let volume = read.part.volume;
+    let faces = read.part.body.faces.len();
+    Ok(Arc::new(Built { read, formula: volume, volume, faces, lean, narrow: first.narrow, wide: first.wide, apart: k.apart.clone(), lean_by }))
+}
+
+/// the largest lean of the walls of a body by its triangles, with the normals of the true walls at their corners. `hollow`: walls that look to the
+/// axis are the inside and are left out
+fn by_triangles(b: &Body, hollow: bool) -> Option<VaseLean> {
+    let m = b.mesh(num!(mesh.chord.addons_walls));
+    let mut worst: Option<VaseLean> = None;
+    for (t, n) in m.triangles.iter().zip(kernel::surface_normals(b, &m)) {
+        // (flat ends have none; the walls of such a vase are free-form)
+        let Some(n) = n else { continue };
+        for (i, n) in t.iter().zip(n) {
+            let p = m.points[*i as usize];
+            let lean = kernel::normal_lean(n);
+            if lean.abs() > num!(angle.limit.addons_leans) || hollow && n[0] * p[0] + n[1] * p[1] < 0.0 || worst.is_some_and(|w| w.degrees >= lean.abs()) {
+                continue;
+            }
+            worst = Some(VaseLean { degrees: lean.abs(), outwards: lean > 0.0, point: p, side: 0, place: [p[0], p[1]] });
+        }
+    }
+    worst
+}
+
+/// what an answer says of the two spirals: united, or loudly that they are not
+pub(crate) fn says(k: &Kept, b: &Built) -> String {
+    match (&k.counter, &b.apart) {
+        (None, _) => String::new(),
+        (_, None) => format!("{}, united into one body", k.counter_words()),
+        (_, Some(why)) => format!("{}. NOT UNITED: delivered as a PAIR, two bodies in one model that run through each other (the volume counts what both have twice), because {why}. set vase.counter_refused refuse makes nothing instead", k.counter_words()),
+    }
+}
+
+// ---------------------------------------------------------------- the quick picture
+
+/// the two spirals as coarse nets, one through the other: nothing is united, a wall is left out. `chord`: how far the net may lie from the wall
+pub(crate) fn sketched(k: &Kept, chord: f64) -> Result<Part, String> {
+    k.counter_fits()?;
+    let halves = k.halves().ok_or("the vase has one spiral")?.map(|h| Kept { wall: 0.0, floor: 0.0, ..h });
+    let net = |h: &Kept| -> Result<kernel::Mesh, String> {
+        let o = h.outline().map_err(|e| k.refusal(&e))?;
+        Ok(kernel::vase_mesh(&o, &h.laws(), chord, num!(mesh.heuristic.addons_sketched) * chord).map_err(|e| k.refusal(&e))?.mesh)
+    };
+    let [one, two] = halves;
+    // (with the numbers this thread works with)
+    let with = crate::built_with::script();
+    let [a, b] = std::thread::scope(|s| {
+        let other = s.spawn(|| { let _numbers = with.scope(); net(&two) });
+        let first = net(&one);
+        [first, other.join().unwrap_or_else(|_| Err(String::from("vase: no picture")))]
+    });
+    let (mut m, b) = (a?, b?);
+    let (at, faces) = (m.points.len() as u32, m.face_of.iter().max().map_or(0, |f| f + 1));
+    m.points.extend(b.points);
+    m.triangles.extend(b.triangles.iter().map(|t| t.map(|i| i + at)));
+    m.face_of.extend(b.face_of.iter().map(|f| f + faces));
+    m.edges = vec![];
+    Ok(crate::project::underlay::plain(&m))
+}
+
+// ---------------------------------------------------------------- the exact body behind the panel
+
+/// The exact body in a thread of its own. Dropped: the thread is told to stop (it does within a stage of the union, some tenths of a second to
+/// some seconds), and nobody hears of its answer
+pub(crate) struct Work {
+    stop: Arc<AtomicBool>,
+    said: Arc<Mutex<Option<Answer>>>,
+    thread: std::thread::JoinHandle<()>,
+    pub since: std::time::Instant,
+}
+
+/// threads that were told to stop and still run: another one waits for them, so that never two work at once
+static LAST: Mutex<()> = Mutex::new(());
+
+impl Work {
+    pub(crate) fn begin(k: &Kept, quality: [f64; 2], with: &With) -> Option<Work> {
+        let (stop, said) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
+        let (k, with, halt, out) = (k.clone(), with.clone(), stop.clone(), said.clone());
+        let work = move || {
+            let _one = LAST.lock().unwrap_or_else(|e| e.into_inner());
+            let _numbers = crate::built_with::runs(&with);
+            let answer = if halt.load(Ordering::Acquire) { None } else { build_unless(&k, quality, &|| halt.load(Ordering::Acquire)) };
+            *out.lock().unwrap_or_else(|e| e.into_inner()) = answer;
+        };
+        let thread = std::thread::Builder::new().name(String::from("vase")).stack_size(64 << 20).spawn(work).ok()?;
+        Some(Work { stop, said, thread, since: std::time::Instant::now() })
+    }
+
+    /// the answer once it is there
+    pub(crate) fn answer(&self) -> Option<Answer> {
+        if !self.thread.is_finished() {
+            return None;
+        }
+        let said = self.said.lock().unwrap_or_else(|e| e.into_inner()).take();
+        Some(said.unwrap_or_else(|| Err(String::from("vase: the exact body was not made"))))
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
+/// the exact body when it was made already
+pub(crate) fn ready_made(k: &Kept, quality: [f64; 2]) -> Option<Answer> {
+    known(&key(k, quality))
+}

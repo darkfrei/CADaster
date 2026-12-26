@@ -665,6 +665,9 @@ impl Step {
     }
 }
 
+/// what a vase of two spirals that did not unite cannot do
+const PAIR: &str = "the two spirals did not unite and are two bodies in one model, which take no steps, holes or cuts; other numbers may unite them (vase.change), or counter off makes it one vase";
+
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
         Doc { name: name.to_string(), quality: [num!(mesh.heuristic.model_new), num!(mesh.heuristic.model_new_2)], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, body: None, model: None, norm: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None, with: crate::built_with::script(), meets: None, joined: Default::default() }
@@ -1656,8 +1659,10 @@ impl Doc {
     pub fn fine(&self, chord: f64) -> Result<Option<Part>, String> {
         let _numbers = crate::built_with::makes(&self.with, self.meets.unwrap_or(self.with.zero));
         let shapes = self.shapes();
+        // (a pair is not cut: make_body)
+        let (drills, tools): (&[model::Drill], &[model::Tool]) = if self.apart() { (&[], &[]) } else { (&self.drills, &self.tools) };
         if let Some(r) = &self.read {
-            let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, [0.0, chord.max(num!(mesh.chord.model_fine))], &self.drills, &self.tools, self.mirror)?;
+            let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, [0.0, chord.max(num!(mesh.chord.model_fine))], drills, tools, self.mirror)?;
             return match p.read.as_ref().and_then(|r| r.boxed.clone()) {
                 Some(why) => Err(format!("{}: no triangles can be made: {why}", self.name)),
                 None => Ok(Some(p)),
@@ -1719,7 +1724,13 @@ impl Doc {
 
     /// how many bodies the part has
     pub(crate) fn body_count(&self) -> usize {
-        usize::from(self.part.is_some()) + self.pieces.len()
+        // (two spirals of a vase that did not unite lie in one body as two shells)
+        usize::from(self.part.is_some()) + self.pieces.len() + usize::from(self.part.is_some() && self.apart())
+    }
+
+    /// a vase of two spirals that did not unite: two bodies in one part
+    pub(crate) fn apart(&self) -> bool {
+        self.vase.as_ref().is_some_and(|v| v.apart.is_some())
     }
 
     fn rebuild(&mut self) -> Result<(), String> {
@@ -1756,6 +1767,19 @@ impl Doc {
             return Err(why);
         }
         let shapes = self.shapes();
+        if self.apart() && !shapes.is_empty() {
+            return Err(format!("{} is a pair: {PAIR}", self.name));
+        }
+        if let (true, Some(r)) = (self.apart(), &self.read) {
+            let mut p = crate::stepin::build(r, &self.steps[0].frame, &shapes, self.quality, &[], &[], self.mirror)?;
+            if !(self.drills.is_empty() && self.tools.is_empty()) {
+                p.not_cut = Some(String::from(PAIR));
+                p.tools_failed = true;
+            }
+            self.drill_problem = crate::combining::problems(&self.tools_lost, &self.tool_names, &p);
+            self.part = Some(p);
+            return Ok(());
+        }
         if let Some(r) = &self.read {
             let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, self.quality, &self.drills, &self.tools, self.mirror)?;
             self.drill_problem = crate::combining::problems(&self.tools_lost, &self.tool_names, &p);

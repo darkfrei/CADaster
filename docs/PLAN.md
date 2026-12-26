@@ -6,9 +6,7 @@ Last change: 2026-12-25.
 
 ## Running now
 
-| What | Who | For |
-|---|---|---|
-| The vase mode 'two spirals' with the fast coarse preview (row 15b) | Opus | 0.0.99 |
+Nothing runs. Waiting for the owner: what to do with the ribbons (buttons for the 9 commands without one; the set `direct` in a window 1200 wide), and the four mirrored vases with an arc ending at a peak.
 
 ## Next, in this order
 
@@ -20,7 +18,6 @@ Last change: 2026-12-25.
 | 13 | A layout of many places declared by its LAW (on a wall by phyllotaxis, rings and columns, along a spiral), the depth by a law too; feeds arrays and "one tool at many places" | then the amphora and the dimpled vase are re-made in a few lines, with a true paraboloid |
 | 14 | Live tools of a part in a TOOL ASSEMBLY of their own (can be an instance in several assemblies) | applied tools stay outside and are not needed by the part |
 | 15 | The vase panel gets an editor of the PROFILE curve (points dragged, each smooth or a corner) | |
-| 15b | VASE MODE 'two spirals': the section pulled left and right under different angles, given as two angles or by the RATIO of the angles (golden ratio 1.618 as a ready value), united into one vase inside `vase.make`; the PREVIEW is fast and coarse: both spirals drawn as meshes one through the other, the exact union on accepting or in the background | owner 2026-12-26: BEFORE the release 0.0.99 |
 | 16 | Thread command with finished ends (relief groove, runout, chamfer at an end face) | test: the owner's gauge parts |
 | 17 | The new command syntax `space:verb { name = value }` (LuaML, data only, Polish formulas), with a converter of old files | the largest piece; the window does not need it |
 | 18 | Booleans: closed forms for more pairs (slanted plane with cone; quadric pairs by Levin's method); what still goes one by one (tools flush with a face, fastener holes) | docs/speed-booleans.md |
@@ -78,6 +75,8 @@ Last change: 2026-12-25.
 
 - RIBBONS, left by the check (0.0.99 pre 2): the set `direct` does not fit a window 1200 wide (Modeling needs 1593 px, Structure 1452, View 1291, Sheet Metal 1212) and buttons do not scroll: Chamfer, Blend, Utilities cannot be clicked there; long tips are cut off at the window's edge (74 buttons at 1200); a grey arrow line says its reason only on a click; in `direct` 79 buttons and 106 arrow lines are 'not built'; 13 commands have no button (rename, move row to assembly, eye sketches, measure face / edge / radius at, about, prove, stepall; proposals in docs/ribbons-check.md); `measure size` reads an 8 mm cylinder as 8 x 7.99 x 10; wrong words in measure.rs (Angle says 'measure edgefaces').
 
+- Two spirals, still a pair (0.0.99 pre 3): a drawn section with arcs centred on the axis; two sections that nearly coincide just under the rim (5 lobes, 44.4983 deg golden). 24 lobes take 52 s, a twist of 360 deg 28 s. A dropped background union ends only between its stages (the next one waits some seconds). Not tried: a saved .cdg with such a vase, later steps and cuts on it, a slicer.
+
 ## Later (decided, no place yet)
 
 CUT A PART BY A PLANE, and MIRROR IN ANY PLANE (today only xy, xz, yz): owner 2026-12-26, after the release 0.0.99.
@@ -95,6 +94,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| 0.0.99 pre 3 | THE VASE MODE 'TWO SPIRALS': `vase.make ... twist 60 counter 37 \| counter ratio golden \| 3/2 \| counter_at ..`, one row, one command, `vase.change`; hollow all through with `wall`; a refused union becomes a PAIR and says NOT UNITED; the panel shows both spirals as coarse nets at once (35 to 40 ms) and makes the exact union in a thread; `measure lean` answers for the union. The crossing union is asked first: 3 lobes 2 to 3 s, 5 lobes 3 to 5 s, 8 lobes 5 to 10 s. Stars twisted against each other unite now (a curve whose starting corner was skipped is followed back) |
 | 0.0.99 pre 2 | THE CHECK OF BOTH RIBBONS, button by button (docs/ribbons-check.md): 98 / 295 buttons and 66 / 303 arrow lines (default / direct); none dead and none grey without a reason after the mends. Mended: Text opened 'Part from a mesh' and 'Part from a mesh > Of a file' opened 'Point to point' (shared keys); 20 buttons of `direct` that were grey although their tool is built |
 | 0.0.99 pre 1 | TEXT in the program's own stroke font (Latin, Cyrillic, umlauts, digits, signs; `text ".." height ..`; pulls straight and with a draft, raised and cut: 2790 bodies valid in OpenCascade); `sketch at P direction\|towards Q`, `cylinder from P to Q`, a hole at a point along a direction; every script line answers, `--run` exits 1 after a refusal; PRECISION OF ZERO of a model (`precision`, default 0.00001 mm, written in the file with the numbers that differed from the defaults; no refused band between 'the same' and 'apart'; tuned defaults: boolean_snap, boolean_band, boolean_touch_same 1e-5, boolean_cell 2e-5; a refused step on opening says WHAT IS SHOWN IS UNFINISHED); A PART FROM A CLOSED STL (`mesh.recognise`, flat faces with N sides, the body kept in the log line; `mesh.holes` lists the faults as data) |
 | vases | Twelve OVER-DETAILED vases (201 to 212: ragged, curtain, saw, Koch, coral, comb, fern, torn, pleats, bark, flame, lace), made by the lead on 0.0.98 from sketched outlines of 170 to 400 points (straight sides or one closed spline), atlas 6 x 2 on a sheet of 2 to 1; all 12 STEP valid in OpenCascade, lean 9 to 35 degrees |

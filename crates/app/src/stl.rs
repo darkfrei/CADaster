@@ -96,7 +96,7 @@ fn soup_even(d: &Doc, o: &Options, said: &mut Vec<String>) -> Result<(Soup, bool
         return soup(d, o);
     }
     let whole = || d.fine(o.chord)?.ok_or(format!("{} has no body", d.name));
-    let part = match (&d.vase, o.vase_net) {
+    let part = match (d.vase.as_ref().filter(|k| k.counter.is_none()), o.vase_net) {
         (Some(k), true) => match crate::addons::vase::net(k, d, o.chord, o.edge, &whole)? {
             crate::addons::vase::Laid::Net(s, words) => {
                 said.push(format!("{}: {words}", d.name));
@@ -160,7 +160,8 @@ fn soup_regular(d: &Doc, o: &Options, said: &mut Vec<String>) -> Result<(Soup, b
         return soup(d, o);
     }
     let mut why_not = None;
-    if let (Some(k), true) = (&d.vase, o.vase_net) {
+    // (two united spirals have no one net of rings: the faces of the body get theirs)
+    if let (Some(k), true) = (d.vase.as_ref().filter(|k| k.counter.is_none()), o.vase_net) {
         let whole = || match cuts_even(d, o) {
             Some(p) => Ok(p),
             None => d.fine(o.chord)?.ok_or(format!("{} has no body", d.name)),

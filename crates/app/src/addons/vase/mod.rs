@@ -5,11 +5,13 @@
 //   vase.make    a new part                      vase.change  other numbers for one that is there
 //   vase.list    its numbers                     measure lean, view.lean   how far walls hang over
 //   panel.rs     the panel (new and Change vase)
+//   two.rs       two spirals of one section in opposite directions, united (counter ...)
 // A vase is an ORDINARY part. It keeps the numbers it was made from (`Kept`), as a part keeps the numbers of a fillet
 // step, and is made again from them. Its body is held like the solid of a STEP file (doc.rs `set_vase`, `read`): its
 // walls are free-form faces as those of a file are, and later steps, cuts and holes go the way that is checked for them.
 mod asked;
 pub(crate) mod panel;
+pub(crate) mod two;
 
 use super::profiles::bar::Full;
 use super::{Addon, Place};
@@ -22,6 +24,7 @@ use crate::stepin::ReadPart;
 use cadaster_kernel as kernel;
 use kernel::{Between, Outline, Refusal, VaseLean, VaseRefusal, VaseWall};
 use std::sync::{Arc, Mutex};
+use two::{Counter, CounterAsk};
 
 pub(super) const KEY: char = '\u{e061}';
 /// the line of the right-click menu
@@ -37,22 +40,22 @@ pub(crate) const MAKE: Form = Form {
     cmd: "vase.make",
     example: "vase.make section lobes 6 depth 8 height 180 radius_at 0 34 60 46 130 26 180 36 twist 120 wall 1.2 floor 2   or   vase.make section sketch height 100 radius 30",
     names: &[
-        ("section", REST), ("radius", 1), ("depth", 1), ("inner", 1), ("round", 1), ("height", 1), ("radius_at", REST), ("radius_from", REST), ("twist", 1), ("twist_at", REST),
+        ("section", REST), ("radius", 1), ("depth", 1), ("inner", 1), ("round", 1), ("height", 1), ("radius_at", REST), ("radius_from", REST), ("twist", 1), ("twist_at", REST), ("counter", REST), ("counter_at", REST), ("if_refused", 1),
         ("between", 1), ("wall", 1), ("floor", 1), ("tolerance", 1), ("name", REST), (EXACT, 0),
     ],
-    repeat: &["radius_at", "twist_at"],
-    text: &["section", "radius_from", "between", "name"],
+    repeat: &["radius_at", "twist_at", "counter_at"],
+    text: &["section", "radius_from", "counter", "if_refused", "between", "name"],
 };
 
 const CHANGE_FORM: Form = Form {
     cmd: "vase.change",
     example: "vase.change row \"Vase.1\" height 200 twist 90   (what is not named stays; a new height takes the points of radius_at and twist_at along)",
     names: &[
-        ("row", REST), ("section", REST), ("radius", 1), ("depth", 1), ("inner", 1), ("round", 1), ("height", 1), ("radius_at", REST), ("radius_from", REST), ("twist", 1), ("twist_at", REST),
+        ("row", REST), ("section", REST), ("radius", 1), ("depth", 1), ("inner", 1), ("round", 1), ("height", 1), ("radius_at", REST), ("radius_from", REST), ("twist", 1), ("twist_at", REST), ("counter", REST), ("counter_at", REST), ("if_refused", 1),
         ("between", 1), ("wall", 1), ("floor", 1), ("tolerance", 1),
     ],
-    repeat: &["radius_at", "twist_at"],
-    text: &["row", "section", "radius_from", "between"],
+    repeat: &["radius_at", "twist_at", "counter_at"],
+    text: &["row", "section", "radius_from", "counter", "if_refused", "between"],
 };
 
 const LIST: Form = Form { cmd: "vase.list", example: "vase.list row \"Vase.1\"   (without a row: all vases)", names: &[("row", REST)], repeat: pairs::NO, text: &["row"] };
@@ -75,6 +78,10 @@ pub(crate) struct Ask {
     pub wall: Option<f64>,
     pub floor: Option<f64>,
     pub tolerance: Option<f64>,
+    /// a second spiral the other way (two.rs)
+    pub counter: Option<CounterAsk>,
+    /// two spirals that do not unite: a pair of bodies (true), or nothing
+    pub pair: Option<bool>,
 }
 
 fn between_word(b: Between) -> &'static str {
@@ -91,7 +98,7 @@ impl Ask {
             let v: Vec<f64> = p.items.iter().filter(|i| i.0 == n).flat_map(|i| i.1.iter().map(|x| pairs::value(x.trim_end_matches(',')))).collect();
             match v.len() {
                 0 => Ok(None),
-                k if k % 2 == 1 => Err(no(format!("{n} takes pairs of a height and a {}: {k} numbers are not pairs", if n == "twist_at" { "angle" } else { "radius" }))),
+                k if k % 2 == 1 => Err(no(format!("{n} takes pairs of a height and a {}: {k} numbers are not pairs", if n != "radius_at" { "angle" } else { "radius" }))),
                 _ => Ok(Some(v.chunks(2).map(|c| [c[0], c[1]]).collect())),
             }
         };
@@ -107,7 +114,7 @@ impl Ask {
                 }
             }
         };
-        for (a, b) in [("twist", "twist_at"), ("radius_from", "radius_at")] {
+        for (a, b) in [("twist", "twist_at"), ("counter", "counter_at"), ("radius_from", "radius_at")] {
             pairs::only_one(f, p, a, b)?;
         }
         let between = match p.one("between") {
@@ -116,7 +123,17 @@ impl Ask {
             Some("straight") => Some(Between::Straight),
             Some(w) => return Err(no(format!("between is smooth or straight, not {w}"))),
         };
-        let ask = Ask { section, radius: one("radius"), depth: one("depth"), inner: one("inner"), round: one("round"), height: one("height"), radius_at: points("radius_at")?, twist: one("twist"), twist_at: points("twist_at")?, between, wall: one("wall"), floor: one("floor"), tolerance: one("tolerance") };
+        let counter = match p.get("counter") {
+            Some(v) => Some(CounterAsk::read(&v.iter().map(|w| w.trim_matches('"')).collect::<Vec<_>>()).map_err(no)?),
+            None => points("counter_at")?.map(CounterAsk::At),
+        };
+        let pair = match p.one("if_refused") {
+            None => None,
+            Some("pair") => Some(true),
+            Some("refuse") => Some(false),
+            Some(w) => return Err(no(format!("if_refused is pair or refuse, not {w}"))),
+        };
+        let ask = Ask { counter, pair, section, radius: one("radius"), depth: one("depth"), inner: one("inner"), round: one("round"), height: one("height"), radius_at: points("radius_at")?, twist: one("twist"), twist_at: points("twist_at")?, between, wall: one("wall"), floor: one("floor"), tolerance: one("tolerance") };
         for (n, v, zero) in [("radius", ask.radius, false), ("height", ask.height, false), ("depth", ask.depth, false), ("inner", ask.inner, false), ("round", ask.round, true), ("wall", ask.wall, true), ("floor", ask.floor, true), ("tolerance", ask.tolerance, false)] {
             if v.is_some_and(|v| v < 0.0 || (v == 0.0 && !zero)) {
                 return Err(no(format!("{n} is {} mm; it must be {}", v.unwrap_or(0.0), if zero { "0 or more" } else { "above 0" })));
@@ -159,6 +176,13 @@ impl Ask {
         }
         if let Some(v) = flat(&self.twist_at) {
             o.put("twist_at", v);
+        }
+        if let Some(c) = &self.counter {
+            let (name, values) = c.words();
+            o.put(name, values);
+        }
+        if let Some(p) = self.pair {
+            o.put("if_refused", vec![String::from(if p { "pair" } else { "refuse" })]);
         }
         if let Some(b) = self.between {
             o.put("between", vec![between_word(b).to_string()]);
@@ -203,6 +227,12 @@ pub(crate) struct Kept {
     pub wall: f64,
     pub floor: f64,
     pub tolerance: f64,
+    /// a second spiral of the same section the other way, united with the first (two.rs)
+    pub counter: Option<Counter>,
+    /// where the two do not unite: a pair of bodies in one part (else nothing is made)
+    pub pair: bool,
+    /// they did not: why. The part has two bodies then
+    pub apart: Option<String>,
 }
 
 /// mm to a thousandth: for values the program chooses
@@ -240,6 +270,9 @@ impl Kept {
             wall: 0.0,
             floor: 0.0,
             tolerance: num!(iterate.residual.fillet_general_tolerance),
+            counter: None,
+            pair: true,
+            apart: None,
         };
         k.with(&Ask { section: None, radius: None, height: None, radius_at: None, ..ask.clone() }, None)
     }
@@ -261,6 +294,9 @@ impl Kept {
         if height != k.height {
             stretched(&mut k.radius, k.height, height);
             stretched(&mut k.twist, k.height, height);
+            if let Some(Counter::Law(p)) = &mut k.counter {
+                stretched(p, k.height, height);
+            }
             k.height = height;
         }
         match (ask.radius, &ask.radius_at) {
@@ -299,7 +335,12 @@ impl Kept {
         k.wall = ask.wall.unwrap_or(k.wall);
         k.floor = ask.floor.unwrap_or(if k.wall > 0.0 && self.wall == 0.0 && ask.floor.is_none() { 2.0 } else { k.floor });
         k.tolerance = ask.tolerance.unwrap_or(k.tolerance);
+        if let Some(c) = &ask.counter {
+            k.counter = c.kept(k.height)?;
+        }
+        (k.pair, k.apart) = (ask.pair.unwrap_or(k.pair), None);
         k.check(ask)?;
+        k.counter_fits()?;
         Ok(k)
     }
 
@@ -407,7 +448,7 @@ impl Kept {
             t => format!(", twist {}", law(t)),
         };
         let wall = if self.wall > 0.0 { format!(", wall {}, floor {}", short(self.wall), short(self.floor)) } else { String::from(", solid") };
-        format!("vase: {}, height {}, radius {radius}{twist}{}{wall}", self.section_words(), short(self.height), if self.between == Between::Straight { ", straight between" } else { "" })
+        format!("vase: {}, height {}, radius {radius}{twist}{}{}{wall}{}", self.section_words(), short(self.height), self.counter_words(), if self.between == Between::Straight { ", straight between" } else { "" }, if self.apart.is_some() { "; NOT UNITED: a pair, two bodies" } else { "" })
     }
 
     /// all numbers as a line that would make it anew
@@ -427,6 +468,8 @@ impl Kept {
             wall: (self.wall > 0.0).then_some(self.wall),
             floor: (self.wall > 0.0).then_some(self.floor),
             tolerance: (self.tolerance != num!(iterate.residual.fillet_general_tolerance)).then_some(self.tolerance),
+            counter: self.counter.as_ref().map(|c| c.ask(self.height)),
+            pair: (self.counter.is_some() && !self.pair).then_some(false),
         }
     }
 
@@ -472,6 +515,9 @@ pub(crate) struct Built {
     /// [height, largest radius] where it is narrowest and widest
     pub narrow: [f64; 2],
     pub wide: [f64; 2],
+    /// of two spirals: why they are two bodies and not one, and how the lean was found
+    pub apart: Option<String>,
+    pub lean_by: &'static str,
 }
 
 /// the last vases that were made: the panel shows one and OK makes the same, an undo runs all lines again, and a body with
@@ -481,6 +527,9 @@ const REMEMBERED: usize = 16;
 
 /// the body of these numbers, or why there is none
 pub(crate) fn build(k: &Kept, quality: [f64; 2]) -> Result<Arc<Built>, String> {
+    if k.counter.is_some() {
+        return two::build(k, quality);
+    }
     let key = format!("{k:?} {quality:?}");
     if let Ok(mut all) = MADE.lock() {
         if let Some(i) = all.iter().position(|m| m.0 == key) {
@@ -496,7 +545,7 @@ pub(crate) fn build(k: &Kept, quality: [f64; 2]) -> Result<Arc<Built>, String> {
     let (foot, faces) = (k.foot(), m.body.faces.len());
     let [narrow, wide] = m.scale.map(|s| [s[0], s[1] * foot]);
     let read = ReadPart::made("vase", m.body, m.volume + m.volume_gap, k.tolerance.max(num!(iterate.integral.addons_made)), quality);
-    let built = Arc::new(Built { read, formula: m.volume, volume: m.volume + m.volume_gap, faces, lean, narrow, wide });
+    let built = Arc::new(Built { read, formula: m.volume, volume: m.volume + m.volume_gap, faces, lean, narrow, wide, apart: None, lean_by: "by the formula" });
     if let Ok(mut all) = MADE.lock() {
         all.push((key, built.clone()));
         let over = all.len().saturating_sub(REMEMBERED);
@@ -562,10 +611,10 @@ pub(crate) fn net(k: &Kept, d: &crate::doc::Doc, chord: f64, edge: f64, whole: &
 }
 
 /// what the kernel needs for the net of the screen: the section, the laws, the body of the vase alone, and whether the part still is that.
-/// None: a mirrored one, it is drawn by its faces
+/// None: a mirrored one and one of two spirals, they are drawn by their faces
 pub(crate) fn numbers(k: &Kept, d: &crate::doc::Doc) -> Option<(kernel::Outline, kernel::Vase, kernel::Body, bool)> {
     let (_, mirror, alone) = d.stands();
-    if mirror.is_some() || d.body_count() != 1 {
+    if mirror.is_some() || d.body_count() != 1 || k.counter.is_some() {
         return None;
     }
     Some((k.outline().ok()?, k.laws(), d.read.as_ref()?.part.body.clone(), alone))
@@ -585,7 +634,8 @@ pub(crate) fn says(k: &Kept, b: &Built) -> String {
         true => format!("radius {}", short(b.wide[1])),
         false => format!("radius {} (at {}) to {} (at {})", short(b.narrow[1]), short(b.narrow[0]), short(b.wide[1]), short(b.wide[0])),
     };
-    format!("volume {:.3} mm3, {} faces; {}, height {}, {radius}; {wall}; largest lean of the wall {}", b.volume, b.faces, k.section_words(), short(k.height), lean_words(&b.lean))
+    let by = if k.counter.is_some() { format!(" ({})", b.lean_by) } else { String::new() };
+    format!("volume {:.3} mm3, {} faces; {}, height {}, {radius}; {wall}; largest lean of the wall {}{by}{}", b.volume, b.faces, k.section_words(), short(k.height), lean_words(&b.lean), two::says(k, b))
 }
 
 /// how it stands: its own axis Z is up in the STL of the part alone; `axis`: that axis in space, `up`: the up axis of the project
@@ -605,6 +655,7 @@ pub(crate) fn stands(name: &str, axis: [f64; 3], up: char) -> String {
 
 const OPERATIONS: &str = "\
 vase.make    a section pulled up while it turns and changes its size:  vase.make section lobes 6 height 150 radius_at 0 34 50 46 150 30 twist 90
+             two spirals of it the opposite ways, united:  vase.make section lobes 5 twist 60 counter ratio golden
 vase.change  other numbers for a vase that is there:  vase.change row \"Vase.1\" twist 60 wall 1.2 floor 2
 vase.list    the numbers of the vases:  vase.list
 view.lean    colours the active part by how far its walls lean:  view.lean on      (measure lean says the largest lean)
@@ -612,10 +663,11 @@ What is left out is taken from the settings (page Vases).";
 
 const HELP: &str = "\
 # vase
-vase.make [section lobes <n> [depth <mm>] | star <n> [inner <mm>] [round <mm>] | polygon <n> [round <mm>] | circle | sketch] [height <mm>] [radius <mm>] [radius_at <z> <r> <z> <r> ...] [twist <deg>] [twist_at <z> <deg> ...] [between smooth|straight] [wall <mm> [floor <mm>]] [tolerance <mm>] [name <text>]   a vase: the section is pulled up along Z while it turns and grows or shrinks. It is an ordinary part, one solid on z = 0, its axis is +Z through the origin
+vase.make [section lobes <n> [depth <mm>] | star <n> [inner <mm>] [round <mm>] | polygon <n> [round <mm>] | circle | sketch] [height <mm>] [radius <mm>] [radius_at <z> <r> <z> <r> ...] [twist <deg>] [twist_at <z> <deg> ...] [counter <deg>|ratio <r>|off] [counter_at <z> <deg> ...] [if_refused pair|refuse] [between smooth|straight] [wall <mm> [floor <mm>]] [tolerance <mm>] [name <text>]   a vase: the section is pulled up along Z while it turns and grows or shrinks. It is an ordinary part, one solid on z = 0, its axis is +Z through the origin
 section sketch: the ONE closed outline of the open sketch, as extrude takes it, also with splines, ellipses and other curves; its middle is the zero point of the sketch, and the vase stands on the plane of the sketch
 radius_at: pairs of a height and the largest radius of the section there: radius_at 0 34 60 46 130 26 180 36 (also written 0 34, 60 46, ..., or the word once per pair). The first height is 0, the last one the height of the vase. radius alone: the same radius everywhere. Both: depth, inner and round are meant at that radius, the size comes from radius_at. radius_from <sketch>: the profile is read from a drawn chain of lines (x is the radius, y the height); the log keeps the points
 twist: an even twist over the height, + counter-clockwise from above; twist_at 0 0 90 60 180 0 turns and comes back
+counter: a SECOND SPIRAL of the same section and profile, turned the other way, and both united into one vase. counter 37: by 37 degrees; counter ratio golden: by the angle of the first divided by 1.618.. (also a number or 3/2; ratio 1: the mirrored pair); counter_at 0 0 60 40 120 10: by heights; counter off: one spiral. The union takes seconds to minutes. Where it is refused the answer says why, and the vase is a PAIR: two bodies in one model (if_refused refuse: nothing is made)
 between smooth (when left out): a curve through the points, it swings a little past them, the answer says the true smallest and largest radius; straight: straight pieces with a ring at each point
 wall: without it the vase is solid, that is what the VASE MODE of a slicer wants. wall 1.2 floor 2 makes it hollow and open above, for ordinary printing; the wall is measured level, as a printer lays it; floor 0: a tube
 vase.change [row <part>] ...   the same words: what is not named stays; place, name, colour, material and later steps stay. Another height takes the points along; radius alone makes the whole vase wider or slimmer; wall 0 makes it solid; twist 0 takes the twist away. Right click on the part: Change vase
@@ -734,6 +786,11 @@ fn written(app: &App, cmd: &str) -> Option<Result<Full, String>> {
             if ask.between.is_none() {
                 ask.between = Some(if word("vase.between") == "straight" { Between::Straight } else { Between::Smooth });
             }
+            if ask.counter.is_none() && word("vase.counter") != "off" {
+                let w = word("vase.counter");
+                said.push(format!("counter {w}"));
+                ask.counter = Some(CounterAsk::read(&w.split_whitespace().collect::<Vec<_>>()).map_err(|e| format!("the setting vase.counter: {e}"))?);
+            }
             if ask.wall.is_none() && app.set.n("vase.wall_mm") > 0.0 {
                 said.push(format!("wall {}", app.set.n("vase.wall_mm")));
                 ask.wall = Some(app.set.n("vase.wall_mm"));
@@ -742,6 +799,23 @@ fn written(app: &App, cmd: &str) -> Option<Result<Full, String>> {
         if ask.floor.is_none() && ask.wall.is_some_and(|w| w > 0.0) && old.is_none_or(|k| k.wall == 0.0) {
             said.push(format!("floor {}", app.set.n("vase.floor_mm")));
             ask.floor = Some(app.set.n("vase.floor_mm"));
+        }
+        // the ratio of the settings, a name of theirs, and what is done when the two do not unite: written out, a file does not hang on settings
+        if let Some(CounterAsk::Ratio(w)) = &mut ask.counter {
+            if w.is_empty() {
+                *w = word("vase.counter_ratio");
+                said.push(format!("counter ratio {w}"));
+            }
+            if let Some((_, value)) = two::ready(app.set.s("vase.counter_ratios")).into_iter().find(|r| r.0 == *w) {
+                *w = value;
+            }
+        }
+        if ask.pair.is_none() && (matches!(&ask.counter, Some(c) if *c != CounterAsk::Off) || old.is_some_and(|k| k.counter.is_some())) {
+            let wish = word("vase.counter_refused") != "refuse";
+            if wish != old.is_none_or(|k| k.pair) {
+                said.push(format!("if_refused {}", if wish { "pair" } else { "refuse" }));
+                ask.pair = Some(wish);
+            }
         }
         let drawn = if ask.sketch() { app.project.vase_stand(true)?.0 } else { None };
         let kept = match (make, old) {
@@ -761,7 +835,7 @@ fn written(app: &App, cmd: &str) -> Option<Result<Full, String>> {
             }
         }
         let limit = app.set.n("vase.lean_limit_deg");
-        let warning = kept.and_then(|k| k.lean().ok()).filter(|l| l.degrees > limit).map(|l| format!("prints with overhang: the wall leans {}, more than {} (setting vase.lean_limit_deg)", lean_words(&l), short(limit)));
+        let warning = kept.and_then(|k| k.lean_of_two().ok()).map(|l| l.0).filter(|l| l.degrees > limit).map(|l| format!("prints with overhang: the wall leans {}, more than {} (setting vase.lean_limit_deg)", lean_words(&l), short(limit)));
         let mut o = Out::new();
         if let Some(r) = p.get("row") {
             o.put("row", r.clone());
@@ -789,6 +863,14 @@ pub(crate) fn kept_at(p: &Project, i: usize) -> Option<&Arc<Kept>> {
     }
 }
 
+/// what the vase of a row was made to; two spirals are not united again for it
+pub(crate) fn built_at(p: &Project, i: usize, k: &Kept) -> Result<Arc<Built>, String> {
+    match &p.nodes[p.owner(i)].kind {
+        Kind::Part(d) if k.counter.is_some() => two::built_of(k, d, p.quality),
+        _ => build(k, p.quality),
+    }
+}
+
 fn list(app: &App, args: &[String]) -> Result<String, String> {
     let p = pairs::parse(&LIST, args)?;
     let rows: Vec<usize> = match p.get("row") {
@@ -801,7 +883,7 @@ fn list(app: &App, args: &[String]) -> Result<String, String> {
     let line = |i: usize| -> Result<String, String> {
         let name = &app.project.nodes[i].name;
         let k = kept_at(&app.project, i).ok_or(format!("{name} is no vase"))?;
-        let b = build(k, app.project.quality)?;
+        let b = built_at(&app.project, i, k)?;
         Ok(format!("{name}: {}\n  vase.make {}", says(k, &b), k.ask().words()))
     };
     Ok(rows.into_iter().map(line).collect::<Result<Vec<_>, _>>()?.join("\n"))
@@ -876,6 +958,11 @@ fn measure_lean(app: &App, args: &[String]) -> Result<String, String> {
     let limit = app.set.n("vase.lean_limit_deg");
     let over = |d: f64| if d > limit { format!("; more than {} degrees (vase.lean_limit_deg): it prints with overhang", short(limit)) } else { format!("; within {} degrees (vase.lean_limit_deg)", short(limit)) };
     if let (Some(k), 2) = (kept_at(&app.project, i), axis) {
+        if k.counter.is_some() {
+            let b = built_at(&app.project, i, k)?;
+            let of = if k.apart.is_some() { "the two bodies lean" } else { "the outside of the united body leans" };
+            return Ok(format!("{name}: {of} at most {}{} ({})", lean_words(&b.lean), over(b.lean.degrees), b.lean_by));
+        }
         let l = k.lean()?;
         let inside = asked::inner_lean(k, app.project.quality).map_or(String::new(), |w| format!("; {w}"));
         return Ok(format!("{name}: the outside leans at most {}{} (by the formula of the vase){inside}", lean_words(&l), over(l.degrees)));
@@ -965,12 +1052,19 @@ pub(crate) static ADDON: Addon = Addon {
         ("vase.between", "smooth", "how radius and twist go from point to point: smooth (a curve) or straight (a ring at every point)"),
         ("vase.wall_mm", "0", "the wall of a vase whose command names none; 0 = solid, as the vase mode of slicers wants it"),
         ("vase.floor_mm", "2", "the floor of a vase with a wall when none is said; 0 = a tube"),
+        ("vase.counter", "off", "a second spiral the other way, for a vase whose command says nothing of it: off, an angle in degrees, or ratio golden (vase.make ... counter ...)"),
+        ("vase.counter_ratio", "golden", "the ratio of the two angles when a command says counter ratio and no number: golden (1.618..), a number, a fraction 3/2"),
+        ("vase.counter_ratios", "golden, 2, 3/2, 1", "the ready ratios the panel offers, with commas between them; steep=2.5 gives a number a name"),
+        ("vase.counter_refused", "pair", "two spirals that do not unite: pair (two bodies in one model, the answer says so) or refuse (nothing is made)"),
+        ("vase.counter_exact", "on", "while the panel shows two spirals as coarse nets, their exact union is made in the background: on or off (off: only when the vase is made)"),
+        ("vase.counter_coarse_mm", "0.5", "how far these coarse nets may lie from the true wall, in mm: more is quicker"),
         ("vase.lean_limit_deg", "45", "a wall that leans more than this from the vertical prints with overhang: vase.make warns, view.lean shows it red. Thinner layers and wider lines allow more"),
         ("vase.lean_color_calm", "#8fa8c0", "view.lean: the colour of upright walls and of flat tops"),
         ("vase.lean_color_limit", "#ffb020", "view.lean: the colour of a wall that leans as much as the limit; from upright to there the colours go over into each other"),
         ("vase.lean_color_over", "#e01010", "view.lean: the colour of a wall that leans more"),
         ("vase.lean_view", "off", "view.lean: off, or the axis of the part that is up (x, y, z). The command view.lean on|off changes it for this run"),
         ("windows.vase_section", "", ""),
+        ("windows.vase_counter", "", ""),
     ],
     settings_page: Some("Vases"),
     operations: OPERATIONS,
@@ -1024,3 +1118,5 @@ pub(crate) static ADDON: Addon = Addon {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod two_tests;

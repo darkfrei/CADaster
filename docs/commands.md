@@ -807,16 +807,28 @@ vase.change row Vase.1 wall 2
 | `... radius_from <sketch>` | the profile is read from a drawn sketch: a chain of lines, x is the radius, y the height (or the outline of a turned body: its axis and level lines are left out). The log keeps the points as `radius_at` |
 | `... twist <deg>` | an even twist from foot to top, + counter-clockwise seen from above |
 | `... twist_at <z> <deg> ...` | the angle at these heights: `twist_at 0 0 90 60 180 0` turns and comes back |
+| `... counter <deg>` | (since 0.0.99) a SECOND SPIRAL: the same section and profile turned the OTHER way by this angle, and the two united into one vase. See "Two spirals" below |
+| `... counter ratio <r>` | the same by the ratio of the two angles: `twist 60 counter ratio golden` turns the second one by 60 / 1.618.. = 37.08 degrees. A number, a fraction `3/2`, `golden`, or a name of the setting `vase.counter_ratios`; `ratio 1`: the mirrored pair. Without a number: the setting `vase.counter_ratio`. The second spiral follows the first when its twist changes, also a `twist_at` |
+| `... counter_at <z> <deg> ...` | the angle of the second spiral at these heights, + the other way than `twist` |
+| `... counter off` | one spiral |
+| `... if_refused pair\|refuse` | what is done when the two do not unite: a pair of bodies, or nothing (left out: the setting `vase.counter_refused`) |
 | `... between smooth\|straight` | from point to point as a smooth curve (left out), or in straight pieces with a ring at each point. A smooth curve swings a little past its points; the answer says the true smallest and largest radius |
 | `... wall <mm> [floor <mm>]` | hollow and open above. The wall is measured level, as a printer lays it, and is the same at every height; `floor 0`: a tube. Without `wall` the vase is SOLID: that is what the vase mode of a slicer wants |
 | `... tolerance <mm>` | how exactly free-form walls are made, 0.000001 when left out |
 | `... name <text>` | its name; `Vase` when left out |
 | `vase.change [row <part>] ...` | the same words with other numbers. What is not named stays; so do place, name, colour, material, and later steps and cuts are made again. Another `height` takes the points of both lists along; `radius` alone makes the whole vase wider or slimmer; `wall 0`: solid; `twist 0`: no twist. A change that a later step does not fit is refused, nothing changes |
 | `vase.list [row <part>]` | volume, sizes and lean of the vases, and the line that makes each (not logged) |
-| `measure lean [row <part>] [up x\|y\|z]` | the largest lean of the walls from the vertical and where it is: a vase by the formula, any other part by its triangles (outwards and inwards, and flat ceilings). `up`: which axis of the part points up in the printer, z when left out |
+| `measure lean [row <part>] [up x\|y\|z]` | the largest lean of the walls from the vertical and where it is: a vase by the formula (one of two spirals: see "Two spirals"), any other part by its triangles (outwards and inwards, and flat ceilings). `up`: which axis of the part points up in the printer, z when left out |
 | `view.lean on\|off [up x\|y\|z]` | the active part is coloured by its lean, corner by corner of its triangles: grey blue = upright, warm = as much as the limit, red = more. For this run only, not logged |
 
 **Ways.** Structure > Vase (set direct: Applications > Vases) opens a panel: section, height, a table height / radius / twist with rows to add and take away, wall, floor. Enter or Tab takes a number and shows the vase as it would be, with volume and lean; Enter once more makes it. An emptied place of the table: no point there. Right click on a vase: Change vase.
+
+**Two spirals** (since 0.0.99). `vase.make section lobes 5 depth 6 height 100 radius_at 0 30 50 40 100 28 twist 60 counter ratio golden` is ONE part and one row; `vase.change` changes every number of it. With a wall it is hollow all through: the united outside less the united hollows, no wall of the one stands in the hollow of the other. A change makes the union anew: 2 to 8 seconds for 3 to 8 lobes, a minute for 24, twice that with a wall.
+- *The two do not unite* (rare: a drawn section with arcs about its zero point; two sections that nearly fall together just at the rim): the answer says NOT UNITED and why, and the vase is a PAIR: two bodies in one model that run through each other. STEP and STL write both into one file; `list` and the tree say it; a pair takes no steps, holes or cuts. A few degrees more or less often unite it. `set vase.counter_refused refuse`: then nothing is made.
+- *The panel*: the row Counter: none, an angle, or a ready ratio. The two spirals are shown at once as coarse nets, one through the other, which from outside is the look of the union. The exact union is made meanwhile; when it is there the panel says volume, lean and that it is one body, or why not. Another number drops what is being made. OK before it is ready: the vase is made as soon as it is.
+- *Lean*: `measure lean` answers for the outside of the united body: by the formulas of the two spirals when the steepest place lies outside, else by the triangles; the answer says which.
+- *STL*: closed; every wall a regular net of its own, not one net of rings (about 2 MB for 100 mm). Solid, it has one closed outline at every height: the vase mode of a slicer can follow it. The creases where the spirals cross are sharp.
+- A circle about the axis has no second spiral, and without any twist there is none: refused.
 
 **Printing.** The answer names the largest lean of the wall; more than the limit (45 degrees) prints with overhang, and the answer warns. The STL of the PART ALONE always stands upright (its Z is up), whatever the settings: select it and File > Save STL. In the STL of the whole PROJECT it stands as it stands in the project. With Z up (`up axis z`) that is upright. With Y up (what a new project starts with) a vase on XY lies in the view: `turn row "Vase.1" axis x angle -90` stands it up, or draw its section on XZ; then `export.up_axis z` is right as well.
 
@@ -828,10 +840,18 @@ vase.change row Vase.1 wall 2
 |---|---|---|
 | `vase.section`, `vase.height_mm`, `vase.radius_mm`, `vase.between` | lobes 6, 150, 40, smooth | what a command takes that does not say it; the panel starts with them too |
 | `vase.wall_mm`, `vase.floor_mm` | 0, 2 | wall of a new vase (0: solid), and the floor when a wall is given without one |
+| `vase.counter` | off | a second spiral for a vase whose command and panel say nothing of it: off, an angle, or `ratio golden` |
+| `vase.counter_ratio` | golden | the ratio when a command says `counter ratio` and no number |
+| `vase.counter_ratios` | golden, 2, 3/2, 1 | the ready ratios of the panel; `steep=2.5` gives a number a name |
+| `vase.counter_refused` | pair | two spirals that do not unite: `pair` or `refuse` |
+| `vase.counter_exact` | on | the panel makes the exact union in the background; off: only when the vase is made |
+| `vase.counter_coarse_mm` | 0.5 | how far the coarse nets of the panel may lie from the wall |
 | `vase.lean_limit_deg` | 45 | from this lean on the answers warn and the view is red. Thinner layers and wider lines allow more |
 | `vase.lean_color_calm`, `vase.lean_color_limit`, `vase.lean_color_over` | #8fa8c0, #ffb020, #e01010 | the colours of `view.lean` |
 
-Examples: `vase-six-lobes.cdf`, `vase-star-turn-back.cdf`, `vase-ribs.cdf`, `vase-ornament.cdf`.
+Examples: `vase-six-lobes.cdf`, `vase-star-turn-back.cdf`, `vase-ribs.cdf`, `vase-ornament.cdf`, `two-spirals.cdf`.
+
+Example (run) of two spirals: `vase.make section polygon 5 round 3 height 60 radius_at 0 20 25 26 60 20 twist 40 counter ratio golden; vase.change row "Vase.1" counter 15; measure lean; vase.change row "Vase.1" counter off`
 
 Example (run): `vase.make section lobes 6 depth 8 height 60 radius_at 0 20 25 30 60 22 twist 40; vase.change row "Vase.1" wall 1.2 floor 2; measure lean; view.lean on; vase.list; view.lean off`
 

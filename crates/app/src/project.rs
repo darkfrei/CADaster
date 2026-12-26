@@ -1127,6 +1127,7 @@ impl Project {
                 Kind::Part(_) | Kind::Sharer(_) => {
                     let d = self.doc_at(i).unwrap_or(&self.blank);
                     let mut body = match (&d.part, &d.missing) {
+                        (Some(p), _) if d.apart() => format!("{}, TWO BODIES: the two spirals are not united", p.about()),
                         (Some(p), _) if p.read.is_some() => p.about(),
                         (Some(p), _) if d.body_count() > 1 => format!("{:.3} mm3, {} faces, {} bodies", p.volume, p.faces, d.body_count()),
                         (Some(p), _) => format!("{:.3} mm3, {} faces", p.volume, p.faces),
@@ -2058,6 +2059,7 @@ impl Project {
                 let (drawn, world) = self.vase_stand(ask.sketch())?;
                 let kept = crate::addons::vase::Kept::new(&ask, drawn)?;
                 let built = crate::addons::vase::build(&kept, self.quality)?;
+                let kept = crate::addons::vase::Kept { apart: built.apart.clone(), ..kept };
                 let mut doc = Doc::from_vase("Vase", kept.clone(), built.read.clone(), self.quality)?;
                 doc.default_height = self.height;
                 doc.name = match crate::pairs::word_value(&canon_given, "name") {
@@ -2078,6 +2080,7 @@ impl Project {
                 let old = d.vase.clone().ok_or(format!("{name} is no vase (vase.make makes one)"))?;
                 let kept = old.with(&ask, drawn)?;
                 let built = crate::addons::vase::build(&kept, self.quality)?;
+                let kept = crate::addons::vase::Kept { apart: built.apart.clone(), ..kept };
                 let mut new = d.clone();
                 new.set_vase(kept.clone(), built.read.clone()).map_err(|e| format!("a later step of {name} does not fit the new vase: {e}. Nothing is changed"))?;
                 self.did_it(Some(d), &new).map_err(|e| format!("a later step of {name} does not fit the new vase: {e}"))?;

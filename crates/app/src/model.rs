@@ -1954,7 +1954,8 @@ impl Part {
     /// read is written anew (with the exactness its file stated), under this name
     pub fn step_text(&self, name: &str) -> std::borrow::Cow<'_, str> {
         match &self.read {
-            Some(r) => kernel::write_step(std::slice::from_ref(&self.solid), name, r.uncertainty).into(),
+            // (a vase of two spirals that did not unite is two solids)
+            Some(r) => kernel::write_step(&kernel::separate(&self.solid), name, r.uncertainty).into(),
             None => self.step.as_str().into(),
         }
     }

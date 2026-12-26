@@ -306,6 +306,8 @@ table! {
         }
         limit "other" "A limit of angle, lean, turn or triangle shape that picks a branch or refuses. Its effect differs by place; see the functions." {
             fillet_over_follow = 0.175, "fillet:over_once (corners up to 10 degrees are gone round with chain on)";
+            // degrees: two leans nearer together than this are one
+            two_spirals_same = 0.01, "two_spirals:two_spirals_lean";
             addons_inner_lean = 0.99, "addons/vase/asked:inner_lean, addons/vase/asked:section";
             addons_leans = 89.999, "addons/vase/mod:leans";
             addons_leans_2 = 1e-06, "addons/vase/mod:leans";
@@ -886,6 +888,8 @@ table! {
         }
         nudge "mm" "A small shift off a degenerate place (point moved to test a side, shear to retry a triangulation)." {
             addons_laws = 1e-09, "addons/vase/mod:laws";
+            // a share of the height: beside a height where two spirals coincide
+            two_spirals = 0.002, "two_spirals:outside";
             boolean_around = 10.0, "boolean_touch:around";
             boolean_depth = 1e-07, "boolean_touch:depth";
             boolean_one_sided = 0.5, "boolean_touch:one_sided";
@@ -1134,6 +1138,8 @@ table! {
             mesh_shaped_4 = 5.0, "regular_mesh:shaped";
             mesh_unrolled = 0.001, "regular_mesh:unrolled";
             mesh_wall = 0.6, "vase_mesh:wall, vase_mesh:net, vase_mesh:vase_skin";
+            // the side of the triangles of the coarse nets, in chords
+            addons_sketched = 12.0, "addons/vase/two:sketched";
             model_new = 0.0004, "doc:new";
             model_new_2 = 0.005, "doc:new";
             solids_alone = 0.02, "loft_match:alone";
@@ -1585,6 +1591,9 @@ table! {
             solids_pieces = 400.0, "const PIECES";
             solids_ready = 96.0, "loft:ready";
             solids_ring_side = 200.0, "teeth:ring_side";
+            two_spirals_rows = 96.0, "two_spirals:two_spirals_lean";
+            two_spirals_side = 12.0, "two_spirals:two_spirals_lean";
+            two_spirals_section = 24.0, "two_spirals:Section";
             solids_rotation_error = 64.0, "screw:rotation_error, twist:straight, twist:rail, twist:wall_lean";
             solids_samples = 24.0, "const SAMPLES";
             solids_steps = 24.0, "const STEPS";

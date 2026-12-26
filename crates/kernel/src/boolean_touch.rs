@@ -2283,4 +2283,4 @@ pub fn stacked_apart(a: &Body, b: &Body) -> Result<Body, Stop> {
 /// walls that are tangent to each other in a place and cross there: a body with its mirror image
 #[path = "boolean_saddle.rs"]
 mod saddle;
-pub use saddle::combine_crossing;
+pub use saddle::{combine_crossing, combine_crossing_unless};

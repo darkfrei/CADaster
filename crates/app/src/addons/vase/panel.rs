@@ -1,7 +1,9 @@
 // the panel of the button Vase, and of the menu line "Change vase": the section with its numbers, the height, a table
 // height | radius | twist whose rows are added and taken away, wall and floor. Under them stand the volume and the largest
 // lean, and the vase is shown as it would be. It is made anew when a field is left (Enter, Tab, a click elsewhere), not at every
-// key: that takes 0.4 to 2.3 s. Nothing here changes the model: OK sends ONE command (vase.make or vase.change).
+// key: that takes 0.4 to 2.3 s. Two spirals (counter) are shown at once as coarse nets, one through the other, and their exact union, which takes
+// seconds to minutes, is made in a thread (two.rs `Work`, looked at by `tick`); another number drops it. Nothing here changes the model: OK sends ONE command (vase.make or vase.change).
+use super::two::{self, Counter, Work};
 use super::{build, vase_of, Ask, Built, Kept, CHANGE_FORM, KEY, KINDS, MAKE};
 use crate::app::App;
 use crate::doc::short;
@@ -13,6 +15,7 @@ use crate::view::{Canvas, CHAR_W};
 use cadaster_kernel::Between;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// a field that takes numbers
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -26,6 +29,18 @@ pub(super) enum Field {
     Cell(usize, usize),
     Wall,
     Floor,
+    /// the angle or the ratio of the second spiral
+    Counter,
+}
+
+/// the second spiral as the panel has it
+#[derive(Clone, PartialEq, Debug)]
+pub(super) enum Second {
+    None,
+    Ratio(String),
+    Turn(String),
+    /// by heights (counter_at): it stays as it is, the table has no column for it
+    Heights,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -34,6 +49,7 @@ pub(super) enum Hit {
     /// the open sketch is taken (again) as the section
     Take,
     Between,
+    Counter,
     Field(Field),
     Remove(usize),
     Add,
@@ -64,7 +80,15 @@ pub(crate) struct Open {
     /// the vase of these numbers, or why there is none
     pub shown: Result<Arc<Built>, String>,
     /// how it is drawn, at its place in space
-    picture: Option<Rc<Part>>,
+    pub(super) picture: Option<Rc<Part>>,
+    pub(super) counter: Second,
+    /// the settings: a new vase would get a second spiral, and nothing is made of two that do not unite
+    settings: (bool, bool),
+    /// of two spirals the coarse nets are shown, `shown` says nothing yet: the lean by the formula, and is it exact
+    pub(super) waits: Option<(cadaster_kernel::VaseLean, bool)>,
+    /// the exact body on its way, and that OK was given already
+    pub(super) work: Option<Work>,
+    accepted: bool,
 }
 
 pub(crate) static PANEL: Panel = Panel {
@@ -108,6 +132,7 @@ pub(crate) fn open(app: &mut App, row: Option<usize>) {
         }
         _ => fresh(app),
     };
+    let o = Open { settings: (app.set.s("vase.counter").trim() != "off", app.set.s("vase.counter_refused").trim() == "refuse"), ..o };
     app.menu = None;
     app.look_at_bodies();
     app.note = String::from("vase: type the numbers (Tab: the next field); Enter takes a number and shows the vase, Enter once more makes it; Esc cancels");
@@ -152,6 +177,16 @@ fn of(k: &Kept, row: Option<String>) -> Open {
         scroll: 0,
         shown: Err(String::new()),
         picture: None,
+        counter: match &k.counter {
+            None => Second::None,
+            Some(Counter::Ratio(w)) => Second::Ratio(w.clone()),
+            Some(Counter::Law(p)) if p.len() == 2 && p[0][1] == 0.0 => Second::Turn(text(p[1][1])),
+            Some(Counter::Law(_)) => Second::Heights,
+        },
+        settings: (false, false),
+        waits: None,
+        work: None,
+        accepted: false,
     }
 }
 
@@ -167,6 +202,13 @@ fn fresh(app: &App) -> Open {
     let k = Kept::new(&ask, None).or_else(|_| Kept::new(&Ask::default(), None));
     let mut o = of(&k.unwrap_or_else(|_| unreachable!("the plain vase")), None);
     o.between = if app.set.s("vase.between").trim() == "straight" { Between::Straight } else { Between::Smooth };
+    let second = app.set.s("vase.counter").to_string();
+    if let Ok(Some(c)) = two::CounterAsk::read(&second.split_whitespace().collect::<Vec<_>>()).and_then(|c| c.kept(h)) {
+        o.counter = match c {
+            Counter::Ratio(w) => Second::Ratio(w),
+            Counter::Law(p) => Second::Turn(text(p[1][1])),
+        };
+    }
     let wall = app.set.n("vase.wall_mm");
     (o.wall, o.floor) = (if wall > 0.0 { text(wall) } else { String::new() }, text(app.set.n("vase.floor_mm")));
     o
@@ -217,6 +259,12 @@ pub(crate) fn command(o: &Open) -> Result<String, String> {
         [a, b] if a[1] == 0.0 => format!(" twist {}", b[1]),
         t => format!(" twist_at{}", words(t)),
     };
+    cmd += &match &o.counter {
+        Second::None if o.row.is_some() || o.settings.0 => String::from(" counter off"),
+        Second::None | Second::Heights => String::new(),
+        Second::Ratio(w) => format!(" counter ratio {w}"),
+        Second::Turn(t) => format!(" counter {t}"),
+    };
     cmd += if o.between == Between::Smooth { " between smooth" } else { " between straight" };
     match n(&o.wall).filter(|w| *w > 0.0) {
         Some(w) => cmd += &format!(" wall {w} floor {}", n(&o.floor).unwrap_or(0.0)),
@@ -225,9 +273,12 @@ pub(crate) fn command(o: &Open) -> Result<String, String> {
     Ok(cmd)
 }
 
-// the vase of the numbers as they are now, and where it stands
-fn made(app: &App, o: &Open) -> Result<(Arc<Built>, Pose), String> {
-    let ask = Ask::of(&command(o)?)?;
+// the numbers as they are now, and where the vase stands
+fn planned(app: &App, o: &Open) -> Result<(Kept, Pose), String> {
+    let mut ask = Ask::of(&command(o)?)?;
+    if o.counter != Second::None {
+        ask.pair = Some(!o.settings.1);
+    }
     let (drawn, stand) = if ask.sketch() || o.row.is_none() { app.project.vase_stand(ask.sketch())? } else { (None, app.project.pose_of(0)) };
     let (kept, pose) = match &o.row {
         Some(r) => {
@@ -236,23 +287,91 @@ fn made(app: &App, o: &Open) -> Result<(Arc<Built>, Pose), String> {
         }
         None => (Kept::new(&ask, drawn)?, stand),
     };
+    Ok((kept, pose))
+}
+
+// the vase of these numbers
+fn made(app: &App, o: &Open) -> Result<(Arc<Built>, Pose), String> {
+    let (kept, pose) = planned(app, o)?;
     Ok((build(&kept, app.project.quality)?, pose))
+}
+
+/// a body made on XY, where the vase stands
+fn placed(mut p: Part, (t, s): &Pose) -> Rc<Part> {
+    let axis = |k: usize| [t[0][k], t[1][k], t[2][k]];
+    p.stand_on(&Frame { o: *s, u: axis(0), v: axis(1), n: axis(2) });
+    Rc::new(p)
+}
+
+// a vase with later steps or cut by others is not shown with other numbers before OK: the picture would lack them
+fn plain(app: &App, o: &Open) -> bool {
+    o.row.as_ref().and_then(|r| app.project.find(r).ok()).is_none_or(|i| matches!(&app.project.nodes[app.project.owner(i)].kind, Kind::Part(d) if d.sketches().0.len() == 1 && d.untouched()))
+}
+
+// two spirals: the exact body when it is known, else the coarse nets at once and the exact one behind them
+fn refresh_two(app: &mut App) {
+    // (with the numbers a command would be run with, so that the body made here is the one OK takes)
+    let _numbers = crate::built_with::runs(&app.project.with);
+    // what ran for the numbers before is not wanted any more
+    if let Some(o) = mine(app) {
+        (o.work, o.waits, o.accepted) = (None, None, false);
+    }
+    let Some(o) = app.vasing() else { return };
+    let plain = plain(app, o);
+    let quality = app.project.quality;
+    let (shown, picture, waits, work) = match planned(app, o) {
+        Err(e) => (Err(e), None, None, None),
+        Ok((k, pose)) => match two::ready_made(&k, quality) {
+            Some(a) => {
+                let picture = a.as_ref().ok().filter(|_| plain).map(|b| placed(b.read.drawn().clone(), &pose));
+                (a, picture, None, None)
+            }
+            None => match two::sketched(&k, app.set.n("vase.counter_coarse_mm").max(num!(length.margin.addons_section))).and_then(|p| Ok((p, k.lean_of_two()?))) {
+                Err(e) => (Err(e), None, None, None),
+                Ok((p, lean)) => {
+                    let beside = app.builds_beside && app.set.s("vase.counter_exact").trim() != "off";
+                    (Err(String::new()), plain.then(|| placed(p, &pose)), Some(lean), beside.then(|| Work::begin(&k, quality, &app.project.with)).flatten())
+                }
+            },
+        },
+    };
+    if let Some(o) = mine(app) {
+        (o.shown, o.picture, o.waits, o.work) = (shown, picture, waits, work);
+    }
+}
+
+/// called whenever the window is about to sleep: takes the exact body of two spirals when it is ready. Whether to draw again, and when to look again
+pub(crate) fn tick(app: &mut App) -> (bool, Option<Instant>) {
+    let Some(o) = app.vasing() else { return (false, None) };
+    let Some(w) = &o.work else { return (false, None) };
+    let look = Duration::from_millis(gn!(time.behind_look, u64));
+    let Some(answer) = w.answer() else {
+        // (the seconds that it takes stand in the panel)
+        let t = w.since.elapsed();
+        return ((t.as_secs() > 0 && Duration::from_millis(u64::from(t.subsec_millis())) < look), Some(Instant::now() + look));
+    };
+    let picture = answer.as_ref().ok().filter(|_| plain(app, o)).and_then(|b| Some(placed(b.read.drawn().clone(), &planned(app, o).ok()?.1)));
+    let Some(o) = mine(app) else { return (false, None) };
+    let accepted = o.accepted;
+    (o.shown, o.picture, o.waits, o.work, o.accepted) = (answer, picture, None, None, false);
+    // OK was given while it was made
+    if accepted && o.typed.is_none() {
+        accept(app);
+    }
+    (true, None)
 }
 
 fn refresh(app: &mut App) {
     let Some(o) = app.vasing() else { return };
+    if o.counter != Second::None {
+        return refresh_two(app);
+    }
     let done = made(app, o);
-    // a vase with later steps or cut by others is not shown with other numbers before OK: the picture would lack them
-    let plain = o.row.as_ref().and_then(|r| app.project.find(r).ok()).is_none_or(|i| matches!(&app.project.nodes[app.project.owner(i)].kind, Kind::Part(d) if d.sketches().0.len() == 1 && d.untouched()));
-    let picture = done.as_ref().ok().filter(|_| plain).map(|(b, (t, s))| {
-        let mut p = b.read.drawn().clone();
-        let axis = |k: usize| [t[0][k], t[1][k], t[2][k]];
-        p.stand_on(&Frame { o: *s, u: axis(0), v: axis(1), n: axis(2) });
-        Rc::new(p)
-    });
+    let picture = done.as_ref().ok().filter(|_| plain(app, o)).map(|(b, pose)| placed(b.read.drawn().clone(), pose));
     let shown = done.map(|d| d.0);
     if let Some(o) = mine(app) {
         (o.shown, o.picture) = (shown, picture);
+        (o.waits, o.work, o.accepted) = (None, None, false);
     }
 }
 
@@ -281,6 +400,9 @@ impl Open {
         if !self.wall.is_empty() {
             v.push(Field::Floor);
         }
+        if matches!(self.counter, Second::Ratio(_) | Second::Turn(_)) {
+            v.push(Field::Counter);
+        }
         v
     }
 
@@ -294,6 +416,15 @@ impl Open {
             Field::Cell(r, c) => &mut self.rows[r][c],
             Field::Wall => &mut self.wall,
             Field::Floor => &mut self.floor,
+            Field::Counter => {
+                if !matches!(self.counter, Second::Ratio(_) | Second::Turn(_)) {
+                    self.counter = Second::Ratio(String::from(two::GOLDEN));
+                }
+                match &mut self.counter {
+                    Second::Ratio(w) | Second::Turn(w) => w,
+                    _ => unreachable!("set above"),
+                }
+            }
         }
     }
 
@@ -324,7 +455,7 @@ impl Open {
         }
         let v: f64 = t.parse().map_err(|_| format!("vase: {t} is no number"))?;
         let sign = matches!(f, Field::Cell(_, 2));
-        if (!sign && v < 0.0) || (matches!(f, Field::Height | Field::Cell(_, 1)) && v == 0.0) {
+        if (!sign && v < 0.0) || ((matches!(f, Field::Height | Field::Cell(_, 1)) || f == Field::Counter && matches!(self.counter, Second::Ratio(_))) && v == 0.0) {
             return Err(format!("vase: {t} does not go here: above 0"));
         }
         match f {
@@ -383,7 +514,21 @@ fn accept(app: &mut App) {
         commit(app);
         return;
     }
+    // the exact body of two spirals is still on its way: it is taken when it comes, and the window does not wait
+    if let Some(o) = mine(app).filter(|o| o.work.is_some()) {
+        o.accepted = true;
+        app.note = String::from("vase: the two spirals are being united; the vase is made as soon as they are (another number or Esc drops it)");
+        return;
+    }
     let Some(o) = app.vasing() else { return };
+    if o.waits.is_some() {
+        // (nothing works behind the panel: the command itself makes it)
+        if command(o).is_ok_and(|cmd| app.run(&cmd)) {
+            app.panel.shut();
+            app.look_at_bodies();
+        }
+        return;
+    }
     let cmd = match o.shown.as_ref().map_err(String::clone).and_then(|_| command(o)) {
         Ok(cmd) => cmd,
         Err(e) => {
@@ -445,8 +590,30 @@ fn key(app: &mut App, c: char) -> bool {
     true
 }
 
-/// a line of the list of sections was chosen
+/// how a ready ratio stands in the list of the second spiral
+const RATIO: &str = "ratio ";
+
+/// a line of the list of sections was chosen, or of that of the second spiral
 pub(crate) fn pick(app: &mut App, kind: &str, row: &[(String, String)]) -> bool {
+    if kind == "vase_counter" {
+        let Some(item) = row.first().map(|r| r.1.clone()) else { return false };
+        let named = two::ready(app.set.s("vase.counter_ratios")).into_iter().find(|r| item == format!("{RATIO}{}", r.0));
+        if let Some(o) = mine(app) {
+            o.counter = match named {
+                Some((_, value)) => Second::Ratio(value),
+                None if item.starts_with("angle") => {
+                    // the angle that the golden ratio would give
+                    let end = o.rows.iter().rev().find_map(|r| r[2].parse::<f64>().ok()).unwrap_or(0.0);
+                    Second::Turn(text(super::tidy(end.abs() / two::ratio(two::GOLDEN).unwrap_or(1.0))))
+                }
+                None => Second::None,
+            };
+            o.typed = None;
+            o.now = if o.counter == Second::None { Field::Height } else { Field::Counter };
+            refresh(app);
+        }
+        return true;
+    }
     let (true, Some(item)) = (kind == "vase_section", row.first().map(|r| r.1.clone())) else { return false };
     if let (Some(k), Some(o)) = (KINDS.iter().position(|k| item.starts_with(k)), mine(app)) {
         if k != o.kind {
@@ -492,6 +659,11 @@ fn press(app: &mut App, sx: f64, sy: f64) -> bool {
             refresh(app);
             follow(app);
         }
+        Some(Hit::Counter) => {
+            let mut list = vec![String::from("none (one spiral)"), String::from("angle (of its own)")];
+            list.extend(two::ready(app.set.s("vase.counter_ratios")).into_iter().map(|r| format!("{RATIO}{}", r.0)));
+            app.popup_open("vase_counter", list);
+        }
         Some(Hit::Kind) => app.popup_open("vase_section", ["lobes (waves outwards)", "star", "polygon", "circle", "sketch (the open one)"].map(String::from).to_vec()),
         None => {}
     }
@@ -524,12 +696,12 @@ fn table_top(o: &Open) -> f64 {
 
 /// how many rows of the table fit
 fn seen(app: &App, o: &Open) -> usize {
-    let room = app.size.1 as f64 - app.bar_h() - 60.0 - table_top(o) - 2.0 * gn!(panel.field_row) - 12.0 - 16.0 * TAIL as f64;
+    let room = app.size.1 as f64 - app.bar_h() - 60.0 - table_top(o) - 3.0 * gn!(panel.field_row) - 12.0 - 16.0 * TAIL as f64;
     o.rows.len().min((room / gn!(panel.field_row)).floor().clamp(2.0, gn!(panel.vase_rows)) as usize)
 }
 
 fn height(app: &App, o: &Open) -> f64 {
-    table_top(o) + gn!(panel.field_row) * (seen(app, o) as f64 + 2.0) + 12.0 + 16.0 * TAIL as f64
+    table_top(o) + gn!(panel.field_row) * (seen(app, o) as f64 + 3.0) + 12.0 + 16.0 * TAIL as f64
 }
 
 pub(super) type Box5 = (f64, f64, f64, f64, Hit);
@@ -573,6 +745,10 @@ fn boxes(app: &App, o: &Open) -> Vec<Box5> {
     if !o.wall.is_empty() {
         v.push((x + 178.0, at + gn!(panel.field_row), 62.0, h, Hit::Field(Field::Floor)));
     }
+    v.push((x + 74.0, at + 2.0 * gn!(panel.field_row), 104.0, h, Hit::Counter));
+    if matches!(o.counter, Second::Ratio(_) | Second::Turn(_)) {
+        v.push((x + 182.0, at + 2.0 * gn!(panel.field_row), 58.0, h, Hit::Field(Field::Counter)));
+    }
     v
 }
 
@@ -591,12 +767,36 @@ pub(super) fn boxes_of(app: &App) -> Vec<Box5> {
 
 /// the lines under the numbers and whether each is a warning
 fn tail(app: &App, o: &Open) -> Vec<(String, bool)> {
+    // two spirals before they are united: what the formulas know, and that the rest comes
+    if let Some((l, exact)) = &o.waits {
+        let over = l.degrees > app.set.n("vase.lean_limit_deg");
+        let mut v = vec![(String::from("two spirals, coarse picture"), false), (format!("lean {}{:.1} deg at height {:.0}", if *exact { "" } else { "~" }, l.degrees, l.point[2]), over)];
+        match &o.work {
+            Some(w) => {
+                v.push((format!("uniting them ... {} s", w.since.elapsed().as_secs()), false));
+                if o.accepted {
+                    v.push((String::from("made as soon as it is ready"), false));
+                }
+            }
+            None => v.push((String::from("united when it is made"), false)),
+        }
+        if o.picture.is_none() {
+            v.push((String::from("shown after OK (later steps)"), false));
+        }
+        return v;
+    }
     let mut v: Vec<(String, bool)> = match &o.shown {
         Err(e) => wrap(e.trim_start_matches("vase: "), COLS).into_iter().map(|l| (l, true)).collect(),
         Ok(b) => {
             let l = &b.lean;
             let mut v = vec![(format!("volume {:.1} cm3", b.volume / 1000.0), false), (format!("radius {} to {}", short(super::tidy(b.narrow[1])), short(super::tidy(b.wide[1]))), false)];
             v.push((format!("lean {:.1} deg at height {:.0}", l.degrees, l.point[2]), false));
+            if let Some(why) = &b.apart {
+                v.insert(0, (String::from("! NOT UNITED: 2 bodies"), true));
+                v.extend(wrap(why, COLS).into_iter().map(|l| (l, true)));
+            } else if o.counter != Second::None {
+                v.insert(0, (String::from("united: one body"), false));
+            }
             let limit = app.set.n("vase.lean_limit_deg");
             if l.degrees > limit {
                 v.push((format!("! over {}: prints overhang", short(limit)), true));
@@ -647,11 +847,12 @@ fn paint(app: &App, c: &mut Canvas) {
     let low = table_top(o) + gn!(panel.field_row) * seen(app, o) as f64;
     label(10.0, low + gn!(panel.field_row), "Wall");
     label(if o.wall.is_empty() { 122.0 } else { 130.0 }, low + gn!(panel.field_row), if o.wall.is_empty() { "none: solid" } else { "Floor" });
+    label(10.0, low + 2.0 * gn!(panel.field_row), "Counter");
     if o.scroll == 0 {
         label(16.0, table_top(o), "0");
     }
     for (k, (t, bad)) in tail(app, o).into_iter().enumerate() {
-        c.letters(x as isize + 10, (y + low + 2.0 * gn!(panel.field_row) + 6.0 + 16.0 * k as f64) as isize, &t, if bad { col("warning") } else { words });
+        c.letters(x as isize + 10, (y + low + 3.0 * gn!(panel.field_row) + 6.0 + 16.0 * k as f64) as isize, &t, if bad { col("warning") } else { words });
     }
     let fit = |s: &str, w: f64| s.chars().take(((w - 8.0) / CHAR_W as f64) as usize).collect::<String>();
     for (bx, by, bw, bh, hit) in boxes(app, o) {
@@ -659,6 +860,12 @@ fn paint(app: &App, c: &mut Canvas) {
             Hit::Kind => (KINDS[o.kind].to_string(), false),
             Hit::Take => (String::from("Take"), true),
             Hit::Between => (String::from(super::between_word(o.between)), true),
+            Hit::Counter => (String::from(match &o.counter {
+                Second::None => "none",
+                Second::Ratio(_) => "ratio",
+                Second::Turn(_) => "angle",
+                Second::Heights => "by heights",
+            }), false),
             Hit::Remove(_) => (String::from("-"), true),
             Hit::Add => (String::from("+ a height"), true),
             Hit::Field(f) => {
@@ -678,6 +885,10 @@ fn paint(app: &App, c: &mut Canvas) {
                     Field::Cell(r, k) => &o.rows[r][k],
                     Field::Wall => &o.wall,
                     Field::Floor => &o.floor,
+                    Field::Counter => match &o.counter {
+                        Second::Ratio(w) | Second::Turn(w) => w,
+                        _ => &o.floor,
+                    },
                 };
                 let v = match (&o.typed, now) {
                     (Some(t), true) => format!("{t}_"),

@@ -10,8 +10,13 @@ type V3 = [f64; 3];
 /// the triangles of the vase alone: corners, normal, and whether the wall there faces the axis (the inside)
 fn walls(k: &Kept, quality: [f64; 2]) -> Result<Vec<([V3; 3], V3, bool)>, String> {
     let built = super::build(k, quality)?;
-    let mesh = built.read.part.body.mesh(num!(mesh.chord.addons_walls));
-    Ok(mesh.triangles.iter().filter_map(|t| {
+    Ok(walls_of(&built.read.part.body))
+}
+
+/// the same of the body itself
+fn walls_of(body: &cadaster_kernel::Body) -> Vec<([V3; 3], V3, bool)> {
+    let mesh = body.mesh(num!(mesh.chord.addons_walls));
+    mesh.triangles.iter().filter_map(|t| {
         let p = t.map(|i| mesh.points[i as usize]);
         let (a, b) = ([0, 1, 2].map(|i| p[1][i] - p[0][i]), [0, 1, 2].map(|i| p[2][i] - p[0][i]));
         let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -22,7 +27,7 @@ fn walls(k: &Kept, quality: [f64; 2]) -> Result<Vec<([V3; 3], V3, bool)>, String
         let n = n.map(|x| x / len);
         let mid = [0, 1].map(|i| (p[0][i] + p[1][i] + p[2][i]) / 3.0);
         Some((p, n, n[0] * mid[0] + n[1] * mid[1] < 0.0))
-    }).collect())
+    }).collect()
 }
 
 /// ", the inside at most 24.10 degrees inwards at the height 80.0 mm"; None: no inner wall
@@ -46,11 +51,11 @@ pub(crate) fn inner_lean(k: &Kept, quality: [f64; 2]) -> Option<String> {
 }
 
 /// smallest and largest distance from the axis of the section at the height z, outside and inside
-fn section(k: &Kept, quality: [f64; 2], z: f64) -> Result<[Option<[f64; 2]>; 2], String> {
+fn section(k: &Kept, all: Vec<([V3; 3], V3, bool)>, z: f64) -> [Option<[f64; 2]>; 2] {
     // (at the very ends the plane lies in the flat faces)
     let z = z.clamp(num!(length.margin.addons_section), k.height - num!(length.margin.addons_section));
     let mut out: [Option<[f64; 2]>; 2] = [None, None];
-    for (p, n, inside) in walls(k, quality)? {
+    for (p, n, inside) in all {
         if n[2].abs() > num!(angle.limit.addons_inner_lean) {
             continue;
         }
@@ -73,7 +78,7 @@ fn section(k: &Kept, quality: [f64; 2], z: f64) -> Result<[Option<[f64; 2]>; 2],
         let slot = &mut out[inside as usize];
         *slot = Some(slot.map_or([near, far], |s| [s[0].min(near), s[1].max(far)]));
     }
-    Ok(out)
+    out
 }
 
 fn span(r: [f64; 2]) -> String {
@@ -96,7 +101,12 @@ pub(crate) fn radius(app: &App, args: &[String]) -> Result<String, String> {
     if !(0.0..=k.height).contains(&at) {
         return Err(format!("measure radius: {name} is {} mm high: the height is from 0 to that", short(k.height)));
     }
-    let [outside, inside] = section(k, app.project.quality, at)?;
+    // (two spirals: the body of the part, they are not united again)
+    let all = match k.counter {
+        Some(_) => walls_of(&super::built_at(&app.project, i, k)?.read.part.body),
+        None => walls(k, app.project.quality)?,
+    };
+    let [outside, inside] = section(k, all, at);
     let outside = outside.ok_or(format!("measure radius: {name} has no wall at this height"))?;
     let inside = match inside {
         Some(r) => format!("; inside {}", span(r)),

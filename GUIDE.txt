@@ -1,4 +1,4 @@
-CADaster 0.0.99 pre 2   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.99 pre 3   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -16,7 +16,22 @@ I WANT TO ...                          -> READ
   round or bevel edges                 -> New in 0.0.58 (fillets), New in 0.0.65 (chamfers)
   make a vase                          -> guides\vase.md ; by commands: docs\commands.md "Vases"
   join a vase with its mirror image    -> New in 0.0.98
-  write a text, raised or cut in       -> New in 0.0.99 pre 1 (Text)
+  write a text, raised or cut in       -> New in 0.0.99: a vase of two spirals
+  Counter   The panel Vase has a row Counter: the same section turned a second time, the other way,
+          and both united into one vase. Take a ready ratio of the two angles (golden = 1.618..,
+          2, 3/2, 1 = the mirrored pair) or an angle of its own; none: one spiral.
+  Preview  Both spirals are shown at once, roughly, one through the other: that is how the vase will
+          look from outside. The exact body is made meanwhile (some seconds); then the panel says
+          its volume and lean. Type another number at any time. Enter before it is ready: the vase
+          is made as soon as it is.
+  As text   vase.make section lobes 5 height 100 radius 30 twist 60 counter ratio golden
+          vase.change row "Vase.1" counter 20        counter off: one spiral again
+  Pair    Seldom the two do not unite. The panel and the answer say NOT UNITED and why, and the vase is
+          a pair: two bodies in one model (setting vase.counter_refused refuse: nothing is made).
+          A few degrees more or less often help.
+  Example two-spirals.cdf.
+
+New in 0.0.99 pre 1 (Text)
   a rod, a hole from point to point    -> New in 0.0.99 pre 1 (Rod)
   make a gear                          -> New in 0.0.73
   use bolts, nuts, washers, bearings   -> guides\fasteners.md ; New in 0.0.57

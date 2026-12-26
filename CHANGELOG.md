@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.99 pre 3
+
+### Added
+- **A vase of two spirals**: `vase.make ... twist 60 counter 37`, or by the ratio of the two angles `counter ratio golden` (also a number, `3/2`; `ratio 1`: the mirrored pair), or by heights `counter_at`. The same section and profile pulled up the one way and the other way, united into one body: one row, one command, `vase.change` changes it, `counter off` takes the second spiral away. With a wall it is hollow all through.
+- The panel Vase: the row Counter with ready ratios. Both spirals are shown at once as coarse nets; the exact union is made in the background, another number drops it, OK before it is ready takes it when it is.
+- Two spirals that do not unite are delivered as a pair (two bodies in one model, written to one STEP and one STL), and the answer, the panel, the tree and `list` say so and why. `if_refused pair|refuse`.
+- `measure lean` of such a vase answers for the outside of the united body and says how it was found.
+- Settings `vase.counter`, `vase.counter_ratio`, `vase.counter_ratios`, `vase.counter_refused`, `vase.counter_exact`, `vase.counter_coarse_mm`.
+- Example `two-spirals.cdf`.
+
+### Fixed
+- `fuse` and `common` of twisted bodies: a curve that begins at a corner where the two walls are nearly tangent is now followed back to that corner. Stars twisted against each other were refused ("a curve that starts at a corner was not found").
+
+### Limits
+- Not united: a drawn section with arcs about its zero point, and two spirals whose sections nearly fall together just at the rim. A pair takes no steps, holes or cuts.
+
 ## 0.0.99 pre 2
 
 ### Fixed

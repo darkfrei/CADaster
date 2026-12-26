@@ -8,7 +8,8 @@ Last change: 2026-12-25.
 
 | What | Who | For |
 |---|---|---|
-| THE NEW COMMAND SYNTAX LuaML (row 17), stage 1: the specification with the table old -> new for all commands, the strict reader, one description of every command as data, working end to end for sketch, core pulls and booleans, vases; the old form still read, `--convert`. Stage 2 (all commands, examples, docs) after the lead has read the specification | Opus, medium effort | 0.0.99 |
+| LuaML, stage 2 (stage 1 read and accepted by the lead: docs/spec-luaml-commands.md in the worker's copy): the log keeps every command as written; HANDLES (`nut = part:new { }`); PARAMETERS (`params.x = 5`, `--param x=7`, `param:set`) with formulas; all other commands; examples and docs converted; a cold test of the card on a small model | Opus, medium effort | 0.0.99 |
+| FAULT of 0.0.99 pre 3: a two-spiral vase with a CONSTANT radius is not united (a pair): `vase.make section lobes 5 height 100 radius 30 twist 60 counter ratio golden`; the cause and the mend, the proof widened to constant radii | Opus | 0.0.99 |
 
 ## Next, in this order
 

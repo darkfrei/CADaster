@@ -71,6 +71,8 @@ Last change: 2026-12-25.
 
 - Found by the six vases (0.0.98): there is NO command to cut a part by a plane (a big box and `common` had to be used); `mirror plane` takes only xy, xz, yz, not a plane through an axis at an angle; a refused union can take up to 266 s before it answers; after a refused union `prove` calls the half-made body sound (it is, but it is half a vase). The refusals of these pairs sit all over the net of ridges, not at places one cut removes (the worker's reading, not proved).
 
+- Found by the over-detailed vases (0.0.98): `tools/check_step.py` prints a volume 2.5 to 7 % off on a vase whose wall is ONE spline face with fine ripples (OpenCascade's plain integration); the program's volume agrees with the STL to 1e-4. The STL of such a vase is large (a spline of 320 points with a twist of 150 deg: 58 MB at the default settings, 38 MB with stl.angle_deg 0 and stl.deviation_mm 0.15); making takes 30 to 80 s against 2 to 6 s for the same count of straight sides.
+
 ## Later (decided, no place yet)
 
 CUT A PART BY A PLANE, and MIRROR IN ANY PLANE (today only xy, xz, yz): owner 2026-12-26, after the release 0.0.99.
@@ -88,6 +90,7 @@ housings; a one-way handle (a point with one arrow); selection modes for the lef
 
 | Version | What |
 |---|---|
+| vases | Twelve OVER-DETAILED vases (201 to 212: ragged, curtain, saw, Koch, coral, comb, fern, torn, pleats, bark, flame, lace), made by the lead on 0.0.98 from sketched outlines of 170 to 400 points (straight sides or one closed spline), atlas 6 x 2 on a sheet of 2 to 1; all 12 STEP valid in OpenCascade, lean 9 to 35 degrees |
 | vases | The six refused mirrored vases (72, 77, 78, 80, 81, 82): the owner's way 1 (cut off half by a symmetry plane, boolean, mirror) was refused on all six (2 planes x 2 sides each; the union of the two cut halves is refused by the same texts), so all six are delivered by way 2 as a PAIR: one .cdf, one STEP and one STL with two bodies (`stepall`, `stlall`), each body valid, mirror test passed |
 | vases | The two-component vases 61 to 88 again with EQUAL halves on 0.0.98: 22 of 28 made (20 true mirror pairs), all valid in OpenCascade, union + common = 2 x one half within 2e-7; six refused and left out (72, 77, 78, 80, 81, 82), their build files kept by the lead as cases for the precision of zero |
 | 0.0.98 | MIRRORED BODIES unite (`combine_crossing`: walls tangent at single points; the left and the right vase of the same size, examples/mirrored-vase.cdf); `shell` (hollow, planes, cylinders, cones, balls, tori), `offset` of an outline or stroke; rounds and chamfers over corners, short edges and near-tangent chains; `mesh.path`; the table of INTERFACE numbers (67 shared numbers, `settings-numbers-gui.lua`) |

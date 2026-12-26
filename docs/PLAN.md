@@ -25,6 +25,7 @@ Last change: 2026-12-25.
 | 16 | Thread command with finished ends (relief groove, runout, chamfer at an end face) | test: the owner's gauge parts |
 | 17 | The new command syntax `space:verb { name = value }` (LuaML, data only, Polish formulas), with a converter of old files | the largest piece; the window does not need it |
 | 18 | Booleans: closed forms for more pairs (slanted plane with cone; quadric pairs by Levin's method); what still goes one by one (tools flush with a face, fastener holes) | docs/speed-booleans.md |
+| 18b | RECOGNITION OF CLOSED STL with QUADS: a watertight STL becomes a body; flat regions become faces, triangle pairs become quads, then (as far as it holds) cylinders, cones, balls; an open or self-crossing mesh is refused with the place; the mesh underlay (`stl.open`) is the entrance: 'recognise this mesh' | owner 2026-12-26, for 0.0.99 |
 | 19 | RELEASE BUILD at 0.0.99: Windows, Linux, macOS if it builds; installer, file types | the license changes at 0.0.100 |
 
 ## Known faults waiting for a place
@@ -60,7 +61,7 @@ Last change: 2026-12-25.
 
 ## Later (decided, no place yet)
 
-LIVE sketches (an offset, a text outline, a tangent element follow the line they were made from: after the release 0.0.99); STL to STEP inside the program; bolted joint as a ghost object, automatic bolt length; welded assemblies; library
+LIVE sketches (an offset, a text outline, a tangent element follow the line they were made from: after the release 0.0.99); bolted joint as a ghost object, automatic bolt length; welded assemblies; library
 tables; multi-fillet; hatch patterns; named parameters and formulas; drawings; parametric mirror; the add-on for printed
 housings; a one-way handle (a point with one arrow); selection modes for the left button; splitting the oversized files
 (app.rs, project.rs, doc.rs, pairs.rs); OBJ export with quads only if asked.

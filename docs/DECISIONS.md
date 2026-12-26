@@ -236,3 +236,4 @@ Earlier lines carry the nearest version I could tie them to.
 | version | decision |
 |---|---|
 | 0.0.49 | Up to version 0.0.99 the project is open source (MIT or Apache 2.0). From 0.0.100 the source stays open, private use stays free, commercial use needs a paid licence from the owner; forks stay open and keep the owner's fee. The text is published with 0.0.49. Payment is a matter of conscience; the fee passes to the heirs; the price may change with a later version (perhaps 2 euro from 0.0.200). |
+| 0.0.98 | In 0.0.99: RECOGNITION OF CLOSED STL, with recognition of QUADS. A closed (watertight) STL mesh becomes a body of the program; triangles that belong together are recognised as one face, pairs of triangles as quads (four-sided faces), so that the body has faces to select, move and measure instead of thousands of triangles. Moves 'STL to STEP inside the program' from Later into the plan before the release. (owner, 2026-12-26) |

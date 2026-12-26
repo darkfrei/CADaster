@@ -8,6 +8,7 @@ Last change: 2026-12-25.
 
 | Work | Worker | Becomes |
 |---|---|---|
+| RECOGNITION OF CLOSED STL, step 1: flat N-gons (setting `recognise.kinds flat`); step 2 later: cylinders, rounds, chamfers | Opus (second) | 0.0.99 |
 | Missing tools, points 8, 9, 10: text in the own stroke font (straight and draft pulls mandatory), a sketch plane by point + direction, answers and exit codes | Opus | 0.0.99 |
 
 ## Next, in this order

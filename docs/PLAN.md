@@ -73,6 +73,8 @@ Last change: 2026-12-25.
 
 ## Later (decided, no place yet)
 
+CUT A PART BY A PLANE, and MIRROR IN ANY PLANE (today only xy, xz, yz): owner 2026-12-26, after the release 0.0.99.
+
 FAST PREVIEWS IN GENERAL (owner 2026-12-26: after the release 0.0.99): measure every panel's preview time; where the exact body takes longer than about 0.3 s show a coarse fast geometry first and the exact one when it is ready.
 
 SURFACE TOOL (owner 2026-12-26): work on surfaces and meshes: close holes, change the shape; the way out for a mesh the STL recognition refuses.

@@ -25,8 +25,7 @@ Last change: 2026-12-25.
 | 13 | A layout of many places declared by its LAW (on a wall by phyllotaxis, rings and columns, along a spiral), the depth by a law too; feeds arrays and "one tool at many places" | then the amphora and the dimpled vase are re-made in a few lines, with a true paraboloid |
 | 14 | Live tools of a part in a TOOL ASSEMBLY of their own (can be an instance in several assemblies) | applied tools stay outside and are not needed by the part |
 | 15 | The vase panel gets an editor of the PROFILE curve (points dragged, each smooth or a corner) | |
-| 15b | VASE MODE 'two spirals': the section pulled left and right under different angles, given as two angles or by the RATIO of the angles (golden ratio 1.618 as a ready value), united into one vase inside `vase.make`; the PREVIEW is fast and coarse: both spirals drawn as meshes one through the other, the exact union on accepting or in the background | owner 2026-12-26, later |
-| 15c | FAST PREVIEWS in general: where the exact body takes longer than about 0.3 s (unions, many tools, hollow vases) the panel shows a coarse fast geometry first and the exact one when it is ready; measure every panel's preview time first | owner 2026-12-26 |
+| 15b | VASE MODE 'two spirals': the section pulled left and right under different angles, given as two angles or by the RATIO of the angles (golden ratio 1.618 as a ready value), united into one vase inside `vase.make`; the PREVIEW is fast and coarse: both spirals drawn as meshes one through the other, the exact union on accepting or in the background | owner 2026-12-26: BEFORE the release 0.0.99 |
 | 16 | Thread command with finished ends (relief groove, runout, chamfer at an end face) | test: the owner's gauge parts |
 | 17 | The new command syntax `space:verb { name = value }` (LuaML, data only, Polish formulas), with a converter of old files | the largest piece; the window does not need it |
 | 18 | Booleans: closed forms for more pairs (slanted plane with cone; quadric pairs by Levin's method); what still goes one by one (tools flush with a face, fastener holes) | docs/speed-booleans.md |
@@ -72,6 +71,8 @@ Last change: 2026-12-25.
 - The program writes settings, logs and folders beside its executable.
 
 ## Later (decided, no place yet)
+
+FAST PREVIEWS IN GENERAL (owner 2026-12-26: after the release 0.0.99): measure every panel's preview time; where the exact body takes longer than about 0.3 s show a coarse fast geometry first and the exact one when it is ready.
 
 SURFACE TOOL (owner 2026-12-26): work on surfaces and meshes: close holes, change the shape; the way out for a mesh the STL recognition refuses.
 

@@ -259,3 +259,5 @@ Earlier lines carry the nearest version I could tie them to.
 | 0.0.99 | LICENCE, to be written into it: every fork must also be called CADaster, with its own addition after the name: `CADaster: <firm, team or any own name>` (owner, 2026-12-27). |
 | 0.0.99 | LOOK of the window: not flat. Everything that can be pressed is drawn as pressable even without the mouse over it; ribbon tabs light up under the mouse; the darker, raised look of the owner's mock-ups is the aim (owner, 2026-12-27). Reference pictures stay private. |
 | 0.0.99 | The owner's requests of 2026-12-27 (about 60: sketching, selection, the settings tree, tags and numberers, 3D dimensions, relations and motion, add-ons, tutorial scripts) are gathered and grouped in docs/PLAN.md by a planning pass; each becomes a decision row when its turn comes. |
+| 0.0.99 | ONCE A WEEK the debts of the architecture are closed: the lead checks what makes the work of subagents harder and it is mended (owner, 2026-12-27). First list: docs/architecture-debts.md. |
+| 0.0.99 | DRAWINGS go into the plan: a drawing opens in the same window or in a neighbouring one (owner, 2026-12-27). |

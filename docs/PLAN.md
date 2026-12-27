@@ -17,6 +17,7 @@ The lead keeps this file up to date; the reasons are in DECISIONS.md. Written 20
 |---|---|---|
 | **A1. `.cdc` = CADaster Code**: a new file kind in Lua. You write it, comment it, run it, look at the result. `.cdf` stays a list of commands. It can run commands and `.cdf`/`.cdc` files, has parameters, handles and formulas, runs safely (no files, no system), and writes ordinary commands into the log. | O | The command table, handles and parameters are built and tested in the worker's copy; the Lua part and its tests are being written (2026-12-27 evening) |
 | **Fault: two-spiral vases** that fail at heights where whole sections coincide. The plainest one (5 lobes, golden ratio) is a pair in 0.0.99 pre 3, not one body. | O, paused | Cause found; with finer walls 2 of 120 random pairs still refused. Goes on when the Opus place is free |
+| **Packet 1: the window faults the owner hit** (B2, B7, B13, B4, B10, B19, B17, B1, `ribbon list`, wheel and hover on the tabs). No version of its own: it goes out as a packet. | S | started 2026-12-27 late evening |
 | **This plan**, the quick wins (docs/quick-wins.md) and the checked answers (docs/answers-2026-12-27.md) | S | done 2026-12-27; the lead checked four of the answers by its own runs (thread in STL and STEP, MCP with no screen, middle click, no command for one sketch line) |
 
 ## Next packets
@@ -24,7 +25,7 @@ The lead keeps this file up to date; the reasons are in DECISIONS.md. Written 20
 One packet is for one worker. Architecture debts (group P) that should be closed first are named for each.
 
 ### Packet 1: the faults and the quick wins (Sonnet)
-**Debts first:** P2 (one change note per work) and P3 (bring the note for workers up to date), both small, by the lead.
+**Debts first:** P2 (one change note per work) and P3 (the note for workers brought up to date): both closed by the lead on 2026-12-27.
 P8 (`ribbon list`) is done inside this packet.
 
 B1 delete a sketch line; B7 arcs in open lines and no closing by itself; B2 the set list opens at its button;
@@ -260,8 +261,8 @@ The list is docs/architecture-debts.md. Order as proposed there.
 
 | # | Debt and mend | Size | When |
 |---|---|---|---|
-| P3 | The note for workers ends at 0.0.90: fold in all their answers, then at every merge. | S | now, before packet 1 (lead) |
-| P2 | One small change note per work instead of three big shared texts. | S | now, before packet 1 (lead) |
+| P3 | The note for workers ended at 0.0.90: a section up to 0.0.99 pre 3 is written; from now on at every merge. | S | CLOSED 2026-12-27 (lead) |
+| P2 | One small change note per work (`docs/changes/<work>.md`) instead of three big shared texts. | S | CLOSED 2026-12-27 (lead): in force for every new work |
 | P8 | A command that lists every button with its tool and state (`ribbon list`). | S | inside packet 1 (window work); also needed by A2 |
 | P1 | Central lists every new tool must touch: each feature declares its own things in its own file. | L | after `.cdc`, BEFORE packet 3 and before any add-on or data packet; nothing else merges meanwhile |
 | P4 | Split the four oversized files (app.rs, project.rs, doc.rs, pairs.rs). | M | same work as P1, after it |

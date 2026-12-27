@@ -597,3 +597,45 @@ The lines `inner_fields!` / `inner_enum!` are what lies in the files of people. 
   a program can change the project asks `building::busy` first. While it is set `App.project` is a picture, `home` is None.
 - `CADASTER_TIMES=1 cadaster --run "open file x.cdf"`: seconds per command and per work; name a work with `times::of("name", || ..)`.
 - Not cached: the mesh and the measures of every body between (`foreign`): 0.1 to 0.5 s per line on a threaded housing. It is the largest rest beside the booleans.
+
+## 0.0.91 to 0.0.99 pre 3: what workers said they had missed (written 2026-12-27, the first weekly debts day)
+Words first, because old notes above still use old ones:
+- Commands are name value pairs and add-on commands carry the add-on's name. `bolt size M8` and `stl a.stl` are REFUSED now; it is
+  `fasteners.bolt size M8 length 30` and `stl file a.stl row "Bolt M8x30.1"`. An export names a row or needs a selected one.
+  docs/commands.md still lists some old words (a known fault of the docs): believe the program, not the text.
+- `--run "a; b"` exits 1 when a line was refused (`--refused ignore` or `set run.refused ignore` to go on). A test that expects a refusal must say so.
+- The version: Cargo says `0.0.99`; the title and GUIDE say `0.0.99 pre N`. Do not touch either: the lead sets them at the merge (packets, not a version per work).
+
+The machine:
+- 2 cores, 8 GB, shared with one other worker and the lead. ONE cargo at a time. Do not start a build with less than 2500 MB free (`free -m`);
+  a compiler that is killed (signal 9) was out of memory: wait and start it again, it is not your fault.
+- The server restarts several times a day. Keep `progress.txt` in your copy up to date after every step (done / next / facts found), so the work goes on from it.
+- A full app test run takes 15 to 25 minutes. While you work, build and run ONLY your own tests: `cargo test --profile work <a word of your test names>`.
+  Run everything once, at the end. Compare the examples once, at the end: `bash tools/exloop.sh <binary> <an existing folder>` from the root of the copy.
+- `tools/check_step.py` (the judge with another kernel): its volume is a plain sum over triangles. Unions are off by about 2.5e-5, wavy spline vases by 2.5 to 7 %.
+  That is the tool, not your body: compare with the STL volume when it matters.
+
+Places every new tool must touch (debt 1, not yet mended: until then do exactly this, nothing more):
+- a field of `Project`: the literal in project.rs names every field, add yours there with its default; kept fields follow "A new field of Doc ..." above.
+- a setting: settings.rs (the list) and settings_window.rs (the page it shows on).
+- a tool with a panel: `TOOLS: [FormTool; N]` in forms_core.rs: raise N by one. The key of a ribbon button is a private-use letter (U+E0xx):
+  take the NEXT FREE one (search the highest in use). Two tools with one key open each other's panel: this reached the owner once.
+- a geometry number: never bare in the code. `num!` / `int!` with an entry in numbers.rs (`tests/bare_numbers.rs` fails otherwise). A number of the window: `gn!`.
+- also touched by nearly every work: section.rs, pairs.rs, app.rs, main.rs, mcp.rs, lib.rs. Add at the END of a list or match, never in the middle, and change
+  no line beside your own: the lead merges several works and every moved line is a collision.
+- "Used function edited in place": say it in the report, with the function and why. Better: add a new function beside it (the kernel API only grows).
+
+Your texts (debt 2, in force from now on):
+- Do NOT edit CHANGELOG.md, CHANGELOG.ru.md, GUIDE.txt, GUIDE.ru.txt or docs/commands.md. They collided at every merge.
+- Write ONE file `docs/changes/<name of your work>.md` with three headings: `## Changes` (what a user notices, as the changelog would say it),
+  `## Guide` (the paragraphs for the guide), `## Commands` (the table rows for commands.md, with the heading they belong under). The lead joins them.
+
+What is not yours to decide or to publish:
+- References are NOT published. Pictures and texts of other programs, the owner's own model files and anything rebuilt from them stay outside the copy
+  (they lie under /home/claude/work/refs, gauge, benchy). No example, test, picture or sentence of yours may come from them or name them.
+- A refusal of the program is a result: report the exact line and answer. Do not relax a check to get a body.
+- When a safety check stops one of your commands, do not look for another way and do not ask the lead to run it: report it.
+
+What the lead wants in the report (it saves a round of questions): files changed (new / changed), the commands and settings added with one run each
+(the line and the answer), what was NOT checked, used functions edited in place, and the two answers: what information would have made the work easier,
+and what you did that was not needed.

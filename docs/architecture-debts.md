@@ -18,3 +18,10 @@ the numbers below. Sizes: kernel 134 files, 69 400 lines; sketch 7 files, 1 500 
 
 Proposed order: 3 and 2 at once (small, by the lead); 8 with the next work on the window; 1, then 4 and 5 as ONE work of an
 Opus (nothing else can be merged while it runs: it touches everything); 6 and 7 with the next work on the booleans.
+
+## Closed
+
+| Day | Debt | What was done |
+|---|---|---|
+| 2026-12-27 | 3 | docs/WORKERS.md has a section "0.0.91 to 0.0.99 pre 3": the new command words, the machine, the places every new tool must touch, what is not published, what a report holds. The planner's two answers are folded in (pages saved as text beforehand; a list of commands and buttons; do not fire 30 fetches at once). |
+| 2026-12-27 | 2 | In force for every work started from now on: a worker writes one file `docs/changes/<work>.md` (Changes, Guide, Commands) and does not edit CHANGELOG, GUIDE or commands.md; the lead joins them. The works already running (`.cdc`) still come the old way. |
